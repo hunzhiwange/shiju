@@ -1,8 +1,3 @@
-//! 远端触发工具占位实现。
-//!
-//! 当前运行时尚未接入稳定的远端触发后端，因此本模块保持显式失败语义：工具可被发现，
-//! 但执行时返回结构化“不支持”结果，避免调用方误以为触发已经发送。
-
 use tool_types::{Tool, ToolResult, ToolSpec};
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -16,17 +11,9 @@ struct Args {
 }
 
 #[derive(Clone, Default)]
-/// 远端任务或环境动作触发工具。
-///
-/// 在未配置后端的运行时中，该工具不会静默降级或伪造成功结果。
 pub struct RemoteTriggerTool;
 
 impl RemoteTriggerTool {
-    /// 创建远端触发工具实例。
-    ///
-    /// # 返回值
-    ///
-    /// 返回无状态工具实例。
     pub fn new() -> Self {
         Self
     }
@@ -74,7 +61,6 @@ impl Tool for RemoteTriggerTool {
 
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
         let args: Args = serde_json::from_value(args)?;
-        // 远端触发属于跨环境动作；没有稳定后端时必须显式失败，避免扩大实际能力边界。
         let detail = json!({
             "target": args.target,
             "payload": args.payload,

@@ -1,4 +1,3 @@
-//! Delegated tool availability and limits, without expanding strict defaults.
 use config_agent::{DEFAULT_MAX_PARALLEL_SUBAGENTS, DelegateAgentConfig, MAX_PARALLEL_SUBAGENTS, merged_agent_configs};
 use std::collections::HashMap;
 
@@ -27,7 +26,6 @@ pub fn extend_project_skills(
     project_skill_names: &[String],
 ) {
     for config in enabled.values_mut() {
-        // Defaults must never expand an explicitly strict access boundary.
         if config.skill_policy == config_agent::DelegateCapabilityPolicy::Strict
             || matches!(config.defaults.skills, config_agent_profile::AgentDefault::Fixed(_))
         {

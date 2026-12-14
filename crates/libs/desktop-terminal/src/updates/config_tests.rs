@@ -10,7 +10,6 @@ fn update(app: &mut TestApp, message: super::TerminalMessage) -> iced::Task<supe
 
     super::update(&mut app.terminal, &mut app.terminal_config_persistence, &iced::Theme::Dark, &mut effects, message)
 }
-// 验证终端外观配置更新及稳定持久化键选择。
 
 #[test]
 fn test_module_is_wired() {

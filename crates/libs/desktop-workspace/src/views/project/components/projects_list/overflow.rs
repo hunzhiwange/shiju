@@ -1,5 +1,3 @@
-//! 代码模式的全部项目浮层。
-
 use iced::widget::{Space, column, container, mouse_area, row, scrollable, svg, text};
 use iced::{Element, Length, Radians, Theme};
 

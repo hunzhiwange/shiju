@@ -1,7 +1,3 @@
-//! 项目视图组件模块，负责会话列表和项目工具菜单等可复用界面。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 mod new_session;
 mod projects_list;
 pub(super) mod session_row;

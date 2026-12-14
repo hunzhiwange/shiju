@@ -1,4 +1,3 @@
-//! Local workflow state transitions; external effects remain in the desktop adapter.
 use super::*;
 use desktop_workflow_state::state::WorkflowState;
 pub fn handle(
@@ -59,7 +58,6 @@ pub fn handle(
     true
 }
 
-/// Returns whether a submitted editor requires the host tab to synchronize.
 pub fn submit_editor(
     state: &mut WorkflowState,
     window_size: (f32, f32),

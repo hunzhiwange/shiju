@@ -1,7 +1,3 @@
-//! LSP 工具结果视图。
-//!
-//! 本模块解析语言服务返回的位置、符号和调用层级数据，并渲染可跳转的结果列表。
-
 use iced::widget::{Space, button, column, container, mouse_area, scrollable, text};
 use iced::{Color, Background, Border, Element, Length, Theme};
 use serde::Deserialize;
@@ -20,9 +16,6 @@ use super::tool_parse::{
     tool_error_text, tool_input, tool_output_text, tool_result_data, tool_status, tool_summary_text,
 };
 
-/// LspToolData 保存 lsp_view 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct LspToolData {
     #[serde(default)]
@@ -37,15 +30,11 @@ pub(super) struct LspToolData {
     result_count: usize,
     #[serde(default)]
     file_count: usize,
-    // payload 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     payload: LspPayload,
     #[serde(default)]
     error: Option<String>,
 }
 
-/// LspPayload 描述 lsp_view 模块支持的离散状态。
-///
-/// 新增变体时需要同步检查显式分支，避免未知状态被静默吞掉。
 #[derive(Debug, Clone, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum LspPayload {
@@ -53,7 +42,6 @@ pub(super) enum LspPayload {
         items: Vec<LspLocationItem>,
     },
     Hover {
-        // contents 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         contents: String,
         #[serde(default)]
         line: Option<u32>,
@@ -74,18 +62,11 @@ pub(super) enum LspPayload {
     },
 }
 
-/// LspLocationItem 保存 lsp_view 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct LspLocationItem {
-    // path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     path: String,
-    // absolute_path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     absolute_path: String,
-    // line 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     line: u32,
-    // character 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     character: u32,
     #[serde(default)]
     name: Option<String>,
@@ -97,69 +78,41 @@ pub(super) struct LspLocationItem {
     container_name: Option<String>,
 }
 
-/// LspDocumentSymbolItem 保存 lsp_view 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct LspDocumentSymbolItem {
-    // name 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     name: String,
-    // kind 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     kind: String,
     #[serde(default)]
     detail: Option<String>,
-    // path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     path: String,
-    // absolute_path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     absolute_path: String,
-    // line 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     line: u32,
-    // character 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     character: u32,
-    // depth 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     depth: usize,
 }
 
-/// LspCallHierarchyItem 保存 lsp_view 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 #[derive(Debug, Clone, Deserialize)]
 pub(super) struct LspCallHierarchyItem {
-    // name 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     name: String,
-    // kind 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     kind: String,
-    // path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     path: String,
-    // absolute_path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     absolute_path: String,
-    // line 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     line: u32,
-    // character 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     character: u32,
     #[serde(default)]
     call_sites: Vec<LspCallSite>,
 }
 
-/// LspCallSite 保存 lsp_view 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 #[derive(Debug, Clone, Deserialize)]
 struct LspCallSite {
-    // line 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     line: u32,
-    // character 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     character: u32,
 }
 
-/// 处理 tool lsp view 对应的局部职责。
 pub fn tool_lsp_view<'a>(
     app: &ResultInput<'_>,
-    // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     msg_idx: usize,
-    // tool_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tool_idx: usize,
-    // visible 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     visible: &str,
 ) -> Option<Element<'a, Message>> {
     let i18n = app.i18n;
@@ -169,7 +122,6 @@ pub fn tool_lsp_view<'a>(
         return None;
     }
 
-    // LSP 工具输出可能来自不同后端版本，解析失败时保留原始文本展示更稳妥。
     let value = serde_json::from_str::<serde_json::Value>(rest.trim()).ok()?;
     let status = tool_status(&value);
     let is_error = matches!(status, "error" | "failed" | "denied");
@@ -188,7 +140,6 @@ pub fn tool_lsp_view<'a>(
             .map(|data| summary_from_data(app.i18n, data))
             .filter(|summary| !summary.is_empty())
             .unwrap_or_else(|| {
-                // super 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 super::localized_tool_inline_summary(
                     app.i18n,
                     "lsp",
@@ -273,7 +224,6 @@ pub fn tool_lsp_view<'a>(
     )
 }
 
-/// 生成 summary from data，用于工具卡片或状态行的简短说明。
 pub(super) fn summary_from_data(i18n: desktop_i18n::I18n, data: &LspToolData) -> String {
     if data.result_count > 0 {
         return meta_text(i18n, data);
@@ -284,7 +234,6 @@ pub(super) fn summary_from_data(i18n: desktop_i18n::I18n, data: &LspToolData) ->
     data.file_path.clone().unwrap_or_default()
 }
 
-/// 处理 meta text 对应的局部职责。
 pub(super) fn meta_text(i18n: desktop_i18n::I18n, data: &LspToolData) -> String {
     match data.operation.as_str() {
         "hover" => {
@@ -324,7 +273,6 @@ pub(super) fn meta_text(i18n: desktop_i18n::I18n, data: &LspToolData) -> String 
     }
 }
 
-/// 处理 action title 对应的局部职责。
 pub(super) fn action_title(operation: &str) -> &'static str {
     match operation {
         "goToDefinition" => "跳转定义",
@@ -340,12 +288,9 @@ pub(super) fn action_title(operation: &str) -> &'static str {
     }
 }
 
-/// 构建 error body 对应的 Iced 界面片段或中间数据。
 fn build_error_body<'a>(error_text: &str) -> Element<'a, Message> {
     container(text(truncate_chars(error_text.trim(), 400)).size(14).style(|theme: &Theme| {
-        // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         iced::widget::text::Style {
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: Some(theme.extended_palette().danger.base.color),
         }
     }))
@@ -354,15 +299,10 @@ fn build_error_body<'a>(error_text: &str) -> Element<'a, Message> {
     .style(|theme: &Theme| {
         let ext = theme.extended_palette();
         iced::widget::container::Style {
-            // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             background: Some(Background::Color(ext.danger.base.color.scale_alpha(0.07))),
-            // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             border: Border {
-                // width 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 width: 1.0,
-                // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 color: ext.danger.base.color.scale_alpha(0.30),
-                // radius 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 radius: 14.0.into(),
             },
             ..Default::default()
@@ -371,17 +311,13 @@ fn build_error_body<'a>(error_text: &str) -> Element<'a, Message> {
     .into()
 }
 
-/// 构建 success body 对应的 Iced 界面片段或中间数据。
 fn build_success_body<'a>(
     i18n: desktop_i18n::I18n,
     data: &LspToolData,
 ) -> Element<'a, Message> {
     match &data.payload {
-        // LspPayload 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         LspPayload::Locations { items } => build_location_list(i18n, items),
-        // LspPayload 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         LspPayload::DocumentSymbols { items } => build_symbol_list(i18n, items),
-        // LspPayload 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         LspPayload::CallHierarchyItems { items } | LspPayload::CallHierarchyCalls { items } => {
             build_call_list(i18n, items)
         }
@@ -401,7 +337,6 @@ fn build_success_body<'a>(
     }
 }
 
-/// 构建 location list 对应的 Iced 界面片段或中间数据。
 fn build_location_list<'a>(
     i18n: desktop_i18n::I18n,
     items: &[LspLocationItem],
@@ -430,7 +365,6 @@ fn build_location_list<'a>(
     build_scroll_box(column_view)
 }
 
-/// 构建 symbol list 对应的 Iced 界面片段或中间数据。
 fn build_symbol_list<'a>(
     i18n: desktop_i18n::I18n,
     items: &[LspDocumentSymbolItem],
@@ -454,7 +388,6 @@ fn build_symbol_list<'a>(
     build_scroll_box(column_view)
 }
 
-/// 构建 call list 对应的 Iced 界面片段或中间数据。
 fn build_call_list<'a>(
     i18n: desktop_i18n::I18n,
     items: &[LspCallHierarchyItem],
@@ -491,7 +424,6 @@ fn build_call_list<'a>(
     build_scroll_box(column_view)
 }
 
-/// 构建 open item button 控件，并绑定既有消息或样式。
 fn open_item_button<'a>(
     absolute_path: String,
     primary: String,
@@ -501,9 +433,7 @@ fn open_item_button<'a>(
         column![
             text(truncate_chars(&primary, 120)).size(14),
             text(truncate_chars(&secondary, 180)).size(12).style(|theme: &Theme| {
-                // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 iced::widget::text::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(theme.extended_palette().secondary.base.text.scale_alpha(0.72)),
                 }
             })
@@ -518,7 +448,6 @@ fn open_item_button<'a>(
     .into()
 }
 
-/// 构建 scroll box 对应的 Iced 界面片段或中间数据。
 fn build_scroll_box<'a>(content: iced::widget::Column<'a, Message>) -> Element<'a, Message> {
     scrollable(
         container(content).width(Length::Fill).padding([8, 10]).style(simplified_code_block_style),
@@ -528,7 +457,6 @@ fn build_scroll_box<'a>(content: iced::widget::Column<'a, Message>) -> Element<'
     .into()
 }
 
-/// 构建 text body 对应的 Iced 界面片段或中间数据。
 fn build_text_body<'a>(body: &str) -> Element<'a, Message> {
     let preview = truncate_lines_middle(body.trim(), 80, 500);
     scrollable(
@@ -544,12 +472,10 @@ fn build_text_body<'a>(body: &str) -> Element<'a, Message> {
 
 fn weak_file_button_style(
     theme: &Theme,
-    // status 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let ext = theme.extended_palette();
     let bg = match status {
-        // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         iced::widget::button::Status::Pressed => {
             Some(ext.background.strong.color.scale_alpha(if is_dark_theme(theme) {
                 0.22
@@ -567,11 +493,8 @@ fn weak_file_button_style(
         _ => None,
     };
     iced::widget::button::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: bg.map(Background::Color),
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 10.0.into() },
-        // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         text_color: chat_secondary_muted_text_color(theme),
         ..Default::default()
     }

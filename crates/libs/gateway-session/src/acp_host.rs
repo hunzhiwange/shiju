@@ -1,4 +1,3 @@
-//! Raw ACP, binding and agent catalog operations supplied by the host.
 use vw_api_acp_model::{acp_session::{AcpSessionOptions, AcpSessionSelection}, acp_model_source::AcpModelSourceUpdate};
 use session_engine::agent_binding::AgentBinding;
 use std::future::Future;

@@ -1,4 +1,3 @@
-//! 聊天首屏派生、编辑器缓存与分块状态更新。
 use session_ui_types::{ChatMessage, ChatRole};
 use crate::render_cache::ChatRenderCacheEntry;
 use crate::message_view::ParsedChatBlock;
@@ -69,7 +68,6 @@ pub struct ChatUiSchedule<'a> {
     pub is_requesting: bool,
 }
 #[derive(Debug, Clone)]
-/// 表示 PreparedChatUiChunk 相关的应用状态或派生数据。
 pub struct PreparedChatUiChunk {
     pub chunk_start_idx: usize,
     pub chunk_end_idx: usize,
@@ -89,14 +87,12 @@ pub struct PreparedChatUiMessage {
 }
 
 #[derive(Debug, Clone)]
-/// 描述 PreparedChatUiPhase 支持的离散状态或消息分支。
 pub enum PreparedChatUiPhase {
     Base(PreparedChatUiChunk),
     Chunk(PreparedChatUiChunk),
     Message(PreparedChatUiMessage),
 }
 
-/// CHAT_UI_CHUNK_SIZE 使用的固定配置值。
 pub use crate::chunk_loader::CHAT_UI_CHUNK_SIZE;
 const CHAT_HEAVY_EDITOR_CACHE_MESSAGE_MARGIN: usize = 24;
 pub const CHAT_INITIAL_MESSAGE_HEIGHT: f32 = 120.0;
@@ -185,16 +181,8 @@ fn revision_render_key(app: &ChatUi<'_>, idx: usize) -> Option<crate::render_cac
         app.window_width, app.is_dark, app.dialogue_flow_show_reasoning_summary))
 }
 
-/// 执行 chat_ui_chunk_start_idx 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub use crate::chunk_loader::chat_ui_chunk_start_idx;
 
-/// 执行 chat_ui_chunk_bounds 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub use crate::chunk_loader::chat_ui_chunk_bounds;
 
 fn chat_ui_visible_window_bounds(
@@ -229,10 +217,6 @@ fn sort_chunk_starts_by_anchor_distance(chunk_starts: &mut [usize], anchor_chunk
     });
 }
 
-/// 执行 prioritize_chat_ui_chunk_starts 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 #[cfg(test)]
 fn prioritize_chat_ui_chunk_starts(
     chat_len: usize,
@@ -353,19 +337,11 @@ fn build_prepared_chat_ui_chunk(
     }
 }
 
-/// 执行 explore_summary_animation_key 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn explore_summary_animation_key(msg_idx: usize, group_idx: usize) -> u128 {
     ((msg_idx as u128) << 64) | (group_idx as u128)
 }
 
 
-/// 执行 prepare_chat_ui_chunk_phase 对应的领域操作。
-///
-/// 参数由调用方提供，函数在当前模块的状态边界内完成处理。
-/// 返回值表达处理结果；失败时保留错误信息给上层界面或调度逻辑。
 pub fn prepare_chat_ui_chunk_phase(
     chat_window: &[ChatMessage],
     chunk_start_idx: usize,
@@ -401,7 +377,6 @@ mod cache;
 mod update;
 use editors::sync_chat_aux_text_editors_for_message;
 
-/// Accept selection updates only for the active session and matching text block.
 pub fn update_markdown_selection(selection: &mut Option<ChatMarkdownSelection>, active_session_id: Option<&str>, session_id: String, message_idx: usize, text_idx: usize, text: Option<String>) {
     if active_session_id == Some(session_id.as_str()) {
         if let Some(text) = text {
@@ -422,7 +397,6 @@ pub fn update_markdown_selection(selection: &mut Option<ChatMarkdownSelection>, 
     }
 }
 
-/// Prepare only the first UI chunk for a cold session open.
 pub fn prepare_initial_session_chunk(messages: &[session_ui_types::ChatMessage], show_reasoning_summary: bool) -> PreparedChatUiChunk {
     #[cfg(test)]
     crate::performance::record_initial_load(messages.len(), messages.iter().map(|m| m.content.len()).sum());

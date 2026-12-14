@@ -65,7 +65,6 @@ async fn pending_followups_match_persisted_messages_by_id_and_expire_with_their_
     assert!(queued[0].is_in_history(&[Some("stored-first".into())]));
     assert!(!queued[0].is_in_history(&[Some("unrelated".into())]));
     assert!(!queued[1].is_in_history(&[Some("stored-first".into())]));
-    // Holding a history snapshot cannot keep a completed queue item visible to later reads.
     assert_eq!(coordinator.pending_followup_messages("parent", "child").len(), 1);
     drop(receiver);
     assert!(coordinator.pending_followup_messages("parent", "child").is_empty());

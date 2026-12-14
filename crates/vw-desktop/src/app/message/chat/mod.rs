@@ -1,5 +1,3 @@
-//! 聊天消息入口：协调输入、流式响应、上下文插入与会话管理。
-
 use crate::app::components::chat_panel::message_measure::{
     ChatMessageMeasurement, collect_visible_chat_message_measurements,
 };
@@ -61,8 +59,6 @@ pub(super) fn focus_chat_on_turn(app: &mut App, user_index: usize) -> bool {
 pub(super) fn scroll_chat_to_bottom_task(app: &mut App) -> Task<Message> {
     arm_autoscroll_hold(app);
     app.chat_view.chat_virtualizer.snap_to_tail();
-    // Scrolling changes the offset, not message heights. Rebuilding the compatibility
-    // height index here turns every streaming tail-follow into a full-history update.
     app.sync_chat_scroll_compat_fields();
     iced::widget::operation::snap_to(
         app.chat_view.chat_scroll_id.clone(),
@@ -188,8 +184,6 @@ pub type ChatMessage = desktop_session::message::chat::events::ChatMessage<
     MediaEvent,
 >;
 
-/// 分发聊天消息，再同步活动会话的思考块状态与可见消息编辑器。
-/// 流式增量清理失效思考块状态，并按自动滚动策略跟随打开的思考块。
 pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     let local_ui_event = input::is_composer_event(&message)
         || matches!(

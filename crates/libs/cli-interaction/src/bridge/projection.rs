@@ -1,5 +1,3 @@
-//! Gateway 消息、工具结果与审批结果的界面投影。
-
 use super::{
     CrosstermEvent,
     KeyCode,

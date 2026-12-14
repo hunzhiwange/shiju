@@ -1,4 +1,3 @@
-//! Domain fixtures use actual reducers and explicit unavailable network boundaries.
 use crate::{messages::*, state::*};
 #[derive(Default)]
 struct Fixture {

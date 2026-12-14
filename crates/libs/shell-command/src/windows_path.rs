@@ -1,5 +1,3 @@
-//! Windows executable lookup shared by discovery and process launch.
-
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
@@ -23,8 +21,6 @@ pub fn executable_candidate(path: &Path) -> bool {
     {
         return false;
     }
-    // App execution aliases are zero-length reparse points. Empty placeholder files
-    // are also unusable. Check the link itself as well as its target.
     std::fs::symlink_metadata(path).is_ok_and(|metadata| {
         #[cfg(windows)]
         {
@@ -44,7 +40,6 @@ pub fn executable_candidate(path: &Path) -> bool {
     })
 }
 
-/// Find an explicit extension or use PATHEXT in order within each PATH directory.
 pub fn executable_candidates<'a>(
     program: &'a Path,
     directories: impl IntoIterator<Item = PathBuf> + 'a,
@@ -70,7 +65,6 @@ pub fn executable_candidates<'a>(
         .filter_map(|path| {
             #[cfg(not(windows))]
             {
-                // Keep discovery tests and host snapshots case-insensitive on POSIX.
                 let name = path.file_name()?;
                 let mut matches = std::fs::read_dir(path.parent()?)
                     .ok()?

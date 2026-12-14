@@ -1,7 +1,3 @@
-// 宿主契约：保留领域加载器与聊天首屏分块器的组合，以及项目重载的 App 重置和 Task 映射；分页局部行为迁至 desktop-session::desktop_split_04_tests。
-//! 会话加载测试，验证共享消息转换、冷加载分块和历史预览生成。
-//! 预览文本需处理空白、换行、长度边界与重复会话标识，同时保持原消息顺序。
-
 use crate::app::models::{ChatMessage, ChatRole, TokenUsage};
 
 fn message(role: ChatRole, content: &str) -> ChatMessage {

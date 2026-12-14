@@ -1,4 +1,3 @@
-//! Fork selection acceptance driven by the real admission and lifecycle host.
 use crate::{agent_binding::AgentBinding,admission_host::AdmissionHost};
 pub trait BindingBoundaryHost: AdmissionHost {
     fn create_next(input:crate::session_io::CreateInput)->impl Future<Output=Result<session_info::Info,session_info::Error>> + Send;

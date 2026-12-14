@@ -1,12 +1,3 @@
-//! Gemini tool schema helpers.
-//!
-//! Gemini `FunctionDeclaration` supports two schema channels:
-//! - `parameters`: a restricted `Schema` subset
-//! - `parametersJsonSchema`: richer JSON Schema via arbitrary JSON `Value`
-//!
-//! Anthropic tool schemas are closer to JSON Schema, so we choose the richer
-//! channel when unsupported `Schema` fields are present.
-
 use serde_json::{Map, Value, json};
 
 #[derive(Debug, Clone, PartialEq)]
@@ -25,16 +16,6 @@ pub fn build_gemini_function_parameters(input_schema: Value) -> GeminiFunctionPa
     }
 }
 
-/// Vertex AI rejects FunctionDeclarations whose `parameters` schema lacks an
-/// explicit `type: "object"`, returning:
-///
-/// > functionDeclaration parameters schema should be of type OBJECT.
-///
-/// Anthropic tools sometimes arrive with empty or type-less `input_schema`
-/// (e.g. no-argument tools like Claude Code's `TodoRead`). Normalize those to
-/// `{type: "object", properties: {}}` so the Gemini upstream accepts them.
-///
-/// References: google-gemini/generative-ai-python#423, BerriAI/litellm#5055.
 fn ensure_object_schema(schema: Value) -> Value {
     match schema {
         Value::Object(mut obj) => {
@@ -129,7 +110,6 @@ fn object_requires_parameters_json_schema(obj: &Map<String, Value>) -> bool {
                     return true;
                 }
             }
-            // JSON Schema keywords that Gemini `parameters` does not accept.
             "$ref"
             | "$defs"
             | "definitions"
@@ -153,7 +133,6 @@ fn object_requires_parameters_json_schema(obj: &Map<String, Value>) -> bool {
             | "exclusiveMaximum"
             | "multipleOf"
             | "examples" => return true,
-            // Be conservative for unknown keywords.
             _ => return true,
         }
     }
@@ -234,7 +213,6 @@ pub fn build_gemini_function_declaration(
 
 use std::collections::{HashMap, HashSet};
 
-/// Request-local hints; never retained across clients or used to execute tools.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ToolSchemaHint {
     pub expected_keys: Vec<String>,
@@ -261,8 +239,6 @@ fn schema_hint(schema: &Value) -> Option<ToolSchemaHint> {
     })
 }
 
-/// Project only Schema channel declarations. Explicit JSON Schema and native
-/// tool kinds (search, code execution, etc.) keep their original payloads.
 pub fn prepare_native_request(body: &Value) -> Result<Value, &'static str> {
     let mut body = body.clone();
     let mut hints = ToolSchemaHints::new();

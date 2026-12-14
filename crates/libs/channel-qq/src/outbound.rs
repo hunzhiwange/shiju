@@ -57,7 +57,6 @@ fn is_url_content_error(error: &anyhow::Error) -> bool {
     )
 }
 
-/// 解析发送端点 URL。
 fn resolve_send_endpoints(recipient: &str) -> (String, String) {
     if let Some(group_id) = recipient.strip_prefix("group:") {
         (
@@ -77,7 +76,6 @@ fn resolve_send_endpoints(recipient: &str) -> (String, String) {
     }
 }
 
-/// Only numeric error codes and confirmation fields are retained; upstream text may contain secrets.
 async fn response_json(
     client: &reqwest::Client,
     token: &str,
@@ -128,8 +126,6 @@ async fn post_json_with_client(
     body: &Value,
     op: &'static str,
 ) -> anyhow::Result<()> {
-    // QQ's official send API returns an id and timestamp, not a bare HTTP success.
-    // https://github.com/tencent-connect/bot-docs/blob/main/docs/develop/api-v2/server-inter/message/send-receive/send.md
     let payload = response_json(client, token, url, body, op).await?;
     if !payload.get("id").and_then(Value::as_str).is_some_and(|id| !id.trim().is_empty()) {
         return Err(post_failure(op, DeliveryFailureKind::Unknown, None));
@@ -204,8 +200,6 @@ async fn send_message_with_client(
         if total > 0 {
             ensure_https(message_url)?;
         }
-        // The official QQ v2 send guide limits passive replies to five per incoming message.
-        // This checks only this call, without claiming a cross-call quota or deduplication guarantee.
         anyhow::ensure!(
             passive_msg_id.is_none() || total <= 5,
             "QQ passive reply exceeds five parts"
@@ -263,12 +257,10 @@ async fn send_message_with_client(
     }
     for (index, image_url) in image_urls.iter().enumerate() {
         let confirmed = text_chunks.len() + index;
-        // Uploads explicitly use srv_send_msg=false: an upload failure has not submitted this part.
         let file_info = upload_media_file_info_with_client(client, token, files_url, image_url)
             .await
             .map_err(|_| delivery_error(confirmed, total, DeliveryFailureKind::NotSent))?;
         let media_body = build_media_message_body(&file_info, passive_msg_id, confirmed as u64 + 1);
-        // file_info comes from the upload response, so its size can only be checked here.
         check_payload(&media_body)
             .map_err(|_| delivery_error(confirmed, total, DeliveryFailureKind::NotSent))?;
         post_json_with_client(client, token, message_url, &media_body, "send message")
@@ -279,7 +271,6 @@ async fn send_message_with_client(
 }
 
 impl QQChannel {
-    /// 发送 JSON POST 请求。
     #[cfg(test)]
     async fn post_json(
         &self,
@@ -292,7 +283,6 @@ impl QQChannel {
         post_json_with_client(&client, token, url, body, op).await
     }
 
-    /// 上传媒体文件并获取 file_info。
     #[cfg(test)]
     async fn upload_media_file_info(
         &self,
@@ -304,7 +294,6 @@ impl QQChannel {
         upload_media_file_info_with_client(&client, token, files_url, media_url).await
     }
 
-    /// 发送消息到指定接收者。
     pub(super) async fn send_message(
         &self,
         message: &channel_types::SendMessage,

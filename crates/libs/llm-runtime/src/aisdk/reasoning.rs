@@ -1,4 +1,3 @@
-//! Validate selected effort and construct protocol-specific thinking switches.
 use aisdk::core::language_model::ReasoningEffort;
 use serde_json::{Map, Value, json};
 use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};

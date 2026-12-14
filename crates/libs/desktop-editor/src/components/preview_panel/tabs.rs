@@ -83,7 +83,6 @@ pub(crate) fn preview_tab_menu_container_style(theme: &Theme) -> container::Styl
     }
 }
 
-/// 构建预览标签页右键菜单。
 pub fn build_preview_tab_menu<'a>(
     i18n: desktop_i18n::I18n,
     path: &str,
@@ -163,11 +162,9 @@ pub fn preview_tab_menu<'a, M: Clone + 'a>(
     container(content).style(preview_tab_menu_container_style).into()
 }
 
-/// 编辑器界面语言包装类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct DisplayLanguage(pub(crate) Language);
 
-/// 返回可选界面语言列表。
 pub(crate) fn all_languages() -> &'static [DisplayLanguage] {
     const LANGUAGES: [DisplayLanguage; 8] = [
         DisplayLanguage(Language::English),

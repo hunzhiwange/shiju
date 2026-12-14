@@ -1,5 +1,3 @@
-//! Shared wire contract for session-scoped media jobs.
-
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Serialize};
 pub use uuid::Uuid as MediaJobId;
@@ -13,7 +11,6 @@ pub const MEDIA_ASSET_ROUTE: &str = "/api/media/jobs/{id}/assets/{asset_id}";
 pub const MAX_MEDIA_UPLOAD_BYTES: usize = 16 * 1024 * 1024;
 pub const MAX_MEDIA_ASSET_BYTES: u64 = 128 * 1024 * 1024;
 pub const MAX_MEDIA_JSON_BYTES: usize = 1024 * 1024;
-/// Apply to the HTTP request body before deserializing the JSON.
 pub const MAX_MEDIA_SUBMIT_BYTES: usize = MAX_MEDIA_UPLOAD_BYTES.div_ceil(3) * 4 + 256 * 1024;
 pub const MAX_MEDIA_ASSETS: usize = 16;
 const MAX_MEDIA_INPUTS: usize = 8;
@@ -143,7 +140,6 @@ impl MediaInput {
         Ok(Self::Upload { mime, data_base64: STANDARD.encode(bytes) })
     }
 
-    /// Asset references must be resolved by the gateway within the authenticated session.
     pub fn decode_upload(&self) -> Result<Option<Vec<u8>>, MediaErrorCode> {
         let Self::Upload { mime, data_base64 } = self else {
             return Ok(None);
@@ -165,8 +161,6 @@ impl MediaInput {
     }
 }
 
-/// Generate a fresh request ID for each deliberate submission. It is also the job ID,
-/// allowing a client to reconcile a lost POST response via GET in the same session.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MediaSubmit {
@@ -196,7 +190,6 @@ impl MediaSubmit {
             return Err(MediaErrorCode::PayloadTooLarge);
         }
 
-        // Bound the aggregate encoded size before allocating decoded uploads.
         let mut encoded_len = 0;
         for input in &self.inputs {
             match input {
@@ -223,7 +216,6 @@ impl MediaSubmit {
     }
 }
 
-/// Path identifiers are opaque ASCII tokens. Provider IDs and session IDs are JSON/query values.
 pub fn valid_asset_id(id: &str) -> bool {
     (1..=128).contains(&id.len())
         && id.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
@@ -261,7 +253,6 @@ pub enum MediaJobState {
         code: MediaErrorCode,
     },
     Canceled,
-    /// An upstream submission may have succeeded. Only reconcile this job; never start it again.
     SubmissionUnknown,
 }
 
@@ -317,7 +308,6 @@ pub enum MediaAssetSource {
     Stream,
 }
 
-/// Read bytes at the job asset endpoint with the same authenticated session.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MediaAsset {
     pub id: String,

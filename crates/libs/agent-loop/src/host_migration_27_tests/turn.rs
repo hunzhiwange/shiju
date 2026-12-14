@@ -1,6 +1,3 @@
-//! 测试代理轮次对审批上下文、回复目标和工具循环参数的传递。
-//! 任务局部变量在有无回复目标和审批上下文时分别验证，防止跨轮泄漏。
-
 use super::services::{agent_turn, run_tool_call_loop_with_non_cli_approval_context};
 use crate::approval::{NonCliApprovalContext, TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT};
 use model_types::{ChatMessage, Provider};

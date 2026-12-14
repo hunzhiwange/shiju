@@ -1,4 +1,3 @@
-//! HTTP regression coverage using production authentication, tenant and connection middleware.
 use crate::app::agent::gateway;
 use std::net::SocketAddr;
 use agent_gateway::file_drag_contract::{self as contract, Server};
@@ -7,7 +6,6 @@ async fn server(bootstrap: bool) -> Server {
 }
 async fn server_on(bootstrap: bool, host: &str) -> Server {
     if bootstrap {
-        // 状态 fixture 关闭外部依赖，只保留路由装配所需的最小共享组件。
         let state: gateway::AppState = agent_gateway::gateway_test_fixture::state(
             crate::config::Config::default(), true, &["drag-test-key".into()],
         );

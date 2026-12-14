@@ -1,11 +1,3 @@
-//! Full-transcript pager adapted from the copied Codex overlay.
-//! 从复制的 Codex 覆盖层适配而来的完整记录分页器。
-//!
-//! 分页器只持有展示状态；它接收由 v3 历史单元和活动单元生成的行，
-//! 并在重绘及终端尺寸变化时稳定保持顶部、中部和末尾位置。
-//! The pager owns display state only. It receives lines built from v3 history/active cells and
-//! keeps top, middle and end positions stable across redraws and terminal resizes.
-
 mod scrolling;
 mod search;
 
@@ -21,8 +13,6 @@ use ratatui::widgets::{
 
 use scrolling::{clamp_offset, max_scroll_offset};
 
-/// 已提交记录及可选流式尾部的分页状态。
-/// Pager state for the committed transcript plus an optional in-flight tail.
 #[derive(Debug)]
 pub struct TranscriptPager {
     committed: Vec<Line<'static>>,
@@ -50,7 +40,6 @@ impl TranscriptPager {
     }
 
     pub fn set_live_tail(&mut self, lines: Vec<Line<'static>>) {
-        // 只有仍在跟随底部时，新尾部才把偏移重置为末尾哨兵。
         if self.live_tail != lines
             && let Some(search) = &mut self.search {
                 search.invalidate_from(self.committed.len());
@@ -79,7 +68,6 @@ impl TranscriptPager {
         }
     }
 
-    /// Claims a changed source revision before the caller materializes its lines.
     pub fn needs_source_refresh(&mut self, revision: u64) -> bool {
         if self.source_revision == Some(revision) {
             return false;
@@ -103,7 +91,6 @@ impl TranscriptPager {
     }
 
     pub fn scroll_lines(&mut self, delta: isize) {
-        // 先把末尾哨兵解析为实际偏移，再做有符号饱和移动和边界夹取。
         let current = if self.scroll_offset == usize::MAX {
             max_scroll_offset(self.content_height(), self.last_viewport_height)
         } else {
@@ -168,7 +155,6 @@ impl TranscriptPager {
     }
 
     pub fn render(&mut self, area: Rect, buf: &mut Buffer) {
-        // 内容区为右侧滚动条和底部帮助各预留一列/一行。
         Clear.render(area, buf);
         let block = Block::default().borders(Borders::ALL).title(" Full transcript ");
         let inner = block.inner(area);
@@ -186,7 +172,6 @@ impl TranscriptPager {
         self.last_viewport_height = usize::from(content_area.height.max(1));
         if let Some(search) = &mut self.search {
             let spent = search.scan(&self.committed, search::SCAN_BYTES);
-            // The tail is a separate slice; scan it using logical indices without cloning.
             if search.line >= self.committed.len() && spent < search::SCAN_BYTES {
                 search.line -= self.committed.len();
                 let first = search.hits.len();
@@ -261,7 +246,6 @@ impl TranscriptPager {
             screen_row += height;
         }
 
-        // 仅在内容溢出时渲染一列宽滚动条。
         if content_height > self.last_viewport_height {
             let scrollbar_area =
                 Rect::new(inner.right().saturating_sub(1), inner.y, 1, content_area.height);

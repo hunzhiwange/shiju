@@ -1,4 +1,3 @@
-//! Tenant application-provider records; no relationship to model-provider auth APIs.
 use super::GatewayClient;
 use vw_api_app_provider_base::AppProviderSummary;
 use vw_api_app_provider_base::AppProviderWrite;

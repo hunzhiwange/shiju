@@ -1,9 +1,3 @@
-//! 验证 ACP 配置加载、合并和初始化行为。
-//!
-//! 测试重点是全局配置与项目配置的覆盖顺序、用户输入的规范化，以及默认配置
-//! 文件的幂等创建。这里使用真实临时文件而不是 mock，避免遗漏 JSON 读写和
-//! 路径处理上的集成问题。
-
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -15,7 +9,6 @@ use vw_acp::{
     init_global_config_file_at, load_resolved_config_from_paths, to_config_display,
 };
 
-/// 构造带进程号和纳秒时间戳的临时路径，降低并发测试之间互相覆盖的风险。
 fn temp_path(name: &str) -> PathBuf {
     let unique = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -24,7 +17,6 @@ fn temp_path(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("vw-acp-{name}-{}-{unique}", std::process::id()))
 }
 
-/// 验证项目配置按预期覆盖全局配置，同时保留可合并的 agent/auth 条目。
 #[tokio::test]
 async fn load_resolved_config_merges_global_and_project_values() {
     let root = temp_path("config-merge");
@@ -63,7 +55,6 @@ async fn load_resolved_config_merges_global_and_project_values() {
     .await
     .expect("global config should be written");
 
-    // 项目配置中的 null timeout 用来确认显式清空能覆盖全局 timeout。
     fs::write(
         &project_path,
         json!({
@@ -117,7 +108,6 @@ async fn load_resolved_config_merges_global_and_project_values() {
     );
 
     let display = to_config_display(&resolved);
-    // 展示层需要隐藏内部毫秒单位，并稳定输出已发现的认证方式。
     assert_eq!(display.ttl, 10);
     assert_eq!(display.timeout, None);
     assert_eq!(display.auth_methods, vec!["anthropic".to_string(), "github".to_string()]);
@@ -126,7 +116,6 @@ async fn load_resolved_config_merges_global_and_project_values() {
     let _ = fs::remove_dir_all(&root).await;
 }
 
-/// 验证默认全局配置只在首次调用时创建，重复初始化不会覆盖用户已有文件。
 #[tokio::test]
 async fn init_global_config_file_at_creates_default_payload_once() {
     let root = temp_path("config-init");

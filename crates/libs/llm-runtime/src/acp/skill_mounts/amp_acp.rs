@@ -1,4 +1,3 @@
-//! Bind the reviewed Amp Worker to the project scanner and one request-owned view.
 use super::super::host::SkillLease;
 use super::super::model_source::profile::AcpLaunchProfile;
 use super::Error;

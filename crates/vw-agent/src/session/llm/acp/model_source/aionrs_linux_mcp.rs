@@ -1,4 +1,3 @@
-//! Keep native graph workers behind the existing host-reviewed, revocable selection.
 use super::{ReviewValidity, profile::AcpLaunchProfile};
 use acp_types::AcpMcpServer;
 use sha2::{Digest, Sha256};
@@ -78,8 +77,6 @@ pub(super) async fn prepare(
             .meta
             .get_or_insert_default()
             .insert("shiju.aionrs.toolPolicy".into(), serde_json::json!({"allow":names,"deny":[]}));
-        // Execute the selected bytes from the current installation; the session
-        // factory subsequently binds the same complete runtime to its private tree.
         server.command = graph.clone();
         declarations.push(AcpMcpServer::Stdio(server));
         guards.push(selection.current);

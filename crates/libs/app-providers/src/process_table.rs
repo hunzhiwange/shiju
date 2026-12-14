@@ -1,4 +1,3 @@
-//! Bounded macOS process table observation.
 use std::{
     process::Stdio,
     time::Duration,

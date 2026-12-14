@@ -1,5 +1,3 @@
-//! 语音 HTTP 与原生双向流领域客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewayVoiceClient {
     #[cfg(not(target_arch = "wasm32"))]

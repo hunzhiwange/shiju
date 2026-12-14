@@ -571,7 +571,6 @@ fn background() -> Element<'static, Message> {
         .into()
 }
 
-// Stack → active layer → centering container → inset → card → contents.
 fn modal_path(path: &[usize]) -> Vec<usize> {
     [&[1, 1, 0, 0, 0][..], path].concat()
 }

@@ -1,4 +1,3 @@
-//! OpenClaw gateway history. Roots are supplied by the authorized execution host.
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
@@ -14,7 +13,6 @@ fn strip_message_id_suffix(text: &str) -> &str {
     match text.rfind("\n[message_id:") { Some(pos) => text[..pos].trim_end(), None => text }
 }
 
-/// Agent identity remains in the relative source locator, even when session IDs coincide.
 pub fn scan_sessions(root: &Path, identity: &ExternalSessionIdentity) -> io::Result<Vec<SessionMeta>> {
     if identity.provider != SessionProvider::Openclaw { return Err(io::Error::other("expected OpenClaw identity")); }
     checked(root, root)?;
@@ -43,7 +41,6 @@ pub fn scan_sessions(root: &Path, identity: &ExternalSessionIdentity) -> io::Res
     Ok(sessions)
 }
 
-/// Read every record in file order; OpenClaw has no Pi active-branch filtering.
 pub fn load_messages(root: &Path, path: &Path) -> Result<Vec<SessionMessage>, String> {
     checked(root, path).map_err(|_| "invalid OpenClaw transcript path".to_string())?;
     let relative = path.strip_prefix(root).map_err(|_| "invalid OpenClaw transcript path")?;
@@ -72,8 +69,6 @@ fn checked(root: &Path, path: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Read `sessions.json` index and build a sessionId → displayName lookup map.
-/// Returns an empty map if the file does not exist or cannot be parsed.
 fn load_display_names(sessions_dir: &Path) -> HashMap<String, String> {
     let index_path = sessions_dir.join("sessions.json");
     if std::fs::symlink_metadata(&index_path).map(|m| m.file_type().is_symlink()).unwrap_or(false) { return HashMap::new(); }
@@ -113,7 +108,6 @@ pub fn parse_session(
     let mut summary: Option<String> = None;
     let mut first_user_message: Option<String> = None;
 
-    // Extract metadata, summary, and first user message from head lines
     for line in &head {
         let value: Value = match serde_json::from_str(line) {
             Ok(parsed) => parsed,
@@ -172,7 +166,6 @@ pub fn parse_session(
         }
     }
 
-    // Extract last_active_at from tail lines (reverse order)
     let mut last_active_at: Option<i64> = None;
     for line in tail.iter().rev() {
         let value: Value = match serde_json::from_str(line) {
@@ -185,7 +178,6 @@ pub fn parse_session(
         }
     }
 
-    // Fall back to filename as session ID
     let session_id = session_id.or_else(|| {
         path.file_stem()
             .and_then(|s| s.to_str())
@@ -193,7 +185,6 @@ pub fn parse_session(
     });
     let session_id = session_id?;
 
-    // Title priority: displayName (from sessions.json) > first user message > dir basename
     let title = display_names
         .and_then(|m| m.get(&session_id))
         .filter(|s| !s.is_empty())
@@ -227,7 +218,6 @@ fn read_head_tail_lines(
     let file = File::open(path)?;
     let file_len = file.metadata()?.len();
 
-    // For small files, read all lines once and split
     if file_len < 16_384 {
         let reader = BufReader::new(file);
         let all: Vec<String> = reader.lines().map_while(Result::ok).collect();
@@ -237,18 +227,15 @@ fn read_head_tail_lines(
         return Ok((head, tail));
     }
 
-    // Read head lines from the beginning
     let reader = BufReader::new(file);
     let head: Vec<String> = reader.lines().take(head_n).map_while(Result::ok).collect();
 
-    // Seek to last ~16 KB for tail lines
     let seek_pos = file_len.saturating_sub(16_384);
     let mut file2 = File::open(path)?;
     file2.seek(SeekFrom::Start(seek_pos))?;
     let tail_reader = BufReader::new(file2);
     let all_tail: Vec<String> = tail_reader.lines().map_while(Result::ok).collect();
 
-    // Skip first partial line if we seeked into the middle of a line
     let skip_first = if seek_pos > 0 { 1 } else { 0 };
     let usable: Vec<String> = all_tail.into_iter().skip(skip_first).collect();
     let skip = usable.len().saturating_sub(tail_n);

@@ -1,4 +1,3 @@
-//! Settings/panel navigation state and explicit cross-domain requests.
 use crate::{
     components::{
         cli_command_help::CliCommandsTab,
@@ -16,6 +15,7 @@ pub struct State {
     pub settings_tab: SettingsTab,
     pub show_system_settings: bool,
     pub system_settings_tab: SystemTab,
+    pub security_autonomy_active: bool,
     pub system_settings_help_tab: Option<SystemTab>,
     pub active_menu: Option<MenuType>,
     pub tab_context_menu: Option<(String, iced::Point)>,
@@ -32,6 +32,7 @@ impl Default for State {
             settings_tab: SettingsTab::Sessions,
             show_system_settings: false,
             system_settings_tab: SystemTab::General,
+            security_autonomy_active: true,
             system_settings_help_tab: None,
             active_menu: None,
             tab_context_menu: None,
@@ -116,6 +117,9 @@ pub fn update(
         Message::ProjectFileSaveAll => return Some(Effect::SaveAllFiles),
         Message::ToggleSystemSettings => {
             state.tab_context_menu = None;
+            if !state.show_system_settings && SystemTab::TASK_TABS.contains(&state.system_settings_tab) {
+                state.system_settings_tab = SystemTab::General;
+            }
             state.show_system_settings = !state.show_system_settings;
             state.system_settings_help_tab = None;
             return Some(Effect::SystemSettingsVisibilityChanged(state.show_system_settings));

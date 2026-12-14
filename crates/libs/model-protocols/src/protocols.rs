@@ -1,8 +1,5 @@
-//! Deployment protocol facts. These declarations never own credentials or grant access.
-
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 
-/// Wire protocol shared by catalog selection, relay transport and diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelProtocol {
@@ -12,8 +9,6 @@ pub enum ModelProtocol {
     Gemini,
 }
 
-/// Authentication shape only; the selected deployment retains credential ownership.
-/// Unsupported schemes must be rejected by consumers, never treated as bearer keys.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProtocolAuthentication {
@@ -30,7 +25,6 @@ pub enum ProtocolAuthentication {
     },
 }
 
-/// Exact upstream model IDs, without alias, prefix or canonical-name inference.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProtocolModelScope {
@@ -39,7 +33,6 @@ pub enum ProtocolModelScope {
 }
 
 impl ProtocolModelScope {
-    /// Whether the evidence explicitly covers this deployment's model ID.
     pub fn contains(&self, model: &str) -> bool {
         match self {
             Self::All {} => true,
@@ -55,8 +48,6 @@ impl ProtocolModelScope {
     }
 }
 
-/// Official documentation, successful account execution, and explicit configuration
-/// remain distinct signals. None implies the other two.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProtocolEvidenceKind {
@@ -65,7 +56,6 @@ pub enum ProtocolEvidenceKind {
     Configuration,
 }
 
-/// A reference into an auditable report (or explicit user configuration).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProtocolEvidence {
@@ -75,12 +65,6 @@ pub struct ProtocolEvidence {
     pub checked_at: String,
 }
 
-/// One evidenced endpoint within a single provider/deployment/account boundary.
-/// `url` is the actual operation URL, not an inferred base URL. Unresolved deployment
-/// templates are facts only and must be resolved and validated before transport.
-/// `deployment` identifies region/plan/credential scope; equal model names across
-/// deployments never authorize credential transfer. Cross-origin use still requires
-/// the existing binding/access checks and explicit service evidence.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProtocolEndpoint {
@@ -124,8 +108,6 @@ impl ProtocolEndpoint {
     }
 }
 
-/// Missing/null means unknown; an explicit empty array forbids inferred candidates.
-/// Ambiguous declarations within the same deployment are rejected before selection.
 pub fn deserialize_protocols<'de, D>(
     deserializer: D,
 ) -> Result<Option<Vec<ProtocolEndpoint>>, D::Error>

@@ -1,4 +1,3 @@
-//! Unix host file operations for the credential store.
 use super::{
     AccountCredential, ClaudeAccountDirectory, CredentialKind, DIRECTORY_MARKER, INVALID_MATERIAL,
     MAX_BYTES, managed_config_path,
@@ -83,7 +82,6 @@ impl PrivateDirectory {
 
     fn child_directory(&self, name: &CStr, create: bool) -> Result<Self, String> {
         if create {
-            // SAFETY: name is a single NUL-terminated component and self owns the descriptor.
             let result = unsafe { libc::mkdirat(self.0.as_raw_fd(), name.as_ptr(), 0o700) };
             if result != 0 && io::Error::last_os_error().kind() != io::ErrorKind::AlreadyExists {
                 return Err(UNAVAILABLE.into());
@@ -101,7 +99,6 @@ impl PrivateDirectory {
         flags: libc::c_int,
         mode: libc::c_uint,
     ) -> io::Result<File> {
-        // SAFETY: owned directory descriptor and validated direct child name.
         let fd = unsafe {
             libc::openat(
                 self.0.as_raw_fd(),
@@ -113,7 +110,6 @@ impl PrivateDirectory {
         if fd < 0 {
             return Err(io::Error::last_os_error());
         }
-        // SAFETY: openat returned a fresh descriptor, consumed exactly once.
         let file = unsafe { File::from_raw_fd(fd) };
         #[cfg(target_os = "macos")]
         if flags & libc::O_EXCL == 0 {
@@ -136,9 +132,7 @@ impl PrivateDirectory {
 
 #[cfg(target_os = "macos")]
 fn check_child_spelling(file: &File, name: &CStr) -> io::Result<()> {
-    // Existing launch paths use case-sensitive base64 even on case-insensitive APFS.
     let mut path = [0; libc::PATH_MAX as usize];
-    // SAFETY: F_GETPATH writes at most PATH_MAX bytes into the caller's buffer.
     if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_GETPATH, path.as_mut_ptr()) } == -1 {
         return Err(io::Error::last_os_error());
     }
@@ -163,12 +157,10 @@ pub(in crate::auth) fn child_name(path: &Path) -> Result<CString, String> {
 pub(in crate::auth) fn check_private(file: &File, mode: u32) -> Result<(), String> {
     let metadata = file.metadata().map_err(|_| UNAVAILABLE)?;
     if (mode == 0o700 && !metadata.is_dir())
-        // A concurrent atomic replacement can leave an already open reader with zero links.
         || (mode == 0o600 && (!metadata.is_file() || metadata.nlink() > 1))
     {
         return Err(UNSAFE_PATH.into());
     }
-    // SAFETY: geteuid has no pointer arguments or preconditions.
     if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o7777 != mode {
         return Err("official credential permissions are not private".into());
     }
@@ -179,13 +171,11 @@ pub(in crate::auth) fn check_private(file: &File, mode: u32) -> Result<(), Strin
 
 #[cfg(target_os = "macos")]
 fn check_macos_acl(file: &File) -> Result<(), String> {
-    // Darwin ACLs can grant access beyond the Unix mode bits.
     const ACL_TYPE_EXTENDED: libc::c_uint = 0x100;
     unsafe extern "C" {
         fn acl_get_fd_np(fd: libc::c_int, kind: libc::c_uint) -> *mut libc::c_void;
         fn acl_free(acl: *mut libc::c_void) -> libc::c_int;
     }
-    // SAFETY: file owns a live descriptor; any returned ACL is released below.
     let acl = unsafe { acl_get_fd_np(file.as_raw_fd(), ACL_TYPE_EXTENDED) };
     if acl.is_null() {
         return if io::Error::last_os_error().kind() == io::ErrorKind::NotFound {
@@ -194,7 +184,6 @@ fn check_macos_acl(file: &File) -> Result<(), String> {
             Err(UNAVAILABLE.into())
         };
     }
-    // SAFETY: the non-null pointer was allocated by acl_get_fd_np.
     unsafe { acl_free(acl) };
     Err("official credential permissions are not private".into())
 }
@@ -248,9 +237,6 @@ pub(in crate::auth) fn decode_credential(
             AccountCredential::ClaudeToken(String::from_utf8(bytes).map_err(|_| INVALID_MATERIAL)?)
         }
         CredentialKind::App(AppId::Codex) => AccountCredential::CodexAuth(
-            serde_json::from_slice(&bytes).map_err(|_| INVALID_MATERIAL)?,
-        ),
-        CredentialKind::App(AppId::Gemini) => AccountCredential::GeminiOauth(
             serde_json::from_slice(&bytes).map_err(|_| INVALID_MATERIAL)?,
         ),
         CredentialKind::Copilot => {
@@ -315,72 +301,11 @@ pub(in crate::auth) fn remove_credential_file(
 ) -> Result<(), String> {
     let name = child_name(path)?;
     if directory.file(&name)?.is_some() {
-        // SAFETY: name is a single validated child of the leased directory.
         if unsafe { libc::unlinkat(directory.0.as_raw_fd(), name.as_ptr(), 0) } != 0 {
             return Err(UNAVAILABLE.into());
         }
     }
     directory.0.sync_all().map_err(|_| UNAVAILABLE.into())
-}
-
-#[cfg(target_os = "macos")]
-pub(in crate::auth) fn remove_account_directory(
-    parent: &PrivateDirectory,
-    directory: &File,
-    path: &Path,
-) -> Result<(), String> {
-    let metadata = directory.metadata().map_err(|_| UNAVAILABLE)?;
-    remove_directory_children(directory, path, metadata.dev(), metadata.uid())?;
-    unlink_directory(parent.0.as_raw_fd(), &child_name(path)?)
-}
-
-#[cfg(target_os = "macos")]
-fn remove_directory_children(
-    directory: &File,
-    path: &Path,
-    device: u64,
-    owner: u32,
-) -> Result<(), String> {
-    // The path supplies names for enumeration only. All opens and mutations
-    // stay beneath the descriptor retained from the leased parent.
-    let fd = directory.as_raw_fd();
-    for entry in fs::read_dir(path).map_err(|_| UNAVAILABLE)? {
-        let entry = entry.map_err(|_| UNAVAILABLE)?;
-        let name = child_name(&entry.path())?;
-        // SAFETY: the name is a single validated child and fd remains live.
-        if unsafe { libc::unlinkat(fd, name.as_ptr(), 0) } == 0 {
-            continue;
-        }
-        // SAFETY: directory traversal uses a fresh descriptor and never follows symlinks.
-        let child_fd = unsafe {
-            libc::openat(
-                fd,
-                name.as_ptr(),
-                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
-            )
-        };
-        if child_fd < 0 {
-            return Err(UNAVAILABLE.into());
-        }
-        // SAFETY: openat returned a new owned descriptor.
-        let child = unsafe { File::from_raw_fd(child_fd) };
-        let metadata = child.metadata().map_err(|_| UNAVAILABLE)?;
-        if metadata.dev() != device || metadata.uid() != owner {
-            return Err(UNSAFE_PATH.into());
-        }
-        remove_directory_children(&child, &entry.path(), device, owner)?;
-        unlink_directory(fd, &name)?;
-    }
-    Ok(())
-}
-
-#[cfg(target_os = "macos")]
-fn unlink_directory(parent: std::os::fd::RawFd, name: &CStr) -> Result<(), String> {
-    // SAFETY: the parent remains open and name is its validated direct child.
-    if unsafe { libc::unlinkat(parent, name.as_ptr(), libc::AT_REMOVEDIR) } != 0 {
-        return Err(UNAVAILABLE.into());
-    }
-    Ok(())
 }
 
 pub(in crate::auth) fn write_to(
@@ -406,7 +331,6 @@ pub(in crate::auth) fn write_to(
     if let Some(file) = &previous {
         match (decode(directory, path, kind, file)?, credential) {
             (AccountCredential::ClaudeToken(_), AccountCredential::ClaudeToken(_))
-            | (AccountCredential::GeminiOauth(_), AccountCredential::GeminiOauth(_))
             | (AccountCredential::CopilotToken(_), AccountCredential::CopilotToken(_))
             | (AccountCredential::XaiOauth(_), AccountCredential::XaiOauth(_))
             | (AccountCredential::ClaudeDirectory(_), AccountCredential::ClaudeDirectory(_)) => {}
@@ -447,14 +371,12 @@ pub(in crate::auth) fn write_to(
             (None, None) => {}
             _ => return Err("official credential changed before publication".into()),
         }
-        // SAFETY: both names are validated children of the live directory descriptor.
         if unsafe { libc::renameat(fd, temp.as_ptr(), fd, name.as_ptr()) } != 0 {
             return Err(UNAVAILABLE.into());
         }
         Ok(())
     })();
     if result.is_err() {
-        // SAFETY: unlink only the staging entry created exclusively by this call.
         unsafe { libc::unlinkat(fd, temp.as_ptr(), 0) };
     }
     result
@@ -475,7 +397,6 @@ pub(in crate::auth) fn register_claude_directory(
     }
 
     let fd = directory.0.as_raw_fd();
-    // SAFETY: fd is retained and name is a NUL-terminated direct child.
     if unsafe { libc::mkdirat(fd, name.as_ptr(), 0o700) } != 0 {
         return Err("cannot create managed Claude directory".into());
     }
@@ -483,7 +404,6 @@ pub(in crate::auth) fn register_claude_directory(
     let result =
         write_to(directory, path, CredentialKind::App(AppId::Claude), &credential, recheck);
     if result.is_err() {
-        // SAFETY: remove only the empty directory created by this call.
         unsafe { libc::unlinkat(fd, name.as_ptr(), libc::AT_REMOVEDIR) };
     }
     result

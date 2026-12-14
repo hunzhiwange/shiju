@@ -1,10 +1,6 @@
-//! 提供不创建外部隧道的本地直连实现。
-//! 该实现用于显式关闭隧道能力，避免在不需要公网入口时扩大网络暴露面。
-
 use super::Tunnel;
 use anyhow::Result;
 
-/// 直接返回本地 HTTP 地址，不创建公网隧道。
 pub struct NoneTunnel;
 
 #[async_trait::async_trait]

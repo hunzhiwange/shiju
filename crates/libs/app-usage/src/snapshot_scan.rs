@@ -1,4 +1,3 @@
-//! Transactional persistence for the existing Codex and Pi/OMP projections.
 use std::path::{Path, PathBuf};
 use rusqlite::{Connection, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
@@ -18,7 +17,6 @@ pub fn scan_codex(connection: &mut Connection, scope: &ProjectScope, key: &Usage
     commit(connection, scope, key, records)
 }
 
-/// Shared projection for incremental scans and atomic rebuild replay.
 fn codex_records(lineage: &mut super::codex_lineage::CodexLineage, path: &Path)
     -> Result<Vec<(Option<String>, String, UsageRecord)>, UsageCursorError> {
     let records = lineage.project(path)?.into_iter().map(|event| {
@@ -38,7 +36,6 @@ fn codex_records(lineage: &mut super::codex_lineage::CodexLineage, path: &Path)
     Ok(records)
 }
 
-/// Preserve exactly the same native identities as ordinary snapshot ingestion.
 pub fn replay_codex(writer: &super::codex_rebuild::CodexRebuildWriter<'_, '_>,
     lineage: &mut super::codex_lineage::CodexLineage, key: &UsageCursorKey, path: &Path)
     -> Result<(), super::codex_rebuild::CodexRebuildError> {
@@ -142,8 +139,6 @@ fn commit(
         }
         let finished = records.len() == 0;
         if finished {
-            // Earlier batches survive a later failure. Stable identities make retries idempotent.
-            // Publish the cursor only with the final batch.
             tx.execute(
                 "INSERT INTO usage_scan_cursors(cursor_key,payload_json) VALUES (?1,?2)
                  ON CONFLICT(cursor_key) DO UPDATE SET payload_json=excluded.payload_json",

@@ -1,13 +1,3 @@
-//! 会话创建、发送与取消等运行时主流程实现。
-//!
-//! 本模块提供会话层最外侧的运行时 API，包括：
-//! - 创建或确保会话存在
-//! - 向指定会话发送 prompt
-//! - 取消正在执行的任务
-//! - 在需要时绕过队列直接与运行中的会话交互
-//!
-//! 它是 CLI 和队列服务端最终调用的主流程入口之一。
-
 use std::collections::HashMap;
 
 use agent_client_protocol::McpServer;
@@ -41,15 +31,10 @@ pub use queue_owner::{
 #[allow(unused_imports)]
 pub use session_records::{create_session, create_session_with_client, ensure_session};
 
-/// 队列所有者默认租约存活时间，单位为毫秒。
 pub const DEFAULT_QUEUE_OWNER_TTL_MS: u64 = 300_000;
 pub(super) const QUEUE_OWNER_STARTUP_MAX_ATTEMPTS: usize = 120;
 pub(super) const QUEUE_OWNER_HEARTBEAT_INTERVAL_MS: u64 = 5_000;
 
-/// 单次运行会话主流程所需的参数集合。
-///
-/// 该结构用于把一次 prompt 发送过程中所需的 agent 命令、会话记录、
-/// 输出回调、权限配置和队列控制参数集中传递给运行时入口。
 pub struct RunOnceOptions<'a> {
     pub agent_command: String,
     pub agent_config: Option<AcpAgentConfig>,

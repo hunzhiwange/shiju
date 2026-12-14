@@ -1,5 +1,3 @@
-//! 代码模式的聊天区和工作区资源面板布局。
-
 use iced::widget::{container, mouse_area, row};
 use iced::{Element, Length};
 

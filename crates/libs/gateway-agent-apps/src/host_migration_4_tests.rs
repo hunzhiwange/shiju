@@ -1,4 +1,3 @@
-//! Diagnostic HTTP domain contracts using real storage, policy and provider transports.
 mod start;
 mod scope;
 mod endpoints;

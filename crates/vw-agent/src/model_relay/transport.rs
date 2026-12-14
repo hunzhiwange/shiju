@@ -1,4 +1,3 @@
-//! Host task-scope adapter for provider transport.
 use super::{RelayBackend, RelayIdentity, RelayRequest};
 use axum::{http::StatusCode, response::Response};
 #[cfg(not(target_arch = "wasm32"))]
@@ -121,8 +120,6 @@ pub(crate) async fn start_connection_relay(
         {
             ("anthropic", "/v1/messages")
         }
-        // Chat is the default SDK input wire format. The relay still checks the
-        // upstream protocol's capabilities and selects its authorized URL.
         _ => ("openai-compatible", "/v1/chat/completions"),
     };
     let listener = super::RelayServer::start_ordinary(binding.clone(), Arc::new(backend), context)
@@ -130,7 +127,6 @@ pub(crate) async fn start_connection_relay(
         .map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?;
     let endpoint = format!("http://{}{}", listener.address(), path);
     let uri = endpoint.parse().map_err(|_| error(StatusCode::SERVICE_UNAVAILABLE))?;
-    // The SDK uses system proxy rules. The local capability and prompt must stay on loopback.
     if hyper_util::client::proxy::matcher::Matcher::from_system().intercept(&uri).is_some() {
         return Err(llm_runtime::Error::Api(message_types::AssistantError::ProviderAuthError {
             provider_id: model.provider_id.clone(),
@@ -150,7 +146,6 @@ pub(crate) async fn start_connection_relay(
         sdk_model,
         listener,
     );
-    // The bound relay maps the catalog's effort to the upstream wire format.
     Ok(if kimi_messages || protocol == ModelProtocol::Gemini {
         relay.with_forwarded_reasoning_effort()
     } else {

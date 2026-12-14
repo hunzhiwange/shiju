@@ -1,6 +1,3 @@
-//! Execution-host state owner. Construct only from a trusted host's private data
-//! root (the same source as CredentialFileStore), never a request path or HOME.
-//! No application adapters, public file API or cross-file rollback.
 use super::{
     stage::FileChange,
     write_guard::{AppWriteGuard, FilePrivacy, WriteError, prepare, read_from},
@@ -34,8 +31,6 @@ impl ProviderTransactions {
         self.host.0 == host
     }
 
-    /// Executor initialization factory. Caller supplies the authorized host's
-    /// existing private root; no discovery, client path or tenant root fallback.
     pub fn new(private_root: &Path, host: ExecutionHostId) -> Result<Self, WriteError> {
         crate::providers::validate_identity(&host.0).map_err(|_| WriteError::InvalidResource)?;
         if !private_root.is_absolute() {
@@ -51,8 +46,6 @@ impl ProviderTransactions {
         let directory = private_child(&directory, &URL_SAFE_NO_PAD.encode(&host.0))?;
         Ok(Self { directory, host })
     }
-    /// Read-only opening for observations. Missing state is empty; never provisions,
-    /// synchronizes, repairs or recovers a directory as a side effect of preview.
     pub fn open_existing(
         private_root: &Path,
         host: ExecutionHostId,
@@ -72,7 +65,6 @@ impl ProviderTransactions {
         check_private(&directory)?;
         for component in ["provider-live".to_string(), URL_SAFE_NO_PAD.encode(&host.0)] {
             let component = CString::new(component).map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: single fixed/base64 child and a live directory descriptor.
             let fd = unsafe {
                 libc::openat(
                     directory.as_raw_fd(),
@@ -87,7 +79,6 @@ impl ProviderTransactions {
                     Err(WriteError::InvalidResource)
                 };
             }
-            // SAFETY: openat returned a fresh descriptor, consumed exactly once.
             directory = unsafe { File::from_raw_fd(fd) };
             check_private(&directory)?;
         }
@@ -122,14 +113,12 @@ impl ProviderTransactions {
         }
         Ok(pending)
     }
-    /// Internal host observation; callers must authorize before exposing any scope.
     pub fn state(&self, app: AppId) -> Result<AppState, WriteError> {
         read_from(&self.directory, OsStr::new(&filename(app, "state")))?
             .map(|b| serde_json::from_slice(&b).map_err(|_| WriteError::InvalidResource))
             .transpose()
             .map(Option::unwrap_or_default)
     }
-    /// Caller-triggered recovery must belong to the same tenant as the write.
     pub fn recover_owned(
         &self,
         tenant: &TenantScope,
@@ -149,8 +138,6 @@ impl ProviderTransactions {
         Ok(())
     }
 
-    /// Holds the physical application guard for staging, intent, publication and
-    /// state settlement. Recovery stops this request so the caller can replan.
     pub fn commit(
         &self,
         tenant: &TenantScope,
@@ -160,8 +147,6 @@ impl ProviderTransactions {
     ) -> Result<(), WriteError> {
         self.commit_checked(tenant, guard, changes, target, || Ok(()))
     }
-    /// Executor-owned saved-input validation immediately before publication starts.
-    /// After the durable publication marker, recovery forwards the frozen intent.
     pub fn commit_checked(
         &self,
         tenant: &TenantScope,
@@ -196,7 +181,6 @@ impl ProviderTransactions {
         self.check_pending_owner(app, tenant)?;
         self.check_pending_project(app, target.project_scope.as_ref())?;
         if self.recover_locked(guard)?.is_some() {
-            // Recovery can move state. The caller must re-read and replan.
             return Err(WriteError::Recovered);
         }
         self.register(guard)?;
@@ -216,14 +200,12 @@ impl ProviderTransactions {
             }
             return Ok(());
         }
-        // Persist staged directory entries before the intent can reference them.
         for write in &batch.writes {
             write.directory.sync_all().map_err(|_| WriteError::Io)?;
         }
         let mut pending = Pending {
             provider_record: record.map(|(change, _)| change.clone()),
             project_preimage: state.project_scope.clone(),
-            // Older executors must reject multi-directory intents and actual deletions.
             version: if record.is_some() {
                 10
             } else if target.omo.is_some() {
@@ -263,8 +245,6 @@ impl ProviderTransactions {
         };
         crate::providers::operations::publication().map_err(|_| WriteError::Conflict)?;
         self.save(app, "pending", &pending)?;
-        // Durable intent owns these temporary files from here on. Errors and
-        // unwind must retain them for the later recovery owner.
         for write in &mut batch.writes {
             write.retain = true;
         }
@@ -291,22 +271,6 @@ impl ProviderTransactions {
         Ok(())
     }
 
-    /// A reference-only change has no native file publication to journal.
-    pub fn remove_kimi_binding(
-        &self,
-        provider: &str,
-        mut expected: AppState,
-        validate: impl FnOnce() -> bool,
-    ) -> Result<(), WriteError> {
-        let app = AppId::Kimi;
-        let _lock = self.lock(app)?;
-        if self.pending(app)?.is_some() || self.state(app)? != expected || !validate() {
-            return Err(WriteError::Conflict);
-        }
-        expected.kimi_bindings.remove(provider);
-        self.save(app, "state", &expected)
-    }
-
     pub(super) fn validate_claude_login(
         &self,
         tenant: &TenantScope,
@@ -323,7 +287,6 @@ impl ProviderTransactions {
     pub(super) fn clear_pending(&self, app: AppId) -> Result<(), WriteError> {
         let name =
             CString::new(filename(app, "pending")).map_err(|_| WriteError::InvalidResource)?;
-        // SAFETY: generated single child, descriptor retained through transaction.
         if unsafe { libc::unlinkat(self.directory.as_raw_fd(), name.as_ptr(), 0) } != 0 {
             return Err(WriteError::Io);
         }
@@ -350,7 +313,6 @@ impl ProviderTransactions {
 
     pub(super) fn lock_named(&self, app: AppId, kind: &str) -> Result<File, WriteError> {
         let name = CString::new(filename(app, kind)).map_err(|_| WriteError::InvalidResource)?;
-        // SAFETY: retained directory and validated generated name; owns returned fd.
         let fd = unsafe {
             libc::openat(
                 self.directory.as_raw_fd(),
@@ -366,13 +328,11 @@ impl ProviderTransactions {
         if fd < 0 {
             return Err(WriteError::Io);
         }
-        // SAFETY: newly owned descriptor.
         let file = unsafe { File::from_raw_fd(fd) };
         check_private(&file)?;
         if !file.metadata().map_err(|_| WriteError::Io)?.is_file() {
             return Err(WriteError::InvalidResource);
         }
-        // SAFETY: valid descriptor; lock released by close on every exit path.
         if unsafe { libc::flock(fd, libc::LOCK_EX) } != 0 {
             return Err(WriteError::Io);
         }
@@ -390,7 +350,6 @@ pub(super) fn filename(app: AppId, kind: &str) -> String {
 }
 fn check_private(file: &File) -> Result<(), WriteError> {
     let metadata = file.metadata().map_err(|_| WriteError::Io)?;
-    // SAFETY: geteuid has no preconditions.
     if metadata.mode() & 0o077 != 0 || metadata.uid() != unsafe { libc::geteuid() } {
         return Err(WriteError::InvalidResource);
     }
@@ -398,13 +357,11 @@ fn check_private(file: &File) -> Result<(), WriteError> {
 }
 fn private_child(parent: &File, name: &str) -> Result<File, WriteError> {
     let name = CString::new(name).map_err(|_| WriteError::InvalidResource)?;
-    // SAFETY: fixed/base64 single child and valid parent descriptor.
     if unsafe { libc::mkdirat(parent.as_raw_fd(), name.as_ptr(), 0o700) } != 0
         && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
     {
         return Err(WriteError::Io);
     }
-    // SAFETY: no-follow directory open; owns result.
     let fd = unsafe {
         libc::openat(
             parent.as_raw_fd(),
@@ -415,7 +372,6 @@ fn private_child(parent: &File, name: &str) -> Result<File, WriteError> {
     if fd < 0 {
         return Err(WriteError::InvalidResource);
     }
-    // SAFETY: newly owned descriptor.
     let file = unsafe { File::from_raw_fd(fd) };
     check_private(&file)?;
     parent.sync_all().map_err(|_| WriteError::Io)?;

@@ -1,7 +1,3 @@
-//! 项目工作区布局模块，负责侧栏、主区域、右侧面板和拖拽提示的组合。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 use iced::border::Border;
 use iced::widget::{Space, container, row, text};
 use iced::{Color, Element, Length, Point, Theme};

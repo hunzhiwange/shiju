@@ -1,6 +1,3 @@
-//! 提供一次性触发、可等待的异步信号。
-//! 信号用于任务间的轻量协调，触发后等待方可以立即继续。
-
 pub struct Signal {
     tx: tokio::sync::watch::Sender<bool>,
     rx: tokio::sync::watch::Receiver<bool>,

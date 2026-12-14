@@ -1,5 +1,3 @@
-//! Built-in MCP presets and their disabled catalog drafts.
-
 use super::validation::{ValidationError, validate_connection, validate_new_name};
 use vw_api_mcp_management::{McpConnectionDefinition, McpRecordId};
 
@@ -73,8 +71,6 @@ pub fn list_presets() -> &'static [McpPreset] {
     PRESETS
 }
 
-/// Build a disabled draft using record IDs from the caller's authorized catalog scope.
-/// An unknown preset yields `None`. Saving still requires an atomic uniqueness check.
 pub fn create_preset_draft(
     id: &str,
     existing: &[McpRecordId],

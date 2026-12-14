@@ -1,7 +1,3 @@
-//! 验证主窗口对页面、辅助窗口及多种浮层状态的视图路由。
-//!
-//! 视图测试遍历主页面、预览工具和多种浮层组合，确保窗口路由始终返回可构建元素。
-
 use super::*;
 use crate::app::state::WorkspaceMode;
 use serde_json::Map;
@@ -41,7 +37,6 @@ fn view_builds_for_primary_screens_without_modal_state() {
     for screen in [
         Screen::Home,
         Screen::Project,
-        Screen::Apps,
         Screen::Usage,
         Screen::Knowledge,
         Screen::WorkflowManager,
@@ -120,7 +115,6 @@ async fn dark_desktop_tools_keep_bright_wallpaper_out_of_gutters_and_status_bar(
             Screen::CliWorkbench,
             Screen::GitWorkbench,
             Screen::Preview,
-            Screen::Apps,
             Screen::Usage,
         ] {
             app.navigation_tabs.screen = screen;
@@ -135,7 +129,7 @@ async fn dark_desktop_tools_keep_bright_wallpaper_out_of_gutters_and_status_bar(
             );
             if matches!(
                 screen,
-                Screen::CliWorkbench | Screen::Apps | Screen::Usage
+                Screen::CliWorkbench | Screen::Usage
             ) {
                 assert_eq!(
                     &with_wallpaper[gutter..gutter + 4],

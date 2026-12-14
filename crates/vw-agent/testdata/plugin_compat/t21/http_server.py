@@ -1,4 +1,3 @@
-# Real loopback HTTP/Streamable HTTP/SSE protocol fixture. Project MIT license.
 import http.server
 import json
 import pathlib

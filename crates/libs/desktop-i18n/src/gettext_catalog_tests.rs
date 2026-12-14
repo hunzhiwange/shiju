@@ -68,8 +68,6 @@ fn desktop_gettext_catalog_runtime_falls_back_for_blank_or_invalid_catalog() {
             let zh_tw = LazyLock::new(|| RuntimeCatalog::load(json));
             let healthy_en = LazyLock::new(|| RuntimeCatalog::load(r#"{"语言":"Language"}"#));
             let healthy_tw = LazyLock::new(|| RuntimeCatalog::load(r#"{"语言":"語言"}"#));
-            // Inject each damaged locale without touching global catalogs or language state.
-            // Separate LazyLocks exercise the same cached loading path as production.
             let check = |en: &RuntimeCatalog, zh_tw: &RuntimeCatalog| {
                 for _ in 0..2 {
                     let broken = I18n::new(broken_locale);
@@ -112,8 +110,6 @@ fn desktop_gettext_catalog_embedded_translations_preserve_format_signatures() {
         let catalog = parse_catalog(source).unwrap();
         for (key, translation) in catalog {
             assert!(!translation.trim().is_empty(), "blank translation: {key}");
-            // These lookup-only labels contain a literal percent or chrono pattern;
-            // neither is passed to the typed sprintf formatter.
             if key.contains('%') && !matches!(key.as_str(), "错误率（%）" | "%Y年%m月") {
                 assert_eq!(
                     crate::format::validate_translation(&key, &translation),

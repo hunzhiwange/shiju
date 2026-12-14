@@ -1,4 +1,3 @@
-//! Global MCP editor and direct synchronization modal.
 use crate::{
     form_field,
     management_form::{Draft, FormMessage as M, FormTab},

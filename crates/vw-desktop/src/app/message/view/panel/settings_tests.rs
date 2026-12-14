@@ -1,6 +1,3 @@
-// 宿主保留关闭清理、配置持久化和更新任务投影；窗口关闭请求分类已迁入 desktop-navigation。
-// 验证窗口关闭请求、关停幂等性与设置标签刷新。
-
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());
@@ -110,7 +107,7 @@ fn opening_model_detail_selects_models_and_closes_transient_popovers() {
     app.popover_visibility.mode = true;
     app.popover_visibility.file = true;
     app.popover_visibility.usage = true;
-    app.model_settings.active_tab = ModelConfigTab::QueryClassification;
+    app.model_settings.active_tab = ModelConfigTab::Multimodal;
 
     let _ = super::update(
         &mut app,

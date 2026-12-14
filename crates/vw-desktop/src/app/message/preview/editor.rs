@@ -1,4 +1,3 @@
-//! 预览编辑器的跨域命令与局部任务映射。
 use super::PreviewMessage;
 use crate::app::{App, FocusArea, Message};
 use iced::Task;

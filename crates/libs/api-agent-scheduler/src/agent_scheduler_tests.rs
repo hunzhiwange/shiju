@@ -1,7 +1,5 @@
 #![allow(unused_imports, dead_code)]
 
-//! 验证代理调度器 DTO 的线协议、作用域校验及新旧载荷兼容性。
-
 use crate::{
     AgentCapabilityDto, AgentCapabilityKindDto, AgentEventDto, AgentEventKindDto,
     AgentOutboxMessageDto, AgentOutboxMessageStatusDto, AgentResourceLeaseDto,
@@ -36,7 +34,6 @@ use vw_api_task::{
 };
 use serde_json::json;
 
-// 图快照 fixture 同时覆盖依赖边方向、阻塞原因以及任务就绪状态的往返序列化。
 #[test]
 fn agent_scheduler_task_graph_contract_roundtrips_success_dependencies_and_readiness() {
     let edge = AgentSchedulerTaskGraphEdgeDto {
@@ -77,7 +74,6 @@ fn agent_scheduler_task_graph_contract_roundtrips_success_dependencies_and_readi
     );
 }
 
-// 推理强度既要支持当前枚举，也要兼容缺少该字段的旧任务导入载荷。
 #[test]
 fn task_reasoning_effort_dto_roundtrips() {
     for effort in [
@@ -126,7 +122,6 @@ fn task_reasoning_effort_dto_roundtrips() {
     assert!(error.to_string().contains("reasoning_effort"));
 }
 
-// 作用域构造器和反序列化必须拒绝空标识，同时保留默认租户的固定种子值。
 #[test]
 fn tenant_and_project_scopes_require_non_empty_ids() {
     assert!(PlatformId::new(" ").is_err());

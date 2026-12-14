@@ -1,4 +1,3 @@
-//! 独立 Web 包的安装与本机服务状态，不参与桌面安装包构建。
 mod installer;
 mod copy;
 mod runtime;
@@ -62,7 +61,6 @@ pub struct Snapshot {
     error: Option<Arc<anyhow::Error>>,
 }
 
-/// Updates local installation state; the caller displays the returned error.
 pub fn update(
     state: &mut State,
     event: Event,
@@ -185,7 +183,6 @@ fn operate(
     source: Option<desktop_release::UpdateSource>,
     progress_tx: &mpsc::Sender<Event>,
 ) -> Result<()> {
-    // 安装失败后也能停止既有服务；读到损坏安装时保留明确错误。
     if matches!(event, Event::Stop) {
         runtime.stop()?;
     }

@@ -15,7 +15,6 @@ vw-api-app-provider-edit = { path = "../api-app-provider-edit" }
 vw-api-app-provider-extended = { path = "../api-app-provider-extended" }
 vw-api-app-provider-terminal = { path = "../api-app-provider-terminal" }
 vw-api-transport = { path = "../api-transport" }
-vw-api-hermes-memory = { path = "../api-hermes-memory" }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 serde_yaml.workspace = true
 base64 = "0.23"

@@ -153,7 +153,6 @@ fn thread_tools_can_be_disabled_individually() {
         "list_threads",
         "read_thread",
         "send_message_to_thread",
-        "handoff_thread",
         "set_thread_title",
         "set_thread_pinned",
         "set_thread_archived",
@@ -233,7 +232,6 @@ fn tool_selector_group_and_display_name_match_known_tools() {
     assert_eq!(tool_group("grep"), SessionToolGroup::Search);
     assert_eq!(tool_group("bash"), SessionToolGroup::Execute);
     assert_eq!(tool_group("browser"), SessionToolGroup::Web);
-    assert_eq!(tool_group("memory_store"), SessionToolGroup::Memory);
     assert_eq!(tool_display_name("apply_patch"), "补丁编辑".to_string());
 }
 
@@ -284,16 +282,11 @@ fn tool_display_name_title_cases_unknown_ids() {
 
 #[test]
 fn advanced_surface_specs_cover_exact_mappings_and_reject_unknown_tools() {
-    let expected = [
-        ("enter_worktree", "进入 worktree", AdvancedToolSurfaceState::Available),
-        ("exit_worktree", "退出 worktree", AdvancedToolSurfaceState::Available),
-        ("mcp_linear", "mcp_* 集成", AdvancedToolSurfaceState::Planned),
-    ];
-
-    for (tool_id, expected_label, expected_state) in expected {
-        let spec = explicit_advanced_tool_surface_spec(tool_id).expect("known advanced surface");
-        assert_eq!(spec.label, expected_label);
-        assert_eq!(spec.state, expected_state);
+    let spec = explicit_advanced_tool_surface_spec("mcp_linear").unwrap();
+    assert_eq!(spec.label, "mcp_* 集成");
+    assert_eq!(spec.state, AdvancedToolSurfaceState::Planned);
+    for id in ["enter_worktree", "exit_worktree"] {
+        assert!(explicit_advanced_tool_surface_spec(id).is_none());
     }
 
     assert_eq!(AdvancedToolSurfaceState::Available.label(), "available");
@@ -401,14 +394,14 @@ fn tool_selector_normalizes_explicit_selection_after_bucket_filter_changes() {
 fn tool_selector_toggles_group_collapse_and_manual_skill_off_again() {
     let mut selector = SessionToolSelectorState::default();
 
-    selector.toggle_group_collapsed(SessionToolGroup::Memory);
+    selector.toggle_group_collapsed(SessionToolGroup::Files);
     selector.toggle_manual_skill("skill-a");
-    assert!(selector.is_group_collapsed(SessionToolGroup::Memory));
+    assert!(selector.is_group_collapsed(SessionToolGroup::Files));
     assert!(selector.is_manual_skill_selected("skill-a"));
 
-    selector.toggle_group_collapsed(SessionToolGroup::Memory);
+    selector.toggle_group_collapsed(SessionToolGroup::Files);
     selector.toggle_manual_skill("skill-a");
-    assert!(!selector.is_group_collapsed(SessionToolGroup::Memory));
+    assert!(!selector.is_group_collapsed(SessionToolGroup::Files));
     assert!(!selector.is_manual_skill_selected("skill-a"));
 }
 
@@ -421,10 +414,9 @@ fn selector_tab_labels_and_tool_groups_cover_every_variant() {
     let cases = [
         ("file_write", SessionToolGroup::Files),
         ("code_search", SessionToolGroup::Search),
-        ("git_operations", SessionToolGroup::Execute),
+        ("bash", SessionToolGroup::Execute),
         ("http_request", SessionToolGroup::Web),
         ("question", SessionToolGroup::Collaboration),
-        ("memory_forget", SessionToolGroup::Memory),
         ("batch", SessionToolGroup::Integration),
         ("state_get", SessionToolGroup::Other),
         ("unregistered_tool", SessionToolGroup::Other),
@@ -448,7 +440,7 @@ fn tool_buckets_cover_supported_runtime_aliases() {
     let cases = [
         ("file_read", SessionToolBucket::ReadOnly),
         ("pdf_read", SessionToolBucket::ReadOnly),
-        ("ls", SessionToolBucket::ReadOnly),
+        ("glob", SessionToolBucket::ReadOnly),
         ("lsp", SessionToolBucket::ReadOnly),
         ("write", SessionToolBucket::Edit),
         ("edit", SessionToolBucket::Edit),
@@ -515,9 +507,6 @@ fn tool_display_names_cover_known_runtime_surfaces() {
         ("agent", "委托代理"),
         ("question", "用户提问"),
         ("skill", "加载技能"),
-        ("memory_recall", "读取记忆"),
-        ("memory_store", "写入记忆"),
-        ("memory_forget", "删除记忆"),
     ];
 
     for (tool_id, expected) in cases {

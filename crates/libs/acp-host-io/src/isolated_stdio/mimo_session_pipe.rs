@@ -1,4 +1,3 @@
-//! Request-owned MiMo RPC stream, separate from ACP stdio.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{collections::BTreeSet, future::Future, io, path::Path, pin::Pin, sync::{Arc, Mutex}};
@@ -96,8 +95,6 @@ async fn frame(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> io::Resul
     }
 }
 
-/// Route MiMo model RPCs and optionally one approved tool call at a time.
-/// The transfer owns all in-flight work and stops on lease revocation.
 async fn serve_mimo_session_pipe<P, F, R, T, U>(
     pipe: P,
     mut model: F,
@@ -173,9 +170,6 @@ where
     }
 }
 
-/// Run the fixed MiMo ACP session transport with a model callback bound by
-/// its caller to one request and its revocation. A session cancel ends the
-/// entire lease, including an upstream model stream awaiting its next chunk.
 pub async fn run_mimo_session_with_started<HI, HO, F, R>(
     executable: &Path,
     host_input: HI,
@@ -281,7 +275,6 @@ where
                 if initialization.lock().unwrap().as_ref() == message.get("id")
                     && let Some(result) = message.get_mut("result").and_then(Value::as_object_mut)
                 {
-                    // A fresh scratch launch has no supplier history to restore.
                     result.insert("agentCapabilities".into(), json!({
                         "loadSession": false, "mcpCapabilities": {}, "promptCapabilities": {}
                     }));

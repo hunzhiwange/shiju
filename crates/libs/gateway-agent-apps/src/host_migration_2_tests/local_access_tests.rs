@@ -15,8 +15,7 @@ fn local_apps_generated_grant_uses_existing_authorization_and_rejects_other_scop
     let tenant = TenantScope::new("p", "c").unwrap();
     let host = local_app_auth::HOST_ID;
     assert!(authorize(Some(&policy), &headers, &tenant, host).is_ok());
-    assert!(authorize_preferences(Some(&policy), &headers, &tenant, host, None, true).is_ok());
-    assert!(authorize_launch_session(Some(&policy), &headers, &tenant, host).is_ok());
+    assert!(authorize_identity_launch(Some(&policy), &headers, &tenant, host).is_ok());
     for action in
         [AppLifecycleAction::Install, AppLifecycleAction::Update, AppLifecycleAction::Uninstall]
     {

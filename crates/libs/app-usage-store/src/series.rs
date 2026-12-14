@@ -1,4 +1,3 @@
-//! Calendar series share the summary's snapshot, canonical filtering and accounting.
 use chrono::{DateTime, Duration, TimeZone, Timelike, Utc};
 use runtime_time::zones::NamedTimeZone as Tz;
 use rusqlite::Connection;
@@ -19,12 +18,9 @@ pub enum UsageSeriesInterval {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UsageSeriesBucket {
-    /// Hour labels include the UTC offset to distinguish repeated wall-clock hours.
     pub label: String,
-    /// Bounds are clipped to the requested half-open range, including partial days.
     pub start_unix_seconds: UsageUnixSeconds,
     pub end_unix_seconds: UsageUnixSeconds,
-    /// Unknown costs remain counted separately from the known USD subtotal.
     pub summary: UsageSummary,
 }
 
@@ -41,8 +37,6 @@ fn timestamp(at: i64) -> Result<DateTime<Utc>> {
     DateTime::from_timestamp(at, 0).ok_or(UsageSummaryError::InvalidInput)
 }
 
-/// Explicit interval is useful for charts; None selects hours for at most 24h.
-/// Unbounded ranges begin on the first matching request's local calendar date.
 pub fn get_daily_trends(
     connection: &Connection,
     scope: &ProjectScope,
@@ -58,7 +52,6 @@ pub fn get_daily_trends(
         return Err(UsageSummaryError::InvalidInput);
     }
     if range.start_unix_seconds.is_some_and(|s| s.0 == end) {
-        // Validate scope even for an empty live calendar range.
         if host.trim().is_empty() || host.contains('\0') {
             return Err(UsageSummaryError::InvalidInput);
         }
@@ -105,7 +98,6 @@ pub fn get_daily_trends(
             return Err(UsageSummaryError::ArchivePrecisionUnavailable);
         }
         if d.started_at_unix_seconds.is_none() {
-            // A legacy UTC-day aggregate cannot be split into local days or hours.
             let next = at.checked_add(86400).ok_or(UsageSummaryError::StorageUnavailable)?;
             if next > bucket.end_unix_seconds.0 {
                 return Err(UsageSummaryError::ArchivePrecisionUnavailable);
@@ -116,7 +108,6 @@ pub fn get_daily_trends(
     Ok(UsageSeries { range: range.clone(), interval, buckets })
 }
 
-/// Heatmap cells use precisely the same daily boundaries and filters as trends.
 pub fn get_usage_heatmap(
     connection: &Connection,
     scope: &ProjectScope,
@@ -142,7 +133,6 @@ fn build_buckets(
                 let mut date = local.date_naive();
                 loop {
                     date = date.succ_opt().ok_or(UsageSummaryError::InvalidInput)?;
-                    // Some IANA transitions skip an entire calendar date.
                     if let Ok(next) = super::ranges::start_of_day(date, zone)
                         && next > at {
                             break next;
@@ -156,8 +146,6 @@ fn build_buckets(
                     .and_then(|v| v.with_second(0))
                     .ok_or(UsageSummaryError::InvalidInput)?;
                 let mut next = None;
-                // Inspect both occurrences, including the current hour's second
-                // occurrence on a fall-back day. Missing local hours are skipped.
                 for h in 0..=48 {
                     let wall = wall_hour
                         .checked_add_signed(Duration::hours(h))

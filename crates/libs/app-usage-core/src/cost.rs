@@ -1,5 +1,3 @@
-//! Decimal USD costs for reported usage. No model/provider inference occurs here.
-
 use rust_decimal::Decimal;
 use std::str::FromStr;
 use vw_api_usage::{
@@ -11,7 +9,6 @@ pub struct ModelPricing {
     pub input_cost_per_million: Decimal,
     pub output_cost_per_million: Decimal,
     pub cache_read_cost_per_million: Decimal,
-    /// Five-minute creation price; the one-hour price is 1.6 times this rate.
     pub cache_creation_cost_per_million: Decimal,
 }
 
@@ -40,7 +37,6 @@ impl ModelPricing {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CostBreakdown {
-    /// Components are base costs, before the provider multiplier.
     pub input_cost: Decimal,
     pub output_cost: Decimal,
     pub cache_read_cost: Decimal,
@@ -68,11 +64,6 @@ fn token_cost(tokens: u64, rate: Decimal) -> Result<Decimal, String> {
         .ok_or_else(overflow)
 }
 
-/// Missing prices, multiplier or primary counters yield unknown, never free.
-/// Optional cache/reasoning counters charge only the quantities reported by the
-/// source; the original counters remain unchanged, including their missingness.
-/// Unknown semantics yield unknown when they affect the price. Callers must
-/// preserve native costs and only use this result for calculated costs.
 pub fn calculate(
     usage: &UsageTokens,
     pricing: Option<&ModelPricing>,
@@ -116,7 +107,6 @@ pub fn calculate(
         UsageReasoningSemantics::Unknown if reasoning == 0 => Decimal::from(output),
         UsageReasoningSemantics::Unknown => return Ok(None),
     };
-    // One-hour writes are a subset, never an additional creation bucket.
     let one_hour = usage.cache_creation_1h.unwrap_or(0).min(cache_creation);
     let weighted_creation = Decimal::from(one_hour)
         .checked_mul(Decimal::new(16, 1))

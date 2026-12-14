@@ -278,7 +278,6 @@ fn parse_patch_errors_when_begin_is_after_end() {
 
 #[test]
 fn parse_patch_keeps_full_input_when_heredoc_end_marker_missing() {
-    // 打开 heredoc 且正文起始正确，但缺少结尾标记行，应回退为完整输入。
     let parsed = parse_patch(
         "apply_patch <<'PATCH'\n*** Begin Patch\n*** Delete File: a.txt\n*** End Patch\n",
     )
@@ -292,7 +291,6 @@ fn parse_patch_keeps_full_input_when_heredoc_end_marker_missing() {
 
 #[test]
 fn parse_patch_add_file_with_no_plus_lines_yields_empty_contents() {
-    // Add File 后紧跟下一个 header，没有任何 `+` 行，内容应为空且不触发末尾换行裁剪。
     let parsed = parse_patch(
         r#"
 *** Begin Patch
@@ -315,7 +313,6 @@ fn parse_patch_add_file_with_no_plus_lines_yields_empty_contents() {
 
 #[test]
 fn parse_patch_update_chunk_terminated_by_next_header() {
-    // update chunk 在遇到下一个 `***` header 时结束，而非文件结尾标记。
     let parsed = parse_patch(
         r#"
 *** Begin Patch
@@ -344,7 +341,6 @@ fn parse_patch_update_chunk_terminated_by_next_header() {
 
 #[test]
 fn parse_patch_update_without_move_header() {
-    // update 之后不是 move header 时，move_path 应为 None 且不消费该行。
     let parsed = parse_patch(
         r#"
 *** Begin Patch
@@ -369,7 +365,6 @@ fn parse_patch_update_without_move_header() {
 
 #[test]
 fn parse_patch_update_with_no_chunks() {
-    // Update File 后直接结束，chunks 为空。
     let parsed = parse_patch("*** Begin Patch\n*** Update File: src/a.rs\n*** End Patch")
         .expect("patch should parse");
 
@@ -385,7 +380,6 @@ fn parse_patch_update_with_no_chunks() {
 
 #[test]
 fn parse_patch_end_of_file_marker_terminates_chunk_collection() {
-    // *** End of File 标记结束 chunk 后，后续无更多 chunk。
     let parsed = parse_patch(
         r#"
 *** Begin Patch

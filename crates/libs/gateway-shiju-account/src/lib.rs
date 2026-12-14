@@ -1,4 +1,3 @@
-//! 识矩账号敏感请求与脱敏凭据契约。
 #[derive(Debug, Clone)]
 pub struct GatewayShijuAccountClient {
     transport: gateway_http::GatewayTransport,

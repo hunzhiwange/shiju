@@ -9,7 +9,6 @@ fn test_module_is_wired() {
 fn execution_success_uses_workflow_transition_to_completed() {
     use desktop_task_model::{Task, TaskStatus};
 
-    // 普通任务直接完成，Git 与审核由显式任务或工作流执行。
     let mut app = crate::update::execution_results::ResultState {
         project_path: &mut None,
         task_board_tasks: &mut Vec::new(),

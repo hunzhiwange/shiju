@@ -1,61 +1,12 @@
-//! 通道启动和运行编排；宿主只注入真实工厂能力。
 use super::*;
 use channel_support::config::NON_CLI_EXCLUDED_TOOLS;
 use std::{collections::HashMap, sync::Mutex};
-use agent_memory::{self as memory, Memory};
 use agent_observability::{self as observability, Observer};
 use agent_security::SecurityPolicy;
 use agent_approval::ApprovalManager;
-use provider::create_routed_provider_nonblocking;
+use provider::create_provider_nonblocking;
 use listener::spawn_supervised_listener;
-const DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS: u64 = 2;
-const DEFAULT_CHANNEL_MAX_BACKOFF_SECS: u64 = 60;
 
-/// 启动所有已配置的通道并将消息路由到代理核心
-///
-/// 该函数是通道管理器的核心入口点，负责：
-/// 1. 设置项目目录覆盖存储
-/// 2. 创建并配置默认的 Provider 实例
-/// 3. 预热 Provider 连接池（执行 TLS 握手、DNS 解析、HTTP/2 设置）
-/// 4. 初始化运行时配置状态
-/// 5. 创建观测性观察器和运行时适配器
-/// 6. 配置安全策略和内存存储
-/// 7. 构建工具注册表和技能列表
-/// 8. 生成系统提示
-/// 9. 收集并初始化所有配置的通道
-/// 10. 启动监督监听器任务
-/// 11. 运行消息分发循环
-///
-/// # 参数
-///
-/// * `config` - 完整的应用配置，包含通道、Provider、内存、安全等所有配置项
-///
-/// # 返回值
-///
-/// * `Result<()>` - 成功时返回 `Ok(())`，失败时返回错误信息
-///
-/// # 错误
-///
-/// 该函数可能在以下情况下返回错误：
-/// - Provider 创建失败
-/// - 内存存储初始化失败
-/// - 所有配置的通道在初始化时都失败
-/// - 运行时适配器创建失败
-///
-/// # 内部流程
-///
-/// 1. **配置存储初始化**：将项目目录存储到全局覆盖存储中
-/// 2. **Provider 创建**：根据配置创建带路由功能的 Provider 实例
-/// 3. **连接预热**：预热 Provider 连接池，避免首次消息超时
-/// 4. **运行时状态初始化**：将初始配置状态存储到运行时配置存储中
-/// 5. **核心组件创建**：创建观察器、运行时适配器、安全策略、内存存储
-/// 6. **工具注册**：构建包含所有可用工具的注册表
-/// 7. **技能加载**：从工作区加载所有已配置的技能
-/// 8. **工具描述收集**：收集所有工具的描述信息，用于构建系统提示
-/// 9. **系统提示构建**：结合工作区身份、模型信息、工具描述和技能构建系统提示
-/// 11. **消息总线创建**：创建单消息总线用于所有通道的消息传输
-/// 12. **监听器启动**：为每个通道启动监督监听器任务
-/// 13. **分发循环运行**：运行消息分发循环，处理来自所有通道的消息
 #[allow(clippy::too_many_lines)]
 pub async fn run_channels(
     host: &'static dyn crate::startup_host::ChannelStartupHost,
@@ -65,38 +16,28 @@ pub async fn run_channels(
     let timezone =
         agent_util::locale::parse_timezone(&config.app_ui.system_settings.timezone)?;
 
-    // 解析默认 Provider 名称和模型
     let provider_name = resolved_default_provider(&config);
     let model = resolved_default_model(&config);
 
-    // 构建 Provider 运行时选项
     let provider_runtime_options = build_provider_runtime_options(&config);
 
-    // 创建带路由功能的 Provider 实例
     let provider: Arc<dyn Provider> = Arc::from(
-        create_routed_provider_nonblocking(
+        create_provider_nonblocking(
             &provider_name,
             config.api_key.clone(),
             config.api_url.clone(),
-            config.reliability.clone(),
-            config.model_routes.clone(),
-            model.clone(),
             provider_runtime_options.clone(),
         )
         .await?,
     );
 
-    // 预热 Provider 连接池（TLS 握手、DNS 解析、HTTP/2 设置）
-    // 确保第一条真实消息不会因冷启动而超时
     if let Err(e) = provider.warmup().await {
         tracing::warn!("Provider warmup failed (non-fatal): {e}");
     }
 
-    // 项目覆盖仅从工作区加载，系统基础配置由共享数据库提供。
     let project_config_path = config.workspace_dir.join(".vibewindow.json");
     let initial_stamp = config_file_stamp(&project_config_path).await;
 
-    // 初始化运行时配置状态存储
     {
         let mut store = runtime_config_store().lock().unwrap_or_else(|e| e.into_inner());
         store.insert(
@@ -108,37 +49,24 @@ pub async fn run_channels(
         );
     }
 
-    // 创建核心组件实例
     let observer: Arc<dyn Observer> =
         Arc::from(observability::create_observer(&config.observability));
     let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
-        Arc::from(agent_runtime::create_runtime(&config.runtime)?);
+        agent_runtime::create_runtime(&config.security.sandbox);
     let security = Arc::new(SecurityPolicy::from_configs(
         &config.autonomy,
         &config.security,
         &config.workspace_dir,
     ));
     let temperature = config.default_temperature;
-    let mem: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage(
-        &config.memory,
-        Some(&config.storage.provider.config),
-        &config.workspace_dir,
-        config.api_key.as_deref(),
-    )?);
-
-    // 构建工具注册表，包含所有可用工具和运行时配置
     let workspace = config.workspace_dir.clone();
-    let tools_registry = Arc::new(host.tools(&config, &security, runtime, Arc::clone(&mem)));
+    let tools_registry = Arc::new(host.tools(&config, &security, runtime));
 
-    // 从工作区加载所有已配置的技能
     let skills = host.skills(&workspace, &config);
 
-    // 收集工具描述信息，用于构建系统提示
-    // 这些描述将帮助 AI 理解每个工具的用途和使用场景
     let agent_tool_registered = tools_registry.iter().any(|tool| tool.name() == "AgentTool");
     let tool_descs = build_channel_tool_descriptions(&config, agent_tool_registered);
 
-    // 构建系统提示
     let native_tools = provider.supports_native_tools();
     let mut system_prompt = build_system_prompt_with_mode(
         &workspace,
@@ -151,7 +79,6 @@ pub async fn run_channels(
         host.recursive_policy(),
     );
 
-    // 如果 Provider 不支持原生工具，添加工具指令
     if !native_tools {
         let excluded = NON_CLI_EXCLUDED_TOOLS.iter().map(|tool| (*tool).to_owned()).collect::<Vec<_>>();
         let filtered_specs = filtered_tool_specs_for_runtime(tools_registry.as_ref(), &excluded);
@@ -159,7 +86,6 @@ pub async fn run_channels(
     }
     system_prompt.push_str(&host.shell_policy(&config.autonomy));
 
-    // 显示已加载的技能信息
     if !skills.is_empty() {
         println!(
             "  🧩 Skills:   {}",
@@ -167,69 +93,45 @@ pub async fn run_channels(
         );
     }
 
-    // 从共享构建器收集活动通道，保持启动和诊断的奇偶性
     let configured_channels = collect_configured_channels(&config, host.tenant(), "runtime startup");
     if configured_channels.is_empty() {
         println!("No channels configured.");
         return Ok(());
     }
 
-    // 提取通道实例
     let channels: Vec<Arc<dyn Channel>> =
         configured_channels.iter().map(|configured| Arc::clone(&configured.channel)).collect();
 
-    // 显示启动信息
     println!("VibeWindow Channel Server");
     println!(" Model:    {model}");
-    let effective_backend = memory::effective_memory_backend_name(
-        &config.memory.backend,
-        Some(&config.storage.provider.config),
-    );
-    println!(
-        "  💡 Memory:   {} (auto-save: {})",
-        effective_backend,
-        if config.memory.auto_save { "on" } else { "off" }
-    );
     println!("  Channels: {}", channels.iter().map(|c| c.name()).collect::<Vec<_>>().join(", "));
     println!();
     println!("  Listening for messages... (Ctrl+C to stop)");
     println!();
 
-    // 标记通道组件健康状态为正常
     agent_health::mark_component_ok("channels");
 
-    // 计算退避时间参数
-    let (initial_backoff_secs, max_backoff_secs) = channel_listener_backoff_secs(&config);
-
-    // 创建单消息总线 - 所有通道将消息发送到这里
     let (tx, rx) = tokio::sync::mpsc::channel::<traits::ChannelMessage>(100);
 
-    // 为每个通道启动监督监听器任务
     for ch in &configured_channels {
         listeners.handles.push(spawn_supervised_listener(
             ch.clone(),
             tx.clone(),
-            initial_backoff_secs,
-            max_backoff_secs,
         ));
     }
-    drop(tx); // 释放我们的副本，以便在所有通道停止时关闭 rx
+    drop(tx);
 
-    // 构建通道名称到通道实例的映射
     let channels_by_name = build_channels_by_name(&configured_channels);
 
-    // 计算最大并发消息数
     let max_in_flight_messages = compute_max_in_flight_messages(channels.len());
 
     println!(" In-flight message limit: {max_in_flight_messages}");
 
-    // 初始化 Provider 缓存
     let provider_cache_seed = seed_provider_cache(&provider_name, &provider);
     let message_timeout_secs =
         effective_channel_message_timeout_secs(config.channels_config.message_timeout_secs);
     let main_agent = config_agent::effective_main_agent_config(&config.agents);
 
-    // 构建通道运行时上下文
     let runtime_ctx = Arc::new(ChannelRuntimeContext {
         project_state: listeners.configure_project_state(&config, host.tenant()),
         message_snapshot: None,
@@ -237,35 +139,27 @@ pub async fn run_channels(
         channels_by_name,
         provider: Arc::clone(&provider),
         default_provider: Arc::new(provider_name),
-        memory: Arc::clone(&mem),
         tools_registry: Arc::clone(&tools_registry),
         observer,
         system_prompt: Arc::new(system_prompt),
         model: Arc::new(model.clone()),
         temperature,
-        auto_save_memory: config.memory.auto_save,
         max_iterations: main_agent.max_iterations,
-        min_relevance_score: config.memory.min_relevance_score,
         conversation_histories: Arc::new(Mutex::new(HashMap::new())),
         provider_cache: Arc::new(Mutex::new(provider_cache_seed)),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: config.api_key.clone(),
         api_url: config.api_url.clone(),
-        reliability: Arc::new(config.reliability.clone()),
         provider_runtime_options,
         workspace_dir: Arc::new(config.workspace_dir.clone()),
         message_timeout_secs,
         multimodal: config.multimodal.clone(),
         hooks: host.hooks(&config)?,
-        query_classification: config.query_classification.clone(),
-        model_routes: config.model_routes.clone(),
         approval_manager: Arc::new(ApprovalManager::from_config(&config.autonomy)),
     });
 
-    // 运行消息分发循环
     run_message_dispatch_loop(host, rx, runtime_ctx, max_in_flight_messages).await;
 
-    // 等待所有通道任务完成
     listeners.stop().await;
 
     Ok(())
@@ -280,7 +174,6 @@ pub fn build_provider_runtime_options(
         provider_api_url: config.api_url.clone(),
         vibewindow_dir: Some(config.workspace_dir.clone()),
         secrets_encrypt: config.secrets.encrypt,
-        reasoning_enabled: config.runtime.reasoning_enabled,
         reasoning_level: config.effective_provider_reasoning_level(),
         custom_provider_api_mode: config.provider_api.map(|mode| mode.as_compatible_mode()),
         max_tokens_override: None,
@@ -295,28 +188,13 @@ pub fn build_channel_tool_descriptions(
     let mut tool_descs = vec![
         (
             "shell",
-            "Execute terminal commands. Use when: running local checks, build/test commands, diagnostics. Don't use when: a safer dedicated tool exists, or command is destructive without approval.",
+            "Run permitted searches, diagnostics, builds, and tests. Follow command approval requirements.",
         ),
         (
             "file_read",
             "Read file contents. Use when: inspecting project files, configs, logs. Don't use when: a targeted search is enough.",
         ),
-        (
-            "file_write",
-            "Write file contents. Use when: applying focused edits, scaffolding files, updating docs/code. Don't use when: side effects are unclear or file ownership is uncertain.",
-        ),
-        (
-            "memory_store",
-            "Save to memory. Use when: preserving durable preferences, decisions, key context. Don't use when: information is transient/noisy/sensitive without need.",
-        ),
-        (
-            "memory_recall",
-            "Search memory. Use when: retrieving prior decisions, user preferences, historical context. Don't use when: answer is already in current context.",
-        ),
-        (
-            "memory_forget",
-            "Delete a memory entry. Use when: memory is incorrect/stale or explicitly requested for removal. Don't use when: impact is uncertain.",
-        ),
+        ("tool_search", "Find deferred tools by name or keyword before using them."),
     ];
 
     if config.browser.enabled {
@@ -357,13 +235,6 @@ pub fn build_channel_tool_descriptions(
     tool_descs.retain(|(name, _)| !NON_CLI_EXCLUDED_TOOLS.contains(name));
 
     tool_descs
-}
-
-pub fn channel_listener_backoff_secs(config: &Config) -> (u64, u64) {
-    (
-        config.reliability.channel_initial_backoff_secs.max(DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS),
-        config.reliability.channel_max_backoff_secs.max(DEFAULT_CHANNEL_MAX_BACKOFF_SECS),
-    )
 }
 
 pub fn build_channels_by_name(

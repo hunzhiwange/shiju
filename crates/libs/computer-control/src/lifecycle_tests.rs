@@ -6,7 +6,6 @@ fn fixture() -> (ControlHost, SessionTicket, ComputerControlRequest) {
     let user = format!("uid:{}", unsafe { libc::geteuid() });
     let mut policy = ComputerControlPolicy::new(ComputerControlConfig::default());
     policy.set_enabled(&user, ControlFeature::NativeApps, true).unwrap();
-    // Lifecycle authorization is independent of the host desktop lock state.
     let host = ControlHost::new_with_lock_state(
         Arc::new(RwLock::new(policy)),
         crate::native::locked_session::LockState::Unlocked,

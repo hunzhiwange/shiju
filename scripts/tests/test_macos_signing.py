@@ -161,6 +161,27 @@ class MacosSigningTests(unittest.TestCase):
         self.assertTrue(list(Path(self.env["OUT_DIR"]).glob("*.zip")))
 
     @unittest.skipUnless(os.path.exists("/usr/libexec/PlistBuddy"), "Requires macOS plist tools")
+    def test_packaged_editor_declares_text_extensions(self):
+        self.env.update(CREATE_DMG="0", MACOS_NOTARIZE="0", MACOS_SIGN_MODE="adhoc", PROFILE="adhoc")
+        result, _ = self.run_bundle()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        bundle = Path(self.env["CARGO_TARGET_DIR"]) / "adhoc/bundle/osx/ShiJu.app"
+        info = plistlib.loads((bundle / "Contents/Info.plist").read_bytes())
+        editors = [
+            doc for doc in info["CFBundleDocumentTypes"]
+            if doc["CFBundleTypeRole"] == "Editor" and doc["LSHandlerRank"] == "Alternate"
+        ]
+        types = {uti for doc in editors for uti in doc.get("LSItemContentTypes", [])}
+        self.assertTrue({"public.text", "public.source-code", "public.data", "public.folder"} <= types)
+        extensions = {
+            ext for doc in editors if "LSItemContentTypes" not in doc
+            for ext in doc.get("CFBundleTypeExtensions", [])
+        }
+        catalog = SCRIPT.parents[1] / "release/text-extensions.txt"
+        self.assertIn("*", extensions)
+        self.assertEqual(extensions - {"*"}, set(catalog.read_text().split()))
+
+    @unittest.skipUnless(os.path.exists("/usr/libexec/PlistBuddy"), "Requires macOS plist tools")
     def test_packaged_webview_declares_media_privacy(self):
         self.env.update(CREATE_DMG="0", MACOS_NOTARIZE="0", INCLUDE_CLI_IN_APP="0")
         media_entitlements = {

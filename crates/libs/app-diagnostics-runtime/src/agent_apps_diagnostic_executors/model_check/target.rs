@@ -1,5 +1,3 @@
-//! Resolve the probe destination and account from the execution host's saved state.
-
 use reqwest::{Url, header};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -96,7 +94,6 @@ impl ModelTarget {
                     Some("openai_responses") => GenerationProtocol::Responses,
                     _ => return Err(ModelPrepareError::Unsupported),
                 };
-                // Managed deployments authorize models through the scoped catalog.
                 let destination = Destination::Copilot(Box::new(CopilotBinding {
                     account_id,
                     metadata,
@@ -170,8 +167,6 @@ impl ModelTarget {
         })
     }
 
-    /// The saved exact destination is the only registered candidate. Reuse the
-    /// production selector; a client protocol never authorizes another URL.
     pub(super) fn select_protocol(&self, source: GenerationProtocol) -> Result<()> {
         use model_transport::routing_selection as routing;
         use provider_protocol_routes::RouteCapability;
@@ -181,8 +176,6 @@ impl ModelTarget {
         };
         let conversions = routing::relay_conversions(false);
         let Destination::Saved { url, headers } = &self.destination else {
-            // Managed Copilot resolves this same registered target with current
-            // account proof at execution time; conversion never changes its URL.
             return if source == self.protocol
                 || conversions.iter().any(|conversion| {
                     conversion.source == source

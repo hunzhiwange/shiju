@@ -1,8 +1,6 @@
-//! Host composition rejects missing project scope before IO.
 use super::*;
 fn assert_no_project<T>(result: Result<T, Error>) { assert!(matches!(result, Err(Error::NoProjectContext))); }
 #[tokio::test]
-// 上下文绑定接口统一在任何存储或事件副作用前检查项目作用域。
 async fn context_bound_operations_reject_missing_project_before_side_effects() {
     assert_no_project(create_next(CreateInput::default()).await);
     assert_no_project(get("missing-session").await);

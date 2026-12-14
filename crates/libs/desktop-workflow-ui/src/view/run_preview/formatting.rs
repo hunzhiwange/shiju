@@ -1,4 +1,3 @@
-//! Internal formatting helpers.
 use super::*;
 
 pub(super) fn should_skip_run_preview_key(key: &str) -> bool {

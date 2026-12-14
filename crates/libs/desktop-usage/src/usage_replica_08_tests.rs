@@ -38,7 +38,7 @@ fn usage_replica_08_delete_requires_matching_confirmation() {
 }
 
 fn identity() -> Identity {
-    desktop_settings_account::types::Scope { gateway: "http://example.invalid".into(), tenant: Default::default() }
+    crate::Identity { gateway: "http://example.invalid".into(), tenant: Default::default() }
 }
 
 #[test]

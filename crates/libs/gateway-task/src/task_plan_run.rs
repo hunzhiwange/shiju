@@ -1,5 +1,3 @@
-//! 聊天工作流执行（task-plan-run）网关 SSE 路由。
-
 use std::panic::AssertUnwindSafe;
 
 use axum::{
@@ -22,7 +20,6 @@ use gateway_resumable_stream::{
 };
 use crate::PlanRunHost;
 
-/// 相对 `/v1` 的路由路径，与桌面客户端 `/v1/task-plan-run/stream` 对齐。
 pub const TASK_PLAN_RUN_STREAM_ROUTE: &str = "/task-plan-run/stream";
 pub const TASK_PLAN_RUN_STREAM_STOP_ROUTE: &str = "/task-plan-run/stream/{request_id}/stop";
 pub const TASK_PLAN_RUN_STATUS_ROUTE: &str = "/task-plan-run/{task_id}/status";

@@ -1,5 +1,3 @@
-//! 工作流执行运行时、提供方与事件的单一类型所有者。
-
 use model_types::{ChatMessage, Provider};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

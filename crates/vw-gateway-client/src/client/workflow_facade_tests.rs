@@ -1,4 +1,3 @@
-//! 兼容门面的请求与领域类型契约。
 use crate::client::test_support;
 
 #[tokio::test]

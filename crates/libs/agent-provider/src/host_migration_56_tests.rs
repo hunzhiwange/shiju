@@ -1,4 +1,3 @@
-//! Domain tests migrated from the agent host; storage remains real SQLite.
 mod provider;
 mod catalog;
 

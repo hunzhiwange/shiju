@@ -1,5 +1,3 @@
-//! PostgreSQL 知识检索的作用域解析、候选召回与结果合并。
-
 use anyhow::Context;
 use postgres::{GenericClient, Row};
 use serde_json::Value;
@@ -19,10 +17,9 @@ use super::super::{
 use super::PostgresKnowledgeStore;
 use gateway_error::ApiError;
 use crate::fusion::{RetrievalSource, RetrievedCandidate};
-use memory_algorithms::vector;
+use crate::vector;
 
 impl PostgresKnowledgeStore {
-    /// 校验请求数据集并按各自检索模式构建全文、向量与重排作用域。
     pub fn resolve_retrieval_scope(
         &self,
         tenant: &TenantScope,
@@ -35,7 +32,7 @@ impl PostgresKnowledgeStore {
         let mut connection = self.database.connect_postgres().map_err(database_error)?;
         let rows = connection
             .query(
-                "SELECT id, retrieval_mode, rerank_enabled, keyword_count
+                "SELECT id, retrieval_mode, rerank_enabled, keyword_count, embedding_model
                  FROM knowledge_datasets
                  WHERE platform_id = $1 AND company_id = $2
                  ORDER BY id ASC",
@@ -55,7 +52,7 @@ impl PostgresKnowledgeStore {
         }
 
         let mut keyword_datasets = Vec::new();
-        let mut vector_dataset_ids = Vec::new();
+        let mut vector_datasets = BTreeMap::<Option<String>, Vec<String>>::new();
         let mut rerank_dataset_ids = Vec::new();
         for row in rows {
             let dataset_id: String = row
@@ -80,6 +77,8 @@ impl PostgresKnowledgeStore {
                     .map_err(database_error)?,
             )
             .unwrap_or_default();
+            let model: Option<String> = row.try_get(4)
+                .context("read knowledge embedding model").map_err(database_error)?;
             if rerank_enabled {
                 rerank_dataset_ids.push(dataset_id.clone());
             }
@@ -88,25 +87,24 @@ impl PostgresKnowledgeStore {
                     keyword_datasets
                         .push(KeywordRetrievalDataset { id: dataset_id, keyword_count });
                 }
-                KnowledgeRetrievalMode::Vector => vector_dataset_ids.push(dataset_id),
+                KnowledgeRetrievalMode::Vector => vector_datasets.entry(model).or_default().push(dataset_id),
                 KnowledgeRetrievalMode::Hybrid => {
                     keyword_datasets
                         .push(KeywordRetrievalDataset { id: dataset_id.clone(), keyword_count });
-                    vector_dataset_ids.push(dataset_id);
+                    vector_datasets.entry(model).or_default().push(dataset_id);
                 }
             }
         }
 
-        Ok(RetrievalScope { keyword_datasets, vector_dataset_ids, rerank_dataset_ids })
+        Ok(RetrievalScope { keyword_datasets, vector_datasets, rerank_dataset_ids })
     }
 
-    /// 执行 PostgreSQL 候选召回、分数融合、上下文扩展和召回计数更新。
     pub fn retrieve(
         &self,
         tenant: &TenantScope,
         request: KnowledgeRetrieveRequest,
         scope: RetrievalScope,
-        query_embedding: Option<Vec<f32>>,
+        queries: Vec<(Vec<String>, Vec<f32>)>,
         vector_weight: f32,
         keyword_weight: f32,
     ) -> Result<KnowledgeRetrieveResponse, ApiError> {
@@ -123,20 +121,14 @@ impl PostgresKnowledgeStore {
                 &scope.keyword_datasets,
             )?;
         }
-        let vector_results = query_embedding
-            .as_ref()
-            .map(|embedding| {
-                retrieve_vector_candidates(
-                    &mut *connection,
-                    tenant,
-                    &scope.vector_dataset_ids,
-                    embedding,
-                    candidate_limit,
-                )
-            })
-            .transpose()?
-            .unwrap_or_default();
-
+        let mut vector_results = Vec::new();
+        for (datasets, embedding) in queries {
+            vector_results.extend(retrieve_vector_candidates(
+                &mut *connection, tenant, &datasets, &embedding, candidate_limit,
+            )?);
+        }
+        vector_results.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+        vector_results.truncate(candidate_limit);
         let merged = merge_retrieval_scores(
             &vector_results,
             &keyword_results,

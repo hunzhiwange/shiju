@@ -1,4 +1,3 @@
-//! Kimi member operations; execution paths and process commands are never accepted.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Serialize, Deserialize)]
@@ -69,7 +68,6 @@ concealed!(KimiFormWrite);
 pub struct KimiFormView {
     pub fields: vw_api_app_provider_base::basic::ProviderBasic,
     pub config: Option<KimiFormConfig>,
-    /// Region of a saved official connection eligible for account binding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub auth_region: Option<vw_api_app_auth::AuthRegion>,
 }

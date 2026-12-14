@@ -1,4 +1,3 @@
-//! 问题管理路由模块
 #![cfg(not(target_arch = "wasm32"))]
 
 use axum::Json;
@@ -10,7 +9,6 @@ use serde::Deserialize;
 use agent_question as question;
 use gateway_types::ApiError;
 
-/// 从宿主可信执行上下文读取当前租户，沿用原问题路由的租户语义。
 pub trait QuestionHost: Send + Sync + 'static {
     fn current_tenant_scope() -> vw_api_transport::TenantScope;
 }

@@ -1,14 +1,3 @@
-//! 工具解析模块
-//!
-//! 本模块提供用于解析和处理工具调用相关的辅助函数集合。
-//! 主要功能包括：
-//! - 从原始工具调用文本中提取工具名称和标识符
-//! - 判断工具类型（如探索类工具）
-//! - 处理工具输入参数的解析
-//! - 解析和规范化文件路径
-//!
-//! 这些函数主要用于聊天面板中对工具调用的解析、显示和处理。
-
 use serde_json::{Map, Value};
 
 use crate::path::normalize_file_reference_to_path;
@@ -270,37 +259,11 @@ fn canonical_tool_name_from_value(value: &Value) -> Option<String> {
         .map(ToOwned::to_owned)
 }
 
-/// 从原始工具调用文本中提取工具名称
-///
-/// 原始文本格式通常为 "tool <tool_name>\n<json_params>"。
-/// 此函数从第一行提取工具名称部分。
-///
-/// # 参数
-///
-/// * `raw` - 原始工具调用文本字符串的引用
-///
-/// # 返回值
-///
-/// * `Some(String)` - 成功提取的工具名称
-/// * `None` - 如果格式不正确或工具名称为空
-///
-/// # 示例
-///
-/// ```ignore
-/// let raw = "tool read\n{\"file\": \"test.txt\"}";
-/// assert_eq!(tool_name_from_raw(raw), Some("read"));
-///
-/// let invalid = "invalid format";
-/// assert_eq!(tool_name_from_raw(invalid), None);
-/// ```
 pub fn tool_name_from_raw(raw: &str) -> Option<String> {
-    // 按换行符分割，获取第一行（包含工具声明）
     let (first, rest) = raw.split_once('\n')?;
 
-    // 去除 "tool " 前缀并清理空白字符
     let tool_name = first.trim().strip_prefix("tool ")?.trim();
 
-    // 确保工具名称非空
     if tool_name.is_empty() {
         return None;
     }
@@ -362,27 +325,6 @@ pub fn explore_item_dedupe_key(raw: &str) -> Option<String> {
         .or_else(|| tool_identity_from_raw(raw).map(|identity| format!("identity:{identity}")))
 }
 
-/// 判断指定工具是否为探索类工具
-///
-/// 探索类工具主要用于代码库探索、文件搜索和内容检索，
-/// 当前主表面以 read / glob / grep / lsp 为主，并兼容历史消息中的旧搜索别名。
-///
-/// # 参数
-///
-/// * `tool_name` - 工具名称字符串
-///
-/// # 返回值
-///
-/// * `true` - 如果工具是探索类工具
-/// * `false` - 否则
-///
-/// # 示例
-///
-/// ```ignore
-/// assert!(is_explore_tool("read"));
-/// assert!(is_explore_tool("grep"));
-/// assert!(!is_explore_tool("bash"));
-/// ```
 pub fn explore_tool_kind(tool_name: &str) -> Option<ExploreToolKind> {
     let normalized = canonical_tool_name(tool_name).to_ascii_lowercase();
     match normalized.as_str() {
@@ -602,7 +544,6 @@ pub fn tool_error_text(value: &Value) -> Option<String> {
 }
 
 pub fn is_acp_tool_payload(value: &Value) -> bool {
-    // Projected native ToolParts carry both callID and toolCallId.
     value.get("callID").is_none()
         && value["toolCallId"].as_str().is_some_and(|id| !id.trim().is_empty())
         && value["status"].is_string()
@@ -756,69 +697,34 @@ pub fn tool_structured_diff_text(value: &Value) -> Option<String> {
     Some(diff)
 }
 
-/// 从原始工具调用文本中提取完整的工具标识符
-///
-/// 此函数不仅提取工具名称，还解析参数并生成一个唯一的标识符字符串。
-/// 对于某些特殊工具（如 bash、grep），会根据其参数内容生成更具体的标识符。
-///
-/// # 参数
-///
-/// * `raw` - 原始工具调用文本
-///
-/// # 返回值
-///
-/// * `Some(String)` - 工具标识符字符串，格式为 "<tool_name>:<identity>"
-/// * `None` - 如果格式不正确或解析失败
-///
-/// # 特殊处理
-///
-/// - **bash 工具**：标识符格式为 "bash:<command>"
-/// - **grep 工具**：标识符格式为 "grep:<pattern>|<include>|<path>"
-/// - **其他工具**：标识符格式为 "<tool_name>:<input>"
-///
-/// # 示例
-///
-/// ```ignore
-/// let raw = "tool bash\n{\"input\": \"ls -la\"}";
-/// assert_eq!(tool_identity_from_raw(raw), Some("bash:ls -la".to_string()));
-/// ```
 pub fn tool_identity_from_raw(raw: &str) -> Option<String> {
-    // 分割第一行和剩余内容
     let (first, rest) = raw.split_once('\n')?;
 
-    // 提取工具名称
     let tool_name = canonical_tool_name(first.trim().strip_prefix("tool ")?.trim());
     if tool_name.is_empty() {
         return None;
     }
 
-    // 解析 JSON 参数部分
     let v = serde_json::from_str::<Value>(rest.trim()).ok()?;
     if is_acp_tool_payload(&v) {
         return v["toolCallId"].as_str().map(|id| format!("acp:{}", id.trim()));
     }
     let input = v.get("input").and_then(|vv| vv.as_str()).unwrap_or("").trim();
 
-    // 处理 bash 工具的特殊标识符逻辑
     if tool_name == "bash" {
-        // 判断输入是否为 JSON 格式
         let cmd = if input.trim_start().starts_with('{') {
-            // 从 JSON 中提取 command 字段
             serde_json::from_str::<Value>(input)
                 .ok()
                 .and_then(|vv| vv.get("command").and_then(|x| x.as_str()).map(|s| s.to_string()))
                 .unwrap_or_default()
         } else {
-            // 直接使用输入作为命令
             input.to_string()
         };
         return Some(format!("bash:{}", cmd.trim()));
     }
 
-    // 处理 grep 工具的特殊标识符逻辑
     if tool_name == "grep" {
         let ident = if input.trim_start().starts_with('{') {
-            // 从 JSON 中提取 grep 的各个参数
             let vv = serde_json::from_str::<Value>(input).ok();
             let pattern = vv
                 .as_ref()
@@ -835,7 +741,6 @@ pub fn tool_identity_from_raw(raw: &str) -> Option<String> {
                 .and_then(|x| x.get("path").and_then(|v| v.as_str()))
                 .unwrap_or("")
                 .trim();
-            // 组合成 "pattern|include|path" 格式
             format!("{}|{}|{}", pattern, include, path)
         } else {
             input.to_string()
@@ -851,7 +756,6 @@ pub fn tool_identity_from_raw(raw: &str) -> Option<String> {
         return Some(format!("{}:{}", identity_tool, path.trim()));
     }
 
-    // 默认标识符格式：工具名:输入内容
     Some(format!("{}:{}", tool_name, input))
 }
 
@@ -868,85 +772,30 @@ fn edit_tool_identity_path(tool_name: &str, value: &Value, input: &str) -> Optio
     })
 }
 
-/// 判断是否应该隐藏工具块
-///
-/// 某些工具调用（如已完成的 todo 操作）在界面上应该被隐藏，
-/// 以减少视觉噪音。此函数根据工具类型和状态判断是否隐藏。
-///
-/// # 参数
-///
-/// * `raw` - 原始工具调用文本
-///
-/// # 返回值
-///
-/// * `true` - 应该隐藏该工具块
-/// * `false` - 应该显示该工具块
-///
-/// # 隐藏条件
-///
-/// 工具名称为 "todoread" 或 "todowrite"，且状态为 "completed"
-///
-/// # 示例
-///
-/// ```ignore
-/// let raw = "tool todowrite\n{\"status\": \"completed\"}";
-/// assert!(should_hide_tool_block(raw));
-/// ```
 pub fn should_hide_tool_block(raw: &str) -> bool {
-    // 尝试分割第一行和剩余内容
     let Some((first, rest)) = raw.split_once('\n') else {
         return false;
     };
 
-    // 尝试提取工具名称
     let Some(tool_name) = first.trim().strip_prefix("tool ") else {
         return false;
     };
     let tool_name = canonical_tool_name(tool_name);
 
-    // 只对 todo 相关工具进行判断
     if !matches!(tool_name, "todoread" | "todowrite") {
         return false;
     }
 
-    // 解析 JSON 并检查状态字段
     let Ok(v) = serde_json::from_str::<Value>(rest.trim()) else {
         return false;
     };
     let status = v.get("status").and_then(|v| v.as_str()).unwrap_or("");
 
-    // 只有完成状态才隐藏
     status == "completed"
 }
 
-/// 从工具输入中提取文件路径
-///
-/// 支持两种输入格式：
-/// 1. JSON 格式：提取 "filePath"、"file_path" 或 "path" 字段
-/// 2. 纯文本格式：直接使用输入内容作为路径
-///
-/// # 参数
-///
-/// * `input` - 工具输入字符串
-///
-/// # 返回值
-///
-/// * `Some(String)` - 提取到的文件路径
-/// * `None` - 如果输入为空或无法提取路径
-///
-/// # 示例
-///
-/// ```ignore
-/// let json_input = "{\"filePath\": \"/path/to/file.txt\"}";
-/// assert_eq!(tool_input_path(json_input), Some("/path/to/file.txt".to_string()));
-///
-/// let text_input = "/another/path.txt";
-/// assert_eq!(tool_input_path(text_input), Some("/another/path.txt".to_string()));
-/// ```
 pub fn tool_input_path(input: &str) -> Option<String> {
-    // 判断输入是否为 JSON 格式
     if input.trim_start().starts_with('{') {
-        // 尝试从 JSON 中提取 filePath、file_path 或 path 字段
         serde_json::from_str::<serde_json::Value>(input.trim()).ok().and_then(|v| {
             v.get("filePath")
                 .or_else(|| v.get("file_path"))
@@ -955,44 +804,11 @@ pub fn tool_input_path(input: &str) -> Option<String> {
                 .and_then(normalize_file_reference_to_path)
         })
     } else {
-        // 非JSON格式，直接使用输入作为路径
         normalize_file_reference_to_path(input)
     }
 }
 
-/// 解析并规范化输出路径
-///
-/// 将给定的输出路径转换为绝对路径。如果路径已经是绝对路径，
-/// 直接返回；如果是相对路径，则相对于项目根目录进行解析。
-///
-/// # 参数
-///
-/// * `project_root` - 项目根路径
-/// * `output_path` - 待解析的输出路径字符串
-///
-/// # 返回值
-///
-/// 返回规范化后的绝对路径字符串
-///
-/// # 路径解析规则
-///
-/// 1. 首先规范化文件 URL（如 file://）为普通路径
-/// 2. 如果路径已经是绝对路径，直接返回
-/// 3. 如果存在项目根路径，将相对路径与根路径拼接
-/// 4. 否则返回原始规范化路径
-///
-/// # 示例
-///
-/// ```ignore
-/// // 假设项目根路径为 "/home/user/project"
-/// let result = resolve_output_path(project_root, "output/result.txt");
-/// assert_eq!(result, "/home/user/project/output/result.txt");
-///
-/// let absolute = resolve_output_path(project_root, "/tmp/file.txt");
-/// assert_eq!(absolute, "/tmp/file.txt");
-/// ```
 pub fn resolve_output_path(project_root: Option<&str>, output_path: &str) -> String {
-    // 首先规范化文件 URL 为普通路径
     let p = crate::path::normalize_file_url_to_path(output_path)
         .to_string();
 
@@ -1000,16 +816,13 @@ pub fn resolve_output_path(project_root: Option<&str>, output_path: &str) -> Str
         return p;
     }
 
-    // 如果已经是绝对路径，直接返回
     if std::path::Path::new(&p).is_absolute() {
         return p;
     }
 
-    // 如果存在项目根路径，拼接成完整路径
     if let Some(root) = project_root {
         return std::path::PathBuf::from(root).join(p).to_string_lossy().to_string();
     }
 
-    // 没有项目根路径时，返回原始规范化路径
     p
 }

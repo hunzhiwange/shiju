@@ -3,7 +3,7 @@ fn app() -> ObservabilitySettingsState { Default::default() }
 #[test]
 fn backend_normalizer_accepts_supported_values_and_rejects_unknown_values() {
     for (input, expected) in
-        [(" NONE ", "none"), ("Log", "log"), (" PROMETHEUS", "prometheus"), ("otel ", "otel")]
+        [(" NONE ", "none"), ("Log", "log"), (" PROMETHEUS", "prometheus")]
     {
         assert_eq!(normalize_observability_backend(input), expected);
     }
@@ -33,28 +33,6 @@ fn backend_change_normalizes_value_and_clears_stale_error() {
     app.save_error = Some("another error".to_string());
     let _ = update(&mut app, SettingsMessage::ObservabilityBackendChanged("invalid".to_string()));
     assert_eq!(app.backend, "none");
-    assert!(app.save_error.is_none());
-}
-#[test]
-fn otel_text_changes_preserve_input_and_clear_stale_error() {
-    let mut app = app();
-
-    app.save_error = Some("endpoint error".to_string());
-    let _ = update(
-        &mut app,
-        SettingsMessage::ObservabilityOtelEndpointChanged(
-            " http://collector.example:4318 ".to_string(),
-        ),
-    );
-    assert_eq!(app.otel_endpoint_input, " http://collector.example:4318 ");
-    assert!(app.save_error.is_none());
-
-    app.save_error = Some("service error".to_string());
-    let _ = update(
-        &mut app,
-        SettingsMessage::ObservabilityOtelServiceNameChanged(" desktop-agent ".to_string()),
-    );
-    assert_eq!(app.otel_service_name_input, " desktop-agent ");
     assert!(app.save_error.is_none());
 }
 #[test]

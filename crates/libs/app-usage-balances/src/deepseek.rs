@@ -1,5 +1,3 @@
-//! DeepSeek wallet lookup on the authorized execution host.
-
 use std::time::Duration;
 
 use reqwest::{
@@ -18,19 +16,15 @@ const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
 #[derive(Debug, PartialEq)]
 pub struct DeepSeekBalance {
-    /// Whether DeepSeek reports enough balance to call its API.
     pub is_available: Option<bool>,
     pub wallets: Vec<UsageWallet>,
 }
 
-/// The execution host resolves and authorizes use of the provider key before calling.
-/// HTTP 401 and 403 return `UpstreamUnauthorized` without any wallet data.
 pub async fn query_deepseek(api_key: &str) -> Result<DeepSeekBalance, UsageQueryErrorCode> {
     let client = client_builder().build().map_err(transport_error)?;
     query_at(&client, ORIGIN, api_key).await
 }
 
-/// Uses the same fixed endpoint with the execution host's transport settings.
 pub async fn query_deepseek_with_transport(
     transport: ClientBuilder,
     api_key: &str,
@@ -96,7 +90,6 @@ async fn query_at(
             }
             Ok(UsageWallet {
                 currency: wallet.currency,
-                // DeepSeek's total_balance is the current combined balance.
                 remaining: wallet.total_balance,
                 total: None,
                 used: None,
@@ -134,7 +127,6 @@ fn deserialize_amount<'de, D>(deserializer: D) -> Result<Option<UsageNumber>, D:
 where
     D: Deserializer<'de>,
 {
-    // Preserve JSON numbers when arbitrary_precision represents decimals as maps.
     let value = match serde_json::Value::deserialize(deserializer)? {
         serde_json::Value::Null => return Ok(None),
         serde_json::Value::Number(value) => value

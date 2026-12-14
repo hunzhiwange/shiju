@@ -1,6 +1,3 @@
-//! 验证原始消息拆分为文本、思考和工具块时的标签及容错边界。
-//! 不闭合标签、名称前缀碰撞、多行 JSON 和行数上限用于约束解析器的保守回退。
-
 use crate::message_view::parse::owned_blocks_from_raw;
 use crate::message_view::ParsedChatBlock;
 

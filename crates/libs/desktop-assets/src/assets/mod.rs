@@ -1,13 +1,3 @@
-//! 资源管理模块
-//!
-//! 本模块负责管理和提供应用程序中使用的所有静态资源，包括：
-//! - SVG 图标（通过 iced 的 svg::Handle）
-//! - PNG 图片（通过 iced 的 image::Handle）
-//! - Provider 提供商图标
-//!
-//! 所有资源在首次访问时通过 `Lazy` 静态变量延迟加载，
-//! 并缓存在 `HashMap` 中以避免重复加载。
-
 mod acp_logos;
 mod icon;
 mod icon_actions;

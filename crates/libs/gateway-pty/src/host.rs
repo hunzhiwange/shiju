@@ -1,4 +1,3 @@
-//! Host-owned project instance binding used by PTY requests.
 use std::{future::Future, pin::Pin};
 use axum::http::HeaderMap;
 use gateway_types::ApiError;

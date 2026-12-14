@@ -1,4 +1,3 @@
-//! Real HTTP gateway, SDK, SQLite and client executor. Model output alone is scripted.
 use super::dynamic_tool_store::PersistentToolPolicy;
 use super::runtime::{CreateSessionInput, SessionScope, create_session};
 use crate::tools::ToolUseContext;

@@ -1,5 +1,3 @@
-//! Content WebView construction; callers retain context and popup ownership.
-
 use std::{path::PathBuf, rc::Rc};
 use tao::{event_loop::EventLoopProxy, window::Window};
 use webview_core::events::{PageFindEvent, UserEvent};
@@ -90,7 +88,6 @@ pub fn build_content_view(
         builder = builder.with_bounds(to_wry_rect(content_region));
     }
 
-    // The page, toolbar, and find bar share a GTK box so they negotiate space and focus.
     #[cfg(all(unix, not(target_os = "macos")))]
     let webview_result = gtk_container
         .ok_or(wry::Error::UnsupportedWindowHandle)

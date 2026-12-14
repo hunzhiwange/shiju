@@ -1,5 +1,3 @@
-//! 补丁解析模块，负责从文本中识别 apply_patch 片段并转换为结构化 hunk。
-
 use super::{Error, Hunk, ParseResult, UpdateFileChunk};
 
 fn strip_heredoc(input: &str) -> String {
@@ -158,9 +156,6 @@ fn parse_update_file_chunks(lines: &[String], mut index: usize) -> (Vec<UpdateFi
     (chunks, index)
 }
 
-/// 解析 patch 输入。
-///
-/// 返回结构化结果；无法识别的输入会显式返回错误，便于调用方定位补丁格式问题。
 pub fn parse_patch(patch_text: &str) -> Result<ParseResult, Error> {
     let cleaned = strip_heredoc(patch_text);
     let cleaned = cleaned.trim();

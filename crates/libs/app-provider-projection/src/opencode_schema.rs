@@ -1,4 +1,3 @@
-//! Validation of native declarations, matching the source OpenCode V2 known fields.
 use serde_json::{Map, Value};
 pub fn native_provider_problem(value: &Value) -> Option<String> {
     let Some(obj) = value.as_object() else {
@@ -32,7 +31,6 @@ pub fn native_provider_problem(value: &Value) -> Option<String> {
 
 type NativeFieldCheck<'a> = (&'a str, fn(&Value) -> bool);
 
-/// Optional means absent, not null. Unknown keys remain untouched at every level.
 fn first_invalid_field<'a>(
     obj: &Map<String, Value>,
     fields: &[NativeFieldCheck<'a>],
@@ -56,7 +54,6 @@ fn native_finite(value: &Value) -> bool {
 }
 
 fn native_integer(value: &Value) -> bool {
-    // Effect Schema.Int uses JavaScript's safe integer range, including 1.0.
     value.as_f64().is_some_and(|n| n.fract() == 0.0 && n.abs() <= 9_007_199_254_740_991.0)
 }
 
@@ -82,8 +79,6 @@ fn native_headers(value: &Value) -> bool {
     value.as_object().is_some_and(|headers| headers.values().all(Value::is_string))
 }
 
-// Model/variant settings only constrain compaction; timeout and transport here
-// are package-specific extensions, unlike provider settings.
 fn native_model_settings(value: &Value) -> bool {
     native_fields_valid(value, &[("compaction", native_compaction)])
 }
@@ -99,7 +94,6 @@ fn native_model_overlays(value: &Value) -> bool {
     )
 }
 
-/// The first invalid field of a model; an empty name means it is not an object.
 fn native_model_problem(value: &Value) -> Option<&'static str> {
     let Some(obj) = value.as_object() else {
         return Some("");

@@ -1,4 +1,3 @@
-//! 常用任务卡片只发送选择消息，确认保存前不会创建任务。
 use super::*;
 use crate::state::{CRON_TEMPLATES, CronTemplateId};
 use desktop_assets::assets::Icon;

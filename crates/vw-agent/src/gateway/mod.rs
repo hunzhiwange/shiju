@@ -1,18 +1,4 @@
-//! 基于 Axum 的 HTTP 网关，统一路由、认证、限流、请求上限与超时边界。
-//!
-//! 模块只导出稳定启动入口、共享状态及必要协议类型，其余路由装配保持在内部模块。
-//!
-//! Axum-based HTTP gateway with proper HTTP/1.1 compliance, body limits, and timeouts.
-//!
-//! This module replaces the raw TCP implementation with axum for:
-//! - Proper HTTP/1.1 parsing and compliance
-//! - Content-Length validation (handled by hyper)
-//! - Webhook request body size limits (32MiB); client payload sizes are validated by providers
-//! - Request timeouts (30s) to prevent slow-loris attacks
-//! - Header sanitization (handled by axum/hyper)
-
 mod agent;
-pub(crate) mod agent_apps;
 pub mod agent_apps_diagnostic_executors;
 pub use agent_gateway::agent_apps_diagnostic_jobs as agent_apps_diagnostic_jobs;
 pub mod api;
@@ -62,7 +48,7 @@ pub use runtime::start;
 pub use state::AppState;
 pub use types::{AgentBody, WebhookBody};
 pub use util::{
-    client_key_from_request, forwarded_client_ip, hash_webhook_secret, normalize_max_keys, parse_client_ip, qq_memory_key, webhook_memory_key, };
+    client_key_from_request, forwarded_client_ip, hash_webhook_secret, normalize_max_keys, parse_client_ip, };
 
 pub use agent_gateway::request_policy::{
     MAX_BODY_SIZE, REQUEST_TIMEOUT_SECS, WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS,
@@ -73,7 +59,6 @@ use agent_gateway::request_policy::{request_timeout_middleware, skey_auth_middle
 #[path = "../../../libs/agent-gateway/src/recovery_window_tests.rs"]
 mod recovery_window_tests;
 
-// Exercise production route registration from cross-module acceptance tests.
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) fn wecom_acceptance_router(
     state: AppState,

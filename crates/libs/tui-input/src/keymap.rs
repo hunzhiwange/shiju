@@ -1,9 +1,3 @@
-//! 复制编辑器使用的最小运行时键位；完整 Codex 键位负责配置解析，刻意位于 v3 输入核心边界之外，
-//! 此处默认值只用于保持编辑器行为自包含。
-//! Minimal runtime keymap for the copied editor. The full Codex keymap owns
-//! configuration parsing and is intentionally outside the v3 input-core
-//! boundary; these defaults keep the editor's behavior self-contained.
-
 use crate::key_hint::{self, KeyBinding};
 use crossterm::event::KeyCode;
 use std::sync::Arc;

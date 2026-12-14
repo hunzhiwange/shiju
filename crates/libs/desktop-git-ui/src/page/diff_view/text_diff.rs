@@ -1,4 +1,3 @@
-//! 文本差异的桌面状态和消息适配。
 use crate::DiffTheme;
 use crate::page::Message;
 use crate::page::ViewContext;

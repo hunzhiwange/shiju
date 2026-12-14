@@ -1,11 +1,9 @@
-//! 代码模式和工作模式共用的工作区资源面板。
-
 use std::path::Path;
 
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
-use iced::widget::{Space, button, column, container, mouse_area, responsive, row, text};
+use iced::widget::{Space, button, column, container, mouse_area, responsive, row, rule, stack, text};
 use iced::{
     Background, Border, Color, Element, Event, Length, Padding, Rectangle, Renderer, Size, Theme,
     Vector,
@@ -127,8 +125,8 @@ fn selector_button<Message: Clone + 'static>(
 
 fn resource_header_icons(fullscreen: bool) -> [Icon; 3] {
     [
-        if fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
         Icon::LayoutTextWindow,
+        if fullscreen { Icon::FullscreenExit } else { Icon::Fullscreen },
         Icon::LayoutSidebarReverse,
     ]
 }
@@ -163,7 +161,18 @@ pub fn resource_tooltip<'a, Message: Clone + 'a>(
 }
 
 pub fn new_tab_button<Message: Clone + 'static>(message: Message) -> Element<'static, Message> {
-    let plus = desktop_ui_controls::icons::icon_svg(Icon::Plus, 13.0);
+    let stroke = |theme: &Theme| rule::Style {
+        color: theme.palette().text,
+        radius: 0.0.into(),
+        fill_mode: rule::FillMode::Full,
+        snap: true,
+    };
+    let plus = stack![
+        container(rule::horizontal(2).style(stroke)).center(Length::Fill),
+        container(rule::vertical(2).style(stroke)).center(Length::Fill),
+    ]
+    .width(8)
+    .height(8);
     button(container(plus).center(Length::Fill))
         .on_press(message)
         .width(NEW_TAB_SIZE)
@@ -383,7 +392,7 @@ fn header<'a, Message: Clone + 'static>(
     event: fn(ResourceEvent) -> Message,
     inline: bool,
 ) -> (Element<'a, Message>, f32) {
-    let [fullscreen_icon, half_fullscreen_icon, collapse_icon] =
+    let [half_fullscreen_icon, fullscreen_icon, collapse_icon] =
         resource_header_icons(fullscreen);
     let i18n = desktop_i18n::I18n::new(locale);
     let mut modes = row![
@@ -423,18 +432,18 @@ fn header<'a, Message: Clone + 'static>(
     let modes = modes.spacing(4).align_y(iced::Alignment::Center);
     let mut controls = row![
         resource_header_icon_button(
-            fullscreen_icon,
-            if fullscreen { i18n.__("退出全屏") } else { i18n.__("全屏") },
-            Some(FULLSCREEN_SHORTCUT),
-            fullscreen,
-            event(ResourceEvent::FullscreenToggled),
-        ),
-        resource_header_icon_button(
             half_fullscreen_icon,
             if half_fullscreen { i18n.__("退出半屏") } else { i18n.__("半屏") },
             None,
             half_fullscreen,
             event(ResourceEvent::HalfFullscreenToggled),
+        ),
+        resource_header_icon_button(
+            fullscreen_icon,
+            if fullscreen { i18n.__("退出全屏") } else { i18n.__("全屏") },
+            Some(FULLSCREEN_SHORTCUT),
+            fullscreen,
+            event(ResourceEvent::FullscreenToggled),
         ),
         resource_header_icon_button(
             collapse_icon,
@@ -508,7 +517,6 @@ impl<Message> Widget<Message, Theme, Renderer> for ResourceHeader<'_, Message> {
     ) -> layout::Node {
         let inline =
             self.layouts[0].as_widget_mut().layout(&mut tree.children[0], renderer, limits);
-        // The inline row gives its middle, fill-width tab strip whatever the other widgets leave.
         if inline.children()[1].size().width >= self.min_strip_width {
             self.active = 0;
             inline

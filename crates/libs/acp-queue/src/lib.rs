@@ -1,5 +1,3 @@
-//! ACP 队列通信、健康检查与所有者控制。
-
 pub mod queue_messages;
 pub mod queue_ipc_transport;
 pub mod queue_ipc_health;

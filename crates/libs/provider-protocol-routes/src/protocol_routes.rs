@@ -1,9 +1,5 @@
-//! Pure, pre-dispatch selection. Callers retain credentials and enforce access before
-//! granting an exact endpoint. A route is immutable for the lifetime of an attempt;
-//! transport failures never authorize selecting another model, account or endpoint.
 use model_protocols::{ModelProtocol, ProtocolEndpoint};
 
-/// Capabilities actually required by a request, including state carried between turns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RouteCapability {
     Text,
@@ -18,7 +14,6 @@ pub enum RouteCapability {
     Pdf,
 }
 
-/// Already selected identity. The account identifier is opaque, never a credential.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteBinding {
     pub provider: String,
@@ -27,10 +22,6 @@ pub struct RouteBinding {
     pub account: String,
 }
 
-/// Caller-validated endpoint access, authentication implementation, and model limits.
-/// Construct only after checking this exact URL/authentication against the selected
-/// binding. Cross-origin grants require service evidence AND the existing access
-/// checks; catalog evidence alone is not authorization. Contains no credential values.
 #[derive(Debug)]
 pub struct EndpointGrant<'a> {
     pub binding: &'a RouteBinding,
@@ -38,8 +29,6 @@ pub struct EndpointGrant<'a> {
     pub capabilities: &'a [RouteCapability],
 }
 
-/// One direction implemented by the caller, including request, response and stream
-/// conversion. Do not advertise combinations or state that the converter rejects.
 #[derive(Debug)]
 pub struct ConversionSupport<'a> {
     pub source: ModelProtocol,
@@ -47,7 +36,6 @@ pub struct ConversionSupport<'a> {
     pub capabilities: &'a [RouteCapability],
 }
 
-/// No SDK inference: unknown facts and explicit empty declarations remain distinct.
 #[derive(Debug)]
 pub struct RouteRequest<'a> {
     pub binding: &'a RouteBinding,
@@ -84,7 +72,6 @@ pub enum RouteRejection {
     AmbiguousNativeEndpoints,
 }
 
-/// Failure reasons follow catalog order, without credential values or request payloads.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RouteError {
     pub reasons: Vec<RouteRejection>,
@@ -98,8 +85,6 @@ impl std::fmt::Display for RouteError {
 
 impl std::error::Error for RouteError {}
 
-/// Select once before dispatch. Native candidates take precedence over conversions;
-/// equally executable native endpoints must be disambiguated by the caller's binding.
 pub fn select_route(request: &RouteRequest<'_>) -> Result<ProtocolRoute, RouteError> {
     let fail = |reason| RouteError { reasons: vec![reason] };
     let binding = request.binding;
@@ -197,8 +182,6 @@ fn eligible_endpoint(
     if grants.is_empty() {
         return Err(RouteRejection::EndpointNotGranted);
     }
-    // One complete grant must cover the request. Never union grants belonging to
-    // different authorization/capability checks into a synthetic permission.
     if !grants.iter().any(|grant| covers(grant.capabilities, request.required)) {
         return Err(RouteRejection::CapabilityUnavailable);
     }

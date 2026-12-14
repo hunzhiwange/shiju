@@ -1,4 +1,3 @@
-//! Fixed public errors for the icon API. Never retain input or error sources.
 use axum::{
     Json,
     http::StatusCode,
@@ -6,7 +5,6 @@ use axum::{
 };
 use vw_api_app_identity::{AgentAppsErrorCode, AgentAppsErrorResponse};
 
-/// Icon-domain HTTP boundary, accepting only stable business codes.
 #[derive(Debug)]
 pub struct AgentAppsApiError(AgentAppsErrorCode);
 
@@ -17,7 +15,6 @@ impl From<AgentAppsErrorCode> for AgentAppsApiError {
 }
 
 impl AgentAppsApiError {
-    /// Discard storage diagnostics before logging or constructing the response.
     pub fn storage_unavailable(_source: anyhow::Error) -> Self {
         Self(AgentAppsErrorCode::StorageUnavailable)
     }

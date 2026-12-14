@@ -1,5 +1,3 @@
-// 验证预览标签的 LSP 绑定、同步、分离与结果过滤。
-
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -45,7 +43,6 @@ fn install_lsp_events(
     app.lsp_events = Some(receiver);
 }
 
-// 宿主契约：核对 App 字段投影及 drain_lsp_events 的消息/任务接线。
 #[test]
 fn lsp_results_rebind_overlay_to_active_preview() {
     let active_path = "/tmp/active.rs";
@@ -70,7 +67,6 @@ fn lsp_results_rebind_overlay_to_active_preview() {
     assert_eq!(app.preview_state.lsp_overlay_path.as_deref(), Some(active_path));
 }
 
-// 宿主契约：核对 App 字段投影及 detach_lsp_for_tab 的消息/任务接线。
 #[test]
 fn detach_lsp_for_tab_clears_all_document_metadata() {
     let mut tab = preview_tab("/tmp/main.rs", "fn main() {}");
@@ -141,7 +137,6 @@ fn detach_lsp_for_tab_clears_all_document_metadata() {
 
 
 
-// 宿主契约：核对 App 字段投影及 drain_lsp_events 的消息/任务接线。
 #[test]
 fn drain_lsp_events_without_receiver_returns_none_and_preserves_state() {
     let mut app = app();
@@ -154,7 +149,6 @@ fn drain_lsp_events_without_receiver_returns_none_and_preserves_state() {
     assert!(app.lsp_events.is_none());
 }
 
-// 宿主契约：核对 App 字段投影及 drain_lsp_events 的消息/任务接线。
 #[test]
 fn drain_lsp_events_retains_empty_receiver_when_channel_is_open() {
     let mut app = app();
@@ -166,7 +160,6 @@ fn drain_lsp_events_retains_empty_receiver_when_channel_is_open() {
     assert!(app.lsp_events.is_some());
 }
 
-// 宿主契约：核对 App 字段投影及 drain_lsp_events 的消息/任务接线。
 #[test]
 fn drain_lsp_events_handles_hover_completion_progress_and_log() {
     let mut app = app();
@@ -207,7 +200,6 @@ fn drain_lsp_events_handles_hover_completion_progress_and_log() {
     assert!(app.lsp_events.is_none());
 }
 
-// 宿主契约：核对 App 字段投影及 drain_lsp_events 的消息/任务接线。
 #[test]
 fn drain_lsp_events_clears_blank_hover_and_completed_progress() {
     let mut app = app();
@@ -244,7 +236,6 @@ fn drain_lsp_events_clears_blank_hover_and_completed_progress() {
     assert_eq!(app.preview_state.lsp_status.as_deref(), Some("rust-analyzer 就绪"));
 }
 
-// 宿主契约：核对 App 字段投影及 drain_lsp_events 的消息/任务接线。
 #[test]
 fn drain_lsp_events_records_definition_with_decoded_file_path() {
     let mut app = app();
@@ -264,7 +255,6 @@ fn drain_lsp_events_records_definition_with_decoded_file_path() {
     assert_eq!(app.preview_state.pending_preview_goto, Some(("/tmp/my file.rs".to_string(), 4, 7)));
 }
 
-// 宿主契约：核对 App 字段投影及 drain_lsp_events 的消息/任务接线。
 #[test]
 fn drain_lsp_events_ignores_definition_with_non_file_uri() {
     let mut app = app();
@@ -286,7 +276,6 @@ fn drain_lsp_events_ignores_definition_with_non_file_uri() {
 
 
 
-// 宿主契约：核对 App 字段投影及 tick 的消息/任务接线。
 #[test]
 fn tick_when_disabled_only_advances_spinner() {
     let mut app = app();
@@ -298,7 +287,6 @@ fn tick_when_disabled_only_advances_spinner() {
     assert_eq!(app.spinner_frame, initial.wrapping_add(1));
 }
 
-// 宿主契约：核对 App 字段投影及 tick 的消息/任务接线。
 #[test]
 fn tick_when_enabled_processes_lsp_events() {
     let mut app = app();
@@ -317,7 +305,6 @@ fn tick_when_enabled_processes_lsp_events() {
     assert_eq!(app.preview_state.lsp_overlay_path.as_deref(), Some("/tmp/main.rs"));
 }
 
-// 宿主契约：核对 App 字段投影及 completion_scroll_task, focus_hover_overlay 的消息/任务接线。
 #[test]
 fn focus_and_completion_scroll_tasks_are_constructible() {
     let _focus = super::lsp::focus_hover_overlay();

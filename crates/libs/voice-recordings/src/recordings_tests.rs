@@ -103,7 +103,6 @@ fn voice_task_14_recordings_held_directory_survives_replacement() {
     assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
     assert_eq!(std::fs::read_dir(&held).unwrap().count(), 1);
 }
-// Same mono 24 kHz PCM16 WAV shape as desktop Capture::Recording.
 fn wav_samples(count: usize) -> Vec<u8> {
     let size = (count * 2) as u32;
     let mut out = Vec::with_capacity(44 + size as usize);

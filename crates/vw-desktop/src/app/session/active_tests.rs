@@ -1,7 +1,3 @@
-// 宿主契约：窗口聊天工作集移动及项目重载的跨域生命周期；纯会话状态测试归 desktop-session::host_module_1_tests。
-//! 活跃会话状态测试，覆盖步骤索引、消息元数据和问题索引的增量维护。
-//! 会话清理与步骤替换必须同步释放原始载荷，避免派生缓存与主状态失配。
-
 use super::*;
 
 fn message(role: ChatRole, content: &str) -> ChatMessage {

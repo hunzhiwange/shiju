@@ -1,4 +1,3 @@
-//! Quota and token limit rules.
 use vw_api_usage::{UsageInputSemantics, UsageReasoningSemantics, UsageTokens};
 use vw_api_apps_usage::apps_usage::UsageQuotaWindow;
 use rust_decimal::Decimal;
@@ -23,8 +22,6 @@ pub struct LimitWindow {
     pub state: LimitState,
 }
 
-/// Period boundaries resolved by the service in the configured calendar timezone.
-/// This is trusted provider configuration, never a client-supplied usage count.
 pub struct LedgerLimitPeriod {
     pub name: String,
     pub start_unix_seconds: i64,

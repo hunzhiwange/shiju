@@ -1,4 +1,3 @@
-//! Explicit native window acceptance for agent profile editing, isolated from user bootstrap.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;

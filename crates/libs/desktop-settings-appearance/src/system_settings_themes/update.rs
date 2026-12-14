@@ -1,5 +1,3 @@
-//! 主题设置页消息：画廊应用/删除与编辑器草稿保存。
-
 use std::path::PathBuf;
 
 use super::editor::{
@@ -29,7 +27,6 @@ pub use super::messages::{
     ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage,
 };
 
-/// Mutable theme inputs; cross-domain effects are replayed by the desktop shell.
 pub struct Update<'a> {
     pub themes_settings: &'a mut super::state::ThemesSettingsState,
     pub active_custom_theme_id: &'a mut Option<String>,
@@ -360,7 +357,6 @@ fn asset_sources_from_draft(draft: &ThemeEditorDraft) -> ThemeAssetSources {
     }
 }
 
-/// 处理主题页消息。
 pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
 
     match message {
@@ -835,7 +831,6 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 return theme_error(app, "无法定位主题仓库", vec![]);
             };
 
-            // Finalize id for new themes before validation.
             sync_new_theme_id(app);
 
             let Some(draft) = app.themes_settings.draft.clone() else {

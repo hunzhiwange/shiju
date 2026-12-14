@@ -1,7 +1,7 @@
 use desktop_ui_controls::selectable_text::markdown_selection::{SelectionMessage, selectable_titled_text};
 use desktop_ui_controls::settings_navigation::SystemTab;
 use desktop_ui_controls::system_settings_common::help::{
-    selectable_settings_help_modal, settings_help_button,
+    selectable_settings_help_modal, settings_click_help, settings_help_button,
 };
 use desktop_ui_controls::system_settings_common::panels::with_settings_modal_escape;
 use iced::Element;
@@ -88,7 +88,6 @@ const DIALOGUE_FLOW_HELP: &str = r#"对话流配置说明
 
 - 对话流：设置时间线中的推理摘要和工具详情默认展开方式。
 - 运行时：配置执行环境、隔离和工作区挂载。
-- 可靠性：配置提供商重试、通道重连和调度重试。
 - 快捷消息：管理聊天输入区的快捷操作。
 "#;
 
@@ -111,53 +110,6 @@ const CHANNELS_HELP: &str = r#"通道配置说明
 - 敏感 token 修改后，优先做一次真实消息链路验证。
 "#;
 
-const MEMORY_HELP: &str = r#"记忆系统说明
-
-一、作用
-- 本页控制记忆后端、保留策略、缓存、快照以及 embedding 检索参数。
-- 它直接影响长期记忆质量、磁盘占用和检索效果。
-
-二、主要区域
-1) 基础行为
-- 控制自动保存、卫生清理、响应缓存、快照与自动恢复。
-2) 保留与缓存
-- 管理归档/清理天数、SQLite 超时、缓存容量。
-3) 嵌入与检索
-- 配置 embedding provider、模型、维度和混合检索权重。
-- 嵌入模型支持 hint:模式名 格式引用"嵌入路由"中定义的路由规则。
-4) 嵌入路由
-- 按匹配模式配置不同场景的 embedding provider、模型、维度与 API Key。
-- 在“嵌入与检索”中填写 hint:模式名 即可引用相应路由。
-5) 记忆存储
-- 配置 PostgreSQL 或 SQLite 记忆后端及远程数据库连接参数。
-- Schema、数据表、连接超时和 TLS 主要用于远程 SQL 存储。
-
-三、建议
-- embedding 维度与向量库索引必须保持一致。
-- 先确定保留天数，再逐步调缓存容量，避免无意义的存储膨胀。
-- 需要按场景使用不同嵌入模型时，先在"嵌入路由"中定义路由，再在此处用 hint:模式名 引用。
-"#;
-
-const RUNTIME_HELP: &str = r#"运行时配置说明
-
-一、作用
-- 本页控制代理执行环境的类型，以及 Docker / WASM 的资源与安全边界。
-- 运行时配置直接决定工具隔离能力、性能成本和可访问资源范围。
-
-二、主要区域
-1) 运行时类型
-- 在 native、docker、wasm 之间选择执行环境。
-2) Docker 配置
-- 管理镜像、网络、内存、CPU、只读根文件系统和工作区挂载。
-3) WASM 配置
-- 管理工具目录、燃料、内存、模块大小和宿主安全策略。
-4) 推理覆盖
-- 覆盖 reasoning_enabled / reasoning_level 等运行时提示。
-
-三、建议
-- 对高风险工具优先使用 docker 或 wasm，并显式收紧读写范围。
-- 修改 runtime kind 后，最好回归一次关键工具链路。
-"#;
 
 const TUNNEL_HELP: &str = r#"隧道配置说明
 
@@ -299,8 +251,6 @@ fn help_content(tab: SystemTab) -> Option<(&'static str, &'static str)> {
         SystemTab::Models => Some(("模型设置帮助", MODELS_HELP)),
         SystemTab::Agents => Some(("对话流配置帮助", DIALOGUE_FLOW_HELP)),
         SystemTab::Channels => Some(("通道配置帮助", CHANNELS_HELP)),
-        SystemTab::Memory => Some(("记忆系统帮助", MEMORY_HELP)),
-        SystemTab::Runtime => Some(("运行时配置帮助", RUNTIME_HELP)),
         SystemTab::Tunnel => Some(("隧道配置帮助", TUNNEL_HELP)),
         SystemTab::Hooks => Some(("钩子配置帮助", HOOKS_HELP)),
         SystemTab::WebSearch => Some(("网页搜索帮助", WEB_SEARCH_HELP)),
@@ -314,7 +264,6 @@ pub fn help_open_for_tab(open_tab: Option<SystemTab>, active_tab: SystemTab) -> 
     open_tab == Some(active_tab) && help_content(active_tab).is_some()
 }
 
-/// 为有通用帮助内容的页面提供标题栏入口。
 pub fn help_button<Message: SelectionMessage + 'static>(
     locale: config_ui::DesktopLocale,
     tab: SystemTab,
@@ -323,6 +272,9 @@ pub fn help_button<Message: SelectionMessage + 'static>(
     let (title, body) = help_content(tab)?;
     let i18n = desktop_i18n::I18n::new(locale);
     let preview = selectable_titled_text(i18n.__(title), i18n.__(body), None, i18n);
+    if SystemTab::TASK_TABS.contains(&tab) {
+        return Some(settings_click_help(preview));
+    }
     Some(settings_help_button(preview, open))
 }
 

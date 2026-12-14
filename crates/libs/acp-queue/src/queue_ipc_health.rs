@@ -1,5 +1,3 @@
-//! 队列所有者进程与 IPC 通道的健康检查。
-
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};

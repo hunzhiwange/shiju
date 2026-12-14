@@ -17,7 +17,6 @@ pub struct View<'a, Message> {
 
 pub mod update;
 
-/// Mount the editor with the same modal padding and cancel message as the gallery.
 pub fn editor_overlay<'a, Message: Clone + 'static>(app: &View<'a, Message>, base: iced::Element<'a, Message>) -> iced::Element<'a, Message> {
     desktop_ui_controls::system_settings_common::settings_modal_overlay(
         Some(base), (app.map)(messages::ThemesMessage::CancelEdit),

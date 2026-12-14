@@ -1,5 +1,3 @@
-//! 新会话场景及其可填入草稿的推荐。
-
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_session::message::chat::input::popovers::ComposerScene;

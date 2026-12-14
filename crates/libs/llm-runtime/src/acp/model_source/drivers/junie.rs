@@ -1,4 +1,3 @@
-//! Bind the stock Junie agent to the request-owned OpenAI Chat relay.
 use super::AcpLaunchProfile;
 #[cfg(not(windows))]
 use std::collections::HashMap;
@@ -24,8 +23,6 @@ fn configure_non_windows(
     endpoint: &str,
     directory: &str,
 ) -> anyhow::Result<()> {
-    // Linux needs equivalents for both the private native launcher and the
-    // confined stdio process used by the same-port MCP bridge.
     anyhow::ensure!(
         !cfg!(target_os = "linux"),
         "Junie managed launch requires Linux process and MCP isolation"

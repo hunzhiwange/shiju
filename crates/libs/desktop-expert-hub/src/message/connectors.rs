@@ -1,4 +1,3 @@
-//! 每个连接器独立保存请求代次与授权流程，账号切换时全部失效。
 use super::skill_hub::SkillHubMessage;
 use desktop_skill_hub::skill_hub::{
     LoadState,
@@ -86,7 +85,6 @@ fn load_accounts(app: &mut SkillUpdate<'_>) -> Task<Message> {
     let generation = state.generation;
     state.list_generation = generation;
     state.list_loading = true;
-    // 后台刷新不移除卡片、其它授权等待或正在编辑的弹窗。
     if !matches!(state.list, LoadState::Loaded(_)) {
         state.list = LoadState::Loading { generation };
     }

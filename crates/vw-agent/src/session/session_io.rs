@@ -1,4 +1,3 @@
-//! Primitive metadata storage and installation scope binding.
 pub(crate) struct NativeSessionIo;
 impl session_engine::session_lifecycle::LifecycleHost for NativeSessionIo {
     fn home() -> std::path::PathBuf { crate::global::paths().home.clone() }

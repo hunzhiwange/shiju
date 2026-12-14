@@ -1,5 +1,3 @@
-//! Read committed ACP catalog references after checking the exact session scope.
-
 use serde::Serialize;
 use acp_types::{McpCatalogMount, SessionMountRevision};
 use acp_server::server::BackendError;
@@ -19,11 +17,9 @@ use std::{future::Future, path::Path};
 #[serde(rename_all = "camelCase")]
 pub struct CatalogMountSelection {
     pub mount: McpCatalogMount,
-    /// None means this exact catalog revision still exists. It does not grant tool execution.
     pub failure: Option<McpFailureCode>,
 }
 
-/// A committed mount generation, excluding transport configuration and skill paths.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogMountSnapshot {
@@ -33,9 +29,6 @@ pub struct CatalogMountSnapshot {
     pub catalog: Vec<CatalogMountSelection>,
 }
 
-/// The caller must authorize the exact project/session on the current execution host.
-/// Directory identity comes only from the scoped server-side session record.
-/// This reads the committed generation, without restoring connections or loading history.
 pub async fn read_catalog_mounts<F, Fut>(
     project: &ProjectScope,
     session_id: &str,

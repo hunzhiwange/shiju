@@ -1,4 +1,3 @@
-//! Follow the current host grant instead of iFlow's default YOLO setting.
 use super::*;
 use crate::access_policy::iflow::{FULL_MODE, RESTRICTED_MODE, restricted_mode};
 
@@ -34,8 +33,6 @@ impl AcpClient {
             return Ok(());
         }
         let capabilities = self.session_capabilities(session_id);
-        // Planning changes the task contract. Keep an explicitly selected plan
-        // instead of silently replacing it with a tool-execution mode.
         let acknowledged = self.actor_state.lock().iflow_acknowledged_mode.clone();
         let current_mode = acknowledged
             .as_ref()
@@ -55,8 +52,6 @@ impl AcpClient {
         } else {
             RESTRICTED_MODE
         };
-        // Reapply after new/load/resume and before every prompt: the legacy
-        // response is an acknowledgement, not a CurrentModeUpdate readback.
         self.confirmed_mode_control(conn, session_id, desired).await
     }
 }

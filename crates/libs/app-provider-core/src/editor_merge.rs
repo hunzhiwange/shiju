@@ -1,4 +1,3 @@
-//! Claude editor changes. Baselines are executor-only; shared projection owns field classification.
 use app_config_patch::patch_json::JsonPatch;
 use serde_json::Value;
 use vw_api_app_provider_edit::editor_merge::*;
@@ -53,7 +52,6 @@ pub fn merge(
             EditorValue::Remove => None,
         };
         let before = at(base, path);
-        // Sending an unchanged display value cannot revert an external edit.
         if before == after {
             continue;
         }

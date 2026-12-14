@@ -1,9 +1,3 @@
-//! 会话消息与消息片段的持久化入口。
-//!
-//! 本模块复用 `message_types` 中的消息类型，并负责把消息/part 写入本地 storage 后发布 bus
-//! 事件。写入和事件发布保持分离：存储失败会返回错误，事件发布失败则不阻断主路径。
-
-/// 共享消息类型的本地再导出，供 session 子系统沿用既有路径引用。
 pub use message_types::*;
 
 use agent_bus as bus;
@@ -17,12 +11,10 @@ type HistoryLock = tokio::sync::Mutex<()>;
 static HISTORY_LOCKS: LazyLock<Mutex<HashMap<String, Weak<HistoryLock>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-/// Serialize a full turn write or history edit with a fork snapshot.
 pub async fn lock_history(session_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
     lock_history_key(session_id).await
 }
 
-/// Order gateway turns through terminal persistence in their tenant and project.
 pub async fn lock_stream_prompt(
     tenant: &vw_api_transport::TenantScope,
     project_id: &str,
@@ -48,40 +40,26 @@ async fn lock_history_key(session_id: &str) -> tokio::sync::OwnedMutexGuard<()> 
 }
 
 pub mod event {
-    //! 消息存储变更事件定义。
-    //!
-    //! 事件名保持稳定字符串，供桌面端和其他订阅者监听消息、part 的新增、更新和删除。
 
     use agent_bus as bus;
 
-    /// 消息信息已更新。
     pub const UPDATED: bus::Definition = bus::Definition { r#type: "message.updated" };
-    /// 消息信息已删除。
     pub const REMOVED: bus::Definition = bus::Definition { r#type: "message.removed" };
-    /// 消息片段已更新。
     pub const PART_UPDATED: bus::Definition = bus::Definition { r#type: "message.part.updated" };
-    /// 消息片段已删除。
     pub const PART_REMOVED: bus::Definition = bus::Definition { r#type: "message.part.removed" };
 }
 
-/// 获取当前实例目录。
-///
-/// 空目录会转为 `None`，让 bus 发布逻辑按无目录作用域处理。
 fn instance_directory_opt() -> Option<String> {
     let d = instance::directory();
     if d.is_empty() { None } else { Some(d) }
 }
 
-/// 写入一条消息并发布更新事件。
-///
-/// 存储写入失败会返回 session 错误；事件发布失败会被忽略，因为消息持久化才是主操作。
 pub async fn update_message(info: &Info) -> Result<(), session_info::Error> {
     write_message(info).await?;
     let _ = bus::publish(event::UPDATED, json!({ "info": info }), instance_directory_opt());
     Ok(())
 }
 
-/// Persist a message for an unpublished session without emitting an event.
 pub async fn write_message(info: &Info) -> Result<(), session_info::Error> {
     storage::write(
         &[
@@ -98,9 +76,6 @@ pub async fn write_message(info: &Info) -> Result<(), session_info::Error> {
     Ok(())
 }
 
-/// 删除一条消息并发布删除事件。
-///
-/// 参数分别是会话 id 和消息 id。存储删除失败会返回错误；事件发布失败不会阻断返回。
 pub async fn remove_message(
     session_id: &str,
     message_id: &str,
@@ -114,31 +89,23 @@ pub async fn remove_message(
     Ok(())
 }
 
-/// 写入一条消息片段并发布更新事件。
-///
-/// part 的 message id 和 part id 会从类型自身读取，避免调用方传错索引键。
 pub async fn update_part(part: &Part) -> Result<(), session_info::Error> {
     write_part(part).await?;
     let _ = bus::publish(event::PART_UPDATED, json!({ "part": part }), instance_directory_opt());
     Ok(())
 }
 
-/// Persist a part for an unpublished session without emitting an event.
 pub async fn write_part(part: &Part) -> Result<(), session_info::Error> {
     storage::write(&["part", part.message_id(), part.id()], part).await?;
     Ok(())
 }
 
-/// 删除一条消息片段并发布删除事件。
-///
-/// 会同时尝试删除新旧两种存储路径，兼容历史数据布局；旧路径删除失败不会覆盖主删除结果。
 pub async fn remove_part(
     session_id: &str,
     message_id: &str,
     part_id: &str,
 ) -> Result<(), session_info::Error> {
     storage::remove(&["part", message_id, part_id]).await?;
-    // 旧版本曾在 part 键中包含 session_id；这里保留清理动作，避免升级后留下孤立数据。
     let _ = storage::remove(&["part", session_id, message_id, part_id]).await;
     let _ = bus::publish(
         event::PART_REMOVED,
@@ -148,9 +115,6 @@ pub async fn remove_part(
     Ok(())
 }
 
-/// 按 storage 前缀读取所有可解析的消息片段。
-///
-/// 单个 part 解析失败会被跳过，避免一条损坏记录阻止整个消息渲染。
 async fn read_parts_from_prefix(
     prefix: &[&str],
     strict: bool,
@@ -167,9 +131,6 @@ async fn read_parts_from_prefix(
     Ok(out)
 }
 
-/// 读取指定消息的所有片段。
-///
-/// 会优先读取当前布局，读不到时回退到旧布局；返回结果按 part id 排序。
 pub async fn parts(session_id: &str, message_id: &str) -> Result<Vec<Part>, session_info::Error> {
     read_parts(session_id, message_id, false).await
 }
@@ -189,9 +150,6 @@ async fn read_parts(
     Ok(out)
 }
 
-/// 读取一条消息及其片段。
-///
-/// 任一必要存储读取失败都会返回 session 错误。
 pub async fn get(session_id: &str, message_id: &str) -> Result<WithParts, session_info::Error> {
     read_message(session_id, message_id, false).await
 }
@@ -206,10 +164,6 @@ async fn read_message(
     Ok(WithParts { info, parts })
 }
 
-/// 读取指定会话的消息列表。
-///
-/// `limit` 为 `Some` 时最多返回对应数量，并跳过损坏或缺失的单条消息。
-/// `limit` 为 `None` 时表示完整历史读取，任何单条读取失败都会向上传播。
 pub async fn messages(
     session_id: &str,
     limit: Option<usize>,
@@ -217,7 +171,6 @@ pub async fn messages(
     read_messages(session_id, limit, false).await
 }
 
-/// Read native history for a fork while the caller holds the history lock.
 pub async fn fork_snapshot(
     session_id: &str,
 ) -> Result<Vec<WithParts>, session_info::Error> {

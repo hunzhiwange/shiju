@@ -1,7 +1,7 @@
 #![cfg(not(target_arch = "wasm32"))]
 use crate::autonomy_message::Message;
 use crate::autonomy_test_support::*;
-use crate::system_settings_autonomy::view;
+use crate::system_settings_autonomy::{command_settings, view};
 use config_security::{AutonomyLevel, ShellRedirectPolicy};
 use desktop_i18n::I18n;
 use desktop_settings_security::app_init::state::{AutonomySettingsState, AutonomySettingsTab};
@@ -25,7 +25,7 @@ async fn settings_help_gap_11_permissions_explanations() {
             let size = Size::new(width, 1100);
             let mut ui = scene(view(&app), &mut renderer, size);
             for (title, description) in [
-                ("重定向策略", "控制 shell 命令中的输出重定向如何处理。"),
+                ("允许根目录", "额外允许访问的目录，每次添加一个。"),
                 ("级别", "决定代理默认可执行的动作范围。"),
             ] {
                 assert_help_card(
@@ -67,8 +67,12 @@ async fn settings_help_gap_11_permissions_explanations() {
                 click_label("阻断高风险").as_slice(),
                 [Message::AutonomyBlockHighRiskCommandsToggled(true)]
             ));
+            let mut ui = scene(command_settings(&app), &mut renderer, size);
+            let description = t("控制 shell 命令中的输出重定向如何处理。");
+            assert_help_card(&app, &mut ui, &mut renderer, size, t("重定向策略"), description, description);
+            let positions = geometry(&mut ui, &renderer);
             assert!(matches!(
-                click_label("移除").as_slice(),
+                click(&mut ui, &mut renderer, positions.label(t("移除")).center()).as_slice(),
                 [Message::AutonomyShellRedirectPolicyChanged(ShellRedirectPolicy::Strip)]
             ));
         }

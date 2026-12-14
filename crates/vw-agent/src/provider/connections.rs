@@ -1,5 +1,3 @@
-//! Gateway model connection registry. Provider adapters enter through this dispatcher.
-
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod snowflake_oauth_tests;
 
@@ -332,7 +330,6 @@ pub(crate) async fn dispatch(
     mut context: ConnectionContext,
     action: ConnectionAction,
 ) -> Result<ConnectionReply, ApiError> {
-    // The project service supplies the effective directory after instance resolution.
     let directory = agent_project::instance::directory();
     if !directory.is_empty() {
         context.directory = directory;
@@ -427,7 +424,6 @@ pub(super) async fn on_storage_thread<T: Send + 'static>(
         .await.map_err(|_| unavailable())?
 }
 
-/// Retry the catalog GET only. OAuth exchanges may rotate credentials.
 async fn fetch_openai_account_models(
     request: impl Fn() -> reqwest::RequestBuilder,
 ) -> reqwest::Result<reqwest::Response> {
@@ -703,8 +699,6 @@ impl Registry {
 
     fn managed_principal(&self, principal: String) -> String {
         let user = self.context.tenant.user_id().as_ref();
-        // Agent Apps' original desktop credential owner had no scoped user ID.
-        // Only the default gateway user can adopt those existing records.
         if user == DEFAULT_USER_ID { principal } else { format!("gateway-user:{user}") }
     }
 

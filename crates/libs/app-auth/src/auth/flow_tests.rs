@@ -302,8 +302,6 @@ async fn auth6_cancel_commits_expected_scoped_result() {
                 )
                 .unwrap(),
         );
-        // Only the upstream token endpoint is substituted. Hold its response
-        // until cancellation has returned, after the exchange is in flight.
         let token_endpoint = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let token_url = format!("http://{}/oauth/token", token_endpoint.local_addr().unwrap());
         let redirect_uri = format!("http://{callback_addr}/auth/callback");
@@ -498,7 +496,6 @@ fn auth6_cancel_rejects_invalid_or_stale_input() {
             Ok(())
         },
     );
-    // Cleanup may be retried after the original authorization deadline.
     let deadline = timing(now).deadline;
     let retry = flows.cancel(owner, &id, || deadline);
     let repeated = flows.cancel(owner, &id, || deadline);
@@ -583,7 +580,6 @@ async fn auth6_expiry_commits_expected_scoped_result() {
                 || async {
                     exchanges.set(exchanges.get() + 1);
                     if sent == 0 {
-                        // Even a due request cannot run while one is in flight.
                         assert_eq!(
                             early_poll(now.get() + Duration::from_secs(5)).await,
                             expect_pending(5)
@@ -644,7 +640,6 @@ async fn auth6_expiry_rejects_invalid_or_stale_input() {
             .unwrap(),
     );
 
-    // No request from the client is needed to release the host resource.
     flows.reap_expired(deadline - Duration::from_millis(1)).unwrap();
     assert!(challenge.exists());
     assert_eq!(
@@ -704,8 +699,6 @@ async fn auth6_expiry_rejects_invalid_or_stale_input() {
         let mut sent = vec![0; body.len()];
         stream.read_exact(&mut sent).await.unwrap();
         assert_eq!(sent, body.as_bytes());
-        // The exchange started before expiry. Advance the host clock before
-        // releasing the successful upstream response.
         now.set(deadline);
         let tokens = r#"{"access_token":"fixture-access","refresh_token":"fixture-refresh","expires_in":3600}"#;
         stream.get_mut().write_all(format!(

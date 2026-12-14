@@ -1,9 +1,3 @@
-//! 网关 REST 处理器的 skey 提取与认证边界。
-//!
-//! 仅接受去除首尾空白后的 Bearer 值；未启用配对认证时处理器直接放行。
-//!
-//! Gateway skey authentication for REST API handlers.
-
 use gateway_types::AppState;
 use axum::{
     http::{HeaderMap, StatusCode},
@@ -16,7 +10,6 @@ fn extract_bearer_token(headers: &HeaderMap) -> Option<&str> {
     extract_auth_skey(headers)
 }
 
-/// 按网关配对状态验证请求，失败时返回可直接转成响应的 401 错误。
 pub fn require_auth<S, C, H>(
     state: &AppState<S, C, H>,
     headers: &HeaderMap,
@@ -24,7 +17,6 @@ pub fn require_auth<S, C, H>(
     require_pairing_auth(&state.pairing, headers)
 }
 
-/// Authenticate configuration and REST handlers against their actual pairing guard.
 pub fn require_pairing_auth(
     pairing: &gateway_pairing::pairing::PairingGuard,
     headers: &HeaderMap,

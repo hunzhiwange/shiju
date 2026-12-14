@@ -167,7 +167,6 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
     gate.add_permits(1);
     tokio::task::yield_now().await;
     assert_eq!(completed.load(Ordering::SeqCst), 1, "cancelled worker must not resume I/O");
-    // Successful completion is also stable under cancellation.
     let registry = jobs.clone();
     let submitted_owner = owner.clone();
     let success = tokio::task::spawn_blocking(move || {
@@ -210,7 +209,6 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
         assert_eq!(snapshot.state, DiagnosticJobState::Succeeded {});
         assert_eq!(snapshot.progress.completed, 1);
     }
-    // A completed job retains its terminal outcome after repeated cancellation.
     let registry = jobs.clone();
     let submitted_owner = owner.clone();
     let finished = tokio::task::spawn_blocking(move || {
@@ -255,7 +253,6 @@ async fn diagnostic_api_read_and_cancel_are_scope_bound() -> anyhow::Result<()> 
             }
         );
     }
-    // MCP diagnostic jobs use the same scoped query and cancellation contract.
     let registry = jobs.clone();
     let submitted_owner = owner.clone();
     let mcp = tokio::task::spawn_blocking(move || {

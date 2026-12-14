@@ -1,4 +1,3 @@
-//! Read-only package/runtime probes. No process launch, import, network or package mutation.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -377,7 +376,6 @@ pub fn inspect_plugin_dependencies(
     }
     Ok(checks)
 }
-/// Preflight the actual resolved executable before the MCP inspection path can launch it.
 pub fn missing_mcp_executable(
     server: &McpServer,
     runtime_cwd: impl Fn(&agent_client_protocol::McpServerStdio) -> Result<Option<PathBuf>>,

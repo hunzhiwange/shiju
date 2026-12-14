@@ -1,4 +1,3 @@
-// Tests migrated from desktop i18n; source fixtures remain at their production paths.
 mod apps_tests;
 mod gettext_area_7_tests;
 mod gettext_area_10_tests;

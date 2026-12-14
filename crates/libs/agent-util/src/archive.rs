@@ -1,13 +1,9 @@
-//! 提供跨平台压缩包解压工具。
-//! 实现将平台差异局部化，并在 wasm32 这类不支持执行解压命令的目标上显式返回错误。
-
 use std::io;
 use std::path::Path;
 
 #[cfg(not(target_arch = "wasm32"))]
 use std::process::Command;
 
-/// 解压 ZIP 到目标目录；wasm32 返回 Unsupported 错误。
 #[cfg(target_arch = "wasm32")]
 pub fn extract_zip(zip_path: impl AsRef<Path>, dest_dir: impl AsRef<Path>) -> io::Result<()> {
     let _ = zip_path;
@@ -15,7 +11,6 @@ pub fn extract_zip(zip_path: impl AsRef<Path>, dest_dir: impl AsRef<Path>) -> io
     Err(io::Error::new(io::ErrorKind::Unsupported, "extract zip not supported on wasm32"))
 }
 
-/// 解压 ZIP 到目标目录；wasm32 返回 Unsupported 错误。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn extract_zip(zip_path: impl AsRef<Path>, dest_dir: impl AsRef<Path>) -> io::Result<()> {
     let zip_path = zip_path.as_ref();

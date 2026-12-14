@@ -1,4 +1,3 @@
-//! 智能体资料草稿弹窗；持久化成功前不修改列表快照。
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use crate::message::{AgentsMessage, Event as Message};
@@ -63,8 +62,8 @@ fn profile_form<'a>(
             Some(detail_tab(label("基础参数"), crate::state::AGENT_DETAIL_BASIC_TAB)),
             Some(detail_tab(label("系统提示词"), crate::state::AGENT_DETAIL_IDENTITY_TAB)),
             native.then(|| detail_tab(label("工具"), crate::state::AGENT_DETAIL_TOOLS_TAB)),
-            Some(detail_tab(label("技能"), crate::state::AGENT_DETAIL_SKILLS_TAB)),
-            Some(detail_tab("MCP", crate::state::AGENT_DETAIL_MCP_TAB)),
+            (!draft.is_employee()).then(|| detail_tab(label("技能"), crate::state::AGENT_DETAIL_SKILLS_TAB)),
+            (!draft.is_employee()).then(|| detail_tab("MCP", crate::state::AGENT_DETAIL_MCP_TAB)),
         ]
         .into_iter()
         .flatten(),
@@ -136,7 +135,6 @@ pub struct Input<'a> {
     pub active_detail_tab: &'a str,
 }
 
-/// Borrowed page context for the profile and its resource catalogs.
 pub struct PageInput<'a> {
     pub state: &'a crate::agents_state::AgentsSettingsState,
     pub locale: config_ui::DesktopLocale,
@@ -190,7 +188,7 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
                     entry,
                 )
             }
-            crate::state::AGENT_DETAIL_SKILLS_TAB => crate::skills::view(
+            crate::state::AGENT_DETAIL_SKILLS_TAB if !entry.is_employee() => crate::skills::view(
                 crate::skills::Input {
                     locale: input.locale,
                     theme: input.theme,
@@ -204,7 +202,7 @@ pub fn page_card(input: PageInput<'_>) -> Option<Element<'_, Message>> {
                 },
                 entry,
             ),
-            crate::state::AGENT_DETAIL_MCP_TAB => crate::mcp::view(
+            crate::state::AGENT_DETAIL_MCP_TAB if !entry.is_employee() => crate::mcp::view(
                 crate::mcp::Input {
                     help: input.help,
                     locale: input.locale,

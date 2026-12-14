@@ -1,7 +1,6 @@
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 技能版本操作相对于当前版本的方向。
 pub enum SkillVersionDirection {
     Upgrade,
     Rollback,
@@ -9,7 +8,6 @@ pub enum SkillVersionDirection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 一次待确认或执行的不可变技能版本操作。
 pub struct SkillVersionAction {
     pub skill_id: u64,
     pub version_id: u64,
@@ -18,7 +16,6 @@ pub struct SkillVersionAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 技能安装、卸载、升级解析或版本切换动作。
 pub enum SkillActionKind {
     Install,
     Uninstall,
@@ -27,7 +24,6 @@ pub enum SkillActionKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 当前在途技能动作及用于结果对齐的代次。
 pub struct SkillActionState {
     pub skill_id: u64,
     pub generation: u64,
@@ -35,7 +31,6 @@ pub struct SkillActionState {
 }
 
 #[derive(Debug, Clone)]
-/// 单个技能详情、说明和版本列表的独立加载状态。
 pub struct SkillDetailState {
     pub skill_id: u64,
     pub generation: u64,
@@ -47,7 +42,6 @@ pub struct SkillDetailState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-/// 技能列表编辑中与已提交的关键词、标签筛选条件。
 pub struct SkillListFilter {
     pub keyword_draft: String,
     pub submitted_keyword: String,
@@ -67,7 +61,6 @@ impl SkillListFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// “我的技能”可筛选的发布生命周期状态。
 pub enum MineSkillStatus {
     Draft,
     PendingReview,
@@ -100,7 +93,6 @@ impl MineSkillStatus {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// “我的技能”当前展开的筛选菜单。
 pub enum MineFilterMenu {
     Tags,
     CompanyTags,
@@ -108,7 +100,6 @@ pub enum MineFilterMenu {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 技能服务端操作成功后的本地缓存同步状态。
 pub enum SkillCacheSyncState {
     #[default]
     Idle,
@@ -192,7 +183,6 @@ pub struct MaintainedSkillActionState {
 }
 
 #[derive(Debug, Clone)]
-/// 专家中心全部页签、筛选器、请求代次与操作状态的聚合。
 pub struct ExpertHubState {
     pub section: ExpertHubSection,
     pub skill_tab: SkillTab,
@@ -331,7 +321,6 @@ impl ExpertHubState {
         self.skill_tab = SkillTab::Marketplace;
     }
 
-    /// 账号切换时清除账号范围数据并递增代次，使旧响应全部失效。
     pub fn clear_for_account(&mut self, account_id: Option<String>) {
         self.installed_search.clear();
         self.catalog_search_generation = self.catalog_search_generation.wrapping_add(1);
@@ -406,7 +395,6 @@ impl ExpertHubState {
             || self.install_guide.is_busy()
     }
 
-    /// 为技能启动互斥动作并返回新代次；已有动作时返回 `None`。
     pub fn start_action(&mut self, skill_id: u64, kind: SkillActionKind) -> Option<u64> {
         if self.skill_operations_busy() {
             return None;
@@ -427,7 +415,6 @@ impl ExpertHubState {
         Some(generation)
     }
 
-    /// 仅完成与当前代次和技能匹配的缓存同步，迟到结果保持无效。
     pub fn finish_cache_sync(
         &mut self,
         generation: u64,
@@ -543,7 +530,6 @@ impl Default for ExpertHubState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 识矩包服务端版本刷新状态。
 pub enum ShijuPackageRefreshState {
     #[default]
     Idle,
@@ -555,7 +541,6 @@ pub enum ShijuPackageRefreshState {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-/// 本地安装版本、服务端版本及刷新进度的组合状态。
 pub struct ShijuPackageStatus {
     pub local_version: Option<String>,
     pub server_version: Option<String>,
@@ -601,7 +586,6 @@ impl ShijuPackageStatus {
         )
     }
 
-    /// 仅接受当前刷新代次的结果，并据此更新服务端版本或失败状态。
     pub fn finish_refresh(
         &mut self,
         generation: u64,

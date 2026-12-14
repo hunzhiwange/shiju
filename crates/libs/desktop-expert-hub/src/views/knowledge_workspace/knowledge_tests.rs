@@ -1,6 +1,3 @@
-//! 知识库视图测试，覆盖数据集、文档、分块、检索配置和各类弹窗组件。
-//! 标签格式、分页边界与明暗主题状态需同时反映网关能力和当前编辑草稿。
-
 use crate::message::knowledge_tool::{self, KnowledgeToolMessage};
 use crate::state::{
     KnowledgeCreateDatasetTab, KnowledgeDatasetEmbeddingSelection, KnowledgeFileImportDraft,
@@ -40,8 +37,8 @@ use super::{
     document_selection_button_style, document_status_badge, document_status_badge_style,
     document_status_filter_options, document_status_label, document_title_button_style,
     document_total_pages, effective_document_status, embedding_hybrid_available,
-    embedding_preset_label, embedding_status_dimensions_label, embedding_status_model_label,
-    embedding_status_provider_label, embedding_status_route_label, embedding_test_result_label,
+    embedding_status_dimensions_label, embedding_status_model_label,
+    embedding_status_provider_label, embedding_test_result_label,
     embedding_vector_available, empty_hint, enabled_label, file_drop_zone_style,
     file_import_summary, file_imports_summary, filtered_documents_page, format_dataset_time,
     format_file_size, format_time, icon_badge, import_job_status_label, indexing_label,
@@ -237,7 +234,7 @@ fn detail_tab_titles_match_ui_copy() {
 fn dataset_embedding_label_uses_resolved_global_config() {
     let mut app = test_app();
     let existing = dataset("existing");
-    assert_eq!(dataset_embedding_model_label(app.input(), &existing), "跟随记忆配置/嵌入路由");
+    assert_eq!(dataset_embedding_model_label(app.input(), &existing), "跟随全局配置（推荐）");
 
     app.knowledge.embedding_status = Some(KnowledgeEmbeddingStatusDto {
         provider_id: "alibaba-cn".to_string(),
@@ -272,43 +269,6 @@ fn knowledge_embedding_config_state_labels_report_gateway_values() {
             Some(&status)
         ),
         "alibaba-cn"
-    );
-
-    let alibaba = KnowledgeEmbeddingPresetDto {
-        id: "alibaba-cn".to_string(),
-        label: "Alibaba Bailian DashScope China".to_string(),
-        provider_id: "alibaba-cn".to_string(),
-        model: "text-embedding-v4".to_string(),
-        dimensions: 1024,
-        endpoint_url: Some(
-            "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings".to_string(),
-        ),
-        api_key_env_vars: vec!["DASHSCOPE_API_KEY".to_string()],
-        description: "DashScope China embeddings through the gateway.".to_string(),
-    };
-    let doubao = KnowledgeEmbeddingPresetDto {
-        id: "doubao-volcengine".to_string(),
-        label: "Doubao Volcengine OpenAI-compatible".to_string(),
-        provider_id: "custom:https://ark.cn-beijing.volces.com/api/v3".to_string(),
-        model: "doubao-embedding-text-240715".to_string(),
-        dimensions: 2048,
-        endpoint_url: Some("https://ark.cn-beijing.volces.com/api/v3/embeddings".to_string()),
-        api_key_env_vars: vec!["ARK_API_KEY".to_string()],
-        description: "Volcengine Ark embeddings through the gateway.".to_string(),
-    };
-    assert_eq!(
-        embedding_preset_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            &alibaba
-        ),
-        "阿里百炼/DashScope · text-embedding-v4 / 1024维"
-    );
-    assert_eq!(
-        embedding_preset_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            &doubao
-        ),
-        "豆包/火山方舟 · doubao-embedding-text-240715 / 2048维"
     );
 
     let result = KnowledgeEmbeddingTestResponse {
@@ -1056,29 +1016,15 @@ fn embedding_availability_and_labels_cover_fallback_and_empty_values() {
         "768 维"
     );
     assert_eq!(
-        embedding_status_route_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            Some(&status)
-        ),
-        "默认"
-    );
-    assert_eq!(
         embedding_status_dimensions_label(
             desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
             None
         ),
         "检测中"
     );
-    assert_eq!(
-        embedding_status_route_label(
-            desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
-            None
-        ),
-        "默认"
-    );
 
     app.knowledge.embedding_presets = vec![KnowledgeEmbeddingPresetDto {
-        id: "custom".to_string(),
+        id: "catalog:custom/custom-embedding".to_string(),
         label: "Custom Provider".to_string(),
         provider_id: "custom".to_string(),
         model: "custom-embedding".to_string(),
@@ -1102,7 +1048,7 @@ fn embedding_availability_and_labels_cover_fallback_and_empty_values() {
     });
     let options = dataset_embedding_options(app.input());
     assert_eq!(options.len(), 2);
-    assert!(options[1].label.contains("锁定当前"));
+    assert_eq!(options[1].label, "custom/custom-embedding");
     assert!(options[1].label.contains("custom-embedding"));
 
     let failed = KnowledgeEmbeddingTestResponse {
@@ -1215,7 +1161,6 @@ fn small_element_helpers_build_without_panicking() {
 
 const FORM_LOCALES: [DesktopLocale; 3] =
     [DesktopLocale::SimplifiedChinese, DesktopLocale::TraditionalChinese, DesktopLocale::English];
-// Centered layer → card → column, for the modal without its optional backdrop view.
 const MODAL_CONTENT: &[usize] = &[1, 0, 0];
 
 struct FormUi<'a> {
@@ -1319,7 +1264,6 @@ impl<'a> FormUi<'a> {
         assert!(menu.x >= 0.0 && menu.x + menu.width <= self.size.width as f32);
         assert!(menu.y >= 0.0 && menu.y + menu.height <= self.size.height as f32);
 
-        // The checkmark occupies the trailing 16px slot of the selected 36px row.
         let mark_x = (menu.x + menu.width) as usize - 25;
         let mark_y = menu.y as usize + 18 + selected_index * 38;
         let pixel = |x: usize, y: usize| {
@@ -1428,7 +1372,17 @@ async fn knowledge_form_controls_use_shared_embedding_and_page_size_select() {
     let mut renderer = form_renderer().await;
     let mut app = form_test_app();
     app.knowledge.create_dataset_tab = KnowledgeCreateDatasetTab::Indexing;
-    app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::LockCurrent;
+    app.knowledge.embedding_presets.push(KnowledgeEmbeddingPresetDto {
+        id: "catalog:fixture/embed".into(),
+        label: "fixture/embed".into(),
+        provider_id: "fixture".into(),
+        model: "embed".into(),
+        dimensions: 768,
+        endpoint_url: None,
+        api_key_env_vars: vec![],
+        description: String::new(),
+    });
+    app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::Model("catalog:fixture/embed".into());
     app.knowledge.embedding_status = Some(KnowledgeEmbeddingStatusDto {
         provider_id: "fixture".into(),
         route_hint: None,
@@ -1448,7 +1402,6 @@ async fn knowledge_form_controls_use_shared_embedding_and_page_size_select() {
             for width in [420, 960] {
                 let mut modal =
                     FormUi::new(build_create_dataset_modal(app.input(), None), &mut renderer, width);
-                // Panel → scrollable → indexing row → right column → embedding section → picker.
                 let trigger = modal.bounds(&[MODAL_CONTENT, &[1, 1, 0, 1, 1, 0, 1]].concat());
                 assert!(matches!(
                     modal
@@ -1631,7 +1584,6 @@ fn check_form_help(
         "{title}: static explanation is still inline: {description}"
     );
     let label = probe.label(title, index);
-    // The shared help row wraps its icon below long localized labels on narrow screens.
     fn help_icon(layout: Layout<'_>, label: Rectangle) -> Option<Point> {
         let children: Vec<_> = layout.children().collect();
         if children.len() == 2
@@ -1684,7 +1636,6 @@ fn check_form_help(
 }
 
 fn form_actions(mut messages: Vec<Message>) -> Vec<Message> {
-    // The existing drop area reports pointer exits even when no file is being dragged.
     messages.retain(|message| {
         !matches!(message, Message::Knowledge(KnowledgeToolMessage::ImportDropHoverChanged(false)))
     });
@@ -1784,8 +1735,8 @@ async fn help_rollout_22_renders_contextual_help() {
             &mut ui,
             &mut renderer,
             &app,
-            "嵌入模型",
-            "跟随全局配置，或锁定当前已生效模型。",
+            "向量模型",
+            "跟随多模态默认设置，或为此知识库选择向量模型。",
             0,
         );
         let probe = ui.probe(&renderer);
@@ -1891,8 +1842,8 @@ async fn help_rollout_22_document_forms_render_contextual_help() {
             &mut ui,
             &mut renderer,
             &app,
-            "嵌入模型",
-            "跟随全局配置，或锁定当前已生效模型。",
+            "向量模型",
+            "跟随多模态默认设置，或为此知识库选择向量模型。",
             0,
         );
         let probe = ui.probe(&renderer);

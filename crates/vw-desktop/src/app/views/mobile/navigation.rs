@@ -1,4 +1,3 @@
-//! 项目分组和轻量会话列表，复用已有项目及会话操作。
 use crate::app::{
     App, Message,
     assets::{Icon, get_icon},
@@ -62,7 +61,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     ))
     .spacing(6)
     .width(Length::Fill);
-    // 主操作仅使用已有项目，避免移动端新增第二条项目创建流程。
     if let Some(path) = app
         .navigation_tabs
         .project_path

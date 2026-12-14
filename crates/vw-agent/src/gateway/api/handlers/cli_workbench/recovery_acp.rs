@@ -1,4 +1,3 @@
-//! ACP recovery in the direct local gateway.
 use std::sync::Arc;
 
 use llm_runtime::acp::recovery::{WorkbenchAnchor, WorkbenchReopenError};
@@ -53,7 +52,8 @@ pub(super) async fn supported_targets(
 ) -> Vec<CliWorkbenchTarget> {
     let mut profiles = std::collections::BTreeSet::new();
     for directory in directories {
-        let Ok(config) = Host::project_config(scope.tenant_scope(), FsPath::new(directory)).await
+        let Ok(config) =
+            crate::config::get_project_for_tenant(scope.tenant_scope(), FsPath::new(directory)).await
         else {
             continue;
         };

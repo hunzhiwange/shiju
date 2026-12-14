@@ -1,18 +1,15 @@
-//! Resolve MCP configuration in precedence order using trusted host inputs.
 use std::{borrow::Cow, collections::BTreeSet, future::Future, path::Path};
 use agent_client_protocol::McpServer;
 use acp_config::ResolvedAcpxConfig;
 use serde_json::Value;
 use crate::{apply_mcp_server_override_values, merge_global_mcp_server_values, server_name};
 
-/// Borrowed fields from the host's validated agent configuration.
 pub struct McpConfigValues<'a> {
     pub servers: &'a [Value],
     pub overrides: &'a [Value],
     pub source_path: Cow<'a, str>,
 }
 
-/// Existing configuration storage and plugin discovery actions.
 pub trait McpConfigHost {
     type Config;
     fn load(&self, workspace: &Path) -> impl Future<Output = anyhow::Result<Self::Config>> + Send;
@@ -20,7 +17,6 @@ pub trait McpConfigHost {
     fn merge_plugins(&self, config: &mut Self::Config, workspace: &Path, servers: &mut Vec<McpServer>) -> anyhow::Result<()>;
 }
 
-/// Project-scoped managed server discovery and the current trusted tool selection.
 pub trait RuntimeMcpConfigHost: McpConfigHost {
     fn managed_servers(&self, config: &Self::Config, workspace: &Path, servers: &[McpServer]) -> anyhow::Result<Vec<McpServer>>;
     fn native_selection(&self) -> Option<BTreeSet<String>>;
@@ -52,7 +48,6 @@ fn resolve_rustcodegraph_workspace(servers: &mut [McpServer], workspace: &Path) 
     }
 }
 
-/// ACP entries precede globals, then plugins; explicit management overrides apply last.
 pub async fn resolve_mcp_config_with_plugins<H: McpConfigHost>(
     workspace: &Path,
     host: &H,
@@ -64,7 +59,6 @@ pub async fn resolve_mcp_config_with_plugins<H: McpConfigHost>(
     Ok(resolved)
 }
 
-/// Managed entries follow plugins; selection filters servers only after all overrides.
 pub async fn resolve_runtime_mcp_config<H: RuntimeMcpConfigHost>(
     workspace: &Path,
     host: &H,

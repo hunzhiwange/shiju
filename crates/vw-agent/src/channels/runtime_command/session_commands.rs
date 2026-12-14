@@ -1,4 +1,3 @@
-//! 运行时会话命令处理模块。
 use super::super::*;
 pub(crate) async fn handle_set_provider(
     ctx: &ChannelRuntimeContext,

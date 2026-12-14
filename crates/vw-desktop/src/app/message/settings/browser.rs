@@ -1,4 +1,3 @@
-//! 浏览器设置领域效果的宿主执行。
 use crate::app::{App, Message};
 use crate::app::config::{patch_full_agent_config_async, spawn_gateway_task};
 use super::messages::{BrowserMessage, SettingsMessage};

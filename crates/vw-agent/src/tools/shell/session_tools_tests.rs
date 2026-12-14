@@ -92,7 +92,6 @@ fn shell_session_tools_survive_registry_rebuild() {
     let started = tokio::runtime::Runtime::new().unwrap().block_on(start(&first, ctx.clone()));
     drop(first);
     let second = registry(policy);
-    // Both the first registry and its caller runtime have been destroyed.
     let done = tokio::runtime::Runtime::new().unwrap().block_on(call(
         &second,
         ctx,

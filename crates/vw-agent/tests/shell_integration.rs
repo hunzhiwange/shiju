@@ -1,6 +1,3 @@
-//! 覆盖 shell 工具在真实临时目录中的集成行为。
-//! 测试用临时工作区隔离文件系统影响，验证命令执行、权限与输出处理的组合语义。
-
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;

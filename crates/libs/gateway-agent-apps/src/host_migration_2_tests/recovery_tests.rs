@@ -16,11 +16,9 @@ fn cc04_recovery_executor_startup_consumes_trusted_host_policy() {
     let live = root.path().join("live");
     fs::create_dir(&live).unwrap();
     let s = ProviderTransactions::new(&private, ExecutionHostId::new("h").unwrap()).unwrap();
-    // A real filesystem failure after publication retains a durable pending.
     let state_path = private.join("provider-live/aA/claude.state.json");
     let mut guard = lock_app(AppId::Claude, &live).unwrap();
     let patch = |_: Option<&[u8]>| {
-        // State was already read; publication can succeed before settlement fails.
         fs::create_dir(&state_path).unwrap();
         Ok(b"fixture-new".to_vec())
     };
@@ -55,7 +53,6 @@ fn cc04_recovery_executor_startup_consumes_trusted_host_policy() {
     assert_eq!(restarted.state(AppId::Claude).unwrap().pointer.unwrap().id, "next");
     assert_eq!(fs::read(live.join("config")).unwrap(), b"external");
     assert_eq!(fs::metadata(state_path).unwrap().permissions().mode() & 0o777, 0o600);
-    // Insecure administrator policy is rejected before opening transaction state.
     fs::set_permissions(&policy, fs::Permissions::from_mode(0o644)).unwrap();
     assert!(recover_provider_policy(&policy).is_err());
     assert_eq!(fs::read(live.join("config")).unwrap(), b"external");

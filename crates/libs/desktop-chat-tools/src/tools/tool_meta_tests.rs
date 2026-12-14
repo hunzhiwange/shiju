@@ -1,10 +1,8 @@
-/// 重新导出 use super::{tool_emoji, tool_header_label, tool_icon, tool_inline_summary, tool_verb}，让上层模块通过稳定路径访问。
 use super::{
     ToolVisualState, ToolVisualTone, tool_emoji, tool_header_label, tool_icon, tool_icon_badge,
     tool_icon_badge_color, tool_icon_badge_size,
     tool_verb, tool_visual_state,
 };
-/// 重新导出 use desktop_assets::assets::Icon，让上层模块通过稳定路径访问。
 use desktop_assets::assets::Icon;
 use iced::Theme;
 
@@ -106,7 +104,6 @@ fn file_tool_icons_use_activity_semantics() {
     assert_eq!(tool_icon("file_write"), Icon::Pencil);
 }
 
-/// 生成 file tool icons use regular badge size，用于工具卡片或状态行的简短说明。
 #[test]
 fn file_tool_icons_use_regular_badge_size() {
     assert_eq!(tool_icon_badge_size("read"), 14.0);
@@ -196,7 +193,6 @@ fn emoji_mappings_cover_specialized_tools_and_fallback() {
         ("agent", "🛰️"),
         ("todowrite", "✅"),
         ("schedule", "⏰"),
-        ("memory_store", "🧠"),
         ("git_diff", "🔀"),
         ("view_image", "🖼️"),
         ("get_errors", "🧪"),
@@ -228,7 +224,6 @@ fn icon_mappings_cover_specialized_tools_mcp_and_fallback() {
         ("screenshot", Icon::Image),
         ("get_errors", Icon::Code),
         ("schedule", Icon::Clock),
-        ("memory_recall", Icon::Box),
         ("git_diff", Icon::GitBranch),
         ("view_image", Icon::Image),
         ("workflow_node", Icon::Grid1x2),

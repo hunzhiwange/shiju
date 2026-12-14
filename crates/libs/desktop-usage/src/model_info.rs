@@ -1,5 +1,3 @@
-//! Usage projection of the gateway's resolved model metadata.
-
 use crate::view_types::UsageModelInfo;
 use model_types::{ModelCost, ModelLimit};
 use serde_json::Value;

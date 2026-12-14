@@ -11,7 +11,6 @@ const MODALITIES: [&str; 5] = ["text", "image", "audio", "video", "pdf"];
 
 pub fn custom_modal_card_style(theme: &Theme) -> container::Style {
     let mut style = settings_modal_card_style(theme);
-    // Keep the provider dialog from showing through the active model dialog.
     if let Some(Background::Color(color)) = &mut style.background {
         color.a = 1.0;
     }
@@ -62,7 +61,6 @@ where Control: Into<Element<'a,Message>> {
         if wide { label.width(Length::Fill).wrap().into() } else { label.wrap().into() }
     })
 }
-/// 同一响应式字段同时用于提供商与模型表单；帮助文本由调用方按消息类型构建。
 pub fn responsive_field<'a, M: Clone + 'a, Control>(
     description: impl Into<Cow<'a,str>>,
     control: impl Fn() -> Control + 'a,
@@ -456,7 +454,6 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
     (close_message, card.into())
 }
 
-/// 将局部模型草稿叠加到调用方页面，并沿用调用方的消息映射。
 pub fn view_overlays<'a, M: Clone + 'a>(
     modal: Option<&'a crate::state::CustomProviderModelModalState>,
     error: Option<&'a desktop_i18n::settings_models::messages::Feedback>,

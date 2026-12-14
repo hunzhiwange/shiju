@@ -299,3 +299,20 @@ fn native_cli_dialog_submitted_operation_survives_switch_and_refreshes_only_its_
     assert_eq!(state.key().unwrap().product, product);
     assert!(!state.operations[&product].active());
 }
+
+#[test]
+fn cli_summary_ignores_previous_selection_and_gateway_without_opening_dialog() {
+    let mut state = State::default();
+    dispatch(&mut state, Event::CheckSummary(Some(AppId::Codex)));
+    let old = state.summary.unwrap().0;
+    dispatch(&mut state, Event::CheckSummary(Some(AppId::Gemini)));
+    let current = state.summary.unwrap().0;
+    dispatch(&mut state, Event::Summary(old, Ok(true)));
+    assert_eq!(state.summary_label(AppId::Gemini), "检测中");
+    dispatch(&mut state, Event::Summary(current, Ok(false)));
+    assert_eq!(state.summary_label(AppId::Gemini), "未安装");
+    assert!(state.dialog.is_none());
+    state.gateway_changed();
+    dispatch(&mut state, Event::Summary(current, Ok(true)));
+    assert_eq!(state.summary_label(AppId::Gemini), "未知");
+}

@@ -1,4 +1,3 @@
-//! Native package updates. Only the package manager runs under system authorization.
 use crate::app::installer_update::{PreparedDesktopUpdate, verify_ready};
 use anyhow::{Context, Result, bail};
 use std::path::Path;
@@ -83,7 +82,6 @@ fn inspect(
 
 fn install_command(kind: InstallerKind, package: &Path) -> Result<Command> {
     let mut command = Command::new("/usr/bin/pkexec");
-    // Do not fall back to terminal password entry in a detached GUI helper.
     command.arg("--disable-internal-agent");
     match kind {
         InstallerKind::Deb => {

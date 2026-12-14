@@ -1,6 +1,3 @@
-//! TUI 各展示面共享的语义颜色与控件样式。
-//! 颜色选择尊重终端背景与既有调色板，避免硬编码造成浅色主题不可读。
-
 use crate::color::blend;
 use crate::color::is_light;
 use crate::terminal_palette::StdoutColorLevel;
@@ -22,8 +19,6 @@ pub enum StatusTone {
     Failure,
 }
 
-/// Semantic status colors that preserve the terminal's configured palette.
-/// 保留终端配置调色板的语义状态颜色。
 pub fn status_style(tone: StatusTone) -> Style {
     status_style_for(tone, default_bg(), effective_stdout_color_level())
 }
@@ -38,15 +33,11 @@ fn status_style_for(
         (_, StdoutColorLevel::Unknown) => Color::Reset,
         (StatusTone::Success, _) => Color::Green,
         (StatusTone::Failure, _) => Color::Red,
-        // Yellow can disappear on light themes; use it only with a known dark background.
-        // 黄色在浅色主题上可能不可见，只在确认暗色背景时使用。
         (StatusTone::Attention, _) if light || terminal_bg.is_none() => Color::Reset,
         (StatusTone::Attention, _) => Color::Yellow,
     };
     Style::default().fg(color).bold()
 }
-// Decorative table rules should remain visible without competing with cell content.
-// 表格装饰线应可见但不能抢过单元格内容的视觉层级。
 const TABLE_SEPARATOR_FG_ALPHA: f32 = 0.20;
 
 pub fn user_message_style() -> Style {
@@ -57,20 +48,14 @@ pub fn proposed_plan_style() -> Style {
     proposed_plan_style_for(default_bg())
 }
 
-/// Returns a low-contrast rule style for separators within markdown tables.
-/// 返回 Markdown 表格分隔线使用的低对比度样式。
 pub fn table_separator_style() -> Style {
     table_separator_style_for(default_fg(), default_bg(), stdout_color_level())
 }
 
-/// Returns the shared accent style for active or selected TUI controls.
-/// 返回活动或选中控件共享的强调样式。
 pub fn accent_style() -> Style {
     accent_style_for(default_bg())
 }
 
-/// Returns the style for a user-authored message using the provided terminal background.
-/// 根据给定终端背景返回用户消息样式，确保文本对比度。
 pub fn user_message_style_for(terminal_bg: Option<(u8, u8, u8)>) -> Style {
     match terminal_bg {
         Some(bg) => Style::default().bg(user_message_bg(bg)),
@@ -85,9 +70,6 @@ pub fn proposed_plan_style_for(terminal_bg: Option<(u8, u8, u8)>) -> Style {
     }
 }
 
-/// Returns the shared accent style for the provided terminal background.
-/// 根据给定终端背景返回共享强调色样式。
-// 其余轻量辅助函数统一复用这些语义入口，避免各组件自行选择不一致颜色。
 pub fn accent_style_for(terminal_bg: Option<(u8, u8, u8)>) -> Style {
     if terminal_bg.is_some_and(is_light) {
         Style::default().fg(best_color(LIGHT_BG_ACCENT_RGB)).bold()

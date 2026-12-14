@@ -1,4 +1,3 @@
-//! Start-node input editing and native default-file selection.
 use super::*;
 pub(super) fn handle(
     state: &mut WorkflowState,

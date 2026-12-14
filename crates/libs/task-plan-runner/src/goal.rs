@@ -1,5 +1,3 @@
-//! 目标模式的任务清单检查与续轮提示。
-
 use super::PlanTaskEntry;
 use crate::host::recursive_orchestration_policy;
 use std::path::Path;
@@ -61,7 +59,6 @@ pub fn inspect_goal_task_file(
     Ok(GoalTaskFilesState::Complete)
 }
 
-/// Background ACP plans must not make the host read arbitrary files from the manifest.
 pub fn check_plan_file(
     plan_dir: &Path,
     path: &Path,

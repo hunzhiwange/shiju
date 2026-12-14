@@ -1,4 +1,3 @@
-//! Request-owned siGit chat under the existing restricted GNU supervisor.
 use super::{AcpClient, AcpError, AgentChild, PermissionMode, ProcessHandles};
 use acp_host_io::isolated_stdio::{
     PrivateStdioRelay, RestrictedStdioPaths, prepare_restricted_stdio,
@@ -303,7 +302,6 @@ pub(super) fn spawn(
         package: Some(&package),
         libraries: Some(&libraries),
         model_socket: Some(relay.socket_path()),
-        // The request's launch profile owns and revokes the MCP listener.
         mcp_socket,
         threads_only: true,
         ..RestrictedStdioPaths::new(&workspace)

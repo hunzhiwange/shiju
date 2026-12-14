@@ -85,13 +85,11 @@ base64 = "0.22"
 channel-types = { path = "../channel-types" }
 gateway-task = { path = "../gateway-task" }
 app-diagnostics-runtime = { path = "../app-diagnostics-runtime" }
-gateway-project = { path = "../gateway-project" }
 agent-database = { path = "../agent-database" }
 app-operations = { path = "../app-operations" }
 vw-api-media = { path = "../api-media" }
 rusqlite = { workspace = true, features = ["bundled"] }
 vw-api-transport = { path = "../api-transport" }
-vw-api-project-profiles = { path = "../api-project-profiles" }
 vw-api-app-provider-environment = { path = "../api-app-provider-environment" }
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -99,9 +97,6 @@ serde_json = "1"
 chrono = "0.4"
 uuid = { version = "1.11", features = ["v4", "serde"] }
 tokio = { version = "1", features = ["sync", "rt", "macros", "time"] }
-
-[dependencies.vw-agent-apps]
-path = "../../vw-agent-apps"
 
 [dependencies.vw-api-app-diagnostics]
 path = "../api-app-diagnostics"
@@ -139,9 +134,6 @@ features = ["ws"]
 
 [dependencies.gateway-types]
 path = "../gateway-types"
-
-[dependencies.memory-types]
-path = "../memory-types"
 
 [dependencies.observer-types]
 path = "../observer-types"
@@ -182,8 +174,6 @@ version = "0.11"
 [dependencies.vw-api-app-provider-profiles]
 path = "../api-app-provider-profiles"
 
-[dependencies.app-access-service]
-path = "../app-access-service"
 [dependencies.agent-security]
 path = "../agent-security"
 [dependencies.vw-api-tools]
@@ -215,9 +205,6 @@ path = "../config-runtime-paths"
 [dev-dependencies.config-gateway]
 path = "../config-gateway"
 
-[dev-dependencies.vw-api-hermes-memory]
-path = "../api-hermes-memory"
-
 [dev-dependencies.gateway-misc]
 path = "../gateway-misc"
 
@@ -226,9 +213,6 @@ path = "../gateway-status"
 
 [dependencies.gateway-tools]
 path = "../gateway-tools"
-
-[dev-dependencies.agent-memory]
-path = "../agent-memory"
 
 [dependencies.agent-doctor]
 path = "../agent-doctor"
@@ -269,9 +253,6 @@ optional = true
 
 [dependencies.gateway-cron]
 path = "../gateway-cron"
-
-[dependencies.gateway-memory]
-path = "../gateway-memory"
 
 [dependencies.gateway-integrations]
 path = "../gateway-integrations"

@@ -1,7 +1,3 @@
-//! Shell AST 数据结构测试。
-//!
-//! 这些测试确保命令信息结构可序列化往返，并锁定枚举变体与嵌套命令替换的基础行为。
-
 use super::{CommandInfo, CompoundOp, Redirect, RedirectKind};
 
 #[test]

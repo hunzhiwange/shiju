@@ -1,6 +1,3 @@
-//! 测试本地分派请求完整保留任务、运行标识与请求时间字段。
-//! 克隆、相等比较和字段提取共同锁定该纯数据适配层的值语义。
-
 use crate::adapters::local::LocalDispatchRequest;
 use task_scheduler_core::domain::{RunId, TaskId};
 use vw_api_transport::common::TimestampMs;

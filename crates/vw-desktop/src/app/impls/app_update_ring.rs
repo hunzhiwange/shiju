@@ -1,5 +1,3 @@
-//! Status-bar control for the shared desktop updater.
-
 use std::f32::consts::TAU;
 
 use crate::app::components::system_settings_common::{
@@ -176,7 +174,6 @@ pub(super) fn view(app: &App) -> Option<Element<'_, Message>> {
 }
 
 fn progress_ring(state: &RingState, glyph: &'static str) -> Element<'static, Message> {
-    // Match the clockwise origin of the quota ring.
     let circumference = TAU * 9.0;
     let filled = circumference * f32::from(state.percent()) / 100.0;
     let ring = format!(

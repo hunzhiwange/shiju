@@ -1,7 +1,3 @@
-//! Git diff 工具卡片视图。
-//!
-//! 本模块把结构化或文本形式的 Git diff 输出转换为聊天面板中的紧凑预览。
-
 use iced::widget::{Space, button, column, container, mouse_area, row, svg, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use std::collections::HashMap;
@@ -15,30 +11,19 @@ use super::result_input::ResultInput;
 use crate::card_input::Message;
 
 use super::canonical_tool_name;
-/// 共享工具活动头部与摘要语义。
 use super::tool_meta::{tool_activity_header, tool_visual_state};
 use super::tool_parse::{tool_error_text, tool_input, tool_status};
 
-/// GitDiffPreview 保存 git_diff_view 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 #[derive(Clone)]
 pub(super) struct GitDiffPreview {
-    // path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     pub(super) path: String,
-    // before 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     pub(super) before: String,
-    // after 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     pub(super) after: String,
-    // additions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     pub(super) additions: usize,
-    // deletions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     pub(super) deletions: usize,
-    // cached 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     pub(super) cached: bool,
 }
 
-/// 处理 append preview line 对应的局部职责。
 pub(super) fn append_preview_line(buf: &mut String, line: &str) {
     if !buf.is_empty() {
         buf.push('\n');
@@ -46,14 +31,12 @@ pub(super) fn append_preview_line(buf: &mut String, line: &str) {
     buf.push_str(line);
 }
 
-/// 处理 append preview gap 对应的局部职责。
 pub(super) fn append_preview_gap(buf: &mut String) {
     if !buf.is_empty() && !buf.ends_with("\n\n") {
         buf.push('\n');
     }
 }
 
-/// 处理 is git diff tool 对应的局部职责。
 pub(super) fn is_git_diff_tool(tool_name: &str, input: &str) -> bool {
     if tool_name == "git_diff" {
         return true;
@@ -69,7 +52,6 @@ pub(super) fn is_git_diff_tool(tool_name: &str, input: &str) -> bool {
         .is_some_and(|operation| operation == "diff")
 }
 
-/// 处理 structured git diff output 对应的局部职责。
 pub(super) fn structured_git_diff_output(value: &serde_json::Value) -> Option<serde_json::Value> {
     value
         .get("result")
@@ -92,7 +74,6 @@ pub(super) fn structured_git_diff_output(value: &serde_json::Value) -> Option<se
         })
 }
 
-/// 解析 git diff previews 的输入文本，返回后续视图可以直接消费的结构化结果。
 pub(super) fn parse_git_diff_previews(
     input: &str,
     value: &serde_json::Value,
@@ -122,15 +103,10 @@ pub(super) fn parse_git_diff_previews(
         } else {
             let idx = previews.len();
             previews.push(GitDiffPreview {
-                // path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 path: path.to_string(),
-                // before 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 before: String::new(),
-                // after 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 after: String::new(),
-                // additions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 additions: 0,
-                // deletions 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 deletions: 0,
                 cached,
             });
@@ -199,14 +175,10 @@ pub(super) fn parse_git_diff_previews(
     if previews.is_empty() { None } else { Some(previews) }
 }
 
-/// 根据主题与状态计算 tool card style。
 pub(super) fn tool_card_style(
     theme: &Theme,
-    // is_error 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     is_error: bool,
-    // is_hovered 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     is_hovered: bool,
-    // expanded 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     expanded: bool,
 ) -> iced::widget::container::Style {
     let ext = theme.extended_palette();
@@ -221,19 +193,16 @@ pub(super) fn tool_card_style(
         Color::TRANSPARENT
     };
     iced::widget::container::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: if is_error || is_hovered || expanded {
             Some(Background::Color(base_bg))
         } else {
             None
         },
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 14.0.into() },
         ..Default::default()
     }
 }
 
-/// 根据主题与状态计算 tool content style。
 pub fn tool_content_style(theme: &Theme, is_error: bool) -> iced::widget::container::Style {
     let ext = theme.extended_palette();
     let is_dark =
@@ -251,9 +220,7 @@ pub fn tool_content_style(theme: &Theme, is_error: bool) -> iced::widget::contai
     };
 
     iced::widget::container::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: Some(Background::Color(background)),
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border {
             width: if is_error { 1.0 } else { 0.0 },
             color: border,
@@ -263,10 +230,8 @@ pub fn tool_content_style(theme: &Theme, is_error: bool) -> iced::widget::contai
     }
 }
 
-/// 构建 tool item button style 控件，并绑定既有消息或样式。
 pub(super) fn tool_item_button_style(
     theme: &Theme,
-    // status 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     status: iced::widget::button::Status,
 ) -> iced::widget::button::Style {
     let ext = theme.extended_palette();
@@ -274,7 +239,6 @@ pub(super) fn tool_item_button_style(
         theme.palette().background.r + theme.palette().background.g + theme.palette().background.b
             < 1.5;
     let background = match status {
-        // iced 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         iced::widget::button::Status::Pressed => {
             Some(ext.background.strong.color.scale_alpha(if is_dark { 0.42 } else { 0.35 }))
         }
@@ -285,24 +249,17 @@ pub(super) fn tool_item_button_style(
     };
 
     iced::widget::button::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: background.map(Background::Color),
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border {
-            // width 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             width: 0.0,
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: Color::TRANSPARENT,
-            // radius 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             radius: 11.0.into(),
         },
-        // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         text_color: theme.palette().text,
         ..Default::default()
     }
 }
 
-/// 处理 secondary text 对应的局部职责。
 pub(super) fn secondary_text(theme: &Theme, dark_alpha: f32, light_alpha: f32) -> Color {
     let is_dark =
         theme.palette().background.r + theme.palette().background.g + theme.palette().background.b
@@ -314,11 +271,9 @@ pub(super) fn secondary_text(theme: &Theme, dark_alpha: f32, light_alpha: f32) -
     }
 }
 
-/// 处理 diff pill 对应的局部职责。
 fn diff_pill<'a, Host: Clone + 'static>(i18n: desktop_i18n::I18n) -> Element<'a, Message<Host>> {
     container(text(i18n.__("查看 Diff")).size(14).style(|theme: &Theme| {
         iced::widget::text::Style {
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: Some(secondary_text(theme, 0.9, 0.86)),
         }
     }))
@@ -330,15 +285,12 @@ fn diff_pill<'a, Host: Clone + 'static>(i18n: desktop_i18n::I18n) -> Element<'a,
             + theme.palette().background.b
             < 1.5;
         iced::widget::container::Style {
-            // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             background: Some(Background::Color(if is_dark {
                 ext.background.weak.color.scale_alpha(0.28)
             } else {
                 ext.background.base.color.scale_alpha(0.35)
             })),
-            // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 999.0.into() },
-            // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             text_color: Some(secondary_text(theme, 0.9, 0.86)),
             ..Default::default()
         }
@@ -346,7 +298,6 @@ fn diff_pill<'a, Host: Clone + 'static>(i18n: desktop_i18n::I18n) -> Element<'a,
     .into()
 }
 
-/// 处理 git diff title 对应的局部职责。
 pub(super) fn git_diff_title(preview: &GitDiffPreview) -> String {
     let mut title = preview.path.clone();
     if preview.additions > 0 || preview.deletions > 0 {
@@ -358,13 +309,9 @@ pub(super) fn git_diff_title(preview: &GitDiffPreview) -> String {
     title
 }
 
-/// 渲染 git diff content 对应的 diff 行、工具卡片或控件内容。
-/// 处理 git diff body 对应的局部职责。
 pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
     app: &ResultInput<'_>,
-    // previews 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     previews: &[GitDiffPreview],
-    // expanded 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     expanded: bool,
     render_diff: &impl Fn(String, Option<String>, String, String) -> Element<'a, Host>,
 ) -> Option<Element<'a, Message<Host>>> {
@@ -395,7 +342,6 @@ pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
                         color: Some(secondary_text(theme, 0.94, 0.92)),
                     }),
                 text(label).size(14).style(|theme: &Theme| iced::widget::text::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(secondary_text(theme, 0.94, 0.92)),
                 })
             ]
@@ -409,13 +355,9 @@ pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
         .align_y(Alignment::Center);
 
         let open_diff = Message::OpenChatTextDiff {
-            // title 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             title: title.clone(),
-            // file 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             file: path.clone(),
-            // before 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             before: before.clone(),
-            // after 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             after: after.clone(),
         };
         let header_button: Element<'a, Message<Host>> = button(button_row)
@@ -443,7 +385,6 @@ pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
                 )
                 .size(14)
                 .style(|theme: &Theme| iced::widget::text::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(secondary_text(theme, 0.78, 0.72)),
                 }),
             )
@@ -455,14 +396,10 @@ pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
     Some(list.into())
 }
 
-/// 处理 tool git diff view 对应的局部职责。
 pub fn tool_git_diff_view<'a, Host: Clone + 'static>(
     app: &ResultInput<'_>,
-    // msg_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     msg_idx: usize,
-    // tool_idx 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tool_idx: usize,
-    // visible 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     visible: &str,
     render_diff: &impl Fn(String, Option<String>, String, String) -> Element<'a, Host>,
 ) -> Option<Element<'a, Message<Host>>> {
@@ -485,7 +422,6 @@ pub fn tool_git_diff_view<'a, Host: Clone + 'static>(
         return None;
     }
 
-    // 列表点击后走自定义 Diff 弹窗，不在消息卡片内嵌大块 diff。
     let expanded = false;
     let key = ((msg_idx as u64) << 32) | (tool_idx as u64);
     let is_hovered = app.hovered == Some(key);
@@ -532,7 +468,6 @@ pub fn tool_git_diff_view<'a, Host: Clone + 'static>(
                     + theme.palette().background.b
                     < 1.5;
                 svg::Style {
-                    // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                     color: Some(if is_dark {
                         theme.palette().text.scale_alpha(0.92)
                     } else {
@@ -574,7 +509,6 @@ pub fn tool_git_diff_view<'a, Host: Clone + 'static>(
             err_text
         };
         container(text(err).size(13).style(move |theme: &Theme| iced::widget::text::Style {
-            // color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             color: Some(if is_error {
                 theme.extended_palette().danger.base.color
             } else {
@@ -596,7 +530,6 @@ pub fn tool_git_diff_view<'a, Host: Clone + 'static>(
     )
 }
 
-/// 为宿主注入的差异视图保留虚拟列表所需的高度上限。
 pub fn render_git_diff_content<'a, Host: 'a>(content: Element<'a, Host>) -> Element<'a, Host> {
     let diff = iced::widget::scrollable(content)
         .direction(crate::card_style::chat_scroll_direction())

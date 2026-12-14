@@ -1,10 +1,5 @@
-//! changes.rs 测试模块。
-//!
-//! 这些测试固定相邻解析器、视图辅助函数或状态计算的行为，防止后续 UI 重排时破坏边界契约。
-
 use super::{parse_changes_file_summaries, parse_changes_files};
 
-/// 解析 changes file summaries extracts metadata without file bodies 的输入文本，返回后续视图可以直接消费的结构化结果。
 #[test]
 fn parse_changes_file_summaries_extracts_metadata_without_file_bodies() {
     let output = concat!(
@@ -23,7 +18,6 @@ fn parse_changes_file_summaries_extracts_metadata_without_file_bodies() {
     assert_eq!(files[0].deletions, 1);
 }
 
-/// 解析 changes files keeps full file bodies for expanded rows 的输入文本，返回后续视图可以直接消费的结构化结果。
 #[test]
 fn parse_changes_files_keeps_full_file_bodies_for_expanded_rows() {
     let output = concat!(
@@ -41,7 +35,6 @@ fn parse_changes_files_keeps_full_file_bodies_for_expanded_rows() {
     assert_eq!(files[0].after, "fn main() {}\n");
 }
 
-/// 解析 changes files ignores closing tag text before changes block 的输入文本，返回后续视图可以直接消费的结构化结果。
 #[test]
 fn parse_changes_files_ignores_closing_tag_text_before_changes_block() {
     let output = concat!(

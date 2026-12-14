@@ -1,4 +1,3 @@
-//! 桌面设置记录和保存结果提示适配。
 use crate::app::{App, Message};
 use iced::Task;
 pub(crate) use desktop_editor::persistence::EditorSettingsPatch;

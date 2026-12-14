@@ -1,5 +1,3 @@
-//! 活动运行器生命周期。
-
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use super::{
     ActiveRunner,
@@ -38,7 +36,6 @@ impl ActiveRunner {
         }))
     }
 
-    /// 用可注入的编辑器动作创建 runner，便于将外部进程与事件循环解耦。
     pub(crate) fn new_with_editor(editor: Arc<EditorAction>) -> Self {
         let (host_sender, host_receiver) = mpsc::channel();
         Self {
@@ -63,10 +60,6 @@ impl ActiveRunner {
             task_detail_generation: 0,
             workspace_files_generation: 0,
             hooks_generation: 0,
-            memory_generation: 0,
-            memory_mutation_generation: None,
-            memory_snapshot_directory: None,
-            memory_snapshot_query: None,
             hook_catalog_directory: None,
             hook_catalog: None,
             hook_mutation: None,
@@ -76,7 +69,6 @@ impl ActiveRunner {
         }
     }
 
-    /// 将界面操作转为宿主命令并执行，错误会投影为界面消息而非中止循环。
     pub(crate) fn execute_action(
         &mut self,
         app: &mut V3GatewayApp,
@@ -175,13 +167,11 @@ impl ActiveRunner {
     }
 
     #[cfg(test)]
-    /// 返回当前是否有未结束的 Gateway 流。
     pub(crate) fn has_active_stream(&self) -> bool {
         self.active_stream.is_some()
     }
 
     #[cfg(test)]
-    /// 返回活跃流的请求 ID，供停止与诊断路径关联。
     pub(crate) fn active_request_id(&self) -> Option<&str> {
         self.active_stream.as_ref().map(|stream| stream.request_id.as_str())
     }
@@ -205,17 +195,14 @@ impl ActiveRunner {
         self.workflow_run.as_ref().map(WorkflowRunOwnership::request_id)
     }
 
-    /// 返回完整 transcript 阅读器是否已打开。
     pub(crate) fn has_transcript_pager(&self) -> bool {
         self.transcript_pager.is_some()
     }
 
-    /// 返回外部编辑器动作是否仍在执行。
     pub(crate) fn editor_in_flight(&self) -> bool {
         self.editor_in_flight
     }
 
-    /// 返回交互刷新或回复工作线程是否尚未结束。
     #[cfg(test)]
     pub(crate) fn interaction_in_flight(&self) -> bool {
         self.interaction_in_flight
@@ -244,8 +231,4 @@ impl ActiveRunner {
         self.hook_mutation.is_some()
     }
 
-    #[cfg(test)]
-    pub(crate) fn memory_mutation_in_flight(&self) -> bool {
-        self.memory_mutation_generation.is_some()
-    }
 }

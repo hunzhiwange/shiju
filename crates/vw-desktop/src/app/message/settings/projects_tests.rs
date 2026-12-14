@@ -1,5 +1,3 @@
-// 验证最近项目搜索和删除确认状态。
-
 use super::*;
 use crate::app::{App, state::RecentProjectMeta};
 

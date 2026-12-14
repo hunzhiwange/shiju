@@ -1,4 +1,3 @@
-//! ACP 事件映射领域断言；真实宿主运行与取消验收仍在宿主注册。
 use crate::backend::map_runtime_event;
 use serde_json::json;
 use acp_server::server::{BackendToolStatus, BackendEvent};

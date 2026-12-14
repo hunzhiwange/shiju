@@ -1,7 +1,3 @@
-//! Host contracts compiled by vw-agent::gateway::api::handlers::voice::tests.
-//! Keep the real tenant middleware, project/session store and config assembly here:
-//! these HTTP assertions complement the library-local upload and request registry tests.
-
 use super::router;
 use vw_api_voice::TranscriptionResponse;
 use std::{sync::Arc, time::Duration};
@@ -32,7 +28,6 @@ async fn server() -> Server {
     )
     .await
     .unwrap();
-    // Register the real project first: session rows enforce its tenant/project foreign key.
     let info = serde_json::from_value(json!({"id":"chat06","slug":"fixture","projectID":project.id,"directory":project.worktree,"title":"fixture","version":"1","time":{"created":1,"updated":1}})).unwrap();
     crate::session::ui_store::save_agent_session_scoped_for_tenant(
         &owner,
@@ -216,7 +211,6 @@ async fn round_trip() {
                 assert!(body.windows(4).any(|b| b == b"RIFF"));
                 let number = count.fetch_add(1, Ordering::SeqCst) + 1;
                 if number == 2 {
-                    // Keep work pending until DELETE has acknowledged cancellation.
                     response_gate.notified().await;
                 } else {
                     tokio::time::sleep(Duration::from_millis(150)).await;

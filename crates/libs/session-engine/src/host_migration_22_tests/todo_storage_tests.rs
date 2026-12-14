@@ -1,4 +1,3 @@
-//! Todo read policy through the same real session storage used by the host.
 use todo_types as todo;
 fn unique_session(prefix: &str) -> String { format!("{prefix}-{}", uuid::Uuid::new_v4()) }
 fn ctx(session: &str) -> String { session.to_string() }

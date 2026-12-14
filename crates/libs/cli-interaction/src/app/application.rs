@@ -1,5 +1,3 @@
-//! 应用组装与消息接收。
-
 use super::{
     PromptAttachmentKind,
     ChatWidget,
@@ -31,7 +29,6 @@ use super::{
 };
 
 impl V3GatewayApp {
-    /// 以内联终端模式创建应用，并用会话配置补齐缺失的模型名。
     #[cfg(test)]
     pub(crate) fn new(runtime: GatewayUiRuntime, mut state: TuiState) -> Self {
         if state.status.model_name.is_none() {
@@ -40,7 +37,6 @@ impl V3GatewayApp {
         Self::new_with_terminal_mode(runtime, state, TerminalMode::Inline)
     }
 
-    /// 按指定终端模式创建应用，同时回放已恢复的历史消息。
     pub(crate) fn new_with_terminal_mode(
         runtime: GatewayUiRuntime,
         state: TuiState,
@@ -64,7 +60,6 @@ impl V3GatewayApp {
         }
     }
 
-    /// 接收一个 Gateway 流事件，原子地更新状态、聊天部件与会话头。
     pub(crate) fn accept_gateway_event(&mut self, event: GatewayChatStreamEvent) -> Vec<V3Event> {
         let previous_display = GatewayV3Bridge::session_display_data(&self.runtime, &self.state);
         let events = self.bridge.adapt_gateway_event(&mut self.state, event);
@@ -82,7 +77,6 @@ impl V3GatewayApp {
         events
     }
 
-    /// 接收 plan-run 标准事件，并把新进度消息与流式文本一起投影到活动 transcript。
     pub(crate) fn accept_runtime_event(&mut self, event: UiRuntimeEvent) -> Vec<V3Event> {
         let previous_display = GatewayV3Bridge::session_display_data(&self.runtime, &self.state);
         let before_len = self.state.messages.len();
@@ -103,7 +97,6 @@ impl V3GatewayApp {
         events
     }
 
-    /// 将界面操作路由为控制器命令；提交成功时先追加本地用户历史。
     pub(crate) fn handle_action(
         &mut self,
         action: V3Action,
@@ -136,7 +129,6 @@ impl V3GatewayApp {
         Ok(command)
     }
 
-    /// 仅为提交命令构造 Gateway 流式请求。
     pub(crate) fn request_for_command(
         &self,
         command: &TuiControllerCommand,
@@ -187,28 +179,23 @@ impl V3GatewayApp {
         }
     }
 
-    /// 借用 Gateway 运行时，不转移其所有权。
     pub(crate) fn runtime(&self) -> &GatewayUiRuntime {
         &self.runtime
     }
 
-    /// 借用当前 TUI 状态快照。
     pub(crate) fn state(&self) -> &TuiState {
         &self.state
     }
 
-    /// 可变借用 TUI 状态；调用方需继续维护 reducer 不变量。
     #[cfg(test)]
     pub(crate) fn state_mut(&mut self) -> &mut TuiState {
         &mut self.state
     }
 
-    /// 借用聊天渲染部件。
     pub(crate) fn widget(&self) -> &ChatWidget {
         &self.widget
     }
 
-    /// 可变借用聊天渲染部件，供宿主同步草稿与历史。
     pub(crate) fn widget_mut(&mut self) -> &mut ChatWidget {
         &mut self.widget
     }

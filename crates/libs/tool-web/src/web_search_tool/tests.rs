@@ -1,6 +1,3 @@
-//! 验证 Web 搜索工具的参数、结果解析和 API key 轮换行为。
-//! 测试保持在工具边界内，避免真实网络调用影响安全策略与可重复性。
-
 use std::sync::Arc;
 
 use tool_types::Tool;

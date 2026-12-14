@@ -5,7 +5,6 @@ use super::discovery::ToolDiscoveryCatalog;
 use super::tool_search::ToolSearchTool;
 use super::*;
 use crate::app::agent::config::{Config, DelegateAgentConfig};
-use crate::app::agent::memory::Memory;
 use runtime_types::RuntimeAdapter;
 use crate::app::agent::security::SecurityPolicy;
 use std::collections::HashMap;
@@ -117,7 +116,6 @@ pub fn default_tools_with_runtime(
 pub fn all_tools(
     config: Arc<Config>,
     security: &Arc<SecurityPolicy>,
-    memory: Arc<dyn Memory>,
     browser_config: &crate::app::agent::config::BrowserConfig,
     http_config: &crate::app::agent::config::HttpRequestConfig,
     web_fetch_config: &crate::app::agent::config::WebFetchConfig,
@@ -126,13 +124,12 @@ pub fn all_tools(
     fallback_api_key: Option<&str>,
     root_config: &crate::app::agent::config::Config,
     session_id_override: Option<&str>,
-) -> Vec<Box<dyn Tool>> { tool_assembly::factory::all_tools::<super::context::AgentContextHost>(config, security, memory, browser_config, http_config, web_fetch_config, workspace_dir, agents, fallback_api_key, root_config, session_id_override) }
+) -> Vec<Box<dyn Tool>> { tool_assembly::factory::all_tools::<super::context::AgentContextHost>(config, security, browser_config, http_config, web_fetch_config, workspace_dir, agents, fallback_api_key, root_config, session_id_override) }
 
 pub fn all_tools_with_runtime(
     config: Arc<Config>,
     security: &Arc<SecurityPolicy>,
     runtime: Arc<dyn RuntimeAdapter>,
-    memory: Arc<dyn Memory>,
     browser_config: &crate::app::agent::config::BrowserConfig,
     http_config: &crate::app::agent::config::HttpRequestConfig,
     web_fetch_config: &crate::app::agent::config::WebFetchConfig,
@@ -141,7 +138,7 @@ pub fn all_tools_with_runtime(
     _fallback_api_key: Option<&str>,
     root_config: &crate::app::agent::config::Config,
     session_id_override: Option<&str>,
-) -> Vec<Box<dyn Tool>> { tool_assembly::factory::all_tools_with_runtime::<super::context::AgentContextHost>(config, security, runtime, memory, browser_config, http_config, web_fetch_config, workspace_dir, agents, _fallback_api_key, root_config, session_id_override) }
+) -> Vec<Box<dyn Tool>> { tool_assembly::factory::all_tools_with_runtime::<super::context::AgentContextHost>(config, security, runtime, browser_config, http_config, web_fetch_config, workspace_dir, agents, _fallback_api_key, root_config, session_id_override) }
 
 impl FactoryHost for super::context::AgentContextHost {
  fn block_on<F: std::future::Future + Send>(future: F) -> F::Output where F::Output: Send { block_on(future) }
@@ -184,16 +181,6 @@ let config = context.config.expect("full factory config");
         )) },
 ToolConstruction::CronRunsTool => { let config = context.config.expect("full factory config");
  Arc::new(CronRunsTool::new(config.clone())) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::GitOperationsTool => { let security = context.security;
-let workspace_dir = context.workspace_dir.expect("workspace");
- Arc::new(GitOperationsTool::new(security.clone(), workspace_dir.to_path_buf())) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::EnterWorktreeTool => {
- Arc::new(EnterWorktreeTool::new()) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::ExitWorktreeTool => {
- Arc::new(ExitWorktreeTool::new()) },
 ToolConstruction::ImageAssetReadTool => {
  Arc::new(ImageAssetReadTool::new()) },
 #[cfg(not(target_arch = "wasm32"))]

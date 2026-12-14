@@ -1,4 +1,3 @@
-//! 任务表单和推理等级的真实布局、键盘事件与截图路径。
 use super::ui_driver::*;
 use crate::input_panel::{reasoning_selector, task_mode};
 use config_ui::DesktopLocale;

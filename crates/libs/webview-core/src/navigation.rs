@@ -30,8 +30,6 @@ pub struct ExternalTarget(Url);
 
 impl ExternalTarget {
     pub fn parse(input: &str) -> Option<Self> {
-        // The URL parser can strip raw controls. Reject them and encoded ASCII
-        // controls before any normalization, including mail header delimiters.
         if input.chars().any(|ch| ch.is_control() || ch.is_whitespace() || ch == '\\') {
             return None;
         }
@@ -46,7 +44,6 @@ impl ExternalTarget {
         let url = Url::parse(input).ok()?;
         let scheme = url.scheme();
         let payload = input.split_once(':')?.1;
-        // Windows can treat a single-letter prefix as a drive-relative path.
         if !(2..=64).contains(&scheme.len())
             || matches!(payload, "" | "//")
             || matches!(

@@ -1,4 +1,3 @@
-//! Concrete process, request, configuration and admission ports for profile acceptance.
 use std::future::Future;
 use axum::{Router, Json, extract::Query, http::HeaderMap, response::Response};
 use gateway_instance::host::InstanceQuery;

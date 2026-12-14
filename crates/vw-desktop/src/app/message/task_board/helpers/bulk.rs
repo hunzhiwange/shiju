@@ -1,5 +1,3 @@
-//! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-
 use super::*;
 use desktop_task_board::bulk::ListBulkResult;
 use desktop_task_model::TaskVersionField;

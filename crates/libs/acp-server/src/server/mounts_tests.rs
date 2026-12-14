@@ -1,4 +1,3 @@
-//! JSON-RPC transport evidence for mount request parsing; not native skill acceptance.
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 

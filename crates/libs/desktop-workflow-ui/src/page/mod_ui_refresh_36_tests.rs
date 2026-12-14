@@ -1,5 +1,3 @@
-//! Exercise the workflow editor with the same layout, event and drawing paths as the desktop UI.
-
 use super::*;
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;
@@ -85,7 +83,6 @@ fn capture(
     name: &str,
     point: Point,
 ) -> Vec<u8> {
-    // draw() asks the widget tree for a fresh overlay after update().
     assert!(
         send(
             ui,

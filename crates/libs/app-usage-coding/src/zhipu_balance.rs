@@ -1,5 +1,3 @@
-//! Zhipu personal Coding Plan balance fallback on the authorized execution host.
-
 use reqwest::{Client, header::ACCEPT};
 use serde_json::Value;
 use vw_api_apps_usage::apps_usage::{UsageNumber, UsageQueryErrorCode, UsageWallet};
@@ -12,9 +10,6 @@ use app_usage_core::detect::CodingPlanProvider;
 
 const BALANCE_PATH: &str = "/api/biz/account/query-customer-account-report";
 
-/// Probes the authorized personal plan before querying its regional wallet.
-/// Returns `Ok(None)` when the plan endpoint reports an existing plan.
-/// The caller must authorize the provider and resolve its API key on the execution host.
 pub async fn query_zhipu_balance(
     provider: CodingPlanProvider,
     api_key: &str,

@@ -1,4 +1,3 @@
-//! 通道任务模式处理模块。
 use super::super::*;
 pub(crate) async fn handle_task_mode_message_if_needed(
     ctx: &ChannelRuntimeContext,

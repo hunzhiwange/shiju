@@ -1,4 +1,3 @@
-//! 本地上游边界验证分页、归属、错误脱敏及禁止跳转。
 use super::super::account_tests::{fixture, fixture_with_status};
 use super::*;
 use serde_json::{Value, json};
@@ -120,7 +119,6 @@ async fn shiju_knowledge_search_validates_scope_and_errors() {
 
 #[tokio::test]
 async fn shiju_knowledge_invalid_inputs_fail_before_http() {
-    // 绑定但不接受请求：验证错误必须来自本地校验，且监听队列为空。
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     listener.set_nonblocking(true).unwrap();
     let client = client(&format!("http://{}", listener.local_addr().unwrap()));

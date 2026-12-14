@@ -1,4 +1,3 @@
-//! 通道监听、反馈与消息执行编排。
 mod configured;
 pub use configured::ConfiguredChannel;
 pub mod manager;

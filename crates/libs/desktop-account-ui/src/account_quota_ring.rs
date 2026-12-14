@@ -1,5 +1,3 @@
-//! 月额度环。只在余额变化时请求动画帧。
-
 use std::f32::consts::TAU;
 
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, renderer, svg, widget::tree};
@@ -142,7 +140,6 @@ impl Widget<Message, Theme, iced::Renderer> for QuotaRing {
             && progress > 0.0
         {
             let color = remaining_color(remaining);
-            // Use the vector icon renderer so the arc also appears with the software backend.
             let circumference = TAU * 11.0;
             let length = circumference * progress;
             let arc = format!(
@@ -159,7 +156,6 @@ impl Widget<Message, Theme, iced::Renderer> for QuotaRing {
 }
 
 fn remaining_color(remaining: f32) -> Color {
-    // 余额在 1% 及以下保持纯红，中点为黄，满额为纯绿。
     let red = ((1.0 - remaining) * 2.0).min(1.0);
     let green = ((remaining - CRITICAL_BALANCE) / (0.5 - CRITICAL_BALANCE)).clamp(0.0, 1.0);
     Color::from_rgb(red, green, 0.0)

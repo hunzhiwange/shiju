@@ -1,5 +1,3 @@
-//! 验证待办读取、未完成判定和状态补丁生成。
-
 use crate::app::agent::session::session::{Role, Session};
 use crate::app::agent::tools::{ToolRuntimeContext, todo};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,7 +37,6 @@ fn read(ctx: &ToolRuntimeContext) -> Vec<todo::Todo> {
 
 
 #[test]
-// 只自动推进首个待处理项且不产生多余用户事件。
 fn maybe_mark_todo_in_progress_updates_first_pending_item_silently() {
     let session_id = unique_session("todos-progress");
     let ctx = ctx(&session_id);

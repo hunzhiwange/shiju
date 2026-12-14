@@ -1,5 +1,3 @@
-//! Code node fields and generated defaults.
-
 use super::*;
 
 impl WorkflowState {

@@ -1,6 +1,3 @@
-// 宿主保留依据：find::handle 同步查找标签、顶层标签及编辑器定位，保留宿主消息映射契约。
-// 验证项目内查找替换标签的输入同步与选项更新。
-
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();

@@ -1,18 +1,14 @@
-//! Git 网关操作；客户端与租户范围由宿主注入。
 use super::commit::SelectedCommitRequest;
 use crate::git_panel::types::GitWorktreeOption;
-use desktop_workspace::project_message::gateway::{
-    resolve_checkout_file_context, resolve_gateway_project,
-};
+use desktop_workspace::project_message::gateway::resolve_gateway_project;
 
 pub async fn execute_selected_commit_via_gateway(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto,
     project_path: String,
     request: SelectedCommitRequest,
 ) -> Result<(), String> {
-    let project = resolve_gateway_project(client, tenant_scope, &project_path).await?;
-    let context =
-        resolve_checkout_file_context(client, project.id, &project.directory, &project_path).await?;
-    let response = gateway_project::GatewayProjectClient::new(client.transport().clone())
+    let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let context = client.git_resolve(tenant_scope, &project_path).await?;
+    let response = client
         .git_commit(&vw_api_git::GitCommitRequest {
             project_id: context.project_id,
             worktree_id: context.worktree_id,
@@ -70,7 +66,7 @@ pub async fn execute_stage_all_via_gateway(
         .git_command(&vw_api_git::GitCommandRequest {
             directory,
             args: vec!["add".to_string(), "--all".to_string()],
-            timeout_secs: Some(30),
+            timeout_secs: None,
         })
         .await?;
     if response.success {

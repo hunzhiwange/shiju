@@ -1,4 +1,3 @@
-//! 保留文档导入错误的 HTTP 状态码转换。
 impl From<crate::import::KnowledgeImportError> for gateway_error::ApiError {
     fn from(error: crate::import::KnowledgeImportError) -> Self {
         match error {

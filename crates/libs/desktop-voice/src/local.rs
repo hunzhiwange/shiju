@@ -1,7 +1,3 @@
-//! Local-only system speech. Call blocking operations on a background worker.
-//! Input is the existing capture::Recording::pcm (mono 24 kHz PCM16).
-//! The desktop macOS main run loop must be active during synthesis.
-//! No API requests permission; use VoicePermissions' explicit user action.
 use super::permissions::PermissionStatus;
 use std::{
     fmt,
@@ -85,7 +81,6 @@ impl fmt::Display for LocalSpeechError {
 }
 impl std::error::Error for LocalSpeechError {}
 
-/// One token per operation. Cancellation never grants permission or starts IO.
 #[derive(Clone, Default)]
 pub struct Cancellation(Arc<AtomicBool>);
 impl Cancellation {
@@ -113,14 +108,12 @@ pub struct SystemVoice {
 }
 #[derive(Clone, Debug)]
 pub struct Capabilities {
-    /// Resolved preferred system language when the caller supplied None.
     pub language: String,
     pub supports_on_device: bool,
     pub available: bool,
     pub permission: PermissionStatus,
     pub voices: Vec<SystemVoice>,
 }
-/// Debug deliberately excludes recognized text.
 pub struct Transcript {
     pub text: String,
     pub language: String,
@@ -133,7 +126,6 @@ impl fmt::Debug for Transcript {
             .finish()
     }
 }
-/// Bounded mono 24 kHz PCM16 for existing voice::playback::Playback::push_pcm (convert samples to little-endian bytes).
 pub struct SpeechAudio {
     pub pcm: Vec<i16>,
 }
@@ -222,8 +214,6 @@ where
     best
 }
 
-/// Waits briefly for an authorized on-device recognizer to become available.
-/// Call on a worker. This does not start recognition or request permissions.
 pub fn wait_for_recognition(locale: Option<&str>, cancel: &Cancellation) -> Result<()> {
     cancel.check()?;
     let locale = language(locale)?;
@@ -238,7 +228,6 @@ pub fn wait_for_recognition(locale: Option<&str>, cancel: &Cancellation) -> Resu
     }
 }
 
-/// Read-only; does not request permission or install/download resources.
 pub fn capabilities(locale: Option<&str>) -> Result<Capabilities> {
     let locale = language(locale)?;
     #[cfg(target_os = "macos")]
@@ -251,7 +240,6 @@ pub fn capabilities(locale: Option<&str>) -> Result<Capabilities> {
         Err(LocalSpeechError::UnsupportedPlatform)
     }
 }
-/// Installed Apple voices only, independent of recognition language/permission.
 pub fn voices() -> Result<Vec<SystemVoice>> {
     #[cfg(target_os = "macos")]
     {
@@ -262,8 +250,6 @@ pub fn voices() -> Result<Vec<SystemVoice>> {
         Err(LocalSpeechError::UnsupportedPlatform)
     }
 }
-/// Existing capture::Recording.pcm can be passed directly. None uses the system
-/// preferred language for speech recognition. Never falls back to a server.
 pub fn transcribe_pcm(
     pcm: &[i16],
     locale: Option<&str>,
@@ -284,7 +270,6 @@ pub fn transcribe_pcm(
         Err(LocalSpeechError::UnsupportedPlatform)
     }
 }
-/// Generates local PCM; it does not play audio. IDs must come from capabilities().
 pub fn synthesize(text: &str, voice: Option<&str>, cancel: &Cancellation) -> Result<SpeechAudio> {
     cancel.check()?;
     if text.trim().is_empty() || text.chars().count() > MAX_TEXT_CHARS || text.contains('\0') {
@@ -301,7 +286,6 @@ pub fn synthesize(text: &str, voice: Option<&str>, cancel: &Cancellation) -> Res
     }
 }
 
-/// Streaming area resampling, independent of callback chunk boundaries.
 #[cfg(any(target_os = "macos", test))]
 #[derive(Default)]
 pub(super) struct PcmOutput {

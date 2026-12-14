@@ -16,7 +16,6 @@ tool-git = { path = "../libs/tool-git" }
 tool-files = { path = "../libs/tool-files" }
 channel-runtime = { path = "../libs/channel-runtime" }
 task-plan-runner = { path = "../libs/task-plan-runner" }
-tool-memory = { path = "../libs/tool-memory" }
 task-worktree-pool = { path = "../libs/task-worktree-pool" }
 workflow-engine = { path = "../libs/workflow-engine" }
 workflow-core = { path = "../libs/workflow-core" }
@@ -65,7 +64,6 @@ gateway-shiju-app = { path = "../libs/gateway-shiju-app" }
 gateway-shiju-account = { path = "../libs/gateway-shiju-account" }
 gateway-desktop-settings = { path = "../libs/gateway-desktop-settings" }
 app-auth-core = { path = "../libs/app-auth-core" }
-gateway-app-auth = { path = "../libs/gateway-app-auth" }
 tool-types = { path = "../libs/tool-types" }
 gateway-skill-market = { path = "../libs/gateway-skill-market" }
 gateway-shiju-knowledge = { path = "../libs/gateway-shiju-knowledge" }
@@ -76,15 +74,8 @@ app-self-update = { path = "../libs/app-self-update" }
 desktop-release = { path = "../libs/desktop-release" }
 update-types = { path = "../libs/update-types" }
 shell-command = { path = "../libs/shell-command", features = ["shell-tokio"] }
-app-openclaw-config-rules = { path = "../libs/app-openclaw-config-rules" }
 local-app-auth = { path = "../libs/local-app-auth" }
-vw-api-hermes-dashboard = { path = "../libs/api-hermes-dashboard" }
-vw-api-project-profiles = { path = "../libs/api-project-profiles" }
 gateway-app-usage = { path = "../libs/gateway-app-usage" }
-vw-api-openclaw-settings = { path = "../libs/api-openclaw-settings" }
-vw-api-hermes-memory = { path = "../libs/api-hermes-memory" }
-vw-api-workspace-memory = { path = "../libs/api-workspace-memory" }
-gateway-workspace = { path = "../libs/gateway-workspace" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }
@@ -141,7 +132,6 @@ acp-agent-registry = { path = "../libs/acp-agent-registry" }
 acp-access-policy = { path = "../libs/acp-access-policy" }
 config-agent = { path = "../libs/config-agent" }
 model-reasoning = { path = "../libs/model-reasoning" }
-gateway-app-settings = { path = "../libs/gateway-app-settings" }
 gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 config-agent-profile = { path = "../libs/config-agent-profile" }
 model-protocols = { path = "../libs/model-protocols" }
@@ -171,9 +161,7 @@ vw-api-session = { path = "../libs/api-session" }
 permission-types = { path = "../libs/permission-types" }
 vw-api-todo = { path = "../libs/api-todo" }
 config-gateway = { path = "../libs/config-gateway" }
-config-memory = { path = "../libs/config-memory" }
 snapshot-types = { path = "../libs/snapshot-types" }
-config-runtime = { path = "../libs/config-runtime" }
 vw-api-acp-model = { path = "../libs/api-acp-model" }
 config-observability = { path = "../libs/config-observability" }
 config-hooks = { path = "../libs/config-hooks" }
@@ -182,7 +170,6 @@ provider-model-discovery = { path = "../libs/provider-model-discovery" }
 provider-model-cache = { path = "../libs/provider-model-cache" }
 vw-api-tools = { path = "../libs/api-tools" }
 config-automation = { path = "../libs/config-automation" }
-config-reliability = { path = "../libs/config-reliability" }
 gateway-chat-stream = { path = "../libs/gateway-chat-stream" }
 vw-api-app-identity = { path = "../libs/api-app-identity" }
 config-routing = { path = "../libs/config-routing" }
@@ -208,8 +195,6 @@ plugin-hooks = { path = "../libs/plugin-hooks" }
 tool-web = { path = "../libs/tool-web", default-features = false }
 network-policy = { path = "../libs/network-policy" }
 agent-plugins = { path = "../libs/agent-plugins" }
-agent-memory = { path = "../libs/agent-memory" }
-agent-migration = { path = "../libs/agent-migration" }
 agent-multimodal = { path = "../libs/agent-multimodal" }
 computer-control = { path = "../libs/computer-control" }
 agent-mcp = { path = "../libs/agent-mcp" }
@@ -238,9 +223,6 @@ agent-identity = { path = "../libs/agent-identity" }
 agent-identity-loader = { path = "../libs/agent-identity-loader" }
 goal-engine = { path = "../libs/goal-engine" }
 runtime-flags = { path = "../libs/runtime-flags" }
-memory-postgres = { path = "../libs/memory-postgres", optional = true }
-memory-types = { path = "../libs/memory-types" }
-memory-markdown = { path = "../libs/memory-markdown" }
 process-sandbox = { path = "../libs/process-sandbox" }
 gateway-pairing = { path = "../libs/gateway-pairing" }
 anyhow = "1"
@@ -257,7 +239,6 @@ command-arity = { path = "../libs/command-arity" }
 content-guard = { path = "../libs/content-guard" }
 plugin-types = { path = "../libs/plugin-types" }
 security-audit = { path = "../libs/security-audit" }
-syscall-anomaly = { path = "../libs/syscall-anomaly" }
 permission-engine = { path = "../libs/permission-engine" }
 cron = "0.16"
 directories = "6"
@@ -271,7 +252,6 @@ image = "0.25.9"
 include_dir = "0.7"
 libc = "0.2"
 mail-parser = "0.11"
-memory-algorithms = { path = "../libs/memory-algorithms" }
 mime_guess = "2.0.5"
 minijinja = { version = "2.20.0", features = ["json", "loop_controls"] }
 nanohtml2text = "0.2.1"
@@ -340,7 +320,6 @@ gateway-provider = { path = "../libs/gateway-provider" }
 gateway-pty = { path = "../libs/gateway-pty" }
 gateway-permission = { path = "../libs/gateway-permission" }
 gateway-question = { path = "../libs/gateway-question" }
-gateway-memory = { path = "../libs/gateway-memory" }
 gateway-integrations = { path = "../libs/gateway-integrations" }
 gateway-misc = { path = "../libs/gateway-misc" }
 gateway-global = { path = "../libs/gateway-global" }
@@ -366,9 +345,6 @@ gateway-agent-apps = { path = "../libs/gateway-agent-apps" }
 gateway-external-sessions = { path = "../libs/gateway-external-sessions" }
 agent-gateway = { path = "../libs/agent-gateway" }
 gateway-usage = { path = "../libs/gateway-usage" }
-memory-sqlite = { path = "../libs/memory-sqlite" }
-memory-response-cache = { path = "../libs/memory-response-cache" }
-memory-snapshot = { path = "../libs/memory-snapshot" }
 aisdk.workspace = true
 async-compression = { version = "0.4", features = ["brotli", "deflate", "gzip", "tokio", "zlib", "zstd"] }
 async-imap = { version = "0.11", features = ["runtime-tokio"], default-features = false }
@@ -414,10 +390,6 @@ windows-sys = { version = "0.61.2", features = ["Win32_Foundation", "Win32_Secur
 rusqlite.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
-gateway-openclaw-settings = { path = "../libs/gateway-openclaw-settings" }
-gateway-hermes-memory = { path = "../libs/gateway-hermes-memory" }
-gateway-hermes-dashboard = { path = "../libs/gateway-hermes-dashboard" }
-app-workspace-paths = { path = "../libs/app-workspace-paths" }
 system-configuration = "0.7"
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
@@ -451,10 +423,6 @@ firecrawl = ["tool-web/firecrawl"]
 "web-fetch-html2md" = ["tool-web/web-fetch-html2md"]
 "web-fetch-plaintext" = ["tool-web/web-fetch-plaintext"]
 probe = ["dep:probe-rs"]
-memory-postgres = ["dep:memory-postgres", "agent-memory/memory-postgres"]
-observability-otel = ["agent-observability/observability-otel"]
-sandbox-bubblewrap = ["process-sandbox/sandbox-bubblewrap", "agent-security/sandbox-bubblewrap", "tool-shell/sandbox-bubblewrap"]
-sandbox-landlock = ["process-sandbox/sandbox-landlock", "agent-security/sandbox-landlock", "tool-shell/sandbox-landlock"]
 shell-ast = ["dep:tree-sitter", "dep:tree-sitter-bash", "agent-security/shell-ast", "tool-shell/shell-ast"]
 channel-lark = ["dep:channel-lark", "channel-runtime/channel-lark"]
 
@@ -510,7 +478,6 @@ session-store = { path = "../libs/session-store", features = ["test-support"] }
 channel-runtime = { path = "../libs/channel-runtime", features = ["test-support"] }
 model-transport = { path = "../libs/model-transport", features = ["test-support"] }
 model-relay-http = { path = "../libs/model-relay-http", features = ["acceptance-diagnostics", "test-support"] }
-tool-git = { path = "../libs/tool-git", features = ["test-support"] }
 tool-assembly = { path = "../libs/tool-assembly", features = ["test-support"] }
 channel-qq = { path = "../libs/channel-qq", features = ["test-support"] }
 agent-loop = { path = "../libs/agent-loop", features = ["test-support"] }

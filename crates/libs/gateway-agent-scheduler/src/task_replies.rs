@@ -120,7 +120,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         })
     }
 
-    // The caller holds the project lock across validation, persistence and queue admission.
     pub(super) async fn save_detail_change(
         &self,
         context: AgentSchedulerContext,
@@ -251,7 +250,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             let request_context = context.clone();
             let request_task = task_id.clone();
             let request_comment = id.clone();
-            // Each reply keeps the authorization of its own submitting request.
             let run = Box::pin(H::scope_execution(async move {
                 Self::execute_task_reply(
                     &store,
@@ -523,7 +521,6 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             options.remove("acp_force_new_session");
             options.insert("full_access".into(), json!(false));
         }
-        // The collector cancels its token on return, including after a successful reply.
         let result = H::chat_stream()
             .collect_scoped(tenant, cwd, body, cancel.child_token(), Box::new(observe_payload))
             .await?;

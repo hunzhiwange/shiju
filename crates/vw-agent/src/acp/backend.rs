@@ -1,5 +1,3 @@
-//! `vw-acp` 后端 trait 到 VibeWindow 原生会话运行时的直接适配。
-
 use std::sync::Arc;
 
 use async_trait::async_trait;
@@ -40,7 +38,6 @@ fn runtime_request(
     approval: Arc<ApprovalManager>,
     non_cli_approval_context: NonCliApprovalContext,
     session_tools: SessionToolset,
-    reliability: crate::app::agent::config::ReliabilityConfig,
 ) -> Request {
     Request {
         stream: 0,
@@ -48,9 +45,6 @@ fn runtime_request(
         query,
         root: Some(scope.directory().to_string_lossy().into_owned()),
         model: None,
-        reliability,
-        // `acp_agent` 用于选择外部 ACP Agent；入站请求使用原生模型与本地工具，
-        // 传输来源由 channel_name 记录。
         options: json!({}),
         approval: Some(approval),
         channel_name: Some("acp".to_string()),
@@ -95,7 +89,6 @@ async fn start_prompt_core(
             prompt_tx: approval_tx,
         },
         tools,
-        config.reliability,
     );
     request.model = (!model.is_empty()).then_some(model);
     request.session_skills = skills;

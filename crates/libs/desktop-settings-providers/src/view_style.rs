@@ -1,4 +1,3 @@
-//! 视图实际使用的主题、语言及壳提供的可选择帮助文本渲染入口。
 use std::borrow::Cow;
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;

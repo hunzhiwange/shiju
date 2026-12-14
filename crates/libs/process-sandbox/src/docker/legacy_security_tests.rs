@@ -3,21 +3,18 @@ use std::process::Command;
 use crate::Sandbox;
 use crate::docker::DockerSandbox;
 
-// 测试 Docker 沙箱的名称是否正确返回 "docker"
 #[test]
 fn docker_sandbox_name() {
     let sandbox = DockerSandbox::default();
     assert_eq!(sandbox.name(), "docker");
 }
 
-// 测试 Docker 沙箱的默认镜像是否为 "alpine:latest"
 #[test]
 fn docker_sandbox_default_image() {
     let sandbox = DockerSandbox::default();
     assert_eq!(sandbox.image, "alpine:latest");
 }
 
-// 测试使用自定义镜像创建 Docker 沙箱
 #[test]
 fn docker_with_custom_image() {
     let result = DockerSandbox::with_image("ubuntu:latest".to_string());
@@ -27,7 +24,6 @@ fn docker_with_custom_image() {
     }
 }
 
-// 测试 wrap_command 是否正确添加 Docker 隔离参数（网络隔离、内存限制、CPU限制等）
 #[test]
 fn docker_wrap_command_includes_isolation_flags() {
     let sandbox = DockerSandbox::default();
@@ -57,7 +53,6 @@ fn docker_wrap_command_includes_isolation_flags() {
     assert!(args.contains(&"1.0".to_string()), "CPU limit must be 1.0");
 }
 
-// 测试 wrap_command 是否保留原始命令及其参数
 #[test]
 fn docker_wrap_command_preserves_original_command() {
     let sandbox = DockerSandbox::default();
@@ -76,7 +71,6 @@ fn docker_wrap_command_preserves_original_command() {
     assert!(args.contains(&"-la".to_string()), "original args must be preserved");
 }
 
-// 测试 wrap_command 是否使用自定义镜像而非默认镜像
 #[test]
 fn docker_wrap_command_uses_custom_image() {
     let sandbox = DockerSandbox { image: "ubuntu:22.04".to_string() };

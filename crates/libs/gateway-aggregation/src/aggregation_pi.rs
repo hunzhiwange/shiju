@@ -1,4 +1,3 @@
-//! Project-authorized Pi directory views and revision-checked single-entry writes.
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Path, rejection::JsonRejection},
@@ -130,7 +129,6 @@ fn execute(
     let unavailable = || (StatusCode::SERVICE_UNAVAILABLE, "target_unavailable");
     let conflict = || (StatusCode::CONFLICT, "revision_conflict");
     let root = context.credential_root.as_deref().ok_or_else(unavailable)?;
-    // This lock does not create files; reads cannot claim an unowned native slot.
     let _guard = lock_app(AppId::Pi, &context.home).map_err(|_| unavailable())?;
     let tx = ProviderTransactions::open_existing(
         root,
@@ -228,7 +226,6 @@ fn execute(
     {
         return Err(conflict());
     }
-    // Keep the native lock until the response revision reflects the committed state.
     let after = tx.state(AppId::Pi).map_err(|_| unavailable())?;
     let revision = crate::sign_revision(
         &serde_json::to_vec(&(

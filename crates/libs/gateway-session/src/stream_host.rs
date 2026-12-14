@@ -1,11 +1,9 @@
-//! Strongly typed environment and execution binding for gateway stream orchestration.
 use serde_json::Value;
 use std::{future::Future, path::Path};
 use vw_api_transport::TenantScope;
 use session_engine::{admission::EmployeeAdmission, agent_binding::{AgentBinding, EmployeeTarget}};
 use tokio_util::sync::CancellationToken;
 
-/// Request-only account information. It never enters processor options or replay data.
 pub struct EmployeeAuthorization {
     pub account_scope: String,
     pub credential: String,
@@ -14,13 +12,11 @@ pub struct EmployeeAuthorization {
     pub stop: CancellationToken,
 }
 
-/// Inputs actually consumed by the native processor adapter.
 pub struct PromptInput {
     pub session: String,
     pub query: String,
     pub root: String,
     pub model: Option<String>,
-    pub reliability: config_reliability::ReliabilityConfig,
     pub options: Value,
     pub background_acp: bool,
     pub approval_reply_target: String,
@@ -85,10 +81,6 @@ pub trait StreamHost: crate::message_host::MessageHost {
         name: &str,
     ) -> impl Future<Output = Option<config_agent::AgentDefinitionConfig>> + Send;
     fn config() -> impl Future<Output = anyhow::Result<config_aggregate::Config>> + Send;
-    fn project_config(
-        tenant: &TenantScope,
-        path: &Path,
-    ) -> impl Future<Output = anyhow::Result<config_aggregate::Config>> + Send;
     fn native_agent_defaults(
         config: &config_aggregate::Config,
         name: &str,

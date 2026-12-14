@@ -1,16 +1,9 @@
-//! 输入面板局部组件。
-//!
-//! 本模块负责输入区附件、文件搜索或图标展示相关的可复用逻辑。
-
 use iced::widget::svg;
-/// 重新导出 use iced::widget::{button, column, container, row, scrollable, text}，让上层模块通过稳定路径访问。
 use iced::widget::{button, column, container, row, scrollable, text};
-/// 重新导出 use iced::{Background, Border, Color, Element, Length, Theme}，让上层模块通过稳定路径访问。
 use iced::{Element, Length, Theme};
 
 use super::slice_message::Message;
 use super::suggestions::FILE_SEARCH_LIMIT;
-/// 重新导出 use desktop_assets::assets::{self, Icon}，让上层模块通过稳定路径访问。
 use desktop_assets::assets::{self, Icon};
 
 pub fn highlighted_file_search_query(query: &str) -> String {
@@ -46,19 +39,6 @@ pub fn file_search_query_text_style(theme: &Theme) -> iced::widget::text::Style 
 
 pub use super::styles::popover_style as file_search_overlay_style;
 
-/// 构建或定位 file search overlay，用于把浮层稳定附着到目标控件。
-///
-/// # 参数
-///
-/// 参数沿用调用点中的应用状态、工具输入或渲染上下文，不在这里扩大权限或补造状态。
-///
-/// # 返回值
-///
-/// 返回值是 Iced `Element`，调用方继续组合到当前界面树中。
-///
-/// # 错误处理
-///
-/// 本函数不吞掉底层错误；没有显式错误通道时，会用空集合、`None` 或现有 UI 状态表达不可用结果。
 pub fn file_search_overlay(
     i18n: desktop_i18n::I18n,
     files: Option<&[FileSearchEntry<'_>]>,
@@ -125,7 +105,6 @@ pub fn file_search_overlay(
     .into()
 }
 
-/// 搜索缓存的只读展示投影。
 pub struct FileSearchEntry<'a> {
     pub path: &'a str,
     pub is_dir: bool,

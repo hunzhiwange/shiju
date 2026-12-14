@@ -1,4 +1,3 @@
-//! Effective tool security preserves delegated restrictions.
 use agent_config::runtime_schema::Config;
 use agent_security::{SecurityPolicy, AutonomyLevel};
 use std::sync::Arc;
@@ -56,8 +55,6 @@ pub fn security_for_tool_context<H: tool_context::host::ContextHost<SecurityPoli
                 }
                 _ => ShellRedirectPolicy::Allow,
             };
-        // A different shell validation program has no proven intersection. Refuse shell
-        // commands rather than silently choosing one validator's behavior.
         if serde_json::to_value(&security.bash_security).ok()
             != serde_json::to_value(&parent.bash_security).ok()
         {

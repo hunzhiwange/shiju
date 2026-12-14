@@ -34,7 +34,6 @@ pub(crate) fn model_info(app: &App) -> Option<UsageModelInfo> {
             Some((provider, model))
         })
         .or_else(|| {
-            // Older sessions may store a bare model ID. Only use an unambiguous match.
             let mut matches = providers.iter().filter_map(|provider| {
                 let entry =
                     provider.models.iter().find(|entry| entry.enabled && entry.id == model.as_str())?;

@@ -1,4 +1,3 @@
-//! Native private-skill client adapter and error boundary.
 use agent_skills::shiju::{ShijuSkillClient, ShijuSkillError};
 use gateway_types::ApiError;
 use gateway_shiju_account::ShijuCredential;

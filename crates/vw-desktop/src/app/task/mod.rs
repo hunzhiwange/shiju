@@ -1,14 +1,8 @@
-//! 桌面任务执行、模型、工作流与存储的兼容入口。
-//! 执行中的任务可使用独立 Git 工作树，由工作树池负责创建、复用和清理。
-
 #[path = "executor/mod.rs"]
 pub mod executor;
 
 pub mod models;
 
-/// 任务状态工作流元数据与注册
-///
-/// 承载状态顺序、key、标签、终态与自动执行候选分类，并以注册式提供工作流定义。
 pub mod workflow;
 
 pub mod store;

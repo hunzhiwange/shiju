@@ -1,5 +1,3 @@
-//! Tenant-scoped access to child conversations and native AgentTool live controls.
-
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
@@ -133,8 +131,6 @@ pub async fn messages<H: SessionHost>(
     headers: HeaderMap,
 ) -> Result<Json<Vec<ChatMessage>>, ApiError> {
     with_subagent::<H, _>(parent_id, child_id, query, headers, SubagentAccess::Conversation, |scope, project, parent, child| {
-        // Capture the live previews before reading storage so a concurrent commit
-        // can be matched by ID or still shown from this snapshot.
         let pending = global_child_agent_coordinator().pending_followup_messages(parent, &child.id);
         let stored = transcript(scope.tenant(), project, &child.id)?;
         Ok(transcript_with_pending(stored, &pending).map(|record| record.message).collect())
@@ -407,8 +403,6 @@ fn summarize_in_scope(
     live: Option<ChildAgentTaskSnapshot>,
 ) -> Result<GatewaySubagentSummary, ApiError> {
     let live = if child.is_plan_run() {
-        // The plan's coordinator root is its planning session. In the UI, both
-        // sessions belong to the originating chat and must share its scope.
         global_child_agent_coordinator().scoped_child_snapshot(&child.id).filter(|task| {
             scoped_info(scope, project, &task.parent_session_id).is_ok_and(|planning| {
                 planning.is_plan_run() && planning.parent_id.as_deref() == Some(parent)

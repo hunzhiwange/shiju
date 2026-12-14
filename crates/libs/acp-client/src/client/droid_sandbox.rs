@@ -1,4 +1,3 @@
-//! Request-owned Darwin sandbox for Factory Droid's reviewed ACP daemon.
 use super::*;
 use std::path::{Path, PathBuf};
 

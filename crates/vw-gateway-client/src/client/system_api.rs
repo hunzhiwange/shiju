@@ -1,4 +1,3 @@
-//! 系统访问兼容门面。
 use serde_json::Value;
 use super::GatewayClient;
 use gateway_system::GatewaySystemClient;

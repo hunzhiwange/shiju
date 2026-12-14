@@ -1,6 +1,3 @@
-//! Ledger-scoped, host-executor-only official history restoration.
-//! Caller retains lifecycle exclusion against native writers and other executors;
-//! do not hold the non-reentrant Codex AppWriteGuard when invoking these functions.
 use super::{
     rollout, state_db,
     unify::{BackupGeneration, GenerationBinding},
@@ -24,12 +21,6 @@ pub struct RestoreOutcome {
     pub skipped_reason: Option<&'static str>,
 }
 
-/// All bindings and paths are resolved and authorized on the execution host.
-/// `generations` contains only unification ledgers, never restoration backups;
-/// other instance/root generations are ignored. `undo` is a separate private
-/// generation retaining the current bytes before any rewrite. It must be unique
-/// per restore cycle and retained across retries. No full image is published over
-/// live history: newer messages, threads and unrelated provider rows survive.
 #[allow(clippy::too_many_arguments)]
 pub fn restore(
     registry: &SourceRegistry,
@@ -59,7 +50,6 @@ pub fn restore(
     let scoped_ids = validate(registry, binding, identities)?;
     let mut sessions = BTreeSet::new();
     let mut threads: BTreeMap<PathBuf, BTreeSet<String>> = BTreeMap::new();
-    // Verify every contributing blob before changing the first live source.
     for generation in generations {
         if generation.metadata().binding != *binding {
             continue;
@@ -70,8 +60,6 @@ pub fn restore(
         for entry in &generation.metadata().entries {
             let image = generation.read_image(&entry.image)?;
             if entry.state_database {
-                // Databases may live outside CODEX_HOME, but only an explicitly
-                // authorized current database candidate can contribute a ledger.
                 if !database_paths.contains(&entry.source) {
                     continue;
                 }
@@ -139,9 +127,6 @@ pub fn restore(
     Ok(outcome)
 }
 
-/// Legacy official profile cleanup is deliberately separate from custom-ledger
-/// restoration. Never migrate its history while that profile is still selected.
-/// Caller supplies freshly scoped identities and an independently retained backup.
 #[allow(clippy::too_many_arguments)]
 pub fn migrate_legacy(
     registry: &SourceRegistry,
@@ -246,9 +231,6 @@ fn rollout_ledger(bytes: &[u8]) -> io::Result<BTreeSet<String>> {
     Ok(ids)
 }
 fn database_ledger(image: &[u8], wal: Option<&[u8]>) -> io::Result<BTreeSet<String>> {
-    // Fresh private directory: None means physically absent WAL, and SHM is
-    // always absent. SQLite reconstructs its transient index from the saved WAL.
-    // Never copy the current DB's WAL/SHM into this original snapshot.
     let directory = tempfile::tempdir()?;
     let path = directory.path().join("ledger.sqlite");
     std::fs::write(&path, image)?;

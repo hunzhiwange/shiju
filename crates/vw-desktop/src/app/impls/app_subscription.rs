@@ -1,6 +1,3 @@
-//! 定义桌面应用的后台订阅。
-//! 本模块集中注册定时器、网关轮询和窗口事件，保持订阅来源可审计。
-
 use iced::Subscription;
 use std::sync::Arc;
 
@@ -186,7 +183,6 @@ fn lsp_installation_status_subscription(app: &App) -> Subscription<Message> {
     if (editor_settings_open || app.preview_state.show_preview_settings)
         && app.preview_state.installing_lsp.is_none()
     {
-        // Re-entering settings or finishing an installation starts a fresh scan.
         Subscription::run(lsp_installation_status_stream)
     } else {
         Subscription::none()
@@ -321,7 +317,6 @@ impl App {
                 .chain(terminal_visible.then_some(Surface::Terminal))
                 .filter(|surface| surface.has_visible_terminal(self));
             Subscription::batch(refresh.map(|surface| {
-                // Populate the launch menu on first display instead of waiting for the polling interval.
                 if surface == Surface::Terminal && self.main_window_id.is_some()
                     && self.terminal_ssh.terminal_project_changed(project)
                 {
@@ -347,7 +342,6 @@ impl App {
         let events = Subscription::batch([
             #[cfg(target_arch = "wasm32")]
             Subscription::run(browser_layout_stream),
-            crate::app::components::daily_memory::subscription(&self.apps_catalog.daily_memory),
             #[cfg(not(target_arch = "wasm32"))]
             workbench_subs,
             {
@@ -363,10 +357,6 @@ impl App {
                 #[cfg(target_arch = "wasm32")]
                 iced::event::listen_with(map_global_event)
             },
-            crate::app::components::system_settings_apps::drag::subscription(
-                &self.apps_catalog.drag,
-                self.main_window_id,
-            ),
             crate::app::project_order::subscription(self),
         ]);
 
@@ -420,8 +410,6 @@ impl App {
         #[cfg(target_arch = "wasm32")]
         let startup_transition_active = false;
 
-        // Visible loading and activity indicators share these ticks. Tick messages
-        // preserve the expensive session projections in prepare_session_ui_projection.
         let activity_animation_tick =
             if needs_activity_animation_tick(self, startup_transition_active) {
                 iced::time::every(std::time::Duration::from_millis(ACTIVITY_ANIMATION_INTERVAL_MS))
@@ -595,17 +583,6 @@ impl App {
             } else {
                 Subscription::none()
             },
-            #[cfg(not(target_arch = "wasm32"))]
-            if self.agent_apps_auth.login.as_ref().is_some_and(|login| {
-                matches!(login.phase, crate::app::state::agent_apps_auth::LoginPhase::Pending(_))
-            }) {
-                iced::time::every(std::time::Duration::from_secs(1)).map(|_| {
-                    use crate::app::message::agent_apps_auth::{Event, message};
-                    message(Event::LoginTick)
-                })
-            } else {
-                Subscription::none()
-            },
             preview_lsp_tick,
             design_generation_stream_tick,
             provider_models_sync_tick,
@@ -677,7 +654,6 @@ fn workflow_run_stream(req: &WorkflowRunSubscriptionRequest) -> WorkflowRunBoxSt
 mod app_subscription_tests;
 
 impl App {
-    /// 聊天流订阅同时供真实应用与显式窗口验收使用。
     pub(crate) fn agent_stream_subscription(&self) -> Subscription<Message> {
         let agent_reqs = collect_agent_subscription_requests(self);
 

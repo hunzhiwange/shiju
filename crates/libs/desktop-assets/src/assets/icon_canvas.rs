@@ -3,7 +3,6 @@ use iced::widget::svg;
 use std::collections::HashMap;
 
 pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
-    // 光标/指针图标
     m.insert(
         Icon::Cursor,
         svg::Handle::from_memory(include_bytes!(
@@ -11,7 +10,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 四向调整箭头图标
     m.insert(
         Icon::Arrows,
         svg::Handle::from_memory(include_bytes!(
@@ -19,7 +17,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 移动箭头图标
     m.insert(
         Icon::ArrowsMove,
         svg::Handle::from_memory(include_bytes!(
@@ -27,7 +24,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 全屏箭头图标
     m.insert(
         Icon::ArrowsFullscreen,
         svg::Handle::from_memory(include_bytes!(
@@ -35,7 +31,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 向上箭头图标
     m.insert(
         Icon::ArrowUp,
         svg::Handle::from_memory(include_bytes!(
@@ -43,7 +38,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 向下箭头图标
     m.insert(
         Icon::ArrowDown,
         svg::Handle::from_memory(include_bytes!(
@@ -51,7 +45,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 无序列表图标
     m.insert(
         Icon::ListUl,
         svg::Handle::from_memory(include_bytes!(
@@ -59,7 +52,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 贝塞尔曲线图标
     m.insert(
         Icon::Bezier,
         svg::Handle::from_memory(include_bytes!(
@@ -67,13 +59,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 链接图标
     m.insert(
         Icon::Link,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/link.svg")),
     );
 
-    // 45度倾斜链接图标
     m.insert(
         Icon::Link45Deg,
         svg::Handle::from_memory(include_bytes!(
@@ -81,7 +71,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 向右箭头（展开/导航）
     m.insert(
         Icon::ChevronRight,
         svg::Handle::from_memory(include_bytes!(
@@ -89,7 +78,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 向左箭头（折叠/返回）
     m.insert(
         Icon::ChevronLeft,
         svg::Handle::from_memory(include_bytes!(
@@ -97,7 +85,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 向下箭头（展开/下拉）
     m.insert(
         Icon::ChevronDown,
         svg::Handle::from_memory(include_bytes!(
@@ -105,13 +92,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 垃圾桶/删除图标
     m.insert(
         Icon::Trash,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/trash.svg")),
     );
 
-    // 正方形图标
     m.insert(
         Icon::Square,
         svg::Handle::from_memory(include_bytes!(
@@ -119,7 +104,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 半选正方形图标
     m.insert(
         Icon::SquareHalf,
         svg::Handle::from_memory(include_bytes!(
@@ -127,13 +111,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 加号/新增图标
     m.insert(
         Icon::Plus,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/plus.svg")),
     );
 
-    // 铅笔/编辑图标
     m.insert(
         Icon::Pencil,
         svg::Handle::from_memory(include_bytes!(
@@ -147,7 +129,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 圆形图标
     m.insert(
         Icon::Circle,
         svg::Handle::from_memory(include_bytes!(
@@ -177,7 +158,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 星形图标
     m.insert(
         Icon::Star,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/star.svg")),
@@ -189,7 +169,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 三角形图标
     m.insert(
         Icon::Triangle,
         svg::Handle::from_memory(include_bytes!(
@@ -197,7 +176,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 菱形图标
     m.insert(
         Icon::Diamond,
         svg::Handle::from_memory(include_bytes!(
@@ -205,7 +183,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 五边形图标
     m.insert(
         Icon::Pentagon,
         svg::Handle::from_memory(include_bytes!(
@@ -213,7 +190,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 六边形图标
     m.insert(
         Icon::Hexagon,
         svg::Handle::from_memory(include_bytes!(
@@ -221,7 +197,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 胶囊图标
     m.insert(
         Icon::Capsule,
         svg::Handle::from_memory(include_bytes!(
@@ -229,7 +204,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 平行四边形图标（复用四边形）
     m.insert(
         Icon::Parallelogram,
         svg::Handle::from_memory(include_bytes!(
@@ -237,7 +211,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 梯形图标（复用四边形）
     m.insert(
         Icon::Trapezoid,
         svg::Handle::from_memory(include_bytes!(
@@ -245,7 +218,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 速度计/性能图标
     m.insert(
         Icon::Speedometer2,
         svg::Handle::from_memory(include_bytes!(
@@ -253,7 +225,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 图片图标
     m.insert(
         Icon::Image,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/image.svg")),
@@ -279,7 +250,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/mic.svg")),
     );
 
-    // 云下载图标
     m.insert(
         Icon::CloudDownload,
         svg::Handle::from_memory(include_bytes!(
@@ -287,13 +257,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 笔/绘图图标
     m.insert(
         Icon::Pen,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/pen.svg")),
     );
 
-    // 油漆桶/填充图标
     m.insert(
         Icon::PaintBucket,
         svg::Handle::from_memory(include_bytes!(
@@ -301,13 +269,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文字/字体图标
     m.insert(
         Icon::Type,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/fonts.svg")),
     );
 
-    // 文本窗口布局图标
     m.insert(
         Icon::LayoutTextWindow,
         svg::Handle::from_memory(include_bytes!(
@@ -315,7 +281,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 全屏图标
     m.insert(
         Icon::Fullscreen,
         svg::Handle::from_memory(include_bytes!(
@@ -323,7 +288,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 退出全屏图标
     m.insert(
         Icon::FullscreenExit,
         svg::Handle::from_memory(include_bytes!(
@@ -331,7 +295,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文本文件图标
     m.insert(
         Icon::FileText,
         svg::Handle::from_memory(include_bytes!(
@@ -339,7 +302,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 手指索引/选择图标
     m.insert(
         Icon::HandIndex,
         svg::Handle::from_memory(include_bytes!(
@@ -347,7 +309,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 滑块/设置图标
     m.insert(
         Icon::Sliders,
         svg::Handle::from_memory(include_bytes!(
@@ -355,7 +316,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 调色板图标
     m.insert(
         Icon::Palette,
         svg::Handle::from_memory(include_bytes!(
@@ -363,7 +323,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 键盘图标
     m.insert(
         Icon::Keyboard,
         svg::Handle::from_memory(include_bytes!(
@@ -371,13 +330,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 齿轮/设置图标
     m.insert(
         Icon::Gear,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/gear.svg")),
     );
 
-    // 扳手/工具图标
     m.insert(
         Icon::Wrench,
         svg::Handle::from_memory(include_bytes!(
@@ -385,7 +342,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 宽齿轮连接图标
     m.insert(
         Icon::GearWideConnected,
         svg::Handle::from_memory(include_bytes!(
@@ -393,7 +349,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 网关/网络存储图标
     m.insert(
         Icon::HddNetwork,
         svg::Handle::from_memory(include_bytes!(
@@ -401,7 +356,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 花括号/代码块图标
     m.insert(
         Icon::Braces,
         svg::Handle::from_memory(include_bytes!(
@@ -409,19 +363,16 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 盒子/组件图标
     m.insert(
         Icon::Box,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/box.svg")),
     );
 
-    // 文件图标
     m.insert(
         Icon::File,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/file.svg")),
     );
 
-    // 关闭的文件夹图标
     m.insert(
         Icon::FolderClosed,
         svg::Handle::from_memory(include_bytes!(
@@ -429,7 +380,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 打开的文件夹图标
     m.insert(
         Icon::FolderOpen,
         svg::Handle::from_memory(include_bytes!(
@@ -437,7 +387,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文件标记加号/新建文件图标
     m.insert(
         Icon::FileEarmarkPlus,
         svg::Handle::from_memory(include_bytes!(
@@ -445,7 +394,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 聊天文本填充图标
     m.insert(
         Icon::ChatTextFill,
         svg::Handle::from_memory(include_bytes!(
@@ -453,7 +401,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 日志/笔记本图标
     m.insert(
         Icon::Journals,
         svg::Handle::from_memory(include_bytes!(
@@ -461,7 +408,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 云上传图标
     m.insert(
         Icon::CloudUpload,
         svg::Handle::from_memory(include_bytes!(

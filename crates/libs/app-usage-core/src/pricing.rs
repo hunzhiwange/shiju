@@ -1,4 +1,3 @@
-//! USD price values and normalization.
 use super::cost::ModelPricing;
 use app_models::edits::validate_model_id;
 use serde::{Deserialize, Serialize};

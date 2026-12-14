@@ -1,5 +1,3 @@
-//! Bind remote permission prompts to the current gateway turn.
-
 use std::sync::Arc;
 
 use parking_lot::Mutex;

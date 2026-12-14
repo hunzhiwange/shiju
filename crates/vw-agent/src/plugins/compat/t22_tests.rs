@@ -1,5 +1,3 @@
-//! Actual runtime and session inspection boundaries for shared resource contracts.
-
 use super::mcp_connections::McpSessionConnections;
 use crate::plugins::{PluginDiscoveryOptions, merge_enabled_plugin_mcp_servers};
 use crate::tools::mcp_resource::McpResourceTool;

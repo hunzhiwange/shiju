@@ -1,11 +1,8 @@
-//! Official Kimi and bun-based Oh My Pi installer recipes for the authorized host.
 use super::native_primary::{InstallCommand, InstallEnvironment};
 use vw_api_app_identity::{AppId};
 
 const OMP_INSTALLER: &str = "https://omp.sh/install";
 
-/// Oh My Pi's official installer provisions bun and its own package, never Pi's
-/// npm package. Runtime provisioning stays with the official installer.
 pub fn install_command(
     app: AppId,
     environment: InstallEnvironment,
@@ -62,9 +59,6 @@ pub(super) fn omp_managed_install(version: Option<&str>) -> InstallCommand {
     command
 }
 
-/// The executor must provide the discovered real target (resolve symlinks first)
-/// and anchor the returned program to that installation before executing it.
-/// Nix's updater only prints advice and exits zero, so reject that channel.
 pub fn update_command(
     app: AppId,
     _environment: InstallEnvironment,
@@ -85,8 +79,6 @@ pub fn update_command(
     }
 }
 
-/// For legacy native Kimi versions that ignore --yes, rerun the installer in
-/// the detected root. Package-manager installations must use their own updater.
 pub fn kimi_installer_update_command(
     environment: InstallEnvironment,
     root: &str,
@@ -102,7 +94,6 @@ pub fn kimi_installer_update_command(
                 format!("export KIMI_INSTALL_DIR='{}'; {script}", root.replace('\'', "'\\''"));
         }
         InstallEnvironment::Windows => {
-            // Set the environment in the parent so the isolated child inherits it.
             *script = format!("$env:KIMI_INSTALL_DIR = '{}'; {script}", root.replace('\'', "''"));
         }
     }

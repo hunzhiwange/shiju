@@ -1,5 +1,3 @@
-//! 处理渠道设置子模块的状态变更、字段转换和持久化。
-
 use super::{Effect as Message, Services};
 use crate::state::{ChannelsSettingsState, NamedQrCredentials, WeComDeliveryMode};
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64_STANDARD};
@@ -617,7 +615,6 @@ pub fn update(
     }
 }
 
-/// The delivery editor owns its QR draft; execution reload is an explicit host effect.
 pub fn delivery_event(
     state: &crate::state::ChannelsSettingsState,
     message: &ChannelsMessage,

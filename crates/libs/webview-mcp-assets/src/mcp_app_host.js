@@ -73,8 +73,6 @@ window.addEventListener("message", event => {
     const bytes = encoder.encode(body).length;
     if (bytes + pendingBytes > maxMessageBytes) return;
 
-    // A WindowProxy survives navigation. Require an acknowledgement from the
-    // original document's private port before forwarding its window message.
     const id = ++requestId;
     pending.set(id, {body, bytes});
     pendingBytes += bytes;

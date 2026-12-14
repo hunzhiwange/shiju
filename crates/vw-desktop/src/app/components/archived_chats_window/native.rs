@@ -1,4 +1,3 @@
-//! Real windows use the production page and production message reducer/tasks.
 use desktop_settings_sessions::acceptance::{gateway, roundtrip, Scenarios};
 use crate::app::message::settings::{
     SettingsMessage,
@@ -8,8 +7,6 @@ use crate::app::{App, Message as AppMessage};
 use iced::{Element, Task, window};
 use std::path::PathBuf;
 
-// Execute the production async task graph, including automatic reloads. No fake
-// completion messages are injected. Toast expiry does not affect archive state.
 async fn send(app: &mut App, message: Archive) {
     use iced::futures::StreamExt;
     let mut tasks = vec![archived_chats::update(app, message)];

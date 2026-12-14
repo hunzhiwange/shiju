@@ -1,4 +1,3 @@
-//! 授权执行主机的外部会话读取、恢复及维护客户端。
 pub use gateway_app_read::AgentAppsReadError;
 
 #[derive(Debug, Clone)]

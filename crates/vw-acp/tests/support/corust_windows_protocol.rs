@@ -1,9 +1,7 @@
-//! Bounded stock Corust handshake reader for the offline Windows diagnostic.
 use std::io;
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, BufReader};
 
 pub async fn initialize_reply(stdout: impl AsyncRead + Unpin) -> io::Result<serde_json::Value> {
-    // Bound the whole handshake, including notifications, rather than each line.
     let mut stdout = BufReader::new(stdout.take(64 * 1024));
     for _ in 0..64 {
         let mut frame = Vec::new();

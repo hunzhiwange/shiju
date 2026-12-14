@@ -1,6 +1,3 @@
-//! 验证代理工具权限、分组展示与选择消息的边界。
-//! 未知工具、继承权限和显式覆盖用于约束权限展示的优先级。
-
 use super::tools::{
     ToolGroup, preset_tool_count, tool_card_button_style, tool_english_name, tool_group_meta,
     tool_group_order, tool_in_preset, tool_matches_any, tool_meta, tool_preset_meta,
@@ -25,8 +22,8 @@ fn tool_in_preset_rejects_unknown_preset() {
 #[test]
 fn tool_in_preset_accepts_declared_members_and_inheritance() {
     let minimal =
-        ["ls", "read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"];
-    let coding_only = ["write", "file_write", "apply_patch", "bash", "shell", "git_operations"];
+        ["read", "file_read", "pdf_read", "grep", "glob", "question"];
+    let coding_only = ["write", "file_write", "apply_patch", "bash", "shell"];
     let research_only = [
         "browser",
         "browser_open",
@@ -44,7 +41,6 @@ fn tool_in_preset_accepts_declared_members_and_inheritance() {
         "list_threads",
         "read_thread",
         "send_message_to_thread",
-        "handoff_thread",
         "read_task_board",
         "manage_task_board",
         "move_workflow_step",
@@ -59,8 +55,6 @@ fn tool_in_preset_accepts_declared_members_and_inheritance() {
         "cron_update",
         "cron_run",
         "cron_runs",
-        "memory_store",
-        "memory_forget",
         "todoread",
         "todowrite",
     ];
@@ -136,7 +130,6 @@ fn tool_group_metadata_and_order_are_exact() {
         (ToolGroup::Execute, "执行", "运行命令、补丁和版本控制操作。"),
         (ToolGroup::Web, "联网", "浏览页面、联网请求与外部检索。"),
         (ToolGroup::Collaboration, "协作", "委托子代理、调度计划和任务流转。"),
-        (ToolGroup::Memory, "记忆", "读写长期记忆和上下文数据。"),
         (ToolGroup::Integration, "系统", "代理路由、集成能力与系统辅助工具。"),
         (ToolGroup::Other, "其他", "当前未归类的可调用工具。"),
     ];
@@ -153,11 +146,11 @@ fn tool_group_metadata_and_order_are_exact() {
 #[test]
 fn tool_preset_metadata_is_exact_and_ordered() {
     let expected = [
-        ("minimal", "最小", "只保留只读分析能力。"),
-        ("coding", "编码", "补齐读写、编辑、命令和 Git。"),
-        ("research", "研究", "补齐浏览器、联网和页面取证。"),
-        ("collab", "协作", "补齐委托、调度和记忆写入。"),
-        ("full", "全部", "启用当前可见的全部工具。"),
+        ("full", "全部", "全部可见工具"),
+        ("minimal", "最小", "只读分析"),
+        ("coding", "编码", "文件读写与命令执行"),
+        ("research", "研究", "网页浏览与搜索"),
+        ("collab", "协作", "委托与调度"),
     ];
 
     for (meta, (key, label, description)) in tool_preset_meta().into_iter().zip(expected) {
@@ -173,7 +166,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("read", "读取文件", ToolGroup::Files),
         ("file_read", "读取文件", ToolGroup::Files),
         ("pdf_read", "读取文档", ToolGroup::Files),
-        ("ls", "目录列表", ToolGroup::Files),
         ("write", "写入文件", ToolGroup::Files),
         ("file_write", "写入文件", ToolGroup::Files),
         ("file_edit", "编辑文件", ToolGroup::Files),
@@ -188,7 +180,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("bash", "命令行", ToolGroup::Execute),
         ("shell", "命令行", ToolGroup::Execute),
         ("process", "后台进程", ToolGroup::Execute),
-        ("git_operations", "Git 操作", ToolGroup::Execute),
         ("browser", "浏览器交互", ToolGroup::Web),
         ("Browser", "浏览器交互", ToolGroup::Web),
         ("browser_open", "打开页面", ToolGroup::Web),
@@ -207,7 +198,6 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("list_threads", "列出任务", ToolGroup::Collaboration),
         ("read_thread", "读取任务", ToolGroup::Collaboration),
         ("send_message_to_thread", "续发任务消息", ToolGroup::Collaboration),
-        ("handoff_thread", "交接任务", ToolGroup::Collaboration),
         ("read_task_board", "查看任务池", ToolGroup::Collaboration),
         ("manage_task_board", "管理任务池", ToolGroup::Collaboration),
         ("move_workflow_step", "流转当前步骤", ToolGroup::Collaboration),
@@ -227,17 +217,10 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("TodoRead", "读取任务计划", ToolGroup::Collaboration),
         ("todowrite", "写入任务计划", ToolGroup::Collaboration),
         ("TodoWrite", "写入任务计划", ToolGroup::Collaboration),
-        ("enter_worktree", "进入 Worktree", ToolGroup::Execute),
-        ("EnterWorktree", "进入 Worktree", ToolGroup::Execute),
-        ("exit_worktree", "退出 Worktree", ToolGroup::Execute),
-        ("ExitWorktree", "退出 Worktree", ToolGroup::Execute),
         ("question", "用户提问", ToolGroup::Collaboration),
         ("AskUserQuestion", "用户提问", ToolGroup::Collaboration),
         ("Sleep", "短暂等待", ToolGroup::Collaboration),
         ("skill", "加载技能", ToolGroup::Collaboration),
-        ("memory_recall", "读取记忆", ToolGroup::Memory),
-        ("memory_store", "写入记忆", ToolGroup::Memory),
-        ("memory_forget", "删除记忆", ToolGroup::Memory),
         ("Config", "配置管理", ToolGroup::Integration),
         ("screenshot", "屏幕截图", ToolGroup::Web),
         ("image_asset_read", "重载图像资源", ToolGroup::Web),
@@ -246,6 +229,9 @@ fn tool_meta_classifies_every_declared_tool_and_alias() {
         ("RemoteTrigger", "远端触发", ToolGroup::Integration),
         ("notebook_edit", "编辑笔记本", ToolGroup::Files),
         ("PowerShell", "PowerShell", ToolGroup::Execute),
+        ("McpResource", "MCP 资源", ToolGroup::Integration),
+        ("media_status", "查询媒体任务", ToolGroup::Other),
+        ("media_submit", "提交媒体任务", ToolGroup::Other),
         ("invalid", "无效调用", ToolGroup::Other),
         ("batch", "批处理", ToolGroup::Integration),
     ];

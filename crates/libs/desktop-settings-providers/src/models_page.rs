@@ -1,4 +1,3 @@
-//! Model configuration page layout; sibling page content is supplied by the host.
 use crate::state::ModelConfigTab;
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::help::settings_click_help;
@@ -42,18 +41,6 @@ pub const MODEL_TABS: &[ModelTabDescriptor] = &[
         ],
     ),
     ModelTabDescriptor::new(
-        ModelConfigTab::ModelRoutes,
-        "模型路由",
-        "将匹配模式映射到指定 provider/model，并与查询分类优先级保持一致。",
-        &["model routes", "模型路由", "routing", "匹配模式", "pattern", "priority", "优先级"],
-    ),
-    ModelTabDescriptor::new(
-        ModelConfigTab::QueryClassification,
-        "模型分类",
-        "将请求 pattern 映射到已配置的模型路由。",
-        &["model classification", "模型分類", "classification", "rules", "查询分类", "规则"],
-    ),
-    ModelTabDescriptor::new(
         ModelConfigTab::Multimodal,
         "多模态",
         "设置图片输入限制、视觉理解和媒体任务默认模型。",
@@ -63,6 +50,9 @@ pub const MODEL_TABS: &[ModelTabDescriptor] = &[
             "vision",
             "图片模型",
             "OCR",
+            "向量模型",
+            "嵌入模型",
+            "embedding",
             "文字提取",
             "远程抓取",
             "remote fetch",

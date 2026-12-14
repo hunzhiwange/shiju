@@ -4,7 +4,6 @@ use agent_security::{SecurityPolicy, AutonomyLevel};
 use tool_context::decision::*;
 use tool_context::ToolCallError;
 fn blocked_path(input: &Value, security: &SecurityPolicy) -> Option<String> { tool_context::decision::blocked_path::<host::Host>(input, security) }
-// 模拟工具把工具自身权限错误与执行错误分开暴露，便于验证决策分类。
 struct MockTool {
     spec: ToolSpec,
     permission_error: Option<&'static str>,

@@ -19,7 +19,6 @@ fn task(id: &str, priority: u32, order: u32) -> super::models::Task {
 fn simulate_task_execution_step_covers_all_status_transitions() {
     use super::TaskStatus;
 
-    // 默认通用流程未包含的状态没有模拟下一步。
     assert_eq!(
         super::simulate_task_execution_step("/repo", "task", TaskStatus::Pool),
         Some(TaskStatus::Pending)
@@ -59,8 +58,6 @@ fn simulate_task_execution_step_uses_state_machine() {
 
     let machine = TaskStateMachine::default_lifecycle();
 
-    // 模拟步进必须与状态机 Simulation 意图返回的默认下一状态一致，
-    // 不再硬编码各状态的下一步。
     for status in TaskStatus::all() {
         assert_eq!(
             super::simulate_task_execution_step("/repo", "task", status),
@@ -69,7 +66,6 @@ fn simulate_task_execution_step_uses_state_machine() {
         );
     }
 
-    // 通用流程的 Completed 为终态，和 Archived/Paused 一样没有下一步。
     assert_eq!(
         super::simulate_task_execution_step("/repo", "task", TaskStatus::Completed),
         None

@@ -1,5 +1,3 @@
-//! 工作流执行能力；由宿主组合运行器与会话适配。
-
 mod code_runner;
 mod code_runner_http;
 

@@ -78,11 +78,7 @@ async fn terminal_typography_draws_mixed_text_and_cursor_on_the_same_grid() {
             );
             let pixels = renderer.screenshot(Size::new(480, 180), 1.0, Color::TRANSPARENT);
             let pixel = |x: usize, y: usize| &pixels[(y * 480 + x) * 4..(y * 480 + x) * 4 + 4];
-            // Two ANSI background rows and the following block cursor must
-            // share the measured (integer PTY) cell height.
             let row_height = (size * 1.4) as usize;
-            // Growing the grid can bring the echoed handshake back from
-            // scrollback, so locate the ANSI rows instead of assuming y=0.
             let first_row = (0..180)
                 .find(|&y| pixel(1, y) == [255, 0, 0, 255])
                 .expect("ANSI background rows must be visible");
@@ -95,7 +91,6 @@ async fn terminal_typography_draws_mixed_text_and_cursor_on_the_same_grid() {
             assert_ne!(cursor, pixel(30, cursor_row));
             assert!((cursor_row..cursor_row + row_height).all(|y| pixel(1, y) == cursor));
             assert_ne!(pixel(1, cursor_row + row_height), cursor);
-            // Mixed Chinese/ASCII glyphs must actually paint beyond the bars.
             let background = pixel(479, 179).to_vec();
             assert!((first_row..cursor_row).any(|y| (24..150).any(|x| pixel(x, y) != background)));
         }

@@ -1,4 +1,3 @@
-//! Subscription policy; the host owns Iced recipes and projects domain activity.
 #[derive(Debug, Default, Clone, Copy)]
 pub struct Activity {
     pub startup_transition_active: bool,

@@ -1,4 +1,3 @@
-//! Update modal state transitions, release checks and download lifecycle.
 use crate::app::desktop_update::DesktopUpdate;
 use crate::automatic::{CONFIG_KEY, DownloadPolicy};
 #[cfg(not(target_arch = "wasm32"))]
@@ -52,7 +51,6 @@ pub enum PanelMessage {
     InstallCliToolFinished(Result<desktop_i18n::format::Message, crate::cli_install::InstallError>),
     CloseInstallCliModal,
 }
-/// Update-modal projection transferred by value by the desktop shell.
 #[derive(Default)]
 pub struct PanelState {
     #[cfg(not(target_arch = "wasm32"))]
@@ -483,7 +481,6 @@ pub fn update(
                 && (!paused || !verifying)
                 && pause.send(paused).is_ok()
             {
-                // A user-controlled download no longer follows automatic download conditions.
                 state.automatic_download_active = false;
                 panel.cli_install_modal_message = if paused {
                     if let Some(progress) = &mut panel.app_update_progress {
@@ -521,8 +518,6 @@ pub fn update(
             state.download_pause = None;
             state.busy = false;
             panel.cli_install_modal_is_checking_update = false;
-            // The completion message may arrive before the next progress subscription tick.
-            // The producer has finished, so retain its final measured byte count before closing.
             if let Some(receiver) = panel.app_update_progress_rx.take()
                 && let Some(progress) = receiver.try_iter().last() {
                     panel.app_update_progress = Some(progress);

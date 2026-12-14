@@ -1,4 +1,3 @@
-//! Domain state for explicit native worktree rendering.
 use crate::state::*;
 use vw_api_worktree::WorktreeDeletionPreflight;
 pub fn setup(state: &mut WorktreeSettingsState, case: usize) {
@@ -55,7 +54,6 @@ pub fn setup(state: &mut WorktreeSettingsState, case: usize) {
     }
 }
 
-/// Render the real domain page and overlays with native acceptance scroll bounds.
 pub fn view(
     state: &WorktreeSettingsState,
     i18n: desktop_i18n::I18n,

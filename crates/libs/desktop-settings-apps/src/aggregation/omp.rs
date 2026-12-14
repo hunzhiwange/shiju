@@ -1,4 +1,3 @@
-// OMP directory actions use the existing application scope and typed SDK.
 pub use desktop_apps_ui::aggregation::omp_core::*;
 use vw_gateway_client::GatewayClient;
 

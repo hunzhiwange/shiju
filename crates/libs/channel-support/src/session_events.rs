@@ -1,4 +1,3 @@
-//! 通道响应事件收集；仅消费已启动处理器的强类型事件及工作线程句柄。
 use session_port::{PromptEvent, PromptTermination, ToolEventKind};
 use session_port::ui_types::ChatSessionStep;
 use anyhow::{Context, Result};
@@ -25,7 +24,6 @@ pub async fn collect_channel_events(
     processor_task: tokio::task::JoinHandle<()>,
     successful_finish_reason: fn(Option<&str>) -> bool,
 ) -> Result<ChannelProcessorResponse> {
-    // 处理流式事件
     let mut open_tools = std::collections::HashSet::new();
     let mut step_started_ms = None;
     let mut final_step_has_text = false;
@@ -94,7 +92,6 @@ pub async fn collect_channel_events(
             | PromptEvent::ContextLoaded { .. } => {}
         }
     };
-    // 终态事件可能早于最终工件持久化，必须等待阻塞处理器真正返回。
     processor_task.await.context("channel session processor crashed")?;
     terminal
 }

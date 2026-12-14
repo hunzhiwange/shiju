@@ -1,7 +1,3 @@
-//! 网关与工具共用的 MCP 服务器检查逻辑。
-//!
-//! 各类能力独立探测并分别记录错误，避免单项失败遮蔽其余可用信息。
-
 use crate::McpToolHost;
 use mcp_client::{
     management_for_server, management_timeout, mcp_tool_allowed, server_name, server_transport,
@@ -24,9 +20,6 @@ struct ServerInspectPayload {
     prompts_error: Option<String>,
 }
 
-/// 检查已解析配置中的全部 MCP 服务器并汇总各能力状态。
-///
-/// 单项探测失败只记录在对应服务器字段中，不中断其他服务器或能力检查。
 pub async fn inspect_mcp_servers<H: McpToolHost>(config: &acp_config::ResolvedAcpxConfig) -> McpInspectResponse {
     let mut servers = Vec::with_capacity(config.mcp_servers.len());
 
@@ -104,7 +97,6 @@ pub async fn inspect_mcp_servers<H: McpToolHost>(config: &acp_config::ResolvedAc
     McpInspectResponse { servers }
 }
 
-/// 从工作区解析 MCP 配置后执行检查。
 pub async fn inspect_mcp_servers_from_workspace<H: McpToolHost>(
     workspace_dir: impl AsRef<std::path::Path>,
 ) -> anyhow::Result<McpInspectResponse> {
@@ -176,7 +168,6 @@ async fn inspect_server<H: McpToolHost>(
                 match catalogs
                     .templates(cacheable, || async {
                         let templates = match peer.list_all_resource_templates().await {
-                            // Some servers advertise resources but omit the template list method.
                             Err(ServiceError::McpError(error))
                                 if error.code == ErrorCode::METHOD_NOT_FOUND =>
                             {

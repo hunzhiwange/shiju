@@ -1,4 +1,3 @@
-//! 将实例执行配置解析为模型路由与服务端会话绑定。
 use super::*;
 use config_agent_profile::{AgentDefault, AgentRuntime};
 use config_agent::AgentDefinitionConfig;
@@ -36,7 +35,6 @@ pub fn execution_route(
         }
         None => {
             if let AgentRuntime::Acp { backend } = &agent.runtime {
-                // No session-model selection means use this ACP's own local default.
                 fallback.provider = "acp".into();
                 fallback.model = backend.clone();
             }
@@ -128,9 +126,6 @@ pub async fn execution_options(
     options["agent"] = serde_json::json!(binding.agent);
     if let Some(prompt) = binding.system_prompt {
         options["chat_system_prompt"] = serde_json::json!(prompt);
-    }
-    if let Some(temperature) = binding.temperature {
-        options["temperature"] = serde_json::json!(temperature);
     }
     if let Some(top_p) = binding.top_p {
         options["top_p"] = serde_json::json!(top_p);

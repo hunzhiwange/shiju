@@ -4,8 +4,6 @@ use serde_json::Value;
 use gateway_http::apply_request_context;
 use crate::{GatewayDesktopSettingsClient, ProjectResourceTab};
 
-/// Project paths retain the original string representation. Built-in pages carry
-/// only a stable ID and, for project-specific pages, the target project.
 #[derive(Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum OpenTab {
@@ -22,8 +20,6 @@ pub enum OpenTab {
     },
 }
 
-/// Only an explicit user alias travels with a tab. Never copy a generated
-/// window title, document name or web page title into preferences.
 #[derive(Serialize)]
 #[serde(untagged)]
 pub enum SavedTab {
@@ -50,7 +46,6 @@ impl SavedTab {
 }
 
 impl OpenTab {
-    /// Decode entries independently so one broken tab cannot discard the rest of the layout.
     pub fn from_preference(value: &Value) -> Option<Self> {
         let valid_path = |path: &str| !path.trim().is_empty() && !path.contains('\0');
         match Self::deserialize(value).ok()? {
@@ -86,7 +81,6 @@ impl OpenTab {
 }
 
 impl GatewayDesktopSettingsClient {
-    /// 从全局配置中读取桌面系统设置并反序列化。
     pub async fn desktop_system_settings_get<T>(&self) -> Result<Option<T>, String>
     where
         T: DeserializeOwned,
@@ -97,15 +91,12 @@ impl GatewayDesktopSettingsClient {
         serde_json::from_value(value).map(Some).map_err(|err| err.to_string())
     }
 
-    /// 以补丁方式写入桌面系统设置。
     pub async fn desktop_system_settings_patch<T>(&self, patch: &T) -> Result<(), String>
     where
         T: Serialize,
     {
         let value = serde_json::to_value(patch).map_err(|err| err.to_string())?;
         if value.get("gateway_client").is_some() {
-            // A rejected connection snapshot may be echoed in the response.
-            // Keep both the payload and the server's error text out of logs and UI messages.
             let request = self.transport.client()
                 .patch(format!("{}/v1/global/config", self.transport.endpoint().base_url()))
                 .json(&serde_json::json!({"app_ui": {"system_settings": value}}));
@@ -126,17 +117,14 @@ impl GatewayDesktopSettingsClient {
         gateway_config::GatewayConfigClient::new(self.transport.clone()).global_config_patch_path(&["app_ui", "system_settings"], value).await
     }
 
-    /// 读取桌面偏好设置。
     pub async fn desktop_preferences_get(&self) -> Result<Value, String> {
         self.transport.get_json("/v1/desktop/preferences", &[]).await
     }
 
-    /// 更新桌面偏好设置并返回最新值。
     pub async fn desktop_preferences_patch(&self, patch: &Value) -> Result<Value, String> {
         self.transport.patch_json("/v1/desktop/preferences", &[], patch).await
     }
 
-    /// 读取某类桌面工具的持久化内容。
     pub async fn desktop_tool_content_get(&self, tool_type: &str) -> Result<String, String> {
         let tool_type = desktop_tool_type_path(tool_type)?;
         let value: Value =
@@ -144,7 +132,6 @@ impl GatewayDesktopSettingsClient {
         Ok(value.get("content").and_then(Value::as_str).unwrap_or_default().to_string())
     }
 
-    /// 写入某类桌面工具的持久化内容。
     pub async fn desktop_tool_content_put(
         &self,
         tool_type: &str,
@@ -160,7 +147,6 @@ impl GatewayDesktopSettingsClient {
         Ok(())
     }
 
-    /// 读取项目级桌面偏好设置。
     pub async fn desktop_project_preferences_get(
         &self,
         project_path: &str,
@@ -176,7 +162,6 @@ impl GatewayDesktopSettingsClient {
         Ok(Some((model, acp_agent)))
     }
 
-    /// 写入项目级桌面偏好设置。
     pub async fn desktop_project_preferences_put(
         &self,
         project_path: &str,

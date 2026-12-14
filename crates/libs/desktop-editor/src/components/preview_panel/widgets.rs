@@ -1,14 +1,7 @@
-//! 预览面板视图组件。
-//!
-//! 本模块负责预览内容、菜单、面包屑、LSP 标识或浮层宿主的局部构建。
-
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer, widget};
 use iced::{Element, Event, Length, Point, Rectangle, Size, Theme};
 use iced::{Element as IcedElement, Renderer as IcedRenderer, Theme as IcedTheme};
 
-/// PreviewOverlayHost 保存 widgets 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 pub struct PreviewOverlayHost<'a, Message, ThemeT = IcedTheme, RendererT = IcedRenderer> {
     content: IcedElement<'a, Message, ThemeT, RendererT>,
     overlay: IcedElement<'a, Message, ThemeT, RendererT>,
@@ -17,9 +10,6 @@ pub struct PreviewOverlayHost<'a, Message, ThemeT = IcedTheme, RendererT = IcedR
     on_close: Option<Message>,
 }
 
-/// DraggableAreaState 保存 widgets 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 #[derive(Default)]
 pub struct DraggableAreaState {
     left_down_inside: bool,
@@ -27,9 +17,6 @@ pub struct DraggableAreaState {
     dragging_started: bool,
 }
 
-/// DraggableArea 保存 widgets 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 pub struct DraggableArea<'a, MessageT, ThemeT = Theme, RendererT = iced::Renderer> {
     content: Element<'a, MessageT, ThemeT, RendererT>,
     on_drag_start: MessageT,
@@ -230,10 +217,6 @@ where
     ) -> layout::Node {
         self.content.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
     }
-    /// 将 Iced widget operation 转发给内容树。
-    ///
-    /// 编辑器的 `scroll_to`、`snap_to` 和聚焦命令依赖 operation 遍历；
-    /// 自定义宿主如果不转发，命令会在这一层被截断。
     fn operate(
         &mut self,
         tree: &mut widget::Tree,
@@ -301,7 +284,6 @@ where
             renderer,
         )
     }
-    /// 构建或定位 overlay，用于把浮层稳定附着到目标控件。
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut widget::Tree,
@@ -349,9 +331,6 @@ where
         IcedElement::new(widget)
     }
 }
-/// PreviewOverlayElement 保存 widgets 模块需要跨函数传递的状态。
-///
-/// 字段保持贴近调用方的真实数据，避免在 UI 边界处隐藏额外转换。
 struct PreviewOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     overlay: &'b mut IcedElement<'a, Message, ThemeT, RendererT>,
     tree: &'b mut widget::Tree,

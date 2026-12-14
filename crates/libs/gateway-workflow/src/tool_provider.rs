@@ -1,4 +1,3 @@
-//! Workflow tool boundary validation and execution over the existing typed runtime.
 use serde_json::Value;
 use vw_api_transport::TenantScope;
 use vw_api_workflow::WorkflowRunRequest;
@@ -29,8 +28,6 @@ impl<H: RuntimeHost> WorkflowToolProvider for GatewayWorkflowToolProvider<H> {
                 .map_err(|error| format!("workflow tool 输入序列化失败: {error}"))?;
             let result = execute_tool_call(request.tool_name.as_str(), &input_text, &self.ctx)
                 .map_err(workflow_tool_call_error_text)?;
-            // Shell terminal snapshots remain protocol data even on failure.
-            // A workflow must still stop before downstream side effects.
             if !result.is_success() {
                 return Err(result.error_text().unwrap_or_else(|| "workflow tool failed".into()));
             }
@@ -56,7 +53,6 @@ pub fn workflow_tool_call_error_text(error: ToolCallError) -> String {
 
 pub fn workflow_tool_runtime_context<H: RuntimeHost>(request: &WorkflowRunRequest) -> ToolRuntimeContext<H> {
     let root = workflow_request_root(request);
-    // Workflow inputs are data, never an approval or a session capability.
     let tool_use_context = ToolUseContext::<H>::new("workflow", root.clone()).with_channel("workflow");
     ToolRuntimeContext::new("workflow", root).with_tool_use_context(tool_use_context)
 }

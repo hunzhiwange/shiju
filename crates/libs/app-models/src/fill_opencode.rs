@@ -1,5 +1,3 @@
-//! Read-only metadata fill for OpenCode-shaped model drafts.
-
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
 use vw_api_model_catalog::ModelMetadataDto;
@@ -7,18 +5,14 @@ use vw_api_model_catalog::ModelMetadataField;
 use vw_api_model_catalog::ModelMetadataProvenance;
 use vw_api_app_identity::{AppId};
 
-// OpenCode's native integer schema requires exact JavaScript integers.
 const MAX_NATIVE_LIMIT: u64 = 9_007_199_254_740_991;
 
-/// Model keys to merge into the same draft, with sources for the changed fields.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct OpenCodeModelFill {
     pub changes: Map<String, Value>,
     pub provenance: BTreeMap<ModelMetadataField, ModelMetadataProvenance>,
 }
 
-/// Compare a native provider's `declaration.models` row with metadata already
-/// resolved for that deployment and model. A changed `limit` includes its existing keys.
 pub fn fill_opencode_model(
     app: AppId,
     model: &Map<String, Value>,
@@ -78,7 +72,6 @@ pub fn fill_opencode_model(
         record_source(InputModalities);
     }
 
-    // An absent flag leaves runtime inference available. DSH also accepts explicit efforts.
     if resolved.reasoning == Supported
         && !model.contains_key("reasoning")
         && !(dsh && model.contains_key("reasoningEfforts"))

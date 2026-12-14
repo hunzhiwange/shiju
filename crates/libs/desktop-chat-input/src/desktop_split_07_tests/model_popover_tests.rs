@@ -4,7 +4,6 @@ use iced::Length;
 fn i18n() -> desktop_i18n::I18n {
     desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese)
 }
-// 模型 fixture 默认开启工具能力；需要验证能力徽标时再显式覆盖各能力位。
 fn model(id: &str, name: &str, enabled: bool) -> ModelSummary {
     ModelSummary {
         id: id.to_string(),

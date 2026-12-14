@@ -1,5 +1,3 @@
-//! 复合 Shell 命令分析器，负责识别管道、串联、子 shell 等需要额外审批的结构。
-
 use std::path::{Path, PathBuf};
 
 use crate::shell::ast::{ParsedCommand, parse_command};
@@ -8,10 +6,8 @@ use crate::shell::permissions::{
 };
 use crate::shell::security::SecurityFinding;
 
-/// 声明 semantics 子模块，保持当前领域的职责拆分清晰。
 pub mod semantics;
 
-/// UnsafeStructure 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UnsafeStructure {
     Subshell,
@@ -22,16 +18,12 @@ pub enum UnsafeStructure {
     HereString,
 }
 
-/// SegmentResult 结构体保存当前模块对外暴露的数据。
 #[derive(Debug, Clone)]
 pub struct SegmentResult {
-    /// segment 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub segment: ParsedCommand,
-    /// permission 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub permission: PermissionResult,
 }
 
-/// CompoundAnalysisResult 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone)]
 pub enum CompoundAnalysisResult {
     Allowed {
@@ -51,7 +43,6 @@ pub enum CompoundAnalysisResult {
 }
 
 impl CompoundAnalysisResult {
-    /// 执行 into_permission_result 操作，并返回调用方需要的结果。
     pub fn into_permission_result(self) -> PermissionResult {
         match self {
             Self::Allowed { findings, .. } => PermissionResult::allow().with_findings(findings),
@@ -66,12 +57,10 @@ impl CompoundAnalysisResult {
     }
 }
 
-/// CompoundCommandAnalyzer 结构体保存当前模块对外暴露的数据。
 #[derive(Debug, Default)]
 pub struct CompoundCommandAnalyzer;
 
 impl CompoundCommandAnalyzer {
-    /// 执行 analyze 操作，并返回调用方需要的结果。
     pub fn analyze(
         cmd: &ParsedCommand,
         permission_engine: &RuleEngine,

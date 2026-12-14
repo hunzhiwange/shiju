@@ -1,7 +1,3 @@
-//! PostgreSQL 网关设置存储，按租户、命名空间与配置键隔离记录。
-//!
-//! SQL 主键与 SQLite 后端一致，所有操作显式包含平台和公司作用域。
-
 use anyhow::{Context, Result, bail, ensure};
 use postgres::{GenericClient, IsolationLevel, types::ToSql};
 use vw_api_transport::id::TenantScope;
@@ -22,13 +18,11 @@ CREATE TABLE IF NOT EXISTS gateway_settings (
 "#;
 
 #[derive(Debug, Clone)]
-/// 网关设置仓库的 PostgreSQL 后端。
 pub(super) struct PostgresGatewaySettingsStore {
     database: GlobalDatabase,
 }
 
 impl PostgresGatewaySettingsStore {
-    /// 初始化租户网关设置表。
     pub(super) fn new(database: GlobalDatabase) -> Result<Self> {
         database.initialize_postgres_schema(|transaction| {
             transaction
@@ -39,7 +33,6 @@ impl PostgresGatewaySettingsStore {
         Ok(Self { database })
     }
 
-    /// SELECT only; preview must never initialize or migrate the schema.
     pub(super) fn read_existing(
         database: &GlobalDatabase,
         tenant: &TenantScope,
@@ -55,7 +48,6 @@ impl PostgresGatewaySettingsStore {
     ) -> Result<Vec<GatewaySetting>> {
         Self { database: database.clone() }.list(tenant, namespace)
     }
-    /// 读取租户命名空间中的单条设置。
     pub(super) fn get(
         &self,
         tenant: &TenantScope,
@@ -82,7 +74,6 @@ impl PostgresGatewaySettingsStore {
             .context("decode tenant PostgreSQL gateway setting")
     }
 
-    /// 按完整作用域主键新增或覆盖设置。
     pub(super) fn upsert(
         &self,
         tenant: &TenantScope,
@@ -116,7 +107,6 @@ impl PostgresGatewaySettingsStore {
         Ok(())
     }
 
-    /// Serialize changes to a scoped setting, including its first write.
     pub(super) fn update_with_preimages<T>(
         &self,
         tenant: &TenantScope,
@@ -130,7 +120,6 @@ impl PostgresGatewaySettingsStore {
             .build_transaction()
             .isolation_level(IsolationLevel::ReadCommitted)
             .start()?;
-        // A stable lock order also applies when independent host queues share providers.
         let mut ordered = preimages.iter().collect::<Vec<_>>();
         ordered.sort_unstable_by(|left, right| {
             (left.namespace, &left.config_key).cmp(&(right.namespace, &right.config_key))
@@ -161,8 +150,6 @@ impl PostgresGatewaySettingsStore {
             &namespace,
             &config_key,
         ];
-        // A missing row cannot be locked. Insert a temporary row so first writers
-        // contend on the same key and the following SELECT sees the committed winner.
         let inserted = transaction
             .execute(
                 "INSERT INTO gateway_settings (
@@ -203,7 +190,6 @@ impl PostgresGatewaySettingsStore {
         Ok(result)
     }
 
-    /// Duplicate scoped keys preserve the existing payload and timestamp.
     pub(super) fn insert_if_absent(
         &self,
         tenant: &TenantScope,
@@ -235,7 +221,6 @@ impl PostgresGatewaySettingsStore {
         Ok(inserted)
     }
 
-    /// Replace only the scoped payload read by the caller, never a newer record.
     pub(super) fn compare_exchange(
         &self,
         tenant: &TenantScope,
@@ -275,7 +260,6 @@ impl PostgresGatewaySettingsStore {
         let mut connection = self.database.connect_postgres()?;
         Ok(connection.execute("DELETE FROM gateway_settings WHERE platform_id=$1 AND company_id=$2 AND namespace=$3 AND config_key=$4 AND payload_json=$5", &[&tenant.platform_id().as_ref(),&tenant.company_id().as_ref(),&namespace,&config_key,&expected])?==1)
     }
-    /// 删除完整作用域主键对应的设置。
     pub(super) fn delete(
         &self,
         tenant: &TenantScope,
@@ -332,7 +316,6 @@ impl PostgresGatewaySettingsStore {
         Ok(Ok(()))
     }
 
-    /// 按配置键排序列出命名空间内容。
     pub(super) fn list(
         &self,
         tenant: &TenantScope,

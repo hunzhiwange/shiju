@@ -1,20 +1,12 @@
-//! MCP、技能、插件等集成页面的视图模型。
-//!
-//! 本模块统一加载状态、选中项和技能平台选择，但不直接调用安装或启停 API。
-//! 进入渲染的外部错误会经过最小脱敏，避免直接显示常见凭据字段。
-
-/// 集成面板当前展示的资源类别。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum IntegrationKind {
     Mcp,
     Skill,
     Plugin,
     Hook,
-    Memory,
     Doctor,
 }
 
-/// 集成列表的异步加载结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum IntegrationLoadState {
     Loading,
@@ -23,7 +15,6 @@ pub enum IntegrationLoadState {
     Error(String),
 }
 
-/// 某条集成可执行的界面操作及其可用性。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegrationAction {
     pub label: String,
@@ -31,7 +22,6 @@ pub struct IntegrationAction {
     pub disabled_reason: Option<String>,
 }
 
-/// 一条集成资源的可显示快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegrationItem {
     pub kind: IntegrationKind,
@@ -59,13 +49,11 @@ impl IntegrationKind {
             Self::Skill => "skill",
             Self::Plugin => "plugin",
             Self::Hook => "hook",
-            Self::Memory => "memory",
             Self::Doctor => "doctor",
         }
     }
 }
 
-/// 集成页面的列表和选中位置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IntegrationPanel {
     pub kind: IntegrationKind,
@@ -75,7 +63,6 @@ pub struct IntegrationPanel {
 }
 
 impl IntegrationPanel {
-    /// 以指定类别创建面板，初始状态为正在加载。
     pub fn new(kind: IntegrationKind) -> Self {
         Self {
             kind,
@@ -85,7 +72,6 @@ impl IntegrationPanel {
         }
     }
 
-    /// 生成终端列表文本，所有条目详情在插值前会经过脱敏。
     pub fn lines(&self) -> Vec<String> {
         let mut lines = vec![format!("{:?} · {:?}", self.kind, self.state)];
         lines.extend(self.items.iter().enumerate().map(|(index, item)| {
@@ -106,7 +92,6 @@ impl IntegrationPanel {
     }
 }
 
-/// 折叠空白并遮蔽常见凭据形式，供集成详情与错误文本入界面前使用。
 pub fn sanitize_integration_text(text: &str) -> String {
     text.split_whitespace()
         .map(|word| {

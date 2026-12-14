@@ -1,4 +1,3 @@
-//! Detect DSML wire markup before parsing or workflow response handling.
 use regex::Regex;
 use std::sync::LazyLock;
 

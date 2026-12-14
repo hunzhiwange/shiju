@@ -21,7 +21,6 @@ fn cc04_snippets_apply_preserves_live_user_fields() {
     )
     .unwrap();
     let mut settings = parsed(old);
-    // A snippet can participate in a draft; only the provider-owned fields are projected.
     settings["env"]["ANTHROPIC_API_KEY"] = json!("fixture-key");
     let request = ProviderPreviewRequest {
         target_host_id: "host".into(),

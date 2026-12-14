@@ -1,6 +1,3 @@
-//! ShiJu v1 voice DTOs. Parsing checks shape and bounds; owners, sequence ordering and
-//! generation transitions must additionally be checked against the live connection state.
-
 mod identity;
 mod payload;
 mod session;

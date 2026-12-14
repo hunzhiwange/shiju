@@ -65,7 +65,7 @@ async fn codex_plugin_compat_t28_public_oauth_refresh() -> anyhow::Result<()> {
         metadata.token_endpoint,
         None,
     )?;
-    grant.expires = 0; // Force the production refresh path before the real MCP connection.
+    grant.expires = 0;
     let temp = tempfile::tempdir()?;
     let options = super::t17_tests::options(temp.path());
     let package = super::t17_tests::plugin(
@@ -87,7 +87,6 @@ async fn codex_plugin_compat_t28_public_oauth_refresh() -> anyhow::Result<()> {
     super::mcp_oauth_tokens::save(server, &owner, &grant)?;
     let pool = super::mcp_connections::McpSessionConnections::for_form_owner(crate::plugins::compat::mcp_connections::host(), owner.clone());
     let tools = pool.list_tools(&servers[0], Some(std::time::Duration::from_secs(30))).await;
-    // Always clear the real host grant before propagating a network/transport error.
     super::mcp_oauth_tokens::logout(server, owner.session, owner.tenant).await?;
     anyhow::ensure!(!tools?.is_empty(), "public MCP tool catalog was empty");
     anyhow::ensure!(

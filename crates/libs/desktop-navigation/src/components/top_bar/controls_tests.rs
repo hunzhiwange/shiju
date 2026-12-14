@@ -1,7 +1,3 @@
-//! 验证顶部栏窗口控件在不同平台与窗口状态下的行为。
-//!
-//! 平台与窗口状态分开构造，确保最小化、最大化和关闭动作保持稳定映射。
-
 use super::Message;
 use super::controls;
 use super::controls::State;
@@ -49,7 +45,6 @@ fn project_view_tools_returns_empty_space_for_every_non_project_screen() {
     let non_project_screens = [
         Screen::Home,
         Screen::Preview,
-        Screen::Apps,
         Screen::Usage,
         Screen::Knowledge,
         Screen::WorkflowTool,

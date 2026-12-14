@@ -1,9 +1,3 @@
-//! 会话记录创建与复用逻辑。
-//!
-//! 本模块负责在 ACP 客户端会话与本地持久化记录之间建立映射，
-//! 包括创建新记录、复用目录匹配的记录、检查运行中队列所有者，
-//! 以及把请求的模型和会话选项写回记录。
-
 use std::path::{Path, PathBuf};
 
 use crate::session_mode_preference::{set_current_model_id, sync_config_options};
@@ -118,11 +112,6 @@ async fn create_session_record_with_client(
     Ok(record)
 }
 
-/// 创建会话记录并保留已初始化的客户端。
-///
-/// 函数会根据选项创建或加载 ACP 会话，写入本地 [`SessionRecord`]，
-/// 并把可继续使用的 [`AcpClient`] 一并返回给调用方。客户端创建、代理调用、
-/// 持久化或超时失败时返回 [`SessionRuntimeError`]。
 pub async fn create_session_with_client(
     options: SessionCreateOptions,
 ) -> Result<SessionCreateWithClientResult, SessionRuntimeError> {
@@ -142,10 +131,6 @@ pub async fn create_session_with_client(
     Ok(SessionCreateWithClientResult { record, client })
 }
 
-/// 创建会话记录并关闭临时客户端。
-///
-/// 适用于只需要持久化记录、不需要继续复用客户端的调用点。
-/// 成功时返回写入后的 [`SessionRecord`]；失败时返回 [`SessionRuntimeError`]。
 pub async fn create_session(
     options: SessionCreateOptions,
 ) -> Result<SessionRecord, SessionRuntimeError> {
@@ -238,11 +223,6 @@ async fn find_live_session_by_directory_walk(
     }
 }
 
-/// 确保当前目录上下文存在可用会话。
-///
-/// 函数优先通过持久化目录查找复用记录，再检查同目录向上查找范围内
-/// 是否存在仍有健康队列所有者的会话；都不存在时创建新会话。
-/// 返回值中的 `created` 标识是否实际创建了新记录。
 pub async fn ensure_session(
     options: SessionEnsureOptions,
 ) -> Result<SessionEnsureResult, SessionRuntimeError> {

@@ -1,4 +1,3 @@
-//! MCP page presentation over domain state and explicit UI events.
 use crate::*;
 use crate::state::{State, McpNewServerTransport, McpSettingsTab};
 use desktop_i18n::{I18n, settings_extensions::text as tr};
@@ -7,7 +6,6 @@ use config_ui::DesktopLocale;
 use iced::{Alignment, Element, Length, widget::{Space, button, checkbox, column, container, row, text}};
 use vw_api_mcp_inspect::{McpConnectionStatusDto, McpServerInspectDto};
 use std::borrow::Cow;
-// The shell supplies its existing selectable help renderer; no application state crosses this boundary.
 pub type Help<Message> = for<'a> fn(I18n, &'a iced::Theme, &'a str, Cow<'a, str>) -> Element<'a, Message>;
 #[derive(Debug, Clone)]
 pub enum McpMessage {
@@ -38,11 +36,8 @@ pub enum McpMessage {
     ServerEnabledToggled(usize, bool),
     RuntimeServerEnabledToggled(String, bool),
     PreviewExpandedToggled(String),
-    /// 请求删除指定索引的 MCP 服务器（弹出确认）。
     RequestDelete(usize),
-    /// 确认删除指定的 MCP 服务器；处理时仍需匹配当前待确认索引。
     ConfirmDelete(usize),
-    /// 取消删除操作。
     CancelDelete,
     Save,
 }
@@ -173,7 +168,6 @@ fn search_toolbar<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// 构建 MCP 系统设置页。
 pub fn view<'a, Message: Clone + 'static>(
     event: fn(McpMessage) -> Message,
     s: &'a State,
@@ -396,7 +390,6 @@ pub fn view_with_sync<'a, Message: Clone + 'static>(
     container(content).padding([0, 7]).width(Length::Fill).into()
 }
 
-/// 在 MCP 设置页上叠加服务器表单或删除确认。
 pub fn view_overlays<'a, Message: Clone + 'static>(event: fn(McpMessage) -> Message, s: &'a State, locale: DesktopLocale, theme: &'a iced::Theme, help: Help<Message>, dialog: Element<'a, Message>) -> Element<'a, Message> {
     if s.active_tab != McpSettingsTab::Servers {
         return dialog;

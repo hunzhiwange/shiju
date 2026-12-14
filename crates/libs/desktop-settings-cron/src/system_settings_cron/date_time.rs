@@ -1,4 +1,3 @@
-//! Cron 弹窗局部的日期时间临时选择；确认前不写入表单。
 use super::{
     calendar, cron_modal_style, cron_segment_style, primary_button, secondary_button, small_button,
 };
@@ -53,7 +52,6 @@ impl DateTimePicker {
         }
     }
 
-    /// 周一开头，补齐首尾周；chrono 极值外的单元格为空。
     pub fn days(&self) -> Vec<Option<NaiveDate>> {
         calendar::days(self.month, false)
     }
@@ -293,7 +291,6 @@ fn picker_card<'a>(
 #[path = "date_time_tests.rs"]
 mod tests;
 
-/// Legacy consumers without settings locale retain their existing default language.
 pub fn picker_overlay<'a, M: Clone + 'a>(
     picker: &DateTimePicker,
     note: impl Into<String>,

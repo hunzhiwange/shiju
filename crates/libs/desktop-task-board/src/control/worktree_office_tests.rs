@@ -1,5 +1,3 @@
-//! 员工看板的集成测试，覆盖空快照及全部工位状态分组。
-//! 真实绘制用于确认工位分区在明暗主题下均保持有效布局。
 use std::collections::HashMap;
 
 use iced::advanced::renderer::Headless;

@@ -1,4 +1,3 @@
-//! Target-directed input. Never post to the global event tap or use the clipboard.
 use super::*;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -11,8 +10,6 @@ pub(super) enum InputEvent {
     Key { code: u16, flags: u64 },
     Unicode(Vec<u16>),
 }
-/// Only the OS boundary is injectable. Each emission is one balanced event pair
-/// (or one scroll), directed to the verified PID even if focus races afterward.
 pub(super) trait InputPlatform: Send + Sync {
     fn focused_pid(&self) -> Result<u32, NativeObservationError>;
     fn activate(&self, app: &ApplicationInstance) -> Result<(), NativeObservationError>;
@@ -22,8 +19,6 @@ pub(super) trait InputPlatform: Send + Sync {
         event: &InputEvent,
     ) -> Result<(), NativeObservationError>;
 }
-/// Drop runs when a service aborts the input future as well as on guard errors.
-/// Cleanup never follows the remaining path or posts to a recycled process ID.
 struct HeldButton<'a> {
     observer: &'a NativeObserver,
     backend: &'a dyn InputPlatform,
@@ -36,8 +31,6 @@ impl Drop for HeldButton<'_> {
             && self.observer.backend.identity(self.observer.app.process_id).ok().as_ref()
                 == Some(&self.observer.app)
         {
-            // Revocation/cancellation prohibit new input, but must not strand a
-            // button already held by this operation. Best effort at the OS edge.
             let _ = self.backend.emit(&self.observer.app, &self.release);
         }
     }
@@ -53,8 +46,6 @@ fn input_platform() -> Result<Box<dyn InputPlatform>, NativeObservationError> {
     }
 }
 impl NativeObserver {
-    /// Uses this session's captured process instance, permission version and stop
-    /// token. Click coordinates are pixels in its latest screenshot, not desktop pixels.
     pub async fn execute_input(&self, input: &NativeInput) -> Result<(), NativeObservationError> {
         self.execute_input_with(input, input_platform()?.as_ref()).await
     }
@@ -76,7 +67,6 @@ impl NativeObserver {
             { return Err(ControlErrorCode::Unsupported.into()); }
         }
         if matches!(input, NativeInput::Activate) {
-            // Activation itself is authorized. Never activate another application.
             if backend.focused_pid()? == self.app.process_id {
                 return self.check(false);
             }
@@ -109,8 +99,6 @@ impl NativeObserver {
                 Ok(())
             };
             check()?;
-            // AXPress is addressed to a validated element in the app's own
-            // focused window and does not route a desktop mouse or keyboard event.
             return self.backend.click_element(&self.app, &observed.state, *element_index, &check);
         }
         let events = match input {
@@ -185,8 +173,6 @@ impl NativeObserver {
             NativeInput::Activate | NativeInput::Drag { .. } | NativeInput::ClickElement { .. } => unreachable!(),
         };
         for event in events {
-            // A fresh guard for every scalar/pair: stop, revocation, lock, OS
-            // permission, PID recycling and foreground changes halt the remainder.
             self.check(false)?;
             if backend.focused_pid()? != self.app.process_id {
                 return Err(ControlErrorCode::TargetNotFocused.into());
@@ -214,7 +200,6 @@ impl NativeObserver {
         let (window, geometry) = self.media.lock().as_ref()
             .map(|s| (s.window, s.geometry))
             .ok_or(NativeObservationError::Control(ControlErrorCode::InvalidRequest))?;
-        // Validate the entire path before any button is pressed.
         let points = path.iter().map(|&(x, y)| {
             let x = u32::try_from(x).map_err(|_| NativeObservationError::Control(ControlErrorCode::InvalidRequest))?;
             let y = u32::try_from(y).map_err(|_| NativeObservationError::Control(ControlErrorCode::InvalidRequest))?;
@@ -372,7 +357,6 @@ mod os {
     struct Pool(*mut c_void);
     impl Pool {
         fn new() -> Self {
-            // SAFETY: Balanced pool scoped to this thread and synchronous call.
             Self(unsafe { objc_autoreleasePoolPush() })
         }
     }
@@ -395,7 +379,6 @@ mod os {
     }
     impl Drop for Event {
         fn drop(&mut self) {
-            // SAFETY: Nonnull owned Create reference, released once.
             unsafe {
                 CFRelease(self.0);
             }
@@ -407,10 +390,6 @@ mod os {
         x: f64,
         y: f64,
     ) -> Result<Event, NativeObservationError> {
-        // Target-directed CGEvents carry window-local Quartz points. NSEvent's
-        // public factory preserves destination window metadata that raw events
-        // lack. For a foreign window its factory uses screen coordinates; convert
-        // through the primary display height without moving the cursor.
         unsafe {
             let height = CGDisplayBounds(CGMainDisplayID()).size.y;
             let point = Point { x: x - window.x, y: height - (y - window.y) };
@@ -446,7 +425,6 @@ mod os {
     impl InputPlatform for MacOsInput {
         fn focused_pid(&self) -> Result<u32, NativeObservationError> {
             let _pool = Pool::new();
-            // SAFETY: Known AppKit selectors and exact objc_msgSend ABIs.
             unsafe {
                 let send: unsafe extern "C" fn(Object, Object) -> Object =
                     std::mem::transmute(objc_msgSend as *const ());
@@ -466,7 +444,6 @@ mod os {
         }
         fn activate(&self, app: &ApplicationInstance) -> Result<(), NativeObservationError> {
             let _pool = Pool::new();
-            // SAFETY: Verified positive PID; fixed selectors and typed ABIs.
             unsafe {
                 let send: unsafe extern "C" fn(Object, Object, i32) -> Object =
                     std::mem::transmute(objc_msgSend as *const ());
@@ -491,12 +468,8 @@ mod os {
             app: &ApplicationInstance,
             input: &InputEvent,
         ) -> Result<(), NativeObservationError> {
-            // SAFETY: CGEvent Create objects owned by Event; UTF-16 slices remain
-            // live during copying. No global event tap; post only to checked PID.
             let _pool = Pool::new();
             unsafe {
-                // Posting returns no delivery status. Check the executor's
-                // permission without requesting or prompting for it.
                 if !CGPreflightPostEventAccess() {
                     return Err(ControlErrorCode::InputPermissionDenied.into());
                 }
@@ -537,8 +510,6 @@ mod os {
                             source, 0, 2, *delta_y, *delta_x,
                         ))?;
                         let event = window_event(22, *window, *x, *y)?;
-                        // Public scroll deltas, fixed-point/point deltas and units,
-                        // generated by CoreGraphics rather than guessed scaling.
                         for field in [11, 12, 93, 94, 96, 97, 88] {
                             CGEventSetIntegerValueField(
                                 event.0,

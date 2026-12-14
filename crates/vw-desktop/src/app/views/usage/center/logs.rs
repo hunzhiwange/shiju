@@ -1,4 +1,3 @@
-//! Desktop composition for the usage logs panel.
 use crate::app::{App, Message, message::ViewMessage};
 use desktop_usage::center::logs as domain;
 pub use desktop_usage::center::logs::{Event, State};

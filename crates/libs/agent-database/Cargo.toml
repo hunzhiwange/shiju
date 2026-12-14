@@ -8,7 +8,6 @@ license = "MIT"
 doctest = false
 
 [features]
-# Share the existing isolated home and PostgreSQL fixtures with application tests.
 test-support = ["dep:tempfile", "dep:uuid"]
 
 [dependencies]

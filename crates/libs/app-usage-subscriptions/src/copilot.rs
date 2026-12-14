@@ -1,5 +1,3 @@
-//! Official Copilot premium quota for the resolved managed account.
-
 use chrono::{DateTime, NaiveDate};
 use reqwest::{Request, StatusCode};
 use serde::Deserialize;
@@ -29,8 +27,6 @@ use app_usage_core::binding::UsageCredentialRef;
 use app_usage_coding::zhipu::read_json_response;
 use app_usage_coding::zhipu::transport_error;
 
-/// Query the host-resolved explicit, bound or default account. The host must
-/// authorize egress and supply the authority from that account's login record.
 pub async fn query_copilot(
     auth: &CopilotAuth,
     credentials: &CredentialFileStore,

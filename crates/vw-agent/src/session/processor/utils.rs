@@ -1,5 +1,3 @@
-//! 会话处理器工具模块。
-
 mod docs;
 mod file_links;
 mod message_format;
@@ -32,4 +30,3 @@ pub(crate) use tool_parsing::{
     is_valid_tool_name, parse_tool_at, query_has_any_tool_calls,
     query_has_any_tool_calls_with_allowed,
 };
-// 纯工具测试随实现归属 session-engine。

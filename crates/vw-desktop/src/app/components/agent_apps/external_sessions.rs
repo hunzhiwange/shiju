@@ -1,4 +1,3 @@
-//! External history catalog; credentials stay in the application connection.
 use crate::app::{App, Message, state::AgentAppsContext};
 pub use desktop_apps_ui::agent_apps::external_sessions::{Event, State};
 use iced::{Element, Task};
@@ -54,7 +53,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         tenant: client.endpoint().tenant_scope().clone(),
         project: app.navigation_tabs.project_path.clone(),
     };
-    // A loaded response must still be checked when the current project is absent.
     let project = vw_api_transport::local_settings_project(app.workspace_state.project_id.as_deref()).to_owned();
     let connection = desktop_apps_ui::Connection {
         client,

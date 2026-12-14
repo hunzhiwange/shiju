@@ -1,5 +1,3 @@
-//! 验证模型解析、ACP 路由和提示入口的前置错误处理。
-
 use super::super::Error;
 use super::super::types::{PromptStreamEvent, StreamEvent};
 use super::*;
@@ -228,7 +226,6 @@ async fn resolve_model_for_options_treats_blank_model_as_absent_for_acp_test() {
 }
 
 #[tokio::test]
-// CLI 本地来源不解析客户端模型。
 async fn resolve_model_for_options_ignores_client_model_for_cli_local() {
     let model = resolve_model_for_options(
         Some("__missing_provider_for_acp__/missing-model".to_string()),
@@ -269,7 +266,6 @@ fn block_on_runs_futures_without_an_existing_runtime() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-// 同步入口在已有运行时内使用兼容路径，避免嵌套启动 Tokio。
 async fn block_on_runs_futures_inside_a_multi_thread_runtime() {
     let value = block_on(async { "inside runtime".to_string() });
 
@@ -526,7 +522,6 @@ fn agent_model_inheritance_preserves_provider_and_auto_resolution() {
     )
     .await
     .unwrap();
-    // The request owns its already selected model; a catalog change cannot rewrite it.
     let user = dummy_user("routing-session", &snapshot);
     assert_eq!((user.model.provider_id, user.model.model_id, snapshot.api.adapter), identity);
     })

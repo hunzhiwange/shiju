@@ -1,6 +1,3 @@
-//! Gateway 集成目录的并发加载与稳定 ID 管理边界。
-
-use serde_json::{Value, json};
 use vw_api_mcp_inspect::McpConnectionStatusDto;
 
 use cli_gateway_transport::gateway::{GatewayUiRuntime, block_on_gateway};
@@ -14,36 +11,14 @@ pub struct LoadedIntegrationCatalog {
     pub warnings: Vec<String>,
 }
 
-pub enum MemoryMutation {
-    Store { key: String, content: String },
-    Delete { key: String },
-}
-
-impl MemoryMutation {
-    pub fn key(&self) -> &str {
-        match self {
-            Self::Store { key, .. } | Self::Delete { key } => key,
-        }
-    }
-
-    pub fn action_name(&self) -> &'static str {
-        match self {
-            Self::Store { .. } => "store",
-            Self::Delete { .. } => "delete",
-        }
-    }
-}
-
 pub(crate) async fn load_integrations(runtime: &GatewayUiRuntime) -> LoadedIntegrationCatalog {
     let directory = runtime.directory_value();
     let mcp_client = gateway_mcp::GatewayMcpClient::new(runtime.client().transport().clone());
-    let interaction_client = gateway_interaction::GatewayInteractionClient::new(runtime.client().transport().clone());
     let desktop_client = gateway_desktop_settings::GatewayDesktopSettingsClient::new(runtime.client().transport().clone());
-    let (skills, plugins, mcp, memory) = tokio::join!(
+    let (skills, plugins, mcp) = tokio::join!(
         desktop_client.skills_get(directory.as_deref()),
         desktop_client.plugins_get(),
         mcp_client.mcp_inspect(),
-        interaction_client.memory_query_get(None, None),
     );
     let mut loaded = LoadedIntegrationCatalog::default();
 
@@ -101,11 +76,6 @@ pub(crate) async fn load_integrations(runtime: &GatewayUiRuntime) -> LoadedInteg
         })),
         Err(error) => loaded.warnings.push(sanitized_warning("mcp", error)),
     }
-    match memory {
-        Ok(value) => loaded.items.extend(memory_items(&value)),
-        Err(error) => loaded.warnings.push(sanitized_warning("memory", error)),
-    }
-
     loaded.items.sort_by(|left, right| {
         (left.kind, &left.id, source_priority(&left.source)).cmp(&(
             right.kind,
@@ -125,42 +95,6 @@ pub fn load_integrations_blocking(runtime: &GatewayUiRuntime) -> LoadedIntegrati
             warnings: vec![sanitized_warning("catalog", error)],
         }
     })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn query_memory_blocking(
-    runtime: &GatewayUiRuntime,
-    query: Option<&str>,
-) -> Result<Vec<IntegrationItem>, String> {
-    block_on_gateway(async {
-        gateway_interaction::GatewayInteractionClient::new(runtime.client().transport().clone()).memory_query_get(query, None).await.map(|value| memory_items(&value))
-    })
-    .map_err(|error| sanitized_warning("memory", error))
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub fn mutate_memory_and_refresh_blocking(
-    runtime: &GatewayUiRuntime,
-    mutation: &MemoryMutation,
-    query: Option<&str>,
-) -> Result<Vec<IntegrationItem>, String> {
-    block_on_gateway(async {
-        match mutation {
-            MemoryMutation::Store { key, content } => {
-                gateway_interaction::GatewayInteractionClient::new(runtime.client().transport().clone()).memory_store(&json!({
-                        "key": key,
-                        "content": content,
-                        "category": "core",
-                    }))
-                    .await?;
-            }
-            MemoryMutation::Delete { key } => {
-                gateway_interaction::GatewayInteractionClient::new(runtime.client().transport().clone()).memory_delete(key).await?;
-            }
-        }
-        gateway_interaction::GatewayInteractionClient::new(runtime.client().transport().clone()).memory_query_get(query, None).await.map(|value| memory_items(&value))
-    })
-    .map_err(|error| sanitized_warning("memory", error))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -212,40 +146,6 @@ fn toggle_actions(enabled: bool) -> Vec<IntegrationAction> {
         enabled: true,
         disabled_reason: None,
     }]
-}
-
-fn memory_items(value: &Value) -> Vec<IntegrationItem> {
-    value
-        .get("entries")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(|entry| {
-            let id = entry.get("key").or_else(|| entry.get("id")).and_then(Value::as_str)?.trim();
-            if id.is_empty() {
-                return None;
-            }
-            let detail = entry
-                .get("content")
-                .or_else(|| entry.get("preview"))
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            let title = entry.get("title").and_then(Value::as_str).unwrap_or(id);
-            let source = entry.get("scope").and_then(Value::as_str).unwrap_or("gateway:memory");
-            Some(IntegrationItem {
-                kind: IntegrationKind::Memory,
-                id: id.to_string(),
-                title: sanitize_integration_text(title),
-                detail: sanitize_integration_text(detail),
-                source: sanitize_integration_text(source),
-                enabled: true,
-                can_toggle: false,
-                can_delete: false,
-                prompt_prefix: None,
-                actions: Vec::new(),
-            })
-        })
-        .collect()
 }
 
 fn source_priority(source: &str) -> u8 {

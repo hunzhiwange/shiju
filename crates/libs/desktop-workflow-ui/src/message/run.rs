@@ -1,4 +1,3 @@
-//! Local workflow state transitions; external effects remain in the desktop adapter.
 use super::*;
 use desktop_workflow_state::state::WorkflowState;
 pub fn handle(

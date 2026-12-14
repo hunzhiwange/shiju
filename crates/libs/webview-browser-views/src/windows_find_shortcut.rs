@@ -15,12 +15,10 @@ use wry::{WebView, WebViewExtWindows};
 
 pub fn install_find_shortcut(view: &WebView, proxy: &EventLoopProxy<UserEvent>) {
     let proxy = proxy.clone();
-    // WebView2 handles browser accelerators before dispatching the DOM key event.
     let handler = AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
         if let Some(args) = args {
             let mut kind = COREWEBVIEW2_KEY_EVENT_KIND::default();
             let mut key = 0;
-            // These values and the keyboard state are read on the controller's UI thread.
             unsafe {
                 args.KeyEventKind(&mut kind)?;
                 args.VirtualKey(&mut key)?;
@@ -41,12 +39,10 @@ pub fn install_find_shortcut(view: &WebView, proxy: &EventLoopProxy<UserEvent>) 
         }
         Ok(())
     }));
-    // DOM handling still works if the controller declines the accelerator hook.
     let _ = unsafe { view.controller().add_AcceleratorKeyPressed(&handler, &mut 0) };
 }
 
 pub fn is_browser_window_active(window: &Window) -> bool {
-    // Tao tracks focus on the top-level HWND. WebView2 receives it on a child HWND.
     let foreground = unsafe { GetForegroundWindow() };
     foreground.0 as isize == window.hwnd()
 }

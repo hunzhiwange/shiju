@@ -1,4 +1,3 @@
-//! Agy catalog writes do not activate a global provider or touch native settings.
 use super::*;
 use axum::{
     http::HeaderMap,
@@ -37,7 +36,6 @@ async fn save(
             &b.target_host_id,
             true,
         )?;
-        // Validation is pure; persistence cannot be interpreted as a running terminal.
         if !cfg!(target_os = "macos") {
             return Err(StatusCode::NOT_IMPLEMENTED);
         }

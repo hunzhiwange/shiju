@@ -1,4 +1,3 @@
-//! 日志领域状态借用与桌面接线。
 use super::*;
 pub(crate) fn sync_task_logs_editor(app: &mut crate::app::App, task: Option<&Task>) {
     desktop_task_board::helpers::logs::sync_task_logs_editor(&mut logs_state(app), task)

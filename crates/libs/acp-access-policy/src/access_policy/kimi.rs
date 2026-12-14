@@ -1,4 +1,3 @@
-//! Kimi Code ACP modes from the official acp-server; CLI flags are a separate boundary.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption};
 
 pub const FULL_MODE: &str = "yolo";
@@ -36,7 +35,6 @@ pub fn restricted_mode(mode: &str) -> bool {
     matches!(mode, RESTRICTED_MODE | "plan")
 }
 
-/// Question and plan answers share request_permission but are not tool grants.
 pub fn has_workflow_answers(
     request: &agent_client_protocol::RequestPermissionRequest,
 ) -> bool {

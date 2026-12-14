@@ -1,5 +1,3 @@
-//! 工具配置与工具目录。
-
 mod browser;
 mod catalog;
 mod multimodal;
@@ -10,7 +8,7 @@ pub use catalog::{
     BUILTIN_REQUIRED_TOOL_IDS, CHROME_DEVTOOLS_MCP_SERVER_ID, COMPUTER_CONTROL_TOOL_ID,
     DEFAULT_ENABLED_TOOL_IDS,
     RUSTCODEGRAPH_MCP_SERVER_ID, is_builtin_mcp_server_id, is_builtin_required_tool_id,
-    is_mcp_dynamic_tool_id,
+    is_mcp_dynamic_tool_id, is_required_in_restricted_request,
 };
 pub use multimodal::{
     MAX_MULTIMODAL_IMAGES, MediaDefaultOperation, MediaModelDefaults, MediaModelRef,

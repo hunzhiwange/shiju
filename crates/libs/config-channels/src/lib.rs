@@ -1,5 +1,3 @@
-//! 渠道实例组合与执行绑定配置。
-
 pub mod chat;
 pub use chat::*;
 

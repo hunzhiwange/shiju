@@ -1,11 +1,7 @@
-//! 文档请求辅助逻辑，负责识别用户的文档列表意图并从工作区收集文档路径。
-
 use std::path::{Path, PathBuf};
 
-/// 执行 is_docs_request 操作，并返回调用方需要的结果。
 pub fn is_docs_request(query: &str) -> bool { crate::runner::should_handle_docs_request_locally(query) }
 
-/// 执行 list_docs 操作，并返回调用方需要的结果。
 pub fn list_docs(root: Option<&String>) -> Result<Vec<String>, String> {
     let base = match root {
         Some(r) => PathBuf::from(r),

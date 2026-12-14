@@ -1,5 +1,3 @@
-//! 运行启动与会话引导。
-
 use super::{
     DirectorySwitchBootstrap,
     GatewayUiRuntime,
@@ -104,7 +102,6 @@ pub(super) fn resumed_state(
     Ok(state)
 }
 
-/// 恢复显式指定的会话；普通启动保留空白草稿。
 pub(crate) fn restore_or_create_session_state(
     runtime: &mut GatewayUiRuntime,
 ) -> Result<TuiState, String> {
@@ -120,7 +117,6 @@ pub(crate) fn restore_or_create_session_state(
     Ok(state)
 }
 
-/// 在临时 runtime 上解析并完整启动目标目录；调用方只提交成功结果。
 pub(crate) fn bootstrap_directory_switch(
     mut runtime: GatewayUiRuntime,
     requested_path: &Path,

@@ -1,4 +1,3 @@
-//! Git worktree 服务的宿主组合与兼容入口。
 pub mod worktree;
 
 pub use worktree::*;

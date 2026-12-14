@@ -1,8 +1,4 @@
-//! 按功能域组织桌面消息定义与处理器，并提供跨平台任务辅助函数。
-
 pub mod account;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) mod agent_apps_auth;
 pub(crate) mod agent_apps_diagnostics;
 pub mod chat;
 pub mod editor;
@@ -25,7 +21,6 @@ pub(crate) mod task_quick_actions;
 pub mod terminal;
 pub mod view;
 
-/// 延迟指定时长后发送消息。
 pub fn after(
     duration: std::time::Duration,
     message: crate::app::Message,
@@ -42,23 +37,6 @@ pub(crate) fn write_native_clipboard(text: String) -> iced::Task<Result<(), Stri
     })
 }
 
-/// 原生平台在 Tokio 阻塞线程池执行闭包；任务取消或 panic 时返回 `None`。
-/// WASM 平台直接同步执行闭包。
-///
-/// # 示例
-///
-/// ```rust,ignore
-/// // 执行一个可能失败的阻塞计算
-/// let result = spawn_blocking_opt(|| {
-///     // 一些阻塞操作
-///     std::fs::read_to_string("config.txt").ok()
-/// }).await;
-///
-/// match result {
-///     Some(content) => println!("文件内容: {}", content),
-///     None => println!("读取失败或文件不存在"),
-/// }
-/// ```
 pub async fn spawn_blocking_opt<F, T>(f: F) -> Option<T>
 where
     F: FnOnce() -> Option<T> + Send + 'static,
@@ -75,8 +53,6 @@ where
     }
 }
 
-/// 原生平台使用 Tokio；WASM 使用浏览器定时器。
-/// WASM 无窗口时立即返回，延迟上限为 `i32::MAX` 毫秒。
 async fn sleep(duration: std::time::Duration) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -102,8 +78,6 @@ async fn sleep(duration: std::time::Duration) {
                 millis,
             );
 
-            // 使用 forget() 让回调在 JavaScript 侧保持存活直到被执行
-            // 这是必要的，因为 Rust 无法知道 JavaScript 何时会调用这个回调
             cb.forget();
         });
 
@@ -162,5 +136,3 @@ pub(crate) mod voice_recordings;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod voice_hotkeys;
-
-pub(crate) mod project_profiles;

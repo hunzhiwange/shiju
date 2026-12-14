@@ -1,4 +1,3 @@
-//! Automatic download preferences and native condition checks.
 use serde::{Deserialize, Serialize};
 
 pub const CONFIG_KEY: &str = "app_update_automatic_download";

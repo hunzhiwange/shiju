@@ -1,5 +1,3 @@
-//! 汇总应用层模块声明和对外导出，是桌面应用核心模块的入口。
-
 pub(crate) mod account;
 #[cfg(not(target_arch = "wasm32"))]
 mod chat_image_preview;
@@ -40,7 +38,6 @@ pub mod installer_update;
 pub mod lsp;
 pub mod message;
 pub(crate) mod models;
-/// 原生系统菜单（macOS）。
 pub(crate) mod native_menu;
 mod main_tabs;
 mod page_history;
@@ -65,7 +62,6 @@ pub mod theme_catalog;
 pub mod ui;
 mod ui_types;
 pub mod views;
-/// 本机语音能力与权限边界。
 pub mod voice;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod web_install;
@@ -89,8 +85,6 @@ pub(crate) fn project_dirs() -> Option<directories::ProjectDirs> {
     #[cfg(not(debug_assertions))]
     const APP_NAME: &str = "vibe-window";
 
-    // UI tests can persist project state from background threads. Keep their default
-    // storage separate from the running desktop, including in those threads.
     #[cfg(all(test, not(target_arch = "wasm32")))]
     {
         static TEST_PROJECT_ROOT: std::sync::LazyLock<tempfile::TempDir> =
@@ -107,11 +101,10 @@ pub use self::config::{
     load_delegate_agents_config, load_embedding_routes_config, load_full_agent_config,
     load_gateway_client_config, load_gateway_config, load_hooks_config, load_html_tool_content,
     load_http_request_config, load_identity_config, load_json_tool_content,
-    load_memory_config, load_model_routes_config, load_multimodal_config,
+    load_multimodal_config,
     load_observability_config, load_project_chat_preferences, load_proxy_config,
-    load_query_classification_config, load_reliability_config, load_runtime_config,
     load_scheduler_config, load_security_config, load_skills_config, load_sql_tool_content,
-    load_storage_config, load_system_settings_config, load_tunnel_config, load_web_search_config,
+    load_system_settings_config, load_tunnel_config, load_web_search_config,
     save_app_config, save_html_tool_content, save_json_tool_content, save_project_chat_preferences,
     set_config_field, update_autonomy_config, update_autonomy_config_async,
     update_autonomy_config_result, update_browser_config, update_browser_config_async,
@@ -124,19 +117,14 @@ pub use self::config::{
     update_gateway_config_result, update_hooks_config, update_hooks_config_async,
     update_hooks_config_result, update_http_request_config, update_http_request_config_async,
     update_http_request_config_result, update_main_agent_overrides_from_delegate_agents,
-    update_main_agent_overrides_from_delegate_agents_async, update_memory_config,
-    update_memory_config_async, update_memory_config_result, update_model_routes_config,
-    update_model_routes_config_async, update_model_routes_config_result, update_multimodal_config,
+    update_main_agent_overrides_from_delegate_agents_async,
+    update_multimodal_config,
     update_multimodal_config_async, update_multimodal_config_result, update_observability_config,
     update_observability_config_async, update_observability_config_result, update_proxy_config,
-    update_proxy_config_async, update_proxy_config_result, update_query_classification_config,
-    update_query_classification_config_async, update_query_classification_config_result,
-    update_reliability_config, update_reliability_config_async, update_reliability_config_result,
-    update_runtime_config, update_runtime_config_async, update_runtime_config_result,
+    update_proxy_config_async, update_proxy_config_result,
     update_scheduler_config, update_scheduler_config_async, update_scheduler_config_result,
     update_security_config, update_security_config_async, update_security_config_result,
     update_skills_config, update_skills_config_async, update_skills_config_result,
-    update_storage_config, update_storage_config_async, update_storage_config_result,
     update_tunnel_config, update_tunnel_config_async, update_tunnel_config_result,
     update_web_search_config, update_web_search_config_async, update_web_search_config_result,
 };
@@ -166,7 +154,6 @@ mod tests;
 
 pub(crate) mod mcp_form;
 
-/// MCP Apps host identity and RPC boundary.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp_app_bridge;
 #[cfg(not(target_arch = "wasm32"))]

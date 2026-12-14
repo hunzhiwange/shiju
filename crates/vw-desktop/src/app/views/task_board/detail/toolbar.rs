@@ -391,7 +391,6 @@ fn shortcut<'a>(
                 status
             };
             let mut style = rounded_action_btn_style(theme, status);
-            // Adjacent segments overlap by this width to form a single divider.
             style.border.width = SHORTCUT_BORDER_WIDTH;
             style.border.radius = match segment {
                 Segment::Single => border::radius(6),

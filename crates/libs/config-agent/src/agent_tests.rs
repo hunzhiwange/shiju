@@ -1,10 +1,6 @@
-//! 验证代理与工作区配置的默认值、合并规则、兼容序列化及权限边界。
-//! 用例按路径解析、单代理契约、内置目录合并和角色安全限制组织。
-
 use std::path::Path;
 use std::{collections::HashMap, path::PathBuf};
 
-// 工作区根目录允许相对配置，但最终必须稳定地解析到配置目录之下。
 #[test]
 fn workspaces_config_resolves_default_and_relative_roots() {
     let config_dir = Path::new("/tmp/vw");
@@ -17,7 +13,6 @@ fn workspaces_config_resolves_default_and_relative_roots() {
     assert_eq!(relative, config_dir.join("custom"));
 }
 
-// 单代理默认值与序列化往返共同保护运行预算和子代理控制字段。
 #[test]
 fn agent_definition_defaults_and_builtin_specs_are_stable() {
     let definition = super::AgentDefinitionConfig::default();
@@ -29,7 +24,7 @@ fn agent_definition_defaults_and_builtin_specs_are_stable() {
     assert_eq!(definition.max_depth, 3);
     assert_eq!(definition.max_iterations, 50_000);
     assert_eq!(definition.max_history_messages, 1_000);
-    assert!(!definition.parallel_tools);
+    assert!(definition.parallel_tools);
 
     assert_eq!(super::BUILTIN_AGENT_SPECS.len(), 12);
     assert_eq!(super::BUILTIN_AGENT_SPECS[0].key, "main");
@@ -44,6 +39,8 @@ fn agent_definition_defaults_include_subagent_controls() {
     let definition: super::AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
         "provider": "openai",
         "model": "gpt-test",
+        "api_key": "legacy-secret",
+        "temperature": 0.3,
         "compact_context": true
     }))
     .expect("legacy-shaped agent config should deserialize");
@@ -55,9 +52,16 @@ fn agent_definition_defaults_include_subagent_controls() {
     let value = serde_json::to_value(&definition).expect("agent config should serialize");
     assert_eq!(value["allow_as_subagent"], true);
     assert_eq!(value["max_parallel_subagents"], 5);
+    assert!(value.get("api_key").is_none());
+    assert!(value.get("temperature").is_none());
     assert!(value.get("compact_context").is_none());
     assert_eq!(value["max_history_messages"], 1_000);
-    assert_eq!(value["parallel_tools"], false);
+    assert_eq!(value["parallel_tools"], true);
+
+    let mut disabled = value;
+    disabled["parallel_tools"] = serde_json::json!(false);
+    let config: super::AgentDefinitionConfig = serde_json::from_value(disabled).unwrap();
+    assert!(!config.parallel_tools);
 }
 
 #[test]
@@ -241,6 +245,22 @@ fn builtin_agent_configs_apply_role_specific_permissions() {
 }
 
 #[test]
+fn readonly_agents_can_explore_files_without_shell_access() {
+    for key in ["explore", "reviewer", "researcher"] {
+        let agent = super::builtin_agent_config(key).unwrap();
+        assert_eq!(agent.permission["*"], "deny");
+        for id in ["file_read", "glob", "grep"] {
+            assert!(agent.allowed_tools.iter().any(|tool| tool == id), "{key}: {id}");
+            assert_eq!(agent.permission[id], "allow", "{key}: {id}");
+        }
+        for id in ["ls", "bash", "shell", "git_operations", "enter_worktree", "exit_worktree"] {
+            assert!(!agent.allowed_tools.iter().any(|tool| tool == id), "{key}: {id}");
+            assert!(agent.permission.get(id).is_none(), "{key}: {id}");
+        }
+    }
+}
+
+#[test]
 fn builtin_agent_configs_do_not_enable_git_or_semantic_analysis_by_default() {
     for key in super::builtin_agent_keys() {
         let config = super::builtin_agent_config(key).expect("builtin config");
@@ -307,14 +327,12 @@ fn merged_agent_configs_fill_builtin_metadata_and_preserve_custom_entries() {
 }
 
 #[test]
-fn agent_definition_debug_redacts_api_key_and_includes_runtime_fields() {
+fn agent_definition_debug_includes_runtime_fields() {
     let definition = super::AgentDefinitionConfig {
         label: Some("Sensitive".into()),
         provider: "anthropic".into(),
         model: "claude-test".into(),
         system_prompt: Some("be useful".into()),
-        api_key: Some("sk-secret".into()),
-        temperature: Some(0.2),
         top_p: Some(0.9),
         identity_format: Some("openclaw".into()),
         hidden: true,
@@ -330,14 +348,11 @@ fn agent_definition_debug_redacts_api_key_and_includes_runtime_fields() {
     let debug = format!("{definition:?}");
 
     assert!(debug.contains("AgentDefinitionConfig"));
-    assert!(debug.contains("api_key_configured: true"));
     assert!(debug.contains("allowed_tools"));
     assert!(debug.contains("allowed_skills"));
     assert!(debug.contains("max_iterations"));
-    assert!(!debug.contains("sk-secret"));
 }
 
-// 内置目录合并必须维持规范顺序和元数据，同时允许用户自定义条目共存。
 #[test]
 fn builtin_agent_keys_follow_spec_order() {
     let keys = super::builtin_agent_keys();
@@ -426,11 +441,9 @@ fn builtin_agent_catalog_uses_chinese_metadata_and_safe_delegate_roles() {
 
     for key in ["researcher", "reviewer", "explore"] {
         let config = super::builtin_agent_config(key).expect("readonly delegate config");
-        assert_eq!(config.temperature, Some(0.1));
         assert_eq!(config.max_iterations, 50_000);
     }
     let coder = super::builtin_agent_config("coder").expect("coder config");
-    assert_eq!(coder.temperature, Some(0.2));
     assert_eq!(coder.max_iterations, 50_000);
     let planner = super::builtin_agent_config("task-plan-master").expect("task planner config");
     assert!(planner.builtin);
@@ -442,7 +455,6 @@ fn builtin_agent_catalog_uses_chinese_metadata_and_safe_delegate_roles() {
     assert!(super::builtin_agent_config("compaction").is_none());
 }
 
-// 已退役角色和配置覆盖都不能重新扩大内置代理的委派及工具权限边界。
 #[test]
 fn retired_builtin_agents_cannot_reenter_effective_catalog() {
     let configured = ["build", "plan", "compaction", "title", "summary"]
@@ -582,7 +594,6 @@ fn main_tool_defaults_include_optional_capabilities_and_preserve_cancellations()
     for id in [
         "pdf_read",
         "AgentTool",
-        "memory_store",
         "bash_wait",
         "bash_cancel",
         "file_edit",
@@ -595,11 +606,27 @@ fn main_tool_defaults_include_optional_capabilities_and_preserve_cancellations()
     assert!(!main.allowed_tools.iter().any(|tool| tool == "schedule" || tool == "exec_command"));
     let mut selected = main;
     selected.allowed_tools.retain(|tool| {
-        !["pdf_read", "AgentTool", "memory_store", "computer_control"].contains(&tool.as_str())
+        !["pdf_read", "AgentTool", "computer_control"].contains(&tool.as_str())
     });
     let persisted = serde_json::to_value(&selected).unwrap();
     let restored = serde_json::from_value(persisted).unwrap();
     let merged =
         super::merged_agent_configs(&std::collections::HashMap::from([("main".into(), restored)]));
     assert_eq!(merged["main"].allowed_tools, selected.allowed_tools);
+}
+
+#[test]
+fn builtin_discovery_selection_respects_saved_omissions_and_role_permissions() {
+    for spec in super::BUILTIN_AGENT_SPECS {
+        if spec.kind == super::BuiltinAgentKind::Butler {
+            continue;
+        }
+        let mut agent = super::builtin_agent_config(spec.key).unwrap();
+        assert!(agent.allowed_tools.iter().any(|id| id == "tool_search"), "{}", spec.key);
+        agent.allowed_tools.retain(|id| !matches!(id.as_str(), "tool_search" | "batch"));
+        let configured = std::collections::HashMap::from([(spec.key.to_string(), agent.clone())]);
+        let merged = super::merged_agent_configs(&configured);
+        assert_eq!(merged[spec.key].allowed_tools, agent.allowed_tools, "{}", spec.key);
+        assert_eq!(merged[spec.key].permission, agent.permission);
+    }
 }

@@ -1,5 +1,3 @@
-//! 权限规则测试，覆盖 allow/deny/ask 规则、沙箱和路径约束组合。
-
 use std::path::PathBuf;
 
 use regex::Regex;

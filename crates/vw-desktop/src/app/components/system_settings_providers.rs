@@ -1,5 +1,3 @@
-//! 服务提供商设置页及其配置弹窗的导出入口。
-
 pub mod catalog;
 pub mod connect;
 pub mod connected;

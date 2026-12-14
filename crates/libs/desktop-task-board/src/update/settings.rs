@@ -1,4 +1,3 @@
-//! 看板配置消息更新及刷新截止时间维护。
 use desktop_task_model::TaskBoardSettings;
 use crate::message::TaskBoardMessage;
 use crate::helpers::settings::*;

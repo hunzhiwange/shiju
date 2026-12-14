@@ -1,4 +1,3 @@
-//! 真实穿过账户路由、凭据提取和知识库适配的本地 HTTP 验收。
 use shiju_client::account::ShijuAccountClient;
 use axum::{
     Router,

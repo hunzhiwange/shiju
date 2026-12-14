@@ -1,4 +1,3 @@
-//! Authorized Omp membership and read-only native import.
 use super::*;
 use axum::{
     http::HeaderMap,
@@ -184,7 +183,6 @@ fn execute(
         host,
         !matches!(op, Operation::State(_) | Operation::FormRead(_)),
     )?;
-    // Serialize legacy reads with scoped publication before inspecting ownership.
     let _read_guard =
         if matches!(op, Operation::State(_) | Operation::FormRead(_) | Operation::Import(_)) {
             Some(
@@ -194,7 +192,6 @@ fn execute(
         } else {
             None
         };
-    // Legacy APIs have no project selector and cannot access a project-owned slot.
     {
         let tx = ProviderTransactions::open_existing(
             &root,
@@ -420,7 +417,6 @@ fn form_error(error: vw_agent_apps::providers::live::write_guard::WriteError) ->
     }
 }
 
-/// Scoped aggregation stays with its existing host composition.
 pub trait OmpScope: Send + Sync {
     fn failure(&self, status: StatusCode, code: &'static str) -> Response;
     fn read(&self, policy: Option<PathBuf>, tenant: TenantScope, headers: HeaderMap,

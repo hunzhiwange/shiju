@@ -1,5 +1,3 @@
-//! Communication input validation stops before any host service is invoked.
-
 use super::{AgentTool, input_test_support::InputHost};
 use serde_json::json;
 use std::collections::HashMap;

@@ -1,5 +1,3 @@
-//! Slash palette 查询与分组排序测试。
-
 use super::slash_palette::collect_slash_palette_candidates;
 
 #[test]

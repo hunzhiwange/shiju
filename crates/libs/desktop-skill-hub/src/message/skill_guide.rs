@@ -306,7 +306,6 @@ pub(super) fn finish_agent_package_load(
     }
 }
 
-/// 返回适合复制给代理的安装命令；尚未加载包信息时返回空文本。
 pub(super) fn start_manual_download(
     app: &mut SkillUpdate<'_>,
     package_id: ShijuPackageId,

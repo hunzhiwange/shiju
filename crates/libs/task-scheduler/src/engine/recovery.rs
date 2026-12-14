@@ -1,5 +1,3 @@
-//! 回收过期运行与资源租约，并按策略暂停或失败任务。
-
 use anyhow::{Context, Result};
 use serde_json::{Value, json};
 use std::collections::HashSet;
@@ -17,14 +15,12 @@ use crate::store::{AgentSchedulerStorageContext, AgentSchedulerStore};
 pub const DEFAULT_RECOVERY_GRACE_MS: i64 = 5 * 60 * 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 过期运行对应任务的收敛方式。
 pub enum StaleRunResolution {
     FailTask,
     PauseTask,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 恢复宽限期、资源污染和空闲节点休眠策略。
 pub struct RecoveryPolicy {
     pub stale_run_grace_ms: i64,
     pub stale_run_resolution: StaleRunResolution,
@@ -42,7 +38,6 @@ impl Default for RecoveryPolicy {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-/// 单轮恢复处理的运行、资源、节点和通知统计。
 pub struct RecoveryOutcome {
     pub graced_run_ids: Vec<RunId>,
     pub recovered_run_ids: Vec<RunId>,
@@ -51,7 +46,6 @@ pub struct RecoveryOutcome {
     pub outbox_message_ids: Vec<String>,
 }
 
-/// 对过期运行、遗留租约和空闲节点执行补偿动作的恢复引擎。
 pub struct RecoveryEngine<'a> {
     store: &'a AgentSchedulerStore,
     policy: RecoveryPolicy,
@@ -66,7 +60,6 @@ impl<'a> RecoveryEngine<'a> {
         Self { store, policy }
     }
 
-    /// 以给定时间为一致快照执行一轮恢复，并返回所有补偿计数。
     pub async fn reconcile_once(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -229,8 +222,6 @@ impl<'a> RecoveryEngine<'a> {
         if stale_leases.is_empty() {
             return Ok(());
         }
-        // TTL expiration is not proof that a writer has exited. The same OS lock
-        // also protects recovery after restart and writers in another process.
         let Some(_claim) =
             crate::runner::workspace_claim::WorkspaceClaim::acquire(
                 &crate::runner::workspace_claim::lock_root()?,

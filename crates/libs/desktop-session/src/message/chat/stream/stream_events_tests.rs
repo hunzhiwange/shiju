@@ -162,7 +162,6 @@ fn message_ids_tail_preserves_short_and_empty_inputs() {
 }
 
 #[test]
-// 工具块解析要求行边界和完整 JSON，避免普通聊天文本被误识别为工具调用。
 fn parse_tool_block_len_requires_tool_prefix_and_complete_json() {
     let block = "tool shell\n{\"tool_call_id\":\"call-1\",\"status\":\"ok\"}\ntrailing";
 

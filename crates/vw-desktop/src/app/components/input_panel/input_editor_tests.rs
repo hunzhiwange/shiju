@@ -1,6 +1,3 @@
-//! 验证输入编辑器的内容同步、附件提及、键盘事件与焦点状态。
-//! 键盘 fixture 区分文件搜索接管与编辑器默认行为，并覆盖原生平台快捷键。
-
 use super::input_editor::build_input_editor;
 use crate::app::{Message, message};
 use iced::keyboard;
@@ -8,10 +5,7 @@ fn named_key(named: keyboard::key::Named) -> keyboard::Key {
     keyboard::Key::Named(named)
 }
 
-/// Custom composer bindings run even when Iced reports an unfocused editor.
-/// Exercise the real sibling widgets so terminal paste/Enter cannot send chat.
 #[cfg(not(target_arch = "wasm32"))]
-// 宿主保留：终端焦点与宿主输入编辑器事件路由契约。
 #[tokio::test(flavor = "multi_thread")]
 async fn terminal_focus_composer_does_not_capture_terminal_paste_or_enter() {
     use iced::advanced::renderer::Headless;

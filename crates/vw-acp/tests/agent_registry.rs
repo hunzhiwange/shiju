@@ -1,8 +1,3 @@
-//! 代理注册表解析和本地适配器发现测试。
-//!
-//! 这些用例确保内置代理、别名、动态覆盖和本地二进制优先级保持稳定，
-//! 避免 CLI 入口解析到错误的代理命令。
-
 use std::{
     collections::HashMap,
     fs,
@@ -16,7 +11,6 @@ use vw_acp::{
     resolve_agent_command, resolve_agent_spec,
 };
 
-/// 验证内置注册表覆盖 dhb 与 TypeScript 兼容代理。
 #[test]
 fn built_in_agent_registry_covers_dhb_and_ts_agents() {
     let registry = built_in_agent_registry();
@@ -49,7 +43,6 @@ fn built_in_agent_registry_covers_dhb_and_ts_agents() {
     }
 }
 
-/// 验证代理命令解析支持别名和显式覆盖。
 #[test]
 fn resolve_agent_command_supports_aliases_and_overrides() {
     let mut overrides = HashMap::new();
@@ -69,7 +62,6 @@ fn resolve_agent_command_supports_aliases_and_overrides() {
     assert_eq!(resolve_agent_command("Custom", Some(&overrides)), "custom-agent --acp");
 }
 
-/// 验证支持的代理能解析为结构化规格。
 #[test]
 fn resolve_agent_spec_returns_structured_spec_for_supported_agents() {
     let spec = resolve_agent_spec("Claude Code").unwrap();
@@ -83,7 +75,6 @@ fn resolve_agent_spec_returns_structured_spec_for_supported_agents() {
     assert!(spec.env.is_empty());
 }
 
-/// 验证注册表合并和列表输出顺序保持稳定。
 #[test]
 fn merge_and_list_are_stable() {
     let mut overrides = HashMap::new();
@@ -111,7 +102,6 @@ fn merge_and_list_are_stable() {
     );
 }
 
-/// 验证 Codex ACP 旧包名和旧 node_repl 配置参数会被归一化掉。
 #[test]
 fn codex_overrides_drop_obsolete_node_repl_config() {
     let mut overrides = HashMap::new();
@@ -184,7 +174,6 @@ fn write_file(path: &Path, contents: &str) {
     }
 }
 
-/// 验证存在本地适配器二进制时内置规格会优先使用它们。
 #[test]
 fn built_in_agent_specs_prefer_local_adapter_binaries_when_available() {
     let temp_dir = unique_temp_dir();
@@ -212,7 +201,6 @@ fn built_in_agent_specs_prefer_local_adapter_binaries_when_available() {
 fn aionui_catalog_has_startup_and_gateway_install_specs() {
     use config_acp_install::{AcpInstallPlatform, acp_install_command_for_platform};
     let specs = built_in_agent_specs();
-    // 对照 AionUi 的 agent-skill-discovery.md 内置 ACP 清单。
     for name in [
         "claude",
         "codex",

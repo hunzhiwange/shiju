@@ -1,4 +1,3 @@
-//! Thin real AgentContextHost transport/configuration bindings.
 use crate::tools::context::AgentContextHost;
 use tool_mcp::host_migration_35_acceptance as acceptance;
 

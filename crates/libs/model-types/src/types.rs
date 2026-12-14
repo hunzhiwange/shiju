@@ -4,14 +4,12 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
 
-/// 单个模型 API 入口及传输适配信息。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApiInfo {
     pub id: String,
     pub url: String,
     #[serde(default = "default_adapter")]
     pub adapter: String,
-    /// None is unknown; Some([]) explicitly disables protocol inference.
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -20,12 +18,10 @@ pub struct ApiInfo {
     pub protocols: Option<Vec<model_protocols::ProtocolEndpoint>>,
 }
 
-/// 返回 provider 默认适配器名称。
 pub fn default_adapter() -> String {
     "openai-compatible".to_string()
 }
 
-/// 输入或输出侧支持的模态集合。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CapabilityIO {
     pub text: bool,
@@ -35,7 +31,6 @@ pub struct CapabilityIO {
     pub pdf: bool,
 }
 
-/// 交错输入输出能力的兼容表示。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum InterleavedCapability {
@@ -43,7 +38,6 @@ pub enum InterleavedCapability {
     Field { field: String },
 }
 
-/// Execution evidence from the selected deployment, separate from selector defaults.
 #[derive(Debug, Clone)]
 pub struct CatalogExecutionCapabilities {
     pub input: Option<CapabilityIO>,
@@ -51,14 +45,12 @@ pub struct CatalogExecutionCapabilities {
     pub connection: Option<ModelConnectionRef>,
 }
 
-/// The gateway projection attaches this reference to the runtime model only.
 #[derive(Debug, Clone)]
 pub struct ModelConnectionRef {
     pub id: String,
     pub revision: String,
 }
 
-/// 模型能力声明。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Capabilities {
     pub temperature: bool,
@@ -67,10 +59,8 @@ pub struct Capabilities {
     pub reasoning_options: Option<Vec<ReasoningOption>>,
     pub attachment: bool,
     pub toolcall: bool,
-    /// Explicit model declaration; ordinary tool calling never implies native search.
     #[serde(default)]
     pub native_tool_search: bool,
-    /// Runtime-only evidence attached by the agent's tenant-scoped catalog projection.
     #[serde(skip)]
     pub catalog_execution: Option<CatalogExecutionCapabilities>,
     pub input: CapabilityIO,
@@ -78,14 +68,12 @@ pub struct Capabilities {
     pub interleaved: InterleavedCapability,
 }
 
-/// 缓存读写成本结构。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelCostCache {
     pub read: f64,
     pub write: f64,
 }
 
-/// 超大上下文窗口下的成本结构。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelCostOver200k {
     pub input: f64,
@@ -93,7 +81,6 @@ pub struct ModelCostOver200k {
     pub cache: ModelCostCache,
 }
 
-/// 模型成本结构。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelCost {
     pub input: f64,
@@ -103,7 +90,6 @@ pub struct ModelCost {
     pub experimental_over_200k: Option<ModelCostOver200k>,
 }
 
-/// 模型上下文与输出限制。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelLimit {
     pub context: u64,
@@ -112,7 +98,6 @@ pub struct ModelLimit {
     pub output: u64,
 }
 
-/// 对外暴露的模型协议对象。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Model {
     pub id: String,
@@ -141,7 +126,6 @@ impl Model {
     }
 }
 
-/// provider 来源类型。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProviderSource {
@@ -151,7 +135,6 @@ pub enum ProviderSource {
     Api,
 }
 
-/// 对外暴露的 provider 定义。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Info {
     pub id: String,
@@ -165,14 +148,12 @@ pub struct Info {
     pub models: HashMap<String, Model>,
 }
 
-/// 解析后的 provider/model 组合引用。
 #[derive(Debug, Clone)]
 pub struct ParsedModelRef {
     pub provider_id: String,
     pub model_id: String,
 }
 
-/// 模型未找到时返回的错误信息。
 #[derive(Debug)]
 pub struct ModelNotFoundError {
     pub provider_id: String,
@@ -198,12 +179,10 @@ impl std::fmt::Display for ModelNotFoundError {
 
 impl std::error::Error for ModelNotFoundError {}
 
-/// A missing model inherits the default.
 pub fn uses_default_model(model: Option<&str>) -> bool {
     model.map(str::trim).is_none_or(|model| model.is_empty())
 }
 
-/// 将 `provider/model` 字符串拆分为结构化引用。
 pub fn parse_model(s: &str) -> ParsedModelRef {
     let mut iter = s.split('/');
     let provider_id = iter.next().unwrap_or_default().to_string();
@@ -211,7 +190,6 @@ pub fn parse_model(s: &str) -> ParsedModelRef {
     ParsedModelRef { provider_id, model_id: rest }
 }
 
-/// 对模型列表进行稳定排序，优先展示常用与 latest 型号。
 pub fn sort(mut models: Vec<Model>) -> Vec<Model> {
     let priority = ["gpt-5", "claude-sonnet-4", "big-pickle", "gemini-3-pro"];
 

@@ -1,4 +1,3 @@
-// 从宿主 project/helpers_tests.rs 迁入；保留函数名、断言与平台 cfg。
 #[cfg(not(target_arch = "wasm32"))]
 use crate::project_message::attachments::persist_clipboard_image_attachment;
 use crate::project_message::{

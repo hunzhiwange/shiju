@@ -1,29 +1,23 @@
-/// 安全设置面板状态
-///
-/// 管理系统安全性的配置，包括沙箱、审计和系统调用异常检测等。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SecurityListKind {
-    SandboxFirejailArgs,
-    SyscallAnomalyBaselineSyscalls,
+    DockerWorkspaceRoots,
 }
 
 impl SecurityListKind {
-    pub const ALL: [Self; 2] = [
-        Self::SandboxFirejailArgs,
-        Self::SyscallAnomalyBaselineSyscalls,
+    pub const ALL: [Self; 1] = [
+        Self::DockerWorkspaceRoots,
     ];
 
     pub const fn index(self) -> usize {
         match self {
-            Self::SandboxFirejailArgs => 0,
-            Self::SyscallAnomalyBaselineSyscalls => 1,
+            Self::DockerWorkspaceRoots => 0,
         }
     }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct SecurityListEditorState {
-    drafts: [String; 2],
+    drafts: [String; 1],
     pending_remove: Option<(SecurityListKind, usize)>,
 }
 
@@ -59,60 +53,28 @@ pub enum SecuritySettingsTab {
     Bash,
     SandboxAndResources,
     Audit,
-    Syscall,
 }
 
 #[derive(Debug, Clone)]
 pub struct SecuritySettingsState {
-    /// 当前显示的安全配置页签
     pub active_tab: SecuritySettingsTab,
-    /// Bash 命令执行前安全检查的完整分层配置
+    pub policy_expanded: bool,
+    pub validators_expanded: bool,
     pub bash: config_security::BashSecurityConfig,
-    /// 沙箱启用状态输入
-    pub sandbox_enabled_input: String,
-    /// 沙箱后端输入
-    pub sandbox_backend_input: String,
-    /// Firejail 参数列表
-    pub sandbox_firejail_args: Vec<String>,
-    /// 最大内存限制（MB）
+    pub sandbox_enabled: bool,
+    pub docker: config_security::DockerSandboxConfig,
+    pub docker_memory_mb: String,
+    pub docker_cpu_limit: String,
     pub resources_max_memory_mb: u32,
-    /// 最大 CPU 时间（秒）
     pub resources_max_cpu_time_seconds: u64,
-    /// 最大子进程数
     pub resources_max_subprocesses: u32,
-    /// 是否启用内存监控
     pub resources_memory_monitoring: bool,
-    /// 是否启用审计
     pub audit_enabled: bool,
-    /// 审计日志路径
     pub audit_log_path: String,
-    /// 审计日志最大大小（MB）
     pub audit_max_size_mb: u32,
-    /// 是否签名审计事件
     pub audit_sign_events: bool,
-    /// 是否启用系统调用异常检测
-    pub syscall_anomaly_enabled: bool,
-    /// 系统调用异常严格模式
-    pub syscall_anomaly_strict_mode: bool,
-    /// 未知系统调用时是否告警
-    pub syscall_anomaly_alert_on_unknown_syscall: bool,
-    /// 每分钟最大拒绝事件数
-    pub syscall_anomaly_max_denied_events_per_minute: u32,
-    /// 每分钟最大总事件数
-    pub syscall_anomaly_max_total_events_per_minute: u32,
-    /// 每分钟最大告警数
-    pub syscall_anomaly_max_alerts_per_minute: u32,
-    /// 告警冷却时间（秒）
-    pub syscall_anomaly_alert_cooldown_secs: u64,
-    /// 系统调用异常日志路径
-    pub syscall_anomaly_log_path: String,
-    /// 基线系统调用列表
-    pub syscall_anomaly_baseline_syscalls: Vec<String>,
-    /// 逐项列表的草稿输入
     pub list_editor: SecurityListEditorState,
-    /// 是否显示帮助对话框
     pub show_help_modal: bool,
-    /// 保存错误信息
     pub save_error: Option<String>,
 }
 
@@ -120,10 +82,13 @@ impl Default for SecuritySettingsState {
     fn default() -> Self {
         Self {
             active_tab: SecuritySettingsTab::Bash,
+            policy_expanded: false,
+            validators_expanded: false,
             bash: config_security::BashSecurityConfig::default(),
-            sandbox_enabled_input: "false".to_string(),
-            sandbox_backend_input: "none".to_string(),
-            sandbox_firejail_args: Vec::new(),
+            sandbox_enabled: false,
+            docker: Default::default(),
+            docker_memory_mb: "512".into(),
+            docker_cpu_limit: "1".into(),
             resources_max_memory_mb: 512,
             resources_max_cpu_time_seconds: 60,
             resources_max_subprocesses: 10,
@@ -132,15 +97,6 @@ impl Default for SecuritySettingsState {
             audit_log_path: "audit.log".to_string(),
             audit_max_size_mb: 100,
             audit_sign_events: false,
-            syscall_anomaly_enabled: false,
-            syscall_anomaly_strict_mode: false,
-            syscall_anomaly_alert_on_unknown_syscall: false,
-            syscall_anomaly_max_denied_events_per_minute: 5,
-            syscall_anomaly_max_total_events_per_minute: 120,
-            syscall_anomaly_max_alerts_per_minute: 30,
-            syscall_anomaly_alert_cooldown_secs: 20,
-            syscall_anomaly_log_path: "syscall-anomalies.log".to_string(),
-            syscall_anomaly_baseline_syscalls: Vec::new(),
             list_editor: SecurityListEditorState::default(),
             show_help_modal: false,
             save_error: None,
@@ -151,19 +107,13 @@ impl Default for SecuritySettingsState {
 impl SecuritySettingsState {
     pub fn list(&self, kind: SecurityListKind) -> &[String] {
         match kind {
-            SecurityListKind::SandboxFirejailArgs => &self.sandbox_firejail_args,
-            SecurityListKind::SyscallAnomalyBaselineSyscalls => {
-                &self.syscall_anomaly_baseline_syscalls
-            }
+            SecurityListKind::DockerWorkspaceRoots => &self.docker.allowed_workspace_roots,
         }
     }
 
     pub fn list_mut(&mut self, kind: SecurityListKind) -> &mut Vec<String> {
         match kind {
-            SecurityListKind::SandboxFirejailArgs => &mut self.sandbox_firejail_args,
-            SecurityListKind::SyscallAnomalyBaselineSyscalls => {
-                &mut self.syscall_anomaly_baseline_syscalls
-            }
+            SecurityListKind::DockerWorkspaceRoots => &mut self.docker.allowed_workspace_roots,
         }
     }
 }

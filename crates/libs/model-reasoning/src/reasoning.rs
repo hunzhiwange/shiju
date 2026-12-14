@@ -1,12 +1,3 @@
-//! Verified effort levels and wire formats. A reasoning boolean alone is not evidence
-//! of adjustable effort. Unknown models/protocols deliberately have no choices.
-//! Sources (checked 2026-10-23):
-//! https://developers.openai.com/api/docs/guides/reasoning
-//! https://platform.claude.com/docs/en/build-with-claude/effort
-//! https://docs.qwencloud.com/api-reference/chat/openai-chat
-//! https://help.aliyun.com/en/model-studio/deepseek-api
-
-/// Provider-declared controls. Absence permits legacy inference; an empty list does not.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ReasoningOption {
@@ -24,7 +15,6 @@ pub enum ReasoningOption {
     Unknown,
 }
 
-/// Exact GenerateContent enum values for a catalog-declared effort.
 pub fn gemini_thinking_level(effort: &str) -> Option<&'static str> {
     match effort {
         "minimal" => Some("MINIMAL"),
@@ -36,7 +26,6 @@ pub fn gemini_thinking_level(effort: &str) -> Option<&'static str> {
     }
 }
 
-/// Provider metadata takes precedence over inference from a model name.
 pub fn reasoning_levels(
     model: &str,
     adapter: &str,
@@ -104,7 +93,6 @@ pub fn is_dashscope(provider: &str, url: &str) -> bool {
         || url.contains(".qwencloud.com")
 }
 
-/// Resolve using the API model ID, never its display name or provider-local alias.
 pub fn reasoning_profile(
     model: &str,
     adapter: &str,
@@ -148,7 +136,6 @@ pub fn reasoning_profile(
     if !matches!(adapter, "openai" | "openai-compatible" | "openai-responses") {
         return ReasoningProfile { levels: &[], format: OpenAi };
     }
-    // Shiju keeps Qwen model IDs while forwarding its native thinking switch.
     let dashscope = is_dashscope(provider, url) || (provider == "shiju" && id.starts_with("qwen"));
     let format = if dashscope { DashScope } else { DeepSeek };
     if ["deepseek-v4-flash-0731", "deepseek-v4-pro-0813", "deepseek-v4.1-flash"]

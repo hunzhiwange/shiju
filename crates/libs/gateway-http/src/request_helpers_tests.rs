@@ -1,7 +1,3 @@
-//! 验证通用 JSON 请求辅助函数的状态码、解码与重试语义。
-//!
-//! 覆盖各 HTTP 动词、租户请求头、404 可选结果，以及可重试和不可重试错误的边界。
-
 use serde_json::json;
 use {
     vw_api_transport::id::COMPANY_ID_HEADER,
@@ -10,6 +6,26 @@ use {
 };
 
 use crate::test_support;
+
+#[test]
+fn git_requests_override_the_transport_timeout_for_five_minutes() {
+    use reqwest::Method;
+    use std::time::Duration;
+
+    let server = test_support::server(vec![]);
+    for (method, path) in [
+        (Method::POST, "/v1/git/remote"),
+        (Method::POST, "/v1/git/command"),
+        (Method::GET, "/v1/projects/p/worktrees"),
+        (Method::DELETE, "/v1/projects/p/git-worktrees/w"),
+    ] {
+        let request = server.client().json_request(method, path).build().unwrap();
+        assert_eq!(request.timeout().copied(), Some(Duration::from_secs(300)), "{path}");
+    }
+    let other = server.client().json_request(Method::POST, "/v1/projects/resolve").build().unwrap();
+    assert_eq!(other.timeout(), None);
+    server.join();
+}
 
 fn assert_tenant_headers(
     request: &test_support::RecordedRequest,

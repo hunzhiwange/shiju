@@ -1,5 +1,3 @@
-// 验证钩子目录、审计记录、信任结果与插件开关流程。
-
 use super::*;
 use crate::app::App;
 use crate::app::components::system_settings::SystemTab;

@@ -50,12 +50,25 @@ pub fn animated_switch<'a, Message: Clone + 'a>(
             style
         })
         .on_press_maybe(on_press);
-    let beam = canvas::Canvas::new(BorderBeam { enabled }).width(Length::Fill).height(Length::Fill);
-    stack![toggle, beam].into()
+    with_border_beam(toggle.into(), BUTTON_RADIUS, enabled, false)
+}
+
+pub fn with_border_beam<'a, Message: 'a>(
+    content: Element<'a, Message>,
+    radius: f32,
+    enabled: bool,
+    hover_only: bool,
+) -> Element<'a, Message> {
+    let beam = canvas::Canvas::new(BorderBeam { enabled, radius, hover_only })
+        .width(Length::Fill)
+        .height(Length::Fill);
+    stack![content, beam].into()
 }
 
 struct BorderBeam {
     enabled: bool,
+    radius: f32,
+    hover_only: bool,
 }
 
 #[derive(Default)]
@@ -71,11 +84,11 @@ impl<Message> canvas::Program<Message> for BorderBeam {
         &self,
         state: &mut Self::State,
         event: &Event,
-        _: Rectangle,
-        _: mouse::Cursor,
+        bounds: Rectangle,
+        cursor: mouse::Cursor,
     ) -> Option<canvas::Action<Message>> {
         let Event::Window(window::Event::RedrawRequested(now)) = event else { return None };
-        if !self.enabled {
+        if !self.enabled || (self.hover_only && !cursor.is_over(bounds)) {
             *state = Motion::default();
             return None;
         }
@@ -103,12 +116,16 @@ impl<Message> canvas::Program<Message> for BorderBeam {
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
-        if !self.enabled || bounds.width <= 2.0 * INSET || bounds.height <= 2.0 * INSET {
+        if !self.enabled
+            || (self.hover_only && state.lap_starts_at.is_none())
+            || bounds.width <= 2.0 * INSET
+            || bounds.height <= 2.0 * INSET
+        {
             return Vec::new();
         }
 
         let mut frame = Frame::new(renderer, bounds.size());
-        draw_border_beam(&mut frame, theme, BUTTON_RADIUS, state.progress);
+        draw_border_beam(&mut frame, theme, self.radius, state.progress);
         vec![frame.into_geometry()]
     }
 }
@@ -140,7 +157,6 @@ fn draw_border_beam(frame: &mut Frame, theme: &Theme, radius: f32, progress: f32
     for index in 1..=SUBDIVISIONS {
         let (from, from_normal, from_color) = previous;
         let (to, to_normal, to_color) = sample(index);
-        // Adjacent strips share their edge and color as the light rounds each corner.
         let strip = Path::new(|path| {
             path.move_to(from + from_normal);
             path.line_to(to + to_normal);
@@ -186,7 +202,6 @@ impl RoundedBorder {
             (Point::new(right, top), down, rightward, vertical),
         ];
 
-        // Distance zero is the bottom midpoint, so the peak stays there during the pause.
         let mut remaining = (distance + horizontal * 0.5).rem_euclid(self.perimeter);
         let corner_length = FRAC_PI_2 * radius;
         for (start, tangent, normal, length) in edges {

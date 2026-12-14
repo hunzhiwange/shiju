@@ -1,4 +1,3 @@
-//! Managed Git worktree lifecycle and maintenance.
 #[cfg(not(target_arch = "wasm32"))]
 use agent_project as project;
 #[cfg(not(target_arch = "wasm32"))]
@@ -21,7 +20,6 @@ pub use worktree::{CreateInput, Error, Info, RemoveInput, ResetInput, create, re
 #[cfg(not(target_arch = "wasm32"))]
 pub use worktree::{registry, environment, cleanup, management, cleanup_host, create_fork_checkout, remove_fork_checkout, remove_unmanaged_checkout, retry_environment};
 
-/// Existing host integration tests require access to lifecycle preflight helpers.
 #[cfg(all(feature = "test-support", not(target_arch = "wasm32")))]
 #[doc(hidden)]
 pub mod testing {

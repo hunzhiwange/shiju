@@ -1,5 +1,3 @@
-//! SiliconFlow wallet lookup on the authorized execution host.
-
 use std::time::Duration;
 
 use reqwest::{
@@ -16,7 +14,6 @@ use app_usage_core::detect::BalanceProvider;
 
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// The execution host must authorize the key for the selected SiliconFlow region before calling.
 pub async fn query_siliconflow(
     provider: BalanceProvider,
     api_key: &str,
@@ -94,7 +91,6 @@ async fn query_at(
 
     Ok(UsageWallet {
         currency: currency.into(),
-        // totalBalance is the current combined balance.
         remaining: balance.total_balance,
         total: None,
         used: None,
@@ -130,7 +126,6 @@ fn deserialize_amount<'de, D>(deserializer: D) -> Result<Option<UsageNumber>, D:
 where
     D: Deserializer<'de>,
 {
-    // Value preserves JSON numbers with serde_json's arbitrary_precision feature.
     let value = match serde_json::Value::deserialize(deserializer)? {
         serde_json::Value::Null => return Ok(None),
         serde_json::Value::Number(value) => value

@@ -77,7 +77,6 @@ fn fixture(replies: Vec<Reply>) -> (EmployeeConversationClient, thread::JoinHand
                 reply.status, reply.headers, reply.body.len()
             ).unwrap();
             if !reply.body.is_empty() {
-                // A client may close early upon seeing an oversized Content-Length.
                 let _ = stream.write_all(&reply.body);
             }
             request

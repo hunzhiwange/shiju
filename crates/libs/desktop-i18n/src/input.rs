@@ -1,4 +1,3 @@
-//! Semantic feedback retained alongside the legacy raw error fields.
 use super::{
     I18n,
     format::{Argument, Message},
@@ -33,14 +32,11 @@ impl Feedback {
     }
 }
 
-/// Localized input errors and generated session labels shared across host routes.
 #[derive(Default)]
 pub struct State {
-    /// 错误消息
     pub error_message: Option<String>,
     pub localized_input_errors:
         std::collections::BTreeMap<crate::input::ErrorField, crate::input::Feedback>,
-    /// 用于模型聊天时间上下文的 IANA 时区
     pub generated_session_titles: std::collections::HashMap<String, crate::input::Feedback>,
 }
 
@@ -53,9 +49,7 @@ impl State {
     }
 }
 
-/// Only known application feedback is translated; arbitrary service diagnostics stay literal.
 pub fn feedback(raw: &str) -> Message {
-    // The gateway transport retains the HTTP status and sanitized JSON envelope.
     let gateway_message = raw.strip_prefix("gateway request failed: ")
         .and_then(|error| error.find('{').map(|start| &error[start..]))
         .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok());

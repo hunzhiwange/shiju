@@ -3,25 +3,17 @@ use model_types::*;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 
-/// provider 运行时状态快照。
 #[derive(Debug, Default)]
 pub struct State {
     pub providers: HashMap<String, Info>,
 }
 
-/// 未知模型的默认上下文窗口；未配置时使用该兜底值。
 pub const DEFAULT_MODEL_CONTEXT_LIMIT: u64 = 200_000;
-/// 未知模型的默认输入窗口，给输出预留默认空间。
 pub const DEFAULT_MODEL_INPUT_LIMIT: u64 = 200_000;
-/// 未知模型的保守文本输出窗口。
 pub const DEFAULT_MODEL_OUTPUT_LIMIT: u64 = 4_096;
 
 const LEGACY_MODEL_INPUT_LIMIT: u64 = 28_672;
 
-/// 按“有效配置值 -> 基线值 -> 集中默认值”解析模型限制。
-///
-/// `Some(0)` 的 output 保留为“不适用”，其它位置的零值都回退到默认值。
-/// 公布了总窗口但没有独立输入上限时，先给输出预留空间。
 pub fn resolve_model_limit(
     context: Option<u64>,
     input: Option<u64>,
@@ -48,10 +40,6 @@ pub fn resolve_model_limit(
     ModelLimit { context, input: Some(input), output }
 }
 
-/// 解析带基础模型的配置限制。
-///
-/// 当用户显式扩大总上下文、但没有单独填写输入限制时，输入窗口应随总窗口扩大，
-/// 而不是继续继承基础模型可能很小的输入限制。显式输入限制仍然优先。
 pub fn resolve_model_limit_with_base(
     context: Option<u64>,
     input: Option<u64>,
@@ -72,16 +60,11 @@ pub fn resolve_model_limit_with_base(
     resolve_model_limit(resolved_context, resolved_input, resolved_output)
 }
 
-/// Infer an input ceiling when the catalog publishes only the total and maximum output.
 pub fn input_window_from_context(context: u64, max_output: u64) -> u64 {
     let available = context.saturating_sub(max_output);
-    // Some catalogs advertise an output ceiling as large as the whole window.
     if available > 0 { available } else { context }
 }
 
-/// 计算当前请求可使用的输入窗口。
-///
-/// 显式输入限制优先；没有输入限制时，从总上下文窗口中预留输出空间。
 pub fn effective_input_window(limit: &ModelLimit) -> u64 {
     limit
         .input
@@ -89,7 +72,6 @@ pub fn effective_input_window(limit: &ModelLimit) -> u64 {
         .unwrap_or_else(|| limit.context.saturating_sub(limit.output))
 }
 
-/// 判断模型限制是否完全来自未知模型的集中默认值。
 pub fn is_default_model_limit(limit: &ModelLimit) -> bool {
     let defaults = resolve_model_limit(None, None, None);
     limit.context == defaults.context
@@ -97,7 +79,6 @@ pub fn is_default_model_limit(limit: &ModelLimit) -> bool {
         && limit.output == defaults.output
 }
 
-/// 未填写模型能力时的 OpenAI 兼容文本模型默认能力。
 pub fn default_model_capabilities() -> Capabilities {
     Capabilities {
         native_tool_search: false,
@@ -113,7 +94,6 @@ pub fn default_model_capabilities() -> Capabilities {
     }
 }
 
-/// 从目录收集明确声明推理能力的模型 ID；只用于自定义提供者缺少基线的模型。
 pub fn catalog_reasoning_model_ids(providers: &HashMap<String, Info>) -> HashSet<String> {
     providers
         .values()
@@ -124,8 +104,6 @@ pub fn catalog_reasoning_model_ids(providers: &HashMap<String, Info>) -> HashSet
         .collect()
 }
 
-/// 能力优先级：显式配置、同提供者基线、目录中的同名模型推理声明、保守默认值。
-/// 跨提供者仅继承推理声明，不继承端点、鉴权或其它能力。
 pub fn resolve_model_capabilities(
     model_cfg: &Value,
     base: Option<&Capabilities>,
@@ -148,13 +126,11 @@ pub fn resolve_model_capabilities(
         }
     }
 
-    // An explicit malformed declaration disables inherited native search.
     if let Some(value) = model_cfg.get("native_tool_search") {
         capabilities.native_tool_search = value.as_bool().unwrap_or(false);
     }
 
     if let Some(options) = model_cfg.get("reasoning_options") {
-        // Malformed explicit metadata must not enable inferred effort levels.
         capabilities.reasoning_options =
             Some(serde_json::from_value(options.clone()).unwrap_or_default());
     }
@@ -188,7 +164,6 @@ fn capability_io_from_modalities(modalities: &[Value]) -> CapabilityIO {
     }
 }
 
-/// 归一化适配器名称，兼容历史别名。
 pub fn normalize_adapter(s: &str) -> String {
     let trimmed = s.trim();
     if trimmed.is_empty() {
@@ -203,8 +178,6 @@ pub fn normalize_adapter(s: &str) -> String {
     }
 }
 
-/// Apply explicit deployment configuration after catalog projection. Custom routes
-/// clear inherited endpoint facts; explicit empty declarations remain authoritative.
 pub fn apply_api_overrides(api: &mut ApiInfo, provider: &Value, model: Option<&Value>) {
     let model_provider = model.and_then(|value| value.get("provider"));
     let configured_url = model_provider
@@ -233,8 +206,6 @@ pub fn apply_api_overrides(api: &mut ApiInfo, provider: &Value, model: Option<&V
         })
         .or_else(|| provider.get("protocols").filter(|value| !value.is_null()));
     if let Some(protocols) = protocols {
-        // Validate through ApiInfo's shared deserializer. Invalid explicit facts
-        // fail closed rather than restoring inferred candidates.
         match serde_json::from_value::<ApiInfo>(serde_json::json!({
             "id": api.id, "url": api.url, "adapter": api.adapter, "protocols": protocols
         })) {
@@ -247,11 +218,9 @@ pub fn apply_api_overrides(api: &mut ApiInfo, provider: &Value, model: Option<&V
     }
 }
 
-/// 将原始模型定义转换为对外暴露的模型结构。
 pub fn from_models_dev_model(provider: &RawProvider, model: &RawModel) -> Model {
     let model_provider = model.provider.as_ref();
     let non_blank = |value: &str| !value.trim().is_empty();
-    // 显式 adapter 优先于 SDK 推断；API/shape 单独覆盖不改变父层协议。
     let explicit_adapter = model_provider
         .map(|value| value.adapter.as_str())
         .filter(|value| non_blank(value))
@@ -263,9 +232,6 @@ pub fn from_models_dev_model(provider: &RawProvider, model: &RawModel) -> Model 
         .filter(|value| non_blank(value))
         .or_else(|| provider.npm.as_deref().filter(|value| non_blank(value)))
     {
-        // 2026-11-11 官方 SDK 依据（仅识别协议，不推断端点、鉴权或模型能力）：
-        // https://ai-sdk.dev/providers/openai-compatible-providers
-        // https://ai-sdk.dev/providers/ai-sdk-providers/{anthropic,openai,google}
         match npm.trim() {
             "@ai-sdk/anthropic" => "anthropic".to_string(),
             "@ai-sdk/openai-compatible" => "openai-compatible".to_string(),
@@ -289,8 +255,6 @@ pub fn from_models_dev_model(provider: &RawProvider, model: &RawModel) -> Model 
             .clone()
             .or_else(|| model_provider.and_then(|value| value.protocols.clone()))
             .or_else(|| {
-                // Model endpoint/SDK overrides identify another deployment. Provider facts
-                // cannot authorize endpoints or credentials for that deployment.
                 if provider.protocols.as_ref().is_some_and(Vec::is_empty) {
                     provider.protocols.clone()
                 } else if model_provider.is_some_and(|value| {
@@ -350,8 +314,6 @@ pub fn from_models_dev_model(provider: &RawProvider, model: &RawModel) -> Model 
             models::ModelInterleaved::Field { field } => InterleavedCapability::Field { field },
         };
 
-    // Speech, embedding and media APIs do not inherit chat-token defaults.
-    // Their zero limits mean unpublished/not applicable, not a 200K window.
     let limit = if modalities.is_some() && !(input.text && output.text) {
         ModelLimit {
             context: model.limit.context,
@@ -394,7 +356,6 @@ pub fn from_models_dev_model(provider: &RawProvider, model: &RawModel) -> Model 
     }
 }
 
-/// 将原始 provider 定义转换为对外暴露的 provider 结构。
 pub fn from_models_dev_provider(provider: RawProvider) -> Info {
     let models = provider
         .models
@@ -413,7 +374,6 @@ pub fn from_models_dev_provider(provider: RawProvider) -> Info {
     }
 }
 
-/// 从 JSON 值中提取字符串键值对映射。
 pub fn as_string_map(v: &Value) -> HashMap<String, String> {
     v.as_object()
         .map(|m| {
@@ -424,7 +384,6 @@ pub fn as_string_map(v: &Value) -> HashMap<String, String> {
         .unwrap_or_default()
 }
 
-/// 兼容旧调用方的内建模型限制查询入口；默认值由 [`resolve_model_limit`] 统一解析。
 pub fn builtin_model_limit(_provider_id: &str, _model_id: &str) -> Option<(u64, u64, Option<u64>)> {
     None
 }

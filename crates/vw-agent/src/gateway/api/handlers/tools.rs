@@ -1,5 +1,3 @@
-//! Tool routes assembled with the existing host authentication and diagnostics.
-
 use crate::app::agent::gateway::AppState;
 use axum::{
     extract::State, http::HeaderMap, response::IntoResponse,
@@ -24,7 +22,6 @@ pub async fn handle_api_tools(state: State<AppState>, headers: HeaderMap) -> imp
         crate::tools::computer_control::enabled_tool(None).map(|tool| tool.spec().to_dto()),
     );
     let mut items: Vec<_> = items.collect();
-    // Settings can enable search before a session has any deferred tools.
     if !items.iter().any(|item| item.id.0 == TOOL_SEARCH_ID) {
         let catalog = ToolDiscoveryCatalog::new(Vec::new());
         items.push(ToolSearchTool::new(&catalog).spec().to_dto());

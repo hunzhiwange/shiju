@@ -1,4 +1,3 @@
-//! Otty attaches to the host-owned PTY; native argv and credentials stay on the host.
 use app_launch::{request::LaunchMaterial, terminal_session::TerminalSession};
 use std::{
     os::unix::fs::PermissionsExt,
@@ -6,7 +5,6 @@ use std::{
     process::{Command, ExitStatus, Stdio},
 };
 
-/// Call under the target host authorization guard with a command from a freshly rebuilt plan.
 pub fn launch_command(
     mut command: Command,
 ) -> Result<(), String> {
@@ -68,8 +66,6 @@ fn quote(value: &str) -> Result<String, String> {
 }
 
 fn launch_attachment(cli: &Path, home: &Path, material: &LaunchMaterial) -> Result<(), String> {
-    // Only TerminalSession's generated private attachment is shell-encoded here.
-    // Session identifiers, native cwd/environment and AGY keys never enter Otty.
     if !material.program.is_absolute() || !material.cwd.is_absolute() {
         return Err("invalid Otty attachment path".into());
     }

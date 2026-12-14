@@ -1,4 +1,3 @@
-//! Desktop lifecycle manager wiring.
 pub(crate) mod handoff_directory;
 use crate::app::components::input_panel::composer_appearance;
 use crate::app::{App, Message, Screen};
@@ -25,7 +24,6 @@ fn map_message(message: domain::Message) -> Message {
     }
 }
 fn refresh_handoff_identities(app: &mut App) {
-    // Use the same user ID that authenticates task-board requests.
     let endpoint = crate::app::config::gateway_client_endpoint();
     let id = endpoint.user_id().as_ref();
     let label = if id == vw_api_transport::DEFAULT_USER_ID {
@@ -142,7 +140,6 @@ fn workflow_preview_project_path(app: &App) -> Option<&str> {
     preview_visible.then(|| project_path(app)).flatten()
 }
 
-/// 读取与项目编辑器、看板共用的调度工作流快照。
 pub(crate) async fn load_project_workflow(path: &str) -> domain::ProjectWorkflowResult {
     let scope = resolve_task_board_scheduler_scope(path).await?;
     let client = crate::app::gateway_client()?;
@@ -154,7 +151,6 @@ pub(crate) async fn load_project_workflow(path: &str) -> domain::ProjectWorkflow
     Ok(response.workflow)
 }
 
-/// 提交时携带读取到的快照，复用网关的影响检查与并发保护。
 pub(crate) async fn select_project_workflow(
     path: &str,
     request: AgentSchedulerSelectWorkflowRequest,
@@ -224,7 +220,6 @@ fn save_project_handoff(app: &mut App) -> Task<Message> {
     }))
 }
 
-/// 更新应用中的工作流状态、刷新运行时缓存并派发网关副作用。
 pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Message> {
     match message {
         WorkflowManagerMessage::ConfigureHandoffAgent(target) => {

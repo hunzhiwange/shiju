@@ -1,5 +1,3 @@
-//! Import and export global MCP definitions without starting a connection.
-
 use crate::configuration::{editor_value, pretty, validate_mcp_servers};
 use crate::state::{McpSettingsTab, State};
 use serde_json::{Map, Value, json};
@@ -31,7 +29,6 @@ pub fn backup(state: &State) -> Result<String, String> {
     Ok(backup)
 }
 
-/// Merge validated definitions into the editor. The normal Save action applies them.
 pub fn stage_import(state: &mut State, source: &str) -> Result<(usize, usize), String> {
     let incoming = parse(source)?;
     validate_mcp_servers(&incoming).map_err(|error| error.to_string())?;

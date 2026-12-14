@@ -1,4 +1,3 @@
-//! Loopback responses for the explicit native icons window; no production data.
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

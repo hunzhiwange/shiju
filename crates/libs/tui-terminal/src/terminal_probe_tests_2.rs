@@ -4,11 +4,11 @@ use pretty_assertions::assert_eq;
 #[test]
 fn parses_osc_colors_with_bel_and_st() {
     assert_eq!(
-        parse_osc_color(b"\x1B]10;rgb:ffff/8000/0000\x07", /*slot*/ 10),
+        parse_osc_color(b"\x1B]10;rgb:ffff/8000/0000\x07", 10),
         Some((255, 127, 0))
     );
     assert_eq!(
-        parse_osc_color(b"\x1B]11;rgba:00/80/ff/ff\x1B\\", /*slot*/ 11),
+        parse_osc_color(b"\x1B]11;rgba:00/80/ff/ff\x1B\\", 11),
         Some((0, 128, 255))
     );
 }

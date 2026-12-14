@@ -1,5 +1,3 @@
-//! 只读命令允许表测试，覆盖 git、文件查看和带危险标志命令的判定。
-
 use crate::shell::ast::parse_command;
 use crate::shell::readonly::{ReadonlyCheckResult, check_readonly_constraints};
 

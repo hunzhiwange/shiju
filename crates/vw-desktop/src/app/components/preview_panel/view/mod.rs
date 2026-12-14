@@ -1,7 +1,3 @@
-//! 预览面板视图组件。
-//!
-//! 本模块负责预览内容、菜单、面包屑、LSP 标识或浮层宿主的局部构建。
-
 mod content;
 mod editor_popovers;
 #[cfg(test)]

@@ -1,5 +1,3 @@
-//! Submit usage refreshes, manage their operations, and configure usage scripts.
-
 use super::{
     AppsUsageCredentialRefs, AppsUsageSettings, GatewayAppUsageClient,
 
@@ -59,7 +57,6 @@ impl std::fmt::Display for AppsUsageWriteError {
 
 impl std::error::Error for AppsUsageWriteError {}
 
-/// Current progress for an authorized refresh operation.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppsUsageOperation {
@@ -84,14 +81,11 @@ pub struct AppsUsageOperationItem {
     pub error_code: Option<AuthErrorCode>,
 }
 
-/// A transient script trial. Leave the selection's query kind unset.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AppsUsageScriptTrial {
     pub selection: UsageSnapshotQuery,
-    /// Stable identifier returned by the usage templates endpoint.
     pub template: String,
-    /// Supply draft source for the custom template.
     pub source: Option<String>,
     pub timeout_seconds: Option<u64>,
     pub credentials: AppsUsageCredentialRefs,
@@ -104,7 +98,6 @@ struct SaveSettings<'a> {
 }
 
 impl GatewayAppUsageClient {
-    /// Queue one refresh and return its server-assigned operation ID.
     pub async fn apps_usage_refresh(
         &self,
         selection: &UsageSnapshotQuery,
@@ -114,7 +107,6 @@ impl GatewayAppUsageClient {
         usage_json(self.send_usage_request(request, principal_token).await?).await
     }
 
-    /// Read the current refresh status, including after reconnecting.
     pub async fn apps_usage_operation(
         &self,
         target_host_id: &str,
@@ -124,7 +116,6 @@ impl GatewayAppUsageClient {
         self.usage_operation_request(Method::GET, target_host_id, id, false, principal_token).await
     }
 
-    /// Long-poll for a status change or return the current status when the poll ends.
     pub async fn apps_usage_operation_events(
         &self,
         target_host_id: &str,
@@ -134,7 +125,6 @@ impl GatewayAppUsageClient {
         self.usage_operation_request(Method::GET, target_host_id, id, true, principal_token).await
     }
 
-    /// Cancel the specified refresh and return its terminal progress.
     pub async fn apps_usage_operation_cancel(
         &self,
         target_host_id: &str,
@@ -145,7 +135,6 @@ impl GatewayAppUsageClient {
             .await
     }
 
-    /// Replace usage settings for this selection. Leave the query kind unset.
     pub async fn apps_usage_save_settings(
         &self,
         selection: &UsageSnapshotQuery,
@@ -162,7 +151,6 @@ impl GatewayAppUsageClient {
         Ok(())
     }
 
-    /// Run a transient script trial on the selected host.
     pub async fn apps_usage_script_test(
         &self,
         trial: &AppsUsageScriptTrial,
@@ -180,7 +168,6 @@ impl GatewayAppUsageClient {
         events: bool,
         principal_token: &str,
     ) -> Result<AppsUsageOperation, AppsUsageWriteError> {
-        // Dot segments would be normalized by the URL parser.
         if id.0.trim().is_empty() || matches!(id.0.as_str(), "." | "..") {
             return Err(AppsUsageWriteError::InvalidOperationId);
         }

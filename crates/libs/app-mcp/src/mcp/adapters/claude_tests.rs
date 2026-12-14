@@ -103,7 +103,6 @@ fn cc_mcp_t11_mirror_lifecycle_isolates_accounts_and_preserves_user_config() {
     assert_eq!(fs::read_to_string(&other_profile).unwrap(), BEFORE);
     assert!(!read(&other).unwrap().contains_key("managed"));
 
-    // The native client added a field unknown to the managed connection schema.
     let mut with_extension = profile_json(&profile);
     with_extension["mcpServers"]["managed"]["clientExtension"] = json!({"keep":true});
     fs::write(&profile, with_extension.to_string()).unwrap();

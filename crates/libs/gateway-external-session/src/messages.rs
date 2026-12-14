@@ -2,7 +2,6 @@ use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::{SessionMessagesRequest, SessionMessagesResponse};
 
 impl GatewayExternalSessionClient {
-    /// Read a selected host's history using its separate application credential.
     pub async fn external_session_messages(
         &self,
         request: &SessionMessagesRequest,

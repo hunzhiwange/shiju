@@ -1,5 +1,3 @@
-//! Region-bound Kimi Code subscription keys and account model discovery.
-
 use super::{
     ApiError, HostFuture, Method, ProviderConnectRequest, ProviderConnectResult,
     ProviderConnectionKind, Registry, invalid_input, on_storage_thread, unsupported,
@@ -91,7 +89,6 @@ pub(in crate::provider) fn endpoint(snapshot: &ModelsSnapshot, id: &str) -> Opti
     if supplied != base && !(adapter == "anthropic" && base.strip_suffix("/v1") == Some(supplied)) {
         return None;
     }
-    // The Anthropic client convention adds /v1 to the published /coding base.
     Some(ApiInfo { id: String::new(), url: base.into(), adapter: adapter.into(), protocols: None })
 }
 

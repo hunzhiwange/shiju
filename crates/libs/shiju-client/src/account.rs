@@ -1,5 +1,3 @@
-//! SHIJU 账户与身份服务的上游客户端。
-
 use std::fmt;
 use std::time::Duration;
 
@@ -31,7 +29,6 @@ mod monthly_quota;
 mod model_token;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// SHIJU 账户接口的输入或上游响应错误。
 pub enum ShijuAccountError {
     Message(&'static str),
     Upstream { status: StatusCode, message: String },
@@ -49,7 +46,6 @@ impl fmt::Display for ShijuAccountError {
 impl std::error::Error for ShijuAccountError {}
 
 impl ShijuAccountError {
-    /// 返回上游 HTTP 状态；本地校验错误没有状态码。
     pub fn status(&self) -> Option<StatusCode> {
         match self {
             Self::Message(_) => None,
@@ -59,7 +55,6 @@ impl ShijuAccountError {
 }
 
 #[derive(Clone)]
-/// 浏览器授权开始后用于轮询的挑战信息。
 pub struct ShijuLoginChallenge {
     state: String,
     authorization_url: Url,
@@ -78,31 +73,26 @@ impl fmt::Debug for ShijuLoginChallenge {
 }
 
 impl ShijuLoginChallenge {
-    /// 返回绑定本次登录流程的状态标识。
     pub fn state(&self) -> &str {
         &self.state
     }
 
-    /// 返回已通过主机与协议校验的授权地址。
     pub fn authorization_url(&self) -> &str {
         self.authorization_url.as_str()
     }
 
-    /// 返回上游建议的轮询间隔秒数。
     pub fn poll_interval_seconds(&self) -> u64 {
         self.poll_interval_seconds
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 登录轮询尚在等待或已经取得凭证的结果。
 pub enum ShijuAccountPoll {
     Pending,
     Approved(String),
 }
 
 #[derive(Clone)]
-/// SHIJU Passport 与账户网关客户端。
 pub struct ShijuAccountClient {
     http: reqwest::Client,
     knowledge_http: reqwest::Client,
@@ -111,12 +101,10 @@ pub struct ShijuAccountClient {
 }
 
 impl ShijuAccountClient {
-    /// 使用固定生产端点创建客户端。
     pub fn production() -> Result<Self, ShijuAccountError> {
         Self::new(PASSPORT_BASE_URL, GATEWAY_BASE_URL)
     }
 
-    /// 校验数字员工会话使用的登录身份。
     pub fn for_employee_acp() -> Result<Self, ShijuAccountError> {
         #[cfg(all(feature = "employee-acp-test-support", debug_assertions))]
         if let Some(address) = crate::employee_conversations::fixture_address()
@@ -129,7 +117,6 @@ impl ShijuAccountClient {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    /// 使用显式基础地址创建客户端，供受控环境与测试使用。
     pub fn with_base_urls(
         passport_base: &str,
         gateway_base: &str,
@@ -169,7 +156,6 @@ impl ShijuAccountClient {
         })
     }
 
-    /// 发起浏览器授权登录并返回轮询挑战。
     pub async fn start_login(&self) -> Result<ShijuLoginChallenge, ShijuAccountError> {
         let response = self
             .http
@@ -188,7 +174,6 @@ impl ShijuAccountClient {
         })
     }
 
-    /// 使用状态标识轮询登录结果。
     pub async fn poll_login(
         &self,
         state: &str,
@@ -220,7 +205,6 @@ impl ShijuAccountClient {
         }
     }
 
-    /// 使用凭证读取当前账户基础资料。
     pub async fn profile(
         &self,
         credential: &str,
@@ -260,7 +244,6 @@ impl ShijuAccountClient {
         })
     }
 
-    /// 读取当前用户、角色与部门信息。
     pub async fn current_user(
         &self,
         credential: &str,
@@ -283,7 +266,6 @@ impl ShijuAccountClient {
         account_me_dto(data)
     }
 
-    /// 校验并更新当前用户可编辑资料。
     pub async fn update_current_user(
         &self,
         credential: &str,
@@ -316,7 +298,6 @@ impl ShijuAccountClient {
         })
     }
 
-    /// 校验并更新当前账户密码。
     pub async fn update_password(
         &self,
         credential: &str,
@@ -338,7 +319,6 @@ impl ShijuAccountClient {
     }
 }
 
-/// 校验密码更新请求的必填项、一致性与最小长度。
 pub fn validate_password_update_request(
     request: &ShijuAccountPasswordUpdateRequest,
 ) -> Result<(), ShijuAccountError> {

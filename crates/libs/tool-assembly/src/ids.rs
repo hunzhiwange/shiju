@@ -12,13 +12,8 @@ pub use tool_types::todo_ids::TODO_WRITE_TOOL_ALIAS;
 pub use tool_web::WEB_SEARCH_TOOL_ALIAS;
 pub const BROWSER_TOOL_ALIAS: &str = "browser";
 pub const BROWSER_OPEN_TOOL_ALIAS: &str = "browser_open";
-pub const ENTER_WORKTREE_TOOL_ID: &str = "enter_worktree";
-pub const EXIT_WORKTREE_TOOL_ID: &str = "exit_worktree";
 pub const MEDIA_SUBMIT_TOOL_ID: &str = "media_submit";
 pub const MEDIA_STATUS_TOOL_ID: &str = "media_status";
-
-pub const ENTER_WORKTREE_TOOL_ALIASES: [&str; 1] = ["EnterWorktree"];
-pub const EXIT_WORKTREE_TOOL_ALIASES: [&str; 1] = ["ExitWorktree"];
 
 pub fn is_question_tool_id(id: &str) -> bool {
     matches!(id, ASK_USER_QUESTION_TOOL_ID | QUESTION_TOOL_ALIAS)

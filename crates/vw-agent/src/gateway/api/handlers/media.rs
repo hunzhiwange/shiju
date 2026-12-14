@@ -1,5 +1,3 @@
-//! Authenticated, session-scoped media jobs and bounded result delivery.
-
 mod attachment;
 mod deployments;
 mod frames;
@@ -54,11 +52,9 @@ static WORKERS: Semaphore = Semaphore::const_new(MAX_ACTIVE_WORKERS);
 static READERS: Semaphore = Semaphore::const_new(MAX_ASSET_READERS);
 static REQUESTS: Semaphore = Semaphore::const_new(MAX_ACTIVE_WORKERS);
 
-/// Installed only on a direct loopback listener with tunneling disabled.
 #[derive(Clone, Copy)]
 pub(crate) struct LocalMediaCatalog;
 
-/// Installed on a direct loopback listener for native clients of the same OS user.
 #[derive(Clone)]
 pub(crate) struct LocalMediaAccess(String);
 
@@ -102,7 +98,6 @@ pub(super) fn local_principal(
         {
             return None;
         }
-        // One owner for this OS user's media store, independent of the listener port.
         Some(native_media_principal())
     }
 }
@@ -707,7 +702,6 @@ async fn reserve(
         match store.jobs.reserve_with_capacity(&context.scope, &request, worker.is_some())? {
             MediaReservation::Existing(job) => Ok((StatusCode::OK, job)),
             MediaReservation::Start { job, cancellation } => {
-                // Workers belong to the gateway even when the caller ends its response or turn.
                 let worker = worker.expect("a new job requires a worker slot");
                 runtime.spawn(async move {
                     let _worker = worker;

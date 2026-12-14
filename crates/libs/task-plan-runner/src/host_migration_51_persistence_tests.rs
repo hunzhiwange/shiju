@@ -1,4 +1,3 @@
-//! 真实会话持久化、网关权限及首次响应边界。
 use crate::{PlanTaskEntry, PlanTasksDocument, SessionRunRequest, SessionRunner};
 use async_trait::async_trait;
 use std::path::{Path, PathBuf};

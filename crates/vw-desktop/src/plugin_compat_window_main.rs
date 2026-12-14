@@ -1,4 +1,3 @@
-//! Explicit native window validation target; no product switch.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;

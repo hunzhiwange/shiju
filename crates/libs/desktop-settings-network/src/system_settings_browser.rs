@@ -1,5 +1,3 @@
-//! 系统设置中 browser 配置页面的界面拼装与交互消息转换。
-
 use desktop_ui_controls::system_settings_common::tag_editor::settings_delimited_tag_editor;
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help, HelpRenderer};
@@ -39,7 +37,6 @@ fn backend_options() -> [LabeledOption; 4] {
     ]
 }
 
-/// 本页实际使用的只读输入；状态由网络领域拥有。
 #[derive(Clone, Copy)]
 pub struct View<'a> {
     pub browser_settings: &'a BrowserSettingsState,

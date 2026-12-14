@@ -1,5 +1,3 @@
-//! Legacy command templates become audited skills without writing into the package.
-
 use anyhow::{Context, Result, bail, ensure};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -93,7 +91,6 @@ pub fn load_commands(
         }
     }
     for (name, candidates) in sources {
-        // Codex drops every distinct source in a slug collision, rather than choosing a winner.
         if candidates.len() != 1 {
             inventory.diagnostics.extend(
                 candidates
@@ -240,7 +237,6 @@ fn slug(value: &str) -> String {
     slug.trim_matches('-').to_owned()
 }
 
-// The plugin profile only normalizes the document filename; it has no brand replacements.
 fn rewrite_document_name(value: &str) -> String {
     let mut result = String::new();
     let mut start = 0;
@@ -327,7 +323,6 @@ fn load_cached_skill(
     else {
         return Ok(None);
     };
-    // The location is derived; provenance points to the original audited command, never the cache.
     skill.plugin_source = Some(PluginSkillSource {
         plugin_id: plugin.identity.as_key(),
         namespace: plugin.manifest.name.clone(),
@@ -337,7 +332,6 @@ fn load_cached_skill(
     Ok(Some(skill))
 }
 
-// Validate the nearest existing ancestor before creating anything, including a missing config dir.
 fn reject_package_cache(base: &Path, root: &Path) -> Result<()> {
     ensure!(
         !base.components().any(|part| part == Component::ParentDir),

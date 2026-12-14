@@ -1,5 +1,3 @@
-//! 从本次调用的结果补全增量待办参数，避免历史卡片依赖当前会话状态。
-
 use serde_json::Value;
 
 use super::tool_parse::{tool_input, tool_output_text, tool_result_data, tool_status};
@@ -23,7 +21,6 @@ pub fn todowrite_display_todos(value: &Value) -> Vec<Value> {
 
     for todo in &mut todos {
         let content = todo.get("content").and_then(Value::as_str);
-        // 与存储层一致：先按正文匹配，再按 ID 匹配；数字 ID 会被存储层转为字符串。
         let matched = content
             .and_then(|content| {
                 snapshot.iter().find(|item| {

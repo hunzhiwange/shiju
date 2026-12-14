@@ -1,8 +1,3 @@
-//! 插件包的发现、校验、安装与运行时集成入口。
-//!
-//! 子模块分别维护路径审计、钩子信任、清单解析、MCP 与技能加载边界；
-//! 本模块只重导出经过这些边界约束的稳定能力。
-
 mod audit;
 mod cli;
 mod hook_handler;
@@ -36,7 +31,6 @@ pub(crate) use compat::mcp_resources::call as call_mcp_resource;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use compat::mcp_resources::{RawResponse as RawMcpResponse, call as call_mcp_resource};
 
-/// 插件管理命令与命令行执行入口。
 pub use agent_cli_types::PluginCommands;
 pub use cli::handle_command;
 pub use compat::hook_manifest::{
@@ -72,13 +66,11 @@ pub(crate) use mcp::{merge_enabled_plugin_mcp_servers, plugin_mcp_discovery_opti
 pub(crate) use skills::load_plugin_skills;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use skills::{catalog_skills, load_plugin_skills};
-/// 已完成路径审计和字段规范化的插件清单类型。
 pub use types::{
     PluginAuthor, PluginAuthorDetails, PluginHookSource, PluginIdentity, PluginInstallMetadata,
     PluginInterface, PluginManifest, PluginMcpServers, PluginPath,
 };
 
-// MCP loading tests live with the agent-plugins implementation.
 #[cfg(test)]
 #[path = "hook_handler_tests.rs"]
 mod hook_handler_tests;

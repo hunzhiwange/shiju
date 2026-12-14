@@ -1,4 +1,3 @@
-/// 应用读取失败，保留网关状态及结构化业务错误。
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentAppsReadError {
     Transport(String),

@@ -1,5 +1,3 @@
-//! 处理聊天流式会话事件。
-//! 本模块把网关轮询和流式增量落到会话状态，避免 UI 层理解传输细节。
 use desktop_session::message::chat::stream::stream_events::{
     self as domain, TerminalTailCalibration,
 };
@@ -18,8 +16,6 @@ use iced::Task;
 use session_info;
 use std::time::Duration;
 use tracing::info;
-
-/// 将连续的模型增量合并后再交给 UI，避免每个 token 都触发重排、预热和保存。
 
 pub(super) fn stream_delta_flush_interval(app: &App, session_id: &str) -> Duration {
     desktop_session::message::chat::stream::stream_events::stream_delta_flush_interval(
@@ -139,8 +135,6 @@ fn finish_active_stream_tail_update(
     now: u64,
     previous_content_len: Option<usize>,
 ) -> Task<Message> {
-    // 流式追加和工具替换都会改变尾消息；旧哈希不能继续作为视图缓存命中依据。
-    // 仅失效变化行，历史消息缓存和编辑器保持可复用。
     app.chat_view.chat_render_cache.remove(&changed_idx);
     if let Some(visible_text) = app.chat_view.chat_visible_text_cache.get_mut(changed_idx) {
         *visible_text = None;
@@ -216,8 +210,6 @@ pub(super) fn mark_agent_stream_session_dirty(
     updated_ms: u64,
     previous_content_len: Option<usize>,
 ) {
-    // The chat gateway writes its own transcript, including cancellation and
-    // history-only continuation. Only a workflow's parent projection is local.
     let writes_workflow_parent = app.session_state.session_runtime_states.get(session_id)
         .is_some_and(|runtime| {
             !runtime.is_plan_run_session
@@ -276,7 +268,6 @@ pub(super) fn mark_agent_stream_session_dirty(
         base_updated_ms,
         request_generation,
     );
-    // Keep the newest local timestamp in the delta snapshot; the stored base changes only on ack.
     app.chat_view.active_session_view_state.updated_ms = updated_ms;
 }
 
@@ -404,7 +395,6 @@ pub(super) fn handle_agent_stream_session_delta_saved(
         }
         SaveOutcome::Stopped => {
             if waiting_for_handoff_ids {
-                // The stopped turn will confirm its IDs before the guide sends.
                 return Task::none();
             }
             let Err(error) = &result else {
@@ -491,7 +481,6 @@ pub(super) fn queue_agent_tool_delta(app: &mut App, id: u64, delta: String) -> T
         return Task::none();
     };
     let pending = &mut app.get_session_runtime_mut(&session_id).pending_stream_delta;
-    // The flush can combine the preceding text and the tool into one delta.
     desktop_session::message::chat::stream::stream_events::prepare_buffered_tool_line(pending);
     queue_agent_session_delta(app, session_id, delta)
 }
@@ -544,7 +533,6 @@ pub(super) fn handle_agent_todo_continuation(app: &mut App, id: u64) -> Task<Mes
     let Some(session_id) = app.find_session_by_request_id(id) else {
         return Task::none();
     };
-    // 先刷新正文，保证状态条位于上一轮回复与下一轮输出之间。
     let delta_task = flush_agent_stream_delta(app, session_id.clone());
     let is_active = app.session_state.active_session_id.as_deref() == Some(session_id.as_str());
     if is_active
@@ -685,7 +673,6 @@ pub(super) fn flush_agent_stream_delta_for_request(app: &mut App, id: u64) -> Ta
     flush_agent_stream_delta(app, session_id)
 }
 
-/// 模块内可见函数，执行单次流式增量更新；测试和终态处理可绕过合并窗口。
 #[cfg(test)]
 pub(super) fn handle_agent_stream_delta(app: &mut App, id: u64, delta: String) -> Task<Message> {
     let Some(session_id) = app.find_session_by_request_id(id) else {
@@ -705,9 +692,6 @@ pub(super) fn handle_agent_session_delta(
 }
 
 fn apply_agent_session_delta(app: &mut App, session_id: String, delta: String) -> Task<Message> {
-    // A buffered token has no visible effect until it reaches this point. Keep
-    // sidebar metadata and queued-token views cached; tool markers in applied
-    // text can change the agent badge, including for background descendants.
     app.session_ui_projection.agent_sessions.get_mut().take();
     let now = now_ms();
     let is_active = app.session_state.active_session_id.as_ref() == Some(&session_id);
@@ -843,7 +827,6 @@ fn handle_agent_tool_blocks_update(
         return Task::none();
     };
 
-    // 工具事件必须排在尚未刷新的正文之后，避免合并窗口改变消息顺序。
     let delta_task = flush_agent_stream_delta(app, session_id.clone());
 
     let now = now_ms();
@@ -889,7 +872,6 @@ fn handle_agent_tool_blocks_update(
     Task::batch([delta_task, schedule_agent_stream_session_save(app, &session_id)])
 }
 
-/// 将系统提示词实际读取的协议文件显示为持久工具卡。
 pub(super) fn handle_agent_context_loaded(
     app: &mut App,
     id: u64,
@@ -1258,7 +1240,6 @@ pub(super) fn settle_agent_stream_error(
         crate::app::state::clear_pending_guide_handoff(id);
         if let Some(active_id) = app.session_state.active_session_id.clone() {
             let runtime = app.get_session_runtime_mut(&active_id);
-            // 迟到的旧请求错误不得结束正在运行的新请求。
             if !domain::settle_unmatched_error(runtime) {
                 return Task::none();
             }
@@ -1320,7 +1301,6 @@ pub(super) fn settle_agent_stream_error(
         cached.iter().cloned().collect::<Vec<models::ChatMessage>>()
     } else {
         tracing::warn!(target: "vw_desktop", session_id = %session_id, "missing bounded chat cache at stream failure; preserving stored history");
-        // A cache miss is not an empty transcript. Never save an error-only replacement.
         domain::finish_runtime(app.get_session_runtime_mut(&session_id), false);
         app.sync_task_pet_from_runtime();
         return toast_task.chain(start_next(app, &session_id));

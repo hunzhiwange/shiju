@@ -1,4 +1,3 @@
-//! Only actual scope-sensitive actions called by session admission.
 use std::{collections::HashMap, future::Future, path::Path};
 use anyhow::Result;
 use agent_config::runtime::Config;

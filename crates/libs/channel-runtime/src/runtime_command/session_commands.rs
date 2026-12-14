@@ -1,9 +1,3 @@
-//! 运行时会话命令处理模块。
-//!
-//! 本模块负责处理通道消息中的会话级命令，例如查看或切换 provider/model、
-//! 重置会话，以及进入任务模式。命令处理会更新发送者维度的路由选择，
-//! 并在影响上下文连续性时清理会话历史，避免新配置沿用旧上下文造成混淆。
-
 use super::*;
 use channel_support::routing_context::set_route_selection;
 use super::session_lifecycle::{invalidate_archive, persist_current_route};
@@ -34,19 +28,6 @@ async fn get_or_create_session_provider(
     get_or_create_provider(ctx, provider_name).await
 }
 
-/// 切换当前发送者会话使用的 provider。
-///
-/// # 参数
-/// - `ctx`: 通道运行时上下文，用于创建 provider、保存路由状态和清理历史。
-/// - `sender_key`: 当前发送者的稳定会话键。
-/// - `current`: 当前路由选择，会在 provider 切换成功时被更新。
-/// - `raw_provider`: 用户输入的 provider 名称或别名。
-///
-/// # 返回值
-/// 返回用户可读的切换结果。provider 初始化失败或名称未知时返回错误说明文本。
-///
-/// # 错误处理
-/// 本函数不向外传播错误；provider 初始化错误会先脱敏，再写入返回文本。
 pub async fn handle_set_provider(
     ctx: &ChannelRuntimeContext,
     sender_key: &str,
@@ -67,7 +48,6 @@ pub async fn handle_set_provider(
                         }
                         *current = next;
                         set_route_selection(ctx, sender_key, current.clone());
-                        // provider 变化后旧对话可能包含不兼容的模型假设，清理历史能让新路由从干净上下文开始。
                         clear_sender_history(ctx, sender_key);
                     }
 
@@ -77,7 +57,6 @@ pub async fn handle_set_provider(
                     )
                 }
                 Err(err) => {
-                    // provider 错误可能包含 API 返回内容，展示前必须脱敏，避免令牌或敏感载荷进入聊天。
                     let safe_err =
                         agent_providers::sanitize_api_error(&err.to_string());
                     format!(
@@ -92,28 +71,10 @@ pub async fn handle_set_provider(
     }
 }
 
-/// 构建当前 provider 下的模型帮助文本。
-///
-/// # 参数
-/// - `current`: 当前发送者会话的路由选择。
-/// - `workspace_dir`: 用于读取本地模型配置或提示的工作区目录。
-///
-/// # 返回值
-/// 返回可直接发送给用户的模型帮助文本。
 pub fn handle_show_model(current: &ChannelRouteSelection, workspace_dir: &Path) -> String {
     build_models_help_response(current, workspace_dir)
 }
 
-/// 切换当前发送者会话使用的模型。
-///
-/// # 参数
-/// - `ctx`: 通道运行时上下文，用于保存路由选择和清理历史。
-/// - `sender_key`: 当前发送者的稳定会话键。
-/// - `current`: 当前路由选择，会在模型非空时被更新。
-/// - `raw_model`: 用户输入的模型 ID，可带反引号。
-///
-/// # 返回值
-/// 返回用户可读的切换结果；模型 ID 为空时返回提示文本。
 pub async fn handle_set_model(
     ctx: &ChannelRuntimeContext,
     sender_key: &str,
@@ -143,7 +104,6 @@ pub async fn handle_set_model(
         }
         *current = next;
         set_route_selection(ctx, sender_key, current.clone());
-        // 模型切换会改变后续推理能力和上下文解释方式，因此重置历史保持行为确定。
         clear_sender_history(ctx, sender_key);
 
         format!(
@@ -153,15 +113,6 @@ pub async fn handle_set_model(
     }
 }
 
-/// 重置当前发送者的普通会话。
-///
-/// # 参数
-/// - `ctx`: 通道运行时上下文，用于清除会话 ID、历史和任务模式状态。
-/// - `msg`: 触发命令的通道消息，用于定位发送者会话。
-/// - `sender_key`: 当前发送者的稳定会话键。
-///
-/// # 返回值
-/// 返回会话已重置的用户提示文本。
 pub async fn handle_clear_session(
     ctx: &ChannelRuntimeContext,
     msg: &traits::ChannelMessage,
@@ -175,7 +126,6 @@ pub async fn handle_clear_session(
     "会话已重置. 开始新会话.".to_string()
 }
 
-/// 立即创建并持久化新会话，写入失败不替换旧绑定。
 pub async fn handle_new_session(
     host: &dyn crate::command_host::CommandHost,
     ctx: &ChannelRuntimeContext,
@@ -218,15 +168,6 @@ pub async fn handle_new_session(
     })
 }
 
-/// 重置当前发送者并进入任务模式。
-///
-/// # 参数
-/// - `ctx`: 通道运行时上下文，用于清除原会话并开启任务模式。
-/// - `msg`: 触发命令的通道消息，用于定位发送者会话。
-/// - `sender_key`: 当前发送者的稳定会话键。
-///
-/// # 返回值
-/// 返回任务模式已开启的用户提示文本。
 pub async fn handle_task_mode(
     ctx: &ChannelRuntimeContext,
     msg: &traits::ChannelMessage,
@@ -240,7 +181,6 @@ pub async fn handle_task_mode(
     "我进入了任务模式。".to_string()
 }
 
-/// 查询真实 provider 目录；不把本地预览缓存当作能力凭据。
 pub async fn handle_models(current: &ChannelRouteSelection) -> String {
     let info = match provider::list().await.map(|mut providers| providers.remove(&current.provider)) {
         Ok(Some(info)) => info,
@@ -277,7 +217,6 @@ pub fn effort_levels(model: &model_types::Model) -> Vec<String> {
     )
 }
 
-/// 校验后只更新当前路由，不清历史；default 清除当前覆盖。
 pub async fn handle_effort(
     ctx: &ChannelRuntimeContext,
     key: &str,
@@ -326,7 +265,6 @@ pub async fn handle_effort(
     format!("推理强度已切换为 {level}。")
 }
 
-/// 状态查询只读取当前完整消息作用域，不创建会话或枚举其他聊天。
 pub async fn handle_status(
     host: &dyn crate::command_host::CommandHost,
     ctx: &ChannelRuntimeContext,

@@ -1,6 +1,3 @@
-//! One host-executor entry for history maintenance and provider-switch retries.
-//! Authorization, task persistence and native-writer exclusion belong to the
-//! existing host owner. This module adds no task store or configuration store.
 use super::{
     migration::{provider_refs, restore, unify},
     source::SourceRegistry,
@@ -35,9 +32,7 @@ pub struct MaintenanceOutcome {
 #[derive(Clone, Debug)]
 pub struct MaintenanceDetails {
     pub phase: MaintenancePhase,
-    /// Fully processed input units, including idempotent no-ops.
     pub completed: usize,
-    /// Upper bound: restoration may only visit databases present in its ledger.
     pub total: usize,
     pub outcome: Option<MaintenanceOutcome>,
 }
@@ -45,14 +40,10 @@ pub struct MaintenanceDetails {
 #[derive(Clone, Debug)]
 pub struct MaintenanceProgress {
     pub operation: Progress,
-    /// A request remains pending until the underlying operation reaches terminal.
     pub cancellation_requested: bool,
     pub details: MaintenanceDetails,
 }
 
-/// Retain this handle in the existing authorized task owner. Every query/cancel
-/// must repeat its project, principal and host authorization there. Subscribers
-/// dropping never abort a worker or release its lifecycle reservation.
 #[derive(Clone)]
 pub struct MaintenanceOperation {
     operation: Operation,
@@ -79,7 +70,6 @@ impl MaintenanceOperation {
     pub fn snapshot(&self) -> MaintenanceProgress {
         let operation = self.operation.snapshot();
         let mut details = self.details.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        // Queued cancellation or coordinator rejection can terminate before work.
         if operation.phase == Phase::Terminal {
             details.phase = MaintenancePhase::Terminal;
         }
@@ -105,12 +95,6 @@ impl MaintenanceOperation {
         self.snapshot()
     }
 
-    /// Used by explicit maintenance and provider-switch/startup retries alike.
-    /// `work` runs under the existing host-wide Codex lifecycle reservation. It
-    /// must refresh authorization, live settings, sources and database candidates
-    /// there, retain cross-process/native-writer exclusion, open the same private
-    /// ledger on retry, then invoke `execute`. Do not hold an AppWriteGuard across
-    /// execute: rollout/state_db acquire that non-reentrant guard themselves.
     pub fn start(
         &self,
         work: impl FnOnce(&MaintenanceContext) -> io::Result<MaintenanceOutcome> + Send + 'static,
@@ -128,8 +112,6 @@ impl MaintenanceOperation {
             match result {
                 Ok(outcome) => {
                     details.outcome = Some(outcome);
-                    // A cancellation arriving after the last commit cannot change
-                    // its successful terminal outcome.
                     Ok(())
                 }
                 Err(error)
@@ -144,7 +126,6 @@ impl MaintenanceOperation {
     }
 }
 
-/// Fresh authorized host inputs, never a deserializable client-path request.
 pub struct HistorySnapshot<'a> {
     pub registry: &'a SourceRegistry,
     pub binding: &'a unify::GenerationBinding,
@@ -153,8 +134,6 @@ pub struct HistorySnapshot<'a> {
     pub live_config: &'a str,
 }
 
-/// An executor-loaded saved row. Contains native configuration and possibly
-/// credentials: never serialize, debug-print or log this snapshot.
 pub struct ProviderTemplateSnapshot<'a> {
     pub provider_id: &'a str,
     pub config: &'a str,
@@ -172,9 +151,6 @@ pub enum MaintenanceAction<'a> {
         undo: &'a mut unify::BackupGeneration,
         unify_enabled: bool,
     },
-    /// Sources are derived from authorized saved templates by provider_refs.
-    /// Template publication stays in ProviderTransactions and finishes
-    /// before this action; its AppWriteGuard must already have been dropped.
     ThirdParty {
         generation: &'a mut unify::BackupGeneration,
         templates: &'a [ProviderTemplateSnapshot<'a>],
@@ -184,9 +160,6 @@ pub enum MaintenanceAction<'a> {
     },
 }
 
-/// Constructed only by start, so the unique entry owns lifecycle exclusion.
-/// A provider switch submits its history follow-up through that same entry after
-/// its original configuration transaction releases its guards, never nested in it.
 pub struct MaintenanceContext {
     operation: Operation,
     details: Arc<Mutex<MaintenanceDetails>>,
@@ -200,10 +173,6 @@ impl MaintenanceContext {
         }
     }
 
-    /// `still_current` rechecks the trusted live setting/configuration revision
-    /// at each safe boundary. It must fail closed on revocation or host errors.
-    /// Returning false preserves an incomplete, retryable ledger. No cancellation
-    /// is observed inside a rollout publication or SQLite transaction.
     pub fn execute(
         &self,
         history: &HistorySnapshot<'_>,

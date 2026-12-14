@@ -1,4 +1,3 @@
-//! 配置领域拆分后的门面兼容性。
 use serde_json::json;
 use crate::client::test_support;
 

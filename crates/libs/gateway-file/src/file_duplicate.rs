@@ -1,5 +1,3 @@
-//! Duplicate a workspace entry by staging a complete copy before publishing it.
-
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 

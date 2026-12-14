@@ -1,7 +1,3 @@
-//! Gateway 内存中的待提交 LLM 原始工件。
-//!
-//! 工件在处理器完成一个 LLM 步骤后先登记于此；UI 快照保存成功后才按精确版本确认。
-
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 
@@ -32,7 +28,6 @@ struct ClaimedArtifact {
     version: u64,
 }
 
-/// 一次 UI 保存所声明的、尚未确认的原始工件快照。
 #[derive(Debug, Clone)]
 pub struct RawCommitClaims {
     raw_artifacts: Vec<LlmRawArtifact>,

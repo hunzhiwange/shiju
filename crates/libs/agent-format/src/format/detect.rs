@@ -1,8 +1,3 @@
-//! 格式化器可用性探测。
-//!
-//! 该模块根据二进制是否存在、项目配置文件、依赖声明和实验开关判断某个
-//! 内置格式化器是否适用于当前工作区，并把结果缓存在实例状态中。
-
 use super::state::{EnabledCheck, FormatterInfo, State};
 use runtime_flags as flag;
 use crate::host as instance;
@@ -12,17 +7,6 @@ use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// 判断格式化器在当前实例中是否可用。
-///
-/// # 参数
-///
-/// - `state`: 当前项目实例的格式化状态，包含缓存和内置格式化器表。
-/// - `item`: 需要探测的格式化器配置。
-///
-/// # 返回值
-///
-/// 返回格式化器是否可用。结果会按格式化器名称写入缓存，避免频繁扫描
-/// PATH、项目文件或重复启动外部命令。
 pub(super) async fn is_enabled(state: &Arc<State>, item: &FormatterInfo) -> bool {
     let cached = state.enabled.lock().ok().and_then(|m| m.get(&item.name).copied());
     if let Some(v) = cached {
@@ -341,7 +325,6 @@ pub(super) async fn rlang_air_enabled() -> bool {
 
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let first_line = text.lines().next().unwrap_or_default();
-    // air 名称较短，环境中可能存在同名非 R 工具；检查 help 首行可降低误判。
     first_line.contains("R language") && first_line.contains("formatter")
 }
 

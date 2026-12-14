@@ -1,4 +1,3 @@
-//! Public MCP Apps associations are host data, never rendering authority.
 use anyhow::{Result, bail};
 use serde_json::{Value, json};
 
@@ -34,7 +33,6 @@ pub fn association(server: &str, tool: &str, meta: Option<&Value>) -> Result<Opt
     ))
 }
 
-/// Read through the same serialized connection; metadata is retained, never enforced here.
 pub async fn resource(
     client: &mcp_client::RunningMcpPeer,
     binding: &mut Value,

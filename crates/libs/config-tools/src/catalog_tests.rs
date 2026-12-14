@@ -1,11 +1,9 @@
-// 内置必需工具及别名是代理能力协商契约，顺序和集合都不能静默变化。
 #[test]
 fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
     let expected_primary = [
         "file_read",
         "file_write",
         "file_edit",
-        "ls",
         "glob",
         "grep",
         "apply_patch",
@@ -16,6 +14,8 @@ fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
         "AskUserQuestion",
         "TodoRead",
         "TodoWrite",
+        "tool_search",
+        "batch",
     ];
     assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS, expected_primary);
 
@@ -46,8 +46,12 @@ fn builtin_required_tool_catalog_matches_expected_ids_and_aliases() {
 
 #[test]
 fn optional_tools_default_enabled_without_becoming_required() {
-    assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS.len(), 14);
+    assert_eq!(super::BUILTIN_REQUIRED_TOOL_IDS.len(), 15);
     for id in [
+        "ls",
+        "git_operations",
+        "enter_worktree",
+        "exit_worktree",
         "schedule",
         "cron_add",
         "cron_list",
@@ -67,11 +71,8 @@ fn optional_tools_default_enabled_without_becoming_required() {
         "http_request",
         "AgentTool",
         "create_thread",
-        "memory_store",
-        "batch",
         "Browser",
         "Config",
-        "tool_search",
         "image_asset_read",
         "screenshot",
         "computer_control",
@@ -83,7 +84,6 @@ fn optional_tools_default_enabled_without_becoming_required() {
     }
 }
 
-// MCP 动态工具只按受控前缀识别，普通工具名不能被误归类。
 #[test]
 fn is_mcp_dynamic_tool_id_detects_prefix() {
     assert!(super::is_mcp_dynamic_tool_id("mcp__rustcodegraph__search"));

@@ -1,7 +1,3 @@
-//! 计划任务管理工具
-//!
-//! 管理定期和一次性计划任务。支持创建、列出、取消、暂停和恢复任务。
-
 use tool_types::{Tool, ToolResult};
 use agent_config::runtime::Config;
 use agent_cron as cron;
@@ -12,7 +8,6 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use std::sync::Arc;
 
-/// Tool that lets the agent manage recurring and one-shot scheduled tasks.
 pub struct ScheduleTool {
     security: Arc<SecurityPolicy>,
     config: Config,

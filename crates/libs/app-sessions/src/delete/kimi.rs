@@ -1,4 +1,3 @@
-//! Kimi native session-directory deletion on the authorized execution host.
 use std::{
     fs,
     io::{self, Read, Write},
@@ -11,10 +10,6 @@ use crate::{
 };
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// Requires gateway authorization, explicit confirmation and a caller-held
-/// application lifecycle guard. Activity must come from trusted runtime state.
-/// Index/dirty-marker failure after deletion is reported as partial cleanup;
-/// the cache is invalidated before any mutation, including partial failures.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -38,8 +33,6 @@ where
     let original = read_index(source.root(), &index)?;
     optional_path(source.root(), &dirty, true)?;
 
-    // Stage an index replacement instead of appending through a possible hard
-    // link. Keep the original index intact until the session has been removed.
     let mut staged = tempfile::NamedTempFile::new_in(source.root()).map_err(storage)?;
     if let Some(bytes) = &original {
         staged.as_file().set_permissions(fs::metadata(&index).map_err(storage)?.permissions())
@@ -87,7 +80,6 @@ fn verify(source: &ValidatedSource) -> io::Result<&Path> {
     }
     let relative = source.path().strip_prefix(source.root()).map_err(|_| forbidden())?;
     let parts: Vec<_> = relative.components().map(|part| part.as_os_str()).collect();
-    // Kimi discovery emits paths relative to the instance's data directory.
     if parts.len() != 6 || parts[0] != "sessions" || parts[2] != id.as_str()
         || parts[3..] != ["agents", "main", "wire.jsonl"]
     {
@@ -96,8 +88,6 @@ fn verify(source: &ValidatedSource) -> io::Result<&Path> {
     source.path().ancestors().nth(3).ok_or_else(forbidden)
 }
 
-/// Check every ancestor even when the leaf is missing. Only the leaf may be
-/// absent; no auxiliary path can escape the same authorized instance root.
 fn optional_path(root: &Path, path: &Path, directory: bool) -> io::Result<bool> {
     if path == root || !path.starts_with(root) { return Err(forbidden()); }
     let mut ancestor = PathBuf::new();

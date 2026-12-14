@@ -1,4 +1,3 @@
-//! Session and process actions supplied to worktree-core by the application.
 use std::collections::{HashMap, HashSet};
 use vw_api_transport::{ProjectScope, TenantScope};
 use worktree_core::{Error, host::{Host, ProcessGuard, ProtectionSnapshot}};

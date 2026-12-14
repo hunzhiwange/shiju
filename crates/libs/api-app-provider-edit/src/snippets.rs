@@ -1,4 +1,3 @@
-//! Frozen common snippets. Saving never applies a snapshot to live configuration.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Serialize, Deserialize)]

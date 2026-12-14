@@ -1,4 +1,3 @@
-//! Concrete tool execution bindings; engine owns execution policy and recording.
 use crate::tools as tools;
 #[cfg(test)]
 use super::ToolSessionState;
@@ -6,7 +5,6 @@ pub(crate) use session_engine::tools_exec::*;
 pub(crate) type AgentToolPlannedCall = session_engine::tools_exec::AgentToolPlannedCall<crate::tools::context::AgentContextHost>;
 #[cfg(test)]
 use super::types::{StreamEvent, ToolCallStatus, ToolEventKind};
-/// Wait at the final-answer boundary, then deliver each unconsumed result to the model.
 pub(crate) fn integrate_agent_tool_children(context: &tools::ToolUseContext, messages: &mut Vec<serde_json::Value>, tool_state: &super::ToolSessionState, cancellation: Option<&tokio_util::sync::CancellationToken>, budget_exhausted: bool) -> anyhow::Result<bool> {
  session_engine::runner::integrate_agent_tool_children::<super::runner_host::AgentRunnerHost>(context, messages, tool_state, cancellation, budget_exhausted)
 }

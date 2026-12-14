@@ -1,4 +1,3 @@
-//! 聊天 UI 的缓存清理与高度同步。
 use super::*;
 
 impl ChatUi<'_> {
@@ -222,7 +221,6 @@ impl ChatUi<'_> {
                     return true;
                 }
 
-                // A retained chunk can outlive its heavy Markdown cache.
                 let (_, chunk_end_idx) = chat_ui_chunk_bounds(self.chat.len(), chunk_start_idx);
                 let start = chunk_start_idx.max(visible_start_idx);
                 let end = chunk_end_idx.min(visible_end_idx);

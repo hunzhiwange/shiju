@@ -1,4 +1,3 @@
-//! Legacy server editing modal.
 use super::*;
 use iced::widget::column;
 use desktop_ui_controls::system_settings_common::tag_editor::TagEditor;

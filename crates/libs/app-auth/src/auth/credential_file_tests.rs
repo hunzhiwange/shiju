@@ -121,7 +121,6 @@ fn auth6_file_store_rejects_invalid_or_stale_input() {
     private_dir(&legacy_alias);
     let alias_store = CredentialFileStore::new(&legacy_alias).unwrap();
     alias_store.save(&tenant, "host", AppId::Claude, "aaa", &claude("old-fixture")).unwrap();
-    // "aaa" and "aaG" encode to YWFh and YWFH in the existing launch layout.
     assert!(alias_store.read(&tenant, "host", AppId::Claude, "aaG").is_err());
     #[cfg(target_os = "macos")]
     if legacy_alias.join("cA/Yw/aG9zdA/Y2xhdWRl/YWFH").exists() {

@@ -1,5 +1,3 @@
-//! Bounded bitmap reads on the execution host. The caller must use an ImageRef
-//! returned by this session's parsed transcript, never a client-supplied path.
 use std::{fs::File, io::Read, path::PathBuf};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use vw_api_external_session::{ContentRef, ImageRef, ImageSource};
@@ -10,8 +8,6 @@ const TOO_LARGE: &str = "图片超过20MiB";
 const INVALID: &str = "图片数据格式无效";
 const OUTSIDE: &str = "图片不属于当前会话授权目录";
 
-/// No networking is performed. Local paths are checked against the authorized
-/// source root on every read, including symlink rejection inherited from safe_join.
 pub fn load_image(source: &ValidatedSource, image: &ImageRef) -> Result<Vec<u8>, String> {
     let expected = bitmap_mime(&image.media_type).ok_or("不支持的图片格式（包括SVG）")?;
     if u64::from(image.size) > MAX_IMAGE_BYTES { return Err(TOO_LARGE.into()); }
@@ -25,8 +21,6 @@ pub fn load_image(source: &ValidatedSource, image: &ImageRef) -> Result<Vec<u8>,
         }
         ImageSource::LocalFile { path } => read_local(source, path, expected)?,
     };
-    // Do not trust an extension or a claimed MIME type: SVG renamed to .png
-    // must never reach the desktop renderer.
     if sniff_bitmap(&bytes) != Some(expected) { return Err(INVALID.into()); }
     Ok(bytes)
 }
@@ -49,7 +43,6 @@ fn decode_inline(encoded: &str, expected: &str) -> Result<Vec<u8>, String> {
         if bitmap_mime(mime) != Some(expected) { return Err(INVALID.into()); }
         data
     } else { encoded };
-    // Bound allocation before whitespace removal or base64 decoding.
     let max_encoded = MAX_IMAGE_BYTES.div_ceil(3) * 4;
     if data.len() as u64 > max_encoded + 8 { return Err(TOO_LARGE.into()); }
     let compact: String = data.chars().filter(|c| !c.is_ascii_whitespace()).collect();

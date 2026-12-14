@@ -81,7 +81,6 @@ fn save_bookmarks(app: &mut State) -> Option<Effect> {
     Some(Effect::Save(bookmarks))
 }
 
-/// Only accepts URLs already validated by `update`; do not expose OS error payloads or URLs.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_in_browser(_app: &mut State, url: &str) -> Option<Effect> {
     match open::that(url) {
@@ -149,7 +148,6 @@ fn webview_fallback(app: &mut State, target: &str, is_local: bool) -> Option<Eff
     }
 }
 
-/// 处理网页打开与书签 Cookie 配置；HTTP(S) 网页可回退系统浏览器。
 pub fn update(app: &mut State, message: Message) -> Option<Effect> {
     update_with_locale(app, message, config_ui::DesktopLocale::default())
 }
@@ -157,7 +155,6 @@ pub fn update(app: &mut State, message: Message) -> Option<Effect> {
 pub fn update_with_locale(app: &mut State, mut message: Message, locale: config_ui::DesktopLocale) -> Option<Effect> {
     let i18n = desktop_i18n::I18n::new(locale);
     let language = locale_code(locale);
-    // 本地路径仅交由内置 WebView 的静态资源协议处理。
     let (target, allow_local) = match &mut message {
         Message::OpenWebUrl(url)
         | Message::OpenWebUrlWithTitle(url, _)
@@ -182,7 +179,6 @@ pub fn update_with_locale(app: &mut State, mut message: Message, locale: config_
             {
                 let candidates = desktop_web_runtime::webview_runtime::webview_helper_candidates();
 
-                // Only use bookmark-specific cookie configs
                 let mut configs = Vec::new();
                 if !_is_local
                     && let Some(bm) = app.web_bookmarks.iter().find(|b| b.url == _url)
@@ -217,7 +213,6 @@ pub fn update_with_locale(app: &mut State, mut message: Message, locale: config_
             {
                 let candidates = desktop_web_runtime::webview_runtime::webview_helper_candidates();
 
-                // Only use bookmark-specific cookie configs
                 let mut configs = Vec::new();
                 if !_is_local
                     && let Some(bm) = app.web_bookmarks.iter().find(|b| b.url == _url)
@@ -254,7 +249,6 @@ pub fn update_with_locale(app: &mut State, mut message: Message, locale: config_
                 let url = _url;
                 let candidates = desktop_web_runtime::webview_runtime::webview_helper_candidates();
 
-                // Only use bookmark-specific cookie configs
                 let mut configs = Vec::new();
                 if !_is_local
                     && let Some(bm) = app.web_bookmarks.iter().find(|b| b.url == url)
@@ -476,7 +470,6 @@ fn locale_code(locale: config_ui::DesktopLocale) -> &'static str {
     }
 }
 
-/// Refresh existing helpers through their control pipe, without touching page data.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn refresh_locale(app: &mut State, locale: config_ui::DesktopLocale) {
     use std::io::Write;

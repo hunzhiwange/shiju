@@ -1,4 +1,3 @@
-//! Desktop composition for the usage charts panel.
 use crate::app::{App, Message, message::ViewMessage};
 use desktop_usage::center::charts as domain;
 use desktop_usage::center::charts::Event;

@@ -1,4 +1,3 @@
-//! DimCode 0.5.28 imports a request-private provider into its private SQLite store.
 use super::AcpLaunchProfile;
 use serde_json::json;
 use std::collections::HashMap;
@@ -49,7 +48,6 @@ pub fn configure(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         _ => anyhow::bail!("DimCode project provider overrides are not verified"),
     }
-    // ACP reloads its own service list and cannot safely retain project MCP.
     #[cfg(any(all(target_os = "linux", target_env = "gnu"), windows))]
     match workspace.join(".mcp.json").symlink_metadata() {
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
@@ -59,7 +57,6 @@ pub fn configure(
         ),
         Err(error) => anyhow::bail!("Cannot check DimCode project MCP configuration: {error}"),
     }
-    // Preserve HOME. Only the supplier's application state is request-owned.
     let home = profile.directory().join("v2");
     #[cfg(unix)]
     {
@@ -86,7 +83,6 @@ pub fn configure(
         "DIMCODE_HOME".into(),
         home.to_string_lossy().into_owned(),
     )]))?;
-    // Apply the exact native model before prompt; never rely on workspace defaults.
     profile.session_model_id = Some(format!("session-selected/{}", profile.model_alias));
     Ok(())
 }

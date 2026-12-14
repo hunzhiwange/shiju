@@ -49,8 +49,6 @@ pub(super) fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
             "Antigravity requires an owned loopback relay"
         );
 
-        // agy stores the resumable ACP conversation under --gemini-dir. Only the
-        // static provider selection persists there. The bearer belongs to this child.
         let state = configure_private_state(profile)?;
         let state =
             state.to_str().ok_or_else(|| anyhow::anyhow!("Antigravity state path is not UTF-8"))?;
@@ -65,8 +63,6 @@ pub(super) fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
             "--disable-telemetry".into(),
             "--process-per-session".into(),
         ])?;
-        // The CLI rejects unlisted model IDs. The relay maps this native ID and
-        // the fixed helper model to the single selected catalog model.
         profile.session_model_id = Some("gemini-3.1-pro".into());
         Ok(())
     }

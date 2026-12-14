@@ -1,6 +1,3 @@
-//! 测试本地运行器的任务图约束、工作树租约、执行结果与产物归档。
-//! 可控执行器制造无变更、失败和工作区错误，确认运行记录与资源回收同步。
-
 use anyhow::Result;
 use serde_json::json;
 use std::path::Path;

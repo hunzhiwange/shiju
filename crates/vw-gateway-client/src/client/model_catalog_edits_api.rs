@@ -1,5 +1,3 @@
-//! Edit saved deployments through the authenticated model catalog API.
-
 use super::{AgentAppsReadError as Error, GatewayClient};
 use vw_api_model_catalog::{
     ModelCatalogDefaultRequest, ModelCatalogEditRequest, ModelCatalogFillCommitRequest,

@@ -592,8 +592,6 @@ async fn create_terminal_reports_cwd_permission_and_spawn_errors() {
     assert!(cwd_err.to_string().contains("cwd must be absolute"));
     assert!(!spawn_err.to_string().is_empty());
 
-    // 默认 confirm + Fail 策略仅在无法弹出交互提示时直接报错；存在 TTY 时
-    // create_terminal 会阻塞在 stdin 读取上，因此与同类测试一致地跳过该分支。
     if !can_prompt_for_permission() {
         let prompt_manager = TerminalManager::new(TerminalManagerOptions {
             cwd: root.clone(),
@@ -941,7 +939,6 @@ async fn acp_platform_spawn_terminal_kill_stops_descendant() {
         ..TerminalManagerOptions::default()
     });
     let session = "platform-spawn";
-    // The background process inherits the terminal pipes and ignores SIGTERM.
     let response = manager
         .create_terminal(
             &acp::CreateTerminalRequest::new(session, "/bin/sh").args(vec![
@@ -1044,7 +1041,6 @@ exit 0
                 let pid = pid.parse().unwrap();
                 let handle = unsafe { OpenProcess(PROCESS_SYNCHRONIZE, 0, pid) };
                 assert!(!handle.is_null(), "open PID {pid}: {}", std::io::Error::last_os_error());
-                // SAFETY: OpenProcess transferred ownership of a valid handle.
                 (pid, unsafe { OwnedHandle::from_raw_handle(handle) })
             })
             .collect();
@@ -1148,7 +1144,6 @@ exit 0
 
         let raw = unsafe { CreateJobObjectW(std::ptr::null(), std::ptr::null()) };
         assert!(!raw.is_null(), "create restricted host job");
-        // SAFETY: CreateJobObjectW returned a new owned handle.
         let job = unsafe { OwnedHandle::from_raw_handle(raw) };
         let ui =
             JOBOBJECT_BASIC_UI_RESTRICTIONS { UIRestrictionsClass: JOB_OBJECT_UILIMIT_HANDLES };

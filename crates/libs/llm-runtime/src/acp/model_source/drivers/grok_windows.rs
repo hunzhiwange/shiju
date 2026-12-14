@@ -1,4 +1,3 @@
-//! Fixed CPython material, pinned until the request and its native child finish.
 use super::AcpLaunchProfile;
 use config_runtime_paths::windows_private_dir::{
     DirectoryGuard, PrivateTempDir, open_credential_file,
@@ -46,7 +45,6 @@ pub(super) fn private_directory(path: &Path) -> anyhow::Result<DirectoryGuard> {
     Ok(DirectoryGuard::open_private(path, true)?)
 }
 
-/// Pin every loader input, not just python.exe. No site imports or writable DLL search path.
 pub(super) fn verify_python(
     root: &Path,
     artifact: &PythonArtifact,
@@ -81,7 +79,6 @@ pub(super) fn verify_python(
 pub(super) fn prepare(profile: &mut AcpLaunchProfile) -> anyhow::Result<PathBuf> {
     let artifact = artifact(std::env::consts::ARCH)?;
     let root = config_runtime_paths::root_config_dir();
-    // Do not change ACLs on an existing user configuration directory.
     let parent = DirectoryGuard::open(&root)?;
     let runtime = root.join("acp-grok-python");
     let namespace = private_directory(&runtime)?;
@@ -131,7 +128,6 @@ fn install_python_with_publish(
         .try_lock()
         .map_err(|_| anyhow::anyhow!("Grok Python installation is already in use"))?;
     match destination.symlink_metadata() {
-        // Existing directories, files and dangling reparse points are never repaired.
         Ok(_) => return verify_python(destination, artifact),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
         Err(error) => return Err(error.into()),
@@ -141,13 +137,9 @@ fn install_python_with_publish(
     let payload_guard = private_directory(&payload)?;
     populate(&payload)?;
     let (verified_directory, files) = verify_python(&payload, artifact)?;
-    // Release only the payload's file and leaf-directory handles. The outer
-    // private stage, namespace, all their ancestors and install lock stay held.
     drop(files);
     drop(verified_directory);
     drop(payload_guard);
-    // The version path first appears as a complete tree. On failure only stage
-    // is ours to remove; a concurrently created destination is left untouched.
     publish(&payload, destination)?;
     verify_python(destination, artifact)
 }
@@ -173,8 +165,6 @@ fn publish_python(payload: &Path, destination: &Path) -> std::io::Result<()> {
     };
     let payload = encode(payload)?;
     let destination = encode(destination)?;
-    // Neither REPLACE_EXISTING nor COPY_ALLOWED: same-volume, no-overwrite rename.
-    // SAFETY: both UTF-16 paths are NUL terminated and remain live for the call.
     if unsafe { MoveFileExW(payload.as_ptr(), destination.as_ptr(), 0) } == 0 {
         return Err(std::io::Error::last_os_error());
     }
@@ -188,8 +178,6 @@ fn prepare_python(stage: &Path, manifest: &Path) -> anyhow::Result<()> {
     );
     anyhow::ensure!(system_root.is_absolute(), "invalid Windows system directory");
     let executable = system_root.join("System32/WindowsPowerShell/v1.0/powershell.exe");
-    // Fixed system helper, fixed script and audited archive; never a PATH interpreter.
-    // No model, proxy or authentication environment reaches this bootstrap process.
     let stage = stage.to_path_buf();
     let manifest = manifest.to_path_buf();
     std::thread::spawn(move || -> anyhow::Result<()> {

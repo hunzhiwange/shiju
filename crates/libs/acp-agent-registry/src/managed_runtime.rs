@@ -1,4 +1,3 @@
-//! Reviewed patched CLIs installed beside, rather than over, native user installations.
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -47,8 +46,6 @@ mod linux_cli;
 #[path = "managed_runtime/linux_profiles.rs"]
 mod linux_profiles;
 
-/// Whether the current target has a compiled siGit Unix MCP release review.
-/// Use the launch verifier before granting MCP to a concrete ACP process.
 pub fn sigit_linux_unix_mcp_reviewed() -> bool {
     #[cfg(target_os = "linux")]
     return linux_profiles::sigit::unix_mcp_reviewed();
@@ -56,8 +53,6 @@ pub fn sigit_linux_unix_mcp_reviewed() -> bool {
     false
 }
 
-/// Verify the exact command of a live siGit Unix MCP lease, including both
-/// artifact trees. A lease for any other siGit revision cannot authorize MCP.
 pub fn verify_sigit_linux_unix_mcp_launch(
     command: &Path,
     args: &[String],
@@ -71,13 +66,11 @@ pub fn verify_sigit_linux_unix_mcp_launch(
     }
 }
 
-/// Whether the current target has a compiled siGit Skill snapshot review.
 #[cfg(target_os = "linux")]
 pub fn sigit_linux_skill_snapshot_reviewed() -> bool {
     linux_profiles::sigit::skill_snapshot_reviewed()
 }
 
-/// Verify the exact active Skill snapshot lease and both of its artifact trees.
 #[cfg(target_os = "linux")]
 pub fn verify_sigit_linux_skill_snapshot_launch(
     command: &Path,
@@ -157,7 +150,6 @@ mod linux_source_runtime;
 pub use linux_source_runtime::LinuxSourceRecipe;
 
 pub fn linux_native_only(agent: &str) -> bool {
-    // The managed read-only Worker never grants generic native-tool authority.
     if cfg!(target_os = "linux") && agent == "harn" { return true; }
     #[cfg(target_os = "linux")]
     if let linux_profiles::Profile::Reviewed(profile) = linux_profiles::profile(agent) {
@@ -182,7 +174,6 @@ fn linux_cli_command(agent: &str) -> Result<Option<(String, Vec<String>)>, Strin
     linux_cli::discover(agent, &root(agent)?)
 }
 
-/// Recheck a fixed Linux CLI entry before spawning it from an existing configuration.
 pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     if linux_session_runtime::verify_active(agent, Path::new(command), Some(args))? {
@@ -218,7 +209,6 @@ pub fn verify_fixed_linux_cli_launch(agent: &str, command: &str, args: &[String]
     Ok(())
 }
 
-/// Verify persisted installed entries before the gateway reports them as available.
 pub fn verify_linux_acp_installation(agent: &str, command: &str, args: &[String]) -> Result<(), String> {
     #[cfg(target_os = "linux")]
     {
@@ -373,7 +363,6 @@ fn runtime_revision(agent: &str, contract: &Contract) -> Result<String, String> 
             .map_err(|_| "Invalid Amp Linux runtime contract")?;
         return Ok(linux.revision);
     }
-    // Install revised contracts beside their prior reviewed runtimes.
     let revision = match agent {
         "glm-acp-agent" if LINUX_GNU => 5,
         "amp-acp" | "cortex-code" | "cursor" => 6,
@@ -555,8 +544,6 @@ fn verify(directory: &Path, contract: &Contract) -> Result<PathBuf, String> {
     }
     let package = directory.join("node_modules").join(&contract.package);
     if contract.package == "glm-acp-agent" {
-        // Resolve the host's runtime root (e.g. macOS /var), then reject redirects
-        // within the versioned installation, including package junctions on Windows.
         let parent = directory.parent().ok_or("Missing GLM runtime root")?;
         let base = parent.canonicalize().map_err(|_| "Missing GLM runtime root")?;
         let version = directory.file_name().ok_or("Missing GLM runtime directory")?;
@@ -639,7 +626,6 @@ fn use_auggie_v1_contract(contract: &mut Contract) {
         "d50926db8682babc44174201b0591e7b309e00e5f7f5989c924f610e7b1a7081".into());
 }
 
-/// Absence is explicit: callers must not advertise patched support based on a CLI name.
 pub fn reviewed_agent_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     #[cfg(windows)]
     {
@@ -670,7 +656,6 @@ fn reviewed_non_windows_command(agent: &str) -> Result<Option<(String, Vec<Strin
         }
     }
     if linux_native_only(agent) {
-        // The fixed artifact is reviewed for native CLI use only.
         #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
         linux_cli_command(agent)?;
         return Ok(None);
@@ -678,7 +663,6 @@ fn reviewed_non_windows_command(agent: &str) -> Result<Option<(String, Vec<Strin
     discover_reviewed_command(agent, false)
 }
 
-/// A source-built backend needs its complete managed tree for default discovery.
 #[cfg(not(windows))]
 pub(super) fn requires_reviewed_linux_default(agent: &str) -> bool {
     #[cfg(target_os = "linux")]
@@ -690,14 +674,12 @@ pub(super) fn requires_reviewed_linux_default(agent: &str) -> bool {
     }
 }
 
-/// Look for the reviewed built-in entry. A broken installation remains an error.
 pub(super) fn discover_linux_builtin_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     #[cfg(target_os = "linux")]
     match linux_profiles::profile(agent) {
         linux_profiles::Profile::Existing => {}
         linux_profiles::Profile::Local | linux_profiles::Profile::Unavailable => return Ok(None),
         linux_profiles::Profile::SourceBuiltDerived { .. } => {
-            // A fresh configuration has no installed payload to verify against the companion.
             if !root(agent)?.try_exists().map_err(|_| "Cannot inspect managed ACP runtime root")? {
                 return Ok(None);
             }
@@ -752,7 +734,6 @@ fn discover_reviewed_command(
             directory = original_vtcode_directory(&mut contract)?;
         }
     }
-    // Keep the reviewed original available until the separate patched install succeeds.
     if agent == "droid"
         && !installed_runtime_exists(&directory)?
         && let Some(source_sha256) = &contract.source_sha256
@@ -791,7 +772,6 @@ fn reviewed_command_at(
         }
     }
     if agent == "glm-acp-agent" {
-        // The client passes the reviewed entry directly to Node on every platform.
         return Ok((path.to_string_lossy().into_owned(), vec![]));
     }
     if !contract.layout.is_empty() {
@@ -818,7 +798,6 @@ fn reviewed_command_at(
         "nova" | "opencode" | "openclaw" => vec!["acp".into()],
         _ => vec![],
     };
-    // Drivers validate the supplier's executable basename, while npm owns the symlink.
     let bin_name = match agent {
         "codex" => "codex-acp",
         "pi" => "pi-acp",
@@ -839,7 +818,6 @@ const OPENCLAW_LEGACY_SCANNER: &str = "db073f36c9ac2d94a9a51b5076bbe6e3ae780c67e
 
 const OPENCLAW_MCP_TRANSPORT: &str = "dist/mcp-stdio-transport-Dlawzoy1.mjs";
 
-/// Restricted launches require the exact scanner and transport from the current contract.
 pub fn verify_openclaw_restricted_executable(command: &str) -> Result<(), String> {
     let contract = contract("openclaw").ok_or("OpenClaw contract is unavailable")?;
     let executable = Path::new(command).canonicalize()
@@ -854,7 +832,6 @@ pub fn verify_openclaw_restricted_executable(command: &str) -> Result<(), String
     }
 }
 
-/// Native stdio mounts require the transport with verified host-exit cleanup.
 pub fn verify_openclaw_mcp_executable(command: &str) -> Result<(), String> {
     let contract = contract("openclaw").ok_or("OpenClaw contract is unavailable")?;
     let executable = Path::new(command)
@@ -871,7 +848,6 @@ pub fn verify_openclaw_mcp_executable(command: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Restricted Auggie requires the current contract, with no v1 fallback.
 pub fn verify_auggie_restricted_executable(command: &str) -> Result<(), String> {
     if cfg!(target_os = "linux") {
         return verify_reviewed_agent_executable("auggie", command);
@@ -901,7 +877,6 @@ pub fn verify_droid_restricted_executable(command: &str) -> Result<(), String> {
     }
 }
 
-/// Validate explicit overrides too; a familiar executable name is never proof of a patch.
 pub fn verify_reviewed_agent_executable(agent: &str, command: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -959,7 +934,6 @@ fn verify_macos_grok_executable(command: &str) -> Result<(), String> {
         }
         digest.update(&block[..size]);
     }
-    // Same native 1.0.77 release reviewed for the Darwin arm64 Grok ACP entry.
     if hex::encode(digest.finalize())
         != "197c66a63e5ac46e07450b0ca21d141ce665050a412180f185dadfae1c7a5b2a"
     {
@@ -1125,7 +1099,6 @@ fn publish_linux_runtime(staged: &Path, destination: &Path) -> Result<(), String
     let staged = CString::new(staged.as_os_str().as_bytes()).map_err(|_| "Invalid ACP staging path")?;
     let destination = CString::new(destination.as_os_str().as_bytes())
         .map_err(|_| "Invalid ACP installation path")?;
-    // SAFETY: the paths are NUL-terminated and remain valid for the syscall.
     let status = unsafe {
         libc::syscall(
             libc::SYS_renameat2,
@@ -1168,14 +1141,11 @@ impl Stage {
 #[cfg(not(target_arch = "wasm32"))]
 impl Drop for Stage {
     fn drop(&mut self) {
-        // Unpacking can leave a large tree. Do not hold the install request
-        // and the gateway's install slot while removing it after cancellation.
         if let Ok(runtime) = tokio::runtime::Handle::try_current() {
             let path = std::mem::take(&mut self.0);
             runtime.spawn_blocking(move || {
                 #[cfg(windows)]
                 {
-                    // A cancelled Job Object can still be closing the files it used.
                     for _ in 0..20 {
                         match std::fs::remove_dir_all(&path) {
                             Ok(()) => return,
@@ -1245,7 +1215,6 @@ pub(super) async fn install(agent: &str, log: &mut crate::install::InstallLog) -
         return Err("Amp reviewed runtime requires Linux GNU x86_64/aarch64 or macOS arm64".into());
     }
     if !uses_shared_installer(agent) {
-        // Preserve the existing native installer for CLI-local use on unverified hosts.
         return Ok(false);
     }
     let iflow_linux = agent == "iflow" && LINUX_GNU;

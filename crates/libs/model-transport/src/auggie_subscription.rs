@@ -1,4 +1,3 @@
-//! Replay Responses state that the managed Auggie Chat wire cannot carry.
 use axum::http::StatusCode;
 use model_relay_state::ConnectionRelayIdentity;
 use ring::digest::{Context, Digest, SHA256};
@@ -36,7 +35,6 @@ fn hash_item(transcript: &mut Context, item: &Value) {
         && let Some(arguments) = canonical["arguments"].as_str()
         && let Ok(arguments) = serde_json::from_str::<Value>(arguments)
     {
-        // The client can reserialize the same JSON arguments when saving its tool history.
         canonical["arguments"] = arguments;
     }
     canonical.sort_all_objects();
@@ -80,8 +78,6 @@ impl Replay {
             {
                 replayed.extend_from_slice(&entry.output);
             } else if assistant.iter().any(|item| item["type"] == "function_call") {
-                // A syntactically valid Chat tool result alone cannot establish
-                // that this subscription and transcript issued the call.
                 return Err(StatusCode::FORBIDDEN);
             } else {
                 replayed.extend_from_slice(assistant);
@@ -101,7 +97,6 @@ impl Replay {
 }
 
 impl Turn {
-    /// Called only after the stream and its complete Chat projection were verified.
     pub(super) fn complete(mut self, output: &Value) -> Result<(), StatusCode> {
         let bad = StatusCode::BAD_GATEWAY;
         let mut native = Vec::new();

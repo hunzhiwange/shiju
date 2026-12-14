@@ -1,5 +1,3 @@
-//! 队列所有者子进程的参数构造与启动逻辑。
-
 use std::collections::HashMap;
 use std::env;
 use std::io;
@@ -240,14 +238,11 @@ fn spawn_persistent_windows_owner(command: &mut Command) -> io::Result<()> {
         fn NtResumeProcess(process: HANDLE) -> NTSTATUS;
     }
 
-    // The queue owner outlives the submitting host and creates its own
-    // foreground ACP jobs. Windows may disallow breaking away from a host job.
     let mut child = command
         .creation_flags(CREATE_NO_WINDOW | CREATE_BREAKAWAY_FROM_JOB | CREATE_SUSPENDED)
         .spawn()?;
     let process = child.as_raw_handle();
     let mut in_job = 0;
-    // SAFETY: the handle is live and a null job queries membership in any job.
     let result = if unsafe { IsProcessInJob(process, std::ptr::null_mut(), &mut in_job) } == 0 {
         Err(io::Error::last_os_error())
     } else if in_job != 0 {
@@ -256,7 +251,6 @@ fn spawn_persistent_windows_owner(command: &mut Command) -> io::Result<()> {
             "Windows host job prevents a persistent ACP queue owner",
         ))
     } else {
-        // SAFETY: this owner was started suspended and verified independent.
         let status = unsafe { NtResumeProcess(process) };
         if status < 0 {
             Err(io::Error::other(format!("Unable to resume queue owner: NTSTATUS {status:#x}")))

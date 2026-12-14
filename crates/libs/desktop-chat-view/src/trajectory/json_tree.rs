@@ -1,5 +1,3 @@
-//! 轨迹详情使用的无状态 JSON 树投影与视图。
-
 use std::collections::HashSet;
 
 use iced::widget::scrollable::{Direction, Scrollbar};

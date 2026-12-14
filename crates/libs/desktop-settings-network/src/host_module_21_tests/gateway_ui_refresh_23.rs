@@ -252,8 +252,27 @@ async fn ui_refresh_23_layout_and_interaction() {
         (DesktopLocale::English, Theme::Dark, 640, "en-dark"),
     ] {
         app.desktop_locale = locale;
-        app.gateway_settings.active_tab = GatewaySettingsTab::Config;
+        app.gateway_settings.active_tab = GatewaySettingsTab::Service;
         let size = Size::new(width, 2100);
+        let mut ui = scene(view(&app), &mut renderer, size);
+        let positions = geometry(&mut ui, &renderer);
+        assert!(positions.inputs.is_empty());
+        for command in ["install", "start", "stop", "restart", "status", "uninstall"] {
+            let bounds = positions.label(service_display_label(locale, command));
+            assert_within(bounds, width);
+            assert!(matches!(
+                click(&mut ui, &mut renderer, bounds.center()).as_slice(),
+                [Message::Gateway(GatewayMessage::ServiceCommandRequested(value))] if value == command
+            ));
+        }
+        let config = positions.label(connection_text(locale, "配置")).center();
+        assert!(matches!(
+            click(&mut ui, &mut renderer, config).as_slice(),
+            [Message::Gateway(GatewayMessage::TabSelected(GatewaySettingsTab::Config))]
+        ));
+        drop(ui);
+
+        app.gateway_settings.active_tab = GatewaySettingsTab::Config;
         let mut ui = scene(view(&app), &mut renderer, size);
         let positions = geometry(&mut ui, &renderer);
         assert_within(positions.input(&app.gateway_settings.host_input), width);
@@ -357,7 +376,6 @@ async fn ui_refresh_23_layout_and_interaction() {
     assert_centered(text, icon);
     assert_within(icon, 108);
 
-    // Start the picker at the origin, where there is enough room to open below.
     let mut picker = skey_date_picker(&app);
     let mut tree = iced::advanced::widget::Tree::new(&picker);
     let bounds = iced::advanced::layout::Limits::new(Size::ZERO, Size::new(640.0, 720.0));
@@ -464,13 +482,18 @@ async fn ui_refresh_23_preserves_values_and_disabled_states() {
     let positions = geometry(&mut ui, &renderer);
     let label = |key| positions.label(connection_text(app.desktop_locale, key)).center();
     let capture_hover = mouse::Cursor::Available(label("启动服务"));
-    capture(&mut ui, &mut renderer, &Theme::Dark, size, "busy-config-save-error", capture_hover);
+    capture(&mut ui, &mut renderer, &Theme::Dark, size, "busy-service-save-error", capture_hover);
     assert!(click(&mut ui, &mut renderer, label("启动服务")).is_empty());
     assert!(
         matches!(click(&mut ui, &mut renderer, positions.label("shiju server start").center()).as_slice(),
         [Message::Gateway(GatewayMessage::CopyServiceCommand(command))]
             if command == "shiju server start")
     );
+    drop(ui);
+    app.gateway_settings.active_tab = GatewaySettingsTab::Config;
+    let mut ui = scene(view(&app), &mut renderer, size);
+    let positions = geometry(&mut ui, &renderer);
+    let label = |key| positions.label(connection_text(app.desktop_locale, key)).center();
     assert!(matches!(
         click(&mut ui, &mut renderer, label("通过 Authorization: Bearer 校验 skey")).as_slice(),
         [Message::Gateway(GatewayMessage::AuthEnabledToggled(false))]
@@ -628,18 +651,21 @@ async fn help_rollout_18_renders_contextual_help() {
         app.desktop_locale = locale;
         app.app_theme = theme;
         let t = |key| connection_text(locale, key);
+        app.gateway_settings.active_tab = GatewaySettingsTab::Service;
+        let mut service = Scene::new(&app, &mut renderer, "gateway-service", view(&app));
+        service.label("Fixture: service status");
+        service.help(t("服务管理"), t("通过本机 gateway 调用 shiju service 管理 OS 服务生命周期。"));
+        drop(service);
         app.gateway_settings.active_tab = GatewaySettingsTab::Config;
 
         let mut settings = Scene::new(&app, &mut renderer, "gateway-settings", view(&app));
         settings.label(SAVE_ERROR);
-        settings.label("Fixture: service status");
         settings.label(t("若 host 非本地地址，建议仅在可信反向代理或隧道环境下使用。"));
         settings.help(
             t("配置"),
             t("配置 Gateway 的监听地址、skey 鉴权和限流。"),
         );
         for (title, description) in [
-            ("服务管理", "通过本机 gateway 调用 shiju service 管理 OS 服务生命周期。"),
             ("主机地址", "控制服务端 Gateway 的监听地址。"),
             ("安全开关", "控制 skey 鉴权、公网绑定与反向代理头信任策略。"),
         ] {
@@ -658,12 +684,12 @@ async fn help_rollout_18_renders_contextual_help() {
         let size = Size::new(640, 1700);
         let mut shell = scene(system_settings::view(&app), &mut renderer, size);
         for (index, (title, description)) in [
-            ("速率限制", "限制 /webhook 请求频率，并约束网关内部 key map 规模。"),
-            ("Webhook速率限制/分钟", "限制 /webhook 每分钟可接受的请求数。"),
-            ("速率限制最大键数", "约束网关内部 key map 规模。"),
-            ("幂等性", "控制 webhook 幂等 key 的存活时间与内存上限。"),
-            ("幂等性TTL(秒)", "控制 webhook 幂等 key 的存活时间。"),
-            ("幂等性最大键数", "控制幂等缓存允许保留的 key 数量。"),
+            ("接口请求限流", "同一 IP 访问 /v1/webhook、/v1/agent 和 /v1/chat/completions 时共享限额。"),
+            ("每个 IP 每分钟请求上限", "按过去 60 秒内的请求总数计算，超限时返回 HTTP 429。"),
+            ("最多跟踪的 IP 数", "每个限流器单独计数。达到上限后，新 IP 会替换最久未使用的记录。"),
+            ("Webhook 请求去重", "仅对携带非空 X-Idempotency-Key 请求头的 /v1/webhook 请求去重。"),
+            ("去重有效期（秒）", "从首次记录去重键开始计时。有效期内再次使用同一键会返回 duplicate，即使首次处理失败。"),
+            ("最多缓存的去重键数", "缓存满时，新键会替换最早记录的键。网关重启后清空缓存。"),
         ]
         .into_iter()
         .enumerate()

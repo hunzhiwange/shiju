@@ -1,5 +1,3 @@
-//! 运行时通用工具的兼容导出；实现由各独立领域库持有。
-
 pub use agent_async::{abort, eventloop, lock, queue, task_set, timeout};
 pub use agent_context::{context, defer, r#fn, iife, lazy, proxied, scrap};
 pub use agent_text::{color, keybind, token, wildcard};

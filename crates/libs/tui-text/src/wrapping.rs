@@ -1,36 +1,3 @@
-//! 采用 URL 感知启发式规则进行单词换行。
-//!
-//! 标准路径按调用方选项使用 textwrap；自适应路径检测 URL 样标记并保持其完整，使终端仍可
-//! 点击链接，同时普通正文按词换行，只有超宽的非 URL 标记才拆分。可能包含 URL 的内容应
-//! 使用 `adaptive_*`，明确不含 URL 的代码块或纯数字内容可使用标准路径。检测刻意保守，
-//! 文件路径不会误判；误报只会抑制断词，漏报则可能拆开链接。
-//! Word-wrapping with URL-aware heuristics.
-//!
-//! The TUI renders text that frequently contains URLs — command output,
-//! markdown, agent messages, tool-call results. Standard `textwrap`
-//! hyphenation treats `/` and `-` as split points, which breaks URLs
-//! across lines and makes them unclickable in terminal emulators.
-//!
-//! This module provides two wrapping paths:
-//!
-//! - **Standard** (`word_wrap_line`, `word_wrap_lines`): delegates to
-//!   `textwrap` with the caller's options unchanged. Used when the
-//!   content is known to be plain prose.
-//! - **Adaptive** (`adaptive_wrap_line`, `adaptive_wrap_lines`):
-//!   inspects the line for URL-like tokens; if any are found, the
-//!   wrapping keeps URL tokens intact. Mixed URL/prose lines still wrap
-//!   ordinary prose at word boundaries, only splitting a non-URL token
-//!   when that token is itself wider than the available row width.
-//!
-//! Callers that *might* encounter URLs should use the `adaptive_*`
-//! functions. Callers that definitely will not (code blocks, pure
-//! numeric output) can use the standard path for speed.
-//!
-//! URL detection is heuristic — see [`text_contains_url_like`] for the
-//! rules. False positives suppress hyphenation for that line; false
-//! negatives let a URL get split. The heuristic is intentionally
-//! conservative: file paths like `src/main.rs` are not matched.
-
 use ratatui::text::Line;
 use ratatui::text::Span;
 use std::borrow::Cow;
@@ -45,20 +12,12 @@ use crate::line_truncation::line_width;
 use crate::line_utils::push_owned_lines;
 use crate::width::display_width;
 
-/// 投影文本把源偏移查询与合法字素拆分点分开保存。
-/// Projected text keeps source-offset lookup separate from legal grapheme split points.
 struct ProjectedText {
     text: String,
     source_boundaries: Vec<(usize, usize)>,
     grapheme_boundaries: Vec<usize>,
 }
 
-/// 将半角声调标记字素替换为等宽且对 textwrap 安全的占位符；源边界恢复原字节偏移，
-/// 字素边界保证占位符不可拆并保留前导空白换行机会。
-/// Replaces halfwidth sound-mark graphemes with equally wide, textwrap-safe placeholders.
-///
-/// Source boundaries recover original byte offsets, while grapheme boundaries keep placeholders
-/// indivisible and preserve leading whitespace as a wrapping opportunity.
 fn project_halfwidth_sound_marks(text: &str) -> Option<ProjectedText> {
     if !text.contains(['\u{FF9E}', '\u{FF9F}']) {
         return None;
@@ -67,7 +26,7 @@ fn project_halfwidth_sound_marks(text: &str) -> Option<ProjectedText> {
     let mut projected = String::with_capacity(text.len());
     let mut source_boundaries = vec![(0, 0)];
     let mut grapheme_boundaries = vec![0];
-    for (source_start, grapheme) in text.grapheme_indices(/*is_extended*/ true) {
+    for (source_start, grapheme) in text.grapheme_indices(true) {
         if grapheme.contains(['\u{FF9E}', '\u{FF9F}']) {
             let source_end = source_start + grapheme.len();
             let content_start =
@@ -107,8 +66,6 @@ fn project_halfwidth_sound_marks(text: &str) -> Option<ProjectedText> {
     Some(ProjectedText { text: projected, source_boundaries, grapheme_boundaries })
 }
 
-/// 将投影字节偏移映射回对应的原文本边界。
-/// Maps a projected byte offset back to the corresponding original-text boundary.
 fn source_offset(boundaries: &[(usize, usize)], projected_offset: usize) -> usize {
     boundaries
         .binary_search_by_key(&projected_offset, |(offset, _)| *offset)
@@ -116,8 +73,6 @@ fn source_offset(boundaries: &[(usize, usize)], projected_offset: usize) -> usiz
         .unwrap_or(projected_offset)
 }
 
-/// 拆分超宽投影单词，但不分离代表同一源字素的占位符。
-/// Splits oversized projected words without separating placeholders for one source grapheme.
 fn break_projected_words<'a>(
     words: impl Iterator<Item = Word<'a>>,
     projected: &'a ProjectedText,
@@ -164,8 +119,6 @@ fn break_projected_words<'a>(
     pieces
 }
 
-/// 对投影文本换行，并把结果范围转换回源字节偏移。
-/// Wraps projected text and translates the resulting ranges back to source byte offsets.
 fn wrap_projected_ranges(
     projected: &ProjectedText,
     opts: &Options<'_>,
@@ -219,17 +172,13 @@ fn wrap_projected_ranges(
     ranges
 }
 
-/// 返回每条换行在 `text` 中的字节范围，包含尾随空白和一个额外哨兵字节，供文本区光标定位。
-/// Returns byte-ranges into `text` for each wrapped line, including
-/// trailing whitespace and a +1 sentinel byte. Used by the textarea
-/// cursor-position logic.
 pub fn wrap_ranges<'a, O>(text: &str, width_or_options: O) -> Vec<Range<usize>>
 where
     O: Into<Options<'a>>,
 {
     let opts = width_or_options.into();
     if let Some(projected) = project_halfwidth_sound_marks(text) {
-        return wrap_projected_ranges(&projected, &opts, /*include_trailing_spaces*/ true);
+        return wrap_projected_ranges(&projected, &opts, true);
     }
     let mut lines: Vec<Range<usize>> = Vec::new();
     let mut cursor = 0usize;
@@ -260,17 +209,13 @@ where
     lines
 }
 
-/// 类似 `wrap_ranges`，但范围不含尾随空白和额外哨兵字节，适合不保留尾空格的一般换行。
-/// Like `wrap_ranges` but returns ranges without trailing whitespace and
-/// without the sentinel extra byte. Suitable for general wrapping where
-/// trailing spaces should not be preserved.
 pub(crate) fn wrap_ranges_trim<'a, O>(text: &str, width_or_options: O) -> Vec<Range<usize>>
 where
     O: Into<Options<'a>>,
 {
     let opts = width_or_options.into();
     if let Some(projected) = project_halfwidth_sound_marks(text) {
-        return wrap_projected_ranges(&projected, &opts, /*include_trailing_spaces*/ false);
+        return wrap_projected_ranges(&projected, &opts, false);
     }
     let mut lines: Vec<Range<usize>> = Vec::new();
     let mut cursor = 0usize;
@@ -310,15 +255,6 @@ fn borrowed_slice_range(text: &str, slice: &str) -> Option<Range<usize>> {
     Some((slice_start - text_start)..(slice_end - text_start))
 }
 
-/// 将拥有所有权的物化换行映射回 `text` 的字节范围；textwrap 可能插入源中不存在的断词罚字符，
-/// 本函数从游标起逐字符匹配并跳过尾部罚字符。
-/// Maps an owned (materialized) wrapped line back to a byte range in `text`.
-///
-/// `textwrap` returns `Cow::Owned` when it inserts a hyphenation penalty
-/// character (typically `-`) that does not exist in the source. This
-/// function walks the owned string character-by-character against the
-/// source, skipping trailing penalty chars, and returns the
-/// corresponding source byte range starting from `cursor`.
 fn map_owned_wrapped_line_to_range(
     text: &str,
     cursor: usize,
@@ -357,19 +293,10 @@ fn map_owned_wrapped_line_to_range(
             }
         }
 
-        // textwrap 插入罚字符时会物化拥有行；默认尾部 `-` 不对应源字节，因此映射时跳过。
-        // textwrap can materialize owned lines when penalties are inserted.
-        // The default penalty is a trailing '-'; it does not correspond to
-        // source bytes, so we skip it while keeping byte ranges in source text.
         if ch == '-' && chars.peek().is_none() {
             continue;
         }
 
-        // textwrap 也可能在拥有输出中合成非源字符（如非空格缩进前缀）；
-        // 映射应继续收集能够可靠匹配的源字节，而不是让应用崩溃。
-        // Non-source chars can be synthesized by textwrap in owned output
-        // (e.g. non-space indent prefixes). Keep going and map the source bytes
-        // we can confidently match instead of crashing the app.
         if !saw_source_char {
             continue;
         }
@@ -386,46 +313,20 @@ fn map_owned_wrapped_line_to_range(
     start..end
 }
 
-/// 若行中任一空白分隔标记像 URL 则返回真；先拼接全部 span，再委托文本检测。
-/// Returns `true` if any whitespace-delimited token in `line` looks like a URL.
-///
-/// Concatenates all span contents and delegates to [`text_contains_url_like`].
 pub fn line_contains_url_like(line: &Line<'_>) -> bool {
     let text: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
     text_contains_url_like(&text)
 }
 
-/// 若行同时包含 URL 样标记和至少一个实质非 URL 标记则返回真；列表前缀等装饰标记不计入后者。
-/// Returns `true` if `line` contains both a URL-like token and at least one
-/// substantive non-URL token.
-///
-/// Decorative marker tokens (for example list prefixes like `-`, `1.`, `|`,
-/// `│`) are ignored for the non-URL side of this check.
 pub fn line_has_mixed_url_and_non_url_tokens(line: &Line<'_>) -> bool {
     let text: String = line.spans.iter().map(|span| span.content.as_ref()).collect();
     text_has_mixed_url_and_non_url_tokens(&text)
 }
 
-/// 若文本中任一空白分隔标记像 URL 则返回真；支持带方案 URL、裸域名、localhost 和 IPv4 路径，
-/// 检测前去除外围标点，刻意拒绝普通文件路径。
-/// Returns `true` if any whitespace-delimited token in `text` looks like a URL.
-///
-/// Recognized patterns:
-/// - Absolute URLs with a scheme (`https://…`, `ftp://…`, custom `myapp://…`).
-/// - Bare domain URLs (`example.com/path`, `www.example.com`, `localhost:3000/api`).
-/// - IPv4 hosts with a path (`192.168.1.1:8080/health`).
-///
-/// Surrounding punctuation (`()[]{}< >,.;:!'"`) is stripped before
-/// checking. Tokens that look like file paths (`src/main.rs`, `foo/bar`)
-/// are intentionally rejected — the host portion must be a valid domain
-/// name (with a recognized TLD), an IPv4 address, or `localhost`.
 pub(crate) fn text_contains_url_like(text: &str) -> bool {
     text.split_ascii_whitespace().any(is_url_like_token)
 }
 
-/// 文本同时包含至少一个 URL 样标记和一个实质非 URL 标记时返回真。
-/// Returns `true` if `text` contains at least one URL-like token and at least
-/// one substantive non-URL token.
 fn text_has_mixed_url_and_non_url_tokens(text: &str) -> bool {
     let mut saw_url = false;
     let mut saw_non_url = false;
@@ -445,11 +346,6 @@ fn text_has_mixed_url_and_non_url_tokens(text: &str) -> bool {
     false
 }
 
-/// 判断单个空白分隔标记是否像 URL；去除外围标点后检查绝对 URL 或带路径/查询/片段的裸域名。
-/// Decides whether a single whitespace-delimited token is URL-like.
-///
-/// Strips surrounding punctuation, then checks for an absolute URL
-/// (with `://`) or a bare domain URL (recognized host + path/query/fragment).
 fn is_url_like_token(raw_token: &str) -> bool {
     let token = trim_url_token(raw_token);
     !token.is_empty() && (is_absolute_url_like(token) || is_bare_url_like(token))
@@ -513,10 +409,6 @@ fn trim_url_token(token: &str) -> &str {
     })
 }
 
-/// 检查 `scheme://host`；已知方案使用 `url::Url::parse`，被该 crate 拒绝的自定义方案回退到前缀校验。
-/// Checks for `scheme://host` patterns. Uses `url::Url::parse` for
-/// well-known schemes; falls back to `has_valid_scheme_prefix` for
-/// custom schemes that the `url` crate rejects.
 fn is_absolute_url_like(token: &str) -> bool {
     if !token.contains("://") {
         return false;
@@ -549,24 +441,12 @@ fn has_valid_scheme_prefix(token: &str) -> bool {
         && chars.all(|c| c.is_ascii_alphanumeric() || c == '+' || c == '-' || c == '.')
 }
 
-/// 检查无方案裸域名 URL；主机必须是 localhost、IPv4 或有效域名，纯主机仅在 `www.` 开头时接受，
-/// 第一版刻意不处理方括号 IPv6。
-/// Checks for bare-domain URLs without a scheme: `host[:port]/path`,
-/// `host[:port]?query`, or `host[:port]#fragment`.
-///
-/// Requires that the host is `localhost`, an IPv4 address, or a valid
-/// domain name. Bare `host.tld` without a path/query/fragment is only
-/// accepted when the host starts with `www.`.
-///
-/// IPv6 bracket notation (`[::1]:8080`) is intentionally not handled.
 fn is_bare_url_like(token: &str) -> bool {
     let (host_port, has_trailer) = split_host_port_and_trailer(token);
     if host_port.is_empty() {
         return false;
     }
 
-    // 裸主机必须带 URL 样后缀，除非标记以 `www.` 开头。
-    // Require URL-ish trailer for bare hosts unless token starts with www.
     if !has_trailer && !host_port.to_ascii_lowercase().starts_with("www.") {
         return false;
     }
@@ -589,8 +469,6 @@ fn split_host_port_and_trailer(token: &str) -> (&str, bool) {
 }
 
 fn split_host_and_port(host_port: &str) -> (&str, Option<&str>) {
-    // 第一版刻意不把方括号 IPv6 视为 URL。
-    // We intentionally do not treat bracketed IPv6 as URL-like in this first pass.
     if host_port.starts_with('[') {
         return (host_port, None);
     }
@@ -662,30 +540,12 @@ fn is_domain_label(label: &str) -> bool {
         && label.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
-/// 重配换行选项以确保 URL 标记不拆分：按 ASCII 空格分词、禁用长词拆分和逐词断词；
-/// URL/正文混合行另用专门包装器保持正文自然换行。
-/// Reconfigures wrapping options so that URL-like tokens are never split.
-///
-/// Sets `AsciiSpace` word separation (so `/` and `-` inside URLs are
-/// not treated as break points), disables `break_words`, and prevents
-/// per-word hyphenation. Mixed URL/prose lines use a dedicated wrapper
-/// so normal prose can still wrap cleanly around the preserved URL token.
 pub(crate) fn url_preserving_wrap_options<'a>(opts: RtOptions<'a>) -> RtOptions<'a> {
     opts.word_separator(textwrap::WordSeparator::AsciiSpace)
         .word_splitter(textwrap::WordSplitter::NoHyphenation)
-        .break_words(/*break_words*/ false)
+        .break_words(false)
 }
 
-/// 包装单条 Ratatui 行；无 URL 时等同标准路径，纯 URL 使用保留选项，混合行按标记处理，
-/// 普通正文仍整词移动，真正超宽的非 URL 标记才拆分。
-/// Wraps a single ratatui `Line`, automatically switching to
-/// URL-preserving options when the line contains a URL-like token.
-///
-/// When no URL is detected, wrapping behavior is identical to
-/// [`word_wrap_line`]. URL-only lines use [`url_preserving_wrap_options`]
-/// so terminal link detection keeps seeing one intact token. Mixed URL/prose
-/// lines use a token-aware wrapper so ordinary prose still moves as whole words
-/// while a genuinely overlong non-URL token can still split if needed.
 #[must_use]
 pub fn adaptive_wrap_line<'a>(line: &'a Line<'a>, base: RtOptions<'a>) -> Vec<Line<'a>> {
     let (flat, span_bounds) = flatten_line(line);
@@ -713,15 +573,6 @@ pub fn adaptive_wrap_line<'a>(line: &'a Line<'a>, base: RtOptions<'a>) -> Vec<Li
     }
 }
 
-/// 使用 URL 感知规则包装多行输入；首行使用初始缩进，其余使用后续缩进，每条输入行独立检测 URL。
-/// 这是 `adaptive_wrap_line` 的多行版本，也是多数历史单元的主入口。
-/// Wraps multiple input lines with URL-aware heuristics, applying
-/// `initial_indent` to the first line and `subsequent_indent` to the
-/// rest. Each line is independently checked for URLs; URL detection on
-/// one line does not affect wrapping of the others.
-///
-/// This is the multi-line counterpart to [`adaptive_wrap_line`] and is
-/// the primary wrapping entry point for most history-cell rendering.
 #[allow(private_bounds)]
 pub fn adaptive_wrap_lines<'a, I, L>(
     lines: I,
@@ -751,37 +602,13 @@ where
 
 #[derive(Debug, Clone)]
 pub struct RtOptions<'a> {
-    /// 文本换行所用的列宽。
-    /// The width in columns at which the text will be wrapped.
     pub width: usize,
-    /// 拆行时使用的行结束符。
-    /// Line ending used for breaking lines.
     pub line_ending: textwrap::LineEnding,
-    /// 输出首行使用的缩进。
-    /// Indentation used for the first line of output. See the
-    /// [`Options::initial_indent`] method.
     pub initial_indent: Line<'a>,
-    /// 输出后续行使用的缩进。
-    /// Indentation used for subsequent lines of output. See the
-    /// [`Options::subsequent_indent`] method.
     pub subsequent_indent: Line<'a>,
-    /// 是否允许拆分一行放不下的长词；为假时某些行可能超过 `width`。
-    /// Allow long words to be broken if they cannot fit on a line.
-    /// When set to `false`, some lines may be longer than
-    /// `self.width`. See the [`Options::break_words`] method.
     pub break_words: bool,
-    /// 使用的换行算法。
-    /// Wrapping algorithm to use, see the implementations of the
-    /// [`WrapAlgorithm`] trait for details.
     pub wrap_algorithm: textwrap::WrapAlgorithm,
-    /// 使用的分词换行算法。
-    /// The line breaking algorithm to use, see the [`WordSeparator`]
-    /// trait for an overview and possible implementations.
     pub word_separator: textwrap::WordSeparator,
-    /// 拆分单词的方法，可禁止连字符断词或实现语言感知的机器断词。
-    /// The method for splitting words. This can be used to prohibit
-    /// splitting words on hyphens, or it can be used to implement
-    /// language-aware machine hyphenation.
     pub word_splitter: textwrap::WordSplitter,
 }
 impl From<usize> for RtOptions<'_> {
@@ -853,8 +680,6 @@ fn word_wrap_flattened_line<'a>(
 
     let mut out: Vec<Line<'a>> = Vec::new();
 
-    // 初始缩进会减少可用宽度，先据此计算首行范围。
-    // Compute first line range with reduced width due to initial indent.
     let initial_width_available =
         opts.width.saturating_sub(line_width(&rt_opts.initial_indent)).max(1);
     let initial_wrapped = wrap_ranges_trim(flat, opts.clone().width(initial_width_available));
@@ -862,8 +687,6 @@ fn word_wrap_flattened_line<'a>(
         return vec![rt_opts.initial_indent.clone()];
     };
 
-    // 使用初始缩进构建第一条换行。
-    // Build first wrapped line with initial indent.
     let mut first_line = rt_opts.initial_indent.clone().style(line.style);
     {
         let sliced = slice_line_spans(line, span_bounds, first_line_range);
@@ -873,8 +696,6 @@ fn word_wrap_flattened_line<'a>(
         out.push(first_line);
     }
 
-    // 使用后续缩进宽度包装剩余文本，并映射回原索引。
-    // Wrap the remainder using subsequent indent width and map back to original indices.
     let base = first_line_range.end;
     let skip_leading_spaces = flat[base..].chars().take_while(|c| *c == ' ').count();
     let base = base + skip_leading_spaces;
@@ -1038,7 +859,7 @@ fn split_mixed_url_word(text: &str, word: MixedUrlWord, line_limit: usize) -> Ve
     let mut pieces = Vec::new();
     let mut start = word.range.start;
     let mut width = 0usize;
-    for (offset, grapheme) in text[word.range.clone()].grapheme_indices(/*is_extended*/ true) {
+    for (offset, grapheme) in text[word.range.clone()].grapheme_indices(true) {
         let grapheme_width = display_width(grapheme);
         if width > 0 && width + grapheme_width > line_limit.max(1) {
             let end = word.range.start + offset;
@@ -1068,8 +889,6 @@ fn flatten_line(line: &Line<'_>) -> (String, Vec<(Range<usize>, ratatui::style::
     (flat, span_bounds)
 }
 
-/// 允许包装借用行或拥有行的辅助类型。
-/// Utilities to allow wrapping either borrowed or owned lines.
 #[derive(Debug)]
 enum LineInput<'a> {
     Borrowed(&'a Line<'a>),
@@ -1085,8 +904,6 @@ impl<'a> LineInput<'a> {
     }
 }
 
-/// 统一 `word_wrap_lines` 所需的不同输入行所有权形式。
-/// This trait makes it easier to pass whatever we need into word_wrap_lines.
 trait IntoLineInput<'a> {
     fn into_line_input(self) -> LineInput<'a>;
 }
@@ -1139,10 +956,7 @@ impl<'a> IntoLineInput<'a> for Vec<Span<'a>> {
     }
 }
 
-/// 包装行序列，只在第一条输出行应用初始缩进，之后全部包装片段使用后续缩进。
-/// Wrap a sequence of lines, applying the initial indent only to the very first
-/// output line, and using the subsequent indent for all later wrapped pieces.
-#[allow(private_bounds)] // IntoLineInput isn't public, but it doesn't really need to be.
+#[allow(private_bounds)]
 pub fn word_wrap_lines<'a, I, O, L>(lines: I, width_or_options: O) -> Vec<Line<'static>>
 where
     I: IntoIterator<Item = L>,

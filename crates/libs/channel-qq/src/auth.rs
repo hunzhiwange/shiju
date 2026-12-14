@@ -1,7 +1,6 @@
 use super::QQChannel;
 use serde_json::{Value, json};
 
-/// 确保使用 HTTPS 协议。
 pub(super) fn ensure_https(url: &str) -> anyhow::Result<()> {
     if !url.starts_with("https://") {
         anyhow::bail!(
@@ -12,7 +11,6 @@ pub(super) fn ensure_https(url: &str) -> anyhow::Result<()> {
 }
 
 impl QQChannel {
-    /// 从 QQ OAuth2 端点获取访问令牌。
     pub(super) async fn fetch_access_token(&self) -> anyhow::Result<(String, u64)> {
         let body = json!({
             "appId": self.app_id,
@@ -50,7 +48,6 @@ impl QQChannel {
         Ok((token, expiry))
     }
 
-    /// 获取有效的访问令牌。
     pub(super) async fn get_token(&self) -> anyhow::Result<String> {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -73,7 +70,6 @@ impl QQChannel {
         Ok(token)
     }
 
-    /// 获取 WebSocket 网关 URL。
     pub(super) async fn get_gateway_url(&self, token: &str) -> anyhow::Result<String> {
         let resp = self
             .http_client()

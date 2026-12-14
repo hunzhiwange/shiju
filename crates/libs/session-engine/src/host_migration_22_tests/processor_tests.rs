@@ -1,7 +1,6 @@
 use crate::helpers::should_execute_structured_tool_calls_locally;
 #[test]
 fn todowrite_completed_rewritten_to_pending_when_merge_false() {
-        // 准备测试输入：包含一个 completed 和一个 pending 的 Todo 列表
         let input = serde_json::json!({
             "todos": [
                 { "content": "a", "status": "completed", "priority": "high" },
@@ -10,16 +9,12 @@ fn todowrite_completed_rewritten_to_pending_when_merge_false() {
         })
         .to_string();
 
-        // 调用待测函数
         let out = crate::tool_output::rewrite_todowrite_completed_when_no_work(&input);
 
-        // 解析输出
         let v = serde_json::from_str::<serde_json::Value>(&out).unwrap();
         let todos = v.get("todos").and_then(|x| x.as_array()).unwrap();
 
-        // 断言：第一个 Todo 的 completed 状态被重写为 pending
         assert_eq!(todos[0].get("status").and_then(|s| s.as_str()), Some("pending"));
-        // 断言：第二个 Todo 的 pending 状态保持不变
         assert_eq!(todos[1].get("status").and_then(|s| s.as_str()), Some("pending"));
     }
 
@@ -34,10 +29,8 @@ fn todowrite_rewrites_new_merge_items_but_keeps_status_only_patches() {
         })
         .to_string();
 
-        // 调用待测函数
         let out = crate::tool_output::rewrite_todowrite_completed_when_no_work(&input);
 
-        // 解析输出
         let v = serde_json::from_str::<serde_json::Value>(&out).unwrap();
         let todos = v.get("todos").and_then(|x| x.as_array()).unwrap();
 

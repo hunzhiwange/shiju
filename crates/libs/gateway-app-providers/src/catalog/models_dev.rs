@@ -1,4 +1,3 @@
-//! App-specific projections of the gateway's public model catalog. No connection or credential reads.
 use axum::{Extension, Json, extract::Path};
 use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
 use provider_model_cache::Provider;
@@ -99,7 +98,6 @@ fn native_endpoint<'a>(
             (fact.url.strip_suffix("/v1/messages")?, true)
         }
         (AppId::ClaudeDesktop, Messages, Bearer {}) => {
-            // The direct Desktop form has no model aliasing or custom auth header.
             let id = model_id.strip_prefix("anthropic/").unwrap_or(model_id);
             if !["claude-sonnet-", "claude-opus-", "claude-fable-", "claude-haiku-"]
                 .iter()

@@ -1,4 +1,3 @@
-//! Pure MCP Apps CSP, origin and internal navigation policy.
 use url::Url;
 use vw_api_mcp_network::McpAppNetworkPolicy;
 
@@ -62,8 +61,6 @@ pub fn allowed_origins(policy: &McpAppNetworkPolicy) -> Vec<String> {
         .connect_domains
         .iter()
         .filter(|origin| {
-            // GTK's action API does not identify the destination frame. Keep
-            // the form destinations disjoint from ordinary iframe navigations.
             cfg!(target_os = "macos") || !policy.frame_domains.contains(origin)
         })
         .cloned()

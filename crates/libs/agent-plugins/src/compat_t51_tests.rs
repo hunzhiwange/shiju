@@ -1,4 +1,3 @@
-//! Acceptance of existing persisted identity and lifecycle behavior; no production changes.
 use crate::{PluginDiscoveryOptions, discover_plugins, install_plugin_from_marketplace};
 use std::{fs, path::Path};
 use config_plugins::PluginsConfig;
@@ -90,7 +89,6 @@ fn codex_plugin_compat_t51_preserves_isolation() {
     assert_eq!(discover_plugins(&options).unwrap().enabled.len(), 2);
 }
 
-// Match the host adapters, including the real connection registry close callback.
 fn set_plugin_enabled(root: &Path, name: &str, enabled: bool) -> anyhow::Result<()> {
     crate::install::set_plugin_enabled(
         root,

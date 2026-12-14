@@ -1,4 +1,3 @@
-//! Desktop field mapping for the owned render snapshot.
 use super::App;
 use super::loading::session_content_signature;
 use crate::app::models::ChatMessage;
@@ -13,7 +12,6 @@ pub(crate) struct SessionViewSnapshot(
     Option<PagedChatTimeline>,
 );
 impl SessionViewSnapshot {
-    /// 通过移动而非克隆，将当前聊天工作集从 `App` 中取出。
     pub(crate) fn take_from(app: &mut App) -> Self {
         app.chat_interaction.chat_markdown_selection = None;
         let content_signature = session_content_signature(&app.chat_view.chat, &app.chat_view.chat_message_ids);
@@ -50,7 +48,6 @@ impl SessionViewSnapshot {
         }, app.session_state.paged_chat_timeline.take())
     }
 
-    /// 通过移动恢复快照；会话打开流程将在后续任务中调用它。
     pub(crate) fn restore_into(self, app: &mut App) {
         let Self(snapshot, timeline) = self;
         app.session_state.paged_chat_timeline = timeline;

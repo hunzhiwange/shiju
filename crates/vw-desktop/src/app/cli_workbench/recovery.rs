@@ -23,7 +23,6 @@ pub(super) struct State {
     pub(super) generation: u64,
     scope: Option<Scope>,
     catalog_requested: bool,
-    // Dropping the scope cancels automatic requests that have not reached the gateway.
     _automatic_task: Option<task::Handle>,
     pending: HashSet<String>,
     tracked: HashSet<String>,
@@ -242,7 +241,6 @@ pub(super) async fn load(
         match client.cli_workbench_recovery(project).await {
             Ok(snapshot) => Some(snapshot),
             Err(failure) => {
-                // Retry discovery after a transient failure only if no automatic POST was sent.
                 retry_discovery = automatic
                     && matches!(
                         failure.code,

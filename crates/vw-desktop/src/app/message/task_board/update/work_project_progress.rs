@@ -94,6 +94,5 @@ pub(super) fn loaded(
             state.history = Some(Err(()));
         }
     }
-    // Catch board changes that arrived while the gateway request was in flight.
     load(app, false)
 }

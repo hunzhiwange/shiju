@@ -17,7 +17,6 @@ pub(crate) struct ReviewedStdioMount {
     pub(crate) source: ReviewedStdioSource,
     pub(crate) server: McpServer,
     pub(crate) review: Arc<ReviewedProjectStdio>,
-    // Share the current check across discovery, approval issuance and dispatch.
     pub(crate) current: Arc<dyn Fn() -> bool + Send + Sync>,
 }
 
@@ -46,7 +45,6 @@ impl SelectionMode {
     }
 }
 
-/// Resolve the current session's committed reference or an explicit project selection.
 pub(crate) async fn reviewed_linux_stdio(
     launch: Arc<RelayBinding>,
     cwd: &Path,
@@ -57,8 +55,6 @@ pub(crate) async fn reviewed_linux_stdio(
     Ok(services.pop())
 }
 
-/// Resolve project and session selections for one projection. Every returned
-/// service shares a validity check for the full set of reviewed revisions.
 pub(crate) async fn reviewed_linux_stdio_list(
     launch: Arc<RelayBinding>,
     cwd: &Path,
@@ -67,7 +63,6 @@ pub(crate) async fn reviewed_linux_stdio_list(
     resolve_for_session(launch, cwd, project_selected, SelectionMode::List).await
 }
 
-/// Check the host's selection before any model discovery, without issuing a relay or starting tools.
 pub(crate) async fn preflight_reviewed_linux_stdio(
     owner: ProjectScope,
     session: &str,
@@ -81,7 +76,6 @@ pub(crate) async fn preflight_reviewed_linux_stdio(
     Ok(())
 }
 
-/// Recheck the exact launch selection before preparing a model against the live catalog.
 pub(crate) async fn preflight_reviewed_linux_stdio_launch(
     identity: &RelayIdentity,
     cwd: &Path,
@@ -150,7 +144,6 @@ async fn resolve_for_owner(
         "Reviewed MCP gateway session ownership is unavailable"
     );
     let read = agent_acp::mount_store::reader(&scope, session).await;
-    // A project-only launch can precede publication of the native session.
     resolve(owner, project_selected, mode, launch_current, move || {
         let record = read()?;
         if !owns_session && record.is_some() {

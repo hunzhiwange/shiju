@@ -1,5 +1,3 @@
-//! Native processor adapter for executable workflow agent nodes.
-
 use crate::session::processor::{Request, StreamEvent};
 
 use crate::session::ui_types::{ChatMessage, ChatRole};

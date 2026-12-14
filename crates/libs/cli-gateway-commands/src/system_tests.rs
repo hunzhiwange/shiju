@@ -1,5 +1,3 @@
-//! `system` 命令的路由、租户头与输出测试。
-
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc;

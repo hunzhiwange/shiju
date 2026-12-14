@@ -118,7 +118,6 @@ fn codex_plugin_compat_t32_preserves_isolation() {
     path.canonical_path = temp.path().join("outside.json");
     write(&path.canonical_path, &fixture());
     assert!(load_plugin_hook_source(&escaped, &root, temp.path()).is_err());
-    // Legacy declarations continue through the same audited source entry point.
     write(
         &root.join("hooks/hooks.json"),
         &json!({"hooks":[{"event":"before_tool_call","command":"echo","args":["legacy"]}]}),
@@ -216,7 +215,6 @@ fn codex_plugin_compat_t32_loads_source_arrays_with_explicit_precedence() {
                 manifest["hooks"] = declarations;
             }
             write(&path, &manifest);
-            // A default file must never override explicit declarations or be parsed with them.
             fs::create_dir_all(root.join("hooks")).unwrap();
             fs::write(root.join("hooks/hooks.json"), b"invalid default").unwrap();
             let plugin = load_plugin_manifest(&root).unwrap();

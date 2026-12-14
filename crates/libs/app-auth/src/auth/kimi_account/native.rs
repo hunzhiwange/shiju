@@ -1,8 +1,6 @@
-//! Kimi CLI's file-backed credential slot and proper-lockfile directory.
-
 use super::write_error;
 use crate::{
-    auth::credential_file::{PrivateDirectory, check_private, remove_credential_file, same_file},
+    auth::credential_file::{PrivateDirectory, check_private, same_file},
     providers::{live::write_guard::prepare_private_child, paths::open_beneath},
 };
 use serde_json::Value;
@@ -84,15 +82,6 @@ impl NativeSlot {
         Ok(id.to_owned())
     }
 
-    pub(super) fn remove(&self, before: &Value) -> Result<(), AuthErrorCode> {
-        if self.read()? != *before {
-            return Err(AuthErrorCode::Conflict);
-        }
-        let name = Path::new(OsStr::from_bytes(self.filename.as_bytes()));
-        remove_credential_file(&self.credentials, name)
-            .map_err(|_| AuthErrorCode::StorageUnavailable)
-    }
-
     pub(super) fn replace(&self, before: &Value, after: &Value) -> Result<(), AuthErrorCode> {
         let bytes = serde_json::to_vec(after).map_err(|_| AuthErrorCode::StorageUnavailable)?;
         if bytes.len() as u64 > MAX_BYTES {
@@ -113,7 +102,6 @@ fn open_directory(home: &Path, relative: &str) -> Result<PrivateDirectory, AuthE
     let dir = open_beneath(home, &home.join(relative), true)
         .map_err(|_| AuthErrorCode::StorageUnavailable)?;
     let meta = dir.metadata().map_err(|_| AuthErrorCode::StorageUnavailable)?;
-    // SAFETY: geteuid has no arguments.
     if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o022 != 0 {
         return Err(AuthErrorCode::StorageUnavailable);
     }
@@ -133,7 +121,6 @@ struct NativeLock {
 
 impl NativeLock {
     fn acquire(parent: PrivateDirectory, name: CString) -> Result<Self, AuthErrorCode> {
-        // SAFETY: name is one ASCII child component of the retained directory.
         if unsafe { libc::mkdirat(parent.0.as_raw_fd(), name.as_ptr(), 0o700) } != 0 {
             return if io::Error::last_os_error().kind() == io::ErrorKind::AlreadyExists {
                 Err(AuthErrorCode::AccountInUse)
@@ -165,7 +152,6 @@ impl NativeLock {
     }
 
     fn open_lock(parent: &PrivateDirectory, name: &CString) -> Result<File, AuthErrorCode> {
-        // SAFETY: parent is a live directory descriptor; name is a single C string component.
         let fd = unsafe {
             libc::openat(
                 parent.0.as_raw_fd(),
@@ -176,7 +162,6 @@ impl NativeLock {
         if fd < 0 {
             return Err(AuthErrorCode::Conflict);
         }
-        // SAFETY: successful openat returned an owned descriptor.
         Ok(unsafe { File::from_raw_fd(fd) })
     }
 
@@ -191,7 +176,6 @@ impl NativeLock {
     }
 
     fn remove(parent: &PrivateDirectory, name: &CString) {
-        // SAFETY: removes one directory entry under the retained parent.
         unsafe { libc::unlinkat(parent.0.as_raw_fd(), name.as_ptr(), libc::AT_REMOVEDIR) };
     }
 }

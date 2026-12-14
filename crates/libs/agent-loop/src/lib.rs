@@ -1,6 +1,3 @@
-//! 代理编排的查询分类、工具分派与会话默认值。
-
-pub mod classifier;
 pub mod defaults;
 pub mod definitions;
 pub mod dispatcher;
@@ -11,13 +8,11 @@ pub mod turn;
 
 pub mod core;
 
-pub mod memory_loader;
 pub mod prompt;
 
 pub mod agent;
 
 pub mod approval;
-pub mod context;
 pub mod execution;
 pub mod history;
 pub mod instructions;
@@ -46,9 +41,6 @@ mod host_migration_26_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod host_migration_28_tests;
-
-#[cfg(test)]
-mod host_migration_29_tests;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod host_contract_29;

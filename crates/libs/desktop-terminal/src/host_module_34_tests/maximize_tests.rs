@@ -21,7 +21,6 @@ async fn terminal_title_double_click_maximizes_and_restores_the_original_layout(
     assert!(!h.app.routing.terminal.panes.is_visible_tab(second));
     send_terminal_input(&mut h, first, character_key("x"), Point::new(600.0, 360.0), b"x").await;
 
-    // Double-clicking the blank part of the title bar restores the same split proportions.
     h.click(Point::new(350.0, 291.0)).await;
     assert_eq!(h.app.routing.terminal.panes.grid.maximized(), Some(left));
     h.click(Point::new(350.0, 291.0)).await;

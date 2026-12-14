@@ -1,4 +1,3 @@
-//! Resident Responses history differences on top of the shared request encoder.
 use super::{messages::object_keys, responses::ChatTools};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -12,7 +11,6 @@ pub fn convert(
     mut body: Value,
     default_max_tokens: u64,
 ) -> Result<(Value, ChatTools), StatusCode> {
-    // Controls, schema validation and wire tool identities have one owner.
     let search = super::tool_namespace::normalize(&mut body)?;
     let effort = super::responses::codex_chat_effort(&mut body)?;
     let input = body.get("input").cloned().ok_or(BAD)?;
@@ -138,7 +136,6 @@ pub fn convert(
                 {
                     push(&mut messages, "assistant", block);
                 }
-                // Foreign ciphertext is never decoded as an Anthropic block.
             }
             _ => return Err(UNSUPPORTED),
         }
@@ -212,7 +209,6 @@ fn complete_turns(messages: Vec<Value>) -> Vec<Value> {
                 result.push(message);
                 result.push(iter.next().expect("paired user"));
             }
-            // Otherwise drop the whole assistant turn; the next user is sanitized below.
             continue;
         }
         if message["role"] == "user" {

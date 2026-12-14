@@ -38,7 +38,6 @@ const TAB_CHROME_WIDTH: f32 =
 const TAB_MIN_WIDTH: f32 = TAB_CHROME_WIDTH + 12.0;
 
 fn tab_width(title: &str) -> f32 {
-    // Estimate the title's 12 px text width and leave exact ellipsis to SingleLineLabel.
     (TAB_CHROME_WIDTH + title.width() as f32 * 6.5).clamp(TAB_MIN_WIDTH, TAB_MAX_WIDTH)
 }
 
@@ -220,6 +219,8 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
         if has_hidden || more_open {
             let more = icon_button(Icon::ChevronDown, Event::More, TAB_HEIGHT);
             let more = if more_open {
+                let show_checks =
+                    selected_index.is_some_and(|i| !has_hidden || visible[i].is_none());
                 let items = tabs
                     .iter()
                     .zip(&visible)
@@ -231,7 +232,7 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
                         let option = tab_overflow::menu_item(
                             title.clone(),
                             file_icon,
-                            selected == Some(id),
+                            show_checks.then_some(selected == Some(id)),
                             message(Event::Select(id)),
                             Some(message(Event::Close(id))),
                         );
@@ -429,7 +430,6 @@ fn launcher_menu(
 }
 
 fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
-    use desktop_apps_ui::apps_tiles::Event as Action;
     use iced::widget::grid;
 
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
@@ -444,12 +444,7 @@ fn main_launcher(app: &App, id: u64, query: &str) -> Element<'static, Message> {
     let tiles = crate::app::views::apps::launcher_tiles(app, query);
     let popup = launcher_menu(app, id, &tiles);
     for (index, tile) in tiles.into_iter().enumerate() {
-        let (label, action) = match tile.primary {
-            (_, Action::OpenMostRecent) if app.workspace_state.recent_projects.is_empty() => {
-                ("打开文件夹", Action::OpenFolder)
-            }
-            primary => primary,
-        };
+        let (label, action) = tile.primary;
         let action = Event::Launch(id, action);
         first.get_or_insert_with(|| action.clone());
         let card = entry(tile.icon, tile.title, Some(action));

@@ -1,5 +1,3 @@
-//! ACP 会话级 MCP 配置的验证、启动探测与动态工具发现。
-
 use std::sync::Arc;
 
 use agent_client_protocol::McpServer;
@@ -10,7 +8,6 @@ use crate::tools::catalog::ToolCatalogSnapshot;
 use acp_server::server::BackendError;
 
 
-/// 宿主只注入真实连接权限和挂载租约。
 pub(crate) async fn prepare_session_tools(
     servers: &[McpServer],
     managed: Option<AcpMountLeases>,
@@ -21,8 +18,6 @@ pub(crate) async fn prepare_session_tools(
     )).await
 }
 
-/// A new prompt starts from the bound mount snapshot, so prune even sources
-/// already retired from the shared pool's refresh registry in a previous turn.
 pub(super) fn prune_revoked_mounts(tools: SessionToolset) -> Result<SessionToolset, BackendError> {
     let Some(connections) = tools.mcp_connections() else { return Ok(tools) };
     let Some(leases) = &connections.acp_mounts else { return Ok(tools) };

@@ -113,16 +113,13 @@ fn slash_palette_scroll_row_accounts_for_headers_and_show_more() {
     let candidates = sample_candidates();
     let sections = build_ranked_slash_sections("", &candidates, &BTreeSet::new());
 
-    // First entry sits under the Skills header => visual row 1.
     let (first_row, total_rows) = slash_palette_scroll_row(&sections, 0);
     assert_eq!(first_row, 1);
     assert!(total_rows > first_row);
 
-    // Moving deeper should increase the visual row.
     let (later_row, _) = slash_palette_scroll_row(&sections, 5);
     assert!(later_row > first_row);
 
-    // Last entry should not clamp past the last visual row.
     let entry_count: usize = sections.iter().map(|section| section.entries.len()).sum();
     let (last_row, total_rows) = slash_palette_scroll_row(&sections, entry_count.saturating_sub(1));
     assert!(last_row < total_rows);

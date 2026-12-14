@@ -1,5 +1,3 @@
-//! 成功加载技能后构造的 V2 调用结果。
-
 use super::prompt::skill_prompt_content;
 use super::{base_dir_url, skill_location};
 use agent_skills as skills;

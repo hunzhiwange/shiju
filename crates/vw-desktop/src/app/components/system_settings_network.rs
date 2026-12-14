@@ -1,4 +1,3 @@
-//! 网络设置导航映射与领域输入装配。
 use crate::app::{App, Message};
 use super::system_settings::SystemTab;
 use super::system_settings_search::SettingsTabDescriptor;

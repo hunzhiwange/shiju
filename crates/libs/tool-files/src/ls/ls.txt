@@ -1,1 +1,0 @@
-List files and directories at the given path. The `path` parameter accepts an absolute path or a workspace-relative path; omit it to use the current workspace directory. You may optionally provide a set of glob patterns to ignore through the `ignore` parameter. If you know which directories to search, you should generally prefer the Glob and Grep tools.

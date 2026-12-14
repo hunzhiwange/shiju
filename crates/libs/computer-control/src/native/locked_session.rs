@@ -1,6 +1,3 @@
-//! Lock observation is separate from authorization and execution capability.
-//! No authentication changes, unlock operations or login-window input live here.
-
 use vw_api_computer_control::{
     ComputerControlAction, ComputerControlTarget, ControlErrorCode, MouseButton, NativeInput,
 };
@@ -12,7 +9,6 @@ pub enum LockState {
     Unknown,
 }
 
-/// Whether this executable includes the restricted native AX backend.
 pub const fn supports_locked_execution() -> bool {
     cfg!(target_os = "macos")
 }
@@ -37,7 +33,6 @@ pub(crate) fn require_execution(
     }
 }
 
-/// Authentication surfaces are never application automation targets.
 pub(super) fn check_native_target(bundle_id: &str) -> Result<(), ControlErrorCode> {
     let id = bundle_id.to_ascii_lowercase();
     if matches!(id.as_str(), "com.apple.loginwindow" | "com.apple.securityagent"
@@ -53,7 +48,6 @@ fn decode_macos_lock(value: Result<Option<bool>, ()>, active_console: bool) -> L
     match value {
         Ok(Some(true)) => LockState::Locked,
         Ok(Some(false)) => LockState::Unlocked,
-        // WindowServer can omit the lock key on a logged-in, unlocked console.
         Ok(None) if active_console => LockState::Unlocked,
         Ok(None) | Err(()) => LockState::Unknown,
     }
@@ -87,8 +81,6 @@ fn macos_lock_state() -> LockState {
         fn CFBooleanGetTypeID() -> usize;
         fn CFBooleanGetValue(value: Object) -> bool;
     }
-    // SAFETY: Create/Copy references are released exactly once. Borrowed values
-    // remain within the dictionary lifetime; type-check before reading a boolean.
     unsafe {
         let dictionary = CGSessionCopyCurrentDictionary();
         if dictionary.is_null() {

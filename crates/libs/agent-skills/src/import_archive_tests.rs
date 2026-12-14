@@ -97,7 +97,6 @@ fn local_archive_enforces_entry_and_size_limits() {
         writer.add_directory(format!("d{index}/"), SimpleFileOptions::default()).unwrap();
     }
     assert!(extract(writer.finish().unwrap(), None).is_err());
-    // A sparse file exercises the input-size guard without a 512 MiB allocation.
     let input = tempfile::tempfile().unwrap();
     input.set_len(MAX_ARCHIVE_BYTES + 1).unwrap();
     assert!(extract(input, None).is_err());

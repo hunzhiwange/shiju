@@ -1,5 +1,3 @@
-//! Gemini 0.66.0 has no standard mode readback or config control. Keep native
-//! permissions restricted: YOLO also rewrites tools and system instructions.
 use agent_client_protocol::{
     PermissionOptionKind, RequestPermissionRequest, SessionConfigKind, SessionConfigOption,
     SessionModeState, ToolKind,
@@ -8,9 +6,6 @@ use std::collections::HashSet;
 
 pub const MANAGED_MCP_METADATA: &str = "shiju.gemini/mcp-v4";
 
-/// Call only for a verified Linux v4 process in its current, active prompt.
-/// The adapter records the source in its session configuration and consumes the
-/// reply at the MCP execution boundary. The caller must obtain explicit consent.
 pub fn validate_managed_mcp_request(
     request: &RequestPermissionRequest,
     mounted_servers: &HashSet<String>,

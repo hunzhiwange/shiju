@@ -1,6 +1,3 @@
-//! 验证桌面数据适配后的搜索分组、空态与模态布局。
-//! 无匹配、选中索引和长结果列表用于覆盖滚动与焦点反馈。
-
 use crate::components::search_panel::{ViewData, matching_projects, matching_sessions, overlay, view};
 use std::collections::HashMap;
 

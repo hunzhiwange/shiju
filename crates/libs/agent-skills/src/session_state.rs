@@ -1,12 +1,9 @@
-//! 会话内按代理记录已发送的技能目录项。
-
 use crate::{invoked::{InvokedSkillRecord, InvokedSkillReplay}, types::Skill, listing};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeSet, HashMap};
 
 use crate::listing::SkillListingReminder;
 
-/// 一个会话的技能目录发送状态；每个代理拥有独立的已发送集合。
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct SkillListingSessionState {
     #[serde(default)]
@@ -15,9 +12,6 @@ pub struct SkillListingSessionState {
 }
 
 impl SkillListingSessionState {
-    /// 为一个代理准备尚未发送的、受预算约束的目录增量。
-    ///
-    /// 仅当 Skill Tool 已启用时返回提醒；未能装入本次预算的项不会被标记为已发送。
     pub fn prepare(
         &mut self,
         agent_id: &str,
@@ -39,7 +33,6 @@ impl SkillListingSessionState {
             if verified.fingerprint != entry.fingerprint {
                 return false;
             }
-            // 恢复的状态只决定去重，developer 内容始终取自本次验证的元数据。
             *entry = (*verified).clone();
             true
         });
@@ -50,8 +43,6 @@ impl SkillListingSessionState {
         Some(reminder)
     }
 
-    /// 重新装配已发送的可信目录，避免临时消息在下一次 provider 请求消失。
-    /// 每次 prepare 先移除失效项；预算只限制新加入的增量，完整上下文由请求预算治理。
     pub fn sent_catalog(&self, agent_id: &str) -> Option<(String, Vec<String>)> {
         let mut entries =
             self.sent_skill_entries_by_agent.get(agent_id)?.values().cloned().collect::<Vec<_>>();
@@ -63,7 +54,6 @@ impl SkillListingSessionState {
         Some((listing::format_skill_listing_reminder(&entries), names))
     }
 
-    /// 登记一次成功的技能调用。相同稳定来源只保留一次，以免恢复时重复注入。
     pub fn register_invoked(&mut self, agent_id: &str, record: InvokedSkillRecord) -> bool {
         let records = self.invoked_skills_by_agent.entry(agent_id.to_string()).or_default();
         if let Some(existing) =
@@ -89,7 +79,6 @@ impl SkillListingSessionState {
         }
     }
 
-    /// The persisted source is an identity, not a permission grant.
     pub fn validate_invoked_sources(
         &self,
         agent_id: &str,
@@ -133,7 +122,6 @@ impl SkillListingSessionState {
         Ok(())
     }
 
-    /// 为压缩、resume 或 fork 重新读取并按原调用顺序重放技能上下文。
     pub fn restore_invoked(
         &self,
         agent_id: &str,
@@ -144,13 +132,11 @@ impl SkillListingSessionState {
             .unwrap_or_else(|| Ok(Vec::new()))
     }
 
-    /// fork 复制会话状态，使新会话可确定性地重放同一组已调用技能。
     pub fn fork(&self) -> Self {
         self.clone()
     }
 }
 
-/// Validate the configured defaults against the same catalog used for discovery.
 pub fn validate_default_skills(skills: &[Skill], names: &BTreeSet<String>) -> Result<(), String> {
     for name in names {
         let mut candidates = skills.iter().filter(|skill| {

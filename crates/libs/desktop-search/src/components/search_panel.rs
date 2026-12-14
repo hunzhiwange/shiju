@@ -241,10 +241,7 @@ pub fn overlay<'a>(app: ViewData<'a>) -> Element<'a, Message> {
     stack![scrim, modal, Element::new(keyboard::Arrows)].into()
 }
 
-/// 构建搜索结果列表。
 pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
-    // 如果搜索文本为空，返回一个尺寸收缩的空容器
-    // 这样可以避免在用户尚未输入任何内容时显示空白面板
     if app.search_text.trim().is_empty() {
         return container(Space::new().height(Length::Fill))
             .width(Length::Fill)
@@ -252,18 +249,13 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
             .into();
     }
 
-    // 创建主要内容列，设置子元素间距为 8 像素
     let mut content = column![].spacing(8);
 
-    // ========== 文件搜索部分 ==========
     let files = app.files;
 
-    // 如果有匹配的文件，添加到结果列表
     if !files.is_empty() {
-        // 添加"文件"分组标题
         content = content.push(text(app.labels[2]));
 
-        // 为每个匹配的文件创建按钮
         for (index, path) in files.iter().enumerate() {
             content = content.push(result_button(
                 text(path.clone()),
@@ -274,17 +266,12 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         }
     }
 
-    // ========== 项目搜索部分 ==========
-    // 在最近打开的项目中搜索
     let projects = app.projects;
     let session_start = files.len() + projects.len();
 
-    // 如果有匹配的项目，添加到结果列表
     if !projects.is_empty() {
-        // 添加"项目"分组标题
         content = content.push(text(app.labels[3]));
 
-        // 为每个匹配的项目创建按钮
         for (index, path) in projects.into_iter().enumerate() {
             content = content.push(result_button(
                 text(path),
@@ -295,17 +282,12 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         }
     }
 
-    // ========== 会话搜索部分 ==========
-    // 在历史会话中搜索
     let sessions = app.sessions;
 
-    // 如果有匹配的会话，添加到结果列表
     if !sessions.is_empty() {
-        // 添加"历史会话"分组标题
         content =
             content.push(text(app.labels[4]));
 
-        // 为每个匹配的会话创建按钮
         for (index, session) in sessions.into_iter().enumerate() {
             let mut label = column![text(session.title.clone())]
             .spacing(2);
@@ -325,7 +307,6 @@ pub fn view<'a>(app: ViewData<'a>) -> Element<'a, Message> {
         }
     }
 
-    // 将内容包装在可滚动容器中返回
     scrollable(container(content).width(Length::Fill).padding(iced::Padding::default().right(4.0)))
         .id(result_scroll::scroll_id())
         .direction(iced::widget::scrollable::Direction::Vertical(

@@ -62,7 +62,6 @@ async fn glm_model_source_capability_matches_managed_launch() {
     let test = std::thread::current().name().unwrap().to_owned();
     let test_binary = std::env::current_exe().unwrap();
 
-    // Keep registry and executable discovery overrides local to the child process.
     let Some(scenario) = std::env::var_os(SCENARIO) else {
         let temp = tempfile::tempdir().unwrap();
         let mut command = Command::new(test_binary);
@@ -94,7 +93,6 @@ async fn glm_model_source_capability_matches_managed_launch() {
         return;
     }
 
-    // Use the same fixed supplier package, patch application and artifact hashes as task 2.
     acp_agent_registry::install_builtin_agent(AGENT).await.unwrap();
     let spec = registered_config();
     assert_glm_capabilities(true);

@@ -1,8 +1,3 @@
-//! heredoc 安全 validator。
-//!
-//! 未引用 heredoc 标记会在正文中展开变量和命令替换；在代理执行场景中这可能泄露环境
-//! 或改变实际写入内容，因此默认阻断。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

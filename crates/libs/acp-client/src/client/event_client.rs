@@ -1,8 +1,3 @@
-//! ACP 事件客户端实现。
-//!
-//! 该模块实现 `agent_client_protocol::Client`，处理代理回调到客户端的权限、
-//! 文件系统、终端和会话通知请求，并把可消费的文本增量转发给 actor 循环。
-
 use super::*;
 
 impl AcpClient {
@@ -101,8 +96,6 @@ impl AcpClient {
             }));
             mounted.extend(self.workflow_mcp.iter().map(|server| server.name.clone()));
         }
-        // Drop the guard before construction. A temporary in a struct field
-        // would live through the other fields and deadlock on a second lock.
         let harn_read_only = self.harn_linux.lock().is_some();
         AcpEventClient {
             #[cfg(all(
@@ -276,7 +269,6 @@ impl acp::Client for AcpEventClient {
             args.tool_call.fields.title = Some(name.to_owned());
         }
         let iflow_tool = iflow_tool.is_some();
-        // Only the reviewed Gemini bundle emits this marker for an MCP invocation.
         let gemini_mcp = args.meta.as_ref().and_then(|meta| meta.get("shiju.gemini/mcp"));
         if let Some(mcp) = gemini_mcp
             && (args.tool_call.fields.kind != Some(acp::ToolKind::Other)
@@ -305,8 +297,6 @@ impl acp::Client for AcpEventClient {
             args.tool_call.fields.title = Some(format!("Activate Skill: {name}"));
             args.tool_call.fields.raw_input = Some(serde_json::json!({"name": name}));
         }
-        // The reviewed Qwen scheduler supplies the registered tool name here.
-        // The title is only an argument preview and carries no tool identity.
         let qwen_mcp = args
             .tool_call
             .meta
@@ -327,7 +317,6 @@ impl acp::Client for AcpEventClient {
                     && self.owns_active_prompt(&args.session_id)
             })
             .map(str::to_owned);
-        // Untyped workflow requests must not be treated as tool approvals.
         if self.reject_untyped_workflow_permissions
             && gemini_mcp.is_none()
             && gemini_skill.is_none()
@@ -342,9 +331,6 @@ impl acp::Client for AcpEventClient {
         if let Some(name) = &qwen_mcp {
             args.tool_call.fields.title = Some(name.clone());
         }
-        // ExitPlanMode is a workflow decision, not an ordinary tool approval.
-        // This client has no structured plan-confirmation UI. Fail explicitly rather
-        // than auto-selecting the offered bypassPermissions option.
         if self.claude_permissions && args.tool_call.fields.kind == Some(acp::ToolKind::SwitchMode)
         {
             return Err(acp::Error::invalid_params().data("Claude plan confirmation requires explicit user interaction; automatic tool approval cannot answer it"));
@@ -359,9 +345,6 @@ impl acp::Client for AcpEventClient {
             return Err(acp::Error::invalid_params().data("CodeBuddy question or plan confirmation requires explicit user interaction; tool approval cannot answer it"));
         }
 
-        // Keep explicit read permissions, but a title cannot turn an untyped
-        // desktop tool into a read. A generic approval cannot constrain the
-        // agent's subsequent local write, even when it describes a valid path.
         if self.desktop_workspace.is_some() && args.tool_call.fields.kind.is_none() {
             args.tool_call.fields.kind = Some(acp::ToolKind::Other);
         }
@@ -372,8 +355,6 @@ impl acp::Client for AcpEventClient {
                 let server = factory["server"].as_str()?;
                 let tool = factory["tool"].as_str()?;
                 self.managed_mcp_approval.as_ref()?;
-                // The metadata identifies the prospective operation. Only the
-                // host confirmation and the relay's selected catalog can grant it.
                 let valid_component = |name: &str| {
                     !name.is_empty() && name.len() <= 64
                         && name.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))
@@ -412,15 +393,11 @@ impl acp::Client for AcpEventClient {
         } else {
             resolve_permission_request
         };
-        // A native skill confirmation exposes instructions and resources to the model.
-        // Preserve explicit confirmation even when other tools can be auto-approved.
         let mode = if gemini_skill.is_some() && self.permission_mode == PermissionMode::ApproveAll {
             PermissionMode::ApproveReads
         } else {
             self.permission_mode
         };
-        // A relay grant must follow an explicit host decision, even when the
-        // agent's native mode automatically approves its own tools.
         let require_host_decision = managed_mcp.is_some() || iflow_tool;
         let mut approval_prompt = None;
         let response = if (iflow_tool && self.non_interactive_permissions.is_some())
@@ -666,8 +643,6 @@ impl acp::Client for AcpEventClient {
         {
             return Ok(());
         }
-        // A delayed control notification from another session must not retarget
-        // the active prompt or reach consumers as current session state.
         if matches!(
             &args.update,
             acp::SessionUpdate::ConfigOptionUpdate(_) | acp::SessionUpdate::CurrentModeUpdate(_)

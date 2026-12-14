@@ -1,5 +1,3 @@
-//! Ordinary UI writes may extend a transcript, but cannot replace its identity or
-//! discard rows. Explicit, version-checked delta truncation remains available.
 use anyhow::Result;
 use postgres::GenericClient;
 use rusqlite::{Connection, OptionalExtension, params};
@@ -16,8 +14,6 @@ fn validate_message(
     let valid = incoming.is_some_and(|(message, incoming_id)| {
         super::role_to_db(message.role) == role
             && message_id.is_none_or(|id| Some(id) == incoming_id)
-            // User/system/tool rows identify the prior context, even for legacy
-            // transcripts without IDs. Assistant text can be finalized by runtime.
             && (message.role == ChatRole::Assistant || message.content == content)
     });
     if !valid {
@@ -61,8 +57,6 @@ pub(super) fn validate_postgres_snapshot(
     scope: &ProjectScope,
     session: &ChatSession,
 ) -> Result<()> {
-    // Delta writers lock this header too. Hold it before checking the rows so
-    // an append cannot commit between validation and snapshot replacement.
     client.query_opt(
         "SELECT 1 FROM session_index
          WHERE platform_id = $1 AND company_id = $2 AND user_id = $3 AND project_id = $4 AND session_id = $5
@@ -110,7 +104,6 @@ pub(super) fn validate_sqlite_delta(
            AND session_id = ?5 AND seq_no = ?6",
     )?;
     for record in &delta.upserts {
-        // The caller explicitly authorized replacing the truncated tail.
         if delta.truncate_after.is_some_and(|boundary| record.seq_no > boundary) {
             continue;
         }
@@ -151,7 +144,6 @@ pub(super) fn validate_postgres_delta(
     delta: &SessionMessageDelta,
 ) -> Result<()> {
     for record in &delta.upserts {
-        // The caller explicitly authorized replacing the truncated tail.
         if delta.truncate_after.is_some_and(|boundary| record.seq_no > boundary) {
             continue;
         }

@@ -165,7 +165,6 @@ fn acp_linux_pi_bound_route_accepts_chat_and_rejects_responses() {
     };
     let source = source_protocol("pi", &api).unwrap();
     assert_eq!(source, ModelProtocol::Chat);
-    // Bound connection admission supplies no Pi cross-protocol conversions.
     let route =
         select_api(&api, "openai-compatible", source, &required, &required, &[], Execution::Relay)
             .unwrap();

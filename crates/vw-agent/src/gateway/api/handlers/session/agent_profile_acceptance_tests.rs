@@ -1,4 +1,3 @@
-//! Actual host ports for the profile acceptance suite.
 use gateway_session::profile_acceptance as suite;
 use super::message_ops::Host;
 impl gateway_session::profile_acceptance_host::ProfileAcceptanceHost for Host {

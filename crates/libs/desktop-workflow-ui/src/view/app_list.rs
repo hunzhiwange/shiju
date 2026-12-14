@@ -1,5 +1,3 @@
-//! Workflow 应用列表视图模块，负责展示本地数据库中的应用入口。
-
 use super::*;
 use desktop_ui_controls::system_settings_common::{
     settings_error_banner, settings_group_card, settings_toggle,

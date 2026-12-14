@@ -1,6 +1,3 @@
-//! 从复制的 Codex 差异界面保留下来的差异展示辅助函数。
-//! Diff presentation helpers retained from the copied Codex diff surface.
-
 use ratatui::style::{Color, Style};
 use ratatui::text::{Line, Span};
 
@@ -9,7 +6,6 @@ use tui_text::wrapping::RtOptions;
 use tui_text::wrapping::adaptive_wrap_line;
 
 pub fn create_diff_summary(files: &[V3FileDiffEntry], wrap_cols: usize) -> Vec<Line<'static>> {
-    // 文件之间插入空行，并将路径摘要放在对应差异正文之前。
     let mut lines = Vec::new();
     for (index, file) in files.iter().enumerate() {
         if index > 0 {

@@ -1,4 +1,3 @@
-//! Stream composition with the application's existing transport and hook contexts.
 use super::types::{Error, StreamEvent, StreamInput};
 struct StreamHost;
 impl llm_runtime::stream::Host for StreamHost {

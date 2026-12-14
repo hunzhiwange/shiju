@@ -1,5 +1,3 @@
-//! Native tool search dependency contracts retained outside the driver migration.
-
 use aisdk::core::Message;
 use serde_json::json;
 

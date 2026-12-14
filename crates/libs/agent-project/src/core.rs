@@ -1,11 +1,3 @@
-//! 项目元数据的发现、持久化与更新入口。
-//!
-//! 本模块按本机目录登记项目，并用 git2 识别 Git 主工作树与关联工作树。
-//! 它维护 sandbox 列表、初始化时间和可编辑的名称、图标与命令，并发布变更事件。
-//!
-//! 本路径使用 git2，不启动系统 Git。仍依赖 Git CLI 的范围外能力：
-//! `/v1/git/command`、普通 worktree fetch/submodule、skill clone/pull、snapshot 等。
-
 use super::{Error, Info, LOGGER, TimeInfo, UpdateInput, Vcs, discover, event, extra};
 use agent_bus as bus;
 use runtime_flags as flag;
@@ -46,7 +38,6 @@ fn project_id_from_directory(path: &Path) -> String {
         hash ^= *b as u64;
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    // 使用独立前缀，避免与旧版从 Git 缓存读到并重新绑定过的 ID 重合。
     format!("directory-{hash:016x}")
 }
 
@@ -104,7 +95,7 @@ pub(crate) fn ensure_builtin_workspace_project(
         match store.create(&tenant, &info) {
             Ok(()) => return Ok(()),
             Err(error) if store.get(&scope)?.is_none() => return Err(error.into()),
-            Err(_) => {} // Another process registered the project after our lookup.
+            Err(_) => {}
         }
     }
 
@@ -130,7 +121,6 @@ fn registered_project_for_directory(
 ) -> Result<Option<Info>, Error> {
     let matches_root = |info: &Info| same_project_directory(&info.worktree, directory);
     let matches_legacy_submodule = |info: &Info| {
-        // 旧版可能把子模块 Git 元数据目录的上一级登记为主工作树。
         info.vcs == Some(Vcs::Git)
             && legacy_submodule_parent
                 .is_some_and(|path| same_project_directory(&info.worktree, path))
@@ -144,7 +134,6 @@ fn registered_project_for_directory(
         return Ok(Some(info));
     }
 
-    // 已登记项目沿用原 ID，以保留任务、会话和访问设置。
     let mut projects = store.list(tenant)?;
     let index = projects
         .iter()
@@ -179,18 +168,6 @@ fn project_discovery_changed(previous: &Info, next: &Info) -> bool {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// 从目录创建 wasm 目标下的项目信息。
-///
-/// wasm 环境不能可靠访问本机 Git 与文件系统元数据，因此返回一个最小可用的
-/// 项目描述。
-///
-/// # 返回值
-///
-/// 成功时返回项目信息和 sandbox 路径字符串。
-///
-/// # 错误
-///
-/// 当前实现不产生错误，保留 `Result` 是为了与非 wasm 入口保持一致。
 pub async fn from_directory(
     _tenant: &TenantScope,
     directory: impl AsRef<Path>,
@@ -211,18 +188,6 @@ pub async fn from_directory(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 从目录发现或创建项目信息。
-///
-/// 函数会识别所在 Git 仓库、复用同一目录的已登记项目 ID，更新项目
-/// worktree/sandbox 元数据，并在需要时触发图标发现。
-///
-/// # 返回值
-///
-/// 成功时返回最新项目信息，以及本次输入目录对应的 sandbox 路径。
-///
-/// # 错误
-///
-/// 存储读写失败、后台任务 join 失败，或图标发现/更新中传播的错误会返回。
 pub async fn from_directory(
     tenant: &TenantScope,
     directory: impl AsRef<Path>,
@@ -312,9 +277,7 @@ async fn discover_directory(
         {
             result.sandboxes.push(sandbox_s.clone());
         }
-        // 清理已不存在的目录及旧记录中被误登记为 sandbox 的主工作树。
         result.sandboxes.retain(|p| p != &worktree_s && Path::new(p).is_dir());
-        // 同一个目录可能通过符号链接或不同的路径拼写打开。保留已登记的项目根目录。
         if !same_project_directory(&result.worktree, &worktree) {
             result.worktree = worktree_s;
         }
@@ -400,11 +363,6 @@ pub async fn project_is_accessible(scope: &ProjectScope) -> Result<bool, Error> 
     .await
 }
 
-/// 标记项目已完成初始化。
-///
-/// # 错误
-///
-/// 当项目记录不存在或存储更新失败时返回错误。
 pub async fn set_initialized(scope: &ProjectScope) -> Result<(), Error> {
     let scope = scope.clone();
     run_storage_operation(move || {
@@ -421,13 +379,6 @@ pub async fn set_initialized(scope: &ProjectScope) -> Result<(), Error> {
     .await
 }
 
-/// 列出所有已保存的项目。
-///
-/// 返回前会过滤掉已经不存在的 sandbox 路径，但不会修改存储中的原始记录。
-///
-/// # 错误
-///
-/// 当项目 key 列表读取失败时返回错误；单个项目读取失败会被跳过。
 pub async fn list(tenant: &TenantScope) -> Result<Vec<Info>, Error> {
     let tenant = tenant.clone();
     run_storage_operation(move || {
@@ -454,14 +405,6 @@ pub async fn get(scope: &ProjectScope) -> Result<Option<Info>, Error> {
     .await
 }
 
-/// 更新项目的用户可编辑字段。
-///
-/// 支持名称、图标和启动命令的局部更新；空字符串形式的图标覆盖与启动命令会被
-/// 归一化为 `None`。
-///
-/// # 错误
-///
-/// 当目标项目不存在或存储更新失败时返回错误。
 pub async fn update(scope: &ProjectScope, input: UpdateInput) -> Result<Info, Error> {
     update_with_task_prefix(scope, input, None).await
 }
@@ -524,22 +467,10 @@ pub async fn update_with_task_prefix(
     Ok(updated)
 }
 
-/// 查询项目仍然存在的 sandbox 列表。
-///
-/// # 错误
-///
-/// 存储层出现非 NotFound 错误时返回错误；项目不存在时返回空列表。
 pub async fn sandboxes(scope: &ProjectScope) -> Result<Vec<String>, Error> {
     Ok(get(scope).await?.map(|project| project.sandboxes).unwrap_or_default())
 }
 
-/// 为项目追加一个 sandbox 目录。
-///
-/// 已存在的目录不会重复追加。
-///
-/// # 错误
-///
-/// 当项目不存在或存储更新失败时返回错误。
 pub async fn add_sandbox(scope: &ProjectScope, directory: &str) -> Result<Info, Error> {
     let scope = scope.clone();
     let directory = directory.to_string();
@@ -561,11 +492,6 @@ pub async fn add_sandbox(scope: &ProjectScope, directory: &str) -> Result<Info, 
     Ok(updated)
 }
 
-/// 从项目中移除一个 sandbox 目录。
-///
-/// # 错误
-///
-/// 当项目不存在或存储更新失败时返回错误。
 pub async fn remove_sandbox(scope: &ProjectScope, directory: &str) -> Result<Info, Error> {
     let scope = scope.clone();
     let directory = directory.to_string();

@@ -1,4 +1,3 @@
-//! Session runner implementation; instantiated with the concrete IO host.
 use super::*;
 
 pub fn should_handle_docs_request_locally(query: &str) -> bool {

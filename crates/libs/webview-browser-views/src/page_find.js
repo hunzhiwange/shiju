@@ -126,7 +126,6 @@
       };
     }
 
-    // Older WebKit can draw the visible ranges without wrapping or replacing page text.
     const overlay = doc.createElement('div');
     overlay.setAttribute('aria-hidden', 'true');
     overlay.style.cssText = 'all:initial!important;position:fixed!important;inset:0!important;' +

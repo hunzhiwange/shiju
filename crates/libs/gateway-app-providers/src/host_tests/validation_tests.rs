@@ -71,7 +71,6 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
     );
     assert_eq!(settings.get(&tenant, "app_providers.records", key).unwrap().unwrap(), before);
     assert_eq!(AppProviderStore::new(db).unwrap().list(&tenant, AppId::Claude).unwrap().len(), 1);
-    // Seed application-owned fields through the trusted store, not a generic public writer.
     let mut original: serde_json::Value = serde_json::from_str(&before).unwrap();
     original["settingsConfig"] = json!({"env":{"APP_PRIVATE":"keep"}});
     original["meta"] = json!({"unknown":{"nested":42}});

@@ -1,5 +1,3 @@
-//! Authenticated, same-host copy import. HTTP cancellation does not stop the blocking
-//! copy: callers must refresh after a timeout and must not automatically retry.
 use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 
@@ -34,7 +32,6 @@ async fn import_local<H: crate::Host>(
     if body.source_paths.is_empty() || body.source_paths.len() > 128 {
         return Err(ApiError::bad_request("expected 1–128 source paths"));
     }
-    // Resolve the authorized project before inspecting any external source.
     let root = resolve_file_root::<H>(
         &tenant,
         &body.project_id.0,
@@ -138,7 +135,6 @@ fn import_one(root: &Path, target: &Path, source: &Path) -> Result<String, ApiEr
     if !source.is_absolute() {
         return Err(ApiError::bad_request("source must be absolute"));
     }
-    // Strip trailing separators and dot components before testing the final entry.
     let source: PathBuf = source.components().collect();
     let metadata = std::fs::symlink_metadata(&source).map_err(io_error)?;
     if unsafe_link(&metadata) {
@@ -165,7 +161,6 @@ fn import_one(root: &Path, target: &Path, source: &Path) -> Result<String, ApiEr
         copy_entry(&source, &staged, false)?;
         publish_no_replace(&staged, &destination).map_err(io_error)
     })();
-    // Explicit close reports cleanup failures on normal error paths as well as success.
     let cleanup = staging.close().map_err(io_error);
     result?;
     cleanup?;
@@ -179,8 +174,6 @@ fn import_one(root: &Path, target: &Path, source: &Path) -> Result<String, ApiEr
     Ok(relative)
 }
 
-// Unix traversal keeps directory handles open and opens children relative to them.
-// Replacing a path with a symlink during traversal cannot redirect source reads.
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub(super) fn copy_entry(
     source: &Path,
@@ -227,12 +220,10 @@ fn copy_open_entry(
     }
     let mut directory = std::fs::DirBuilder::new();
     if preserve_mode {
-        // Keep existing group and world restrictions while allowing staging cleanup.
         directory.mode((metadata.permissions().mode() & 0o777) | 0o700);
     }
     directory.create(destination).map_err(io_error)?;
     let descriptor = input.try_clone().map_err(io_error)?.into_raw_fd();
-    // fdopendir takes ownership only on success.
     let stream = unsafe { libc::fdopendir(descriptor) };
     if stream.is_null() {
         let error = std::io::Error::last_os_error();
@@ -251,7 +242,6 @@ fn copy_open_entry(
     }
     let stream = DirectoryStream(stream);
     loop {
-        // errno distinguishes end-of-directory from read failure.
         #[cfg(target_os = "linux")]
         let errno = unsafe { libc::__errno_location() };
         #[cfg(target_os = "macos")]
@@ -266,7 +256,6 @@ fn copy_open_entry(
             }
             break;
         }
-        // Copy the name before the next readdir invalidates its buffer.
         let name = unsafe { std::ffi::CStr::from_ptr((*entry).d_name.as_ptr()) };
         if matches!(name.to_bytes(), b"." | b"..") {
             continue;
@@ -298,7 +287,6 @@ pub(super) fn copy_entry(
     _preserve_mode: bool,
 ) -> Result<(), ApiError> {
     use std::os::windows::fs::OpenOptionsExt;
-    // Open reparse points themselves and disallow replacement while reading.
     let mut input = std::fs::OpenOptions::new()
         .read(true)
         .share_mode(1)
@@ -343,7 +331,6 @@ pub(super) fn publish_no_replace(source: &Path, destination: &Path) -> std::io::
         use std::os::unix::ffi::OsStrExt;
         let source = std::ffi::CString::new(source.as_os_str().as_bytes())?;
         let destination = std::ffi::CString::new(destination.as_os_str().as_bytes())?;
-        // Both C strings live through the syscall; exclusive rename preserves raced targets.
         #[cfg(target_os = "macos")]
         let result =
             unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_EXCL) };
@@ -369,7 +356,6 @@ pub(super) fn publish_no_replace(source: &Path, destination: &Path) -> std::io::
         }
         let source: Vec<u16> = source.as_os_str().encode_wide().chain(Some(0)).collect();
         let destination: Vec<u16> = destination.as_os_str().encode_wide().chain(Some(0)).collect();
-        // Zero flags explicitly excludes MOVEFILE_REPLACE_EXISTING for files and directories.
         if unsafe { MoveFileExW(source.as_ptr(), destination.as_ptr(), 0) } != 0 {
             Ok(())
         } else {

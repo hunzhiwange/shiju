@@ -1,4 +1,3 @@
-//! 连接现有项目上下文与格式化领域。
 use agent_format::{State, host::{BoxFuture, FormatHost}};
 use crate::{project::instance, util::filesystem};
 use std::{path::PathBuf, sync::Arc};

@@ -1,4 +1,3 @@
-//! Provider authentication, model catalogs and message transformations.
 pub mod provider;
 pub mod model_catalog;
 pub mod transform;

@@ -1,4 +1,3 @@
-//! 桌面消息映射及任务入口的组合断言；分类断言随实现迁入 desktop-session。
 use super::resolved_clipboard_message;
 use crate::app::Message;
 use crate::app::message::chat::{ChatMessage, ClipboardPastePayload};

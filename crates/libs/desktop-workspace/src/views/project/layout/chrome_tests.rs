@@ -1,5 +1,3 @@
-//! 右侧工作区容器的测试，覆盖圆角、底色与边缘布局。
-//! 用例也验证分隔手柄在紧凑间距和空内容下仍可稳定布局。
 use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, layout, mouse, renderer, widget::Tree};
 use iced::{Font, Pixels, Rectangle, Size, Theme};

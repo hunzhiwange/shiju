@@ -1,9 +1,3 @@
-//! 知识库网关路由，处理数据集、文档、索引、嵌入与检索请求。
-//!
-//! 所有持久化操作从请求扩展取得租户作用域；本地数据库工作移到隔离执行线程。
-//!
-//! Knowledge base gateway routes.
-
 use axum::{
     Json, Router,
     extract::{Extension, Path, Query},
@@ -30,7 +24,6 @@ use agent_database::GlobalDatabase;
 use agent_knowledge::store::SqliteKnowledgeStore;
 use agent_knowledge::import::parse_document_import;
 
-/// 构建知识库状态、数据集、文档、索引和检索路由。
 pub fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -79,12 +72,14 @@ async fn knowledge_embedding_status() -> Result<Json<KnowledgeEmbeddingStatusDto
 async fn knowledge_embedding_status_from_config(
     config: agent_config::runtime::Config,
 ) -> Result<Json<KnowledgeEmbeddingStatusDto>, ApiError> {
-    let (embedder, resolved) = agent_memory::create_embedding_provider_with_routes(
-        &config.memory,
+    let (embedder, resolved) = agent_knowledge::create_embedding_provider_with_routes(
+        &config.knowledge,
         &config.embedding_routes,
         config.api_key.as_deref(),
     );
-    let vector_available = embedder.dimensions() > 0;
+    let catalog = resolved.provider == "catalog";
+    let vector_available = embedder.dimensions() > 0 && (!catalog ||
+        agent_knowledge::embeddings::catalog::resolve(&resolved.model, resolved.dimensions).await.is_ok());
     let mut retrieval_modes = vec![KnowledgeRetrievalMode::FullText];
     if vector_available {
         retrieval_modes.push(KnowledgeRetrievalMode::Vector);
@@ -93,7 +88,7 @@ async fn knowledge_embedding_status_from_config(
 
     let mut notes = BTreeMap::new();
     notes
-        .insert("embedding_cache_size".to_string(), config.memory.embedding_cache_size.to_string());
+        .insert("embedding_cache_size".to_string(), config.knowledge.embedding_cache_size.to_string());
     if !vector_available {
         notes.insert(
             "vector".to_string(),
@@ -102,11 +97,11 @@ async fn knowledge_embedding_status_from_config(
     }
 
     Ok(Json(KnowledgeEmbeddingStatusDto {
-        provider_id: resolved.provider.clone(),
+        provider_id: if catalog { resolved.model.split_once('/').map_or("", |v| v.0).to_owned() } else { resolved.provider.clone() },
         route_hint: resolved_embedding_route_hint(&config),
         model: resolved.model.clone(),
         dimensions: resolved.dimensions,
-        api_key_configured: resolved.api_key_configured(),
+        api_key_configured: if catalog { vector_available } else { resolved.api_key_configured() },
         vector_available,
         hybrid_available: vector_available,
         retrieval_modes,
@@ -115,46 +110,25 @@ async fn knowledge_embedding_status_from_config(
 }
 
 async fn knowledge_embedding_presets() -> Result<Json<Vec<KnowledgeEmbeddingPresetDto>>, ApiError> {
-    Ok(Json(vec![
-        KnowledgeEmbeddingPresetDto {
-            id: "alibaba-intl".to_string(),
-            label: "Alibaba Bailian DashScope International".to_string(),
-            provider_id: "alibaba".to_string(),
-            model: "text-embedding-v4".to_string(),
-            dimensions: 1024,
-            endpoint_url: Some(
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/embeddings".to_string(),
-            ),
-            api_key_env_vars: vec!["DASHSCOPE_API_KEY".to_string()],
-            description:
-                "DashScope international embeddings through the built-in Alibaba provider."
-                    .to_string(),
-        },
-        KnowledgeEmbeddingPresetDto {
-            id: "alibaba-cn".to_string(),
-            label: "Alibaba Bailian DashScope China".to_string(),
-            provider_id: "alibaba-cn".to_string(),
-            model: "text-embedding-v4".to_string(),
-            dimensions: 1024,
-            endpoint_url: Some(
-                "https://dashscope.aliyuncs.com/compatible-mode/v1/embeddings".to_string(),
-            ),
-            api_key_env_vars: vec!["DASHSCOPE_API_KEY".to_string()],
-            description: "DashScope China embeddings through the built-in Alibaba China provider."
-                .to_string(),
-        },
-        KnowledgeEmbeddingPresetDto {
-            id: "doubao-volcengine".to_string(),
-            label: "Doubao Volcengine OpenAI-compatible".to_string(),
-            provider_id: "custom:https://ark.cn-beijing.volces.com/api/v3".to_string(),
-            model: "doubao-embedding-text-240715".to_string(),
-            dimensions: 2048,
-            endpoint_url: Some("https://ark.cn-beijing.volces.com/api/v3/embeddings".to_string()),
-            api_key_env_vars: vec!["ARK_API_KEY".to_string()],
-            description: "Volcengine Ark embeddings through the custom OpenAI-compatible route."
-                .to_string(),
-        },
-    ]))
+    let models = agent_knowledge::embeddings::catalog::models().await
+        .map_err(|_| ApiError::internal("unable to load embedding models"))?;
+    if models.is_empty() {
+        return Ok(Json(Vec::new()));
+    }
+    let dimensions = agent_config::runtime::get().await.knowledge.embedding_dimensions;
+    Ok(Json(models.into_iter().filter_map(|id| {
+        let (provider, model) = id.split_once('/')?;
+        Some(KnowledgeEmbeddingPresetDto {
+            id: format!("catalog:{id}"),
+            label: id.clone(),
+            provider_id: provider.to_owned(),
+            model: model.to_owned(),
+            dimensions,
+            endpoint_url: None,
+            api_key_env_vars: Vec::new(),
+            description: String::new(),
+        })
+    }).collect()))
 }
 
 async fn knowledge_embedding_test(
@@ -167,8 +141,8 @@ async fn knowledge_embedding_test_with_config(
     config: agent_config::runtime::Config,
     Json(body): Json<KnowledgeEmbeddingTestRequest>,
 ) -> Result<Json<KnowledgeEmbeddingTestResponse>, ApiError> {
-    let mut resolved = agent_memory::resolve_embedding_config(
-        &config.memory,
+    let mut resolved = agent_knowledge::resolve_embedding_config(
+        &config.knowledge,
         &config.embedding_routes,
         config.api_key.as_deref(),
     );
@@ -221,7 +195,7 @@ async fn knowledge_embedding_test_with_config(
 
     let sample_text = optional_trimmed(body.sample_text.as_deref())
         .unwrap_or_else(|| "VibeWindow knowledge embedding connectivity probe.".to_string());
-    let embedder = agent_memory::embeddings::create_embedding_provider(
+    let embedder = agent_knowledge::embeddings::create_embedding_provider(
         &resolved.provider,
         resolved.api_key(),
         &resolved.model,
@@ -239,6 +213,9 @@ async fn knowledge_embedding_test_with_config(
             latency_ms: Some(started_at.elapsed().as_millis() as u64),
             message: "embedding test succeeded".to_string(),
         })),
+        Err(_) if resolved.provider == "catalog" => Ok(Json(response_template.failure(
+            Some(started_at.elapsed().as_millis() as u64), "embedding request failed".to_owned(),
+        ))),
         Err(error) => {
             let message = sanitize_embedding_error(
                 &error.to_string(),
@@ -410,7 +387,6 @@ async fn knowledge_retrieve(
     Ok(Json(knowledge_store_from_global_config(tenant).await?.retrieve(body).await?))
 }
 
-/// 为当前全局数据库创建租户知识存储。
 pub fn knowledge_store<S, C, H>(
     state: &AppState<S, C, H>,
     tenant: TenantScope,
@@ -454,7 +430,7 @@ impl EmbeddingTestResponseTemplate {
 
 fn resolved_embedding_route_hint(config: &agent_config::runtime::Config) -> Option<String> {
     let hint = config
-        .memory
+        .knowledge
         .embedding_model
         .strip_prefix("hint:")
         .map(str::trim)
@@ -462,7 +438,7 @@ fn resolved_embedding_route_hint(config: &agent_config::runtime::Config) -> Opti
     let route = config.embedding_routes.iter().find(|route| route.hint.trim() == hint)?;
     let provider = route.provider.trim();
     let model = route.model.trim();
-    let dimensions = route.dimensions.unwrap_or(config.memory.embedding_dimensions);
+    let dimensions = route.dimensions.unwrap_or(config.knowledge.embedding_dimensions);
     if provider.is_empty() || model.is_empty() || dimensions == 0 {
         return None;
     }
@@ -481,12 +457,12 @@ fn normalize_embedding_provider_id(provider_id: &str) -> String {
 fn embedding_provider_is_supported(provider_id: &str) -> bool {
     let trimmed = provider_id.trim();
     let normalized = trimmed.to_ascii_lowercase();
-    matches!(normalized.as_str(), "none" | "openai" | "openrouter" | "alibaba" | "alibaba-cn")
+    matches!(normalized.as_str(), "catalog" | "none" | "openai" | "openrouter" | "alibaba" | "alibaba-cn")
         || trimmed.strip_prefix("custom:").map(str::trim).is_some_and(|url| !url.is_empty())
 }
 
 fn embedding_provider_requires_api_key(provider_id: &str) -> bool {
-    !provider_is_none(provider_id)
+    provider_id != "catalog" && !provider_is_none(provider_id)
 }
 
 fn provider_is_none(provider_id: &str) -> bool {
@@ -524,7 +500,6 @@ fn sanitize_embedding_error(error: &str, secrets: &[Option<&str>]) -> String {
     sanitized.chars().take(600).collect()
 }
 
-/// 返回默认租户知识库使用的 SQLite 路径。
 pub fn knowledge_db_path() -> PathBuf {
     GlobalDatabase::for_home(&agent_paths::paths().home)
         .map(|database| database.path().to_path_buf())

@@ -1,18 +1,12 @@
-//! `AcpClient` 的会话命令门面。
-//!
-//! 本模块承载公共会话操作；actor 启停和请求通道由 `actor_handle` 模块维护。
-
 use super::*;
 
 impl AcpClient {
-    /// 在指定工作目录创建新的 ACP 会话。
     pub async fn create_session(&self, cwd: impl AsRef<Path>) -> Result<SessionInfo, AcpError> {
         let cwd = cwd.as_ref().to_path_buf();
         self.send_actor_request(move |response_tx| ActorCommand::CreateSession { cwd, response_tx })
             .await
     }
 
-    /// 加载一个已存在的 ACP 会话。
     pub async fn load_session(
         &self,
         session_id: impl Into<String>,
@@ -28,7 +22,6 @@ impl AcpClient {
         .await
     }
 
-    /// 恢复一个已存在的 ACP 会话。
     pub async fn resume_session(
         &self,
         session_id: impl Into<String>,
@@ -44,7 +37,6 @@ impl AcpClient {
         .await
     }
 
-    /// 设置已有会话的模式。
     pub async fn set_session_mode(
         &self,
         session_id: impl Into<String>,
@@ -63,7 +55,6 @@ impl AcpClient {
         .await
     }
 
-    /// 设置已有会话的配置选项。
     pub async fn set_session_config_option(
         &self,
         session_id: impl Into<String>,
@@ -85,7 +76,6 @@ impl AcpClient {
         .await
     }
 
-    /// 设置已有会话的模型。
     pub async fn set_session_model(
         &self,
         session_id: impl Into<String>,
@@ -104,7 +94,6 @@ impl AcpClient {
         .await
     }
 
-    /// 在目标会话策略下执行提示词。
     pub async fn run_prompt(
         &self,
         request: PromptRequest,

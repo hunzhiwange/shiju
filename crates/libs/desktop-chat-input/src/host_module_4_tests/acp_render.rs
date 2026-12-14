@@ -392,7 +392,6 @@ async fn help_rollout_09_session_model_source_groups_status_in_help() {
         }
         let heading = label(&layout, i18n.__("模型来源"));
         let icon = Point::new(heading.x + heading.width + 15.0, heading.center_y());
-        // Keep the border animation at the same position when comparing help states.
         let now = iced::time::Instant::now();
         let frame = |ui: &mut Ui<'_, Message>, renderer: &mut Renderer, suffix: &str| {
             capture_at(

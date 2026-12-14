@@ -1,4 +1,3 @@
-//! Shared replica display contract. Scope/query freshness remains owned by center.
 use gateway_usage_read::{GroupStats, PerformanceStats, UsageSummary, UsageTokenTotals};
 use vw_api_usage::UsageMeasurementKind;
 
@@ -17,7 +16,6 @@ pub(super) fn format_count(count: u64) -> String {
 #[derive(Clone, Debug)]
 pub struct SummaryMetrics {
     pub requests: u64,
-    /// Known subtotal is kept even if some requests have unknown prices.
     pub known_cost_usd: String,
     pub unknown_cost_requests: u64,
     pub tokens: UsageTokenTotals,
@@ -56,14 +54,12 @@ fn preferred(
         })
 }
 
-/// Never fall back to the legacy mean: old servers without medians display —.
 pub fn first_token(stats: &GroupStats) -> Option<PerformanceValue> {
     preferred(&stats.measured, &stats.estimated, |s| {
         Some((s.first_token_median_ms?, s.first_token_samples))
     })
 }
 
-/// Ratio of sums, not the mean of individual request speeds.
 pub fn generation_speed(stats: &GroupStats) -> Option<PerformanceValue> {
     preferred(&stats.measured, &stats.estimated, |s| {
         (s.speed_duration_ms.is_finite() && s.speed_duration_ms > 0.0)

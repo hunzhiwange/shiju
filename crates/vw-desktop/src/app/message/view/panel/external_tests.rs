@@ -1,5 +1,3 @@
-// 验证外部打开目标的可用性约束、偏好与任务调度。
-
 use crate::app::message::view::MenuType;
 use crate::app::state::ExternalOpenApp;
 

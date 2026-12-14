@@ -34,7 +34,6 @@ use vw_api_agent_scheduler::{
 };
 
 impl GatewaySchedulerClient {
-    /// 创建或复用 Agent Scheduler 任务。
     pub async fn agent_scheduler_create_task(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -45,7 +44,6 @@ impl GatewaySchedulerClient {
             .await
     }
 
-    /// Generate an editable task preview in the authorized project.
     pub async fn agent_scheduler_create_task_draft(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -55,7 +53,6 @@ impl GatewaySchedulerClient {
         let path = format!("{}/draft", agent_scheduler_tasks_path(scope));
         let endpoint = self.transport.endpoint();
         let builder = self.transport.client().post(format!("{}{path}", endpoint.base_url())).json(request);
-        // Leave time for the gateway to return its response after the 120-second draft deadline.
         #[cfg(not(target_arch = "wasm32"))]
         let builder = builder.timeout(std::time::Duration::from_secs(125));
         let response = gateway_http::apply_request_context(builder, endpoint)
@@ -65,7 +62,6 @@ impl GatewaySchedulerClient {
         gateway_http::parse_json_response("POST", endpoint, &path, response).await
     }
 
-    /// Confirm an edited tree in the authorized project.
     pub async fn agent_scheduler_create_task_tree(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -76,7 +72,6 @@ impl GatewaySchedulerClient {
         self.transport.post_json(&path, &[], request).await
     }
 
-    /// 发送 Agent Scheduler 桌面任务板命令。
     pub async fn agent_scheduler_command(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -87,7 +82,6 @@ impl GatewaySchedulerClient {
         self.transport.post_json(&path, &[], request).await
     }
 
-    /// 批量发送 Agent Scheduler 桌面任务板命令。
     pub async fn agent_scheduler_bulk_command(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -98,7 +92,6 @@ impl GatewaySchedulerClient {
         self.transport.post_json(&path, &[], request).await
     }
 
-    /// 拉取 Agent Scheduler 桌面任务板任务快照。
     pub async fn agent_scheduler_status(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -147,7 +140,6 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&path, &query).await
     }
 
-    /// 拉取 Agent Scheduler 项目任务图及实时就绪性快照。
     pub async fn agent_scheduler_task_graph(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -157,7 +149,6 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&path, &[]).await
     }
 
-    /// 完整替换 Agent Scheduler 项目任务图。
     pub async fn agent_scheduler_replace_task_graph(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -168,7 +159,6 @@ impl GatewaySchedulerClient {
         self.transport.put_json(&path, &[], request).await
     }
 
-    /// 拉取 Agent Scheduler 桌面任务板 workflow 快照。
     pub async fn agent_scheduler_workflow(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -178,7 +168,6 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&path, &[]).await
     }
 
-    /// 选用项目工作流并返回实际保存的调度快照。
     pub async fn agent_scheduler_select_workflow(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -268,7 +257,6 @@ impl GatewaySchedulerClient {
 
 
 
-    /// 更新 Agent Scheduler 任务板任务元数据投影。
     pub async fn agent_scheduler_update_task_metadata(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -311,7 +299,6 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&agent_scheduler_task_detail_path(scope, task_id), &[]).await
     }
 
-    /// Observe the most recent turn, resuming after the supplied event if it belongs to that turn.
     pub async fn agent_scheduler_task_session_stream(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -405,7 +392,6 @@ impl GatewaySchedulerClient {
         self.send_task_attachment(scope, task_id, name, content.into(), size).await
     }
 
-    /// Reports bytes handed to the HTTP transport. A successful response confirms storage.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn agent_scheduler_upload_task_attachment_with_progress(
         &self,
@@ -491,7 +477,6 @@ impl GatewaySchedulerClient {
         Ok(content)
     }
 
-    /// 导入旧桌面任务到 Agent Scheduler。
     pub async fn agent_scheduler_import_legacy_tasks(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -502,7 +487,6 @@ impl GatewaySchedulerClient {
         self.transport.post_json(&path, &[], request).await
     }
 
-    /// 拉取 Agent Scheduler 桌面任务板日志。
     pub async fn agent_scheduler_logs(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -513,7 +497,6 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&path, &[]).await
     }
 
-    /// 拉取 Agent Scheduler 桌面任务板产物。
     pub async fn agent_scheduler_artifacts(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -524,7 +507,6 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&path, &[]).await
     }
 
-    /// 按 cursor 拉取 Agent Scheduler 桌面任务板事件。
     pub async fn agent_scheduler_events(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -538,7 +520,6 @@ impl GatewaySchedulerClient {
         self.transport.get_json(&path, &query).await
     }
 
-    /// 构造 Agent Scheduler 事件 SSE 相对路径，供 EventSource 客户端复用。
     pub fn agent_scheduler_events_stream_path(
         scope: &AgentSchedulerScopeDto,
         after_cursor: Option<i64>,
@@ -551,7 +532,6 @@ impl GatewaySchedulerClient {
         path
     }
 
-    /// 唤醒 Agent Scheduler 调度器。
     pub async fn agent_scheduler_wake(
         &self,
         scope: &AgentSchedulerScopeDto,
@@ -562,7 +542,6 @@ impl GatewaySchedulerClient {
         self.transport.post_json(&path, &[], request).await
     }
 
-    /// 获取 Agent Scheduler outbox 待投递消息。
     pub async fn agent_scheduler_drain_outbox(
         &self,
         scope: &AgentSchedulerScopeDto,

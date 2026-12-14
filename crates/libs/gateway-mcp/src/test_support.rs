@@ -1,7 +1,3 @@
-//! 网关客户端测试使用的最小 HTTP 固件。
-//!
-//! 本模块在本地监听一次性请求，记录方法和路径，以便测试线协议而不依赖外部服务。
-
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};

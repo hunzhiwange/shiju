@@ -1,4 +1,3 @@
-//! Skills catalog page composition.
 use crate::Event as Message;
 use crate::catalog::{catalog_group_with_sync, catalog_matches_query, icon_svg};
 use crate::types::SkillsDirectoryScope;

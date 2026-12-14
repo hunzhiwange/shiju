@@ -1,4 +1,3 @@
-//! ACP 宿主装配：配置入口、启动编辑标记与 toast 映射。
 use crate::app::{App, Message};
 use super::messages::{SettingsMessage};
 use desktop_settings_agents::{acp_update, acp_update_message::{Message as Local, Toast}};
@@ -28,6 +27,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         acp_agent: &mut app.session_state.acp_agent,
         access: crate::app::config::agent_config_access(),
         client: crate::app::config::gateway_client(),
+        locale: app.general_settings.desktop_locale,
         snapshot_applied: false,
         toasts: Vec::new(),
     };

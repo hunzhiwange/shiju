@@ -1,5 +1,3 @@
-//! Exercise the projected catalog at the native request boundary against a loopback upstream.
-
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},

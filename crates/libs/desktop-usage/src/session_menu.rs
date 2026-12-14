@@ -1,5 +1,3 @@
-//! 用量视图的会话菜单，负责会话选择、筛选和交互消息组装。
-
 use iced::widget::svg;
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Background, Border, Color, Element, Length, Point, Theme};
@@ -104,10 +102,6 @@ fn build_session_menu<'a>(i18n: desktop_i18n::I18n, id: String) -> Element<'a, M
         session_menu_button(
             i18n.__("重命名"),
             Message::SessionRenamePressed(id.clone())
-        ),
-        session_menu_button(
-            i18n.__("复制对话"),
-            Message::SessionCopyPressed(id.clone())
         ),
         separator(),
         session_menu_button(

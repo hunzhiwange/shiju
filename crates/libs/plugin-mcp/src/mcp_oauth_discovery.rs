@@ -1,4 +1,3 @@
-//! Credential-free OAuth metadata discovery bound to a protected resource and exact issuer.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use url::Url;
@@ -93,7 +92,6 @@ pub fn bind(
         token_endpoint_auth_methods_supported: authority.token_endpoint_auth_methods_supported,
     })
 }
-/// Discover without package headers or bearer tokens. Redirects and private DNS answers are rejected.
 pub async fn discover(server: &str) -> Result<OAuthDiscovery> {
     tokio::time::timeout(
         std::time::Duration::from_secs(30),

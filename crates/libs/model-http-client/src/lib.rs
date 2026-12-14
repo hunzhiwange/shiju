@@ -1,10 +1,8 @@
-//! Shared HTTP client defaults for model relay and voice providers.
 use std::time::Duration;
 
 pub const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(120);
 
-/// Common upstream client for relay transports: credentials must never follow redirects.
 pub fn upstream_http_client() -> Result<reqwest::Client, reqwest::Error> {
     upstream_http_client_builder().build()
 }

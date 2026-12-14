@@ -1,4 +1,3 @@
-//! Authenticated desktop management of the gateway's single local control host.
 use axum::{Extension, Json, Router, extract::DefaultBodyLimit, http::{HeaderMap, StatusCode}, middleware, response::{Response}, routing::{get, post}};
 use std::path::Path;
 use {
@@ -11,7 +10,6 @@ use tool_computer::{NativeControlRuntime, PolicyEditError};
 
 type Failure = StatusCode;
 fn user() -> String {
-    // SAFETY: geteuid has no preconditions.
     format!("uid:{}", unsafe { libc::geteuid() })
 }
 pub fn router() -> Router {
@@ -33,13 +31,10 @@ async fn runtime(headers: &HeaderMap) -> Result<std::sync::Arc<NativeControlRunt
     let guard = gateway_pairing::pairing::PairingGuard::from_skeys(config.gateway.auth_enabled, &config.gateway.skeys);
     authorized_runtime(&guard, headers)
 }
-// Host authority uses the same local configuration as gateway bootstrap, regardless
-// of the account tenant carried by a desktop request.
 fn authorized_runtime(guard: &gateway_pairing::pairing::PairingGuard, headers: &HeaderMap) -> Result<std::sync::Arc<NativeControlRuntime>, Failure> {
     authorize(guard, headers)?;
     NativeControlRuntime::shared().ok_or(StatusCode::SERVICE_UNAVAILABLE)
 }
-// Match the gateway REST policy: credentials are required only when enabled.
 fn authorize(guard: &gateway_pairing::pairing::PairingGuard, headers: &HeaderMap) -> Result<(), Failure> {
     if !guard.auth_enabled() { return Ok(()); }
     if headers.get_all("authorization").iter().count() != 1 { return Err(StatusCode::UNAUTHORIZED); }
@@ -174,7 +169,6 @@ async fn save(Extension(_t): Extension<TenantScope>, h: HeaderMap, Json(q): Json
 }
 async fn revoke(Extension(_t): Extension<TenantScope>, h: HeaderMap, Json(q): Json<ControlGrantRevocation>) -> Result<Json<ControlVersionResponse>, Failure> {
     let runtime = runtime(&h).await?;
-    // Denial also overrides the broad native-app switch; the allow list drops this entry.
     let permission_version = runtime.update_policy(q.permission_version, |next| {
         next.set_grant(&user(), scope(q.scope), Some(GrantDecision::Deny))
     }).await.map_err(policy_edit_failure)?;
@@ -214,7 +208,6 @@ async fn probe_native_service() -> (NativeServiceReport, LockedUseProbe) {
             Err(_) => (Disconnected, None, LockedUseProbe::NotProbed),
             Ok(executable) => match service_permissions(&executable, "--locked-use-probe").await {
                 Ok(permissions) => (Available, Some(permissions), LockedUseProbe::Supported),
-                // An older helper closes the channel for an unrecognized mode.
                 Err(StatusCode::BAD_GATEWAY) => match service_permissions(&executable, "--permissions").await {
                     Ok(permissions) => (Available, Some(permissions), LockedUseProbe::Unsupported),
                     Err(_) => (Disconnected, None, LockedUseProbe::NotProbed),

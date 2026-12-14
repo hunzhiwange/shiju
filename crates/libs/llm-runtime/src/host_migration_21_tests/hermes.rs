@@ -145,8 +145,6 @@ fn acp_model_source_hermes_rejects_unknown_protocol_before_publication() {
     assert!(!launch.directory().join("config.yaml").exists());
 }
 
-/// Uses the installed pinned package, never a synthetic ACP agent. The local
-/// HTTP fixture replaces only the external model service.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 #[ignore = "requires VW_HERMES_PYTHON pointing to hermes-agent[acp] 0.19.0"]
 async fn acp_model_source_hermes_real_auxiliary_and_delegation_use_profile() {

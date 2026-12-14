@@ -1,4 +1,3 @@
-//! File tree interaction state, independent of preview, Git and chat runtimes.
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -60,7 +59,6 @@ impl InteractionState {
             self.input_drop_hovered = false;
         }
     }
-    /// Finalize a chat drop after the host has given internal tree moves priority.
     pub fn release_chat_drop(&mut self) -> bool {
         self.file_tree_drag_source = None;
         self.file_tree_drop_target = None;
@@ -126,7 +124,6 @@ impl InteractionState {
 }
 
 impl InteractionState {
-    /// Consume confirmation once, reject stale projects, then optimistically remove roots.
     pub fn prepare_delete(&mut self, current_root: Option<&str>, files: &mut Vec<String>) -> Option<(String, Vec<(String, bool)>)> {
         let (root, paths) = self.file_tree_pending_delete.take()?;
         if current_root != Some(root.as_str()) || self.file_tree_operation_in_progress { return None; }
@@ -158,7 +155,6 @@ impl InteractionState {
         }
     }
 
-    /// Returns whether the selected entry should also open or toggle in its host.
     pub fn select(&mut self, root: &str, path: &str, command: bool, shift: bool, visible: &[String]) -> bool {
         if !visible.iter().any(|item| item == path) { return false; }
         self.cancel_inline_edit();
@@ -309,7 +305,6 @@ impl InteractionState {
     }
 }
 
-/// Handle interactions that need no filesystem, navigation or editor ownership.
 pub fn handle_local<P, H, U>(state: &mut InteractionState, message: &crate::project_message::message::ProjectMessage<P, H, U>) -> bool {
     use crate::project_message::message::ProjectMessage as M;
     match message {
@@ -326,7 +321,6 @@ pub fn handle_local<P, H, U>(state: &mut InteractionState, message: &crate::proj
 }
 
 impl InteractionState {
-    /// Consume a frozen gesture before validation, preventing a second chat delivery.
     pub fn prepare_move(&mut self, current_root: Option<&str>, root: &str, source: &str, directory: &str, files: &[String]) -> Option<Vec<(String, String)>> {
         if self.file_tree_operation_in_progress
             || self.file_tree_drag_source.as_ref() != Some(&(root.to_string(), source.to_string())) {

@@ -67,7 +67,6 @@ pub fn update(state: &mut super::State, connection: crate::Connection, notice: &
             }
         }
         Event::Close | Event::Cancel => {
-            // Writes cannot be undone by dismissing their response. Wait for read-back.
             if compression.saving { return Task::none(); }
             let request = compression.request.wrapping_add(1);
             *compression = State { request, ..State::default() };

@@ -1,5 +1,3 @@
-//! 封装模型提供方相关状态与选择逻辑。
-
 pub mod provider {
     pub use provider_resolution::{
         default_model, get_model, get_provider, invalidate_cache, list, list_for_settings,

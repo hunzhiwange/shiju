@@ -1,5 +1,4 @@
 use gateway_skill_market::{SkillMarketCoordinateDto, SkillMarketSkillLocatorDto, SkillMarketSkillSetDetailDto, SkillMarketSkillSetDto, SkillMarketSourceDto};
-// 验证公共技能来源切换、精选轮播与安装项目选择。
 
 use gateway_desktop_settings::{DesktopSkillCatalogEntryDto};
 

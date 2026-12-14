@@ -85,7 +85,6 @@ impl Fixture {
             assert!(std::time::Instant::now() < deadline, "missing RPC replies");
             std::thread::sleep(Duration::from_millis(10));
         }
-        // close() writes its teardown marker to the same pipe before waiting.
         self.process.close().unwrap();
         std::fs::read_to_string(path)
             .unwrap()

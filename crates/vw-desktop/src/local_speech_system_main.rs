@@ -1,4 +1,3 @@
-//! Explicit system-boundary acceptance. No text/audio payload is logged.
 #[cfg(target_os = "macos")]
 mod system {
     use std::{
@@ -41,8 +40,6 @@ mod system {
                     "System speech probe timed out; no successful recognition was recorded".into(),
                 );
             }
-            // The actual Iced desktop already runs this main loop. Tests need
-            // an explicit main-thread driver for Apple's synthesis service.
             unsafe {
                 CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.02, true);
             }

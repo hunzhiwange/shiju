@@ -1,4 +1,3 @@
-//! Request conversion and SSE domain coverage.
 use crate::server::*;
 use axum::http::StatusCode;
 use workflow_engine::{WorkflowNodeDeltaEvent, WorkflowNodeStartedEvent, WorkflowRunEvent};

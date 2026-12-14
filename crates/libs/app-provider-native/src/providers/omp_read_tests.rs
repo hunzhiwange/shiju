@@ -29,7 +29,6 @@ fn aggregation_t37_omp_read_preserves_contract() {
     fs::write(work.join("config.yml"), settings).unwrap();
     fs::write(work.join("config.yaml"), "modelRoles: {default: ignored/ignored}\n").unwrap();
     fs::write(work.join("models.yaml"), "providers: {ignored: {}}\n").unwrap();
-    // A dangling login link must be left alone. The read only needs models and settings.
     let auth = work.join("auth.json");
     let auth_target = home.path().join("missing-login.json");
     symlink(&auth_target, &auth).unwrap();

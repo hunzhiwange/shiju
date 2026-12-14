@@ -1,4 +1,3 @@
-//! Deferred validation: these tests were authored but not executed in task 28.
 use std::{fs::{File, OpenOptions}, io::Write};
 use rusqlite::Connection;
 use serde_json::json;
@@ -56,7 +55,6 @@ fn usage17_dsh_unfinished_step_resumes_after_restart() {
         assert_eq!(load_usage_cursor(&db, &scope(), &source()).unwrap().unwrap().byte_offset, cursor.byte_offset);
         writer.write_all(&bytes[split..]).unwrap();
         assert_eq!(scan_dsh_file(&mut db, &scope(), &source(), "session", &mut file, compressed).unwrap().records, 1);
-        // A second entry point bound to the same authorized home shares the cursor.
         let mut desktop_file = File::open(&log).unwrap();
         assert_eq!(scan_dsh_file(&mut db, &scope(), &source(), "session", &mut desktop_file, compressed).unwrap().records, 0);
         let payload: String = db.query_row("SELECT payload_json FROM usage_records", [], |r| r.get(0)).unwrap();

@@ -1,5 +1,3 @@
-//! Account-scoped Snowflake Cortex PAT and pasted bearer tokens.
-
 use super::{
     ApiError, ConnectionCredential, HostFuture, Method, ProviderConnectRequest,
     ProviderConnectResult, ProviderConnectionKind, Registry, StatusCode, invalid_input,
@@ -53,7 +51,6 @@ fn connect(
             return Err(invalid_input());
         }
 
-        // Verify Cortex access under the role encoded by Snowflake before saving the token.
         discover(&account, key).await?;
         let key = key.to_owned();
         let target = ApiKeyTarget { url: base(&account), adapter: ADAPTER.into() };

@@ -1,6 +1,3 @@
-//! 测试调度策略对重试、超时、任务晋级、阶段动作与合并计划的决策。
-//! 显式开关与旧审核字段并列覆盖，确保旧配置不会重新获得隐式控制权。
-
 use anyhow::Result;
 use serde_json::{Value, json};
 use vw_api_task::{

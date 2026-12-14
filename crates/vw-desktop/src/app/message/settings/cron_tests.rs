@@ -1,5 +1,3 @@
-// 验证定时任务加载、选择、历史格式化与兼容字段推断。
-
 use super::*;
 use crate::app::App;
 use crate::app::state::{CronSettingsTab};

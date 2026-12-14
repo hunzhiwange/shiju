@@ -1,4 +1,3 @@
-//! 网关派发请求转换及流事件日志投影。
 use anyhow::Result;
 use serde_json::{Map, Value, json};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
@@ -11,7 +10,6 @@ use crate::store::AgentSchedulerStore;
 use crate::store::logs::AppendAgentTaskLogRequest;
 pub(crate) const GATEWAY_STREAM_DELTA_LOG_LIMIT: usize = 280;
 pub(crate) const GATEWAY_STREAM_FIELD_LOG_LIMIT: usize = 160;
-/// 将网关流式载荷裁剪为安全长度后追加到任务日志。
 pub fn append_gateway_stream_payload_task_log(
     store: &AgentSchedulerStore,
     project_path: &(impl crate::store::AgentSchedulerStorageContext + ?Sized),
@@ -115,7 +113,6 @@ pub fn truncate_log_text(value: &str, max_chars: usize) -> String {
     truncated
 }
 
-/// 从执行请求构造网关流式聊天请求，并保留模型与代理路由选择。
 pub fn gateway_local_agent_stream_request(
     request: &LocalAgentExecutionRequest,
 ) -> GatewayChatStreamRequest {
@@ -168,7 +165,6 @@ pub fn gateway_execution_session_id(task_id: &TaskId, run_id: &RunId) -> String 
 pub fn gateway_local_agent_options(cwd: String) -> Map<String, Value> {
     let mut options = Map::new();
     options.insert("cwd".to_string(), json!(cwd));
-    // Leave native access to the bound agent defaults and session permission policy.
     options
 }
 

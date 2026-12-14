@@ -1,5 +1,3 @@
-//! Agent Plugins 根清单及 Codex overlay 的声明归一化，不执行插件内容。
-
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -50,7 +48,6 @@ struct PortableAuthor {
     _url: Option<String>,
 }
 
-/// Unrelated root JSON may fall back; a selected portable manifest never does.
 pub fn load_portable_manifest(root: &Path) -> Result<Option<PluginManifest>> {
     let path = root.join("plugin.json");
     match fs::symlink_metadata(&path) {
@@ -148,7 +145,6 @@ pub fn load_portable_manifest(root: &Path) -> Result<Option<PluginManifest>> {
         }),
     };
     let extension = if let Some(mut inline) = inline {
-        // The inline namespace exposes onboardingSkill directly, unlike a legacy overlay.
         let onboarding = inline.get("onboardingSkill").cloned().unwrap_or(Value::Null);
         inline["extensions"] = json!({"com.openai": {"onboardingSkill": onboarding}});
         Some(parse_legacy_manifest(root, &path, &serde_json::to_vec(&inline)?)?)
@@ -189,8 +185,6 @@ fn fixed_component(root: &Path, name: &str) -> Result<PluginPath> {
     let raw = format!("./{name}");
     match fs::symlink_metadata(root.join(name)) {
         Ok(_) => resolve_component_path(root, name, &raw),
-        // These two fixed, root-level conventions need not exist at parse time.
-        // No user-supplied path bypasses the existing strict component audit.
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
             Ok(PluginPath { raw, canonical_path: root.join(name) })
         }

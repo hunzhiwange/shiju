@@ -1,4 +1,3 @@
-//! Real runtime status conversion at the worktree host boundary.
 #[test]
 fn worktree_host_busy_snapshot_includes_busy_and_retry_only() {
     use crate::session::status::Info;

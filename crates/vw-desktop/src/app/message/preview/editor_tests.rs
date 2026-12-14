@@ -1,5 +1,3 @@
-//! 覆盖预览编辑器消息处理的本地编辑器、菜单和定位行为。
-
 use crate::app::components::editor::Editor;
 use crate::app::components::editor::{
     APP_CONTEXT_MENU_INSERT_SELECTION, APP_CONTEXT_MENU_INSERT_SELECTION_POSITIONS,

@@ -1,5 +1,3 @@
-//! 队列所有者环境载荷解析的单元测试。
-
 use std::sync::{Mutex, MutexGuard};
 
 use crate::{

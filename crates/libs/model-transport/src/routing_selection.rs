@@ -1,4 +1,3 @@
-//! Exact endpoint grants and conversion capabilities for model execution.
 use model_types::ApiInfo;
 use model_protocol::generation::GenerationTransport;
 use axum::http::StatusCode;
@@ -57,8 +56,6 @@ pub fn select_api(
     let endpoints = match api.protocols.as_deref() {
         Some(endpoints) => endpoints,
         None => {
-            // Preserve the explicitly configured adapter/URL contract. Unknown SDK
-            // identities never acquire an inferred OpenAI implementation.
             let protocol = configured_api_protocol(api)
                 .map_err(|_| RouteError { reasons: vec![RouteRejection::UnknownProtocols] })?;
             fallback = vec![ProtocolEndpoint {
@@ -84,8 +81,6 @@ pub fn select_api(
         reqwest::Url::parse(&endpoint.url).is_ok_and(|url| url.origin() == base.origin())
     };
     let candidates: Vec<_> = endpoints.iter().filter(same_origin).collect();
-    // An exact operation URL disambiguates deployments. A base URL can only
-    // authorize one deployment on this origin, never union multiple accounts.
     let anchors: Vec<_> =
         candidates.iter().copied().filter(|endpoint| endpoint.url == base.as_str()).collect();
     let scope = if anchors.is_empty() { &candidates } else { &anchors };
@@ -286,8 +281,6 @@ pub fn select(
     conversions: &[ConversionSupport<'_>],
     execution: Execution,
 ) -> Result<ProtocolRoute, StatusCode> {
-    // Native catalogs preserve unknown media/tool declarations. Their existing
-    // execution gate rejects explicit Unsupported values before SDK conversion.
     let catalog = model.capabilities.catalog_execution.as_ref();
     let input = match catalog {
         Some(catalog) => catalog.input.as_ref(),
@@ -348,8 +341,6 @@ pub fn required(body: &serde_json::Value, streaming: bool) -> Vec<RouteCapabilit
     {
         add(&mut result, C::StructuredOutput);
     }
-    // Gemini stores capabilities in generationConfig and Content.parts rather
-    // than Chat messages. Extract these before selecting a native or converted route.
     let config = &body["generationConfig"];
     if config.get("thinkingConfig").is_some_and(|value| !value.is_null())
         && !model_protocol::gemini::thinking_disabled(body)
@@ -417,9 +408,6 @@ pub fn required(body: &serde_json::Value, streaming: bool) -> Vec<RouteCapabilit
     result
 }
 
-/// Select a client's wire format from an explicit HTTP contract when its original
-/// SDK identity is otherwise unknown. This never relabels that SDK or authorizes
-/// a request: launch_route rechecks the real owner and complete capabilities.
 pub fn client_protocol(
     api: &ApiInfo,
 ) -> Result<ModelProtocol, StatusCode> {

@@ -266,7 +266,6 @@ use vw_gateway_client::GatewayClient;
 mod update_impl;
 pub use update_impl::update;
 
-/// Apply a provider-specific field without executing host effects.
 pub fn change(state: &mut super::provider_update::State, field: &EditMessage) -> bool {
     if !matches!(
         field,

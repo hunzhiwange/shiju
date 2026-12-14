@@ -1,5 +1,3 @@
-//! 运行期按渠道实例隔离解密失败，源配置保留密文以便修复和再次保存。
-
 use super::{ChannelsConfig, decrypt_channel_secrets};
 use secret_store::secrets::SecretStore;
 use anyhow::Result;
@@ -102,7 +100,6 @@ fn decrypt_channel<T: Clone>(
 
 fn record_unavailable(unavailable: &mut std::collections::BTreeSet<String>, profile: &str) {
     unavailable.insert(profile.to_owned());
-    // 不输出底层错误，避免错误链中包含原始凭据。
     tracing::warn!(
         channel = profile,
         "Channel credentials could not be decrypted; channel disabled until repaired"

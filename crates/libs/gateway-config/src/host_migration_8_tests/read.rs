@@ -67,7 +67,6 @@ async fn config_get_without_directory_restores_the_requested_tenant_after_restar
     );
 }
 
-// 没有显式目录时补丁属于租户全局配置，不能被当前实例路径隐式改成项目覆盖。
 #[tokio::test]
 async fn handle_api_config_get_returns_pretty_toml_with_masked_secrets() {
     let _env_lock = global_async_env_lock().lock().await;
@@ -119,7 +118,6 @@ async fn handle_api_config_get_reports_gateway_skey_store_failure() {
     );
 }
 
-// 写入端点的顺序契约是先认证、再解析、再校验、最后持久化和替换运行时状态。
 #[tokio::test]
 async fn handle_api_config_put_reports_gateway_skey_store_failure_without_mutating_runtime_state() {
     let _env_lock = global_async_env_lock().lock().await;
@@ -193,7 +191,6 @@ async fn handle_api_config_put_hydrates_validates_saves_and_updates_runtime_conf
     assert_eq!(stored.default_provider.as_deref(), Some("openai"));
 }
 
-// 仪表盘密钥通过共享存储持久化，但同一键名仍必须按租户隔离。
 #[tokio::test]
 async fn dashboard_config_skeys_are_isolated_by_tenant_scope() {
     let _env_lock = global_async_env_lock().lock().await;

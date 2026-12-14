@@ -1,16 +1,9 @@
 use iced::{Element, Length};
-use iced::widget::{column, container, mouse_area, row};
+use iced::widget::{Space, column, container, mouse_area, opaque, row, stack};
 use super::super::handles::HResizeHandle;
 use super::styles::left_rail_style;
 use super::chrome::overlay_divider;
 
-/// 构建侧栏界面。
-///
-/// # 返回
-/// 返回值遵循函数签名约定，调用方据此继续组装界面或更新状态。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn sidebar_group<'a, Message: Clone + 'static>(show_settings: bool, rail: Element<'a, Message>, projects_panel: Element<'a, Message>, drag: Message, settings_panel_width: f32, left_rail_width: f32, session_panel_width_scale: f32) -> (Element<'a, Message>, Option<Element<'a, Message>>) {
     if show_settings {
         let projects_list = rail;
@@ -59,16 +52,30 @@ pub fn sidebar_group<'a, Message: Clone + 'static>(show_settings: bool, rail: El
 }
 
 pub fn hover_overlay_layout<'a, Message: Clone + 'static>(left_sidebar: Element<'a, Message>, right_column: Element<'a, Message>, hover_panel: Option<Element<'a, Message>>, close: Message, settings_panel_width: f32, left_rail_width: f32, session_panel_width_scale: f32, spacing: f32) -> Element<'a, Message> {
-    if let Some(hover_sessions_panel) = hover_panel {
-        let panel_width = ((settings_panel_width-left_rail_width)*session_panel_width_scale).max(0.0);
-        let left_group = mouse_area(
-            row![left_sidebar, hover_sessions_panel]
-                .width(Length::Fixed(left_rail_width + panel_width))
-                .height(Length::Fill),
-        )
-        .on_exit(close);
-        row![left_group, overlay_divider(spacing), right_column].spacing(spacing).into()
+    let workspace = row![
+        Space::new().width(Length::Fixed(left_rail_width)),
+        overlay_divider(spacing),
+        right_column,
+    ]
+    .spacing(spacing)
+    .width(Length::Fill)
+    .height(Length::Fill);
+
+    let mut workspace = mouse_area(workspace);
+    let sidebar = row![left_sidebar].height(Length::Fill);
+    let hovering = hover_panel.is_some();
+    let sidebar = if let Some(panel) = hover_panel {
+        // The opaque sidebar masks the workspace until the pointer actually reaches it.
+        workspace = workspace.on_enter(close.clone());
+        let panel_width = ((settings_panel_width - left_rail_width) * session_panel_width_scale).max(0.0);
+        sidebar.push(panel).width(Length::Fixed(left_rail_width + panel_width))
     } else {
-        row![left_sidebar, overlay_divider(spacing), right_column].spacing(spacing).into()
+        sidebar.width(Length::Fixed(left_rail_width))
+    };
+
+    let mut area = mouse_area(stack![workspace, opaque(sidebar)]);
+    if hovering {
+        area = area.on_exit(close);
     }
+    area.into()
 }

@@ -1,4 +1,3 @@
-//! Host hook runtime composition and public library exports.
 pub use agent_hooks::{builtin, HookHandler, HookResult, HookRunner};
 mod runtime;
 pub use runtime::{HookRuntime, HookRuntimeCandidate, build_hook_runtime, new_hook_runner};

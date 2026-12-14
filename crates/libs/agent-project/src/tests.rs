@@ -1,10 +1,7 @@
-//! 验证项目基础类型、默认作用域、错误转换与实例引导行为。
-
 use super::*;
 use serde_json::json;
 
 #[test]
-// 辅助宏应生成拥有所有权的 JSON 映射，调用方无需维持临时值生命周期。
 fn extra_builds_owned_json_map() {
     let map = extra([("name", json!("demo")), ("ok", json!(true))]);
     assert_eq!(map.get("name"), Some(&json!("demo")));

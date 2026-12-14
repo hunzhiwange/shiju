@@ -1,4 +1,3 @@
-//! Explicit external acceptance entries. The fixture is only the model upstream.
 use super::AcceptanceHost;
 use agent_provider::provider;
 use crate::StreamEvent;
@@ -69,8 +68,6 @@ async fn request_in_session<H: AcceptanceHost>(
 ) -> bool {
     let (tx, rx) = tokio::sync::watch::channel(false);
     if cancel && (input["agent"] == "openclaw" || input["agent"] == "pi") {
-        // Native completion events may follow the user's prompt in model input.
-        // Arm the owned fixture directly so cancellation cannot race a fast reply.
         reqwest::Client::new()
             .post(format!("{}/_cancel-next", input["fixture"].as_str().unwrap()))
             .bearer_auth(input["control"].as_str().unwrap())
@@ -85,8 +82,6 @@ async fn request_in_session<H: AcceptanceHost>(
     let fixture = input.clone();
     let cancellation = async {
         if cancel {
-            // Native CLI startup and session restoration are part of the enclosing
-            // 60s deadline; cancellation must wait until the model request exists.
             for _ in 0..1800 {
                 let count = evidence(&fixture).await["requests"].as_array().unwrap().len();
                 if count > before {
@@ -476,8 +471,6 @@ async fn effort_run<H: AcceptanceHost>(input: &Value, model: &provider::Model, i
 
 
 
-/// Closed, non-payload diagnostics for a real acceptance process. Never persist
-/// messages, session identifiers, environment values, paths or credentials.
 pub fn observe_rpc(
     direction: acp_types::AcpMessageDirection,
     message: &acp_types::AcpJsonRpcMessage,

@@ -1,5 +1,3 @@
-//! 构建代理设置中的插件检索、详情与管理页面。
-
 use super::browser::{
     DetailActionStyle, detail_action_button, empty_state, loading_banner, status_banner,
 };
@@ -8,7 +6,7 @@ use desktop_assets::assets::Icon;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, settings_icon_tile_style,
     settings_muted_text_style, settings_page_heading_with_help, settings_panel_style,
-    settings_text_input_style, settings_value_badge,
+    settings_divider, settings_success_badge, settings_text_input_style, settings_value_badge,
 };
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use gateway_desktop_settings::{DEMO_PLUGIN_ICON_SVG, DEMO_PLUGIN_LOGO_SVG};
@@ -22,7 +20,6 @@ use config_ui::DesktopLocale;
 
 pub const PLUGINS_HELP: &str = "原包来源、依赖观察与信任状态；文件存在不代表运行兼容。";
 
-/// 在插件标识、名称、版本、说明和来源路径中执行不区分大小写的匹配。
 pub fn plugin_matches_query(
     locale: DesktopLocale,
     plugin: &PluginCatalogItem,
@@ -48,7 +45,6 @@ pub fn plugin_matches_query(
             .is_some_and(|path| path.to_ascii_lowercase().contains(&query))
 }
 
-/// 构造插件启停请求消息，不直接修改目录状态。
 pub fn plugin_set_enabled_message(plugin_id: &str, enabled: bool) -> Message {
     Message::PluginsSetEnabledRequested {
         plugin_id: plugin_id.to_string(),
@@ -56,7 +52,6 @@ pub fn plugin_set_enabled_message(plugin_id: &str, enabled: bool) -> Message {
     }
 }
 
-/// 构造插件删除请求消息，由设置更新层执行确认与持久化。
 pub fn plugin_delete_message(plugin_id: &str) -> Message {
     Message::PluginsDeleteRequested(plugin_id.to_string())
 }
@@ -80,7 +75,14 @@ fn artwork_svg(data: &'static str, width: f32, height: f32) -> iced::widget::Svg
     svg(svg::Handle::from_memory(data.as_bytes())).width(width).height(height)
 }
 
-/// 构建插件目录卡片，并突出当前选中项和启用状态。
+fn status_badge(locale: DesktopLocale, enabled: bool) -> Element<'static, Message> {
+    if enabled {
+        settings_success_badge(tr(locale, "已启用"))
+    } else {
+        settings_value_badge(tr(locale, "已禁用"))
+    }
+}
+
 pub fn plugin_catalog_item(
     locale: DesktopLocale,
     plugin: PluginCatalogItem,
@@ -99,22 +101,18 @@ pub fn plugin_catalog_item(
     let component_text =
         desktop_i18n::__!(desktop_i18n::I18n::new(locale), "%u 个组件", plugin.component_count)
             .expect("valid skills display template");
-    let compatibility = tr(locale, super::plugin_dependency_summary(&plugin.dependency_checks));
-    let status = if plugin.enabled { tr(locale, "已启用") } else { tr(locale, "已禁用") };
-
     let details = column![
         row![
             text(display_name)
                 .size(15)
                 .width(Length::Fill)
                 .wrapping(iced::widget::text::Wrapping::Glyph),
-            settings_value_badge(status),
+            status_badge(locale, plugin.enabled),
         ]
         .spacing(8)
         .align_y(Alignment::Center),
-        text(compatibility).size(12),
         text(description)
-            .size(12)
+            .size(13)
             .width(Length::Fill)
             .wrapping(iced::widget::text::Wrapping::Glyph)
             .style(settings_muted_text_style),
@@ -126,11 +124,18 @@ pub fn plugin_catalog_item(
             text(format!("v{version}")).size(12).style(settings_muted_text_style),
             text(component_text).size(12).style(settings_muted_text_style),
         ]
-        .extend(plugin.origin.is_builtin().then(|| settings_value_badge(tr(locale, "内置"))))
-        .spacing(6)
+        .extend(plugin.origin.is_builtin().then(|| {
+            text(tr(locale, "内置")).size(12).style(settings_muted_text_style).into()
+        }))
+        .spacing(10)
         .align_y(Alignment::Center)
         .wrap(),
     ]
+    .extend(plugin.dependency_checks.iter().any(|check| check.status != "present").then(|| {
+        text(tr(locale, super::plugin_dependency_summary(&plugin.dependency_checks)))
+            .size(12)
+            .into()
+    }))
     .spacing(8)
     .width(Length::Fill);
 
@@ -165,24 +170,24 @@ pub fn plugin_catalog_item(
 
 fn plugin_path_note(locale: DesktopLocale, path: Option<&str>) -> Element<'static, Message> {
     let text_value = path.unwrap_or(tr(locale, "未关联本地插件目录。")).to_string();
-    container(
+    row![
+        icon_svg(Icon::FolderOpen, 15.0),
         text(text_value)
-            .size(11)
+            .size(12)
             .width(Length::Fill)
             .wrapping(iced::widget::text::Wrapping::Glyph)
-            .style(|theme: &iced::Theme| iced::widget::text::Style {
-                color: Some(theme.palette().text.scale_alpha(0.6)),
-            }),
-    )
-    .width(Length::Fill)
+            .style(settings_muted_text_style),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Start)
     .into()
 }
 
-/// 构建所选插件的详情及启停、删除操作区域。
 pub fn plugin_detail_panel(
     locale: DesktopLocale,
     selected: Option<&PluginCatalogItem>,
     busy: bool,
+    can_open_folder: bool,
 ) -> Element<'static, Message> {
     let Some(plugin) = selected else {
         return empty_state(
@@ -194,12 +199,20 @@ pub fn plugin_detail_panel(
     let plugin_id = plugin.id.clone();
     let display_name = plugin.display_name.clone();
     let description = plugin.description.clone();
-    let path = plugin.source_path.clone();
+    let path = plugin.source_path.as_deref().filter(|path| !path.trim().is_empty());
     let enabled = plugin.enabled;
     let component_count = plugin.component_count;
     let version = plugin.version.clone();
 
     let actions = row![
+        detail_action_button(
+            locale,
+            "打开文件夹",
+            Icon::FolderOpen,
+            DetailActionStyle::Secondary,
+            path.filter(|_| can_open_folder && !busy)
+                .map(|path| Message::PluginsOpenFolder(path.to_owned())),
+        ),
         detail_action_button(
             locale,
             tr(locale, "更新"),
@@ -240,14 +253,12 @@ pub fn plugin_detail_panel(
         column![
             row![
                 column![
-                    text(display_name).size(17).wrapping(iced::widget::text::Wrapping::Glyph),
+                    text(display_name).size(18).wrapping(iced::widget::text::Wrapping::Glyph),
                     text(description)
-                        .size(12)
+                        .size(13)
                         .width(Length::Fill)
                         .wrapping(iced::widget::text::Wrapping::Glyph)
-                        .style(|theme: &iced::Theme| iced::widget::text::Style {
-                            color: Some(theme.palette().text.scale_alpha(0.7)),
-                        }),
+                        .style(settings_muted_text_style),
                 ]
                 .spacing(4)
                 .width(Length::Fill),
@@ -257,11 +268,7 @@ pub fn plugin_detail_panel(
             .align_y(Alignment::Center),
             row![
                 text(format!("v{version}")).size(12).style(settings_muted_text_style),
-                settings_value_badge(if enabled {
-                    tr(locale, "已启用")
-                } else {
-                    tr(locale, "已禁用")
-                }),
+                status_badge(locale, enabled),
                 text(
                     desktop_i18n::__!(desktop_i18n::I18n::new(locale), "%u 个组件", component_count)
                         .expect("valid skills display template"),
@@ -272,16 +279,27 @@ pub fn plugin_detail_panel(
             .spacing(8)
             .align_y(Alignment::Center)
             .wrap(),
-            text(source_label(locale, plugin))
-                .size(12)
-                .wrapping(iced::widget::text::Wrapping::Glyph),
-            text(tr(locale, super::plugin_dependency_summary(&plugin.dependency_checks))).size(13),
-            text(tr(locale, hook_label(&plugin.hook_review))).size(12),
-            plugin_path_note(locale, path.as_deref()),
-            dependency_panel(locale, &plugin.dependency_checks),
+            settings_divider(),
+            column![
+                text(source_label(locale, plugin))
+                    .size(13)
+                    .wrapping(iced::widget::text::Wrapping::Glyph),
+                plugin_path_note(locale, path),
+            ]
+            .spacing(8),
             actions,
+            settings_divider(),
+            column![
+                text(tr(locale, super::plugin_dependency_summary(&plugin.dependency_checks)))
+                    .size(13),
+                text(tr(locale, hook_label(&plugin.hook_review))).size(12),
+            ]
+            .spacing(6),
         ]
-        .spacing(14),
+        .extend((!plugin.dependency_checks.is_empty()).then(|| {
+            dependency_panel(locale, &plugin.dependency_checks)
+        }))
+        .spacing(12),
     )
     .padding([16, 18])
     .width(Length::Fill)
@@ -289,7 +307,6 @@ pub fn plugin_detail_panel(
     .into()
 }
 
-/// 组合插件搜索、目录与详情面板的完整设置页面。
 pub fn view<'a>(app: ViewState<'a>) -> Element<'a, Message> {
     view_with_heading(app, true)
 }
@@ -310,7 +327,7 @@ fn view_with_heading(app: ViewState<'_>, show_heading: bool) -> Element<'_, Mess
     let selected = s
         .selected_plugin_id
         .as_ref()
-        .and_then(|selected| s.plugin_catalog.iter().find(|plugin| plugin.id == *selected))
+        .and_then(|selected| plugins.iter().find(|plugin| plugin.id == *selected))
         .or_else(|| plugins.first())
         .cloned();
 
@@ -400,10 +417,15 @@ fn view_with_heading(app: ViewState<'_>, show_heading: bool) -> Element<'_, Mess
                     .height(Length::Shrink),
             )
             .max_height(if stacked { 244 } else { 484 })
-            .width(Length::FillPortion(3));
+            .width(Length::FillPortion(5));
             let detail_panel =
-                container(plugin_detail_panel(locale, selected.as_ref(), s.plugin_loading))
-                    .width(Length::FillPortion(2));
+                container(plugin_detail_panel(
+                    locale,
+                    selected.as_ref(),
+                    s.plugin_loading,
+                    s.can_open_folder,
+                ))
+                    .width(Length::FillPortion(4));
 
             if stacked {
                 column![list_panel, detail_panel].spacing(14).into()
@@ -474,7 +496,10 @@ fn dependency_panel(
                 text(format!("{} · {}：{label}", check.component, check.dependency))
                     .size(12)
                     .wrapping(iced::widget::text::Wrapping::Glyph),
-                text(detail.to_owned()).size(11).wrapping(iced::widget::text::Wrapping::Glyph)
+                text(detail.to_owned())
+                    .size(12)
+                    .wrapping(iced::widget::text::Wrapping::Glyph)
+                    .style(settings_muted_text_style),
             ]
             .spacing(3),
         )
@@ -490,13 +515,13 @@ fn dependency_panel(
 
 #[derive(Clone, Copy)]
 pub struct ViewState<'a> {
+ pub can_open_folder: bool,
  pub desktop_locale: DesktopLocale, pub app_theme: &'a iced::Theme,
  pub query: &'a String, pub plugin_catalog: &'a Vec<PluginCatalogItem>,
  pub selected_plugin_id: &'a Option<String>, pub plugin_loading: bool,
  pub plugin_status_message: &'a Option<String>, pub plugin_status_message_translation: &'a Option<desktop_i18n::format::Message>, pub plugin_status_is_error: bool,
 }
 
-/// Text consumed by the plugin failure banner; diagnostics remain data.
 pub(crate) fn failure_feedback(locale: DesktopLocale, error: &str) -> String {
     desktop_i18n::__!(I18n::new(locale), "插件安装失败：%s", error)
         .expect("valid plugin failure template")

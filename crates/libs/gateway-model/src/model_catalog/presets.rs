@@ -1,5 +1,3 @@
-//! Project the compiled preset data into a public, credential-free search result.
-
 use std::collections::HashSet;
 use vw_agent_apps::models::{
     preset_catalog::*,
@@ -53,7 +51,6 @@ pub(super) fn search(app: AppId, query: &str) -> Vec<ModelCatalogPreset> {
         .collect()
 }
 
-// Most native preset families share display fields but use different keys and model shapes.
 fn entries(app: AppId) -> Vec<Entry<'static>> {
     macro_rules! row {
         ($row:ident, $key:expr, $endpoint:expr, $models:expr) => {

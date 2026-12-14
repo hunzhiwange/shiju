@@ -1,4 +1,3 @@
-//! 首响应契约由真实宿主处理器驱动，不模拟会话创建、提交或标题请求。
 use crate::host::ChannelHost;
 use channel_support::{runtime_state::ChannelRuntimeContext, session::sender_session_store};
 use channel_types::{Channel, ChannelMessage};

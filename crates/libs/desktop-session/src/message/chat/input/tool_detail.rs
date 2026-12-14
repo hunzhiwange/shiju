@@ -1,8 +1,3 @@
-//! 处理聊天输入区的局部消息。
-//! 本模块将编辑器操作、文件检索和工具细节限制在输入面板边界内。
-
-
-
 use desktop_chat_tools::tools::detail_input::CopyKind;
 use desktop_ui_controls::text_editor_context_menu::{
     focus_editor_task, paste_action, paste_task, selection_copy_task, selection_cut_task,
@@ -64,7 +59,6 @@ pub fn handle_tool_detail_editor_action(
     Task::none()
 }
 
-/// 撤销当前工具详情弹窗中的一次文本编辑。
 pub fn handle_tool_detail_undo(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         close_tool_detail_context_menu(dialog);
@@ -77,7 +71,6 @@ pub fn handle_tool_detail_undo(app: &mut ToolDetailState) -> Task<ToolDetailMess
     Task::none()
 }
 
-/// 重做当前工具详情弹窗中最近撤销的文本编辑。
 pub fn handle_tool_detail_redo(app: &mut ToolDetailState) -> Task<ToolDetailMessage> {
     if let Some(dialog) = app.tool_detail_dialog.as_mut() {
         close_tool_detail_context_menu(dialog);
@@ -231,7 +224,6 @@ fn record_tool_detail_edit(dialog: &mut ToolDetailDialog, previous: String) {
 
 fn restore_tool_detail_text(dialog: &mut ToolDetailDialog, content: &str) {
     dialog.editor = text_editor::Content::with_text(content);
-    // 重建 Content 会重置编辑器内部视口，同步外部滚动条。
     dialog.scroll_top_line = 0.0;
     dialog.scroll_remainder = 0.0;
 }

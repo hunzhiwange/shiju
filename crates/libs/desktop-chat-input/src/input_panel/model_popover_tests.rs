@@ -1,13 +1,9 @@
-//! 验证模型选择弹窗的分组、搜索、能力标识与选择消息。
-//! 同时约束限定模型名、裸模型名、Unicode 截断及刷新时保留旧目录的回退。
-
 use super::{
     model_is_selected, model_matches_query, model_media_labels, model_provider_icon_id,
     model_toggle_label, truncated_model_name,
 };
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 
-// 模型 fixture 默认开启工具能力；需要验证能力徽标时再显式覆盖各能力位。
 fn model(id: &str, name: &str, enabled: bool) -> ModelSummary {
     ModelSummary {
         id: id.to_string(),

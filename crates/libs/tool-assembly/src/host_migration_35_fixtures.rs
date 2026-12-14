@@ -1,4 +1,3 @@
-//! Stable agent-definition fixture shared by domain and concrete-host regressions.
 use config_agent::DelegateAgentConfig;
 use std::collections::HashMap;
 pub fn agent(mode: &str, allow_as_subagent: bool) -> DelegateAgentConfig {
@@ -18,8 +17,6 @@ DelegateAgentConfig {
             model: "llama3".to_string(),
             force_model_selection: false,
             system_prompt: None,
-            api_key: None,
-            temperature: None,
             top_p: None,
             identity_format: None,
             hidden: false,

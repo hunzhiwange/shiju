@@ -4,7 +4,6 @@ pub struct SettingsView<'a> {
  pub desktop_locale: config_ui::DesktopLocale,
  pub app_theme: &'a Theme,
 }
-// 任务看板的设置弹窗与任务上下文菜单。
 
 use iced::widget::{Space, button, column, container, row, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
@@ -24,32 +23,6 @@ use crate::message::TaskBoardMessage as Message;
 
 use super::common::button_style_secondary;
 
-/// 构建任务设置模态窗口
-///
-/// 该函数创建一个任务设置模态窗口，用于配置任务看板的全局执行参数。
-/// 这些设置会影响所有任务的执行行为
-///
-/// # 可配置参数
-///
-/// - **并发数**：同时执行的最大任务数量（1-10）
-/// - **失败回推(分)**：失败任务重新进入待执行队列的等待时间（1-1440 分钟）
-/// - **执行超时(分)**：单个任务的最大执行时间（1-1440 分钟）
-/// - **自动回推延迟(秒)**：任务状态自动转换的延迟时间（0-3600 秒）
-///
-/// # 参数
-///
-/// * `app` - 应用程序状态的不可变引用，用于获取当前设置值
-///
-/// # 返回值
-///
-/// 返回构建好的设置模态窗口 UI 元素，类型为 `Element<'_, Message>`
-///
-/// # 示例
-///
-/// ```ignore
-/// let settings_modal = build_task_settings_modal(&app);
-/// // 将 settings_modal 添加到 UI 树中进行渲染
-/// ```
 pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, map_message: fn(TaskBoardMessage) -> M, help: impl FnOnce(desktop_i18n::I18n, &Theme, &'static str, &'static str) -> Element<'a, M>) -> Element<'a, M> {
     fn field_row<'a, M: 'a>(
         label: &'a str,
@@ -72,8 +45,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
         .into()
     };
 
-    // 构建并发数设置行
-    // 包含减少按钮、输入框和增加按钮，值范围为 1-10
     let max_concurrent = app.task_board_settings.max_concurrent;
     let max_concurrent_text = max_concurrent.to_string();
     let current_refresh_interval_seconds =
@@ -97,7 +68,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
                 .style(rounded_action_btn_style),
             settings_text_input(i18n.__("数量"), &max_concurrent_text)
                 .on_input(move |value| {
-                    // 解析输入值并限制在有效范围内
                     let count = value
                         .trim()
                         .parse::<u32>()
@@ -220,8 +190,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
         .align_y(Alignment::Center),
     );
 
-    // 构建失败回推时间设置行
-    // 值范围为 1-1440 分钟（最多 24 小时）
     let current_retry_minutes = app.task_board_settings.failed_retry_minutes;
     let retry_minutes_text = current_retry_minutes.to_string();
     let retry_row = field_row(
@@ -235,7 +203,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
                 .style(rounded_action_btn_style),
             settings_text_input(i18n.__("分钟"), &retry_minutes_text)
                 .on_input(move |value| {
-                    // 解析输入值并限制在有效范围内
                     let minutes = value
                         .trim()
                         .parse::<u32>()
@@ -289,8 +256,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
         .align_y(Alignment::Center),
     );
 
-    // 构建执行超时时间设置行
-    // 值范围为 1-1440 分钟（最多 24 小时）
     let current_timeout_minutes = app.task_board_settings.running_timeout_minutes;
     let timeout_minutes_text = current_timeout_minutes.to_string();
     let timeout_row = field_row(
@@ -304,7 +269,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
                 .style(rounded_action_btn_style),
             settings_text_input(i18n.__("分钟"), &timeout_minutes_text)
                 .on_input(move |value| {
-                    // 解析输入值并限制在有效范围内
                     let minutes = value
                         .trim()
                         .parse::<u32>()
@@ -359,8 +323,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
         .align_y(Alignment::Center),
     );
 
-    // 构建自动回推延迟设置行
-    // 值范围为 0-3600 秒（最多 1 小时）
     let current_delay_seconds = app.task_board_settings.auto_promote_delay_seconds;
     let delay_seconds_text = current_delay_seconds.to_string();
     let delay_row = field_row(
@@ -374,7 +336,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
                 .style(rounded_action_btn_style),
             settings_text_input(i18n.__("秒"), &delay_seconds_text)
                 .on_input(move |value| {
-                    // 解析输入值并限制在有效范围内
                     let seconds = value
                         .trim()
                         .parse::<u64>()
@@ -460,32 +421,6 @@ pub fn build_task_settings_modal<'a, M: Clone + 'static>(app: SettingsView<'a>, 
     settings_modal_layout(header, body, None).width(580).height(520).into()
 }
 
-/// 构建任务上下文菜单
-///
-/// 该函数创建一个任务项的右键上下文菜单，提供常用的任务操作选项。
-/// 菜单以弹出层形式显示，包含复制、删除和归档等操作
-///
-/// # 菜单选项
-///
-/// - **复制任务**：创建当前任务的副本
-/// - **删除任务**：永久删除该任务
-/// - **归档任务**：将任务移动到归档区
-///
-/// # 参数
-///
-/// * `task` - 要操作的任务对象，包含任务 ID 等必要信息
-///
-/// # 返回值
-///
-/// 返回构建好的上下文菜单 UI 元素，类型为 `Element<'static, Message>`
-/// 使用 `'static` 生命周期是因为菜单内容不依赖于外部引用
-///
-/// # 示例
-///
-/// ```ignore
-/// let context_menu = build_context_menu(task);
-/// // 在右键点击事件中显示 context_menu
-/// ```
 pub fn build_context_menu(i18n: desktop_i18n::I18n, task: Task) -> Element<'static, Message> {
     let retry_btn = (task.status == desktop_task_model::TaskStatus::Failed).then(|| {
         button(
@@ -498,7 +433,6 @@ pub fn build_context_menu(i18n: desktop_i18n::I18n, task: Task) -> Element<'stat
         .style(button_style_secondary)
     });
 
-    // 复制任务按钮：点击触发复制任务的消息
     let copy_btn = button(
         row![text("📄").size(12), Space::new().width(8.0), text(i18n.__("复制任务")).size(12),]
             .align_y(Alignment::Center),
@@ -508,7 +442,6 @@ pub fn build_context_menu(i18n: desktop_i18n::I18n, task: Task) -> Element<'stat
     .width(Length::Fill)
     .style(button_style_secondary);
 
-    // 删除任务按钮：点击触发删除任务的消息
     let delete_btn = button(
         row![text("🗑️").size(12), Space::new().width(8.0), text(i18n.__("删除任务")).size(12),]
             .align_y(Alignment::Center),
@@ -518,7 +451,6 @@ pub fn build_context_menu(i18n: desktop_i18n::I18n, task: Task) -> Element<'stat
     .width(Length::Fill)
     .style(button_style_secondary);
 
-    // 归档任务按钮：点击触发归档任务的消息
     let archive_btn = button(
         row![text("📦").size(12), Space::new().width(8.0), text(i18n.__("归档任务")).size(12),]
             .align_y(Alignment::Center),
@@ -528,14 +460,12 @@ pub fn build_context_menu(i18n: desktop_i18n::I18n, task: Task) -> Element<'stat
     .width(Length::Fill)
     .style(button_style_secondary);
 
-    // 组装菜单项
     let mut menu = column![].spacing(2).width(Length::Fixed(132.0));
     if let Some(retry_btn) = retry_btn {
         menu = menu.push(retry_btn);
     }
     menu = menu.push(copy_btn).push(delete_btn).push(archive_btn);
 
-    // 返回带有容器样式和阴影效果的完整菜单
     container(menu)
         .padding(6)
         .style(|theme: &Theme| container::Style {

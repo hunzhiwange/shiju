@@ -1,8 +1,3 @@
-//! 任务委托工具模块
-//!
-//! 本模块提供将子任务委托给具有不同提供方/模型配置的命名代理的能力。
-//! 支持单次提示模式和带工具调用循环的智能体模式。
-
 use crate::ports::DelegateHost;
 use tool_types::{Tool, ToolResult};
 use config_agent::DelegateAgentConfig;
@@ -18,13 +13,10 @@ pub mod agentic;
 pub mod execution;
 pub mod support;
 
-/// 子智能体提供方调用的默认超时时间（秒）
 pub const DELEGATE_TIMEOUT_SECS: u64 = 120;
 
-/// 智能体模式子智能体运行的默认超时时间（秒）
 pub const DELEGATE_AGENTIC_TIMEOUT_SECS: u64 = 300;
 
-/// 任务委托工具
 pub struct DelegateTool<H: DelegateHost> {
     _host: std::marker::PhantomData<H>,
     agents: Arc<HashMap<String, DelegateAgentConfig>>,
@@ -38,11 +30,9 @@ pub struct DelegateTool<H: DelegateHost> {
 }
 
 impl<H: DelegateHost> DelegateTool<H> {
-    /// 当前委派深度，供跨包集成验证读取。
     #[doc(hidden)]
     pub fn depth(&self) -> u32 { self.depth }
 
-    /// 当前多模态配置，供跨包集成验证读取。
     #[doc(hidden)]
     pub fn multimodal_config(&self) -> &config_tools::MultimodalConfig { &self.multimodal_config }
 

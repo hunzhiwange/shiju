@@ -1,5 +1,3 @@
-//! Prompt 执行器纯函数逻辑的单元测试。
-
 use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::ffi::OsString;

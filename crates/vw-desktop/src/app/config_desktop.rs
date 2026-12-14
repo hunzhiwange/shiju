@@ -1,6 +1,3 @@
-//! 通过网关读写桌面偏好配置。
-//! 本模块把历史本地配置调用收敛到显式的桌面偏好接口，并在网关失败时提供安全空配置回退。
-
 use super::gateway::{
     gateway_client_endpoint,
 };
@@ -120,7 +117,6 @@ impl App {
         if fields.is_empty() {
             return Task::none();
         }
-        // Bind the destination before yielding to Iced. A server switch must not redirect queued edits.
         self.desktop_preferences_persistence.enqueue(gateway_client_endpoint(), fields).map(super::desktop::preferences_message)
     }
 

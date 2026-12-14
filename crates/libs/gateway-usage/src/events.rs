@@ -1,4 +1,3 @@
-//! Authenticated SSE invalidations. Clients requery the named usage APIs.
 use std::{collections::BTreeMap, convert::Infallible, path::PathBuf, time::Duration};
 use axum::{Extension, Router, http::{HeaderMap, StatusCode},
     response::{IntoResponse, sse::{Event, KeepAlive, Sse}}, routing::get};
@@ -32,7 +31,6 @@ async fn subscribe(
         move |(mut receiver, previous, initial, authorize, scope, host, principal)| async move {
             loop {
                 tokio::time::sleep(Duration::from_millis(200)).await;
-                // Revocation ends the stream before reading or publishing data.
                 if authorize().ok().as_deref() != Some(principal.as_str()) { return None; }
                 let read_scope = scope.clone();
                 let read_host = host.clone();

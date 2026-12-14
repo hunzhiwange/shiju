@@ -1,4 +1,3 @@
-//! One-shot reads resolve only records freshly discovered under an authorized instance.
 use axum::{
     Extension, Json,
     http::{HeaderMap, StatusCode},
@@ -175,7 +174,6 @@ pub(super) fn resolve_source(
         },
         _ => instance.root.clone(),
     };
-    // Only the scan's matched identity supplies this relative locator.
     let relative = match &session.identity.source {
         SessionSource::File { relative_path } => relative_path,
         SessionSource::Sqlite { database, .. } => database,

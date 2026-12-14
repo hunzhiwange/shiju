@@ -1,4 +1,3 @@
-//! The desktop owns workbench views, while the gateway owns their sessions.
 use std::collections::{BTreeMap, HashSet};
 
 use desktop_session::message::chat::input::popovers::WorkbenchTaskMode;
@@ -614,14 +613,11 @@ impl Project {
         let view_ids: HashSet<_> = closed.grid.iter()
             .flat_map(|(_, pane)| pane.tabs.iter().copied())
             .collect();
-        let recovery_pending = self.recovery_pending;
-        self.tabs.retain(|_, tab| {
+        for tab in self.tabs.values_mut() {
             if view_ids.contains(&tab.view_id) {
                 tab.hidden = true;
-                return !tab.discard_when_hidden(recovery_pending);
             }
-            true
-        });
+        }
         true
     }
 
@@ -667,10 +663,14 @@ impl Project {
         }
     }
 
+    fn discard_missing_detached_tabs(&mut self) {
+        let pending = self.recovery_pending;
+        self.tabs.retain(|_, tab| !tab.hidden || !tab.discard_when_hidden(pending));
+    }
+
     fn hide(&mut self, id: &str) {
         let Some(tab) = self.tabs.get_mut(id) else { return };
         tab.hidden = true;
-        let discard = tab.discard_when_hidden(self.recovery_pending);
         if self.tab_menu.is_some_and(|(view_id, ..)| view_id == tab.view_id) {
             self.tab_menu = None;
         }
@@ -680,9 +680,6 @@ impl Project {
         let view_id = tab.view_id;
         if let Some(layout) = self.layout_with_tab(view_id).and_then(|id| self.layout_mut(id)) {
             layout.remove(view_id);
-        }
-        if discard {
-            self.tabs.remove(id);
         }
     }
 
@@ -694,7 +691,6 @@ impl Project {
         tab.view_id = old.view_id;
         tab.name.clone_from(&old.name);
         tab.terminal.fresh = tab.session.capabilities.terminal;
-        // Polling may have already added the new session. Remove that extra placement.
         let session_id = tab.session.id.clone();
         if session_id != id {
             self.hide(&session_id);
@@ -929,7 +925,6 @@ impl Workbench {
                 && closed.peek().is_none()
                 && terminal.groups().all(|(id, _)| id != 1)
             {
-                // Legacy SSH sessions were all saved under layout 1.
                 if project.selected_gateway_layouts.remove(&1) {
                     project.selected_gateway_layouts.insert(group);
                 }
@@ -940,7 +935,6 @@ impl Workbench {
                 project.select_layout(group);
             }
         }
-        // Both menus can be opened before the user has focused either terminal.
         for id in [terminal.dock_group, terminal.resource_group()].into_iter().flatten() {
             if id != group && terminal.group_panes(id).is_some() {
                 project.ensure_parked_layout(id);
@@ -951,6 +945,7 @@ impl Workbench {
             changed |= project.close_layout(id);
         }
         if changed {
+            project.discard_missing_detached_tabs();
             self.checkpoint_layout();
         }
     }
@@ -1055,7 +1050,6 @@ impl Workbench {
                         .as_ref()
                         .is_none_or(|old| snapshot.revision >= old.revision) =>
             {
-                // The turn gives us the timing. The gateway session snapshot owns process state.
                 let refresh_status = latest && !tab.hidden && !tab.missing && !tab.stopping
                     && matches!(tab.session.target, CliWorkbenchTarget::Acp { .. })
                     && turn.snapshot.as_ref().is_none_or(|old| old.state != snapshot.state)

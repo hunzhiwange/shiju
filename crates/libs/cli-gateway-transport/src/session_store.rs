@@ -1,8 +1,3 @@
-//! 活动 TUI 宿主需要的 Gateway 会话恢复、发布读取与快照保存操作。
-//!
-//! 异步方法集中处理传输错误和会话 ID 校验；同步包装仅供当前终端宿主
-//! 在非异步事件循环边界调用，不向状态模型泄漏 Gateway 客户端。
-
 use std::collections::HashSet;
 
 use gateway_session::SessionUiLoadResult;
@@ -155,7 +150,6 @@ impl GatewayUiRuntime {
         Ok(())
     }
 
-    /// Read the published preview in this directory; pending sessions have no public preview.
     pub fn session_publication_blocking(&self) -> Result<Option<ChatSessionMeta>, String> {
         let session_id = self.resolve_session_id(None)?;
         let directory = self.directory_value();
@@ -168,7 +162,6 @@ impl GatewayUiRuntime {
         Ok(preview)
     }
 
-    /// 在当前目录约束下加载完整会话快照，并拒绝空 ID、缺失快照或响应 ID 失配。
     pub fn session_ui_load_blocking(&self, session_id: &str) -> Result<ChatSession, String> {
         self.session_ui_load_with_binding_blocking(session_id).map(|loaded| loaded.session)
     }
@@ -180,7 +173,6 @@ impl GatewayUiRuntime {
         block_on_gateway(self.session_ui_load(session_id))
     }
 
-    /// Restore a user-selected session after verifying its persisted source.
     pub fn session_ui_resume_blocking(
         &self,
         session_id: &str,
@@ -188,22 +180,18 @@ impl GatewayUiRuntime {
         block_on_gateway(self.session_ui_resume(session_id))
     }
 
-    /// 将完整 UI 会话快照同步保存到 Gateway。
     pub fn session_ui_save_blocking(&self, session: &ChatSession) -> Result<(), String> {
         block_on_gateway(self.session_ui_save(session))
     }
 
-    /// 加载当前工作目录可见的会话摘要列表。
     #[cfg(test)]
     pub(crate) fn session_ui_previews_blocking(&self) -> Result<Vec<ChatSessionMeta>, String> {
         block_on_gateway(self.session_ui_previews())
     }
 
-    /// 返回当前目录下按最近更新时间倒序排列的非归档会话。
     pub fn session_resume_candidates_blocking(
         &self,
     ) -> Result<Vec<ChatSessionMeta>, String> {
-        // 整个目录列表读取共用时限，避免取消 UI 后后台 worker 无限存活。
         block_on_gateway(async {
             tokio::time::timeout(
                 std::time::Duration::from_secs(30),
@@ -214,27 +202,22 @@ impl GatewayUiRuntime {
         })
     }
 
-    /// 重命名当前绑定会话；响应 ID 必须仍指向当前会话。
     pub fn session_rename_blocking(&self, title: &str) -> Result<(), String> {
         block_on_gateway(self.session_rename(title))
     }
 
-    /// 从当前会话末尾或指定持久化消息分叉，并返回 Gateway 分配的新会话 ID。
     pub fn session_fork_blocking(&self, message_id: Option<&str>) -> Result<String, String> {
         block_on_gateway(self.session_fork_from(message_id))
     }
 
-    /// 将当前会话及代码变更回退到指定持久化消息。
     pub fn session_reset_blocking(&self, message_id: &str) -> Result<(), String> {
         block_on_gateway(self.session_reset_to(message_id))
     }
 
-    /// 从指定持久化消息触发上下文压缩，返回 Gateway 是否执行了压缩。
     pub fn session_compact_blocking(&self, message_id: &str) -> Result<bool, String> {
         block_on_gateway(self.session_compact_from(message_id))
     }
 
-    /// 在当前目录作用域的归档集合中加入当前会话。
     pub fn session_archive_blocking(&self) -> Result<(), String> {
         block_on_gateway(self.session_archive_current())
     }

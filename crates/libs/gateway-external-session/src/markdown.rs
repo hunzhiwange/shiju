@@ -2,7 +2,6 @@ use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::{SessionMarkdownRequest, SessionMarkdownResponse};
 
 impl GatewayExternalSessionClient {
-    /// Export authorized history as Markdown for client-side copying or saving.
     pub async fn external_session_markdown(
         &self,
         request: &SessionMarkdownRequest,

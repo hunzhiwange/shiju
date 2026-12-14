@@ -1,4 +1,3 @@
-//! Desktop gateway routes and native host actions.
 #![cfg(not(target_arch = "wasm32"))]
 mod desktop;
 mod desktop_acp_install;

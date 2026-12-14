@@ -1,4 +1,3 @@
-//! Application-owned stream execution, catalog errors and system prompt context.
 use std::{future::Future, pin::Pin, sync::OnceLock};
 use crate::{types::StreamInput, StreamEvent, Error};
 pub type StreamFuture = Pin<Box<dyn Future<Output = Result<(), Error>> + Send>>;

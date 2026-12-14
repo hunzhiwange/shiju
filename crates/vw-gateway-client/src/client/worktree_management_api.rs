@@ -1,4 +1,3 @@
-//! Typed management endpoints; legacy path IDs must never be used here.
 use super::GatewayClient;
 use {
     vw_api_transport::common::OperationAck,

@@ -1,5 +1,3 @@
-//! OpenRouter's account-filtered catalog for the selected API key.
-
 use model_protocol::generation::GenerationTransport;
 use model_protocols::ModelProtocol;
 use model_types::ApiInfo;

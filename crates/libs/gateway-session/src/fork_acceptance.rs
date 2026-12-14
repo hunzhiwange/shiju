@@ -1,4 +1,3 @@
-//! Fork contracts driven through the actual host router and existing typed runtime ports.
 use crate::{session_host::SessionHost, stream_host::StreamHost};
 use crate::host_lifecycle_acceptance::{ensure_test_home, SESSION_OPS_TEST_LOCK};
 use session_engine::message::{self, Info as MessageInfo, Part, WithParts};

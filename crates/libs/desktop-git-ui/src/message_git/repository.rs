@@ -1,4 +1,3 @@
-//! 仓库历史和远端同步的局部更新；宿主只映射跨域效果。
 use crate::git_panel::repository_ops;
 use iced::Task;
 
@@ -6,7 +5,6 @@ pub mod history;
 
 #[derive(Debug, Clone)]
 pub enum RepositoryMessage {
-    RemoteAnimationTick,
     ShowHistory(bool),
     RefreshRepository,
     LoadMoreHistory,
@@ -33,7 +31,7 @@ pub enum RepositoryMessage {
     RemoteFinished {
         path: String,
         action: repository_ops::RemoteAction,
-        result: Result<(), desktop_i18n::workflow::Feedback>,
+        result: Result<Option<vw_api_git::GitTrackingStatus>, desktop_i18n::workflow::Feedback>,
     },
 }
 pub enum Effect {
@@ -44,21 +42,6 @@ pub enum Effect {
     Toast { success: bool, message: desktop_i18n::workflow::Feedback },
     RefreshAfterMutation,
     ScheduleAnimationTick,
-}
-async fn gateway_context(
-    client: &vw_gateway_client::GatewayClient,
-    tenant_scope: &vw_api_project::TenantScopeDto,
-    path: &str,
-) -> Result<desktop_workspace::project_message::gateway::GatewayFileContext, desktop_i18n::workflow::Feedback> {
-    let context = desktop_workspace::project_message::gateway::resolve_gateway_file_context(client, tenant_scope, path).await?;
-    if context.worktree_id.is_none() {
-        let project = desktop_workspace::project_message::gateway::resolve_gateway_project(client, tenant_scope, path).await?;
-        let normalize = |value: &str| value.replace('\\', "/").trim_end_matches('/').to_owned();
-        if normalize(path) != normalize(&project.directory) {
-            return Err("所选目录不是项目主工作区或已注册的 worktree".into());
-        }
-    }
-    Ok(context)
 }
 
 type Gateway = Result<
@@ -72,8 +55,9 @@ async fn load_history_detail(
     sha: &str,
 ) -> Result<repository_ops::HistoryDetail, desktop_i18n::workflow::Feedback> {
     let (client, tenant_scope) = gateway?;
-    let context = gateway_context(&client, &tenant_scope, path).await?;
-    gateway_project::GatewayProjectClient::new(client.transport().clone())
+    let client = gateway_project::GatewayProjectClient::new(client.transport().clone());
+    let context = client.git_resolve(&tenant_scope, path).await?;
+    client
         .git_history_detail(&vw_api_git::GitHistoryDetailRequest {
             project_id: context.project_id,
             worktree_id: context.worktree_id,
@@ -81,6 +65,14 @@ async fn load_history_detail(
         })
         .await
         .map_err(Into::into)
+}
+
+pub fn advance_remote_animation(state: &mut repository_ops::RepositoryState) -> bool {
+    if !state.remote_busy {
+        return false;
+    }
+    state.remote_animation_frame = state.remote_animation_frame.wrapping_add(1);
+    true
 }
 
 pub fn update(
@@ -93,15 +85,6 @@ pub fn update(
     message: RepositoryMessage,
 ) -> Task<RepositoryMessage> {
     match message {
-        RepositoryMessage::RemoteAnimationTick => {
-            if !state.remote_busy {
-                return Task::none();
-            }
-            state.remote_animation_frame =
-                state.remote_animation_frame.wrapping_add(1);
-            effects.push(Effect::ScheduleAnimationTick);
-            Task::none()
-        }
         RepositoryMessage::ShowHistory(history) => {
             state.history = history && current_path.clone().is_some();
             state.commit_menu = None;
@@ -148,13 +131,16 @@ pub fn update(
             state.loading = true;
             state.detail_loading = false;
             state.error = None;
-            let (generation, limit) = (state.generation, state.limit);
+            let generation = state.generation;
+            let limit = if state.history { state.limit } else { 1 };
             Task::perform(
                 async move {
                     let result = async {
                         let (client, tenant_scope) = gateway?;
-                        let context = gateway_context(&client, &tenant_scope, &path).await?;
-                        gateway_project::GatewayProjectClient::new(client.transport().clone())
+                        let client =
+                            gateway_project::GatewayProjectClient::new(client.transport().clone());
+                        let context = client.git_resolve(&tenant_scope, &path).await?;
+                        client
                             .git_repository(
                                 &vw_api_git::GitRepositoryRequest {
                                     project_id: context.project_id,
@@ -192,6 +178,9 @@ pub fn update(
                     if state.history
                         && let Some(sha) = selected
                     {
+                        if state.selected.as_deref() == Some(&sha) && state.detail.is_some() {
+                            return Task::none();
+                        }
                         return Task::done(RepositoryMessage::SelectHistoryCommit(sha));
                     }
                     state.selected = None;
@@ -213,7 +202,11 @@ pub fn update(
             {
                 return Task::none();
             }
-            if state.selected.as_deref() != Some(&sha) {
+            if state.selected.as_deref() == Some(&sha) {
+                if state.detail_loading || state.detail.is_some() {
+                    return Task::none();
+                }
+            } else {
                 state.show_full_hash = false;
             }
             state.selected = Some(sha.clone());
@@ -319,53 +312,66 @@ pub fn update(
             state.remote_busy = true;
             state.remote_action = Some(action);
             state.remote_animation_frame = 0;
-            // 执行前重新读取分支，避免使用刷新前的远端或跟踪配置。
-            Task::batch([
-                Task::done(RepositoryMessage::RemoteAnimationTick),
-                Task::perform(
-                    async move {
-                        let result = async {
-                            let (client, tenant_scope) = gateway?;
-                        let context = gateway_context(&client, &tenant_scope, &path).await?;
-                            let response = gateway_project::GatewayProjectClient::new(client.transport().clone())
-                                .git_remote(
-                                    &vw_api_git::GitRemoteRequest {
-                                        project_id: context.project_id,
-                                        worktree_id: context.worktree_id,
-                                        action,
-                                    },
-                                )
-                                .await?;
-                            if response.ok {
-                                Ok(())
-                            } else {
-                                Err("网关未完成 Git 同步".into())
-                            }
+            effects.push(Effect::ScheduleAnimationTick);
+            Task::perform(
+                async move {
+                    let result = async {
+                        let (client, tenant_scope) = gateway?;
+                        let client =
+                            gateway_project::GatewayProjectClient::new(client.transport().clone());
+                        let context = client.git_resolve(&tenant_scope, &path).await?;
+                        let response = client
+                            .git_remote(&vw_api_git::GitRemoteRequest {
+                                project_id: context.project_id,
+                                worktree_id: context.worktree_id,
+                                action,
+                            })
+                            .await?;
+                        if response.ok {
+                            Ok(response.tracking)
+                        } else {
+                            Err("网关未完成 Git 同步".into())
                         }
-                        .await;
-                        (path, action, result)
-                    },
-                    |(path, action, result)| {
-                        RepositoryMessage::RemoteFinished { path, action, result }
-                    },
-                ),
-            ])
+                    }
+                    .await;
+                    (path, action, result)
+                },
+                |(path, action, result)| RepositoryMessage::RemoteFinished { path, action, result },
+            )
         }
         RepositoryMessage::RemoteFinished { path, action, result } => {
             state.remote_busy = false;
             state.remote_action = None;
-            let (success, message) = match result {
-                Ok(()) => (true, desktop_i18n::workflow::Feedback::from(match action {
-                    repository_ops::RemoteAction::Fetch => "获取完成",
-                    repository_ops::RemoteAction::Pull => "拉取完成",
-                    repository_ops::RemoteAction::Push => "推送完成",
-                })),
-                Err(error) => (false, error),
+            let success = result.is_ok();
+            let (tracking, message) = match result {
+                Ok(tracking) => (
+                    tracking,
+                    desktop_i18n::workflow::Feedback::from(match action {
+                        repository_ops::RemoteAction::Fetch => "获取完成",
+                        repository_ops::RemoteAction::Pull => "拉取完成",
+                        repository_ops::RemoteAction::Push => "推送完成",
+                    }),
+                ),
+                Err(error) => (None, error),
             };
             effects.push(Effect::Toast { success, message });
-            if current_path.as_deref() == Some(&path) {
-                effects.push(Effect::RefreshAfterMutation);
+            if current_path.as_deref() != Some(&path) {
+                return Task::none();
             }
+            if let Some(tracking) = tracking
+                && !state.loading
+                && state.repo_path.as_deref() == Some(&path)
+                && state.snapshot.branch.as_deref() == Some(&tracking.branch)
+                && state.snapshot.commits.first().is_some_and(|c| c.sha == tracking.head_sha)
+            {
+                state.snapshot.upstream = true;
+                state.snapshot.ahead_behind = Some(tracking.ahead_behind);
+                return Task::none();
+            }
+            if action != repository_ops::RemoteAction::Pull {
+                return Task::done(RepositoryMessage::RefreshRepository);
+            }
+            effects.push(Effect::RefreshAfterMutation);
             Task::none()
         }
     }

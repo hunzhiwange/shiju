@@ -1,5 +1,3 @@
-//! JSON-RPC 错误响应对象的构建辅助。
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 

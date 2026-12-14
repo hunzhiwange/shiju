@@ -1,5 +1,3 @@
-//! `shiju system` 的只读系统状态与发现命令。
-
 use std::io::Write;
 
 use anyhow::Result;
@@ -8,36 +6,21 @@ use clap::Subcommand;
 use cli_api_core::context::ApiContext;
 use cli_api_core::output;
 
-/// Gateway 系统状态与发现操作。
 #[derive(Subcommand, Debug)]
 pub enum SystemCommands {
-    /// 获取基础健康探针。
     Health,
-    /// 获取 Prometheus 文本指标。
     Metrics,
-    /// 获取 Gateway 运行状态。
     Status,
-    /// 获取 Gateway 工具目录。
     Tools,
-    /// 检查 Gateway 可见的 MCP 服务。
     McpInspect,
-    /// 获取受管 API 健康摘要。
     ApiHealth,
-    /// 获取全局实例健康状态。
     GlobalHealth,
-    /// 获取 OpenAI 兼容模型目录。
     Models,
-    /// 获取当前目录上下文的路径信息。
     Path,
-    /// 获取当前目录上下文的版本控制状态。
     Vcs,
-    /// 获取当前目录上下文的命令目录。
     Commands,
-    /// 获取当前目录上下文的代理目录。
     Agents,
-    /// 获取当前目录上下文的技能目录。
     Skills,
-    /// 获取 Gateway 可发现的 CLI 工具目录。
     CliTools,
 }
 

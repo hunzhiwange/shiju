@@ -1,4 +1,3 @@
-//! Server-paged ledger requests. Column preferences never change the query.
 use crate::Identity;
 use std::{
     collections::{HashMap, HashSet},
@@ -85,7 +84,6 @@ impl State {
             .collect();
         let previous = self.first_page_rows.replace(rows)?;
         let known: HashSet<_> = previous.iter().map(|(_, id)| id.as_str()).collect();
-        // When the old page was full, older rows can slide in from page two.
         let cutoff = if previous.len() == self.page_size() as usize {
             previous.last()
         } else {
@@ -155,7 +153,6 @@ fn message(event: Event) -> Event {
     event
 }
 
-/// Called by the shared filter loader, with its exact query snapshot.
 pub fn refresh(
     state: &mut State,
     current: Option<Identity>,
@@ -169,7 +166,6 @@ pub fn refresh(
     update(state, current, visible, open, generation, client, Event::Reload)
 }
 
-/// Reconcile only the newest page against a fresh ledger snapshot.
 pub(super) fn refresh_head(
     state: &mut State,
     current: Option<Identity>,

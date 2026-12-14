@@ -1,5 +1,3 @@
-// 验证自定义差异与聊天文本差异弹窗的编辑和显隐状态。
-
 use super::{GitMessage, update};
 use crate::app::App;
 

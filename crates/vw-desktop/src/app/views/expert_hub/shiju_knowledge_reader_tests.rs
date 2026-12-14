@@ -1,4 +1,3 @@
-//! 跨域账号与 toast 映射的桌面组合测试。
 use crate::app::{App, account::SecretSkey, skill_hub::{ExpertHubSection, LoadState}};
 use crate::app::message::skill_hub::knowledge::KnowledgeMessage;
 use gateway_shiju_knowledge::{ShijuKnowledgeRecordDto, ShijuKnowledgeSearchDto};

@@ -1,4 +1,3 @@
-//! Concrete domain construction shared by real application factories.
 use crate::factory::{ToolConstruction, ConstructionContext};
 use crate::Tool;
 use std::sync::Arc;
@@ -11,18 +10,14 @@ use tool_shell::ShellTool;
 use tool_shell::shell::session_tools::{BashWaitTool, BashCancelTool};
 #[cfg(target_os = "windows")]
 use tool_shell::PowerShellTool;
-use tool_files::{file_read::FileReadTool, file_edit::FileEditTool, file_write::FileWriteTool, ls::LsTool, glob::GlobTool, grep::GrepTool, pdf_read::PdfReadTool};
+use tool_files::{file_read::FileReadTool, file_edit::FileEditTool, file_write::FileWriteTool, glob::GlobTool, grep::GrepTool, pdf_read::PdfReadTool};
 use tool_web::{HttpRequestTool, WebFetchTool, WebSearchTool};
 #[cfg(not(target_arch = "wasm32"))]
 use tool_services::apply_patch::ApplyPatchTool;
-/// None means this construction needs a concrete application port.
 pub fn construct_domain_tool<H>(tool: &ToolConstruction, context: &ConstructionContext<'_>) -> Option<Arc<dyn Tool>>
 where H: tool_files::FileToolHost<SecurityPolicy = agent_security::SecurityPolicy> {
  let result: Arc<dyn Tool> = match tool {
 #[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::ShellTool => { let security = context.security;
-let runtime = context.runtime;
- Arc::new(ShellTool::<H>::new(security.clone(), runtime.clone())) },
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::BashWaitTool => { let security = context.security;
  Arc::new(BashWaitTool::<H>::new(security.clone())) },
@@ -30,14 +25,17 @@ ToolConstruction::BashWaitTool => { let security = context.security;
 ToolConstruction::BashCancelTool => { let security = context.security;
  Arc::new(BashCancelTool::<H>::new(security.clone())) },
 #[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::ShellToolWithSyscallDetector => { let security = context.security;
-let runtime = context.runtime;
-let syscall_detector = context.syscall_detector.expect("syscall detector");
- Arc::new(ShellTool::<H>::new_with_syscall_detector(
-            security.clone(),
-            runtime.clone(),
-            Some(syscall_detector.clone()),
-        )) },
+ToolConstruction::ShellTool => {
+    let mut shell = ShellTool::<H>::new(
+        context.security.clone(),
+        context.runtime.clone(),
+    );
+    if let Some(config) = context.root_config.filter(|c| c.security.sandbox.enabled) {
+        let docker = config.security.sandbox.docker.clone();
+        shell = shell.with_docker_sandbox(agent_runtime::DockerRuntime::new(docker));
+    }
+    Arc::new(shell)
+},
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 ToolConstruction::PowerShellTool => { let security = context.security;
  Arc::new(PowerShellTool::<H>::new(security.clone())) },
@@ -53,9 +51,6 @@ ToolConstruction::FileWriteTool => { let security = context.security;
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::ApplyPatchTool => { let security = context.security;
  Arc::new(ApplyPatchTool::<H>::new(security.clone())) },
-#[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::LsTool => { let security = context.security;
- Arc::new(LsTool::<H>::new(security.clone())) },
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::GlobTool => { let security = context.security;
  Arc::new(GlobTool::<H>::new(security.clone())) },
@@ -115,14 +110,6 @@ let root_config = context.root_config.expect("root config");
                 root_config.web_search.timeout_secs,
                 root_config.web_search.user_agent.clone(),
             )) },
-ToolConstruction::MemoryStoreTool => { let security = context.security;
-let memory = context.memory.expect("full factory memory");
- Arc::new(tool_memory::MemoryStoreTool::new(memory.clone(), security.clone())) },
-ToolConstruction::MemoryRecallTool => { let memory = context.memory.expect("full factory memory");
- Arc::new(tool_memory::MemoryRecallTool::new(memory.clone())) },
-ToolConstruction::MemoryForgetTool => { let security = context.security;
-let memory = context.memory.expect("full factory memory");
- Arc::new(tool_memory::MemoryForgetTool::new(memory.clone(), security.clone())) },
 
 ToolConstruction::ConfigTool => { let security = context.security;
 let config = context.config.expect("full factory config");
@@ -178,7 +165,6 @@ _ => return None,
  }; Some(result)
 }
 
-/// Thread metadata and execution keep the application's existing typed host.
 pub fn construct_thread_tool<H: tool_agents::thread_tool::ThreadHost>(tool: &ToolConstruction, context: &ConstructionContext<'_>) -> Option<Arc<dyn Tool>> {
  use tool_agents::thread_tool::*;
  let result: Arc<dyn Tool> = match tool {
@@ -191,12 +177,6 @@ let session_id = context.session_id.expect("session");
 ToolConstruction::ForkThreadTool => { let workspace_dir = context.workspace_dir.expect("workspace");
 let session_id = context.session_id.expect("session");
  Arc::new(ForkThreadTool::<H>::new(
-        Some(session_id.to_string()),
-        workspace_dir.to_path_buf(),
-    )) },
-ToolConstruction::HandoffThreadTool => { let workspace_dir = context.workspace_dir.expect("workspace");
-let session_id = context.session_id.expect("session");
- Arc::new(HandoffThreadTool::<H>::new(
         Some(session_id.to_string()),
         workspace_dir.to_path_buf(),
     )) },

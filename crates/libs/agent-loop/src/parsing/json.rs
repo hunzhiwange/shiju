@@ -1,12 +1,9 @@
-//! 工具调用的 JSON 解码、签名规范化与字节边界识别。
-
 use super::ParsedToolCall;
 
 #[cfg(test)]
 #[path = "json_tests.rs"]
 mod json_tests;
 
-/// 解码以字符串传入的 JSON 参数。输入缺失或字符串解析失败时返回空对象。
 pub fn parse_arguments_value(raw: Option<&serde_json::Value>) -> serde_json::Value {
     match raw {
         Some(serde_json::Value::String(s)) => serde_json::from_str::<serde_json::Value>(s)
@@ -16,7 +13,6 @@ pub fn parse_arguments_value(raw: Option<&serde_json::Value>) -> serde_json::Val
     }
 }
 
-/// 优先读取 `function.id`，再依次尝试顶层的 `id`、`tool_call_id` 和 `call_id`。
 pub(crate) fn parse_tool_call_id(
     root: &serde_json::Value,
     function: Option<&serde_json::Value>,
@@ -32,7 +28,6 @@ pub(crate) fn parse_tool_call_id(
         .map(ToString::to_string)
 }
 
-/// 递归排序对象键，确保字段顺序不同的等价参数生成相同签名。
 pub(crate) fn canonicalize_json_for_tool_signature(value: &serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => {
@@ -54,14 +49,12 @@ pub(crate) fn canonicalize_json_for_tool_signature(value: &serde_json::Value) ->
     }
 }
 
-/// 使用规范化后的工具名和 JSON 参数生成去重签名。
 pub fn tool_call_signature(name: &str, arguments: &serde_json::Value) -> (String, String) {
     let canonical_args = canonicalize_json_for_tool_signature(arguments);
     let args_json = serde_json::to_string(&canonical_args).unwrap_or_else(|_| "{}".to_string());
     (name.trim().to_ascii_lowercase(), args_json)
 }
 
-/// 优先解析带 `function` 的嵌套格式，再尝试顶层工具调用对象。
 pub fn parse_tool_call_value(value: &serde_json::Value) -> Option<ParsedToolCall> {
     if let Some(function) = value.get("function") {
         let tool_call_id = parse_tool_call_id(value, Some(function));
@@ -94,7 +87,6 @@ pub fn parse_tool_call_value(value: &serde_json::Value) -> Option<ParsedToolCall
     Some(ParsedToolCall { name, arguments, tool_call_id })
 }
 
-/// 从工具调用数组、单个调用或 OpenAI 响应包装中提取调用。
 pub fn parse_tool_calls_from_json_value(value: &serde_json::Value) -> Vec<ParsedToolCall> {
     let mut calls = Vec::new();
 
@@ -117,7 +109,6 @@ pub fn parse_tool_calls_from_json_value(value: &serde_json::Value) -> Vec<Parsed
         }
     }
 
-    // 尝试从 OpenAI 风格的 choices 数组中提取
     if let Some(choices) = value.get("choices").and_then(|v| v.as_array()) {
         for choice in choices {
             if let Some(message) = choice.get("message") {
@@ -148,7 +139,6 @@ pub fn parse_tool_calls_from_json_value(value: &serde_json::Value) -> Vec<Parsed
     calls
 }
 
-/// 返回文本中的首个有效 JSON 对象或数组，以及它在原文中的结束字节偏移。
 pub fn extract_first_json_value_with_end(input: &str) -> Option<(serde_json::Value, usize)> {
     let trimmed = input.trim_start();
     let trim_offset = input.len().saturating_sub(trimmed.len());
@@ -172,7 +162,6 @@ pub fn extract_first_json_value_with_end(input: &str) -> Option<(serde_json::Val
     None
 }
 
-/// 移除开头的 XML 闭合标签和空白，遇到不完整标签时返回空字符串。
 pub fn strip_leading_close_tags(mut input: &str) -> &str {
     loop {
         let trimmed = input.trim_start();
@@ -191,7 +180,6 @@ pub fn strip_leading_close_tags(mut input: &str) -> &str {
 
 pub use json_extract::extract_json_values;
 
-/// 返回开头 JSON 对象的结束字节偏移，计算嵌套深度时忽略字符串内的花括号。
 pub fn find_json_end(input: &str) -> Option<usize> {
     let trimmed = input.trim_start();
     let offset = input.len() - trimmed.len();
@@ -200,9 +188,9 @@ pub fn find_json_end(input: &str) -> Option<usize> {
         return None;
     }
 
-    let mut depth = 0; // 花括号嵌套深度
-    let mut in_string = false; // 是否在字符串字面量内
-    let mut escape_next = false; // 下一个字符是否被转义
+    let mut depth = 0;
+    let mut in_string = false;
+    let mut escape_next = false;
 
     for (i, ch) in trimmed.char_indices() {
         if escape_next {

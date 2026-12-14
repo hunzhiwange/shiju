@@ -1,11 +1,8 @@
-//! Surgical YAML mapping edits adapted from OMP's block-mapping editor.
-//! Callers own schema validation, file authorization, locks and commit.
 use serde_json::Value;
 use serde_yaml::{Mapping, Value as Yaml};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatchError {
-    /// The document cannot be safely spliced. Contains no configuration payload.
     ManualEdit,
     InvalidNode,
 }
@@ -25,11 +22,6 @@ impl ProviderSection {
     }
 }
 
-/// Replace/remove one literal provider key. Missing input starts an empty mapping.
-/// Block section headers may be created or normalized from null. Only the target
-/// node is emitted; surrounding comments, sibling nodes and root bytes survive.
-/// Nonempty flow sections, references, tags and ambiguous layouts require manual edit.
-/// This prepares bytes only and does not establish a successful live switch.
 pub fn patch_provider(
     pre: Option<&[u8]>,
     section: ProviderSection,
@@ -51,20 +43,6 @@ pub fn patch_mcp_server(
     replacement: Option<Mapping>,
 ) -> Result<Vec<u8>, PatchError> {
     patch_entry(pre, "mcp_servers", id, replacement.map(Yaml::Mapping).as_ref())
-}
-
-/// Hermes owns the two supported memory switches; no arbitrary section path.
-pub fn patch_hermes_memory_enabled(
-    pre: Option<&[u8]>,
-    kind: vw_api_hermes_memory::HermesMemoryKind,
-    enabled: bool,
-) -> Result<Vec<u8>, PatchError> {
-    use vw_api_hermes_memory::HermesMemoryKind;
-    let key = match kind {
-        HermesMemoryKind::Memory => "memory_enabled",
-        HermesMemoryKind::User => "user_profile_enabled",
-    };
-    patch_entry(pre, "memory", key, Some(&Yaml::Bool(enabled)))
 }
 
 fn patch_entry(
@@ -167,7 +145,6 @@ fn edit_entry(
             return Err(manual_edit());
         }
         if !value.is_empty() {
-            // Remove only the null or empty map token, preserving header whitespace and comments.
             let start = offsets[header] + line.len() - tail.trim_start().len();
             null_span = Some(start..start + value.len());
         }
@@ -220,8 +197,6 @@ fn edit_entry(
             {
                 stop -= 1;
             }
-            // A peer or root comment interleaved with the node has ambiguous
-            // ownership. Replacing the entire span would silently discard it.
             if lines[start + 1..stop].iter().any(|line| {
                 let trimmed = line.trim_start_matches(' ');
                 trimmed.starts_with('#') && line.len() - trimmed.len() <= indent
@@ -273,7 +248,6 @@ fn verify_edit(text: &str, intended: &Yaml) -> Result<(), PatchError> {
 }
 
 fn mapping_key(line: &str) -> Result<String, PatchError> {
-    // Find the mapping delimiter outside a quoted key (provider IDs are opaque).
     let mut quote = None;
     let mut escaped = false;
     let mut colon = None;
@@ -313,8 +287,6 @@ fn mapping_key(line: &str) -> Result<String, PatchError> {
         .ok_or_else(manual_edit)
 }
 
-/// Anchors, aliases, tags and merge keys can't be edited as text without breaking a
-/// reference elsewhere; refuse them before writing.
 fn reject_yaml_tokens(line: &str) -> Result<(), PatchError> {
     if has_yaml_reference_tokens(line) {
         return Err(manual_edit());
@@ -322,18 +294,10 @@ fn reject_yaml_tokens(line: &str) -> Result<(), PatchError> {
     Ok(())
 }
 
-/// Whether a YAML line has an anchor, alias, tag or merge key outside quotes and comments.
-/// `&`, `*` and `!` are only YAML indicators where a node starts: inside a plain scalar
-/// (`name: Search & Fetch`, which serde_yaml and Bun both write unquoted) they are
-/// ordinary text.
 pub fn has_yaml_reference_tokens(line: &str) -> bool {
     let mut quote = None;
     let mut escaped = false;
-    // A node may start here: line start, after `:`, a flow opener or `,`, and after a
-    // `- `/`? ` entry marker that itself sits where a node starts. Whitespace keeps the
-    // state; any other character is node content.
     let mut node_start = true;
-    // `#` starts a comment only at line start or after whitespace.
     let mut after_space = true;
     let mut previous = [' '; 2];
     let mut chars = line.chars().peekable();
@@ -347,7 +311,6 @@ pub fn has_yaml_reference_tokens(line: &str) -> bool {
             continue;
         }
         if quote == Some('\'') && c == '\'' && chars.peek() == Some(&'\'') {
-            // `''` is an escaped quote inside a single-quoted scalar.
             chars.next();
             continue;
         }

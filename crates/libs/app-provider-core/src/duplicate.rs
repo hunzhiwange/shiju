@@ -1,11 +1,7 @@
-//! Catalog-only copy. The tenant store remains the sole persistence owner.
 use super::{update::profile, validate_identity, validate_profile};
 use vw_api_app_provider_base::AppProviderSummary;
 use vw_api_app_provider_edit::duplicate::AppProviderDuplicate;
 use vw_api_app_identity::{AppId};
-/// Copy established API configuration and descriptive metadata only. Unknown fields,
-/// account bindings, live membership, ordering and timestamps never inherit authority.
-/// The callback must atomically insert if absent; false denotes a collision.
 pub fn duplicate(
     app: AppId,
     source_id: &str,
@@ -23,7 +19,6 @@ pub fn duplicate(
     validate_profile(app, &value)?;
     let mut copied =
         serde_json::to_value(&value).map_err(|_| "invalid application provider profile")?;
-    // No opaque object is copied: future nested credentials must remain excluded.
     for key in ["websiteUrl", "category", "notes", "icon", "iconColor"] {
         if let Some(text) = stored.get(key).and_then(serde_json::Value::as_str) {
             copied[key] = text.into();

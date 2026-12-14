@@ -1,6 +1,5 @@
 use crate::leak_detector::{LeakDetector, LeakResult};
 
-// 测试正常内容应该通过泄露检测
 #[test]
 fn clean_content_passes() {
     let detector = LeakDetector::new();
@@ -8,7 +7,6 @@ fn clean_content_passes() {
     assert!(matches!(result, LeakResult::Clean));
 }
 
-// 测试能够检测到 Stripe API 密钥
 #[test]
 fn detects_stripe_keys() {
     let detector = LeakDetector::new();
@@ -23,7 +21,6 @@ fn detects_stripe_keys() {
     }
 }
 
-// 测试能够检测到 AWS 凭证
 #[test]
 fn detects_aws_credentials() {
     let detector = LeakDetector::new();
@@ -37,7 +34,6 @@ fn detects_aws_credentials() {
     }
 }
 
-// 测试能够检测到 RSA 私钥
 #[test]
 fn detects_private_keys() {
     let detector = LeakDetector::new();
@@ -56,7 +52,6 @@ MIIEowIBAAKCAQEA0ZPr5JeyVDonXsKhfq...
     }
 }
 
-// 测试能够检测到 JWT 令牌
 #[test]
 fn detects_jwt_tokens() {
     let detector = LeakDetector::new();
@@ -71,7 +66,6 @@ fn detects_jwt_tokens() {
     }
 }
 
-// 测试能够检测到数据库连接 URL
 #[test]
 fn detects_database_urls() {
     let detector = LeakDetector::new();
@@ -85,7 +79,6 @@ fn detects_database_urls() {
     }
 }
 
-// 测试低敏感度设置能够跳过通用模式的检测
 #[test]
 fn low_sensitivity_skips_generic() {
     let detector = LeakDetector::with_sensitivity(0.3);

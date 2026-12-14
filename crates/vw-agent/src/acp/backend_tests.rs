@@ -1,4 +1,3 @@
-//! Native request inspection and real runner cancellation boundary.
 use super::backend::{NativeAcpHost, VibeWindowBackend, start_prompt_with_runtime_runner};
 use crate::session::processor::StreamEvent;
 use crate::session::ui_types::TokenUsage;
@@ -13,10 +12,6 @@ impl contracts::BackendPorts for NativeBackendPorts {
         start_prompt_with_runtime_runner(backend, id, vec![PromptContent::Text(query.into())], move |request, mut emit| {
             match case {
                 PromptCase::First => {
-                    assert_eq!(
-                        request.reliability.provider_retries,
-                        crate::app::agent::config::ReliabilityConfig::default().provider_retries
-                    );
                     emit(StreamEvent::Delta("answer".to_string()));
                     emit(StreamEvent::Done(TokenUsage::default()));
                 }

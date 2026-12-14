@@ -1,4 +1,3 @@
-//! 桌面知识消息编排边界测试。
 use super::LoadState;
 use gateway_shiju_knowledge::{ShijuKnowledgePageDto, ShijuKnowledgeReadDto};
 use crate::app::account::SecretSkey;

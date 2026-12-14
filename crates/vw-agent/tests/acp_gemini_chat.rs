@@ -1,4 +1,3 @@
-//! Gemini tool continuation must not inherit unrequested Chat reasoning defaults.
 use axum::{Router, body::Body, http::HeaderMap, response::Response, routing::post};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
@@ -119,7 +118,6 @@ async fn gemini_chat_child() {
         assert!(text.contains("GEMINI_TOOL_OK"), "tool continuation must return text: {text}");
         assert!(!text.contains("default upstream reasoning"));
     }
-    // Text cannot precede outstanding results without reordering the user's content.
     let mut interleaved = body.clone();
     interleaved["contents"][2]["parts"].as_array_mut().unwrap().swap(1, 2);
     let rejected = client

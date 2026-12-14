@@ -1,5 +1,3 @@
-//! 构建识矩技能市场、已安装、系统、公司与我的技能列表。
-
 pub(super) mod cards;
 mod maintained;
 
@@ -25,7 +23,6 @@ use iced::{
 use std::collections::BTreeMap;
 use std::fmt;
 
-/// 技能列表统一使用的滚动条宽度。
 pub const SCROLLBAR_WIDTH: u32 = 4;
 pub const SCROLLBAR_GUTTER: u32 = 12;
 const DESCRIPTION_PREVIEW_CHARS: usize = 72;
@@ -38,7 +35,6 @@ struct TagFilterOption {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// “我的技能”标签筛选菜单中的稳定选项。
 pub struct MineTagFilterOption {
     pub id: u64,
     pub label: String,
@@ -63,7 +59,6 @@ pub fn market_search_messages(value: String) -> (Message, Message) {
     )
 }
 
-/// 根据页码和总数生成可用的上一页、下一页消息。
 pub fn pagination_messages<T>(page: &Page<T>) -> (Option<Message>, Option<Message>) {
     let previous = (page.page > 1).then_some(Message::SkillHub(SkillHubMessage::PreviousPage));
     let next = (u64::from(page.page).saturating_mul(u64::from(page.page_size)) < page.total)
@@ -87,7 +82,6 @@ pub fn install_action_message(skill_id: u64, installed: bool) -> Message {
     })
 }
 
-/// 仅为已安装且服务端标记可升级的市场技能生成快捷升级操作。
 pub fn marketplace_quick_upgrade_action(
     skill: &MarketplaceSkill,
     installed: &[InstalledSkill],
@@ -111,7 +105,6 @@ pub fn installed_quick_upgrade_message(skill: &InstalledSkill) -> Option<Message
         .then_some(Message::SkillHub(SkillHubMessage::UpgradeSkill(skill.skill_id)))
 }
 
-/// 按字符数截断说明，避免切断多字节文本。
 pub fn description_preview(description: &str) -> String {
     let mut chars = description.chars();
     let preview = chars.by_ref().take(DESCRIPTION_PREVIEW_CHARS).collect::<String>();
@@ -292,7 +285,6 @@ fn scrolling(content: Element<'static, Message>, load_more: bool) -> Element<'st
     }
 }
 
-/// 根据可用宽度计算响应式卡片列数，并保证至少一列。
 pub fn grid_column_count(width: f32) -> usize {
     if width >= 1080.0 {
         4
@@ -472,7 +464,6 @@ fn current_tag_options(app: &ViewInput<'_>, selected_id: Option<u64>) -> Vec<Tag
     }
 }
 
-/// 按服务端标签顺序合并多个列表中的可筛选标签。
 pub fn mine_tag_filter_options<'a>(
     i18n: desktop_i18n::I18n,
     tags: impl Iterator<Item = &'a desktop_skill_hub::skill_hub::SkillTag>,
@@ -505,7 +496,6 @@ pub fn mine_tag_filter_options<'a>(
     options
 }
 
-/// 从账号范围目录构建菜单选项，并为未加载目录保留已选项。
 pub fn mine_catalog_filter_options(
     i18n: desktop_i18n::I18n,
     catalog: &LoadState<Vec<desktop_skill_hub::skill_hub::SkillTag>>,
@@ -530,7 +520,6 @@ pub fn mine_catalog_filter_options(
     (options, warning.or(empty_label))
 }
 
-/// 从完整账号目录构建“全部 + 单选标签”，不使用当前市场页条目兜底。
 pub fn market_catalog_filter_options(
     i18n: desktop_i18n::I18n,
     catalog: &LoadState<Vec<desktop_skill_hub::skill_hub::SkillTag>>,
@@ -1057,7 +1046,6 @@ fn installed(app: &ViewInput<'_>, width: f32, columns: usize) -> Element<'static
     .into()
 }
 
-/// 按当前技能页签展示列表、筛选器和分页控件。
 pub fn view<'a>(app: &ViewInput<'a>, install: Element<'a, Message>) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let input = ViewInput {

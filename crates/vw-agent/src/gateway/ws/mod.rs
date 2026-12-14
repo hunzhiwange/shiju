@@ -1,4 +1,3 @@
-//! Concrete prompt and hook runtime bindings for WebSocket chat.
 use super::AppState;
 use crate::agent::loop_::run_tool_call_loop;
 use crate::approval::ApprovalManager;

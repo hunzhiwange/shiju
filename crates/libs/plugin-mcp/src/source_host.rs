@@ -1,4 +1,3 @@
-//! Audited source reads supplied by the plugin package owner.
 use std::path::{Path, PathBuf};
 use anyhow::Result;
 use plugin_types::PluginManifest;

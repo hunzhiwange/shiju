@@ -1,5 +1,3 @@
-// 覆盖 JSON、TOML 与租户存储配置的加载、合并及错误传播。
-
 use super::config_load::{
     config_json_path, is_retired_agent_tool_policy, load_config_for_tenant_from_store,
     load_config_from_json_root, load_config_from_toml_path,
@@ -10,7 +8,6 @@ use agent_database::GlobalDatabase;
 use serde_json::json;
 use vw_api_transport::id::TenantScope;
 
-// 缺失、空文件、旧格式和非法载荷必须走不同分支，避免把配置损坏误判为未配置。
 #[test]
 fn config_json_path_appends_stable_filename() {
     assert_eq!(
@@ -62,7 +59,6 @@ fn saved_retired_acp_bindings_do_not_prevent_config_load() {
     assert_eq!(config.acp["codex"].command, "codex-acp");
 }
 
-// 错误路径还要确认原配置或存储保持不变，防止校验失败后留下部分更新。
 #[tokio::test]
 async fn load_config_from_json_root_returns_none_for_missing_or_empty_file() {
     let tmp = tempfile::tempdir().unwrap();

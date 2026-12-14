@@ -24,12 +24,9 @@ config-computer-control = { path = "../libs/config-computer-control" }
 config-proxy = { path = "../libs/config-proxy" }
 config-skills = { path = "../libs/config-skills" }
 config-gateway = { path = "../libs/config-gateway" }
-config-memory = { path = "../libs/config-memory" }
-config-runtime = { path = "../libs/config-runtime" }
 config-observability = { path = "../libs/config-observability" }
 config-hooks = { path = "../libs/config-hooks" }
 config-automation = { path = "../libs/config-automation" }
-config-reliability = { path = "../libs/config-reliability" }
 config-routing = { path = "../libs/config-routing" }
 config-provider = { path = "../libs/config-provider" }
 config-acp-install = { path = "../libs/config-acp-install" }

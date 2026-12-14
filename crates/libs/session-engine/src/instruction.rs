@@ -1,8 +1,3 @@
-//! 会话指令文件发现与加载。
-//!
-//! 本模块负责发现 AGENTS/CLAUDE/CONTEXT 等指令文件，并控制它们何时注入会话上下文。
-//! 它会跟踪每条消息已经声明过的指令文件，避免同一轮对话重复加载相同内容。
-
 use agent_config::runtime as config;
 use runtime_flags as flag;
 use agent_project::instance;
@@ -26,9 +21,6 @@ static LOGGER: LazyLock<log::Logger> = LazyLock::new(|| {
     }))
 });
 
-/// 获取项目实例级别的指令状态工厂。
-///
-/// 返回的闭包按当前项目实例隔离状态，避免不同工作区之间共享“已声明”记录。
 fn instance_state()
 -> impl Fn() -> agent_project::BoxFuture<Arc<State>> + Send + Sync + 'static {
     instance::state(
@@ -38,10 +30,6 @@ fn instance_state()
     )
 }
 
-/// 向上解析相对指令文件名。
-///
-/// 当项目配置启用时，从项目目录向工作树边界查找；禁用项目配置时，只在
-/// `VIBEWINDOW_CONFIG_DIR` 内查找，避免越过显式配置沙箱。
 pub fn resolve_relative(instruction: &str) -> Vec<PathBuf> {
     if !flag::vibewindow_disable_project_config() {
         let start = PathBuf::from(instance::directory());
@@ -66,7 +54,6 @@ pub fn resolve_relative(instruction: &str) -> Vec<PathBuf> {
     filesystem::glob_up(instruction, start.clone(), Some(start))
 }
 
-/// Query the project-local claim state for host integration tests.
 pub async fn is_claimed(message_id: &str, filepath: &str) -> bool {
     instance_state()().await.is_claimed(message_id, filepath).await
 }
@@ -75,19 +62,14 @@ pub async fn claim(message_id: &str, filepath: &str) {
     instance_state()().await.claim(message_id, filepath).await;
 }
 
-/// Clear this message's claims and instruction cache.
 pub async fn clear(message_id: &str) {
     instance_state()().await.clear(&filesystem::normalize_path(instance::directory()), message_id).await;
 }
 
-/// Reload instructions after compaction within the same project state.
 pub async fn reload_after_compaction(message_id: &str) {
     instance_state()().await.reload_after_compaction(&filesystem::normalize_path(instance::directory()), message_id).await;
 }
 
-/// 查找当前系统级指令文件路径集合。
-///
-/// 返回所有 AGENTS 来源的规范化路径集合。
 pub async fn system_paths() -> HashSet<String> {
     let _cfg = config::get().await;
     crate::instruction_discovery::system_sources()
@@ -97,10 +79,6 @@ pub async fn system_paths() -> HashSet<String> {
         .collect()
 }
 
-/// 读取系统级指令内容及其来源路径。
-///
-/// 返回每个非空指令文件的路径与可注入文本。读取失败按空内容处理，使缺失或临时
-/// 不可读的指令文件不会中断会话创建。
 pub async fn system_resolved() -> Vec<Resolved> {
     let config = config::get().await;
     let workspace = filesystem::normalize_path(instance::directory());
@@ -118,9 +96,6 @@ pub async fn system_resolved() -> Vec<Resolved> {
     out
 }
 
-/// 从请求显式选择的工作区加载首步 AGENTS 上下文。
-///
-/// 该入口不依赖项目 task-local，供跨线程的桌面、计划执行和子代理入口使用。
 pub async fn workspace_resolved(workspace: &Path) -> Vec<Resolved> {
     let config = config::get().await;
     let workspace = filesystem::normalize_path(workspace);
@@ -133,19 +108,10 @@ pub async fn workspace_resolved(workspace: &Path) -> Vec<Resolved> {
         .collect()
 }
 
-/// 读取系统级指令内容。
-///
-/// 返回每个指令文件的可注入文本，空文件会被跳过。
 pub async fn system() -> Vec<String> {
     system_resolved().await.into_iter().map(|resolved| resolved.content).collect()
 }
 
-/// 读取当前请求所选项目根目录下的 `AGENTS.md`。
-///
-/// 该来源独立于系统/全局指令发现：调用方可将项目协议追加到系统提示词，同时只把
-/// 此路径暴露给界面。AGENTS 正文不会触发技能名称或路径猜测，技能仅由独立的
-/// Skill Tool 链路按需加载。项目配置被禁用、根目录为空、文件缺失或内容为空时返回
-/// `None`。
 pub async fn project_agents(root: Option<&str>) -> Option<Resolved> {
     if flag::vibewindow_disable_project_config() || root.is_none_or(|root| root.trim().is_empty()) {
         return None;
@@ -171,10 +137,6 @@ pub async fn project_agents_with_config(
     resolved_file(&filepath, &policy, Vec::new())
 }
 
-/// 从历史消息中提取已经加载过的指令路径。
-///
-/// `messages` 是会话消息列表。返回集合只包含未被 compact 的 read/file_read 工具
-/// 结果中标记为 `loaded` 的路径。
 pub fn loaded(messages: &[message::WithParts]) -> HashSet<String> {
     let mut paths = HashSet::<String>::new();
     for msg in messages {
@@ -204,11 +166,6 @@ fn instruction_policy(config: &config::Config, workspace: &Path) -> SecurityPoli
     SecurityPolicy::from_configs(&config.autonomy, &config.security, workspace)
 }
 
-/// 解析目标文件上级目录中的附加指令。
-///
-/// `messages` 用于避免重复加载已读指令，`filepath` 是当前目标文件，`message_id`
-/// 用于本轮声明去重。返回从目标文件目录向项目根逐级发现的指令内容，不包含系统
-/// 指令、目标文件自身或已加载/已声明的文件。
 pub async fn resolve(
     messages: &[message::WithParts],
     filepath: &str,

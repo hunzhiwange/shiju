@@ -1,9 +1,5 @@
 use crate::model::AieosIdentity;
 
-/// 将 AIEOS 身份转换为系统提示字符串。
-///
-/// 将 AIEOS 数据格式化为结构化的 markdown 提示文本，
-/// 与 VibeWindow 的代理系统兼容。
 pub fn aieos_to_system_prompt(identity: &AieosIdentity) -> String {
     use std::fmt::Write;
 

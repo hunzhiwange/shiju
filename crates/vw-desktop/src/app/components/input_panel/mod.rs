@@ -1,5 +1,3 @@
-//! 桌面输入面板：装配编辑器、附件、模型选择、任务模式与队列等子视图。
-
 pub(crate) mod acp_options;
 pub(crate) mod agent_sessions;
 pub(crate) mod attachment;
@@ -211,7 +209,6 @@ pub(crate) fn composer_appearance(
     }
 }
 
-/// 投影桌面状态并装配各领域的输入面板子视图。
 pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     use desktop_chat_input::input_panel::composer::Composer;
     let runtime = app.current_session_runtime_ref();

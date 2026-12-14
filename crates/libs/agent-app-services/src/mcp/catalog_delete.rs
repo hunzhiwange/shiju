@@ -1,5 +1,3 @@
-//! Preserve managed native bindings when retiring a catalog entry.
-
 use serde::{Deserialize, Serialize};
 use vw_api_mcp_management::{
     McpAppTarget, McpCatalogScope, McpCliBinding, McpFailureCode, McpRecordRef,
@@ -10,7 +8,6 @@ use super::{McpCatalogStore, StoredCatalogEntry, catalog_create::catalog_locatio
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct McpRevocation {
     pub binding: McpCliBinding,
-    /// Absent until the first native cleanup attempt.
     pub outcome: Option<Result<(), McpFailureCode>>,
 }
 
@@ -21,8 +18,6 @@ pub(super) struct DeletedCatalogRecord {
 }
 
 impl McpCatalogStore {
-    /// Hide the authorized catalog record and save its managed native bindings in one write.
-    /// Retrying the same deletion returns the saved outcomes.
     pub fn delete(
         &self,
         authorized_scope: &McpCatalogScope,
@@ -52,8 +47,6 @@ impl McpCatalogStore {
         Ok(deleted.revocations)
     }
 
-    /// Save a native cleanup result for a target from the deleted catalog revision.
-    /// Failures remain retryable. A successful cleanup is terminal.
     pub fn record_revocation_result(
         &self,
         authorized_scope: &McpCatalogScope,

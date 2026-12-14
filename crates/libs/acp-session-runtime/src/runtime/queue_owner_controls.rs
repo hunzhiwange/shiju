@@ -1,5 +1,3 @@
-//! 队列空闲时通过同一原生会话执行控制请求，避免重新进入队列 IPC。
-
 use std::sync::Arc;
 
 use crate::errors::{AcpxErrorOptions, QueueConnectionError};

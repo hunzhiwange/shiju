@@ -1,4 +1,3 @@
-//! Real stdio MCP calls go through the session registry and normal executor.
 use super::mcp_app_execution;
 use crate::tools::{Tool, ToolRuntimeContext, ToolSpec};
 use serde_json::json;

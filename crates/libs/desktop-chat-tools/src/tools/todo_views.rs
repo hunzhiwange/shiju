@@ -1,7 +1,3 @@
-//! Todo 工具视图组件
-//!
-//! 本模块提供聊天面板中 Todo 相关工具的 UI 视图渲染功能。
-
 use iced::widget::{Space, button, column, container, mouse_area, row, scrollable, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 

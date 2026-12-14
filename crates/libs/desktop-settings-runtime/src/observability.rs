@@ -3,7 +3,7 @@ use crate::messages::*;
 fn normalize_observability_backend(raw: &str) -> String {
     let v = raw.trim().to_ascii_lowercase();
     match v.as_str() {
-        "none" | "log" | "prometheus" | "otel" => v,
+        "none" | "log" | "prometheus" => v,
         _ => "none".to_string(),
     }
 }
@@ -20,18 +20,12 @@ fn normalize_runtime_trace_mode(raw: &str) -> String {
 fn persist_observability_settings(state: &mut ObservabilitySettingsState) -> Option<config_observability::ObservabilityConfig> {
     let s = &state;
     let backend = normalize_observability_backend(&s.backend);
-    let otel_endpoint = s.otel_endpoint_input.trim().to_string();
-    let otel_service_name = s.otel_service_name_input.trim().to_string();
     let runtime_trace_mode = normalize_runtime_trace_mode(&s.runtime_trace_mode);
     let runtime_trace_path = s.runtime_trace_path_input.trim().to_string();
     let runtime_trace_max_entries = s.runtime_trace_max_entries.clamp(1, 100_000) as usize;
 
     let mut observability = config_observability::ObservabilityConfig::default();
         observability.backend = backend;
-        observability.otel_endpoint =
-            if otel_endpoint.is_empty() { None } else { Some(otel_endpoint) };
-        observability.otel_service_name =
-            if otel_service_name.is_empty() { None } else { Some(otel_service_name) };
         observability.runtime_trace_mode = runtime_trace_mode;
         observability.runtime_trace_path = if runtime_trace_path.is_empty() {
             "state/runtime-trace.jsonl".to_string()
@@ -42,23 +36,12 @@ fn persist_observability_settings(state: &mut ObservabilitySettingsState) -> Opt
     Some(observability)
 }
 
-/// 返回需要宿主持久化的配置；仅本地更新或校验失败时返回 None。
 pub fn update(state: &mut ObservabilitySettingsState, message: SettingsMessage) -> Option<config_observability::ObservabilityConfig> {
     match message {
         SettingsMessage::ObservabilityBackendChanged(v) => {
             state.backend = v;
             state.backend =
                 normalize_observability_backend(&state.backend);
-            state.save_error = None;
-            persist_observability_settings(state)
-        }
-        SettingsMessage::ObservabilityOtelEndpointChanged(v) => {
-            state.otel_endpoint_input = v;
-            state.save_error = None;
-            persist_observability_settings(state)
-        }
-        SettingsMessage::ObservabilityOtelServiceNameChanged(v) => {
-            state.otel_service_name_input = v;
             state.save_error = None;
             persist_observability_settings(state)
         }

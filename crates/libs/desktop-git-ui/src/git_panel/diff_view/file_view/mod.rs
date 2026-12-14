@@ -1,4 +1,3 @@
-//! Single-file diff rendering and file actions.
 use std::collections::HashSet;
 
 use iced::widget::{Space, button, column, container, row, text};
@@ -20,7 +19,6 @@ pub fn diff_line_select_button<Message: Clone + 'static>(
     read_only: bool,
 ) -> Element<'static, Message> {
     if read_only {
-        // 分栏 diff 的行布局依赖控件的固有高度；隐藏暂存框时仍保留行高。
         return container(Space::new().height(20)).width(DIFF_LINE_SELECT_WIDTH).into();
     }
     let glyph = if selected { "✓" } else { "" };
@@ -276,8 +274,6 @@ fn diff_file_actions_menu(
         .into()
 }
 
-/// Render one file using borrowed diff state and the host's expansion/menu projection.
-/// History callers resolve their selected file before invoking this view.
 pub fn view_file(
     app: &super::DiffViewState<'_>,
     expanded: bool,

@@ -135,7 +135,6 @@ fn save_log_with_source(
         }
         None => {
             ensure!(change.expected_revision.is_none(), "work log not found on this task");
-            // Reply logs are bounded by the number of comment turns.
             ensure!(reply_comment_id.is_some() || tracking.work_logs.iter()
                 .filter(|log| log.agent_run_id.is_none()).count() < 1000, "task work log limit reached");
             (0, 1, now, None)
@@ -205,7 +204,6 @@ pub(super) fn delete_log(
 ) -> Result<bool> {
     validate_log_id(id)?;
     let Some(index) = tracking.work_logs.iter().position(|log| log.id == id) else {
-        // Retried deletes preserve the tracking state once the entry is gone.
         return Ok(false);
     };
     let log = &tracking.work_logs[index];

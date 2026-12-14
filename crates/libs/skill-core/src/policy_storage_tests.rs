@@ -1,6 +1,3 @@
-//! 验证旧版技能策略的允许、拒绝及默认能力边界。
-//! 来源信任先应用阻止列表，再处理可信域和非交互拒绝，避免宽松别名绕过策略。
-
 use super::*;
 use crate::constants::SKILL_DOWNLOAD_POLICY_FILE;
 use std::path::Path;
@@ -155,7 +152,6 @@ fn source_domain_trust_skips_sources_without_checkable_hosts() {
     assert!(!download_policy_path(dir.path()).exists());
 }
 
-// 阻止列表具有最高优先级，即使父域同时位于可信列表也不能放行。
 #[test]
 fn source_domain_trust_gives_blocked_domains_precedence() {
     let dir = tempfile::tempdir().expect("temp dir");

@@ -1,4 +1,3 @@
-//! Host contracts: settings tab routing, ACP directory projection, profile overlay and host message dispatch.
 use super::AgentManagementPage;
 use crate::app::i18n::settings_extensions::text as tr;
 use crate::app::message::{
@@ -35,7 +34,6 @@ fn isolated(test: &str) -> bool {
         return true;
     }
     let home = tempfile::tempdir().unwrap();
-    // App startup reads configuration synchronously. An invalid URL keeps those reads offline.
     let gateway = GatewayClientSystemSettingsConfig {
         host: "[".into(),
         servers: Vec::new(),

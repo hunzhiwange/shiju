@@ -1,5 +1,3 @@
-//! 数据整形节点的类型、顺序和未知字段无损往返测试。
-
 use super::*;
 use desktop_workflow_model::supported_node_types;
 

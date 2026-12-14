@@ -1,4 +1,3 @@
-//! Windows desktop starts the local full daemon without a console or script host.
 use super::{GatewayRuntimeEndpoint, background_command, gateway_health};
 use std::fs::{self, OpenOptions};
 use std::path::Path;
@@ -12,7 +11,6 @@ pub(super) fn bootstrap(
     endpoint: &GatewayRuntimeEndpoint,
     build_id: &str,
 ) -> Result<(), String> {
-    // Retain the child across retries: a slow start must not spawn another daemon.
     static CHILD: std::sync::Mutex<Option<Child>> = std::sync::Mutex::new(None);
     let mut child = CHILD.lock().map_err(|_| "Windows daemon startup lock poisoned".to_string())?;
     ensure_daemon(cli, config_dir, endpoint, build_id, &mut child, super::GATEWAY_STARTUP_TIMEOUT)
@@ -36,7 +34,6 @@ fn ensure_daemon(
         return Ok(());
     }
 
-    // An upgrade may have stopped the child retained by a previous startup attempt.
     if let Some(process) = child.as_mut()
         && process.try_wait().map_err(|error| format!("检查服务进程失败: {error}"))?.is_some()
     {
@@ -47,8 +44,6 @@ fn ensure_daemon(
     if let Err(error) = fs::create_dir_all(&logs) {
         tracing::warn!(target: "vw_desktop", %error, "cannot create daemon logs; startup will continue");
     }
-    // The scheduled cmd wrapper can hold the shared daemon logs exclusively on Windows.
-    // Use independent logs and fall back to null output if they cannot be opened.
     let stdout = logs.join(format!("desktop-{}.daemon.stdout.log", std::process::id()));
     let stderr = logs.join(format!("desktop-{}.daemon.stderr.log", std::process::id()));
     if child.is_none() {
@@ -97,7 +92,6 @@ fn ensure_daemon(
     }
 }
 
-// Log availability must never be a prerequisite for starting the service.
 fn daemon_log_stdio(path: &Path) -> Stdio {
     match OpenOptions::new().create(true).append(true).open(path) {
         Ok(file) => Stdio::from(file),

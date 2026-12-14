@@ -1,4 +1,3 @@
-//! Lifecycle hook contracts, dispatch, audit and replaceable runtime.
 pub mod builtin;
 mod runner;
 mod runtime;
@@ -25,7 +24,6 @@ impl TurnEndOutcome {
 #[cfg(test)]
 mod tests;
 
-/// Host resource cleanup that must finish before lifecycle notifications.
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait HookCleanup: traits::HookHandlerBounds {

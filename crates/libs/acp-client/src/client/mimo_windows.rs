@@ -1,4 +1,3 @@
-//! Request-owned Mimo transport plugged into the ordinary ACP actor.
 use super::*;
 use std::{future::Future, io};
 use tokio::io::DuplexStream;
@@ -11,8 +10,6 @@ type Runner = dyn Fn(
     + Send
     + Sync;
 
-/// The gateway supplies the authorized model relay; the client owns cancellation
-/// and waits for the runner to reclaim the isolated process before retiring it.
 #[derive(Clone)]
 pub struct MimoWindowsSession {
     reference: String,
@@ -39,13 +36,11 @@ impl SessionLease {
         let (started, pid) = oneshot::channel();
         let (cancel, revoked) = oneshot::channel();
         let runner = (session.runner)(bridge, started, revoked);
-        // Keep the task local: ACP and its bound relay need not be Send.
         let task = tokio::task::spawn_local(runner);
         match timeout(Duration::from_secs(30), pid).await {
             Ok(Ok(pid)) if pid != 0 => Ok((Self { pid, cancel: Some(cancel), task }, client)),
             _ => {
                 let _ = cancel.send(());
-                // A timeout requests shutdown, never proves that shutdown completed.
                 let _ = task.await;
                 Err(AcpError::Initialize("Windows Mimo isolated startup failed".into()))
             }
@@ -63,15 +58,12 @@ impl SessionLease {
         if !matches!((&mut self.task).await, Ok(Ok(()))) {
             tracing::warn!(target: "vw_acp", "Windows Mimo session ended with a transport or cleanup error");
         }
-        // Do not manufacture an OS exit code from a transport task's outcome.
         FinalizedChild::default()
     }
 }
 
 impl Drop for SessionLease {
     fn drop(&mut self) {
-        // Dropping a JoinHandle detaches it. Signal its owned cleanup future
-        // first; ordinary actor shutdown also joins it explicitly via close().
         if let Some(cancel) = self.cancel.take() {
             let _ = cancel.send(());
         }

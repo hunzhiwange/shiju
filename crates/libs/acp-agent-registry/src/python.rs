@@ -1,5 +1,3 @@
-//! Python used to run ACP installation scripts on the gateway host.
-
 use crate::install::{InstallLog, ensure_uv, installed_uv, run_installer};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -8,7 +6,6 @@ use std::time::Duration;
 
 pub const MANAGED_VERSION: &str = "3.12";
 const MINIMUM_MINOR: u32 = 9;
-// When a running gateway first sees Python become available, require a fresh service process.
 static PYTHON_WAS_MISSING: AtomicBool = AtomicBool::new(false);
 
 pub struct Interpreter {
@@ -45,7 +42,6 @@ async fn probe(executable: &Path) -> Option<Interpreter> {
     if !executable.is_absolute() {
         return None;
     }
-    // The macOS developer-tools shim can open an installer UI.
     #[cfg(target_os = "macos")]
     if executable == Path::new("/usr/bin/python3")
         && probe_output("/usr/bin/xcode-select", &["-p"]).await.is_none()
@@ -70,7 +66,6 @@ async fn probe(executable: &Path) -> Option<Interpreter> {
 #[cfg(windows)]
 fn system_executable(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH")?;
-    // Use the launcher's lookup so a Store alias does not hide a later real executable.
     shell_command::windows_path::executable_candidates(
         Path::new(name),
         std::env::split_paths(&path),
@@ -93,7 +88,6 @@ pub async fn check_environment() -> Option<Interpreter> {
 }
 
 async fn discover_python() -> Option<Interpreter> {
-    // Prefer Linux's system interpreter when present, as several reviewed installers use it.
     let candidates: &[&str] = if cfg!(windows) {
         &["python.exe", "python3.exe"]
     } else if cfg!(target_os = "linux") {

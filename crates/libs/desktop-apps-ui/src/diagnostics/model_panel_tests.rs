@@ -89,7 +89,6 @@ async fn diagnostic_desktop_cancel_keeps_terminal_state() {
             runs: vec![retained],
         };
         render_panel(&state).await;
-        // All public evidence types are rendered, including failure, timing and source labels.
         let run = &mut state.runs[0];
         let report = serde_json::json!({
             "source": "controlled_fixture", "timings": [{"phase":"response_headers","elapsedMs":7}],
@@ -204,7 +203,6 @@ async fn protocol_roundtrip(kind: DiagnosticProbeKind) -> ModelRun {
         }
         requests
     });
-    // This is the production submit helper, through the real SDK and isolated HTTP transport.
     assert_eq!(model::submit(&client, &run, "fixture-token").await.unwrap(), identity);
     let status = GatewayAppDiagnosticsClient::new(client.transport().clone()).diagnostic_status(&run.context.query(), &identity.task_id, "fixture-token")
         .await
@@ -215,7 +213,6 @@ async fn protocol_roundtrip(kind: DiagnosticProbeKind) -> ModelRun {
         .unwrap();
     assert!(run.accept(1, status));
     assert!(!run.terminal(), "cancelling does not confirm cleanup");
-    // Page close aborts its poll handle and invalidates late callbacks, retaining the host job.
     let (task, handle) = iced::Task::<()>::future(std::future::pending()).abortable();
     drop(task);
     run.poll = Some(handle.clone());
@@ -298,7 +295,6 @@ async fn render_panel(state: &ModelState) {
             mouse::Cursor::Unavailable,
             &Rectangle::with_size(size),
         );
-        // Exercise the actual modal overlay as well as the root; it owns the form text.
         if let Some(mut overlay) = element.as_widget_mut().overlay(
             &mut tree,
             Layout::new(&node),

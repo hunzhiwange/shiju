@@ -1,5 +1,3 @@
-//! 验证会话处理主流程的模型解析、协议注入、重试与分支终止。
-
 #[test]
 fn runner_tests_module_is_wired() {
     let marker = String::from("runner_tests");
@@ -18,7 +16,6 @@ fn request_model_context_keeps_provider_and_model_together() {
 }
 
 #[test]
-// 先确定模型再组装工具上下文，使能力筛选依据最终模型。
 fn processor_resolves_default_model_before_tool_context() {
     let req = request_with_session("default-before-tools");
 
@@ -180,17 +177,7 @@ fn request_with_session(session: &str) -> super::Request {
         abort_token: None,
         session_tools: crate::session::runtime::SessionToolset::default(),
         session_skills: Default::default(),
-        reliability: crate::app::agent::config::ReliabilityConfig::default(),
     }
-}
-
-#[test]
-fn request_reliability_values_feed_main_model_step_policy() {
-    let mut request = request_with_session("configured-provider-policy");
-    request.reliability.provider_retries = 7;
-    request.reliability.provider_backoff_ms = 1_250;
-
-    assert_eq!(session_engine::runner::request_provider_retry_policy::<super::AgentRunnerHost>(&request), (7, 1_250));
 }
 
 #[test]
@@ -583,7 +570,6 @@ fn desktop_compaction_tool_pairs_keep_native_and_bounded_ordinary_evidence() {
         &mut messages,
         &mut Some(3),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -629,7 +615,6 @@ fn desktop_compaction_tool_pairs_keep_native_and_bounded_ordinary_evidence() {
 }
 
 #[test]
-// 临时摘要失败时保留原历史，并允许主流程继续处理。
 fn compaction_lifecycle_keeps_history_and_omits_completion_when_summary_fails() {
     let _guard = super::llm_runner::test_llm_stream_guard();
     super::llm_runner::enqueue_test_llm_stream(vec![
@@ -653,7 +638,6 @@ fn compaction_lifecycle_keeps_history_and_omits_completion_when_summary_fails() 
         &mut messages,
         &mut Some(2),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -726,7 +710,6 @@ fn handle_structured_tool_calls_records_denied_result_for_unallowed_tool() {
 }
 
 #[test]
-// 达到最后步骤时即使工具在白名单内也拒绝继续，保证轮次必然收敛。
 fn handle_structured_tool_calls_denies_allowed_tool_on_last_step() {
     let session_id = unique_session_id("structured-last-step-denied");
     let req = request_with_session(&session_id);
@@ -1152,7 +1135,6 @@ fn compaction_lifecycle_failure_preserves_multibyte_history() {
         &mut messages,
         &mut Some(3),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -1193,7 +1175,6 @@ fn compaction_lifecycle_rejects_truncated_summary_without_replacing_history() {
         &mut messages,
         &mut Some(1),
         "provider/model",
-        &crate::app::agent::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |_| true,
         None,
         &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -1231,10 +1212,6 @@ fn compaction_lifecycle_user_anchor_survives_identical_tool_message_and_rebuild(
                 &mut messages,
                 &mut current_user_index,
                 "provider/model",
-                &crate::app::agent::config::ReliabilityConfig {
-                    provider_retries: 0,
-                    ..Default::default()
-                },
                 &mut |_| true,
                 None,
                 &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -1313,7 +1290,6 @@ fn desktop_compaction_checkpoint_boundary_replays_two_compactions() {
                 &mut context,
                 &mut user,
                 "provider/model",
-                &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
                 &mut |_| true,
                 None,
                 &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -1486,7 +1462,6 @@ fn desktop_interrupted_summary_checkpoint_preserves_last_complete_checkpoint() {
             &mut live,
             &mut user_index,
             "provider/model",
-            &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
             &mut |event| {
                 completed |= matches!(
                     event,
@@ -1536,7 +1511,6 @@ fn compaction_lifecycle_checkpoint_write_failure_keeps_raw_history() {
         live_prefix_len: raw.len(),
         hidden_prefetch: 0..0,
     };
-    // Checkpoint directory creation must fail for an overlong path component.
     let id = "checkpoint".repeat(105);
     let mut context = raw.clone();
     let mut events = Vec::new();
@@ -1547,7 +1521,6 @@ fn compaction_lifecycle_checkpoint_write_failure_keeps_raw_history() {
         &mut context,
         &mut Some(1),
         "provider/model",
-        &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |event| {
             events.push(event);
             true
@@ -1612,7 +1585,6 @@ fn compaction_lifecycle_installs_only_valid_uncancelled_candidates() {
             &mut context,
             &mut user,
             "provider/model",
-            &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
             &mut |event| {
                 !matches!(
                     event,
@@ -1805,12 +1777,11 @@ fn manual_main_model_save_changes_next_auto_request_in_same_session() {
         req.options["agent"] = serde_json::json!("main");
         let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let captured = events.clone();
-        // 新执行线程没有 task-local 项目状态；必须从请求的 root 恢复。
         std::thread::spawn(move || {
             super::run(req, move |event| {
                 let keep_running = !matches!(event, super::StreamEvent::StepStart { .. });
                 captured.lock().unwrap().push(event);
-                keep_running // 已抵达真实推理步骤入口，不发送外部模型请求。
+                keep_running
             })
         })
         .join()
@@ -1899,7 +1870,6 @@ fn discovery_request(workspace: &std::path::Path) -> super::Request {
     req.root = Some(workspace.to_string_lossy().into_owned());
     req.model = Some("model-recovery/original".into());
     req.options = serde_json::json!({"allowed_tools":["tool_search", DISCOVERY_ALPHA, DISCOVERY_BETA, "batch"], "full_access":true});
-    req.reliability.provider_backoff_ms = 0;
     req.session_tools = crate::session::runtime::SessionToolset::new(vec![
         std::sync::Arc::new(DiscoveryFileTool {
             id: DISCOVERY_ALPHA,
@@ -2026,6 +1996,34 @@ fn codex_discovery_processor_same_round_search_cannot_authorize_direct_call() {
 }
 
 #[test]
+fn coding_request_can_search_builtins_without_mcp() {
+    with_discovery_processor_test(|workspace, _| {
+        let mut req = discovery_request(workspace.path());
+        req.session_tools = Default::default();
+        req.options["allowed_tools"] =
+            serde_json::json!(["tool_search", "create_thread", "move_workflow_step", "batch"]);
+        discovery_stream(&[(
+            "load-edit",
+            "tool_search",
+            serde_json::json!({"query":"file_edit","limit":1}),
+        )]);
+        discovery_stream(&[]);
+        super::run(req, |_| true);
+        let ids = super::llm_runner::take_test_llm_stream_tool_ids();
+        assert_eq!(ids.len(), 2);
+        assert!(ids[0].iter().any(|id| id == "tool_search"));
+        assert!(!ids[0].iter().any(|id| id == "create_thread"));
+        for id in ["glob", "grep", "file_edit", "file_write"] {
+            assert!(!ids[0].iter().any(|name| name == id), "{id}");
+        }
+        assert!(ids[1].iter().any(|id| id == "file_edit"));
+        assert!(!ids[1].iter().any(|id| id == "file_write"));
+        assert!(ids.iter().all(|round| round.iter().any(|id| id == "batch")));
+        assert!(ids.iter().flatten().all(|id| id != "move_workflow_step"));
+    });
+}
+
+#[test]
 fn codex_discovery_processor_same_round_search_cannot_authorize_batch_inner_call() {
     with_discovery_processor_test(|workspace, _| {
         let req = discovery_request(workspace.path());
@@ -2046,6 +2044,7 @@ fn codex_discovery_processor_same_round_search_cannot_authorize_batch_inner_call
         discovery_stream(&[]);
         super::run(req, |_| true);
         let requests = super::llm_runner::take_test_llm_messages(&session);
+        assert_eq!(requests.len(), 3);
         assert!(requests[1].messages.iter().any(|m| m["tool_call_id"] == "batch"
             && m["content"].as_str().is_some_and(|s| s.contains("not exposed"))));
         assert!(requests[2].messages.iter().any(|m| m["tool_call_id"] == "later"
@@ -2092,8 +2091,7 @@ fn codex_discovery_processor_final_step_omits_tools_even_after_loading() {
 #[test]
 fn codex_discovery_processor_retry_preserves_loaded_snapshot_without_duplicates() {
     with_discovery_processor_test(|workspace, _| {
-        let mut req = discovery_request(workspace.path());
-        req.reliability.provider_retries = 1;
+        let req = discovery_request(workspace.path());
         discovery_stream(&[("search", "tool_search", serde_json::json!({"query":"alpha"}))]);
         super::llm_runner::enqueue_test_llm_stream(vec![crate::session::llm::StreamEvent::Error(
             crate::session::message::AssistantError::APIError {
@@ -2780,7 +2778,6 @@ fn codex_plugin_compat_t10_compaction_restores_qualified_invocation_arguments() 
         &mut history,
         &mut Some(2),
         "provider/model",
-        &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
         &mut |_| true,
         None,
         &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -2834,7 +2831,6 @@ fn codex_plugin_compat_t42_processor_emits_around_real_summary() {
             &mut history,
             &mut Some(2),
             "fixture/model",
-            &crate::config::ReliabilityConfig { provider_retries: 0, ..Default::default() },
             &mut |_| true,
             None,
             &crate::provider::provider::resolve_model_limit(None, None, None),
@@ -3165,7 +3161,6 @@ fn dynamic_tools_processor_replacement_visible_next_step() {
             crate::tools::ToolUseContext::new(session.clone(), req.root.clone())
                 .with_live_tool_catalog(catalog.clone()),
         );
-        // Disable discovery so both versions expose their authorized tools directly.
         let mut req = req;
         req.options["allowed_tools"] = serde_json::json!([DISCOVERY_ALPHA, DISCOVERY_BETA]);
         discovery_stream(&[("old-call", DISCOVERY_ALPHA, serde_json::json!({}))]);

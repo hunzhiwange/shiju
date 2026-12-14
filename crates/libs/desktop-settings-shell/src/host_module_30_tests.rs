@@ -1,4 +1,3 @@
-//! Localized shared help preserves the overlay in both copy states.
 use desktop_ui_controls::system_settings_common::help::localized_settings_help_modal;
 #[derive(Clone)]
 enum Message {

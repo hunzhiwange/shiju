@@ -1,5 +1,3 @@
-//! 规划文本清单解析的库内测试。
-
 #[test]
 fn planning_tests_module_is_wired() {
     let marker = String::from("planning_tests");
@@ -55,7 +53,6 @@ fn build_todowrite_from_text_extracts_common_list_formats() {
 }
 
 #[test]
-// 从自然语言提取的待办需规范化、去重和限量，避免生成失控任务列表。
 fn build_todowrite_from_text_deduplicates_normalizes_and_limits_items() {
     let mut answer = String::new();
     answer.push_str("- Ship   feature\n");

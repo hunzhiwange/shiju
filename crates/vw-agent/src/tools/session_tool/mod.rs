@@ -1,4 +1,3 @@
-//! 宿主具体类型组合与集成测试注册。
 pub type SessionTool = tool_agents::session_tool::SessionTool<super::agent_hosts::ToolAgentHost>;
 #[cfg(test)]
 use session_port::chat_stream::GatewayChatStreamCollected;

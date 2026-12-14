@@ -1,5 +1,3 @@
-//! SHIJU 私有技能服务的上游客户端。
-
 use std::fmt;
 use std::time::Duration;
 
@@ -10,13 +8,11 @@ use {gateway_shiju_account::ShijuCredential, gateway_shiju_skill::ShijuInstalled
 
 const SHIJU_SKILL_BASE_URL: &str = "https://gateway.shiju.cloud/sj/skill-hub/api/v1/";
 const MAX_PAGE_SIZE: u32 = 100;
-// The legacy skill endpoint rejects skills outside the current tenant's scope.
 const TENANT_SKILL_FORBIDDEN_CODE: i64 = 403502003;
 const MAINTAINED_SKILL_STATUSES: [&str; 4] =
     ["draft", "pending_review", "published", "unpublished"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
-/// 远程安装指定技能版本的请求体。
 pub struct ShijuSkillInstallRequest {
     pub version_id: u64,
 }
@@ -30,7 +26,6 @@ enum ShijuSkillErrorKind {
 }
 
 #[derive(Clone, PartialEq, Eq)]
-/// SHIJU 技能接口的输入校验或上游错误。
 pub struct ShijuSkillError {
     kind: ShijuSkillErrorKind,
     message: String,
@@ -45,7 +40,6 @@ impl ShijuSkillError {
         Self { kind: ShijuSkillErrorKind::Upstream, message: message.into() }
     }
 
-    /// 判断错误是否来自本地输入校验。
     pub fn is_invalid_input(&self) -> bool {
         self.kind == ShijuSkillErrorKind::InvalidInput
     }
@@ -73,19 +67,16 @@ impl fmt::Display for ShijuSkillError {
 impl std::error::Error for ShijuSkillError {}
 
 #[derive(Clone)]
-/// SHIJU 私有技能服务客户端。
 pub struct ShijuSkillClient {
     http: reqwest::Client,
     base_url: Url,
 }
 
 impl ShijuSkillClient {
-    /// 使用固定生产端点创建客户端。
     pub fn production() -> Result<Self, ShijuSkillError> {
         Self::new(SHIJU_SKILL_BASE_URL)
     }
 
-    /// 使用显式基础地址创建客户端。
     pub fn with_base_url(base_url: &str) -> Result<Self, ShijuSkillError> {
         Self::new(base_url)
     }
@@ -103,7 +94,6 @@ impl ShijuSkillClient {
         Ok(Self { http, base_url })
     }
 
-    /// 按关键词、标签和分页条件搜索可见技能。
     pub async fn search(
         &self,
         credential: &ShijuCredential,
@@ -136,7 +126,6 @@ impl ShijuSkillClient {
         }
     }
 
-    /// 列出当前租户已安装技能。
     pub async fn installed(
         &self,
         credential: &ShijuCredential,
@@ -144,7 +133,6 @@ impl ShijuSkillClient {
         self.get("me/skills", &[("include_card_metadata", "true".into())], credential).await
     }
 
-    /// 列出完整的平台标签目录。
     pub async fn tags(
         &self,
         credential: &ShijuCredential,
@@ -152,7 +140,6 @@ impl ShijuSkillClient {
         self.get("tags", &[], credential).await
     }
 
-    /// 列出完整的公司标签目录。
     pub async fn tenant_tags(
         &self,
         credential: &ShijuCredential,
@@ -160,7 +147,6 @@ impl ShijuSkillClient {
         self.get("tenant/tags", &[], credential).await
     }
 
-    /// 列出可见的系统技能。
     pub async fn system(
         &self,
         credential: &ShijuCredential,
@@ -175,7 +161,6 @@ impl ShijuSkillClient {
         self.get("tenant/system-skills", &parameters, credential).await
     }
 
-    /// 列出当前用户维护的技能及指定状态集合。
     pub async fn maintained(
         &self,
         credential: &ShijuCredential,
@@ -194,7 +179,6 @@ impl ShijuSkillClient {
         self.get("me/maintained-skills", &parameters, credential).await
     }
 
-    /// 读取单个技能详情。
     pub async fn detail(
         &self,
         credential: &ShijuCredential,
@@ -238,7 +222,6 @@ impl ShijuSkillClient {
         }
     }
 
-    /// 读取单个技能说明文档。
     pub async fn readme(
         &self,
         credential: &ShijuCredential,
@@ -260,7 +243,6 @@ impl ShijuSkillClient {
             .or(result)
     }
 
-    /// 列出技能的可安装版本。
     pub async fn versions(
         &self,
         credential: &ShijuCredential,
@@ -270,7 +252,6 @@ impl ShijuSkillClient {
         self.get(&format!("skills/{skill_id}/versions"), &[], credential).await
     }
 
-    /// 安装服务端选择的默认技能版本。
     pub async fn remote_install(
         &self,
         credential: &ShijuCredential,
@@ -300,7 +281,6 @@ impl ShijuSkillClient {
         .await
     }
 
-    /// 安装调用方指定的技能版本。
     pub async fn remote_install_version(
         &self,
         credential: &ShijuCredential,
@@ -318,7 +298,6 @@ impl ShijuSkillClient {
         .await
     }
 
-    /// 卸载当前租户中的指定技能。
     pub async fn remote_uninstall(
         &self,
         credential: &ShijuCredential,

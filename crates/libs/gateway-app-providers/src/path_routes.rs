@@ -1,4 +1,3 @@
-//! Explicit read permission is checked before resolving any host path.
 use axum::{
     Extension, Json, Router,
     extract::{DefaultBodyLimit, Path, Query, rejection::JsonRejection},

@@ -1,4 +1,3 @@
-//! Typed host capabilities retained by a tool context. No erased payloads or duplicate state.
 use crate::{context::ToolUseContext, PermissionDecision};
 use std::{path::{Path, PathBuf}, sync::Arc};
 use tool_types::{Tool, ToolResult};
@@ -42,6 +41,9 @@ pub trait ContextHost: Clone + HostValue + 'static {
     fn permission_action(policy: &Self::EffectiveDefaults, permission: &str, aliases: &[String], pattern: &str) -> permission_types::Action;
     fn catalog_authorizes(catalog: &Self::ToolCatalogSnapshot, id: &str) -> bool;
     fn discovery_authorizes(discovery: &Self::ToolDiscoverySession, id: &str) -> bool;
+    fn discovery_deferred_builtin(_discovery: &Self::ToolDiscoverySession, _id: &str) -> bool {
+        false
+    }
     fn catalog_registry(catalog: &Self::ToolCatalogSnapshot) -> Vec<Box<dyn Tool>>;
     fn security_workspace(security: &Self::SecurityPolicy) -> PathBuf;
     fn image_scope_key(scope: &Self::ImageAssetScope) -> String;

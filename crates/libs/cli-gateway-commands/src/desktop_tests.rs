@@ -1,5 +1,3 @@
-//! `desktop` 专用路由与宿主动作保护测试。
-
 use std::sync::mpsc::TryRecvError;
 
 use clap::Parser;
@@ -157,7 +155,6 @@ async fn desktop_acp_install_requires_host_confirmation_and_transmits_only_expli
     run_command(&yes, &["desktop", "acp-install", "poolside", "--consent", "-"],
         &serde_json::to_vec(&choice).unwrap()).await.unwrap();
     assert_request(&requests, "POST", "/v1/desktop/acp-install/poolside", json!({"consent":choice}));
-    // --yes alone confirms a host mutation, never manufactures supplier consent.
     run_command(&yes, &["desktop", "acp-install", "poolside"], b"").await.unwrap();
     assert_request(&requests, "POST", "/v1/desktop/acp-install/poolside", json!({}));
 }

@@ -1,4 +1,3 @@
-//! 技能安装选择、下载写盘与列表分页的领域操作。
 use crate::skill_hub::*;
 use directories::BaseDirs;
 use std::io::Write;
@@ -124,7 +123,6 @@ pub fn page_has_next<T>(state: &LoadState<Page<T>>) -> bool {
 }
 
 #[derive(Debug)]
-/// 下载响应产生的数据块、完成标记或读取错误。
 pub enum ShijuDownloadChunk {
     Data(Vec<u8>),
     Complete,

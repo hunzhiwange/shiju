@@ -1,4 +1,3 @@
-//! One home boundary for configuration stores and runtime-owned credentials.
 use anyhow::{Result, ensure};
 use std::path::PathBuf;
 

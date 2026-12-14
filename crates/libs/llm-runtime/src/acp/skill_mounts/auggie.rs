@@ -1,4 +1,3 @@
-//! Configure the restricted Auggie process from the request-owned skill lease.
 use super::super::{host::SkillLease, model_source::profile::AcpLaunchProfile};
 use std::{
     fs,
@@ -43,9 +42,6 @@ pub(in crate::acp) fn protocol_mcp_servers(
     sandbox: Option<&acp_client::AuggieSandbox>,
     servers: &[agent_client_protocol::McpServer],
 ) -> Vec<agent_client_protocol::McpServer> {
-    // Linux's fixed launcher reads the validated projection from model.json.
-    // Its ACP peer must never also receive generic project/user declarations.
-    // The managed request validates its current profile before this factory call.
     if cfg!(target_os = "linux") && sandbox.is_some() {
         Vec::new()
     } else {

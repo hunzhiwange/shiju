@@ -1,5 +1,3 @@
-//! 工作流变量面板与变量编辑草稿。
-
 use iced::widget::text_editor;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

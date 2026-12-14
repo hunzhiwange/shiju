@@ -1,5 +1,3 @@
-//! Render workflow dialogs and exercise their existing messages.
-
 use super::*;
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;

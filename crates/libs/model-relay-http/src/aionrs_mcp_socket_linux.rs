@@ -1,4 +1,3 @@
-//! Resolve long Unix socket names through a verified private directory FD.
 use process_sandbox::bubblewrap::open_private_stdio_directory;
 use std::{
     io,
@@ -24,7 +23,6 @@ pub(super) async fn connect(path: &Path) -> io::Result<UnixStream> {
     {
         return Err(io::Error::other("Expected an owned private broker socket"));
     }
-    // Keep directory alive until connect and identity checks finish.
     let stream = UnixStream::connect(&short).await?;
     let after = short.symlink_metadata()?;
     let current = open_private_stdio_directory(parent)?.metadata()?;

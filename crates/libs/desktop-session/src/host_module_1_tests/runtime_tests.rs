@@ -211,7 +211,6 @@ fn session_tool_inventory_handles_unrestricted_intersection_and_static_fallbacks
     ];
     app.agents_settings.registered_tools = None;
 
-    // Custom tools are optional; read/write aliases are required tools.
     let restricted_empty = app.session_tool_inventory(&runtime);
     assert!(restricted_empty.base_tools.is_empty());
     assert!(restricted_empty.restricts_tools);
@@ -246,7 +245,7 @@ fn session_tool_inventory_handles_unrestricted_intersection_and_static_fallbacks
 #[test]
 fn session_tool_inventory_includes_registered_builtin_tools_locked_by_settings() {
     let mut app = test_app();
-    let runtime = SessionRuntimeState::default();
+    let mut runtime = SessionRuntimeState::default();
     let main = app
         .agents_settings
         .entries
@@ -259,22 +258,33 @@ fn session_tool_inventory_includes_registered_builtin_tools_locked_by_settings()
         "schedule".to_string(),
         "bash".to_string(),
         "file_read".to_string(),
+        "tool_search".to_string(),
+        "batch".to_string(),
     ];
     app.agents_settings.registered_tools = Some(app.agents_settings.available_tools.clone());
 
     let inventory = app.session_tool_inventory(&runtime);
 
-    // schedule stays excluded unless explicitly selected.
-    assert_eq!(inventory.base_tools, ["bash", "custom_tool", "file_read"]);
+    assert_eq!(inventory.base_tools, ["bash", "batch", "custom_tool", "file_read", "tool_search"]);
     assert!(inventory.restricts_tools);
     assert_eq!(
         app.session_allowed_tools_for_request(&runtime),
         Some(vec![
             "bash".to_string(),
+            "batch".to_string(),
             "custom_tool".to_string(),
             "file_read".to_string(),
             INHERIT_MCP_TOOLS.to_string(),
+            "tool_search".to_string(),
         ])
+    );
+
+    for id in ["tool_search", "batch"] {
+        assert!(runtime.tool_selector.toggle_tool(&inventory.base_tools, id));
+    }
+    assert_eq!(
+        app.session_allowed_tools_for_request(&runtime),
+        Some(["bash", "custom_tool", "file_read"].map(String::from).to_vec())
     );
 }
 
@@ -375,7 +385,6 @@ fn get_session_runtime_prefers_existing_state_and_uses_global_defaults_for_missi
     let app_default = app.get_session_runtime("missing");
     assert_eq!(app_default.model, "app-model");
 
-    // ACP identity is restored per session, not inherited from global model defaults.
     assert_eq!(app_default.acp_agent, None);
     assert_eq!(app_default.acp_history_mode, AcpHistoryReplayMode::Summary);
     assert_eq!(app_default.acp_recent_count, 7);

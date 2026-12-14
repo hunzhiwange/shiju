@@ -1,4 +1,3 @@
-//! Complete channel page selection owned by the channel domain.
 use crate::{
     ViewState, basic_channels, enterprise_channels, extended_channels, messages::Message, overview,
     state::ChannelsSettingsTab,

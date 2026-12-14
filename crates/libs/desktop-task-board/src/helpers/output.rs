@@ -1,5 +1,3 @@
-//! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-
 pub fn split_output_and_git_metadata(
     output: &str,
 ) -> (String, Option<String>, Option<String>, Option<String>, Option<String>) {

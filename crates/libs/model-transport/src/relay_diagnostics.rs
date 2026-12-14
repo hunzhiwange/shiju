@@ -1,4 +1,3 @@
-//! Closed-set diagnostics for the Auggie model relay.
 use crate::RelayIdentity;
 use axum::http::StatusCode;
 

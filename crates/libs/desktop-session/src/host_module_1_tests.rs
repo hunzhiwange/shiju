@@ -1,4 +1,3 @@
-//! 活动会话真实领域状态的增量更新契约。
 use crate::session::active::ActiveSessionViewState;
 use session_ui_types::{ChatMessage, ChatRole, ChatSessionStep, TokenUsage};
 fn message(role: ChatRole, content: &str) -> ChatMessage {

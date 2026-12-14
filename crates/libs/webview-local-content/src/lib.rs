@@ -1,5 +1,3 @@
-//! WebView 本地路径解析与内容协议响应。
-
 #![cfg(not(target_arch = "wasm32"))]
 
 mod paths;

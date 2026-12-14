@@ -1,5 +1,4 @@
 use super::*;
-// Update sources and checked release snapshots; no production network access.
 
 use desktop_release::{DesktopRelease, UpdateSource};
 
@@ -30,7 +29,6 @@ async fn desktop_integration_47_download_uses_current_snapshot() {
         let mut app = Fixture::new();
         app.desktop_update =
             DesktopUpdate::from_config(&crate::app::desktop_update::source_patch(source));
-        // Empty assets fail before cache creation or HTTP: refetching latest would lose this error.
         let snapshot = DesktopRelease { source, version: "99.0.0".into(), assets: vec![] };
         app.desktop_update.release = Some(snapshot.clone());
         let task = app.update(ViewMessage::RunAppUpdate);

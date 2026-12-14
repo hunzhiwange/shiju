@@ -1,5 +1,3 @@
-//! 提供项目消息处理共享辅助函数，集中处理路径、时间和异步任务构造。
-
 use crate::app::i18n::project::ProjectFeedback;
 use crate::app::message::project::ProjectMessage;
 use crate::app::{App, Message};
@@ -48,7 +46,6 @@ pub(crate) fn refresh_file_index(app: &App) -> Task<Message> {
     let Some(root) = app.navigation_tabs.project_path.clone() else {
         return Task::none();
     };
-    // 耗时或平台相关操作交给异步任务，避免阻塞界面消息循环。
     Task::perform(
         async move {
             let snapshot = refresh_file_index_with_fallback(&root).await;
@@ -236,7 +233,6 @@ pub(crate) async fn reset_gateway_worktree(
 
 pub(crate) use desktop_workspace::project_message::paths::relative_to_project;
 
-/// 复制外部本机路径，所有源内容读取和递归写入都由网关负责。
 pub(crate) async fn gateway_import_local_paths(
     project_path: &str,
     target_directory: &str,
@@ -351,9 +347,8 @@ pub(crate) fn run_find_task(
     .map(|event| Message::Project(event.into_message()))
 }
 
-/// 后台读取 UI Store，并将完整历史和首屏分块合并为一个冷打开结果。
 #[cfg(not(target_arch = "wasm32"))]
-#[allow(dead_code)] // Kept for explicit compatibility/import flows; normal opens use bounded pages.
+#[allow(dead_code)]
 pub(crate) fn load_prepared_session_open_from_ui_store_task(
     project_path: String,
     session_id: String,
@@ -405,7 +400,6 @@ pub(crate) fn load_prepared_session_open_from_ui_store_task(
     )
 }
 
-/// 后台读取远端历史，并在同一后台边界内完成协议转换和首屏 UI 准备。
 pub(crate) fn load_prepared_session_open_from_gateway_task(
     project_path: String,
     session_id: String,

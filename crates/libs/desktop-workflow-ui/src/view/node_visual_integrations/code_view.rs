@@ -1,4 +1,3 @@
-//! Code node configuration panel.
 use super::*;
 use iced::widget::column;
 

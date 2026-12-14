@@ -1,5 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Native authenticated dynamic tool host API; not a Codex JSON-RPC transport.
 use gateway_types::ApiError;
 use session_port::SessionScope;
 use session_info::Info;
@@ -10,7 +9,6 @@ use serde::Deserialize;
 pub type HostFuture<'a, T> = Pin<Box<dyn Future<Output = Result<T, ApiError>> + Send + 'a>>;
 pub type HostCalls = BoxStream<'static, vw_api_tools::DynamicToolCallRequest>;
 
-/// Existing session runtime actions; the host retains all state and authorization policy.
 pub trait DynamicToolsHost: Send + Sync + 'static {
     type Policy: Clone + Default + Send + Sync + 'static;
     type Entry: Send + Sync;

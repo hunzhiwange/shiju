@@ -1,5 +1,3 @@
-// 覆盖会话消息及内容片段的查询、更新和删除边界。
-
 use crate::message_ops::{
     session_message_list as list, session_message_get as get,
     session_message_part_delete as delete, session_message_part_patch as patch,
@@ -131,8 +129,6 @@ fn text_content(part: &agent_session::message::Part) -> &str {
     }
 }
 
-// 消息、片段和会话标识交叉组合，确保路径参数不一致时在访问存储前失败。
-// 错误用例固定失败发生在持久化之前，避免跨会话或跨作用域修改已有数据。
 #[tokio::test]
 async fn session_message_part_patch_rejects_body_path_mismatch_before_storage_access() {
     let part = agent_session::message::Part::Text(agent_session::message::TextPart {

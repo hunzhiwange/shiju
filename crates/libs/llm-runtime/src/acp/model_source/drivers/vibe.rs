@@ -14,14 +14,11 @@ pub(super) fn source_protocol(api: &model_types::ApiInfo) -> anyhow::Result<Mode
         }
         "openai-responses" => ModelProtocol::Responses,
         "anthropic" => ModelProtocol::Messages,
-        // Vibe has no native Gemini adapter.
         "google" => ModelProtocol::Chat,
         _ => anyhow::bail!("Vibe selected model protocol is unsupported"),
     })
 }
 
-/// Requires the reviewed Mistral Vibe 3.0.4 session-binding patch. The explicit
-/// flag makes an unpatched binary reject startup instead of ignoring isolation.
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     #[cfg(windows)]
     acp_agent_registry::verify_windows_acp_launch(
@@ -93,8 +90,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         "compaction_model": model,
         "utility_models": {"title": "session-selected", "smart_approve": "session-selected"},
     });
-    // Decode numbers before TOML serialization: arbitrary_precision JSON numbers
-    // otherwise serialize as serde_json private structures instead of integers.
     let settings: toml::Value = serde_json::from_value(settings)?;
     let bytes = toml::to_string(&settings)?.into_bytes();
     profile.overlay_environment(std::collections::HashMap::from([

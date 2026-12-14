@@ -1,6 +1,3 @@
-//! 宿主保留：运行草稿/置顶持久化/会话缓存失效、状态投影及跨域事件映射；真实菜单中文绘制与滚动探针保留原 cfg 和 ignore。
-//! 工作模式侧栏的测试，覆盖空间分组、任务状态、分页和上下文菜单。
-//! fixture 使用真实项目与父子会话，验证长标题和运行态投影等边界。
 use iced::advanced::renderer::Headless;
 use iced::advanced::{Layout, Shell, clipboard, layout, mouse, renderer, widget::Tree};
 use iced::{Event, Font, Pixels, Point, Rectangle, Size, Theme, Vector};
@@ -288,7 +285,6 @@ async fn shared_session_row_renders_pin_without_hover_in_both_themes() {
         .await
         .expect("tiny-skia headless renderer should be available");
     let mut app = App::new().0;
-    // Leading spaces keep the title out of the pixel sampled for the pin.
     let info = session("pin-render", "        中文会话标题", "/workspace/project", 10);
     let key = (info.project_id.clone(), info.id.clone());
     app.session_ui_projection.pinned.remove(&key);
@@ -696,7 +692,6 @@ async fn work_sidebar_collapsed_keeps_session_list_and_one_new_task() {
     let menu_node = menu.layout(&renderer, size);
     let menu_layout = Layout::new(&menu_node);
     let mut panel = menu_layout;
-    // The row, rail, and trigger wrap the menu in viewport-sized overlay groups.
     while panel.bounds().width == size.width {
         panel = panel.child(0);
     }
@@ -939,8 +934,6 @@ async fn session_ui_projection_open_scroll_probe() {
     let mut frames = Vec::new();
     for step in 0..60 {
         let started = Instant::now();
-        // Native scrolling also crosses hover regions and read-only editors.
-        // These messages must not discard unrelated session projections.
         for event in [
             ChatMessage::ToolHover(1, 0),
             ChatMessage::ToolHoverLeave,

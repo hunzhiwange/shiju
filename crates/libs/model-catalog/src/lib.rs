@@ -1,4 +1,3 @@
-//! Sole saved-model storage owner. Immutable deployment revisions prevent mixed provider/catalog saves.
 use app_settings_store::settings_store::GatewaySettingsStore;
 use agent_database::GlobalDatabase;
 use sha2::{Digest, Sha256};
@@ -19,7 +18,6 @@ impl ModelCatalogStore {
         }
         serde_json::to_string(&(identity, revision)).map_err(|_| "invalid model identity".into())
     }
-    /// Read immutable catalog content without provisioning schemas during preview.
     pub fn read_existing(
         db: &GlobalDatabase,
         tenant: &TenantScope,

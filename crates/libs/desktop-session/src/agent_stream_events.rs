@@ -1,4 +1,3 @@
-//! Events emitted by gateway chat and plan-run streams.
 #[derive(Debug, Clone)]
 pub enum StreamMessage {
     AgentCompactionStatus(u64, bool),

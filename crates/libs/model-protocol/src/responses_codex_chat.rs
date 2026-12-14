@@ -1,4 +1,3 @@
-//! Codex Responses request adaptation for a Chat upstream.
 use super::{UNSUPPORTED, object_keys};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -13,12 +12,10 @@ pub(super) fn replay_compaction(item: &Value) -> Result<Option<Value>, StatusCod
     Ok(replay_text(payload).map(|content| json!({"role":"user","content":content})))
 }
 
-/// Codex sends these response-only hints even with a third-party provider.
 pub fn codex_chat_effort(
     body: &mut Value,
 ) -> Result<Option<String>, StatusCode> {
     let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-    // Cache and client identifiers are optional hints. Do not forward them to Chat.
     object.remove("client_metadata");
     object.remove("prompt_cache_key");
     if let Some(include) = object.remove("include")
@@ -56,7 +53,6 @@ pub fn configure_codex_chat(
     let api = &model.api;
     let profile = reasoning_profile(&api.id, &api.adapter, &model.provider_id, &api.url);
     if crate::endpoint_urls::official_deepseek_messages_url(api).is_some() {
-        // DeepSeek Chat enables thinking by default. Opt out for non-reasoning models.
         let enabled = model.capabilities.reasoning && effort != Some("none");
         body["thinking"] = json!({"type":if enabled {"enabled"} else {"disabled"}});
         if enabled && let Some(effort) = effort {

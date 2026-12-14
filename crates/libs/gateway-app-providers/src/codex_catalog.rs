@@ -1,4 +1,3 @@
-//! Authorized fixed Codex save/switch operations. No arbitrary command or file API.
 use super::*;
 use axum::{
     http::{HeaderMap, Method},
@@ -248,7 +247,6 @@ fn execute(
         vw_agent_apps::models::validate(deployment, catalog.as_ref())
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
     }
-    // Catalog-only requests do not provision host directories or transaction state.
     let mut live = None;
     if activation != ClaudeActivation::CatalogOnly {
         let mut files = CodexFiles::open(&home).map_err(|_| StatusCode::CONFLICT)?;
@@ -292,7 +290,6 @@ fn execute(
         return Err(StatusCode::CONFLICT);
     }
     let saved = if write.is_some() {
-        // Model data remains in the sole model domain owner, scoped to this exact deployment.
         let deployment = deployment.as_ref().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
         let revision = models
             .save(&tenant, deployment, catalog.as_ref())

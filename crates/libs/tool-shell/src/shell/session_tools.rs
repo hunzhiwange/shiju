@@ -1,6 +1,5 @@
-//! Model-facing shell process protocol. Scope always comes from trusted runtime context.
 use super::processes::{
-    ShellProcessScope, ShellProcessSnapshot, ShellProcessState, ShellProcesses,
+    DockerContainer, ManagedCommand, ShellProcessScope, ShellProcessSnapshot, ShellProcessState, ShellProcesses,
 };
 use super::*;
 use tool_context::context::current_tool_use_context;
@@ -14,8 +13,6 @@ const DEFAULT_FOLLOWUP_YIELD_TIME_MS: u64 = 10_000;
 struct ProcessMetadata {
     scope: ShellProcessScope,
     semantics: ExitSemantics,
-    command: String,
-    detector: Option<Arc<SyscallAnomalyDetector>>,
 }
 
 fn rejected(message: String) -> ToolCallResult {
@@ -32,7 +29,6 @@ fn metadata() -> &'static Mutex<HashMap<String, ProcessMetadata>> {
 }
 
 pub(super) fn trusted_tenant<H: ContextHost>() -> String {
-    // Capture before synchronous bridges replace the caller's task-local runtime.
     serde_json::to_string(&H::current_tenant_scope())
         .expect("TenantScope serialization is infallible")
 }
@@ -54,47 +50,38 @@ impl<H: ContextHost> ShellTool<H> {
         input: serde_json::Value,
     ) -> anyhow::Result<ToolCallResult> {
         let args = self.parse_args(&input)?;
-        // Validate scope before starting a child.
         let scope = trusted_scope::<H>(&self.tenant, &self.security.workspace_dir)?;
         let plan = match self.validate_execution_plan(&args) {
             Ok(plan) => plan,
             Err(error) => return Ok(rejected(error.to_string())),
         };
         let semantics = ExitSemantics::for_parsed_command(&parse_command(&plan.effective_command));
-        let command = plan.effective_command.clone();
         let security = self.security.clone();
         let runtime = self.runtime.clone();
+        let docker = self.docker_sandbox.clone();
         let host = ShellProcesses::shared::<H>()?;
         let snapshot = host
-            .start_with_timeout(
+            .start_managed(
                 scope.clone(),
                 args.timeout_ms.map(Duration::from_millis),
                 move || {
-                    let mut cmd = if plan.sandbox_decision.use_sandbox {
-                        SandboxExecutor::new(plan.sandbox_config).build_command(
-                            runtime.as_ref(),
-                            &plan.effective_command,
-                            &args.workdir,
-                        )?
-                    } else {
-                        runtime.build_shell_command(&plan.effective_command, &args.workdir)?
-                    };
+                    if let Some(docker) = docker {
+                        return DockerContainer::create(&docker, &plan.effective_command, &args.workdir, security);
+                    }
+                    let mut cmd = runtime.build_shell_command(&plan.effective_command, &args.workdir)?;
                     apply_allowed_shell_environment(&mut cmd, &security);
-                    Ok(cmd)
+                    Ok(ManagedCommand::Local(cmd))
                 },
             )
             .await?;
         {
             let mut records = metadata().lock();
-            // Mirror the host's bounded retention, including expired terminal entries.
             records.retain(|id, record| host.snapshot(&record.scope, id).is_ok());
             records.insert(
                 snapshot.process_id.clone(),
                 ProcessMetadata {
                     scope: scope.clone(),
                     semantics,
-                    command,
-                    detector: self.syscall_detector.clone(),
                 },
             );
         }
@@ -133,9 +120,6 @@ fn session_result(
         ShellProcessState::TimedOut => "timed_out",
     };
     let output = normalize_line_endings(snapshot.output);
-    if let Some(detector) = &record.detector {
-        let _ = detector.inspect_command_output(&record.command, &output, "", snapshot.exit_code);
-    }
     let legacy = match snapshot.state {
         ShellProcessState::Running => {
             ToolResult { success: true, output: output.clone(), error: None }
@@ -164,7 +148,6 @@ fn session_result(
     if snapshot.state != ShellProcessState::Running {
         result.data["exit_code"] = json!(snapshot.exit_code);
     }
-    // Running is successful acceptance; only state=exited reports command completion.
     result.model_result = result.data.clone();
     let mut hint = ToolRenderHint::titled(title);
     hint.metadata = result.data.clone();
@@ -172,13 +155,11 @@ fn session_result(
     Ok(result)
 }
 
-/// Reads incremental output from an already authorized command.
 pub struct BashWaitTool<H: ContextHost> {
     host: PhantomData<H>,
     security: Arc<SecurityPolicy>,
     tenant: String,
 }
-/// Stops an already authorized command and waits for process-tree cleanup.
 pub struct BashCancelTool<H: ContextHost> {
     host: PhantomData<H>,
     security: Arc<SecurityPolicy>,

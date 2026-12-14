@@ -1,5 +1,3 @@
-// 覆盖诊断流程的检查顺序、结构化结果与命令返回语义。
-
 use super::{Severity, diagnose, run};
 use agent_config::runtime::{Config, WebhookConfig};
 use chrono::Utc;
@@ -48,7 +46,6 @@ fn write_fresh_state(config: &Config) {
     .unwrap();
 }
 
-// 诊断断言同时检查严重级别与可操作提示，避免只有返回值正确而用户指引失真。
 #[test]
 fn diagnose_returns_structured_results_in_check_order() {
     let tmp = TempDir::new().unwrap();

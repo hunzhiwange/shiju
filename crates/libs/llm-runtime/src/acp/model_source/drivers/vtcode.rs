@@ -1,12 +1,9 @@
-//! Bind the reviewed native VT Code to the request-owned Chat relay.
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 
 pub(super) fn linux_driver() -> Option<super::LinuxDriver> {
     if !super::super::LINUX_GNU {
         return None;
     }
-    // Discovery requires both pinned build identity and native isolation review.
-    // A source receipt or the stock CLI alone must never enable this slot.
     acp_agent_registry::reviewed_agent_command("vtcode").ok().flatten()?;
     Some(super::LinuxDriver {
         protocol: model_protocols::ModelProtocol::Chat,
@@ -63,8 +60,6 @@ pub fn configure(
         profile.model_supports_tool_call && !model.is_empty() && !provider.is_empty(),
         "VT Code requires a selected tool-capable model"
     );
-    // VT Code reserves "openai" for its built-in provider. The private custom
-    // provider still sends the bound model to the same session relay.
     let provider = if provider == "openai" { "shiju-relay" } else { provider.as_str() };
     let quote = serde_json::to_string::<str>;
     #[cfg(target_os = "linux")]
@@ -112,8 +107,6 @@ pub fn configure(
 
 #[cfg(target_os = "linux")]
 fn linux_request_config(bearer: &str, model_config: &str) -> String {
-    // Bubblewrap intentionally clears the environment. ACP must be enabled in
-    // the read-only mount rather than relying on the stock CLI's VT_ACP_* flags.
     format!(
         "# shiju-relay-bearer = {bearer}\n{model_config}\n[acp]\nenabled = true\n\
          [acp.zed]\nenabled = true\ntransport = \"stdio\"\n"
@@ -135,7 +128,6 @@ fn configure_seatbelt(
         workspace.is_dir() && workspace.parent().is_some(),
         "Invalid VT Code workspace"
     );
-    // An operator can narrow a gateway's native VT Code write scope for delegated jobs.
     let write_root = match std::env::var_os("SHIJU_VTCODE_WRITE_ROOT") {
         Some(root) => std::fs::canonicalize(root)?,
         None => workspace.clone(),

@@ -1,4 +1,3 @@
-//! Commit controls to UI state only after the backend acknowledges and persists them.
 use super::ChatMessage;
 use crate::app::{App, Message};
 use iced::Task;
@@ -186,7 +185,6 @@ pub(super) fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     }
 }
 
-/// Keep the confirmed choice intact while validation/persistence runs on the gateway.
 pub(super) fn select_source(
     app: &mut App,
     source: vw_api_acp_model::acp_model_source::AcpModelSource,

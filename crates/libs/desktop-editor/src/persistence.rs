@@ -1,5 +1,3 @@
-//! 合并编辑器设置补丁，并在关停前排空已提交的保存请求。
-
 use desktop_config::config_system_settings::normalize_editor_metrics;
 use iced::Task;
 use serde::Serialize;

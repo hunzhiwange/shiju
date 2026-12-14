@@ -1,4 +1,3 @@
-//! Map picker domain effects to desktop session, gateway and preference operations.
 use crate::app::message::project::ProjectMessage;
 use crate::app::message::project::helpers::{create_gateway_session_worktree, delete_gateway_worktree, reset_gateway_worktree};
 use crate::app::{App, Message};

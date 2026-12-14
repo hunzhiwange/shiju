@@ -210,7 +210,6 @@ fn project_puts_keep_the_original_gateway_and_drain_after_a_failed_save() {
         let follow_up =
             iced::Task::batch(messages.into_iter().map(|message| finish(&mut state, message)));
         assert!(!*idle.borrow());
-        // Host Toast rendering is covered by its separate boundary test.
         let messages = collect_preference_messages(follow_up).await;
         assert_eq!(
             messages

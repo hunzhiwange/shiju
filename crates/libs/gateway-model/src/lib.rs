@@ -1,4 +1,3 @@
-//! Tenant scoped model catalog HTTP routes and discovery tasks.
 #![cfg(not(target_arch = "wasm32"))]
 use axum::http::{HeaderMap, StatusCode};
 use std::path::{Path, PathBuf};
@@ -8,7 +7,6 @@ type AuthorizeProviderConfigAccess = fn(Option<&Path>, &HeaderMap, &TenantScope,
 #[cfg(target_os = "macos")]
 type AuthorizeProviderDiscovery = fn(Option<&Path>, &HeaderMap, &TenantScope, &str) -> Result<(vw_agent_apps::apps::discovery::read::LocalReadEnvironment, String), StatusCode>;
 
-/// Existing host policy operations, injected without exposing policy records.
 #[derive(Clone, Copy)]
 pub struct Authorization {
     pub provider_config_home: fn(Option<&Path>, &HeaderMap, &TenantScope, &str) -> Result<PathBuf, StatusCode>,

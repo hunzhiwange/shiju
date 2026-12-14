@@ -1,5 +1,3 @@
-//! 验证请求权限选项及代理配置快照的局部规则。
-
 #[test]
 fn full_access_option_enables_request_full_access() {
     let options = serde_json::json!({ "full_access": true });

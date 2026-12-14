@@ -1,6 +1,3 @@
-//! 验证会话创建和加载时的目录规范化与租户范围隔离。
-//! 目录必须是规范化绝对路径，加载时还要同时匹配租户、项目和原生会话身份。
-
 use std::path::Path;
 
 use tempfile::TempDir;
@@ -23,7 +20,6 @@ fn scope(tenant: TenantScope, directory: &Path) -> SessionScope {
 }
 
 #[tokio::test]
-// 加载同时校验目录和租户作用域，任一不匹配都不能复用持久化会话。
 async fn load_session_rejects_directory_or_scope_mismatch() {
     let _guard = LIFECYCLE_TEST_LOCK.lock().await;
     crate::project::instance::dispose_all().await;
@@ -107,7 +103,6 @@ async fn session_tool_create_marks_visible_parent_relation() {
     crate::project::instance::dispose_all().await;
 }
 
-// Keep the persistence fixture local: host test modules do not expose store test helpers.
 struct PersistentTool;
 
 #[async_trait::async_trait]

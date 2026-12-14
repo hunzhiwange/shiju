@@ -21,7 +21,6 @@ const ALIAS: &str = "目录展示名";
 const RUNTIME_KEY: &str = "runtime-fixture-key";
 const ISOLATED: &str = "VW_CATALOG_PROJECTION_TEST_CHILD";
 
-// Execute the real config and SQLite boundaries in a process with its own home.
 async fn run_isolated(test: &str) -> bool {
     if std::env::var_os(ISOLATED).is_some() {
         return false;

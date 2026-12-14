@@ -1,4 +1,3 @@
-//! Project-session history commits exercise the real session state without desktop resources.
 use crate::session::{
     active::ActiveSessionViewState, history_commit::HistoryState, loading::prepare_session_open,
 };

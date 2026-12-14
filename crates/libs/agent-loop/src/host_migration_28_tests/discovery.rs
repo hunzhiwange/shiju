@@ -1,5 +1,3 @@
-//! Request-level discovery regressions using scripted models and real local files.
-
 use crate::agent::{Agent, AgentHost};
 use tool_context::{host::ContextHost, context::{ToolUseContext, scope_tool_use_context}};
 use tool_types::Tool;

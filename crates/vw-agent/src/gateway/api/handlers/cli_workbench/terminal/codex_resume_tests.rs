@@ -102,7 +102,6 @@ impl Fixture {
         let script = self.runtime.join(name);
         let data = self.runtime.join(format!("{name}.json"));
         fs::write(&data, event.to_string()).unwrap();
-        // The shell stands in for the Codex root and forks a real hook process.
         let hook = hook_command().replace(
             "sysread($socket, my $ack, 1);",
             "STDOUT->autoflush(1); print STDOUT \"shiju-report-sent\\n\"; sysread($socket, my $ack, 1);",

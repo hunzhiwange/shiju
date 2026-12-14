@@ -1,4 +1,3 @@
-//! Catalog presentation only; host discovery and pagination stay in the SDK.
 use super::{Event, State, message, delete};
 use desktop_ui_controls::{icons::icon_svg, system_settings_common::*};
 use super::Event as Message;
@@ -328,7 +327,6 @@ fn time_group(session: &SessionMeta) -> &'static str {
     match days { ..=0 => "今天", 1 => "昨天", 2..=6 => "近七天", _ => "更早" }
 }
 
-// Both presentation and reader navigation consume this order.
 fn groups(state: &State) -> Vec<(Option<String>, String, Vec<&SessionMeta>)> {
     let Some(page) = &state.page else { return Vec::new(); };
     if state.by_time {
@@ -364,7 +362,6 @@ pub(super) fn readable_sessions(state: &State) -> Vec<&SessionMeta> {
         .flat_map(|(_, _, sessions)| sessions).filter(|session| session.capabilities.read).collect()
 }
 
-/// Shared brand presentation for the list, source locations and reader toolbar.
 pub fn provider_icon<'a>(provider: vw_api_external_session::SessionProvider, size: f32) -> Element<'a, Event> {
     desktop_ui_controls::icons::acp_agent_icon(&format!("{provider:?}").to_lowercase(), size)
 }

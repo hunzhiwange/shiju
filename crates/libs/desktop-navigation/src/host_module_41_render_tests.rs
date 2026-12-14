@@ -59,7 +59,6 @@ async fn app_update_ready_installer_draws_all_loading_frames_in_both_themes() {
     };
     let mut state =
         desktop_update::app::desktop_update::DesktopUpdate::from_config(&serde_json::json!({}));
-    // Draw every loading frame and the ready/retry controls in both themes.
     let mut renderer = <iced::Renderer as Headless>::new(
         iced::Font::DEFAULT,
         iced::Pixels(16.0),

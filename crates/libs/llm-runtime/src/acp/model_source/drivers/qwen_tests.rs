@@ -47,7 +47,6 @@ fn acp_model_source_qwen_private_launch_revokes_credentials() {
 fn acp_model_source_qwen_conflicts_fail_before_config_publication() {
     for key in ["OPENAI_API_KEY", "qwen_home", "NODE_OPTIONS", "SHIJU_QWEN_MANAGED"] {
         let mut launch = profile();
-        // A caller-controlled credential or configuration cannot take precedence.
         let mut config = launch.config().clone();
         config.env.remove(super::super::super::profile::REFERENCE_ENV);
         config.env.insert(key.into(), "conflict".into());

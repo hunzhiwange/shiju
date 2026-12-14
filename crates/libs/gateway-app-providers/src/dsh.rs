@@ -1,4 +1,3 @@
-//! Authorized Dsh provider configuration; paths and commands belong to the executor.
 use super::*;
 use axum::{
     http::HeaderMap,

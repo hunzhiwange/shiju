@@ -1,5 +1,3 @@
-//! 会话原始步骤数据的只读轨迹投影。
-
 #![allow(dead_code)]
 
 #[allow(unused_imports)]

@@ -1,6 +1,3 @@
-//! 选择聊天工具输出的具体渲染组件。
-//! 模块把工具名称和渲染函数绑定在一处，便于新增视图时保持边界清晰。
-
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
@@ -259,9 +256,6 @@ pub fn skill_scope_button(
         .into()
 }
 
-/// 执行 session_tool_selector_popover 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn session_tool_selector_popover(input: SelectorInput<'_>) -> Element<'static, Message> {
     selector_view(input, None)
 }

@@ -1,5 +1,3 @@
-//! Stage the complete signed bundle on the destination volume and exchange it atomically.
-
 use super::{UpdateRequest, command_output};
 use anyhow::{Context, Result, bail};
 use std::ffi::CString;
@@ -43,7 +41,6 @@ impl MountedImage {
             Err(error) => return Err(error.into()),
         };
         let parent = mount.parent().context("更新镜像挂载目录缺失")?;
-        // Never eject the filesystem containing the temporary directory.
         if metadata.dev() != fs::metadata(parent)?.dev() {
             command_output(Command::new("/usr/sbin/diskutil").arg("eject").arg(mount))
                 .context("无法弹出 ShiJu 更新镜像")?;
@@ -65,7 +62,6 @@ pub(super) fn prepare(dmg: &Path, executable: &Path, version: &str) -> Result<te
     let parent = target.parent().context("应用安装目录缺失")?;
     let stage = tempfile::Builder::new()
         .prefix(".shiju-update-")
-        // Finder can otherwise discover the staged app or the rollback copy.
         .suffix(".noindex")
         .tempdir_in(parent)
         .context("应用目录不可写，无法自动更新；请调整应用目录权限后重试")?;
@@ -158,8 +154,6 @@ pub(super) fn install(request: &UpdateRequest) -> Result<()> {
 pub(super) fn swap_bundles(staged: &Path, target: &Path) -> Result<()> {
     let source = CString::new(staged.as_os_str().as_bytes())?;
     let destination = CString::new(target.as_os_str().as_bytes())?;
-    // Both directories must already exist. No delete/rename fallback: a failed swap
-    // leaves the old app in place and preserves the staged app for diagnosis.
     if unsafe { libc::renamex_np(source.as_ptr(), destination.as_ptr(), libc::RENAME_SWAP) } != 0 {
         return Err(std::io::Error::last_os_error())
             .context("完整应用包原子交换失败，旧版保持原位");

@@ -1,12 +1,9 @@
-//! Shared gateway errors, request types, limits and strongly typed state handles.
 #![cfg(not(target_arch = "wasm32"))]
 pub mod error;
 
-/// Shared Bearer skey extraction for gateway request boundaries.
 pub mod auth {
     use axum::http::{HeaderMap, header};
 
-    /// 从 `Authorization` 头提取非空 Bearer skey。
     pub fn extract_auth_skey(headers: &HeaderMap) -> Option<&str> {
         headers
             .get(header::AUTHORIZATION)
@@ -31,5 +28,4 @@ pub use types::{AgentBody, WebhookBody};
 
 pub mod tenant_scope;
 
-/// Maximum accepted gateway request body size.
 pub const MAX_BODY_SIZE: usize = 32 * 1024 * 1024;

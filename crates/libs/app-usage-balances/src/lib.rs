@@ -1,5 +1,3 @@
-//! Authorized provider wallet HTTP adapters.
-
 #[cfg(not(target_arch = "wasm32"))]
 pub mod deepseek;
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,4 +1,3 @@
-//! Persistent ownership of managed checkouts; Git registration alone is not authorization.
 use super::Error;
 use crate::storage;
 use serde::{Deserialize, Serialize};
@@ -39,8 +38,6 @@ pub fn key(scope: &ProjectScope) -> String {
     )
 }
 
-/// A nonblocking OS lock protects Git mutations and registry changes across processes.
-/// Keep the file in place: unlinking a lock file would allow competing inode locks.
 pub fn lifecycle_lock(primary: &Path) -> Result<std::fs::File, Error> {
     let repo = git2::Repository::open(primary).map_err(invalid)?;
     let file = std::fs::OpenOptions::new()
@@ -69,7 +66,6 @@ pub fn identity(path: &Path) -> Result<String, Error> {
     }
 }
 
-/// Verify both directions of Git's linked-worktree registration, without repository discovery.
 pub fn checkout(
     primary: &Path,
     directory: &Path,
@@ -136,7 +132,6 @@ async fn save(scope: &ProjectScope, records: &[Record]) -> Result<(), Error> {
     storage::write_atomic(&["managed-worktrees", &key(scope)], &records).await.map_err(invalid)
 }
 
-/// Call while holding the common repository lifecycle lock.
 pub async fn register_locked(
     scope: &ProjectScope,
     primary: &Path,
@@ -248,7 +243,6 @@ pub fn ownership(git_dir: &Path) -> Result<Option<Record>, Error> {
     }
 }
 
-/// Legacy force flags cannot replace content-bound confirmation.
 pub async fn remove_managed(
     scope: &ProjectScope,
     primary: &Path,
@@ -260,8 +254,6 @@ pub async fn remove_managed(
     Err(invalid("Managed worktree deletion requires the deletion-preflight API"))
 }
 
-/// Persist actual session creation/entry/execution time, never directory mtime.
-/// Uses the same scope lock and atomic JSON publication as lifecycle mutations.
 pub fn record_use(
     scope: &ProjectScope,
     directory: &Path,
@@ -289,7 +281,6 @@ pub fn record_use(
     if used_at_ms <= record.last_used_at_ms {
         return Ok(());
     }
-    // A replaced checkout is never made fresh by unrelated session persistence.
     if identity(&record.directory)? != record.checkout_identity {
         return Err(invalid("Managed checkout identity changed"));
     }
@@ -309,8 +300,6 @@ pub fn record_use(
     result
 }
 
-/// Acquire while holding the repository lifecycle lock. All new users must take
-/// that lock before opening the lease, so deletion can check once and retain it.
 pub fn use_lease_locked(directory: &Path) -> Result<Option<std::fs::File>, Error> {
     let directory = std::fs::canonicalize(directory)?;
     let repo = match git2::Repository::discover(&directory) {
@@ -331,8 +320,6 @@ pub fn use_lease_locked(directory: &Path) -> Result<Option<std::fs::File>, Error
     Ok(Some(file))
 }
 
-/// Shared OS lease covers ordinary, ACP and channel execution, including subdirectories.
-/// Retain the file until execution and all owned children have stopped.
 pub fn use_lease(directory: &Path) -> Result<Option<std::fs::File>, Error> {
     let directory = std::fs::canonicalize(directory)?;
     let repo = match git2::Repository::discover(&directory) {
@@ -354,7 +341,6 @@ fn lease_file(record: &Record) -> Result<std::fs::File, Error> {
         .truncate(false)
         .open(record.git_dir.join("shiju-use.lock"))?)
 }
-/// Call under the lifecycle lock, which excludes new lease acquisition.
 pub fn ensure_not_in_use(record: &Record) -> Result<(), Error> {
     lease_file(record)?.try_lock().map_err(|_| invalid("Worktree has active execution leases"))
 }

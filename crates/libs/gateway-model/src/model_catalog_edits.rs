@@ -1,5 +1,3 @@
-//! Authenticated model edits use the provider catalog transaction.
-
 use super::model_catalog::registered_instance;
 use crate::Authorization;
 use app_provider_services::AppProviderStore;

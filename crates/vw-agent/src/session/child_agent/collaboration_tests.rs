@@ -1,4 +1,3 @@
-//! Persistent AgentTool integration; only the model stream boundary is scripted.
 use super::*;
 use crate::session::child_agent::coordinator::ChildAgentTaskState;
 use crate::session::child_agent::coordinator::mailbox::TeamMessageKind;
@@ -72,7 +71,6 @@ async fn agcollab_end_to_end_team_workflow() {
     let overlap = tokio::time::timeout(Duration::from_secs(10), barrier.wait()).await;
     assert!(overlap.is_ok(), "{:?}", coordinator.snapshots(&parent.id, &ids));
     assert_ne!(starts.recv().await.unwrap(), starts.recv().await.unwrap());
-    // Both children are blocked inside the model boundary while the parent continues.
     assert_eq!(calls.load(std::sync::atomic::Ordering::SeqCst), 2);
     for (sender, target) in [(&parent.id, &ids[0]), (&ids[0], &parent.id), (&ids[0], &ids[1])] {
         let sender_context = ToolUseContext::new(sender, None);

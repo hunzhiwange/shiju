@@ -1,4 +1,3 @@
-//! ACP 技能挂载准备；原生目录发现和配置由宿主注入。
 use session_port::SessionScope;
 use agent_skills::{Skill, session_sources::SessionSkillSources, session_mounts::{SessionSkillBinding, SessionSkillView}};
 use acp_server::server::{BackendError, BackendMountRequest};
@@ -47,7 +46,6 @@ pub fn skill_runtime_tenant(tenant: &vw_api_transport::TenantScope) -> String {
     ]).to_string()
 }
 
-/// Rebuild the exact scope and revision used to fingerprint committed skills.
 pub fn prepare_skill_view(
     scope: &SessionScope,
     session: &str,

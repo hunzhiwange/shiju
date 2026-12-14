@@ -1,4 +1,3 @@
-//! Completed dictation routing. Local never constructs a gateway client.
 use audio_capture::{Capture, LiveCapture};
 pub type Device = Arc<Mutex<Option<Capture>>>;
 use desktop_voice::{
@@ -230,8 +229,6 @@ impl Drop for CancelOnDrop {
     }
 }
 
-// Only the OS recognition boundary is replaceable; cancellation and final-result
-// checks always execute here, including after a late native success.
 async fn recognize_local_with<F>(
     pcm: Vec<i16>,
     language: Option<String>,

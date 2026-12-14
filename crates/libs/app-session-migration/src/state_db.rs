@@ -1,4 +1,3 @@
-//! Executor-only Codex state bucket migration; never accepts a client path.
 use app_config_write::write_guard::{WriteError, lock_directory};
 use app_config_paths::open_beneath;
 use rusqlite::{Connection, OpenFlags, TransactionBehavior, params_from_iter};
@@ -15,27 +14,11 @@ use vw_api_app_identity::{AppId};
 const ID_CHUNK: usize = 500;
 const MAX_BACKUP_BYTES: u64 = 512 * 1024 * 1024;
 
-/// Original physical database and WAL bytes. A missing WAL must be recorded as
-/// absent, so a restore cannot accidentally replay a later WAL over this database.
-/// SHM is a transient WAL index and must be discarded when restoring offline.
 pub struct StateDbBackup {
     pub database: Vec<u8>,
     pub wal: Option<Vec<u8>>,
 }
 
-/// `db_path` must be selected using `sessions::codex_state::codex_state_db_paths`
-/// and authorized on the target host for this maintenance operation. Thread IDs
-/// must come from the freshly resolved scoped history, provider IDs from trusted
-/// definitions. No request paths, unscoped thread IDs or ambient HOME are used.
-///
-/// The caller must retain lifecycle exclusion covering native Codex writers and
-/// other executor processes. This primitive takes the non-reentrant Codex app
-/// write guard itself; callers and backup callbacks must not already hold it.
-/// `backup` must durably retain both physical images under the operation's scoped
-/// ledger before returning success. It must not mutate the source database.
-/// No completion marker or provider configuration is written here. A missing
-/// database or no matching threads returns zero without invoking the callback.
-/// All chunks commit together; any error drops and rolls back the transaction.
 pub fn migrate(
     db_path: &Path,
     thread_ids: &BTreeSet<String>,
@@ -70,7 +53,6 @@ pub fn migrate(
     };
     let physical = physical_id(&file)?;
     let wal_path = sidecar(db_path, "-wal");
-    // SQLite can open these itself; reject links before giving it a pathname.
     for suffix in ["-wal", "-shm", "-journal"] {
         let path = sidecar(db_path, suffix);
         match open(&path, false) {
@@ -92,12 +74,7 @@ pub fn migrate(
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(database_error)?;
     verify_location(db_path, &directory, physical)?;
-    // Capture after SQLite has acquired the write reservation and performed any
-    // native recovery, but before our first update. Opening WAL mode may create
-    // an empty WAL; its presence is part of this physical backup.
     let original = StateDbBackup { database: read_bounded(file)?, wal: read_optional(&wal_path)? };
-    // Explicitly require the native schema, instead of treating an unsupported
-    // database or broken schema as a successful empty migration.
     let mut groups: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let ids: Vec<_> = thread_ids.iter().collect();
     for chunk in ids.chunks(ID_CHUNK) {
@@ -140,8 +117,6 @@ pub fn migrate(
             changed += count;
         }
     }
-    // Verify the pathname still refers to the retained file, without comparing
-    // contents now that SQLite owns the transaction's changed pages/WAL.
     verify_location(db_path, &directory, physical)?;
     tx.commit().map_err(database_error)?;
     Ok(changed)

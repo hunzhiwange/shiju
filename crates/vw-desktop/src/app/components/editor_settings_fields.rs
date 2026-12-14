@@ -1,4 +1,3 @@
-//! 编辑器设置视图的桌面状态投影和跨域消息映射。
 use crate::app::{App, Message, message::editor::{EditorMessage, metrics}};
 use crate::app::message::PreviewMessage;
 use desktop_editor::components::editor_settings_fields::{self as fields, Message as Action, SettingsView};

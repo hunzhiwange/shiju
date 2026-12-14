@@ -1,5 +1,3 @@
-//! 工作流应用级消息处理，负责应用元数据编辑和工作流文件生命周期操作。
-
 use super::*;
 
 pub(crate) fn handle(app: &mut Context<'_>, message: WorkflowMessage) -> Option<Task<Output>> {

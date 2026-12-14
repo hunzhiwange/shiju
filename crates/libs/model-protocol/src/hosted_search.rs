@@ -1,4 +1,3 @@
-//! Hosted search stays on the upstream; this module never executes tools.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
@@ -81,7 +80,6 @@ pub fn request(body: &Value) -> Result<(Value, Option<Value>, Search), StatusCod
     if search.name.as_deref().is_some_and(|name| {
         body["tool_choice"]["type"] == "tool" && body["tool_choice"]["name"] == name
     }) {
-        // Keep validation of the parallel control in the ordinary request owner.
         super::validation::object_keys(
             &body["tool_choice"],
             &["type", "name", "disable_parallel_tool_use"],

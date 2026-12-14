@@ -1,4 +1,3 @@
-//! Authenticated, configuration-bound package previews and explicit activation.
 use super::*;
 
 use axum::{extract::State, http::HeaderMap};

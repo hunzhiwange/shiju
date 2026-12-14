@@ -1,10 +1,3 @@
-//! 宿主契约：滚动/测量 widget Task 与兼容字段、流式事件到缓存和保存任务的映射，
-//! 以及延迟消息的会话/代际校验；纯载荷和跟随期限规则已迁入 desktop-session。
-
-//! 验证聊天模块键值编码、会话操作类型和自动滚动节流行为。
-//!
-//! 自动滚动测试使用明确时钟窗口，确保跟随模式、节流期限和兼容字段同步更新。
-
 #[test]
 fn tests_module_is_wired() {
     assert!(module_path!().ends_with("tests"));
@@ -276,7 +269,6 @@ fn delayed_scroll_rejects_old_session_request_and_manual_scroll() {
     assert!(
         iced_runtime::task::into_stream(super::input::update(&mut app, callback.clone())).is_none()
     );
-    // Resuming follow mode must not revive the earlier callbacks.
     app.chat_view.chat_auto_scroll = true;
     assert!(
         iced_runtime::task::into_stream(super::input::update(&mut app, callback.clone())).is_none()

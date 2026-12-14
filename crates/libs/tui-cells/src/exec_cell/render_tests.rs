@@ -2,7 +2,6 @@ use super::*;
 use crate::exec_cell::CommandOutput;
 
 #[test]
-// 验证已完成单元同时保留命令、输出和成功状态，不只覆盖布局构造。
 fn completed_exec_cell_keeps_command_output_and_status() {
     let cell = ExecCell::completed(
         "call-1".into(),

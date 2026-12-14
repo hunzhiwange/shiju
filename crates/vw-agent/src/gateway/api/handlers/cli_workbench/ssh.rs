@@ -1,4 +1,3 @@
-//! Saved connections and OpenSSH processes owned by the gateway.
 use std::{
     collections::{BTreeSet, HashSet},
     fs::{self, File},
@@ -266,14 +265,11 @@ pub(super) fn command(
     if let Some(path) = identity_file {
         command.arg("-i").arg(path).args(["-o", "IdentitiesOnly=yes"]);
     }
-    // IPv6 brackets accepted by the manager are for display, not OpenSSH lookup.
     let destination = host.replace(['[', ']'], "");
     command.arg("--").arg(destination);
     Ok(command)
 }
 
-// As in Codex's SSH config dependency reader, resolve relative Includes from
-// ~/.ssh and guard recursion by canonical path. OpenSSH applies the config at launch.
 fn discover_aliases(home: &FilePath) -> BTreeSet<String> {
     let base = home.join(".ssh");
     let mut aliases = BTreeSet::new();

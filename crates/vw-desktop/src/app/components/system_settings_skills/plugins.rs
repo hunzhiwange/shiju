@@ -18,6 +18,8 @@ fn view_state(app: &App) -> ViewState<'_> {
         plugin_catalog: &s.plugin_catalog,
         selected_plugin_id: &s.selected_plugin_id,
         plugin_loading: s.plugin_loading,
+        can_open_folder: cfg!(not(target_arch = "wasm32"))
+            && crate::app::config::gateway_client_endpoint().is_loopback(),
         plugin_status_message: &s.plugin_status_message,
         plugin_status_message_translation: &s.plugin_status_message_translation,
         plugin_status_is_error: s.plugin_status_is_error,

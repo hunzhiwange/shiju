@@ -1,4 +1,3 @@
-//! Write-only options for native Claude/Codex records. Views contain no user-supplied strings.
 use vw_api_app_provider_base::validation::ProviderRequestOptions;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]

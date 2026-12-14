@@ -2,16 +2,14 @@ use crate::help::{settings_group_heading_with_help, settings_flexible_row_with_h
 use crate::shared::section_card;
 use crate::message::{Event, AgentsMessage};
 use crate::state::*;
-// 系统设置中智能体配置页面的界面拼装与交互消息转换。
 
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
     settings_checkbox_style, settings_divider, settings_group_card, settings_muted_text_style,
-    settings_text_input,
 };
 use desktop_i18n::{I18n, settings_extensions::text as tr};
-use iced::widget::{checkbox, column, row, slider, text};
-use iced::{Alignment, Element, Length};
+use iced::widget::{checkbox, column, text};
+use iced::{Alignment, Element};
 
 pub fn shows_registration_controls(entry: &DelegateAgentSettingsEntry) -> bool {
     entry.can_disable
@@ -35,53 +33,6 @@ pub fn view<'a>(
         settings_flexible_row_with_help(input.help, i18n, input.theme, label, description, 320.0, control)
             .padding([6, 0])
     };
-    let api_key_row = field_with_help(
-        tr(input.locale, "API 密钥"),
-        tr(input.locale, "可选覆盖该代理的提供商凭证。"),
-        settings_text_input(tr(input.locale, "可选"), &entry.api_key_input)
-            .secure(true)
-            .on_input({
-                let key = entry.key.clone();
-                move |value| {
-                    Event::Agents(AgentsMessage::ApiKeyChanged(
-                        key.clone(),
-                        value,
-                    ))
-                }
-            })
-            .width(Length::Fill)
-            .into(),
-    );
-
-    let temperature_slider = slider(0.0..=2.0, entry.temperature, {
-        let key = entry.key.clone();
-        move |value| {
-            Event::Agents(AgentsMessage::TemperatureChanged(
-                key.clone(),
-                (value * 100.0).round() / 100.0,
-            ))
-        }
-    });
-
-    let temperature_row = field_with_help(
-        tr(input.locale, "温度"),
-        tr(input.locale, "控制生成发散度。"),
-        column![
-            temperature_slider,
-            row![
-                text(format!("{:.2}", entry.temperature)).size(12).style(settings_muted_text_style),
-                text(tr(input.locale, "范围 0.0–2.0"))
-                    .size(12)
-                    .style(settings_muted_text_style),
-            ]
-            .spacing(8)
-            .wrap(),
-        ]
-        .spacing(8)
-        .width(Length::Fill)
-        .into(),
-    );
-
     let enabled_row = field_with_help(
         tr(input.locale, "启用"),
         tr(input.locale, "关闭后保留配置。"),
@@ -301,14 +252,9 @@ pub fn view<'a>(
     let runtime_section = native.then(|| {
         settings_group_card(
             column![
-                api_key_row,
-                settings_divider(),
-                temperature_row,
-                settings_divider(),
                 max_iterations_row,
                 settings_divider(),
                 agentic_row,
-                settings_divider(),
                 settings_divider(),
                 max_history_messages_row,
                 settings_divider(),

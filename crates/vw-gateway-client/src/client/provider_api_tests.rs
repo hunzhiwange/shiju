@@ -1,4 +1,3 @@
-//! 门面兼容请求测试。
 use serde_json::json;
 use crate::client::test_support;
 

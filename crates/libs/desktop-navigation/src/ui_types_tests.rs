@@ -1,6 +1,3 @@
-//! 公共界面类型测试，验证设置标签、屏幕枚举及稳定展示文案。
-//! 枚举全集只包含当前支持入口，已移除页面不得通过旧变体重新暴露。
-
 #[test]
 fn settings_tab_display_labels_are_stable() {
     assert_eq!(super::SettingsTab::Settings.to_string(), "设置");
@@ -26,7 +23,6 @@ fn screen_variants_exclude_removed_apps() {
             super::Screen::Home => "Home",
             super::Screen::Project => "Project",
             super::Screen::Preview => "Preview",
-            super::Screen::Apps => "Apps",
             super::Screen::CliWorkbench => "CliWorkbench",
             #[cfg(not(target_arch = "wasm32"))]
             super::Screen::GitWorkbench => "GitWorkbench",
@@ -51,7 +47,6 @@ fn screen_variants_exclude_removed_apps() {
         super::Screen::Home,
         super::Screen::Project,
         super::Screen::Preview,
-        super::Screen::Apps,
         super::Screen::CliWorkbench,
         #[cfg(not(target_arch = "wasm32"))]
         super::Screen::GitWorkbench,

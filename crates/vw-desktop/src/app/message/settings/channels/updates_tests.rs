@@ -1,5 +1,3 @@
-// 验证频道设置消息的状态同步、数值钳制与派生输入刷新。
-
 use super::*;
 use crate::app::App;
 use std::sync::Arc;

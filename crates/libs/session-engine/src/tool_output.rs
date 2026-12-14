@@ -1,5 +1,3 @@
-//! 工具输入输出压缩逻辑，负责在日志和 UI 展示前收窄大块或敏感的工具载荷。
-
 use crate::tool_file_links::compact_file_link;
 use tool_types::todo_ids::{is_todo_read_tool_id, is_todo_write_tool_id};
 use serde_json::Value;
@@ -11,7 +9,6 @@ pub enum ToolInputSanitizeMode {
     Ui,
 }
 
-/// 执行 tool_fingerprint 操作，并返回调用方需要的结果。
 pub fn tool_fingerprint(name: &str, input_sanitized: &str, session_message: &str) -> u64 {
     let mut h = std::collections::hash_map::DefaultHasher::new();
     name.hash(&mut h);
@@ -23,17 +20,14 @@ pub fn tool_fingerprint(name: &str, input_sanitized: &str, session_message: &str
     h.finish()
 }
 
-/// 执行 is_streaming_tool 操作，并返回调用方需要的结果。
 pub fn is_streaming_tool(name: &str) -> bool {
-    matches!(name, "bash" | "shell" | "grep" | "read" | "file_read" | "pdf_read" | "glob" | "ls")
+    matches!(name, "bash" | "shell" | "grep" | "read" | "file_read" | "pdf_read" | "glob")
 }
 
-/// 执行 sanitize_tool_input 操作，并返回调用方需要的结果。
 pub fn sanitize_tool_input(name: &str, input: &str) -> String {
     sanitize_tool_input_with_mode(name, input, ToolInputSanitizeMode::Log)
 }
 
-/// 执行 sanitize_tool_input_for_ui 操作，并返回调用方需要的结果。
 pub fn sanitize_tool_input_for_ui(name: &str, input: &str) -> String {
     sanitize_tool_input_with_mode(name, input, ToolInputSanitizeMode::Ui)
 }
@@ -168,7 +162,6 @@ pub fn sanitize_json_value(
     }
 }
 
-/// 执行 truncate_string 操作，并返回调用方需要的结果。
 pub fn truncate_string(s: &str, limit: usize) -> String {
     if s.len() <= limit {
         return s.to_string();
@@ -263,7 +256,6 @@ pub fn compact_agent_tool_result(output: &str) -> Option<String> {
     serde_json::to_string(&value).ok()
 }
 
-/// 执行 compact_tool_output 操作，并返回调用方需要的结果。
 pub fn compact_tool_output(name: &str, output: &str) -> String {
     const MAX_BYTES: usize = 3 * 1024;
     const MAX_BYTES_BASH: usize = 50 * 1024;
@@ -304,7 +296,6 @@ pub fn strip_hidden_file_message(s: &str) -> String {
         .to_string()
 }
 
-/// 执行 compact_tool_output_for_ui 操作，并返回调用方需要的结果。
 pub fn compact_tool_output_for_ui(name: &str, output: &str) -> String {
     if matches!(name, "read" | "file_read" | "pdf_read") {
         if output.contains("<file>") {
@@ -318,7 +309,6 @@ pub fn compact_tool_output_for_ui(name: &str, output: &str) -> String {
     output.to_string()
 }
 
-/// 执行 rewrite_todowrite_completed_when_no_work 操作，并返回调用方需要的结果。
 pub fn rewrite_todowrite_completed_when_no_work(input: &str) -> String {
     let raw = input.trim();
     if raw.is_empty() || !raw.starts_with('{') {
@@ -339,7 +329,6 @@ pub fn rewrite_todowrite_completed_when_no_work(input: &str) -> String {
         let Some(status) = obj.get("status").and_then(|s| s.as_str()) else {
             continue;
         };
-        // A merge patch without content can only update an existing item by ID.
         let existing_item_patch = merge && obj.get("content").is_none_or(Value::is_null);
         if status == "completed" && !existing_item_patch {
             obj.insert(

@@ -1,5 +1,3 @@
-//! Normalize the Kimi Code thinking contract after the gateway selects a subscription key.
-
 use axum::http::StatusCode;
 use model_protocols::ModelProtocol;
 use model_types::{Model, ReasoningOption};

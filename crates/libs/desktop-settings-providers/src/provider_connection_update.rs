@@ -71,7 +71,6 @@ pub(super) fn close(state: &mut ProviderSettingsState, endpoint: GatewayEndpoint
         return flow_request(state, endpoint, true, false);
     }
     if modal.busy && modal.method().is_some() {
-        // Start may be in flight. Cancel its flow as soon as the gateway returns its ID.
         modal.close_requested = true;
         return Task::none();
     }
@@ -169,7 +168,6 @@ fn flow_request(
     let directory = modal.directory.clone();
     #[cfg(target_arch = "wasm32")]
     if delay {
-        // The web executor has no Tokio timer. Its status button performs the same read.
         modal.busy = false;
         return Task::none();
     }

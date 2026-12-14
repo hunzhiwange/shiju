@@ -1,4 +1,3 @@
-//! Scan controls send intents to the authorized host; closing the dialog never cancels work.
 use super::Outcome;
 use crate::Identity;
 use gateway_usage_scan::{UsageJobSnapshot, UsageLastScan, UsageScanPreferences};
@@ -48,7 +47,6 @@ pub enum Event {
     Done(u64, Identity, Result<Reply, String>),
     Poll(u64, Identity),
 }
-/// The center/host drains this intent and opens its existing settings destination.
 #[derive(Clone, Copy, Debug)]
 pub enum Navigation { Display, Pricing }
 pub fn take_navigation(state: &mut State) -> Option<Navigation> { state.navigation.take() }

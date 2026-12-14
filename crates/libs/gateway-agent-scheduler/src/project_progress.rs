@@ -77,7 +77,6 @@ pub(super) fn load(
         }
     }
 
-    // Use the tasks on this board today and rewind their recorded workflow changes.
     for task in tasks {
         let key = task_board_status_key(task);
         let current = workflow_category(key.as_str())

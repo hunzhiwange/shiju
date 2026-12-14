@@ -1,4 +1,3 @@
-//! Rebuild native plans against the isolated write view and verify the same entry after writing.
 use super::{LocalReadEnvironment, WriteEnvironment, validate};
 use app_discovery::{read, version};
 use app_lifecycle::{
@@ -103,13 +102,10 @@ fn isolated(env: &LocalReadEnvironment, write: &WriteEnvironment) -> LocalReadEn
         host_id: env.host_id.clone(),
         home: write.prefix.clone(),
         search_paths: vec![write.prefix.join("bin")],
-        // Exclude any application-bundled CLI from the execution view.
         applications: write.prefix.join("Applications"),
     }
 }
 
-// Both adapters are stdio servers. Corust reports its protocol implementation
-// version, so only a reviewed executable digest can identify the release.
 pub(super) fn probe_adapter(
     recipe: &native_cli::Recipe,
     path: &Path,
@@ -219,15 +215,12 @@ fn accepts_native_entry(app: AppId, path: &Path) -> bool {
         return false;
     }
     if app == AppId::Harn {
-        // ACP installs a launcher and a patched worker next to its pipeline.
         return real.file_name().is_some_and(|name| name == "harn")
             && real.parent().is_some_and(|root| {
                 !root.join("harn-native").exists() && !root.join("shiju_stdio.py").exists()
             });
     }
 
-    // Resolve npm's actual bin and package metadata before probing. Other products also
-    // publish a `nova` command, and the ACP snapshot retains the original npm metadata.
     const NOVA_PACKAGE: &str = "@compass-ai/nova";
     const NOVA_BIN: &str = "scripts/bin-wrapper.mjs";
     let Some(package) = real.ancestors().nth(2) else { return false };
@@ -437,7 +430,6 @@ fn manual_update(inst: &AppInstallation, env: &LocalReadEnvironment) -> Option<S
             .is_some_and(|source| source.package == package)
             || (inst.app_id == AppId::OpenCode && package == "opencode-ai"))
     {
-        // Only display a package manager from the detected installation's directory.
         let npm = Path::new(&inst.path).with_file_name("npm");
         return npm.is_file().then(|| {
             app_lifecycle::manual_commands::posix_argv(
@@ -525,7 +517,6 @@ struct OwnedPackage {
 fn owned_package(prefix: &Path, source: NpmReleaseSource, command: &str) -> Option<OwnedPackage> {
     use std::os::unix::fs::PermissionsExt;
     let package = package_path(prefix, source);
-    // A symlinked package, parent, or manifest can grant false ownership.
     if package.canonicalize().ok()? != package {
         return None;
     }
@@ -745,7 +736,6 @@ pub(super) fn run(
                 fs::remove_file(&entry).is_ok()
             };
         if !restored_package || !restored_entry {
-            // Retain the only copy of the previous release for host recovery.
             let _preserved = scratch.keep();
             return Err("native CLI rollback failed; backup retained in managed prefix".into());
         }

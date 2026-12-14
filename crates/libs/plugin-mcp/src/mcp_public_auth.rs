@@ -1,4 +1,3 @@
-//! Public per-server com.openai authentication declarations, separate from connection credentials.
 use anyhow::{Context, Result, bail};
 use reqwest_012::header::HeaderName;
 use serde::Deserialize;
@@ -189,7 +188,6 @@ fn validate_oauth(settings: OAuthSettings) -> Result<()> {
             bail!("public OAuth scope strings must be nonempty");
         }
     }
-    // The declaration is retained verbatim, including explicit false and empty arrays.
     let _ = settings.oidc_enabled;
     Ok(())
 }

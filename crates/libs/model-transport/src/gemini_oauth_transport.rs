@@ -1,7 +1,5 @@
-//! Google authentication wire differences. Refresh stays with AuthAccountStore.
 use axum::http::{HeaderValue, StatusCode, header};
 
-/// Check before resolving a managed grant and again at the final wire boundary.
 pub fn validate_url(url: &reqwest::Url) -> Result<(), StatusCode> {
     let resource = url.path().strip_prefix("/v1beta/models/")
         .or_else(|| url.path().strip_prefix("/v1/models/"));
@@ -50,7 +48,6 @@ pub fn apply_api_key(
     request: &mut reqwest::Request,
     key: &HeaderValue,
 ) -> Result<(), StatusCode> {
-    // Static Google keys are selected by publication, never inferred as OAuth.
     if key.as_bytes().is_empty() || !key.as_bytes().iter().all(u8::is_ascii_graphic) {
         return Err(StatusCode::UNAUTHORIZED);
     }

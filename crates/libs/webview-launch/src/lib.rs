@@ -1,5 +1,3 @@
-//! WebView 启动选项与日志脱敏。
-
 #![cfg(not(target_arch = "wasm32"))]
 
 pub const DEFAULT_TARGET: &str = "about:blank";
@@ -86,7 +84,6 @@ pub fn launch_log_summary(target: &str, options: &LaunchOptions) -> String {
 #[cfg(test)]
 mod launch_tests;
 
-/// Explicit desktop language; standalone helper launches retain the desktop default.
 pub fn launch_locale(args: &[String]) -> config_ui::DesktopLocale {
     args.iter()
         .find_map(|arg| match arg.as_str() {

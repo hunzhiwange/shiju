@@ -1,5 +1,3 @@
-//! 处理项目会话打开流程，把用户选择映射为活动会话和加载任务。
-
 use super::common::reset_new_session_picker_state;
 use crate::app::message::project::ProjectMessage;
 use crate::app::message::project::helpers::{
@@ -366,6 +364,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         _ => None,
     };
     if let Some(event) = overlay_event {
+        let picker_open = app.workspace_state.new_session_picker_project.is_some();
+        #[cfg(not(target_arch = "wasm32"))]
+        let picker_open = picker_open
+            || crate::app::workbench_projects::workspace_picker_open_at(app, false);
         let effects = overlay::update(
             &mut overlay::State {
                 code_menu: &mut app.navigation_mode.code_projects_menu_open,
@@ -374,7 +376,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 menu_anchor: &mut app.workspace_state.session_menu_anchor,
                 tools_path: &mut app.workspace_state.project_tools_menu_path,
                 creating: &mut app.workspace_state.new_session_creating,
-                picker_open: app.workspace_state.new_session_picker_project.is_some(),
+                picker_open,
             },
             event,
         );
@@ -593,9 +595,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
 #[path = "open_tests.rs"]
 mod open_tests;
 
-/// The gateway has validated this existing checkout before any UI state changes.
-/// Apply project identity through the ordinary open-completion handler before
-/// opening a blank draft; no worktree creation or initialization is involved.
 pub(crate) fn open_existing_checkout(
     app: &mut App,
     project: vw_api_project::ProjectDto,

@@ -1,4 +1,3 @@
-//! Keep raw JSON and SSE tool results before the rmcp HTTP decoder narrows content types.
 use futures_util::StreamExt;
 use rmcp::{
     model::{ClientJsonRpcMessage, ClientRequest, RequestId, ServerInfo},
@@ -28,7 +27,6 @@ struct HttpProtocol {
 }
 
 impl HttpProtocol {
-    /// Track the negotiated version and signal a JSON-RPC error for initialize.
     fn capture(&mut self, value: &Value) -> bool {
         let id = value.get("id").and_then(|id| serde_json::from_value(id.clone()).ok());
         if self.initialize_id.is_none() || self.initialize_id != id {
@@ -47,7 +45,6 @@ impl HttpProtocol {
     }
 }
 
-/// Observe rmcp's detached Streamable HTTP session deletion for a bounded probe.
 #[derive(Clone, Default)]
 pub struct ConnectionCheckCleanup {
     state: Arc<CleanupState>,
@@ -178,8 +175,6 @@ fn events(
                                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                                 .capture(&value);
                             if initialize_error && reject_initialize_error {
-                                // The streamable HTTP worker otherwise skips error events
-                                // while waiting for the initialize result.
                                 return Err(sse_stream::Error::Body(
                                     std::io::Error::other("MCP initialization rejected").into(),
                                 ));

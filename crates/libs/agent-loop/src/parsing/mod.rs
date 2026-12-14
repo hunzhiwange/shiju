@@ -1,5 +1,3 @@
-//! 模型工具调用的格式解析与参数归一化。
-
 pub mod deepseek_dsml;
 pub mod json;
 pub mod minimax_xml;

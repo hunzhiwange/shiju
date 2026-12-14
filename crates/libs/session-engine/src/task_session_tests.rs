@@ -1,5 +1,3 @@
-//! 验证可见任务会话协调器的状态、归属和事件等待边界。
-
 use super::{TaskSessionCoordinator, TaskSessionState, TaskSessionWaitCondition};
 use std::time::{Duration, Instant};
 

@@ -1,5 +1,3 @@
-//! 系统设置页面复用的通用控件、样式与辅助能力。
-
 use desktop_assets::assets::{self, Icon};
 use super::theme::is_dark_theme;
 use iced::widget::{

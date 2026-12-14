@@ -1,5 +1,3 @@
-//! 验证 MCP 工具识别、服务端摘要与生命周期状态行。
-
 use super::mcp_view::{
     is_mcp_tool_name, is_mcp_tool_raw, looks_like_mcp_payload, mcp_display_name, mcp_server_name,
     tool_mcp_view,

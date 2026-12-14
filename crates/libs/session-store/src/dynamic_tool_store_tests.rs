@@ -311,8 +311,6 @@ fn dynamic_tools_persistence_concurrent_replacements_follow_commit_order() -> Re
 
 #[test]
 fn dynamic_tools_persistence_serialization_error_keeps_running_catalog() -> Result<()> {
-    // The current spec representation is JSON-only and serializes to String infallibly.
-    // Exercise the fallible serialization boundary with a deterministic failing sink.
     struct RejectWriter;
     impl std::io::Write for RejectWriter {
         fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {

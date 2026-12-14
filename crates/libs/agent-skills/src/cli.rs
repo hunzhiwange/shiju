@@ -1,5 +1,3 @@
-//! Filesystem actions used by the host skill command dispatcher.
-
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Result;
 #[cfg(not(target_arch = "wasm32"))]
@@ -9,25 +7,20 @@ use config_skills::SkillSecurityConfig;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn audit_skill(source: String, skills_path: &Path, security: &SkillSecurityConfig) -> Result<()> {
-    // 解析源路径：可能是绝对路径或技能名称
     let source_path = PathBuf::from(&source);
 
-    // 确定审计目标：优先使用实际路径，否则在技能目录中查找
     let target = if source_path.exists() {
         source_path
     } else {
         skills_path.join(&source)
     };
 
-    // 验证目标是否存在
     if !target.exists() {
         anyhow::bail!("Skill source or installed skill not found: {source}");
     }
 
-    // 执行技能安全审计
     let report = crate::audit::audit_skill_directory_with_security(&target, security)?;
 
-    // 如果审计通过（无安全问题），显示成功信息
     if report.is_clean() {
         println!(
             "  {} Skill audit passed for {} ({} files scanned).",
@@ -38,7 +31,6 @@ pub fn audit_skill(source: String, skills_path: &Path, security: &SkillSecurityC
         return Ok(());
     }
 
-    // 审计未通过，显示所有发现的问题
     println!(
         "  {} Skill audit failed for {}",
         console::style("✗").red().bold(),
@@ -52,38 +44,29 @@ pub fn audit_skill(source: String, skills_path: &Path, security: &SkillSecurityC
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn remove_skill(name: String, skills_path: &Path) -> Result<()> {
-    // 安全校验：拒绝路径遍历攻击尝试
-    // 禁止在技能名称中包含父目录引用或路径分隔符
     if name.contains("..") || name.contains('/') || name.contains('\\') {
         anyhow::bail!("Invalid skill name: {name}");
     }
 
-    // 构建技能的完整路径
     let skill_path = skills_path.join(&name);
 
-    // 安全校验：确保解析后的路径实际位于技能目录内部
-    // 通过规范化路径来检测潜在的路径逃逸攻击
     let canonical_skills =
         skills_path.canonicalize().unwrap_or_else(|_| skills_path.to_path_buf());
     if let Ok(canonical_skill) = skill_path.canonicalize() {
-        // 验证技能路径是否以技能目录为前缀
         if !canonical_skill.starts_with(&canonical_skills) {
             anyhow::bail!("Skill path escapes skills directory: {name}");
         }
     }
 
-    // 验证技能是否存在
     if !skill_path.exists() {
         anyhow::bail!("Skill not found: {name}");
     }
 
-    // 递归删除技能目录及其所有内容
     std::fs::remove_dir_all(&skill_path)?;
     println!("  {} Skill '{}' removed.", console::style("✓").green().bold(), name);
     Ok(())
 }
 
-/// A borrowed projection of the fields printed by the skills CLI.
 pub struct SkillListEntry<'a> {
     pub name: &'a str,
     pub version: &'a str,
@@ -94,7 +77,6 @@ pub struct SkillListEntry<'a> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn print_skill_list(workspace_dir: &Path, skills: &[SkillListEntry<'_>]) -> Result<()> {
-    // 如果没有安装任何技能，显示帮助信息
     if skills.is_empty() {
         println!("No skills installed.");
         println!();
@@ -109,13 +91,10 @@ pub fn print_skill_list(workspace_dir: &Path, skills: &[SkillListEntry<'_>]) -> 
         println!();
         println!("  Or install: shiju skills install <source>");
     } else {
-        // 显示已安装技能的统计信息
         println!("Installed skills ({}):", skills.len());
         println!();
 
-        // 遍历并显示每个技能的详细信息
         for skill in skills {
-            // 显示技能名称、版本和描述
             println!(
                 "  {} {} — {}",
                 console::style(&skill.name).white().bold(),
@@ -123,7 +102,6 @@ pub fn print_skill_list(workspace_dir: &Path, skills: &[SkillListEntry<'_>]) -> 
                 skill.description
             );
 
-            // 如果技能包含工具，显示工具列表
             if !skill.tools.is_empty() {
                 println!(
                     "    Tools: {}",
@@ -131,7 +109,6 @@ pub fn print_skill_list(workspace_dir: &Path, skills: &[SkillListEntry<'_>]) -> 
                 );
             }
 
-            // 如果技能有标签，显示标签列表
             if !skill.tags.is_empty() {
                 println!("    Tags:  {}", skill.tags.join(", "));
             }
@@ -141,7 +118,6 @@ pub fn print_skill_list(workspace_dir: &Path, skills: &[SkillListEntry<'_>]) -> 
     Ok(())
 }
 
-/// Keep the host's initializer and installer while owning command ordering and errors.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn install_skill(
     source: &str,
@@ -169,7 +145,6 @@ pub fn print_install_success(message: &str, installed_dir: &Path, files_scanned:
     );
 }
 
-/// Dispatch skill commands with an inventory supplied by the host.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn handle_command(
     command: skill_core::types::SkillCommands,
@@ -177,12 +152,9 @@ pub fn handle_command(
     config: &config_skills::SkillsConfig,
     plugin_skills: impl FnOnce(crate::types::SkillLoadMode) -> Vec<crate::Skill>,
 ) -> anyhow::Result<()> {
-    // 获取工作空间目录，作为所有技能操作的基准路径
 
     match command {
-        // 处理 list 命令：列出所有已安装的技能
         skill_core::types::SkillCommands::List => {
-            // 加载所有技能，包括开放技能（如果启用）
             let skills = crate::catalog::load_skills_with_config(workspace_dir, config, true, plugin_skills);
 
             let entries = skills.iter().map(|skill| SkillListEntry {
@@ -195,7 +167,6 @@ pub fn handle_command(
             print_skill_list(workspace_dir, &entries)
         }
 
-        // 处理 audit 命令：审计指定技能的安全性
         skill_core::types::SkillCommands::Audit { source } => {
             audit_skill(
                 source,
@@ -204,7 +175,6 @@ pub fn handle_command(
             )
         }
 
-        // 处理 install 命令：从指定来源安装技能
         skill_core::types::SkillCommands::Install { source } => {
             let skills_path = crate::local_sources::workspace_skills_dir(workspace_dir);
             install_skill(
@@ -219,7 +189,6 @@ pub fn handle_command(
             )
         }
 
-        // 处理 remove 命令：移除已安装的技能
         skill_core::types::SkillCommands::Remove { name } => {
             remove_skill(
                 name,

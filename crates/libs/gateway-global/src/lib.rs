@@ -1,13 +1,3 @@
-//! 全局路由模块
-//!
-//! 该模块提供了 VibeWindow 代理运行时的全局级别 HTTP 路由端点。
-//! 这些端点独立于特定项目，用于处理系统级的操作，包括：
-//!
-//! - 健康检查：用于监控系统运行状态
-//! - 服务器发送事件（SSE）：用于实时推送系统事件
-//! - 全局配置管理：获取和更新全局配置
-//! - 实例销毁：清理所有项目实例
-
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::collections::HashMap;
@@ -198,13 +188,7 @@ pub async fn global_config_patch(
     Extension(tenant): Extension<TenantScope>,
     Json(patch): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
-    let storage_edit = patch.pointer("/memory/backend").is_some()
-        || patch.pointer("/storage/provider/config").is_some();
-    config::update_global_for_tenant_checked(&tenant, patch, async move |current, next| {
-        agent_memory::validate_memory_config_change(current, next, storage_edit)
-            .await
-            .map_err(|error| config::Error::Invalid(error.to_owned()))
-    })
+    config::update_global_for_tenant(&tenant, patch)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     Ok(Json(Value::Null))
@@ -218,8 +202,6 @@ pub async fn global_config_patch_stateful<E, C, H>(
     Json(patch): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
     let response = global_config_patch(Extension(tenant.clone()), Json(patch)).await?;
-    // Keep a slower reload from publishing an older snapshot after a newer one.
-    // Persistence remains coordinated by the database across gateway processes.
     let _refresh = REFRESH_LOCK.lock().await;
     let next = config::get_global_for_tenant(&tenant)
         .await
@@ -239,7 +221,6 @@ pub async fn global_dispose() -> Result<Json<bool>, ApiError> {
     Ok(Json(true))
 }
 
-/// Report the bundled employee ACP and check external launch executables on the gateway.
 async fn global_acp_installed_get(
     Extension(tenant): Extension<TenantScope>,
 ) -> Result<Json<std::collections::BTreeMap<String, bool>>, ApiError> {
@@ -303,7 +284,6 @@ async fn global_acp_installed_get(
 }
 
 pub fn acp_command_installed(command: &str) -> bool {
-    // npx is a downloader, not evidence that its ACP package is installed.
     let name = command.trim().rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
     if matches!(name.as_str(), "npx" | "npx.cmd" | "npx.exe" | "npx.bat" | "uvx" | "uvx.exe") {
         return false;

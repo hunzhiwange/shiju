@@ -1,5 +1,3 @@
-//! 工具事件、UI 载荷与历史去重的库内契约。
-
 use crate::processor_events::StreamEvent;
 use crate::runner_types::ToolSessionState;
 use crate::session_memory::{Role, Session};
@@ -83,7 +81,6 @@ fn tool_stream_event_has_occurrence_time() {
 }
 
 #[test]
-// 只有编辑类工具保留完整输出，其他工具使用受控摘要降低泄露和膨胀。
 fn preserve_full_output_only_for_editing_tools() {
     for name in ["apply_patch", "write", "file_write", "file_edit"] {
         assert!(super::preserve_full_output_in_session(name), "{name}");

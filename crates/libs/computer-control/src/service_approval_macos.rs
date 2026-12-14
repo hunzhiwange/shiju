@@ -1,5 +1,3 @@
-//! The signed helper asks the local macOS user over the authenticated launcher channel.
-
 use super::ApplicationApproval;
 use crate::{
     host::{read_frame, write_frame},
@@ -58,7 +56,6 @@ impl Owned {
     }
     fn string(text: &str) -> Result<Self, ControlErrorCode> {
         let units = text.encode_utf16().collect::<Vec<_>>();
-        // SAFETY: CF copies the live UTF-16 buffer.
         Self::new(unsafe {
             CFStringCreateWithCharacters(ptr::null(), units.as_ptr(), units.len() as isize)
         })
@@ -84,7 +81,6 @@ impl Drop for Notification {
 }
 
 fn labels() -> [&'static str; 5] {
-    // SAFETY: Preferred languages returns an owned array of locale strings.
     let languages = Owned::new(unsafe { CFLocaleCopyPreferredLanguages() });
     let has_prefix = |prefix| {
         let (Ok(languages), Ok(prefix)) = (&languages, Owned::string(prefix)) else { return false };
@@ -109,7 +105,6 @@ fn notification(bundle_id: &str) -> Result<Notification, ControlErrorCode> {
         .map(Owned::string)
         .collect::<Result<Vec<_>, _>>()?;
     let values = strings.iter().map(|value| value.0).collect::<Vec<_>>();
-    // SAFETY: The dictionary retains the five CF strings. The system owns the dialog.
     unsafe {
         let keys = [
             kCFUserNotificationAlertHeaderKey,
@@ -153,7 +148,6 @@ async fn ask(
     let mut input = [0; 1];
     while Instant::now() < deadline {
         let mut response = 0;
-        // SAFETY: The helper owns this notification on its single runtime thread.
         let status = unsafe {
             CFUserNotificationReceiveResponse(notification.reference.0, 0.1, &mut response)
         };
@@ -196,7 +190,6 @@ pub async fn request(
         .await
         .map_err(|_| ControlErrorCode::Disconnected)?;
     write_frame(&mut channel, target).await.map_err(|_| ControlErrorCode::Disconnected)?;
-    // Frame reads have a shorter I/O deadline than the user's decision window.
     timeout(APPROVAL_TIMEOUT + Duration::from_secs(2), channel.readable())
         .await
         .map_err(|_| ControlErrorCode::Cancelled)?

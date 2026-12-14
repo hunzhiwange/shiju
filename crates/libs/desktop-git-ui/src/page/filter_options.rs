@@ -1,4 +1,3 @@
-//! Git 筛选面板的桌面消息适配。
 pub use crate::git_panel::filter_options::{FILTER_HELP_TEXT, FILTER_HELP_TITLE};
 use crate::message_git::messages::GitMessage;
 use crate::page::Message;

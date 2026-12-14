@@ -1,5 +1,3 @@
-//! Display projections for sanitized usage results.
-
 pub mod balance;
 pub mod credits;
 pub mod tiers;

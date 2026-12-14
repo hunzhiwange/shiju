@@ -1,16 +1,11 @@
-//! 提供 vw-cli 主入口。
-//! 入口负责进程级初始化并委托 CLI 模块处理具体命令。
-
 use std::future::Future;
 use std::io::{self, Write as _};
 use std::process::ExitCode;
 
-// EX_UNAVAILABLE tells scripts/relax_dev.py that retrying cannot acquire the port.
 const RELAX_GATEWAY_PORT_CONFLICT: u8 = 69;
 
 fn main() -> ExitCode {
     #[cfg(target_os = "macos")]
-    // SAFETY: This runs before starting the Tokio runtime or any other threads.
     unsafe { vw_cli::exclude_model_relay_from_proxy() };
     run_main()
 }

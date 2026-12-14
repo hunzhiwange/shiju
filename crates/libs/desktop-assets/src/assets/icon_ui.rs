@@ -50,7 +50,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/globe.svg")),
     );
 
-    // 帮助/问号圆圈图标
     m.insert(
         Icon::QuestionCircle,
         svg::Handle::from_memory(include_bytes!(
@@ -58,25 +57,21 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 返回图标
     m.insert(
         Icon::Back,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/back.svg")),
     );
 
-    // 主页图标
     m.insert(
         Icon::Home,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/house.svg")),
     );
 
-    // Git 分支图标
     m.insert(
         Icon::GitBranch,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/git.svg")),
     );
 
-    // 时钟/历史记录图标
     m.insert(
         Icon::Clock,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/clock.svg")),
@@ -87,7 +82,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/calendar3.svg")),
     );
 
-    // 安全权限图标
     m.insert(
         Icon::ShieldLock,
         svg::Handle::from_memory(include_bytes!(
@@ -95,7 +89,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文字格式 - 粗体
     m.insert(
         Icon::TypeBold,
         svg::Handle::from_memory(include_bytes!(
@@ -103,7 +96,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文字格式 - 斜体
     m.insert(
         Icon::TypeItalic,
         svg::Handle::from_memory(include_bytes!(
@@ -111,7 +103,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文字格式 - 下划线
     m.insert(
         Icon::TypeUnderline,
         svg::Handle::from_memory(include_bytes!(
@@ -119,7 +110,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文字格式 - 删除线
     m.insert(
         Icon::TypeStrikethrough,
         svg::Handle::from_memory(include_bytes!(
@@ -139,7 +129,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         m.insert(icon, svg::Handle::from_memory(svg));
     }
 
-    // 文字对齐 - 左对齐
     m.insert(
         Icon::TextLeft,
         svg::Handle::from_memory(include_bytes!(
@@ -147,7 +136,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文字对齐 - 居中
     m.insert(
         Icon::TextCenter,
         svg::Handle::from_memory(include_bytes!(
@@ -155,7 +143,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文字对齐 - 右对齐
     m.insert(
         Icon::TextRight,
         svg::Handle::from_memory(include_bytes!(
@@ -163,7 +150,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 垂直对齐 - 顶部对齐
     m.insert(
         Icon::AlignTop,
         svg::Handle::from_memory(include_bytes!(
@@ -171,7 +157,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 垂直对齐 - 垂直居中
     m.insert(
         Icon::AlignMiddle,
         svg::Handle::from_memory(include_bytes!(
@@ -179,7 +164,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 垂直对齐 - 底部对齐
     m.insert(
         Icon::AlignBottom,
         svg::Handle::from_memory(include_bytes!(
@@ -187,7 +171,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 边框样式图标
     m.insert(
         Icon::BorderStyle,
         svg::Handle::from_memory(include_bytes!(
@@ -195,13 +178,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 代码图标
     m.insert(
         Icon::Code,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/code.svg")),
     );
 
-    // 侧边栏布局图标
     m.insert(
         Icon::LayoutSidebar,
         svg::Handle::from_memory(include_bytes!(
@@ -209,7 +190,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 反向侧边栏布局图标
     m.insert(
         Icon::LayoutSidebarReverse,
         svg::Handle::from_memory(include_bytes!(
@@ -223,7 +203,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 漏斗/过滤图标
     m.insert(
         Icon::Funnel,
         svg::Handle::from_memory(include_bytes!(
@@ -231,13 +210,11 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 显示/可见图标
     m.insert(
         Icon::Eye,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/eye.svg")),
     );
 
-    // 隐藏/不可见图标
     m.insert(
         Icon::EyeSlash,
         svg::Handle::from_memory(include_bytes!(

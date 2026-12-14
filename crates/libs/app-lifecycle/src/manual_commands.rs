@@ -1,7 +1,3 @@
-//! Copy-only recipes. This module performs no discovery, IO or execution.
-//! Sources: adjacent reviewed installers/npm.rs and cc-switch's
-//! src/components/apps/toolUninstallCommands.ts. Package-manager support is
-//! intentionally an allowlist, not inferred from an npm package's existence.
 use super::native_primary::{InstallCommand, InstallEnvironment};
 use vw_api_app_identity::AppId;
 
@@ -10,7 +6,6 @@ pub enum ManualPlatform {
     Windows,
     MacOs,
     Linux,
-    /// Paste into Bash inside the intended distro, never the Windows host shell.
     Wsl,
 }
 
@@ -44,14 +39,10 @@ pub struct ManualCommand {
     pub method: ManualMethod,
     pub action: ManualAction,
     pub shell: ManualShell,
-    /// Distinguishes e.g. Homebrew core and the upstream tap.
     pub variant: Option<&'static str>,
     pub text: String,
 }
 
-/// Unsupported combinations return no rows, including all desktop app recipes.
-/// Inputs select fixed data only; no path, version, shell or user text is accepted.
-/// These strings are clipboard content, never input to the authorized executor.
 pub fn commands_for(
     app: AppId,
     platform: ManualPlatform,
@@ -132,9 +123,6 @@ fn render_argv(program: &str, args: &[&str], shell: ManualShell) -> String {
 }
 
 fn render_install(command: InstallCommand, shell: ManualShell) -> String {
-    // PowerShell recipes already contain a complete script, including isolated
-    // child installers and exit-code handling. Preserve that script verbatim;
-    // joining the executor's -Command argv would add another quoting layer.
     if command.program == "powershell" {
         return command.args.last().cloned().unwrap_or_default();
     }
@@ -145,7 +133,6 @@ fn render_install(command: InstallCommand, shell: ManualShell) -> String {
     };
     let mut args: Vec<&str> = command.args.iter().map(String::as_str).collect();
     if program == "bash" {
-        // The executor enables pipefail; the copyable form must preserve it too.
         args.splice(0..0, ["-o", "pipefail"]);
     }
     render_argv(program, &args, shell)
@@ -285,8 +272,6 @@ pub fn posix_argv(program: &str, args: &[String]) -> String {
     render_argv(program, &args.iter().map(String::as_str).collect::<Vec<_>>(), ManualShell::Bash)
 }
 
-/// Public documentation from the reviewed ACP product index. Never open a
-/// download, an installer script or a URL extracted from a launch command.
 pub fn native_cli_documentation(app: AppId) -> Option<&'static str> {
     use AppId::*;
     Some(match app {

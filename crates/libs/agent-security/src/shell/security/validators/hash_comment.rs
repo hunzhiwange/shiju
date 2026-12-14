@@ -1,7 +1,3 @@
-//! mid-word hash 注释 validator。
-//!
-//! 阻断未引用且紧贴文本的 `#`，因为它容易让人工审阅以为后续内容仍会执行，或相反。
-
 use super::{SecurityCategory, SecurityValidator, block, has_unquoted_hash, raw};
 use crate::shell::ast::ParsedCommand;
 

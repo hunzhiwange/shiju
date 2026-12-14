@@ -1,4 +1,3 @@
-//! 预览标签、历史导航、保存与菜单的局部更新。
 use super::{PreviewTab, message::PreviewMessage};
 use config_ui::PreviewAutoSaveMode;
 use iced::{Task, Font, widget};
@@ -184,7 +183,6 @@ fn gateway_preview_target(
     let preview_path = std::path::Path::new(path);
 
     if let Some(project_root) = project_path {
-        // A remote Windows project's path can reach a Unix desktop.
         let windows_absolute = |value: &str| {
             matches!(value.as_bytes(), [b'A'..=b'Z' | b'a'..=b'z', b':', b'\\' | b'/', ..])
                 || value.starts_with(r"\\")
@@ -308,7 +306,6 @@ fn navigate_trace_forward(app: &mut TabState<'_>) -> Task<Effect> {
     Task::none()
 }
 
-/// 处理预览页签消息，并在文件读写或光标跳转需要时返回任务。
 pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<HostAction>, message: PreviewMessage) -> Task<Effect> {
     fn goto_with_retry(line: usize, col: usize) -> Task<Effect> {
         Task::done(Effect::GotoRetry(line, col))
@@ -477,7 +474,6 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
                 editor.set_search_replace_enabled(true);
                 editor.configure_preview_context_menu(appearance.locale, true);
                 tab.content = if truncated { content } else { editor.content() };
-                // 替换编辑器前关闭旧 LSP 文档，避免同一 URI 重复打开。
                 #[cfg(not(target_arch = "wasm32"))]
                 super::lsp::detach_lsp_for_tab(tab);
                 tab.editor = editor;
@@ -745,7 +741,6 @@ pub fn preview_description(path: &str) -> Option<desktop_i18n::format::Message> 
 #[path = "tab_tests.rs"]
 mod tests;
 
-/// 标签导航开始时关闭编辑器弹层，包括打开失败或尚未加载的路径。
 pub fn prepare_popover(popover: &mut Option<crate::message::editor::EditorPopover>, message: &PreviewMessage) {
     if matches!(message, PreviewMessage::Select(_) | PreviewMessage::Close(_) | PreviewMessage::Open(_) | PreviewMessage::OpenLoaded { .. } | PreviewMessage::TabMenuCloseLeft(_) | PreviewMessage::TabMenuCloseRight(_) | PreviewMessage::TabMenuCloseAll) {
         *popover = None;

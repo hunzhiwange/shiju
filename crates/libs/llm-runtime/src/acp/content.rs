@@ -1,4 +1,3 @@
-//! 将已归一化的聊天图片转换为 ACP 内联内容块。
 use serde_json::{Value, json};
 use acp_types::PromptInput;
 
@@ -6,7 +5,6 @@ use agent_multimodal::parse_image_markers;
 
 use super::options::AcpReplayStrategy;
 
-/// 先保留图片标记参与历史策略选择，再将选中的图片编码为 ACP image 块。
 pub fn build_request_content(
     messages: &Value,
     force_new_session: bool,
@@ -42,7 +40,6 @@ pub fn build_request_content(
                 }
                 item["content"] = Value::String(text.join("\n"));
             }
-            // 摘要不应截断或携带历史图片的 base64 数据。
             if force_new_session
                 && strategy == AcpReplayStrategy::Summary
                 && Some(index) != latest_user

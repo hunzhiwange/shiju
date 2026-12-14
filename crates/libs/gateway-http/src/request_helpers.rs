@@ -1,5 +1,3 @@
-//! 网关客户端请求辅助模块，封装同步 HTTP 请求、JSON 解析和统一错误映射。
-
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -12,13 +10,23 @@ use crate::http::{
 };
 
 impl GatewayTransport {
+    fn json_request(&self, method: reqwest::Method, path: &str) -> reqwest::RequestBuilder {
+        let git = vw_api_transport::is_git_request(method.as_str(), path);
+        let request = self.client.request(method, format!("{}{}", self.endpoint.base_url(), path));
+        if git {
+            request.timeout(std::time::Duration::from_secs(vw_api_transport::GIT_TIMEOUT_SECS))
+        } else {
+            request
+        }
+    }
+
     pub async fn get_json<T: DeserializeOwned>(
         &self,
         path: &str,
         query: &[(String, String)],
     ) -> Result<T, String> {
         log_request::<()>("GET", &self.endpoint, path, query, None);
-        let request = self.client.get(format!("{}{}", self.endpoint.base_url(), path)).query(query);
+        let request = self.json_request(reqwest::Method::GET, path).query(query);
         let response = apply_request_context(request, &self.endpoint)
             .send()
             .await
@@ -33,11 +41,7 @@ impl GatewayTransport {
         body: &B,
     ) -> Result<T, String> {
         log_request("POST", &self.endpoint, path, query, Some(body));
-        let request = self
-            .client
-            .post(format!("{}{}", self.endpoint.base_url(), path))
-            .query(query)
-            .json(body);
+        let request = self.json_request(reqwest::Method::POST, path).query(query).json(body);
         let response = apply_request_context(request, &self.endpoint)
             .send()
             .await
@@ -83,9 +87,6 @@ impl GatewayTransport {
         parse_json_response("PUT", &self.endpoint, path, response).await
     }
 
-    /// 删除 empty 数据。
-    ///
-    /// 删除失败会通过 I/O 错误返回给调用方，避免静默丢失状态。
     pub async fn delete_empty(
         &self,
         path: &str,
@@ -105,9 +106,6 @@ impl GatewayTransport {
         Ok(())
     }
 
-    /// 删除 json 数据。
-    ///
-    /// 删除失败会通过 I/O 错误返回给调用方，避免静默丢失状态。
     pub async fn delete_json<B: Serialize, T: DeserializeOwned>(
         &self,
         path: &str,
@@ -115,11 +113,7 @@ impl GatewayTransport {
         body: &B,
     ) -> Result<T, String> {
         log_request("DELETE", &self.endpoint, path, query, Some(body));
-        let request = self
-            .client
-            .delete(format!("{}{}", self.endpoint.base_url(), path))
-            .query(query)
-            .json(body);
+        let request = self.json_request(reqwest::Method::DELETE, path).query(query).json(body);
         let response = apply_request_context(request, &self.endpoint)
             .send()
             .await
@@ -160,9 +154,6 @@ impl GatewayTransport {
     }
 }
 
-/// 提供 get json blocking 功能。
-///
-/// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_json_blocking<T: DeserializeOwned>(
     endpoint: &GatewayEndpoint,

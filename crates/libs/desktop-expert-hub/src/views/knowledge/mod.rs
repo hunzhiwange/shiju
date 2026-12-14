@@ -1,4 +1,3 @@
-//! 只读识矩知识库入口；目录与文档分别保留服务端搜索和分页状态。
 use desktop_ui_controls::system_settings_common::settings_select;
 use crate::message::knowledge::KnowledgeMessage;
 use desktop_skill_hub::skill_hub::knowledge::KnowledgeSearchMode;

@@ -40,13 +40,10 @@ pub(super) const RECIPES: &[Recipe] = &[
     npm(AppId::Dirac, "dirac", "dirac-cli"),
 ];
 
-// Both vendors' reviewed GNU releases reference GLIBC_2.39. Keep the command
-// discoverable even when the authenticated host cannot load those binaries.
 #[cfg(target_os = "linux")]
 pub(super) fn linux_fallback(app: AppId, platform: HostPlatform) -> Option<&'static Recipe> {
     #[cfg(target_env = "gnu")]
     {
-        // SAFETY: glibc returns a non-null, static, NUL-terminated version string.
         let version = unsafe { std::ffi::CStr::from_ptr(libc::gnu_get_libc_version()) };
         if version
             .to_str()

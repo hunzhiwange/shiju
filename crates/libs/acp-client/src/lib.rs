@@ -1,5 +1,3 @@
-//! ACP 客户端执行引擎、后台 actor 与代理进程管理。
-
 #![allow(clippy::result_large_err)]
 
 use acp_types::*;
@@ -17,7 +15,6 @@ use acp_storage::session_persistence;
 mod client;
 #[cfg(target_os = "linux")]
 pub mod auggie_linux_io;
-/// Canonical approval key for the two components in Droid's native MCP metadata.
 pub fn droid_mcp_identity(server: &str, tool: &str) -> String {
     format!("mcp__droid__{}_{server}{tool}", server.len())
 }
@@ -26,10 +23,8 @@ pub use client::HarnLinuxSession;
 pub use client::OmpWindowsSession;
 pub use client::{MimoWindowsSession, StakpakWindowsSession, AcpClient, AuggieSandbox, ConnectionDiagnostic, DroidSandbox, HermesSandbox, KilocodeSandbox, OpenClawSandbox, OpenCodeSandbox, SkillMountLease, VtcodeLinuxSandbox};
 
-/// Consumed before spawning a gateway launch backed by a selected provider connection.
 pub const CONNECTION_RELAY_ENV: &str = "VW_ACP_CONNECTION_RELAY";
 
-/// The gateway's session-only MCP server for a scheduled workflow step.
 pub const WORKFLOW_MCP_SERVER_NAME: &str = "shiju-workflow";
 pub const WORKFLOW_MCP_STDIO_COMMAND: &str = "__workflow-mcp-stdio";
 pub const WORKFLOW_MCP_URL_ENV: &str = "SHIJU_WORKFLOW_MCP_URL";
@@ -44,12 +39,10 @@ use acp_agent_registry::{
 #[path = "client/claude_fallback_acceptance.rs"]
 mod claude_fallback_acceptance;
 
-/// Records the projected tool, ACP call ID and arguments approved for this relay.
 pub type ManagedMcpApproval = std::sync::Arc<
     dyn Fn(&str, &str, &serde_json::Value, ApprovalValidity) -> bool + Send + Sync,
 >;
 
-/// Checks that the original prompt still owns an issued approval.
 pub type ApprovalValidity = Box<dyn Fn() -> bool + Send + Sync>;
 
 #[cfg(all(

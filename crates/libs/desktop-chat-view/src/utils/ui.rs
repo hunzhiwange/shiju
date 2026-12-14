@@ -1,7 +1,3 @@
-//! 聊天面板通用辅助函数。
-//!
-//! 本模块提供状态、路径、文本、主题、时间或菜单相关的小型工具，供聊天面板视图复用。
-
 use desktop_ui_controls::text_editor_context_menu::TextContextAction;
 
 use iced::widget::{container, text};

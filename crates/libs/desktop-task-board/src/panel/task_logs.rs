@@ -1,4 +1,3 @@
-//! 任务详情的只读执行日志。
 use crate::message::TaskBoardMessage;
 use desktop_ui_controls::text_editor_context_menu::{
     TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,

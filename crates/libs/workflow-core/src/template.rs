@@ -1,5 +1,3 @@
-//! Dify 模板渲染。
-
 use super::variables::VariablePool;
 use minijinja::Environment;
 use regex::Regex;
@@ -36,8 +34,6 @@ pub fn render_jinja_value_template(
         .map_err(|error| format!("template 节点渲染失败: {error}"))
 }
 
-// serde_json's arbitrary_precision feature serializes numbers as private structs.
-// Convert JSON recursively so feature unification cannot expose those structs to Jinja.
 fn jinja_value(value: &Value) -> Result<minijinja::Value, String> {
     match value {
         Value::Number(number) => number

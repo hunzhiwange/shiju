@@ -1,5 +1,3 @@
-//! Real processor, local MCP and storage regression; only the model is scripted.
-
 use crate::llm_stream::StreamEvent as LlmEvent;
 use model_types::ToolCall;
 use crate::processor_events::StreamEvent;
@@ -10,7 +8,6 @@ use std::path::{Path, PathBuf};
 
 pub type Request<H> = crate::runner_types::Request<<H as AcceptanceHost>::Approval,<H as AcceptanceHost>::Skills>;
 pub struct RecordedRequest { pub messages: Vec<Value> }
-/// Real runtime/permission execution and trusted configuration remain host-owned.
 pub trait AcceptanceHost {
     type Approval;
     type Skills: Clone + Default;
@@ -114,11 +111,6 @@ fn request<H: AcceptanceHost>(workspace: &Path) -> Request<H> {
         abort_token: None,
         session_tools: Default::default(),
         session_skills: Default::default(),
-        reliability: agent_config::runtime::ReliabilityConfig {
-            provider_retries: 0,
-            provider_backoff_ms: 0,
-            ..Default::default()
-        },
     }
 }
 
@@ -176,7 +168,7 @@ pub fn codex_alignment_skill_search_mcp_compaction_and_new_turn_preserve_boundar
                 metadata: None,
             },
         )]);
-        stream::<H>(&[]); // Real internal summarizer consumes this model response.
+        stream::<H>(&[]);
         stream::<H>(&[]);
         let events = H::run(request.clone());
         let requests = H::requests(&session);

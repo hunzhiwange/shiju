@@ -1,5 +1,3 @@
-//! Public model-provider connection contracts.
-
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,7 +16,6 @@ pub struct ProviderConnectionMethod {
     pub method_id: String,
     pub label: String,
     pub kind: ProviderConnectionKind,
-    /// Exact HTTPS authorities approved by the gateway adapter for interactive authorization.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub trusted_login_hosts: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -68,21 +65,16 @@ pub struct ProviderConnectionSummary {
     pub provider_id: String,
     pub method_id: String,
     pub selected: bool,
-    /// Whether this account connection currently has a usable inference credential.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub inference_available: Option<bool>,
-    /// Provider that owns the account for this connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_provider: Option<String>,
-    /// Non-secret account identifier that scopes this connection.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_scope: Option<String>,
-    /// Unit the provider uses to charge the account for inference.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub billing_unit: Option<String>,
 }
 
-/// Each method validates its own input. Never format this request in logs.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProviderConnectRequest {
@@ -99,8 +91,6 @@ pub enum ProviderConnectResult {
     Pending { flow: ProviderConnectionFlow, challenge: Option<ProviderConnectionChallenge> },
 }
 
-/// A challenge is returned only by the start request. URLs can carry authorization
-/// state and device user codes must remain out of logs.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ProviderConnectionChallenge {
     pub verification_url: String,

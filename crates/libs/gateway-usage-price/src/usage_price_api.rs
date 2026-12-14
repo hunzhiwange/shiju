@@ -1,4 +1,3 @@
-//! Named SDK operations connected to the gateway's host-owned price service.
 use super::{GatewayUsagePriceClient, usage_price_types::*};
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
@@ -58,21 +57,18 @@ impl GatewayUsagePriceClient {
     pub async fn usage_sync_models_dev(&self) -> Result<UsagePriceSyncAccepted, UsagePriceError> {
         self.usage_price_request(reqwest::Method::POST, &["models-dev", "sync"], None).await
     }
-    /// The host checks the enabled flag and persisted interval before fetching.
     pub async fn usage_auto_sync_models_dev(&self) -> Result<UsagePriceSyncAccepted, UsagePriceError> {
         self.usage_price_request(reqwest::Method::POST, &["models-dev", "sync", "auto"], None).await
     }
     pub async fn usage_rates(&self) -> Result<UsageRatesState, UsagePriceError> {
         self.usage_price_request(reqwest::Method::GET, &["rates"], None).await
     }
-    /// A successful HTTP response may contain a retained stale cache and refresh_error.
     pub async fn usage_refresh_rates(&self) -> Result<UsageRatesState, UsagePriceError> {
         self.usage_price_request(reqwest::Method::POST, &["rates", "refresh"], None).await
     }
     pub async fn usage_display(&self) -> Result<UsageRatesState, UsagePriceError> {
         self.usage_price_request(reqwest::Method::GET, &["display"], None).await
     }
-    /// The write endpoint returns settings; read usage_display for resolved conversion.
     pub async fn usage_save_display(&self, patch: &UsageDisplayPatch) -> Result<ExchangeSettings, UsagePriceError> {
         if patch.manual_rates.values().any(|r| !r.is_finite() || *r <= 0.0) {
             return Err(UsagePriceError::InvalidInput("manual rates must be finite and positive".into()));

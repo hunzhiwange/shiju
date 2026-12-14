@@ -1,5 +1,3 @@
-//! Additional artifact checks for the fixed CodeBuddy npm runtime on Linux GNU.
-
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -129,7 +127,6 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     Ok(())
 }
 
-/// Validate the Linux npm layout before checking the base patched bundle hashes.
 pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<(), String> {
     let manifest: Manifest =
         serde_json::from_str(LINUX_ARTIFACTS).map_err(|_| "Invalid CodeBuddy Linux manifest")?;
@@ -168,7 +165,6 @@ pub(super) fn verify(directory: &Path, contract: &Contract) -> Result<(), String
             verify_file(&path.join(name), hash, dependency.executables.contains(name))?;
         }
     }
-    // The reviewed npm layout resolves helpers from the installation root.
     for package in [package, modules.join("@lydell/node-pty")] {
         match fs::symlink_metadata(package.join("node_modules")) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}

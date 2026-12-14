@@ -1,5 +1,3 @@
-//! 安装引导仅提供普通技能调用入口，不在安装期间执行技能。
-
 use anyhow::{Result, bail};
 
 
@@ -14,8 +12,6 @@ pub fn entry(
     let Some(declared) = &manifest.onboarding_skill else {
         return Ok(None);
     };
-    // Reaudit the selected file, then use the same admitted inventory as ordinary skill calls.
-    // A contained file, extra skill root or another installation with the same name is insufficient.
     let declared = resolve_component_path(&manifest.root, "onboardingSkill", &declared.raw)?;
     let key = identity.as_key();
     let Some(skill) = skills.iter().find(|skill| {

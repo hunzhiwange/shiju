@@ -1,5 +1,3 @@
-//! TUI 文件名查询的 Gateway 适配边界。
-
 use std::path::{Component, Path};
 
 use serde_json::Value;

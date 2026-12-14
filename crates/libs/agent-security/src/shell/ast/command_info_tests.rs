@@ -1,7 +1,3 @@
-//! Shell 命令信息提取测试。
-//!
-//! 这些用例在启用 AST 特性时验证管道、命令替换和重定向能从语法树中直接提取。
-
 use super::{BashAst, CommandInfo, CompoundOp, RedirectKind};
 
 #[cfg(feature = "shell-ast")]

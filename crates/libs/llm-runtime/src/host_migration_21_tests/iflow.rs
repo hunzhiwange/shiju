@@ -69,7 +69,6 @@ fn acp_model_source_iflow_conflicts_and_resume_fail_before_launch() {
         vec!["--experimental-acp", "--model", "other"],
     ] {
         let mut launch = profile();
-        // Arguments are added through the same validated production boundary.
         launch
             .append_arguments(&args[1..].iter().map(|s| (*s).into()).collect::<Vec<_>>())
             .unwrap();

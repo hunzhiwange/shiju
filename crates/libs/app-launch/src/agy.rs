@@ -1,4 +1,3 @@
-//! Agy selects a persistent terminal profile; it has no global current provider.
 use app_auth::providers::live::{commit::*, patch_json::JsonPatch, stage::FileChange, write_guard::*};
 use crate::{provider::ProviderLaunch, request::LaunchMaterial};
 use std::{
@@ -13,7 +12,6 @@ mod files;
 pub(crate) use files::Lease;
 pub use files::catalog_lease;
 
-/// Trusted execution-host context, never deserialized from a request.
 pub struct Scope<'a> {
     pub home: &'a Path,
     pub private_root: &'a Path,
@@ -32,14 +30,14 @@ impl Scope<'_> {
     }
 }
 pub use app_providers::providers::agy::{validate, import};
-pub fn prepare(
+#[cfg(test)]
+pub(crate) fn prepare(
     scope: &Scope<'_>,
     p: &AgyProfile,
     m: LaunchMaterial,
 ) -> Result<ProviderLaunch, String> {
     prepare_checked(scope, p, m, || true)
 }
-/// Recheck the selected saved row before publication; no client paths or arbitrary link operations.
 pub fn prepare_checked(
     scope: &Scope<'_>,
     p: &AgyProfile,
@@ -66,7 +64,6 @@ pub fn prepare_checked(
     {
         return Err("invalid Agy launch context".into());
     }
-    let mut args = Vec::new();
     let mut env = vec![("HOME", scope.home.to_string_lossy().into_owned())];
     let lease = if let Some(key) = &p.api_key {
         let lease = Lease::open(scope).map_err(safe)?;
@@ -87,7 +84,6 @@ pub fn prepare_checked(
             Some(model) => patch.set.push((vec!["model".into()], serde_json::json!(model))),
             None => patch.remove.push(vec!["model".into()]),
         }
-        // Link provisioning is create-only; the transaction owns settings publication and recovery.
         patch.apply(pre.as_deref()).map_err(|_| "invalid Agy settings")?;
         lease.ensure_link().map_err(safe)?;
         let apply =
@@ -110,10 +106,6 @@ pub fn prepare_checked(
             },
         )
         .map_err(safe)?;
-        args.push(format!(
-            "--gemini_dir={}",
-            scope.directory().to_str().ok_or("invalid Agy directory")?
-        ));
         env.push(("GEMINI_API_KEY", key.clone()));
         if let Some(url) = &p.base_url {
             env.push(("GOOGLE_GEMINI_BASE_URL", url.clone()));
@@ -123,20 +115,13 @@ pub fn prepare_checked(
         if !unchanged() {
             return Err("Agy card changed".into());
         }
-        if let Some(model) = &p.model {
-            args.push(format!("--model={model}"));
-        }
         None
     };
-    args.extend(m.args);
     Ok(ProviderLaunch {
-        program: m.program,
-        cwd: m.cwd,
-        args,
+        directory: if lease.is_some() { scope.directory() } else { scope.home.join(".gemini") },
         env,
-        private: None,
         agy: lease,
-        agy_catalog: catalog,
+        _agy_catalog: catalog,
         agy_account: None,
     })
 }

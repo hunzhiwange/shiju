@@ -170,7 +170,6 @@ pub struct HostChildRun {
 impl ChildRun for HostChildRun {
     fn child_session_id(&self) -> &str { &self.run.child_session_id }
     async fn prepare_followup(&mut self, prompt: String) -> Result<()> {
-        // The follow-up queue supplies the new caller's scope for this turn.
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.initial_local = None;

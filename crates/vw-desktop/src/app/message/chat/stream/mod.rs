@@ -1,7 +1,3 @@
-//! 处理聊天流式会话事件。
-//! 本模块把网关轮询和流式增量落到会话状态，避免 UI 层理解传输细节。
-
-// 任务 11 接入现有流消费路径前，调度器先作为独立状态机由行为测试验证。
 #[allow(dead_code)]
 pub(crate) mod delta_scheduler;
 pub(super) mod draft;
@@ -196,7 +192,6 @@ pub(super) fn load_session_or_default(app: &App, id: String) -> models::ChatSess
     load_snapshot(id, info, active, cached, now)
 }
 
-/// 将新增消息按顺序加入流式保存队列，避免快照保存失败后漏掉用户消息。
 pub(super) fn register_stream_session_messages(
     app: &mut App,
     session_id: &str,
@@ -215,7 +210,6 @@ pub(super) fn register_stream_session_messages(
     }
 }
 
-/// 启动队列中的下一个请求。
 pub(crate) fn start_next(app: &mut App, session_id: &str) -> Task<Message> {
     let active = app.session_state.active_session_id.as_deref() == Some(session_id);
     let runtime = app.get_session_runtime_mut(session_id);
@@ -721,7 +715,6 @@ fn handle_agent_stream_cancelled(
     save_task.chain(refresh).chain(start_next(app, &session_id))
 }
 
-/// 清除重试提示并显式停止对应的可恢复流，不能仅取消本地订阅。
 pub(in crate::app) fn stop_agent_stream(app: &mut App, session_id: &str) -> Task<Message> {
     stream_events::clear_model_recovery(app, session_id);
     let Some(request) =

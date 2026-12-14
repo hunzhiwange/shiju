@@ -144,7 +144,6 @@ fn wb_schedule_draft_existing_window_used_by_preview_until_date_patch() {
     assert_eq!(r.starts_at, Some(Some("2028-01-01T00:00:00+00:00".into())));
     assert!(r.start_date.is_none());
     d.start_date = Some(None);
-    // 网关禁止日期与绝对窗口混用，拒绝不完整转换，不能显示丢失结束边界的预览。
     assert!(d.request().is_err());
     d.end_date = Some(None);
     let r = d.request().unwrap();
@@ -162,7 +161,6 @@ fn wb_schedule_acceptance_gateway_cron_normalization_preserves_edit_rules() {
         ("30 9 1,15 * *", CronScheduleRule::Monthly { days: vec![1, 15], time: time() }),
         ("30 9 29 2 *", CronScheduleRule::Yearly { month: 2, day: 29, time: time() }),
     ] {
-        // The gateway stores the normalized six-field expression in its actual job JSON.
         let job: CronJobDto = serde_json::from_value(serde_json::json!({
             "id":"calendar-roundtrip", "schedule_kind":"cron",
             "expression":format!("0 {expression}"), "timezone":"Asia/Shanghai",

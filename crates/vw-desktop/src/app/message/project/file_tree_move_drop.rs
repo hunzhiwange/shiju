@@ -1,4 +1,3 @@
-//! Single-consumer tree gestures move a frozen selection through the gateway.
 use super::replace_path_prefix;
 use crate::app::message::ProjectMessage;
 use crate::app::{App, Message, PreviewTab};
@@ -78,7 +77,6 @@ pub(super) fn complete_batch(
     }
     let current = app.navigation_tabs.project_path.as_ref() == Some(&root);
     for (source, target) in moved_paths {
-        // Stored tabs belong to the originating project even after a project switch.
         if let Some(tabs) = app.navigation_tabs.project_preview_tabs.get_mut(&root) {
             update_tabs(tabs, &source, &target);
         }

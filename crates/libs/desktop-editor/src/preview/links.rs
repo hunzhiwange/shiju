@@ -1,8 +1,6 @@
 use std::path::Path;
 
-/// 按当前文档目录解析链接，保留标签原有的绝对路径或检出目录相对路径。
 pub fn resolve_document_path(source: &str, project: Option<&str>, link: &str) -> Option<String> {
-    // 网关与桌面端的路径分隔符可能不同，不能依赖客户端文件系统。
     let source = source.replace('\\', "/");
     let parent = Path::new(&source).parent()?;
     let root = project.map(|root| root.replace('\\', "/"));
@@ -46,7 +44,6 @@ fn resolve(parent: &Path, boundary: &Path, link: &str) -> Option<String> {
     Some(directory.to_str()?.replace('\\', "/"))
 }
 
-/// 使用编辑器自身的折行、折叠及字宽计算，读取当前缓冲区中的路径。
 pub fn editor_link_at(editor: &iced_code_editor::CodeEditor, point: iced::Point) -> Option<String> {
     let position = editor.lsp_position_at_point(point)?;
     let text = editor.content();
@@ -83,7 +80,6 @@ fn is_reference(value: &str, allow_filename: bool) -> bool {
     if path.starts_with(['/', '\\', '~']) || path.contains(':') || path.contains(char::is_control) {
         return false;
     }
-    // 普通代码中的对象成员和除法表达式继续交给语言服务器。
     path.starts_with("./")
         || path.starts_with("../")
         || ((allow_filename || path.contains(['/', '\\']))
@@ -92,7 +88,6 @@ fn is_reference(value: &str, allow_filename: bool) -> bool {
             }))
 }
 
-/// 返回从 1 开始的行列，支持文件链接和编译器诊断中的常见写法。
 pub fn split_location(value: &str) -> (&str, Option<(usize, usize)>) {
     let number = |s: &str| s.parse::<usize>().ok().filter(|&n| n > 0);
     let (target, fragment) = value.split_once('#').unwrap_or((value, ""));

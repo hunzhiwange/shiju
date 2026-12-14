@@ -1,4 +1,3 @@
-//! 广场与收藏共用可运行应用卡片。
 use desktop_app_launch::{
     ShijuAppDetailTarget, ShijuAppsLoadState, ShijuAppsState, ShijuAppsTab, ShijuMarketplaceAction,
 };

@@ -1,4 +1,3 @@
-//! Validate PostToolUse output before retaining model context.
 use anyhow::{Result, ensure};
 use serde_json::Value;
 
@@ -16,7 +15,6 @@ pub fn validate(output: &Value) -> Result<()> {
     Ok(())
 }
 
-/// Post-tool control is feedback about an already completed operation, never a retry.
 pub fn parse(code: Option<i32>, stdout: &[u8], stderr: &[u8]) -> Result<Value> {
     if code == Some(2) {
         return Ok(

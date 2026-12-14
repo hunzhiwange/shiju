@@ -1,5 +1,3 @@
-//! Host-owned usage queries, price synchronization, and scan coordination.
-
 use app_usage_codex::{codex_lineage, codex_rebuild};
 use app_usage_core::ranges;
 use app_usage_import::{omp, pi};

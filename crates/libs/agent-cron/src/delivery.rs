@@ -1,4 +1,3 @@
-//! 企业微信投递目标的纯校验规则。
 use crate::DeliveryConfig;
 use anyhow::{Result, bail};
 
@@ -92,7 +91,6 @@ pub(super) fn validate_stored_target(delivery: &DeliveryConfig) -> Result<()> {
 }
 
 use agent_config::runtime::Config;
-/// 只展示本模块明确产生的安全错误；第三方错误不可直接写入任务历史或日志。
 pub fn failure_summary(error: &anyhow::Error) -> String {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(progress) =
@@ -109,7 +107,6 @@ pub fn failure_summary(error: &anyhow::Error) -> String {
     }
 }
 
-/// Shell 和 Agent 在执行/入池结束后汇合；投递不在执行重试循环中。
 pub async fn apply_result(
     host: &dyn crate::scheduler::SchedulerHost,
     config: &Config,
@@ -118,9 +115,7 @@ pub async fn apply_result(
     output: &str,
 ) -> (bool, String) {
     let mut recorded_output = output.to_string();
-    // 尝试投递结果到配置的通道
     if let Err(e) = super::scheduler::deliver_if_configured(host, config, job, output).await {
-        // 通道网络错误可能包含带令牌的 URL；历史只保留可公开的配置错误或失败摘要。
         let error = e.to_string();
         let channel = job.delivery.channel.as_deref().unwrap_or_default().to_ascii_lowercase();
         let wecom_summary;
@@ -138,10 +133,8 @@ pub async fn apply_result(
         };
         recorded_output.push_str(&format!("\nCron delivery failed: {summary}"));
         if job.delivery.best_effort {
-            // best_effort 模式：投递失败不影响整体状态
             tracing::warn!("Cron delivery failed (best_effort): {summary}");
         } else {
-            // 非 best_effort 模式：投递失败会导致任务失败
             success = false;
             tracing::warn!("Cron delivery failed: {summary}");
         }

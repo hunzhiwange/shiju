@@ -1,4 +1,3 @@
-//! 宿主组合状态与领域条目的接线检查；纯领域断言随实现迁移。
 use super::AgentsSettingsState;
 use crate::state::{
     AGENT_DETAIL_BASIC_TAB, AGENT_TOOLS_OPTIONAL_TAB, AgentConfigTab,
@@ -26,15 +25,13 @@ fn agents_settings_default_waits_for_config_before_allowing_save() {
     let config_tabs = [
         AgentConfigTab::Agents,
         AgentConfigTab::Channels,
-        AgentConfigTab::Runtime,
         AgentConfigTab::Acp,
         AgentConfigTab::Mcp,
         AgentConfigTab::Plugins,
-        AgentConfigTab::Reliability,
         AgentConfigTab::DialogueFlow,
         AgentConfigTab::QuickMessages,
     ];
-    assert_eq!(config_tabs.len(), 9);
+    assert_eq!(config_tabs.len(), 7);
     assert_eq!(state.active_detail_tab, AGENT_DETAIL_BASIC_TAB);
     assert_eq!(state.active_tools_list_tab, AGENT_TOOLS_OPTIONAL_TAB);
     assert!(state.new_agent_key_input.is_empty());

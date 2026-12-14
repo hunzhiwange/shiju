@@ -1,5 +1,3 @@
-// 处理 ACP 系统设置页的加载、新增与启用状态更新。
-
 use std::time::Duration;
 
 use desktop_config::AcpSettingsSnapshot;
@@ -87,7 +85,6 @@ fn request(state: &AcpSettingsState) -> Result<(String, AcpAgentConfig), desktop
     ))
 }
 
-/// 处理 `AcpMessage` 对应的刷新、新增、启用和禁用流程。
 pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
 
     if app.state.adding_agent
@@ -132,24 +129,15 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
         AcpMessage::Python(message) => crate::acp_python::update(app, message),
         AcpMessage::InstallFilterChanged(filter) => {
             app.state.install_filter = filter;
-            Task::none()
+            load_visible_agent(app, false)
         }
         AcpMessage::CatalogQueryChanged(query) => {
             app.state.catalog_query = query;
-            Task::none()
+            load_visible_agent(app, false)
         }
-        AcpMessage::ToggleCardDetails(agent) => {
-            if app.state.expanded_cards.remove(&agent) {
-                return Task::none();
-            }
-            app.state.expanded_cards.insert(agent.clone());
-            if crate::acp::built_in_agent_display_name(&agent).is_some()
-                && agent != acp_agent_registry::EMPLOYEE_ACP_BACKEND
-            {
-                load_install_instructions(app, agent, false)
-            } else {
-                Task::none()
-            }
+        AcpMessage::SelectAgent(agent) => {
+            app.state.selected_agent = Some(agent);
+            load_visible_agent(app, false)
         }
         AcpMessage::ToggleNativeModelHelp(agent) => {
             if !app.state.native_model_help_expanded.remove(&agent) {
@@ -234,7 +222,6 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 async move {
                     let result = tokio::time::timeout(Duration::from_secs(12), async {
                         let client = gateway_desktop_settings::GatewayDesktopSettingsClient::new(client?.transport().clone());
-                        // The cancellation request can reach the gateway before the install request.
                         for _ in 0..40 {
                             if client.acp_install_cancel(&agent, &id).await? {
                                 return Ok(());
@@ -248,7 +235,6 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                     })
                 },
             )
-            // DELETE acknowledges the request. Only the install response supplies its outcome.
             .then(|message| message.map_or_else(Task::none, Task::done))
         }
         AcpMessage::InstallProgressLoaded { id, mut progress } => {
@@ -326,7 +312,6 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             app.state.diagnostic_id = Some(id.clone());
             app.state.diagnostic_status = Some(AcpDiagnosticStatus::Running);
             if from_card {
-                app.state.expanded_cards.insert(agent.clone());
                 app.state
                     .diagnostic_results
                     .insert(agent.clone(), AcpDiagnosticStatus::Running);
@@ -505,18 +490,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             let loaded = result.is_ok();
             let finish = update(app, AcpMessage::Loaded(result));
             if loaded {
-                let agents = app.state.expanded_cards.iter()
-                    .filter(|agent| {
-                        agent.as_str() != acp_agent_registry::EMPLOYEE_ACP_BACKEND
-                            && crate::acp::built_in_agent_display_name(agent).is_some()
-                    })
-                    .cloned()
-                    .collect::<Vec<_>>();
-                let mut tasks = vec![finish, refresh_install_status(app)];
-                tasks.extend(
-                    agents.into_iter().map(|agent| load_install_instructions(app, agent, false)),
-                );
-                Task::batch(tasks)
+                Task::batch([finish, refresh_install_status(app), load_visible_agent(app, true)])
             } else {
                 finish
             }
@@ -530,7 +504,7 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
                 installed.retain(|agent, _| app.state.catalog.contains_key(agent));
                 app.state.installed = installed;
             }
-            Task::none()
+            load_visible_agent(app, false)
         }
         AcpMessage::Loaded(result) => {
             app.state.loading = false;
@@ -627,6 +601,9 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
             match result {
                 Ok(snapshot) => {
                     apply_snapshot(app, snapshot);
+                    if app.state.editing_agent.is_none() {
+                        app.state.focus_agent(agent.clone());
+                    }
                     app.state.editing_agent = None;
                     app.state.editor_args.clear();
                     app.state.editor_env.clear();
@@ -726,8 +703,21 @@ pub fn update(app: &mut Update, message: AcpMessage) -> Task<Message> {
     Task::batch([cancellation, task])
 }
 
+fn load_visible_agent(app: &mut Update, refresh: bool) -> Task<Message> {
+    let agents = crate::acp::filtered_agents(app.state, app.locale);
+    let Some(agent) = app.state.visible_agent(&agents) else {
+        return Task::none();
+    };
+    if agent == acp_agent_registry::EMPLOYEE_ACP_BACKEND
+        || crate::acp::built_in_agent_display_name(agent).is_none()
+        || (!refresh && matches!(app.state.install_instructions.get(agent), Some(Some(Ok(_)))))
+    {
+        return Task::none();
+    }
+    load_install_instructions(app, agent.clone(), false)
+}
+
 fn load_install_instructions(app: &mut Update, agent: String, check_upstream: bool) -> Task<Message> {
-    // An empty entry denotes an in-flight request. Reopening rechecks gateway capability.
     if matches!(app.state.install_instructions.get(&agent), Some(None))
         || app.state.checking_upstream.contains(&agent)
     {
@@ -766,7 +756,6 @@ fn cancel_diagnostic(app: &mut Update) -> Task<Message> {
     Task::perform(
         async move {
             if let Ok(client) = client.clone() {
-                // Cancellation can overtake the start on a separate connection.
                 for _ in 0..40 {
                     match gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).acp_diagnostic_cancel(&id).await {
                         Ok(true) | Err(_) => break,
@@ -781,6 +770,7 @@ fn cancel_diagnostic(app: &mut Update) -> Task<Message> {
 
 
 pub struct Update<'a> {
+ pub locale: config_ui::DesktopLocale,
  pub state: &'a mut AcpSettingsState,
  pub acp_agents: &'a mut Vec<String>,
  pub acp_agent: &'a mut Option<String>,

@@ -1,4 +1,3 @@
-//! Native terminal I/O is available only through the direct local gateway.
 use std::net::SocketAddr;
 
 use axum::{

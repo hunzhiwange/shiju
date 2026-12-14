@@ -1,4 +1,3 @@
-//! Workflow view components with local workflow messages.
 use desktop_workflow_model::{
     WorkflowNodeIconDescriptor, WorkflowNodeTypeDescriptor,
     supported_node_types, workflow_node_accent_color,

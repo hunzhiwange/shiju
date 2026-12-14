@@ -1,4 +1,3 @@
-// Tests migrated from desktop host state; production types retain their original owners.
 mod behavior_0 {
 use crate::app_init::state::HttpRequestSettingsState;
 use config_tools::HttpRequestConfig;
@@ -52,7 +51,7 @@ fn web_search_browser_and_gateway_defaults_are_ready_for_empty_config() {
     assert!(browser.save_error.is_none());
 
     let gateway = GatewaySettingsState::default();
-    assert_eq!(gateway.active_tab, GatewaySettingsTab::Config);
+    assert_eq!(gateway.active_tab, GatewaySettingsTab::Service);
     assert_eq!(gateway.port, config_gateway::DEFAULT_GATEWAY_PORT);
     assert_eq!(gateway.host_input, "127.0.0.1");
     assert!(!gateway.auth_enabled);
@@ -173,7 +172,7 @@ mod behavior_5 {
 use crate::state::GatewaySettingsTab;
 #[test]
 fn gateway_tab_variants_are_distinct() {
-    assert_ne!(GatewaySettingsTab::Config, GatewaySettingsTab::Skeys);
+    assert_ne!(GatewaySettingsTab::Service, GatewaySettingsTab::Skeys);
 }
 }
 

@@ -1,5 +1,3 @@
-//! Native HTTP discovery for an authorized application provider.
-
 use std::{collections::BTreeMap, future::Future};
 
 use reqwest::{
@@ -14,9 +12,6 @@ use provider_model_discovery::{discover_catalog_models, is_real_bearer};
 use super::{discovery_url::build_models_url_candidates, user_agent_presets::custom_user_agent};
 use app_provider_validation::validation::{header_value, protected_header};
 
-/// Resolve these inputs from the authorized host and provider before calling discovery.
-/// A same-origin override is provider configuration. A cross-origin override must also
-/// match an exact endpoint in `authorized_overrides` for that provider.
 pub struct HttpDiscoveryRequest<'a> {
     pub base_url: &'a str,
     pub endpoint_kind: AppProviderEndpointKind,
@@ -28,9 +23,6 @@ pub struct HttpDiscoveryRequest<'a> {
     pub request_headers: &'a BTreeMap<String, String>,
 }
 
-/// Pass the upper-layer token's cancellation future. Cancelling drops the HTTP
-/// future, including any in-flight body read, without starting a detached worker.
-/// Errors are stable categories suitable for mapping to public discovery failures.
 pub async fn discover(
     request: HttpDiscoveryRequest<'_>,
     cancelled: impl Future<Output = ()>,

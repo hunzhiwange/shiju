@@ -1,5 +1,3 @@
-//! Gateway 连接、租户与认证上下文。
-
 use std::ffi::OsString;
 
 use anyhow::{Context, Result, bail};
@@ -8,7 +6,6 @@ use vw_gateway_client::{GatewayAuth, GatewayClient, GatewayEndpoint};
 
 use super::{ApiOptions, ApiOutputFormat};
 
-/// 一次根级 Gateway API 命令调用复用的上下文。
 #[derive(Debug)]
 pub struct ApiContext {
     client: GatewayClient,
@@ -28,7 +25,6 @@ impl ApiContext {
         Self::build(args, None, env_lookup)
     }
 
-    /// Use the caller-specified user with the normal gateway credential source.
     pub fn for_user(args: &ApiOptions, user_id: UserId) -> Result<Self> {
         Self::build(args, Some(user_id), |name| std::env::var_os(name))
     }

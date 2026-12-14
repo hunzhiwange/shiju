@@ -1,4 +1,3 @@
-//! The archive sits in the existing settings scroll area.
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::*;
 use iced::{

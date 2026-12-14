@@ -32,7 +32,7 @@ fn local_tmux_environment() -> CopyEnvironment {
 fn osc52_encoding_roundtrips() {
     use base64::Engine;
     let text = "# Hello\n\n```rust\nfn main() {}\n```\n";
-    let sequence = osc52_sequence(text, /*tmux*/ false).expect("OSC 52 sequence");
+    let sequence = osc52_sequence(text, false).expect("OSC 52 sequence");
     let encoded = sequence.trim_start_matches("\u{1b}]52;c;").trim_end_matches('\u{7}');
     let decoded = base64::engine::general_purpose::STANDARD.decode(encoded).unwrap();
     assert_eq!(decoded, text.as_bytes());
@@ -42,7 +42,7 @@ fn osc52_encoding_roundtrips() {
 fn osc52_rejects_payload_larger_than_limit() {
     let text = "x".repeat(OSC52_MAX_RAW_BYTES + 1);
     assert_eq!(
-        osc52_sequence(&text, /*tmux*/ false),
+        osc52_sequence(&text, false),
         Err(format!(
             "OSC 52 payload too large ({} bytes; max {OSC52_MAX_RAW_BYTES})",
             OSC52_MAX_RAW_BYTES + 1
@@ -53,7 +53,7 @@ fn osc52_rejects_payload_larger_than_limit() {
 #[test]
 fn osc52_wraps_tmux_passthrough() {
     assert_eq!(
-        osc52_sequence("hello", /*tmux*/ true),
+        osc52_sequence("hello", true),
         Ok("\u{1b}Ptmux;\u{1b}\u{1b}]52;c;aGVsbG8=\u{7}\u{1b}\\".to_string())
     );
 }

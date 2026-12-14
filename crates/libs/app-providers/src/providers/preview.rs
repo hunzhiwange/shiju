@@ -1,4 +1,3 @@
-//! Read-only execution-host editor projection. Secrets and unredacted baselines stay in this call.
 use super::projection::{self, Error, Projected};
 use serde_json::{Map, Value, json};
 use std::{
@@ -8,7 +7,6 @@ use std::{
 use vw_api_app_provider_environment::paths::ConfigPathState;
 use vw_api_app_provider_edit::preview::*;
 use vw_api_app_identity::{AppId};
-/// Resolved from the executor's transaction state and tenant store, never from the request.
 #[derive(Default)]
 pub struct PreviewOwner {
     pub settings: Option<Value>,
@@ -77,7 +75,6 @@ pub fn read(
                 let bytes = load(0).map_err(|_| Error::Shape)?;
                 let text = std::str::from_utf8(bytes.as_deref().unwrap_or_default())
                     .map_err(|_| Error::Shape)?;
-                // Share the existing dotenv parser (last duplicate wins; no expansion).
                 let env = super::live::patch_dotenv::entries(text)
                     .into_iter()
                     .map(|(k, v)| (k, Value::String(v)))
@@ -126,8 +123,6 @@ pub fn read(
                     }
                     let auth =
                         parse_json(load(1).map_err(|_| Error::Shape)?.as_deref(), "live.auth")?;
-                    // The native preservation/account policy is not a preview-owned setting.
-                    // Do not guess whether an existing login would survive a later switch.
                     if login_material(&auth) {
                         return Err(Error::Unavailable(PreviewUnavailable::OfficialLogin));
                     }
@@ -191,7 +186,6 @@ pub(crate) fn redact(value: Value) -> Value {
             .into_iter()
             .map(|(k, v)| {
                 let name = k.to_ascii_lowercase();
-                // Conceal the whole credential subtree, including non-string values and keys.
                 let sensitive =
                     ["key", "token", "secret", "password", "credential", "authorization", "cookie"]
                         .iter()
@@ -239,7 +233,6 @@ fn login_material(auth: &Value) -> bool {
         })
 }
 
-/// Existing cards use the source classification, independent of client category labels.
 pub fn editor_category(
     app: AppId,
     id: &str,

@@ -1,8 +1,6 @@
 use super::core::Agent;
-use crate::memory_loader::{DefaultMemoryLoader, MemoryLoader};
 use crate::prompt::SystemPromptBuilder;
 use agent_approval::ApprovalManager;
-use agent_memory::Memory;
 use agent_observability::Observer;
 use model_types::Provider;
 use agent_security::SecurityPolicy;
@@ -11,69 +9,20 @@ use anyhow::Result;
 use runtime_time::zones::NamedTimeZone as Tz;
 use std::sync::Arc;
 
-/// 代理构建器
-///
-/// 使用建造者模式创建 [`Agent`] 实例。该构建器允许灵活配置代理的各个组件，
-/// 并在构建时验证必需的字段是否已设置。
-///
-/// # 必需字段
-///
-/// 以下字段必须在调用 `build()` 之前设置：
-/// - `provider` - AI 模型提供商
-/// - `tools` - 工具列表
-/// - `memory` - 记忆存储
-/// - `observer` - 可观测性观察者
-///
-/// # 可选字段
-///
-/// 其他字段都有合理的默认值：
-/// - `model_name` - 未指定时使用默认模型
-/// - `temperature` - 默认为 0.7
-/// - `workspace_dir` - 默认为当前目录 "."
-/// - `prompt_builder` - 默认使用 `SystemPromptBuilder::with_defaults()`
-/// - 其他配置字段默认使用 `Default` trait 的实现
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// use std::sync::Arc;
-/// use vibe_window::app::agent::agent::{Agent, AgentBuilder};
-/// use vibe_window::app::agent::providers::create_provider;
-/// use vibe_window::app::agent::tools::all_tools;
-/// use vibe_window::app::agent::memory::create_memory;
-///
-/// let provider = create_provider("openai", Some("api-key"), None)?;
-/// let tools = all_tools();
-/// let memory = Arc::new(create_memory("sqlite")?);
-/// let observer = Arc::new(vibe_window::app::agent::observability::create_observer(&Default::default()));
-///
-/// let agent = AgentBuilder::new()
-///     .provider(provider)
-///     .tools(tools)
-///     .memory(memory)
-///     .observer(observer)
-///     .model_name("gpt-4".to_string())
-///     .temperature(0.8)
-///     .build()?;
-/// # Ok::<(), anyhow::Error>(())
-/// ```
 pub struct AgentBuilder<H: super::AgentHost> {
     host: std::marker::PhantomData<H>,
     provider: Option<Box<dyn Provider>>,
     tools: Option<Vec<Box<dyn Tool>>>,
-    memory: Option<Arc<dyn Memory>>,
     observer: Option<Arc<dyn Observer>>,
     security: Option<Arc<SecurityPolicy>>,
     prompt_builder: Option<SystemPromptBuilder>,
     approval: Option<Arc<ApprovalManager>>,
-    memory_loader: Option<Box<dyn MemoryLoader>>,
     config: Option<config_agent::AgentDefinitionConfig>,
     model_name: Option<String>,
     temperature: Option<f64>,
     workspace_dir: Option<std::path::PathBuf>,
     skills: Option<Vec<agent_skills::types::Skill>>,
     skills_prompt_mode: Option<agent_config::schema::SkillsPromptInjectionMode>,
-    auto_save: Option<bool>,
     multimodal_config: Option<config_tools::MultimodalConfig>,
     timezone: Option<Tz>,
 }
@@ -85,31 +34,21 @@ impl<H: super::AgentHost> Default for AgentBuilder<H> {
 }
 
 impl<H: super::AgentHost> AgentBuilder<H> {
-    /// 创建新的代理构建器实例
-    ///
-    /// 所有字段初始化为 `None`，需要通过链式调用设置必需字段后才能构建。
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个空的 `AgentBuilder` 实例
     pub fn new() -> Self {
         Self {
             host: std::marker::PhantomData,
             provider: None,
             tools: None,
-            memory: None,
             observer: None,
             security: None,
             prompt_builder: None,
             approval: None,
-            memory_loader: None,
             config: None,
             model_name: None,
             temperature: None,
             workspace_dir: None,
             skills: None,
             skills_prompt_mode: None,
-            auto_save: None,
             multimodal_config: None,
             timezone: None,
         }
@@ -122,11 +61,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
 
     pub fn tools(mut self, tools: Vec<Box<dyn Tool>>) -> Self {
         self.tools = Some(tools);
-        self
-    }
-
-    pub fn memory(mut self, memory: Arc<dyn Memory>) -> Self {
-        self.memory = Some(memory);
         self
     }
 
@@ -147,11 +81,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
 
     pub fn approval(mut self, approval: ApprovalManager) -> Self {
         self.approval = Some(Arc::new(approval));
-        self
-    }
-
-    pub fn memory_loader(mut self, memory_loader: Box<dyn MemoryLoader>) -> Self {
-        self.memory_loader = Some(memory_loader);
         self
     }
 
@@ -188,11 +117,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
         self
     }
 
-    pub fn auto_save(mut self, auto_save: bool) -> Self {
-        self.auto_save = Some(auto_save);
-        self
-    }
-
     pub fn multimodal_config(
         mut self,
         multimodal_config: config_tools::MultimodalConfig,
@@ -206,40 +130,6 @@ impl<H: super::AgentHost> AgentBuilder<H> {
         self
     }
 
-    /// 构建代理实例
-    ///
-    /// 验证必需字段并创建 `Agent` 实例。如果必需字段未设置，将返回错误。
-    ///
-    /// # 错误
-    ///
-    /// 如果以下必需字段未设置，将返回错误：
-    /// - `tools` - 工具列表
-    /// - `provider` - 模型提供商
-    /// - `memory` - 记忆存储
-    /// - `observer` - 观察者
-    ///
-    /// # 返回值
-    ///
-    /// 成功时返回构建好的 `Agent` 实例，失败时返回错误
-    ///
-    /// # 示例
-    ///
-    /// ```rust,no_run
-    /// # use std::sync::Arc;
-    /// # use vibe_window::app::agent::agent::AgentBuilder;
-    /// # let provider = todo!();
-    /// # let tools = todo!();
-    /// # let memory = todo!();
-    /// # let observer = todo!();
-    /// let agent = AgentBuilder::new()
-    ///     .provider(provider)
-    ///     .tools(tools)
-    ///     .memory(memory)
-    ///     .observer(observer)
-    ///     .model_name("gpt-4".to_string())
-    ///     .build()?;
-    /// # Ok::<(), anyhow::Error>(())
-    /// ```
     pub fn build(self) -> Result<Agent<H>> {
         let tools = self.tools.ok_or_else(|| anyhow::anyhow!("tools are required"))?;
         let tool_specs = tools.iter().map(|tool| tool.spec()).collect();
@@ -261,21 +151,16 @@ impl<H: super::AgentHost> AgentBuilder<H> {
             provider: self.provider.ok_or_else(|| anyhow::anyhow!("provider is required"))?,
             tools,
             _tool_specs: tool_specs,
-            memory: self.memory.ok_or_else(|| anyhow::anyhow!("memory is required"))?,
             observer: self.observer.ok_or_else(|| anyhow::anyhow!("observer is required"))?,
             security: self.security,
             prompt_builder: self.prompt_builder.unwrap_or_else(SystemPromptBuilder::with_defaults),
             approval: self.approval,
-            memory_loader: self
-                .memory_loader
-                .unwrap_or_else(|| Box::new(DefaultMemoryLoader::default())),
             config,
             model_name: self.model_name.unwrap_or_default(),
             temperature: self.temperature.unwrap_or(0.7),
             workspace_dir,
             skills,
             skills_prompt_mode,
-            auto_save: self.auto_save.unwrap_or(false),
             history: Vec::new(),
             multimodal_config: self.multimodal_config.unwrap_or_default(),
             timezone: self.timezone.unwrap_or(runtime_time::zones::SHANGHAI),

@@ -1,80 +1,25 @@
-//! CLI 工作区状态与项目信息。
-
 use shell_command::git_std_command;
 use cli_interaction_model::GitWorkspaceStatus;
 use std::fmt::Write;
 use std::path::Path;
 
-/// 项目信息中显示的产品版本。
 const CLI_VERSION: &str = product_version::VERSION;
 
-/// 构建项目信息字符串，用于 CLI 显示
-///
-/// 该函数收集工作树的基本信息，包括路径、当前 Git 分支和 VibeWindow 版本，
-/// 生成适合在 CLI 标题栏或状态行显示的字符串。
-///
-/// # 参数
-///
-/// * `worktree` - Git 工作树的根目录路径
-///
-/// # 返回值
-///
-/// 返回格式化的项目信息字符串，格式为：
-/// - 有分支时：`{path}:{branch} • VibeWindow {version}`
-/// - 无分支时：`{path} • VibeWindow {version}`
-///
-/// # 示例
-///
-/// ```ignore
-/// use std::path::Path;
-///
-/// let info = build_project_info(Path::new("/projects/myapp"));
-/// // 可能返回: "/projects/myapp:main • ShiJu 1.0.0"
-/// ```
 pub fn build_project_info(worktree: &Path) -> String {
     let base = worktree.display().to_string();
     let branch = current_branch(worktree);
 
-    // 根据是否存在分支信息构建基础字符串
     let mut out = if let Some(branch) = branch { format!("{base}:{branch}") } else { base };
 
-    // 追加 VibeWindow 版本标识
-    // write! 宏返回 Result，但此处忽略错误（字符串写入不应失败）
     let _ = write!(out, " • ShiJu {CLI_VERSION}");
 
     out
 }
 
-/// 收集工作树中已修改的文件列表
-///
-/// 该函数查询指定 Git 工作树的状态，返回所有被修改的文件路径列表，
-/// 并按字母顺序排序以保证输出的一致性。
-///
-/// # 参数
-///
-/// * `worktree` - Git 工作树的根目录路径
-///
-/// # 返回值
-///
-/// 返回已修改文件的相对路径列表（相对于工作树根目录），
-/// 按字母顺序升序排列。如果没有修改或查询失败，返回空列表。
-///
-/// # 示例
-///
-/// ```ignore
-/// use std::path::Path;
-///
-/// let modified = collect_modified_files(Path::new("/projects/myapp"));
-/// // 可能返回: ["Cargo.toml", "src/main.rs", "src/lib.rs"]
-/// ```
 pub fn collect_modified_files(worktree: &Path) -> Vec<String> {
     collect_git_workspace_status(worktree).modified_files().to_vec()
 }
 
-/// 收集当前工作区的 Git 状态语义。
-///
-/// 该函数显式区分 clean / dirty / unavailable，避免上层继续把“空列表”同时解释为
-/// “没有变更”和“Git 不可用”。
 pub fn collect_git_workspace_status(worktree: &Path) -> GitWorkspaceStatus {
     let output = git_std_command()
         .args(["-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=all"])
@@ -115,36 +60,7 @@ pub(super) fn parse_git_status_porcelain_path(line: &str) -> Option<String> {
     Some(path.split_once(" -> ").map(|(_, renamed_path)| renamed_path).unwrap_or(path).to_string())
 }
 
-/// 获取当前 Git 分支名称
-///
-/// 该函数通过执行 `git rev-parse --abbrev-ref HEAD` 命令
-/// 查询指定工作树当前检出的分支名称。
-///
-/// # 参数
-///
-/// * `worktree` - Git 工作树的根目录路径
-///
-/// # 返回值
-///
-/// - 成功时返回 `Some(branch_name)`
-/// - 以下情况返回 `None`：
-///   - 命令执行失败（如不在 Git 仓库中）
-///   - 命令返回非零退出码
-///   - 输出为空（如 detached HEAD 状态且无分支名）
-///   - 输出包含非 UTF-8 字符
-///
-/// # 实现细节
-///
-/// - 使用 `Stdio::piped()` 捕获标准输出
-/// - 使用 `Stdio::null()` 丢弃标准错误（避免干扰）
-/// - 对输出进行 UTF-8 验证和空白修剪
-///
-/// # 安全性
-///
-/// 该函数不执行任何危险操作，仅进行只读查询。
-/// Git 命令失败时会优雅地返回 `None`，不会 panic。
 fn current_branch(worktree: &Path) -> Option<String> {
-    // 执行 git rev-parse 命令查询当前分支
     let out = git_std_command()
         .current_dir(worktree)
         .args(["rev-parse", "--abbrev-ref", "HEAD"])
@@ -153,14 +69,11 @@ fn current_branch(worktree: &Path) -> Option<String> {
         .output()
         .ok()?;
 
-    // 检查命令是否成功执行
     if !out.status.success() {
         return None;
     }
 
-    // 解码输出并修剪空白字符
     let s = String::from_utf8_lossy(&out.stdout).trim().to_string();
 
-    // 如果结果为空（如 detached HEAD），返回 None
     if s.is_empty() { None } else { Some(s) }
 }

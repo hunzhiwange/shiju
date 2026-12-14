@@ -1,4 +1,3 @@
-//! 项目编辑领域适配与跨域效果编排。
 use crate::app::{App, Message};
 use crate::app::message::project::ProjectMessage;
 use crate::app::projects::save_recent_projects_meta_background;

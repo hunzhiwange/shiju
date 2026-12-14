@@ -1,4 +1,3 @@
-//! 识矩云端知识库的只读分页与检索适配。
 use super::{ShijuAccountClient, ShijuAccountError, endpoint};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -14,7 +13,6 @@ use gateway_shiju_knowledge::{
 const REQUEST_FAILED: &str = "SHIJU knowledge request failed";
 const INVALID_RESPONSE: &str = "invalid SHIJU knowledge response";
 
-// 独立传输保持其他识矩接口行为不变，禁止携带凭据跟随上游跳转。
 pub(super) fn http_client() -> Result<reqwest::Client, ShijuAccountError> {
     reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(15))
@@ -131,7 +129,6 @@ fn validate_page<T>(
     page: &ShijuKnowledgePageDto<T>,
     query: &ShijuKnowledgePageQuery,
 ) -> Result<(), ShijuAccountError> {
-    // total 为 u64，反序列化已拒绝负数；请求边界已在发送前验证。
     if page.page != query.page || page.page_size != query.page_size {
         return Err(ShijuAccountError::Message(INVALID_RESPONSE));
     }
@@ -154,7 +151,6 @@ struct Envelope<T> {
 async fn decode<T: DeserializeOwned>(response: reqwest::Response) -> Result<T, ShijuAccountError> {
     let status = response.status();
     if !status.is_success() {
-        // 不读取或公开上游错误正文，保留 401/403 等 HTTP 状态供网关映射。
         return Err(ShijuAccountError::Upstream { status, message: REQUEST_FAILED.into() });
     }
     let envelope = response

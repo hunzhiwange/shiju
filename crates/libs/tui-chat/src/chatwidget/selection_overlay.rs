@@ -1,7 +1,3 @@
-//! 产品中立的通用选择覆盖层。
-//!
-//! 调用方只提供 surface、稳定条目 ID 与展示文本；该层不解析业务对象或执行副作用。
-
 use tui_widgets::list_selection_view::{
     ListSelectionView, SelectionItem, SelectionViewParams,
 };

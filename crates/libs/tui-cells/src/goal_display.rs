@@ -1,12 +1,8 @@
-//! 为复制来的历史单元格式化目标及步骤文本。
-//! Goal/step text formatting for the copied history cells.
-
 use tui_contracts::event::V3StepStatus;
 
 pub const GOAL_USAGE: &str = "Usage: /goal [<objective>|clear|edit|pause|resume]";
 
 pub fn format_goal_elapsed_seconds(seconds: i64) -> String {
-    // 负值按零处理，并只保留适合紧凑状态行的最大两到三个单位。
     let seconds = seconds.max(0) as u64;
     if seconds < 60 {
         return format!("{seconds}s");

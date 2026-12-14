@@ -1,5 +1,3 @@
-//! `AcpClient` 构造和链式配置。
-
 use super::*;
 
 impl AcpClient {
@@ -58,20 +56,16 @@ impl AcpClient {
         self
     }
 
-    /// Bind desktop permissions to a server-authorized canonical workspace directory.
     pub fn with_desktop_workspace(mut self, workspace: Option<PathBuf>) -> Self {
         if workspace.is_some()
             && let Some(target) = crate::agent_registry::desktop_permission_agent(&self.agent_name)
         {
-            // Compatibility names use the same permission guards. Native grants still
-            // depend on the actual launch configuration and protocol confirmation.
             self.agent_name = target.into();
         }
         self.desktop_workspace = workspace;
         self
     }
 
-    /// Delegate interactive permission prompts to the embedding host.
     pub fn with_permission_confirmation(
         mut self,
         confirmation: crate::PermissionConfirmation,
@@ -80,10 +74,6 @@ impl AcpClient {
         self
     }
 
-    /// 创建一个新的 ACP 客户端。
-    ///
-    /// `agent_name` 用于日志和生命周期标识，`config` 描述实际启动命令。
-    /// 返回的客户端尚未启动代理进程；首次会话或提示词请求会按需启动。
     pub fn new(agent_name: impl Into<String>, config: AcpAgentConfig) -> Self {
         Self {
             harn_linux: Arc::default(),
@@ -133,10 +123,6 @@ impl AcpClient {
         }
     }
 
-    /// 设置初始化握手时上报给 ACP 代理的客户端信息。
-    ///
-    /// 返回更新后的客户端，便于链式配置。该方法不执行 I/O，也不会校验
-    /// 代理是否接受这些元数据。
     pub fn with_client_info(
         mut self,
         client_name: impl Into<String>,
@@ -147,20 +133,16 @@ impl AcpClient {
         self
     }
 
-    /// 设置创建、加载或恢复会话时传递给代理的 MCP 服务器列表。
     pub fn with_mcp_servers(mut self, mcp_servers: Vec<acp::McpServer>) -> Self {
         self.mcp_servers = mcp_servers;
         self
     }
 
-    /// Attach the gateway's current workflow MCP grant to the ACP session.
     pub fn with_workflow_mcp(mut self, server: Option<acp::McpServerHttp>) -> Self {
         self.workflow_mcp = server;
         self
     }
 
-    /// Attach a verified supplier mount description and retain its directory lease.
-    /// The caller must verify the supplier contract before launching the client.
     pub fn with_skill_mounts(
         mut self,
         selection: Option<crate::SessionMountSelection>,
@@ -171,30 +153,22 @@ impl AcpClient {
         self
     }
 
-    /// 设置文件系统和终端能力的权限模式。
     pub fn with_permission_mode(mut self, permission_mode: PermissionMode) -> Self {
         self.permission_mode = permission_mode;
         self
     }
 
-    /// 设置会话完全访问意图，包括根外文件访问及已接入后端的原生权限同步。
     pub fn with_full_access(mut self, full_access: bool) -> Self {
         self.full_access = full_access;
         self
     }
 
-    /// 判定访问意图和已公布的协议选项；此方法不发送协议请求或扩大权限。
-    ///
-    /// 返回的客户端能力不代表供应商原生工具已免审批。调用方应传入当前会话
-    /// 最新的 modes/configOptions，不能以自由文本或名称推断供应商能力。
     pub fn access_policy(
         &self,
         modes: Option<&acp::SessionModeState>,
         config_options: Option<&[acp::SessionConfigOption]>,
     ) -> crate::AccessPolicy {
         if self.agent_name == "pi" {
-            // pi-acp modes select thinking levels. Native Pi tools execute locally,
-            // outside ACP callbacks, so host grants cannot revoke their permissions.
             let mut policy =
                 crate::AccessPolicy::resolve(self.full_access, self.permission_mode, None, None);
             if self.full_access && self.permission_mode == PermissionMode::ApproveAll {
@@ -215,15 +189,6 @@ impl AcpClient {
                 | "openclaw"
                 | "trae"
         ) {
-            // OpenCode modes select agents. Copilot and Auggie have no confirmed
-            // native session permission control here. Goose auto skips tool denies.
-            // Snow 0.9.14 exposes only per-tool approvals, without session controls.
-            // Cursor agent/plan/ask select workflow behavior, not approval policy.
-            // Droid autonomy tiers are not a confirmed ACP permission switch.
-            // Kilocode modes also select agents; pure still loads permission config.
-            // OpenClaw relays Gateway exec approvals; elevated controls change host execution.
-            // TRAE startup bypass also disables its sandbox; do not infer session controls.
-            // Keep client approvals.
             return crate::AccessPolicy::resolve(
                 self.full_access,
                 self.permission_mode,
@@ -241,7 +206,6 @@ impl AcpClient {
             && self.full_access
             && self.permission_mode == PermissionMode::ApproveAll
         {
-            // Supplier controls retain mandatory asks/denies; tool effects are untested.
             policy.support = crate::FullAccessSupport::Partial;
             policy.reason = crate::AccessPolicyReason::UnverifiedControls;
             return policy;
@@ -252,7 +216,6 @@ impl AcpClient {
             && crate::access_policy::qoder::current_mode(config_options)
                 == Some(crate::access_policy::qoder::FULL_MODE)
         {
-            // Acknowledged protocol configuration is not a verified tool-execution claim.
             policy.support = crate::FullAccessSupport::Partial;
             policy.reason = crate::AccessPolicyReason::UnverifiedControls;
             return policy;
@@ -263,7 +226,6 @@ impl AcpClient {
             && crate::access_policy::codebuddy::current_mode(config_options)
                 == Some(crate::access_policy::codebuddy::FULL_MODE)
         {
-            // Protocol acknowledgement does not establish real tool execution.
             policy.support = crate::FullAccessSupport::Partial;
             policy.reason = crate::AccessPolicyReason::UnverifiedControls;
             return policy;
@@ -274,7 +236,6 @@ impl AcpClient {
             && crate::access_policy::kimi::current_mode(config_options)
                 == Some(crate::access_policy::kimi::FULL_MODE)
         {
-            // Acknowledged protocol configuration is not a verified tool-execution claim.
             policy.support = crate::FullAccessSupport::Partial;
             policy.reason = crate::AccessPolicyReason::UnverifiedControls;
             return policy;
@@ -328,9 +289,6 @@ impl AcpClient {
         policy
     }
 
-    /// 设置非交互模式下的权限策略。
-    ///
-    /// 当调用方无法弹出权限确认界面时，该策略决定 ACP 权限请求如何自动处理。
     pub fn with_non_interactive_permissions(
         mut self,
         non_interactive_permissions: Option<NonInteractivePermissionPolicy>,
@@ -339,41 +297,31 @@ impl AcpClient {
         self
     }
 
-    /// 设置创建新会话时附带的会话选项。
-    ///
-    /// 当前这些选项会被转换到 ACP `meta` 字段中，主要用于兼容支持该扩展的代理。
     pub fn with_session_options(mut self, session_options: Option<AcpSessionOptions>) -> Self {
         self.session_options = session_options;
         self
     }
 
-    /// 设置用于 ACP 认证的凭据映射。
-    ///
-    /// 凭据只用于环境变量注入和认证方法选择；日志路径不会输出原始凭据值。
     pub fn with_auth_credentials(mut self, auth_credentials: HashMap<String, String>) -> Self {
         self.auth_credentials = auth_credentials;
         self
     }
 
-    /// 设置代理声明认证方法但找不到凭据时的处理策略。
     pub fn with_auth_policy(mut self, auth_policy: AuthPolicy) -> Self {
         self.auth_policy = auth_policy;
         self
     }
 
-    /// 设置是否启用更详细的诊断日志。
     pub fn with_verbose(mut self, verbose: bool) -> Self {
         self.verbose = verbose;
         self
     }
 
-    /// 设置原始 ACP JSON-RPC 消息回调。
     pub fn with_acp_message_callback(mut self, callback: Option<AcpMessageCallback>) -> Self {
         self.on_acp_message = callback;
         self
     }
 
-    /// 设置面向输出流的 ACP 消息回调。
     pub fn with_acp_output_message_callback(
         mut self,
         callback: Option<AcpMessageCallback>,
@@ -382,13 +330,11 @@ impl AcpClient {
         self
     }
 
-    /// 设置 ACP 会话更新回调。
     pub fn with_session_update_callback(mut self, callback: Option<SessionUpdateCallback>) -> Self {
         self.on_session_update = callback;
         self
     }
 
-    /// 设置客户端侧文件系统和终端操作回调。
     pub fn with_client_operation_callback(
         mut self,
         callback: Option<ClientOperationCallback>,
@@ -403,7 +349,6 @@ impl AcpClient {
         self
     }
 
-    /// 返回最近一次提示词或权限流程累计的权限统计。
     pub fn permission_stats(&self) -> PermissionStats {
         self.permission_stats.lock().clone()
     }

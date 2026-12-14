@@ -1,6 +1,3 @@
-//! 验证校验器构建顺序、配置开关及 shell 边界辅助函数的保守判定。
-//! AST 与回退命令必须得到一致的规范化输入，配置禁用仅移除指定规则。
-
 use super::*;
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

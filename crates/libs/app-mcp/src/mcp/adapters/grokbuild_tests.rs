@@ -94,9 +94,9 @@ fn cc_mcp_t14_grokbuild_projects_and_reverses_managed_lifecycle() {
     assert_eq!(server.keys().count(), 2, "the HTTP projection must contain only url and headers");
     assert_eq!(fs::metadata(fixture.path()).unwrap().permissions().mode() & 0o777, 0o600);
 
-    fixture.apply(id, GrokMcpEdit::Remove).unwrap(); // disable
+    fixture.apply(id, GrokMcpEdit::Remove).unwrap();
     fixture.check_import(id, None);
-    fixture.apply(id, GrokMcpEdit::Remove).unwrap(); // delete after disable
+    fixture.apply(id, GrokMcpEdit::Remove).unwrap();
     assert_eq!(fs::read_to_string(fixture.path()).unwrap(), EXISTING);
 }
 
@@ -124,7 +124,6 @@ legacy_sse = { type = "sse", url = "https://example.invalid/events" }
     ));
     drop(files);
 
-    // Revocation also works when the existing map is an inline table.
     let fixture = Fixture::new(Some(r#"mcp_servers = { user = { command = "keep" } }"#));
     fixture.apply("user", GrokMcpEdit::Remove).unwrap();
     fixture.check_import("user", None);

@@ -1,5 +1,3 @@
-//! Gateway 路由覆盖门槛。
-
 use std::collections::HashSet;
 
 use clap::CommandFactory;
@@ -15,7 +13,6 @@ fn api_route_coverage_classifies_every_documented_gateway_route() {
         .map(|route| format!("{} {}", route.method, route.path))
         .collect::<Vec<_>>();
 
-    // The four authorized application diagnostic routes are macOS-only.
     let platform_route_count = if cfg!(target_os = "macos") { 4 } else { 0 };
     assert_eq!(routes.len(), 264 + platform_route_count, "Gateway route baseline changed");
     assert!(missing.is_empty(), "unclassified Gateway routes:\n{}", missing.join("\n"));

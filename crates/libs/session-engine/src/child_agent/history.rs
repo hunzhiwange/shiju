@@ -1,4 +1,3 @@
-//! Visible child history, excluding tool traces and private reasoning.
 use serde_json::{Value, json};
 pub use session_port::child_agent::ForkTurns;
 
@@ -83,9 +82,6 @@ pub fn visible_answer_from_execution_output(output: &str) -> String {
     visible_answer_from_execution_tail(output, 0)
 }
 
-/// Select the visible answer after a byte boundary in the same transcript.
-/// Scan from the beginning so reasoning blocks spanning the boundary stay hidden.
-/// `start` must be a UTF-8 character boundary within `output`.
 pub fn visible_answer_from_execution_tail(output: &str, start: usize) -> String {
     let visible = strip_think_blocks(output, start);
     let mut cursor = 0;

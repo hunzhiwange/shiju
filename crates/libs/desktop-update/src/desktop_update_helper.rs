@@ -1,5 +1,3 @@
-//! An independent updater survives shutdown and waits until application files are released.
-
 use crate::app::installer_update::{PreparedDesktopUpdate, verify_ready};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -31,8 +29,6 @@ struct UpdateRequest {
     macos_stage: Option<PathBuf>,
 }
 
-/// Windows uses a copy outside the installation tree to release the old executable.
-/// The original app exits only after the helper acknowledges a validated request.
 pub(crate) fn start(
     ready: &PreparedDesktopUpdate,
     locale: config_ui::DesktopLocale,
@@ -55,10 +51,6 @@ pub(crate) fn start(
         #[cfg(not(target_os = "macos"))]
         macos_stage: None,
     };
-    // Keep the helper unprivileged; system installers request authorization.
-    // The macOS executable's signature seals its bundle's Info.plist. A detached
-    // copy is invalid; run inside the original bundle. Atomic bundle exchange
-    // keeps the running helper's executable intact until installation completes.
     #[cfg(target_os = "macos")]
     let helper = executable;
     #[cfg(not(target_os = "macos"))]
@@ -101,14 +93,12 @@ pub(crate) fn start(
         let _ = child.wait();
         return Err(error);
     }
-    // Owned by the child from this point; do not delete its executable or staged bundle.
     let _ = job.keep();
     #[cfg(target_os = "macos")]
     let _ = stage.keep();
     Ok(())
 }
 
-/// Run before GUI/tracing initialization; ordinary launches never enter this path.
 pub fn run_if_requested() -> Option<Result<()>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args.first().is_none_or(|arg| arg != HELPER_ARG) {
@@ -129,8 +119,6 @@ pub fn run_if_requested() -> Option<Result<()>> {
         let parent = ParentProcess::open(request.parent_pid)?;
         println!("ready");
         std::io::stdout().flush()?;
-        // A wait timeout means the original client is still running; only recover
-        // the client after its exit has actually been observed.
         #[cfg(target_os = "macos")]
         let result = {
             parent.wait()?;
@@ -283,8 +271,6 @@ fn install(request: &UpdateRequest) -> Result<()> {
 
 #[cfg(target_os = "windows")]
 fn windows_installer_path(verified: &Path) -> Result<&Path> {
-    // canonicalize() produces \\?\ paths, which Windows Installer cannot open.
-    // Only simplify when DOS path semantics still refer to the verified file.
     let path = dunce::simplified(verified);
     if !path.is_absolute()
         || matches!(
@@ -311,14 +297,9 @@ fn windows_installer_command(
     command
         .arg("/i")
         .arg(installer)
-        // Let Windows Installer release daemon/helper file locks. Restarting the
-        // updated application remains an explicit choice in our completion dialog.
         .args(["/passive", "/norestart", "REBOOT=ReallySuppress", "MSIDISABLERMRESTART=1"])
         .arg("/L*V")
         .arg(log);
-    // /i on an already registered ProductCode enters maintenance mode and can
-    // retain old unversioned executables. Re-cache this verified package and
-    // replace its files, while leaving first installs/major upgrades untouched.
     if already_installed {
         command.args(["REINSTALL=ALL", "REINSTALLMODE=vamus"]);
     }
@@ -366,7 +347,6 @@ struct ParentProcess(u32);
 #[cfg(unix)]
 impl ParentProcess {
     fn open(pid: u32) -> Result<Self> {
-        // getppid binds the request to the actual spawning application, avoiding PID reuse.
         if pid <= 1 || unsafe { libc::getppid() } as u32 != pid {
             bail!("更新请求不属于父应用进程");
         }
@@ -399,7 +379,7 @@ unsafe extern "system" {
 #[cfg(windows)]
 impl ParentProcess {
     fn open(pid: u32) -> Result<Self> {
-        let handle = unsafe { OpenProcess(0x00100000, 0, pid) }; // SYNCHRONIZE
+        let handle = unsafe { OpenProcess(0x00100000, 0, pid) };
         if handle.is_null() {
             return Err(std::io::Error::last_os_error()).context("无法等待旧应用退出");
         }

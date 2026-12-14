@@ -1,6 +1,3 @@
-//! 验证高级工具视图对代理、浏览器及集成载荷的摘要和详情回退规则。
-//! 嵌套字段缺失、部分代理结果和多种浏览器响应形状用于验证逐级回退次序。
-
 use super::advanced_view::{agent_tool_detail_message, tool_advanced_view};
 use super::apply_patch_view::tool_apply_patch_view;
 use super::git_diff_view::tool_git_diff_view;

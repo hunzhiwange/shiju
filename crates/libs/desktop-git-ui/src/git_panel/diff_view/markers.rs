@@ -1,16 +1,9 @@
-//! Git diff 局部渲染辅助。
-//!
-//! 本模块负责 diff 行、行号、选区、上下文菜单和配色的局部组合。
-
 use iced::alignment::Horizontal;
 use iced::widget::{Column, Space, container, row, text};
 use iced::{Background, Border, Color, Element, Length};
 
 use super::{DIFF_LINE_NUMBER_WIDTH, DIFF_MARKER_WIDTH};
 
-/// LineMarkerKind 描述 markers 模块支持的离散状态。
-///
-/// 新增变体时需要同步检查显式分支，避免未知状态被静默吞掉。
 #[derive(Clone, Copy)]
 pub enum LineMarkerKind {
     None,
@@ -18,9 +11,6 @@ pub enum LineMarkerKind {
     Delete,
 }
 
-/// LineNumberTone 描述 markers 模块支持的离散状态。
-///
-/// 新增变体时需要同步检查显式分支，避免未知状态被静默吞掉。
 #[derive(Debug, Clone, Copy)]
 pub enum LineNumberTone {
     Neutral,
@@ -32,7 +22,6 @@ pub fn is_dark_theme(theme: &iced::Theme) -> bool {
     theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
 }
 
-/// 根据主题与语义状态计算 mix color。
 pub fn mix_color(a: Color, b: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
     Color::from_rgba(
@@ -183,7 +172,6 @@ pub fn line_number_right_padding(tone: LineNumberTone) -> f32 {
     }
 }
 
-/// 根据主题与语义状态计算 line number text color。
 pub fn line_number_text_color(theme: &iced::Theme, tone: LineNumberTone) -> Color {
     let ext = theme.extended_palette();
     let is_dark = is_dark_theme(theme);
@@ -232,7 +220,6 @@ pub fn line_number_cell_with_tone<'a, Message: 'a>(
     build_line_number_cell(number, tone, 0.0)
 }
 
-/// 构建 line number cell 对应的 Iced 界面片段或中间数据。
 fn build_line_number_cell<'a, Message: 'a>(
     number: String,
     tone: LineNumberTone,

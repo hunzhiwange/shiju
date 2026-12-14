@@ -1,9 +1,6 @@
-// 覆盖网关 Bearer 令牌提取与配对认证规则。
-
 use super::{extract_bearer_token, require_auth};
 use agent_config::runtime::Config;
 use gateway_types::{AppState, GatewayRateLimiter, IdempotencyStore};
-use memory_types::memory::NoneMemory;
 use model_types::Provider;
 use gateway_pairing::pairing::PairingGuard;
 use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
@@ -33,8 +30,6 @@ fn state(require_pairing: bool, paired_tokens: &[String]) -> AppState<(), (), ()
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, paired_tokens)),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -58,7 +53,6 @@ fn bearer_headers(token: &str) -> HeaderMap {
     headers
 }
 
-// 认证关闭与开启两种状态并列验证，固定缺省开放和配对令牌校验边界。
 #[test]
 fn extract_bearer_token_requires_bearer_prefix() {
     let mut headers = HeaderMap::new();

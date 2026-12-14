@@ -1,5 +1,3 @@
-//! Finds persisted dispatch candidates for the gateway clock.
-
 use agent_database::config::DatabaseProvider;
 use anyhow::{Result, bail};
 use chrono::Utc;
@@ -22,8 +20,6 @@ pub struct AutomaticTaskCandidate {
 }
 
 impl AgentSchedulerStore {
-    /// Scan queued tasks and due one-shot tasks using their registered project and creator.
-    /// Each subsequent task operation is scoped to the resulting platform, company and project.
     pub fn automatic_task_candidates(&self) -> Result<Vec<AutomaticTaskCandidate>> {
         let database = self.database()?;
         let now = format_timestamp(Utc::now());
@@ -116,7 +112,6 @@ impl AgentSchedulerStore {
         }
     }
 
-    /// A due manual task retains its workflow status and loses its scheduled hold.
     pub fn release_due_one_shot_task(
         &self,
         context: &AgentSchedulerContext,
@@ -185,8 +180,6 @@ fn candidate(
     let tenant = TenantScope::new(platform, company)?;
     let creator = match creator {
         Some(creator) => UserId::new(creator)?,
-        // Older local queue entries predate creator tracking. Project access is
-        // still checked for the default user before they can be dispatched.
         None if status == AgentTaskStatus::Queued && tenant == TenantScope::default() => UserId::default(),
         None => bail!("automatic dispatch requires an authenticated task creator"),
     };

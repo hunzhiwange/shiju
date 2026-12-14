@@ -1,5 +1,3 @@
-//! ACP `Agent` trait 的会话生命周期实现。
-
 use std::cell::OnceCell;
 use std::future::Future;
 use std::path::{Path, PathBuf};
@@ -32,7 +30,6 @@ use super::events::{
 use super::mounts::{BackendMountRequest, capabilities_meta, response_meta};
 use super::state::{ConnectionState, SessionBinding};
 
-/// 可注入宿主后端的 ACP Agent。
 pub struct VibeWindowAgent<B> {
     backend: B,
     state: Mutex<ConnectionState>,
@@ -43,7 +40,6 @@ impl<B> VibeWindowAgent<B>
 where
     B: SessionBackend,
 {
-    /// 创建一条尚未初始化的 Agent 连接状态。
     pub fn new(backend: B) -> Self {
         Self {
             backend,
@@ -52,12 +48,10 @@ where
         }
     }
 
-    /// 创建带有可注入 `session/update` 输出端的 Agent。
     pub fn with_update_sink(backend: B, updates: impl SessionUpdateSink) -> Self {
         Self { backend, state: Mutex::new(ConnectionState::default()), updates: Rc::new(updates) }
     }
 
-    /// 返回当前连接中的会话绑定快照。
     pub fn session_binding(&self, session_id: &str) -> Option<SessionBinding> {
         self.state.lock().binding(session_id)
     }
@@ -548,7 +542,6 @@ impl SessionUpdateSink for ConnectionUpdateSink {
     }
 }
 
-/// 使用可注入 Tokio reader/writer 运行纯 JSON-RPC Agent 传输。
 pub async fn serve_with_io<B, R, W>(backend: B, reader: R, writer: W) -> Result<()>
 where
     B: SessionBackend,

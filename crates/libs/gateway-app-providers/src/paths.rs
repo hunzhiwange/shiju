@@ -1,4 +1,3 @@
-//! Directory transaction helpers shared by provider handlers.
 use axum::http::StatusCode;
 use vw_api_transport::id::TenantScope;
 use vw_agent_apps::providers::live::{write_guard::WriteError, commit::{ExecutionHostId, ProviderTransactions}};

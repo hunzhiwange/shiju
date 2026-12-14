@@ -8,10 +8,8 @@ fn desktop_i18n_settings_runtime_switches_visible_text() {
 }
 
 #[test]
-fn desktop_i18n_settings_runtime_memory_storage_and_observability() {
+fn desktop_i18n_settings_runtime_observability() {
     for (key, zh, tw, en) in [
-        ("记忆系统配置", "记忆系统配置", "記憶系統設定", "Memory system configuration"),
-        ("存储类型", "存储类型", "儲存類型", "Storage type"),
         ("可观测性配置", "可观测性配置", "可觀測性設定", "Observability configuration"),
     ] {
         assert_eq!(text(DesktopLocale::SimplifiedChinese, key), zh);

@@ -1,4 +1,3 @@
-//! 当前工作区运行记录的筛选和请求生命周期。
 use gateway_cron::{CronHistoryResponse, CronHistoryRunDto, CronJobDto};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -25,11 +24,9 @@ impl CronHistoryStatus {
 pub struct CronHistoryState {
     pub runs: Vec<CronHistoryRunDto>,
     pub loading: bool,
-    /// 有错误时已有行仍可查看，但不是最新数据。
     pub error: Option<String>,
     pub search: String,
     pub show_search: bool,
-    /// Stable single-run key; resolved against current rows on every view.
     pub selected_run: Option<String>,
     pub status_filter: CronHistoryStatus,
     pub selected_job_id: Option<String>,
@@ -63,7 +60,6 @@ impl CronHistoryState {
         })
     }
 
-    /// 候选包含未运行的任务，重名项按列表顺序编号。
     pub fn task_candidates<'a>(&self, jobs: &'a [CronJobDto]) -> Vec<(&'a str, String)> {
         let title = |job: &'a CronJobDto| task_title(job.name.as_deref());
         jobs.iter()
@@ -82,7 +78,6 @@ impl CronHistoryState {
             .collect()
     }
 
-    /// 返回是否需要为新可见上下文立即加载。离页失效所有在途响应。
     pub fn sync_context(&mut self, visible: bool, workspace: Option<String>) -> bool {
         if self.visible == visible && self.workspace == workspace {
             return false;

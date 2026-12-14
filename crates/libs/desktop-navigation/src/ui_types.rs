@@ -7,7 +7,6 @@ pub enum FocusArea {
 
 pub use desktop_ui_controls::todo_panel::TodoPanelPlacement;
 
-/// 编辑菜单剪切/复制/粘贴的上下文路由种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ClipboardShortcutKind {
     Copy,
@@ -48,7 +47,6 @@ pub enum Screen {
     Home,
     Project,
     Preview,
-    Apps,
     #[cfg(not(target_arch = "wasm32"))]
     CliWorkbench,
     #[cfg(not(target_arch = "wasm32"))]
@@ -75,7 +73,6 @@ pub enum Screen {
 }
 
 impl Screen {
-    /// Pages that show the workspace session sidebar alongside their main content.
     pub fn shows_workspace_session_sidebar(self) -> bool {
         match self {
             Self::Cron | Self::Projects | Self::AgentManagement(_) => true,

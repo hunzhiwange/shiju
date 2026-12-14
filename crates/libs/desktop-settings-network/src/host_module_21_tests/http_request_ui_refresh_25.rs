@@ -1,4 +1,3 @@
-//! Exercise the real network settings widgets with isolated state and tiny-skia.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::{Message, NetworkFixture as App};
@@ -540,7 +539,6 @@ fn help_icon_candidates(
     );
     let bounds = positions.labels.iter().rfind(|(label, _)| label == title).unwrap().1;
     let (viewport, translation) = positions.scroll.expect("network settings scroll");
-    // Long translated labels can wrap the question mark onto the next line.
     [
         Point::new(bounds.x + bounds.width + 15.0, bounds.center_y()),
         Point::new(bounds.x + 11.0, bounds.y + bounds.height + 15.0),
@@ -680,7 +678,6 @@ async fn help_rollout_16_renders_contextual_help() {
             [Message::WebSearch(Search::ApiKeyChanged(value))]
                 if value == "fixture-api-ke"
         ));
-        // An application-driven switch (such as settings search) has no outside click.
         assert!(click(&mut ui, &mut renderer, heading_icon).is_empty());
         let cache = ui.into_cache();
         super::update(&mut app, Message::NetworkTabSelected(crate::NetworkTab::HttpRequest));

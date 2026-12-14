@@ -20,7 +20,6 @@ pub const ANTIGRAVITY_SESSION_MODEL_TARGET: bool = cfg!(any(
 #[cfg(unix)]
 pub(crate) const REVIEWED_VERSION: &str = "1.5.27";
 
-/// Google Antigravity CLI 1.5.27, reviewed with the native ACP server.
 #[cfg(unix)]
 pub fn reviewed_antigravity_executable(command: &str) -> Result<PathBuf, String> {
     use sha2::{Digest, Sha256};

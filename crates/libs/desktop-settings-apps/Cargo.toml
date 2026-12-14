@@ -8,8 +8,6 @@ license = "MIT"
 doctest = false
 
 [dependencies]
-app-versions = { path = "../app-versions" }
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls"] }
 iced_runtime = "0.14"
 web-time = "1"
 config-ui = { path = "../config-ui" }
@@ -30,8 +28,6 @@ vw-api-app-identity = { path = "../api-app-identity" }
 vw-api-app-operations = { path = "../api-app-operations" }
 vw-api-task = { path = "../api-task" }
 gateway-http = { path = "../gateway-http" }
-gateway-app-read = { path = "../gateway-app-read" }
-gateway-app-settings = { path = "../gateway-app-settings" }
 local-app-auth = { path = "../local-app-auth" }
 vw-gateway-client = { path = "../../vw-gateway-client" }
 vw-api-transport = { path = "../api-transport" }
@@ -45,4 +41,3 @@ iced = { version = "0.14", features = ["image", "svg", "advanced", "tokio"] }
 [dev-dependencies]
 vw-api-chat-identity = { path = "../api-chat-identity" }
 vw-api-app-provider-profiles = { path = "../api-app-provider-profiles" }
-tempfile = "3"

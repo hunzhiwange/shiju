@@ -1,5 +1,3 @@
-//! Trusted runtime session Cookie input and parsing.
-
 use http::{HeaderMap, HeaderValue, header::COOKIE};
 
 const SHIJU_APP_RUNTIME_HOST: &str = "app.shiju.cloud";

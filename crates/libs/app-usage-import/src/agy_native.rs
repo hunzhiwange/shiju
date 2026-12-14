@@ -1,9 +1,7 @@
-//! Read per-generation model names from Antigravity's native conversation database.
 use prost::Message;
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use std::{collections::HashMap, path::Path, time::Duration};
 
-// Only the fields needed for the step -> generation -> model association are decoded.
 #[derive(Clone, PartialEq, Message)]
 struct StepMetadata {
     #[prost(message, optional, tag = "20")]
@@ -12,7 +10,6 @@ struct StepMetadata {
 
 #[derive(Clone, PartialEq, Message)]
 struct GenerationReference {
-    // Protobuf omits the scalar when the generation index is zero.
     #[prost(uint64, tag = "3")]
     index: u64,
 }
@@ -29,9 +26,6 @@ struct ResponseMetadata {
     model: String,
 }
 
-// Field 21 carries the tiered ID (`gemini-4-argon-high`) that matches `Model Selection`;
-// older builds leave it out or store a display name. It is decoded on its own so an
-// unexpected value there can never hide field 19.
 #[derive(Clone, PartialEq, Message)]
 struct GenerationModelId {
     #[prost(message, optional, tag = "1")]
@@ -44,9 +38,6 @@ struct ResponseModelId {
     model_id: String,
 }
 
-// Field 11 is the wait for the first token and field 12 the rest of the stream; both match the
-// step's own created / first-output / done timestamps to the millisecond. Decoded on their own
-// so an unexpected wire type there can never hide the model name.
 #[derive(Clone, PartialEq, Message)]
 struct GenerationTiming {
     #[prost(message, optional, tag = "1")]
@@ -61,7 +52,6 @@ struct ResponseTiming {
     streaming: Option<DurationValue>,
 }
 
-/// `google.protobuf.Duration`.
 #[derive(Clone, PartialEq, Message)]
 struct DurationValue {
     #[prost(int64, tag = "1")]
@@ -80,7 +70,6 @@ impl DurationValue {
     }
 }
 
-/// Exact timing recorded by agy for one generation.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Timing {
     pub latency_ms: i64,
@@ -104,8 +93,6 @@ pub(super) fn generations_for_transcript(
     transcript: &Path,
     steps: &[u64],
 ) -> Result<HashMap<u64, Generation>, String> {
-    // brain/<id>/.system_generated/logs/transcript_full.jsonl and conversations/<id>.db
-    // share the same CLI/IDE/private-profile root.
     let session = transcript
         .parent()
         .and_then(Path::parent)
@@ -138,8 +125,6 @@ fn read_generations(path: &Path, steps: &[u64]) -> rusqlite::Result<HashMap<u64,
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    // A busy native writer must not hold up the usage refresh. Normal SQLite reads
-    // include the WAL; immutable mode would miss live generations.
     conn.busy_timeout(Duration::ZERO)?;
     let tx = conn.transaction()?;
     let mut step_query = tx.prepare("SELECT metadata FROM steps WHERE idx=?1 AND step_type=15")?;

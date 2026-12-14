@@ -27,6 +27,9 @@ fn context(app: &App) -> BrowserContext<'_> {
 }
 pub(super) fn message(event: Event) -> Message {
     Message::Settings(match event {
+        Event::PluginsOpenFolder(path) => {
+            return Message::View(crate::app::message::ViewMessage::OpenGatewayDirectory(path));
+        }
         Event::PluginsDeleteRequested(v) => SettingsMessage::PluginsDeleteRequested(v),
         Event::PluginsSelected(v) => SettingsMessage::PluginsSelected(v),
         Event::PluginsUpdateOpen(v) => SettingsMessage::PluginsUpdateOpen(v),

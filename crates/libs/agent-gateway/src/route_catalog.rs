@@ -1,4 +1,3 @@
-//! Documented gateway routes and startup summaries.
 #[derive(Debug, Clone, Copy)]
 pub struct GatewayRouteSummaryOptions {
     pub qq_webhook_enabled: bool,
@@ -42,7 +41,6 @@ pub fn gateway_route_entries(options: GatewayRouteSummaryOptions) -> Vec<Gateway
     routes
 }
 
-/// 返回启动摘要使用的完整文档化路由清单，供跨 crate 覆盖审计复用。
 pub fn documented_gateway_routes() -> Vec<GatewayRouteEntry> {
     gateway_route_entries(GatewayRouteSummaryOptions {
         qq_webhook_enabled: false,
@@ -134,9 +132,6 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("PUT", "/v1/integrations/{id}/credentials", "update credentials"),
         client_route("GET", "/v1/doctor", "diagnostics"),
         client_route("POST", "/v1/doctor", "diagnostics"),
-        client_route("GET", "/v1/memory", "memory query"),
-        client_route("POST", "/v1/memory", "store memory"),
-        client_route("DELETE", "/v1/memory/{key}", "delete memory"),
         client_route("GET", "/v1/cli-tools", "CLI tool discovery"),
         client_route("GET", "/v1/api-health", "API health summary"),
         client_route("GET", "/v1/dashboard/config", "dashboard config"),
@@ -182,6 +177,7 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("POST", "/v1/files/copy", "copy file"),
         client_route("POST", "/v1/files/duplicate", "duplicate file"),
         client_route("POST", "/v1/files/delete", "delete files"),
+        client_route("POST", "/v1/git/resolve", "resolve git checkout"),
         client_route("POST", "/v1/git/commit", "git commit"),
         client_route("POST", "/v1/git/command", "git command"),
         client_route("POST", "/v1/git/merge", "git merge"),

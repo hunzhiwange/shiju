@@ -5,7 +5,6 @@ pub(super) struct LeftOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     pub(super) target_bounds: Rectangle,
     pub(super) viewport: Rectangle,
     pub(super) gap: f32,
-    // snap 开关让浮层在靠近窗口边缘时仍保持可见。
     pub(super) snap_within_viewport: bool,
     pub(super) overlay: &'b mut Element<'a, Message, ThemeT, RendererT>,
     pub(super) tree: &'b mut widget::Tree,
@@ -21,7 +20,6 @@ where
     fn layout(&mut self, renderer: &RendererT, bounds: Size) -> layout::Node {
         let viewport = Rectangle::with_size(bounds);
 
-        // snap 开关让浮层在靠近窗口边缘时仍保持可见。
         let max_w = if self.snap_within_viewport { viewport.width } else { bounds.width };
         let node = self.overlay.as_widget_mut().layout(
             self.tree,
@@ -108,12 +106,10 @@ pub(super) struct PointLeftOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     pub(super) anchor: Point,
     pub(super) viewport: Rectangle,
     pub(super) gap: f32,
-    // snap 开关让浮层在靠近窗口边缘时仍保持可见。
     pub(super) snap_within_viewport: bool,
     pub(super) overlay: &'b mut Element<'a, Message, ThemeT, RendererT>,
     pub(super) tree: &'b mut widget::Tree,
     pub(super) on_close: Option<Message>,
-    // capture_events 控制被动浮层是否阻止事件继续传递到底层内容。
     pub(super) capture_events: bool,
 }
 
@@ -126,7 +122,6 @@ where
     fn layout(&mut self, renderer: &RendererT, bounds: Size) -> layout::Node {
         let viewport = Rectangle::with_size(bounds);
 
-        // snap 开关让浮层在靠近窗口边缘时仍保持可见。
         let max_w = if self.snap_within_viewport { viewport.width } else { bounds.width };
         let node = self.overlay.as_widget_mut().layout(
             self.tree,

@@ -1,4 +1,3 @@
-//! Desktop orchestration for terminal-local updates.
 use crate::app::{App, FocusArea, Message};
 #[cfg(not(target_arch = "wasm32"))]
 pub use desktop_terminal::message::ContentAction;

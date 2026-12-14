@@ -1,4 +1,3 @@
-//! Project skills and the host session view share the reviewed Pi RPC catalog.
 use super::super::model_source::profile::AcpLaunchProfile;
 use acp_types::PermissionMode;
 use agent_config::schema::AcpAgentConfig;

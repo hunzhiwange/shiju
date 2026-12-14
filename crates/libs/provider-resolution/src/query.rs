@@ -1,37 +1,21 @@
-//! 模型查询、建议与默认选择。
 use crate::{Info, Model, ModelNotFoundError, ParsedModelRef, parse_model, sort};
 use crate::state::{state_filtered, state_for_settings};
 use provider_config_reader as config;
 use provider_model_cache as models;
 use std::collections::HashMap;
 
-/// 列出当前可用 provider。
-///
-/// # 返回值
-///
-/// 返回已过滤后的 provider 映射，key 为 provider_id。
 pub async fn list() -> HashMap<String, Info> {
     state_filtered().await.providers.clone()
 }
 
-/// 列出设置页需要展示的全部 provider。
 pub async fn list_for_settings() -> HashMap<String, Info> {
     state_for_settings().await.providers.clone()
 }
 
-/// 按 provider_id 获取 provider 信息。
-///
-/// # 参数
-///
-/// * `provider_id` - provider 的稳定标识
 pub async fn get_provider(provider_id: &str) -> Option<Info> {
     state_filtered().await.providers.get(provider_id).cloned()
 }
 
-/// 按 provider_id 与 model_id 获取模型信息，并提供有限的模糊建议。
-///
-/// 当 provider_id 或 model_id 不存在时，会返回带建议项的 `ModelNotFoundError`，
-/// 以改善命令行与 UI 场景下的可诊断性。
 pub async fn get_model(provider_id: &str, model_id: &str) -> Result<Model, ModelNotFoundError> {
     let state = state_filtered().await;
 
@@ -72,9 +56,6 @@ pub async fn get_model(provider_id: &str, model_id: &str) -> Result<Model, Model
     Ok(model)
 }
 
-/// 返回默认模型；若配置未指定，则选择排序后的首个 provider 与模型。
-///
-/// 默认选择逻辑保持确定性：先按 provider_id 排序，再按模型排序规则选择首项。
 pub async fn default_model() -> Result<ParsedModelRef, String> {
     if let Some(m) = config::read_default_model().await.as_deref() {
         return Ok(parse_model(m));
@@ -98,9 +79,6 @@ pub async fn default_model() -> Result<ParsedModelRef, String> {
     Ok(ParsedModelRef { provider_id: p.id.clone(), model_id: m.id.clone() })
 }
 
-/// 对 provider 或模型 id 给出最多三个相似候选。
-///
-/// 当前使用 Jaro-Winkler 相似度，阈值为 `0.70`。
 fn suggest(query: &str, candidates: Vec<&str>) -> Vec<String> {
     let mut scored = candidates
         .into_iter()

@@ -1,4 +1,3 @@
-// Task 20 ownership: Host contracts: task forms compose host context-help and injected editors; chat priority exercises input_panel drag/drop and ChatMessage routing outside the task-board domain.
 use crate::app::Message;
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::TaskBoardDetailTab;
@@ -42,7 +41,6 @@ mod help_rollout {
         renderer: &mut Renderer,
         toggle: Rectangle,
     ) {
-        // Move past the button padding and footer gap into the adjacent switch's track.
         let continued = iced::Point::new(toggle.x + toggle.width + 32.0, toggle.center().y);
         assert!(matches!(
             click(ui, renderer, continued).as_slice(),
@@ -410,8 +408,6 @@ mod help_rollout {
             use iced::advanced::{Layout, layout::Limits, widget::Tree};
 
             fn priority_row(layout: Layout<'_>) -> Option<Layout<'_>> {
-                // The priority row is the first of the three task mode rows
-                // with a label, a spacer, and a fixed 180 px control.
                 let mut children = layout.children();
                 if children.len() == 3
                     && children.nth(2).is_some_and(|control| control.bounds().width == 180.0)
@@ -443,7 +439,6 @@ mod help_rollout {
                 icon.bounds().center(),
                 "chat-priority",
             );
-            // DropArea emits its normal release message for both clicks.
             assert!(matches!(
                 click_messages.as_slice(),
                 [Message::Chat(ChatMessage::InputAreaDragDrop)]

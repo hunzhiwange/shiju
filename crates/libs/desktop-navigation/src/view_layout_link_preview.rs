@@ -1,4 +1,3 @@
-//! Link preview dialogs; host supplies only launch context and handoff messages.
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::*;
 use iced::widget::{button, column, row, text};
@@ -58,7 +57,6 @@ pub fn mcp<'a, M: Clone + 'static>(
     )
 }
 
-/// State generation used by the real provider overlay; no payload values are translated.
 pub(crate) fn provider_content(url: &str, i18n: I18n) -> (&'static str, Vec<String>) {
     (
         i18n.__("供应商链接预览"),

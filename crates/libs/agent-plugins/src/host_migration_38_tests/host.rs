@@ -1,4 +1,3 @@
-//! Repository-only fixture. Any unexpected host capability fails closed.
 use tool_context::{host::ContextHost, context::ToolUseContext, PermissionDecision};
 use std::{path::{Path, PathBuf}, sync::Arc};
 use tool_types::{Tool, ToolResult};
@@ -87,8 +86,6 @@ impl plugin_hooks::host::HookHost for Host {
  fn directory() -> String { panic!("unexpected project lookup") }
  async fn execution_runner(_: &Path) -> anyhow::Result<Option<Arc<agent_hooks::HookRunner>>> { anyhow::bail!("unexpected runner lookup") }
  async fn cleanup(context: &Arc<ToolUseContext<Self>>) {
-     // This fixture owns no native control runtime. Record the lifecycle port
-     // so tests can verify cleanup without invoking a production host.
      context.observer().expect("unexpected cleanup without lifecycle observer")
          .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
  }

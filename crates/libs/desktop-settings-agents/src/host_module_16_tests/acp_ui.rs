@@ -400,7 +400,6 @@ async fn ui_refresh_18_layout_and_interaction() {
     let normal =
         capture(&mut ui, &mut renderer, &Theme::Dark, size, "mcp-transport-open", no_cursor);
     let mut hovered = Vec::new();
-    // Visit the first and second rows, then leave the menu. Draw after each event.
     for (index, y) in [30.0, 68.0].into_iter().enumerate() {
         let point = iced::Point::new(trigger.center_x(), trigger.y + trigger.height + y);
         let cursor = mouse::Cursor::Available(point);
@@ -439,7 +438,6 @@ async fn ui_refresh_18_layout_and_interaction() {
     assert!(hovered.iter().all(|pixels| *pixels != left));
     assert!(send(&mut ui, &mut renderer, no_cursor, &[key(Named::Escape)]).is_empty());
     assert!(send(&mut ui, &mut renderer, no_cursor, &[key(Named::Enter)]).is_empty());
-    // The runtime only dispatches to the newly opened overlay on the next update.
     assert!(send(&mut ui, &mut renderer, no_cursor, &[key(Named::ArrowDown)]).is_empty());
     let messages = send(&mut ui, &mut renderer, no_cursor, &[key(Named::Enter)]);
     assert!(matches!(
@@ -675,7 +673,6 @@ async fn help_rollout_09_renders_contextual_help() {
         let icon = assert_help_card(&mut form, &mut renderer, context, "参数", description, true);
         assert!(click(&mut form, &mut renderer, icon).is_empty());
         if locale == DesktopLocale::English {
-            // Open the real text menu and check the messages at the OS integration boundary.
             let menu = iced::Point::new(icon.x + 29.0, icon.y + 5.0);
             let item_height =
                 f32::from(iced::advanced::text::LineHeight::default().to_absolute(12.0.into()))
@@ -734,33 +731,32 @@ async fn help_rollout_09_renders_contextual_help() {
         }
         let positions = geometry(&mut catalog, &renderer);
         let detail = i18n.__(setup_hint("fixture-agent"));
-        assert!(!positions.labels.iter().any(|(label, _)| label == detail));
-        let messages = click(
-            &mut catalog,
-            &mut renderer,
-            positions.label(i18n.__("展开")).center(),
-        );
-        assert!(matches!(
-            messages.as_slice(),
-            [Message::Acp(AcpMessage::ToggleCardDetails(agent))] if agent == "fixture-agent"
-        ));
-        drop(catalog);
-        settings::update(&mut app, messages.into_iter().next().unwrap());
-
-        let mut catalog = scene(view(&app), &mut renderer, size);
-        let positions = geometry(&mut catalog, &renderer);
         positions.label(detail);
         positions.label(i18n.__(AcpDiagnosticStatus::AuthenticationRequired.description()));
         positions.label("/示例路徑/bin/fixture-agent");
-        let messages = click(&mut catalog, &mut renderer, positions.label(i18n.__("收起")).center());
+        drop(catalog);
+
+        app.acp_settings.catalog.insert(
+            "second-agent".into(),
+            AcpAgentConfig { command: "second-command".into(), ..Default::default() },
+        );
+        let mut catalog = scene(view(&app), &mut renderer, size);
+        let positions = geometry(&mut catalog, &renderer);
+        assert!(!positions.labels.iter().any(|(label, _)| label == "second-command"));
+        let messages = click(&mut catalog, &mut renderer, positions.label("second-agent").center());
         assert!(matches!(
             messages.as_slice(),
-            [Message::Acp(AcpMessage::ToggleCardDetails(agent))] if agent == "fixture-agent"
+            [Message::Acp(AcpMessage::SelectAgent(agent))] if agent == "second-agent"
         ));
         drop(catalog);
         settings::update(&mut app, messages.into_iter().next().unwrap());
         let mut catalog = scene(view(&app), &mut renderer, size);
-        assert!(!geometry(&mut catalog, &renderer).labels.iter().any(|(label, _)| label == detail));
+        let positions = geometry(&mut catalog, &renderer);
+        positions.label("second-command");
+        assert!(!positions.labels.iter().any(|(label, _)| label == "/示例路徑/bin/fixture-agent"));
+        drop(catalog);
+        app.acp_settings.catalog.remove("second-agent");
+        app.acp_settings.selected_agent = None;
     }
 }
 
@@ -1023,7 +1019,6 @@ async fn settings_help_gap_13_mcp_add_and_edit_transport_fields() {
                     "stdio · 命令 / 参数\nHTTP / SSE · URL",
                     &format!("stdio · {} / {}\nHTTP / SSE · URL", tr("命令"), tr("参数")),
                 );
-                // Exercise input after the help screenshots so caret blinking cannot affect them.
                 if transport != McpNewServerTransport::Stdio {
                     let url = &app.mcp_settings.new_server.url_input;
                     assert!(
@@ -1140,17 +1135,14 @@ async fn settings_help_gap_13_acp_diagnostic_draft_and_install_help() {
 
         app.acp_settings.new_agent_expanded = false;
         app.acp_settings.catalog.remove("codex");
-        app.acp_settings.expanded_cards.insert("fixture-agent".into());
         let mut catalog = scene(view(&app), &mut renderer, size);
         geometry(&mut catalog, &renderer).label(tr("请自行安装自定义 ACP。"));
         drop(catalog);
-        app.acp_settings.expanded_cards.remove("fixture-agent");
 
         app.acp_settings.catalog.insert(
             "codex".into(),
             AcpAgentConfig { command: "/示例路徑/bin/codex-acp".into(), ..Default::default() },
         );
-        app.acp_settings.expanded_cards.insert("codex".into());
         app.acp_settings
             .diagnostic_results
             .insert("codex".into(), AcpDiagnosticStatus::AuthenticationRequired);
@@ -1185,6 +1177,33 @@ async fn settings_help_gap_13_acp_diagnostic_draft_and_install_help() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_sidebar_only_marks_installed_agents() {
+    if !isolated("acp_sidebar_only_marks_installed_agents") {
+        return;
+    }
+    let mut renderer = renderer().await;
+    let mut app = fixture();
+    let installed = "custom-agent-with-a-long-name";
+    for agent in [installed, "missing"] {
+        app.acp_settings.catalog.insert(agent.into(), AcpAgentConfig::default());
+    }
+    app.acp_settings.installed.insert(installed.into(), true);
+    app.acp_settings.installed.insert("missing".into(), false);
+    let i18n = I18n::new(app.desktop_locale);
+    let mut ui = scene(view(&app), &mut renderer, Size::new(960, 660));
+    let positions = geometry(&mut ui, &renderer);
+    let name = positions.label(installed);
+    let mut badges = positions.labels.iter().filter(|(label, bounds)| {
+        bounds.x < 214.0 && (label == i18n.__("已安装") || label == i18n.__("未安装"))
+    });
+    let (label, badge) = badges.next().expect("installed agent status");
+    assert_eq!(label, i18n.__("已安装"));
+    assert!((badge.center_y() - name.center_y()).abs() < 1.0);
+    assert!(badge.x >= name.x + name.width && badge.width > 0.0);
+    assert!(badges.next().is_none());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn installed_codex_can_upgrade_to_the_gateway_pin() {
     if !isolated("installed_codex_can_upgrade_to_the_gateway_pin") {
         return;
@@ -1198,7 +1217,6 @@ async fn installed_codex_can_upgrade_to_the_gateway_pin() {
     app.acp_settings.catalog.clear();
     app.acp_settings.catalog.insert("codex".into(), AcpAgentConfig::default());
     app.acp_settings.installed.insert("codex".into(), true);
-    app.acp_settings.expanded_cards.insert("codex".into());
     let i18n = I18n::new(app.desktop_locale);
     let size = Size::new(960, 660);
     let upgrade_label = i18n.sprintf("升级至 %s", &["2.13.0".into()]);
@@ -1265,25 +1283,10 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                         ..Default::default()
                     },
                 );
-                // Cover both unknown installation state and explicitly not installed.
                 if agent == "opencode" {
                     app.acp_settings.installed.insert(agent.into(), false);
                 }
                 assert!(!app.acp_settings.enabled.contains(agent));
-                let mut collapsed = scene(view(&app), &mut renderer, size);
-                let positions = geometry(&mut collapsed, &renderer);
-                assert!(!positions.labels.iter().any(|(label, _)| label == tr("原生模型配置帮助")));
-                let messages = click(
-                    &mut collapsed,
-                    &mut renderer,
-                    positions.label(tr("安装或升级")).center(),
-                );
-                assert!(
-                    matches!(messages.as_slice(), [Message::Acp(AcpMessage::ToggleCardDetails(key))] if key == agent)
-                );
-                drop(collapsed);
-                super::acp_inputs::settings::update(&mut app, messages.into_iter().next().unwrap());
-
                 if width == 960 {
                     app.acp_settings.install_instructions.insert(
                         agent.into(),
@@ -1353,8 +1356,6 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 positions.label(tr("已复制"));
                 assert!(!positions.labels.iter().any(|(label, _)| label == copy_all));
                 assert_eq!(positions.labels.iter().filter(|(label, _)| label == link).count(), 1);
-                // Draw every portion of the real page, including CJK prose and paths,
-                // using the existing fonts and software renderer before clicking the link.
                 let mut reached = false;
                 for page in 0..40 {
                     capture(
@@ -1402,7 +1403,6 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 assert!(!positions.labels.iter().any(|(label, _)| label == copy_all || label == link));
             }
 
-            // A guide without a public link still supports copying.
             let guide = crate::acp_native_model_help::NativeModelGuide {
                 doc_url: None,
                 ..crate::acp_native_model_help::guide("opencode", locale).unwrap()
@@ -1435,7 +1435,6 @@ async fn native_model_help_is_available_from_the_acp_settings_card() {
                 app.app_theme = theme.clone();
                 app.acp_settings.catalog.clear();
                 app.acp_settings.catalog.insert(agent.into(), AcpAgentConfig::default());
-                app.acp_settings.expanded_cards.insert(agent.into());
                 let mut ui = scene(view(&app), &mut renderer, size);
                 let positions = geometry(&mut ui, &renderer);
                 positions.label(tr(hint));

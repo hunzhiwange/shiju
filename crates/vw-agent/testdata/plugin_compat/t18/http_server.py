@@ -1,4 +1,3 @@
-# Authored for VibeWindow; project license applies. Local stateful MCP HTTP/SSE fixture.
 import http.server
 import json
 import queue

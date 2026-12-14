@@ -1,4 +1,3 @@
-//! 阅读列、虚拟窗口切片与问题导航。桌面注入跨域内容。
 use iced::widget::{Space, button, column, container, text, svg, row};
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::{Background, Border, Color, Element, Length, Padding, Theme};
@@ -22,7 +21,6 @@ pub fn chat_message_column<'a, Message: Clone + 'static>() -> iced::widget::Colu
         .max_width(CONVERSATION_READING_COLUMN_MAX_WIDTH)
 }
 
-// Spacers must not participate in the message column's inter-message spacing.
 pub fn chat_virtual_content<'a, Message: Clone + 'static>(
     messages: iced::widget::Column<'a, Message>,
     top: f32,
@@ -245,16 +243,13 @@ pub fn conversation_jump_button<'a, M: Clone + 'a>(
     viewport_h: f32,
     on_press: M,
 ) -> Element<'a, M> {
-    // 如果处于自动滚动模式或视口未初始化，不显示按钮
     if auto_scroll || viewport_h == 0.0 {
         return Space::new().height(Length::Fixed(0.0)).into();
     }
 
-    // 创建向下箭头图标，使用主题文字颜色
     let chevron = icon_svg(Icon::ChevronDown)
         .style(|theme: &Theme, _status| svg::Style { color: Some(theme.palette().text) });
 
-    // 创建圆形气泡容器，包含箭头图标
     let bubble = container(chevron)
         .width(Length::Fixed(30.0))
         .height(Length::Fixed(30.0))
@@ -295,7 +290,6 @@ pub fn conversation_jump_button<'a, M: Clone + 'a>(
         .style(iced::widget::button::text)
         .on_press(on_press);
 
-    // 最终容器：底部居中定位，底部留 12px 间距
     container(button)
         .padding(iced::Padding { top: 0.0, right: 0.0, bottom: 18.0, left: 0.0 })
         .width(Length::Fill)
@@ -466,7 +460,6 @@ pub fn empty_fullscreen_controls<'a, Message: Clone + 'static>(i18n: desktop_i18
 }
 
 
-/// 固定页头与状态栏，正文由宿主选择会话或轨迹内容。
 pub fn started_view<'a, Message: Clone + 'static>(
     header: Element<'a, Message>,
     body: Element<'a, Message>,
@@ -477,7 +470,6 @@ pub fn started_view<'a, Message: Clone + 'static>(
         .width(Length::Fill)
         .height(Length::Fill)
 }
-/// 空会话和准备中的会话共享阅读列与全屏控件布局。
 pub fn placeholder_view<'a, Message: Clone + 'static>(content: Element<'a, Message>, controls: Element<'a, Message>, status: Element<'a, Message>) -> Element<'a, Message> {
     iced::widget::column![
         iced::widget::stack![
@@ -492,7 +484,6 @@ pub fn todo_overlay<'a, Message: Clone + 'static>(panel: Element<'a, Message>) -
         .align_x(iced::alignment::Horizontal::Right).align_y(iced::alignment::Vertical::Top).into()
 }
 
-/// A borrowed conversation window; the host supplies only the message renderer.
 pub struct ConversationInput<'a> {
     pub chat: &'a [ChatMessage],
     pub cache: &'a std::collections::HashMap<usize, crate::render_cache::ChatRenderCacheEntry>,
@@ -586,7 +577,6 @@ pub fn conversation_body<'a, M: 'a>(
         .into()
 }
 
-/// A single context overlay owns closing and anchoring for the conversation.
 pub fn context_menu_overlay<'a, M: Clone + 'static>(
     content: impl Into<Element<'a, M>>,
     menu: Element<'a, M>,
@@ -604,7 +594,6 @@ pub fn context_menu_overlay<'a, M: Clone + 'static>(
         .into()
 }
 
-/// Todo placement belongs to the conversation surface; the host supplies its view.
 pub fn todo_is_visible(
     top_right: bool,
     todo_session: Option<&str>,

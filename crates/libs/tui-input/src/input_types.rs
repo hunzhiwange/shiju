@@ -1,4 +1,3 @@
-// 输入元素只保存字节范围与可选占位文本，实际内容仍由调用方字符串持有。
 pub const MAX_USER_INPUT_TEXT_CHARS: usize = 1 << 20;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -1,4 +1,3 @@
-//! Real scheduler gateway executor binding and host acceptance fixtures.
 use axum::{Extension, Router, http::StatusCode};
 use gateway_agent_scheduler::{
     MAX_TASK_CREATION_DRAFT_OUTPUT_BYTES, TaskCreationDraftAgent, TaskCreationDraftRuntime,
@@ -77,8 +76,6 @@ impl TaskCreationDraftRuntime for DraftRuntime {
                 match profile.runtime {
                     config_agent::AgentRuntime::Native => Ok(TaskCreationDraftAgent::Native),
                     config_agent::AgentRuntime::Acp { backend } => {
-                        // Only this reviewed runtime can confirm a read-only ACP turn on
-                        // the current host. Model-source support alone says nothing about writes.
                         if backend != "codex" || !cfg!(all(target_os = "macos", target_arch = "aarch64")) {
                             return Err(ApiError::bad_request(
                                 "this ACP agent cannot guarantee read-only task drafting on this gateway",
@@ -255,7 +252,6 @@ async fn collect_task_draft(
             message: "model returned an incomplete task draft; retry generation".into(),
         });
     }
-    // The chat stream embeds reasoning in its text deltas. Drafts consume only the answer.
     Ok(session_engine::child_agent::history::visible_answer_from_execution_output(&response.output))
 }
 
@@ -265,8 +261,6 @@ fn draft_model_error() -> ApiError {
         message: "task draft model failed; check the selected agent and model, then retry".into(),
     }
 }
-
-// Store-backed scheduling, locks and projections belong to gateway-agent-scheduler.
 
 #[cfg(test)]
 #[path = "agent_scheduler_acceptance.rs"]

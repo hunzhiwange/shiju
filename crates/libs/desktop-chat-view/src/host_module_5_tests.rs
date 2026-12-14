@@ -1,4 +1,3 @@
-//! Complete message rendering suite migrated from the desktop host.
 mod assistant_body;
 pub(crate) mod fixture;
 mod markdown;

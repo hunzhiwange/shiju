@@ -58,25 +58,16 @@ impl Default for HttpRequestSettingsState {
 
 #[derive(Debug, Clone)]
 pub struct ProxySettingsState {
-    /// 是否启用代理
     pub enabled: bool,
-    /// HTTP 代理地址
     pub http_proxy: String,
-    /// HTTPS 代理地址
     pub https_proxy: String,
-    /// 全局代理地址
     pub all_proxy: String,
-    /// 不使用代理的地址输入
     pub no_proxy_input: String,
     pub no_proxy_draft: String,
-    /// 代理作用域
     pub scope: config_proxy::ProxyScope,
-    /// 服务列表输入
     pub services_input: String,
     pub services_draft: String,
-    /// 是否显示帮助对话框
     pub show_help_modal: bool,
-    /// 保存错误信息
     pub save_error: Option<String>,
 }
 
@@ -98,30 +89,17 @@ impl Default for ProxySettingsState {
     }
 }
 
-/// 隧道设置面板状态
-///
-/// 管理网关公网暴露的隧道 provider 及其参数。
 #[derive(Debug, Clone)]
 pub struct TunnelSettingsState {
-    /// 当前选择的隧道提供商
     pub provider: String,
-    /// Cloudflare Tunnel token
     pub cloudflare_token: String,
-    /// Tailscale 是否启用 funnel
     pub tailscale_funnel: bool,
-    /// Tailscale 主机名
     pub tailscale_hostname: String,
-    /// ngrok auth token
     pub ngrok_auth_token: String,
-    /// ngrok 自定义域名
     pub ngrok_domain: String,
-    /// 自定义隧道启动命令
     pub custom_start_command: String,
-    /// 自定义隧道健康检查 URL
     pub custom_health_url: String,
-    /// 自定义隧道公网 URL 匹配模式
     pub custom_url_pattern: String,
-    /// 保存错误信息
     pub save_error: Option<String>,
 }
 

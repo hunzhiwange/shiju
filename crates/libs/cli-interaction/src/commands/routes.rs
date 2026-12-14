@@ -1,5 +1,3 @@
-//! 纯命令参数解析，路径约束复用网关运行库。
-
 use super::{
     COMMANDS,
     CommandRoute,
@@ -61,7 +59,6 @@ pub(super) fn route_slash_command(command_id: &str, arguments: &str) -> Result<C
                 _ => Err("/copy 或 /copy code <从1开始的代码块序号>".to_string()),
             }
         }
-        "memory" => route_memory(arguments),
         "files" => Ok(CommandRoute::OpenWorkspaceFiles {
             path: normalize_workspace_relative_path(arguments)?,
         }),
@@ -160,38 +157,6 @@ pub(super) fn route_slash_command(command_id: &str, arguments: &str) -> Result<C
             reject_arguments(command_id, arguments)?;
             Ok(route)
         }
-    }
-}
-
-pub(super) fn route_memory(arguments: &str) -> Result<CommandRoute, String> {
-    if arguments.is_empty() {
-        return Ok(CommandRoute::QueryMemory { query: None });
-    }
-    let action_end = arguments.find(char::is_whitespace).unwrap_or(arguments.len());
-    let action = &arguments[..action_end];
-    let remainder = arguments[action_end..].trim();
-    match action {
-        "remember" => {
-            let key_end = remainder.find(char::is_whitespace).unwrap_or(remainder.len());
-            let key = &remainder[..key_end];
-            let content = remainder[key_end..].trim();
-            if key.is_empty() || content.is_empty() {
-                return Err("/memory remember expects <key> <content>".to_string());
-            }
-            Ok(CommandRoute::ConfirmMemoryStore {
-                key: key.to_string(),
-                content: content.to_string(),
-            })
-        }
-        "forget" => {
-            let mut keys = remainder.split_whitespace();
-            let key = keys.next().unwrap_or_default();
-            if key.is_empty() || keys.next().is_some() {
-                return Err("/memory forget expects <key>".to_string());
-            }
-            Ok(CommandRoute::ConfirmMemoryDelete { key: key.to_string() })
-        }
-        _ => Ok(CommandRoute::QueryMemory { query: Some(arguments.to_string()) }),
     }
 }
 

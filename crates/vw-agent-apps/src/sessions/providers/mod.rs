@@ -1,4 +1,3 @@
-//! Native application session adapters.
 pub mod claude;
 
 pub use app_session_sqlite::hermes;

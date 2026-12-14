@@ -1,4 +1,3 @@
-//! Local journal for authorized workbench recovery. Call its blocking methods on a worker.
 use std::{
     fs::{self, DirBuilder, OpenOptions},
     num::{NonZeroU32, NonZeroU64},
@@ -62,13 +61,11 @@ impl RecoveryTarget {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct RecoveryLaunch {
-    /// Stable execution-host identity, independent of the current boot and account.
     pub host_id: String,
     pub directory: String,
     pub target: RecoveryTarget,
 }
 
-/// Only populate this after authenticating and verifying the target's native history.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum NativeSessionRef {
@@ -92,7 +89,6 @@ impl NativeSessionRef {
         }
     }
 
-    // A different installation must share the same live reservation for this native ID.
     fn occupancy_key(&self) -> (String, String) {
         match self {
             Self::Codex { id, .. } => ("codex".to_owned(), id.to_string()),
@@ -104,7 +100,6 @@ impl NativeSessionRef {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct ProcessIdentity {
     pub pid: NonZeroU32,
-    /// OS process birth marker in host-native units, compared only within a boot.
     pub started_at: NonZeroU64,
 }
 
@@ -233,7 +228,6 @@ impl RecoveryStore {
         Ok(Self { database: Mutex::new(database) })
     }
 
-    /// Persist an initial launch slot before dispatching the agent.
     pub fn create(
         &self,
         scope: &ProjectScope,
@@ -323,7 +317,6 @@ impl RecoveryStore {
         rows.map(|row| decode(&row.map_err(database_error)?)).collect()
     }
 
-    /// The caller supplies a single automatic round per recovery supervisor startup.
     pub fn claim(
         &self,
         scope: &ProjectScope,
@@ -397,8 +390,6 @@ impl RecoveryStore {
             if record.attempt.is_none() {
                 record.generation = record.generation.checked_add(1).ok_or(Error::Unavailable)?;
             }
-            // The next request can replace the old peer. After a crash, an
-            // unconfirmed replacement must keep the reservation.
             record.attempt = Some(RecoveryAttempt { generation: record.generation, owner, child: None });
             record.state = RecoveryState::Running;
             record.acp_peer_closed = false;
@@ -488,7 +479,6 @@ impl RecoveryStore {
         })
     }
 
-    /// A verified native start attaches its reference and changes state in one write.
     pub fn confirm_native_start(
         &self,
         scope: &ProjectScope,
@@ -571,7 +561,6 @@ impl RecoveryStore {
         })
     }
 
-    /// Called on a confirmed end by the current supervisor.
     pub fn finish(
         &self,
         scope: &ProjectScope,
@@ -602,8 +591,6 @@ impl RecoveryStore {
         })
     }
 
-    /// Release only after accounting for every process the observed attempt could have started.
-    /// The caller verifies liveness before calling this; an unknown process must keep its slot.
     pub fn release_ended_attempt(
         &self,
         scope: &ProjectScope,
@@ -637,7 +624,6 @@ impl RecoveryStore {
         })
     }
 
-    /// Keep the attempt reserved until its supervisor confirms that the process ended.
     pub fn stop(&self, scope: &ProjectScope, session_id: &str) -> Result<RecoveryRecord, Error> {
         self.change(scope, session_id, |record| {
             record.auto_resume = false;
@@ -798,7 +784,6 @@ fn prepare_private_database(state_directory: &Path) -> Result<PathBuf, Error> {
             return Err(Error::Unavailable);
         }
     }
-    // Resolve trusted ancestors such as macOS /var before applying SQLite's no-follow flag.
     let directory = directory.canonicalize().map_err(|_| Error::Unavailable)?;
     let path = directory.join(DATABASE_FILE);
     match options.open(&path) {

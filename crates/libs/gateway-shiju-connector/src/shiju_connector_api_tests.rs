@@ -1,4 +1,3 @@
-//! 校验个人连接器传输路径、凭证头和可空变量列表。
 use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::test_support;

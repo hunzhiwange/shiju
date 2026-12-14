@@ -1,8 +1,3 @@
-//! 任务生命周期 workflow 领域服务。
-//!
-//! 承载生命周期预设、注册表校验与租户隔离的 SQLite/PostgreSQL 存储。
-//! HTTP 错误映射由调用方完成。
-
 mod error;
 pub use error::TaskLifecycleError;
 

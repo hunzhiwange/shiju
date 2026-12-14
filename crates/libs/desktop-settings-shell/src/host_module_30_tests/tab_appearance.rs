@@ -1,5 +1,4 @@
-#![allow(dead_code)] // Individual consumers exercise different shared assertion methods.
-//! Shared real renderer, layout, pixels and interaction assertions for settings pages.
+#![allow(dead_code)]
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;
 use iced::advanced::{
@@ -62,8 +61,6 @@ impl Operation for Labels {
         _: &mut dyn Scrollable,
     ) {
         self.scrolls.push((self.translated(bounds), self.translated(content), translation));
-        // Iced exposes unscrolled child layout bounds to operations; pixels and pointer
-        // events use the translated viewport. Keep assertions in that same coordinate space.
         self.pending_scroll = Some(translation);
     }
 }
@@ -177,7 +174,6 @@ impl<Message: AppearanceMessage + 'static> TabAppearance<'_, Message> {
         }
 
         let idle = self.capture(&mut ui, mouse::Cursor::Unavailable);
-        // Cards and dialogs can have a different backdrop from the settings page.
         let surface = if selected.x >= (padding + 2) as f32 {
             let Rgba([r, g, b, _]) =
                 *idle.get_pixel(selected.x as u32 - padding - 2, selected.center_y() as u32);
@@ -314,7 +310,6 @@ impl<Message: AppearanceMessage + 'static> TabAppearance<'_, Message> {
             assert!(before.bounds(footer).y > viewport.y + viewport.height);
             assert!(before.bounds(footer).y + before.bounds(footer).height <= 460.0);
         }
-        // Wheel over the body gutter so the nested text editor does not consume it.
         let cursor =
             mouse::Cursor::Available(iced::Point::new(viewport.x + 2.0, viewport.center_y()));
         assert!(
@@ -445,7 +440,6 @@ fn press() -> Event {
     Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))
 }
 
-// Sample at the vertical midpoint and within the horizontal padding.
 fn fill(image: &RgbaImage, label: Rectangle) -> Rgba<u8> {
     *image.get_pixel(label.x as u32 - 9, label.center_y() as u32)
 }
@@ -455,7 +449,6 @@ fn edge(image: &RgbaImage, label: Rectangle, padding: u32) -> Rgba<u8> {
 }
 
 fn assert_pixel(actual: Rgba<u8>, expected: Rgba<u8>, label: &str) {
-    // Compositing over an already painted surface can round by one channel value.
     assert!(
         actual.0.iter().zip(expected.0).all(|(actual, expected)| actual.abs_diff(expected) <= 1),
         "{label}: expected {expected:?}, got {actual:?}"

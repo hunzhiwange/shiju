@@ -9,7 +9,6 @@ fn process_sandbox_production_boundary() {
     let new_entry: &dyn process_sandbox::Sandbox = old_entry;
     assert!(new_entry.is_available());
 
-    // 只包装命令，不启动进程；空沙箱必须完整保留调用方设置。
     let workspace = tempfile::tempdir().expect("temporary workspace");
     let mut command = Command::new("sandbox-boundary-command");
     command.args(["--value", "含空格 参数"]).current_dir(workspace.path());

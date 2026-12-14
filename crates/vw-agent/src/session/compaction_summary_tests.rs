@@ -1,12 +1,8 @@
 use super::*;
 use crate::session::{llm, processor};
 
-fn reliability() -> ReliabilityConfig {
-    ReliabilityConfig { provider_retries: 0, provider_backoff_ms: 0, ..Default::default() }
-}
-
 #[tokio::test]
-#[allow(clippy::await_holding_lock)] // Serialize the scripted model boundary.
+#[allow(clippy::await_holding_lock)]
 async fn compaction_dropped_async_request_cancels_the_model_worker() {
     let _guard = processor::test_llm_stream_guard_async().await;
     let session = format!("cancel-summary-{}", uuid::Uuid::new_v4());
@@ -16,7 +12,6 @@ async fn compaction_dropped_async_request_cancels_the_model_worker() {
         session,
         vec![json!({"role":"user","content":"history"})],
         "test/model".into(),
-        reliability(),
         crate::provider::provider::resolve_model_limit(None, None, None),
     ));
     tokio::time::timeout(std::time::Duration::from_secs(2), async {
@@ -43,7 +38,7 @@ fn model_limit(context: u64, input: u64, output: u64) -> ModelLimit {
 
 
 #[tokio::test]
-#[allow(clippy::await_holding_lock)] // Serialize the scripted model boundary.
+#[allow(clippy::await_holding_lock)]
 async fn compaction_failed_attempt_leaves_previous_checkpoint_restorable() {
     let _guard = processor::test_llm_stream_guard_async().await;
     let session = format!("failed-checkpoint-{}", uuid::Uuid::new_v4());
@@ -67,7 +62,6 @@ async fn compaction_failed_attempt_leaves_previous_checkpoint_restorable() {
             session.clone(),
             restored.clone(),
             "test/model".into(),
-            reliability(),
             model_limit(10_000, 10_000, 1000)
         )
         .await

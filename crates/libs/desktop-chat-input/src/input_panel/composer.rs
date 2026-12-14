@@ -1,4 +1,3 @@
-//! LLM 会话输入框。嵌入入口提供各自的编辑状态和可用控件。
 use desktop_ui_controls::overlays::BelowOverlay;
 use iced::keyboard::Key;
 use iced::widget::{Container, Space, column, container, row, scrollable};
@@ -162,7 +161,6 @@ impl<'a, Message: 'a> Composer<'a, Message> {
         })
     }
 
-    /// Reuse the composer layout with a surface provided by the embedding view.
     pub fn view_with_surface(
         self,
         surface: impl FnOnce(
@@ -230,7 +228,6 @@ pub fn content<'a, Message: 'a>(parts: Content<'a, Message>) -> Element<'a, Mess
     let file_refs = file_refs.map(|refs| container(refs).padding(file_padding));
 
     let (spacing, queue_panel, input_block) = if let Some(todo_panel) = todo_panel {
-        // 收起时渲染器会按高度缩小待办圆角，两侧留白使它仍在输入框圆角内。
         let todo_panel = container(todo_panel).padding([0, 8]);
         (3, None, column![todo_panel, input, bottom_bar])
     } else {
@@ -245,7 +242,6 @@ pub fn content<'a, Message: 'a>(parts: Content<'a, Message>) -> Element<'a, Mess
     let has_content_above =
         above_input.iter().flatten().any(|item| !item.as_widget().size_hint().is_void());
     let above_input = column(above_input.into_iter().flatten()).spacing(spacing);
-    // 文件引用卡片随输入增减，编辑器应保留在同一个 Iced 控件树节点上。
     let body =
         column![above_input, input_block].spacing(if has_content_above { spacing } else { 0 });
     let body = container(body).padding(Padding::ZERO.top(4));

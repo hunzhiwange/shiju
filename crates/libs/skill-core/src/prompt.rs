@@ -1,7 +1,3 @@
-//! 技能清单的提示词渲染与安全转义。
-//!
-//! 根据注入模式输出结构化技能元数据，并对 XML 文本和本地路径进行规范化。
-
 use crate::types::{Skill, SkillsPromptInjectionMode};
 use std::path::{Path, PathBuf};
 
@@ -47,16 +43,10 @@ fn render_skill_location(skill: &Skill, workspace_dir: &Path, prefer_relative: b
     location.display().to_string()
 }
 
-/// Build the "Available Skills" system prompt section with full skill instructions.
-/// 使用默认兼容模式把技能集合渲染为提示词。
 pub fn skills_to_prompt(skills: &[Skill], workspace_dir: &Path) -> String {
     skills_to_prompt_with_mode(skills, workspace_dir, SkillsPromptInjectionMode::Full)
 }
 
-/// Build the "Available Skills" system prompt section with configurable verbosity.
-/// 按指定注入模式渲染技能元数据。
-///
-/// XML 模式会转义所有动态文本；路径仅在确实位于工作区内时渲染为相对形式。
 pub fn skills_to_prompt_with_mode(
     skills: &[Skill],
     workspace_dir: &Path,
@@ -131,8 +121,6 @@ pub fn skills_to_prompt_with_mode(
     prompt
 }
 
-/// Get the skills directory path
-/// 返回工作区内约定的 `.agents/skills` 技能目录。
 pub fn skills_dir(workspace_dir: &Path) -> PathBuf {
     workspace_dir.join("skills")
 }

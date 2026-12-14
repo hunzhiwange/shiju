@@ -1,4 +1,3 @@
-//! Desktop effects for the workflow domain.
 use crate::app::{App, Message};
 use desktop_workflow_ui::controller::{Context, Effect, Output};
 pub use desktop_workflow_ui::message::WorkflowMessage;

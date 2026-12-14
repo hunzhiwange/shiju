@@ -1,4 +1,3 @@
-//! Voice route composition with the existing host IO and task-local scopes.
 use gateway_voice::host::VoiceHost;
 use std::{future::Future, sync::Arc};
 use vw_api_transport::TenantScope;

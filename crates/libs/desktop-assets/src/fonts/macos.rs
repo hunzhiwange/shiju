@@ -73,7 +73,6 @@ fn configure_font_database() -> Option<String> {
     if !db.faces().any(|face| has_family(face, PING_FANG_SC))
         && let Some(path) = ping_fang_path()
     {
-        // Recent macOS versions place PingFang outside fontdb's system-font directories.
         let _ = db.load_font_file(path);
     }
 
@@ -101,7 +100,6 @@ fn configure_font_database() -> Option<String> {
 }
 
 fn remove_unsupported_ping_fang_faces(db: &mut Database) {
-    // macOS can expose PingFang faces whose Apple-specific outlines are unavailable to Swash.
     let unsupported: Vec<_> = db
         .faces()
         .filter(|face| face.families.iter().any(|(name, _)| name.contains("PingFang")))
@@ -124,8 +122,6 @@ fn register_bundled_fallback_weights(db: &mut Database) {
         .filter(|face| face.style == Style::Normal && has_family(face, BUNDLED_UI_FONT))
         .cloned()
         .collect();
-    // Cosmic Text requires an exact weight and style when choosing script fallbacks.
-    // Chinese glyphs stay upright in italic runs and use the nearest bundled weight.
     for weight in (100..=900).step_by(100).map(Weight) {
         let Some(face) = upright.iter().min_by_key(|face| face.weight.0.abs_diff(weight.0)) else {
             return;
@@ -159,8 +155,6 @@ fn register_variable_weights(db: &mut Database, face: FaceInfo) {
         return;
     }
 
-    // Cosmic Text matches by weight before shaping, even for variable fonts.
-    // Register the UI weights so SF Pro and PingFang also match bold and medium text.
     let family = &face.families[0].0;
     for weight in (100..=900).step_by(100).map(Weight) {
         if !db.faces().any(|other| {
@@ -197,21 +191,18 @@ unsafe extern "C" {
 }
 
 fn system_font_path() -> Option<PathBuf> {
-    const SYSTEM_UI_FONT: u32 = 2; // kCTFontUIFontSystem
-    // SAFETY: A null language requests the default language, and a zero size uses the default size.
+    const SYSTEM_UI_FONT: u32 = 2;
     let font = unsafe { CTFontCreateUIFontForLanguage(SYSTEM_UI_FONT, 0.0, ptr::null()) };
     take_font_path(font)
 }
 
 fn ping_fang_path() -> Option<PathBuf> {
-    const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
-    // SAFETY: The input is a NUL-terminated UTF-8 string and the default allocator accepts null.
+    const UTF8: u32 = 0x0800_0100;
     let name =
         unsafe { CFStringCreateWithCString(ptr::null(), c"PingFangSC-Regular".as_ptr(), UTF8) };
     if name.is_null() {
         return None;
     }
-    // SAFETY: `name` is live for the call and a null matrix selects the default transform.
     let font = unsafe {
         let font = CTFontCreateWithName(name, 0.0, ptr::null());
         CFRelease(name);
@@ -224,7 +215,6 @@ fn take_font_path(font: CfRef) -> Option<PathBuf> {
     if font.is_null() {
         return None;
     }
-    // SAFETY: Callers transfer ownership of a CTFont. Its URL attribute, if present, is a CFURL.
     unsafe {
         let url = CTFontCopyAttribute(font, kCTFontURLAttribute);
         CFRelease(font);

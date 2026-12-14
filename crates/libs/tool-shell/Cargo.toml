@@ -18,7 +18,6 @@ agent-runtime = { path = "../agent-runtime" }
 runtime-types = { path = "../runtime-types" }
 tool-types = { path = "../tool-types" }
 tool-context = { path = "../tool-context" }
-syscall-anomaly = { path = "../syscall-anomaly" }
 shell-command = { path = "../shell-command" }
 tokio = { version = "1", features = ["rt", "time", "process", "io-util", "sync", "macros"] }
 tokio-util = { version = "0.7", features = ["rt"] }
@@ -43,5 +42,3 @@ tempfile = "3"
 default = []
 test-support = []
 shell-ast = ["agent-security/shell-ast"]
-sandbox-bubblewrap = ["agent-security/sandbox-bubblewrap"]
-sandbox-landlock = ["agent-security/sandbox-landlock"]

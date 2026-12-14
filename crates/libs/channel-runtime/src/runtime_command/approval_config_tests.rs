@@ -1,9 +1,6 @@
-// 本文件验证审批配置的持久化、互斥列表调整与 JSON 兼容处理。
-
 use super::*;
 use agent_approval::ApprovalManager;
-use agent_config::runtime_schema::{AutonomyConfig, ReliabilityConfig};
-use agent_memory::NoneMemory;
+use agent_config::runtime_schema::AutonomyConfig;
 use agent_observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use agent_providers::ProviderRuntimeOptions;
@@ -50,21 +47,17 @@ fn context(
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::new(StaticProvider),
         default_provider: Arc::new("provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::<Box<dyn Tool>>::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("model".to_string()),
         temperature: 0.0,
-        auto_save_memory: false,
         max_iterations: 1,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::<String, Vec<ChatMessage>>::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(ReliabilityConfig::default()),
         provider_runtime_options: ProviderRuntimeOptions {
             vibewindow_dir,
             ..ProviderRuntimeOptions::default()
@@ -73,8 +66,6 @@ fn context(
         message_timeout_secs: 30,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        query_classification: agent_config::runtime_schema::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&autonomy)),
     }
 }
@@ -113,7 +104,6 @@ async fn persist_and_remove_return_none_without_runtime_config_path() {
 }
 
 #[tokio::test]
-// 同一工具不能既自动批准又总是询问，持久化时维护互斥关系。
 async fn persist_adds_auto_approve_and_removes_always_ask_entries() {
     let tmp = tempfile::tempdir().unwrap();
     let config_path = runtime_config_file(tmp.path());

@@ -1,24 +1,16 @@
-//! 聊天分区背景图：铺在内容下方，不参与尺寸计算。
-
 use std::path::Path;
 
 use iced::widget::image::Handle as ImageHandle;
 use iced::widget::{Image, Stack};
 use iced::{ContentFit, Element, Length};
 
-/// 分区背景图缩放策略（对齐 Iced [`ContentFit`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PanelImageFit {
-    /// 铺满并裁剪，适合作背景。
     #[default]
     Cover,
-    /// 完整显示，可能留白。
     Contain,
-    /// 拉伸填满，可能变形。
     Fill,
-    /// 仅缩小不放大。
     ScaleDown,
-    /// 原始尺寸。
     None,
 }
 
@@ -56,7 +48,6 @@ impl PanelImageFit {
         }
     }
 
-    /// 解析配置值；空/`None` 默认 Cover。非法值返回错误。
     pub fn parse(value: Option<&str>) -> Result<Self, String> {
         match theme_model::normalize_panel_image_fit(value)? {
             "cover" => Ok(Self::Cover),
@@ -75,10 +66,6 @@ impl std::fmt::Display for PanelImageFit {
     }
 }
 
-/// 若存在分区背景图，将其铺在内容下方；尺寸仅由内容决定。
-///
-/// 使用 [`Stack::push_under`]：底层图片不改变 Stack 固有尺寸，避免输入区等被撑高。
-/// 层叠顺序：底层图片 → 上层内容（可带半透明色）。
 pub fn with_panel_background<'a, Message: 'a>(
     content: Element<'a, Message>,
     path: Option<&Path>,
@@ -94,7 +81,6 @@ pub fn with_panel_background<'a, Message: 'a>(
         .height(Length::Fill)
         .into();
 
-    // 先 push 内容作为尺寸基准，再 push_under 背景图。
     Stack::new().push(content).push_under(image).width(Length::Fill).clip(true).into()
 }
 

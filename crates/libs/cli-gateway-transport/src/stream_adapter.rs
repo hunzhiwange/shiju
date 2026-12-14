@@ -1,9 +1,3 @@
-//! gateway stream 到 runtime 事件的适配层。
-//!
-//! 本模块负责两类事情：
-//! - 将 gateway client 暴露的 typed stream 事件转换为 CLI 内部事件
-//! - 统一终态控制语义，把 done/error/cancel/timeout 收口为稳定枚举
-
 use cli_interaction_model::{UiRuntimeEvent, UiRuntimeTerminalEvent};
 use serde_json::Value;
 use vw_api_task::TaskPlanRunStreamEventDto;
@@ -17,7 +11,6 @@ use cli_interaction_model::{
     UiMessageOrigin, UiProgressMessage, UiUnknownMessage,
 };
 
-/// 基于错误文本归类统一终态语义。
 pub fn terminal_from_error_message(error: String) -> UiRuntimeTerminalEvent {
     let message = normalize_optional_string(Some(error))
         .unwrap_or_else(|| "gateway stream failed".to_string());
@@ -38,7 +31,6 @@ pub fn terminal_from_error_message(error: String) -> UiRuntimeTerminalEvent {
     }
 }
 
-/// 将计划运行事件投影到既有 TUI 消息与终态管线。
 pub fn adapt_task_plan_run_event(event: TaskPlanRunStreamEventDto) -> Vec<UiRuntimeEvent> {
     match event {
         TaskPlanRunStreamEventDto::PlanningStarted { task_id, plan_dir, session_id } => vec![
@@ -228,7 +220,6 @@ pub fn adapt_task_plan_run_event(event: TaskPlanRunStreamEventDto) -> Vec<UiRunt
     }
 }
 
-/// 将 Workflow typed SSE 事件投影到既有进度、文本和终态管线。
 pub fn adapt_gateway_workflow_stream_event(
     event: GatewayWorkflowStreamEvent,
 ) -> Vec<UiRuntimeEvent> {
@@ -390,7 +381,6 @@ fn plan_run_progress(
     }))
 }
 
-/// 将 gateway 原始流事件规整为 CLI 内部事件。
 pub fn adapt_gateway_stream_event(event: GatewayChatStreamEvent) -> UiRuntimeEvent {
     if let GatewayChatStreamEvent::Other(value) = &event
         && value.get("type").and_then(Value::as_str) == Some("chat.content")
@@ -592,7 +582,6 @@ fn non_empty(value: &str) -> Option<&str> {
     (!value.is_empty()).then_some(value)
 }
 
-/// 将 `chat.done` 事件规整为统一终态事件。
 fn terminal_from_done(
     finish_reason: Option<String>,
     usage: Option<GatewayChatUsage>,
@@ -628,7 +617,6 @@ enum TerminalMarker {
     TimedOut,
 }
 
-/// 基于 finish_reason 或错误文本，归类统一的终态语义。
 fn classify_terminal_marker(value: Option<&str>) -> TerminalMarker {
     let Some(value) = normalize_optional_str_ref(value) else {
         return TerminalMarker::Done;
@@ -649,17 +637,14 @@ fn classify_terminal_marker(value: Option<&str>) -> TerminalMarker {
     TerminalMarker::Done
 }
 
-/// 将外部传入的字符串归一化为“空白即无值”。
 fn normalize_optional_string(value: Option<String>) -> Option<String> {
     value.map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
 }
 
-/// 将可选字符串引用归一化为“空白即无值”。
 fn normalize_optional_str_ref(value: Option<&str>) -> Option<&str> {
     value.map(str::trim).filter(|value| !value.is_empty())
 }
 
-/// 检查标准化文本中是否包含任一终态关键字。
 pub(crate) fn contains_terminal_keyword(value: &str, keywords: &[&str]) -> bool {
     keywords.iter().any(|keyword| value.contains(keyword))
 }

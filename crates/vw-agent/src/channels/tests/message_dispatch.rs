@@ -1,4 +1,3 @@
-// 真实 manager、项目/会话存储和 processor；只替换模型流与平台外部发送。
 async fn command_flow_send(
     ctx: &Arc<ChannelRuntimeContext>,
     channel: &Arc<ScopeRecordingChannel>,
@@ -29,7 +28,6 @@ async fn command_flow_send(
             "message":{"message_type":"text", "chat_type":"group", "chat_id":msg.reply_target, "thread_id":msg.thread_ts, "content":serde_json::json!({"text":content}).to_string()}
         }});
         inbound = adapter.parse_event_payload_async(&payload).await.into_iter().next().unwrap();
-        // 与 ConfiguredChannel 的实例标记一致，外部传输替身不更改解析结果。
         inbound.instance_id = msg.instance_id.clone();
         assert_eq!(inbound.sender, msg.sender);
         assert_eq!(inbound.thread_ts, msg.thread_ts);
@@ -79,7 +77,7 @@ fn command_flow_model_answer() {
     ]);
 }
 
-#[allow(clippy::await_holding_lock)] // 现有模型流队列要求跨异步调用串行持有。
+#[allow(clippy::await_holding_lock)]
 async fn command_flow_happy(platform: &str, instance: &str) {
     let _guard = crate::session::processor::test_llm_stream_guard_async().await;
     let (_temp, ctx, channel, msg) = command_flow_fixture(platform, instance).await;

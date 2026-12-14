@@ -524,7 +524,6 @@ async fn employee_acp_desktop_chat_action_has_readable_text_in_both_themes() {
         );
         let pixels = renderer.screenshot(Size::new(160, 100), 2.0, theme.palette().background);
         let [red, green, blue, _] = style.text_color.into_rgba8();
-        // The centered glyphs are inside the padding, away from the rounded border.
         let glyph_pixels = pixels
             .chunks_exact(160 * 4)
             .skip(16)

@@ -1,4 +1,3 @@
-//! 任务详情面板组合测试，覆盖选中任务、空状态和各折叠区块。
 use super::*;
 use desktop_task_model::TaskStatus;
 use desktop_task_executor::executor::state::WorktreePoolSnapshot;

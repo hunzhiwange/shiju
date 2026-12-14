@@ -13,7 +13,7 @@ fn color_table() -> [u32; 16] {
 #[test]
 fn decodes_console_color_attribute_indices() {
     assert_eq!(
-        decode_console_default_colors(/*attributes*/ 0x21, &color_table()),
+        decode_console_default_colors(0x21, &color_table()),
         DefaultColors { fg: (128, 0, 0), bg: (0, 128, 0) }
     );
 }
@@ -21,7 +21,7 @@ fn decodes_console_color_attribute_indices() {
 #[test]
 fn decodes_console_color_intensity_indices() {
     assert_eq!(
-        decode_console_default_colors(/*attributes*/ 0xe9, &color_table()),
+        decode_console_default_colors(0xe9, &color_table()),
         DefaultColors { fg: (255, 0, 0), bg: (0, 255, 255) }
     );
 }
@@ -33,7 +33,7 @@ fn decodes_console_color_ref_byte_order() {
     colors[4] = 0x00aabbcc;
 
     assert_eq!(
-        decode_console_default_colors(/*attributes*/ 0x43, &colors),
+        decode_console_default_colors(0x43, &colors),
         DefaultColors { fg: (0x33, 0x22, 0x11), bg: (0xcc, 0xbb, 0xaa) }
     );
 }
@@ -42,7 +42,7 @@ fn decodes_console_color_ref_byte_order() {
 fn ignores_reverse_video_when_decoding_default_colors() {
     assert_eq!(
         decode_console_default_colors(
-            /*attributes*/ COMMON_LVB_REVERSE_VIDEO | 0x21,
+            COMMON_LVB_REVERSE_VIDEO | 0x21,
             &color_table(),
         ),
         DefaultColors { fg: (128, 0, 0), bg: (0, 128, 0) }

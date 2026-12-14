@@ -1,4 +1,3 @@
-//! Desktop projection of resources owned by other domains.
 use crate::app::{App, Message};
 use desktop_settings_agents as domain;
 use iced::Element;

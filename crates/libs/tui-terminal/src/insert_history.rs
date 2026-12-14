@@ -1,12 +1,3 @@
-//! 将最终历史行插入终端回滚区。
-//!
-//! VibeWindow v3 直接使用终端回滚区保存最终聊天历史，因此插入历史单元是转义序列操作，
-//! 而不是普通 Ratatui 渲染。
-//! Inserts finalized history rows into terminal scrollback.
-//!
-//! VibeWindow v3 uses terminal scrollback itself for finalized chat history, so inserting a history
-//! cell is an escape-sequence operation rather than a normal ratatui render.
-
 use std::fmt;
 use std::io;
 use std::io::Write;
@@ -49,21 +40,12 @@ pub enum HistoryLineWrapPolicy {
     Terminal,
 }
 
-/// 选择在视口上方写入历史时使用的终端转义策略；全屏插入可在局部滚动区域不可靠时
-/// 保留终端原生回滚区，并为 Zellij 保持终端管理的软换行。
-/// Selects the terminal escape strategy used when writing history above the viewport.
-///
-/// Full-screen insertion preserves terminal-native scrollback when partial scroll regions are
-/// unreliable and keeps terminal-managed soft wrapping intact for Zellij.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InsertHistoryMode {
     Standard,
     FullScreen,
 }
 
-/// 使用终端后端 writer 在视口上方插入 `lines`，避免直接引用 stdout。
-/// Insert `lines` above the viewport using the terminal's backend writer
-/// (avoids direct stdout references).
 pub fn insert_history_lines<B>(
     terminal: &mut crate::custom_terminal::Terminal<B>,
     lines: Vec<Line>,
@@ -123,30 +105,14 @@ where
     let mut should_update_area = false;
     let last_cursor_pos = terminal.last_known_cursor_pos;
 
-    // 为终端回滚区预换行：近似纯 URL 行保持完整以便终端识别可点击链接；
-    // URL 与正文混合行自适应换行且不拆 URL；普通行也走同一路径并退化为标准换行。
-    // Pre-wrap lines for terminal scrollback. Three paths:
-    //
-    // - URL-only-ish lines are kept intact (no hard newlines inserted) so that
-    //   terminal emulators can match them as clickable links. The
-    //   terminal will character-wrap these lines at the viewport
-    //   boundary.
-    // - Mixed lines (URL + non-URL prose) are adaptively wrapped so
-    //   non-URL text still wraps naturally while URL tokens remain
-    //   unsplit.
-    // - Non-URL lines also flow through adaptive wrapping; behavior is
-    //   equivalent to standard wrapping when no URL is present.
     let wrap_width = area.width.max(1) as usize;
     let (wrapped, wrapped_rows) = wrap_history_hyperlink_lines(lines, wrap_width, wrap_policy);
     let wrapped_lines = wrapped_rows as u16;
     match mode {
         InsertHistoryMode::FullScreen => {
-            // 当前视口会在同一绘制帧立即替换；先清除，避免终端滚动把输入框内容卷入历史。
-            // The existing viewport is immediately replaced in the same draw pass. Clear it
-            // before terminal scrolling can move composer contents into scrollback.
             terminal.clear_after_position(area.as_position())?;
             let writer = terminal.backend_mut();
-            queue!(writer, MoveTo(/*x*/ 0, area.top()))?;
+            queue!(writer, MoveTo(0, area.top()))?;
             for (index, line) in wrapped.iter().enumerate() {
                 if index > 0 {
                     queue!(writer, Print("\r\n"))?;
@@ -154,11 +120,6 @@ where
                 write_history_line(writer, line, wrap_width)?;
             }
 
-            // 直接写原始文本可保留终端软换行元数据；即使重放批次高于可见历史区，
-            // 也通过空视口行推进，使历史紧邻输入框上方结束。
-            // Writing raw source text through the terminal preserves its soft-wrap metadata.
-            // Advance through empty rows for the viewport so history ends immediately above the
-            // composer even when a replay batch is taller than the visible history region.
             for _ in 0..area.height {
                 queue!(writer, Print("\r\n"), Clear(ClearType::UntilNewLine))?;
             }
@@ -176,14 +137,11 @@ where
         InsertHistoryMode::Standard => {
             let writer = terminal.backend_mut();
             let cursor_top = if area.bottom() < screen_size.height {
-                // 视口不在屏幕底部时向下滚动腾出空间，但不得越过屏幕底部。
-                // If the viewport is not at the bottom of the screen, scroll it down to make room.
-                // Don't scroll it past the bottom of the screen.
                 let scroll_amount = wrapped_lines.min(screen_size.height - area.bottom());
 
                 let top_1based = area.top() + 1;
                 queue!(writer, SetScrollRegion(top_1based..screen_size.height))?;
-                queue!(writer, MoveTo(/*x*/ 0, area.top()))?;
+                queue!(writer, MoveTo(0, area.top()))?;
                 for _ in 0..scroll_amount {
                     queue!(writer, Print("\x1bM"))?;
                 }
@@ -197,31 +155,9 @@ where
                 area.top().saturating_sub(1)
             };
 
-            // 将滚动区域限制在屏幕顶部到视口顶部，光标置于区域末端后插入行，
-            // 从而只滚动历史区域而保持视口内容不动。
-            // Limit the scroll region to the lines from the top of the screen to the
-            // top of the viewport. With this in place, when we add lines inside this
-            // area, only the lines in this area will be scrolled. We place the cursor
-            // at the end of the scroll region, and add lines starting there.
-            //
-            // ┌─Screen───────────────────────┐
-            // │┌╌Scroll region╌╌╌╌╌╌╌╌╌╌╌╌╌╌┐│
-            // │┆                            ┆│
-            // │┆                            ┆│
-            // │┆                            ┆│
-            // │█╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌┘│
-            // │╭─Viewport───────────────────╮│
-            // ││                            ││
-            // │╰────────────────────────────╯│
-            // └──────────────────────────────┘
             queue!(writer, SetScrollRegion(1..area.top()))?;
 
-            // 此处用 `MoveTo` 而非 `set_cursor_position`，避免修改终端缓存的最近光标位置；
-            // 获取并恢复光标后，历史插入应保持光标位置中性。
-            // NB: we are using MoveTo instead of set_cursor_position here to avoid messing with the
-            // terminal's last_known_cursor_position, which hopefully will still be accurate after we
-            // fetch/restore the cursor position. insert_history_lines should be cursor-position-neutral :)
-            queue!(writer, MoveTo(/*x*/ 0, cursor_top))?;
+            queue!(writer, MoveTo(0, cursor_top))?;
 
             for line in &wrapped {
                 queue!(writer, Print("\r\n"))?;
@@ -274,7 +210,7 @@ pub fn wrap_history_hyperlink_lines(
         };
         wrapped_rows += line_wrapped
             .iter()
-            .map(|wrapped_line| wrapped_line.width().max(/*other*/ 1).div_ceil(wrap_width))
+            .map(|wrapped_line| wrapped_line.width().max(1).div_ceil(wrap_width))
             .sum::<usize>();
         wrapped.extend(line_wrapped);
     }
@@ -300,11 +236,6 @@ pub(crate) fn leading_whitespace_prefix(line: &Line<'_>) -> Line<'static> {
     Line::from(spans).style(line.style)
 }
 
-/// 渲染单条已换行历史：为宽行清除续行、设置前景/背景并写入带样式 span；
-/// 调用方负责光标定位和前导 `\r\n`。
-/// Render a single wrapped history line: clear continuation rows for wide lines,
-/// set foreground/background colors, and write styled spans. Caller is responsible
-/// for cursor positioning and any leading `\r\n`.
 fn write_history_line<W: Write>(
     writer: &mut W,
     line: &HyperlinkLine,
@@ -335,9 +266,6 @@ fn write_history_line<W: Write>(
         ))
     )?;
     queue!(writer, Clear(ClearType::UntilNewLine))?;
-    // 将行级样式合并到每个 span，使 ANSI 颜色反映块引用等行样式。
-    // Merge line-level style into each span so that ANSI colors reflect
-    // line styles (e.g., blockquotes with green fg).
     let merged_spans: Vec<Span> = line
         .line
         .spans
@@ -365,8 +293,6 @@ impl Command for SetScrollRegion {
 
     #[cfg(windows)]
     fn is_ansi_code_supported(&self) -> bool {
-        // TODO(nornagon)：确认 Windows 是否支持此路径。
-        // TODO(nornagon): is this supported on Windows?
         true
     }
 }
@@ -386,8 +312,6 @@ impl Command for ResetScrollRegion {
 
     #[cfg(windows)]
     fn is_ansi_code_supported(&self) -> bool {
-        // TODO(nornagon)：确认 Windows 是否支持此路径。
-        // TODO(nornagon): is this supported on Windows?
         true
     }
 }

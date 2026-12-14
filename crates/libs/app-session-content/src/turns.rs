@@ -1,4 +1,3 @@
-//! Pure transcript-to-reader projection, ported from the pinned reader/turns.ts.
 use std::collections::{HashMap, HashSet};
 use vw_api_external_session::{EventKind, SessionBlock, SessionMessage, SessionProvider, StepPhase, ToolKind, ToolStatus, TurnIndex};
 
@@ -10,7 +9,6 @@ pub struct ReaderStep {
     pub result: Option<(usize, SessionBlock)>,
     pub body: Option<String>,
     pub cost: Option<SessionBlock>,
-    /// Nonempty only for successful Codex read/search or Claude same-server MCP runs.
     pub children: Vec<ReaderStep>,
 }
 impl ReaderStep {
@@ -207,7 +205,6 @@ fn merge_steps(steps:Vec<ReaderStep>,provider:SessionProvider)->Vec<ReaderStep> 
     }
     out
 }
-/// Compact directory includes readable output even when no user question was recorded.
 pub fn build_turn_index(turns:&[SessionTurn])->Vec<TurnIndex> {
     turns.iter().filter_map(|turn| {
         let slash=turn.leading_events.iter().find_map(|s|match &s.block {SessionBlock::Event{kind:EventKind::SlashCommand,text,..}=>text.clone(),_=>None});
@@ -225,14 +222,12 @@ pub fn build_turn_index(turns:&[SessionTurn])->Vec<TurnIndex> {
         Some(TurnIndex{turn_id:turn.key.clone(),first_message_index:turn.first_message_index,last_message_index:turn.last_message_index,question_preview:preview,ts:turn.question.as_ref().and_then(|q|q.ts).or(turn.ts),step_count:count(false),error_count:count(true),has_final_reply:turn.final_reply.is_some(),aborted:turn.aborted})
     }).collect()
 }
-/// Compact projection for streaming headers; merging does not change directory counts.
 pub fn build_turns(messages:&[SessionMessage])->Vec<TurnIndex> { build_turn_index(&project(messages,SessionProvider::Codex)) }
 
 #[derive(Debug,Clone,Copy,PartialEq,Eq)]
 pub enum ReaderFilter { All, Conversation, Changes }
 #[derive(Debug,Clone,PartialEq,Eq)]
 pub enum ReaderRow { Divider(usize), Question(usize), Final(usize), Step(usize,String), Event(usize,String), Injected(usize,usize) }
-/// Filtered rows retain stable turn/step keys; injection visibility is explicit.
 pub fn flatten_rows(turns:&[SessionTurn],filter:ReaderFilter,show_injected:bool)->Vec<ReaderRow> {
     let mut rows=Vec::new();
     for turn in turns {

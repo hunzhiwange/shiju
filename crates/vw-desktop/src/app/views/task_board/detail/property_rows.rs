@@ -903,7 +903,6 @@ pub(super) fn catalog_field_with_selection<'a>(
                     .on_press_maybe(remove_action),
                 i18n.__(remove_text),
             );
-            // 长标签省略文字时仍给移除按钮留出空间。
             container(stack![
                 container(label).padding(iced::padding::right(REMOVE_BUTTON_WIDTH)),
                 container(remove).align_right(Length::Fill).center_y(Length::Fill),

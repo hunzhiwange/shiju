@@ -1,4 +1,3 @@
-//! Public Realtime WebSocket adapter. One socket, no reconnect or command replay.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -47,7 +46,7 @@ pub struct RealtimeSession {
 struct Item {
     generation: VoiceCounter,
     response: String,
-    audio: HashMap<u32, (u64, u64)>, // delivered samples, played milliseconds
+    audio: HashMap<u32, (u64, u64)>,
 }
 enum Setup {
     Conversation(TurnMode),
@@ -321,7 +320,6 @@ impl RealtimeSession {
     pub fn generation(&self) -> VoiceCounter {
         self.generation
     }
-    /// A returned frame acknowledges an interruption and invalidates old client input/playback.
     pub async fn input(
         &mut self,
         generation: VoiceCounter,
@@ -482,7 +480,6 @@ impl RealtimeSession {
     pub fn responding(&self) -> bool {
         self.response.is_some()
     }
-    /// A result is sent once on this socket, never replayed after reconnection.
     pub async fn handoff_result(
         &mut self,
         call: &super::realtime_handoff::HandoffCall,

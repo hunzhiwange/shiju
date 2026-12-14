@@ -1,5 +1,3 @@
-//! Preview and commit missing metadata for the selected saved model.
-
 use super::catalog_api;
 use desktop_provider_apps::state::model_catalog::{CatalogForm, FillState};
 use iced::Task;

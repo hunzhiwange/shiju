@@ -1,4 +1,4 @@
-use super::global_status::{chat_global_status, format_elapsed, think_pulse_color, think_pulse_geometry, think_pulse_glyph, think_pulse_size, tokens_label};
+use super::global_status::{chat_global_status, format_elapsed, thinking_frame, tokens_label};
 use session_ui_types::{ChatMessage, ChatRole, TokenUsage};
 fn assistant(content: &str) -> ChatMessage {
     ChatMessage {
@@ -103,23 +103,10 @@ fn format_elapsed_switches_to_minutes_after_a_minute() {
 }
 
 #[test]
-fn thinking_pulse_cycles_original_shapes_and_breathes_more_slowly() {
-    assert_eq!(think_pulse_glyph(0), "✳");
-    assert_eq!(think_pulse_glyph(11), "✳");
-    assert_eq!(think_pulse_glyph(12), "✶");
-    assert_eq!(think_pulse_glyph(24), "✷");
-    assert_eq!(think_pulse_glyph(36), "❋");
-    assert_eq!(think_pulse_glyph(48), "✳");
-
-    assert!((think_pulse_size(0) - 14.0).abs() < 0.001);
-    assert!((think_pulse_size(12) - 44.0).abs() < 0.001);
-    assert!((think_pulse_size(24) - 14.0).abs() < 0.001);
-    assert_eq!(think_pulse_size(0), think_pulse_size(1));
-    assert_eq!(think_pulse_color(0), think_pulse_color(48));
-
-    for frame in 0..48 {
-        assert!((14.0..=44.0).contains(&think_pulse_size(frame)), "frame {frame}");
-        assert_eq!(think_pulse_geometry(frame).0, 44.0, "frame {frame}");
+fn thinking_frame_cycles_through_rustcodegraph_spinner_frames() {
+    for (i, index) in [0, 1, 2, 3, 4, 5, 0].into_iter().enumerate() {
+        assert_eq!(thinking_frame(i * 2), index);
+        assert_eq!(thinking_frame(i * 2 + 1), index);
     }
 }
 

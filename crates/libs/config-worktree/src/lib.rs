@@ -1,5 +1,3 @@
-//! Tenant-global settings for host-managed Git worktrees.
-
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -7,11 +5,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct WorktreeSettings {
-    /// Empty or whitespace uses the existing task_worktrees_dir; otherwise absolute.
     pub root: String,
     pub fetch_before_create: bool,
-    /// Enables cleanup suggestions. Deletion still requires confirmation when
-    /// ask_before_delete is true; enabling this alone never authorizes deletion.
     pub auto_cleanup_enabled: bool,
     #[schemars(range(min = 1))]
     pub keep_count: u32,
@@ -31,7 +26,6 @@ impl Default for WorktreeSettings {
 }
 
 impl WorktreeSettings {
-    /// Validate before persisting or using host settings.
     pub fn validate(&self) -> Result<(), &'static str> {
         let root = self.root.trim();
         if !root.is_empty() && !Path::new(root).is_absolute() {
@@ -43,7 +37,6 @@ impl WorktreeSettings {
         Ok(())
     }
 
-    /// Resolve without creating directories or expanding shell expressions.
     pub fn resolve_root(&self, home: impl AsRef<Path>) -> Result<PathBuf, &'static str> {
         self.validate()?;
         let root = self.root.trim();

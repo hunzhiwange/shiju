@@ -1,5 +1,3 @@
-//! Wire contracts for the managed MCP catalog and its independent consumers.
-
 use vw_api_transport::{ProjectId, ProjectScope, SessionId, TenantScope};
 use vw_api_app_identity::{AppId, AppInstallationId};
 use vw_api_app_auth::AuthService;
@@ -14,8 +12,6 @@ pub enum McpTransport {
     Sse,
 }
 
-/// Reference to an existing authorization account. Resolution and scope checks
-/// belong to the execution host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpCredentialRef {
@@ -23,7 +19,6 @@ pub struct McpCredentialRef {
     pub account_id: String,
 }
 
-/// Only non-secret configuration belongs in a literal. Credentials use references.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum McpConfigValue {
@@ -31,8 +26,6 @@ pub enum McpConfigValue {
     Credential { reference: McpCredentialRef },
 }
 
-/// Configuration input for validation on the server. Public records and results
-/// omit this definition because commands, arguments and URLs can carry secrets.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "transport", rename_all = "snake_case", deny_unknown_fields)]
 pub enum McpConnectionDefinition {
@@ -64,7 +57,6 @@ pub enum McpCatalogScope {
     Project { scope: ProjectScope },
 }
 
-/// Create a record under the authenticated tenant, optionally in a project.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpCreateRequest {
@@ -86,7 +78,6 @@ pub struct McpCreateRequest {
     pub connection: McpConnectionDefinition,
 }
 
-/// Host-admin operation on the exact existing project catalog revision.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum McpLinuxStdioSelection {
@@ -98,8 +89,6 @@ pub enum McpLinuxStdioSelection {
     Disable,
 }
 
-/// Revision-checked partial metadata edits and optional private connection replacement.
-/// A successful save does not imply native distribution or a connection check.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpUpdateRequest {
@@ -118,7 +107,6 @@ pub struct McpUpdateRequest {
     pub linux_stdio_selection: Option<McpLinuxStdioSelection>,
 }
 
-/// Retire an expected catalog revision. Native cleanup is reported separately per target.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpDeleteRequest {
@@ -129,7 +117,6 @@ pub struct McpDeleteRequest {
     pub expected_revision: u64,
 }
 
-/// Stable within the catalog scope.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct McpRecordId(pub String);
@@ -141,8 +128,6 @@ pub struct McpRecordRef {
     pub revision: u64,
 }
 
-/// Public projection. The server sanitizes display metadata before constructing
-/// a record. Usage and native file state are returned separately.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpCatalogRecord {
@@ -160,11 +145,9 @@ pub struct McpCatalogRecord {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub public_summary: Option<String>,
     pub transport: McpTransport,
-    /// Remains stable across metadata-only edits.
     pub connection_revision: u64,
 }
 
-/// The server resolves these identifiers against the authorized host and installation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpAppTarget {
@@ -192,7 +175,6 @@ pub enum McpNativeStatus {
     Unsupported,
 }
 
-/// Selection for the ShiJu runtime in a project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpRuntimeSelection {
@@ -200,7 +182,6 @@ pub struct McpRuntimeSelection {
     pub project: ProjectScope,
 }
 
-/// Selection for one ACP session. The session determines its execution host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpAcpMount {
@@ -208,7 +189,6 @@ pub struct McpAcpMount {
     pub session_id: SessionId,
 }
 
-/// Availability of a specific MCP capability.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum McpSupport {
@@ -217,8 +197,6 @@ pub enum McpSupport {
     NotVerified,
 }
 
-/// Native distribution support by transport. Installation and connection
-/// observations are separate from adapter capability.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpAppCapability {
@@ -228,8 +206,6 @@ pub struct McpAppCapability {
     pub sse: McpSupport,
 }
 
-/// Stable diagnostics for clients to render. Raw errors and execution payloads
-/// stay on the execution side.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum McpFailureCode {
@@ -250,12 +226,9 @@ pub enum McpFailureCode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpDistributionItem {
-    /// Revision after the attempt if the requested binding was saved.
     pub record: McpRecordRef,
     pub target: McpAppTarget,
-    /// Requested binding state, even if the operation failed.
     pub enabled: bool,
-    /// Whether the requested binding is already committed in the catalog.
     pub desired_committed: bool,
     pub native_outcome: McpDistributionOutcome,
 }
@@ -294,14 +267,12 @@ pub enum McpConnectionOutcome {
     Cancelled,
 }
 
-/// A stable MCP management error without host or backend diagnostics.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct McpFailureResponse {
     pub code: McpFailureCode,
 }
 
-/// A built-in, disabled draft. The connection contains only static preset values.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpPresetDraftView {
@@ -314,7 +285,6 @@ pub struct McpPresetDraftView {
     pub enabled: bool,
 }
 
-/// Explicit, revision-bound discovery. The diagnostic query supplies the authorized host/project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpToolDetailsRequest {
@@ -324,7 +294,6 @@ pub struct McpToolDetailsRequest {
     pub generation: u64,
 }
 
-/// Persisted project selection; discovery never changes it or grants invocation permission.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     tag = "status",
@@ -337,7 +306,6 @@ pub enum McpRuntimeUsage {
     Selected { record: McpRecordRef, disabled: bool, generation: u64, current: bool },
 }
 
-/// Public discovered specifications and independent, stable diagnostics. No execution configuration.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct McpToolDetails {
@@ -349,7 +317,6 @@ pub struct McpToolDetails {
     pub runtime_error: Option<McpFailureCode>,
 }
 
-/// Explicit actions distinguish omission, replacement, and clearing without nullable ambiguity.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", content = "value", rename_all = "snake_case", deny_unknown_fields)]
 pub enum McpTextEdit {
@@ -369,11 +336,9 @@ pub struct McpMetadataPatch {
     pub homepage: McpTextEdit,
     #[serde(default)]
     pub documentation: McpTextEdit,
-    /// Omission preserves tags; an empty array clears them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tags: Option<Vec<String>>,
 }
-/// The caller explicitly declares this display value public; it is never an export definition.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", content = "value", rename_all = "snake_case", deny_unknown_fields)]
 pub enum McpPublicSummaryEdit {

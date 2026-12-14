@@ -1,4 +1,3 @@
-//! A standalone wire fixture: no tenant, OAuth, app grants or interactive capabilities.
 use super::host::Host;
 use agent_client_protocol::{McpServer, McpServerHttp, McpServerStdio};
 use mcp_client::{FormOwner, RunningMcpPeer};

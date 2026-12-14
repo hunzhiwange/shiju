@@ -1,5 +1,3 @@
-//! 状态与会话查询命令的处理逻辑。
-
 use std::io::{self, Write};
 
 use serde::Serialize;

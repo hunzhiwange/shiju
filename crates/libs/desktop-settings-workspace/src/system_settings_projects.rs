@@ -1,4 +1,3 @@
-//! Project management and recent project list.
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::{
     overlays::{BelowOverlay, PointBelowOverlay},
@@ -262,7 +261,6 @@ pub fn matching_projects<'a>(
     })
 }
 
-/// 渲染项目管理和搜索。
 pub fn view<'a, Host: Clone + 'static>(app: &ViewState<'a>, map: fn(Event) -> Host, avatar: Avatar<Host>, appearance: &dyn Fn(&str) -> (Option<&'a str>, Option<&'a str>)) -> Element<'a, Host> {
     let i18n = I18n::new(app.desktop_locale);
     let open_folder = button(text(i18n.__("打开项目")).size(SETTINGS_CONTROL_TEXT_SIZE))

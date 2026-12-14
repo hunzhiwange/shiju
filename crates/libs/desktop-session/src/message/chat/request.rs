@@ -1,4 +1,3 @@
-//! 会话请求与排队输入的唯一数据所有者。
 use session_ui_types::ChatMessage;
 use vw_api_media::ImageEditTurn;
 pub use vw_api_media::{MediaModelSelection, MediaOperation};
@@ -73,26 +72,13 @@ impl ChatSendBehavior {
     }
 }
 
-/// Agent 请求信息
-///
-/// 表示一个正在处理或待处理的 Agent 请求，
-/// 包含请求的唯一标识、会话信息、查询内容和历史消息。
-///
-/// `Hash` 只使用 `id`：iced `Subscription::run_with` 靠哈希保活流；
-/// 若把 `history` 等字段纳入哈希，状态抖动会取消 SSE，表现为刚显示
-/// 「正在规划」就报「未收到网关完成信号」。
 #[derive(Debug, Clone)]
 pub struct AgentRequest {
     pub media_model: Option<MediaModelChoice>,
-    /// 请求的唯一标识符
     pub id: u64,
-    /// 所属会话的标识符
     pub session: String,
-    /// 用户的查询文本
     pub query: String,
-    /// 工作区的根目录路径（可选）
     pub root: Option<String>,
-    /// 要使用的模型标识符（可选，使用默认模型）
     pub model: Option<String>,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub acp_test: bool,
@@ -105,12 +91,10 @@ pub struct AgentRequest {
     pub acp_force_new_session: bool,
     pub acp_history_mode: AcpHistoryReplayMode,
     pub acp_recent_count: usize,
-    /// None lets the gateway use the established session's stored permission.
     pub full_access_enabled: Option<bool>,
     pub resume_history_only: bool,
     pub workflow_mode_enabled: bool,
     pub goal_mode_enabled: bool,
-    /// 对话历史消息列表
     pub history: Vec<ChatMessage>,
 }
 
@@ -165,22 +149,13 @@ impl PendingMediaModel {
     }
 }
 
-/// 请求队列项
-///
-/// 表示队列中等待处理的请求项，
-/// 记录了请求的创建时间、查询内容和配置信息。
 #[derive(Debug, Clone)]
 pub struct QueueItem {
     pub media_model: Option<PendingMediaModel>,
-    /// 请求创建的时间戳（毫秒）
     pub created_ms: u64,
-    /// 用户的查询文本
     pub query: String,
-    /// 当前请求附带的本地附件路径列表
     pub attachments: Vec<String>,
-    /// 工作区的根目录路径（可选）
     pub root: Option<String>,
-    /// 要使用的模型标识符（可选）
     pub model: Option<String>,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub acp_test: bool,
@@ -202,7 +177,6 @@ pub struct QueueItem {
 }
 
 
-/// 显式重置后同步在途与待发送请求的历史快照。
 pub fn reset_history_snapshots(
     active_request: &mut Option<std::sync::Arc<AgentRequest>>,
     queue: &mut [QueueItem],
@@ -218,7 +192,6 @@ pub fn reset_history_snapshots(
     }
 }
 
-/// 队列操作只处理会话输入；复制、编辑与发送由宿主映射到对应效果。
 pub enum QueueAction {
     Remove(usize),
     Edit(usize),
@@ -276,24 +249,15 @@ pub fn update_queue(queue: &mut Vec<QueueItem>, action: QueueAction) -> QueueEff
     QueueEffect::None
 }
 
-/// 会话发送、排队与请求计时的局部运行态。
 #[derive(Debug, Clone, Default)]
 pub struct RequestLifecycle {
-    /// 请求队列
     pub queue: Vec<QueueItem>,
-    /// 当前活跃的 Agent 请求
     pub active_agent_request: Option<std::sync::Arc<AgentRequest>>,
-    /// 工具轮结束后已请求停止，等待网关终态再插入续轮。
     pub guide_yield_requested: bool,
-    /// 是否正在处理请求
     pub is_requesting: bool,
-    /// 提交动画计数器
     pub submit_anim: u8,
-    /// 本轮请求开始的毫秒时间戳，用于状态栏展示运行时长；0 表示未在请求中
     pub request_started_ms: u64,
-    /// 请求开始到结束的单调时钟耗时；持续计入步骤间停顿。
     pub processing_timer: runtime_time::ActiveTimer,
-    /// 仅累计 LLM StepStart 到 StepFinish 的单调时钟耗时
     pub llm_timer: runtime_time::ActiveTimer,
 }
 
@@ -315,7 +279,6 @@ impl RequestLifecycle {
         self.active_agent_request = None;
     }
 
-    /// 返回是否仍需调度下一帧。
     pub fn submit_tick(&mut self, is_requesting: bool) -> bool {
         if !is_requesting {
             self.submit_anim = 0;

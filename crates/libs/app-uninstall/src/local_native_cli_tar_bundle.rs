@@ -9,15 +9,12 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
-// Snowflake's reviewed Linux distribution has up to 20,573 members.
 fn entry_limit(app: AppId) -> usize {
     if app == AppId::CortexCode { 24_576 } else { 4096 }
 }
 
 const PLAYWRIGHT_TARGET: &str = "../playwright-core/cli.js";
 
-// Cortex ships exactly these two npm shims. Never use a tar-supplied target
-// as a filesystem path or allow a link to become an extraction parent.
 fn approved_link(app: AppId, relative: &Path, target: &[u8]) -> bool {
     app == AppId::CortexCode
         && target == PLAYWRIGHT_TARGET.as_bytes()
@@ -94,7 +91,6 @@ pub(super) fn extract(
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
         .open(data)
         .map_err(|_| "reviewed tar unavailable")?;
-    // The additional budget covers tar headers, padding and PAX records.
     let mut tar =
         tar::Archive::new(GzDecoder::new(file).take(MAX_UNPACKED_BYTES + 16 * 1024 * 1024));
     let mut seen = BTreeSet::new();
@@ -245,7 +241,6 @@ fn hash_directory(
         member_path(name)?;
         let meta = child.metadata().map_err(|_| "reviewed tar entry unavailable")?;
         let mode = meta.permissions().mode() & 0o7777;
-        // Bind the type and name of every member, including the reviewed link text.
         hash.update(if meta.is_dir() {
             b"d"
         } else if meta.is_symlink() {

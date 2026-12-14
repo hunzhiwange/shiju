@@ -1,7 +1,3 @@
-//! 为委派代理构建受限工具集合。
-//!
-//! 工具权限由代理配置与受信任技能能力共同收窄，并显式排除再次委派的入口。
-
 use tool_types::{Tool, ToolResult};
 use config_agent::DelegateAgentConfig;
 use async_trait::async_trait;
@@ -12,9 +8,6 @@ use std::sync::Arc;
 const BLOCKED_DELEGATE_TOOL_IDS: [&str; 6] =
     ["AgentTool", "batch", "delegate", "subagent_manage", "subagent_spawn", "agent_tool"];
 
-/// 从父代理工具集中构建委派代理可见的最小权限集合。
-///
-/// 允许列表、技能能力与全局禁用项共同取交集，委派类工具始终排除以阻止递归扩权。
 pub fn build_agentic_tools(
     parent_tools: &[Arc<dyn Tool>],
     agent_config: &DelegateAgentConfig,
@@ -37,7 +30,7 @@ pub fn build_agentic_tools(
                 std::iter::once(tool_id).chain(spec.aliases.iter().map(String::as_str)).any(|id| {
                     BLOCKED_DELEGATE_TOOL_IDS.iter().any(|blocked| id.eq_ignore_ascii_case(blocked))
                 });
-            let selected = config_tools::is_builtin_required_tool_id(tool_id)
+            let selected = config_tools::is_required_in_restricted_request(tool_id)
                 || allowed_tool_ids.contains(&tool_id.to_lowercase())
                 || spec
                     .aliases

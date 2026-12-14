@@ -164,7 +164,6 @@ async fn wecom_delivery_modal_renders_narrow_chinese_and_qr_states() {
                     &mut clipboard::Null,
                     &mut messages,
                 );
-                // Exercise the scrolled body so status/error text below a QR image is drawn too.
                 if status.is_some() || mode != WeComDeliveryMode::Qr {
                     ui.update(
                         &[Event::Mouse(iced::mouse::Event::WheelScrolled {

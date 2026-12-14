@@ -1,25 +1,3 @@
-//! Git 面板提交表单
-//!
-//! 本模块提供 Git 面板底部提交表单。
-//! 支持约定式提交（Conventional Commits）规范，帮助团队保持一致的提交信息格式。
-//!
-//! # 主要功能
-//!
-//! - **提交类型选择**：支持下拉选择约定式提交类型（如 feat、fix、docs 等）
-//! - **作用域输入**：可选的作用域字段，用于限定提交的影响范围
-//! - **摘要编辑**：必填的简短提交摘要输入框
-//! - **描述编辑器**：可选的详细提交描述，支持多行文本编辑
-//! - **智能提交按钮**：根据选择状态和输入内容自动启用/禁用
-//! - **帮助提示**：提供约定式提交规范的详细说明和示例
-//!
-//! # 约定式提交格式
-//!
-//! ```text
-//! <类型>[可选作用域]: <摘要>
-//!
-//! [可选详细描述]
-//! ```
-
 use iced::advanced::widget::operation::{focusable, scope};
 use iced::advanced::widget::{Id, operate};
 use iced::widget::{Space, button, column, container, responsive, row, text, tooltip};
@@ -148,40 +126,6 @@ pub fn commit_panel_state(app: &Input<'_>) -> CommitPanelState {
     }
 }
 
-/// 构建 Git 面板底部的提交表单。
-///
-/// 根据应用状态动态调整界面布局：
-/// - 当启用差异摘要模式时，显示完整的约定式提交表单（类型 + 作用域 + 摘要）
-/// - 否则仅显示简化的摘要输入框
-///
-/// # 参数
-///
-/// * `app` - 应用状态引用，包含：
-///   - `show_git_diff_summary`：是否显示完整的约定式提交表单
-///   - `git_commit_type`：当前选中的提交类型
-///   - `git_commit_scope`：当前的作用域文本
-///   - `git_commit_message`：当前的提交摘要文本
-///   - `git_commit_description_editor`：描述编辑器的内容
-///   - `staged_files_selected` 等集合：已暂存的变更选择状态
-///
-/// # 返回值
-///
-/// 返回完整提交表单的 `Element`。
-///
-/// # 界面行为
-///
-/// - **提交按钮状态**：
-///   - 未选择任何变更时禁用，提示"选择变更后可提交"
-///   - 摘要字段为空时禁用，提示"填写摘要后可提交"
-///   - 未选择类型时禁用（仅在约定式提交模式下），提示"请选择类型"
-///   - 所有条件满足时启用，显示"提交所选"
-///
-/// # 示例
-///
-/// ```ignore
-/// let left_panel = view(&app);
-/// // 将 left_panel 嵌入到 Git 面板的主布局中
-/// ```
 pub fn view<'a, External: Clone + 'static>(
     app: &Input<'a>,
     header: Element<'a, Message<External>>,
@@ -246,7 +190,6 @@ pub fn view<'a, External: Clone + 'static>(
     ]
     .spacing(7);
 
-    // 包装为容器并应用最终样式，返回完整的面板元素
     container(col)
         .id(COMMIT_FOCUS_SCOPE)
         .width(Length::Fill)
@@ -302,7 +245,6 @@ fn commit_fields<'a, External: Clone + 'static>(
     .into()
 }
 
-/// Borrowed inputs used by this view.
 pub struct Input<'a> {
     pub desktop_locale: config_ui::DesktopLocale,
     pub show_git_diff_summary: bool,

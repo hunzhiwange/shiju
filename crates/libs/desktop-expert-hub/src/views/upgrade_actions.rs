@@ -1,5 +1,3 @@
-//! 已安装识矩技能页的升级操作与目标目录说明。
-
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style,
 };

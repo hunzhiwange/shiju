@@ -1,12 +1,9 @@
-//! Identify supported package entries without traversing unrelated source directories.
-
 use anyhow::{Context, Result};
 use serde_json::Value;
 use std::fs;
 use std::path::Path;
 
 
-/// Ordinary root JSON does not make a directory a plugin; unsafe selected entries still fail.
 pub fn is_plugin_candidate(
     root: &Path,
     schema_prefix: &str,

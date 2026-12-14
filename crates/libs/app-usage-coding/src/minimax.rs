@@ -1,5 +1,3 @@
-//! MiniMax Coding Plan quota queries against the official regional endpoints.
-
 use chrono::DateTime;
 use reqwest::{
     ClientBuilder,
@@ -28,8 +26,6 @@ use app_usage_core::detect::CodingPlanProvider;
 
 const PLAN_PATH: &str = "/v1/api/openplatform/coding_plan/remains";
 
-/// Queries the MiniMax region resolved from the provider configuration.
-/// The caller must authorize the query and resolve the API key on the execution host.
 pub async fn query_minimax(
     provider: CodingPlanProvider,
     api_key: &str,
@@ -149,7 +145,6 @@ fn parse_windows(body: Value) -> Result<Vec<UsageQuotaWindow>, UsageQueryErrorCo
             quota.end_time,
         )?);
     }
-    // Weekly status 2 is an exhausted limit. Status 3 means the plan has no weekly limit.
     if matches!(quota.current_weekly_status, Some(1 | 2))
         && let Some(percent) = quota.current_weekly_remaining_percent
     {
@@ -176,9 +171,7 @@ fn quota_window(
 ) -> Result<UsageQuotaWindow, UsageQueryErrorCode> {
     use UsageQueryErrorCode::InvalidResponse;
 
-    // Percentage-based plans can send zero placeholders in the count fields.
     let total = total.filter(|count| f64::from(*count) > 0.0);
-    // Despite its name, the upstream usage_count holds the remaining count.
     let remaining = total.and(remaining);
     let used = if let Some((total, remaining)) = total.zip(remaining) {
         let (total, remaining) = (f64::from(total), f64::from(remaining));

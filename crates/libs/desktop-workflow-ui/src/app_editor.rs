@@ -1,5 +1,3 @@
-//! 工作流应用编辑器视图，负责应用名称、图标、描述和请求限制的表单渲染。
-
 use crate::message::WorkflowMessage;
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::*;

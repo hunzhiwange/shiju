@@ -21,7 +21,6 @@ struct Notification {
 fn app() -> Fixture {
     Fixture::default()
 }
-// Interpret only localization and notification boundary effects; all picker transitions use production update.
 fn apply(app: &mut Fixture, event: Event) -> Option<Vec<Effect>> {
     let effects = session_worktree::update(
         &mut Picker {

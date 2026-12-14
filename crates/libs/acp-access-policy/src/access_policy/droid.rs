@@ -1,4 +1,3 @@
-//! Droid uses transient ACP approvals; explicit prompt bypass requires current authorization.
 use acp_types::AcpError;
 
 pub fn validate_launch(args: &[String], full_access: bool) -> Result<(), AcpError> {

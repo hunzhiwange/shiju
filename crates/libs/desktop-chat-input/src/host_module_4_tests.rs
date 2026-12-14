@@ -1,4 +1,3 @@
-//! 文件引用编辑入口迁移自宿主输入控制器。
 use crate::input_panel::file_references::remove_file_reference;
 use iced::widget::text_editor;
 

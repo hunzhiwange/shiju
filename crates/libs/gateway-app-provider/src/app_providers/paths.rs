@@ -12,7 +12,6 @@ enum Request {
 }
 
 impl GatewayAppProviderClient {
-    /// Native transport only; token authorizes the selected execution host independently.
     pub async fn app_provider_paths(
         &self,
         app: AppId,
@@ -68,7 +67,6 @@ impl GatewayAppProviderClient {
                 .map_err(|_| Error::Transport("configuration path request failed".into()))?;
             let status = response.status();
             if !status.is_success() {
-                // Configuration errors and permission denials must not expose raw payloads.
                 return Err(Error::Http { status: status.as_u16(), body: serde_json::Value::Null });
             }
             response

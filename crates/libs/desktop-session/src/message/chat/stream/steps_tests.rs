@@ -145,7 +145,6 @@ fn upsert_step_start_replaces_model_only_keeps_snapshot_path() {
         Some("original".to_string()),
         Some("snap".to_string()),
     );
-    // 后续事件只更新模型时，不应清除先前记录的快照路径。
     super::upsert_step_start(&mut session, 1, 20, Some("updated".to_string()), None);
 
     assert_eq!(session.steps[0].model.as_deref(), Some("updated"));

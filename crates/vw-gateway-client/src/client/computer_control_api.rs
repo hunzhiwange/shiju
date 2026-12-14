@@ -1,4 +1,3 @@
-//! 计算机控制兼容门面。
 use super::GatewayClient;
 use gateway_computer_control::{ComputerControlApiError, GatewayComputerControlClient};
 use vw_api_computer_control::*;

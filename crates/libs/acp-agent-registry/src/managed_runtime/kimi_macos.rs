@@ -1,5 +1,3 @@
-//! Review the native Kimi Code entry before a macOS connection-bound launch.
-
 use sha2::{Digest, Sha256};
 use std::{
     fs::OpenOptions,
@@ -8,7 +6,6 @@ use std::{
     path::Path,
 };
 
-// Official Kimi Code Darwin arm64 binary, recorded in cli-versions.json.
 pub(super) const REVIEWED_VERSION: &str = "2.5.0";
 const SHA256: &str = "d4dd02d40f18f3a784699fc37ae0c55d676a4704c37a3b91ab96541b0db673a1";
 

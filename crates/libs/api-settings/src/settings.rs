@@ -1,112 +1,58 @@
-//! 运行时、安全与代理设置的完整快照和增量更新协议。
-
 use serde::{Deserialize, Serialize};
 
-/// 自主程度配置。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AutonomyLevelDto {
-    /// 偏保守，尽量降低高风险自动化程度。
     Strict,
-    /// 在安全和效率之间取平衡。
     Balanced,
-    /// 允许更高的自主执行程度。
     Permissive,
 }
 
-/// Shell 重定向策略。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShellRedirectPolicyDto {
-    /// 仅允许安全子集的重定向行为。
     SafeOnly,
-    /// 允许 shell 重定向。
     Allow,
-    /// 禁止 shell 重定向。
     Deny,
 }
 
-/// 网络访问级别。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NetworkAccessDto {
-    /// 完全禁止网络访问。
     Deny,
-    /// 仅允许受限网络访问。
     Restricted,
-    /// 允许网络访问。
     Allow,
 }
 
-/// 沙箱后端。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum SandboxBackendDto {
-    /// 使用宿主机原生执行后端。
-    Native,
-    /// 使用 Docker 承载命令执行。
-    Docker,
-}
-
-/// 安全设置。
-///
-/// 控制代理在执行命令、访问网络和处理潜在风险操作时的默认边界。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SecuritySettingsDto {
-    /// 自主程度。
+    pub sandbox_enabled: bool,
     pub autonomy_level: AutonomyLevelDto,
-    /// Shell 重定向策略。
     pub shell_redirect_policy: ShellRedirectPolicyDto,
-    /// 网络访问级别。
     pub network_access: NetworkAccessDto,
 }
 
-/// 运行时设置。
-///
-/// 描述命令执行后端。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RuntimeSettingsDto {
-    /// 沙箱后端。
-    pub sandbox_backend: SandboxBackendDto,
-}
-
-/// 代理设置。
-///
-/// 用于配置出站 HTTP 请求所使用的代理服务器。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ProxySettingsDto {
-    /// 是否启用代理。
     pub enabled: bool,
-    /// HTTP 代理地址。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub http_proxy: Option<String>,
-    /// HTTPS 代理地址。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub https_proxy: Option<String>,
 }
 
-/// 记忆系统设置。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct MemorySettingsDto {
-    pub backend: String,
-    pub enabled: bool,
-}
-
-/// Web 搜索设置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WebSearchSettingsDto {
     pub enabled: bool,
     pub provider: String,
 }
 
-/// 浏览器工具设置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BrowserSettingsDto {
     pub enabled: bool,
     pub headless: bool,
 }
 
-/// 委派代理配置。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DelegateAgentDto {
     pub id: String,
@@ -117,38 +63,25 @@ pub struct DelegateAgentDto {
     pub description: Option<String>,
 }
 
-/// 完整设置视图。
-///
-/// 表示设置页一次性读取到的完整配置快照。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SettingsDto {
-    /// 安全设置。
     pub security: SecuritySettingsDto,
-    /// 运行时设置。
-    pub runtime: RuntimeSettingsDto,
-    /// 代理设置。
     pub proxy: ProxySettingsDto,
-    /// 记忆设置。
-    pub memory: MemorySettingsDto,
-    /// Web 搜索设置。
     pub web_search: WebSearchSettingsDto,
-    /// 外部渠道设置。
-    /// 浏览器设置。
     pub browser: BrowserSettingsDto,
-    /// 委派代理列表。
     #[serde(default)]
     pub delegates: Vec<DelegateAgentDto>,
 }
 
-/// 获取设置响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GetSettingsResponse {
     pub settings: SettingsDto,
 }
 
-/// 安全设置补丁。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SecuritySettingsPatchDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sandbox_enabled: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub autonomy_level: Option<AutonomyLevelDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -157,14 +90,6 @@ pub struct SecuritySettingsPatchDto {
     pub network_access: Option<NetworkAccessDto>,
 }
 
-/// 运行时设置补丁。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct RuntimeSettingsPatchDto {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sandbox_backend: Option<SandboxBackendDto>,
-}
-
-/// 代理设置补丁。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ProxySettingsPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -175,16 +100,6 @@ pub struct ProxySettingsPatchDto {
     pub https_proxy: Option<String>,
 }
 
-/// 记忆设置补丁。
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
-pub struct MemorySettingsPatchDto {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub backend: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enabled: Option<bool>,
-}
-
-/// Web 搜索设置补丁。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct WebSearchSettingsPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,7 +108,6 @@ pub struct WebSearchSettingsPatchDto {
     pub provider: Option<String>,
 }
 
-/// 浏览器设置补丁。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct BrowserSettingsPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -202,36 +116,28 @@ pub struct BrowserSettingsPatchDto {
     pub headless: Option<bool>,
 }
 
-/// 完整设置补丁请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct SettingsPatchDto {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub security: Option<SecuritySettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub runtime: Option<RuntimeSettingsPatchDto>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub proxy: Option<ProxySettingsPatchDto>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub memory: Option<MemorySettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub web_search: Option<WebSearchSettingsPatchDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub browser: Option<BrowserSettingsPatchDto>,
 }
 
-/// 获取委派代理列表响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct DelegateAgentsResponse {
     pub items: Vec<DelegateAgentDto>,
 }
 
-/// 批量更新委派代理请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PatchDelegateAgentsRequest {
     pub items: Vec<PatchDelegateAgentDto>,
 }
 
-/// 单个委派代理补丁项。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PatchDelegateAgentDto {
     pub id: String,

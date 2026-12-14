@@ -1,6 +1,3 @@
-//! 测试调度模式在 SQLite 与 PostgreSQL 上的命名、约束和幂等初始化。
-//! 同时检查正向对象和禁止的旧表名，防止调度表逃逸统一前缀与项目外键。
-
 use anyhow::Result;
 use rusqlite::{Connection, params};
 use vw_api_agent_scheduler::AgentSchedulerScope;
@@ -17,7 +14,6 @@ use super::store::schema::initialize_schema;
 use agent_database::GlobalDatabase;
 use agent_project::store::ProjectStore;
 
-// Worker/team 存储已移出调度器；这里独立列出当前结构，避免复用实现常量掩盖回归。
 const SQLITE_SCHEDULER_TABLES: [&str; 11] = [
     "scheduler_meta",
     "scheduler_tasks",

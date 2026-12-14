@@ -1,4 +1,3 @@
-//! 将宿主状态与任务映射到渠道领域。
 use crate::app::{App, Message};
 use super::super::messages::ChannelsMessage;
 use iced::Task;

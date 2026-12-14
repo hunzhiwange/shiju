@@ -1,5 +1,3 @@
-//! 远程 Gateway 主机的 desktop 专用接口。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
@@ -14,19 +12,15 @@ use cli_api_core::output;
 
 #[derive(Subcommand, Debug)]
 pub enum DesktopCommands {
-    /// Read the gateway's ACP version, upgrade policy and supplier terms.
     AcpInstallInstructions {
         #[arg(value_parser = required)]
         agent: String,
-        /// Check the upstream release from the gateway without installing it.
         #[arg(long)]
         check_upstream: bool,
     },
-    /// Install an ACP on the gateway. --yes does not accept a supplier EULA.
     AcpInstall {
         #[arg(value_parser = required)]
         agent: String,
-        /// JSON file (or -): {"accepted":true,"terms":<exact published terms>}.
         #[arg(long, value_parser = required)]
         consent: Option<String>,
     },

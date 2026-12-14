@@ -1,11 +1,9 @@
-//! Stable render snapshot data and memory accounting.
 use crate::{height_index::ChatHeightIndex, virtualizer::ChatVirtualizer};
 use crate::message_view::{markdown::MarkdownBlock, ParsedChatBlock};
 use crate::render_cache::ChatRenderCacheEntry;
 use session_ui_types::{ChatMessage, TokenUsage};
 use iced::widget::text_editor;
 use std::{collections::{HashMap, HashSet}, mem};
-/// 一个会话恢复聊天视图所需的稳定工作集。
 pub struct SessionViewSnapshot<A, M> {
     pub content_signature: u64,
     pub chat: Vec<ChatMessage>,
@@ -116,11 +114,9 @@ fn text_editor_bytes(content: &text_editor::Content) -> usize {
     content.lines().map(|line| line.text.len()).sum()
 }
 
-/// Borrowed inputs used by message bubbles and assistant bodies.
 pub use crate::message_view::render_snapshot::MessageViewSnapshot;
 
 impl<A: Default, M: Default> SessionViewSnapshot<A, M> {
-    /// First-screen working set. Constructed without loading any gateway data.
     pub fn initial() -> Self {
         let heights = crate::panel::rough_message_heights(&[]);
         Self {
@@ -157,7 +153,6 @@ impl<A: Default, M: Default> SessionViewSnapshot<A, M> {
     }
 }
 
-/// 聊天面板主体的瞬时显示模式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum ChatPanelMode {
     #[default]

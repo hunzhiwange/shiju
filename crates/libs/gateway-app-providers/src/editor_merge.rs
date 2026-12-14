@@ -1,4 +1,3 @@
-//! Bounded, expiring executor-only baselines. Restart invalidates contexts; no secret baseline on wire.
 use agent_database::GlobalDatabase;
 use axum::{
     Extension, Json, Router,

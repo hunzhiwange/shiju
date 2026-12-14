@@ -1,4 +1,3 @@
-//! 将共享处理器事件投影为通道事件。
 pub fn channel_prompt_event(event: session_engine::processor_events::StreamEvent) -> Option<session_port::PromptEvent> {
     use session_engine::processor_events::StreamEvent as E;
     use session_port::{PromptEvent as P, PromptTermination as T};

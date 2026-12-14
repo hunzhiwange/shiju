@@ -60,7 +60,6 @@ fn fixture(allowed: bool) -> (Arc<NativeControlRuntime>, Arc<OsBoundary>, Vec<Bo
     (runtime, os, tools)
 }
 
-// Keep the authority supplied to the runtime; revocation must use that same policy.
 fn fixture_with_policy(
     allowed: bool,
 ) -> (

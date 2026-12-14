@@ -1,5 +1,3 @@
-// 验证预览顶层消息分派及弹出菜单的统一清理。
-
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -7,7 +5,6 @@ fn test_module_is_wired() {
     assert!(module.ends_with("tests"));
 }
 
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn update_routes_search_message_without_side_effects() {
     let mut app = crate::app::App::new().0;
@@ -18,7 +15,6 @@ fn update_routes_search_message_without_side_effects() {
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/tmp/a.txt"));
 }
 
-// 宿主契约：核对 App 字段投影及 Select, update 的消息/任务接线。
 #[test]
 fn update_routes_tab_message_to_tab_handler() {
     let mut app = crate::app::App::new().0;
@@ -29,7 +25,6 @@ fn update_routes_tab_message_to_tab_handler() {
     assert!(app.navigation_tabs.active_preview_path.is_none());
 }
 
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn update_routes_editor_message_to_editor_handler() {
     let mut app = crate::app::App::new().0;
@@ -41,7 +36,6 @@ fn update_routes_editor_message_to_editor_handler() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn update_routes_editor_mouse_message_to_editor_handler() {
     let mut app = crate::app::App::new().0;
@@ -55,7 +49,6 @@ fn update_routes_editor_mouse_message_to_editor_handler() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-// 宿主契约：核对 App 字段投影及 update 的消息/任务接线。
 #[test]
 fn update_routes_lsp_message_to_editor_handler() {
     let mut app = crate::app::App::new().0;
@@ -71,7 +64,6 @@ fn update_routes_lsp_message_to_editor_handler() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-// 宿主契约：核对 App 字段投影及 tick_lsp 的消息/任务接线。
 #[test]
 fn tick_lsp_routes_to_lsp_tick_when_disabled() {
     let mut app = crate::app::App::new().0;

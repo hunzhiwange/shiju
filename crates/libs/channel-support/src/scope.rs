@@ -1,32 +1,18 @@
-//! 通道聊天身份、项目快照与取消完成状态的唯一所有者。
 use channel_types as traits;
 use std::{collections::HashMap, path::{Path, PathBuf}, sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}}};
 use anyhow::{Context, Result};
 use serde::Serialize;
 use vw_api_transport::id::{ProjectId, ProjectScope, TenantScope};
 use tokio_util::sync::CancellationToken;
-/// 正在处理中的发送者任务状态。
-///
-/// 跟踪每个消息处理任务的生命周期，
-/// 支持取消和完成通知。
 #[derive(Clone)]
 pub struct InFlightSenderTaskState {
-    /// 任务唯一标识符
     pub task_id: u64,
-    /// 用于取消任务的令牌
     pub cancellation: CancellationToken,
-    /// 任务完成状态通知器
     pub completion: Arc<InFlightTaskCompletion>,
 }
 
-/// 正在处理中的任务完成状态。
-///
-/// 提供原子完成标志和异步等待机制，
-/// 允许其他任务等待当前任务完成。
 pub struct InFlightTaskCompletion {
-    /// 完成标志（原子布尔值）
     pub done: AtomicBool,
-    /// 用于通知等待者的异步原语
     pub notify: tokio::sync::Notify,
 }
 
@@ -37,24 +23,16 @@ impl Default for InFlightTaskCompletion {
 }
 
 impl InFlightTaskCompletion {
-    /// 创建新的未完成状态实例。
     pub fn new() -> Self {
         Self { done: AtomicBool::new(false), notify: tokio::sync::Notify::new() }
     }
 
-    /// 标记任务为已完成。
-    ///
-    /// 设置完成标志并通知所有等待者。
     pub fn mark_done(&self) {
         self.done.store(true, Ordering::Release);
         self.notify.notify_waiters();
     }
 
-    /// 异步等待任务完成。
-    ///
-    /// 如果任务已完成则立即返回，否则阻塞等待通知。
     pub async fn wait(&self) {
-        // 先创建通知 Future，再检查完成状态，避免 notify_waiters 丢失唤醒。
         let notified = self.notify.notified();
         if !self.done.load(Ordering::Acquire) {
             notified.await;
@@ -79,8 +57,6 @@ impl ChannelChatScope {
             channel: msg.channel.clone(),
             instance: msg.instance_id.clone(),
             reply_target: msg.reply_target.clone(),
-            // QQ 的 thread_ts 是被动回复所需的消息 ID，并不表示聊天主题。
-            // 保留原消息用于发回 msg_id，但不把每条回复引用拆成独立会话。
             thread: if msg.channel == "qq" { None } else { msg.thread_ts.clone() },
             sender: msg.sender.clone(),
         }
@@ -95,7 +71,6 @@ pub struct ChannelMessageScope {
 
 impl ChannelMessageScope {
     pub fn key(&self) -> String {
-        // JSON 编码保留字段边界，用户 ID 内的分隔符不会造成身份碰撞。
         serde_json::to_string(self).expect("channel scope contains only serializable fields")
     }
 }

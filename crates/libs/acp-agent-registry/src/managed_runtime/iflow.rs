@@ -1,4 +1,3 @@
-//! Artifact identity shared by Linux iFlow installation, discovery and launch.
 use super::Contract;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};

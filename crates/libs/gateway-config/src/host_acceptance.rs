@@ -1,4 +1,3 @@
-//! Real-host configuration acceptance scenarios; no AppState or lifecycle emulation.
 use crate::host::{ConfigHost, HostFuture, InstanceQuery};
 use agent_config::runtime as config;
 use axum::{Json, extract::{Extension, Query, State}, http::HeaderMap};
@@ -7,7 +6,6 @@ use serde_json::Value;
 use std::path::PathBuf;
 use vw_api_transport::id::TenantScope;
 
-/// Exercise actual config handlers and storage while the caller supplies native instance effects.
 pub async fn assert_manual_agent_save<H, S, L, D>(tenant: TenantScope, home: PathBuf, make_state: S, assert_live: L, dispose: D)
 where
     H: ConfigHost,
@@ -27,7 +25,6 @@ where
         H::with_instance(directory.clone(), move || {
                 Box::pin(async move {
                     let state = first_state();
-                    // 两次保存之间不销毁实例，先读旧值使历史缓存问题可被复现。
                     for (provider, model) in [("before", "old-model"), ("after", "saved-model")] {
                         let model_ref = format!("{provider}/{model}");
                         let agents =
@@ -37,7 +34,6 @@ where
                             "default_model": model_ref,
                         });
                         if project_override {
-                            // Agent definitions are tenant-global even when editing project defaults.
                             let Json(saved) = crate::handlers::config_patch_stateful::<H>(
                                 Extension(scoped_tenant.clone()),
                                 State(state.clone()),
@@ -73,7 +69,6 @@ where
         .await
         .unwrap();
 
-        // 从数据库创建新的实例，不能依赖上一实例或桌面草稿中的值。
         H::with_instance(directory.clone(), {
                 let assert_live = assert_live.clone();
                 let dispose = dispose.clone();
@@ -103,7 +98,6 @@ where
     }
 }
 
-/// Write the malformed plugin consumed by the actual host hook loader.
 pub fn write_broken_hook_plugin(current: &config::Config) {
     let broken_plugin = current.workspace_dir.join(".vibewindow/plugins/broken");
     let manifest_path = broken_plugin.join(".vibewindow-plugin/plugin.json");

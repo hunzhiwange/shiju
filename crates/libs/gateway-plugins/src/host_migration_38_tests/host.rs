@@ -12,7 +12,6 @@ impl PluginHost for Host {
     type Upgrade = agent_plugins::upgrade::PluginUpgradePreview;
     fn state_config(state: &Config) -> Config { state.clone() }
     fn authorize(_state: &Config, headers: &HeaderMap) -> Result<(), ApiError> {
-        // Explicit external authorization port; production authentication stays in the host test.
         if headers.get("authorization").and_then(|value| value.to_str().ok()) == Some("Bearer fixture-token") { Ok(()) }
         else { Err(ApiError { status: axum::http::StatusCode::UNAUTHORIZED, message: "Unauthorized".into() }) }
     }

@@ -1,5 +1,3 @@
-//! Native provider queries admitted by the gateway's scoped refresh policy.
-
 use reqwest::{ClientBuilder, Url};
 use vw_agent_apps::usage::{
     balances::deepseek::query_deepseek_with_transport,

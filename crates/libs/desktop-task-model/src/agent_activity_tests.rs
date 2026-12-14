@@ -17,7 +17,7 @@ fn task_pool_employee_uses_existing_agent_keys() {
 #[test]
 fn task_pool_employee_activity_ignores_worktree_count() {
     let rows = project_activity(&[slot("1", "a"), slot("2", "b")], &[entry()], &[]);
-    assert_eq!(rows.len(), 2); // Both logical slots have no disk worktree.
+    assert_eq!(rows.len(), 2);
     assert_eq!(rows[1].task_id.as_deref(), Some("task-b"));
 }
 #[test]

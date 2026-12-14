@@ -1,10 +1,8 @@
-//! Loopback-only model transport boundary. Never enters the session/tool execution loop.
 mod binding;
 mod server;
 pub use binding::{RelayBinding, RelayIdentity};
 pub use server::{RelayBackend, RelayRequest, RelayServer};
 pub use model_transport::upstream_http_client;
-// Binding unit tests live in model-transport.
 #[cfg(test)]
 mod server_tests;
 
@@ -26,15 +24,10 @@ pub(crate) mod messages;
 pub(crate) mod messages_stream;
 pub(crate) mod messages_thinking;
 mod messages_thinking_config;
-// Pure thinking receipt tests live in model-protocol.
-
-// Pure Responses tests live in model-protocol.
 
 mod responses;
 mod responses_chat_request;
-// responses_chat_request tests live in model-protocol.
 pub(crate) mod responses_compaction;
-// responses_compaction tests live in model-protocol.
 mod responses_stream;
 
 
@@ -81,47 +74,35 @@ pub(crate) mod gemini_shadow;
 pub(crate) mod hosted_search;
 
 pub(crate) mod search_citations;
-// Search citation tests live in model-protocol.
 
 mod responses_chat_result;
-// responses_chat_result tests live in model-protocol.
 
 mod responses_chat_stream;
 
 pub(crate) mod responses_history;
-// Responses history tests live in model-protocol.
 
 mod tool_namespace;
 
 mod responses_anthropic_request;
-// responses_anthropic_request tests live in model-protocol.
 
 mod responses_anthropic_result;
-// responses_anthropic_result tests live in model-protocol.
 
 mod responses_anthropic_stream;
-// responses_anthropic_stream tests live in model-protocol.
 
 pub(crate) mod reasoning_bridge;
-
-// reasoning_bridge tests live in model-protocol.
 
 mod inline_think;
 
 pub(crate) mod late_arguments;
 
 
-// xAI Responses tests live in model-protocol.
-
 pub(crate) mod signature_rectify;
-// Signature repair tests live in model-protocol.
 
 mod tool_media;
 mod tool_media_request;
 
 #[cfg(target_os = "macos")]
 pub(crate) mod copilot_transport;
-// Copilot transport tests live in model-transport.
 
 
 pub(crate) mod quota_gate;

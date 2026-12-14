@@ -1,8 +1,3 @@
-//! 内容搜索工具
-//!
-//! 在工作区内使用正则表达式搜索文件内容。
-//! 优先使用 ripgrep (rg)，不可用时回退到 grep -rn -E。
-
 use tool_types::{Tool, ToolResult};
 use agent_security::SecurityPolicy;
 use async_trait::async_trait;
@@ -10,52 +5,16 @@ use serde_json::json;
 use std::process::Stdio;
 use std::sync::{Arc, OnceLock};
 
-/// 最大返回结果数量
 const MAX_RESULTS: usize = 1000;
-/// 最大输出字节数限制 (1 MB)
 const MAX_OUTPUT_BYTES: usize = 1_048_576;
-/// 命令执行超时时间(秒)
 const TIMEOUT_SECS: u64 = 30;
 
-/// 内容搜索工具
-///
-/// 在工作区内按正则表达式模式搜索文件内容。
-/// 优先使用 ripgrep (`rg`)，不可用时回退到 `grep -rn -E`。
-/// 所有搜索都通过安全策略限制在工作区目录内。
-///
-/// # 功能特性
-///
-/// - 支持正则表达式搜索模式
-/// - 支持多种输出格式 (content/files_with_matches/count)
-/// - 支持 glob 模式过滤文件
-/// - 支持大小写敏感/不敏感搜索
-/// - 支持上下文行显示
-/// - 支持多行匹配(仅 ripgrep)
-/// - 自动路径安全检查
 pub struct ContentSearchTool {
-    /// 安全策略引用
     security: Arc<SecurityPolicy>,
-    /// 系统是否安装了 ripgrep
     has_rg: bool,
 }
 
 impl ContentSearchTool {
-    /// 创建新的内容搜索工具实例
-    ///
-    /// # 参数
-    ///
-    /// - `security`: 安全策略的 Arc 引用
-    ///
-    /// # 返回值
-    ///
-    /// 返回新创建的 ContentSearchTool 实例
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// let security = Arc::new(SecurityPolicy::default());
-    /// let tool = ContentSearchTool::new(security);
-    /// ```
     pub fn new(security: Arc<SecurityPolicy>) -> Self {
         #[cfg(not(target_arch = "wasm32"))]
         let has_rg = which::which("rg").is_ok();
@@ -65,16 +24,6 @@ impl ContentSearchTool {
         Self { security, has_rg }
     }
 
-    /// 创建指定后端的工具实例(仅测试用)
-    ///
-    /// # 参数
-    ///
-    /// - `security`: 安全策略的 Arc 引用
-    /// - `has_rg`: 是否模拟有 ripgrep 可用
-    ///
-    /// # 返回值
-    ///
-    /// 返回新创建的 ContentSearchTool 实例
     #[cfg(test)]
     fn new_with_backend(security: Arc<SecurityPolicy>, has_rg: bool) -> Self {
         Self { security, has_rg }
@@ -84,20 +33,10 @@ impl ContentSearchTool {
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl Tool for ContentSearchTool {
-    /// 获取工具名称
-    ///
-    /// # 返回值
-    ///
-    /// 返回工具标识符 "content_search"
     fn name(&self) -> &str {
         "content_search"
     }
 
-    /// 获取工具描述
-    ///
-    /// # 返回值
-    ///
-    /// 返回工具的详细描述字符串,说明工具的功能、支持的参数和使用示例
     fn description(&self) -> &str {
         "Search file contents in the workspace using a regular expression.\
          Uses ripgrep (rg) with a grep fallback.\
@@ -106,11 +45,6 @@ impl Tool for ContentSearchTool {
          Example: pattern='fn main', include='*.rs', output_mode='content'."
     }
 
-    /// 获取参数 JSON Schema
-    ///
-    /// # 返回值
-    ///
-    /// 返回描述工具参数的 JSON Schema 对象,包含所有参数的定义、类型、默认值和说明
     fn parameters_schema(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -164,33 +98,6 @@ impl Tool for ContentSearchTool {
         })
     }
 
-    /// 执行内容搜索
-    ///
-    /// # 参数
-    ///
-    /// - `args`: 包含搜索参数的 JSON 对象,支持以下字段:
-    ///   - `pattern` (必需): 正则表达式搜索模式
-    ///   - `path`: 搜索路径,默认为 "."
-    ///   - `output_mode`: 输出模式,默认为 "content"
-    ///   - `include`: 文件 glob 过滤模式
-    ///   - `case_sensitive`: 是否区分大小写,默认为 true
-    ///   - `context_before`: 匹配前显示的上下文行数
-    ///   - `context_after`: 匹配后显示的上下文行数
-    ///   - `multiline`: 是否启用多行匹配(仅 ripgrep)
-    ///   - `max_results`: 最大返回结果数
-    ///
-    /// # 返回值
-    ///
-    /// 返回 ToolResult,包含:
-    /// - `success`: 执行是否成功
-    /// - `output`: 格式化的搜索结果
-    /// - `error`: 错误信息(如果有)
-    ///
-    /// # 安全检查
-    ///
-    /// 1. 路径遍历防护
-    /// 2. 工作区边界检查
-    /// 3. 符号链接解析检查
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
         let pattern = args
             .get("pattern")
@@ -387,22 +294,6 @@ impl Tool for ContentSearchTool {
     }
 }
 
-/// 构建 ripgrep (rg) 搜索命令
-///
-/// # 参数
-///
-/// - `pattern`: 正则表达式搜索模式
-/// - `search_path`: 要搜索的路径
-/// - `output_mode`: 输出模式 (content/files_with_matches/count)
-/// - `include`: 文件 glob 过滤模式(可选)
-/// - `case_sensitive`: 是否区分大小写
-/// - `context_before`: 匹配前显示的上下文行数
-/// - `context_after`: 匹配后显示的上下文行数
-/// - `multiline`: 是否启用多行匹配
-///
-/// # 返回值
-///
-/// 返回配置好的 Command 对象
 fn build_rg_command(
     pattern: &str,
     search_path: &std::path::Path,
@@ -456,21 +347,6 @@ fn build_rg_command(
     cmd
 }
 
-/// 构建 grep 搜索命令
-///
-/// # 参数
-///
-/// - `pattern`: 正则表达式搜索模式
-/// - `search_path`: 要搜索的路径
-/// - `output_mode`: 输出模式 (content/files_with_matches/count)
-/// - `include`: 文件 glob 过滤模式(可选)
-/// - `case_sensitive`: 是否区分大小写
-/// - `context_before`: 匹配前显示的上下文行数
-/// - `context_after`: 匹配后显示的上下文行数
-///
-/// # 返回值
-///
-/// 返回配置好的 Command 对象
 fn build_grep_command(
     pattern: &str,
     search_path: &std::path::Path,
@@ -519,18 +395,6 @@ fn build_grep_command(
     cmd
 }
 
-/// 格式化 ripgrep 输出结果
-///
-/// # 参数
-///
-/// - `raw`: ripgrep 原始输出字符串
-/// - `workspace_canon`: 工作区规范路径
-/// - `output_mode`: 输出模式 (content/files_with_matches/count)
-/// - `max_results`: 最大返回结果数
-///
-/// # 返回值
-///
-/// 返回格式化后的输出字符串
 fn format_rg_output(
     raw: &str,
     workspace_canon: &std::path::Path,
@@ -540,18 +404,6 @@ fn format_rg_output(
     format_line_output(raw, workspace_canon, output_mode, max_results)
 }
 
-/// 格式化 grep 输出结果
-///
-/// # 参数
-///
-/// - `raw`: grep 原始输出字符串
-/// - `workspace_canon`: 工作区规范路径
-/// - `output_mode`: 输出模式 (content/files_with_matches/count)
-/// - `max_results`: 最大返回结果数
-///
-/// # 返回值
-///
-/// 返回格式化后的输出字符串
 fn format_grep_output(
     raw: &str,
     workspace_canon: &std::path::Path,
@@ -561,26 +413,6 @@ fn format_grep_output(
     format_line_output(raw, workspace_canon, output_mode, max_results)
 }
 
-/// ripgrep 和 grep 的通用行格式化函数
-///
-/// 两个工具在我们的配置下产生相似的行输出:
-/// - content 模式: `path:line:content` 或 `path-line-content` (上下文行)
-/// - files_with_matches 模式: `path`
-/// - count 模式: `path:count`
-///
-/// # 参数
-///
-/// - `raw`: 原始输出字符串
-/// - `workspace_canon`: 工作区规范路径
-/// - `output_mode`: 输出模式 (content/files_with_matches/count)
-/// - `max_results`: 最大返回结果数
-///
-/// # 返回值
-///
-/// 返回格式化后的输出字符串,包含:
-/// - 结果行(路径已相对化)
-/// - 截断提示(如果结果被截断)
-/// - 汇总统计(文件数、匹配数等)
 pub(crate) fn format_line_output(
     raw: &str,
     workspace_canon: &std::path::Path,
@@ -685,18 +517,6 @@ pub(crate) fn format_line_output(
     buf
 }
 
-/// 将绝对路径转换为相对路径
-///
-/// 从输出行中移除工作区前缀,将绝对路径转换为相对于工作区的相对路径
-///
-/// # 参数
-///
-/// - `line`: 包含路径的输出行
-/// - `workspace_prefix`: 工作区路径前缀
-///
-/// # 返回值
-///
-/// 返回相对化后的路径字符串
 pub(crate) fn relativize_path(line: &str, workspace_prefix: &str) -> String {
     if let Some(rest) = line.strip_prefix(workspace_prefix) {
         let trimmed = rest.strip_prefix('/').or_else(|| rest.strip_prefix('\\')).unwrap_or(rest);
@@ -705,19 +525,6 @@ pub(crate) fn relativize_path(line: &str, workspace_prefix: &str) -> String {
     line.to_string()
 }
 
-/// 解析内容输出行并判断是否为真正的匹配行
-///
-/// 支持的格式:
-/// - 匹配行: `path:line:content`
-/// - 上下文行: `path-line-content`
-///
-/// # 参数
-///
-/// - `line`: 要解析的输出行
-///
-/// # 返回值
-///
-/// 返回元组 (路径, 是否为匹配行),如果无法解析则返回 None
 fn parse_content_line(line: &str) -> Option<(&str, bool)> {
     static MATCH_RE: OnceLock<regex::Regex> = OnceLock::new();
     static CONTEXT_RE: OnceLock<regex::Regex> = OnceLock::new();
@@ -739,17 +546,6 @@ fn parse_content_line(line: &str) -> Option<(&str, bool)> {
     None
 }
 
-/// 解析计数输出行
-///
-/// 解析格式为 `path:count` 的输出行
-///
-/// # 参数
-///
-/// - `line`: 要解析的输出行
-///
-/// # 返回值
-///
-/// 返回元组 (路径, 计数),如果无法解析则返回 None
 pub(crate) fn parse_count_line(line: &str) -> Option<(&str, usize)> {
     static COUNT_RE: OnceLock<regex::Regex> = OnceLock::new();
     let count_re = COUNT_RE.get_or_init(|| {
@@ -762,18 +558,6 @@ pub(crate) fn parse_count_line(line: &str) -> Option<(&str, usize)> {
     Some((path, count))
 }
 
-/// 安全截断 UTF-8 字符串
-///
-/// 在指定的最大字节数处截断字符串,确保不会在 UTF-8 字符中间截断
-///
-/// # 参数
-///
-/// - `input`: 要截断的输入字符串
-/// - `max_bytes`: 最大字节数限制
-///
-/// # 返回值
-///
-/// 返回截断后的字符串切片
 pub(crate) fn truncate_utf8(input: &str, max_bytes: usize) -> &str {
     if input.len() <= max_bytes {
         return input;

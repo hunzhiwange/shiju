@@ -1,14 +1,11 @@
-//! Host-internal resolution of a scoped xAI access token.
-
 use super::{
-    codex_device::send,
     credential_file::{AccountCredential, CredentialFileStore, XaiCredential},
     credential_lease::{refresh_publication_error, refresh_publication_lease},
     flow::AuthAccountScope,
-    xai::{CLIENT_ID, MAX_RESPONSE_BYTES, SCOPE, discover, oauth_client, valid_token},
 };
 use app_provider_validation::validate_identity;
-use app_auth_core::response::{read_body_limited, utc_now};
+use app_auth_core::response::{read_body_limited, send, utc_now};
+use app_auth_xai::protocol::{CLIENT_ID, MAX_RESPONSE_BYTES, SCOPE, discover, oauth_client, valid_token};
 use reqwest::{Client, Request, StatusCode};
 use serde::Deserialize;
 use serde_json::Value;
@@ -37,7 +34,6 @@ impl XaiRefresh {
         Ok(Self { client: oauth_client()? })
     }
 
-    /// Resolve a managed account's access token for use on the authorized host.
     pub async fn access_token(
         &self,
         credentials: &CredentialFileStore,
@@ -116,8 +112,6 @@ impl XaiRefresh {
         if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
             return Err(AuthErrorCode::UpstreamFailure);
         }
-        // Only a fully received malformed 400 is an xAI rejection. A truncated,
-        // oversized or unreadable response remains an upstream failure.
         let body = read_body_limited(response, MAX_RESPONSE_BYTES).await?;
         let payload: Value = serde_json::from_slice(&body).map_err(|_| {
             if status == StatusCode::BAD_REQUEST {

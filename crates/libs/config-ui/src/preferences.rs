@@ -4,7 +4,6 @@ use serde::{Deserialize, Serialize};
 
 pub const DEFAULT_TIMEZONE: &str = "Asia/Shanghai";
 
-/// Desktop interface language, independent of the editor language.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, JsonSchema, Default, PartialEq, Eq)]
 pub enum DesktopLocale {
     #[default]
@@ -54,18 +53,6 @@ impl std::fmt::Display for PreviewAutoSaveMode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}", self.label())
     }
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default, PartialEq)]
-pub struct ModelRoute {
-    #[serde(default)]
-    pub pattern: String,
-    #[serde(default)]
-    pub provider: String,
-    #[serde(default)]
-    pub model: String,
-    #[serde(default)]
-    pub priority: u32,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema, Default, PartialEq, Eq)]

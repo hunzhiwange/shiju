@@ -1,5 +1,3 @@
-//! Unified ledger persistence on a caller-owned SQLite connection.
-//! Callers bind authorization before constructing identities; no paths are opened here.
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use {
@@ -14,14 +12,11 @@ pub struct UsageSourceIdentity {
     pub app: String,
     pub instance_id: String,
     pub kind: UsageSourceKind,
-    /// Stable registry/file identity, never a client-supplied display path.
     pub file_identity: String,
     pub native_session_id: Option<String>,
-    /// Stable request or event identity within the file/session.
     pub native_request_id: String,
 }
 
-/// Only fixed public messages reach storage. Raw upstream error bodies may contain secrets.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum UsageFailure {
@@ -73,7 +68,6 @@ fn storage_error(_: rusqlite::Error) -> UsageStoreError {
     UsageStoreError::StorageUnavailable
 }
 
-/// Called by the host's schema migration on its existing connection.
 pub fn initialize_usage_store(connection: &mut Connection) -> Result<(), UsageStoreError> {
     let transaction = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
@@ -107,8 +101,6 @@ pub fn initialize_usage_store(connection: &mut Connection) -> Result<(), UsageSt
     transaction.commit().map_err(storage_error)
 }
 
-/// Owns the commit boundary. Any record/source failure rolls back both writes.
-/// A source replay returns the original canonical ID without replacing its payload.
 pub fn save_usage_record(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -123,8 +115,6 @@ pub fn save_usage_record(
     Ok(outcome)
 }
 
-/// For the host's existing transaction facility. The caller MUST propagate errors
-/// and commit only after success, allowing future scan cursors to share this transaction.
 pub fn save_usage_record_in_transaction(
     transaction: &Transaction<'_>,
     scope: &ProjectScope,
@@ -156,7 +146,6 @@ pub fn save_usage_record_in_transaction(
     {
         return Err(UsageStoreError::InvalidInput);
     }
-    // Structured encoding avoids collisions caused by delimiters in native IDs.
     let scope_key = serde_json::to_string(&(scope, &identity.target_host))
         .map_err(|_| UsageStoreError::InvalidInput)?;
     let identity_key =
@@ -193,8 +182,6 @@ pub fn save_usage_record_in_transaction(
     }
     let mut value = value.clone();
     value.record.suspected_duplicate_of = matched.suspected;
-    // A semantic collision remains a distinct request.
-    // A caller-chosen colliding canonical ID must never silently attach a source.
     let exists: bool = transaction
         .query_row(
             "SELECT EXISTS(SELECT 1 FROM usage_records WHERE scope_key=?1 AND record_id=?2 UNION ALL SELECT 1 FROM usage_archived_records WHERE scope_key=?1 AND record_id=?2)",

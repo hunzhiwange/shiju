@@ -277,7 +277,6 @@ fn recovery_waits_for_writer(expire: bool) -> Result<()> {
             )?;
             AgentTaskStatus::Cancelled
         };
-        // The production namespace must remain locked until execute returns.
         let root =
             directories::BaseDirs::new().unwrap().data_local_dir().join("shiju/workspace-claims");
         assert!(WorkspaceClaim::acquire(&root, project.path(), "second".into())?.is_none());
@@ -357,7 +356,6 @@ fn task_pool_recovery_unconfirmed_shutdown_cannot_be_retried() -> Result<()> {
         )?
         .is_none()
     );
-    // This fixture has no real writer; remove only its own durable test record.
     use sha2::{Digest, Sha256};
     let canonical = project.path().canonicalize()?;
     let key = hex::encode(Sha256::digest(canonical.as_os_str().as_encoded_bytes()));
@@ -380,7 +378,6 @@ fn task_pool_recovery_restart_retains_unconfirmed_writer() -> Result<()> {
         WorkspaceClaim::acquire(&root.join("locks"), &root.join("project"), "crashed-run".into())?
             .unwrap()
             .retain(&root.join("project"))?;
-        // Simulate process death: destructors must not remove the ownership record.
         std::process::exit(0);
     }
     let root = tempfile::tempdir()?;

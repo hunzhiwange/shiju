@@ -8,7 +8,6 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 impl ComputerUseClient {
-    /// 验证并解析计算机使用服务的端点 URL
     pub(crate) fn endpoint_url(&self) -> anyhow::Result<reqwest::Url> {
         if self.config.timeout_ms == 0 {
             anyhow::bail!("browser.computer_use.timeout_ms must be > 0");
@@ -50,13 +49,11 @@ impl ComputerUseClient {
         Ok(parsed)
     }
 
-    /// 检查计算机使用服务是否可用
     pub(crate) fn available(&self) -> anyhow::Result<bool> {
         let endpoint = self.endpoint_url()?;
         Ok(endpoint_reachable(&endpoint, Duration::from_millis(500)))
     }
 
-    /// 验证浏览器导航 URL 的安全性
     pub(crate) fn validate_url(&self, url: &str) -> anyhow::Result<()> {
         let url = url.trim();
 
@@ -92,7 +89,6 @@ impl ComputerUseClient {
         Ok(())
     }
 
-    /// 验证鼠标坐标是否在允许范围内
     pub(crate) fn validate_coordinate(
         &self,
         key: &str,
@@ -113,7 +109,6 @@ impl ComputerUseClient {
         Ok(())
     }
 
-    /// 验证文件输出路径的安全性和有效性
     pub(crate) fn validate_output_path(&self, key: &str, path: &str) -> anyhow::Result<()> {
         let trimmed = path.trim();
         if trimmed.is_empty() {
@@ -136,7 +131,6 @@ impl ComputerUseClient {
         Ok(())
     }
 
-    /// 解析并验证文件写入路径
     pub(crate) async fn resolve_output_path_for_write(
         &self,
         key: &str,
@@ -188,7 +182,6 @@ impl ComputerUseClient {
         Ok(output_path)
     }
 
-    /// 验证浏览器自动化动作的参数
     pub(crate) fn validate_action(
         &self,
         action: &str,

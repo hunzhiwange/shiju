@@ -55,12 +55,12 @@ fn request_allowed_tools_from_inventory_preserves_agent_restriction() {
 }
 
 #[test]
-fn request_allowed_tools_from_inventory_rejects_empty_restricted_inventory() {
+fn request_allowed_tools_from_inventory_preserves_empty_restriction() {
     let runtime = desktop_chat_tools::state::SessionToolSelectorState::default();
     let inventory = SessionToolInventory {
         base_tools: vec![String::new(), "  ".to_string()],
         restricts_tools: true,
     };
 
-    assert_eq!(request_allowed_tools_from_inventory(&runtime, &inventory), None);
+    assert_eq!(request_allowed_tools_from_inventory(&runtime, &inventory), Some(vec![]));
 }

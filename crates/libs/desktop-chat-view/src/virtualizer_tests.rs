@@ -1,6 +1,3 @@
-//! 验证聊天虚拟列表领域模型。
-//! 测试使用纯高度数据保护滚动锚点、尾部 sticky 和窗口 spacer 自洽。
-
 use super::height_index::CHAT_MESSAGE_GAP;
 use super::virtualizer::{
     CHAT_TURN_TOP_INSET_PX, ChatScrollAnchor, ChatScrollMode, ChatVirtualizer,

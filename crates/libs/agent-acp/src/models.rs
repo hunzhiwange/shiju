@@ -1,5 +1,3 @@
-//! ACP 可选模型来自与原生执行相同的租户和项目模型目录。
-
 use std::collections::HashMap;
 
 use agent_client_protocol::{ModelInfo, SessionModelState};

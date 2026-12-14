@@ -1,4 +1,3 @@
-// Automatic local provisioning and credential restoration; remote endpoints cannot provision this machine.
 use vw_gateway_client::GatewayClient;
 
 pub fn available(client: Option<&GatewayClient>) -> bool {
@@ -20,11 +19,9 @@ pub async fn connect_auth(
 
 async fn provision(client: GatewayClient, auth: bool) -> Result<local_app_auth::Credentials, String> {
     let _ = (client, auth);
-    // Application routes use the active Gateway connection, including optional skey.
     Ok(local_app_auth::Credentials { token: String::new() })
 }
 
-/// Only our private local grant may default to this machine's existing CLI configuration.
 pub fn launch_directory(
     client: &GatewayClient,
     host: &str,

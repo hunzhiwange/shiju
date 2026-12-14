@@ -1,4 +1,3 @@
-//! 桌面壳：注入配置入口并映射领域结果。
 use crate::app::{App, Message};
 use super::messages::SettingsMessage;
 use desktop_settings_cron::update::scheduler as domain;

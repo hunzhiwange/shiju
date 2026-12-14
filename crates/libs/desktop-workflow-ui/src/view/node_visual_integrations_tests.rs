@@ -1,5 +1,3 @@
-//! 工作流集成节点视图测试模块，覆盖代码节点变量引用候选项的筛选与回退。
-
 use super::*;
 use iced::{Point, Size, Vector, widget::text_editor};
 use serde_yaml::Value;

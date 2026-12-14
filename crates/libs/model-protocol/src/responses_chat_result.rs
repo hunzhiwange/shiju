@@ -1,4 +1,3 @@
-//! Resident Chat JSON differences, layered on the session result converter.
 use super::responses::{self, ChatTools};
 use axum::http::StatusCode;
 use serde_json::{Value, json};

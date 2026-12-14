@@ -1,7 +1,3 @@
-//! below_tests.rs 测试模块。
-//!
-//! 这些测试固定相邻解析器、视图辅助函数或状态计算的行为，防止后续 UI 重排时破坏边界契约。
-
 use super::{
     BelowOverlay, available_space_above, available_space_below, compute_overlay_position,
     layout_with_backdrop, should_place_overlay_above,
@@ -20,12 +16,10 @@ enum TestMessage {
     Alternate,
 }
 
-/// Create label element with () renderer for testing.
 fn label_el(value: &'static str) -> Element<'static, TestMessage, Theme, ()> {
     text(value).into()
 }
 
-/// Create label element with default renderer (for From impl tests).
 fn label_default(value: &'static str) -> Element<'static, TestMessage> {
     text(value).into()
 }
@@ -134,8 +128,6 @@ fn layout_with_backdrop_expands_to_full_viewport() {
     );
 }
 
-// --- Helper function edge cases ---
-
 #[test]
 fn available_space_below_zero_gap() {
     let target = Rectangle { x: 0.0, y: 0.0, width: 50.0, height: 50.0 };
@@ -194,8 +186,8 @@ fn compute_overlay_position_place_above_with_snap() {
     let viewport = Rectangle::with_size(Size::new(200.0, 200.0));
     let pos =
         compute_overlay_position(target_bounds, viewport, Size::new(80.0, 40.0), 4.0, true, true);
-    assert_eq!(pos.y, 116.0); // 160 - 40 - 4 = 116
-    assert_eq!(pos.x, 50.0); // within [0, 120]
+    assert_eq!(pos.y, 116.0);
+    assert_eq!(pos.x, 50.0);
 }
 
 #[test]
@@ -204,8 +196,8 @@ fn compute_overlay_position_place_above_no_snap() {
     let viewport = Rectangle::with_size(Size::new(200.0, 200.0));
     let pos =
         compute_overlay_position(target_bounds, viewport, Size::new(80.0, 40.0), 4.0, false, true);
-    assert_eq!(pos.y, 116.0); // 160 - 40 - 4 = 116
-    assert_eq!(pos.x, 150.0); // no clamping
+    assert_eq!(pos.y, 116.0);
+    assert_eq!(pos.x, 150.0);
 }
 
 #[test]
@@ -214,7 +206,6 @@ fn compute_overlay_position_clamps_x_and_y_with_snap() {
     let viewport = Rectangle::with_size(Size::new(200.0, 200.0));
     let pos =
         compute_overlay_position(target_bounds, viewport, Size::new(120.0, 60.0), 4.0, true, false);
-    // x clamped to [0, 80], y clamped to [0, 140]
     assert_eq!(pos.x, 0.0);
     assert_eq!(pos.y, 140.0);
 }
@@ -253,8 +244,6 @@ fn layout_with_backdrop_preserves_zero_sized_overlay() {
     );
 }
 
-// --- Builder edge cases ---
-
 #[test]
 fn below_overlay_builder_negative_gap() {
     let overlay = BelowOverlay::new(label_default("content"), label_default("overlay")).gap(-5.0);
@@ -269,15 +258,11 @@ fn below_overlay_builder_on_close_twice() {
     assert_eq!(overlay.on_close, Some(TestMessage::Alternate));
 }
 
-// --- From impl (Widget ? Element) ---
-
 #[test]
 fn below_overlay_converts_to_element_with_default_renderer() {
     let _: Element<'_, TestMessage, Theme> =
         BelowOverlay::new(label_default("content"), label_default("overlay")).into();
 }
-
-// --- Widget trait tests ---
 
 #[test]
 fn widget_children_returns_two_trees() {
@@ -308,7 +293,6 @@ fn widget_overlay_none_when_hidden() {
         Vector::new(0.0, 0.0),
     );
 
-    // text has no overlay, and show=false, so overall should be None
     assert!(result.is_none());
 }
 
@@ -384,8 +368,6 @@ fn open_menu_hides_trigger_overlay_but_preserves_nested_menu_content() {
     assert!(node_contains_bounds(&root, bounds(24.0, 120.0, 64.0)));
     assert!(node_contains_bounds(&root, bounds(88.0, 90.0, 30.0)));
 }
-
-// --- BelowOverlayElement (Overlay impl) tests ---
 
 #[test]
 fn overlay_element_layout_returns_non_empty_backdrop() {
@@ -790,7 +772,6 @@ fn overlay_element_draw_works() {
 
     oe.as_overlay().draw(&mut renderer, &theme, &style, overlay_layout, mouse::Cursor::Unavailable);
 
-    // Draw should not panic
 }
 
 #[test]
@@ -878,15 +859,12 @@ fn overlay_element_update_mouse_over_overlay_captures_even_when_outside_capture_
     assert!(shell.is_event_captured());
 }
 
-/// Verify that as_widget() cast works for Element usage
 #[test]
 fn below_overlay_as_element_widget() {
     let element: Element<'_, TestMessage, Theme> =
         BelowOverlay::new(label_default("content"), label_default("overlay")).into();
     let _ = element.as_widget();
 }
-
-// --- Widget trait delegation tests ---
 
 #[test]
 fn widget_size_delegates_to_content() {
@@ -1079,8 +1057,6 @@ fn widget_mouse_interaction_delegates_to_content() {
 
     assert_eq!(interaction, mouse::Interaction::None);
 }
-
-// --- Overlay element edge case tests ---
 
 #[test]
 fn overlay_element_mouse_interaction_no_children_returns_none() {

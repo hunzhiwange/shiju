@@ -3,7 +3,6 @@ use desktop_account::*;
 use desktop_skill_hub::NativeShijuSkillPrepared;
 use gateway_shiju_account::ShijuAccountMeDto;
 #[derive(Debug, Clone, Copy)]
-/// 账号操作成功后用于生成反馈文案的动作类别。
 pub enum AccountNotice {
     ManualLogin,
     BrowserLogin,
@@ -13,7 +12,6 @@ pub enum AccountNotice {
 }
 
 #[derive(Debug, Clone)]
-/// 账号登录、资料编辑和密码修改流程中的输入及异步结果消息。
 pub enum AccountMessage {
     #[cfg(not(target_arch = "wasm32"))]
     ResetModels {

@@ -1,5 +1,3 @@
-//! 投影运行中的子会话，并定位所属的计划运行任务。
-
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -149,7 +147,6 @@ fn append_running_descendants(
     }
 }
 
-/// 合并当前会话及其运行中后代，并按层级生成输入面板投影。
 pub fn running_agent_sessions<'a>(
     active_session_id: Option<&str>, current_chat: &[ChatMessage], sessions: impl Iterator<Item = &'a Info> + Clone,
     cached_chat_lookup: &impl Fn(&str) -> Option<Arc<[ChatMessage]>>,
@@ -160,8 +157,6 @@ pub fn running_agent_sessions<'a>(
     else {
         return Vec::new();
     };
-    // Most conversations have no running descendants. Do not build global ID maps
-    // or scan other sessions' cached transcripts for an empty projection.
     let has_agent_children = !agent_child_session_projection(
         Some(parent_session_id),
         current_chat,
@@ -193,7 +188,6 @@ pub fn running_agent_sessions<'a>(
     projected
 }
 
-/// 返回可停止的工作流子会话所属的计划运行任务 ID。
 pub fn stoppable_plan_run_task_id(child: &AgentChildSession) -> Option<&str> {
     if !matches!(
         child.kind,

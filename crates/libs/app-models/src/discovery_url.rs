@@ -1,11 +1,8 @@
-//! Ordered model discovery candidates for an authorized provider deployment.
-
 use app_provider_validation::validation;
 use reqwest::Url;
 use vw_api_app_provider_base::ProviderProtocol;
 use vw_api_app_provider_edit::endpoints::AppProviderEndpointKind;
 
-// Check longer suffixes before the ones they contain.
 const COMPAT_SUFFIXES: &[&str] = &[
     "/api/claudecode",
     "/api/anthropic",
@@ -18,8 +15,6 @@ const COMPAT_SUFFIXES: &[&str] = &[
     "/claude",
 ];
 
-/// The caller resolves the base and any explicitly authorized override endpoints for the
-/// same provider under the current scope. Address-book entries alone do not grant access.
 pub fn build_models_url_candidates(
     authorized_base_url: &str,
     kind: AppProviderEndpointKind,

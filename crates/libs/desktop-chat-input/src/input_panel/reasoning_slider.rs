@@ -1,4 +1,3 @@
-//! 支持拖动吸附和最高档流光的推理强度滑杆。动画状态保存在控件树中。
 use std::f32::consts::TAU;
 
 use iced::advanced::Renderer as _;
@@ -64,7 +63,6 @@ impl State {
             let progress = (now.saturating_duration_since(snap.started).as_secs_f32()
                 / SNAP_DURATION.as_secs_f32())
             .clamp(0.0, 1.0);
-            // Cubic ease-out：松手后减速进入档位，终点速度为零。
             self.position = snap.from + (snap.to - snap.from) * (1.0 - (1.0 - progress).powi(3));
             if progress >= 1.0 {
                 self.position = snap.to;
@@ -122,7 +120,6 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
 
     fn diff(&self, tree: &mut tree::Tree) {
         let state = tree.state.downcast_mut::<State>();
-        // 模型/会话切换和外部重置不能继承旧拖动或吸附状态。
         if state.identity != self.identity || state.committed != self.selected {
             *state = State::new(self.selected, self.identity.clone());
         }
@@ -269,7 +266,6 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
                     state.position = self.locate(point.x - state.grab_offset, bounds);
                 }
                 let target = state.release(Instant::now());
-                // 只在松手后提交一次；随后重建视图也不会打断控件树中的吸附动画。
                 shell.publish(reasoning_effort_message(self.options[target]));
                 shell.capture_event();
                 shell.request_redraw();
@@ -309,7 +305,6 @@ impl Widget<Message, Theme, iced::Renderer> for ReasoningSlider {
             } else {
                 let start = Color::from_rgb8(32, 103, 216);
                 let end = Color::from_rgb8(132, 47, 185);
-                // 按填充宽度截取渐变，避免拖动时整段颜色随滑块拉伸。
                 let fill = gradient::Linear::new(Degrees(90.0))
                     .add_stop(0.0, start)
                     .add_stop(1.0, palette::mix(start, end, fill_bounds.width / track.width));
@@ -394,7 +389,6 @@ fn draw_highest_effort_track(renderer: &mut iced::Renderer, bounds: Rectangle, e
     let track_radius = bounds.height / 2.0;
     renderer.fill_quad(rounded_quad(bounds, track_radius), fill);
 
-    // 星点只在胶囊的直线段内漂移，跨过两端时淡出再淡入。
     let inset = track_radius + 2.0;
     let width = bounds.width - 2.0 * inset;
     if width <= 0.0 {

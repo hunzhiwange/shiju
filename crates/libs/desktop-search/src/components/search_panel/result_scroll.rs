@@ -58,7 +58,6 @@ impl Operation for RevealResult {
         let (Some((viewport, translation)), Some(row)) = (self.viewport, self.row) else {
             return operation::Outcome::None;
         };
-        // Align an oversized row at its top. Otherwise scroll only enough to show it.
         let row_top = row.y - viewport.y;
         let min_offset = row_top + row.height - viewport.height;
         let offset = translation.y.max(min_offset).min(row_top);

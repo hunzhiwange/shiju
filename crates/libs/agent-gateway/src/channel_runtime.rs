@@ -1,4 +1,3 @@
-//! Webhook 与监听通道复用会话、命令及取消路径；缓存随网关状态存活。
 use gateway_types::state::AppState;
 use channel_support::{scope::ChannelProjectState, runtime_state::ChannelRuntimeContext};
 use std::collections::HashMap;
@@ -35,15 +34,12 @@ pub fn channel_runtime<E, H>(
         channels_by_name: Arc::new(HashMap::new()),
         provider: state.provider.clone(),
         default_provider: Arc::new(provider_name.clone()),
-        memory: state.mem.clone(),
         tools_registry: state.tools_registry_exec.clone(),
         observer: state.observer.clone(),
         system_prompt: Arc::new(system_prompt),
         model: Arc::new(state.model.clone()),
         temperature: state.temperature,
-        auto_save_memory: state.auto_save,
         max_iterations: state.max_iterations,
-        min_relevance_score: config.memory.min_relevance_score,
         conversation_histories: Default::default(),
         provider_cache: Arc::new(Mutex::new(HashMap::from([(
             provider_name,
@@ -52,14 +48,11 @@ pub fn channel_runtime<E, H>(
         route_overrides: Default::default(),
         api_key: config.api_key.clone(),
         api_url: config.api_url.clone(),
-        reliability: Arc::new(config.reliability.clone()),
         provider_runtime_options: channel_runtime::manager::start::build_provider_runtime_options(&config),
         workspace_dir: Arc::new(config.workspace_dir.clone()),
         message_timeout_secs: config.channels_config.message_timeout_secs,
         multimodal: config.multimodal.clone(),
         hooks: hooks(),
-        query_classification: config.query_classification.clone(),
-        model_routes: config.model_routes.clone(),
         approval_manager: Arc::new(agent_approval::ApprovalManager::from_config(&config.autonomy)),
     });
     runtimes.insert(tenant, runtime.clone());

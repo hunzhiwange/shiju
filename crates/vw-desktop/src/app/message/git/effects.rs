@@ -1,4 +1,3 @@
-//! 领域更新的上下文投影与系统、跨域效果执行。
 use super::{GitMessage, Source, shared};
 use crate::app::{App, Message};
 use desktop_git_ui::message_git::controller::{Context, Effect};

@@ -1,4 +1,3 @@
-//! Lazy SQLite text reads bound to an authorized application's session record.
 use rusqlite::{Connection, OpenFlags, params, types::ValueRef};
 use serde_json::Value;
 use vw_api_external_session::{ContentRef, SessionProvider};
@@ -13,8 +12,6 @@ const UNSUPPORTED: &str = "不支持的内容引用";
 const TOO_LARGE: &str = "内容超过32MiB";
 const NOT_TEXT: &str = "引用的内容不是文本";
 
-/// Identifiers cannot be bound in SQLite. Only these literal identifiers may be
-/// interpolated; record IDs and the session boundary are always SQL parameters.
 fn sqlite_allowed(provider: SessionProvider, table: &str, column: &str) -> bool {
     match provider {
         SessionProvider::Opencode => {
@@ -36,16 +33,12 @@ pub fn resolve_content_ref(source: &ValidatedSource, content: &ContentRef) -> Re
         return Err(UNSUPPORTED.into());
     }
     let session_id = source.record_id().ok_or(UNSUPPORTED)?;
-    // Recheck containment and symlinks immediately before opening. The database
-    // comes solely from the server-owned registry, never a content reference.
     let relative = source.path().strip_prefix(source.root()).map_err(|_| STALE)?;
     let path = safe_join(source.root(), relative.to_str().ok_or(STALE)?)?;
     if path != source.path() { return Err(STALE.into()); }
     let conn = Connection::open_with_flags(
         path, OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     ).map_err(|_| "无法打开会话数据库")?;
-    // A CASE guard avoids copying an oversized cell into Rust before checking
-    // its length. Size and value are observed in the same SQLite statement.
     let sql = format!(
         "SELECT length(CAST({column} AS BLOB)), \
          CASE WHEN length(CAST({column} AS BLOB)) <= ?3 THEN {column} ELSE NULL END \
@@ -65,7 +58,6 @@ pub fn resolve_content_ref(source: &ValidatedSource, content: &ContentRef) -> Re
         }
         _ => return Err(NOT_TEXT.into()),
     };
-    // A malformed database with duplicate IDs must not ambiguously select a row.
     if rows.next().map_err(|_| STALE)?.is_some() { return Err(STALE.into()); }
     let text = if pointer.is_empty() {
         raw

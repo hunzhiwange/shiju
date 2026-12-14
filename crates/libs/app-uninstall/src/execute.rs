@@ -1,4 +1,3 @@
-//! Confirmed uninstall plans belong to the authorized execution host.
 use super::{native, packages};
 use app_lifecycle::coordinator::ToolLifecycleCoordinator;
 use vw_api_app_identity::{AppInstallation, AppInstallationEnvironment};
@@ -15,7 +14,6 @@ pub struct UninstallPlan {
     action: Action,
 }
 
-/// Inputs are fresh server-side discovery and ownership metadata, never client commands.
 pub fn preview(
     installation: &AppInstallation,
     managers: &[String],
@@ -28,7 +26,6 @@ pub fn preview(
     Ok(UninstallPlan { installation: installation.clone(), action })
 }
 
-/// Refresh must rediscover the selected ID on the authorized host, including manager ownership.
 pub async fn uninstall<R>(plan: UninstallPlan, confirmed: bool, refresh: R) -> Result<(), String>
 where
     R: FnOnce() -> Result<(AppInstallation, Vec<String>, Option<packages::BrewOwnership>), String>
@@ -38,7 +35,6 @@ where
     uninstall_inner(plan, confirmed, refresh, None).await
 }
 
-/// Explicit child environment from the authorized host, never inherited credentials.
 pub async fn uninstall_isolated<R>(
     plan: UninstallPlan,
     confirmed: bool,

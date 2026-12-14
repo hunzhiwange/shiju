@@ -1,4 +1,3 @@
-//! Host protocol and task-local execution adapters for shared discovery.
 use super::ToolSpec;
 use serde_json::Value;
 #[cfg(not(target_arch = "wasm32"))]
@@ -37,12 +36,10 @@ impl ToolDiscoverySession {
         call: &crate::session::llm::ToolCall,
     ) -> anyhow::Result<()> {
         self.native_output(call)?;
-        // A previous ordinary call cannot supply this invocation's receipt.
         self.last_search.lock().unwrap_or_else(|error| error.into_inner()).take();
         Ok(())
     }
 
-    /// The receipt is written by the real tool executor, never by model or Hook output text.
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn take_native_output(
         &self,

@@ -1,4 +1,3 @@
-//! Provider request orchestration after the host validates its current relay scope.
 use crate::credential::{BoundCredential, CredentialSource};
 use agent_provider::provider;
 use axum::{body::Body, http::StatusCode, response::Response};
@@ -8,7 +7,6 @@ use model_relay_state::{ConnectionRelayIdentity, References, RelayIdentity};
 use provider_protocol_routes::RouteCapability as C;
 use tokio_util::sync::CancellationToken;
 
-/// Attribute OpenRouter requests to this application.
 pub fn apply_openrouter_attribution(headers: &mut reqwest::header::HeaderMap) {
     use reqwest::header::HeaderValue;
 
@@ -364,7 +362,6 @@ pub const CODEX_OAUTH_RESPONSES_URL: &str = "https://chatgpt.com/backend-api/cod
 pub struct BoundRequest<'a> {
     pub path: &'a str,
     pub body: &'a [u8],
-    /// Selected by the session owner, outside the client payload.
     pub claude_responses_effort: Option<&'a str>,
 }
 
@@ -376,7 +373,6 @@ pub struct ProviderTransport {
 impl ProviderTransport {
     pub fn new() -> Result<Self, reqwest::Error> {
         Ok(Self {
-            // The relay times SSE events. A client-wide deadline would also cut off active streams.
             client: crate::upstream::upstream_http_client_builder_without_total_timeout().build()?,
             references: Default::default(),
             inline_chat_history: Default::default(),
@@ -399,7 +395,6 @@ impl ProviderTransport {
             .await
             .map_err(|_| StatusCode::FORBIDDEN)?
             .ok_or(StatusCode::FORBIDDEN)?;
-        // The legacy path still requires an exact catalog key.
         let model = info.models.get(&identity.model).ok_or(StatusCode::FORBIDDEN)?;
         if info.id != identity.provider || model.provider_id != identity.provider {
             return Err(StatusCode::FORBIDDEN);
@@ -520,8 +515,6 @@ impl ProviderTransport {
         let antigravity = gemini_request && identity.session.ends_with(":antigravity");
         if antigravity && let Some(config) = input.get_mut("generationConfig") {
             let config = config.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-            // agy computes these defaults from its native model catalog. The
-            // gateway-selected deployment owns the output limit and reasoning.
             if let Some(max) = config.get_mut("maxOutputTokens")
                 && model.limit.output > 0
                 && max.as_u64().is_some_and(|count| count > model.limit.output)
@@ -538,8 +531,6 @@ impl ProviderTransport {
         let managed_messages_token_sharing = managed_messages && chatgpt_plan
             && cfg!(all(target_os = "macos", target_arch = "aarch64"));
         if amp_messages && managed_messages_token_sharing && model.capabilities.reasoning {
-            // The fixed Worker enables Claude thinking by default. Let the bound
-            // Responses model choose its default effort and preserve replay blocks.
             let thinking = &input["thinking"];
             let worker_default = thinking.as_object().is_some_and(|settings| {
                 match thinking["type"].as_str() {
@@ -575,7 +566,6 @@ impl ProviderTransport {
         let qwen_chat = source == P::Chat && identity.session.ends_with(":qwen");
         let junie_chat = source == P::Chat && identity.session.ends_with(":junie");
         let omp_chat = source == P::Chat && identity.session.ends_with(":omp");
-        // These Chat clients express Responses effort as a separate Chat field.
         let managed_chat_effort = if (goose_chat || grok_chat || kilocode_chat || managed_dirac_chat || omp_chat)
             && chatgpt_plan
             && cfg!(all(target_os = "macos", target_arch = "aarch64"))
@@ -743,7 +733,6 @@ impl ProviderTransport {
             return Err(StatusCode::FORBIDDEN);
         }
         let omp_subscription = omp_chat && native_chat_subscription;
-        // The subscription relay already disables storage. OMP explicitly sends store=false.
         if omp_subscription
             && let Some(store) = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("store")
             && store != false
@@ -755,7 +744,6 @@ impl ProviderTransport {
             prepare_vtcode_subscription(&mut input)?;
         }
         let stakpak_subscription = native_chat_subscription && identity.session.ends_with(":stakpak");
-        // The reviewed Stakpak profile sends a fixed temperature. Responses chooses sampling.
         if stakpak_subscription
             && let Some(temperature) = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature")
             && temperature.as_f64() != Some(0.0)
@@ -775,7 +763,6 @@ impl ProviderTransport {
             normalize_named_tool_results(&mut input, None)?;
         }
         let corust_subscription = corust_chat && native_chat_subscription;
-        // The reviewed Corust OneRouter client always sends this sampling default.
         if corust_subscription
             && let Some(temperature) = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature")
             && temperature.as_f64() != Some(0.5)
@@ -904,8 +891,6 @@ impl ProviderTransport {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
         }
-        // These ACP clients use the public Responses schema with inline history.
-        // Managed Codex accounts need the same normalization as token sharing.
         let agent = identity.session.rsplit_once(':').map(|(_, agent)| agent);
         let responses_acp = matches!(
             agent,
@@ -947,8 +932,6 @@ impl ProviderTransport {
             })?;
         }
         if openclaw_subscription && model.capabilities.reasoning {
-            // OpenClaw replays inline history. Request the opaque reasoning item
-            // needed for subsequent tool results with storage disabled.
             let include = input
                 .as_object_mut()
                 .ok_or(StatusCode::BAD_REQUEST)?
@@ -961,8 +944,6 @@ impl ProviderTransport {
                 include.push(encrypted_reasoning);
             }
         }
-        // The direct Messages bridge preserves text and tool ordering on the OpenAI
-        // Responses API, including the reviewed Messages clients on the ChatGPT plan.
         let messages_responses = messages_request
             && matches!(&credential, CredentialSource::Bound(_))
             && (!chatgpt_plan || messages_subscription)
@@ -976,7 +957,6 @@ impl ProviderTransport {
             && route.target == P::Chat
             && model.capabilities.reasoning)
             .then(|| {
-                // Bind receipts to the actual deployment and current credential without retaining it.
                 let mut auth = ring::digest::Context::new(&ring::digest::SHA256);
                 for name in ["authorization", "api-key", "x-api-key", "x-goog-api-key"] {
                     if let Some(value) = headers.get(name) {
@@ -1044,8 +1024,6 @@ impl ProviderTransport {
             };
             let (mut converted, tools) = model_protocol::responses::to_chat(&input, codex_chat)?;
             response_tools = tools;
-            // Only the Codex Responses -> Chat bridge needs Moonshot's draft-07 form.
-            // Gate on the resolved endpoint, including any deployment URL override.
             if codex_chat
                 && route.target == P::Chat
                 && model_protocol::moonshot_schema::upstream_requires_ref_sibling_all_of(
@@ -1082,7 +1060,6 @@ impl ProviderTransport {
             let upstream_owns_sampling = messages_subscription
                 || (claude_session && identity.provider == "openai" && !model.capabilities.temperature);
             if upstream_owns_sampling && input["temperature"].as_f64() == Some(1.0) {
-                // The reviewed Messages clients can supply this default.
                 input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?.remove("temperature");
             }
             (_, _, search) = model_protocol::hosted_search::request(&input)?;
@@ -1106,13 +1083,10 @@ impl ProviderTransport {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
             }
             if messages_subscription {
-                // The Messages SDK requires an output limit. Validate it against the
-                // selected model above, then let the subscription endpoint set the limit.
                 converted
                     .as_object_mut()
                     .ok_or(StatusCode::BAD_REQUEST)?
                     .remove("max_output_tokens");
-                // The subscription expects SSE, including for clients requesting JSON.
                 converted["stream"] = true.into();
             }
             converted["model"] = model.api.id.clone().into();
@@ -1143,9 +1117,6 @@ impl ProviderTransport {
         if messages_request && !native && route.target == P::Chat {
             model_protocol::messages_thinking::configure(&mut body, &input, model)?;
         }
-        // This conversion carries text and tools, not replayable thinking. A missing
-        // Gemini thinkingConfig must not enable a Chat deployment's default reasoning.
-        // to_chat already rejects explicit thinking requests that cannot be preserved.
         if gemini_request && !native_gemini && route.target == P::Chat {
             model_protocol::messages_thinking::configure(
                 &mut body,
@@ -1189,8 +1160,6 @@ impl ProviderTransport {
             }
         }
         if inline_chat_subscription || auggie_subscription {
-            // Chat validation already checked the limit against the bound model.
-            // Subscription Responses supplies its own generation limit.
             body.as_object_mut()
                 .ok_or(StatusCode::BAD_REQUEST)?
                 .remove("max_output_tokens");
@@ -1220,7 +1189,6 @@ impl ProviderTransport {
         } else {
             None
         };
-        // Apply the validated effort after the generic request conversion checks.
         if let Some(effort) = claude_responses_effort.or(managed_chat_effort.as_deref()) {
             if !model_protocol::responses::supports_effort(model, effort) {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);
@@ -1248,7 +1216,6 @@ impl ProviderTransport {
                 crate::codex_oauth_transport::prepare_sdk_input(&mut body);
             }
             body["store"] = false.into();
-            // The official subscription Responses endpoint owns sampling and output limits.
             let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
             for unsupported in ["max_output_tokens", "temperature", "top_p"] {
                 object.remove(unsupported);
@@ -1310,11 +1277,8 @@ impl ProviderTransport {
         let no_model_headers = std::collections::HashMap::new();
         let model_headers = match credential {
             CredentialSource::Legacy(_) => &model.headers,
-            // Bound routes already carry their verified auth and outbound headers.
             CredentialSource::Bound(_) => &no_model_headers,
         };
-        // The fixture only replaces execution after the official target and
-        // bound credentials pass the same validation as a production request.
         #[cfg(feature = "test-support")]
         if matches!(&credential, CredentialSource::Bound(bound) if bound.azure_deployment().is_some())
             && let Ok(mut origin) = AZURE_ENTRA_FIXTURE_ORIGIN.try_with(Clone::clone)
@@ -1416,8 +1380,6 @@ impl ProviderTransport {
         if (chatgpt_plan || codex_quota.is_some()) && upstream_streaming
             && !response.headers().contains_key(CONTENT_TYPE)
         {
-            // Both ChatGPT subscription routes request SSE. The decoder still
-            // validates framing and completion when the upstream omits the header.
             response
                 .headers_mut()
                 .insert(CONTENT_TYPE, HeaderValue::from_static("text/event-stream"));
@@ -1521,7 +1483,6 @@ fn prepare_grok_subscription(input: &mut serde_json::Value, model: &str) -> Resu
     let title_request = input.pointer("/tool_choice/function/name").and_then(serde_json::Value::as_str)
         == Some("session_title");
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-    // The reviewed Grok client supplies this sampling default when generating a title.
     if title_request
         && let Some(temperature) = object.remove("temperature")
         && temperature.as_f64() != Some(1.0)
@@ -1553,8 +1514,6 @@ fn prepare_trae_subscription(input: &mut serde_json::Value) -> Result<(), Status
             continue;
         };
         for call in calls {
-            // TRAE replays streaming chunk indices in complete Chat messages.
-            // The Responses bridge correlates calls and results by their original IDs.
             let call = call.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
             if let Some(index) = call.remove("index")
                 && index.as_u64().is_none()
@@ -1568,8 +1527,6 @@ fn prepare_trae_subscription(input: &mut serde_json::Value) -> Result<(), Status
 
 fn prepare_iflow_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-    // iFlow supplies sampling defaults and an iFlow-specific limit. The
-    // subscription owns sampling and output limits after Chat validation.
     for (field, max) in [("temperature", 2.0), ("top_p", 1.0)] {
         if let Some(value) = object.remove(field)
             && !value.as_f64().is_some_and(|value| (0.0..=max).contains(&value))
@@ -1589,8 +1546,6 @@ fn prepare_iflow_subscription(input: &mut serde_json::Value) -> Result<(), Statu
 }
 
 fn prepare_poolside_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
-    // Poolside adds ephemeral hints to Chat text parts and function definitions.
-    // Responses manages prompt caching independently.
     let remove_cache_hint = |value: &mut serde_json::Value| {
         if let Some(hint) = value.as_object_mut().and_then(|object| object.remove("cache_control"))
             && hint != serde_json::json!({"type": "ephemeral"})
@@ -1625,7 +1580,6 @@ fn prepare_vtcode_subscription(input: &mut serde_json::Value) -> Result<(), Stat
     if let Some(tools) = input.get_mut("tools") {
         for tool in tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)? {
             let tool = tool.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-            // VT Code sends the same definition both flat and nested.
             for field in ["name", "description", "parameters"] {
                 if let Some(value) = tool.remove(field)
                     && tool.get("function").and_then(|function| function.get(field)) != Some(&value)
@@ -1640,8 +1594,6 @@ fn prepare_vtcode_subscription(input: &mut serde_json::Value) -> Result<(), Stat
 
 fn prepare_junie_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-    // The reviewed Junie Chat profile supplies these fixed defaults, including a
-    // legacy text delimiter. The Responses route carries structured tool calls.
     for (field, expected) in [
         ("user", serde_json::json!("primary")),
         ("seed", serde_json::json!(100000)),
@@ -1660,7 +1612,6 @@ fn prepare_named_tool_result_subscription(
     assistant_name: Option<&str>,
 ) -> Result<(), StatusCode> {
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-    // The pinned clients supply a sampling default. The subscription owns sampling.
     if let Some(temperature) = object.remove("temperature")
         && !temperature.as_f64().is_some_and(|value| (0.0..=2.0).contains(&value))
     {
@@ -1673,8 +1624,6 @@ fn normalize_named_tool_results(
     input: &mut serde_json::Value,
     assistant_name: Option<&str>,
 ) -> Result<(), StatusCode> {
-    // The pinned clients repeat the function name on Chat tool results. Responses identifies
-    // each result by call ID, so confirm the redundant name before converting it.
     let messages = input.get_mut("messages")
         .and_then(serde_json::Value::as_array_mut)
         .ok_or(StatusCode::BAD_REQUEST)?;
@@ -1685,7 +1634,6 @@ fn normalize_named_tool_results(
                 Some((call["id"].as_str()?.to_owned(), call["function"]["name"].as_str()?.to_owned()))
             }));
         }
-        // LangChain tags the reviewed DeepAgents assistant's own reply with its graph name.
         if message["role"] == "assistant"
             && let Some(name) = assistant_name
             && message["name"].as_str() == Some(name)
@@ -1708,8 +1656,6 @@ fn normalize_named_tool_results(
 
 fn prepare_codebuddy_subscription(input: &mut serde_json::Value) -> Result<(), StatusCode> {
     let object = input.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-    // CodeBuddy's pinned Chat client sends sampling defaults and internal
-    // request metadata. Subscription sampling and cache policy are server-owned.
     for (field, max) in [("temperature", 2.0), ("top_p", 1.0)] {
         if let Some(value) = object.remove(field)
             && !value.is_null()
@@ -1720,8 +1666,6 @@ fn prepare_codebuddy_subscription(input: &mut serde_json::Value) -> Result<(), S
     }
     object.remove("cache_retention");
     object.remove("extra_vars");
-    // The auxiliary request uses this pair even for models that cannot
-    // disable reasoning. Use the subscription model's default for that call.
     if object.get("reasoning_summary").and_then(serde_json::Value::as_str) == Some("auto")
         && object.get("reasoning_effort").and_then(serde_json::Value::as_str) == Some("none")
     {
@@ -1752,7 +1696,6 @@ fn prepare_codebuddy_subscription(input: &mut serde_json::Value) -> Result<(), S
         if message.get("role").and_then(serde_json::Value::as_str) == Some("assistant")
             && let Some(parts) = message.get_mut("content").and_then(serde_json::Value::as_array_mut)
         {
-            // CodeBuddy wraps streamed Chat text with an empty Responses annotation list.
             for part in parts {
                 if part["type"] == "text"
                     && part["annotations"].as_array().is_some_and(Vec::is_empty)
@@ -1781,8 +1724,6 @@ fn prepare_chatgpt_plan(
     {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    // Native Responses has a pre-existing provider-specific normalization.
-    // A converted request's limits and sampling controls are part of its client contract.
     if native {
         for field in [
             "background",
@@ -1815,8 +1756,6 @@ fn prepare_chatgpt_plan(
     if let Some(tools) = &mut tools {
         for tool in tools.as_array_mut().ok_or(StatusCode::BAD_REQUEST)? {
             match tool["type"].as_str() {
-                // The SDK defaults ordinary functions to strict mode, which rejects
-                // schemas with constructs outside the Responses strict subset.
                 Some("function") if sdk_request => tool["strict"] = false.into(),
                 Some("function") => prepare_chatgpt_function(tool),
                 Some("namespace") if native => {
@@ -1848,7 +1787,6 @@ fn prepare_chatgpt_plan(
         if item["role"] == "system" {
             item["role"] = "developer".into();
         }
-        // Older turns recorded the namespace added by the relay to flat tools.
         if item["namespace"] == LEGACY_NAMESPACE
             && item["name"].is_string()
             && replay_tools.is_some_and(|tools| {

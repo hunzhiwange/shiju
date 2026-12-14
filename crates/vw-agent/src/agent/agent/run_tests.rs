@@ -1,4 +1,3 @@
-//! Real host loop integration; assertions and fixtures belong to agent-loop.
 use super::run::run;
 use crate::config::Config;
 #[tokio::test]
@@ -10,7 +9,6 @@ async fn run_rejects_missing_message_before_starting_agent() {
 #[tokio::test]
 async fn run_propagates_default_agent_factory_error_for_unknown_provider() {
     let mut config = Config::default();
-    config.memory.backend = "none".to_string();
     config.default_provider = Some("task-0034-unknown-provider".to_string());
     config.workspace_dir =
         std::env::temp_dir().join(format!("vibe-window-task-0034-{}", std::process::id()));

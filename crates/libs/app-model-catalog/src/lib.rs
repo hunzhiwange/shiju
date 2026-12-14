@@ -1,4 +1,3 @@
-//! Model presets, capability evidence and catalog projection without discovery or I/O.
 use vw_api_model_catalog::*;
 
 pub mod capabilities;
@@ -82,7 +81,6 @@ pub fn validate(
     }
     Ok(())
 }
-/// Serialize only already-saved native rows, retaining unknown optional metadata as absent.
 pub fn codex_projection(
     catalog: Option<&SavedCodexCatalog>,
 ) -> Result<Option<Vec<u8>>, &'static str> {

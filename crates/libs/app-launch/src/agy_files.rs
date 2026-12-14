@@ -1,4 +1,3 @@
-//! Fixed Agy profile provisioning. Retained handles reject path replacement and arbitrary links.
 use super::*;
 use std::{
     ffi::CString,
@@ -57,7 +56,6 @@ impl Directory {
         if fd < 0 {
             return Err(WriteError::InvalidResource);
         }
-        // SAFETY: fresh descriptor owned once, opened relative to a retained parent without following links.
         let file = unsafe { File::from_raw_fd(fd) };
         checked(&file, private)?;
         if create {
@@ -75,7 +73,6 @@ impl Directory {
         Ok(())
     }
 }
-/// Retained until the selected process exits; settings cannot rotate under an active profile.
 pub(crate) struct Lease {
     dirs: Vec<Directory>,
     profile: usize,
@@ -85,7 +82,6 @@ pub(crate) struct Lease {
 }
 impl Lease {
     pub fn open(scope: &Scope<'_>) -> Result<Self, WriteError> {
-        // Read-only native directories must already exist; never provision or modify native config.
         let mut dirs = vec![Directory::root(scope.home, false)?];
         dirs.push(dirs[0].child(".gemini", false, false)?);
         dirs.push(dirs[1].child("config", false, false)?);
@@ -124,7 +120,6 @@ impl Lease {
         if fd < 0 {
             return Err(WriteError::InvalidResource);
         }
-        // SAFETY: fresh owned lock descriptor. Closing releases flock on every error and exit path.
         let lock = unsafe { File::from_raw_fd(fd) };
         let m = lock.metadata().map_err(|_| WriteError::Io)?;
         if !m.is_file() || m.uid() != unsafe { libc::geteuid() } || m.mode() & 0o077 != 0 {
@@ -165,7 +160,6 @@ impl Lease {
         }
         let target = CString::new(self.dirs[self.shared].path.as_os_str().as_bytes())
             .map_err(|_| WriteError::InvalidResource)?;
-        // Create-only, fixed config child to the retained authorized shared directory. Never replace existing entries.
         if unsafe {
             libc::symlinkat(
                 target.as_ptr(),
@@ -187,7 +181,6 @@ impl Lease {
         if self.link_target()? != self.dirs[self.shared].path {
             return Err(WriteError::Conflict);
         }
-        // A replaced lock must never permit two owners to update the same profile.
         let fd = unsafe {
             libc::openat(
                 self.dirs[self.profile].file.as_raw_fd(),
@@ -208,8 +201,6 @@ impl Lease {
     }
 }
 
-/// Catalog deletion is exclusive with every authorized Agy launch, including native login.
-/// A separate control lock never removes or provisions a persistent session/profile.
 pub fn catalog_lease(scope: &Scope<'_>, exclusive: bool) -> Result<File, WriteError> {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use sha2::{Digest, Sha256};
@@ -233,7 +224,6 @@ pub fn catalog_lease(scope: &Scope<'_>, exclusive: bool) -> Result<File, WriteEr
     if fd < 0 {
         return Err(WriteError::InvalidResource);
     }
-    // SAFETY: openat returned a new owned descriptor without following a final symlink.
     let lock = unsafe { File::from_raw_fd(fd) };
     let m = lock.metadata().map_err(|_| WriteError::Io)?;
     if !m.is_file()

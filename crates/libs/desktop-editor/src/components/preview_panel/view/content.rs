@@ -1,21 +1,12 @@
-//! 预览面板视图组件。
-//!
-//! 本模块负责预览内容、菜单、面包屑、LSP 标识或浮层宿主的局部构建。
-
 use super::ContentMessage as Message;
 use super::markdown_content::MarkdownContent;
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::icons::icon_svg;
-/// 重新导出 use iced::widget::image::{Handle as ImageHandle, Image}，让上层模块通过稳定路径访问。
 use iced::widget::image::{Handle as ImageHandle, Image};
-/// 重新导出 use iced::widget::mouse_area，让上层模块通过稳定路径访问。
 #[cfg(not(target_arch = "wasm32"))]
 use iced::widget::mouse_area;
-/// 重新导出 use iced::widget::svg::{Handle as SvgHandle, Svg}，让上层模块通过稳定路径访问。
 use iced::widget::svg::{Handle as SvgHandle, Svg};
-/// 重新导出 use iced::widget::{container, scrollable, text}，让上层模块通过稳定路径访问。
 use iced::widget::{container, scrollable, text};
-/// 重新导出 use iced::{Element, Length}，让上层模块通过稳定路径访问。
 use iced::{Element, Length};
 
 pub fn preview_unavailable<'a, M: 'a>(label: String) -> Element<'a, M> {
@@ -35,7 +26,6 @@ pub fn preview_unavailable<'a, M: 'a>(label: String) -> Element<'a, M> {
     .into()
 }
 
-/// 构建 content base 对应的 Iced 界面片段或中间数据。
 pub fn build_content_base<'a, External: Clone + 'static>(
     tab: Option<ContentTab<'a, External>>,
     active_path: bool,

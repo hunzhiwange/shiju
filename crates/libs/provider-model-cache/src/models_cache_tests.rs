@@ -8,7 +8,6 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-// Isolate proxy settings without mutating the environment of parallel tests.
 pub(super) fn run_without_proxy(test: &str) -> bool {
     const CHILD: &str = "SHIJU_MODEL_CACHE_OFFLINE_TEST";
     if std::env::var(CHILD).as_deref() == Ok(test) {

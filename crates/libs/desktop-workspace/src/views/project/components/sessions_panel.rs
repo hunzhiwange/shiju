@@ -1,7 +1,3 @@
-//! 项目视图组件模块，负责会话列表和项目工具菜单等可复用界面。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 use std::collections::HashSet;
 
 use iced::widget::tooltip::{Position, Tooltip};
@@ -219,26 +215,9 @@ pub fn session_menu_button<'a>(label: &str, msg: Message) -> Element<'a, Message
         .into()
 }
 
-fn disabled_session_menu_button<'a>(label: &str) -> Element<'a, Message> {
-    let label = label.to_string();
-    button(container(text(label).size(12)).width(Length::Fill).padding([2, 6]))
-        .style(session_menu_button_style)
-        .width(Length::Fill)
-        .into()
-}
-
-fn session_compact_message(session_id: &str, project_path: &str) -> Message {
-    Message::CompactSessionRequested {
-        session_id: session_id.to_string(),
-        project_path: project_path.to_string(),
-    }
-}
-
 pub fn build_session_menu<'a>(
     i18n: desktop_i18n::I18n,
     id: String,
-    project_path: String,
-    compaction_disabled: bool,
 ) -> Element<'a, Message> {
     let separator = || -> Element<'a, Message> {
         container(iced::widget::Space::new())
@@ -248,20 +227,10 @@ pub fn build_session_menu<'a>(
             .into()
     };
 
-    let compact_action = if compaction_disabled {
-        disabled_session_menu_button(i18n.__("压缩会话"))
-    } else {
-        session_menu_button(i18n.__("压缩会话"), session_compact_message(&id, &project_path))
-    };
     let content = column![
-        compact_action,
         session_menu_button(
             i18n.__("重命名"),
             Message::Project(message::ProjectMessage::SessionRenamePressed(id.clone())),
-        ),
-        session_menu_button(
-            i18n.__("复制对话"),
-            Message::Project(message::ProjectMessage::SessionCopyPressed(id.clone())),
         ),
         separator(),
         session_menu_button(
@@ -535,12 +504,7 @@ fn session_tree_row(
     if app.session_menu_id.as_deref() == Some(id.as_str()) {
         PointBelowOverlay::new(
             right_click,
-            build_session_menu(
-                desktop_i18n::I18n::new(app.desktop_locale),
-                id,
-                s.directory.clone(),
-                status == SessionRowStatus::Running || s.time.compacting.is_some(),
-            ),
+            build_session_menu(desktop_i18n::I18n::new(app.desktop_locale), id),
         )
         .show(true)
         .anchor(app.session_menu_anchor.unwrap_or(Point::ORIGIN))
@@ -551,21 +515,6 @@ fn session_tree_row(
     }
 }
 
-/// 执行本模块的界面辅助逻辑。
-///
-/// # 参数
-/// - `app`: 当前视图构建所需的状态、配置或消息。
-/// - `path`: 当前视图构建所需的状态、配置或消息。
-/// - `sessions`: 当前视图构建所需的状态、配置或消息。
-/// - `project_title`: 详情卡展示的项目名称。
-/// - `load_count`: 当前视图构建所需的状态、配置或消息。
-/// - `is_loading`: 当前视图构建所需的状态、配置或消息。
-///
-/// # 返回
-/// 返回可直接嵌入父级视图的 Iced 控件或样式闭包。
-///
-/// # 错误
-/// 此函数不返回 `Result`；不可用状态会通过空视图、禁用控件或回退文案表达。
 pub fn session_items_list<'a>(
     app: &Input<'a>,
     path: &str,
@@ -794,7 +743,6 @@ pub enum Message {
  Open,
  HeaderToolsToggle,
  Project(message::ProjectMessage),
- CompactSessionRequested { session_id: String, project_path: String },
  ToggleBoard,
  NewSession(super::new_session::Message),
  SessionDetailsHovered { session_id: String, project_id: String, directory: String },
@@ -826,7 +774,7 @@ pub mod events {
  OpenRecentPressed(String), OpenProjectSessionPressed(String, String),
  ProjectToolsMenuToggled(String), ProjectToolsMenuClosed, ProjectEditOpened(String),
  ProjectCopyPathPressed(String), RecentRevealPressed(String), RecentRemovePressed(String), ProjectLoadSessions(String),
- ProjectLoadMoreSessions(String), SessionRenamePressed(String), SessionCopyPressed(String),
+ ProjectLoadMoreSessions(String), SessionRenamePressed(String),
  SessionArchivePressed(String), SessionDeletePressed(String), SessionMenuClose,
  SessionRightClicked(String, f32, f32), SessionPinPressed(String, String, bool),
  ProjectSessionListScrollChanged { project_path: String, has_vertical_scrollbar: bool },

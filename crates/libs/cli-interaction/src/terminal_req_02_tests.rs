@@ -47,7 +47,6 @@ fn terminal_req_02_multiline_burst_does_not_start_request() {
     flush(&mut app);
     assert_eq!(app.widget().draft(), "ab\nc");
     assert!(!runner.has_active_stream());
-    // A cursor action ends the burst classification before the explicit submit.
     app.widget_mut().handle_key_event(KeyEvent::new(KeyCode::Right, KeyModifiers::NONE));
     assert!(matches!(app.widget_mut().handle_key_event(KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE)),
         V3Action::Submit { text, .. } if text == "ab\nc"));

@@ -1,5 +1,3 @@
-//! 路径提取测试，覆盖常见只读命令和路径约束检查的组合。
-
 use std::path::PathBuf;
 
 use crate::shell::ast::parse_command;

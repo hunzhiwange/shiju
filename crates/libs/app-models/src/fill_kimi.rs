@@ -1,20 +1,15 @@
-//! Read-only metadata fill for Kimi model drafts.
-
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 use vw_api_model_catalog::{
     ModelCapabilityState, ModelMetadataDto, ModelMetadataField, ModelMetadataProvenance,
 };
 
-/// Kimi model keys to merge into the draft, with sources for the changed fields.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct KimiModelFill {
     pub changes: Map<String, Value>,
     pub provenance: BTreeMap<ModelMetadataField, ModelMetadataProvenance>,
 }
 
-/// Compare a `KimiProfile::declaration.models` draft row with resolved metadata.
-/// The caller marks a placeholder only for an untouched context in a new draft.
 pub fn fill_kimi_model(
     model: &Map<String, Value>,
     resolved: &ModelMetadataDto,

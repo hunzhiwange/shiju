@@ -1,4 +1,3 @@
-//! 配置写入前的领域校验；不装配宿主服务或访问持久化存储。
 use crate::handlers::handle_api_config_put;
 use crate::host::{ConfigHost, HostFuture, InstanceQuery};
 use agent_config::runtime as config;
@@ -30,14 +29,12 @@ impl ConfigHost for TestHost {
         panic!("rejected config must not update pairing")
     }
     fn require_auth(_: &TestState, _: &HeaderMap) -> Result<(), (StatusCode, Json<Value>)> {
-        // Authentication itself remains covered by the real host tests.
         Ok(())
     }
     fn mask_sensitive_fields(_: &config::Config) -> config::Config {
         panic!("rejected config has no config response")
     }
     fn hydrate_config_for_save(incoming: config::Config, _: &config::Config) -> config::Config {
-        // These inputs contain no masked secrets; secret hydration stays with the host.
         incoming
     }
     fn resolve_directory(_: &InstanceQuery, _: &HeaderMap) -> String {

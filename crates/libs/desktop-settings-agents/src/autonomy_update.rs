@@ -1,4 +1,3 @@
-//! 自主性设置局部更新；返回值表示是否需要持久化。
 use desktop_settings_security::app_init::state::{AutonomyListKind, AutonomySettingsState};
 #[cfg(test)]
 #[path = "autonomy_tests.rs"]
@@ -83,7 +82,6 @@ fn remove_list_item(settings: &mut AutonomySettingsState, kind: AutonomyListKind
     true
 }
 
-/// 更新本域状态；返回 true 时由壳按既有配置入口持久化。
 pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_message::Message) -> bool {
     match message {
         crate::autonomy_message::Message::AutonomyTabSelected(tab) => {
@@ -92,14 +90,33 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
             false
         }
 
-        // 自主性级别变更
+        crate::autonomy_message::Message::AutonomyToolQueryChanged(query) => {
+            settings.tool_query = query;
+            false
+        }
+
+        crate::autonomy_message::Message::AutonomyToolApprovalChanged(tool, approval) => {
+            use desktop_settings_security::app_init::state::ToolApproval;
+            if settings.tool_approval(&tool) == approval {
+                return false;
+            }
+            settings.auto_approve.retain(|name| name != &tool);
+            settings.always_ask.retain(|name| name != &tool);
+            match approval {
+                ToolApproval::Default => {}
+                ToolApproval::AutoApprove => settings.auto_approve.push(tool),
+                ToolApproval::AlwaysAsk => settings.always_ask.push(tool),
+            }
+            settings.save_error = None;
+            true
+        }
+
         crate::autonomy_message::Message::AutonomyLevelChanged(v) => {
             settings.level = v;
             settings.save_error = None;
             true
         }
 
-        // 工作空间限制开关
         crate::autonomy_message::Message::AutonomyWorkspaceOnlyToggled(v) => {
             settings.workspace_only = v;
             settings.save_error = None;
@@ -149,46 +166,39 @@ pub fn update(settings: &mut AutonomySettingsState, message: crate::autonomy_mes
             false
         }
 
-        // 中等风险审批开关
         crate::autonomy_message::Message::AutonomyRequireApprovalForMediumRiskToggled(v) => {
             settings.require_approval_for_medium_risk = v;
             settings.save_error = None;
             true
         }
 
-        // 高风险命令阻止开关
         crate::autonomy_message::Message::AutonomyBlockHighRiskCommandsToggled(v) => {
             settings.block_high_risk_commands = v;
             settings.save_error = None;
             true
         }
 
-        // Shell 重定向策略变更
         crate::autonomy_message::Message::AutonomyShellRedirectPolicyChanged(v) => {
             settings.shell_redirect_policy = v;
             settings.save_error = None;
             true
         }
 
-        // 手动保存设置
         crate::autonomy_message::Message::AutonomySave => {
             settings.save_error = None;
             true
         }
 
-        // 打开帮助模态框
         crate::autonomy_message::Message::AutonomyHelpOpen => {
             settings.show_help_modal = true;
             false
         }
 
-        // 关闭帮助模态框
         crate::autonomy_message::Message::AutonomyHelpClose => {
             settings.show_help_modal = false;
             false
         }
 
-        // 其他非自主性设置相关的消息，不做处理
         _ => false,
     }
 }

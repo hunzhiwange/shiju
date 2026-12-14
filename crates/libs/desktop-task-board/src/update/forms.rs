@@ -1,4 +1,3 @@
-//! 创建、复制及编辑任务的表单转换。
 use desktop_task_model::{Task, TaskDraft, TaskStatus};
 use crate::draft::{normalize_task_model, set_task_executor_selection};
 use desktop_task_model::TaskImportRecord;
@@ -63,7 +62,6 @@ pub fn draft_from_task(draft: &mut TaskDraft, task: &Task) {
         task.prompt.clone();
 }
 
-/// 从当前会话只读投影输入任务实际需要的模型选择。
 pub struct InputModelSelection<'a> {
     pub model: &'a str,
     pub task_mode_enabled: bool,

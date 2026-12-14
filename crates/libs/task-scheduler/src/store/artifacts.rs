@@ -1,5 +1,3 @@
-//! 实现 SQLite 任务产物的记录与查询，并校验产物关联的运行确属目标任务。
-
 use anyhow::{Context, Result, bail};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
@@ -16,7 +14,6 @@ use super::{
 const ARTIFACT_COLUMNS: &str = "id, task_id, run_id, kind, name, path, payload_json, created_at_ms";
 
 #[derive(Debug, Clone, PartialEq)]
-/// 记录任务产物所需的任务归属、可选运行归属及载荷。
 pub struct RecordTaskArtifactRequest {
     pub task_id: TaskId,
     pub run_id: Option<RunId>,
@@ -28,7 +25,6 @@ pub struct RecordTaskArtifactRequest {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// 已持久化并分配数据库序号的任务产物。
 pub struct StoredTaskArtifact {
     pub id: i64,
     pub task_id: TaskId,
@@ -41,7 +37,6 @@ pub struct StoredTaskArtifact {
 }
 
 impl AgentSchedulerStore {
-    /// 校验请求和运行归属后记录产物，返回完整持久化记录。
     pub fn record_task_artifact(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),

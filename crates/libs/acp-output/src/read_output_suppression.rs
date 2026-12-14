@@ -1,5 +1,3 @@
-//! 识别读类工具并抑制其冗余输出内容。
-
 pub const SUPPRESSED_READ_OUTPUT: &str = "[read output suppressed]";
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

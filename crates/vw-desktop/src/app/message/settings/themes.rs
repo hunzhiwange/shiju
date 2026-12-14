@@ -1,4 +1,3 @@
-//! Theme-domain update and desktop effect adapter.
 use crate::app::{App, Message};
 use iced::Task;
 use super::SettingsMessage;

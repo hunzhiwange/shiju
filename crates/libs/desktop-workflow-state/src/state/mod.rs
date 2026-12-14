@@ -1,7 +1,3 @@
-//! # Workflow 状态模型
-//!
-//! 该模块定义 workflow 状态对象，以及编辑器草稿、历史快照和上下文菜单等运行时状态结构。
-
 use desktop_workflow_model::{
     LoadedWorkflow, WorkflowAppMeta, WorkflowConnectionDraft, WorkflowConnectionEndpoint,
     WorkflowConversationVariable, WorkflowDocument, WorkflowEdge, WorkflowEnvironmentVariable,
@@ -129,11 +125,8 @@ pub struct WorkflowState {
     pub running_saved_app_query: String,
     pub running_saved_app_inputs: BTreeMap<String, serde_json::Value>,
     pub saved_app_run_preview: Option<WorkflowRunPreview>,
-    /// 各应用上一次运行填写的参数草稿，按 uuid 缓存，方便下次打开运行弹窗时回填。
     pub last_run_drafts: HashMap<String, WorkflowRunPromptDraft>,
-    /// 运行预览中“查看详细”弹窗，展开节点或输出的完整内容。
     pub saved_app_run_detail: Option<WorkflowRunDetailDialog>,
-    /// 运行预览错误详情是否刚被复制，用于在按钮上短暂显示 ✓。
     pub run_error_copied: bool,
     pub active_is_dirty: bool,
     pub app_editor: Option<WorkflowAppEditorDraft>,
@@ -171,7 +164,6 @@ pub struct WorkflowState {
 }
 
 impl WorkflowState {
-    /// Swap tenant-owned drafts without carrying an active run subscription across tenants.
     pub fn select_tenant(&mut self, tenant: TenantScope) {
         if let Some(previous_tenant) =
             self.active_tenant.clone().filter(|current| current != &tenant)

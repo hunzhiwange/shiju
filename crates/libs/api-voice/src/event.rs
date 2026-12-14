@@ -53,7 +53,6 @@ pub enum CloseReason {
     ProviderUnavailable,
 }
 
-/// Adjacently tagged payloads prevent subtitle deltas from masquerading as final text.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "payload", deny_unknown_fields)]
 pub enum VoiceEvent {
@@ -171,8 +170,6 @@ pub struct VoiceFrame {
     pub event: VoiceEvent,
 }
 impl VoiceFrame {
-    /// Enforce complete decoded WebSocket message size BEFORE JSON allocates payloads.
-    /// WebSocket transport must independently cap frames/messages and disable compression.
     pub fn parse(bytes: &[u8]) -> Result<Self, &'static str> {
         if bytes.len() > MAX_FRAME_BYTES {
             return Err("voice message exceeds size limit");

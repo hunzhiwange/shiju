@@ -1,7 +1,3 @@
-//! `SessionLlmProvider` 的消息投影与用量解析测试。
-//!
-//! 这些测试聚焦 provider 和 gateway 边界的数据转换，避免直接依赖真实 gateway 进程。
-
 use super::SessionLlmProvider;
 use model_types::{ChatMessage, Provider};
 
@@ -226,7 +222,6 @@ fn build_history_messages_preserves_supported_roles() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn build_history_messages_preserves_tool_role_for_gateway_boundary() {
-    // 工具消息内容通常包含结构化字段，投影时必须原样保留给 gateway 继续解释。
     let tool_message = ChatMessage::tool(
         serde_json::json!({
             "tool_call_id": "call_123",

@@ -1,4 +1,3 @@
-//! Usage center lifecycle and scheduling; the desktop supplies identity and feedback presentation.
 use super::{
     Outcome, charts, display,
     event::{self, Event},
@@ -157,7 +156,6 @@ fn update_event(input: &mut Input<'_>, event: Event) -> Task<Event> {
         Event::ActivitySettled(scope, active, result) => {
             state.activity_pending = false;
             if result.is_ok() { state.activity = active.then_some((scope, true)); }
-            // A failure is retried on the next lifecycle notification or tick.
             Task::none()
         }
         Event::SyncStatus(ticket, scope, result) => {
@@ -257,8 +255,6 @@ fn update_event(input: &mut Input<'_>, event: Event) -> Task<Event> {
     }
 }
 
-/// Reconcile activity independently of query requests. The host owns scan timers
-/// and single-flight jobs; hiding a page or sheet never cancels those jobs.
 pub fn update(input: &mut Input<'_>, event: Event) -> Task<Event> {
     let failed_activity = matches!(&event, Event::ActivitySettled(_, _, Err(_)));
     let scope_changed = input.state.scope != input.current;
@@ -285,7 +281,6 @@ pub fn update(input: &mut Input<'_>, event: Event) -> Task<Event> {
     let desired = if input.state.open && input.visible { input.current.clone() } else { None };
     let previous = input.state.activity.as_ref().map(|(scope, _)| scope.clone());
     if previous == desired { return task; }
-    // Retain the original authenticated transport when retiring an old connection.
     let (scope, active) = if let Some(old) = previous { (old, false) }
         else if let Some(scope) = desired { (scope, true) }
         else { return task; };

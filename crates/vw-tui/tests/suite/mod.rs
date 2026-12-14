@@ -1,6 +1,3 @@
-//! 汇总原先独立的集成测试模块，由顶层单一测试二进制统一加载。
-//! 平台限定仍保留在各模块声明处，避免在不支持的系统编译 PTY 场景。
-
 #[cfg(unix)]
 mod focus_palette;
 mod resize_reflow;

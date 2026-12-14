@@ -1,4 +1,3 @@
-//! Host-only native removal. Plans cannot be supplied by clients.
 use std::path::{Path, PathBuf};
 use vw_api_app_identity::{AppId, AppInstallation, AppInstallationSource};
 
@@ -13,7 +12,6 @@ impl NativeRemoval {
     pub fn paths(&self) -> &[PathBuf] {
         &self.paths
     }
-    /// Revalidate under the execution host's installation write lock.
     pub fn remove(&self) -> Result<(), String> {
         if preview(&self.installation)? != *self {
             return Err("Installation changed; rediscover before uninstall".into());
@@ -71,7 +69,6 @@ pub fn preview(inst: &AppInstallation) -> Result<NativeRemoval, String> {
     }
     paths.sort();
     paths.dedup();
-    // Remove launchers before their targets; never recurse or follow a leaf symlink.
     paths.sort_by_key(|p| !std::fs::symlink_metadata(p).is_ok_and(|m| m.file_type().is_symlink()));
     let fingerprints = paths
         .iter()
@@ -83,7 +80,6 @@ pub fn preview(inst: &AppInstallation) -> Result<NativeRemoval, String> {
     Ok(NativeRemoval { installation: inst.clone(), paths, fingerprints })
 }
 
-/// Warnings use host-discovered updater mode and installation metadata.
 pub fn warnings(
     inst: &AppInstallation,
     grok_native_present: bool,
@@ -146,20 +142,15 @@ fn known_native_install(tool: AppId, real: &Path) -> bool {
                     && matches!(binary, "bin/codex" | "bin/codex.exe" | "codex" | "codex.exe")
             }),
         AppId::GrokBuild => grok_native_root(real).is_some(),
-        // The current curl installer (including Git Bash on Windows) uses this
-        // directory. Do not invent OPENCODE_INSTALL_DIR / XDG_BIN_DIR layouts.
         AppId::OpenCode => {
             normalized.ends_with("/.opencode/bin/opencode")
                 || normalized.ends_with("/.opencode/bin/opencode.exe")
         }
-        // Official install.sh / install.ps1 targets. A cask binary the self-updater
-        // replaced in place sits in Homebrew's bin and stays a manual uninstall.
         AppId::Agy => {
             normalized.ends_with("/.local/bin/agy")
                 || normalized.ends_with("/agy/bin/agy.exe")
                 || app_discovery::local_agy::owns(real)
         }
-        // Official install.sh (`~/.local/bin`) / install.ps1 (`%LOCALAPPDATA%\omp`) targets.
         AppId::Omp => {
             normalized.ends_with("/.local/bin/omp")
                 || normalized.ends_with("/omp/omp.exe")
@@ -178,8 +169,6 @@ const GROK_PLATFORMS: [&str; 6] = [
     "windows-x86_64.exe",
 ];
 
-/// Names the official Grok installer writes: `bin/grok`, `bin/grok-<version>` (0.2.112+),
-/// `downloads/grok-<platform>` and `downloads/grok-<version>-<platform>`.
 fn is_grok_binary_name(dir: &str, name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let Some(rest) = name.strip_prefix("grok-") else {
@@ -203,7 +192,6 @@ fn is_grok_version(version: &str) -> bool {
         && version.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
 }
 
-/// The `.grok` directory owning an installer binary, or None for any other file.
 fn grok_native_root(real: &Path) -> Option<PathBuf> {
     let name = real.file_name()?.to_str()?;
     let dir = real.parent()?;
@@ -213,8 +201,6 @@ fn grok_native_root(real: &Path) -> Option<PathBuf> {
         .then(|| root.to_path_buf())
 }
 
-// Walk from the filesystem root using O_NOFOLLOW directory descriptors. A parent
-// replacement after validation cannot redirect unlinkat to a symlink target.
 #[cfg(unix)]
 fn remove_file_no_follow(path: &Path) -> Result<(), String> {
     use std::os::{
@@ -226,7 +212,6 @@ fn remove_file_no_follow(path: &Path) -> Result<(), String> {
     for component in parent.components() {
         let std::path::Component::Normal(name) = component else { continue };
         let name = std::ffi::CString::new(name.as_bytes()).map_err(|e| e.to_string())?;
-        // SAFETY: dir is live, name is NUL terminated; ownership transfers only on success.
         let fd = unsafe {
             libc::openat(
                 dir.as_raw_fd(),
@@ -237,12 +222,10 @@ fn remove_file_no_follow(path: &Path) -> Result<(), String> {
         if fd < 0 {
             return Err(std::io::Error::last_os_error().to_string());
         }
-        // SAFETY: openat returned a fresh descriptor.
         dir = std::fs::File::from(unsafe { OwnedFd::from_raw_fd(fd) });
     }
     let name = std::ffi::CString::new(path.file_name().ok_or("Missing filename")?.as_bytes())
         .map_err(|e| e.to_string())?;
-    // SAFETY: live directory descriptor and valid C string; flags=0 never removes directories.
     if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
         return Err(std::io::Error::last_os_error().to_string());
     }

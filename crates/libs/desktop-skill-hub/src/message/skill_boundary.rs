@@ -1,4 +1,3 @@
-//! 技能更新所需的借用输入与桌面组合效果。
 use crate::skill_hub::ExpertHubState;
 use desktop_account::StoredAccount;
 use desktop_i18n::format::{Argument, Message as Feedback};
@@ -38,7 +37,6 @@ pub enum Message {
     CopyCode(String),
     ReloadApps,
 }
-/// 只借用技能状态及本次更新实际消费的账号、项目和页面信息。
 pub struct SkillUpdate<'a> {
     pub expert_hub: &'a mut ExpertHubState,
     pub active_account: Option<&'a StoredAccount>,

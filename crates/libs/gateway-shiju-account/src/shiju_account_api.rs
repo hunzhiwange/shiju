@@ -1,7 +1,3 @@
-//! 识矩账户网关传输契约。
-//!
-//! 凭据只通过敏感请求头发送；相关类型的调试输出必须脱敏，禁止泄露登录或密码载荷。
-
 use std::fmt;
 
 use serde::de::{DeserializeOwned, Error as _};
@@ -17,7 +13,6 @@ const PROFILE_PATH: &str = "/v1/shiju/account/profile";
 const ACCOUNT_ME_PATH: &str = "/v1/shiju/account/me";
 const ACCOUNT_PASSWORD_PATH: &str = "/v1/shiju/account/me/password";
 
-/// Monthly model budget in CNY, with a Unix reset timestamp in seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct ShijuMonthlyQuotaDto {
     pub limit: f64,
@@ -26,15 +21,12 @@ pub struct ShijuMonthlyQuotaDto {
     pub reset_at: i64,
 }
 
-/// Internal header carrying a single-request SHIJU credential to the local gateway.
 pub const SHIJU_CREDENTIAL_HEADER: &str = "x-vibewindow-shiju-credential";
 
-/// A non-empty SHIJU credential whose debug representation never exposes its value.
 #[derive(Clone, PartialEq, Eq)]
 pub struct ShijuCredential(String);
 
 impl ShijuCredential {
-    /// Creates a credential after trimming surrounding whitespace.
     pub fn new(value: impl Into<String>) -> Result<Self, String> {
         let value = value.into();
         let trimmed = value.trim();
@@ -44,7 +36,6 @@ impl ShijuCredential {
         Ok(Self(trimmed.to_string()))
     }
 
-    /// Exposes the credential only for controlled request or persistence boundaries.
     pub fn expose(&self) -> &str {
         &self.0
     }
@@ -69,7 +60,6 @@ impl<'de> Deserialize<'de> for ShijuCredential {
     }
 }
 
-/// Browser-login challenge returned by the local gateway.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuLoginChallengeDto {
     state: String,
@@ -78,12 +68,10 @@ pub struct ShijuLoginChallengeDto {
 }
 
 impl ShijuLoginChallengeDto {
-    /// Returns the opaque state used by the polling request.
     pub fn state(&self) -> &str {
         &self.state
     }
 
-    /// Returns the trusted authorization URL validated by the gateway.
     pub fn authorization_url(&self) -> &str {
         &self.authorization_url
     }
@@ -100,7 +88,6 @@ impl fmt::Debug for ShijuLoginChallengeDto {
     }
 }
 
-/// Result of polling a SHIJU browser-login challenge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum ShijuLoginPollDto {
@@ -108,14 +95,12 @@ pub enum ShijuLoginPollDto {
     Approved { credential: ShijuCredential },
 }
 
-/// Account-issued model credential; debug output never includes the key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ShijuModelTokenDto {
     pub key: ShijuCredential,
     pub endpoint_url: String,
 }
 
-/// Account fields currently consumed by the desktop account state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuAccountProfileDto {
     pub company_name: String,
@@ -203,7 +188,6 @@ struct ShijuLoginPollRequest<'a> {
 }
 
 impl GatewayShijuAccountClient {
-    /// Exchanges a Passport credential for a model-service credential.
     pub async fn shiju_model_token(
         &self,
         credential: &ShijuCredential,
@@ -218,7 +202,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Starts a SHIJU browser-login challenge through the local gateway.
     pub async fn shiju_account_login(&self) -> Result<ShijuLoginChallengeDto, String> {
         self.shiju_account_sensitive_request(
             reqwest::Method::POST,
@@ -230,7 +213,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Polls a SHIJU login challenge without placing its state in the URL or logs.
     pub async fn shiju_account_login_poll(&self, state: &str) -> Result<ShijuLoginPollDto, String> {
         if state.trim().is_empty() {
             return Err("SHIJU login state cannot be empty".to_string());
@@ -245,7 +227,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Reads the SHIJU account profile using a dedicated internal credential header.
     pub async fn shiju_account_profile(
         &self,
         credential: &ShijuCredential,
@@ -260,7 +241,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Reads the active employee Key's monthly model budget.
     pub async fn shiju_account_monthly_quota(
         &self,
         credential: &ShijuCredential,
@@ -275,7 +255,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Reads the editable SHIJU account profile.
     pub async fn shiju_account_me(
         &self,
         credential: &ShijuCredential,
@@ -290,7 +269,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Updates the editable SHIJU account profile.
     pub async fn shiju_account_update(
         &self,
         credential: &ShijuCredential,
@@ -306,7 +284,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Updates the current SHIJU account password without logging the request body.
     pub async fn shiju_account_password_update(
         &self,
         credential: &ShijuCredential,
@@ -322,7 +299,6 @@ impl GatewayShijuAccountClient {
         .await
     }
 
-    /// Invalidates outstanding employee streams for the outgoing local account.
     pub async fn shiju_employee_account_revoke(
         &self,
         credential: &ShijuCredential,

@@ -103,7 +103,6 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
         self
     }
 
-    /// Let the anchor control the popup locally and dismiss it after a menu action.
     pub fn toggle_on_click(mut self) -> Self {
         self.toggle_on_click = true;
         self
@@ -129,13 +128,11 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
         self
     }
 
-    /// Keep keyboard input inside the popup while it is open.
     pub fn capture_keyboard(mut self) -> Self {
         self.capture_keyboard = true;
         self
     }
 
-    /// Consume a key press when the handler produces a message.
     pub fn on_key_press(mut self, handler: impl Fn(&Key) -> Option<Message> + 'a) -> Self {
         self.key_handler = Some(Box::new(handler));
         self
@@ -146,7 +143,6 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
         self
     }
 
-    /// Prefer the space above the anchor when the overlay fits there.
     pub fn prefer_above(mut self) -> Self {
         self.prefer_above = true;
         self
@@ -157,7 +153,6 @@ impl<'a, Message, ThemeT, RendererT> BelowOverlay<'a, Message, ThemeT, RendererT
         self
     }
 
-    /// Position the overlay within the window even when its trigger is in a scrollable.
     pub fn within_window(mut self) -> Self {
         self.use_window_bounds = true;
         self
@@ -336,7 +331,6 @@ where
         let content_tree = children.next().unwrap();
         let toggle = self.toggle_on_click.then(|| tree.state.downcast_mut::<ToggleState>());
         let show = toggle.as_ref().map_or(self.show, |state| state.open);
-        // The trigger's tooltip must give way to the popup, including externally opened menus.
         let content = if show {
             None
         } else {
@@ -491,7 +485,6 @@ where
             .max(0.0);
 
             if node.size().height > available_height {
-                // 先确定展开方向，再按该方向的剩余空间收缩，避免覆盖触发控件。
                 node = self.overlay.as_widget_mut().layout(
                     self.tree,
                     renderer,
@@ -636,7 +629,6 @@ where
                     )
             )
         {
-            // Moving out of the popup clears hover and drag targets inside it.
             let cursor = if mouse_motion && !is_over_overlay {
                 mouse::Cursor::Unavailable
             } else {
@@ -717,7 +709,6 @@ where
             &viewport,
             renderer,
         );
-        // Iced withholds the cursor from the base view only for non-None interactions.
         if interaction == mouse::Interaction::None { mouse::Interaction::Idle } else { interaction }
     }
 

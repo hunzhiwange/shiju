@@ -1,4 +1,3 @@
-//! Server-owned session identity. UI snapshots never supply this record.
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use config_agent_profile::{AgentDefaults, AgentRuntime};
@@ -14,7 +13,8 @@ pub struct AgentBinding {
     pub label: Option<String>,
     pub defaults: AgentDefaults,
     pub system_prompt: Option<String>,
-    pub temperature: Option<f64>,
+    #[serde(default, rename = "temperature", skip_serializing)]
+    _legacy_temperature: Option<serde::de::IgnoredAny>,
     pub top_p: Option<f64>,
     pub allowed_tools: Vec<String>,
     pub allowed_skills: Vec<String>,
@@ -36,7 +36,7 @@ impl AgentBinding {
             label: definition.label.clone(),
             defaults: definition.defaults.clone(),
             system_prompt: definition.system_prompt.clone(),
-            temperature: definition.temperature,
+            _legacy_temperature: None,
             top_p: definition.top_p,
             allowed_tools: definition.allowed_tools.clone(),
             allowed_skills: definition.allowed_skills.clone(),
@@ -82,14 +82,11 @@ impl AgentBinding {
         Ok(())
     }
 
-    /// Keep credentials and live security rules in current configuration only.
     pub fn apply(&self, definition: &mut AgentDefinitionConfig) {
         definition.runtime = self.runtime.clone();
         definition.defaults = self.defaults.clone();
         definition.system_prompt = self.system_prompt.clone();
-        definition.temperature = self.temperature;
         definition.top_p = self.top_p;
-        // Butler tool settings apply to existing sessions as well as new ones.
         if self.agent != config_agent::SHIJU_BUTLER_AGENT_KEY {
             definition.allowed_tools = self.allowed_tools.clone();
         }
@@ -98,7 +95,6 @@ impl AgentBinding {
         definition.provider = self.provider.clone();
         definition.model = self.model.clone();
         definition.force_model_selection = self.force_model_selection;
-        // Disabling a profile prevents new bindings, not continuation of an existing one.
         definition.enabled = true;
     }
 

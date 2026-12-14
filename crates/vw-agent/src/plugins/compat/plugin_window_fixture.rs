@@ -1,8 +1,7 @@
-//! Explicit real gateway process for native desktop plugin acceptance.
 use model_types::Provider;
 use crate::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
 use crate::{
-    config::Config, memory::NoneMemory, security::pairing::PairingGuard,
+    config::Config, security::pairing::PairingGuard,
 };
 use axum::Router;
 use parking_lot::Mutex;
@@ -30,8 +29,6 @@ fn app(root: &Path, config_dir: &Path) -> Router {
         provider: Arc::new(StaticProvider),
         model: "fixture".into(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(true, &["window-fixture-token".into()])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -81,7 +78,6 @@ async fn plugin_window_gateway_fixture() {
         "catalog",
     )
     .unwrap();
-    // A long Unicode package location exercises actual default-font shaping and path wrapping.
     let long =
         root.join("中文长路径abcdefghijklmnop".repeat(5)).join("中文目录qrstuvwxyz".repeat(5));
     std::fs::create_dir_all(&long).unwrap();

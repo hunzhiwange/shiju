@@ -278,7 +278,6 @@ mod remote_save {
         let first_id = app.gateway_client_settings.selected_server_id.clone();
         let runtime = tokio::runtime::Runtime::new().unwrap();
 
-        // Reserve and release an ephemeral address instead of relying on a specific unused port.
         let socket = TcpListener::bind("127.0.0.1:0").unwrap();
         let port = socket.local_addr().unwrap().port();
         drop(socket);

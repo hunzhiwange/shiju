@@ -1,4 +1,3 @@
-//! Session menu and rename transitions, independent of desktop resources.
 use session_info::Info;
 use std::collections::{HashMap, HashSet};
 

@@ -1,4 +1,3 @@
-//! Session turn orchestration. Host adapters supply concrete IO and contexts.
 use crate::helpers::{allowed_tool_ids_for_request_from_specs, is_acp_request, response_preview};
 use crate::prefetch as prompt;
 use crate::processor_events::StreamEvent;
@@ -167,9 +166,11 @@ pub fn run<H: RunnerHost>(
         req.options["delegate_allowed_skills"] = json!(skills);
         req.options["delegate_default_allowed_skills"] = json!(skills);
     }
-    let (provider_retries, provider_backoff_ms) = request_provider_retry_policy::<H>(&req);
-    let mut initial_budget =
-        crate::recovery::RetryBudget::new(if employee { 0 } else { provider_retries }, provider_backoff_ms);
+    let mut initial_budget = if employee {
+        crate::recovery::RetryBudget::new(0, 0)
+    } else {
+        crate::recovery::RetryBudget::default()
+    };
     let selected_model =
         match initial_budget.run(is_acp, req.abort_token.as_ref(), &mut on_event, |_| {
             resolve_request_model::<H>(&req)
@@ -229,7 +230,6 @@ pub fn run<H: RunnerHost>(
     ) else {
         return;
     };
-    // Preserve the original drop order: interrupt, runtime context, async hooks, plugin turn.
     let _admission = admission;
     let mut ctx = admitted_ctx;
     let _interrupt = InterruptGuard::<H>(ctx.tool_use_context());
@@ -386,32 +386,38 @@ pub fn run<H: RunnerHost>(
         crate::child_agent::coordinator::global_child_agent_coordinator()
             .configure_team_capacity(&req.session, turn_policy.max_parallel_subagents);
     }
+    let query = if req.options["desktop_resume_history_only"].as_bool() == Some(true) {
+        ""
+    } else {
+        req.query.as_str()
+    };
+    let tool_security = (use_tool_catalog && !is_acp).then(|| ctx.path_security_policy());
+    let exposure = tool_assembly::exposure::TurnToolExposure::new(ctx.tool_use_context().as_ref(), query)
+        .with_media_operation(req.options[vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION].is_string())
+        .with_session_security(tool_security.as_deref());
     let available_tool_specs = catalog_snapshot
         .as_ref()
         .map(|snapshot| snapshot.specs())
-        .unwrap_or_else(|| if use_tool_catalog { H::tool_specs(&ctx) } else { Vec::new() })
-        .into_iter()
-        // Exclude worker-ineligible tools before required-tool expansion.
-        .filter(|spec| can_delegate || spec.id != "AgentTool")
-        .filter(|spec| ctx.tool_use_context().delegated_tool_is_allowed(&spec.id))
-        .collect::<Vec<_>>();
-    let resolve_tools = |specs: &[tool_types::ToolSpec], options: &Value, context: &ToolUseContext<H::CtxHost>| -> Result<_, &'static str> {
-        let mut allowed = match workflow_handoff.as_ref().filter(|_| !is_acp) {
-            Some(handoff) => crate::helpers::workflow_allowed_tool_ids(specs, options, handoff, |spec| {
+        .unwrap_or_else(|| if use_tool_catalog { H::tool_specs(&ctx) } else { Vec::new() });
+    let resolve_tools = |mut specs: Vec<tool_types::ToolSpec>,
+                         options: &Value,
+                         context: &ToolUseContext<H::CtxHost>| -> Result<_, &'static str> {
+        specs.retain(|spec| {
+            (can_delegate || spec.id != "AgentTool") && context.delegated_tool_is_allowed(&spec.id)
+        });
+        let specs = exposure.apply(specs);
+        let allowed = match workflow_handoff.as_ref().filter(|_| !is_acp) {
+            Some(handoff) => crate::helpers::workflow_allowed_tool_ids(&specs, options, handoff, |spec| {
                 context.native_permission_action(&spec.id, &spec.aliases, "*")
                     != permission_runtime::next::Action::Deny
             })?,
-            None => allowed_tool_ids_for_request_from_specs(specs, options),
+            None => allowed_tool_ids_for_request_from_specs(&specs, options),
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        if context.is_task_reply()
-            || context.run_worktree_owner().is_some_and(|owner| !owner.can_move_workflow_step(context.session()))
-        {
-            allowed.remove("move_workflow_step");
-        }
-        Ok(allowed)
+        let mut authorized = specs.into_iter().filter(|spec| allowed.contains(&spec.id)).collect::<Vec<_>>();
+        exposure.defer_coding_tools(&mut authorized, context, tool_security.as_deref());
+        Ok((allowed, authorized))
     };
-    let mut allowed_tools = match resolve_tools(&available_tool_specs, &req.options, &ctx.tool_use_context()) {
+    let (mut allowed_tools, authorized) = match resolve_tools(available_tool_specs, &req.options, &ctx.tool_use_context()) {
         Ok(tools) => tools,
         Err(error) => {
             on_event(StreamEvent::Error(error.into()));
@@ -430,13 +436,11 @@ pub fn run<H: RunnerHost>(
             }
         }
     }
-    let mut discovery = std::sync::Arc::new(H::new_discovery(
-        available_tool_specs.into_iter().filter(|spec| allowed_tools.contains(&spec.id)).collect(),
-    ));
+    let mut discovery = std::sync::Arc::new(H::new_discovery(authorized));
     ctx = ctx.clone().with_tool_use_context(
         ctx.tool_use_context().as_ref().clone().with_tool_discovery(discovery.clone()),
     );
-    let prompt_tool_ids = allowed_tools.iter().cloned().collect::<Vec<_>>();
+    let prompt_tool_ids = H::exposed_specs(&discovery).into_iter().map(|spec| spec.id).collect::<Vec<_>>();
     base_system = H::runtime_prompt(
         base_system,
         selected_model.step_event_model(),
@@ -444,8 +448,6 @@ pub fn run<H: RunnerHost>(
         &prompt_tool_ids,
         &req.options,
     );
-    // Nova discovers its selected MCP tools in the managed ACP connection. The local
-    // tool catalog can omit them, so keep only the explicit ACP list for Nova.
     if is_acp && req.options.get("acp_agent").and_then(Value::as_str) != Some("nova") {
         req.options["acp_allowed_tools"] =
             serde_json::json!(allowed_tools.iter().cloned().collect::<Vec<_>>());
@@ -518,7 +520,6 @@ pub fn run<H: RunnerHost>(
         live_prefix_len: llm_messages.len(),
         hidden_prefetch: prefetch_start_in_context..prefetch_end_in_context,
     };
-    // Capture the user position in session history before tool output can append user-role messages.
     let mut current_user_index = llm_messages.iter().rposition(|message| message["role"] == "user");
     if let (Some(index), Some(source)) =
         (current_user_index, llm_messages::input_source_from_options(&req.options))
@@ -594,7 +595,6 @@ pub fn run<H: RunnerHost>(
             on_event(StreamEvent::Error(error.to_string()));
             return;
         }
-        // Definitions and executors change together, only before the next model request.
         if let Some((catalog, connections)) = live_catalog.as_ref().zip(mcp_connections.as_ref()) {
             if let Err(error) = H::refresh_catalog(connections, catalog) {
                 tracing::warn!("MCP catalog refresh remains pending: {error}");
@@ -612,23 +612,15 @@ pub fn run<H: RunnerHost>(
                 .as_ref()
                 .is_none_or(|previous| !std::sync::Arc::ptr_eq(previous, &snapshot))
             {
-                let specs = snapshot
-                    .specs()
-                    .into_iter()
-                    .filter(|spec| can_delegate || spec.id != "AgentTool")
-                    .filter(|spec| ctx.tool_use_context().delegated_tool_is_allowed(&spec.id))
-                    .collect::<Vec<_>>();
-                allowed_tools = match resolve_tools(&specs, &req.options, &ctx.tool_use_context()) {
+                let (allowed, authorized) = match resolve_tools(snapshot.specs(), &req.options, &ctx.tool_use_context()) {
                     Ok(tools) => tools,
                     Err(error) => {
                         on_event(StreamEvent::Error(error.into()));
                         return;
                     }
                 };
-                discovery = std::sync::Arc::new(H::rebase_discovery(
-                    &discovery,
-                    specs.into_iter().filter(|spec| allowed_tools.contains(&spec.id)).collect(),
-                ));
+                allowed_tools = allowed;
+                discovery = std::sync::Arc::new(H::rebase_discovery(&discovery, authorized));
                 catalog_snapshot = Some(snapshot);
             }
         }
@@ -663,7 +655,6 @@ pub fn run<H: RunnerHost>(
                     .invoked_records(&session_protocol.agent_id)
                     .is_empty())
         {
-            // 工具可能修改技能元数据；每个请求重新经过加载器和同一能力策略。
             let skills = H::load_skills(&skill_workspace, &config, &req.session_skills, false);
             let skills = match skills {
                 Ok(skills) => skills,
@@ -710,16 +701,13 @@ pub fn run<H: RunnerHost>(
                 .with_tool_exposure_snapshot(exposed_tools.iter().cloned()),
         );
 
-        let (provider_retries, provider_backoff_ms) = request_provider_retry_policy::<H>(&req);
         tracing::debug!(
             target: "vw_agent",
             session_id = %req.session,
             step_index = step_index.saturating_add(1),
-            provider_retries,
-            provider_backoff_ms,
             is_acp,
             max_iterations = turn_policy.max_iterations,
-            "session processor selected retry budget"
+            "session processor starting model step"
         );
         step_index = step_index.saturating_add(1);
 
@@ -728,10 +716,6 @@ pub fn run<H: RunnerHost>(
             image_ctx.attach_pending_reloads_to_json(&mut llm_messages, &pending_reloads);
         }
 
-        // The preflight estimate must match the tool definitions that the
-        // LLM step will actually receive. In particular, OCR's nested request
-        // disables tools and should not spend its input budget on every local
-        // tool schema.
         let hook_messages = ctx
             .tool_use_context()
             .take_hook_contexts()
@@ -739,8 +723,6 @@ pub fn run<H: RunnerHost>(
             .map(|text| json!({"role":"user", "content":text}))
             .collect::<Vec<_>>();
         let (mut provider_messages, message_sources) = if employee {
-            // The accepted query is the turn source. Protocol assembly also adds
-            // user-role hook and workspace messages, so use the query directly.
             (vec![json!({"role":"user", "content":req.query})], vec![
                 llm_messages::input_source_from_options(&req.options).unwrap_or(Value::Null),
             ])
@@ -810,7 +792,6 @@ pub fn run<H: RunnerHost>(
                 history,
                 user_index,
                 &selected_model.model,
-                &req.reliability,
                 on_event,
                 req.abort_token.as_ref(),
                 &model_limit,
@@ -865,8 +846,6 @@ pub fn run<H: RunnerHost>(
                     continue;
                 }
                 Ok(false) => {
-                    // Reaching the proactive threshold is not an overflow. A
-                    // first turn has nothing to summarize and may still fit.
                     if compaction.before_tokens
                         > context_governance::effective_input_window(&model_limit)
                     {
@@ -912,9 +891,7 @@ pub fn run<H: RunnerHost>(
         }
 
         let provider_options = provider_request_options(&req.options);
-        let mut retry_budget = initial_budget.take().unwrap_or_else(|| {
-            crate::recovery::RetryBudget::new(provider_retries, provider_backoff_ms)
-        });
+        let mut retry_budget = initial_budget.take().unwrap_or_default();
         let step_out = match tool_context::context::scope_tool_use_context_sync::<H::CtxHost, _>(
             ctx.tool_use_context().clone(),
             || {
@@ -942,8 +919,6 @@ pub fn run<H: RunnerHost>(
                         image_ctx.rewrite_json_messages(&mut llm_messages);
                     }
                 }
-                // A successful primary request permits a fresh compaction after later
-                // tool results grow the context. Consecutive failed attempts stay bounded.
                 internal_compaction_attempted = false;
                 output
             }
@@ -1191,7 +1166,6 @@ pub fn run<H: RunnerHost>(
     }
 }
 
-/// The synchronous session runner exits through many error and cancellation branches.
 struct InterruptGuard<H: RunnerHost>(std::sync::Arc<ToolUseContext<H::CtxHost>>);
 impl<H: RunnerHost> Drop for InterruptGuard<H> {
     fn drop(&mut self) {

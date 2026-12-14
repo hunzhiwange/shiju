@@ -1,11 +1,9 @@
-//! 任务看板宿主迁移行为证据。
 use crate::message::TaskBoardSettingsModalTab;
 mod bulk_tests;
 mod draft_adapter_tests;
 mod execution_tests;
 mod helpers_tests;
 
-/// 仅持有被测领域字段，不启动桌面 App 或系统资源。
 #[derive(Default)]
 struct Fixture {
     task_board_clear_prompt_after_create: bool,

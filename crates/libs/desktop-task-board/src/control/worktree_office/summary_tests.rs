@@ -1,4 +1,3 @@
-//! 工位与任务概览的明暗主题及窄屏绘制测试。
 use iced::Theme;
 
 use crate::control::test_support::{TestApp, assert_element_draws};

@@ -1,4 +1,3 @@
-//! Region-specific catalog and credentials for MiniMax Token Plan.
 use std::collections::BTreeMap;
 
 use agent_provider::model_catalog::{AuthorizedModels, ConnectionModel};
@@ -17,8 +16,6 @@ pub(in crate::provider) fn base(provider: &str) -> Option<&'static str> {
 }
 
 pub(super) fn environment_variable(provider: &str) -> Option<&'static str> {
-    // Both upstream catalog entries declare MINIMAX_API_KEY. Require an explicit
-    // deployment region before a gateway environment key can be sent upstream.
     match provider {
         "minimax-coding-plan" => Some("MINIMAX_TOKEN_PLAN_API_KEY"),
         "minimax-cn-coding-plan" => Some("MINIMAX_TOKEN_PLAN_CN_API_KEY"),

@@ -1,5 +1,3 @@
-//! Structured transcript model, adapted from the pinned cc-switch snapshot.
-
 use serde::{Deserialize, Serialize, Serializer};
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]

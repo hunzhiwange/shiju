@@ -1,4 +1,3 @@
-//! 真实插件模型事件、取消与敏感信息边界验收。
 use super::*;
 use model_types::ChatRequest;
 use agent_observability::ObserverEvent;
@@ -8,7 +7,6 @@ use async_trait::async_trait;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 #[allow(clippy::too_many_arguments)]
-// 集中装配单轮依赖，个别场景只替换供应商能力、OCR 或取消条件。
 async fn run_test_round(
     provider: &TestProvider,
     observer: &RecordingObserver,

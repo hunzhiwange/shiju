@@ -1,4 +1,3 @@
-//! Pinned KiloCode GNU/Linux entry with a host-owned model-only launch.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, Stage};
 use serde::Deserialize;

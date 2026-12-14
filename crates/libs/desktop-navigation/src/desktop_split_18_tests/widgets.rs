@@ -1,7 +1,3 @@
-//! 验证顶部栏通用部件的布局、样式和交互状态。
-//!
-//! 通用部件通过无头渲染与样式取样覆盖可用、悬停和禁用状态。
-
 use crate::components::top_bar::menus::MenuType;
 use crate::components::top_bar::widgets::{
     menu_btn_with_actions, menu_item_btn_with_action, menu_item_icon_btn_with_action,

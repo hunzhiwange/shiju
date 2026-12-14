@@ -750,7 +750,6 @@ fn install_vibe(prefix: &Path) -> Result<ManagedCommand, String> {
 fn update_vibe(prefix: &Path, entry: &Path) -> Result<ManagedCommand, String> {
     validate_vibe(prefix)?;
     record_vibe(prefix, entry)?;
-    // @latest also upgrades an installation originally made with an exact pin.
     vibe_command(prefix, "mistral-vibe@latest")
 }
 
@@ -780,8 +779,6 @@ fn vibe_command(prefix: &Path, package: &str) -> Result<ManagedCommand, String> 
         "https://pypi.org/simple",
     ];
     if intel {
-        // @latest forces a version whose pinned cryptography dependency
-        // has no Intel wheel. Let uv select a complete binary-only release.
         args.extend(["--no-build", "--upgrade", "mistral-vibe>=2.24.0"]);
     } else {
         args.push(package);

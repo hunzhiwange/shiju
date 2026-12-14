@@ -1,4 +1,3 @@
-//! Compatibility forwards for host usage scans.
 use super::GatewayClient;
 use gateway_usage_scan::*;
 

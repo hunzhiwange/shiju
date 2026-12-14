@@ -1,9 +1,6 @@
 use crate::help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help};
-// 系统设置中委托代理默认技能和访问策略的界面拼装。
-//
-// 本模块只负责把已发现的技能目录映射成代理级默认注入选择控件。
 
-use super::shared::is_dark_theme;
+use super::shared::{card_description, is_dark_theme, with_card_tooltip};
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style, settings_error_banner, settings_field_label,
      settings_group_card,
@@ -227,7 +224,7 @@ fn skill_card<'a>(
             || (skill.enabled
                 && (entry.skill_policy == DelegateCapabilityPolicy::Unrestricted
                     || entry.allowed_skills.contains(&skill.id))));
-    button(
+    let card = button(
         column![
             row![
                 text(&skill.title)
@@ -238,15 +235,7 @@ fn skill_card<'a>(
             ]
             .spacing(8)
             .align_y(Alignment::Center),
-            text(&skill.description).size(12).style(move |theme: &Theme| {
-                iced::widget::text::Style {
-                    color: Some(theme.palette().text.scale_alpha(if checked {
-                        0.72
-                    } else {
-                        0.66
-                    })),
-                }
-            }),
+            card_description(&skill.description, checked),
             text(&skill.id).size(11).style(move |theme: &Theme| {
                 iced::widget::text::Style {
                     color: Some(theme.palette().text.scale_alpha(if checked {
@@ -265,8 +254,9 @@ fn skill_card<'a>(
     .style(move |theme: &Theme, status| skill_card_button_style(theme, status, checked))
     .on_press_maybe(selectable.then_some(Message::Agents(
         AgentsMessage::AllowedSkillToggled(agent_key, skill_id, !checked),
-    )))
-    .into()
+    )));
+
+    with_card_tooltip(card, &skill.description)
 }
 
 #[derive(Clone, PartialEq)]

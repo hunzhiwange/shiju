@@ -1,4 +1,3 @@
-//! Host scope and storage construction for the ACP lifecycle owner.
 use crate::{gateway::settings_store::GatewaySettingsStore, global_database::GlobalDatabase};
 pub(super) use llm_runtime::acp::lifecycle::Selection;
 

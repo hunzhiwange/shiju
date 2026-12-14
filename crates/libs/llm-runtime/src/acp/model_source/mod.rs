@@ -1,4 +1,3 @@
-//! Request-owned ACP CLI launch configuration.
 pub mod profile;
 pub mod gateway;
 #[cfg(windows)]
@@ -19,7 +18,6 @@ pub(super) const LINUX_GNU: bool = cfg!(all(
     any(target_arch = "x86_64", target_arch = "aarch64")
 ));
 
-/// Process-keyed one-way digest: cache diagnostics cannot disclose or guess credentials.
 pub fn fingerprint(bytes: &[u8]) -> String {
     static KEY: std::sync::LazyLock<ring::hmac::Key> = std::sync::LazyLock::new(|| {
         let mut key = [0; 32];
@@ -58,7 +56,6 @@ fn verify_glm_launch_host() -> anyhow::Result<()> {
             .is_some_and(|path| path.is_absolute() && path.is_dir()),
         "GLM managed launch requires a Windows local application data directory"
     );
-    // Match the ACP client's Node resolution for the reviewed JavaScript entry.
     #[cfg(windows)]
     acp_agent_registry::reviewed_windows_glm_node().map_err(anyhow::Error::msg)?;
     #[cfg(not(windows))]
@@ -71,7 +68,6 @@ fn verify_glm_launch_host() -> anyhow::Result<()> {
 
 pub(super) fn validate_linux_session_model_target(agent: &str) -> anyhow::Result<()> {
     if cfg!(target_os = "linux") {
-        // The Linux driver must discover the installed, reviewed model entry.
         anyhow::ensure!(
             (LINUX_GNU && matches!(agent, "glm-acp-agent" | "iflow"))
                 || (agent == "antigravity" && acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET)
@@ -102,8 +98,6 @@ pub(super) fn verify_session_model_config(
     verify_session_model_config_for_connection(agent, config, false)
 }
 
-/// Stakpak's Windows bridge forwards one ACP prompt through the existing
-/// authorized Chat handler. The pipe carries neither the relay token nor a URL.
 #[cfg(windows)]
 pub async fn run_windows_stakpak_model_session(
     config: &agent_config::schema::AcpAgentConfig,
@@ -174,8 +168,6 @@ fn verify_non_windows_session_model_launch(
         acp_agent_registry::verify_bound_model_executable(agent, command)
             .map_err(anyhow::Error::msg)?;
     }
-    // Claude verifies its native engine when spawning. DimCode and Dirac
-    // retain their original launchers when the session has no MCP mount.
     if !(cfg!(target_os = "macos") && bound) && !matches!(agent, "claude" | "dimcode" | "dirac") {
         acp_agent_registry::verify_reviewed_agent_executable(agent, command)
             .map_err(anyhow::Error::msg)?;
@@ -199,7 +191,6 @@ fn verify_glm_launch_arguments(args: &[String]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Apply launch policy to the freshly resolved catalog model and host-owned identity.
 pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfig, resolved: &model_types::Model, identity: model_transport::RelayIdentity, state_root: impl FnOnce() -> std::path::PathBuf) -> anyhow::Result<profile::AcpLaunchProfile> {
     use std::borrow::Cow;
 
@@ -207,8 +198,6 @@ pub fn prepare_profile(agent: &str, config: &agent_config::schema::AcpAgentConfi
         resolved.status == "active" && !crate::prompt::is_acp_model(resolved),
         "ACP launch requires an active non-ACP model"
     );
-    // Selection previews and real turns must resolve the same reviewed Auggie
-    // native wrapper to its host Node before checking the bound environment.
     #[cfg(target_os = "linux")]
     let reviewed_auggie = if agent == "auggie" {
         Some(drivers::auggie::managed_entry(config)?)
@@ -254,8 +243,6 @@ fn connection_launch_config<'a>(
 ) -> anyhow::Result<std::borrow::Cow<'a, agent_config::schema::AcpAgentConfig>> {
     use std::borrow::Cow;
 
-    // The reviewed VT Code sandbox supplies ACP activation through the Linux
-    // read-only TOML or the macOS launcher.
     let config = if (LINUX_GNU || cfg!(all(target_os = "macos", target_arch = "aarch64")))
         && agent == "vtcode"
         && config.args == ["acp"]
@@ -295,7 +282,6 @@ pub(crate) fn validate_connection_environment(
     Ok(())
 }
 
-/// Finish the reviewed driver configuration after the host binds its actual relay.
 pub async fn configure_profile(
     agent: &str,
     profile: &mut profile::AcpLaunchProfile,

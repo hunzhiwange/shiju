@@ -1,5 +1,3 @@
-//! Session-local history for pages in the main application shell.
-
 use super::{
     App, Message, Screen,
     message::{ViewMessage, task_board, view},
@@ -40,8 +38,9 @@ impl Page {
                 }
                 SystemTab::Models => SettingsTarget::Models(app.model_settings.active_tab),
                 SystemTab::Agents => SettingsTarget::Agents(app.agents_settings.active_config_tab),
-                SystemTab::Memory => SettingsTarget::Memory(app.memory_settings.active_tab),
-                SystemTab::Autonomy => SettingsTarget::Autonomy(app.autonomy_settings.active_tab),
+                SystemTab::Security if app.navigation_panels.security_autonomy_active => {
+                    SettingsTarget::Autonomy(app.autonomy_settings.active_tab)
+                }
                 SystemTab::Security => SettingsTarget::Security(app.security_settings.active_tab),
                 SystemTab::Gateway => SettingsTarget::Gateway(app.gateway_settings.active_tab),
                 tab => SettingsTarget::TopLevel(tab),
@@ -142,9 +141,6 @@ impl Page {
                     ViewMessage::TabSelected(id.clone())
                 } else if let Screen::AgentManagement(page) = *screen {
                     ViewMessage::OpenAgentManagement(Some(page))
-                } else if *screen == Screen::Apps {
-                    // Opening a project automatically removes the Apps tab.
-                    ViewMessage::OpenApps
                 } else {
                     return None;
                 }
@@ -157,7 +153,6 @@ impl Page {
 pub(crate) struct State {
     pages: Vec<Page>,
     index: usize,
-    // The list can be visible while a detail page's data is being loaded.
     waiting_for_page: bool,
 }
 

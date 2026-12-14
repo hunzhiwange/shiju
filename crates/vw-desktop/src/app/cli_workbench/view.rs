@@ -127,7 +127,7 @@ pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_
     Some(pane_header(
         &panes.instance,
         tabs,
-        Some(0), // Workbench session view IDs start at 1. The local terminal is selected.
+        Some(0),
         true,
         project.tab_menu.filter(|_| project.active_layout == layout).map(|(id, _, _)| id),
         project.tab_menu.filter(|_| project.active_layout == layout).map(|(_, x, y)| (x, y)),
@@ -379,19 +379,6 @@ fn sidebar_projects<'a>(
     }
     if !query.is_empty() {
         return sidebar_section(projects_header, projects);
-    }
-    if let Some(project_id) = &state.selected
-        && let Some(project) = state.projects.get(project_id)
-        && project.tabs.values().any(|tab| tab.hidden)
-    {
-        projects = projects.push(sidebar_note(ui.label("已关闭的标签")));
-        for (session, tab) in project.tabs.iter().filter(|(_, tab)| tab.hidden) {
-            let key = SessionKey { project: project_id.clone(), session: session.clone() };
-            projects = projects.push(
-                control(tab_label(state, tab), Some(ui.msg(Action::SelectSession(key))), false)
-                    .width(Length::Fill),
-            );
-        }
     }
     let mut drafts = state.projects.iter().flat_map(|(project_id, project)| {
         project.tabs.iter().flat_map(move |(session, tab)| {
@@ -964,7 +951,6 @@ fn workspace<'a>(
     if let Some(label) = empty_label {
         workspace = workspace.push(text(label).size(12).style(settings_muted_text_style));
     }
-    // The shared grid leaves a one-pixel gap between its opaque pane surfaces.
     workspace.push(grid)
         .width(Length::Fill)
         .height(Length::Fill)
@@ -1095,7 +1081,6 @@ fn session_content<'a>(
     let recovery_error = recovery
         .and_then(|record| record.reason)
         .map(|reason| settings_error_banner(ui.label(recovery_reason_label(reason))));
-    // Codex can accept input while the gateway is still waiting for the SessionStart report.
     let terminal_ready = is_terminal
         && !disconnected
         && tab.session.state == Process::Running

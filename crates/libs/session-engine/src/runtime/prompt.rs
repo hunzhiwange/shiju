@@ -1,5 +1,3 @@
-//! 单轮提示执行、事件归一化和显式取消。
-
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 
@@ -160,8 +158,6 @@ where
                                 );
                                 false
                             }
-                            // Internal model calls are observed by the processor only.
-                            // Ignoring them must keep the tool-executing consumer alive.
                             StreamEvent::ModelToolCalls(_) => true,
                             event => map_non_terminal(event)
                                 .is_some_and(|event| callback_events.send(event).is_ok()),
@@ -174,7 +170,6 @@ where
                 None => run(),
             }
         });
-        // A tool may have crossed spawn just as explicit stop arrived.
         if cleanup.is_explicit()
             && let Err(error) = cleanup.reap_shell_processes()
         {

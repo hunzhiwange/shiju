@@ -1,9 +1,6 @@
-//! Shared gateway integration fixture; uses the existing gateway-types state contract.
-//! Callers retain their real session, channel and hook types. No host definition is copied.
 use agent_config::runtime as config;
 use gateway_types::{AppState, GatewayRateLimiter, IdempotencyStore};
 use gateway_pairing::pairing::PairingGuard;
-use memory_types::memory::NoneMemory;
 use model_types::Provider;
 use parking_lot::Mutex;
 use std::{ffi::{OsStr, OsString}, sync::Arc, time::Duration};
@@ -68,8 +65,6 @@ pub fn state<S: Default, C: Default, H>(
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, tokens)),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

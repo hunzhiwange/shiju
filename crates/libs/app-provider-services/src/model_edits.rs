@@ -1,4 +1,3 @@
-//! Persist catalog edits using the same scoped conditional update as other provider fields.
 use super::{AppProviderStore, NAMESPACE};
 use serde_json::Value;
 use vw_agent_apps::models::{edits, fill_service};
@@ -15,7 +14,6 @@ use {
 use provider_model_cache::ModelsSnapshot;
 
 impl AppProviderStore {
-    /// Read an already authorized deployment from its tenant's provider record.
     pub fn read_model_catalog(
         &self,
         tenant: &TenantScope,
@@ -26,7 +24,6 @@ impl AppProviderStore {
         edits::read(tenant, deployment, &record)
     }
 
-    /// Save edits for an already authorized deployment without updating live CLI files.
     pub fn edit_model_catalog(
         &self,
         tenant: &TenantScope,

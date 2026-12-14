@@ -1,4 +1,3 @@
-//! Explicit, isolated voice rendering and live acceptance. Never runs in the default suite.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;
@@ -268,8 +267,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         [flag, value] if flag == "--scenario" && value == "live" => (true, false),
         _ => return Err("usage: --scenario deterministic|local-settings|live".into()),
     };
-    // The live bootstrap must be explicitly selected by the operator, never discovered
-    // from Codex credentials or an unrelated user's configuration.
     let bootstrap = if live {
         let path = std::env::var_os("VOICE_ACCEPTANCE_GATEWAY_BOOTSTRAP").ok_or("live requires VOICE_ACCEPTANCE_GATEWAY_BOOTSTRAP pointing to an already configured ShiJu gateway bootstrap; no service request was sent")?;
         let bytes = std::fs::read(path)?;
@@ -292,7 +289,6 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let _: vw_api_voice::VoiceId =
         session.clone().try_into().map_err(|_| "invalid acceptance chat session ID")?;
     let storage = tempfile::tempdir()?;
-    // SAFETY: before starting the Tokio runtime, Iced or any worker thread.
     unsafe {
         std::env::set_var("VIBEWINDOW_CONFIG_DIR", storage.path());
     }
@@ -352,7 +348,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
                 size: iced::Size::new(780., 760.),
                 ..Default::default()
             });
-            let mut app = App::new().0; // Deliberately do not poll bootstrap or history tasks.
+            let mut app = App::new().0;
             app.session_state.active_session_id = Some(session.clone());
             app.current_session_runtime_mut();
             app.navigation_panels.show_system_settings = true;

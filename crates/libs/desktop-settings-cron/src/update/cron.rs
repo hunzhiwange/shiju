@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use desktop_config::config_cron_jobs::{
     add_cron_job_async, delete_cron_job_async, delete_cron_jobs_async, load_cron_job_runs_async,
     set_cron_job_enabled_async, set_cron_jobs_enabled_async,
@@ -412,7 +410,6 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 );
             picker.revision = draft.schedule_revision;
             picker.time_only = time_only;
-            // 时分精度显式归一化，避免绝对时间中的秒在确认后被隐藏保留。
             use chrono::Timelike;
             picker.set_time(time.hour(), time.minute());
             draft.editor_picker = None;
@@ -1490,7 +1487,6 @@ fn update_list(app: &mut Inputs<'_>, action: ListMessage) -> Task<Message> {
             state.deleting_jobs = false;
             state.jobs_loading = true;
             let refresh = refresh_cron_jobs_task(app);
-            // A batch can remove some tasks before the first failed request.
             let feedback = match result {
                 Ok(message) => app.show_success_toast(message),
                 Err(error) => app.show_error_toast(error),

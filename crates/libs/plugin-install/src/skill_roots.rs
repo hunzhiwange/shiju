@@ -1,5 +1,3 @@
-//! 技能根归一化和不跟随链接的格式相关目录发现。
-
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeSet;
 use std::fs;
@@ -28,7 +26,6 @@ pub fn package_format(manifest: &PluginManifest) -> SkillPackageFormat {
     }
 }
 
-/// 加载时再次核对已审计路径；默认根缺失时不创建或改写原包。
 pub fn skill_roots(
     manifest: &PluginManifest,
     resolve_component_path: &dyn Fn(&Path, &str, &str) -> Result<PluginPath>,

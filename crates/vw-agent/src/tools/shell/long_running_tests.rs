@@ -1,4 +1,3 @@
-//! Real native entry regressions; the twenty-minute test is explicitly opt-in.
 use crate::tools::traits::ToolCallResult;
 use crate::tools::{ToolRuntimeContext, ToolUseContext, execute_tool_call};
 use serde_json::{Value, json};
@@ -12,7 +11,6 @@ fn context(root: &Path, session: &str) -> ToolRuntimeContext {
 }
 
 fn call(root: &Path, session: &str, name: &str, args: Value) -> ToolCallResult {
-    // Every call rebuilds context, registry and the synchronous bridge runtime.
     execute_tool_call(name, &args.to_string(), &context(root, session)).unwrap()
 }
 

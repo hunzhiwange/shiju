@@ -4,6 +4,26 @@ use iced::{Color, Event, Font, Pixels, Renderer, Size, mouse, window};
 use iced_runtime::UserInterface;
 
 #[tokio::test]
+async fn check_column_only_offsets_titles_when_the_menu_contains_the_active_tab() {
+    use iced::advanced::{Layout, layout, widget::Tree};
+
+    let renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let title_x = |check| {
+        let mut item = menu_item("Tab".into(), None, check, (), None);
+        let mut tree = Tree::new(item.as_widget());
+        let limits = layout::Limits::new(Size::ZERO, Size::new(200.0, 30.0));
+        let node = item.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let label = Layout::new(&node).children().next().unwrap();
+        let line = label.children().next().unwrap();
+        line.children().last().unwrap().bounds().x
+    };
+    assert_eq!(title_x(None), 6.0);
+    assert_eq!(title_x(Some(false)), 26.0);
+    assert_eq!(title_x(Some(true)), 26.0);
+}
+
+#[tokio::test]
 async fn overflow_row_shares_hover_but_keeps_close_and_select_separate() {
     let mut renderer =
         <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
@@ -17,7 +37,6 @@ async fn overflow_row_shares_hover_but_keeps_close_and_select_separate() {
         view: Box::new(|| Space::new().into()),
     };
     let size = Size::new(200, 30);
-    // The X is opaque against the faint hover background in the rightmost 24 pixels.
     let close_visible = |pixels: &[u8]| {
         pixels
             .chunks_exact(200 * 4)
@@ -25,7 +44,7 @@ async fn overflow_row_shares_hover_but_keeps_close_and_select_separate() {
     };
     for (x, expected) in [(50.0, "select"), (188.0, "close")] {
         let mut ui = UserInterface::build(
-            tab.menu_item(),
+            tab.menu_item(true),
             Size::new(200.0, 30.0),
             Default::default(),
             &mut renderer,
@@ -47,7 +66,6 @@ async fn overflow_row_shares_hover_but_keeps_close_and_select_separate() {
         let pixels = renderer.screenshot(size, 1.0, Color::TRANSPARENT);
         assert!(close_visible(&pixels));
         let row = &pixels.as_chunks::<4>().0[13 * 200..14 * 200];
-        // Sample the empty area before the label and inside the close button's left padding.
         assert!(row[10][3] > 0);
         assert_eq!(row[10], row[178]);
 

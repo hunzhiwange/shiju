@@ -63,7 +63,6 @@ pub(super) fn dataset_item<'a>(app: ViewInput<'a>, dataset: &'a KnowledgeDataset
     .into()
 }
 
-/// 卡片中部一行：左侧展示知识库 ID，右侧为紧凑的“复制”按钮。
 pub(super) fn dataset_id_row(
     i18n: desktop_i18n::I18n,
     dataset: &KnowledgeDatasetDto,
@@ -102,7 +101,6 @@ pub(super) fn dataset_id_row(
     .into()
 }
 
-/// 卡片右上角的“更多操作”下拉菜单（删除）。
 pub(super) fn dataset_actions_menu<'a>(
     app: ViewInput<'a>,
     dataset: &'a KnowledgeDatasetDto,

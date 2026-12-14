@@ -1,5 +1,3 @@
-//! 后台任务、计划运行与任务池契约。
-
 mod task_execution;
 mod task_plan;
 mod task_pool;

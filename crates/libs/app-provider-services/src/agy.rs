@@ -1,4 +1,3 @@
-//! Agy rows share the existing tenant store and conditional update contract.
 use super::*;
 use serde_json::{Value, json};
 use vw_api_app_provider_profiles::agy::AgyProfile;
@@ -98,7 +97,7 @@ impl AppProviderStore {
         id: &str,
         private_root: &Path,
         material: vw_agent_apps::apps::launch::request::LaunchMaterial,
-    ) -> Result<ProviderLaunch, String> {
+    ) -> Result<vw_agent_apps::apps::launch::provider::ProviderLaunch, String> {
         let before = self.agy_record(scope.tenant, id)?.ok_or("application provider not found")?;
         if before.get("requestOptions").is_some_and(|v| !v.is_null()) {
             return Err("Agy request overrides are unsupported".into());
@@ -140,7 +139,6 @@ pub(super) fn profile_from_record(row: &Value) -> Result<AgyProfile, String> {
     if let Some(p) = row.get("agy") {
         return serde_json::from_value(p.clone()).map_err(|_| "invalid Agy profile".into());
     }
-    // Frozen source: only explicit category/partner selects native login; names never do.
     if row.get("category").and_then(Value::as_str) == Some("official")
         || row.pointer("/meta/partnerPromotionKey").and_then(Value::as_str)
             == Some("google-official")

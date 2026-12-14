@@ -1,4 +1,3 @@
-//! POSIX path discovery; inputs belong to the authorized execution host.
 use std::{
     collections::BTreeMap,
     ffi::OsString,
@@ -9,7 +8,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// Host environment snapshot. Never populate this from an untrusted API request.
 pub struct PosixEnvironment {
     pub home: PathBuf,
     pub path: OsString,
@@ -17,7 +15,6 @@ pub struct PosixEnvironment {
     pub variables: BTreeMap<String, OsString>,
 }
 
-/// Existing absolute directories only; preserves priority without resolving symlinks.
 pub fn build_tool_search_paths(tool: &str, env: &PosixEnvironment) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     let mut push = |path: PathBuf| {
@@ -127,7 +124,6 @@ fn child_directories(parent: &Path) -> Vec<PathBuf> {
     paths
 }
 
-/// Merge POSIX PATH values, discarding empty entries that would search cwd.
 pub fn merge_path_segments(primary: &str, extra: &str) -> String {
     let mut merged = Vec::new();
     for segment in primary.split(':').chain(extra.split(':')) {
@@ -138,8 +134,6 @@ pub fn merge_path_segments(primary: &str, extra: &str) -> String {
     merged.join(":")
 }
 
-/// Query a trusted host shell, with bounded waiting and process-group cleanup.
-/// Captures PATH alone, never the full environment or shell stderr.
 pub fn login_shell_path(shell: &Path, timeout: Duration) -> io::Result<OsString> {
     if !shell.is_absolute() || timeout.is_zero() {
         return Err(io::Error::new(
@@ -196,7 +190,6 @@ fn capture_shell_output(mut command: Command, timeout: Duration) -> io::Result<V
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
         }
     };
-    // SAFETY: child owns a fresh process group, created above with process_group(0).
     unsafe {
         libc::kill(-(child.id() as i32), libc::SIGKILL);
     }

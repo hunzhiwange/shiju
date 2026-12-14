@@ -1,36 +1,17 @@
-//! sed 命令安全校验。
-//!
-//! 该模块只允许可审阅的 print 与 substitute 命令，并显式阻断 sed 的写文件、执行命令、
-//! 外部脚本文件和复杂控制语法。sed 功能强大但语义紧凑，因此这里采用小白名单而不是
-//! 尝试支持完整 sed 语言。
-
 use crate::shell::ast::{ParsedCommand, strip_wrappers};
 
-/// 允许的 sed 命令类型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SedCommandKind {
-    /// 只打印匹配范围的脚本。
     Print { script: String },
-    /// substitute 脚本。
     Substitute { script: String },
 }
 
-/// sed 安全校验结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SedValidationResult {
-    /// 命令落在允许范围内。
     Allowed { kind: SedCommandKind, in_place: bool, files: Vec<String>, extended_regex: bool },
-    /// 命令被阻断，并携带原因。
     Blocked { reason: String },
 }
 
-/// 校验 sed 命令是否处于允许的安全子集。
-///
-/// 参数：
-/// - `cmd`：解析后的 shell 命令。
-///
-/// 返回值：允许时返回命令类型、是否原地编辑、文件列表和正则模式；阻断时返回原因。
-/// 错误处理：该函数不返回 `Result`；所有不支持和危险路径都映射为 `Blocked`。
 pub fn validate_sed_command(cmd: &ParsedCommand) -> SedValidationResult {
     let Some(invocation) = SedInvocation::from_command(cmd) else {
         return SedValidationResult::Blocked { reason: "not a sed command".into() };
@@ -45,7 +26,6 @@ pub fn validate_sed_command(cmd: &ParsedCommand) -> SedValidationResult {
         || invocation.script.contains('~')
         || invocation.script.contains("\\\n")
     {
-        // 这些语法能引入分支、否定、注释或续行，静态审阅成本高，因此不进入安全子集。
         return SedValidationResult::Blocked { reason: "sed script uses blocked syntax".into() };
     }
 
@@ -87,9 +67,6 @@ pub(crate) struct SedInvocation {
 }
 
 impl SedInvocation {
-    /// 从 shell 命令中解析 sed 调用的核心字段。
-    ///
-    /// 返回值：非 sed 命令、外部脚本文件或缺失脚本时返回 `None`。
     pub(crate) fn from_command(cmd: &ParsedCommand) -> Option<Self> {
         let (name, args) = match cmd {
             ParsedCommand::Ast(_, info) => {

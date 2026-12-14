@@ -957,11 +957,12 @@ impl WorkflowManagerState {
         let mut requests = Vec::new();
         let generation = &mut self.handoff_directory_generation;
         if let Some(draft) = &mut self.draft {
+            let active = draft.active_status();
             for (index, status) in draft.statuses.iter_mut().enumerate() {
                 if let (Some(composer), Some(agent)) =
                     (&mut status.composer, step_agent(&status.handoff))
                 {
-                    if draft.focused_status.map_or(status.in_workflow, |focused| focused == index) {
+                    if index == active {
                         requests.extend(composer.begin_directory(generation, None, scope, agent));
                     } else {
                         composer.invalidate_directory();
@@ -1006,16 +1007,9 @@ impl WorkflowManagerState {
                 .filter(|composer| composer.request.as_ref() == Some(request))
         } else {
             self.draft.as_mut().and_then(|draft| {
-                draft.statuses.iter_mut().enumerate().find_map(|(index, status)| {
-                    if !draft.focused_status.map_or(status.in_workflow, |focused| focused == index)
-                    {
-                        return None;
-                    }
-                    status
-                        .composer
-                        .as_mut()
-                        .filter(|composer| composer.request.as_ref() == Some(request))
-                })
+                let active = draft.active_status();
+                draft.statuses.get_mut(active)?.composer.as_mut()
+                    .filter(|composer| composer.request.as_ref() == Some(request))
             })
         };
         let Some(composer) = composer else { return false };
@@ -1035,11 +1029,11 @@ impl WorkflowManagerState {
         let fields = match target {
             HandoffTarget::Draft(index) if !self.lifecycles_loading => {
                 self.draft.as_mut().and_then(|draft| {
+                    if index != draft.active_status() {
+                        return None;
+                    }
                     let step = draft.statuses.get_mut(index)?;
-                    draft
-                        .focused_status
-                        .map_or(step.in_workflow, |focused| focused == index)
-                        .then_some((&mut step.handoff, &mut step.composer, &draft.identities))
+                    Some((&mut step.handoff, &mut step.composer, &draft.identities))
                 })
             }
             HandoffTarget::Project => self.project_drawer.as_mut().and_then(|drawer| {

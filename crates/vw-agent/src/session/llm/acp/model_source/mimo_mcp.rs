@@ -1,4 +1,3 @@
-//! Request-owned stdio MCP projection for sandboxed ACP backends.
 use acp_types::AcpMcpServer;
 use axum::{
     Json, Router,
@@ -235,8 +234,6 @@ impl Projection {
                 if !allowed.contains(&name) || !review_current(&launch, Some(&review)) {
                     return Err(());
                 }
-                // Only the host constructs this in-process request. The client
-                // supplies no URL, authorization header, or worker declaration.
                 let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
                     "name":call.tool,"arguments":call.arguments,"_meta":{"shijuCallId":call.call_id}
                 }});
@@ -304,8 +301,6 @@ impl Projection {
                 };
                 server.meta = Some(Map::from_iter([("shiju.iflow.mcp-v4".into(), json!(source))]));
             }
-            // GLM v5 has no source field on its wire. The launch-scoped catalog
-            // and bearer carry the host-reviewed source through execution.
             AcpMcpServer::Http(server)
         }).collect();
         Ok((servers, approve))
@@ -357,8 +352,6 @@ pub(super) enum LinuxMcpSource {
     Mounted,
 }
 
-/// A pin from the host's reviewed service catalog. The ACP mount is only a
-/// selection and cannot supply this pin or choose the isolated launcher.
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(super) struct ReviewedLinuxStdio<'a> {
     pub(super) owner: LinuxMcpOwner,
@@ -368,7 +361,6 @@ pub(super) struct ReviewedLinuxStdio<'a> {
     pub(super) policy: &'a acp_config::McpServerManagement,
 }
 
-/// Compatibility entry point for a single reviewed service.
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(super) async fn prepare_linux_stdio(
     selected: &[AcpMcpServer],
@@ -378,8 +370,6 @@ pub(super) async fn prepare_linux_stdio(
     prepare_linux_stdio_batch(selected, &[reviewed], launch, None, linux_stdio_command).await
 }
 
-/// The caller resolves every selected service from the host-reviewed directory
-/// in declaration order and supplies a check of all current revisions.
 #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
 pub(super) async fn prepare_linux_stdio_many(
     selected: &[AcpMcpServer],
@@ -541,7 +531,6 @@ fn linux_tool_name(owner: LinuxMcpOwner, service: &str, name: &str) -> anyhow::R
 }
 
 fn auggie_tool_name(service: &str, name: &str) -> String {
-    // Auggie reports the truncated tool_server alias in its ACP approval title.
     let mut alias = format!("{name}_{service}");
     alias.truncate(64);
     format!("mcp__auggie__{alias}")
@@ -558,7 +547,6 @@ fn stage_linux_stdio(reviewed: &ReviewedLinuxStdio<'_>) -> anyhow::Result<(tempf
     );
     let scratch = tempfile::Builder::new().prefix("shiju-acp-mcp-").tempdir()?;
     let entry = scratch.path().canonicalize()?.join("entry");
-    // Hash the same bytes written to the private entry that Bubblewrap opens.
     let mut copy = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o500).open(&entry)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
@@ -950,8 +938,6 @@ async fn dispatch(server: &Server, approval: Option<&VtcodeApproval>, request: R
                     return Err(StatusCode::FORBIDDEN);
                 }
                 let input = params.arguments.as_ref().map_or_else(|| json!({}), |args| json!(args));
-                // The bearer-scoped service and catalog select the source. The
-                // host-private call ID is consumed here and never sent to stdio.
                 let public = server.approval_names.get(params.name.as_ref()).ok_or(StatusCode::FORBIDDEN)?;
                 let call_id = message["params"]["_meta"]["shijuCallId"].as_str();
                 if !approval.consume(public, call_id, &input) {

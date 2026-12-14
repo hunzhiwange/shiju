@@ -1,5 +1,3 @@
-//! 构建公共技能市场的推荐、检索、来源筛选与套件列表。
-
 use gateway_skill_market::{
     SkillMarketSkillDto, SkillMarketSkillLocatorDto, SkillMarketSkillSetDto, SkillMarketSort,
     SkillMarketSourceDto,
@@ -25,7 +23,6 @@ use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, settings_select, settings_text_input,
 };
 
-/// 公共技能页面统一使用的滚动条宽度。
 pub const SCROLLBAR_WIDTH: u32 = 4;
 const SCROLLBAR_GUTTER: u32 = 12;
 const CARD_GAP: f32 = 16.0;
@@ -71,12 +68,10 @@ pub fn public_tab_specs() -> &'static [(&'static str, PublicSkillTab)] {
     ]
 }
 
-/// 根据可用宽度计算响应式卡片列数，并保证至少一列。
 pub fn grid_column_count(width: f32) -> usize {
     (((width + CARD_GAP) / (MIN_CARD_WIDTH + CARD_GAP)).floor() as usize).max(1)
 }
 
-/// 仅在成功加载多个来源时显示来源选择器。
 pub fn source_selector_visible(sources: &LoadState<Vec<SkillMarketSourceDto>>) -> bool {
     matches!(sources, LoadState::Loaded(items) if items.len() > 1)
 }
@@ -567,7 +562,6 @@ fn suite_category_controls(
     i18n: desktop_i18n::I18n,
     state: &PublicSkillMarketState,
 ) -> Element<'static, Message> {
-    // SkillHub expert-package scenes differ from individual skill categories.
     let categories = [
         (None, i18n.__("全部")),
         (Some("finance"), i18n.__("金融")),
@@ -598,7 +592,6 @@ fn suite_category_controls(
     .into()
 }
 
-/// 构建技能模块页签及其公共市场或本地内容。
 pub fn view<'a, M: Clone + 'static>(
     app: &ViewInput<'a>,
     map: impl Fn(Message) -> M + Copy + 'static,
@@ -635,7 +628,6 @@ pub fn view<'a, M: Clone + 'static>(
         .into()
 }
 
-/// 使用完整来源坐标构造打开技能详情的消息。
 pub fn skill_detail_message(locator: SkillMarketSkillLocatorDto) -> Message {
     public_message(PublicSkillMessage::OpenSkillDetail(locator))
 }

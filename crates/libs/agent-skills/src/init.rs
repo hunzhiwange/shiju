@@ -1,17 +1,11 @@
-//! Prepare the skill directory without invoking host installers or policy storage.
-
 use anyhow::Result;
 use std::path::Path;
 
 pub fn prepare_skills_dir(dir: &Path) -> Result<()> {
-    // 创建技能目录及其所有父目录（如果不存在）
     std::fs::create_dir_all(dir)?;
 
-    // 构建 README.md 文件路径
     let readme = dir.join("README.md");
-    // 仅在 README.md 不存在时创建，避免覆盖用户已有的自定义内容
     if !readme.exists() {
-        // 写入技能目录的说明文档，包含 SKILL.toml 和 SKILL.md 格式说明
         std::fs::write(
             &readme,
             "# VibeWindow Skills\n\n\
@@ -47,7 +41,6 @@ pub fn prepare_skills_dir(dir: &Path) -> Result<()> {
 use crate::catalog::skills_dir;
 use crate::policy::load_or_init_skill_download_policy;
 
-/// Initialize the local skill directory and its download policy.
 pub fn init_skills_dir(workspace_dir: &Path) -> Result<()> {
     let dir = skills_dir(workspace_dir);
     prepare_skills_dir(&dir)?;

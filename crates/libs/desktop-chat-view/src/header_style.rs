@@ -46,7 +46,6 @@ pub fn header_surface_style(
     _theme: &Theme,
     chrome: Option<Color>,
 ) -> iced::widget::container::Style {
-    // 默认透明；显式/合成的 chat_header_bg 提供分区透明度色层。
     iced::widget::container::Style {
         background: chrome.map(Background::Color),
         border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 0.0.into() },

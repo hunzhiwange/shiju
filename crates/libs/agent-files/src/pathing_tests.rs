@@ -1,11 +1,8 @@
-// 覆盖路径包含关系与图像、二进制扩展名识别。
-
 use super::pathing::{
     contains_path, image_mime_type, is_binary_by_extension, is_image_by_extension,
 };
 use std::path::Path;
 
-// 临时目录夹具同时覆盖正常路径和逃逸路径，确保安全判断不依赖当前工作区。
 #[test]
 fn extension_helpers_are_case_insensitive() {
     assert!(is_image_by_extension("cover.PNG"));
@@ -14,7 +11,6 @@ fn extension_helpers_are_case_insensitive() {
     assert!(!is_binary_by_extension("src/lib.rs"));
 }
 
-// 缺失资源与越界资源的语义不同：前者可安全回退时仍不得放宽后者的拒绝策略。
 #[test]
 fn contains_path_rejects_parent_escape() {
     let temp = tempfile::tempdir().expect("tempdir");

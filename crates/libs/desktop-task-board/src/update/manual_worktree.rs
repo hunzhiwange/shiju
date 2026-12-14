@@ -1,4 +1,3 @@
-//! 员工视图的单槽回收及操作反馈。
 use crate::helpers::execution::{TASK_LOG_UI_MAX_DETAIL_CHARS, truncate_for_ui};
 use crate::message::TaskBoardMessage;
 use desktop_i18n::format::Argument;

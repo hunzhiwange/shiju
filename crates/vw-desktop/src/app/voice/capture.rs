@@ -1,4 +1,3 @@
-//! Desktop facade for the native capture backend.
 #[cfg(test)]
 use super::capture;
 #[cfg(not(test))]
@@ -7,8 +6,6 @@ pub use audio_capture::{
     Recording, SAMPLE_RATE, VolumeSummary, input_devices,
 };
 
-// Desktop worker tests share the backend source to retain private device fixtures.
-// Production uses the library; no fixture API is exported across crate boundaries.
 #[cfg(test)]
 #[path = "../../../../libs/audio-capture/src/capture.rs"]
 mod test_backend;

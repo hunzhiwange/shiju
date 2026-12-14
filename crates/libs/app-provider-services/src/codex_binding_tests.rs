@@ -3,10 +3,7 @@ use agent_app_services::auth_accounts::{AuthAccountMetadata, AuthAccountScope, A
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::json;
 use std::{fs, os::unix::fs::PermissionsExt};
-use vw_agent_apps::{
-    apps::launch::request::LaunchMaterial,
-    auth::credential_file::{AccountCredential, CredentialFileStore},
-};
+use vw_agent_apps::auth::credential_file::{AccountCredential, CredentialFileStore};
 use {
     vw_api_transport::TimestampMs,
     vw_api_app_auth::AuthErrorCode,
@@ -14,7 +11,7 @@ use {
 };
 
 #[test]
-fn provider_codex_managed_binding_consumes_only_the_scoped_isolated_account() {
+fn provider_codex_managed_binding_rejects_foreign_scope_and_custom_endpoint() {
     let home = tempfile::tempdir().unwrap();
     let root = home.path().join("private");
     fs::create_dir(&root).unwrap();
@@ -52,70 +49,27 @@ fn provider_codex_managed_binding_consumes_only_the_scoped_isolated_account() {
     .unwrap();
     store.codex_save(&tenant, "official", &profile, None, None).unwrap();
 
-    let project = home.path().join("project");
-    fs::create_dir_all(project.join(".git")).unwrap();
-    let executable = project.join("codex");
-    fs::write(
-        &executable,
-        br#"#!/bin/sh
-set -eu
-test "$1" = "--model"
-test "$2" = "fixture-model"
-/usr/bin/grep -q 'model_provider = "openai"' "$CODEX_HOME/config.toml"
-/usr/bin/grep -q 'fixture-access' "$CODEX_HOME/auth.json"
-"#,
-    )
-    .unwrap();
-    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
-    let material = || LaunchMaterial {
-        program: executable.clone(),
-        cwd: project.clone(),
-        args: Vec::new(),
-        skip_permissions: false,
+    let seed_binding = |provider: &str| {
+        let key = AppProviderStore::key(AppId::Codex, provider).unwrap();
+        let settings = GatewaySettingsStore::new(store.database().clone()).unwrap();
+        let raw = settings.get(&tenant, NAMESPACE, &key).unwrap().unwrap();
+        let mut row: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        row["managedCodexLogin"] = json!({
+            "host": scope.host, "principal": scope.principal, "account_id": id
+        });
+        settings.upsert(&tenant, NAMESPACE, &key, &row.to_string()).unwrap();
     };
-
-    assert!(
-        store
-            .prepare_bound_official_launch(scope, "official", Some(&root), material())
-            .unwrap()
-            .is_none()
-    );
-    store.bind_codex_account(scope, &root, "official", None, Some(id)).unwrap();
+    seed_binding("official");
     assert_eq!(store.codex_account_binding(scope, "official"), Ok(Some(id.into())));
-    assert!(matches!(
-        store.prepare_bound_official_launch(
-            AuthAccountScope { principal: "foreign", ..scope },
-            "official",
-            Some(&root),
-            material()
-        ),
-        Err(AuthErrorCode::Forbidden)
-    ));
     assert_eq!(
-        store.with_codex_provider_unreferenced(scope, &root, id, |_| Ok(())),
-        Err(AuthErrorCode::AccountInUse)
+        store.codex_account_binding(AuthAccountScope { principal: "foreign", ..scope }, "official"),
+        Err(AuthErrorCode::Forbidden)
     );
-    assert_eq!(store.remove_auth_account(scope, &root, id, None), Err(AuthErrorCode::AccountInUse));
     assert!(accounts.read_metadata(&scope, id).is_ok());
-    let launch = store
-        .prepare_bound_official_launch(scope, "official", Some(&root), material())
-        .unwrap()
-        .unwrap();
-    assert!(owner.lease(&tenant, scope.host, AppId::Codex, id, false).is_err());
-    launch.run().unwrap();
     assert_eq!(fs::read(native.join("auth.json")).unwrap(), b"{}");
-    store.bind_codex_account(scope, &root, "official", Some(id), None).unwrap();
-    assert_eq!(store.with_codex_provider_unreferenced(scope, &root, id, |_| Ok(())), Ok(()));
-
     let mut custom = profile;
     custom.config = "openai_base_url='https://untrusted.invalid'".into();
     store.codex_save(&tenant, "custom", &custom, None, None).unwrap();
-    assert_eq!(
-        store.bind_codex_account(scope, &root, "custom", None, Some(id)),
-        Err(AuthErrorCode::Unsupported)
-    );
-    assert_eq!(store.remove_auth_account(scope, &root, id, None), Ok(()));
-    assert_eq!(accounts.read_metadata(&scope, id), Err(AuthErrorCode::NotFound));
-    assert!(owner.lease(&tenant, scope.host, AppId::Codex, id, false).unwrap().read().is_err());
-    assert_eq!(fs::read(native.join("auth.json")).unwrap(), b"{}");
+    seed_binding("custom");
+    assert_eq!(store.codex_account_binding(scope, "custom"), Err(AuthErrorCode::Unsupported));
 }

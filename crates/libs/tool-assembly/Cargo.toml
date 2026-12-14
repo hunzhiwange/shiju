@@ -31,10 +31,8 @@ tracing = "0.1"
 config-agent = { path = "../config-agent" }
 config-agent-profile = { path = "../config-agent-profile" }
 agent-runtime = { path = "../agent-runtime" }
-agent-memory = { path = "../agent-memory" }
 runtime-types = { path = "../runtime-types" }
 tool-agents = { path = "../tool-agents" }
-syscall-anomaly = { path = "../syscall-anomaly" }
 session-port = { path = "../session-port" }
 vw-api-transport = { path = "../api-transport" }
 
@@ -46,7 +44,6 @@ rmcp = { version = "0.8.0", default-features = false, features = ["client", "ser
 reqwest_012 = { package = "reqwest", version = "0.12", default-features = false }
 
 tool-shell = { path = "../tool-shell" }
-tool-memory = { path = "../tool-memory" }
 tool-services = { path = "../tool-services" }
 
 tool-browser = { path = "../tool-browser" }
@@ -58,8 +55,6 @@ test-support = ["dep:tempfile"]
 [dev-dependencies]
 tempfile = "3"
 agent-paths = { path = "../agent-paths" }
-tool-git = { path = "../tool-git" }
-git2 = { version = "0.21.0", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
 acp-types = { path = "../acp-types" }
 agent-defaults = { path = "../agent-defaults" }
 permission-runtime = { path = "../permission-runtime" }

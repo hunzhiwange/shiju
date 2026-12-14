@@ -51,8 +51,6 @@ for line in sys.stdin:
  else:result={}
  if 'id' in r:print(json.dumps({'jsonrpc':'2.0','id':r['id'],'result':result}),flush=True)
 "#).unwrap();
-    // This fixture exercises ACP framing; Windows reserves the real GLM key for
-    // the verified installed entry.
     let client = AcpClient::new(
         "glm-acp-agent-fixture",
         AcpAgentConfig {

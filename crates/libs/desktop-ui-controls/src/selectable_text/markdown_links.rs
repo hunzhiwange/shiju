@@ -1,5 +1,3 @@
-//! Link targets for assistant Markdown.
-
 use std::path::{Path};
 
 use url::Url;
@@ -45,7 +43,6 @@ impl LinkTarget {
                 #[cfg(target_arch = "wasm32")]
                 let path = {
                     let path = urlencoding::decode(url.path()).ok()?.into_owned();
-                    // A Windows drive URL is /C:/..., while gateway paths use C:/....
                     if path.as_bytes().get(2) == Some(&b':')
                         && path.as_bytes().get(1).is_some_and(u8::is_ascii_alphabetic)
                     {

@@ -1,5 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Transactional voice form. Every asynchronous result is scoped to one edit generation.
 use desktop_voice::{
 
     preferences::{Edit, Preferences, VoiceEngine},
@@ -80,7 +79,6 @@ pub enum Event {
     AddWord,
     RemoveWord(usize),
 }
-// Settings messages may appear in diagnostic traces; never format dictionary/context payloads.
 impl std::fmt::Debug for Event {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_tuple("VoiceSettingsEvent").field(&std::mem::discriminant(self)).finish()
@@ -239,7 +237,6 @@ pub fn update(state: &mut State, hotkeys: &mut desktop_voice::hotkeys::Runtime, 
             }
         }
         Event::DisableHotkeys => {
-            // Stopping a local capability must work even if the gateway is offline.
             hotkeys.stop_session();
             state.recording_hotkey = None;
             if let Some(edit) = &mut state.edit {
@@ -438,7 +435,6 @@ pub fn update(state: &mut State, hotkeys: &mut desktop_voice::hotkeys::Runtime, 
                     } else {
                         config.dictation = Some(value);
                     }
-                    // The enable switch is validated on save.
                     let mut validation = config.clone();
                     validation.enabled = false;
                     if let Err(error) = validation.validate() {
@@ -508,7 +504,6 @@ mod tests;
 
 fn feedback_error(value: impl Into<String>) -> Task<Event> { Task::done(Event::Feedback(false, value.into())) }
 fn success(value: impl Into<String>) -> Task<Event> { Task::done(Event::Feedback(true, value.into())) }
-/// Shell cancels cross-domain activity before mutating the selected route.
 pub fn cancels_activity(state: &State, hotkeys_active: bool, event: &Event) -> bool {
     match event {
         Event::DisableHotkeys => hotkeys_active,
@@ -520,5 +515,4 @@ pub fn cancels_activity(state: &State, hotkeys_active: bool, event: &Event) -> b
 
 pub mod view;
 
-/// Explicit native acceptance fixtures.
 pub mod acceptance;

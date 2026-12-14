@@ -5,6 +5,7 @@ pub mod sync;
 #[derive(Clone, Debug)]
 pub enum Event {
     PluginsSetEnabledRequested { plugin_id: String, enabled: bool },
+    PluginsOpenFolder(String),
     PluginsDeleteRequested(String), PluginsSelected(String), PluginsUpdateOpen(String), PluginsRefresh, PluginsInstallOpen,
     None,
     CopyText(String),
@@ -94,7 +95,6 @@ mod catalog_tests;
 #[cfg(test)]
 mod browser_tests;
 
-/// Host renderer preserves selectable help and clipboard actions without coupling to chat views.
 pub type HelpRenderer<E> = for<'a, 'theme> fn(
     desktop_i18n::I18n,
     Option<&'theme iced::Theme>,

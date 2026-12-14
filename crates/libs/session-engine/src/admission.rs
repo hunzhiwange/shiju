@@ -1,11 +1,9 @@
-//! Trusted session admission orchestration; host methods retain current request scope.
 use anyhow::Result;
 use agent_config::runtime::Config;
 use config_agent_profile::AgentRuntime;
 use crate::agent_binding::{AgentBinding, EmployeeTarget};
 use crate::admission_host::AdmissionHost;
 
-/// A trusted caller supplies Verified only after checking the current account.
 pub enum EmployeeAdmission<'a> {
     Unverified,
     Verified { target: Option<&'a EmployeeTarget>, account_scope: &'a str },
@@ -13,7 +11,6 @@ pub enum EmployeeAdmission<'a> {
 
 static INITIALIZE: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Freeze defaults before the first model/ACP request, while retaining live safety checks.
 pub async fn prepare<H: AdmissionHost>(
     session: &str,
     selected_agent: Option<&str>,
@@ -32,7 +29,6 @@ pub async fn prepare<H: AdmissionHost>(
     .await
 }
 
-/// Employee admission is reserved for callers that have verified the request account.
 pub async fn prepare_with_employee<H: AdmissionHost>(
     session: &str,
     selected_agent: Option<&str>,
@@ -123,9 +119,14 @@ pub async fn prepare_with_employee<H: AdmissionHost>(
         provisional.validate_employee_selection(requested_target)?;
         None
     };
-    let mcp = H::mcp(workspace, &provisional.runtime).await?;
+    let (mcp, skills) = if provisional.is_employee() {
+        definition.defaults.restrict_for_employee();
+        (Default::default(), Default::default())
+    } else {
+        (H::mcp(workspace, &provisional.runtime).await?, H::skills(workspace, &config))
+    };
     let context = DefaultsContext {
-        skills: H::skills(workspace, &config),
+        skills,
         mcp,
         permission_ceiling: H::permission_ceiling(&agent).await?,
     };
@@ -176,12 +177,9 @@ pub async fn prepare_with_employee<H: AdmissionHost>(
     if matches!(definition.runtime, AgentRuntime::Native)
         && matches!(definition.defaults.permission, AgentDefault::Inherit)
     {
-        // An inherited default adds no grant of its own; the live ceiling remains
-        // authoritative at every tool invocation, including disabled profiles.
         definition.defaults.permission = AgentDefault::Fixed(serde_json::json!({"*":"allow"}));
     }
     if agent == "main" && !history.is_empty() {
-        // Legacy sessions without a binding did not opt in to the new default.
         definition.defaults.full_access = false;
     }
     let mut binding = AgentBinding::from_definition(agent.clone(), &definition);
@@ -197,7 +195,6 @@ pub async fn prepare_with_employee<H: AdmissionHost>(
     Ok((binding, config))
 }
 
-/// Reload immutable server-owned defaults at the execution boundary.
 pub async fn apply_to_config<H: AdmissionHost>(session: &str, config: &mut Config) -> Result<()> {
     if session.is_empty() || H::project().is_none() {
         return Ok(());

@@ -1,5 +1,3 @@
-//! 应用中心的新增和编辑书签弹窗。
-
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style,

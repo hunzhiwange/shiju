@@ -157,7 +157,6 @@ pub fn apply(
             state.operating_ids.remove(&id);
             state.restore_requests.remove(&id);
             if result.is_ok_and(|info| info.id == id && info.time.archived.is_none()) {
-                // A project snapshot taken before this commit must not re-archive the row.
                 state.request_generation += 1;
                 state.sessions.retain(|row| row.id != id);
                 if state.selected_project_id.as_ref().is_some_and(|selected| {

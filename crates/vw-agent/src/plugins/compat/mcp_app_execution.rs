@@ -1,4 +1,3 @@
-//! Application execution and approval bridge; bindings belong to plugin-mcp.
 use crate::tools::{ToolRuntimeContext, ToolCallResult};
 use anyhow::Result;
 use serde_json::Value;
@@ -16,7 +15,6 @@ impl plugin_mcp::mcp_app_execution::AppContext for AppContext {
     fn tool_id(&self, server: &str, name: &str) -> Result<String> { crate::tools::mcp_tool::mcp_tool_id(server, name) }
     fn contains_tool(&self, id: &str) -> bool { self.context.session_tools().tools().iter().any(|tool| tool.name() == id) }
     fn prepare_approval(&self, cancelled: CancellationToken) -> Arc<dyn plugin_mcp::mcp_app_execution::AppContext> {
-        // Pages cannot inherit the model turn's full-access or approval bypass.
         let (prompt_tx, prompt_rx) = tokio::sync::mpsc::unbounded_channel();
         let approval = (*self.context.tool_use_context()).clone()
             .with_full_access_enabled(false).with_bypass_non_cli_approval_for_turn(false)

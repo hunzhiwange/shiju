@@ -247,7 +247,6 @@ fn node_execution_helpers_extract_inputs_outputs_and_messages() {
     let no_prompt = node("llm2", "llm", json!({}));
     assert_eq!(build_llm_messages(&no_prompt, &pool)[0].content, "fallback query");
 
-    // {{#context#}} 必须展开为 knowledge-retrieval 节点 result 数组的 content 拼接。
     let mut context_pool = VariablePool::default();
     context_pool.insert_node_output(
         "kb",
@@ -276,7 +275,6 @@ fn node_execution_helpers_extract_inputs_outputs_and_messages() {
         "<context>库存预警开启路径：系统-系统设置\n\n按仓库权限区分预警</context>"
     );
 
-    // context.enabled 为 false 时不注入，{{#context#}} 渲染为空。
     let disabled_llm = node(
         "llm",
         "llm",

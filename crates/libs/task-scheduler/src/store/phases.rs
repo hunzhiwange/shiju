@@ -59,8 +59,6 @@ pub(super) fn sqlite_phase_blocked(
     Ok(false)
 }
 
-// A finite runner can complete while its workflow step is still open. An
-// active lease also holds the phase barrier while a terminal step settles.
 fn sqlite_unfinished_phases(
     connection: &Connection,
     scope: &AgentSchedulerScope,

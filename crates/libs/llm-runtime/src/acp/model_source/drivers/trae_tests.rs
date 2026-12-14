@@ -42,8 +42,6 @@ fn trae_unreviewed_or_conflicting_launch_cannot_publish_credentials() {
 #[cfg(windows)]
 #[test]
 fn windows_trae_stock_entry_cannot_publish_model_credentials() {
-    // Use the existing DACL-backed profile fixture to exercise the TRAE driver
-    // independently of its upstream Windows profile gate.
     let mut profile = AcpLaunchProfile::new_for_agent(
         "glm-acp-agent",
         &AcpAgentConfig {

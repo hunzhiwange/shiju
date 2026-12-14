@@ -1,7 +1,3 @@
-//! Git 面板通用按钮组件。
-//!
-//! 本模块封装 Git 面板中复用的图标、字形按钮、禁用态和提示样式。
-
 use iced::Element;
 use iced::widget::svg::{self, Svg};
 use iced::widget::button;
@@ -36,7 +32,6 @@ pub(crate) fn with_tooltip<'a, Message: Clone + 'a>(
     gap: f32,
 ) -> Element<'a, Message> { super::with_tooltip(content, tip, compact, gap) }
 
-/// 构建 outlined button style 控件，并绑定既有消息或样式。
 pub(crate) fn outlined_button_style(
     theme: &iced::Theme,
     status: button::Status,
@@ -59,7 +54,6 @@ pub(crate) fn outlined_button_style(
     }
 }
 
-/// 构建 compact outlined button style 控件，并绑定既有消息或样式。
 pub(crate) fn compact_outlined_button_style(
     theme: &iced::Theme,
     status: button::Status,
@@ -118,7 +112,6 @@ pub(crate) fn compact_outlined_button_style(
     }
 }
 
-/// 构建 disabled button style 控件，并绑定既有消息或样式。
 pub(crate) fn disabled_button_style(theme: &iced::Theme, radius: f32) -> button::Style {
     let palette = theme.extended_palette();
     button::Style {
@@ -133,7 +126,6 @@ pub(crate) fn disabled_button_style(theme: &iced::Theme, radius: f32) -> button:
     }
 }
 
-/// 构建 subtle button style 控件，并绑定既有消息或样式。
 pub(crate) fn subtle_button_style(status: button::Status, radius: f32) -> button::Style {
     let background = match status {
         button::Status::Hovered => Color::from_rgba8(235, 235, 235, 1.0),
@@ -147,14 +139,12 @@ pub(crate) fn subtle_button_style(status: button::Status, radius: f32) -> button
     }
 }
 
-/// 构建 small plain icon button style 控件，并绑定既有消息或样式。
 #[cfg(test)]
 pub(crate) fn small_plain_icon_button_style(
     theme: &iced::Theme,
     status: button::Status,
 ) -> button::Style { super::small_plain_icon_button_style(theme, status) }
 
-/// 构建 header plain glyph button style 控件，并绑定既有消息或样式。
 pub(crate) fn header_plain_glyph_button_style(
     theme: &iced::Theme,
     status: button::Status,

@@ -1,5 +1,3 @@
-//! Pure Kimi native OAuth declaration validation.
-
 use crate::protocol::endpoints;
 use serde_json::Value;
 use vw_api_app_auth::{AuthErrorCode, AuthRegion};

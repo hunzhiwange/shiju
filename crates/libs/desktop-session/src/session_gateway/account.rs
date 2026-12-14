@@ -1,4 +1,3 @@
-//! 识矩账号、应用与技能请求。
 use super::*;
 
 pub async fn gateway_shiju_account_login_async(endpoint: gateway_endpoint::GatewayEndpoint) -> Result<ShijuLoginChallengeDto, String> {

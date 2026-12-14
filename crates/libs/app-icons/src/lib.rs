@@ -1,5 +1,3 @@
-//! Custom icon name and image validation.
-
 pub mod name;
 pub mod validation;
 

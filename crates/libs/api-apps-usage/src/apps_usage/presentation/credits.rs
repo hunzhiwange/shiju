@@ -4,10 +4,8 @@ use chrono::{DateTime, NaiveDate, TimeDelta, TimeZone, Utc};
 use std::collections::BTreeMap;
 
 const RESET_EXPIRING_SOON: TimeDelta = TimeDelta::days(3);
-// Display conversion from the upstream quota rules.
 const CODEX_USD_PER_CREDIT: f64 = 0.04;
 
-/// Approximate USD equivalent of Codex Credits for display.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum CreditsUsdEstimate {
     UnderOneDollar,
@@ -35,7 +33,6 @@ pub fn credits_line(balance: Option<UsageNumber>) -> Option<CreditsLine> {
 pub struct ResetCreditsLine {
     pub count: usize,
     pub tone: QuotaTone,
-    /// Earliest groups first, with the undated group last.
     pub groups: Vec<ResetCreditGroup>,
 }
 
@@ -47,8 +44,6 @@ pub struct ResetCreditGroup {
     pub tone: QuotaTone,
 }
 
-/// Recheck cached credits against `now` and group them in its display time zone.
-/// Missing or unparseable expiry values are kept as undated credits.
 pub fn reset_credits_line<Tz: TimeZone>(
     expiries: Option<&[Option<String>]>,
     now: &DateTime<Tz>,

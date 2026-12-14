@@ -1,4 +1,3 @@
-//! macOS acceptance through the production HTTP router and SDK, without a desktop.
 use gateway_app_diagnostics::GatewayAppDiagnosticsClient;
 use app_provider_services::AppProviderStore;
 use app_diagnostics_runtime::agent_apps_diagnostic_jobs::DiagnosticJobs;
@@ -22,7 +21,7 @@ use vw_api_app_diagnostics::*;
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_provider_base::ProviderProtocol;
 use vw_api_transport::id::TenantScope;
-use {gateway_endpoint::{GatewayEndpoint}, {gateway_app_settings::AgentAppsSettingsError, vw_gateway_client::GatewayClient}};
+use {gateway_endpoint::{GatewayEndpoint}, {gateway_app_diagnostics::AgentAppsSettingsError, vw_gateway_client::GatewayClient}};
 
 const TOKEN: &str = "fixture-macos-diagnostic-member-00001";
 
@@ -257,7 +256,6 @@ async fn diagnostic_macos_jobs_acceptance() -> anyhow::Result<()> {
             cancelling.state
         );
     }
-    // All three production host permits must be reusable after actual cleanup.
     let mut active = Vec::new();
     for _ in 0..3 {
         active.push(GatewayAppDiagnosticsClient::new(client.transport().clone()).diagnostic_start(&scope, &probes[0], TOKEN).await?);

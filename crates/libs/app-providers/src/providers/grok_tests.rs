@@ -57,7 +57,6 @@ fn cc04_grok_switch_preserves_unowned_model_tables() {
     let tx = f.tx();
     let mut files = GrokFiles::open(f.home.path()).unwrap();
     f.apply(&tx, &mut files, &third("old")).unwrap();
-    // Grok changes default independently; only the persisted write record proves ownership.
     fs::write(
         f.home.path().join(".grok/config.toml"),
         f.read().replace("default = \"old\"", "default = 'builtin'"),
@@ -188,8 +187,6 @@ fn cc04_grok_external_change_is_preserved_on_recovery() {
     });
     assert!(f.apply(&tx, &mut files, &third("one")).is_err());
     HOOK.with_borrow_mut(|h| *h = None);
-    // Single-file rejection occurs before any file is published: the existing
-    // transaction owner discards intent instead of settling a foreign write.
     assert!(tx.recover(&mut files.guard).unwrap().is_none());
     assert!(tx.state(AppId::GrokBuild).unwrap().pointer.is_none());
     assert_eq!(f.read(), "# external\n");

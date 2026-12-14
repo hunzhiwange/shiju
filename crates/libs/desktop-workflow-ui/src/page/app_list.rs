@@ -1,5 +1,3 @@
-//! Workflow 应用列表视图模块，负责展示本地数据库中的应用入口。
-
 #[cfg(test)]
 pub(super) fn build_saved_apps_view(
     i18n: desktop_i18n::I18n,

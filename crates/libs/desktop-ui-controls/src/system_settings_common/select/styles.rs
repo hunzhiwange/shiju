@@ -61,7 +61,6 @@ pub(super) fn toolbar_trigger(
     (iced::border::rounded(7), background.into())
 }
 
-/// Panel style used by the shared Select and anchored menus with custom contents.
 pub fn card(theme: &Theme) -> container::Style {
     let style = settings_pick_list_menu_style(theme);
     container::Style {
@@ -72,7 +71,6 @@ pub fn card(theme: &Theme) -> container::Style {
     }
 }
 
-/// Row style used by the shared Select and anchored menus with custom contents.
 pub fn option(theme: &Theme, status: button::Status, keyboard: bool) -> button::Style {
     let highlighted =
         keyboard || matches!(status, button::Status::Hovered | button::Status::Pressed);

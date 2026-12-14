@@ -61,7 +61,6 @@ impl ProjectStore {
         }
     }
 
-    /// The bootstrap pool stores task data separately but uses the same tenant numbering.
     pub fn next_task_number_for_directory(
         &self,
         tenant: &TenantScope,

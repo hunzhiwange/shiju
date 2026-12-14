@@ -44,8 +44,6 @@ vw-gateway-client = { path = "../../vw-gateway-client" }
 gateway-app-read = { path = "../gateway-app-read" }
 rfd = { version = "0.17", features = ["file-handle-inner"] }
 
-desktop-settings-account = { path = "../desktop-settings-account" }
-gateway-app-auth = { path = "../gateway-app-auth" }
 gateway-endpoint = { path = "../gateway-endpoint" }
 reqwest = { version = "0.13", default-features = false, features = ["json"] }
 

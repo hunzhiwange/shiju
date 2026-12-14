@@ -1,19 +1,3 @@
-//! 调度器设置视图组件
-//!
-//! 本模块提供调度器（Scheduler）配置的图形化设置界面，允许用户通过 UI 调整调度器的运行参数。
-//!
-//! ## 主要功能
-//!
-//! - 启用/禁用内置调度器
-//! - 配置单次轮询最大任务数量
-//! - 配置最大并发执行任务数量
-//! - 提供配置帮助说明的面板内卡片
-//!
-//! ## 配置影响范围
-//!
-//! 这些设置会通过 Gateway 写入共享数据库的 `scheduler` 字段，
-//! 影响定时任务的拉取数量与并发执行能力。
-
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_PAGE_TITLE_SIZE,
     icon_btn, settings_checkbox_style, settings_field_label, settings_close_button, settings_divider,
@@ -156,7 +140,6 @@ fn inline_help_panel(app: &ViewData<'_>) -> Option<Element<'static, Message>> {
     })
 }
 
-/// 构建可嵌入到定时任务配置页的调度器设置内容。
 pub fn embedded_view<'a>(app: &ViewData<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let s = &app.scheduler_settings;
@@ -238,9 +221,6 @@ pub fn embedded_view<'a>(app: &ViewData<'a>) -> Element<'a, Message> {
     col.into()
 }
 
-/// 构建独立调度器设置视图。
-///
-/// 保留该入口供组件测试和嵌入前的调用方使用；定时任务页使用嵌入式调度器视图。
 pub fn view<'a>(app: &ViewData<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     column![

@@ -1,4 +1,3 @@
-//! 桌面注入只读领域输入并映射消息。
 use crate::views::workspace::{Message, ViewInput as WorkspaceInput};
 use crate::views::{self, list as domain};
 use iced::Element;

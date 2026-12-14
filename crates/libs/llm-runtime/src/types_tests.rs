@@ -1,5 +1,3 @@
-//! 验证 LLM 请求、流事件、用量和错误类型的克隆与显示契约。
-
 use agent_provider::provider;
 use message_types as message;
 use tool_types::ToolSpec;
@@ -94,7 +92,6 @@ fn stream_input_keeps_all_request_fields() {
         name: "agent".to_string(),
         mode: "chat".to_string(),
         prompt: Some("system prompt".to_string()),
-        temperature: Some(0.7),
         top_p: Some(0.9),
         options: agent_options,
         permission: Vec::new(),
@@ -130,7 +127,6 @@ fn stream_input_keeps_all_request_fields() {
 }
 
 #[test]
-// 克隆请求保留显式空选项，并共享可观察的中止接收端状态。
 fn stream_input_clone_preserves_empty_options_and_observes_abort_updates() {
     let (abort_tx, abort_rx) = tokio::sync::watch::channel(false);
     let input = StreamInput {
@@ -141,7 +137,6 @@ fn stream_input_clone_preserves_empty_options_and_observes_abort_updates() {
             name: "clone-agent".to_string(),
             mode: "chat".to_string(),
             prompt: None,
-            temperature: None,
             top_p: None,
             options: HashMap::new(),
             permission: Vec::new(),
@@ -160,7 +155,6 @@ fn stream_input_clone_preserves_empty_options_and_observes_abort_updates() {
     assert_eq!(cloned.session_id, "session-clone");
     assert_eq!(cloned.agent.name, "clone-agent");
     assert!(cloned.agent.prompt.is_none());
-    assert!(cloned.agent.temperature.is_none());
     assert!(cloned.agent.top_p.is_none());
     assert!(cloned.agent.options.is_empty());
     assert!(cloned.system.is_empty());
@@ -266,7 +260,6 @@ fn error_display_formats_provider_abort_and_unknown_variants() {
 }
 
 #[test]
-// 结构化助手错误的显示文本属于跨层诊断契约。
 fn error_display_serializes_each_structured_assistant_error_variant() {
     let cases = [
         (

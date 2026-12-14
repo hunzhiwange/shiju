@@ -1,4 +1,3 @@
-//! Reuses the host's selectable help renderer without depending on the chat domain.
 use desktop_ui_controls::system_settings_common::SETTINGS_PAGE_TITLE_SIZE;
 use crate::message::Event;
 use desktop_i18n::I18n;

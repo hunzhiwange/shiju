@@ -307,8 +307,6 @@ async fn employee_acp_gateway_verifies_account_and_waits_for_product_stop() {
 
     const FIXTURE_ROOT: &str = "SHIJU_EMPLOYEE_ACP_GATEWAY_FIXTURE";
     if std::env::var_os(FIXTURE_ROOT).is_none() {
-        // ACP's disk repository resolves the process home, so isolate the real peer and all
-        // its storage in a subprocess before any paths are initialized.
         let root = tempfile::tempdir().unwrap();
         let test = format!(
             "{}::employee_acp_gateway_verifies_account_and_waits_for_product_stop",
@@ -576,8 +574,6 @@ for line in sys.stdin:
             .await
             .expect("existing employee session reopened");
 
-            // The refreshed account can authorize the same session, but the old stream loses
-            // delivery immediately. The requested employee change still fails.
             let rotated = app
                 .clone()
                 .oneshot(request(&chat_path, Some("fixture-login-b"), changed))

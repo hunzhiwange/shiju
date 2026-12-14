@@ -1,4 +1,3 @@
-//! Desktop composition for the usage groups panel.
 use crate::app::{App, Message, message::ViewMessage};
 use desktop_usage::center::groups as domain;
 pub use desktop_usage::center::groups::{Event, State};

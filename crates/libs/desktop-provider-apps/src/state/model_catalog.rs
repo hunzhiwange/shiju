@@ -1,5 +1,3 @@
-//! State for selecting exact model deployments returned by the gateway.
-
 use crate::Scope;
 use std::sync::Arc;
 use {
@@ -61,8 +59,6 @@ impl DiscoveryPhase {
 pub struct DiscoveryState {
     pub run: u64,
     pub method: Option<ModelDiscoveryMethod>,
-    // Dropping the last sender when a form closes or changes deployment also
-    // tells the worker to cancel using its original credentials and scope.
     pub cancel: Option<tokio::sync::watch::Sender<bool>>,
     pub phase: DiscoveryPhase,
     pub results_run: u64,

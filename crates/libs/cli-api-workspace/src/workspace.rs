@@ -1,5 +1,3 @@
-//! 远程工作区文件、搜索与 Git 命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
@@ -13,99 +11,67 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// 工作区文件、搜索与 Git 接口族。
 #[derive(Subcommand, Debug)]
 pub enum WorkspaceCommands {
-    /// 在文件内容中搜索文本模式。
     FindText {
-        /// 搜索模式；按原样转发给 Gateway。
         #[arg(value_parser = parse_required_value)]
         pattern: String,
     },
-    /// 按名称搜索文件或目录。
     FindFile {
-        /// 文件或目录名称查询。
         #[arg(value_parser = parse_required_value)]
         query: String,
-        /// 是否包含目录。
         #[arg(long)]
         dirs: Option<bool>,
-        /// 结果类型：`file` 或 `directory`；由 Gateway 校验。
         #[arg(long = "type", value_parser = parse_required_value)]
         entry_type: Option<String>,
-        /// 最大结果数；由 Gateway 限制到安全范围。
         #[arg(long)]
         limit: Option<usize>,
     },
-    /// 列出指定相对目录。
     List {
-        /// 相对目录路径；按原样转发。
         path: String,
     },
-    /// 读取指定文件的完整内容。
     Content {
-        /// 相对文件路径；按原样转发。
         #[arg(value_parser = parse_required_value)]
         path: String,
     },
-    /// 查询工作区 Git 文件状态。
     Status,
-    /// 从 JSON 输入读取相对路径文件。
     Read {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入写入相对路径文件。
     Write {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入移动文件或目录。
     Move {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入复制文件或目录。
     Copy {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入删除文件或目录。
     Delete {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 执行受控 Git 操作。
     Git {
-        /// Git 操作。
         #[command(subcommand)]
         command: WorkspaceGitCommands,
     },
 }
 
-/// 工作区 Git 副作用操作。
 #[derive(Subcommand, Debug)]
 pub enum WorkspaceGitCommands {
-    /// 从 JSON 输入创建 Git 提交。
     Commit {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入执行服务端受限 Git 命令。
     Command {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 从 JSON 输入合并 Git 分支。
     Merge {
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },

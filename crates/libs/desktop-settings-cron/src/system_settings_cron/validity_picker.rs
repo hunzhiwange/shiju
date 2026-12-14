@@ -1,4 +1,3 @@
-//! Anchored editor for optional, inclusive calendar boundaries.
 use super::{calendar, repeat_picker, schedule_popup_style, secondary_button};
 use crate::message::{Message, SettingsMessage};
 use crate::state::{

@@ -2,7 +2,6 @@ use crate::{ProtocolEndpoint, deserialize_protocols};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-// Minimal wire carrier keeps these protocol tests independent of provider state.
 #[derive(Serialize, Deserialize)]
 struct ApiInfo {
     id: String,

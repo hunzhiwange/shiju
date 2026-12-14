@@ -1,5 +1,4 @@
 #![allow(dead_code)]
-//! 显式原生窗口验收：不执行 App 启动任务，不连接网关，不保存配置。
 use crate::message::{Message as AppMessage, SettingsMessage};
 use crate::state::CronSettingsState;
 use crate::system_settings_cron::{self as domain, date_time};

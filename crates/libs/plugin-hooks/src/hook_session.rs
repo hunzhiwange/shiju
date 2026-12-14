@@ -1,4 +1,3 @@
-//! Plugin hook protocol implementation.
 use anyhow::{Result, ensure};
 use serde_json::Value;
 use std::path::Path;

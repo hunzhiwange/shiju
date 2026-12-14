@@ -1,10 +1,6 @@
-//! Exact model identities use the shared DTOs' field-by-field equality. The
-//! normalization here applies only when selecting metadata source candidates.
-
 use app_provider_validation::validation;
 use reqwest::Url;
 
-/// Metadata source endpoint with the origin and deployment path preserved.
 #[derive(Debug, PartialEq, Eq, Hash)]
 pub struct MetadataEndpointKey {
     origin: String,
@@ -12,7 +8,6 @@ pub struct MetadataEndpointKey {
 }
 
 impl MetadataEndpointKey {
-    /// Accept a provider endpoint or a scheme-less metadata source address.
     pub fn parse(raw: &str) -> Option<Self> {
         let raw = raw.trim();
         if raw.is_empty() {
@@ -71,7 +66,6 @@ fn is_api_version(segment: &str) -> bool {
             .is_some_and(|number| number.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
-/// Normalize a model name for metadata lookup. Keep the original ID for storage and execution.
 pub fn metadata_model_key(model_id: &str) -> String {
     let tail = model_id.rsplit('/').next().unwrap_or(model_id);
     let name = tail.split(':').next().unwrap_or(tail);
@@ -82,8 +76,6 @@ pub fn metadata_model_key(model_id: &str) -> String {
     }
 }
 
-/// Search rows from a selected metadata source, preferring exact IDs, then
-/// case-insensitive IDs, then normalized variants. Ties retain source order.
 pub fn find_metadata_model<'a, T: 'a>(
     model_id: &str,
     models: impl IntoIterator<Item = (&'a str, &'a T)>,

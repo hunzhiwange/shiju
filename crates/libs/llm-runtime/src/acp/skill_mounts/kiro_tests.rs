@@ -32,7 +32,6 @@ fn windows_kiro_skill_runtime_overrides_reject_case_variants_before_mutation() {
             format!("{}{}", &key[..1], key[1..].to_ascii_lowercase()),
         ];
         for spelling in variants {
-            // An empty value is still an override in a Windows environment.
             for value in ["", "unreviewed-fixture"] {
                 let mut config = agent_config::schema::AcpAgentConfig::default();
                 config.env.insert(spelling.clone(), value.into());

@@ -412,7 +412,6 @@ async fn cc04_codex_catalog_missing_write_grant_and_managed_rows_are_rejected() 
         return;
     }
     let f = Fixture::new().await;
-    // Pairing owns write authentication now. An unpaired client must not create a record.
     let before = std::fs::read(f.file()).unwrap();
     let denied = f.client_with_key("invalid-token")
         .codex_provider_save("denied", &f.request(true, ClaudeActivation::Switch), TOKEN)
@@ -536,7 +535,6 @@ use vw_api_app_provider_base::basic::ProviderBasic;
     assert_eq!(std::fs::read_to_string(f.file()).unwrap(), native);
     assert_eq!(f.state()["pointer"]["id"], "one");
 
-    // Start the first-provider scenario with fresh native state within this child.
     let home = f.root.clone();
     let transactions = f.transaction_dir();
     drop(f);
@@ -557,7 +555,6 @@ async fn auth6_remove_codex_reference_is_private_and_global_switch_is_rejected()
     use {
     vw_api_transport::TimestampMs,
     vw_api_app_identity::AppId,
-    vw_api_app_auth::AuthErrorCode,
     vw_api_app_auth::AuthService,
 };
 
@@ -607,7 +604,12 @@ async fn auth6_remove_codex_reference_is_private_and_global_switch_is_rejected()
     )
     .unwrap();
     store.codex_save(&tenant, "bound", &profile, None, None).unwrap();
-    store.bind_codex_account(scope, &root, "bound", None, Some(id)).unwrap();
+    let mut row: Value = serde_json::from_str(&f.record("bound").unwrap()).unwrap();
+    row["managedCodexLogin"] = json!({
+        "host": scope.host, "principal": scope.principal, "account_id": id
+    });
+    GatewaySettingsStore::new(f.db.clone()).unwrap()
+        .upsert(&tenant, "app_providers.records", "\"codex\":bound", &row.to_string()).unwrap();
 
     let catalog = f.client.app_provider_catalog(AppId::Codex, HOST, TOKEN).await.unwrap();
     assert_eq!(
@@ -628,7 +630,6 @@ async fn auth6_remove_codex_reference_is_private_and_global_switch_is_rejected()
         f.client.codex_provider_switch("bound", &f.target(), TOKEN).await,
         Err(gateway_http::AgentAppsReadError::Http { status: 422, body: Value::Null })
     ));
-    assert_eq!(store.remove_auth_account(scope, &root, id, None), Err(AuthErrorCode::AccountInUse));
     assert_eq!(std::fs::read(f.file()).unwrap(), config_before);
     assert_eq!(std::fs::read(global_auth).unwrap(), b"{}");
 }

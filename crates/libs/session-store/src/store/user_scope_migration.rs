@@ -1,5 +1,3 @@
-//! Add user ownership to existing session tables. The column default assigns legacy rows to user 0.
-
 use std::collections::HashSet;
 
 use anyhow::{Context, Result};
@@ -8,7 +6,6 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use super::{FIRST_RESPONSE_SCHEMA, SESSION_SCHEMA};
 use crate::dynamic_tool_store;
 
-// Parent tables must be copied first and dropped last.
 const TABLES: &[&str] = &[
     "session_index",
     "session_agent_sessions",
@@ -49,7 +46,6 @@ pub(super) fn initialize_sqlite(connection: &Connection) -> Result<()> {
         for (table, _) in legacy.iter().rev() {
             transaction.execute_batch(&format!("DROP TABLE {table}_legacy_user_scope"))?;
         }
-        // Index names on renamed legacy tables prevented their creation above.
         create().context("initialize SQLite user-scoped session indexes")?;
     }
     transaction.commit().context("commit SQLite session schema")

@@ -1,5 +1,3 @@
-//! 汇总项目消息处理子模块，并分发项目、会话和配置相关消息。
-
 use crate::app::{App, Message};
 use iced::Task;
 
@@ -24,7 +22,6 @@ pub use desktop_workspace::project_message::message::{
     FileTreeAction, LoadedProjectInfo, PreparedSessionOpenSource,
 };
 
-/// 壳指定会话加载与渲染载荷；项目消息由工作区域库拥有。
 pub type ProjectMessage = desktop_workspace::project_message::message::ProjectMessage<
     crate::app::session::PreparedSessionOpen,
     crate::app::session::chat_timeline::TimelinePage,

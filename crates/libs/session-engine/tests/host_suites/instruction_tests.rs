@@ -1,5 +1,3 @@
-//! 验证会话指令装配、来源去重及代理与技能引用。
-
 use std::collections::HashSet;
 use std::ffi::OsString;
 use std::io::{Read, Write};
@@ -151,7 +149,6 @@ fn serve_once(status: &str, body: &str) -> String {
 }
 
 #[tokio::test]
-// 指令认领按消息隔离，清理一个消息不能影响其他轮次。
 async fn claim_is_scoped_by_message_id_and_clear_removes_claims() {
     let message_id = unique_id("claim");
     let other_message_id = format!("{message_id}-other");
@@ -182,7 +179,6 @@ async fn fetch_url_returns_empty_for_invalid_url() {
 }
 
 #[test]
-// 仅未被压缩的读取元数据参与去重，压缩后的路径允许重新注入。
 fn loaded_collects_uncompacted_read_and_file_read_metadata() {
     let messages = vec![with_parts(vec![
         completed_tool_part("read-1", "read", Some(json!(["/a", "/b", 7])), None),

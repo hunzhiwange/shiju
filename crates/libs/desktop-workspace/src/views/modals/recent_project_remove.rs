@@ -1,6 +1,3 @@
-//! 渲染从最近项目列表移除项目的确认对话框。
-
-
 #[derive(Clone, Debug)]
 pub enum Event { RecentRemoveConfirmed(String), RecentRemoveCanceled }
 

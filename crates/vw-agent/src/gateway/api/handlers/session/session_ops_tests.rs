@@ -1,9 +1,6 @@
-// 覆盖会话创建、筛选、状态、待办及实例作用域操作。
-
 use super::*;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::{project, session};
@@ -41,8 +38,6 @@ fn state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -74,7 +69,6 @@ async fn create_session_in(directory: &FsPath, title: &str) -> agent_session::se
         .0
 }
 
-// 同名会话在不同目录中创建，验证筛选、修改和删除始终受实例作用域约束。
 #[test]
 fn session_handlers_are_available() {
     let _ = ui_session_list;

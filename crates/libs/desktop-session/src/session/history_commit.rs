@@ -1,4 +1,3 @@
-//! History installation using session-owned data. The host supplies rendering and preference effects.
 use super::{
     active::ActiveSessionViewState,
     chat_timeline::{ChatEntryKey, PageMergeOutcome, PagedChatTimeline, TimelinePage},

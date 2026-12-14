@@ -1,8 +1,3 @@
-//! 助手消息渲染缓存构建。
-//!
-//! 该模块负责根据解析后的消息块构建渲染缓存，并在流式场景下提供
-//! 缓存新鲜度判断与即时回退能力。
-
 use std::borrow::Cow;
 
 use super::ParsedChatBlock;
@@ -98,7 +93,6 @@ pub fn build_render_cache_entry_from_blocks(
     for (block_idx, block) in borrowed_blocks(&blocks).enumerate() {
         match block {
             RenderBlock::Think { content, open } => {
-                // 隐藏摘要时，浮动提示不参与正文高度估算和探索分组。
                 if show_reasoning_summary {
                     if open {
                         explore_group_force_running = true;

@@ -1,5 +1,3 @@
-//! 验证专家包列表状态和中文详情的真实绘制路径。
-
 use gateway_skill_market::{
     SkillMarketSkillSetDetailDto, SkillMarketSkillSetDto, SkillMarketSkillSetPageDto,
     SkillMarketSourceDto,

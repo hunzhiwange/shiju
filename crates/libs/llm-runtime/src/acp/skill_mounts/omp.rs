@@ -1,4 +1,3 @@
-//! Register the request's skill view in the pinned OMP native scanner.
 use super::super::{
     Error, host::SkillLease, model_source::profile::AcpLaunchProfile, to_api_error,
 };
@@ -43,7 +42,6 @@ pub(in crate::acp) fn configure(
 fn allow_selection(mut policy: String, settings: &Path, root: &Path) -> anyhow::Result<String> {
     policy.push_str(&format!("\n(allow file-read-data (literal {}))\n", quote(settings)?));
     policy.push_str(&format!("(allow file-read-data (subpath {}))\n", quote(root)?));
-    // Seatbelt checks the resolved paths as well as the links in the view.
     for entry in fs::read_dir(root)? {
         let source = fs::read_link(entry?.path())?;
         anyhow::ensure!(source.is_absolute(), "OMP skill source must be absolute");

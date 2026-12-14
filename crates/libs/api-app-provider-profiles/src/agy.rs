@@ -1,4 +1,3 @@
-//! Agy cards select a terminal profile, never a global current provider.
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

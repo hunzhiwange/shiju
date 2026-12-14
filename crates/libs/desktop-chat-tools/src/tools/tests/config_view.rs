@@ -24,7 +24,6 @@ fn parse_config_result_from_output_rejects_non_json_text() {
     assert!(parse_config_result_from_output("{not-json").is_none());
 }
 
-/// 解析 config result from output reads set shape 的输入文本，返回后续视图可以直接消费的结构化结果。
 #[test]
 fn parse_config_result_from_output_reads_set_shape() {
     let result = parse_config_result_from_output(
@@ -69,7 +68,6 @@ fn summary_from_result_handles_failures_and_overview_gets() {
     );
 }
 
-/// 解析 config input reads pending write request 的输入文本，返回后续视图可以直接消费的结构化结果。
 #[test]
 fn parse_config_input_reads_pending_write_request() {
     let input = parse_config_input(r#"{"setting":"appUi.terminalTheme","value":"monokai"}"#)
@@ -137,7 +135,6 @@ fn value_label_converts_all_value_types() {
     assert_eq!(label, r#"{"key":"val"}"#);
 }
 
-/// parse_config_result reads from tool_result_data path then falls back to output text.
 #[test]
 fn parse_config_result_reads_from_result_data_path() {
     let value = serde_json::json!({
@@ -210,7 +207,6 @@ fn success_body_handles_get_set_and_unknown_operation_display_boundaries() {
     );
 }
 
-/// summary_from_result edge cases: fallback operation labels.
 #[test]
 fn summary_from_result_fallback_labels() {
     let set_no_details = parse_config_result_from_output(r#"{"success":true,"operation":"set"}"#)
@@ -243,7 +239,6 @@ fn summary_from_result_fallback_labels() {
     );
 }
 
-/// summary_from_input edge cases: empty setting, model_routing section.
 #[test]
 fn summary_from_input_edge_cases() {
     let empty_setting = parse_config_input(r#"{"setting":"  "}"#).expect("whitespace-only setting");
@@ -265,5 +260,3 @@ fn summary_from_input_edge_cases() {
         "读取 model_routing 高级配置"
     );
 }
-
-// tool_config_view renders denied status correctly.

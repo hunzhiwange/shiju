@@ -1,4 +1,3 @@
-//! Bounded LRU and session-open lifecycle, independent of render payloads.
 use std::collections::{HashMap, VecDeque};
 use std::mem;
 use web_time::{Duration, Instant};
@@ -8,13 +7,11 @@ pub trait ViewSnapshot {
  fn estimated_bytes(&self) -> usize;
  fn content_signature(&self) -> u64;
 }
-/// 将快照插入缓存后的明确结果。
 pub enum SessionViewCacheInsertResult<S> {
     Inserted { evicted_session_ids: Vec<String> },
     RejectedOverCapacity { snapshot: S, estimated_bytes: usize },
 }
 
-/// 热缓存发生容量回收时的原因。该枚举只描述容量条件，不携带会话或消息内容。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum SessionViewCacheEvictionReason {
     #[default]
@@ -79,7 +76,6 @@ impl SessionOpenTraceSummary {
         self.eviction_reason
     }
 
-    /// 输出一次会话打开汇总。字段只包含计数、耗时和固定枚举值。
     pub fn emit(&self) {
         let span = tracing::info_span!(
             "session_open",
@@ -161,7 +157,6 @@ impl ActiveSessionOpen {
     }
 }
 
-/// 确定性 LRU 会话视图缓存。
 pub struct SessionViewCache<S> {
     entries: HashMap<String, S>,
     most_recent_last: VecDeque<String>,
@@ -194,7 +189,6 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
         self.navigation_generation = self.navigation_generation.wrapping_add(1);
     }
 
-    /// 为一次打开请求分配世代，防止晚到的后台结果覆盖当前会话。
     pub fn begin_open(&mut self, session_id: &str) -> u64 {
         self.next_open_generation = self.next_open_generation.saturating_add(1);
         let generation = self.next_open_generation;
@@ -224,7 +218,6 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
             })
     }
 
-    /// 记录一次主线程提交；`finalize` 时返回唯一的打开汇总事件。
     pub fn record_open_commit(
         &mut self,
         session_id: &str,
@@ -314,7 +307,6 @@ impl<S: ViewSnapshot> SessionViewCache<S> {
         Some(snapshot)
     }
 
-    /// 仅在写入内容与热快照不同的时候使其失效，保留相同内容的工作集。
     pub fn invalidate_if_content_changed(
         &mut self,
         session_id: &str,

@@ -1,5 +1,3 @@
-//! Desktop workflow message mapping.
-
 use super::*;
 
 pub(super) fn build_start_visual_section<'a>(

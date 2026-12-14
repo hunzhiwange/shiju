@@ -1,14 +1,10 @@
-//! 基于全局数据库配置的知识存储与检索实现。
-//!
-//! 该模块承载 SQLite 主实现，并把 PostgreSQL 路径委托给对应后端模块。
-
 use crate::chunker::{chunk_text, chunk_text_with_limits};
 use crate::fusion::{RetrievalSource, RetrievedCandidate};
 use gateway_error::ApiError;
 use agent_database::global_database::GlobalDatabase;
 use agent_database::global_database::config::DatabaseProvider;
-use memory_types::memory::embeddings::{EmbeddingProvider, NoopEmbedding};
-use memory_algorithms::vector;
+use crate::embeddings::{EmbeddingProvider, NoopEmbedding};
+use crate::vector;
 
 use rusqlite::{
     Connection, OptionalExtension, Transaction, TransactionBehavior, params, params_from_iter,
@@ -170,9 +166,6 @@ CREATE TABLE IF NOT EXISTS knowledge_embedding_cache (
 
 const KNOWLEDGE_EMBEDDING_REQUEST_INTERVAL: Duration = Duration::from_millis(1_200);
 
-/// 绑定全局数据库提供方与租户作用域的知识库服务。
-///
-/// 类型名为兼容既有调用者而保留；实际会依据全局配置分派到 SQLite 或 PostgreSQL。
 #[derive(Clone)]
 pub struct SqliteKnowledgeStore {
     database: GlobalDatabase,
@@ -187,12 +180,10 @@ pub struct SqliteKnowledgeStore {
 }
 
 impl SqliteKnowledgeStore {
-    /// 使用无向量能力的默认嵌入器创建租户知识库。
     pub fn new(database: GlobalDatabase, tenant: TenantScope) -> Result<Self, ApiError> {
         Self::with_embedder(database, tenant, Arc::new(NoopEmbedding), None, 0.7, 0.3, 10_000)
     }
 
-    /// 使用显式嵌入器、模型与融合权重创建知识库，并初始化所选数据库模式。
     pub fn with_embedder(
         database: GlobalDatabase,
         tenant: TenantScope,
@@ -230,7 +221,6 @@ impl SqliteKnowledgeStore {
         })
     }
 
-    /// 返回当前全文、向量、混合检索与重排能力快照。
     pub fn status(&self) -> KnowledgeRuntimeStatus {
         let mut notes = BTreeMap::new();
         if self.embedder.dimensions() == 0 {
@@ -256,13 +246,11 @@ impl SqliteKnowledgeStore {
         }
     }
 
-    /// 列出当前租户可见的全部知识数据集。
     pub async fn list_datasets(&self) -> Result<Vec<KnowledgeDatasetDto>, ApiError> {
         let database = self.database.clone();
         spawn_store_task(database, self.tenant.clone(), list_datasets_blocking).await
     }
 
-    /// 按标识读取当前租户中的数据集，不存在时返回领域错误。
     pub async fn get_dataset(&self, dataset_id: String) -> Result<KnowledgeDatasetDto, ApiError> {
         let database = self.database.clone();
         spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
@@ -271,15 +259,31 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 校验检索与嵌入配置后创建数据集。
+    async fn for_model(&self, requested: Option<&str>) -> Result<Self, ApiError> {
+        let Some(id) = requested.and_then(|value| value.strip_prefix("catalog:")) else {
+            return Ok(self.clone());
+        };
+        let mut store = self.clone();
+        store.embedder = Arc::from(crate::embeddings::catalog::resolve(
+            id, if self.embedder.dimensions() == 0 {
+                agent_config::runtime::get().await.knowledge.embedding_dimensions
+            } else {
+                self.embedder.dimensions()
+            },
+        ).await.map_err(|_| ApiError::bad_request("selected embedding model is unavailable"))?);
+        store.embedding_model = requested.map(str::to_owned);
+        Ok(store)
+    }
+
     pub async fn create_dataset(
         &self,
         body: KnowledgeDatasetCreateRequest,
     ) -> Result<KnowledgeDatasetDto, ApiError> {
+        let store = self.for_model(body.embedding_model.as_deref()).await?;
         validate_dataset_request(
             &body,
-            self.embedder.dimensions() > 0,
-            self.embedding_model.as_deref(),
+            store.embedder.dimensions() > 0,
+            store.embedding_model.as_deref(),
         )?;
         let database = self.database.clone();
         spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
@@ -288,7 +292,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 删除数据集及其受租户作用域约束的关联内容。
     pub async fn delete_dataset(
         &self,
         dataset_id: String,
@@ -300,7 +303,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 按数据集列出全部文档。
     pub async fn list_documents(
         &self,
         dataset_id: String,
@@ -312,7 +314,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 按状态、搜索词和分页条件列出数据集文档。
     pub async fn list_documents_with_query(
         &self,
         dataset_id: String,
@@ -325,7 +326,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 列出文档的持久化分块；文档不存在时返回领域错误。
     pub async fn list_chunks(
         &self,
         document_id: String,
@@ -337,7 +337,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 校验文档、生成索引分块并以一次存储操作创建文档。
     pub async fn create_document(
         &self,
         dataset_id: String,
@@ -354,7 +353,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 将编码后的文档导入请求写入异步索引队列。
     pub async fn enqueue_import(
         &self,
         dataset_id: String,
@@ -368,7 +366,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 读取当前租户作用域内的索引任务状态。
     pub async fn get_index_job(&self, job_id: String) -> Result<KnowledgeIndexJobDto, ApiError> {
         let database = self.database.clone();
         spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
@@ -377,9 +374,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 领取并处理一个待执行索引任务；队列为空时返回 `None`。
-    ///
-    /// 处理或提交失败会进入有上限的重试流程，避免任务永久停留在运行态。
     pub async fn process_next_index_job(&self) -> Result<Option<KnowledgeIndexJobDto>, ApiError> {
         let database = self.database.clone();
         let tenant = self.tenant.clone();
@@ -437,7 +431,6 @@ impl SqliteKnowledgeStore {
         }
     }
 
-    /// 重新生成文档分块；准备失败时同步把文档标记为失败。
     pub async fn reindex_document(
         &self,
         document_id: String,
@@ -471,7 +464,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 删除单个文档及其分块和索引记录。
     pub async fn delete_document(
         &self,
         document_id: String,
@@ -483,7 +475,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 在状态机约束内更新文档元数据、启用状态或归档状态。
     pub async fn update_document(
         &self,
         document_id: String,
@@ -496,7 +487,6 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 以同一批处理动作更新多个文档，并保持事务原子性。
     pub async fn batch_update_documents(
         &self,
         body: KnowledgeDocumentsBatchActionRequest,
@@ -508,15 +498,12 @@ impl SqliteKnowledgeStore {
         .await
     }
 
-    /// 在请求指定的数据集作用域内执行全文、向量或混合检索。
-    ///
-    /// 向量或混合数据集没有可用嵌入器时明确拒绝，不静默降级为全文检索。
     pub async fn retrieve(
         &self,
         request: KnowledgeRetrieveRequest,
     ) -> Result<KnowledgeRetrieveResponse, ApiError> {
         validate_retrieve_request(&request)?;
-        let scope = {
+        let mut scope = {
             let database = self.database.clone();
             let dataset_ids = request.dataset_ids.clone();
             spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
@@ -524,14 +511,18 @@ impl SqliteKnowledgeStore {
             })
             .await?
         };
-        let needs_vector = !scope.vector_dataset_ids.is_empty();
-        if needs_vector && self.embedder.dimensions() == 0 {
-            return Err(ApiError::not_implemented(
-                "knowledge retrieval requires an embedding provider for vector or hybrid datasets",
-            ));
+        let mut queries = Vec::new();
+        for (model, ids) in std::mem::take(&mut scope.vector_datasets) {
+            let store = self.for_model(model.as_deref()).await?;
+            if store.embedder.dimensions() == 0 {
+                return Err(ApiError::not_implemented(
+                    "knowledge retrieval requires an embedding provider for vector or hybrid datasets",
+                ));
+            }
+            if let Some(vector) = store.get_or_compute_embedding(&request.query).await? {
+                queries.push((ids, vector));
+            }
         }
-        let query_embedding =
-            if needs_vector { self.get_or_compute_embedding(&request.query).await? } else { None };
         let database = self.database.clone();
         let vector_weight = self.vector_weight;
         let keyword_weight = self.keyword_weight;
@@ -541,7 +532,7 @@ impl SqliteKnowledgeStore {
                 &tenant,
                 request,
                 scope,
-                query_embedding,
+                queries,
                 vector_weight,
                 keyword_weight,
             )
@@ -554,7 +545,9 @@ impl SqliteKnowledgeStore {
             return Ok(None);
         }
 
-        let hash = content_hash(text);
+        let hash = content_hash(&format!(
+            "{:?}:{}:{}:{text}", self.embedding_model, self.embedder.name(), self.embedder.dimensions()
+        ));
         let cached = {
             let database = self.database.clone();
             let hash = hash.clone();
@@ -569,7 +562,11 @@ impl SqliteKnowledgeStore {
 
         self.wait_for_embedding_request_slot().await;
         let embedding = self.embedder.embed_one(text).await.map_err(|error| {
-            ApiError::bad_request(format!("knowledge embedding failed: {error}"))
+            if self.embedding_model.as_deref().is_some_and(|id| id.starts_with("catalog:")) {
+                ApiError::bad_request("knowledge embedding request failed")
+            } else {
+                ApiError::bad_request(format!("knowledge embedding failed: {error}"))
+            }
         })?;
         if embedding.is_empty() {
             return Ok(None);
@@ -637,7 +634,12 @@ impl SqliteKnowledgeStore {
             ));
         }
         let needs_embedding = dataset_needs_embedding(dataset);
-        if needs_embedding && self.embedder.dimensions() == 0 {
+        let store = if needs_embedding {
+            self.for_model(dataset.embedding_model.as_deref()).await?
+        } else {
+            self.clone()
+        };
+        if needs_embedding && store.embedder.dimensions() == 0 {
             return Err(ApiError::not_implemented(
                 "knowledge dataset requires an embedding provider",
             ));
@@ -646,7 +648,7 @@ impl SqliteKnowledgeStore {
         let mut prepared_chunks = Vec::with_capacity(chunks.len());
         for mut chunk in chunks {
             chunk.embedding = if needs_embedding && chunk.indexed {
-                self.get_or_compute_embedding(&chunk.index_content)
+                store.get_or_compute_embedding(&chunk.index_content)
                     .await?
                     .map(|embedding| vector::vec_to_bytes(&embedding))
             } else {
@@ -2173,7 +2175,7 @@ fn retrieve_blocking(
     tenant: &TenantScope,
     request: KnowledgeRetrieveRequest,
     scope: RetrievalScope,
-    query_embedding: Option<Vec<f32>>,
+    queries: Vec<(Vec<String>, Vec<f32>)>,
     vector_weight: f32,
     keyword_weight: f32,
 ) -> Result<KnowledgeRetrieveResponse, ApiError> {
@@ -2182,7 +2184,7 @@ fn retrieve_blocking(
             tenant,
             request,
             scope,
-            query_embedding,
+            queries,
             vector_weight,
             keyword_weight,
         );
@@ -2196,20 +2198,14 @@ fn retrieve_blocking(
         keyword_results =
             retrieve_like_candidates(&conn, tenant, &request, &scope.keyword_datasets)?;
     }
-    let vector_results = query_embedding
-        .as_ref()
-        .map(|embedding| {
-            retrieve_vector_candidates(
-                &conn,
-                tenant,
-                &scope.vector_dataset_ids,
-                embedding,
-                candidate_limit,
-            )
-        })
-        .transpose()?
-        .unwrap_or_default();
-
+    let mut vector_results = Vec::new();
+    for (datasets, embedding) in queries {
+        vector_results.extend(retrieve_vector_candidates(
+            &conn, tenant, &datasets, &embedding, candidate_limit,
+        )?);
+    }
+    vector_results.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
+    vector_results.truncate(candidate_limit);
     let merged = merge_retrieval_scores(
         &vector_results,
         &keyword_results,
@@ -2855,9 +2851,9 @@ fn resolve_retrieval_scope_blocking(
     let conn = database.connect().map_err(database_error)?;
     validate_dataset_scope(&conn, tenant, dataset_ids)?;
     let mut keyword_dataset_ids = Vec::new();
-    let mut vector_dataset_ids = Vec::new();
+    let mut vector_datasets = BTreeMap::<Option<String>, Vec<String>>::new();
     let mut rerank_dataset_ids = Vec::new();
-    for (dataset_id, retrieval_mode, rerank_enabled, keyword_count) in
+    for (dataset_id, retrieval_mode, rerank_enabled, keyword_count, model) in
         query_retrieval_modes(&conn, tenant, dataset_ids)?
     {
         if rerank_enabled {
@@ -2867,17 +2863,17 @@ fn resolve_retrieval_scope_blocking(
             KnowledgeRetrievalMode::FullText => {
                 keyword_dataset_ids.push(KeywordRetrievalDataset { id: dataset_id, keyword_count });
             }
-            KnowledgeRetrievalMode::Vector => vector_dataset_ids.push(dataset_id),
+            KnowledgeRetrievalMode::Vector => vector_datasets.entry(model).or_default().push(dataset_id),
             KnowledgeRetrievalMode::Hybrid => {
                 keyword_dataset_ids
                     .push(KeywordRetrievalDataset { id: dataset_id.clone(), keyword_count });
-                vector_dataset_ids.push(dataset_id);
+                vector_datasets.entry(model).or_default().push(dataset_id);
             }
         }
     }
     Ok(RetrievalScope {
         keyword_datasets: keyword_dataset_ids,
-        vector_dataset_ids,
+        vector_datasets,
         rerank_dataset_ids,
     })
 }
@@ -2886,15 +2882,15 @@ fn query_retrieval_modes(
     conn: &Connection,
     tenant: &TenantScope,
     dataset_ids: &[String],
-) -> Result<Vec<(String, KnowledgeRetrievalMode, bool, usize)>, ApiError> {
+) -> Result<Vec<(String, KnowledgeRetrievalMode, bool, usize, Option<String>)>, ApiError> {
     let sql = if dataset_ids.is_empty() {
-        "SELECT id, retrieval_mode, rerank_enabled, keyword_count \
+        "SELECT id, retrieval_mode, rerank_enabled, keyword_count, embedding_model \
 	         FROM knowledge_datasets WHERE platform_id = ? AND company_id = ? ORDER BY id ASC"
             .to_string()
     } else {
         let placeholders = (0..dataset_ids.len()).map(|_| "?").collect::<Vec<_>>().join(", ");
         format!(
-            "SELECT id, retrieval_mode, rerank_enabled, keyword_count \
+            "SELECT id, retrieval_mode, rerank_enabled, keyword_count, embedding_model \
 	             FROM knowledge_datasets WHERE platform_id = ? AND company_id = ? \
              AND id IN ({placeholders}) ORDER BY id ASC"
         )
@@ -2913,7 +2909,7 @@ fn query_retrieval_modes(
             let id: String = row.get(0)?;
             let retrieval_mode: String = row.get(1)?;
             let rerank_enabled = row.get::<_, i64>(2)? != 0;
-            Ok((id, parse_retrieval_mode(&retrieval_mode), rerank_enabled, read_usize(row, 3)?))
+            Ok((id, parse_retrieval_mode(&retrieval_mode), rerank_enabled, read_usize(row, 3)?, row.get(4)?))
         })
         .map_err(sql_error)?;
     rows.collect::<Result<Vec<_>, _>>().map_err(sql_error)
@@ -2951,7 +2947,7 @@ fn validate_dataset_request(
     {
         let Some(configured_model) = configured_embedding_model else {
             return Err(ApiError::bad_request(
-                "knowledge embedding_model requires configured memory embedding provider",
+                "knowledge embedding_model requires configured knowledge embedding provider",
             ));
         };
         if requested_model != configured_model {

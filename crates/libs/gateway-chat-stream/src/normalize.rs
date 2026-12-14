@@ -1,8 +1,5 @@
-//! 将网关事件规整为类型化事件。
-
 use crate::types::*;
 
-/// 将 `chat.tool` JSON 规整为封闭的类型化工具事件。
 pub fn normalize_chat_tool_event(payload: &serde_json::Value) -> Option<GatewayChatToolEvent> {
     if payload.get("type").and_then(serde_json::Value::as_str) != Some("chat.tool") {
         return None;
@@ -40,15 +37,6 @@ pub fn normalize_chat_tool_event(payload: &serde_json::Value) -> Option<GatewayC
     })
 }
 
-/// 将原始网关流事件规整为 typed 结果。
-///
-/// 当前只补齐新 TUI 已确认会消费的基础事件：
-/// - delta
-/// - context_loaded
-/// - step_start / step_finish
-/// - done / error
-///
-/// 未知事件会降级为 `Unknown`，但不会再把原始 JSON 暴露给 CLI runtime。
 pub fn normalize_chat_stream_event(event: GatewayChatStreamEvent) -> GatewayTypedChatStreamEvent {
     match event {
         GatewayChatStreamEvent::Delta(delta) => GatewayTypedChatStreamEvent::Delta(delta),

@@ -1,5 +1,3 @@
-//! Regional Step Plan deployments and their ordinary chat model catalogs.
-
 use agent_provider::model_catalog::AuthorizedModels;
 use gateway_provider::ApiKeyTarget;
 use model_types::ApiInfo;
@@ -20,7 +18,6 @@ fn deployment(provider: &str) -> Option<(&'static str, &'static str)> {
 }
 
 pub(super) fn environment_variable(provider: &str) -> Option<&'static str> {
-    // models.dev advertises the same variable for standard API and both plan regions.
     deployment(provider).map(|(_, variable)| variable)
 }
 
@@ -39,7 +36,6 @@ pub(super) fn matches_target(endpoint: &ApiInfo, target: Option<&ApiKeyTarget>) 
 }
 
 pub(in crate::provider) fn catalog(provider: &Provider, endpoint: ApiInfo) -> AuthorizedModels {
-    // Step Plan advertises model IDs in its catalog. Inference checks account access.
     let provider = crate::provider::provider::from_models_dev_provider(provider.clone());
     let model_ids = provider
         .models

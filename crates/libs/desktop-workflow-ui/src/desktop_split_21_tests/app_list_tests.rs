@@ -1,5 +1,3 @@
-//! Workflow 应用列表视图测试模块，覆盖列表状态、文案回退、时间格式化与样式分支。
-
 use crate::message::WorkflowMessage;
 use crate::view::run_preview::*;
 use desktop_workflow_state::state::{
@@ -101,8 +99,6 @@ fn workflow_run_preview_builds_running_success_and_error_states() {
     let mut canceled = run_preview(WorkflowRunStatus::Canceled);
     canceled.is_finished = true;
     canceled.nodes.push(run_node("cancel", "取消节点", Some("canceled")));
-    // Unknown status falls back to the warning kind, waiting (no status) stays muted,
-    // and an empty-detail node must still build a stable row.
     canceled.nodes.push(run_node("weird", "未知节点", Some("mystery")));
     canceled.nodes.push(WorkflowRunNodePreview {
         id: "pending".to_string(),
@@ -120,7 +116,6 @@ fn workflow_run_preview_builds_running_success_and_error_states() {
             .is_none()
     );
 
-    // Node status labels cover every timeline state.
     assert_eq!(
         workflow_run_node_status_label(
             desktop_i18n::I18n::new(Default::default()),
@@ -147,7 +142,6 @@ fn workflow_run_preview_builds_running_success_and_error_states() {
         "已取消"
     );
 
-    // An empty-detail node produces no detail rows but still has a stable placeholder.
     let empty_node = WorkflowRunNodePreview {
         id: "pending".to_string(),
         title: "等待节点".to_string(),
@@ -162,8 +156,6 @@ fn workflow_run_preview_builds_running_success_and_error_states() {
         .is_empty()
     );
 
-    // A freshly started run with no run id and no nodes must still build: the summary
-    // falls back to a placeholder run id and the timeline shows the waiting placeholder.
     let pending = run_preview(WorkflowRunStatus::Running);
     assert!(pending.nodes.is_empty());
     assert!(pending.run_id.is_none());
@@ -175,7 +167,6 @@ fn workflow_run_preview_builds_running_success_and_error_states() {
     assert_eq!(run_preview_run_id_label(&pending), RUN_PREVIEW_PENDING_RUN_ID_LABEL);
     assert_eq!(run_preview_run_id_label(&succeeded), succeeded.run_id.as_deref().unwrap());
 
-    // A multi-node run with rich detail data builds a stable, multi-row timeline.
     let mut multi = run_preview(WorkflowRunStatus::Running);
     multi.run_id = Some("run-multi".to_string());
     multi.nodes.push(run_node("start", "开始", Some("succeeded")));
@@ -189,8 +180,6 @@ fn workflow_run_preview_builds_running_success_and_error_states() {
     );
     assert_eq!(run_preview_run_id_label(&multi), "run-multi");
 
-    // Every node status kind resolves to a chip style with a visible color in both themes,
-    // and a distinct accent color so dark mode stays readable.
     let kinds = [
         WorkflowPreviewStatusKind::Running,
         WorkflowPreviewStatusKind::Succeeded,
@@ -212,17 +201,14 @@ fn workflow_run_preview_builds_running_success_and_error_states() {
 
 #[test]
 fn workflow_run_output_text_handles_empty_long_and_padded_output() {
-    // Empty / whitespace-only output collapses to the empty state (None).
     assert!(workflow_run_output_text("").is_none());
     assert!(workflow_run_output_text("   \n\t  ").is_none());
 
-    // Non-empty output trims outer whitespace but keeps inner content verbatim.
     assert_eq!(
         workflow_run_output_text("  第一行\n  第二行  "),
         Some("第一行\n  第二行".to_string())
     );
 
-    // Long output is preserved in full so the report stays scrollable, not truncated.
     let long = "字".repeat(4096);
     let rendered = workflow_run_output_text(&long).expect("long output should render");
     assert_eq!(rendered.chars().count(), 4096);
@@ -230,15 +216,11 @@ fn workflow_run_output_text_handles_empty_long_and_padded_output() {
 
 #[test]
 fn workflow_run_output_and_error_areas_build_for_empty_long_and_failed_states() {
-    // Empty output still builds a stable, lightweight empty-state container.
     let _ = workflow_run_output(desktop_i18n::I18n::new(Default::default()), "");
 
-    // Long multi-line output builds without panicking.
     let long_output = (0..200).map(|i| format!("行 {i}")).collect::<Vec<_>>().join("\n");
     let _ = workflow_run_output(desktop_i18n::I18n::new(Default::default()), &long_output);
 
-    // A failed preview with a multi-line, long error message builds a stable error report
-    // in both themes via its dedicated styles.
     let mut failed = run_preview(WorkflowRunStatus::Failed);
     failed.run_id = Some("run-err".to_string());
     failed.is_finished = true;
@@ -350,11 +332,9 @@ fn workflow_run_node_preview_formats_millisecond_and_hides_empty_fields() {
     let items =
         workflow_run_node_data_preview_items(desktop_i18n::I18n::new(Default::default()), &node);
 
-    // Type and index keep their business priority order.
     assert_eq!(items[0], ("类型:".to_string(), "tool".to_string()));
     assert_eq!(items[1], ("序号:".to_string(), "1".to_string()));
 
-    // Millisecond-form timestamp is rendered as a wall-clock string, not a raw number.
     let started = items
         .iter()
         .find(|(label, _)| label == "开始时间:")
@@ -362,19 +342,16 @@ fn workflow_run_node_preview_formats_millisecond_and_hides_empty_fields() {
     assert_eq!(started.1.len(), "1970/01/01 08:00:00".len());
     assert!(started.1.contains('/') && started.1.contains(':'));
 
-    // Millisecond-form duration is rendered with a 毫秒 unit.
     let elapsed = items
         .iter()
         .find(|(label, _)| label == "耗时:")
         .expect("duration_ms should produce a 耗时 row");
     assert_eq!(elapsed.1, "250 毫秒".to_string());
 
-    // Whitespace-only error, empty inputs object and null outputs are hidden.
     assert!(!items.iter().any(|(label, _)| label == "错误:"));
     assert!(!items.iter().any(|(label, _)| label == "输入:"));
     assert!(!items.iter().any(|(label, _)| label == "输出:"));
 
-    // Priority "过程" field is still surfaced; sensitive field is filtered out entirely.
     assert!(items.iter().any(|(label, value)| label == "过程:" && value == "ready"));
     assert!(!items.iter().any(|(_, value)| value.contains("should-be-hidden")));
 }

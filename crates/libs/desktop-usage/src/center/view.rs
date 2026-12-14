@@ -125,7 +125,6 @@ pub fn view<'a>(
             }
         }
     }
-    // Own the option vector in the picker; do not return a borrow of local data.
     let popup_open = state.range_picker.open || state.filter_menu.is_some();
     let background = |content: Element<'a, Event>| {
         if popup_open { settings_inactive_view(content) } else { content }

@@ -1,4 +1,3 @@
-//! Typed lifecycle requests. Recovery reads the existing operation; writes are never replayed.
 use super::GatewayAppLifecycleClient;
 use serde::{Serialize, de::DeserializeOwned};
 use vw_api_app_operations::{
@@ -8,7 +7,6 @@ use vw_api_app_operations::{
 use vw_api_transport::id::TaskId;
 use vw_api_types::agent_apps::AppId;
 
-/// Transport, malformed responses and original gateway business errors stay distinct.
 #[derive(Debug, Clone, PartialEq)]
 pub enum AgentAppsLifecycleError {
     Transport(String),
@@ -26,7 +24,6 @@ impl std::fmt::Display for AgentAppsLifecycleError {
 impl std::error::Error for AgentAppsLifecycleError {}
 
 impl GatewayAppLifecycleClient {
-    /// Read the native CLI and its available actions on the selected execution host.
     pub async fn native_cli_status(
         &self,
         host: &str,
@@ -111,7 +108,6 @@ impl GatewayAppLifecycleClient {
         .await
     }
 
-    /// Preview an action; only the returned preview reference can be submitted.
     pub async fn agent_apps_action_preview(
         &self,
         host: &str,
@@ -126,7 +122,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Submit once. An uncertain transport result must be reconciled, never auto-replayed.
     pub async fn agent_apps_action_submit(
         &self,
         host: &str,
@@ -141,7 +136,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Recover current state using the operation ID returned by submission.
     pub async fn agent_apps_operation(
         &self,
         host: &str,
@@ -156,8 +150,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Wait for the next current-state snapshot via the gateway's long-poll contract.
-    /// After disconnect, query `agent_apps_operation` with the same ID before polling again.
     pub async fn agent_apps_operation_events(
         &self,
         host: &str,
@@ -172,7 +164,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Cancel the same operation; the gateway waits for its process to stop.
     pub async fn agent_apps_operation_cancel(
         &self,
         host: &str,
@@ -187,7 +178,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Scoped application credential, with redirects and retries disabled.
     pub async fn agent_apps_action_preview_authorized(
         &self,
         host: &str,
@@ -203,7 +193,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Scoped application credential, with redirects and retries disabled.
     pub async fn agent_apps_action_submit_authorized(
         &self,
         host: &str,
@@ -219,7 +208,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Scoped application credential, with redirects and retries disabled.
     pub async fn agent_apps_operation_authorized(
         &self,
         host: &str,
@@ -235,7 +223,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Scoped application credential, with redirects and retries disabled.
     pub async fn agent_apps_operation_events_authorized(
         &self,
         host: &str,
@@ -251,7 +238,6 @@ impl GatewayAppLifecycleClient {
         )
         .await
     }
-    /// Scoped application credential, with redirects and retries disabled.
     pub async fn agent_apps_operation_cancel_authorized(
         &self,
         host: &str,
@@ -285,7 +271,6 @@ impl GatewayAppLifecycleClient {
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            // This existing transport disables redirects and retry, including on ambiguous writes.
             let mut request = self
                 .transport
                 .dynamic_host_client()

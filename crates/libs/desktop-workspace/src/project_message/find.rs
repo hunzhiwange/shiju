@@ -142,7 +142,6 @@ pub fn resolve_find_scope_path(project_root: &str, input: &str) -> Result<String
     Ok(Path::new(project_root).join(relative).to_string_lossy().into_owned())
 }
 
-// 搜索条件改变后，旧结果不能再用于写入。取消尚未完成的请求，防止旧条件回填。
 fn invalidate_results(tab: &mut FindInFolderTab, searches: &mut HashMap<String, (u64, task::Handle)>) {
     searches.remove(&tab.id);
     tab.running = false;
@@ -154,7 +153,6 @@ fn invalidate_results(tab: &mut FindInFolderTab, searches: &mut HashMap<String, 
     }
 }
 
-/// 更新查找状态，返回由桌面壳执行的跨域效果。
 fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, message: FindMessage) -> Option<FindEffect> {
     match message {
         FindMessage::FileTreeFindScopeChanged(tab_id, value) => {
@@ -180,32 +178,23 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             Some(FindEffect::None)
         }
 
-        // 处理查找查询编辑器的动作（如输入、删除、粘贴等）
         FindMessage::FileTreeFindQueryEditorAction(tab_id, action) => {
-            // 在查找结果标签页列表中查找指定 ID 的标签页
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
-                // 执行编辑器动作（如光标移动、文本编辑等）
                 tab.query_editor.perform(action);
-                // 同步编辑器内容到查询输入字符串
                 let value = tab.query_editor.text();
                 if tab.query_input != value {
                     invalidate_results(tab, &mut app.searches);
                     tab.query_input = value;
                 }
-                // 清除之前的错误信息
                 tab.error = None;
                 tab.localized_error = None;
             }
             Some(FindEffect::None)
         }
 
-        // 处理替换文本编辑器的动作
         FindMessage::FileTreeFindReplaceEditorAction(tab_id, action) => {
-            // 在查找结果标签页列表中查找指定 ID 的标签页
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
-                // 执行编辑器动作
                 tab.replace_editor.perform(action);
-                // 同步编辑器内容到替换输入字符串
                 let value = tab.replace_editor.text();
                 if tab.replace_input != value && tab.replace_state == ReplaceState::Confirming {
                     tab.replace_state = ReplaceState::Ready;
@@ -215,30 +204,24 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             Some(FindEffect::None)
         }
 
-        // 切换大小写敏感选项
         FindMessage::FileTreeFindCaseSensitiveToggled(tab_id, v) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
-                // 设置大小写敏感标志
                 invalidate_results(tab, &mut app.searches);
                 tab.case_sensitive = v;
             }
             Some(FindEffect::None)
         }
 
-        // 切换全词匹配选项
         FindMessage::FileTreeFindWholeWordToggled(tab_id, v) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
-                // 设置全词匹配标志
                 invalidate_results(tab, &mut app.searches);
                 tab.whole_word = v;
             }
             Some(FindEffect::None)
         }
 
-        // 切换正则表达式模式选项
         FindMessage::FileTreeFindRegexToggled(tab_id, v) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
-                // 设置正则表达式模式标志
                 invalidate_results(tab, &mut app.searches);
                 tab.use_regex = v;
             }
@@ -386,41 +369,34 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             update(app, project_path, files, FindMessage::FileTreeFindRun(tab_id))
         }
 
-        // 在项目中查找或替换（创建新的查找标签页）
         FindMessage::FileTreeFindInProject | FindMessage::FileTreeReplaceInProject => {
-            // 获取项目路径作为搜索范围
             let Some(scope_path) = project_path.map(str::to_owned) else {
                 return Some(FindEffect::None);
             };
 
-            // 使用当前时间戳生成唯一的标签页 ID
             let tab_id = format!("{}", now_ms());
 
-            // 创建新的查找标签页并添加到列表
             app.open_scope(scope_path, tab_id.clone());
 
-            // 确保文件管理器可见
             app.effects.push(FindEffect::ShowFileManager);
 
-            // 生成打开标签页的 ID（格式：find:{tab_id}）
             Some(FindEffect::Open { id: tab_id, count: app.find_results_tabs.len() })
         }
 
-        // 处理查找任务完成的结果
         FindMessage::FileTreeFindCompleted {
             request_id,
-            tab_id,         // 标签页 ID
-            title,          // 标题
-            scope_path,     // 搜索范围路径
-            query,          // 查询字符串
-            replace_text,   // 替换文本
-            case_sensitive, // 大小写敏感
-            whole_word,     // 全词匹配
-            use_regex,      // 正则表达式模式
-            matches,        // 匹配结果列表
-            error,          // 错误信息（如果有）
+            tab_id,
+            title,
+            scope_path,
+            query,
+            replace_text,
+            case_sensitive,
+            whole_word,
+            use_regex,
+            matches,
+            error,
             localized_error,
-            limit_reached, // 是否达到结果限制
+            limit_reached,
         } => {
             if let Some(request_id) = request_id
                 && app.searches.get(&tab_id).is_none_or(|(id, _)| *id != request_id)
@@ -429,7 +405,6 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             }
             app.searches.remove(&tab_id);
 
-            // 尝试更新现有标签页
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
                 if tab.replace_state == ReplaceState::Running {
                     return Some(FindEffect::None);
@@ -439,7 +414,6 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 } else if !matches!(tab.replace_state, ReplaceState::Completed(_)) {
                     tab.replace_state = ReplaceState::Ready;
                 }
-                // 更新标签页的所有属性
                 tab.title = title;
                 tab.scope_path = scope_path;
                 tab.query = query;
@@ -447,25 +421,22 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 tab.case_sensitive = case_sensitive;
                 tab.whole_word = whole_word;
                 tab.use_regex = use_regex;
-                tab.running = false; // 标记为已完成
+                tab.running = false;
                 tab.error = error;
                 tab.localized_error = localized_error;
                 tab.limit_reached = limit_reached;
                 tab.results_page = 0;
 
-                // 只有在没有错误时才更新匹配结果
                 if tab.error.is_none() {
                     tab.matches = matches;
                 }
             } else {
-                // 如果标签页不存在（可能是从其他来源完成的查找），创建新标签页
                 app.find_results_tabs.push(FindInFolderTab {
                     id: tab_id.clone(),
                     title,
                     scope_path,
                     query_input: query.clone(),
                     replace_input: replace_text.clone(),
-                    // 使用查询文本初始化编辑器
                     query_editor: text_editor::Content::with_text(&query),
                     replace_editor: text_editor::Content::with_text(&replace_text),
                     query,
@@ -489,21 +460,17 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 return Some(FindEffect::None);
             }
 
-            // 设置为活动标签页
             app.active_find_results_tab_id = Some(tab_id.clone());
 
-            // 确保文件管理器可见
             app.effects.push(FindEffect::ShowFileManager);
 
             Some(FindEffect::Open { id: tab_id, count: app.find_results_tabs.len() })
         }
 
-        // 打开匹配文件并定位到对应位置
         FindMessage::FileTreeFindMatchSelected { path, line, column } => {
             Some(FindEffect::Preview { path, line, column })
         }
 
-        // 选择查找标签页
         FindMessage::FileTreeFindTabSelected(id) => {
             if app.find_results_tabs.iter().any(|tab| {
                 tab.running && app.active_find_results_tab_id.as_deref() == Some(tab.id.as_str())
@@ -512,13 +479,10 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             }
 
             if id.is_empty() {
-                // 空字符串表示没有选中的标签页
                 app.active_find_results_tab_id = None;
             } else {
-                // 设置为活动的查找标签页
                 app.active_find_results_tab_id = Some(id);
 
-                // 点击搜索标签时文件管理器已可见；避免在 UI 主线程同步读写配置文件。
                 app.effects.push(FindEffect::ShowFileManager);
             }
             Some(FindEffect::None)
@@ -576,13 +540,10 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             Some(FindEffect::None)
         }
 
-        // 关闭查找标签页
         FindMessage::FileTreeFindTabClosed(id) => {
             close_find_results_tab(app, &id);
             Some(FindEffect::None)
         }
-
-        // 其他消息类型不由此处理器处理，返回 None 交给其他处理器
 
     }
 }
@@ -611,28 +572,27 @@ impl FindState {
 
     pub fn open_scope(&mut self, scope_path: String, tab_id: String) {
             self.find_results_tabs.push(FindInFolderTab {
-                id: tab_id.clone(),                          // 唯一标识符
-                title: "查找".to_string(),                   // 初始标题
-                scope_path,                                  // 搜索范围路径
-                query_input: String::new(),                  // 查询输入（初始为空）
-                replace_input: String::new(),                // 替换输入（初始为空）
-                query_editor: text_editor::Content::new(),   // 查询编辑器内容
-                replace_editor: text_editor::Content::new(), // 替换编辑器内容
-                query: String::new(),                        // 当前查询字符串
+                id: tab_id.clone(),
+                title: "查找".to_string(),
+                scope_path,
+                query_input: String::new(),
+                replace_input: String::new(),
+                query_editor: text_editor::Content::new(),
+                replace_editor: text_editor::Content::new(),
+                query: String::new(),
                 replace_state: ReplaceState::Unavailable,
-                replace_text: String::new(),                 // 当前替换文本
-                case_sensitive: false,                       // 默认不区分大小写
-                whole_word: false,                           // 默认不匹配全词
-                use_regex: false,                            // 默认不使用正则
-                running: false,                              // 初始不处于运行状态
-                error: None,                                 // 无错误
-                limit_reached: false,                        // 未达到限制
-                matches: Vec::new(),                         // 匹配结果列表
+                replace_text: String::new(),
+                case_sensitive: false,
+                whole_word: false,
+                use_regex: false,
+                running: false,
+                error: None,
+                limit_reached: false,
+                matches: Vec::new(),
                 localized_error: None,
-                results_page: 0, // 从首屏开始展示结果
+                results_page: 0,
             });
 
-            // 设置为活动标签页
             self.active_find_results_tab_id = Some(tab_id.clone());
 
     }

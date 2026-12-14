@@ -1,4 +1,3 @@
-//! Tool hook result mapping, independent of the host hook registry.
 use crate::{host::ContextHost, PermissionDecision, ToolCallError};
 use serde_json::Value;
 use std::{marker::PhantomData, time::Duration};

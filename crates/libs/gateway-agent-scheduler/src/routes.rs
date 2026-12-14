@@ -1,5 +1,3 @@
-//! 项目作用域调度路由。
-
 use anyhow::Result;
 use gateway_types::ApiError;
 use task_scheduler_core::domain::AgentSchedulerContext;
@@ -195,7 +193,6 @@ where
         .layer(Extension(gateway))
 }
 
-/// The host mounts this route with middleware that authenticates the user in TenantScope.
 pub fn task_copy_router<S: Clone + Send + Sync + 'static>(
     gateway: SharedAgentSchedulerGateway,
 ) -> Router<S> {

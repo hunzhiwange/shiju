@@ -1,5 +1,3 @@
-//! Kimi committed usage projection. Full metadata rereads permit delayed step.end
-//! enrichment without retaining message bodies in the ledger or parser cursor.
 use std::{fs::File, io::{BufRead, BufReader, Read, Seek, SeekFrom}};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use rust_decimal::Decimal;
@@ -28,18 +26,12 @@ fn storage(_: rusqlite::Error) -> UsageCursorError {
     UsageStoreError::StorageUnavailable.into()
 }
 fn measurement(value: i64) -> UsageMeasurement {
-    // The shared reader can fall back to completed-part timestamps, so these
-    // projections conservatively identify timing as estimated.
     UsageMeasurement { value: value as f64, kind: UsageMeasurementKind::Estimated }
 }
 fn completed_ms(started: i64, latency: i64, committed: i64) -> i64 {
     started.saturating_add(latency).min(committed)
 }
 
-/// The host supplies an already-authorized wire and stable registry identity.
-/// Main wires use committed assistant messages; child wires use step.end usage.
-/// Native usage.record/context messages are intentionally excluded.
-/// Initialize the shared ledger/cursor schema before calling this function.
 pub fn scan_kimi_file(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -99,7 +91,6 @@ pub fn scan_kimi_file(
             let Some(committed) = timestamp_ms(&record["time"]) else { continue; };
             let id = meta["messageId"].as_str().filter(|id| !id.is_empty()).map(str::to_owned)
                 .unwrap_or_else(|| hex::encode(Sha256::digest(record.to_string().as_bytes())).to_string());
-            // Only metadata and counters survive parsing, never prompts or tools.
             pending.push((id, meta, tokens, committed));
         }
     }
@@ -176,8 +167,6 @@ pub fn scan_kimi_file(
     Ok(outcome)
 }
 
-/// Receipts outlive retained detail: never resurrect pruned requests. Enrich only
-/// metadata with new evidence, preserving richer timing and any native cost.
 fn refresh_existing(
     tx: &Transaction<'_>, scope: &ProjectScope, identity: &UsageSourceIdentity,
     record_id: &str, incoming: &StoredUsageRecord, info: Option<&RequestInfo>, committed: i64,

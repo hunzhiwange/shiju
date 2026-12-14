@@ -1,8 +1,3 @@
-//! Slash palette 查询检测与分组候选排序。
-//!
-//! 本模块负责识别 chat 输入尾部 `/query`，并按 Skills / Tools / MCP / Models / ACP
-//! 分组构建可折叠的模糊排序结果，供状态机与 overlay UI 复用。
-
 use super::shared::{focus_input_editor, sync_global_input_editor_if_needed};
 use crate::app::state::tool_display_name;
 use crate::app::{App, FocusArea, Message, message};
@@ -17,7 +12,6 @@ pub(crate) fn collect_slash_palette_candidates(app: &App) -> SlashPaletteCandida
     let skills = app.skills_settings.catalog.iter().map(|skill| SlashPaletteCandidate {
         id: skill.id.clone(), label: skill.title.clone(), description: Some(skill.description.clone()),
     }).collect();
-    // 工具目录及智能体启动能力由其真实领域入口提供。
     let tools = if runtime.acp_agent.is_none() { app.session_tool_inventory(&runtime).base_tools.into_iter().map(|id| {
         let label = tool_display_name(&id);
         SlashPaletteCandidate { id, label, description: None }

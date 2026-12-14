@@ -1,5 +1,3 @@
-//! `config` 命令的远程作用域、输入与确认测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

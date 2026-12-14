@@ -26,7 +26,6 @@ impl EmbeddedVisibility {
         let callback = RcBlock::new(move |_| {
             let _ = proxy.send_event(UserEvent::FrontmostApplicationChanged);
         });
-        // AppKit delivers on the main queue; the block only sends a thread-safe event.
         let observer = unsafe {
             notifications.addObserverForName_object_queue_usingBlock(
                 Some(NSWorkspaceDidActivateApplicationNotification),
@@ -74,14 +73,12 @@ impl EmbeddedVisibility {
         let desktop_active = frontmost == Some(self.desktop_pid);
         let visible = self.requested && (helper_active || desktop_active);
 
-        // Tao owns this NSWindow and this code runs on its main thread.
         let native = unsafe { &*window.ns_window().cast::<NSWindow>() };
         match (native.isVisible(), visible) {
             (false, true) => {
                 native.orderFrontRegardless();
                 let _ = webview.focus();
                 self.focus_on_activation = true;
-                // Request activation once per reveal so the desktop toolbar can keep focus.
                 if desktop_active {
                     crate::control_pipe::emit_app_focus_request();
                 }
@@ -108,7 +105,6 @@ impl EmbeddedVisibility {
 
 impl Drop for EmbeddedVisibility {
     fn drop(&mut self) {
-        // The token belongs to this notification center.
         unsafe { self.notifications.removeObserver(self.observer.as_ref()) };
     }
 }

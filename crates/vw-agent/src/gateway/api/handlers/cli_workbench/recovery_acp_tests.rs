@@ -161,7 +161,7 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
     };
     {
         let mut workbench = WORKBENCH.lock();
-        workbench.acp_recovery.remove(&id); // A dead gateway cannot settle the old turn.
+        workbench.acp_recovery.remove(&id);
         workbench.sessions[&id].turn.as_ref().unwrap().cancel.cancel();
     }
     wait_for_state(&tenant, &format!("{messages}/pending"), |value| value["state"] == "failed")

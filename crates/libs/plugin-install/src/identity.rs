@@ -1,5 +1,3 @@
-//! 稳定插件身份及原包之外的安装元数据边界。
-
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -19,7 +17,6 @@ struct InstallRecord {
     version: Option<String>,
 }
 
-/// sidecar 与原包是同级条目，清单和包内文件永不承载宿主状态。
 pub fn metadata_path(plugin_dir: &Path) -> Result<PathBuf> {
     let mut name =
         plugin_dir.file_name().context("plugin directory must have a name")?.to_os_string();

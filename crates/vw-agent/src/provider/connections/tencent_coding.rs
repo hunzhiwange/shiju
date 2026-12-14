@@ -1,5 +1,3 @@
-//! Tencent Cloud's mainland China Coding Plan deployment.
-
 use agent_provider::model_catalog::AuthorizedModels;
 use model_transport::tencent_coding;
 use model_types::ApiInfo;
@@ -39,8 +37,6 @@ pub(in crate::provider) fn catalog(
     if target(provider).as_ref() != Some(endpoint) {
         return None;
     }
-    // Use the published Coding Plan model snapshot. Tencent checks account
-    // entitlement and quota on the generation endpoint.
     let public = crate::provider::provider::from_models_dev_provider(provider.clone());
     let model_ids = public
         .models

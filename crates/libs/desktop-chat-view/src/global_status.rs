@@ -1,25 +1,20 @@
-//! 聊天面板底部全局状态栏。
-
 use std::cell::RefCell;
+use std::sync::LazyLock;
 
 use iced::widget::svg;
 use iced::widget::{Space, container, row, text};
-use iced::{Alignment, Color, Element, Length, Theme};
+use iced::{Alignment, Element, Length, Theme};
 use serde_json::Value;
 
 use crate::tool_presentation::{ToolVisual, ToolVisualState, tool_inline_summary_unbounded, tool_verb, tool_visual_state};
 use desktop_chat_tools::tools::tool_parse::{tool_input, tool_name_from_raw, tool_status};
 use desktop_ui_controls::status_animation::activity_spinner;
 use session_ui_types::{ChatMessage, ChatRole, TokenUsage};
-use crate::presentation::{bold_font, chat_secondary_subtle_text_color, icon_svg, truncate_chars};
+use crate::presentation::{chat_secondary_subtle_text_color, icon_svg, truncate_chars};
 
-/// 全局状态和思考头部共用的固定活动槽位。
 pub const COMPACT_ACTIVITY_SLOT_SIZE: f32 = 18.0;
 pub const COMPACT_ACTIVITY_ICON_SIZE: f32 = 14.0;
 pub const COMPACT_ACTIVITY_TEXT_SIZE: f32 = 12.0;
-
-/// 底部思考状态的强调色：主题蓝。
-const THINK_PULSE_ACCENT: Color = Color::from_rgb(0.235, 0.510, 0.961);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChatGlobalStatus {
@@ -33,12 +28,10 @@ pub struct ChatGlobalStatus {
 }
 
 thread_local! {
-    /// 缓存上一次解析出的状态及其指纹，避免高频动画帧重复全量解析末条消息造成卡顿。
     static STATUS_MEMO: RefCell<Option<(StatusFingerprint, Option<ChatGlobalStatus>)>> =
         const { RefCell::new(None) };
 }
 
-/// 末条助手消息的轻量指纹：长度变化即代表流式内容更新，远比重新解析便宜。
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct StatusFingerprint {
     chat_len: usize,
@@ -50,7 +43,6 @@ struct StatusFingerprint {
 fn status_fingerprint(chat: &[ChatMessage], is_requesting: bool) -> StatusFingerprint {
     let last_assistant = chat.iter().rev().find(|message| message.role == ChatRole::Assistant);
     let content = last_assistant.map(|m| m.content.as_str()).unwrap_or("");
-    // 取末尾一小段做哈希，兜住“长度不变但内容被改写”的少见情况；按字符边界回退避免切断多字节字符。
     let mut tail_start = content.len().saturating_sub(64);
     while tail_start < content.len() && !content.is_char_boundary(tail_start) {
         tail_start += 1;
@@ -66,7 +58,6 @@ fn status_fingerprint(chat: &[ChatMessage], is_requesting: bool) -> StatusFinger
     }
 }
 
-/// 带记忆的状态计算：指纹未变时直接复用上次结果，仅在消息真正变化时才全量解析。
 fn chat_global_status_memoized(
     chat: &[ChatMessage],
     is_requesting: bool,
@@ -125,11 +116,9 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
     locale: config_ui::DesktopLocale, frame: usize, elapsed_ms: u64,
 ) -> Element<'a, Message> {
     let Some(status) = chat_global_status_memoized(chat, is_requesting) else {
-        // 首字到达前、正文输出和状态切换期间保留槽位，避免输入区域反复跳动。
         let height = if is_requesting { GLOBAL_STATUS_HEIGHT } else { 0.0 };
         return Space::new().height(Length::Fixed(height)).into();
     };
-    let is_thinking = status.is_thinking;
     let i18n = desktop_i18n::I18n::new(locale);
     let action = match status.verb {
         Some(verb) => i18n
@@ -138,14 +127,8 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
         None => i18n.__(status.action_source).to_string(),
     };
 
-    // 思考中恢复原有星形呼吸动画；工具状态继续使用紧凑状态图标。
-    let activity_icon = if is_thinking {
-        think_pulse_indicator(frame)
-    } else {
-        compact_activity_indicator(status.visual, frame)
-    };
+    let activity_icon = activity_indicator(status.visual, status.is_thinking, frame);
 
-    // 进行内容保留完整单行，由剩余布局宽度动态裁切，不再按固定字符数提前截短。
     let detail = status
         .summary_source
         .as_ref()
@@ -158,9 +141,7 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
     let detail_line = single_line(&detail);
     let content = if detail_line.is_empty() { action } else { format!("{action} {detail_line}") };
 
-    // 时间、token 紧跟图标，进行内容放到最后。
     let mut meta_parts = Vec::new();
-    // 底部展示整个请求的处理耗时，工具执行期间模型调用计时器会暂停。
     meta_parts.push(desktop_i18n::chat::elapsed(
         desktop_i18n::I18n::new(locale),
         elapsed_ms / 1_000,
@@ -174,6 +155,9 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
     let meta_view = container(
         text(meta_text)
             .size(COMPACT_ACTIVITY_TEXT_SIZE)
+            .height(COMPACT_ACTIVITY_SLOT_SIZE)
+            .line_height(iced::widget::text::LineHeight::Absolute(iced::Pixels(COMPACT_ACTIVITY_SLOT_SIZE)))
+            .align_y(Alignment::Center)
             .width(Length::Fill)
             .wrapping(iced::widget::text::Wrapping::None)
             .style(|theme: &Theme| iced::widget::text::Style {
@@ -186,7 +170,7 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
     let line = row![activity_icon, meta_view]
         .spacing(5)
         .width(Length::Fill)
-        .height(Length::Fixed(THINK_PULSE_MAX_SIZE))
+        .height(Length::Fixed(STATUS_ROW_HEIGHT))
         .align_y(Alignment::Center)
         .clip(true);
 
@@ -197,76 +181,45 @@ pub fn chat_global_status_view<'a, Message: Clone + 'static>(
         .into()
 }
 
-/// 恢复原有的四种星形轮换效果。
-const THINK_PULSE_GLYPHS: [&str; 4] = ["✳", "✶", "✷", "❋"];
-const THINK_PULSE_FRAMES_PER_GLYPH: usize = 6;
-/// 每个原始视觉帧持续两个 90ms 全局帧，降低重布局频率。
-const THINK_PULSE_FRAME_HOLD: usize = 2;
+const STATUS_ROW_HEIGHT: f32 = 44.0;
+const GLOBAL_STATUS_HEIGHT: f32 = STATUS_ROW_HEIGHT + 10.0;
 
-fn think_pulse_frame(frame: usize) -> usize {
-    frame / THINK_PULSE_FRAME_HOLD
-}
-
-pub fn think_pulse_glyph(frame: usize) -> &'static str {
-    let frame = think_pulse_frame(frame);
-    THINK_PULSE_GLYPHS[(frame / THINK_PULSE_FRAMES_PER_GLYPH) % THINK_PULSE_GLYPHS.len()]
-}
-
-const THINK_PULSE_MIN_SIZE: f32 = 14.0;
-const THINK_PULSE_MAX_SIZE: f32 = 44.0;
-// 固定行高加上下内边距，思考、工具和临时空状态共用。
-const GLOBAL_STATUS_HEIGHT: f32 = THINK_PULSE_MAX_SIZE + 10.0;
-const THINK_PULSE_BREATH_PERIOD: usize = THINK_PULSE_FRAMES_PER_GLYPH * 2;
-const THINK_PULSE_VERTICAL_OFFSET: f32 = 3.0;
-
-pub fn think_pulse_size(frame: usize) -> f32 {
-    let frame = think_pulse_frame(frame);
-    let phase = (frame % THINK_PULSE_BREATH_PERIOD) as f32 / THINK_PULSE_BREATH_PERIOD as f32
-        * std::f32::consts::TAU;
-    let wave = (1.0 - phase.cos()) / 2.0;
-    THINK_PULSE_MIN_SIZE + wave * (THINK_PULSE_MAX_SIZE - THINK_PULSE_MIN_SIZE)
-}
-
-pub fn think_pulse_geometry(frame: usize) -> (f32, f32) {
-    (THINK_PULSE_MAX_SIZE, think_pulse_size(frame))
-}
-
-pub fn think_pulse_color(_frame: usize) -> Color {
-    THINK_PULSE_ACCENT
-}
-
-fn think_pulse_indicator<'a, Message: Clone + 'static>(frame: usize) -> Element<'a, Message> {
-    let color = think_pulse_color(frame);
-    let (slot_size, glyph_size) = think_pulse_geometry(frame);
-    container(
-        text(think_pulse_glyph(frame))
-            .size(glyph_size)
-            .line_height(iced::widget::text::LineHeight::Relative(1.0))
-            .font(bold_font())
-            .style(move |_theme: &Theme| iced::widget::text::Style { color: Some(color) }),
-    )
-    .width(Length::Fixed(slot_size))
-    .height(Length::Fixed(slot_size))
-    // 星形字形的视觉中心偏低，增加底部留白将其向上补偿半个留白高度。
-    .padding(iced::Padding {
-        top: 0.0,
-        right: 0.0,
-        bottom: THINK_PULSE_VERTICAL_OFFSET * 2.0,
-        left: 0.0,
+// Keep · ✢ ✳ ✶ ✻ ✽ centered independently of font fallback and glyph baselines.
+static THINKING_ICONS: LazyLock<[svg::Handle; 6]> = LazyLock::new(|| {
+    [
+        r#"<circle cx="7" cy="7" r="1.5"/>"#,
+        r#"<path d="M7 2V12M2 7H12" stroke="black" stroke-width="2" stroke-linecap="round"/>"#,
+        r#"<path d="M7 1V13M1 7H13M3 3L11 11M3 11L11 3" stroke="black" stroke-width="1.5"/>"#,
+        r#"<path d="M7 1L8 5.3L12.2 4L9 7L12.2 10L8 8.7L7 13L6 8.7L1.8 10L5 7L1.8 4L6 5.3Z"/>"#,
+        r#"<path d="M7 2V12M2.67 4.5L11.33 9.5M2.67 9.5L11.33 4.5" stroke="black" stroke-width="2.6" stroke-linecap="round"/>"#,
+        r#"<path d="M7 2V12M2 7H12M3.5 3.5L10.5 10.5M3.5 10.5L10.5 3.5" stroke="black" stroke-width="2.2" stroke-linecap="round"/>"#,
+    ].map(|shape| {
+        let source = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 14 14">{shape}</svg>"#);
+        svg::Handle::from_memory(source.into_bytes())
     })
-    .align_x(Alignment::Center)
-    .align_y(Alignment::Center)
-    .into()
+});
+
+pub(crate) fn thinking_frame(frame: usize) -> usize {
+    (frame / 2) % THINKING_ICONS.len()
 }
 
-/// 活动帧只替换图形，几何尺寸始终保持不变。
 pub fn compact_activity_geometry(_frame: usize) -> (f32, f32) {
     (COMPACT_ACTIVITY_SLOT_SIZE, COMPACT_ACTIVITY_ICON_SIZE)
 }
 
-fn compact_activity_indicator<'a, Message: Clone + 'static>(visual: ToolVisual, frame: usize) -> Element<'a, Message> {
+fn activity_indicator<'a, Message: Clone + 'static>(
+    visual: ToolVisual,
+    is_thinking: bool,
+    frame: usize,
+) -> Element<'a, Message> {
     let (slot_size, icon_size) = compact_activity_geometry(frame);
-    let indicator: Element<'a, Message> = if visual.is_animated {
+    let indicator: Element<'a, Message> = if is_thinking {
+        svg(THINKING_ICONS[thinking_frame(frame)].clone())
+            .width(icon_size)
+            .height(icon_size)
+            .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
+            .into()
+    } else if visual.is_animated {
         activity_spinner(frame, icon_size)
             .style(move |theme: &Theme, _status| svg::Style { color: Some(visual.color(theme)) })
             .into()
@@ -278,26 +231,33 @@ fn compact_activity_indicator<'a, Message: Clone + 'static>(visual: ToolVisual, 
             .into()
     };
 
-    container(indicator)
-        .width(Length::Fixed(slot_size))
-        .height(Length::Fixed(slot_size))
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
+    // Align the visible animation with the composer, excluding SVG whitespace.
+    let inset = (slot_size - icon_size) / 2.0;
+    let x = if is_thinking {
+        -1.0
+    } else if visual.is_animated {
+        -icon_size / 10.0 // One unit of left padding in the spinner's 7 × 10 viewBox.
+    } else {
+        inset
+    };
+    iced::widget::pin(indicator)
+        .width(slot_size)
+        .height(slot_size)
+        .x(x)
+        // The visible text sits 1 px above the line box center.
+        .y(if is_thinking { inset - 1.0 } else { inset })
         .into()
 }
 
-/// 把可能含换行的进行内容压成单行（空白折叠为单个空格）。
 fn single_line(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-/// 纯函数：把秒数格式化为 `X分 Y秒`（不足一分钟则 `Y秒`）。
 #[cfg(test)]
 pub fn format_elapsed(secs: u64) -> String {
     if secs >= 60 { format!("{}分 {}秒", secs / 60, secs % 60) } else { format!("{}秒", secs) }
 }
 
-/// 把累计 token 用量格式化为 `N tokens` / `N.Nk tokens`；无消耗返回 None。
 pub fn tokens_label(usage: &TokenUsage) -> Option<String> {
     let total =
         usage.input_tokens.max(0) + usage.output_tokens.max(0) + usage.reasoning_tokens.max(0);

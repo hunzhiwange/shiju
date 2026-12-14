@@ -1,5 +1,3 @@
-//! 组合模型设置子页，并将领域消息与弹窗映射到桌面壳。
-
 use crate::app::components::system_settings_common::settings_modal_overlay;
 use crate::app::message::settings::{ModelConfigTabMessage, SettingsMessage};
 use crate::app::state::ModelConfigTab;
@@ -11,25 +9,14 @@ pub(super) use desktop_settings_providers::models_page::MODEL_TABS;
 pub(super) fn active_tab_save_error(app: &App) -> Option<&str> {
     match app.model_settings.active_tab {
         ModelConfigTab::Models => app.model_settings.save_error.as_deref(),
-        ModelConfigTab::ModelRoutes => app.model_routes_settings.save_error.as_deref(),
-        ModelConfigTab::QueryClassification => {
-            app.query_classification_settings.save_error.as_deref()
-        }
         ModelConfigTab::Multimodal => app.multimodal_settings.save_error.as_deref(),
     }
 }
 
-/// 渲染模型配置页及其内部标签。
 pub fn view(app: &App) -> Element<'_, Message> {
     let active_tab = app.model_settings.active_tab;
     let content = match active_tab {
         ModelConfigTab::Models => main_view(app),
-        ModelConfigTab::ModelRoutes => {
-            crate::app::components::system_settings_model_routes::view(app)
-        }
-        ModelConfigTab::QueryClassification => {
-            crate::app::components::system_settings_query_classification::view(app)
-        }
         ModelConfigTab::Multimodal => crate::app::components::system_settings_multimodal::view(app),
     };
 
@@ -38,20 +25,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
             ModelConfigTab::Models => {
                 app.model_settings.save_error.as_ref().map(|e| e.display(app.general_settings.desktop_locale))
             }
-            ModelConfigTab::ModelRoutes => {
-                app.model_routes_settings.save_error.as_ref().map(|e| e.display(app.general_settings.desktop_locale))
-            }
-            ModelConfigTab::QueryClassification => Some(
-                app.query_classification_settings
-                    .save_error_translation
-                    .as_ref()
-                    .map(|message| {
-                        message
-                            .render(crate::app::i18n::I18n::new(app.general_settings.desktop_locale))
-                            .expect("valid classification error template")
-                    })
-                    .unwrap_or_else(|| error.to_string()),
-            ),
             _ => Some(error.to_string()),
         }
     } else {
@@ -76,7 +49,6 @@ pub fn view(app: &App) -> Element<'_, Message> {
     )
 }
 
-/// 委派模型目录视图。
 pub fn main_view(app: &App) -> Element<'_, Message> {
     desktop_settings_providers::models_view::main_view(&app.model_settings, view_style(app))
         .map(map_view_message)
@@ -91,7 +63,7 @@ pub fn view_overlays<'a>(app: &'a App, dialog: Element<'a, Message>) -> Element<
 
 use desktop_settings_providers::view_message as domain;
 pub(crate) fn map_view_message(message: domain::Message) -> crate::app::Message {
- use crate::app::{Message, message::settings::{SettingsMessage, ModelRoutesMessage}};
+ use crate::app::{Message, message::settings::SettingsMessage};
  match message {
  domain::Message::Catalog(event) => map_catalog_event(event),
  domain::Message::CopyCode(text) => Message::CopyCode(text),
@@ -131,7 +103,6 @@ pub(crate) fn map_view_message(message: domain::Message) -> crate::app::Message 
         domain::SettingsMessage::ProviderDisconnectRequested(v0) => SettingsMessage::ProviderDisconnectRequested(v0),
         domain::SettingsMessage::ProviderModelsSyncRemote => SettingsMessage::ProviderModelsSyncRemote,
         domain::SettingsMessage::ProvidersRefresh => SettingsMessage::ProvidersRefresh,
-        domain::SettingsMessage::EmbeddingRoutes(message) => SettingsMessage::EmbeddingRoutes(message),
         domain::SettingsMessage::CustomProviderModelClose => SettingsMessage::CustomProviderModelClose,
         domain::SettingsMessage::CustomProviderModelModalAttachmentChanged(v0) => SettingsMessage::CustomProviderModelModalAttachmentChanged(v0),
         domain::SettingsMessage::CustomProviderModelModalContextLimitChanged(v0) => SettingsMessage::CustomProviderModelModalContextLimitChanged(v0),
@@ -155,14 +126,6 @@ pub(crate) fn map_view_message(message: domain::Message) -> crate::app::Message 
         domain::SettingsMessage::ModelCapabilityFilterSelected(filter) => {
             SettingsMessage::ModelCapabilityFilterSelected(filter)
         }
-        domain::SettingsMessage::ModelRoutes(message) => SettingsMessage::ModelRoutes(match message {
-            domain::ModelRoutesMessage::AddRoute => ModelRoutesMessage::AddRoute,
-            domain::ModelRoutesMessage::RemoveRoute(v0) => ModelRoutesMessage::RemoveRoute(v0),
-            domain::ModelRoutesMessage::PatternChanged(v0,v1) => ModelRoutesMessage::PatternChanged(v0,v1),
-            domain::ModelRoutesMessage::ProviderChanged(v0,v1) => ModelRoutesMessage::ProviderChanged(v0,v1),
-            domain::ModelRoutesMessage::ModelChanged(v0,v1) => ModelRoutesMessage::ModelChanged(v0,v1),
-            domain::ModelRoutesMessage::PriorityChanged(v0,v1) => ModelRoutesMessage::PriorityChanged(v0,v1),
-}),
         domain::SettingsMessage::ModelToggle(v0,v1,v2) => SettingsMessage::ModelToggle(v0,v1,v2),
         domain::SettingsMessage::ModelsRefresh => SettingsMessage::ModelsRefresh,
         domain::SettingsMessage::ModelsSetAll(v0) => SettingsMessage::ModelsSetAll(v0),

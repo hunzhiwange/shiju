@@ -1,5 +1,3 @@
-//! 从模型响应中提取结构化工具调用和文本格式的兼容调用。
-
 use super::deepseek_dsml::{contains_deepseek_dsml_markup, parse_deepseek_dsml_calls};
 use model_types::ToolCall;
 use regex::Regex;
@@ -7,7 +5,6 @@ use std::sync::LazyLock;
 
 use super::ParsedToolCall;
 
-/// 从 OpenAI 风格的响应中读取文本，兼容顶层、`message` 和 `choices[*].message`。
 fn extract_tool_text_from_json_value(value: &serde_json::Value) -> Option<String> {
     if let Some(content) = value
         .get("content")
@@ -34,7 +31,6 @@ fn extract_tool_text_from_json_value(value: &serde_json::Value) -> Option<String
     None
 }
 
-/// 从模型响应中提取工具调用，并返回其余文本。优先识别结构化响应，再尝试文本格式。
 pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
     let mut text_parts = Vec::new();
     let mut calls = Vec::new();
@@ -50,7 +46,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // DSML must be parsed atomically; do not execute fragments via another parser.
     if contains_deepseek_dsml_markup(response) {
         return match parse_deepseek_dsml_calls(response) {
             Some((text, calls)) => (text, canonicalize_calls(calls)),
@@ -110,7 +105,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
 
             remaining = &after_open[close_idx + close_tag.len()..];
         } else {
-            // 模型有时会混用开/闭标签别名（如 <tool_call...</invoke>）
             let mut resolved = false;
             if let Some((cross_idx, cross_tag)) = super::xml_helpers::find_first_tag(
                 after_open,
@@ -152,7 +146,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
                 continue;
             }
 
-            // 缺少闭合标签时，尝试从标签体中恢复完整的 JSON。
             if let Some(json_end) = super::json::find_json_end(after_open)
                 && let Ok(value) =
                     serde_json::from_str::<serde_json::Value>(&after_open[..json_end])
@@ -176,7 +169,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
                 }
             }
 
-            // 模型可能输出了 `<tool_callshell>ls` 而没有任何闭合标签
             let glm_input = after_open.trim();
             let glm_input = glm_input.strip_suffix("CTIONS").unwrap_or(glm_input).trim();
             if let Some(glm_call) = super::tool_call_formats::parse_glm_shortened_body(glm_input) {
@@ -190,8 +182,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // OpenRouter 后的模型有时输出 ```tool_call ... ``` 或混合格式
-    // ```tool_call ... </tool_call``` 而不是结构化 API 调用或 XML 标签
     if calls.is_empty() {
         static MD_TOOL_CALL_RE: LazyLock<Regex> = LazyLock::new(|| {
             Regex::new(
@@ -227,8 +217,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // 策略 6：尝试 ```tool <name> 格式（某些 Provider 如 xAI grok 使用）
-    // 示例：```tool file_write\n{"path": "...", "content": "..."}\n```
     if calls.is_empty() {
         static MD_TOOL_NAME_RE: LazyLock<Regex> =
             LazyLock::new(|| Regex::new(r"(?s)```tool\s+(\w+)\s*\n(.*?)(?:```|$)").unwrap());
@@ -278,7 +266,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // 回退到 XML 属性风格。
     if calls.is_empty() {
         let xml_calls = super::tool_call_formats::parse_xml_attribute_tool_calls(remaining);
         if !xml_calls.is_empty() {
@@ -301,7 +288,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // 回退到 Perl 哈希风格。
     if calls.is_empty() {
         let perl_calls = super::tool_call_formats::parse_perl_style_tool_calls(remaining);
         if !perl_calls.is_empty() {
@@ -327,7 +313,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // 回退到 FunctionCall XML 格式。
     if calls.is_empty() {
         let func_calls = super::tool_call_formats::parse_function_call_tool_calls(remaining);
         if !func_calls.is_empty() {
@@ -353,7 +338,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // 回退到 GLM 行式格式。
     if calls.is_empty() {
         let glm_calls = super::tool_call_formats::parse_glm_style_tool_calls(remaining);
         if !glm_calls.is_empty() {
@@ -375,8 +359,6 @@ pub fn parse_tool_calls(response: &str) -> (String, Vec<ParsedToolCall>) {
         }
     }
 
-    // 仅从明确的工具调用格式中解析指令，避免把邮件、文件或网页里的 JSON 当成工具调用。
-
     if !remaining.trim().is_empty() {
         text_parts.push(remaining.trim().to_string());
     }
@@ -391,7 +373,6 @@ fn canonicalize_calls(mut calls: Vec<ParsedToolCall>) -> Vec<ParsedToolCall> {
     calls
 }
 
-/// 响应包含工具调用标记但未解析出有效调用时，返回诊断信息。
 pub fn detect_tool_call_parse_issue(
     response: &str,
     parsed_calls: &[ParsedToolCall],
@@ -415,8 +396,7 @@ pub fn detect_tool_call_parse_issue(
         || trimmed.contains("```tool file_")
         || trimmed.contains("```tool shell")
         || trimmed.contains("```tool web_")
-        || trimmed.contains("```tool memory_")
-        || trimmed.contains("```tool ") // 通用 ```tool <name> 模式
+        || trimmed.contains("```tool ")
         || trimmed.contains("\"tool_calls\"")
         || (trimmed.contains("\"name\"") && trimmed.contains("\"arguments\""))
         || trimmed.contains(":UIButtonType")
@@ -431,7 +411,6 @@ pub fn detect_tool_call_parse_issue(
     }
 }
 
-/// 转换 Provider 的结构化工具调用，规范化参数并保留原始调用 ID。
 pub fn parse_structured_tool_calls(tool_calls: &[ToolCall]) -> Vec<ParsedToolCall> {
     tool_calls
         .iter()

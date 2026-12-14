@@ -1,4 +1,3 @@
-//! Task log entries address live and persisted sessions without a parent chat.
 use std::{sync::Arc, time::Duration};
 
 use desktop_task_board::detail::ActivityTab;

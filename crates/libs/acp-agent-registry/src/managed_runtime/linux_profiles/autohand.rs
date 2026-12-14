@@ -1,4 +1,3 @@
-//! Locked Linux installation for AutoHand's native model source.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;

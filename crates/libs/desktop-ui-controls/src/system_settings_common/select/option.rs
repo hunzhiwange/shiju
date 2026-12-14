@@ -1,5 +1,3 @@
-//! Overlay 会重新构建按钮；悬停背景直接依据绘制时的光标，避免依赖 Button 临时状态。
-
 use super::styles;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, renderer, widget};
 use iced::widget::button;

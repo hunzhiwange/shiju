@@ -1,9 +1,5 @@
 #![allow(unused_imports, dead_code)]
 
-//! `clap` CLI 定义的端到端解析测试。
-//! 覆盖全局选项、Agent、Gateway、安全停止、Doctor 与 Task 等子命令的默认值和显式参数。
-//! 还验证 shell 补全渲染及写入失败传播，并约束脚本引用当前 Rust worker 入口。
-
 use clap::{CommandFactory, Parser};
 use std::{
     fs,
@@ -34,11 +30,9 @@ fn cli_definition_builds_without_panicking() {
 
 #[test]
 fn local_operations_commands_keep_parsing() {
-    // 本地命令兼容性必须由完整 CLI 验证，远程 API 测试夹具不注册这些命令。
     for args in [
         vec!["shiju", "cron", "list"],
         vec!["shiju", "integrations", "list"],
-        vec!["shiju", "memory", "list"],
         vec!["shiju", "doctor"],
     ] {
         let cli = crate::cli::Cli::try_parse_from(args)
@@ -47,7 +41,6 @@ fn local_operations_commands_keep_parsing() {
             cli.command,
             crate::cli::Commands::Cron { .. }
                 | crate::cli::Commands::Integrations { .. }
-                | crate::cli::Commands::Memory { .. }
                 | crate::cli::Commands::Doctor { .. }
         ));
     }
@@ -233,7 +226,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         autonomy_level,
         max_iterations,
         max_history_messages,
-        memory_backend,
     } = defaults.command
     else {
         panic!("expected agent command");
@@ -246,7 +238,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(autonomy_level, None);
     assert_eq!(max_iterations, None);
     assert_eq!(max_history_messages, None);
-    assert_eq!(memory_backend, None);
 
     let explicit = crate::cli::Cli::try_parse_from([
         "vibewindow",
@@ -267,8 +258,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         "7",
         "--max-history-messages",
         "33",
-        "--memory-backend",
-        "none",
     ])
     .expect("explicit agent options should parse");
     let crate::cli::Commands::Agent {
@@ -279,7 +268,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
         peripheral,
         max_iterations,
         max_history_messages,
-        memory_backend,
         ..
     } = explicit.command
     else {
@@ -292,7 +280,6 @@ fn agent_command_preserves_defaults_and_explicit_values() {
     assert_eq!(peripheral, ["board:/dev/one", "board:/dev/two"]);
     assert_eq!(max_iterations, Some(7));
     assert_eq!(max_history_messages, Some(33));
-    assert_eq!(memory_backend.as_deref(), Some("none"));
 }
 
 #[test]

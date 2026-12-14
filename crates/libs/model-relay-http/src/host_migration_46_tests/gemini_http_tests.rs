@@ -305,7 +305,6 @@ async fn http(run_cli: bool) {
         .unwrap();
     assert_eq!(response["modelVersion"], "selected/variant");
     slash_server.shutdown().await.unwrap();
-    // Native protocol preserves signatures, tool declarations and provider extensions.
     agent_config::runtime::update_project_for_tenant(&tenant,&root,json!({"providers":{"relay-gemini":{"api":format!("http://{address}/v1beta"),"adapter":"google","models":{"selected":{"reasoning":true,"temperature":true,"limit":{"context":1000000,"output":65536}}}}}})).await.unwrap();
     for extra in [
         json!({"cachedContent":"other-tenant/cache"}),
@@ -366,7 +365,6 @@ async fn http(run_cli: bool) {
     assert!(wire.contains("native-signature"));
     assert!(!wire.contains("wire-model"));
     assert!(events(&wire).last().unwrap().get("error").is_none());
-    // A signature or thinking request must not reach a model lacking that capability.
     agent_config::runtime::update_project_for_tenant(
         &tenant,
         &root,

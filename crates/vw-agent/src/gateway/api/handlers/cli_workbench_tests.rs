@@ -314,7 +314,6 @@ for line in sys.stdin:
             complete(req, 'first result')
         elif marker == 'second turn':
             assert previous is not None, 'workbench did not keep the original ACP process'
-            # Replay the older RPC response while the second prompt owns the workbench turn.
             send(dict(id=previous, result=dict(stopReason='end_turn')))
             pending = req
             update_tool(req, 'tool_call', 'in_progress')
@@ -333,7 +332,6 @@ pub(super) async fn run_isolated_acp_peer_test(test: &str) -> bool {
     if std::env::var_os(CHILD).is_some() {
         return false;
     }
-    // The real transport switch and ACP storage paths are process-wide.
     let home = tempfile::tempdir().unwrap();
     let test = test.split_once("::").unwrap().1;
     let output = tokio::time::timeout(

@@ -13,9 +13,6 @@ use super::schema::{TodoInput, TodoPatch, WriteArgs};
 #[cfg(not(target_arch = "wasm32"))]
 use agent_project::instance;
 
-/// 全局待办事项存储
-///
-/// 使用互斥锁保护的哈希表，键为会话标识，值为该会话的待办事项列表。
 static TODOS: LazyLock<Mutex<HashMap<String, Vec<Todo>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
@@ -105,7 +102,6 @@ fn save_todos(session: &str, todos: &[Todo], scope: Option<&str>) {
     }
 }
 
-/// 供 UI 层使用的待办事项读取接口
 pub(super) fn read_for_ui(session: &str) -> Vec<Todo> {
     read_for_ui_scoped(session, scoped_project_id().as_deref())
 }
@@ -140,7 +136,6 @@ pub(super) fn read_for_tool_scoped(
     Ok(normalized)
 }
 
-/// 核心写入逻辑：更新或替换待办事项列表
 pub(super) fn write_todos(session: &str, args: serde_json::Value) -> anyhow::Result<String> {
     write_todos_scoped(session, args, scoped_project_id().as_deref())
 }

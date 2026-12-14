@@ -1,4 +1,3 @@
-//! 技能、插件和外部应用网关操作。
 use super::*;
 
 pub async fn gateway_external_apps_async(endpoint: gateway_endpoint::GatewayEndpoint) -> Result<ExternalAppsStateDto, String> {

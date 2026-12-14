@@ -1,5 +1,3 @@
-//! Input / Model / Tools 三泳道轨迹概览。
-
 use iced::widget::text::Wrapping;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{button, column, container, row, text};
@@ -12,7 +10,6 @@ use super::model::{
 };
 use crate::utils::text::truncate_chars;
 
-/// 无可信时长的记录仍保留一个可见、可点击的布局单元。
 pub const MIN_TIMELINE_BLOCK_UNITS: u64 = 120;
 const TIMELINE_FILL_PORTIONS: f32 = 1_000.0;
 const TIMELINE_TOOLTIP_PREVIEW_CHAR_LIMIT: usize = 100;
@@ -49,7 +46,6 @@ pub struct TrajectoryTimeline<'a> {
     pub summary: TimelineSummary,
 }
 
-/// 将记录转换为与窗口像素宽度无关的归一化布局。
 pub fn build_timeline(
     projection: &TrajectoryProjection,
     duration_mode: TrajectoryDurationMode,

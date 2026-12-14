@@ -1,4 +1,3 @@
-//! External execution ports for HTTP policy tests. Security uses real domain entrypoints.
 use super::*;
 use axum::{extract::{State, ConnectInfo}, http::{HeaderMap, StatusCode}, Json, response::Response};
 use channel_support::runtime_state::ChannelRuntimeContext;

@@ -1,15 +1,6 @@
-//! Provider 调用错误的标准化解析。
-//!
-//! 不同 provider 返回的错误结构与文案并不一致，本模块负责将这些原始错误
-//! 转换成更稳定、可供上层展示和重试决策使用的统一结构。
-
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
-/// 原始 API 调用错误信息。
-///
-/// 该结构保留上游响应中的主要字段，供后续做上下文溢出识别、重试判断
-/// 与 UI 友好化提示转换。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ApiCallError {
     pub message: String,
@@ -25,9 +16,6 @@ pub struct ApiCallError {
     pub response_body: Option<String>,
 }
 
-/// 流式响应中的已解析错误。
-///
-/// 主要用于解析 SSE 或分块流中携带的结构化错误事件。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ParsedStreamError {
@@ -35,9 +23,6 @@ pub enum ParsedStreamError {
     ApiError { message: String, is_retryable: bool, response_body: String },
 }
 
-/// 统一后的 API 调用错误结构。
-///
-/// 上层通常只依赖这个枚举，而不是直接处理 provider 原始错误。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ParsedApiCallError {
@@ -59,7 +44,6 @@ pub enum ParsedApiCallError {
     },
 }
 
-/// 判断是否属于上下文窗口超限的常见错误文案。
 fn overflow_patterns() -> &'static [&'static str] {
     &[
         "prompt is too long",
@@ -77,9 +61,6 @@ fn overflow_patterns() -> &'static [&'static str] {
     ]
 }
 
-/// 根据错误消息粗略识别上下文溢出场景。
-///
-/// 这里使用启发式匹配，而不是依赖单一 provider 的固定错误码。
 fn is_overflow(message: &str) -> bool {
     let msg = message.to_ascii_lowercase();
     if overflow_patterns().iter().any(|p| msg.contains(p)) {
@@ -91,7 +72,6 @@ fn is_overflow(message: &str) -> bool {
     msg.starts_with("413") && msg.contains("(no body)")
 }
 
-/// OpenAI 404 也可能是短暂错误，因此允许按可重试处理。
 fn is_openai_error_retryable(e: &ApiCallError) -> bool {
     let Some(status) = e.status_code else {
         return e.is_retryable;
@@ -105,9 +85,6 @@ fn is_alibaba_market_activation_error(message: &str) -> bool {
         || normalized.contains("may not have activated the service")
 }
 
-/// 针对特定 provider 将原始错误转换为更可操作的提示。
-///
-/// 例如对 GitHub Copilot 的 403 场景，会显式提示用户重新认证。
 fn transform_message(provider_id: &str, message: &str, status_code: Option<u16>) -> String {
     if provider_id.contains("github-copilot") && status_code == Some(403) {
         return "请重新对 copilot provider 进行认证，以确保凭据可用。".to_string();
@@ -118,20 +95,10 @@ fn transform_message(provider_id: &str, message: &str, status_code: Option<u16>)
     message.to_string()
 }
 
-/// 尝试将输入解析为 JSON 对象。
 fn json(input: &str) -> Option<serde_json::Value> {
     serde_json::from_str::<serde_json::Value>(input).ok().filter(|v| v.is_object())
 }
 
-/// 从流式错误响应体中提取标准化错误。
-///
-/// # 参数
-///
-/// * `input` - 原始流式错误片段
-///
-/// # 返回值
-///
-/// 若能识别为支持的错误结构，则返回标准化结果；否则返回 `None`
 pub fn parse_stream_error(input: &str) -> Option<ParsedStreamError> {
     let body = json(input)?;
     if body.get("type")?.as_str()? != "error" {
@@ -170,12 +137,6 @@ pub fn parse_stream_error(input: &str) -> Option<ParsedStreamError> {
     }
 }
 
-/// 将原始 API 调用错误转换为统一错误结构。
-///
-/// # 参数
-///
-/// * `provider_id` - 错误所属的 provider 标识
-/// * `error` - 原始错误结构
 pub fn parse_api_call_error(provider_id: &str, error: ApiCallError) -> ParsedApiCallError {
     let msg0 = if error.message.trim().is_empty() {
         error

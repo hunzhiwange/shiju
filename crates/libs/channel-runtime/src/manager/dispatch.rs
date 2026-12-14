@@ -1,4 +1,3 @@
-//! 通道消息调度；控制命令不等待模型并发许可。
 use super::*;
 
 pub fn compute_max_in_flight_messages(channel_count: usize) -> usize {
@@ -43,7 +42,6 @@ pub async fn run_message_dispatch_loop(
             message = rx.recv(), if !closed => {
                 let Some(msg) = message else { closed = true; continue };
                 let command = parse_runtime_command(&msg.channel, &msg.content);
-                // 只读模型列表仍沿用并发限制，其余控制消息随时处理。
                 let control = command.is_some() && !matches!(command, Some(ChannelRuntimeCommand::ShowModel | ChannelRuntimeCommand::ShowProviders));
                 if matches!(command, Some(ChannelRuntimeCommand::Stop)) {
                     let scope = channel_chat_scope(&ctx, &msg);

@@ -1,11 +1,9 @@
-//! Chat input popover visibility transitions.
 #[derive(Clone, Copy)]
 pub enum Popover { Model, Mode, SendMode, File, Acp, Usage, SessionToolSelector, SessionActions, Executor }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileMenuSection { Files, Experts, Agent, Tools, Skills }
 
-/// Existing visibility, ordered by the named fields.
 #[derive(Clone, Copy, Default)]
 pub struct Visibility {
     pub model: bool,

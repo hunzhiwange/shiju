@@ -1,14 +1,9 @@
-//! 颜色选择器属性模块，负责颜色解析、格式转换和拾色控件渲染。
-
 use iced::Color;
 
 #[cfg(test)]
 #[path = "conversion_tests.rs"]
 mod tests;
 
-/// 处理颜色值的解析、格式化或空间转换。
-///
-/// 无法识别的颜色返回空结果，避免把错误颜色静默写入设计元素。
 pub fn format_rgba_to_hex(r: f32, g: f32, b: f32, a: f32) -> String {
     let r_u8 = (r * 255.0).round() as u8;
     let g_u8 = (g * 255.0).round() as u8;
@@ -17,9 +12,6 @@ pub fn format_rgba_to_hex(r: f32, g: f32, b: f32, a: f32) -> String {
     format!("#{:02X}{:02X}{:02X}{:02X}", r_u8, g_u8, b_u8, a_u8)
 }
 
-/// 处理颜色值的解析、格式化或空间转换。
-///
-/// 无法识别的颜色返回空结果，避免把错误颜色静默写入设计元素。
 pub fn format_rgba_to_css(r: f32, g: f32, b: f32, a: f32) -> String {
     let r_u8 = (r * 255.0).round() as u8;
     let g_u8 = (g * 255.0).round() as u8;
@@ -27,9 +19,6 @@ pub fn format_rgba_to_css(r: f32, g: f32, b: f32, a: f32) -> String {
     format!("rgba({}, {}, {}, {:.2})", r_u8, g_u8, b_u8, a)
 }
 
-/// 解析外部输入并转换为内部设计模型。
-///
-/// 不支持或格式不完整的输入通过 `Option`/`Result` 显式表达。
 pub fn parse_css_color(s: &str) -> Option<Color> {
     let s = s.trim();
     if s.starts_with("rgba(") && s.ends_with(')') {
@@ -60,9 +49,6 @@ pub fn parse_css_color(s: &str) -> Option<Color> {
     }
 }
 
-/// 解析外部输入并转换为内部设计模型。
-///
-/// 不支持或格式不完整的输入通过 `Option`/`Result` 显式表达。
 pub fn parse_color(s: &str) -> Option<Color> {
     if s.len() >= 7 && s.starts_with('#') {
         let r = u8::from_str_radix(&s[1..3], 16).ok()?;
@@ -75,9 +61,6 @@ pub fn parse_color(s: &str) -> Option<Color> {
     }
 }
 
-/// 处理颜色值的解析、格式化或空间转换。
-///
-/// 无法识别的颜色返回空结果，避免把错误颜色静默写入设计元素。
 pub fn rgba_to_hsla(color: Color) -> (f32, f32, f32, f32) {
     let r = color.r;
     let g = color.g;
@@ -106,9 +89,6 @@ pub fn rgba_to_hsla(color: Color) -> (f32, f32, f32, f32) {
     (h, s, l, color.a)
 }
 
-/// 处理颜色值的解析、格式化或空间转换。
-///
-/// 无法识别的颜色返回空结果，避免把错误颜色静默写入设计元素。
 pub fn hsla_to_rgba(h: f32, s: f32, l: f32, a: f32) -> Color {
     let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
     let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
@@ -131,9 +111,6 @@ pub fn hsla_to_rgba(h: f32, s: f32, l: f32, a: f32) -> Color {
     Color::from_rgba(r + m, g + m, b + m, a)
 }
 
-/// 执行 format_percent 对应的设计辅助逻辑。
-///
-/// 返回值直接交给调用方继续渲染、导入或属性更新。
 pub fn format_percent(value: f32) -> String {
     let mut s = format!("{:.2}", value);
     while s.contains('.') && s.ends_with('0') {

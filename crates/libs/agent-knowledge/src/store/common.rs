@@ -1,4 +1,3 @@
-//! SQLite 与 PostgreSQL 共用的知识库存储值及纯辅助逻辑。
 use gateway_error::ApiError;
 use base64::Engine as _;
 use serde_json::{Map, Value, json};
@@ -64,7 +63,7 @@ pub struct KeywordRetrievalDataset {
 #[derive(Debug, Clone)]
 pub struct RetrievalScope {
     pub keyword_datasets: Vec<KeywordRetrievalDataset>,
-    pub vector_dataset_ids: Vec<String>,
+    pub vector_datasets: std::collections::BTreeMap<Option<String>, Vec<String>>,
     pub rerank_dataset_ids: Vec<String>,
 }
 

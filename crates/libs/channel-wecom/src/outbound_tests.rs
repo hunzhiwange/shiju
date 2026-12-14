@@ -313,7 +313,6 @@ async fn markdown_delivery_wecom_reconnect_drops_old_queue_and_ambiguous_request
     let mut socket = accept_async(stream).await.unwrap();
     let subscribe = next_frame(&mut socket).await;
     ack(&mut socket, subscribe["headers"]["req_id"].as_str().unwrap(), json!(0)).await;
-    // The server observes no queued frame replayed on the replacement connection.
     assert!(timeout(Duration::from_millis(40), socket.next()).await.is_err());
     result(send(&channel, "chat-a"), DeliveryFailureKind::NotSent).await;
     socket
@@ -774,7 +773,6 @@ async fn wecom_proactive_preflight_rejects_empty_target_content_and_oversized_fr
         result(proactive(&channel, &recipient, &content), DeliveryFailureKind::NotSent).await;
         assert!(timeout(Duration::from_millis(40), socket.next()).await.is_err());
     }
-    // Passive replies remain explicit: no callback means no implicit proactive fallback.
     result(send(&channel, "userid"), DeliveryFailureKind::NotSent).await;
     listen.abort();
     let _ = listen.await;

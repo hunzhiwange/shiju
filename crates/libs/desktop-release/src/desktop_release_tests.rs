@@ -81,7 +81,6 @@ fn desktop_release_rejects_invalid_manifest_fields() {
         *invalid.pointer_mut(pointer).unwrap() = value;
         assert!(parse_desktop_release(UpdateSource::Shiju, invalid).is_err(), "{pointer}");
     }
-    // Unsupported target/kind pairs are skipped so future packages remain compatible.
     let mut expected = parse_desktop_release(UpdateSource::Shiju, oss.clone()).unwrap();
     expected.assets.remove(0);
     for kind in ["dmg", "zip"] {
@@ -98,7 +97,6 @@ fn desktop_release_rejects_invalid_manifest_fields() {
 fn desktop_release_missing_installers_do_not_block_available_targets() {
     let (oss, github) = manifests();
     for (source, payload) in [(UpdateSource::Shiju, oss), (UpdateSource::Github, github)] {
-        // Historical six-package releases have no Linux DEB installers.
         for count in [6, 1] {
             let mut partial = payload.clone();
             let assets = partial["assets"].as_array_mut().unwrap();
@@ -291,7 +289,6 @@ async fn desktop_release_paused_download_checks_range_before_appending() {
             let (mut first, _) = listener.accept().unwrap();
             assert!(!read_request(&first).contains("range:"));
             first.write_all(&response(b"da", Some(4))).unwrap();
-            // Keep the body incomplete until pausing drops the HTTP connection.
             assert_eq!(first.read(&mut [0]).unwrap(), 0);
             disconnected.send(()).unwrap();
 
@@ -465,7 +462,6 @@ async fn desktop_release_publication_race_preserves_existing_file_and_cleans_tem
     )
     .await;
     assert!(result.is_err());
-    // Keep the returned error alive: it must not retain a temporary file.
     assert_eq!(std::fs::read_dir(directory.path()).unwrap().count(), 1);
     assert_eq!(std::fs::read(final_path).unwrap(), b"existing");
     handle.join().unwrap();

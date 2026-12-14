@@ -1,5 +1,3 @@
-//! Private employee list and ownership transfer scoped by Agent Cloud.
-
 use std::{
     collections::{HashMap, HashSet},
     fmt,

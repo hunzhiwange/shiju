@@ -1,5 +1,3 @@
-//! 原生视图边界的 Wry 坐标转换测试。
-
 use webview_toolbar::ViewRegion;
 use crate::bounds::to_wry_rect;
 

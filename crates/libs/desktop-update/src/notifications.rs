@@ -1,4 +1,3 @@
-//! Silent background update checks and persisted release dismissal.
 use iced::Task;
 use crate::app::desktop_update::{DesktopUpdate, SkippedRelease};
 use desktop_release::{DesktopRelease, UpdateSource};
@@ -44,7 +43,6 @@ pub fn update(state: &mut DesktopUpdate, show_cli_install_modal: bool, version: 
             if state.request != request || state.source != Some(source) || state.busy {
                 return (Task::none(), None);
             }
-            // 网络失败保留上次成功检测结果，不弹窗、不打断用户。
             if let Ok(release) = result
                 && release.source == source
                 && release.is_newer_than(version).is_ok()

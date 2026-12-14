@@ -1,4 +1,3 @@
-//! Request-owned launch of the unchanged, pinned Junie JRE and application JAR.
 use config_runtime_paths::windows_private_dir::{DirectoryGuard, open_credential_file};
 use serde::Deserialize;
 use std::{
@@ -12,7 +11,6 @@ pub const CONFIG_ENV: &str = "SHIJU_JUNIE_CONFIG";
 const REFERENCE_ENV: &str = "VW_ACP_LAUNCH_REFERENCE";
 const MAIN: &str = "com.intellij.ml.llm.matterhorn.ej.app.cli.standalone.MainKt";
 
-/// Grant values must come from the current host session, never supplier flags.
 pub fn validate_access(
     full_access: bool,
     mode: acp_types::PermissionMode,
@@ -38,7 +36,6 @@ struct Configuration {
     workspace: PathBuf,
 }
 
-/// Hold private material against replacement through child shutdown.
 pub struct LaunchLease {
     command: PathBuf,
     arguments: Vec<String>,
@@ -63,8 +60,6 @@ impl LaunchLease {
     }
 }
 
-/// Public sources stay gated until native acceptance. This check must remain at
-/// the actual spawn boundary even when the host prepared a private profile.
 pub fn verify(
     command: &str,
     args: &[String],

@@ -1,6 +1,3 @@
-//! 管理聊天面板的分块加载状态。
-//! 该模块把大消息流的可见窗口控制在组件内部，降低渲染压力。
-
 use std::collections::HashSet;
 
 
@@ -10,7 +7,6 @@ const CHAT_CHUNK_RETAIN_NEIGHBOR_RADIUS: usize = 1;
 const CHAT_PROTECTED_CHUNK_RETAIN_RADIUS: usize = 1;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 描述聊天 chunk 调度时滚动方向。
 pub enum ChatChunkScrollDirection {
     Up,
     Down,
@@ -18,7 +14,6 @@ pub enum ChatChunkScrollDirection {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 表示聊天 chunk 调度需要的统一输入。
 pub struct ChatChunkScheduleInput {
     pub chat_len: usize,
     pub render_start_idx: usize,
@@ -93,9 +88,6 @@ fn push_unique(chunk_starts: &mut Vec<usize>, chat_len: usize, chunk_start_idx: 
     }
 }
 
-/// 执行 prioritized_chunk_starts 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn prioritized_chunk_starts(
     input: &ChatChunkScheduleInput,
     include_neighbors: bool,
@@ -196,9 +188,6 @@ pub fn prioritized_chunk_starts(
     prioritized
 }
 
-/// 执行 retained_chunk_starts_for_schedule 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn retained_chunk_starts_for_schedule(input: &ChatChunkScheduleInput) -> HashSet<usize> {
     let mut retained = HashSet::new();
     if input.chat_len == 0 {
@@ -220,9 +209,6 @@ pub fn retained_chunk_starts_for_schedule(input: &ChatChunkScheduleInput) -> Has
     retained
 }
 
-/// 执行 retained_chunk_starts 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 #[cfg(test)]
 pub fn retained_chunk_starts(
     chat_len: usize,
@@ -267,9 +253,6 @@ pub fn retained_chunk_starts(
     retained
 }
 
-/// 执行 eviction_chunk_starts 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn eviction_chunk_starts(
     prepared_chunk_starts: &HashSet<usize>,
     retained_chunk_starts: &HashSet<usize>,
@@ -283,9 +266,6 @@ pub fn eviction_chunk_starts(
     eviction_chunk_starts
 }
 
-/// 执行 heavy_cache_keep_bounds 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 #[cfg(test)]
 pub fn heavy_cache_keep_bounds(
     chat_len: usize,
@@ -312,9 +292,6 @@ pub fn heavy_cache_keep_bounds(
     (keep_start, keep_end)
 }
 
-/// 执行 heavy_cache_keep_bounds_for_schedule 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 #[cfg(test)]
 pub fn heavy_cache_keep_bounds_for_schedule(
     input: &ChatChunkScheduleInput,
@@ -346,7 +323,6 @@ pub fn heavy_cache_keep_bounds_for_schedule(
     (keep_start, keep_end)
 }
 
-/// 返回重型缓存需要保留的不连续消息区间，避免远端 pinned 条目把中间历史一并保留。
 pub fn heavy_cache_keep_ranges_for_schedule(
     input: &ChatChunkScheduleInput,
     margin: usize,

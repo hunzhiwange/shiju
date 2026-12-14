@@ -19,7 +19,6 @@ pub(crate) type ActiveSessionViewState = desktop_session::session::active::Activ
 >;
 
 
-/// 会话原始 LLM 载荷的稳定读取键。
 pub(crate) use desktop_session::message::chat::trajectory::SessionStepRawKey;
 
 

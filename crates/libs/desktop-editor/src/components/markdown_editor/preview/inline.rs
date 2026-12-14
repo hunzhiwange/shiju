@@ -48,7 +48,6 @@ fn inline_boundary(html: &str) -> Option<Boundary> {
             {
                 return None;
             }
-            // 跟踪其他 span 的嵌套边界，但只给严格匹配的十六进制颜色生成标记。
             let color = html
                 .strip_prefix("<span style=\"color:#")
                 .and_then(|value| value.strip_suffix("\">"))
@@ -71,7 +70,6 @@ pub(super) fn mark_inline_styles(source: &str) -> Option<(String, InlineMarkers)
         return None;
     }
 
-    // 转换解析器识别的成对行内标签，保留代码、转义文本和其他 HTML 的原有行为。
     let mut openings = Vec::new();
     let mut boundaries: Vec<(Range<usize>, Boundary)> = Vec::new();
     let mut used_markers = HashSet::new();
@@ -110,7 +108,6 @@ pub(super) fn mark_inline_styles(source: &str) -> Option<(String, InlineMarkers)
         return None;
     }
 
-    // 用文档里没有出现的字符传递边界。实体保留邻接处的 Markdown 标点语义。
     let mut available = MARKER_RANGES.into_iter().flatten().filter(|ch| !used_markers.contains(ch));
     let mut markers = HashMap::with_capacity(boundaries.len());
     let mut normalized = String::with_capacity(source.len());
@@ -177,6 +174,7 @@ impl PreviewText {
     pub(super) fn view<'a>(
         mut self,
         size: Pixels,
+        line_height: LineHeight,
         selection: Option<(Selection, FragmentId)>,
     ) -> Element<'a, markdown::Uri> {
         let has_super = self.scripts.contains(&Some(Script::Super));
@@ -186,13 +184,13 @@ impl PreviewText {
                 self.spans,
                 size,
                 Font::DEFAULT,
-                LineHeight::default(),
+                line_height,
                 Wrapping::WordOrGlyph,
                 selection,
             );
         }
 
-        let line_height = size * 1.5;
+        let line_height = Pixels(line_height.to_absolute(size).0.max(size.0 * 1.5));
         for (span, script) in Arc::make_mut(&mut self.spans).iter_mut().zip(&self.scripts) {
             if script.is_some() {
                 span.size = Some(size * 0.74);
@@ -200,9 +198,6 @@ impl PreviewText {
             }
         }
 
-        // Iced spans share a baseline. Give every layer the same text metrics: the Stack
-        // uses the base's measured width, which cosmic-text can re-wrap without moving breaks.
-        // The base provides one continuous selection across regular text and scripts.
         let raise = if has_super { size.0 * 0.26 } else { 0.0 };
         let lower = if has_sub { size.0 * 0.16 } else { 0.0 };
         let selectable = selection.is_some();

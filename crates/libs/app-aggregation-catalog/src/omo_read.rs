@@ -1,4 +1,3 @@
-//! Native reader for the standard OMO variant.
 use serde_json::{Map, Value};
 use std::path::Path;
 
@@ -35,9 +34,6 @@ const LEGACY_NAMES: [&str; 4] = [
     "oh-my-opencode.json",
 ];
 
-/// Read on the authorized execution host. The caller supplies the saved OpenCode
-/// directory override and the current standard OMO provider from the same scope.
-/// A unified file without an OpenCode section represents an unconfigured OMO.
 #[cfg(target_os = "macos")]
 pub fn read(
     home: &Path,
@@ -98,7 +94,6 @@ pub fn take_object(
 }
 
 #[cfg(target_os = "macos")]
-/// Remove protected fields recursively before exposing native configuration.
 pub fn remove_credentials(fields: &mut Map<String, Value>) {
     fn visit(value: &mut Value) {
         match value {
@@ -148,7 +143,6 @@ use vw_api_app_provider_environment::paths::ConfigPathState;
     Ok(Some(bytes))
 }
 
-/// Observe whether the standard reader selected a configuration, including an empty legacy file.
 #[cfg(target_os = "macos")]
 pub fn configuration_present(
     home: &Path,

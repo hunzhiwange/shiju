@@ -1,5 +1,3 @@
-// 覆盖定时任务存储的增删改查、运行记录与持久化边界。
-
 use super::store::{
     add_agent_job, add_job, create_job, get_job, list_jobs, remove_job, update_job, with_connection,
 };
@@ -66,7 +64,6 @@ fn legacy_task_pool_jobs_keep_their_schedule_and_use_restricted_direct_execution
     assert!(get_job(&config, &legacy.id).unwrap().full_access);
 }
 
-// 固定时间与临时存储夹具用于隔离真实时钟和持久化状态，保证调度断言可重复。
 #[test]
 fn add_agent_job_persists_metadata_and_defaults() {
     let tmp = TempDir::new().unwrap();
@@ -183,7 +180,6 @@ fn list_jobs_orders_by_next_run() {
     assert_eq!(jobs[1].id, later_job.id);
 }
 
-// 不存在的任务与存储错误必须显式返回，不能被调度器当成一次成功的空操作。
 #[test]
 fn get_and_remove_missing_jobs_report_not_found() {
     let tmp = TempDir::new().unwrap();

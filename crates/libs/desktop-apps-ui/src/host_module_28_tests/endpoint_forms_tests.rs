@@ -19,7 +19,6 @@ fn diagnostic_desktop_endpoint_selection_requires_save_other_forms() {
     let query = endpoint_state::query(&form, "Kimi").unwrap();
     assert_eq!(query.draft_urls, ["https://draft.example"]);
     assert_eq!(query.preset_name.as_deref(), Some("Kimi"));
-    // Selection applies through the same pending editor state used by the UI, no SDK writes.
     let scope = desktop_provider_apps::Scope {
         context: desktop_provider_apps::AgentAppsContext {
             gateway: "http://localhost:1".into(),

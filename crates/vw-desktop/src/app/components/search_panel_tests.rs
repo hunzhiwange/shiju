@@ -1,6 +1,3 @@
-//! 验证桌面数据适配后的搜索分组、空态与模态布局。
-//! 无匹配、选中索引和长结果列表用于覆盖滚动与焦点反馈。
-
 use super::search_panel::view;
 use crate::app::App;
 

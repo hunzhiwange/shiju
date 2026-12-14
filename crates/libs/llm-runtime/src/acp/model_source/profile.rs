@@ -1,4 +1,3 @@
-//! Request-owned launch material. No Debug/Serialize: credentials never form a record.
 use agent_config::schema::AcpAgentConfig;
 use model_transport::{RelayBinding, RelayIdentity};
 use model_relay_http::RelayServer;
@@ -20,14 +19,12 @@ pub(in crate::acp) fn verify_linux_directory_tree(path: &Path) -> anyhow::Result
         path.is_absolute() && !path.components().any(|part| part == Component::ParentDir),
         "invalid ACP directory path"
     );
-    // Normalize trailing separators so symlink_metadata inspects the link itself.
     let path: PathBuf = path.components().collect();
     let uid = unsafe { libc::geteuid() };
     let ancestors: Vec<_> = path.ancestors().collect();
     for ancestor in ancestors.into_iter().rev() {
         let metadata = ancestor.symlink_metadata()?;
         let mode = metadata.mode();
-        // A trusted sticky directory such as /tmp protects trusted-owned entries.
         anyhow::ensure!(
             metadata.is_dir()
                 && (metadata.uid() == 0 || metadata.uid() == uid)
@@ -66,8 +63,6 @@ pub fn launch_reference(
     ))
 }
 
-/// Only the request owner may expose this configuration to the child process.
-/// Dropping the profile revokes HTTP access before removing its private files.
 pub struct AcpLaunchProfile {
     config: AcpAgentConfig,
     #[cfg(target_os = "linux")]
@@ -89,7 +84,7 @@ pub struct AcpLaunchProfile {
     #[cfg(windows)]
     pub omp_windows_session: Option<acp_client::OmpWindowsSession>,
     pub gateway: Option<super::gateway::OwnedGateway>,
-    #[allow(dead_code)] // Read by individual CLI drivers as they are verified.
+    #[allow(dead_code)]
     pub model_alias: String,
     pub model_output_limit: u64,
     pub model_context_limit: u64,
@@ -112,7 +107,6 @@ pub struct AcpLaunchProfile {
     pub(super) antigravity_windows_directories: Vec<config_runtime_paths::windows_private_dir::DirectoryGuard>,
     pub model_api: Option<model_types::ApiInfo>,
     pub(super) model_has_connection: bool,
-    /// A selected native provider/model that must be applied by ACP RPC before prompt.
     pub session_model_id: Option<String>,
     pub(in crate::acp) vtcode_linux_sandbox: Option<acp_client::VtcodeLinuxSandbox>,
     #[cfg(all(
@@ -193,7 +187,6 @@ impl AcpLaunchProfile {
                 );
             }
             if _agent == "opencode" {
-                // Keep policy/config checks ahead of request material creation.
                 super::drivers::opencode::validate_windows_environment(&config.env)?;
                 super::drivers::opencode::reject_managed_configuration(
                     "opencode", "OPENCODE_TEST_MANAGED_CONFIG_DIR",
@@ -212,8 +205,6 @@ impl AcpLaunchProfile {
                 anyhow::ensure!(config.env.is_empty(), "Windows MiMo requires a gateway-owned launch environment");
             }
             if _agent == "qwen" {
-                // prepare_profile verifies the installation before allocation;
-                // the driver rechecks exact Node/JS identity before settings.
                 anyhow::ensure!(config.env.is_empty(), "Windows Qwen requires a gateway-owned launch environment");
             }
             let local_app_data = std::env::var_os("LOCALAPPDATA")
@@ -285,7 +276,6 @@ impl AcpLaunchProfile {
             })
         }
     }
-    /// Apply the model snapshot freshly resolved by the host for this launch.
     pub fn apply_model(&mut self, resolved: &model_types::Model) {
         self.model_output_limit = resolved.limit.output;
         self.model_context_limit = resolved.limit.context;
@@ -319,25 +309,20 @@ impl AcpLaunchProfile {
     pub fn isolate_connection_environment(&mut self) {
         #[cfg(target_os = "linux")]
         if self.harn_linux_session.is_some() {
-            // The isolated Worker constructs its environment without the generic child launcher.
             return;
         }
         self.config.env.insert(acp_client::CONNECTION_RELAY_ENV.into(), "1".into());
     }
-    #[allow(dead_code)] // Shared boundary used by the subsequent CLI drivers.
+    #[allow(dead_code)]
     pub fn directory(&self) -> &Path {
         self.directory.path()
     }
 
-    /// Keep only the on-disk launch directory alive while the process is reaped.
-    /// Relay, MCP and execution authorization remain owned by this profile.
     #[cfg(target_os = "linux")]
     pub(in crate::acp) fn retain_directory(&self) -> Arc<tempfile::TempDir> {
         Arc::clone(&self.directory)
     }
 
-    /// Replace the installed entry with an attested runtime in this request's
-    /// private directory. Call before creating the session's workspace/config.
     #[cfg(target_os = "linux")]
     pub fn bind_reviewed_linux_runtime(&mut self, agent: &str) -> anyhow::Result<()> {
         anyhow::ensure!(self.linux_runtime.is_none(), "Linux runtime already bound");
@@ -365,9 +350,6 @@ impl AcpLaunchProfile {
         }
         #[cfg(windows)]
         if matches!(_agent, "kimi" | "opencode" | "qwen" | "gemini" | "vibe") {
-            // Kimi verifies the private namespace and session leaf separately.
-            // Pin their existing host-owned parent and its ordinary ancestors
-            // while the request-owned profile is alive.
             self._state_root_guard =
                 Some(config_runtime_paths::windows_private_dir::DirectoryGuard::open(&root)?);
         }
@@ -375,7 +357,6 @@ impl AcpLaunchProfile {
         Ok(())
     }
 
-    /// Persistent SDK history is separate from revocable request credentials.
     pub fn claude_state_directory(&self) -> anyhow::Result<PathBuf> {
         self.private_state_directory("acp-claude-state")
     }
@@ -461,8 +442,7 @@ impl AcpLaunchProfile {
             .bind_aionrs_mcp_reviewed(socket, token, self.managed_mcp_current.clone())
     }
 
-    /// The driver must enumerate every key it controls. Conflicting user values fail closed.
-    #[allow(dead_code)] // Shared boundary used by the subsequent CLI drivers.
+    #[allow(dead_code)]
     pub fn overlay_environment(
         &mut self,
         overlay: HashMap<String, String>,
@@ -486,8 +466,7 @@ impl AcpLaunchProfile {
         self.config.env.extend(overlay);
         Ok(())
     }
-    /// Credentials belong in the private environment or file, never in process argv.
-    #[allow(dead_code)] // Used by drivers requiring explicit config/model flags.
+    #[allow(dead_code)]
     pub fn append_arguments(&mut self, args: &[String]) -> anyhow::Result<()> {
         anyhow::ensure!(
             args.iter()
@@ -498,7 +477,6 @@ impl AcpLaunchProfile {
         Ok(())
     }
 
-    /// Run the existing ACP command under an absolute driver-owned executable.
     #[cfg(any(unix, windows))]
     pub(super) fn wrap_command(&mut self, executable: &str, mut args: Vec<String>) -> anyhow::Result<()> {
         anyhow::ensure!(
@@ -517,8 +495,7 @@ impl AcpLaunchProfile {
         Ok(())
     }
 
-    /// Atomically publish a new private file; no path traversal, symlink reuse or overwrite.
-    #[allow(dead_code)] // Shared boundary used by the subsequent CLI drivers.
+    #[allow(dead_code)]
     pub fn write_config(&self, name: &str, bytes: &[u8]) -> anyhow::Result<PathBuf> {
         anyhow::ensure!(
             !name.is_empty()
@@ -566,11 +543,9 @@ impl Drop for AcpLaunchProfile {
     fn drop(&mut self) {
         self.binding.revoke();
         drop(self.server.take());
-        // Reap the owned Gateway before its configuration and credentials disappear.
         drop(self.gateway.take());
         #[cfg(windows)]
         {
-            // Release Grok's loader and path pins before PrivateTempDir cleanup.
             self.grok_windows_files.clear();
             self.grok_windows_directories.clear();
             self.antigravity_windows_directories.clear();

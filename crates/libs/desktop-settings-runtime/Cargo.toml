@@ -15,13 +15,10 @@ desktop-assets = { path = "../desktop-assets" }
 desktop-settings-providers = { path = "../desktop-settings-providers" }
 config-ui = { path = "../config-ui" }
 config-tools = { path = "../config-tools" }
-config-routing = { path = "../config-routing" }
 gateway-desktop-settings = { path = "../gateway-desktop-settings" }
 config-observability = { path = "../config-observability" }
 vw-api-media = { path = "../api-media" }
 
-config-runtime = { path = "../config-runtime" }
-config-reliability = { path = "../config-reliability" }
 
 [dev-dependencies]
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }

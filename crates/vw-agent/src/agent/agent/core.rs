@@ -1,11 +1,9 @@
 use agent_hooks::HookRunner;
 use tokio_util::sync::CancellationToken;
 
-use crate::app::agent::agent::memory_loader::DefaultMemoryLoader;
 use crate::app::agent::agent::prompt::SystemPromptBuilder;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::Config;
-use crate::app::agent::memory::{self, Memory};
 use crate::app::agent::observability::{self, Observer};
 use model_types::{ChatMessage, Provider};
 use crate::app::agent::runtime;
@@ -28,26 +26,18 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
         let observer: Arc<dyn Observer> =
             Arc::from(observability::create_observer(&config.observability));
         let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
-            Arc::from(runtime::create_runtime(&config.runtime)?);
+            runtime::create_runtime(&config.security.sandbox);
         let security = Arc::new(SecurityPolicy::from_configs(
             &config.autonomy,
             &config.security,
             &config.workspace_dir,
         ));
 
-        let memory: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage_and_routes(
-            &config.memory,
-            &config.embedding_routes,
-            Some(&config.storage.provider.config),
-            &config.workspace_dir,
-            config.api_key.as_deref(),
-        )?);
-
+        crate::provider::provider::ensure_host();
         let tools = crate::app::agent::tools::all_tools_with_runtime(
             Arc::new(config.clone()),
             &security,
             runtime,
-            memory.clone(),
             &config.browser,
             &config.http_request,
             &config.web_fetch,
@@ -67,20 +57,16 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
             provider_api_url: config.api_url.clone(),
             vibewindow_dir: config.config_path.parent().map(std::path::PathBuf::from),
             secrets_encrypt: config.secrets.encrypt,
-            reasoning_enabled: config.runtime.reasoning_enabled,
             reasoning_level: config.effective_provider_reasoning_level(),
             custom_provider_api_mode: config.provider_api.map(|mode| mode.as_compatible_mode()),
             model_support_vision: config.model_support_vision,
             ..crate::app::agent::providers::ProviderRuntimeOptions::default()
         };
         let provider: Box<dyn Provider> =
-            crate::app::agent::providers::create_routed_provider_with_options(
+            crate::app::agent::providers::create_provider_with_url_and_options(
                 provider_name,
                 config.api_key.as_deref(),
                 config.api_url.as_deref(),
-                &config.reliability,
-                &config.model_routes,
-                &model_name,
                 &provider_runtime_options,
             )?;
 
@@ -89,11 +75,9 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
         let mut agent = Agent::builder()
             .provider(provider)
             .tools(tools)
-            .memory(memory)
             .observer(observer)
             .security(security.clone())
             .approval(approval)
-            .memory_loader(Box::new(DefaultMemoryLoader::new(5, config.memory.min_relevance_score)))
             .prompt_builder(SystemPromptBuilder::with_defaults())
             .config(config_agent::effective_main_agent_config(&config.agents))
             .model_name(model_name)
@@ -104,7 +88,6 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
                 config,
             ))
             .skills_prompt_mode(config.skills.prompt_injection_mode)
-            .auto_save(config.memory.auto_save)
             .multimodal_config(config.multimodal.clone())
             .timezone(timezone)
             .build()?;

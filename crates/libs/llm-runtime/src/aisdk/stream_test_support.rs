@@ -1,4 +1,3 @@
-//! Shared fake SDK provider; request execution is supplied by the parent test module.
 use super::*;
 
 pub(crate) type ChunkResult = aisdk::Result<Vec<AiStreamChunk>>;
@@ -26,7 +25,7 @@ impl FakeModel {
         )
     }
 
-    #[allow(dead_code)] // Used by the host failure suite.
+    #[allow(dead_code)]
     pub(crate) fn with_open_error(error: AiError) -> Self {
         Self {
             open_error: Some(error),
@@ -36,7 +35,7 @@ impl FakeModel {
         }
     }
 
-    #[allow(dead_code)] // Used by the host cancellation suite.
+    #[allow(dead_code)]
     pub(crate) fn with_pending_stream() -> Self {
         Self {
             open_error: None,

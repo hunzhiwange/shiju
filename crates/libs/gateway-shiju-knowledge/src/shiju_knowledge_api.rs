@@ -1,4 +1,3 @@
-//! 只读云端知识库契约；页码与正文字符偏移分别建模。
 use super::GatewayShijuKnowledgeClient;
 use gateway_shiju_account::{GatewayShijuAccountClient, ShijuCredential};
 use serde::{Deserialize, Serialize};

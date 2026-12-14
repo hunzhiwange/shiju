@@ -1,24 +1,13 @@
-//! Host-owned AGY native account selection.
-
 use super::flow::AuthAccountScope;
 use std::path::Path;
 use vw_api_app_auth::AuthErrorCode;
 
-#[cfg(target_os = "macos")]
-mod logout;
-#[cfg(target_os = "macos")]
-pub use logout::{logout_accounts, read_accounts, require_account};
-#[cfg(all(test, target_os = "macos"))]
-pub(super) use logout::{logout_accounts_in, read_accounts_in};
-
-/// The execution host's trusted policy for the one physical AGY login slot.
 #[derive(Clone, Copy)]
 pub struct AgyNativeTarget<'a> {
     pub home: &'a Path,
     pub exclusive_owner: Option<AuthAccountScope<'a>>,
 }
 
-/// Read only the selected managed account's unexpired access token.
 #[cfg(target_os = "macos")]
 pub fn query_access_token(
     scope: AuthAccountScope<'_>,
@@ -43,7 +32,6 @@ pub fn query_access_token(
         .map(str::to_owned))
 }
 
-/// Reserve the authorized native login for a read-only CLI query.
 #[cfg(target_os = "macos")]
 pub fn lock_native_usage(
     scope: AuthAccountScope<'_>,
@@ -53,56 +41,18 @@ pub fn lock_native_usage(
     macos::lock_keychain_directory(&home, libc::LOCK_SH | libc::LOCK_NB)
 }
 
-/// Activate the managed account in the authorized execution user's native AGY slot.
-/// The host adapter must resolve the account ID and slot owner from scoped policy.
-/// Run this blocking operation off the async runtime.
-pub fn switch_default_account(
-    scope: AuthAccountScope<'_>,
-    account_id: &str,
-    native: AgyNativeTarget<'_>,
-) -> Result<(), AuthErrorCode> {
-    #[cfg(target_os = "macos")]
-    {
-        let entry = KeychainEntry::new("gemini", "antigravity").map_err(keychain_error)?;
-        switch_account_in(scope, account_id, native, &entry)
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (scope, account_id, native);
-        Err(AuthErrorCode::Unsupported)
-    }
-}
-
-/// Check the managed record and run a catalog operation under the native slot lock.
 #[cfg(target_os = "macos")]
-pub fn with_provider_account<T>(
+pub fn require_account(
     scope: AuthAccountScope<'_>,
-    account_id: Option<&str>,
     native: AgyNativeTarget<'_>,
-    check_live: bool,
-    operation: impl FnOnce(bool) -> Result<T, AuthErrorCode>,
-) -> Result<T, AuthErrorCode> {
-    let entry = KeychainEntry::new("gemini", "antigravity").map_err(keychain_error)?;
-    macos::with_provider_account_in(scope, account_id, native, &entry, check_live, operation)
-}
-
-/// Delete only an unreferenced managed copy under the same lock as provider checkout.
-#[cfg(target_os = "macos")]
-pub fn remove_managed_account(
-    scope: AuthAccountScope<'_>,
-    account_id: &str,
-    native: AgyNativeTarget<'_>,
-    check_references: impl FnOnce() -> Result<(), AuthErrorCode>,
+    id: &str,
 ) -> Result<(), AuthErrorCode> {
-    let entry = KeychainEntry::new("gemini", "antigravity").map_err(keychain_error)?;
-    macos::remove_managed_account_in(scope, account_id, native, &entry, check_references)
+    let home = native_home(scope, native)?;
+    validate_account_id(id).map_err(|_| AuthErrorCode::NotFound)?;
+    let (_lock, keychain) = macos::read_keychain(&home)?;
+    macos::managed_record(&keychain, scope, id).map(|_| ())
 }
 
-#[cfg(all(test, target_os = "macos"))]
-pub(super) use macos::remove_managed_account_in;
-
-/// Hold the physical slot through the provider process so another checkout
-/// cannot replace its account between preparation and execution.
 #[cfg(target_os = "macos")]
 pub fn checkout_provider_account(
     scope: AuthAccountScope<'_>,
@@ -122,7 +72,6 @@ pub fn checkout_provider_account(
     })
 }
 
-/// Whether AGY is running and may write its old credentials back after a switch.
 pub fn agy_account_is_running() -> bool {
     #[cfg(unix)]
     {
@@ -156,19 +105,19 @@ use super::keychain::KeychainEntry;
 pub(super) use macos::keychain_error;
 #[cfg(target_os = "macos")]
 pub(super) use macos::{
-    credential_account_id, decode, execution_home, lock_keychain, locked_keychain, managed,
-    native_home, rotation_is_newer, save_managed, switch_account_in, validate_account_id,
+    credential_account_id, decode, execution_home, locked_keychain, managed,
+    native_home, rotation_is_newer, save_managed, validate_account_id,
     validate_scope,
 };
 
 #[cfg(all(test, target_os = "macos"))]
-pub(super) use macos::{checkout_account_in, with_provider_account_in};
+pub(super) use macos::{checkout_account_in, lock_keychain, switch_account_in};
 
 #[cfg(target_os = "macos")]
 mod macos {
     use super::{AgyNativeTarget, AuthAccountScope, AuthErrorCode, KeychainEntry, Path};
     use crate::{
-        agy_login::{KEYCHAIN_ITEM_NOT_FOUND, MANAGED_SERVICE, account_id_for, token_identity},
+        protocol::{KEYCHAIN_ITEM_NOT_FOUND, MANAGED_SERVICE, account_id_for, token_identity},
         response::valid_token,
         keychain::EntryError,
     };
@@ -198,6 +147,7 @@ mod macos {
         pub(crate) signed_out_owner: Option<String>,
     }
 
+    #[cfg(test)]
     pub(crate) fn switch_account_in(
         scope: AuthAccountScope<'_>,
         account_id: &str,
@@ -205,29 +155,6 @@ mod macos {
         entry: &KeychainEntry<'_>,
     ) -> Result<(), AuthErrorCode> {
         checkout_account_in(scope, account_id, native, entry, || Ok(())).map(drop)
-    }
-
-    pub(crate) fn with_provider_account_in<T>(
-        scope: AuthAccountScope<'_>,
-        account_id: Option<&str>,
-        native: AgyNativeTarget<'_>,
-        entry: &KeychainEntry<'_>,
-        check_live: bool,
-        operation: impl FnOnce(bool) -> Result<T, AuthErrorCode>,
-    ) -> Result<T, AuthErrorCode> {
-        let home = native_home(scope, native)?;
-        let (_lock, keychain) = locked_keychain(&home)?;
-        let mut active = false;
-        if let Some(account_id) = account_id {
-            validate_account_id(account_id)?;
-            managed(&keychain, scope, account_id)?;
-            if check_live && let Some(raw) = entry.read().map_err(keychain_error)? {
-                let live = decode(&raw).ok_or(AuthErrorCode::Conflict)?;
-                active = credential_account_id(scope, &live).ok_or(AuthErrorCode::Conflict)?
-                    == account_id;
-            }
-        }
-        operation(active)
     }
 
     pub(crate) fn checkout_account_in(
@@ -253,8 +180,6 @@ mod macos {
                     Err(AuthErrorCode::Conflict)
                 };
             }
-            // An external subject can be shared by different scopes. Preserve a
-            // rotation only when the live grant belongs to this managed account.
             let (mut previous, item, _) =
                 managed(&keychain, scope, &live_id).map_err(|error| match error {
                     AuthErrorCode::NotFound | AuthErrorCode::ReauthRequired => {
@@ -275,36 +200,6 @@ mod macos {
         let encoded = format!("{KEYRING_PREFIX}{}", STANDARD.encode(serialized));
         entry.replace_base64(before.as_deref(), &encoded).map_err(keychain_error)?;
         Ok(lock)
-    }
-
-    pub(crate) fn remove_managed_account_in(
-        scope: AuthAccountScope<'_>,
-        account_id: &str,
-        native: AgyNativeTarget<'_>,
-        entry: &KeychainEntry<'_>,
-        check_references: impl FnOnce() -> Result<(), AuthErrorCode>,
-    ) -> Result<(), AuthErrorCode> {
-        let home = native_home(scope, native)?;
-        validate_account_id(account_id)?;
-        let (_lock, keychain) = locked_keychain(&home)?;
-        let (_, item, _) = managed_record(&keychain, scope, account_id)?;
-        let before = entry.read().map_err(keychain_error)?;
-        if let Some(raw) = &before {
-            let live = decode(raw).ok_or(AuthErrorCode::Conflict)?;
-            let live_id = credential_account_id(scope, &live).ok_or(AuthErrorCode::Conflict)?;
-            if live_id == account_id {
-                return Err(AuthErrorCode::AccountInUse);
-            }
-        }
-        check_references()?;
-        if entry.read().map_err(keychain_error)? != before {
-            return Err(AuthErrorCode::Conflict);
-        }
-        item.delete();
-        match keychain.find_generic_password(MANAGED_SERVICE, account_id) {
-            Err(error) if error.code() == KEYCHAIN_ITEM_NOT_FOUND => Ok(()),
-            _ => Err(AuthErrorCode::KeychainUnavailable),
-        }
     }
 
     pub(crate) fn validate_scope(
@@ -356,8 +251,6 @@ mod macos {
         Ok((lock, keychain))
     }
 
-    // Shared by sign-in and switching. All logical scopes using the same local
-    // keychain user contend on the same physical directory, even across processes.
     pub(crate) fn lock_keychain(home: &Path) -> Result<File, AuthErrorCode> {
         lock_keychain_directory(home, libc::LOCK_EX)
     }
@@ -376,11 +269,9 @@ mod macos {
         let directory = open_beneath(home, &home.join("Library/Keychains"), true)
             .map_err(|_| AuthErrorCode::KeychainUnavailable)?;
         let metadata = directory.metadata().map_err(|_| AuthErrorCode::KeychainUnavailable)?;
-        // SAFETY: geteuid has no preconditions. The descriptor remains owned by directory.
         if metadata.uid() != unsafe { libc::geteuid() } || metadata.mode() & 0o022 != 0 {
             return Err(AuthErrorCode::KeychainUnavailable);
         }
-        // SAFETY: flock borrows the open descriptor. Dropping directory releases the lock.
         if unsafe { libc::flock(directory.as_raw_fd(), operation) } != 0 {
             return if std::io::Error::last_os_error().kind() == std::io::ErrorKind::WouldBlock {
                 Err(AuthErrorCode::AccountInUse)
@@ -425,7 +316,7 @@ mod macos {
             || if record.account.credential_state == AuthCredentialState::SignedOut {
                 !record.credential.is_null()
                     || record.signed_out_owner.as_deref()
-                        != Some(&super::logout::signed_out_owner(scope)?)
+                        != Some(&account_id_for(scope, "signed-out-owner")?)
             } else {
                 credential_account_id(scope, &record.credential).as_deref() != Some(id)
             }

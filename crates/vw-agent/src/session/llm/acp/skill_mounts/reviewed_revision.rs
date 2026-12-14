@@ -1,4 +1,3 @@
-//! Narrow attached skills to the current committed host session revision.
 use super::MountedSkills;
 use crate::session::runtime::SessionScope;
 use acp_types::SessionSkillMount;
@@ -44,8 +43,6 @@ pub(in crate::session::llm::acp) async fn prepare_reviewed_revision(
             anyhow::ensure!(view.fingerprint() == expected, "Committed ACP skill view changed");
             committed_view = Some(view);
         }
-        // The session revision can remove bound profile choices. New grants still
-        // require the original profile's skill permissions and admission checks.
         defaults.retain(|selected| {
             record.skills.iter().any(|mount| {
                 mount.name == selected.name && same_directory(&mount.path, &selected.path)

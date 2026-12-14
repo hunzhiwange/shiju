@@ -17,11 +17,9 @@ fn desktop_gettext_area_7_general_editor_sources_have_catalog_entries() {
         include_str!("../../../../vw-desktop/src/app/components/system_settings_themes/preview.rs"),
         include_str!("../../../../vw-desktop/src/app/components/system_settings_multimodal.rs"),
         include_str!("../../../../vw-desktop/src/app/components/system_settings_projects.rs"),
-        include_str!("../../../../vw-desktop/src/app/components/system_settings_query_classification.rs"),
         include_str!("../../../../vw-desktop/src/app/components/system_settings_autonomy.rs"),
         include_str!("../../../../vw-desktop/src/app/components/system_settings_quick_messages.rs"),
         include_str!("../../../../vw-desktop/src/app/components/system_settings_dialogue_flow.rs"),
-        include_str!("../../../../vw-desktop/src/app/components/system_settings_reliability.rs"),
     ] {
         for tail in source.split(".__(\"").skip(1) {
             let encoded = tail.split('"').next().unwrap();
@@ -42,7 +40,6 @@ fn desktop_gettext_area_7_all_help_documents_have_complete_catalog_entries() {
         include_str!("../../../desktop-settings-agents/src/system_settings_autonomy.rs"),
         include_str!("../../../desktop-settings-cron/src/system_settings_cron/mod.rs"),
         include_str!("../../../desktop-settings-network/src/system_settings_proxy.rs"),
-        include_str!("../../../desktop-settings-runtime/src/system_settings_reliability.rs"),
         include_str!("../../../desktop-settings-cron/src/system_settings_scheduler.rs"),
     ] {
         for block in source.split("r#\"").skip(1) {
@@ -54,5 +51,5 @@ fn desktop_gettext_area_7_all_help_documents_have_complete_catalog_entries() {
             count += 1;
         }
     }
-    assert_eq!(count, 20);
+    assert_eq!(count, 15);
 }

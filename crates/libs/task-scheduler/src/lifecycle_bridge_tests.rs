@@ -1,4 +1,3 @@
-//! Steps and runtime have independent lifetimes.
 use super::lifecycle_bridge::LifecycleBridge;
 use super::state_machine::AgentTaskStatus;
 use vw_api_task::*;

@@ -1,10 +1,6 @@
-//! Conservative execution-host activity gate for destructive history operations.
 use std::io;
 use vw_api_external_session::ExternalSessionIdentity;
 
-/// Called inside the host lifecycle guard. An application process may hold a
-/// session without keeping its transcript open, so reject the whole application
-/// while any matching command is present. Probe errors never establish inactivity.
 pub fn is_active(identity: &ExternalSessionIdentity) -> io::Result<bool> {
     use vw_api_external_session::SessionProvider::*;
     let names: &[&str] = match identity.provider {
@@ -32,8 +28,6 @@ pub fn is_active(identity: &ExternalSessionIdentity) -> io::Result<bool> {
             return Err(io::Error::other("invalid host activity observation"));
         }
         for argument in fields {
-            // Includes interpreter package paths and wrapper commands. Deliberate
-            // overmatching errs toward refusal, never exposing raw arguments.
             if argument
                 .split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
                 .any(|part| names.iter().any(|name| part.eq_ignore_ascii_case(name)))

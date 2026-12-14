@@ -1,4 +1,3 @@
-//! Concrete I/O and composition ports used by the existing hook call paths.
 use std::{path::Path, sync::Arc, time::Duration};
 use tool_context::context::ToolUseContext;
 use agent_client_protocol::{McpServer, McpServerHttp};

@@ -1,4 +1,3 @@
-//! Desktop mapping for the agents domain's local events and borrowed inputs.
 use crate::app::message::settings::{
     AcpMessage, AgentConfigTabMessage, McpMessage, SettingsMessage,
 };
@@ -44,7 +43,7 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
             LocalAcp::TestAgent(v0) => AcpMessage::TestAgent(v0),
             LocalAcp::InstallAgent(v0) => AcpMessage::InstallAgent(v0),
             LocalAcp::CancelInstall => AcpMessage::CancelInstall,
-            LocalAcp::ToggleCardDetails(agent) => AcpMessage::ToggleCardDetails(agent),
+            LocalAcp::SelectAgent(agent) => AcpMessage::SelectAgent(agent),
             LocalAcp::ToggleNativeModelHelp(agent) => AcpMessage::ToggleNativeModelHelp(agent),
             LocalAcp::ToggleInstallDetails(agent) => AcpMessage::ToggleInstallDetails(agent),
             LocalAcp::CheckUpstream(agent) => AcpMessage::CheckUpstream(agent),

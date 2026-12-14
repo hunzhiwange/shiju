@@ -86,7 +86,6 @@ async fn media_agent_tool_discovers_checks_permissions_and_submits_once() {
             model_id: fixture.model.model_id.clone(),
         },
     ));
-    // The turn selection overrides guessed tool arguments, while retries keep the same journal ID.
     let input = json!({"operation": "image_generate", "text": "draw", "model_id": "not-entitled"});
     let (first, second) = tokio::join!(
         call(&tools, context.clone(), MEDIA_SUBMIT_TOOL_ID, input.clone()),
@@ -142,7 +141,6 @@ async fn media_agent_tool_honors_explicit_eligible_deployment_and_reads_existing
             .unwrap_err();
     assert_eq!(foreign.message(), "Media resource not found.");
 
-    // Delegation to a different session drops the parent's gateway authority.
     let child = Arc::new(
         (*context).clone().for_child("different-session".into(), vec![MEDIA_STATUS_TOOL_ID.into()]),
     );

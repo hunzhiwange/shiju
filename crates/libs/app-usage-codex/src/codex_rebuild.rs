@@ -1,4 +1,3 @@
-//! Atomic native Codex detail rebuild. Archived accounting remains authoritative.
 use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 use {
     vw_api_transport::id::ProjectScope,
@@ -34,8 +33,6 @@ fn check(operation: &Operation) -> Result<(), CodexRebuildError> {
     if operation.is_cancelled() { Err(CodexRebuildError::Cancelled) } else { Ok(()) }
 }
 
-/// A narrow replay sink: host readers cannot accidentally write another source.
-/// Archived identities are handled by the ledger's ordinary replay barrier.
 pub struct CodexRebuildWriter<'a, 'conn> {
     transaction: &'a Transaction<'conn>,
     scope: &'a ProjectScope,
@@ -59,21 +56,6 @@ impl CodexRebuildWriter<'_, '_> {
     }
 }
 
-/// Invoke inside the host's existing scan coordinator and operation worker.
-/// SQLite IMMEDIATE serializes the whole reset/replay with incremental scans,
-/// including scans using another connection. The callback must use the supplied
-/// sink, not start a nested scanner transaction. It receives the cleared lineage
-/// cache to project authorized rollout files again. Check cancellation while
-/// reading files too; the sink checks every write and commit checks once more.
-///
-/// Daily archives and their receipts are deliberately retained: pruned details
-/// cannot be safely reconstructed from possibly incomplete historical files.
-/// Replaying archived identities therefore never adds their cost a second time.
-/// Live native Codex details and cursor parser state are replaced atomically;
-/// failure/cancellation restores both. Cursors remain absent after success and
-/// the next ordinary scan repopulates them using stable replay identities.
-/// Cache eviction is harmless even when the database transaction rolls back.
-/// Wrap this worker with Operation::start_task to report terminal progress.
 pub fn rebuild_codex_usage(
     connection: &mut Connection,
     scope: &ProjectScope,
@@ -106,7 +88,6 @@ pub fn rebuild_codex_usage(
         if stored.record.id != id || !stored.record.sources.iter().all(native_codex) {
             return Err(CodexRebuildError::ConflictingSource);
         }
-        // Validate all associations before removing a canonical row.
         let mut identities = tx.prepare(
             "SELECT identity_key FROM usage_source_identities WHERE scope_key=?1 AND record_id=?2",
         ).map_err(storage)?;

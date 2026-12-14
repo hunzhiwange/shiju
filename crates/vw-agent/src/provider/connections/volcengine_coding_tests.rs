@@ -247,7 +247,6 @@ pub async fn model_connection_volcengine_coding_gateway() {
                         super::relay::credential(&binding, agent_project::instance::directory())
                             .await
                             .unwrap();
-                    // Send any unexpected external request to the local harness as well.
                     let client = reqwest::Client::builder()
                         .redirect(reqwest::redirect::Policy::none())
                         .proxy(reqwest::Proxy::custom(move |url| {

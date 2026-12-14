@@ -1,4 +1,4 @@
-#![allow(dead_code)] // Shared with host integration tests through a forward-only source path.
+#![allow(dead_code)]
 #[derive(Default)]
 pub struct Scene {
     pub labels: Vec<(String, iced::Rectangle)>,
@@ -57,7 +57,6 @@ pub async fn scene<Message: Clone + 'static>(
     let mut scene = Scene { expected_preview, ..Default::default() };
     ui.operate(&renderer, &mut scene);
     assert!(scene.preview.is_some(), "preview must use selected avatar");
-    // Drawing traverses real font shaping, including Chinese text and both themes.
     for theme in [Theme::Light, Theme::Dark] {
         ui.draw(
             &mut renderer,

@@ -1,4 +1,3 @@
-/// Machine-local preferences; native handles remain owned by the UI thread.
 #[derive(Debug)]
 pub struct State {
     pub launch_at_login: bool,

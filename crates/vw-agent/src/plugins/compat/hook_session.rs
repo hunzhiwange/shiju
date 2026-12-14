@@ -1,4 +1,3 @@
-//! Host lifecycle composition; plugin-hooks owns the single state container.
 use crate::tools::{ToolUseContext, context::AgentContextHost};
 use std::{path::Path, sync::Arc};
 #[cfg(any(test, target_arch = "wasm32"))]

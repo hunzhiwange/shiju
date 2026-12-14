@@ -1,39 +1,14 @@
-//! Provider trait 及相关类型的单元测试模块
-//!
-//! 本模块包含针对 `Provider` trait 及其关联类型的全面测试用例，主要覆盖以下内容：
-//!
-//! - **消息类型测试**：验证 `ChatMessage` 构造器、`ChatResponse` 辅助方法、`TokenUsage` 默认值
-//! - **序列化测试**：确保 `ToolCall` 和 `ConversationMessage` 可正确序列化为 JSON
-//! - **能力声明测试**：验证 `ProviderCapabilities` 的默认值、相等性比较及与 Provider 的集成
-//! - **工具载荷测试**：覆盖 `ToolsPayload` 的所有变体（Gemini、Anthropic、OpenAI、PromptGuided）
-//! - **工具指令生成测试**：验证 `build_tool_instructions_text` 函数的输出格式
-//! - **Provider trait 默认实现测试**：测试 `convert_tools` 和 `chat` 方法的默认行为
-//!
-//! # 测试策略
-//!
-//! 本模块使用多个 Mock Provider 实现来隔离测试 Provider trait 的默认方法行为，
-//! 确保在不依赖具体 Provider 实现的情况下验证核心逻辑的正确性。
-
 use super::*;
 
 #[allow(dead_code)]
 mod cases {
     use super::*;
 
-    /// 具备完整能力的 Mock Provider
-    ///
-    /// 此 Provider 用于测试能力查询方法（`supports_native_tools` 和 `supports_vision`），
-    /// 它声明同时支持原生工具调用和视觉能力。
     struct CapabilityMockProvider;
 
     #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
     #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
     impl Provider for CapabilityMockProvider {
-        /// 返回完整启用的能力配置
-        ///
-        /// # 返回值
-        ///
-        /// 始终返回 `native_tool_calling: true` 和 `vision: true` 的能力声明
         fn capabilities(&self) -> ProviderCapabilities {
             ProviderCapabilities {
                 native_tool_search: false,
@@ -42,18 +17,6 @@ mod cases {
             }
         }
 
-        /// 模拟聊天请求处理
-        ///
-        /// # 参数
-        ///
-        /// - `_system_prompt`: 系统提示词（测试中被忽略）
-        /// - `_message`: 用户消息（测试中被忽略）
-        /// - `_model`: 模型标识符（测试中被忽略）
-        /// - `_temperature`: 生成温度（测试中被忽略）
-        ///
-        /// # 返回值
-        ///
-        /// 始终返回 `"ok"` 字符串，表示请求处理成功
         async fn chat_with_system(
             &self,
             _system_prompt: Option<&str>,
@@ -65,10 +28,6 @@ mod cases {
         }
     }
 
-    /// 测试 ChatMessage 各角色构造器的正确性
-    ///
-    /// 验证 `system`、`user`、`assistant`、`tool` 四种构造器是否正确设置
-    /// 对应的角色标识和消息内容。
     #[test]
     fn chat_message_constructors() {
         let sys = ChatMessage::system("Be helpful");
@@ -85,11 +44,6 @@ mod cases {
         assert_eq!(tool.role, "tool");
     }
 
-    /// 测试 ChatResponse 辅助方法的行为
-    ///
-    /// 验证 `has_tool_calls()` 和 `text_or_empty()` 方法在以下场景中的表现：
-    /// - 空响应（无文本、无工具调用）
-    /// - 包含工具调用的响应
     #[test]
     fn chat_response_helpers() {
         let empty =
@@ -113,10 +67,6 @@ mod cases {
         assert_eq!(with_tools.text_or_empty(), "Let me check");
     }
 
-    /// 测试 TokenUsage 默认值是否为 None
-    ///
-    /// 验证 `TokenUsage::default()` 创建的实例中，
-    /// `input_tokens` 和 `output_tokens` 字段均为 `None`。
     #[test]
     fn token_usage_default_is_none() {
         let usage = TokenUsage::default();
@@ -126,9 +76,6 @@ mod cases {
         assert!(usage.reasoning_tokens.is_none());
     }
 
-    /// 测试 ChatResponse 中 TokenUsage 的存储和访问
-    ///
-    /// 验证包含使用统计的 ChatResponse 可以正确存储和检索 token 计数。
     #[test]
     fn chat_response_with_usage() {
         let resp = ChatResponse {
@@ -148,10 +95,6 @@ mod cases {
         assert_eq!(resp.usage.as_ref().unwrap().reasoning_tokens, Some(5));
     }
 
-    /// 测试 ToolCall 的 JSON 序列化
-    ///
-    /// 验证 ToolCall 结构体可以正确序列化为 JSON 格式，
-    /// 并且序列化结果包含所有必要字段。
     #[test]
     fn tool_call_serialization() {
         let tc = ToolCall {
@@ -166,10 +109,6 @@ mod cases {
         assert!(json.contains("file_read"));
     }
 
-    /// 测试 ConversationMessage 变体的序列化
-    ///
-    /// 验证 `Chat` 和 `ToolResults` 两种变体在序列化时
-    /// 是否生成正确的类型标记（`"type":"Chat"` 或 `"type":"ToolResults"`）。
     #[test]
     fn conversation_message_variants() {
         let chat = ConversationMessage::Chat(ChatMessage::user("hi"));
@@ -184,9 +123,6 @@ mod cases {
         assert!(json.contains("\"type\":\"ToolResults\""));
     }
 
-    /// 测试 ProviderCapabilities 的默认值
-    ///
-    /// 验证默认能力配置中 `native_tool_calling` 和 `vision` 均为 `false`。
     #[test]
     fn provider_capabilities_default() {
         let caps = ProviderCapabilities::default();
@@ -194,10 +130,6 @@ mod cases {
         assert!(!caps.vision);
     }
 
-    /// 测试 ProviderCapabilities 的相等性比较
-    ///
-    /// 验证具有相同字段值的能力声明相等，
-    /// 不同字段值的能力声明不相等。
     #[test]
     fn provider_capabilities_equality() {
         let caps1 = ProviderCapabilities {
@@ -220,62 +152,36 @@ mod cases {
         assert_ne!(caps1, caps3);
     }
 
-    /// 测试 supports_native_tools 方法正确反映能力配置
-    ///
-    /// 验证 Provider trait 的默认 `supports_native_tools` 实现
-    /// 能正确返回 `capabilities()` 中声明的原生工具调用能力。
     #[test]
     fn supports_native_tools_reflects_capabilities_default_mapping() {
         let provider = CapabilityMockProvider;
         assert!(provider.supports_native_tools());
     }
 
-    /// 测试 supports_vision 方法正确反映能力配置
-    ///
-    /// 验证 Provider trait 的默认 `supports_vision` 实现
-    /// 能正确返回 `capabilities()` 中声明的视觉能力。
     #[test]
     fn supports_vision_reflects_capabilities_default_mapping() {
         let provider = CapabilityMockProvider;
         assert!(provider.supports_vision());
     }
 
-    /// 测试 ToolsPayload 的所有变体
-    ///
-    /// 验证四种工具载荷变体可以正确构造：
-    /// - `Gemini`：包含 `function_declarations` 字段
-    /// - `Anthropic`：包含 `tools` 字段
-    /// - `OpenAI`：包含 `tools` 字段（格式不同）
-    /// - `PromptGuided`：包含文本指令
     #[test]
     fn tools_payload_variants() {
-        // 测试 Gemini 变体
         let gemini = ToolsPayload::Gemini {
             function_declarations: vec![serde_json::json!({"name": "test"})],
         };
         assert!(matches!(gemini, ToolsPayload::Gemini { .. }));
 
-        // 测试 Anthropic 变体
         let anthropic =
             ToolsPayload::Anthropic { tools: vec![serde_json::json!({"name": "test"})] };
         assert!(matches!(anthropic, ToolsPayload::Anthropic { .. }));
 
-        // 测试 OpenAI 变体
         let openai = ToolsPayload::OpenAI { tools: vec![serde_json::json!({"type": "function"})] };
         assert!(matches!(openai, ToolsPayload::OpenAI { .. }));
 
-        // 测试 PromptGuided 变体
         let prompt_guided = ToolsPayload::PromptGuided { instructions: "Use tools...".to_string() };
         assert!(matches!(prompt_guided, ToolsPayload::PromptGuided { .. }));
     }
 
-    /// 测试 build_tool_instructions_text 函数的输出格式
-    ///
-    /// 验证工具指令文本生成函数是否：
-    /// - 包含协议描述（"Tool Use Protocol"）
-    /// - 包含工具调用标记（`<tool_call` 和 `</tool_call`）
-    /// - 列出所有工具的名称和描述
-    /// - 包含参数 schema 信息
     #[test]
     fn build_tool_instructions_text_format() {
         let tools = vec![
@@ -303,66 +209,39 @@ mod cases {
 
         let instructions = build_tool_instructions_text(&tools);
 
-        // 检查协议描述是否存在
         assert!(instructions.contains("Tool Use Protocol"));
         assert!(instructions.contains("<tool_call>"));
         assert!(instructions.contains("</tool_call"));
 
-        // 检查工具列表是否正确
         assert!(instructions.contains("**shell**"));
         assert!(instructions.contains("Execute commands"));
         assert!(instructions.contains("**file_read**"));
         assert!(instructions.contains("Read files"));
 
-        // 检查参数信息是否包含
         assert!(instructions.contains("Parameters:"));
         assert!(instructions.contains(r#""type":"object""#));
     }
 
-    /// 测试 build_tool_instructions_text 函数对空工具列表的处理
-    ///
-    /// 验证当传入空工具列表时，函数仍能生成包含协议描述
-    /// 和空工具区段的完整输出。
     #[test]
     fn build_tool_instructions_text_empty() {
         let instructions = build_tool_instructions_text(&[]);
 
-        // 应仍然包含协议描述
         assert!(instructions.contains("Tool Use Protocol"));
 
-        // 应包含空的工具区段标题
         assert!(instructions.contains("Available Tools"));
     }
 
-    /// 可配置原生工具支持状态的 Mock Provider
-    ///
-    /// 此 Provider 用于测试 `convert_tools` 和 `chat` 的默认实现，
-    /// 可通过 `supports_native` 字段控制是否声明支持原生工具调用。
     struct MockProvider {
-        /// 是否支持原生工具调用
         supports_native: bool,
     }
 
     #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
     #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
     impl Provider for MockProvider {
-        /// 返回配置的原生工具支持状态
         fn supports_native_tools(&self) -> bool {
             self.supports_native
         }
 
-        /// 模拟聊天请求处理
-        ///
-        /// # 参数
-        ///
-        /// - `_system`: 系统提示词（测试中被忽略）
-        /// - `_message`: 用户消息（测试中被忽略）
-        /// - `_model`: 模型标识符（测试中被忽略）
-        /// - `_temperature`: 生成温度（测试中被忽略）
-        ///
-        /// # 返回值
-        ///
-        /// 始终返回 `"response"` 字符串
         async fn chat_with_system(
             &self,
             _system: Option<&str>,
@@ -374,11 +253,6 @@ mod cases {
         }
     }
 
-    /// 测试 Provider 的 convert_tools 默认实现
-    ///
-    /// 验证当 Provider 不支持原生工具调用时，
-    /// `convert_tools` 方法默认返回 `PromptGuided` 变体，
-    /// 并且生成的指令文本包含工具名称和描述。
     #[test]
     fn provider_convert_tools_default() {
         let provider = MockProvider { supports_native: false };
@@ -388,7 +262,6 @@ mod cases {
 
         let payload = provider.convert_tools(&tools);
 
-        // 默认实现应返回 PromptGuided 变体
         assert!(matches!(payload, ToolsPayload::PromptGuided { .. }));
 
         if let ToolsPayload::PromptGuided { instructions } = payload {
@@ -397,10 +270,6 @@ mod cases {
         }
     }
 
-    /// 测试 Provider 的 chat 方法在 PromptGuided 模式下的回退行为
-    ///
-    /// 验证当使用不支持原生工具的 Provider 并传入工具列表时，
-    /// `chat` 方法能正确回退到 PromptGuided 模式并返回响应。
     #[tokio::test]
     async fn provider_chat_prompt_guided_fallback() {
         let provider = MockProvider { supports_native: false };
@@ -412,14 +281,9 @@ mod cases {
 
         let response = provider.chat(request, "model", 0.7).await.unwrap();
 
-        // 应返回包含文本的响应（默认实现调用 chat_with_history）
         assert!(response.text.is_some());
     }
 
-    /// 测试 Provider 的 chat 方法在不使用工具时的正常行为
-    ///
-    /// 验证当请求中不包含工具时，即使 Provider 声明支持原生工具，
-    /// `chat` 方法也能正常处理请求。
     #[tokio::test]
     async fn provider_chat_without_tools() {
         let provider = MockProvider { supports_native: true };
@@ -428,39 +292,20 @@ mod cases {
 
         let response = provider.chat(request, "model", 0.7).await.unwrap();
 
-        // 无工具时应正常工作
         assert!(response.text.is_some());
     }
 
-    /// 回显系统提示词的 Mock Provider
-    ///
-    /// 此 Provider 将接收到的系统提示词作为响应返回，
-    /// 用于断言 `chat` 方法中系统提示词的合并逻辑是否正确。
     struct EchoSystemProvider {
-        /// 是否支持原生工具调用
         supports_native: bool,
     }
 
     #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
     #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
     impl Provider for EchoSystemProvider {
-        /// 返回配置的原生工具支持状态
         fn supports_native_tools(&self) -> bool {
             self.supports_native
         }
 
-        /// 返回系统提示词作为响应
-        ///
-        /// # 参数
-        ///
-        /// - `system`: 系统提示词（将被原样返回）
-        /// - `_message`: 用户消息（测试中被忽略）
-        /// - `_model`: 模型标识符（测试中被忽略）
-        /// - `_temperature`: 生成温度（测试中被忽略）
-        ///
-        /// # 返回值
-        ///
-        /// 返回系统提示词内容，若不存在则返回空字符串
         async fn chat_with_system(
             &self,
             system: Option<&str>,
@@ -472,34 +317,19 @@ mod cases {
         }
     }
 
-    /// 使用自定义工具转换逻辑的 Mock Provider
-    ///
-    /// 此 Provider 覆盖了 `convert_tools` 方法，
-    /// 返回固定的自定义工具指令，用于测试 `convert_tools` 覆盖行为。
     struct CustomConvertProvider;
 
     #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
     #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
     impl Provider for CustomConvertProvider {
-        /// 声明不支持原生工具调用
         fn supports_native_tools(&self) -> bool {
             false
         }
 
-        /// 返回自定义的 PromptGuided 工具指令
-        ///
-        /// # 参数
-        ///
-        /// - `_tools`: 工具列表（被忽略）
-        ///
-        /// # 返回值
-        ///
-        /// 始终返回包含 `"CUSTOM_TOOL_INSTRUCTIONS"` 的 PromptGuided 变体
         fn convert_tools(&self, _tools: &[ToolSpec]) -> ToolsPayload {
             ToolsPayload::PromptGuided { instructions: "CUSTOM_TOOL_INSTRUCTIONS".to_string() }
         }
 
-        /// 返回系统提示词作为响应
         async fn chat_with_system(
             &self,
             system: Option<&str>,
@@ -511,34 +341,19 @@ mod cases {
         }
     }
 
-    /// 返回无效载荷类型的 Mock Provider
-    ///
-    /// 此 Provider 在非原生模式下返回 OpenAI 格式的工具载荷，
-    /// 用于测试对无效载荷类型的错误处理。
     struct InvalidConvertProvider;
 
     #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
     #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
     impl Provider for InvalidConvertProvider {
-        /// 声明不支持原生工具调用
         fn supports_native_tools(&self) -> bool {
             false
         }
 
-        /// 返回与声明能力不匹配的 OpenAI 载荷类型
-        ///
-        /// # 参数
-        ///
-        /// - `_tools`: 工具列表（被忽略）
-        ///
-        /// # 返回值
-        ///
-        /// 返回 OpenAI 格式的载荷，与非原生模式不兼容
         fn convert_tools(&self, _tools: &[ToolSpec]) -> ToolsPayload {
             ToolsPayload::OpenAI { tools: vec![serde_json::json!({"type": "function"})] }
         }
 
-        /// 此方法不应被调用
         async fn chat_with_system(
             &self,
             _system: Option<&str>,
@@ -550,10 +365,6 @@ mod cases {
         }
     }
 
-    /// 测试 PromptGuided 模式下保留非首位的现有系统提示词
-    ///
-    /// 验证当系统提示词不在消息列表首位时，
-    /// `chat` 方法仍能正确合并现有系统提示词和工具指令。
     #[tokio::test]
     async fn provider_chat_prompt_guided_preserves_existing_system_not_first() {
         let provider = EchoSystemProvider { supports_native: false };
@@ -561,7 +372,6 @@ mod cases {
         let tools =
             vec![ToolSpec::new("shell", "Run commands", serde_json::json!({"type": "object"}))];
 
-        // 系统提示词位于用户消息之后（非标准顺序）
         let request = ChatRequest {
             messages: &[ChatMessage::user("Hello"), ChatMessage::system("BASE_SYSTEM_PROMPT")],
             tools: Some(&tools),
@@ -570,16 +380,10 @@ mod cases {
         let response = provider.chat(request, "model", 0.7).await.unwrap();
         let text = response.text.unwrap_or_default();
 
-        // 验证现有系统提示词被保留
         assert!(text.contains("BASE_SYSTEM_PROMPT"));
-        // 验证工具协议指令被追加
         assert!(text.contains("Tool Use Protocol"));
     }
 
-    /// 测试 PromptGuided 模式使用自定义 convert_tools 覆盖
-    ///
-    /// 验证当 Provider 覆盖 `convert_tools` 方法时，
-    /// `chat` 方法会使用自定义的工具指令而非默认生成。
     #[tokio::test]
     async fn provider_chat_prompt_guided_uses_convert_tools_override() {
         let provider = CustomConvertProvider;
@@ -595,16 +399,10 @@ mod cases {
         let response = provider.chat(request, "model", 0.7).await.unwrap();
         let text = response.text.unwrap_or_default();
 
-        // 验证基础系统提示词被保留
         assert!(text.contains("BASE"));
-        // 验证自定义工具指令被使用
         assert!(text.contains("CUSTOM_TOOL_INSTRUCTIONS"));
     }
 
-    /// 测试 PromptGuided 模式拒绝非 PromptGuided 载荷类型
-    ///
-    /// 验证当 Provider 在非原生模式下返回非 PromptGuided 载荷时，
-    /// `chat` 方法会返回包含 "non-prompt-guided" 的错误信息。
     #[tokio::test]
     async fn provider_chat_prompt_guided_rejects_non_prompt_payload() {
         let provider = InvalidConvertProvider;
@@ -617,7 +415,6 @@ mod cases {
         let err = provider.chat(request, "model", 0.7).await.unwrap_err();
         let message = err.to_string();
 
-        // 验证错误信息包含 non-prompt-guided 关键字
         assert!(message.contains("non-prompt-guided"));
     }
 

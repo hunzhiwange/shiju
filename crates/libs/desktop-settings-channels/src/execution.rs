@@ -1,4 +1,3 @@
-//! 通道“工作项目”下的智能体与模型选择。
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style, settings_muted_text_style, settings_responsive_row, settings_select,
 };

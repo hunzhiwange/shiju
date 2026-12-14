@@ -50,7 +50,6 @@ fn windows_nova_rejects_model_binding_before_writing_relay_config() {
         model: "provider/model".into(),
         generation: 0,
     };
-    // GLM supplies the shared DACL-verified profile used to exercise this driver.
     let mut profile = AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
     let initial_env = profile.config().env.clone();
 

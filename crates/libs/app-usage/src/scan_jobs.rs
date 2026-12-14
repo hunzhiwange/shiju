@@ -1,8 +1,3 @@
-//! Scope-local scan coordination shared by manual and page refresh callers.
-//!
-//! The execution host supplies authorized file discovery and adapter dispatch.
-//! A step commits at most one complete file using the existing transactional
-//! scanners. Cancellation never drops a scanner halfway through its transaction.
 use std::{collections::HashMap, sync::{Arc, Mutex}, time::SystemTime};
 use serde::{Deserialize, Serialize};
 use {
@@ -39,7 +34,6 @@ impl ScanCounts {
     }
 }
 
-/// Closed error codes prevent native paths or raw log contents reaching clients.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScanFailure { PermissionDenied, SourceUnavailable, InvalidSource, StorageUnavailable }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,16 +64,11 @@ struct State {
     jobs: HashMap<TaskId, Entry>,
     last: HashMap<ScanOwner, SystemTime>,
 }
-/// Keep one instance for the host lifecycle, shared by all scan entry points.
 #[derive(Clone, Default)]
 pub struct ScanJobs(Arc<Mutex<State>>);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScanJobError { InvalidOwner, NotFound, Unavailable, CapacityExceeded }
 
-/// Adapter dispatch must advance its host-private file iterator even on a file
-/// failure. FileFailed records a diagnostic and continues with the next file.
-/// End and Failed finish the adapter.
-/// Other adapters always continue. No raw source paths belong in this interface.
 pub enum ScanStep {
     Committed(ScanCounts),
     FileFailed(ScanFailure),
@@ -87,8 +76,6 @@ pub enum ScanStep {
     Failed(ScanFailure),
 }
 impl ScanJobs {
-    /// Returns the same active ID to concurrent manual/page requests. The host
-    /// may call execute for either result: only one executor can claim the ID.
     pub fn start(&self, owner: &ScanOwner) -> Result<ScanJob, ScanJobError> {
         if [&owner.target_host, &owner.principal].iter()
             .any(|value| value.trim().is_empty() || value.contains('\0')) {
@@ -131,9 +118,6 @@ impl ScanJobs {
         let state = self.0.lock().map_err(|_| ScanJobError::Unavailable)?;
         Ok(state.last.get(owner).copied())
     }
-    /// Synchronous: run on the host's blocking worker, never the UI thread.
-    /// The callback owns adapter-specific iterators and uses existing authorized
-    /// scanners. Disabled sources must return End without opening their files.
     pub fn execute(
         &self, owner: &ScanOwner, id: &TaskId,
         mut step: impl FnMut(ScanAdapter) -> ScanStep,
@@ -145,7 +129,6 @@ impl ScanJobs {
             if entry.snapshot.phase != ScanPhase::Queued { return Ok(entry.snapshot.clone()); }
             entry.snapshot.phase = ScanPhase::Running;
         }
-        // A panicking host adapter must not leave a permanently active job.
         let _guard = ExecutionGuard { jobs: self.clone(), id: id.clone() };
         for adapter in SCAN_ADAPTERS {
             loop {

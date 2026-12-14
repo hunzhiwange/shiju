@@ -49,7 +49,6 @@ fn scrollbar_style(theme: &Theme, status: scrollable::Status) -> scrollable::Sty
     style
 }
 
-// The editor is laid out at its full height. Keep Page Up / Down scoped to the viewport.
 pub(super) fn fit_page_motion<Message>(
     binding: text_editor::Binding<Message>,
     page_lines: usize,
@@ -116,10 +115,8 @@ impl<Message> Widget<Message, Theme, Renderer> for ComposerViewport<'_, Message>
         limits: &layout::Limits,
     ) -> layout::Node {
         let limits = if self.size().height.is_fill() {
-            // The text editor adds its own padding to the minimum text height.
             limits.loose().min_height((limits.max().height - CHAT_PADDING.y()).max(0.0))
         } else {
-            // Reserve room below the editor for composer controls on shorter windows.
             let cap = (limits.max().height * 0.60).clamp(CHAT_MIN_HEIGHT, CHAT_MAX_HEIGHT);
             limits.max_height(cap)
         };
@@ -171,8 +168,6 @@ impl<Message> Widget<Message, Theme, Renderer> for ComposerViewport<'_, Message>
             viewport,
         );
 
-        // Iced reports the editor's caret to the native IME after applying its scroll offset.
-        // Follow changes to that caret while leaving wheel and thumb movement independent.
         let state = tree.state.downcast_mut::<ViewportState>();
         if let InputMethod::Enabled { cursor: ime_caret, .. } = child_shell.input_method_mut() {
             let cursor = self.content.cursor();
@@ -262,7 +257,6 @@ impl<Message> Widget<Message, Theme, Renderer> for ComposerViewport<'_, Message>
     }
 }
 
-// The IME rectangle refers to the start of a selection. Measure the moving end separately.
 fn selection_caret_y(
     content: &text_editor::Content,
     mut cursor: text_editor::Cursor,

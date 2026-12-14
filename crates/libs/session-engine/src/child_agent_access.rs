@@ -1,4 +1,3 @@
-//! Tenant and session authorization at collaboration entrypoints.
 use tool_context::{context::ToolUseContext, host::ContextHost};
 use crate::{child_agent::coordinator::ChildAgentCoordinator, session_lifecycle::{self, LifecycleHost}};
 
@@ -14,7 +13,6 @@ pub fn deliver_model_events<C: ContextHost>(coordinator: &ChildAgentCoordinator,
     coordinator.deliver_model_events(context.session(), messages)
 }
 
-/// Authorize both persisted identities before enqueueing any team payload.
 pub async fn send_team_message<L: LifecycleHost, C: ContextHost>(
     coordinator: &ChildAgentCoordinator, context: &ToolUseContext<C>, target: &str,
     turn: u64, kind: session_port::child_agent::TeamMessageKind, payload: String,
@@ -23,7 +21,6 @@ pub async fn send_team_message<L: LifecycleHost, C: ContextHost>(
     coordinator.enqueue_mail(context.session(), target, turn, kind, payload)
 }
 
-/// Reject a stale tenant before consuming mailbox contents.
 pub async fn consume_team_messages<L: LifecycleHost, C: ContextHost>(
     coordinator: &ChildAgentCoordinator, context: &ToolUseContext<C>,
 ) -> anyhow::Result<Vec<session_port::child_agent::TeamMessage>> {

@@ -52,7 +52,6 @@ fn codex_plugin_compat_t32_runtime_requires_explicit_content_trust() {
     let manifest_bytes = fs::read(root.join(".codex-plugin/plugin.json")).unwrap();
     let hook_bytes = fs::read(root.join("hooks/hooks.json")).unwrap();
 
-    // Parsing must not grant execution authority, even though execution is now supported.
     assert!(trusted_plugin_hook_handlers(&config).unwrap().is_empty());
     assert_eq!(fs::read_dir(&config_dir).unwrap().count(), 0);
     let plugin = load_plugin_manifest(&root).unwrap();

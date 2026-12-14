@@ -1,4 +1,3 @@
-//! Account-specific Copilot request credentials on the execution host.
 use super::{
     copilot::{
         CopilotAuth, PUBLIC_AUTHORITY, canonical_authority, read_json, utc_now, valid_token,
@@ -23,7 +22,6 @@ use {
 const REFRESH_BUFFER_SECONDS: i64 = 60;
 const ENTERPRISE_ENDPOINT_TTL_SECONDS: i64 = 300;
 
-/// The endpoint and its sensitive Authorization value belong to the same account.
 #[derive(Clone)]
 pub struct CopilotSession {
     pub endpoint: Url,
@@ -71,8 +69,6 @@ struct Discovery {
 
 
 impl CopilotAuth {
-    /// Resolve an explicit managed account. The authorized host supplies the authority
-    /// recorded at login and consumes the result internally.
     pub async fn session(
         &self,
         credentials: &CredentialFileStore,
@@ -119,8 +115,6 @@ impl CopilotAuth {
             Arc::clone(slots.entry(key).or_default())
         };
         let mut cached = slot.lock().await;
-        // Serialize local refreshes, then keep the same credential leased until its
-        // authorization and endpoint are ready. Recheck the file even on a cache hit.
         let lease = credentials
             .lease_copilot(scope, account_id, false)
             .map_err(|_| AuthErrorCode::StorageUnavailable)?;
@@ -154,7 +148,6 @@ impl CopilotAuth {
             }
             (subscription.token, Some(subscription.expires_at))
         } else {
-            // Enterprise consumes the same account's GitHub OAuth token directly.
             (oauth.clone(), None)
         };
 

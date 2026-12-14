@@ -1,4 +1,3 @@
-//! 宿主拖放清理、目录选择更新与消息映射契约。
 use super::model::build_file_tree_model;
 use super::tree_list::{build_changes_list, build_file_tree_list};
 use crate::app::App;
@@ -147,7 +146,6 @@ impl<'a> RowScene<'a> {
                 }
             })
             .collect();
-        // Rasterize the actual SVG/text layers too: Chinese shaping must survive draw.
         use iced::advanced::renderer::Headless as _;
         let pixels =
             renderer.screenshot(iced::Size::new(640, 700), 1.0, theme.palette().background);
@@ -272,7 +270,6 @@ async fn tree_rows_preserve_selection_open_and_toggle_messages() {
             let _ = crate::app::message::project::update(&mut app, toggle);
             let key = if changes { "chg:sp6" } else { "sp6" };
             assert!(!app.is_file_tree_dir_expanded(key));
-            // Restore via the same event handler, keeping each theme independent.
             let _ = crate::app::message::project::update(
                 &mut app,
                 ProjectMessage::ToggleTreeDir(key.into()),

@@ -1,5 +1,3 @@
-//! Native Coding Plan quota queries on the authorized execution host.
-
 #[cfg(not(target_arch = "wasm32"))]
 pub mod command_code;
 #[cfg(not(target_arch = "wasm32"))]

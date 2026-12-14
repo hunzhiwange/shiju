@@ -1,4 +1,3 @@
-//! Managed shell execution and Windows PowerShell tools.
 pub mod shell;
 #[cfg(target_os = "windows")]
 pub mod powershell;

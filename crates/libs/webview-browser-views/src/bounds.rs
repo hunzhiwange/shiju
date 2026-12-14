@@ -1,5 +1,3 @@
-//! Wry 坐标转换，保留在原生视图边界。
-
 use webview_toolbar::ViewRegion;
 
 pub fn to_wry_rect(region: ViewRegion) -> wry::Rect {

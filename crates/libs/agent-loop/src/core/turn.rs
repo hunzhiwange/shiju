@@ -1,4 +1,3 @@
-//! Channel turn defaults and task-local approval scope.
 use std::{cell::Cell, future::Future, sync::Arc};
 use anyhow::Result;
 use model_types::{Provider, ChatMessage};
@@ -12,7 +11,6 @@ use crate::approval::{NonCliApprovalContext, TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT}
 
 tokio::task_local! { static TURN_REPLAY_BLOCKED: Cell<bool>; }
 
-/// Track whether restarting the turn would discard output or repeat tool dispatch.
 pub async fn track_replay_safety(
     turn: impl Future<Output = Result<String>>,
 ) -> (Result<String>, bool) {
@@ -28,57 +26,6 @@ pub(super) fn block_turn_replay() {
     let _ = TURN_REPLAY_BLOCKED.try_with(|blocked| blocked.set(true));
 }
 
-/// 执行代理循环的单次轮次
-///
-/// 该函数是代理交互的基础单元，负责：
-/// 1. 向 LLM 提供者发送消息历史
-/// 2. 解析并执行工具调用
-/// 3. 循环执行直到 LLM 产生最终文本响应
-///
-/// # 参数
-///
-/// * `provider` - LLM 提供者的 trait 对象，负责与语言模型通信
-/// * `history` - 可变引用的消息历史记录，用于维护对话上下文
-/// * `tools_registry` - 可用工具的注册表
-/// * `observer` - 观察者 trait 对象，用于日志和监控
-/// * `provider_name` - 提供者名称标识符
-/// * `model` - 使用的模型名称
-/// * `temperature` - 生成温度参数，控制响应的随机性（0.0-2.0）
-/// * `silent` - 是否抑制标准输出（为 true 时用于通道场景）
-/// * `multimodal_config` - 多模态配置，控制图像等非文本输入
-/// * `max_iterations` - 最大工具迭代次数，防止无限循环
-/// * `hooks` - 当前轮次使用的钩子运行器快照
-///
-/// # 返回值
-///
-/// 返回 `Result<String>`，成功时包含 LLM 的最终文本响应，
-/// 失败时返回错误信息。
-///
-/// # 示例
-///
-/// ```ignore
-/// let response = agent_turn(
-///     &services,
-///     &provider,
-///     &mut history,
-///     &tools,
-///     &observer,
-///     "openai",
-///     "gpt-4",
-///     0.7,
-///     false,
-///     &multimodal_config,
-///     10,
-///     None,
-/// ).await?;
-/// println!("Agent response: {}", response);
-/// ```
-///
-/// # 注意事项
-///
-/// - 该函数内部调用 `run_tool_call_loop`，传入默认参数
-/// - 不包含审批管理器，适用于无需审批的场景
-/// - 使用 "channel" 作为默认通道名称
 #[allow(clippy::too_many_arguments)]
 pub async fn agent_turn<H, C, T>(
     services: &super::tool_loop::LoopServices<C, T>,
@@ -119,79 +66,20 @@ where
         model,
         temperature,
         silent,
-        None,      // 无审批管理器
-        "channel", // 默认通道名称
+        None,
+        "channel",
         multimodal_config,
         max_iterations,
         cancellation,
-        None, // 无增量回调
+        None,
         hooks,
-        None, // 无安全策略上下文
-        &[],  // 无排除的工具
+        None,
+        &[],
         skills,
     )
     .await
 }
 
-/// 运行带有非 CLI 审批上下文的工具循环
-///
-/// 该函数为任务提供可选的非 CLI 审批上下文作用域，用于需要审批但不在
-/// 命令行交互环境中的场景（如通道触发的工具调用）。
-///
-/// # 参数
-///
-/// * `provider` - LLM 提供者的 trait 对象
-/// * `history` - 可变引用的消息历史记录
-/// * `tools_registry` - 可用工具的注册表
-/// * `observer` - 观察者 trait 对象
-/// * `provider_name` - 提供者名称标识符
-/// * `model` - 使用的模型名称
-/// * `temperature` - 生成温度参数
-/// * `silent` - 是否抑制标准输出
-/// * `approval` - 可选的审批管理器引用
-/// * `channel_name` - 通道名称标识符
-/// * `non_cli_approval_context` - 可选的非 CLI 审批上下文，包含审批所需信息
-/// * `multimodal_config` - 多模态配置
-/// * `max_iterations` - 最大工具迭代次数
-/// * `cancellation_token` - 可选的取消令牌
-/// * `on_delta` - 可选的增量响应发送器
-/// * `hooks` - 可选的钩子执行器引用
-/// * `excluded_tools` - 排除的工具名称列表
-///
-/// # 返回值
-///
-/// 返回 `Result<String>`，包含最终响应或错误信息。
-///
-/// # 示例
-///
-/// ```ignore
-/// let approval_ctx = NonCliApprovalContext {
-///     reply_target: Some("chat_12345".to_string()),
-///     // 其他审批相关字段...
-/// };
-///
-/// let response = run_tool_call_loop_with_non_cli_approval_context(
-///     &services,
-///     &provider,
-///     &mut history,
-///     &tools,
-///     &observer,
-///     "openai",
-///     "gpt-4",
-///     0.7,
-///     false,
-///     Some(&approval_manager),
-///     "discord",
-///     Some(approval_ctx),
-///     &multimodal_config,
-///     10,
-///     None,
-///     None,
-///     None,
-///     &[],
-/// ).await?;
-/// ```
-///
 #[allow(clippy::too_many_arguments)]
 pub async fn run_tool_call_loop_with_non_cli_approval_context<H, C, T>(
     services: &super::tool_loop::LoopServices<C, T>,

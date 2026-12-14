@@ -1,4 +1,3 @@
-//! Native Write/Edit reach the current ACP client's Host FS; the child stays read-only.
 use super::{linux::map_path, process::failure};
 use crate::server::{BackendError, BackendHostWrite};
 use serde_json::{Value, json};
@@ -32,8 +31,6 @@ struct WriteAttempt {
 }
 impl Drop for WriteAttempt {
     fn drop(&mut self) {
-        // A disconnected callback may have committed already. Never reuse an
-        // uncertain view or report cancellation as proof that no host write occurred.
         if !self.resolved {
             self.poisoned.store(true, Ordering::SeqCst);
         }
@@ -59,7 +56,6 @@ impl Context {
             return Err(failure("Edit requires a successful Read in this session"));
         }
         let content = proposed_content(name, arguments, &staged)?;
-        // In particular, a stale Edit must never replace a concurrently changed host file.
         let baseline = read_file(&self.snapshot, &relative)?;
         if read_file(&self.workspace, &relative)? != baseline {
             return Err(failure("workspace changed since the snapshot"));
@@ -188,7 +184,6 @@ fn read_file(root: &Path, relative: &Path) -> Result<Option<Vec<u8>>, BackendErr
 }
 
 fn refresh(root: &Path, relative: &Path, content: &str) -> Result<(), BackendError> {
-    // Only the trusted broker mutates this private tree; the child mounts it read-only.
     let path = root.join(relative);
     fs::create_dir_all(path.parent().ok_or_else(|| failure("missing parent"))?).map_err(failure)?;
     let mut file = fs::OpenOptions::new()

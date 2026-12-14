@@ -8,9 +8,6 @@ use vw_api_chat_identity::ReasoningEffortDto;
 use super::{CronFrequency, CronHistoryState, CronScheduleDraft};
 
 pub(crate) const MODEL_PICKER_ID: &str = "cron-editor-model";
-/// 定时任务设置面板状态
-///
-/// 管理 Cron 定时任务功能的配置。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[derive(Default)]
 pub enum CronSettingsTab {
@@ -259,7 +256,6 @@ impl CronExecutionCatalog {
     }
 }
 
-/// 当前列表分组，只影响内存中的展示和选择范围。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum CronListFilter {
     #[default]
@@ -312,18 +308,12 @@ pub struct CronSettingsState {
     pub skill_catalog_failed: bool,
     pub date_time_picker:
         Option<crate::system_settings_cron::date_time::DateTimePicker>,
-    /// 是否启用定时任务
     pub enabled: bool,
-    /// 最大运行历史记录数
     pub max_run_history: u32,
-    /// 当前 Cron 设置页签。
     pub active_tab: CronSettingsTab,
     pub history: CronHistoryState,
-    /// 当前任务列表加载状态。
     pub jobs_loading: bool,
-    /// 当前任务列表。
     pub jobs: Vec<gateway_cron::CronJobDto>,
-    /// 当前列表分组。
     pub list_filter: CronListFilter,
     pub kind_filter: CronJobKindFilter,
     pub show_job_search: bool,
@@ -334,32 +324,19 @@ pub struct CronSettingsState {
     pub delete_target: Option<CronDeleteTarget>,
     pub deleting_jobs: bool,
     pub run_requests: Vec<String>,
-    /// 是否显示批量管理控件。
     pub batch_mode: bool,
-    /// 被批量操作选中的任务 ID。
     pub selected_job_ids: Vec<String>,
-    /// 当前正在编辑的任务 ID。
     pub editing_job_id: Option<String>,
-    /// 编辑表单草稿。
     pub edit_draft: CronJobDraft,
-    /// 新增表单草稿。
     pub add_draft: CronJobDraft,
-    /// 正在查看历史记录的任务 ID。
     pub runs_modal_job_id: Option<String>,
-    /// 历史记录加载状态。
     pub runs_modal_loading: bool,
-    /// 历史记录加载错误。
     pub runs_modal_error: Option<String>,
-    /// 当前弹窗展示的历史记录。
     pub runs_modal: Vec<gateway_cron::CronRunDto>,
-    /// 当前弹窗中用于选择复制的完整历史文本。
     pub runs_modal_editor: text_editor::Content,
-    /// 是否显示帮助对话框
     pub show_help_modal: bool,
-    /// 保存错误信息
     pub save_error: Option<String>,
     pub save_error_translation: Option<desktop_i18n::format::Message>,
-    /// 最近一次任务操作提示。
     pub action_status: Option<String>,
 }
 
@@ -449,7 +426,6 @@ impl Default for CronSettingsState {
 }
 
 
-/// References use the same names the gateway resolves from user prompts.
 pub fn valid_skill_reference(id: &str) -> bool {
     !id.is_empty()
         && id.chars().all(|ch| ch.is_alphanumeric() || matches!(ch, '-' | '_' | ':' | '@' | '.'))
@@ -486,7 +462,6 @@ impl CronJobDraft {
         !self.preview_loading && matches!(&self.preview, Some(Ok(p)) if !p.candidates.is_empty())
     }
 
-    /// Returns the typed schedule, including schedules saved in the legacy fields.
     pub fn effective_schedule(&self) -> CronScheduleDraft {
         self.schedule_draft.clone().unwrap_or_else(|| {
             let request = gateway_cron::CronPreviewRequest {

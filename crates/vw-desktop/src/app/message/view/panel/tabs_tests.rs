@@ -1,5 +1,3 @@
-// 验证主面板标签选择、滚动偏移与项目预览恢复。
-
 use super::update;
 use crate::app::message::ViewMessage;
 use crate::app::message::PreviewMessage;
@@ -114,6 +112,25 @@ fn tab_selected_knowledge_initializes_knowledge_without_project_switch() {
     assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
     assert_eq!(app.navigation_tabs.project_path, None);
     assert!(app.knowledge.loading_status);
+}
+
+#[test]
+fn leaving_task_board_via_home_closes_task_configuration() {
+    use crate::app::message::task_board::TAB_ID;
+
+    let mut app = test_app();
+    app.navigation_tabs.open_tabs.push(tab(TAB_ID, Screen::TaskBoard, None));
+    app.navigation_tabs.active_tab_id = Some(TAB_ID.into());
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    app.navigation_panels.show_system_settings = true;
+    app.navigation_panels.system_settings_tab = desktop_settings_shell::SystemTab::TaskLabels;
+    app.task_settings_project = Some("/project-a".into());
+
+    let _ = update(&mut app, ViewMessage::TabSelected("home".into()));
+
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+    assert!(!app.navigation_panels.show_system_settings);
+    assert!(app.task_settings_project.is_none());
 }
 
 #[test]

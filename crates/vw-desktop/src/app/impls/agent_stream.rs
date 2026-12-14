@@ -1,4 +1,3 @@
-//! Map session stream events into the desktop application message.
 use super::{AgentRequest, Message};
 pub(crate) use desktop_session::agent_stream::{desktop_stream_request_id, task_plan_run_active};
 

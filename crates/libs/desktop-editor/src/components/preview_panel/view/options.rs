@@ -1,4 +1,3 @@
-/// 当前文件外围面板；单一状态保证操作、设置与帮助互斥。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorPopover {
     Actions,
@@ -6,7 +5,6 @@ pub enum EditorPopover {
     Help,
 }
 
-/// 当前实例的公开布尔选项，不持久化到全局配置。
 #[derive(Debug, Clone, Copy)]
 pub enum EditorOption {
     LineNumbers,

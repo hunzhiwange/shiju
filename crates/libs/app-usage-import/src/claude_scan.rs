@@ -1,6 +1,3 @@
-//! Incremental Claude projections over sources discovered by
-//! `sessions::providers::claude::scan_sessions` and resolved by SourceRegistry.
-//! No home-directory fallback or client-supplied path is accepted.
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::fs::File;
@@ -52,12 +49,6 @@ struct Parser {
     messages: BTreeMap<String, ClaudeUsageMessage>,
 }
 
-/// `identity` comes from the existing Claude path enumerator. Registry resolution
-/// rechecks scope, host, instance, containment and symlinks before opening the file.
-/// Claude Desktop consuming the same native transcript must use this same binding.
-/// A rewritten tail yields `history_changed`; callers must surface that warning.
-/// Representative snapshots are selected within this scan. Existing ledger
-/// identities retain their original payload, following the shared replay contract.
 pub fn scan_session(
     connection: &mut Connection,
     registry: &SourceRegistry,
@@ -113,7 +104,6 @@ impl Parser {
         let context = self.context.as_mut().ok_or(UsageCursorError::InvalidCursor)?;
         context.observe(&value);
         for message in parse_reader(line, Some(session))? {
-            // Without an original time, there is no truthful ledger timestamp.
             if message.timestamp.is_none() {
                 continue;
             }
@@ -297,7 +287,6 @@ impl Context {
             .and_then(|first| first.checked_sub(start))
             .filter(|n| *n > 0 && *n <= latency);
         result.first_token_ms = first.map(estimated);
-        // Only an evidenced first output permits estimating generation speed.
         if let Some(generation) =
             first.and_then(|first| latency.checked_sub(first)).filter(|n| *n > 0)
         {

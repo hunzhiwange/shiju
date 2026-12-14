@@ -1,4 +1,3 @@
-//! 所有云端资料请求复用敏感领域传输，并在状态接收前核对当前凭据。
 use super::skill_hub::SkillHubMessage;
 use desktop_skill_hub::skill_hub::{LoadState, knowledge::{KnowledgeRequest, KnowledgeSearchMode, KnowledgeWork}};
 use super::{SkillUpdate, Message, ToastKind};
@@ -170,7 +169,6 @@ fn dispatch(app: &SkillUpdate<'_>, request: Option<KnowledgeRequest>) -> Task<Me
     )
 }
 pub fn update(app: &mut SkillUpdate<'_>, msg: KnowledgeMessage) -> Task<Message> {
-    // 响应不得触发账号同步或新请求；旧账号与旧凭据直接丢弃。
     match msg {
         KnowledgeMessage::BasesLoaded(request, result) => {
             if !current(app, &request) {
@@ -295,7 +293,6 @@ pub fn update(app: &mut SkillUpdate<'_>, msg: KnowledgeMessage) -> Task<Message>
     Task::none()
 }
 
-// 只在已接收的目录响应失败时反馈，旧响应不重复弹出错误。
 fn page_error(app: &mut SkillUpdate<'_>, bases: bool) -> Task<Message> {
     let status = if bases {
         &app.expert_hub.knowledge.bases.status

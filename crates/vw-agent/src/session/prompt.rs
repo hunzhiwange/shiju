@@ -1,4 +1,3 @@
-//! Typed host reads and shared prompt composition.
 pub use session_engine::prompt::{SystemPrompt, block_on, max_steps_text};
 struct Host;
 impl session_engine::prompt::PromptHost for Host {

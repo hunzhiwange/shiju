@@ -1,5 +1,3 @@
-//! 模型基线解析、内置目录覆盖与精确模型元数据。
-
 use serde_json::Value;
 use std::collections::HashMap;
 use tracing::debug;
@@ -11,13 +9,9 @@ pub use model_catalog_types::{
 
 pub use model_reasoning::ReasoningOption;
 
-/// 打包内置的模型元数据，作为本地兜底数据源。
 const BUNDLED_MODELS_TEXT: &str = include_str!("../assets/model/api.json");
-/// 仓库自有的识矩 provider 与离线模型目录。
 const BUNDLED_SHIJU_MODELS_TEXT: &str = include_str!("../assets/model/shiju.json");
 
-/// Exact IDs only: prefer Shiju's curated entry, then upstream catalogs before relays.
-/// Do not infer capabilities from a family name or strip provider prefixes.
 pub fn shiju_model_metadata<'a>(
     catalog: &'a HashMap<String, Provider>,
     model_id: &str,
@@ -38,13 +32,6 @@ pub fn shiju_model_metadata<'a>(
     .find_map(|provider| catalog.get(provider)?.models.get(model_id))
 }
 
-/// 尝试兼容多种 JSON 结构并解析为 provider 映射。
-///
-/// 当前支持的输入形状包括：
-/// - 直接的 `HashMap<String, Provider>`
-/// - 带 `providers` 字段的对象
-/// - 带 `data` 字段的对象
-/// - `Vec<Provider>` 数组
 pub fn parse_models_text(label: &str, text: &str) -> Option<HashMap<String, Provider>> {
     let value = match serde_json::from_str::<Value>(text) {
         Ok(v) => v,
@@ -101,7 +88,6 @@ pub fn parse_models_text(label: &str, text: &str) -> Option<HashMap<String, Prov
     None
 }
 
-/// 读取打包内置的模型数据。
 pub fn bundled_models(label: &str) -> HashMap<String, Provider> {
     let mut providers = parse_models_text(label, BUNDLED_MODELS_TEXT).unwrap_or_default();
     merge_bundled_shiju(&mut providers, label);
@@ -109,10 +95,7 @@ pub fn bundled_models(label: &str) -> HashMap<String, Provider> {
     providers
 }
 
-/// Supplement independently from the Shiju-only overlay. This is also applied to
-/// disk snapshots and refreshes; source bytes are never rewritten with local facts.
 pub fn merge_bundled_protocols(providers: &mut HashMap<String, Provider>) {
-    // Also exclude the retired integration after loading a cache or remote refresh.
     providers.retain(|id, provider| id != "amazon-bedrock" && provider.id != "amazon-bedrock");
     protocol_catalog::merge(providers);
 }

@@ -1,4 +1,3 @@
-//! Git 文件回滚确认弹窗。
 use desktop_ui_controls::system_settings_common::danger_action_btn_style;
 use iced::{Element, Color, Background, Border, Length};
 use iced::widget::{button, text, container, column, row, Space};

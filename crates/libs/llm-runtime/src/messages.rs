@@ -1,5 +1,3 @@
-//! LLM 消息构建、工具权限过滤与 OpenAI 工具调用序列修复。
-
 use model_types as provider;
 use agent_provider::transform as provider_transform;
 use serde_json::{Value, json};
@@ -7,8 +5,6 @@ use serde_json::{Value, json};
 use super::logging::LOGGER;
 use super::types::StreamInput;
 
-/// 按 Agent 提示、统一会话提示、输入系统消息、用户系统消息的顺序合并。
-/// 过滤空白内容后以换行连接；无内容时返回空列表。
 pub fn build_system_messages(input: &StreamInput) -> Vec<String> {
     let mut parts: Vec<String> = Vec::new();
 
@@ -22,8 +18,6 @@ pub fn build_system_messages(input: &StreamInput) -> Vec<String> {
         .tag("modelID", &input.model.api.id)
         .debug("build_system_messages: before provider prompt", None);
 
-    // 主会话会在知道真实工具与技能后预先渲染统一提示；旧入口则在这里
-    // 根据 StreamInput 中的工具规格生成安全降级版本。
     let unified_already_rendered = input
         .system
         .iter()
@@ -63,8 +57,6 @@ pub fn build_system_messages(input: &StreamInput) -> Vec<String> {
     if joined.is_empty() { Vec::new() } else { vec![joined] }
 }
 
-/// 合并系统消息和对话历史，应用模型适配器与提供商的消息转换。
-/// 发送前修复 OpenAI 工具调用序列，并按模型能力决定是否保留推理内容。
 pub fn build_chat_messages(system: &[String], msgs: &[Value], model: &provider::Model) -> Value {
     let mut out: Vec<Value> = Vec::new();
 
@@ -84,7 +76,6 @@ pub fn build_chat_messages(system: &[String], msgs: &[Value], model: &provider::
 
     ensure_openai_tool_call_sequence(&mut out);
 
-    // 优先遵守模型声明；经过路由代理时 provider ID 不再是模型供应商名。
     let allow_reasoning_content = matches!(
         &model.capabilities.interleaved,
         provider::InterleavedCapability::Field { field } if field == "reasoning_content"
@@ -102,8 +93,6 @@ pub fn build_chat_messages(system: &[String], msgs: &[Value], model: &provider::
     Value::Array(out)
 }
 
-/// OpenAI 要求 assistant 的 tool_calls 后紧随对应的 tool 结果。
-/// 恢复被上下文消息隔开的结果，为缺失结果补齐占位消息并提示不要重复执行命令。
 pub fn ensure_openai_tool_call_sequence(msgs: &mut Vec<Value>) {
     let mut i = 0usize;
 
@@ -140,14 +129,11 @@ pub fn ensure_openai_tool_call_sequence(msgs: &mut Vec<Value>) {
             continue;
         }
 
-        // 如果 assistant 消息没有 content，添加一个空格作为占位符
-        // OpenAI API 要求 assistant 消息必须有 content 字段
         if !has_content
             && let Some(obj) = msgs[i].as_object_mut() {
                 obj.insert("content".to_string(), Value::String(" ".to_string()));
             }
 
-        // 收集紧随其后的 tool 响应消息中已出现的 tool_call_id
         let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
         let mut j = i + 1;
 
@@ -155,12 +141,10 @@ pub fn ensure_openai_tool_call_sequence(msgs: &mut Vec<Value>) {
             let Some(next_obj) = msgs[j].as_object() else { break };
             let next_role = next_obj.get("role").and_then(Value::as_str).unwrap_or_default();
 
-            // 只处理连续的 tool 消息
             if next_role != "tool" {
                 break;
             }
 
-            // 如果 tool 消息的 tool_call_id 在当前 assistant 的 tool_calls 中，记录为已见到
             if let Some(tool_call_id) = next_obj.get("tool_call_id").and_then(Value::as_str)
                 && ids.iter().any(|id| id == tool_call_id) {
                     seen.insert(tool_call_id.to_string());
@@ -170,8 +154,6 @@ pub fn ensure_openai_tool_call_sequence(msgs: &mut Vec<Value>) {
 
         let missing: Vec<_> = ids.iter().filter(|id| !seen.contains(*id)).collect();
         if !missing.is_empty() {
-            // 截图等工具输出可以附带用户消息。仅在同一批结果齐全时，
-            // 将工具结果移到这些消息之前，保留两组消息各自的顺序。
             let mut pending: std::collections::HashSet<&str> =
                 missing.iter().map(|id| id.as_str()).collect();
             let mut end = j;
@@ -194,7 +176,6 @@ pub fn ensure_openai_tool_call_sequence(msgs: &mut Vec<Value>) {
                 continue;
             }
 
-            // 为每个缺失的 tool_call_id 插入占位的 tool 响应消息
             for (k, id) in missing.into_iter().enumerate() {
                 let content = format!(
                     "<terminal_metadata>\nmissing_tool_result: true\ntool_call_id: {id}\n原因: 历史消息中存在 tool_calls 但缺少对应 tool 结果；为保持工具调用序列合法而自动补齐。\n建议: 不要重复执行同一命令；请以终端实际输出为准，或重新执行并确保工具结果被记录。\n</terminal_metadata>"
@@ -209,7 +190,6 @@ pub fn ensure_openai_tool_call_sequence(msgs: &mut Vec<Value>) {
     }
 }
 
-/// 移除被用户显式禁用或被权限规则禁用的工具。
 pub fn resolve_tools(
     tools: &std::collections::HashMap<String, tool_types::ToolSpec>,
     permission: &permission_runtime::next::Ruleset,
@@ -234,7 +214,6 @@ pub fn resolve_tools(
     out
 }
 
-/// 检测非空 `tool_calls`、带 ID 的 tool 消息及内容块中的工具调用或结果。
 pub fn has_tool_calls(messages: &[Value]) -> bool {
     for msg in messages {
         if msg.get("tool_calls").and_then(Value::as_array).is_some_and(|a| !a.is_empty()) {

@@ -1,4 +1,3 @@
-//! Bind and remove only the socket in the pinned private state directory.
 use acp_host_io::isolated_stdio::open_private_stdio_directory;
 use std::{
     ffi::OsString,

@@ -1,7 +1,5 @@
-// 覆盖配置校验、兼容值规范化及各类语义约束。
-
 use std::sync::{Mutex, MutexGuard};
-use config_routing::{EmbeddingRouteConfig, ModelRouteConfig};
+use config_routing::EmbeddingRouteConfig;
 use config_gateway::GatewaySkey;
 
 use super::config_validate::{normalize_wire_api, validate_config};
@@ -42,7 +40,6 @@ fn clear_cloud_env() -> (MutexGuard<'static, ()>, EnvRestore) {
     (lock, EnvRestore { saved })
 }
 
-// 错误路径还要确认原配置或存储保持不变，防止校验失败后留下部分更新。
 fn assert_invalid(config: Config, expected: &str) {
     assert!(validate_config(&config).unwrap_err().to_string().contains(expected));
 }
@@ -65,16 +62,6 @@ fn gateway_skey(hash: &str) -> GatewaySkey {
     }
 }
 
-fn model_route() -> ModelRouteConfig {
-    ModelRouteConfig {
-        hint: "reasoning".to_string(),
-        provider: "openrouter".to_string(),
-        model: "model".to_string(),
-        max_tokens: Some(1),
-        api_key: None,
-    }
-}
-
 fn embedding_route() -> EmbeddingRouteConfig {
     EmbeddingRouteConfig {
         hint: "semantic".to_string(),
@@ -85,7 +72,6 @@ fn embedding_route() -> EmbeddingRouteConfig {
     }
 }
 
-// 正常值、缺省值与非法输入成组验证，用于固定配置兼容边界和失败语义。
 #[test]
 fn normalize_wire_api_accepts_common_spellings() {
     assert_eq!(normalize_wire_api("responses"), Some("responses"));
@@ -117,11 +103,8 @@ fn validate_config_accepts_boundary_and_explicit_success_paths() {
     ];
     config.autonomy.shell_env_passthrough =
         vec!["VALID_NAME".to_string(), "_ALSO_VALID2".to_string()];
-    config.security.syscall_anomaly.baseline_syscalls =
-        vec!["read".to_string(), "syscall#1".to_string()];
     config.plugins.enabled = vec!["plugin".to_string()];
     config.plugins.sources = vec!["https://plugins.example/index.json".to_string()];
-    config.model_routes = vec![model_route()];
     config.default_provider = Some("custom:https://api.example/v1".to_string());
     config.provider_api = Some(ProviderApiMode::OpenAiResponses);
     config.embedding_routes = vec![embedding_route()];
@@ -232,80 +215,12 @@ fn validate_config_rejects_invalid_shell_env_names() {
 }
 
 #[test]
-fn validate_config_rejects_invalid_security_settings() {
-    invalid_with(
-        |config| config.security.syscall_anomaly.max_denied_events_per_minute = 0,
-        "max_denied_events_per_minute",
-    );
-    invalid_with(
-        |config| config.security.syscall_anomaly.max_total_events_per_minute = 0,
-        "max_total_events_per_minute",
-    );
-    invalid_with(
-        |config| {
-            config.security.syscall_anomaly.max_denied_events_per_minute = 10;
-            config.security.syscall_anomaly.max_total_events_per_minute = 5;
-        },
-        "less than or equal",
-    );
-    invalid_with(
-        |config| config.security.syscall_anomaly.max_alerts_per_minute = 0,
-        "max_alerts_per_minute",
-    );
-    invalid_with(
-        |config| config.security.syscall_anomaly.alert_cooldown_secs = 0,
-        "alert_cooldown_secs",
-    );
-    invalid_with(|config| config.security.syscall_anomaly.log_path = " ".to_string(), "log_path");
-    invalid_with(
-        |config| config.security.syscall_anomaly.baseline_syscalls.push(" ".to_string()),
-        "baseline_syscalls",
-    );
-    invalid_with(
-        |config| config.security.syscall_anomaly.baseline_syscalls.push("open/read".to_string()),
-        "contains invalid characters",
-    );
-}
-
-#[test]
 fn validate_config_rejects_invalid_scheduler_and_routes() {
     invalid_with(|config| config.scheduler.max_tasks = 0, "scheduler.max_tasks");
 
     invalid_with(|config| config.plugins.enabled.push(" ".to_string()), "plugins.enabled[0]");
     invalid_with(|config| config.plugins.sources.push(" ".to_string()), "plugins.sources[0]");
 
-    invalid_with(
-        |config| {
-            let mut route = model_route();
-            route.hint = " ".to_string();
-            config.model_routes = vec![route];
-        },
-        "model_routes[0].hint",
-    );
-    invalid_with(
-        |config| {
-            let mut route = model_route();
-            route.provider = " ".to_string();
-            config.model_routes = vec![route];
-        },
-        "model_routes[0].provider",
-    );
-    invalid_with(
-        |config| {
-            let mut route = model_route();
-            route.model = " ".to_string();
-            config.model_routes = vec![route];
-        },
-        "model_routes[0].model",
-    );
-    invalid_with(
-        |config| {
-            let mut route = model_route();
-            route.max_tokens = Some(0);
-            config.model_routes = vec![route];
-        },
-        "max_tokens",
-    );
     invalid_with(
         |config| config.provider_api = Some(ProviderApiMode::OpenAiResponses),
         "provider_api is only valid",

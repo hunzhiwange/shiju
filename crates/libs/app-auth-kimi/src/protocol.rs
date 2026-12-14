@@ -1,7 +1,4 @@
-//! Regional endpoints and bounded OAuth response fields.
-
-pub use app_auth_core::response::{read_json_limited, utc_now};
-use reqwest::{RequestBuilder, Url};
+use reqwest::RequestBuilder;
 use serde_json::Value;
 use vw_api_app_auth::{AuthErrorCode, AuthRegion};
 
@@ -12,7 +9,6 @@ pub const MAX_TOKEN_LIFETIME: u64 = 31_536_000;
 pub struct Endpoints {
     pub oauth: &'static str,
     pub api: &'static str,
-    domain: &'static str,
     pub identity_prefix: &'static str,
 }
 
@@ -21,13 +17,11 @@ pub fn endpoints(region: AuthRegion) -> Endpoints {
         AuthRegion::MainlandCn => Endpoints {
             oauth: "https://auth.kimi.com",
             api: "https://api.kimi.com/coding/v1",
-            domain: "kimi.com",
             identity_prefix: "mainland-cn",
         },
         AuthRegion::Global => Endpoints {
             oauth: "https://auth.kimi.ai",
             api: "https://api.kimi.ai/coding/v1",
-            domain: "kimi.ai",
             identity_prefix: "global",
         },
     }
@@ -62,27 +56,6 @@ pub fn seconds(
         None => default,
     };
     value.filter(|value| (1..=max).contains(value)).ok_or(AuthErrorCode::UpstreamFailure)
-}
-
-pub fn verification_url(uri: &str, endpoints: &Endpoints, grant: &str) -> Result<Url, AuthErrorCode> {
-    let url = Url::parse(uri).map_err(|_| AuthErrorCode::UpstreamFailure)?;
-    if url.scheme() != "https"
-        || !url.host_str().is_some_and(|host| {
-            host == endpoints.domain
-                || host
-                    .strip_suffix(endpoints.domain)
-                    .is_some_and(|prefix| matches!(prefix, "auth." | "www." | "code."))
-        })
-        || url.port_or_known_default() != Some(443)
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.fragment().is_some()
-        || url.as_str().contains(grant)
-        || url.query_pairs().any(|(key, value)| key == "device_code" || value.contains(grant))
-    {
-        return Err(AuthErrorCode::UpstreamFailure);
-    }
-    Ok(url)
 }
 
 pub fn identity_field(value: &Value) -> Option<String> {

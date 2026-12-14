@@ -1,4 +1,3 @@
-//! Resident Messages request projection; session relay validation stays unchanged.
 use axum::http::StatusCode;
 use model_protocols::ModelProtocol;
 use serde_json::{Value, json};
@@ -25,8 +24,6 @@ pub fn to_responses(body: &Value) -> Result<Value, StatusCode> {
             continue;
         }
 
-        // Chat expects one assistant message per tool round. Keep its calls together
-        // for history validation, and use a request-local marker to restore block order.
         let marker = uuid::Uuid::new_v4().simple().to_string();
         let mut content = vec![json!({"type":"text","text":format!("{marker}\n")})];
         let mut layout = Vec::new();
@@ -116,14 +113,9 @@ fn replay_reasoning(block: &Value) -> Result<Value, StatusCode> {
 fn convert(body: &Value) -> Result<Value, StatusCode> {
     let (normalized, hosted, search) = super::hosted_search::request(body)?;
     let mut chat = super::messages_chat_request::to_chat(&normalized)?;
-    // Active Claude thinking and context editing have no equivalent here. The
-    // target transport still has to check whether the selected model accepts
-    // explicit disabling and the supplied sampling controls.
     if normalized["thinking"]["type"] == "disabled" {
         chat["reasoning_effort"] = "none".into();
     }
-    // Instructions are request-wide in Responses. Keep source annotation cleanup
-    // in the existing Messages owner rather than maintaining a second parser.
     let messages = chat["messages"].as_array_mut().ok_or(StatusCode::BAD_REQUEST)?;
     let instructions = if messages.first().is_some_and(|message| message["role"] == "system") {
         Some(messages.remove(0)["content"].clone())
@@ -135,7 +127,6 @@ fn convert(body: &Value) -> Result<Value, StatusCode> {
         output["instructions"] = instructions;
     }
     if let Some(hosted) = hosted {
-        // The text bridge omits tools when no function definitions remain.
         if output.get("tools").is_none() {
             output["tools"] = json!([]);
         }
@@ -150,7 +141,5 @@ fn convert(body: &Value) -> Result<Value, StatusCode> {
             output["tool_choice"] = json!({"type":"web_search"});
         }
     }
-    // Preserve the caller's bound; silently increasing a probe budget changes
-    // request semantics. Provider-specific minimums belong to its contract.
     Ok(output)
 }

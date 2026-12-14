@@ -5,7 +5,6 @@ use super::{
 };
 use std::time::Instant;
 
-// 测试当没有已存在 token 时，新 Guard 会生成配对码
 #[tokio::test]
 async fn new_guard_generates_code_when_no_tokens() {
     let guard = PairingGuard::new(true, &[]);
@@ -13,7 +12,6 @@ async fn new_guard_generates_code_when_no_tokens() {
     assert!(!guard.is_paired());
 }
 
-// 测试当已存在 token 时，新 Guard 不会生成配对码
 #[tokio::test]
 async fn new_guard_no_code_when_tokens_exist() {
     let guard = PairingGuard::new(true, &["zc_existing".into()]);
@@ -31,14 +29,12 @@ async fn ensure_pairing_code_regenerates_code_when_tokens_exist() {
     assert_eq!(guard.pairing_code(), code);
 }
 
-// 测试当配对功能禁用时，不会生成配对码
 #[tokio::test]
 async fn new_guard_no_code_when_pairing_disabled() {
     let guard = PairingGuard::new(false, &[]);
     assert!(guard.pairing_code().is_none());
 }
 
-// 测试使用正确的配对码进行配对
 #[tokio::test]
 async fn try_pair_correct_code() {
     let guard = PairingGuard::new(true, &[]);
@@ -49,7 +45,6 @@ async fn try_pair_correct_code() {
     assert!(guard.is_paired());
 }
 
-// 测试使用错误的配对码进行配对
 #[tokio::test]
 async fn try_pair_wrong_code() {
     let guard = PairingGuard::new(true, &[]);
@@ -57,21 +52,18 @@ async fn try_pair_wrong_code() {
     let _ = result;
 }
 
-// 测试使用空配对码进行配对
 #[tokio::test]
 async fn try_pair_empty_code() {
     let guard = PairingGuard::new(true, &[]);
     assert!(guard.try_pair("", "test_client").await.unwrap().is_none());
 }
 
-// 测试使用有效 token 进行身份验证
 #[tokio::test]
 async fn is_authenticated_with_valid_token() {
     let guard = PairingGuard::new(true, &["zc_valid".into()]);
     assert!(guard.is_authenticated("zc_valid"));
 }
 
-// 测试使用预哈希的 token 进行身份验证
 #[tokio::test]
 async fn is_authenticated_with_prehashed_token() {
     let hashed = hash_token("zc_valid");
@@ -79,14 +71,12 @@ async fn is_authenticated_with_prehashed_token() {
     assert!(guard.is_authenticated("zc_valid"));
 }
 
-// 测试使用无效 token 进行身份验证
 #[tokio::test]
 async fn is_authenticated_with_invalid_token() {
     let guard = PairingGuard::new(true, &["zc_valid".into()]);
     assert!(!guard.is_authenticated("zc_invalid"));
 }
 
-// 测试当配对功能禁用时的身份验证
 #[tokio::test]
 async fn is_authenticated_when_pairing_disabled() {
     let guard = PairingGuard::new(false, &[]);
@@ -94,7 +84,6 @@ async fn is_authenticated_when_pairing_disabled() {
     assert!(guard.is_authenticated(""));
 }
 
-// 测试 tokens() 方法返回哈希值而非明文
 #[tokio::test]
 async fn tokens_returns_hashes() {
     let guard = PairingGuard::new(true, &["zc_a".into(), "zc_b".into()]);
@@ -107,7 +96,6 @@ async fn tokens_returns_hashes() {
     }
 }
 
-// 测试配对后立即进行身份验证
 #[tokio::test]
 async fn pair_then_authenticate() {
     let guard = PairingGuard::new(true, &[]);
@@ -117,7 +105,6 @@ async fn pair_then_authenticate() {
     assert!(!guard.is_authenticated("wrong"));
 }
 
-// 测试哈希函数生成 64 位十六进制字符
 #[test]
 fn hash_token_produces_64_hex_chars() {
     let hash = hash_token("zc_test_token");
@@ -125,19 +112,16 @@ fn hash_token_produces_64_hex_chars() {
     assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
 }
 
-// 测试哈希函数的确定性
 #[test]
 fn hash_token_is_deterministic() {
     assert_eq!(hash_token("zc_abc"), hash_token("zc_abc"));
 }
 
-// 测试不同输入产生不同哈希值
 #[test]
 fn hash_token_differs_for_different_inputs() {
     assert_ne!(hash_token("zc_a"), hash_token("zc_b"));
 }
 
-// 测试检测 token 是哈希值还是明文
 #[test]
 fn is_token_hash_detects_hash_vs_plaintext() {
     assert!(is_token_hash(&hash_token("zc_test")));
@@ -146,7 +130,6 @@ fn is_token_hash_detects_hash_vs_plaintext() {
     assert!(!is_token_hash(""));
 }
 
-// 测试本地地址不被视为公共绑定地址
 #[test]
 fn localhost_variants_not_public() {
     assert!(!is_public_bind("127.0.0.1"));
@@ -155,27 +138,23 @@ fn localhost_variants_not_public() {
     assert!(!is_public_bind("[::1]"));
 }
 
-// 测试 0.0.0.0 被视为公共绑定地址
 #[test]
 fn zero_zero_is_public() {
     assert!(is_public_bind("0.0.0.0"));
 }
 
-// 测试真实 IP 地址被视为公共绑定地址
 #[test]
 fn real_ip_is_public() {
     assert!(is_public_bind("192.168.1.100"));
     assert!(is_public_bind("10.0.0.1"));
 }
 
-// 测试常量时间比较函数对相同字符串返回 true
 #[test]
 fn constant_time_eq_same() {
     assert!(constant_time_eq("abc", "abc"));
     assert!(constant_time_eq("", ""));
 }
 
-// 测试常量时间比较函数对不同字符串返回 false
 #[test]
 fn constant_time_eq_different() {
     assert!(!constant_time_eq("abc", "abd"));
@@ -183,7 +162,6 @@ fn constant_time_eq_different() {
     assert!(!constant_time_eq("a", ""));
 }
 
-// 测试配对码生成器生成 6 位数字
 #[test]
 fn generate_code_is_6_digits() {
     let code = generate_code();
@@ -191,7 +169,6 @@ fn generate_code_is_6_digits() {
     assert!(code.chars().all(|c| c.is_ascii_digit()));
 }
 
-// 测试配对码生成器生成的码不是确定性的
 #[test]
 fn generate_code_is_not_deterministic() {
     for _ in 0..10 {
@@ -202,7 +179,6 @@ fn generate_code_is_not_deterministic() {
     panic!("Generated 10 pairs of codes and all were collisions — CSPRNG failure");
 }
 
-// 测试生成的 token 具有前缀和十六进制载荷
 #[test]
 fn generate_token_has_prefix_and_hex_payload() {
     let token = generate_token();
@@ -215,7 +191,6 @@ fn generate_token_has_prefix_and_hex_payload() {
     );
 }
 
-// 测试在最大尝试次数后触发暴力破解锁定
 #[tokio::test]
 async fn brute_force_lockout_after_max_attempts() {
     let guard = PairingGuard::new(true, &[]);
@@ -231,7 +206,6 @@ async fn brute_force_lockout_after_max_attempts() {
     assert!(lockout_secs <= PAIR_LOCKOUT_SECS, "Lockout should not exceed max");
 }
 
-// 测试正确配对码会重置失败尝试计数
 #[tokio::test]
 async fn correct_code_resets_failed_attempts() {
     let guard = PairingGuard::new(true, &[]);
@@ -244,7 +218,6 @@ async fn correct_code_resets_failed_attempts() {
     assert!(result.is_some(), "Correct code should work before lockout");
 }
 
-// 测试锁定状态返回剩余秒数
 #[tokio::test]
 async fn lockout_returns_remaining_seconds() {
     let guard = PairingGuard::new(true, &[]);
@@ -259,7 +232,6 @@ async fn lockout_returns_remaining_seconds() {
     );
 }
 
-// 测试成功配对只重置请求客户端的状态
 #[tokio::test]
 async fn successful_pair_resets_only_requesting_client_state() {
     let guard = PairingGuard::new(true, &[]);
@@ -283,7 +255,6 @@ async fn successful_pair_resets_only_requesting_client_state() {
     assert!(!state.0.contains_key(client_a), "client_a state should be cleared");
 }
 
-// 测试失败尝试状态受最大客户端数量限制
 #[tokio::test]
 async fn failed_attempt_state_is_bounded_by_max_clients() {
     let guard = PairingGuard::new(true, &[]);
@@ -313,7 +284,6 @@ async fn failed_attempt_state_is_bounded_by_max_clients() {
     assert!(state.0.contains_key("new_client"), "New client should be tracked");
 }
 
-// 测试定期清理过期客户端
 #[tokio::test]
 async fn failed_attempt_sweep_prunes_expired_clients() {
     let guard = PairingGuard::new(true, &[]);
@@ -342,7 +312,6 @@ async fn failed_attempt_sweep_prunes_expired_clients() {
     assert!(state.0.contains_key("fresh_client"), "Fresh client should still be tracked");
 }
 
-// 测试锁定是按客户端隔离的
 #[tokio::test]
 async fn lockout_is_per_client() {
     let guard = PairingGuard::new(true, &[]);

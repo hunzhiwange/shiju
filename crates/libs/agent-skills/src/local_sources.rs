@@ -1,4 +1,3 @@
-//! Local skill source discovery, ordered by workspace, ancestor and global precedence.
 use config_skills::{PROJECT_SKILL_SOURCE_PATHS, PROJECT_SKILLS_DIR};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -19,7 +18,6 @@ pub struct LocalSkillSourceDir {
 pub fn discover_local_skill_source_dirs(workspace_dir: Option<&Path>) -> Vec<LocalSkillSourceDir> {
     let mut dirs = Vec::new();
     let mut seen = HashSet::new();
-    // Windows 通常只设置 USERPROFILE；保留 OsString，避免损坏中文用户名路径。
     let home_dir = std::env::var_os("HOME")
         .filter(|value| !value.is_empty())
         .or_else(|| std::env::var_os("USERPROFILE").filter(|value| !value.is_empty()))
@@ -112,7 +110,6 @@ fn discover_ancestor_scan_stop(workspace_dir: &Path, home_dir: Option<&Path>) ->
     None
 }
 
-/// Check every existing component of a skill installation path before writing.
 pub fn validate_skill_target_root(base: &Path, target: &Path) -> Result<(), &'static str> {
     let metadata = std::fs::symlink_metadata(base).map_err(|_| "skill install base must exist")?;
     if !metadata.is_dir() {

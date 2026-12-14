@@ -1,4 +1,3 @@
-//! Typed history anchors copied alongside context checkpoints.
 use agent_storage as storage;
 use agent_skills::invoked::InvokedSkillRecord;
 use serde::{Serialize, Deserialize};
@@ -12,8 +11,6 @@ pub struct Checkpoint {
     pub records: Vec<InvokedSkillRecord>,
 }
 
-/// Fork copies source records and anchors only. The destination must still match
-/// its retained history and revalidate sources against its current skill policy.
 pub async fn copy_scoped(
     source_scope: &str,
     target_scope: &str,
@@ -60,7 +57,6 @@ pub async fn remove(scope: &str, session: &str) -> Result<(), String> {
 use crate::compaction_checkpoint::message_hash;
 
 
-// Checkpoint serialization has a single owner in session-engine.
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -96,8 +92,6 @@ pub async fn save<H: MountRevision>(
         .map_err(|e| e.to_string())
 }
 
-/// Only replay snapshots whose complete original prefix still exists. Compaction
-/// passes the unmodified source history here, never the generated summary.
 pub async fn restore<H: MountRevision>(
     session: &str,
     agent: &str,

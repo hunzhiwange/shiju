@@ -1,5 +1,3 @@
-//! 后台 plan-run 的租户隔离控制注册表。
-
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -41,7 +39,6 @@ struct RegistryState {
     terminal_order: VecDeque<RunKey>,
 }
 
-/// 一次 stop 请求的内部结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlanRunStopOutcome {
     pub status: TaskPlanRunStatusResponse,
@@ -49,7 +46,6 @@ pub struct PlanRunStopOutcome {
     pub already_terminal: bool,
 }
 
-/// 可共享的 plan-run 控制注册表。
 #[derive(Debug, Clone)]
 pub struct PlanRunControlRegistry {
     inner: Arc<Mutex<RegistryState>>,

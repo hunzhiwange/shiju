@@ -2,9 +2,6 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use super::{TaskStatus, TaskExecutorBackend};
 
-/// TaskIndex 数据结构承载该模块对外传递的 TaskIndex 状态。
-///
-/// 字段保持可序列化或可渲染形态，便于调用方直接组合 UI 或持久化数据。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct TaskIndex {
     pub tasks: HashMap<String, String>,
@@ -16,9 +13,6 @@ pub struct TaskIndex {
 }
 
 impl TaskIndex {
-    /// 提供 new 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn new() -> Self {
         let mut order_by_status = HashMap::new();
         for status in TaskStatus::all() {
@@ -28,9 +22,6 @@ impl TaskIndex {
     }
 }
 
-/// TaskBoardSettings 数据结构承载该模块对外传递的 TaskBoardSettings 状态。
-///
-/// 字段保持可序列化或可渲染形态，便于调用方直接组合 UI 或持久化数据。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TaskBoardSettings {
     pub auto_execute: bool,
@@ -57,9 +48,6 @@ pub struct TaskBoardSettings {
 }
 
 impl TaskBoardSettings {
-    /// 提供 new 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn new() -> Self {
         Self {
             auto_execute: true,
@@ -78,9 +66,6 @@ impl TaskBoardSettings {
         }
     }
 
-    /// 提供 sanitized 功能。
-    ///
-    /// 参数和返回值遵循调用方所在模块的工作流约定，错误会显式向上传递或由 UI 状态承载。
     pub fn sanitized(mut self) -> Self {
         self.max_concurrent = self.max_concurrent.clamp(1, 10);
         self.refresh_interval_seconds = self.refresh_interval_seconds.clamp(1, 3600);
@@ -134,9 +119,6 @@ const fn default_pr_submitted_stall_timeout_seconds() -> u32 {
     30
 }
 
-/// TaskDraft 数据结构承载该模块对外传递的 TaskDraft 状态。
-///
-/// 字段保持可序列化或可渲染形态，便于调用方直接组合 UI 或持久化数据。
 #[derive(Debug, Clone)]
 pub struct TaskDraft {
     pub priority: String,

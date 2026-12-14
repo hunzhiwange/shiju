@@ -1,4 +1,3 @@
-//! 通道启动的宿主组合入口。
 use super::*;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use channel_runtime::manager::start::*;

@@ -1,4 +1,3 @@
-//! Shared native compaction instruction.
 pub const PROMPT: &str = "You are performing a CONTEXT CHECKPOINT COMPACTION. Create a handoff summary for another LLM that will resume the task.
 
 Include:

@@ -1,4 +1,3 @@
-//! Independently loaded, dated exact-model protocol evidence.
 use super::Provider;
 use once_cell::sync::Lazy;
 use serde::Deserialize;
@@ -60,7 +59,6 @@ pub(super) fn merge(providers: &mut HashMap<String, Provider>) {
                         url: endpoint.url.clone(),
                         deployment: endpoint.deployment.clone(),
                         authentication: endpoint.authentication.clone(),
-                        // Avoid copying the whole provider model scope into each model.
                         models: ProtocolModelScope::Models { ids: vec![model.id.clone()] },
                         evidence: endpoint.evidence.clone(),
                     })

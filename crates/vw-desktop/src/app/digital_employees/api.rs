@@ -1,5 +1,3 @@
-//! Wire types for the scoped Agent Cloud workbench response.
-
 use reqwest::{Response, StatusCode, Url, header::HeaderValue};
 use serde::Deserialize;
 use std::time::Duration;
@@ -203,7 +201,6 @@ pub(super) fn employee_config_url(id: &str) -> String {
     url.into()
 }
 
-/// Resolve only known product routes. Server data is never passed to the OS as an arbitrary URL.
 pub(super) fn console_url(route: &str, query: Option<(&str, &str)>) -> String {
     let (path, params) = route.split_once('?').unwrap_or((route, ""));
     let path = match path {

@@ -1,5 +1,3 @@
-//! CLI 装配层的 ACP 命令契约测试。
-
 use clap::Parser;
 
 #[test]

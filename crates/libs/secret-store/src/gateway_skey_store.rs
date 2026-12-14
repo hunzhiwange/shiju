@@ -1,7 +1,3 @@
-//! 共享数据库中按租户隔离的网关密钥元数据存储。
-//!
-//! SQLite 只持久化规范化密钥的摘要，不保存原始明文。
-
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, bail};
@@ -39,7 +35,6 @@ COMMIT;
 "#;
 
 #[derive(Debug, Clone)]
-/// 按数据库提供方分派的租户网关密钥元数据存储。
 pub struct GatewaySkeyStore {
     provider: GatewaySkeyStoreProvider,
 }
@@ -51,7 +46,6 @@ enum GatewaySkeyStoreProvider {
 }
 
 impl GatewaySkeyStore {
-    /// 初始化所选数据库后端及其租户化模式。
     pub fn new(database: GlobalDatabase) -> Result<Self> {
         let provider = match database.provider() {
             DatabaseProvider::Sqlite => {
@@ -79,7 +73,6 @@ impl GatewaySkeyStore {
         Ok(Self { provider })
     }
 
-    /// 加载租户密钥的掩码展示值与元数据，不返回原始密钥。
     pub fn load(&self, tenant: &TenantScope) -> Result<Vec<GatewaySkey>> {
         match &self.provider {
             GatewaySkeyStoreProvider::Sqlite(database) => {
@@ -112,9 +105,6 @@ impl GatewaySkeyStore {
         }
     }
 
-    /// 规范化输入并在事务内替换租户全部密钥元数据。
-    ///
-    /// 无效或重复的摘要会使整批写入失败。
     pub fn replace_all(&self, tenant: &TenantScope, skeys: &[GatewaySkey]) -> Result<()> {
         let replacement = GatewaySkeyReplacement::new(skeys)?;
         let timestamp_ms = current_timestamp_ms()?;
@@ -131,7 +121,6 @@ impl GatewaySkeyStore {
     }
 }
 
-/// 仅含规范化元数据，可随租户配置写入同一数据库事务。
 pub struct GatewaySkeyReplacement(Vec<GatewaySkey>);
 
 impl GatewaySkeyReplacement {

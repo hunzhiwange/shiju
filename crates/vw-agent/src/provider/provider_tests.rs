@@ -1,5 +1,3 @@
-//! 验证供应商装配、模型限制与目录服务的宿主契约。
-
 use super::*;
 use std::ffi::{OsStr, OsString};
 use tempfile::TempDir;
@@ -37,7 +35,6 @@ impl Drop for EnvGuard {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-// 跨层夹具锁定显式模型及元数据最终进入下一次供应商请求。
 async fn agent_cross_layer_explicit_model_reaches_the_next_request_with_metadata() {
     let _env_lock = crate::test_support::global_async_env_lock().lock().await;
     let home = TempDir::new().expect("temp home should be created");
@@ -124,7 +121,6 @@ async fn provider_catalog_same_path_tenants_stay_isolated_on_worker() {
             worktree: project.worktree.clone(),
             project,
         };
-        // 与 LLM 工作线程相同的显式 task-local 上下文恢复路径。
         let worker = std::thread::spawn(move || {
             tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(
                 crate::session::ui_store::with_tenant_scope(

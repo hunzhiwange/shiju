@@ -260,7 +260,6 @@ impl ReplyDraft {
             && self.loaded_agent.as_deref() == Some(agent)
             && self.directory.as_ref().is_some_and(|directory| {
                 directory.execution.as_ref().is_some_and(|execution| {
-                    // With no overrides, the gateway resolves the selected agent's defaults.
                     (self.model.model.is_none() && self.model.reasoning_effort.is_none())
                         || self.model.can_submit(execution.model_context())
                 }) && ReferenceKind::ALL.into_iter().all(|kind| {

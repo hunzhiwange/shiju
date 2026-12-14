@@ -1,4 +1,3 @@
-//! Explicit setup only: opening this modal never captures focus or requests permission.
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::*;
 use desktop_voice::permissions::{Permission, PermissionStatus};

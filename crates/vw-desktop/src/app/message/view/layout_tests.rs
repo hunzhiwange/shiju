@@ -1,6 +1,3 @@
-// 宿主保留窗口事件、焦点、面板布局与领域状态投影；窗口关闭分类已迁入 desktop-navigation。
-// 验证主窗口与任务宠物窗口的关闭、移动及退出条件。
-
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());

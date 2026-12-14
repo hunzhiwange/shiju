@@ -1,5 +1,3 @@
-//! 原生动态工具宿主客户端，复用禁止重定向与重试的传输。
-
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Debug, Clone)]
 pub struct GatewayHostToolsClient {

@@ -88,7 +88,6 @@ async fn project_list_serializes_all_query_fields() {
     assert!(recorded.path.contains("cursor=cur"));
     assert!(recorded.path.contains("limit=25"));
     assert!(recorded.path.contains("query=demo"));
-    // 状态被序列化为去掉引号的字符串形式。
     assert!(recorded.path.contains("status=indexing"));
     assert_eq!(recorded.header(PLATFORM_ID_HEADER), Some("10000"));
     assert_eq!(recorded.header(COMPANY_ID_HEADER), Some("100000000"));
@@ -105,6 +104,26 @@ async fn project_list_omits_absent_query_fields() {
 
     let recorded = server.take_request();
     assert_eq!(recorded.path, "/v1/projects");
+    server.join();
+}
+
+#[tokio::test]
+async fn git_resolve_returns_checkout_ids_without_loading_project_details() {
+    let server = test_support::server(vec![
+        (200, json!({"project_id":"proj_1"})),
+        (200, json!({"project_id":"proj_1","worktree_id":"wt_1"})),
+    ]);
+    let client = server.client();
+    let main = client.git_resolve(&tenant_scope(), "/repo").await.unwrap();
+    assert_eq!(main.project_id.0, "proj_1");
+    assert!(main.worktree_id.is_none());
+    let request = server.take_request();
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/v1/git/resolve");
+    assert_eq!(request.body, json!({"directory":"/repo","create_if_missing":true}));
+    let linked = client.git_resolve(&tenant_scope(), "/linked").await.unwrap();
+    assert_eq!(linked.worktree_id.unwrap().0, "wt_1");
+    assert_eq!(server.take_request().path, "/v1/git/resolve");
     server.join();
 }
 

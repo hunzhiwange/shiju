@@ -1,4 +1,3 @@
-//! 由任务15迁移的完整局部侧栏消息行为。
 use crate::panel::work_sidebar::{Message, State, update};
 use crate::presentation::*;
 

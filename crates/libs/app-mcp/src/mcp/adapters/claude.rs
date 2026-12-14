@@ -1,5 +1,3 @@
-//! Claude MCP projection into an explicitly authorized managed account profile.
-
 use crate::{
     auth::credential_lease::CredentialLease,
     mcp::{
@@ -41,14 +39,10 @@ impl From<WriteError> for ClaudeMcpError {
 
 pub enum ClaudeMcpEdit<'a> {
     Insert(&'a McpConnectionDefinition),
-    /// Update a binding whose ownership the executor has verified.
     Update(&'a McpConnectionDefinition),
-    /// Disable or delete a binding whose ownership the executor has verified.
     Remove,
 }
 
-/// Host-private import candidates. Apply catalog credential policy before
-/// persisting or exposing definitions.
 pub fn read(
     account: &CredentialLease,
 ) -> Result<BTreeMap<String, Result<McpConnectionDefinition, ClaudeMcpError>>, WriteError> {
@@ -70,9 +64,6 @@ pub fn read(
     }
 }
 
-/// Mirror one managed catalog entry into one authorized account. The executor
-/// resolves credentials first, acquires each account lease separately and
-/// rechecks binding ownership and catalog revision in preflight.
 pub fn apply(
     account: &CredentialLease,
     transactions: &ProviderTransactions,
@@ -136,8 +127,6 @@ fn import_connection(value: Value) -> Result<McpConnectionDefinition, ClaudeMcpE
     {
         return Err(ClaudeMcpError::UnsupportedTransport);
     }
-    // Client extensions stay in the native file. The catalog receives only
-    // the connection fields it can represent.
     fields.retain(|key, _| CONNECTION_FIELDS.contains(&key.as_str()));
     parse_native(Value::Object(fields)).map_err(|_| ClaudeMcpError::InvalidDefinition)
 }

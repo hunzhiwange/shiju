@@ -1,5 +1,3 @@
-//! Local Sign in with ChatGPT registrations and account-scoped plan grants.
-
 mod oauth;
 use self::oauth::OAuth;
 use super::*;
@@ -85,8 +83,6 @@ pub(in crate::provider) fn available_locally() -> bool {
     if !scope.enabled {
         return false;
     }
-    // Exercise the Windows storage adapter with loopback OAuth fixtures until
-    // native x64 and ARM64 authorization and isolation have been verified.
     #[cfg(all(windows, test))]
     if scope.fixture.is_some() {
         return true;
@@ -311,7 +307,6 @@ fn begin(
     );
     drop(pending);
     let id = flow_id.0.clone();
-    // Retain the terminal result briefly so status reads can observe expiration.
     tokio::spawn(async move {
         tokio::time::sleep(LIFETIME + Duration::from_secs(60)).await;
         let _ = on_storage_thread(move || {
@@ -627,8 +622,6 @@ async fn revoke_session(
         Some(token) => OAuth::new()?.revoke(&credential.client_id, token).await,
         None => Ok(()),
     };
-    // Retain the registration reference for later sign-in and keep the selection
-    // pinned to the unavailable connection until the user explicitly changes it.
     credential.access_token = None;
     credential.refresh_token = None;
     credential.id_token = None;
@@ -783,7 +776,6 @@ fn host_id(root: &Path) -> Result<String, ApiError> {
         let result = std::fs::DirBuilder::new().recursive(true).mode(0o700).create(root);
         result.map_err(|_| unavailable())?;
     }
-    // Check ownership and permissions before writing the stable host identifier.
     vw_agent_apps::auth::credential_file::CredentialFileStore::new(root)
         .map_err(|_| unavailable())?;
     let file = root.join("host-id");

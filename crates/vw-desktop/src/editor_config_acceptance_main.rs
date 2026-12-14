@@ -1,4 +1,3 @@
-//! Explicit native acceptance window using the production preview and message handler.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 mod app;
 mod apps;

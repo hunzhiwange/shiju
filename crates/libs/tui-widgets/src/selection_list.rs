@@ -1,5 +1,3 @@
-//! 构建带序号、选中标记和禁用弱化样式的通用选择行。
-
 use tui_render::renderable::Renderable;
 use tui_render::renderable::RowRenderable;
 use tui_contracts::action::V3SelectionItem;
@@ -14,7 +12,6 @@ pub fn selection_option_row_for_item(
     item: &V3SelectionItem,
     is_selected: bool,
 ) -> Box<dyn Renderable> {
-    // V3 项只把稳定显示数据传给纯渲染函数，不在此触发选择行为。
     selection_option_row_with_dim(index, item.label.clone(), is_selected, item.disabled)
 }
 
@@ -23,7 +20,7 @@ pub fn selection_option_row(
     label: String,
     is_selected: bool,
 ) -> Box<dyn Renderable> {
-    selection_option_row_with_dim(index, label, is_selected, /*dim*/ false)
+    selection_option_row_with_dim(index, label, is_selected, false)
 }
 
 pub fn selection_option_row_with_dim(
@@ -32,7 +29,6 @@ pub fn selection_option_row_with_dim(
     is_selected: bool,
     dim: bool,
 ) -> Box<dyn Renderable> {
-    // 选中行的箭头和一基序号共享样式，禁用行仅在未选中时弱化。
     let prefix =
         if is_selected { format!("› {}. ", index + 1) } else { format!("  {}. ", index + 1) };
     let style = if is_selected {
@@ -42,7 +38,6 @@ pub fn selection_option_row_with_dim(
     } else {
         Style::default()
     };
-    // 使用 Unicode 显示宽度为标签分配剩余列，避免宽字符导致错位。
     let prefix_width = UnicodeWidthStr::width(prefix.as_str()) as u16;
     let mut row = RowRenderable::new();
     row.push(prefix_width, prefix.set_style(style));

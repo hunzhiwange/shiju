@@ -1,4 +1,3 @@
-//! 定时任务命令与领域操作编排。
 use crate::{CronJob, CronJobPatch, Schedule};
 use crate::store::{add_shell_job, get_job, list_jobs, remove_job, update_job};
 use agent_config::runtime::Config;
@@ -9,7 +8,6 @@ use anyhow::{Result, bail};
 pub use agent_cli_types::CronCommands;
 
 #[allow(clippy::needless_pass_by_value)]
-/// 执行一个定时任务命令并输出结果。
 pub fn handle_command(command: CronCommands, config: &Config) -> Result<()> {
     match command {
         CronCommands::List => {
@@ -83,9 +81,6 @@ pub fn handle_command(command: CronCommands, config: &Config) -> Result<()> {
                 bail!("At least one of --expression, --tz, --command, or --name must be provided");
             }
 
-            // Merge expression/tz with the existing schedule so that
-            // --tz alone updates the timezone and --expression alone
-            // preserves the existing timezone.
             let schedule = if expression.is_some() || tz.is_some() {
                 let existing = get_job(config, &id)?;
                 let (existing_expr, existing_tz) = match existing.schedule {
@@ -134,14 +129,12 @@ pub fn handle_command(command: CronCommands, config: &Config) -> Result<()> {
     }
 }
 
-/// 创建相对当前时间延迟执行的一次性 shell 任务。
 pub fn add_once(config: &Config, delay: &str, command: &str) -> Result<CronJob> {
     let duration = parse_delay(delay)?;
     let at = chrono::Utc::now() + duration;
     add_once_at(config, at, command)
 }
 
-/// 创建在指定绝对时间执行的一次性 shell 任务。
 pub fn add_once_at(
     config: &Config,
     at: chrono::DateTime<chrono::Utc>,
@@ -151,12 +144,10 @@ pub fn add_once_at(
     add_shell_job(config, None, schedule, command)
 }
 
-/// 暂停任务但保留其配置和历史记录。
 pub fn pause_job(config: &Config, id: &str) -> Result<CronJob> {
     update_job(config, id, CronJobPatch { enabled: Some(false), ..CronJobPatch::default() })
 }
 
-/// 恢复任务并按当前时间重新计算下次运行时间。
 pub fn resume_job(config: &Config, id: &str) -> Result<CronJob> {
     update_job(config, id, CronJobPatch { enabled: Some(true), ..CronJobPatch::default() })
 }

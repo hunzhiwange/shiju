@@ -1,14 +1,9 @@
-//! 自定义主题定义与校验。
-//!
-//! 负责 id/颜色格式约束以及名称、标语截断，不触及磁盘或 Iced 转换。
-
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 
 const MAX_NAME_CHARS: usize = 80;
 const MAX_TAGLINE_CHARS: usize = 160;
 
-/// Iced Palette 六色的十六进制表示，仅接受 `#rrggbb`。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemePaletteHex {
     pub background: String,
@@ -19,7 +14,6 @@ pub struct ThemePaletteHex {
     pub danger: String,
 }
 
-/// 主题包内封面/背景/分区资源的相对文件名（如 `cover.png`、`chat_header.png`）。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeAssets {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -44,7 +38,6 @@ impl ThemeAssets {
     }
 }
 
-/// 输入框、面板和主按钮等界面外观覆盖。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct ThemeChrome {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -63,30 +56,22 @@ pub struct ThemeChrome {
     pub button_text: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub radius_px: Option<u32>,
-    /// 分区透明度回退值（0–255）；未设分区专用 alpha 时使用。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub panel_alpha: Option<u8>,
-    /// 聊天顶栏透明度（0–255）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_header_alpha: Option<u8>,
-    /// 消息区/聊天外壳透明度（0–255）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_body_alpha: Option<u8>,
-    /// 输入卡透明度（0–255）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_input_alpha: Option<u8>,
-    /// 聊头顶栏背景图缩放：`cover`/`contain`/`fill`/`scale_down`/`none`。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_header_image_fit: Option<String>,
-    /// 消息区背景图缩放。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_body_image_fit: Option<String>,
-    /// 输入区背景图缩放。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat_input_image_fit: Option<String>,
 }
 
-/// 反序列化中间态：读取旧全局 `panel_image_fit` 并折叠进未设的分区字段。
 #[derive(Debug, Default, Deserialize)]
 struct ThemeChromeDe {
     #[serde(default)]
@@ -119,7 +104,6 @@ struct ThemeChromeDe {
     chat_body_image_fit: Option<String>,
     #[serde(default)]
     chat_input_image_fit: Option<String>,
-    /// 旧全局缩放字段；仅反序列化，折叠后丢弃。
     #[serde(default)]
     panel_image_fit: Option<String>,
 }
@@ -187,7 +171,6 @@ impl ThemeChrome {
     }
 }
 
-/// 本地自定义主题定义。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ThemeDefinition {
     pub id: String,
@@ -202,7 +185,6 @@ pub struct ThemeDefinition {
 }
 
 impl ThemeDefinition {
-    /// 截断名称与标语至允许长度。
     pub fn normalize(&mut self) {
         self.name = truncate_chars(&self.name, MAX_NAME_CHARS);
         if let Some(tagline) = self.tagline.as_mut() {
@@ -213,7 +195,6 @@ impl ThemeDefinition {
         }
     }
 
-    /// 校验 id、调色板、资源相对名与界面外观格式。
     pub fn validate(&self) -> Result<()> {
         validate_theme_id(&self.id)?;
         validate_hex_color("background", &self.palette.background)?;
@@ -271,7 +252,6 @@ fn validate_theme_id(id: &str) -> Result<()> {
     Ok(())
 }
 
-/// 资源字段仅允许单层相对文件名，禁止绝对路径、`..` 与目录分隔符。
 fn validate_asset_name(field: &str, value: Option<&str>) -> Result<()> {
     let Some(name) = value else {
         return Ok(());
@@ -295,7 +275,6 @@ fn validate_optional_hex(field: &str, value: Option<&str>) -> Result<()> {
     Ok(())
 }
 
-/// 校验六位十六进制颜色，供模型和桌面转换共用。
 pub fn validate_hex_color(field: &str, value: &str) -> Result<()> {
     let bytes = value.as_bytes();
     if bytes.len() != 7 || bytes[0] != b'#' {
@@ -307,7 +286,6 @@ pub fn validate_hex_color(field: &str, value: &str) -> Result<()> {
     Ok(())
 }
 
-/// 解析图片缩放配置，返回规范名称；空值默认 cover。
 pub fn normalize_panel_image_fit(value: Option<&str>) -> Result<&'static str, String> {
     let Some(raw) = value.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok("cover");

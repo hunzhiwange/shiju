@@ -83,7 +83,6 @@ async fn acp_platform_codex_contract_reviewed_launch_and_protocols() {
             profile.directory()
         );
 
-        // Exercise the host's ACP process and handshake with the actual reviewed bridge.
         let launch = profile.config();
         let client = acp_client::AcpClient::new(
             AGENT,

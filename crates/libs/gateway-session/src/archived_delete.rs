@@ -1,5 +1,3 @@
-//! Archived session tree validation and descendant-first deletion ordering.
-
 use std::path::PathBuf;
 use session_info::Info;
 

@@ -39,7 +39,6 @@ fn extract_url_from_error_message_stops_at_quotes_and_whitespace() {
 
 #[test]
 fn extract_url_from_error_message_ends_at_message_end() {
-    // URL at end of message with no delimiter triggers unwrap_or(tail.len())
     assert_eq!(
         extract_url_from_error_message("request failed https://api.example.test/v1"),
         Some("https://api.example.test/v1".to_string())
@@ -52,7 +51,6 @@ fn extract_url_from_error_message_ends_at_message_end() {
 
 #[test]
 fn extract_url_from_error_message_trims_trailing_paren() {
-    // '(' is not a delimiter in find_map but is trimmed by trim_matches
     assert_eq!(
         extract_url_from_error_message("failed at https://api.example.test/v1("),
         Some("https://api.example.test/v1".to_string())

@@ -1,5 +1,3 @@
-//! Native application session discovery and transcript parsing.
-
 pub mod agy;
 pub mod dsh;
 pub mod grokbuild;

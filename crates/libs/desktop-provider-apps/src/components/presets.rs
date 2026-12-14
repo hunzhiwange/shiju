@@ -1,4 +1,3 @@
-//! Search and version selection for the application-provider picker.
 use crate::presets::{self, Availability, Category, Event, Picker, Preset};
 use app_model_catalog::preset_search::{
     PresetMatch, PresetSearchEntry, PresetSearchHit, search_presets,

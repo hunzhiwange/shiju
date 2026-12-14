@@ -1,4 +1,3 @@
-//! Complete workflow lifecycle; desktop supplies only gateway, tenant and host effects.
 use crate::message::{WorkflowMessage, WorkflowSaveTarget};
 use desktop_workflow_model::*;
 use desktop_workflow_state::state::*;

@@ -1,5 +1,3 @@
-//! 处理项目会话生命周期，负责加载历史、重置视图和切换活动会话。
-
 use crate::app::message::project::PreparedSessionOpenSource;
 use crate::app::message::project::ProjectMessage;
 use crate::app::message::project::helpers::{
@@ -9,7 +7,6 @@ use crate::app::message::project::helpers::{
 use crate::app::{App, Message};
 use web_time::Instant;
 
-/// 幂等登记外部创建的会话，不触碰当前活动会话及聊天运行态。
 pub(crate) fn cache_external_session(app: &mut App, info: session_info::Info) {
     cache_project_session(app, info.directory.clone(), info);
 }

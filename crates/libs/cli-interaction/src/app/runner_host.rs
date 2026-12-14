@@ -1,11 +1,8 @@
-//! 宿主异步消息归并。
-
 use super::{
     ActiveRunner,
     HOOK_CATALOG_SURFACE,
     HOST_MESSAGE_BUDGET,
     HostMessage,
-    IntegrationKind,
     TryRecvError,
     V3DisplayEvent,
     V3GatewayApp,
@@ -19,7 +16,6 @@ mod directory;
 mod workflow;
 
 impl ActiveRunner {
-    /// 非阻塞汇集本地副作与 Gateway 流消息，并在流结束后尝试启动排队输入。
     pub(crate) fn drain(&mut self, app: &mut V3GatewayApp) -> bool {
         if app.take_interaction_refresh_requested() {
             self.request_interaction_refresh(app);
@@ -32,7 +28,6 @@ impl ActiveRunner {
         host_work_remaining || stream_work_remaining
     }
 
-    /// 在终端首帧可绘制后，后台加载显式指定的会话。
     pub(crate) fn request_session_bootstrap(&mut self, app: &mut V3GatewayApp) {
         if self.session_bootstrap_in_flight || app.runtime().session_id().is_none() {
             return;
@@ -44,7 +39,6 @@ impl ActiveRunner {
         spawn_session_bootstrap(app.runtime().clone(), self.host_sender.clone());
     }
 
-    /// 在后台加载当前会话交互；并发事件会保留刷新标记供本轮结束后重试。
     pub(crate) fn request_interaction_refresh(&mut self, app: &mut V3GatewayApp) {
         if self.interaction_in_flight {
             app.request_interaction_refresh();
@@ -423,61 +417,6 @@ impl ActiveRunner {
                                 "failed to {} Hook {plugin_id} {hook_hash}: {error}",
                                 if trusted { "trust" } else { "revoke" }
                             ),
-                        ),
-                    }
-                }
-                Ok(HostMessage::MemorySearchFinished { generation, directory, query, result }) => {
-                    if generation != self.memory_generation
-                        || directory.as_path() != app.runtime().directory()
-                    {
-                        continue;
-                    }
-                    match result {
-                        Ok(items) => {
-                            self.memory_snapshot_directory = Some(directory);
-                            self.memory_snapshot_query.clone_from(&query);
-                            app.replace_memory_items(items);
-                            app.open_integrations(IntegrationKind::Memory);
-                        }
-                        Err(error) => push_runner_error(
-                            app,
-                            format!(
-                                "failed to {} memory: {error}",
-                                if query.is_some() { "query" } else { "refresh" }
-                            ),
-                        ),
-                    }
-                }
-                Ok(HostMessage::MemoryMutationFinished {
-                    generation,
-                    directory,
-                    query,
-                    action,
-                    key,
-                    result,
-                }) => {
-                    if generation != self.memory_generation
-                        || directory.as_path() != app.runtime().directory()
-                    {
-                        continue;
-                    }
-                    self.memory_mutation_generation = None;
-                    match result {
-                        Ok(items) => {
-                            self.memory_snapshot_directory = Some(directory);
-                            self.memory_snapshot_query.clone_from(&query);
-                            app.replace_memory_items(items);
-                            app.widget_mut().push_history(V3DisplayEvent::System {
-                                text: format!(
-                                    "记忆已{}: {key}",
-                                    if action == "store" { "写入" } else { "删除" }
-                                ),
-                            });
-                            app.open_integrations(IntegrationKind::Memory);
-                        }
-                        Err(error) => push_runner_error(
-                            app,
-                            format!("failed to {action} memory {key}: {error}"),
                         ),
                     }
                 }

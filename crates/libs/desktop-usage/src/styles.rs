@@ -1,5 +1,3 @@
-//! 用量视图样式集合，统一维护暗色主题下的文本、卡片和交互控件外观。
-
 use iced::{Background, Border, Color, Theme, Vector};
 
 pub fn card_style(theme: &Theme) -> iced::widget::container::Style {

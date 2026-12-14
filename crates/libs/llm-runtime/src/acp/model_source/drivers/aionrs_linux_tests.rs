@@ -13,8 +13,6 @@ fn acp_linux_aionrs_registers_source_recipe_and_gates_uninstalled_mounts() {
     assert!(crate::acp::model_source::validate_linux_session_model_target("aionrs").is_ok());
     let installed =
         acp_agent_registry::reviewed_agent_command("aionrs").is_ok_and(|entry| entry.is_some());
-    // Once source pins exist, installation also needs the packaged sibling.
-    // Unit-test executables need not carry that companion beside themselves.
     if installed {
         assert!(acp_agent_registry::builtin_agent_install_supported("aionrs"));
     }
@@ -31,8 +29,6 @@ fn acp_linux_aionrs_rejects_launch_overrides_before_binding_credentials() {
     }
     let driver = linux_driver("aionrs").unwrap();
     for config in [
-        // Fixed arguments and a clean environment still require a reviewed host
-        // installation or a live, attested Derived lease.
         agent_config::schema::AcpAgentConfig {
             command: "/usr/bin/true".into(),
             ..Default::default()
@@ -50,7 +46,6 @@ fn acp_linux_aionrs_rejects_launch_overrides_before_binding_credentials() {
     ] {
         assert!((driver.verify_host)(&config).is_err());
     }
-    // A registered driver alone cannot publish availability without a verified installation.
     if !acp_agent_registry::reviewed_agent_command("aionrs").is_ok_and(|entry| entry.is_some()) {
         assert!(
             !capabilities("aionrs")

@@ -137,7 +137,7 @@ async fn agent_config_cleanup_five_tabs_render_in_both_themes() {
                 assert_eq!(count("系统提示词"), 1);
             } else if tab == crate::state::AGENT_DETAIL_IDENTITY_TAB {
                 assert_eq!(count("提示词内容"), 1);
-                assert_eq!(labels.1, 1); // a single editable system prompt
+                assert_eq!(labels.1, 1);
                 assert_eq!(count("描述"), 0);
             }
             element.as_widget().draw(
@@ -317,12 +317,19 @@ async fn agent_runtime_visibility_actual_modal_renders_native_and_acp_in_both_th
     use iced::advanced::renderer::Headless;
     use iced::advanced::{Layout, layout, mouse, renderer, widget::Tree};
     use iced::{Color, Font, Pixels, Rectangle, Size, Theme};
-    for backend in ["native", "codex", "claude"] {
+    for backend in ["native", "codex", "claude", crate::acp::EMPLOYEE_ACP_BACKEND] {
+        let employee = backend == crate::acp::EMPLOYEE_ACP_BACKEND;
         for (theme, name) in [(Theme::Light, "light"), (Theme::Dark, "dark")] {
             let mut app = runtime_creation_draft();
-            dispatch(&mut app, AgentsMessage::ProfileRuntimeChanged(backend.into()));
+            if employee {
+                let draft = app.agents_settings.profile_modal.as_mut().unwrap();
+                draft.key = crate::acp::EMPLOYEE_ACP_PROFILE.into();
+                draft.runtime = config_agent_profile::AgentRuntime::Acp { backend: backend.into() };
+                draft.builtin = true;
+            } else {
+                dispatch(&mut app, AgentsMessage::ProfileRuntimeChanged(backend.into()));
+            }
             for tab in ["basic", "identity", "skills", "mcp", "tools"] {
-                // Exercise the view's defensive fallback as well as reducer validation.
                 app.agents_settings.active_detail_tab = tab.into();
                 let mut element = overlay(
                     &app,
@@ -371,26 +378,33 @@ async fn agent_runtime_visibility_actual_modal_renders_native_and_acp_in_both_th
                     &mut labels,
                 );
                 let has = |label: &str| labels.0.iter().any(|s| s == label);
-                for label in ["基础参数", "系统提示词", "技能", "MCP", "保存配置"] {
+                for label in ["基础参数", "系统提示词", "保存配置"] {
                     assert!(has(label), "{backend}/{tab}: {label}");
                 }
                 assert_eq!(has("工具"), backend == "native");
-                if tab == "skills" {
+                assert_eq!(has("技能"), !employee);
+                assert_eq!(has("MCP"), !employee);
+                if employee {
+                    for label in ["技能目录", "默认 MCP", "权限", "完全访问权限"] {
+                        assert!(!has(label), "{backend}/{tab}: {label}");
+                    }
+                }
+                if !employee && tab == "skills" {
                     assert!(has("技能目录"));
                 }
-                if tab == "mcp" {
+                if !employee && tab == "mcp" {
                     assert!(has("默认 MCP"));
                 }
                 if tab == "identity" {
                     assert!(has("系统提示词"));
                 }
-                if tab == "basic" || (tab == "tools" && backend != "native") {
+                if !employee && (tab == "basic" || (tab == "tools" && backend != "native")) {
                     for label in ["名称", "描述", "模型", "权限", "作为子智能体"] {
                         assert!(has(label), "{backend}: {label}");
                     }
+                    assert!(!has("API 密钥"));
+                    assert!(!has("温度"));
                     for label in [
-                        "API 密钥",
-                        "温度",
                         "最大深度",
                         "并行子智能体数量",
                         "最大迭代次数",

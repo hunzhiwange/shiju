@@ -1,6 +1,3 @@
-//! Budgeted context summaries with bounded overflow recovery and the normal request lifecycle.
-
-use crate::config::ReliabilityConfig;
 use crate::provider::provider::ModelLimit;
 
 use crate::session::processor::llm_runner;
@@ -25,20 +22,17 @@ impl session_engine::compaction_summary::SummaryHost for SummaryHost {
 }
 pub(crate) fn summarize(
     session_id: &str, history: &[Value], model: &str,
-    reliability: &ReliabilityConfig, cancellation: Option<&CancellationToken>, limit: &ModelLimit,
+    cancellation: Option<&CancellationToken>, limit: &ModelLimit,
 ) -> Result<String, String> {
     session_engine::compaction_summary::summarize::<SummaryHost>(
-        session_id, history, model, reliability, cancellation, limit,
+        session_id, history, model, cancellation, limit,
     )
 }
 
-/// Adapt async callers without blocking the executor. Dropping the caller cancels
-/// the shared runner, including stream collection and retry backoff.
 pub(crate) async fn summarize_async(
     session_id: String,
     history: Vec<Value>,
     model: String,
-    reliability: ReliabilityConfig,
     limit: ModelLimit,
 ) -> Result<String, String> {
     let cancellation = CancellationToken::new();
@@ -57,7 +51,7 @@ pub(crate) async fn summarize_async(
             .map_err(|error| format!("compaction runtime failed: {error}"))?;
         runtime.block_on(crate::session::ui_store::with_tenant_scope(tenant, async {
             let summarize = async {
-                summarize(&session_id, &history, &model, &reliability, Some(&cancellation), &limit)
+                summarize(&session_id, &history, &model, Some(&cancellation), &limit)
             };
             match project {
                 Some(context) => {

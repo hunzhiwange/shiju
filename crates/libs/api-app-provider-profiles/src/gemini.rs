@@ -1,4 +1,3 @@
-//! Gemini configuration uses explicit authentication; no client paths or login payloads.
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]

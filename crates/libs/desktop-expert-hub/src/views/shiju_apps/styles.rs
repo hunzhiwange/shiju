@@ -1,5 +1,3 @@
-//! 提供识矩应用页面在明暗主题下的组件样式。
-
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, theme::is_dark_theme,
     white_label_button_background,
@@ -7,9 +5,7 @@ use desktop_ui_controls::system_settings_common::{
 use iced::widget::{button, container, rule, svg, text};
 use iced::{Background, Border, Color, Theme};
 
-/// 识矩应用页面统一使用的滚动条宽度。
 pub const SCROLLBAR_WIDTH: u32 = 4;
-/// 滚动内容两侧预留空间。
 pub const SCROLLABLE_SIDE_PADDING: u16 = 7;
 
 const INK: Color = iced::color!(0x172948);
@@ -37,7 +33,6 @@ fn surface(theme: &Theme, light: Color, radius: f32, bordered: bool) -> containe
 }
 
 pub fn page_style(theme: &Theme) -> container::Style {
-    // 由工作区容器绘制背景和外框，避免页面背景覆盖圆角边框。
     container::Style {
         text_color: Some(color(theme, INK, theme.palette().text)),
         ..Default::default()
@@ -127,7 +122,6 @@ pub fn muted_icon(theme: &Theme, _: svg::Status) -> svg::Style {
     svg::Style { color: muted_text_style(theme).color }
 }
 
-/// 用成功色或弱化色区分应用是否运行就绪。
 pub fn status_style(theme: &Theme, ready: bool) -> container::Style {
     let palette = theme.extended_palette();
     let pair = if ready { palette.success.weak } else { palette.danger.weak };
@@ -155,7 +149,6 @@ pub fn binding_field_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// 根据密钥绑定状态是否出错选择反馈容器颜色。
 pub fn binding_state_style(theme: &Theme, error: bool) -> container::Style {
     let palette = theme.extended_palette();
     let pair = if error { palette.danger.weak } else { palette.primary.weak };

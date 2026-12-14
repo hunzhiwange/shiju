@@ -1,5 +1,3 @@
-//! Public account projection for an already authorized owner and execution host.
-
 use super::{
     AuthAccountScope, AuthAccountStore, AuthErrorCode, AuthService, MANAGED_ACCOUNT_NAMESPACE,
 };
@@ -9,7 +7,7 @@ use vw_agent_apps::auth::credential_file::AccountCredential;
 use vw_api_app_auth::{AuthAccount, AuthCredentialState};
 
 impl AuthAccountStore {
-    pub fn scoped_account_rows(
+    fn scoped_account_rows(
         &self,
         scope: AuthAccountScope<'_>,
     ) -> Result<Vec<(String, String)>, AuthErrorCode> {
@@ -56,7 +54,7 @@ impl AuthAccountStore {
             let credential_state = match material {
                 None => AuthCredentialState::SignedOut,
                 Some(AccountCredential::CodexAuth(tokens))
-                    if !vw_agent_apps::auth::codex_device::managed_identity(&tokens).is_ok_and(
+                    if !vw_agent_apps::auth::codex_refresh::managed_identity(&tokens).is_ok_and(
                         |identity| identity_matches(identity, &metadata.external_identity_sha256),
                     ) =>
                 {
@@ -100,20 +98,6 @@ impl AuthAccountStore {
             });
         }
         Ok(accounts)
-    }
-
-    #[cfg(target_os = "macos")]
-    pub fn read_kimi_default(
-        &self,
-        scope: AuthAccountScope<'_>,
-        native: &vw_agent_apps::auth::kimi_account::KimiNativeTarget<'_>,
-        account_ids: &[String],
-    ) -> Result<Option<String>, AuthErrorCode> {
-        match native.default_managed_account(&self.credentials, scope, account_ids) {
-            Ok(id) => Ok(Some(id)),
-            Err(AuthErrorCode::NotFound | AuthErrorCode::Forbidden) => Ok(None),
-            Err(error) => Err(error),
-        }
     }
 }
 

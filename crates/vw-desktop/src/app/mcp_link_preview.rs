@@ -1,4 +1,3 @@
-//! Untrusted launch payloads only become inert global configuration drafts after explicit handoff.
 use crate::app::{
     App, Message, deep_links,
     message::settings::{GeneralSettingsMessage, SettingsMessage, mcp_management_form},

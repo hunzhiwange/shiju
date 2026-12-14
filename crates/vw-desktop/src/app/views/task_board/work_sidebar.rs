@@ -177,7 +177,6 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
     .width(Length::Fill)
     .height(Length::Fill);
     let available_width = (viewport_width - DIVIDER_HIT_WIDTH).max(0.0);
-    // Locating a task can reveal the sidebar even in the narrow layout.
     let min_width = MIN_SIDEBAR_WIDTH.min(available_width * 0.4);
     let max_width = available_width - MIN_CONTENT_WIDTH.min(available_width * 0.5);
     let default_width =

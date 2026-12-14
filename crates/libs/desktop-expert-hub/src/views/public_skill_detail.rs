@@ -1,5 +1,3 @@
-//! 展示公共技能或套件详情，并收集安装范围与目标选择。
-
 use gateway_skill_market::{SkillMarketSkillDetailDto, SkillMarketSkillSetDetailDto};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Space, button, column, container, row, scrollable, text};
@@ -23,7 +21,6 @@ use desktop_skill_hub::skill_hub::{
     LoadState, PublicDetailMode, PublicDetailState, PublicDetailTarget, PublicInstallState,
     PublicSkillMarketState, SkillInstallScope, SkillInstallTarget,
 };
-/// 详情使用的领域状态及宿主项目、会话选择结果。
 pub struct DetailInput<'a> {
     pub expert_hub: &'a desktop_skill_hub::skill_hub::ExpertHubState,
     pub desktop_locale: config_ui::DesktopLocale,
@@ -99,7 +96,6 @@ fn selected_catalog_install(detail: &PublicDetailState) -> bool {
         && detail.selected_install_targets.as_slice() == [SkillInstallTarget::VibeWindow]
 }
 
-/// 仅在详情允许切换时生成全局或项目安装范围消息。
 pub fn detail_scope_action_message(
     detail: &PublicDetailState,
     scope: SkillInstallScope,
@@ -111,7 +107,6 @@ pub fn detail_scope_action_message(
         .then_some(public_message(PublicSkillMessage::SelectDetailInstallScope(scope)))
 }
 
-/// 仅在详情允许切换时生成安装目标选择消息。
 pub fn detail_target_action_message(
     detail: &PublicDetailState,
     target: SkillInstallTarget,
@@ -122,7 +117,6 @@ pub fn detail_target_action_message(
         .then_some(public_message(PublicSkillMessage::ToggleDetailInstallTarget(target)))
 }
 
-/// 仅在项目路径确有变化时生成项目选择消息。
 pub fn detail_project_action_message(
     selected_project_path: Option<&str>,
     install_busy: bool,
@@ -665,7 +659,6 @@ fn loaded_header(app: &DetailInput<'_>, detail: &PublicDetailState) -> Option<El
     Some(header.into())
 }
 
-/// 按目标类型和加载状态展示公共技能或套件详情。
 pub fn view<'a>(app: &DetailInput<'a>) -> Element<'a, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let Some(detail) = &app.expert_hub.public_market.detail else {

@@ -1,5 +1,3 @@
-//! 任务执行器的 programs.rs 子模块。
-
 use super::*;
 
 const OPENCODE_PACKAGE_SPEC: &str = "opencode-ai@latest";

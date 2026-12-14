@@ -1,4 +1,3 @@
-//! 工作树快照的加载状态与刷新节流。
 use crate::helpers::execution::TASK_BOARD_WORKTREE_SNAPSHOT_INTERVAL_MS;
 use desktop_task_executor::executor::state::WorktreePoolSnapshot;
 

@@ -1,10 +1,7 @@
-//! Windows CLI replacement preserves a loaded executable until its users exit.
-
 use std::fs;
 use std::path::Path;
 use std::time::Duration;
 
-// Six attempts, with at most 2.5 seconds of backoff per file operation.
 const FILE_RETRY_DELAYS: [Duration; 5] = [
     Duration::from_millis(100),
     Duration::from_millis(200),
@@ -19,8 +16,6 @@ fn retry_windows_file_operation(
     for (attempt, delay) in FILE_RETRY_DELAYS.into_iter().enumerate() {
         match operation() {
             Ok(()) => return Ok(()),
-            // ERROR_ACCESS_DENIED, ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION
-            // can persist briefly while a loaded image or antivirus releases a file.
             Err(error) if matches!(error.raw_os_error(), Some(5 | 32 | 33)) => {
                 tracing::debug!(target: "vw_desktop", attempt = attempt + 1, %error,
                     "CLI file operation is blocked; retrying after backoff");
@@ -47,7 +42,6 @@ pub(super) fn replace_staged_cli(staged: &Path, target: &Path) -> Result<(), Str
         .tempdir_in(parent)
         .map_err(|error| format!("创建 CLI 备份目录失败: {error}"))?;
     let backup = backup_dir.path().join("shiju.exe");
-    // A loaded image can be renamed on Windows, but cannot be deleted or overwritten.
     let backed_up = match retry_windows_file_operation(|| fs::rename(target, &backup)) {
         Ok(()) => true,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
@@ -106,7 +100,6 @@ fn stop_cli_process(pid: u32, cli: &Path) -> Result<(), String> {
     if pid == 0 || pid == std::process::id() {
         return Err("拒绝停止无效的旧 CLI 进程".to_string());
     }
-    // Keep one handle for identity verification, termination and waiting to avoid PID reuse.
     let raw = unsafe {
         OpenProcess(
             PROCESS_QUERY_LIMITED_INFORMATION | PROCESS_TERMINATE | PROCESS_SYNCHRONIZE,
@@ -121,7 +114,6 @@ fn stop_cli_process(pid: u32, cli: &Path) -> Result<(), String> {
         }
         return Err(format!("打开旧 CLI 进程 {pid} 失败: {error}"));
     }
-    // SAFETY: OpenProcess returned a valid owned handle, closed when this guard is dropped.
     let process = unsafe { OwnedHandle::from_raw_handle(raw) };
     let handle = process.as_raw_handle();
     if unsafe { WaitForSingleObject(handle, 0) } == WAIT_OBJECT_0 {

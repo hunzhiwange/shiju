@@ -1,5 +1,3 @@
-//! 会话记录序列化为磁盘格式的辅助逻辑。
-
 use serde_json::{Map, Value, json};
 
 use crate::{SESSION_RECORD_SCHEMA, SessionRecord, normalize_runtime_session_id};
@@ -30,7 +28,6 @@ pub fn serialize_session_record_for_disk(record: &SessionRecord) -> Value {
     {
         serialized.insert("agent_session_id".to_string(), Value::String(agent_session_id));
     }
-    // Runtime launch environments must never become executable recovery material.
     if let Some(reference) =
         record.agent_config.as_ref().and_then(|config| config.env.get("VW_ACP_LAUNCH_REFERENCE"))
     {

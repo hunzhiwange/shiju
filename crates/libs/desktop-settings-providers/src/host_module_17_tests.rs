@@ -214,33 +214,9 @@ fn model_status_save_success_keeps_optimistic_state() {
     assert!(state.save_error.is_none());
 }
 
-#[test]
-fn invalid_routes_block_persistence_and_valid_routes_clear_feedback() {
-    let mut state = crate::state::ModelRoutesSettingsState::default();
-    state.routes.push(crate::state::ModelRoute {
-        pattern: "chat".into(),
-        provider: "".into(),
-        model: "fixture".into(),
-        priority_input: "7".into(),
-    });
-    assert!(crate::model_routes::prepare_routes(&mut state).is_none());
-    assert!(state.persistence.route_invalid);
-    assert!(state.save_error.is_some());
-    state.routes[0].provider = "provider".into();
-    let projection =
-        crate::model_routes::prepare_routes(&mut state).expect("valid route projection");
-    assert!(!state.persistence.route_invalid);
-    assert!(state.save_error.is_none());
-    assert_eq!(projection.rules[0].priority, 7);
-    assert_eq!(projection.patch["model_routes"][0]["provider"], "provider");
-}
-
 mod custom_values;
 
 mod models_ui;
 
-mod routes_ui;
-
-mod routes_update;
 
 mod provider_projection;

@@ -2,13 +2,6 @@ use std::collections::{HashMap, HashSet};
 
 use super::Todo;
 
-/// 获取状态的排序权重
-///
-/// 用于对待办事项按状态排序：
-/// - completed（已完成）: 3
-/// - in_progress（进行中）: 2
-/// - pending（待处理）: 1
-/// - 其他: 0
 fn status_rank(status: &str) -> u8 {
     match status {
         "completed" => 3,
@@ -18,10 +11,6 @@ fn status_rank(status: &str) -> u8 {
     }
 }
 
-/// 解析数字 ID
-///
-/// 尝试将字符串解析为无符号 64 位整数。
-/// 空字符串或 0 返回 None（0 被视为无效 ID）。
 fn parse_numeric_id(id: &str) -> Option<u64> {
     let s = id.trim();
     if s.is_empty() {
@@ -31,9 +20,6 @@ fn parse_numeric_id(id: &str) -> Option<u64> {
     if n == 0 { None } else { Some(n) }
 }
 
-/// 分配新的数字 ID
-///
-/// 从 1 开始寻找第一个未被使用的数字作为新 ID。
 fn alloc_numeric_id(used: &mut HashSet<u64>) -> String {
     let mut n = 1u64;
     while used.contains(&n) {
@@ -43,13 +29,6 @@ fn alloc_numeric_id(used: &mut HashSet<u64>) -> String {
     n.to_string()
 }
 
-/// 规范化待办事项列表
-///
-/// 执行以下处理步骤：
-/// 1. 去除所有字符串字段的首尾空白
-/// 2. 按内容去重：相同内容的待办项合并，保留最高状态
-/// 3. 确保 ID 唯一性：重复 ID 重新分配
-/// 4. 为缺失 ID 的项自动分配新 ID
 pub(super) fn normalize_todos(mut todos: Vec<Todo>) -> Vec<Todo> {
     for todo in &mut todos {
         todo.content = todo.content.trim().to_string();

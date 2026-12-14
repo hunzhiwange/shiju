@@ -1,4 +1,3 @@
-//! Shared existing wire fixtures for diagnostic and transport tests.
 use serde_json::{Value, json};
 pub(crate) fn samples() -> Vec<(&'static str, &'static str, String)> {
     let data = |value: Value| format!("data: {value}\n\n");

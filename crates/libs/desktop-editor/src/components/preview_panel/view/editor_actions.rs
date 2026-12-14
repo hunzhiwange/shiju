@@ -1,8 +1,7 @@
-//! Public editor actions; events use the existing preview save and undo pipeline.
+use super::super::styles::menu_button_style;
 use super::Message;
-use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
 
-use iced::widget::{Space, button, column, row, rule, text};
+use iced::widget::{Space, button, column, row, text};
 use iced::{Element, Length};
 use iced_code_editor::Message as Event;
 
@@ -53,7 +52,7 @@ pub fn view(editor: Option<&iced_code_editor::CodeEditor>, i18n: desktop_i18n::I
             _ => unreachable!("actions only contains supported menu events"),
         };
         if previous != 0 && previous != group {
-            content = content.push(rule::horizontal(1));
+            content = content.push(Space::new().height(4));
         }
         previous = group;
         content = content.push(
@@ -68,7 +67,7 @@ pub fn view(editor: Option<&iced_code_editor::CodeEditor>, i18n: desktop_i18n::I
             )
             .padding([6, 10])
             .width(Length::Fill)
-            .style(rounded_action_btn_style)
+            .style(menu_button_style)
             .on_press(Message::EditorEvent(event)),
         );
     }

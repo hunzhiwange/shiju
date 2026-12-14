@@ -76,7 +76,6 @@ fn cc04_claude_login_write_failure_restores_original() {
     let host = LoginHost::open(root.path()).unwrap();
     host.begin(&tx, &tenant, &root.path().join("target"), &k, |_| Ok(())).unwrap();
     assert_eq!(k.read(None).unwrap().unwrap()["claudeAiOauth"]["refreshToken"], "fake-target");
-    // A real invalid settings file is rejected before ProviderTransactions publishes any file.
     std::fs::write(root.path().join(".claude/settings.json"), b"invalid").unwrap();
     let mut file = super::claude::ClaudeFile::open(root.path(), false).unwrap();
     assert!(matches!(

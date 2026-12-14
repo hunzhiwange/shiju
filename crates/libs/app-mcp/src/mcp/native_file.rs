@@ -1,4 +1,3 @@
-//! Guarded publication for native MCP adapters on the authorized execution host.
 use crate::providers::live::{
     commit::{PendingTarget, ProviderTransactions},
     patch_json::{JsonPatch, object_value},
@@ -9,8 +8,6 @@ use serde_json::{Map, Value};
 use std::ffi::OsStr;
 use vw_api_transport::id::TenantScope;
 
-/// A direct child selected by adapter code under the same guard as provider writes.
-/// The executor must acquire the guard from its authorized app/profile paths.
 pub struct NativeFile<'a> {
     guard: &'a mut AppWriteGuard,
     name: &'a OsStr,
@@ -21,13 +18,10 @@ impl<'a> NativeFile<'a> {
         Self { guard, name }
     }
 
-    /// The snapshot may contain credentials. Keep it on the host.
     pub fn read(&self) -> Result<Option<Vec<u8>>, WriteError> {
         self.guard.read(self.name)
     }
 
-    /// The pure patch operates on the expected file snapshot. The executor's
-    /// preflight rechecks saved ownership and catalog revisions before publication.
     pub fn commit(
         self,
         transactions: &ProviderTransactions,
@@ -54,7 +48,6 @@ struct SnapshotPatch<'a> {
 
 impl FilePatch for SnapshotPatch<'_> {
     fn apply(&self, before: Option<&[u8]>) -> Result<Option<Vec<u8>>, WriteError> {
-        // Publication can call this again if a noncooperating writer changed the file.
         if before != self.expected {
             return Err(WriteError::Conflict);
         }
@@ -62,7 +55,6 @@ impl FilePatch for SnapshotPatch<'_> {
     }
 }
 
-/// The adapter selects one server in its fixed JSON/JSONC server map.
 pub struct JsonServerPatch<'a> {
     pub section: &'a str,
     pub id: &'a str,
@@ -70,11 +62,8 @@ pub struct JsonServerPatch<'a> {
 }
 
 pub enum JsonServerEdit<'a> {
-    /// An existing entry with the same ID conflicts with a new binding.
     Insert(&'a Map<String, Value>),
-    /// Use only for a binding whose ownership the executor has verified.
     Update { set: &'a Map<String, Value>, remove: &'a [&'a str] },
-    /// Use only when revoking a binding whose ownership the executor has verified.
     Remove,
 }
 

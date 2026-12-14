@@ -49,8 +49,6 @@ async fn acp_model_source_goose_missing_credentials_and_disabled_model_never_use
     crate::project::instance::provide_context(context, async {
         let config = AcpAgentConfig { command:"goose".into(), args:vec!["acp".into()], ..Default::default() };
         let active = crate::provider::provider::get_model("goose-offline-no-account", "active-model").await.unwrap();
-        // Exercise the real relay/configuration boundary without requiring an installed CLI.
-        // Supplier executable identity is covered separately by real-CLI acceptance.
         let mut profile = AcpLaunchProfile::new(&config, RelayIdentity {
             tenant: tenant.clone(), project: relay_context.project.id.clone(),
             session: "missing-key".into(), provider: active.provider_id.clone(),

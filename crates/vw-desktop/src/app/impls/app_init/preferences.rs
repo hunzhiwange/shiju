@@ -1,4 +1,3 @@
-//! Cross-domain startup assembly; domain states own their local transformations.
 use crate::app::state::RuntimePlatform;
 use crate::app::App;
 
@@ -24,8 +23,6 @@ impl App {
     ) {
         self.session_state.apply_project_defaults(model.clone(), acp_agent.clone());
 
-        // Existing sessions keep their own model. Updating the draft defaults must also preserve
-        // text and task settings entered while the project GET was in flight.
         let runtime = self.get_session_runtime_mut("__empty__");
         desktop_session::session::runtime::apply_draft_preferences(
             runtime, model, acp_agent,

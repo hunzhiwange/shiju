@@ -121,7 +121,7 @@ mod supported {
         let mount = skill(temp.path(), "demo");
         let old = prepare(temp.path(), "one", std::slice::from_ref(&mount)).unwrap();
         let mut oversized = mount.clone();
-        oversized.name = "x".repeat(300); // Real filesystem ENAMETOOLONG when creating the link.
+        oversized.name = "x".repeat(300);
         assert!(prepare(temp.path(), "one", &[mount.clone(), oversized]).is_err());
         old.validate().unwrap();
         assert_eq!(old.root().read_dir().unwrap().count(), 1);

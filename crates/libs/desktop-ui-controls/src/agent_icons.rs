@@ -1,4 +1,3 @@
-//! SVG icons for agent profiles and ACP backends.
 use desktop_assets::assets::Icon;
 use iced::widget::{container, svg};
 use iced::{Border, Color, Element, Theme};
@@ -84,7 +83,6 @@ pub fn native_default(profile: &str) -> Icon {
     }
 }
 
-/// Reuse a role's glyph and give each child session a stable, theme-aware accent.
 pub fn subagent_badge<'a, Message: 'a>(
     child_session_id: &str,
     agent: &str,
@@ -133,7 +131,6 @@ pub fn acp<'a, Message: 'a>(id: Option<&str>, backend: &str, size: f32) -> Eleme
     }
 }
 
-/// A profile selection takes priority over the backend's appearance.
 pub fn profile<'a, Message: 'a>(
     id: Option<&str>,
     key: &str,

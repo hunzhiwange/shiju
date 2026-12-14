@@ -1,5 +1,3 @@
-//! 工作流历史快照、应用载入与持久标识。
-
 use super::*;
 
 impl WorkflowState {

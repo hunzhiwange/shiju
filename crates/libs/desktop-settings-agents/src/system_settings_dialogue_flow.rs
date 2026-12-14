@@ -1,5 +1,4 @@
 use super::dialogue_flow_help::settings_flexible_row_with_help;
-// 系统设置中的对话时间线显示选项。
 
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, settings_checkbox_style, settings_divider, settings_error_banner,
@@ -44,7 +43,6 @@ fn is_success_save_message(message: &str) -> bool {
     message.starts_with("已保存")
 }
 
-/// 渲染对话流选项与现有的保存状态。
 pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let reasoning_row = field_row(
@@ -61,7 +59,7 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let expand_shell_row = field_row(
         app,
         i18n.__("展开 shell 工具"),
-        i18n.__("默认在时间线中展开 shell 工具部分。"),
+        i18n.__("默认展开时间线中的命令组，显示每条 shell 命令的预览。可手动收起或展开。"),
         checkbox(app.dialogue_flow_expand_shell_tool_section)
             .label(i18n.__("启用"))
             .on_toggle(expand_shell_tool_section_toggled)
@@ -72,7 +70,7 @@ pub fn view<'a>(app: &View<'a>) -> Element<'a, Message> {
     let expand_edit_row = field_row(
         app,
         i18n.__("展开编辑工具"),
-        i18n.__("默认在时间线中展开 edit、write、patch 工具部分。"),
+        i18n.__("默认在时间线中显示编辑、写入或应用补丁时的文件差异。可按文件收起或展开。"),
         checkbox(app.dialogue_flow_expand_edit_tool_section)
             .label(i18n.__("启用"))
             .on_toggle(expand_edit_tool_section_toggled)

@@ -1,7 +1,3 @@
-//! Overlay 定位组件。
-//!
-//! 本模块封装 Iced overlay 的定位、尺寸裁剪和外部点击关闭行为。
-
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
 use iced::{Element, Length};
 use iced::{Event, Point, Rectangle, Size, Theme, Vector};
@@ -49,15 +45,12 @@ pub struct PointBelowOverlay<'a, Message, ThemeT = Theme, RendererT = iced::Rend
     show: bool,
     anchor: Point,
     gap: f32,
-    // snap 开关让浮层在靠近窗口边缘时仍保持可见。
     snap_within_viewport: bool,
     snap_within_target_bounds: bool,
     use_window_bounds: bool,
     on_close: Option<Message>,
     capture_outside_click: bool,
-    // 锚点控件区域内的点击是否也触发关闭。默认 false，保护可切换锚点不被同一次点击关闭。
     close_on_target_click: bool,
-    // anchor_is_global 表示锚点已经是 overlay 坐标系中的位置。
     anchor_is_global: bool,
     capture_keyboard: bool,
     on_key_press: Option<Box<KeyPressHandler<'a, Message>>>,
@@ -74,7 +67,6 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
             show: false,
             anchor: Point::ORIGIN,
             gap: 0.0,
-            // snap 开关让浮层在靠近窗口边缘时仍保持可见。
             snap_within_viewport: true,
             snap_within_target_bounds: false,
             use_window_bounds: false,
@@ -97,7 +89,6 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
         self
     }
 
-    /// 使用 overlay 坐标系中的绝对锚点，不再叠加 content 的布局位置。
     pub fn global_anchor(mut self, anchor: Point) -> Self {
         self.anchor = anchor;
         self.anchor_is_global = true;
@@ -119,23 +110,16 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
         self
     }
 
-    /// 允许锚点控件区域内的点击也关闭浮层。
-    ///
-    /// 默认关闭：避免可切换锚点（按钮等）被打开它的同一次点击立即关闭。
-    /// 对于锚点区域很大（如整条消息气泡）的菜单，应开启此项，否则点击气泡内
-    /// 空白处无法关闭菜单。
     pub fn close_on_target_click(mut self, close: bool) -> Self {
         self.close_on_target_click = close;
         self
     }
 
-    /// Keep keyboard input in the overlay and dismiss it on Escape.
     pub fn capture_keyboard(mut self) -> Self {
         self.capture_keyboard = true;
         self
     }
 
-    /// Handle a shortcut while this overlay is open.
     pub fn on_key_press(
         mut self,
         handler: impl Fn(&iced::keyboard::Key, iced::keyboard::Modifiers) -> Option<Message> + 'a,
@@ -149,7 +133,6 @@ impl<'a, Message, ThemeT, RendererT> PointBelowOverlay<'a, Message, ThemeT, Rend
         self
     }
 
-    /// Position the overlay within the window, including when nested in another popup.
     pub fn within_window(mut self) -> Self {
         self.use_window_bounds = true;
         self
@@ -263,7 +246,6 @@ where
         )
     }
 
-    /// 构建或定位 overlay，用于把浮层稳定附着到目标控件。
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut widget::Tree,
@@ -297,7 +279,6 @@ where
                 target_bounds,
                 viewport: *viewport,
                 gap: self.gap,
-                // snap 开关让浮层在靠近窗口边缘时仍保持可见。
                 snap_within_viewport: self.snap_within_viewport,
                 snap_within_target_bounds: self.snap_within_target_bounds,
                 use_window_bounds: self.use_window_bounds,
@@ -341,7 +322,6 @@ struct PointBelowOverlayElement<'a, 'b, Message, ThemeT, RendererT> {
     target_bounds: Rectangle,
     viewport: Rectangle,
     gap: f32,
-    // snap 开关让浮层在靠近窗口边缘时仍保持可见。
     snap_within_viewport: bool,
     snap_within_target_bounds: bool,
     use_window_bounds: bool,
@@ -493,7 +473,6 @@ where
             return mouse::Interaction::None;
         }
 
-        // Iced 通过非 None 交互遮挡底层鼠标；菜单留白也必须阻止悬停穿透。
         self.overlay
             .as_widget()
             .mouse_interaction(self.tree, layout, cursor, &layout.bounds(), renderer)

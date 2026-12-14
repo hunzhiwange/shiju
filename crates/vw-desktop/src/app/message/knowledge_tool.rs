@@ -1,4 +1,3 @@
-//! 知识库领域与桌面反馈、拖拽状态的适配。
 use crate::app::{App, Message};
 use desktop_expert_hub::{Event, KnowledgeUpdate};
 pub use desktop_expert_hub::message::knowledge_tool::KnowledgeToolMessage;

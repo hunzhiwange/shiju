@@ -1,5 +1,3 @@
-//! 面向任务看板的步骤及交接配置。
-
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use vw_api_acp_model::acp_model_source::AcpModelSource;
@@ -9,7 +7,6 @@ use vw_api_chat_identity::ReasoningEffortDto;
 #[path = "step_workflow_tests.rs"]
 mod tests;
 
-/// 状态库中的进度分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkflowStatusCategory {
@@ -25,7 +22,6 @@ impl WorkflowStatusCategory {
     }
 }
 
-/// 可供工作流引用的状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkflowStatus {
@@ -36,7 +32,6 @@ pub struct WorkflowStatus {
     pub enabled: bool,
 }
 
-/// 任务实际进入步骤时的接手规则。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum WorkflowStepHandoff {
@@ -56,7 +51,6 @@ pub enum WorkflowStepHandoff {
     },
 }
 
-/// 步骤级执行覆盖。省略的选择由网关沿用默认行为。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StepAgentExecutionOptions {
@@ -64,12 +58,10 @@ pub struct StepAgentExecutionOptions {
     pub workflow_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
-    /// 完整的连接/模型引用，保留模型 ID 内的路径段。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<ReasoningEffortDto>,
-    /// 能力列表省略时继承，显式空列表清空对应的自选能力。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -101,7 +93,6 @@ impl StepAgentExecutionOptions {
     }
 }
 
-/// 工作流中的一个有序步骤。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkflowStep {
@@ -109,7 +100,6 @@ pub struct WorkflowStep {
     pub handoff: WorkflowStepHandoff,
 }
 
-/// 交接与看板步骤配置。运行态由调度器单独管理。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StepWorkflow {
@@ -120,7 +110,6 @@ pub struct StepWorkflow {
 }
 
 impl StepWorkflow {
-    /// 检查步骤引用及目标，负责人归属由网关检查。
     pub fn validate(&self, statuses: &[WorkflowStatus]) -> Result<(), String> {
         if !is_valid_key(&self.id) || self.label.trim().is_empty() {
             return Err(
@@ -217,7 +206,6 @@ impl StepWorkflow {
         Ok(())
     }
 
-    /// 返回智能体步骤的完成目标，省略时使用后续步骤。
     pub fn completion_status_key(&self, status_key: &str) -> Option<&str> {
         let index = self.steps.iter().position(|step| step.status_key == status_key)?;
         let WorkflowStepHandoff::Agent { completion_status_key, .. } = &self.steps[index].handoff
@@ -237,7 +225,6 @@ fn is_valid_key(key: &str) -> bool {
         })
 }
 
-// Identity existence and project membership are checked by the gateway. IDs remain opaque.
 fn is_valid_id(id: &str) -> bool {
     !id.is_empty() && id.trim() == id && !id.chars().any(char::is_control)
 }

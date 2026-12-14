@@ -29,7 +29,6 @@ struct StreamStopResponse {
 }
 
 impl GatewayTaskPoolClient {
-    /// 按可恢复流请求标识幂等停止 plan-run 运行。
     pub async fn task_plan_run_stream_stop(&self, request_id: &str) -> Result<bool, String> {
         let path = format!(
             "{TASK_PLAN_RUN_STREAM_PATH}/{}/stop",
@@ -40,7 +39,6 @@ impl GatewayTaskPoolClient {
         Ok(response.cancelled)
     }
 
-    /// 订阅聊天 workflow 模式的计划执行 SSE。
     pub async fn stream_task_plan_run(
         endpoint: &gateway_endpoint::GatewayEndpoint,
         body: &TaskPlanRunRequest,
@@ -51,7 +49,6 @@ impl GatewayTaskPoolClient {
             .map(|_| ())
     }
 
-    /// 执行一次新 plan-run 流并返回明确终止原因。
     pub async fn stream_task_plan_run_with_result(
         endpoint: &gateway_endpoint::GatewayEndpoint,
         body: &TaskPlanRunRequest,
@@ -60,7 +57,6 @@ impl GatewayTaskPoolClient {
         Self::stream_task_plan_run_attempt(endpoint, body, None, on_event).await
     }
 
-    /// 执行一次支持请求复用与游标恢复的计划运行流订阅。
     pub async fn stream_task_plan_run_resumable(
         endpoint: &gateway_endpoint::GatewayEndpoint,
         body: &TaskPlanRunRequest,
@@ -133,7 +129,6 @@ impl GatewayTaskPoolClient {
 
                 let event = serde_json::from_str::<TaskPlanRunStreamEventDto>(&frame.data)
                     .map_err(|err| err.to_string())?;
-                // Blocked 与 Finished/Error 同为终态：服务端在 Blocked 后会结束 SSE。
                 let terminal = matches!(
                     event,
                     TaskPlanRunStreamEventDto::Finished { .. }
@@ -153,7 +148,6 @@ impl GatewayTaskPoolClient {
         Ok(gateway_chat_stream::GatewayStreamAttemptResult::Incomplete)
     }
 
-    /// 查询当前租户下的 plan-run 状态。
     pub async fn task_plan_run_status(
         &self,
         task_id: &str,
@@ -162,7 +156,6 @@ impl GatewayTaskPoolClient {
         self.transport.get_json(&path, &[]).await
     }
 
-    /// 幂等停止当前租户下的 plan-run。
     pub async fn task_plan_run_stop(
         &self,
         task_id: &str,
@@ -171,7 +164,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(&path, &[], &serde_json::json!({})).await
     }
 
-    /// 读取任务池 worktree 池快照。
     pub async fn task_pool_worktree_snapshot(
         &self,
         request: &TaskPoolWorktreeSnapshotRequest,
@@ -179,7 +171,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(TASK_POOL_WORKTREE_SNAPSHOT_PATH, &[], request).await
     }
 
-    /// 执行任务池 worktree 池维护。
     pub async fn task_pool_worktree_maintain(
         &self,
         request: &TaskPoolWorktreeMaintenanceRequest,
@@ -187,7 +178,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(TASK_POOL_WORKTREE_MAINTAIN_PATH, &[], request).await
     }
 
-    /// 获取任务池 worktree 槽位租约。
     pub async fn task_pool_worktree_acquire(
         &self,
         request: &TaskPoolWorktreeAcquireRequest,
@@ -195,7 +185,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(TASK_POOL_WORKTREE_ACQUIRE_PATH, &[], request).await
     }
 
-    /// 释放任务池 worktree 槽位租约。
     pub async fn task_pool_worktree_release(
         &self,
         request: &TaskPoolWorktreeReleaseRequest,
@@ -203,7 +192,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(TASK_POOL_WORKTREE_RELEASE_PATH, &[], request).await
     }
 
-    /// 回收指定任务占用的任务池 worktree 槽位。
     pub async fn task_pool_worktree_recycle(
         &self,
         request: &TaskPoolWorktreeRecycleRequest,
@@ -211,7 +199,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(TASK_POOL_WORKTREE_RECYCLE_PATH, &[], request).await
     }
 
-    /// 回收指定任务池 worktree 槽位。
     pub async fn task_pool_worktree_slot_recycle(
         &self,
         request: &TaskPoolWorktreeSlotRecycleRequest,
@@ -219,7 +206,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(TASK_POOL_WORKTREE_SLOT_RECYCLE_PATH, &[], request).await
     }
 
-    /// 获取任务池 worktree 合并目标锁。
     pub async fn task_pool_worktree_merge_lock(
         &self,
         request: &TaskPoolWorktreeMergeLockRequest,
@@ -227,7 +213,6 @@ impl GatewayTaskPoolClient {
         self.transport.post_json(TASK_POOL_WORKTREE_MERGE_LOCK_PATH, &[], request).await
     }
 
-    /// 释放任务池 worktree 合并目标锁。
     pub async fn task_pool_worktree_merge_unlock(
         &self,
         request: &TaskPoolWorktreeMergeUnlockRequest,

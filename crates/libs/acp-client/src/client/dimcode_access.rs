@@ -1,4 +1,3 @@
-//! DimCode starts read-only. Enable only host-mediated workspace writes, never native bypass.
 use super::*;
 
 impl AcpClient {

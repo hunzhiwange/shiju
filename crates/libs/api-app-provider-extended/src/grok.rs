@@ -1,4 +1,3 @@
-//! Grok configuration uses explicit authentication; no client paths or login payloads.
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -47,7 +46,6 @@ concealed!(GrokConfig, GrokProfile, GrokWrite);
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct GrokFormConfig {
-    /// Only public model-table fields. The stored credential and opaque TOML stay on the host.
     pub toml: String,
     pub has_saved_key: bool,
     pub inactive: Vec<Vec<String>>,

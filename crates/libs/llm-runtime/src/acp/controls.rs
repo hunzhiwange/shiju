@@ -1,4 +1,3 @@
-//! Read and change controls on an already connected ACP session.
 use super::cache::{ACP_CLIENT_CACHE, CachedAcpClient};
 use agent_client_protocol::{
     SessionConfigKind, SessionConfigOptionCategory, SessionConfigSelectOptions,
@@ -35,7 +34,6 @@ pub fn is_managed_effort_config(
 }
 
 fn is_permission_config_id(id: &str) -> bool {
-    // Include vendor controls even if the adapter omits their permission category.
     matches!(id, "mode" | "edit_approval_policy" | "brave_mode" | "sandbox")
 }
 
@@ -209,7 +207,6 @@ pub fn annotate_model_source(host: &Host, options: &mut AcpSessionOptions, agent
     options.model_source_capabilities = (host.capabilities)(agent);
     #[cfg(windows)]
     {
-        // These fields require native model-request evidence for the release and architecture.
         options.verified_cli_release = None;
         options.verified_platform = None;
     }
@@ -310,8 +307,6 @@ async fn connected(
     Ok(None)
 }
 
-// Managed launches release their process and relay at turn end.
-// The request stores only its advertised effort control for use between turns.
 async fn parked_effort_record(
     saved: &super::lifecycle::Selection,
     directory: &str,
@@ -428,7 +423,6 @@ pub async fn select(
         .prompt_lock
         .try_lock()
         .map_err(|_| "ACP session is busy; retry after the current response")?;
-    // Reload under the prompt lock so this write cannot overwrite a completed prompt's record.
     let mut record =
         acp_storage::resolve_session_record(&record.vwacp_record_id).await.map_err(|e| e.to_string())?;
     let capabilities = client.client.session_capabilities(&record.acp_session_id);
@@ -469,7 +463,6 @@ pub async fn select(
                 "Failed to save ACP selection: {error}; backend rollback also failed: {rollback}. Refresh the session options."
             ));
         }
-        // The repository may have replaced the record before its index write failed.
         if let Err(restore) = acp_storage::write_session_record(&original_record).await {
             return Err(format!(
                 "Failed to save ACP selection: {error}; could not restore its saved value: {restore}"
@@ -535,7 +528,6 @@ async fn apply_selection(
     Ok(())
 }
 
-/// A confirmed config selector takes precedence over the legacy mode/model/effort fields.
 pub fn has_saved_config_category(
     record: &acp_types::SessionRecord,
     category: SessionConfigOptionCategory,
@@ -552,8 +544,6 @@ pub fn has_saved_config_category(
     })
 }
 
-/// Keep a non-elevated baseline in desired preferences, separate from readback.
-/// Revocation also sanitizes legacy records that saved an elevated mode.
 pub fn prepare_access_restore(
     client: &acp_client::AcpClient,
     record: &mut acp_types::SessionRecord,

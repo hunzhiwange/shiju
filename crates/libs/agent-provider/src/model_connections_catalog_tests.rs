@@ -213,7 +213,6 @@ async fn model_connections_catalog_late_discovery_never_republishes_the_previous
             let switch = async {
                 entered_a.notified().await;
                 selected_b.store(true, Ordering::SeqCst);
-                // Bound execution must discover missing grants without a settings refresh.
                 let provider = get_provider_for_connection(model_id, "b").await.unwrap().unwrap();
                 assert!(provider.models.contains_key("only-b"));
                 let providers = read_settings().await.unwrap();

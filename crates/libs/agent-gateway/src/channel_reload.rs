@@ -1,5 +1,3 @@
-//! 网关通道快照构造与数据库配置重载。
-
 use sha2::{Digest, Sha256};
 fn hash_webhook_secret(value: &str) -> String { hex::encode(Sha256::digest(value.as_bytes())) }
 use gateway_types::state::AppState;
@@ -38,7 +36,6 @@ pub fn build_gateway_channels(config: &ChannelsConfig) -> GatewayChannels {
     }
 }
 
-/// Persisted channel source; the host owns database initialization and tenant capture.
 pub trait GatewayChannelSource {
     fn poll(&mut self, config: &Config) -> impl std::future::Future<Output = anyhow::Result<Option<ChannelsConfig>>> + Send;
 }

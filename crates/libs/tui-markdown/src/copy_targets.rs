@@ -1,7 +1,3 @@
-//! Markdown 复制目标与上层指令解析接线。
-
-
-
 use pulldown_cmark::{CodeBlockKind, Event, Tag, TagEnd};
 use std::ops::Range;
 use std::sync::Arc;

@@ -1,4 +1,3 @@
-//! 领域视图测试的内存数据，不初始化桌面或外部服务。
 use super::ControlView;
 use desktop_task_model::{Task, TaskBoardSettings, agent_activity::AgentEntry};
 

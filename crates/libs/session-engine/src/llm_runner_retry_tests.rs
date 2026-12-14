@@ -1,4 +1,3 @@
-//! Scripted model recovery contracts; no tenant, provider, network or environment state.
 use super as runner;
 use super::StreamEvent as CollectorStreamEvent;
 use crate::llm_stream as llm;
@@ -120,7 +119,7 @@ fn run_llm_step_with_retry_retries_retryable_error_then_succeeds() {
 }
 
 #[test]
-fn configured_provider_retries_control_total_attempts() {
+fn retry_budget_controls_total_attempts() {
     let _guard = test_llm_stream_guard();
     for _ in 0..3 {
         enqueue_test_llm_stream(vec![llm::StreamEvent::Error(recovery_api_error(

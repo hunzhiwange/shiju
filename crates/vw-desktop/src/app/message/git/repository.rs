@@ -1,4 +1,3 @@
-//! Git 历史与同步的宿主消息及跨域效果映射。
 use super::{GitMessage, Source};
 use crate::app::{App, Message};
 use desktop_git_ui::message_git::repository::history::{self, HashCopy};
@@ -7,7 +6,15 @@ use iced::Task;
 
 pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task<Message> {
     let message = match message {
-        GitMessage::RemoteAnimationTick => Local::RemoteAnimationTick,
+        GitMessage::RemoteAnimationTick => {
+            return if repository::advance_remote_animation(
+                &mut source.state_mut(app).git_repository,
+            ) {
+                schedule_animation_tick(source)
+            } else {
+                Task::none()
+            };
+        }
         GitMessage::ShowHistory(value) => Local::ShowHistory(value),
         GitMessage::RefreshRepository => Local::RefreshRepository,
         GitMessage::LoadMoreHistory => Local::LoadMoreHistory,
@@ -48,7 +55,6 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
     )
     .map(move |message| {
         source.message(match message {
-            Local::RemoteAnimationTick => GitMessage::RemoteAnimationTick,
             Local::ShowHistory(value) => GitMessage::ShowHistory(value),
             Local::RefreshRepository => GitMessage::RefreshRepository,
             Local::LoadMoreHistory => GitMessage::LoadMoreHistory,
@@ -106,16 +112,20 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
             Effect::RefreshAfterMutation => {
                 source.after_mutation(app)
             }
-            Effect::ScheduleAnimationTick => crate::app::message::after(
-                std::time::Duration::from_millis(
-                    crate::app::components::status_animation::ACTIVITY_ANIMATION_INTERVAL_MS,
-                ),
-                source.message(GitMessage::RemoteAnimationTick),
-            ),
+            Effect::ScheduleAnimationTick => schedule_animation_tick(source),
         };
         tasks.push(task);
     }
     Task::batch(tasks)
+}
+
+fn schedule_animation_tick(source: Source) -> Task<Message> {
+    crate::app::message::after(
+        std::time::Duration::from_millis(
+            crate::app::components::status_animation::ACTIVITY_ANIMATION_INTERVAL_MS,
+        ),
+        source.message(GitMessage::RemoteAnimationTick),
+    )
 }
 
 fn copy_history_hash(source: Source, copy: HashCopy, text: String) -> Task<Message> {

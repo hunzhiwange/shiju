@@ -1,5 +1,3 @@
-//! ACP 连接测试的类型化状态，供卡片与编辑弹窗共用。
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AcpDiagnosticStatus {
     Running,
@@ -40,12 +38,12 @@ pub struct AcpSettingsState {
     pub(crate) python: crate::acp_python::State,
     pub install_filter: AcpInstallFilter,
     pub catalog_query: String,
+    pub selected_agent: Option<String>,
     pub installed: std::collections::BTreeMap<String, bool>,
     pub installing_agent: Option<String>,
     pub install_id: Option<String>,
     pub(crate) cancelling_install: bool,
     pub(crate) install_progress: Option<gateway_desktop_settings::AcpInstallProgress>,
-    pub(crate) expanded_cards: std::collections::BTreeSet<String>,
     pub(crate) native_model_help_expanded: std::collections::BTreeSet<String>,
     pub install_expanded: std::collections::BTreeSet<String>,
     pub(crate) checking_upstream: std::collections::BTreeSet<String>,
@@ -87,6 +85,28 @@ pub struct AcpSettingsState {
 }
 
 impl AcpSettingsState {
+    pub fn focus_agent(&mut self, key: String) {
+        self.install_filter = AcpInstallFilter::All;
+        self.catalog_query.clear();
+        self.selected_agent = Some(key);
+    }
+
+    pub(crate) fn visible_agent<'a>(&self, agents: &'a [String]) -> Option<&'a String> {
+        agents.iter().find(|key| Some(*key) == self.selected_agent.as_ref()).or_else(|| agents.first())
+    }
+
+    pub fn installation(&self, key: &str) -> Option<bool> {
+        if key == crate::acp::EMPLOYEE_ACP_BACKEND {
+            Some(true)
+        } else {
+            self.installed.get(key).copied()
+        }
+    }
+
+    pub fn checking_installation(&self) -> bool {
+        self.loading || self.install_status_loading
+    }
+
     pub fn show_catalog_loading(&self) -> bool {
         self.loading && self.catalog.is_empty() && !self.new_agent_expanded
     }
@@ -116,12 +136,12 @@ impl Default for AcpSettingsState {
             python: Default::default(),
             install_filter: AcpInstallFilter::All,
             catalog_query: String::new(),
+            selected_agent: None,
             installed: Default::default(),
             installing_agent: None,
             install_id: None,
             cancelling_install: false,
             install_progress: None,
-            expanded_cards: Default::default(),
             native_model_help_expanded: Default::default(),
             install_expanded: Default::default(),
             checking_upstream: Default::default(),

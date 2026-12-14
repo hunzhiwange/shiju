@@ -1,4 +1,3 @@
-//! Negative launch assertions executed against the caller’s real host.
 use super::AcceptanceHost;
 use agent_config::schema::AcpAgentConfig;
 use agent_provider::provider;
@@ -6,7 +5,6 @@ use agent_provider::provider;
 pub async fn claude_rejects_native_account<H: AcceptanceHost>() {
     let config = AcpAgentConfig { command: "claude-agent-acp".into(), ..Default::default() };
         let active = provider::get_model("claude-negative-test","selected-model").await.unwrap();
-        // A persisted active snapshot must not resurrect a now-disabled catalog key.
         let mut disabled = active.clone();
         disabled.id = "disabled".into();
         assert!(H::prepare_launch("claude",&config,&disabled,"negative").await.is_err());
@@ -35,7 +33,6 @@ pub async fn kimi_rejects_native_account<H: AcceptanceHost>() {
             .json(&serde_json::json!({"model":"active-model","messages":[{"role":"user","content":"hello"}]}))
             .send().await.unwrap();
         assert_eq!(response.status(), 401);
-        // A stale caller snapshot cannot resurrect a catalog-disabled model.
         let mut disabled = active.clone();
         disabled.id = "disabled-model".into();
         let result = H::prepare_launch("kimi", &config, &disabled, "disabled").await;
@@ -118,7 +115,6 @@ pub async fn codex_rejects_native_account<H: AcceptanceHost>(mut profile: crate:
                 .await
                 .is_err()
         );
-        // A previously active snapshot cannot resurrect a now-disabled catalog reference.
         let mut disabled = active.clone();
         disabled.id = "disabled-model".into();
         let result = H::prepare_launch(
@@ -137,7 +133,6 @@ pub async fn goose_rejects_native_account<H: AcceptanceHost>(mut profile: crate:
             .json(&serde_json::json!({"model":"active-model","messages":[{"role":"user","content":"hello"}]}))
             .send().await.unwrap();
         assert_eq!(response.status(), 401);
-        // A stale caller snapshot cannot resurrect a catalog-disabled model.
         let mut disabled = active.clone();
         disabled.id = "disabled-model".into();
         let result = H::prepare_launch("goose", &config, &disabled, "disabled").await;
@@ -156,7 +151,6 @@ pub async fn pi_rejects_native_account<H: AcceptanceHost>(mut profile: crate::ac
             .json(&serde_json::json!({"model":"active-model","messages":[{"role":"user","content":"hello"}]}))
             .send().await.unwrap();
         assert_eq!(response.status(), 401);
-        // A stale caller snapshot cannot resurrect a catalog-disabled model.
         let mut disabled = active.clone();
         disabled.id = "disabled-model".into();
         let result = H::prepare_launch("pi", &config, &disabled, "disabled").await;

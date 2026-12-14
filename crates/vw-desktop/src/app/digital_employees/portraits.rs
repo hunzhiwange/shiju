@@ -1,5 +1,3 @@
-//! Built-in profile portraits from the digital employee web console.
-
 use iced::widget::image::Handle;
 use std::sync::LazyLock;
 
@@ -30,7 +28,6 @@ pub(super) fn avatar(name: &str, manager: bool) -> Option<Handle> {
     if name.is_empty() || name == "—" {
         return None;
     }
-    // The web roster hashes Unicode code points with unsigned 32-bit wraparound.
     let seed = portrait_seed(name);
     let portraits = if manager { &*MANAGERS } else { &*WORKERS };
     portraits[seed as usize % portraits.len()].clone()
@@ -70,7 +67,6 @@ fn portrait_seed(name: &str) -> u32 {
     name.chars().fold(0, |seed, ch| seed.wrapping_mul(31).wrapping_add(u32::from(ch)))
 }
 
-// Apply the circular mask once so the software renderer gets the same shape as GPU rendering.
 fn round_portrait(bytes: &[u8]) -> Option<Handle> {
     let mut portrait =
         image::load_from_memory_with_format(bytes, image::ImageFormat::WebP).ok()?.into_rgba8();

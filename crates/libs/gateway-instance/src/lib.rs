@@ -1,8 +1,3 @@
-//! 实例管理路由模块
-//!
-//! `/vcs` 分支读取走 git2，不启动系统 Git。仍依赖 Git CLI 的范围外能力：
-//! `/v1/git/command`、普通 worktree fetch/submodule、skill clone/pull、snapshot 等。
-
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::convert::Infallible;

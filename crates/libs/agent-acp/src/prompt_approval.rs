@@ -1,4 +1,3 @@
-//! Own a pending remote prompt until its future finishes or is cancelled.
 use agent_approval::{ApprovalManager, PendingNonCliApprovalRequest};
 
 pub struct PendingPromptApproval<'a> {

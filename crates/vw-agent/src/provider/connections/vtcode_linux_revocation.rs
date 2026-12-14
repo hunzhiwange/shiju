@@ -1,4 +1,3 @@
-//! Isolated evidence for connection revocation below VT Code release discovery.
 use super::Gateway;
 use crate::{
     model_relay::{RelayBinding, RelayServer, managed_model_backend},
@@ -124,8 +123,6 @@ pub async fn vtcode_linux_arm64_gateway_binding_revocation() {
     let id = connection.connection_id;
     assert_eq!(gateway.select(&id).await.0, StatusCode::OK);
 
-    // Start below release discovery. The production connection transport and
-    // request-owned relay are real, and no gate is overridden by the test.
     with_tenant_scope(tenant.clone(), instance::provide(root.clone(), None, move || Box::pin(async move {
         let _ = provider::list().await.unwrap();
         let model = provider::get_model_for_connection(PROVIDER, MODEL, &id).await.unwrap();

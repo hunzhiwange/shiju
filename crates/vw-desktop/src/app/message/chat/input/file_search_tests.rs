@@ -1,6 +1,4 @@
 #![allow(unused_must_use)]
-//! 处理聊天输入区的局部消息。
-//! 本模块将编辑器操作、文件检索和工具细节限制在输入面板边界内。
 
 use super::file_search::{
     handle_file_search_navigate_down, handle_file_search_navigate_up,
@@ -194,7 +192,6 @@ fn input_area_drag_drop_ignores_single_position_for_multiple_paths() {
 
 
 
-// 宿主只验证引用编辑完成后的悬停状态装配。
 #[test]
 fn remove_file_reference_clears_host_hover() {
     let mut app = test_app();

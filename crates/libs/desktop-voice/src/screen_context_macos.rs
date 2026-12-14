@@ -1,4 +1,3 @@
-//! ScreenCaptureKit single-window snapshots; never a display stream or a disk file.
 use super::permissions::{Permission, PermissionBackend, PermissionStatus, SystemPermissions};
 use super::screen_context::{Target, Ticket};
 use block2::RcBlock;
@@ -38,9 +37,6 @@ fn permitted() -> bool {
 unsafe fn class(name: &'static std::ffi::CStr) -> Result<&'static AnyClass, String> {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     let available = AVAILABLE.get_or_init(|| {
-        // Load only this fixed system path after a sharing action. Keep the handle
-        // for the process lifetime: SCK owns asynchronous callbacks and ObjC classes.
-        // A hard framework link would prevent older supported desktops from starting.
         unsafe {
             !dlopen(
                 c"/System/Library/Frameworks/ScreenCaptureKit.framework/ScreenCaptureKit".as_ptr(),
@@ -59,16 +55,12 @@ unsafe fn string(object: *mut AnyObject) -> String {
     if object.is_null() {
         return String::new();
     }
-    // SAFETY: caller supplies NSString properties from the SDK.
     unsafe { (&*(object as *const NSString)).to_string() }
 }
-/// Metadata query only. Do not ask for permission or acquire pixels here.
 pub(super) fn foreground() -> Result<Target, String> {
     if !permitted() {
         return Err("请先允许屏幕录制；未采集任何屏幕内容。".into());
     }
-    // SAFETY: AppKit properties are queried on the UI thread; CG returns a +1 CFArray,
-    // toll-free bridged to NSArray, and dictionary values are borrowed until it drops.
     unsafe {
         let workspace: *mut AnyObject = msg_send![class(c"NSWorkspace")?, sharedWorkspace];
         let app: *mut AnyObject = msg_send![workspace, frontmostApplication];
@@ -108,15 +100,12 @@ pub(super) fn foreground() -> Result<Target, String> {
     }
     Err("前台应用没有可分享的普通窗口。".into())
 }
-/// Called on a blocking worker. Asynchronous callbacks copy only this bounded frame.
 pub(super) fn capture(ticket: &Ticket) -> Result<Vec<u8>, String> {
     ticket.capture(|target| {
         if !permitted() { return Err("屏幕录制权限不可用。".into()); }
         let (tx, rx) = mpsc::sync_channel(1);
         let target = target.clone();
         let ticket = ticket.clone();
-        // SAFETY: SCK copies the blocks; captured values are owned. Window/filter/config
-        // stay live through scheduling. The image is copied inside its callback lifetime.
         unsafe {
             let manager = class(c"SCScreenshotManager")?;
             let content = class(c"SCShareableContent")?;
@@ -147,7 +136,6 @@ pub(super) fn capture(ticket: &Ticket) -> Result<Vec<u8>, String> {
                     let _: () = msg_send![&*config, setScalesToFit: Bool::YES];
                     let _: () = msg_send![&*config, setShowsCursor: Bool::NO];
                     let _: () = msg_send![&*config, setIgnoreShadowsSingleWindow: Bool::YES];
-                    // Explicitly exclude child windows on systems exposing this selector.
                     let selector = objc2::sel!(setIncludeChildWindows:);
                     let supported: Bool = msg_send![&*config, respondsToSelector: selector];
                     if supported.as_bool() { let _: () = msg_send![&*config, setIncludeChildWindows: Bool::NO]; }
@@ -171,7 +159,6 @@ pub(super) fn capture(ticket: &Ticket) -> Result<Vec<u8>, String> {
     })
 }
 unsafe fn copy_image(image: Ref) -> Result<Vec<u8>, String> {
-    // SAFETY: CGImage is borrowed for this callback; CFData is +1 and released below.
     unsafe {
         let w = CGImageGetWidth(image);
         let h = CGImageGetHeight(image);

@@ -1,5 +1,3 @@
-//! 集成类节点编辑器的测试，覆盖工具、智能体、模型与代码节点字段。
-//! 提交断言检查可视化草稿同步为 YAML，并验证集合和数值的归一化。
 use super::*;
 use serde_yaml::{Mapping, Value};
 
@@ -661,7 +659,6 @@ fn submit_non_visual_node_uses_default_title_trimmed_description_and_next_z_inde
     state.submit_node_editor().expect("answer editor should submit");
     let first_z_index = state.document.nodes[0].z_index;
 
-    // 未知节点沿用原始 YAML 编辑路径，不受内置节点可视化支持扩展影响。
     open_editor(&mut state, "custom-unknown");
     assert!(editor(&state).visual_draft.is_none());
     state.set_node_editor_title("   ".to_string());

@@ -1,4 +1,3 @@
-//! 项目和 worktree 范围内的 Git 历史及远端 API。
 use gateway_types::ApiError;
 use axum::Extension;
 use crate::WorktreeHost;
@@ -56,12 +55,11 @@ async fn sync_remote(
 ) -> Result<Json<GitRemoteResponse>, ApiError> {
     let directory =
         super::resolve_git_directory(&host, &body.project_id.0, body.worktree_id.as_ref()).await?;
-    // 等待真实操作结束；不能在 spawn_blocking 外超时后继续修改仓库。
-    tokio::task::spawn_blocking(move || remote::sync(&directory, body.action))
+    let tracking = tokio::task::spawn_blocking(move || remote::sync(&directory, body.action))
         .await
         .map_err(|error| ApiError::internal(error.to_string()))?
         .map_err(ApiError::bad_request)?;
-    Ok(Json(GitRemoteResponse { ok: true }))
+    Ok(Json(GitRemoteResponse { ok: true, tracking }))
 }
 
 #[cfg(test)]

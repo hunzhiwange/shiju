@@ -1,4 +1,3 @@
-//! 从桌面主视图迁移的主题、估算及虚拟窗口断言。
 use super::*;
 use super::utils::FileStatus;
 #[derive(Default)]

@@ -1,4 +1,3 @@
-//! Write-only common request options; never return these credential-bearing values.
 use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::BTreeMap;
 
@@ -18,12 +17,9 @@ pub enum ProviderApiKeyField {
     ApiKey,
 }
 
-/// Missing members preserve existing values on update; empty maps explicitly clear them.
-/// AuthToken restores the default key field.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderRequestOptions {
-    /// Explicit opt-in; omission preserves the stored setting, false disables injection.
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub cache_injection: Option<bool>,
     #[serde(
@@ -41,8 +37,6 @@ impl std::fmt::Debug for ProviderRequestOptions {
     }
 }
 
-// Reject duplicates before a map can discard them; business validation also checks
-// values built directly by Rust callers, independently of deserialization.
 fn present_headers<'de, D>(d: D) -> Result<Option<BTreeMap<String, String>>, D::Error>
 where
     D: Deserializer<'de>,

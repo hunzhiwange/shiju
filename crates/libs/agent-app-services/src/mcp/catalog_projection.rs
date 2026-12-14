@@ -1,4 +1,3 @@
-//! Only exact, complete static presets may leave private storage as importable JSON.
 use vw_agent_apps::mcp::presets;
 use vw_api_mcp_management::*;
 

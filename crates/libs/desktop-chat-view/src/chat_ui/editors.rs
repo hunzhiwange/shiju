@@ -1,4 +1,3 @@
-//! 聊天 UI 的文本编辑器与动画缓存。
 use super::*;
 
 pub(super) fn read_only_chat_editor_content(text: &str) -> Option<text_editor::Content> {

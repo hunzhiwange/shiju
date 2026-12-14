@@ -5,8 +5,6 @@ use serde_json::Value;
 
 pub type ClientFuture<'a, T> = Pin<Box<dyn Future<Output = anyhow::Result<T>> + Send + 'a>>;
 
-/// Existing scoped configuration and session actions, implemented by the application.
-/// Implementations retain tenant identity, approval, revocation and cancellation checks.
 pub trait McpToolHost: tool_context::host::ContextHost + Send + Sync {
     type Connections: Send + Sync + 'static;
     fn new_connections() -> Self::Connections;

@@ -1,4 +1,3 @@
-//! 原生提示事件、审批及 ACP 终态的桥接。
 use std::sync::Arc;
 use acp_server::server::{BackendCancelHandle, BackendError, BackendEvent, BackendPrompt};
 use agent_approval::ApprovalManager;
@@ -6,7 +5,6 @@ use session_port::{PromptCancelHandle, PromptEvent, PromptTermination, PromptTur
 use session_port::ui_types::TokenUsage;
 use crate::{approval::ApprovalBridge, backend::map_runtime_event};
 
-/// Persist the exact completed native turn inside its tenant/project context.
 #[async_trait::async_trait]
 pub trait TurnPersistence: Send + Sync + 'static {
     async fn persist_turn(&self, scope: SessionScope, session_id: String, query: String, assistant_text: String, usage: TokenUsage, error: Option<String>, cancelled: bool) -> Result<(), BackendError>;

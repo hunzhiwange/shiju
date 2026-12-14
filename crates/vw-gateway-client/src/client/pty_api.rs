@@ -1,5 +1,3 @@
-//! PTY 兼容门面。
-
 pub use gateway_pty::*;
 use super::GatewayClient;
 

@@ -1,4 +1,3 @@
-//! Initial document assembly and trusted document revocation.
 use std::io::{self, BufRead, Write};
 use std::sync::Mutex;
 use serde_json::Value;
@@ -60,7 +59,6 @@ pub(crate) fn read_document(i18n: desktop_i18n::I18n) -> Result<Document, Box<dy
     })
 }
 
-// A line distinct from the page's RPC envelope, emitted only by trusted helper code.
 pub(crate) fn revoke_document() {
     let mut stdout = io::stdout().lock();
     let _ = writeln!(stdout, "mcp-app-closed").and_then(|_| stdout.flush());

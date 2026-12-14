@@ -1,4 +1,3 @@
-//! Raw query-engine and session-storage ports used by gateway chat.
 use std::{collections::HashMap, sync::Arc, future::Future};
 use agent_config::runtime::Config;
 use model_types::{ChatMessage, Provider};

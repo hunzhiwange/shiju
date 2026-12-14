@@ -1,4 +1,3 @@
-//! File menu actions operate on the selected checkout and use the project file APIs.
 use std::path::{Path, PathBuf};
 
 use desktop_file_tree::{FileTreeAction, inline_rename::CREATE_INPUT_ID};

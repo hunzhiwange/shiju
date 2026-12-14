@@ -1,4 +1,3 @@
-//! 历史日志和只读文件手风琴；所有仓库数据由网关提供。
 use desktop_i18n::I18n;
 use desktop_assets::assets::Icon;
 use super::repository_ops::{RemoteAction, remote_action_label};
@@ -214,7 +213,6 @@ fn scroll<'a, External: Clone + 'static>(content: impl Into<Element<'a, Message<
 fn selected_style(selected: bool) -> impl Fn(&iced::Theme, button::Status) -> button::Style {
     move |theme, status| {
         let mut style = if selected {
-            // Rows are enabled, but Iced uses Disabled before the first redraw event.
             let status = match status {
                 button::Status::Disabled => button::Status::Active,
                 status => status,
@@ -332,7 +330,6 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
         .into()
 }
 
-/// Borrowed inputs used by this view.
 pub struct Input<'a, External: Clone + 'static> {
  pub i18n: I18n,
  pub git_repository: &'a super::repository_ops::RepositoryState,
@@ -342,7 +339,6 @@ pub struct Input<'a, External: Clone + 'static> {
  pub history_file: Box<dyn Fn(usize, &vw_api_git::GitHistoryFileDto) -> Element<'static, Message<External>> + 'a>,
 }
 
-/// Presentation is resolved on each redraw; repository payloads remain untouched.
 pub struct HistoryCopy {
     pub title: &'static str,
     pub status: Option<&'static str>,

@@ -49,7 +49,7 @@ fn worktree_cleanup_keeps_pinned_busy_and_pool_worktrees() {
     );
     assert_eq!(p.candidates.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["ready"]);
     assert_eq!(p.protected.len(), 3);
-    assert_eq!(p.remaining_excess, 1); // pool does not consume ordinary retention
+    assert_eq!(p.remaining_excess, 1);
 }
 #[test]
 fn worktree_cleanup_orders_by_last_use() {
@@ -224,7 +224,6 @@ async fn worktree_cleanup_shared_repository_fails_closed_across_tenants() {
         observe(&f.primary, record.clone(), Some(&snapshot)).reasons,
         [ProtectionReason::SharedRepository]
     );
-    // A foreign tenant using the primary also protects every checkout.
     std::fs::remove_file(foreign.git_dir.join("shiju-managed.json")).unwrap();
     snapshot.foreign_directories = vec![f.primary.to_string_lossy().into_owned()];
     assert_eq!(
@@ -266,7 +265,6 @@ async fn worktree_cleanup_record_use_is_monotonic_and_identity_checked() {
         Err(super::Error::Invalid(message)) if message == "Managed checkout identity changed"));
 }
 
-// Allow temporary OS lock contention while retaining the identity/error assertions.
 async fn record_use_after_contention(
     scope: &ProjectScope,
     directory: &Path,
@@ -306,7 +304,6 @@ async fn worktree_cleanup_all_associated_sessions_protect_and_latest_title_wins(
     second.last_used_at_ms = 2;
     let old = session(&first, "old", "Old pinned", 10);
     let mut latest = session(&first, "new", "Recent chat", 30);
-    // A session scoped to another project can use this same physical checkout.
     latest.project_id = "other-project".into();
     let mut snapshot = f.snapshot();
     snapshot.sessions = vec![latest.clone(), old.clone()];
@@ -348,7 +345,7 @@ async fn worktree_cleanup_all_associated_sessions_protect_and_latest_title_wins(
             observe(&f.primary, second.clone(), Some(&snapshot)),
         ],
     );
-    assert_eq!(p.candidates[0].id, second.id); // actual last chat use outranks registration
+    assert_eq!(p.candidates[0].id, second.id);
 }
 
 #[tokio::test]

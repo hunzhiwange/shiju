@@ -1,11 +1,7 @@
-//! 消息与消息片段的共享类型定义。
-
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use snapshot_types as snapshot;
 
-// Tagged enums buffer JSON numbers through deserialize_any. Preserve numeric
-// costs when arbitrary_precision represents them as a private number map.
 fn deserialize_cost<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<f64, D::Error> {
     let value = Value::deserialize(deserializer)?;
     value
@@ -14,7 +10,6 @@ fn deserialize_cost<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result
         .ok_or_else(|| serde::de::Error::custom("expected finite numeric cost"))
 }
 
-/// 用户消息摘要中可附带的文件差异信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileDiffSummary {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -25,7 +20,6 @@ pub struct FileDiffSummary {
     pub diffs: Vec<snapshot::FileDiff>,
 }
 
-/// 指向某个 provider 模型的引用。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelRef {
     #[serde(rename = "providerID")]
@@ -34,21 +28,18 @@ pub struct ModelRef {
     pub model_id: String,
 }
 
-/// 会话执行时的工作目录与项目根目录。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PathInfo {
     pub cwd: String,
     pub root: String,
 }
 
-/// token 缓存读写统计。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenCacheInfo {
     pub read: i64,
     pub write: i64,
 }
 
-/// 一次模型调用的 token 统计。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TokenInfo {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -59,7 +50,6 @@ pub struct TokenInfo {
     pub cache: TokenCacheInfo,
 }
 
-/// 助手侧消息可能携带的错误信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "name")]
 pub enum AssistantError {
@@ -93,26 +83,22 @@ pub enum AssistantError {
     },
 }
 
-/// 用户消息时间信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserTime {
     pub created: u64,
 }
 
-/// 助手消息时间信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssistantTime {
     pub created: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub completed: Option<u64>,
-    /// 整轮处理的单调时钟耗时；包含步骤间停顿，但不包含系统休眠。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub processing_elapsed_ms: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_elapsed_ms: Option<u64>,
 }
 
-/// 助手消息元数据。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AssistantInfo {
     pub id: String,
@@ -141,7 +127,6 @@ pub struct AssistantInfo {
     pub finish: Option<String>,
 }
 
-/// 用户消息元数据。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UserInfo {
     pub id: String,
@@ -160,7 +145,6 @@ pub struct UserInfo {
     pub variant: Option<String>,
 }
 
-/// 会话消息统一信息结构，区分用户与助手两侧。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "role", rename_all = "lowercase")]
 pub enum Info {
@@ -169,7 +153,6 @@ pub enum Info {
 }
 
 impl Info {
-    /// 返回消息 ID。
     pub fn id(&self) -> &str {
         match self {
             Info::User(u) => &u.id,
@@ -177,7 +160,6 @@ impl Info {
         }
     }
 
-    /// 设置消息 ID。
     pub fn set_id(&mut self, id: &str) {
         match self {
             Info::User(u) => u.id = id.to_string(),
@@ -185,7 +167,6 @@ impl Info {
         }
     }
 
-    /// 设置会话 ID。
     pub fn set_session_id(&mut self, session_id: &str) {
         match self {
             Info::User(u) => u.session_id = session_id.to_string(),
@@ -193,7 +174,6 @@ impl Info {
         }
     }
 
-    /// 仅对助手消息设置父消息 ID。
     pub fn set_parent_id(&mut self, parent_id: &str) {
         if let Info::Assistant(a) = self {
             a.parent_id = parent_id.to_string();
@@ -201,7 +181,6 @@ impl Info {
     }
 }
 
-/// 所有消息片段共享的基础标识字段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartBase {
     pub id: String,
@@ -211,7 +190,6 @@ pub struct PartBase {
     pub message_id: String,
 }
 
-/// 片段时间区间。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PartTime {
     pub start: u64,
@@ -219,7 +197,6 @@ pub struct PartTime {
     pub end: Option<u64>,
 }
 
-/// 普通文本片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TextPart {
     #[serde(flatten)]
@@ -235,7 +212,6 @@ pub struct TextPart {
     pub metadata: Option<Map<String, Value>>,
 }
 
-/// 推理文本片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ReasoningPart {
     #[serde(flatten)]
@@ -246,7 +222,6 @@ pub struct ReasoningPart {
     pub time: PartTime,
 }
 
-/// 快照引用片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SnapshotPart {
     #[serde(flatten)]
@@ -254,7 +229,6 @@ pub struct SnapshotPart {
     pub snapshot: String,
 }
 
-/// 补丁引用片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PatchPart {
     #[serde(flatten)]
@@ -267,7 +241,6 @@ pub struct PatchPart {
     pub deletions: Option<i64>,
 }
 
-/// 文件来源中的文本片段范围。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileSourceText {
     pub value: String,
@@ -275,13 +248,11 @@ pub struct FileSourceText {
     pub end: i64,
 }
 
-/// 文件来源的公共基类。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileSourceBase {
     pub text: FileSourceText,
 }
 
-/// 来自文件内容的片段来源。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FileSource {
     #[serde(flatten)]
@@ -289,21 +260,18 @@ pub struct FileSource {
     pub path: String,
 }
 
-/// LSP 位置坐标。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LspPosition {
     pub line: i64,
     pub character: i64,
 }
 
-/// LSP 范围坐标。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LspRange {
     pub start: LspPosition,
     pub end: LspPosition,
 }
 
-/// 来自符号检索结果的片段来源。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SymbolSource {
     #[serde(flatten)]
@@ -314,7 +282,6 @@ pub struct SymbolSource {
     pub kind: i64,
 }
 
-/// 来自外部资源的片段来源。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ResourceSource {
     #[serde(flatten)]
@@ -324,7 +291,6 @@ pub struct ResourceSource {
     pub uri: String,
 }
 
-/// 文件片段可引用的来源类型。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "lowercase")]
 pub enum FilePartSource {
@@ -333,7 +299,6 @@ pub enum FilePartSource {
     Resource(ResourceSource),
 }
 
-/// 文件附件片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct FilePart {
     #[serde(flatten)]
@@ -346,7 +311,6 @@ pub struct FilePart {
     pub source: Option<FilePartSource>,
 }
 
-/// 代理切换或选择片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AgentPart {
     #[serde(flatten)]
@@ -356,7 +320,6 @@ pub struct AgentPart {
     pub source: Option<FileSourceText>,
 }
 
-/// 压缩上下文事件片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CompactionPart {
     #[serde(flatten)]
@@ -364,7 +327,6 @@ pub struct CompactionPart {
     pub auto: bool,
 }
 
-/// 子任务使用的模型引用。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubtaskModel {
     #[serde(rename = "providerID")]
@@ -373,7 +335,6 @@ pub struct SubtaskModel {
     pub model_id: String,
 }
 
-/// 子任务片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SubtaskPart {
     #[serde(flatten)]
@@ -387,13 +348,11 @@ pub struct SubtaskPart {
     pub command: Option<String>,
 }
 
-/// 重试片段的时间信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RetryTime {
     pub created: u64,
 }
 
-/// 一次重试记录片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RetryPart {
     #[serde(flatten)]
@@ -403,7 +362,6 @@ pub struct RetryPart {
     pub time: RetryTime,
 }
 
-/// 步骤开始片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StepStartPart {
     #[serde(flatten)]
@@ -412,7 +370,6 @@ pub struct StepStartPart {
     pub snapshot: Option<String>,
 }
 
-/// 步骤结束片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StepFinishPart {
     #[serde(flatten)]
@@ -425,14 +382,12 @@ pub struct StepFinishPart {
     pub tokens: TokenInfo,
 }
 
-/// 工具调用待执行状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolStatePending {
     pub input: Map<String, Value>,
     pub raw: String,
 }
 
-/// 工具调用执行中状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolStateRunning {
     pub input: Map<String, Value>,
@@ -443,14 +398,12 @@ pub struct ToolStateRunning {
     pub time: PartTime,
 }
 
-/// 工具调用输出附带的附件信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolAttachment {
     pub mime: String,
     pub url: String,
 }
 
-/// 工具调用完成状态的时间信息。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolStateCompletedTime {
     pub start: u64,
@@ -459,7 +412,6 @@ pub struct ToolStateCompletedTime {
     pub compacted: Option<u64>,
 }
 
-/// 工具调用完成状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolStateCompleted {
     pub input: Map<String, Value>,
@@ -471,7 +423,6 @@ pub struct ToolStateCompleted {
     pub attachments: Option<Vec<ToolAttachment>>,
 }
 
-/// 工具调用失败状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolStateError {
     pub input: Map<String, Value>,
@@ -481,7 +432,6 @@ pub struct ToolStateError {
     pub time: PartTime,
 }
 
-/// 工具调用状态机。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "lowercase")]
 pub enum ToolState {
@@ -491,7 +441,6 @@ pub enum ToolState {
     Error(ToolStateError),
 }
 
-/// 工具调用片段。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ToolPart {
     #[serde(flatten)]
@@ -504,7 +453,6 @@ pub struct ToolPart {
     pub metadata: Option<Map<String, Value>>,
 }
 
-/// 会话中的统一片段枚举。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum Part {
@@ -535,7 +483,6 @@ pub enum Part {
 }
 
 impl Part {
-    /// 返回片段 ID。
     pub fn id(&self) -> &str {
         match self {
             Part::Text(p) => &p.base.id,
@@ -553,7 +500,6 @@ impl Part {
         }
     }
 
-    /// 返回片段所属会话 ID。
     pub fn session_id(&self) -> &str {
         match self {
             Part::Text(p) => &p.base.session_id,
@@ -571,7 +517,6 @@ impl Part {
         }
     }
 
-    /// 返回片段所属消息 ID。
     pub fn message_id(&self) -> &str {
         match self {
             Part::Text(p) => &p.base.message_id,
@@ -589,7 +534,6 @@ impl Part {
         }
     }
 
-    /// 设置片段 ID。
     pub fn set_id(&mut self, id: &str) {
         let id = id.to_string();
         match self {
@@ -608,7 +552,6 @@ impl Part {
         }
     }
 
-    /// 设置片段所属会话 ID。
     pub fn set_session_id(&mut self, session_id: &str) {
         let session_id = session_id.to_string();
         match self {
@@ -627,7 +570,6 @@ impl Part {
         }
     }
 
-    /// 设置片段所属消息 ID。
     pub fn set_message_id(&mut self, message_id: &str) {
         let message_id = message_id.to_string();
         match self {
@@ -647,7 +589,6 @@ impl Part {
     }
 }
 
-/// 带完整片段列表的消息对象。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct WithParts {
     pub info: Info,

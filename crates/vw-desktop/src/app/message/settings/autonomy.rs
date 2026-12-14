@@ -1,4 +1,3 @@
-//! 自主性领域更新的桌面持久化适配。
 use crate::app::{App, Message};
 use super::SettingsMessage;
 use iced::Task;
@@ -18,7 +17,12 @@ SettingsMessage::AutonomyListRemoveConfirmed(v0, v1) => Local::AutonomyListRemov
 SettingsMessage::AutonomyListRemoveRequested(v0, v1) => Local::AutonomyListRemoveRequested(v0, v1),
 SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(v0) => Local::AutonomyRequireApprovalForMediumRiskToggled(v0),
 SettingsMessage::AutonomyShellRedirectPolicyChanged(v0) => Local::AutonomyShellRedirectPolicyChanged(v0),
-SettingsMessage::AutonomyTabSelected(v0) => Local::AutonomyTabSelected(v0),
+SettingsMessage::AutonomyToolQueryChanged(query) => Local::AutonomyToolQueryChanged(query),
+        SettingsMessage::AutonomyToolApprovalChanged(tool, approval) => Local::AutonomyToolApprovalChanged(tool, approval),
+        SettingsMessage::AutonomyTabSelected(tab) => {
+    app.navigation_panels.security_autonomy_active = true;
+    Local::AutonomyTabSelected(tab)
+}
 SettingsMessage::AutonomyWorkspaceOnlyToggled(v0) => Local::AutonomyWorkspaceOnlyToggled(v0),
  SettingsMessage::AutonomySave => Local::AutonomySave,
  _ => return Task::none(),
@@ -38,7 +42,6 @@ fn persist(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn handle_saved(app: &mut App, result: Result<(), String>) -> Task<Message> {
-    // 连续勾选时只在前一份配置保存完成后提交最新快照。
     app.autonomy_save_in_flight = false;
     if std::mem::take(&mut app.autonomy_save_pending) {
         return persist(app);

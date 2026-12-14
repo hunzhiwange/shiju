@@ -1,20 +1,8 @@
-//! Git 工作区文件状态（git2）。
-//!
-//! 本模块通过 libgit2 读取相对 HEAD 的变更与未跟踪文件，不启动系统 `git`。
-//! 仍依赖 Git CLI 的范围外能力：`/v1/git/command`、普通 worktree fetch/submodule、
-//! skill clone/pull、snapshot 等。
-
 use super::{Info, Status};
 use git2::{Delta, DiffFormat, DiffOptions, Repository, StatusOptions, StatusShow};
 use std::collections::HashMap;
 use std::path::Path;
 
-/// 获取 Git 工作区的文件状态。
-///
-/// 行为对齐原 CLI 路径：相对 HEAD 的已跟踪变更（含暂存新增）记为
-/// [`Status::Modified`]；未跟踪文件记为 [`Status::Added`] 并以文件行数计
-/// `added`；删除路径额外附带 [`Status::Deleted`] 条目。非 Git / 缺失路径
-/// 返回空列表。
 pub fn status_git(worktree: impl AsRef<Path>) -> Vec<Info> {
     let worktree = worktree.as_ref();
     let Ok(repo) = Repository::open(worktree) else {
@@ -65,7 +53,6 @@ pub fn status_git(worktree: impl AsRef<Path>) -> Vec<Info> {
             }
             Delta::Deleted => {
                 let (added, removed) = line_counts.get(&path).copied().unwrap_or((0, 0));
-                // 对齐 `git diff --numstat HEAD`：删除文件先以 Modified 计数出现。
                 changed.push(Info { path: path.clone(), added, removed, status: Status::Modified });
                 changed.push(Info { path, added: 0, removed: 0, status: Status::Deleted });
             }
@@ -80,7 +67,6 @@ pub fn status_git(worktree: impl AsRef<Path>) -> Vec<Info> {
     changed
 }
 
-/// 判断工作区是否有文件变更，无需生成补丁或统计行数。
 pub fn has_git_changes(worktree: impl AsRef<Path>) -> bool {
     let Ok(repo) = Repository::open(worktree) else {
         return false;
@@ -140,8 +126,6 @@ fn untracked_only(repo: &Repository, worktree: &Path) -> Vec<Info> {
         let Ok(path) = entry.path() else {
             continue;
         };
-        // 尚未产生 HEAD 时，暂存新增与未跟踪均按 Added 暴露（对齐 ls-files --others
-        // 在无 HEAD 时仍可列出工作区新文件的行为）。
         let full = worktree.join(path);
         let lines = std::fs::read_to_string(&full)
             .map(|content| content.lines().count() as i64)

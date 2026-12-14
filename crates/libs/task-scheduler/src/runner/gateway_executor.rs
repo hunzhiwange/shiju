@@ -1,5 +1,3 @@
-//! 通过网关聊天流执行本地代理任务，并桥接工作树池、流式事件与执行结果。
-
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
@@ -98,7 +96,6 @@ pub trait GatewayChatStreamClient: std::fmt::Debug + Send + Sync {
 }
 
 #[derive(Debug, Clone)]
-/// 使用网关聊天流和工作树池实现本地执行器契约。
 pub struct GatewayLocalAgentExecutor<H: GatewayExecutorHost> {
     host: std::marker::PhantomData<H>,
     store: AgentSchedulerStore,
@@ -391,7 +388,6 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
                     tokio::select! {
                         biased;
                         _ = poll.tick() => {
-                            // Read failure is fail-closed: stop execution but keep waiting for shutdown.
                             let running = stream_store.load_task(&project_path, &task_id)
                                 .ok().flatten().is_some_and(|task| {
                                     (task.status == crate::state_machine::AgentTaskStatus::Running
@@ -474,7 +470,6 @@ fn current_timestamp_ms() -> TimestampMs {
 }
 
 
-/// 实际网关I/O与工具上下文组合；业务流程由本模块保有。
 pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
     type ContextHost: tool_context::host::ContextHost;
 
@@ -482,12 +477,10 @@ pub trait GatewayExecutorHost: Clone + std::fmt::Debug + Send + Sync + 'static {
         async { Ok(true) }
     }
 
-    /// Capture the current host authorization before switching tasks or runtimes.
     fn scope_execution<F: Future + Send>(future: F) -> impl Future<Output = F::Output> + Send {
         future
     }
 
-    /// Capture the same authorization before handing runner work to a blocking thread.
     fn scope_blocking_execution<F, T>(action: F) -> impl FnOnce() -> T + Send
     where
         F: FnOnce() -> T + Send,

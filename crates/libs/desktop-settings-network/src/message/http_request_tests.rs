@@ -1,5 +1,3 @@
-// 验证 HTTP 请求域名白名单、用户代理与重复项处理。
-
 use super::*;
 type App = HttpRequestSettingsState;
 use config_tools::HttpRequestConfig;

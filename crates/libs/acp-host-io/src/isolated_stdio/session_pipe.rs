@@ -1,4 +1,3 @@
-//! One model-only RPC stream, separate from ACP stdio and bound by its owner.
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{future::Future, io, path::Path, sync::Mutex};
@@ -63,9 +62,6 @@ async fn frame(reader: &mut (impl tokio::io::AsyncBufRead + Unpin)) -> io::Resul
     }
 }
 
-/// Route only Stakpak model RPCs. The caller binds `model` to the existing
-/// gateway model policy and supplies the lease's cancellation/revocation future.
-/// This function owns its in-flight request and never spawns detached work.
 pub async fn serve_stakpak_session_pipe<P, F, R>(
     pipe: P,
     mut model: F,
@@ -111,9 +107,6 @@ where
     }
 }
 
-/// Run the fixed Stakpak ACP session transport with a model callback bound by
-/// its caller to one request and its revocation. A session cancel ends the
-/// entire lease, including an upstream model stream awaiting its next chunk.
 pub async fn run_stakpak_session<HI, HO, F, R>(
     executable: &Path,
     host_input: HI,
@@ -183,8 +176,6 @@ where
                         if prompt.lock().unwrap().is_some() {
                             return Err(io::Error::other("model selection is fixed during the prompt"));
                         }
-                        // The native private agent only acknowledges its host-selected
-                        // model for the same session. It rejects all actual changes.
                     }
                     Some("initialize") => {
                         request.get_mut("params").and_then(Value::as_object_mut)

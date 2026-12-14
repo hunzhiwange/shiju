@@ -1,4 +1,3 @@
-//! Turn-owned asynchronous work. Dropping the owner aborts children and their process guards.
 use std::sync::Mutex;
 use tokio::task::JoinSet;
 
@@ -53,7 +52,6 @@ impl AsyncHooks {
     }
 }
 
-/// A turn boundary closes work even when tool-context clones outlive the request.
 pub struct AsyncHookTurn(std::sync::Arc<AsyncHooks>);
 impl AsyncHooks {
     pub fn turn_guard(self: &std::sync::Arc<Self>) -> AsyncHookTurn {

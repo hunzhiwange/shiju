@@ -263,14 +263,12 @@ pub fn run(args: Vec<String>) {
     let startup_deadline = Instant::now() + Duration::from_secs(30);
     event_loop.run(move |event, _, control_flow| {
         let _web_context = &web_context;
-        // Keep the weakly referenced WebKit delegate alive for the event loop.
         #[cfg(target_os = "macos")]
         let _attachment_delegate = &attachment_delegate;
         #[cfg(target_os = "macos")]
         let _content_hover = &content_hover;
         #[cfg(target_os = "macos")]
         if matches!(&event, tao::event::Event::Reopen { has_visible_windows: false, .. }) {
-            // A fixed Dock tile can target this helper because it shares the desktop bundle.
             crate::launch::reopen_bundled_desktop(&log_path);
         }
         events.handle(event, control_flow);

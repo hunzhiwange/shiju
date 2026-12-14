@@ -1,4 +1,3 @@
-//! Host-owned tenant/instance binding and shared approval cache access.
 use std::{future::Future, pin::Pin, sync::Arc};
 use agent_approval::ApprovalManager;
 use axum::http::HeaderMap;

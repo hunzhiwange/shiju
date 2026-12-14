@@ -1,4 +1,3 @@
-//! Map desktop settings messages to provider-owned updates and effects.
 use crate::app::{App, Message};
 use super::super::messages::SettingsMessage;
 use desktop_settings_providers::provider_message::{SettingsMessage as Local, Message as Effect};
@@ -67,7 +66,6 @@ pub(super) fn map(effect: Effect) -> Message {
             Local::ProviderCatalogLoaded(directory, result) => SettingsMessage::ProviderCatalogLoaded(directory, result),
             Local::ProviderCatalogAddToPopular(v0) => SettingsMessage::ProviderCatalogAddToPopular(v0),
         }),
-        // These effects are consumed synchronously by update.
         Effect::Warning(_) | Effect::SyncAccount | Effect::OpenBrowser(_) => unreachable!("synchronous provider effect"),
     }
 }

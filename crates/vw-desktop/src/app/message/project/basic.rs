@@ -1,5 +1,3 @@
-//! 项目基础消息处理：打开项目与文件、更新索引、切换文件管理器和插入文件引用。
-
 use crate::app::message::project::ProjectMessage;
 use crate::app::message::project::helpers::{append_local_attachments, load_project_info_task};
 use crate::app::state::{WorkResourceMode, WorkspaceMode};
@@ -15,7 +13,6 @@ fn schedule_file_manager_refresh_tick() -> iced::Task<Message> {
     )
 }
 
-/// 工作模式下打开变更相关视图时，立刻切到「工作空间文件」并取消聊天独占。
 fn reveal_work_workspace_files(app: &mut App) -> Option<iced::Task<Message>> {
     if !matches!(app.navigation_tabs.screen, Screen::Project) || app.navigation_mode.workspace_mode != WorkspaceMode::Work {
         return None;
@@ -31,7 +28,6 @@ fn reveal_work_workspace_files(app: &mut App) -> Option<iced::Task<Message>> {
     )))
 }
 
-/// 切到文件管理器「更改」页，并展开变更路径上的目录。
 fn ensure_file_manager_changes_expanded(
     app: &mut App,
     extra_paths: impl IntoIterator<Item = String>,
@@ -60,13 +56,11 @@ fn ensure_file_manager_changes_expanded(
 #[path = "basic_tests.rs"]
 mod basic_tests;
 
-/// 处理项目基础消息；`None` 表示该消息交由其他处理器。
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     if desktop_workspace::basic::handle_input(&mut app.project_input, &mut app.session_state.files, &message) {
         return Some(iced::Task::none());
     }
     match message {
-        // 在非 wasm32 平台上弹出文件选择对话框，选择后打开预览
         ProjectMessage::OpenFilePressed => Some(iced::Task::perform(
             desktop_workspace::basic::pick_file(),
             |opt| {
@@ -77,7 +71,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 }
             },
         )),
-        // 在非 wasm32 平台上弹出文件夹选择对话框，选择后打开项目并建立索引
         ProjectMessage::OpenFolderPressed => {
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -86,7 +79,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             #[cfg(target_arch = "wasm32")]
             Some(iced::Task::none())
         }
-        // 如果输入框为空则使用当前目录，否则使用输入的路径
         ProjectMessage::OpenProjectPressed => {
             if let Some(path) = desktop_workspace::basic::project_path_to_open(&app.project_input.project_path_input) {
                 #[cfg(not(target_arch = "wasm32"))]
@@ -144,7 +136,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 return Some(iced::Task::none());
             }
             if let Some(path) = app.navigation_tabs.project_path.clone() {
-                // 网关快照可能先于本地缓存读取到达，不能用纯文件列表覆盖目录树。
                 if !app.has_file_index(&path) {
                     app.set_file_index(&path, result.files);
                 }
@@ -202,8 +193,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 app.chat_interaction.chat_panel_half_fullscreen = false;
             }
             if b {
-                // 当切换到"变更"模式时，清除活动预览选择，
-                // 以便右侧面板可以渲染 Git diff 面板而不是停留在已打开的预览标签页
                 app.navigation_tabs.active_preview_path = None;
             }
             let mut fields = Map::from_iter([
@@ -211,9 +200,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 ("show_file_manager".into(), Value::Bool(true)),
             ]);
             let reveal = if b {
-                // 工作模式：立刻切到「工作空间文件」，避免变更列表藏在概览/浏览器后面
                 let reveal = reveal_work_workspace_files(app);
-                // 自动展开包含变更文件的目录（键需带 chg: 前缀，并覆盖每一层祖先）
                 for key in crate::app::components::file_tree::change_list_expand_keys(
                     app.git.git_changed_files.iter().map(String::as_str),
                 ) {
@@ -258,7 +245,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             }
             Some(schedule_file_manager_refresh_tick())
         }
-        // 工作模式先跳到「工作空间文件 → 更改」，目录未展开则立刻展开，再聚焦该变更文件
         ProjectMessage::OpenChangedFile(path) => {
             if app.navigation_mode.workspace_mode == WorkspaceMode::Code {
                 app.navigation_workspace.code_resources_hidden = false;
@@ -275,7 +261,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             ))));
             Some(iced::Task::batch(tasks))
         }
-        // 在聊天输入框的光标位置插入文件引用（格式：@相对路径:行号:列号）
         ProjectMessage::FileTreeAddToChat { path, line, column } => {
             if let Some(root) = &app.navigation_tabs.project_path
                 && let Some(mention) = desktop_workspace::basic::file_mention(root, &path, line, column)
@@ -287,7 +272,6 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     iced::widget::text_editor::Motion::DocumentEnd,
                 ));
                 crate::app::ui::chat::insert_at_cursor(&mut runtime.input_editor, &mention);
-                // 如果没有活动会话，同步输入编辑器状态
                 if app.session_state.active_session_id.is_none() {
                     let runtime = app.current_session_runtime();
                     app.session_state.input_editor = runtime.input_editor;

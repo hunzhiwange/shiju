@@ -1,7 +1,4 @@
 
-/// 技能设置面板状态
-///
-/// 管理技能目录及项目技能设置。
 pub use desktop_settings_skills::types::SkillsSettingsTab;
 
 
@@ -13,15 +10,13 @@ pub(crate) use desktop_settings_network::state::{BrowserSettingsState, GatewaySe
 
 pub(crate) use desktop_settings_runtime::state::CostSettingsState;
 
-pub use desktop_settings_memory::state::MemorySettingsTab;
-
-pub(crate) use desktop_settings_memory::state::MemorySettingsState;
 
 
 
 
 
-pub(crate) use desktop_settings_runtime::state::{HooksSettingsState, RuntimeSettingsState, ReliabilitySettingsState};
+
+pub(crate) use desktop_settings_runtime::state::HooksSettingsState;
 
 #[cfg(test)]
 pub use desktop_settings_skills::types::SkillsCatalogItem;

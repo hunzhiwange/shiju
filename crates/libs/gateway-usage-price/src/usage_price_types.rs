@@ -1,5 +1,3 @@
-//! Price and display wire types. Amounts remain Decimal strings; display rates
-//! follow the host API's f64 contract and never change ledger amounts.
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use vw_api_transport::id::ModelId;
@@ -81,7 +79,6 @@ pub struct ExchangeSettings {
     pub mode: RateMode,
     pub manual_rates: BTreeMap<String, f64>,
     pub cache: Option<CachedRates>,
-    /// Fixed diagnostic; never contains upstream response bodies or URLs.
     pub refresh_error: Option<String>,
 }
 
@@ -102,7 +99,6 @@ pub struct MoneyDisplay {
     pub error: Option<String>,
 }
 
-/// Only editable fields are serializable; sync results cannot be submitted.
 #[derive(Debug, Clone, Default, Serialize)]
 pub struct UsageDisplayPatch {
     pub currency: Option<Currency>,
@@ -118,7 +114,6 @@ pub struct UsageRatesState {
 pub struct UsagePriceImportResult { pub changed: usize }
 #[derive(Debug, Clone, Deserialize)]
 pub struct UsagePriceDeleted { pub deleted: bool }
-/// Accepted work is queried through usage_job; this is not a success result.
 #[derive(Debug, Clone, Deserialize)]
 pub struct UsagePriceSyncAccepted { pub task_id: String, pub status: String }
 

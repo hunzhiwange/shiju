@@ -1,4 +1,3 @@
-//! Local agent message behavior; desktop effects are covered by host contracts.
 use crate::agents_update::{self as domain, build_agents_settings_patch};
 use crate::agents_update_message::{AgentsMessage, Message, SettingsMessage};
 use crate::{agents_state::AgentsSettingsState, state::*};
@@ -184,7 +183,6 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
     let main = entry_mut(&mut app, "main");
     main.provider = " openrouter ".to_string();
     main.model = " glm-5 ".to_string();
-    main.temperature = 0.2;
     main.max_history_messages = 456;
     main.max_iterations = 50_002;
     main.parallel_tools = true;
@@ -213,7 +211,8 @@ fn agents_settings_patch_uses_current_main_model_and_combines_runtime_fields() {
     assert_eq!(patch["agents"]["main"]["parallel_tools"], true);
     assert_eq!(patch["default_provider"], "openrouter");
     assert_eq!(patch["default_model"], "openrouter/glm-5");
-    assert!((patch["default_temperature"].as_f64().unwrap() - 0.2).abs() < f32::EPSILON as f64);
+    assert!(patch.get("default_temperature").is_none());
+    assert!(patch["agents"]["main"].get("temperature").is_none());
     assert!(patch.get("identity").is_none());
     assert!(patch.get("agent").is_none());
     assert_eq!(patch["agents"][&worker_key]["max_history_messages"], 234);
@@ -321,7 +320,6 @@ fn fresh_agents_settings_patch_preserves_builtin_role_boundaries() {
     for field in ["allow_as_subagent", "max_parallel_subagents", "max_depth", "agentic"] {
         assert!(researcher.get(field).is_none(), "unexpected fixed boundary: {field}");
     }
-    // 最大迭代次数是所有角色均可编辑的运行参数，角色资格与递归边界仍固定。
     assert_eq!(researcher["max_iterations"], 50_000);
     assert_eq!(
         researcher["allowed_tools"],
@@ -329,7 +327,6 @@ fn fresh_agents_settings_patch_preserves_builtin_role_boundaries() {
             "file_read",
             "glob",
             "grep",
-            "ls",
             "pdf_read",
             "web_fetch",
             "web_search_tool"
@@ -564,10 +561,6 @@ fn agent_core_field_messages_update_entries_and_clamp_numeric_bounds() {
     );
     let _ = update(
         &mut app,
-        SettingsMessage::Agents(AgentsMessage::TemperatureChanged("main".to_string(), 9.0)),
-    );
-    let _ = update(
-        &mut app,
         SettingsMessage::Agents(AgentsMessage::MaxHistoryMessagesChanged(
             "main".to_string(),
             2_000,
@@ -589,24 +582,15 @@ fn agent_core_field_messages_update_entries_and_clamp_numeric_bounds() {
         &mut app,
         SettingsMessage::Agents(AgentsMessage::AgenticToggled("main".to_string(), true)),
     );
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::ApiKeyChanged(
-            "main".to_string(),
-            "sk-test".to_string(),
-        )),
-    );
 
     let main = entry(&app, "main");
     assert_eq!(main.model, "model-a");
     assert!(main.enabled);
-    assert_eq!(main.temperature, 2.0);
     assert_eq!(main.max_history_messages, 1_000);
     assert_eq!(main.max_depth, 32);
     assert_eq!(main.max_iterations, 50_001);
     assert!(main.parallel_tools);
     assert!(main.agentic);
-    assert_eq!(main.api_key_input, "sk-test");
 }
 
 #[test]
@@ -832,7 +816,6 @@ fn allowed_tool_messages_sort_select_invert_and_apply_presets() {
             false,
         )),
     );
-    // 读取文件属于必需能力，不能取消。
     assert_eq!(entry(&app, "main").allowed_tools, vec!["bash".to_string(), "read".to_string()]);
 
     let _ = update(
@@ -847,7 +830,6 @@ fn allowed_tool_messages_sort_select_invert_and_apply_presets() {
         &mut app,
         SettingsMessage::Agents(AgentsMessage::AllowedToolsInvertSelection("main".to_string())),
     );
-    // 反选后只保留必需能力及兼容入口。
     assert_eq!(
         entry(&app, "main").allowed_tools,
         vec!["bash".to_string(), "read".to_string(), "write".to_string()]
@@ -954,7 +936,6 @@ fn add_agent_defaults_exclude_scheduled_tasks() {
         "schedule".to_string(),
         "cron_list".to_string(),
         "pdf_read".to_string(),
-        "memory_recall".to_string(),
         "Config".to_string(),
         "screenshot".to_string(),
         "image_asset_read".to_string(),
@@ -971,7 +952,6 @@ fn add_agent_defaults_exclude_scheduled_tasks() {
             "bash",
             "create_thread",
             "image_asset_read",
-            "memory_recall",
             "pdf_read",
             "read",
             "screenshot"
@@ -1080,10 +1060,10 @@ fn successful_catalog_refresh_preserves_unsaved_config_error() {
 #[test]
 fn optional_tools_can_be_cancelled_and_remain_cancelled_after_reload() {
     let mut app = test_app();
-    let ids = ["bash", "bash_wait", "bash_cancel", "pdf_read", "memory_store", "AgentTool"];
+    let ids = ["bash", "bash_wait", "bash_cancel", "pdf_read", "AgentTool"];
     app.available_tools = ids.iter().map(|id| (*id).to_string()).collect();
     entry_mut(&mut app, "main").allowed_tools = app.available_tools.clone();
-    for id in ["pdf_read", "memory_store", "AgentTool", "bash_wait", "bash_cancel"] {
+    for id in ["pdf_read", "AgentTool", "bash_wait", "bash_cancel"] {
         let _ = update(
             &mut app,
             SettingsMessage::Agents(AgentsMessage::AllowedToolToggled(

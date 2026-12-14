@@ -1,5 +1,3 @@
-//! External application session parsing and controlled operations.
-
 pub use app_session_core::{blocks, codex_state, utils};
 
 pub mod rollout;

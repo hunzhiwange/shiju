@@ -1,5 +1,3 @@
-//! Construction, presets and validation for the managed MCP catalog.
-
 pub mod catalog;
 pub mod presets;
 pub mod validation;

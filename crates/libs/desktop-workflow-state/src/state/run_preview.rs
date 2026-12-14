@@ -1,5 +1,3 @@
-//! 工作流运行订阅、事件合并与脱敏预览。
-
 use super::*;
 
 impl WorkflowState {
@@ -82,7 +80,6 @@ impl WorkflowState {
         self.run_error_copied = false;
     }
 
-    /// 打开运行预览中某个节点的“查看详细”弹窗，展示其完整原始数据。
     pub fn open_saved_app_run_node_detail(&mut self, index: usize) {
         let Some(node) =
             self.saved_app_run_preview.as_ref().and_then(|preview| preview.nodes.get(index))
@@ -99,7 +96,6 @@ impl WorkflowState {
         });
     }
 
-    /// 打开运行预览中文本输出的“查看详细”弹窗，展示完整文本。
     pub fn open_saved_app_run_output_detail(&mut self) {
         let Some(preview) = self.saved_app_run_preview.as_ref() else {
             return;
@@ -111,7 +107,6 @@ impl WorkflowState {
         });
     }
 
-    /// 在“查看详细”弹窗中执行只读编辑器动作，仅放行选中、复制与移动，拦截编辑。
     pub fn saved_app_run_detail_action(&mut self, action: text_editor::Action) {
         if action.is_edit() {
             return;
@@ -125,8 +120,6 @@ impl WorkflowState {
         self.saved_app_run_detail = None;
     }
 
-    /// 标记运行错误详情已复制，并返回需要写入剪贴板的完整报告文本。
-    /// 没有错误时返回 `None`，调用方据此跳过剪贴板与计时器任务。
     pub fn copy_saved_app_run_error(&mut self) -> Option<String> {
         let preview = self.saved_app_run_preview.as_ref()?;
         preview.error.as_ref()?;

@@ -1,4 +1,3 @@
-//! 可选择帮助文本由宿主渲染；网络页只声明复制效果。
 use crate::Message;
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::{help as shared, panels};

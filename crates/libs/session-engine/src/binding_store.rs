@@ -1,4 +1,3 @@
-//! Persist immutable bindings and permission choices in tenant/project scope.
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 use vw_api_transport::{DEFAULT_USER_ID, TenantScope};
@@ -29,7 +28,6 @@ pub async fn load_scoped(home: PathBuf, tenant: TenantScope, project: &str, sess
     agent_database::run_isolated(move || read_binding(&store(&home)?, &tenant, &key)).await?
 }
 
-/// Read scoped roles on the caller's isolated database thread, opening one settings store.
 pub fn load_scoped_agent_keys<'a>(
     home: &Path,
     tenant: &TenantScope,
@@ -39,7 +37,6 @@ pub fn load_scoped_agent_keys<'a>(
     project_scoped_bindings(home, tenant, project, sessions, |binding| binding.agent)
 }
 
-/// Read the display identity of each requested session in order.
 pub fn load_scoped_agent_identities<'a>(
     home: &Path,
     tenant: &TenantScope,
@@ -76,7 +73,15 @@ fn read_binding(
 ) -> Result<Option<AgentBinding>> {
     store
         .get(tenant, "session.agent-binding", key)?
-        .map(|payload| serde_json::from_str(&payload).map_err(Into::into))
+        .map(|payload| {
+            let mut binding: AgentBinding = serde_json::from_str(&payload)?;
+            if binding.is_employee() {
+                binding.defaults.restrict_for_employee();
+                binding.allowed_skills.clear();
+                binding.allowed_tools.clear();
+            }
+            Ok(binding)
+        })
         .transpose()
 }
 
@@ -94,7 +99,6 @@ pub async fn save_scoped(
     .await?
 }
 
-/// Immutable agent binding and the persisted session permission choice.
 pub struct SessionSettings {
     pub binding: Option<AgentBinding>,
     pub full_access: Option<bool>,
@@ -105,18 +109,17 @@ impl SessionSettings {
         let key = storage_key(&tenant, project, session)?;
         agent_database::run_isolated(move || {
             let store = store(&home)?;
-            Ok(Self {
-                binding: store
-                    .get(&tenant, "session.agent-binding", &key)?
-                    .as_deref()
-                    .map(serde_json::from_str)
-                    .transpose()?,
-                full_access: store
+            let binding = read_binding(&store, &tenant, &key)?;
+            let full_access = if binding.as_ref().is_some_and(AgentBinding::is_employee) {
+                Some(false)
+            } else {
+                store
                     .get(&tenant, "session.full-access", &key)?
                     .as_deref()
                     .map(serde_json::from_str)
-                    .transpose()?,
-            })
+                    .transpose()?
+            };
+            Ok(Self { binding, full_access })
         })
         .await?
     }
@@ -166,12 +169,14 @@ impl SessionSettings {
     }
 }
 
-/// Read a persisted permission choice for automation without granting or storing a default.
 pub async fn confirmed_full_access(home: PathBuf, tenant: TenantScope, project: &str, session: &str) -> Result<bool> {
     let key = storage_key(&tenant, project, session)?;
     agent_database::run_isolated(move || {
-        Ok(store(&home)?
-            .get(&tenant, "session.full-access", &key)?
+        let store = store(&home)?;
+        if read_binding(&store, &tenant, &key)?.is_some_and(|binding| binding.is_employee()) {
+            return Ok(false);
+        }
+        Ok(store.get(&tenant, "session.full-access", &key)?
             .as_deref()
             .map(serde_json::from_str::<bool>)
             .transpose()?
@@ -180,7 +185,6 @@ pub async fn confirmed_full_access(home: PathBuf, tenant: TenantScope, project: 
     .await?
 }
 
-// Persist the session choice separately from the immutable agent defaults snapshot.
 static FULL_ACCESS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 pub async fn resolve_full_access_scoped(
@@ -194,6 +198,9 @@ pub async fn resolve_full_access_scoped(
     let key = storage_key(&tenant, project, session)?;
     agent_database::run_isolated(move || {
         let store = store(&home)?;
+        if read_binding(&store, &tenant, &key)?.is_some_and(|binding| binding.is_employee()) {
+            return Ok(false);
+        }
         let previous = store.get(&tenant, "session.full-access", &key)?;
         let enabled = match explicit {
             Some(enabled) => enabled,

@@ -151,7 +151,6 @@ fn cc04_codex_native_default_profile_does_not_override_route() {
         assert_eq!(output["profiles"], doc(&live)["profiles"]);
         assert_eq!(output["model"], "new");
     }
-    // Codex trims the selected profile name before looking up its route override.
     let live = "profile=' active '\n[profiles.active]\nmodel_provider='other'\n";
     assert_eq!(project(live, &row(""), None, false).unwrap_err(), ProjectionError::ProfileOverride);
 }

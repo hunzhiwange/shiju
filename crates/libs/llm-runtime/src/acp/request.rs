@@ -1,8 +1,3 @@
-//! ACP 流式请求执行入口。
-//!
-//! 本模块负责把一次 VibeWindow LLM 请求映射为 ACP prompt 运行：解析代理配置、
-//! 查找或创建 ACP 会话、转发 ACP 输出事件，并在会话变化等可恢复错误上执行一次明确重试。
-
 use std::sync::Arc;
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -34,8 +29,6 @@ use super::session::{
 use super::updates::{AcpToolUpdates, forward_acp_message};
 use super::{acp_option_error, is_acp_session_changed_error, to_api_error};
 
-// AionRS has no native restore contract. Reconstruct only trusted gateway text
-// in a fresh, currently authorized request profile; never claim session/load.
 fn requires_aionrs_text_replay(
     agent: &str,
     source: vw_api_acp_model::acp_model_source::AcpModelSource,
@@ -60,7 +53,6 @@ fn requires_harn_text_replay(
 #[path = "request_aionrs_replay_tests.rs"]
 mod aionrs_replay_tests;
 
-// These turns require a verified request-owned supervisor before attaching a client.
 fn needs_read_only_desktop_launch<S>(
     agent: &str,
     source: vw_api_acp_model::acp_model_source::AcpModelSource,
@@ -116,18 +108,6 @@ fn verify_read_only_desktop_launch(
 #[path = "request_read_only_desktop_tests.rs"]
 mod read_only_desktop_tests;
 
-/// 执行一次 ACP 流式请求并把结果转发给上层事件消费者。
-///
-/// 参数说明：
-/// - `model`：当前模型配置，用于解析对应 ACP 代理。
-/// - `merged_options`：运行时选项，包含 cwd、ACP 权限、会话模式和历史策略等。
-/// - `chat_messages`：OpenAI 风格的本地会话消息。
-/// - `session_id`：VibeWindow 本地会话 id，用于生成稳定 ACP 会话名。
-/// - `abort`：可选取消信号；触发后会尽力取消 ACP 端会话。
-/// - `on_event`：流式事件回调，接收文本增量、推理增量、完成和错误事件。
-///
-/// 返回值为 `Ok(())` 表示请求完成并已发送 `Done` 事件；错误会保留为上层统一
-/// `Error`。配置缺失、空 prompt、ACP 调用失败和取消都会作为错误返回。
 pub async fn do_stream_request_acp<H: Host>(
     model: &provider::Model,
     provider_info: &provider::Info,
@@ -291,7 +271,6 @@ pub async fn do_stream_request_acp<H: Host>(
         .transpose()?;
     let workbench_anchor = workbench_turn.as_ref().and_then(Option::as_ref);
 
-    // Older model selection writes could clear the anchor of a running session.
     let recovered = if !employee && previous_selection.is_some() && locked_selection.is_none() {
         let launch = match source {
             vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal => {
@@ -813,8 +792,6 @@ pub async fn do_stream_request_acp<H: Host>(
     } else {
         serde_json::Map::new()
     };
-    // The profile owns the relay, token and private files for this request only.
-    // CLI-local execution preserves the user's original configuration.
     let mut launch_profile = match source {
         vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel => {
             let cancellation = async {
@@ -861,7 +838,6 @@ pub async fn do_stream_request_acp<H: Host>(
                 }
                 Ok::<_, anyhow::Error>(profile)
             };
-            // Dropping preparation also drops its owned Gateway during startup.
             let profile = tokio::select! {
                 result = prepare => result.map_err(to_api_error)?,
                 () = cancellation => {
@@ -1028,7 +1004,6 @@ pub async fn do_stream_request_acp<H: Host>(
         None
     };
     if mimo_mcp || !openclaw_mcp.is_empty() || restricted_openclaw {
-        // The request-owned launch now owns the projected MCP connections.
         parsed_options.mcp_servers.clear();
     }
     if iflow_mcp && launch_profile.as_ref().is_none_or(|profile| profile.managed_mcp.is_none()) {
@@ -1061,8 +1036,6 @@ pub async fn do_stream_request_acp<H: Host>(
             ),
         }));
     }
-    // Managed SessionModel requests are metered by the owned relay. Never bill
-    // their ACP session snapshots a second time.
     let mut request_usage = std::collections::HashMap::new();
     if acp_agent_name == "glm-acp-agent"
         && super::skill_mounts::glm_acp_agent::supports_session_view_target()
@@ -1123,7 +1096,6 @@ pub async fn do_stream_request_acp<H: Host>(
     #[cfg(not(target_os = "linux"))]
     let harn_text_replay = false;
     let gateway_text_replay = aionrs_text_replay || harn_text_replay;
-    // Server-owned fork anchors and recovered sessions take precedence over desktop rebuild hints.
     let requested_force_new_session = !employee
         && fork_replay.is_none()
         && recovered.is_none()
@@ -1206,7 +1178,6 @@ pub async fn do_stream_request_acp<H: Host>(
         .map(|path| path.to_string_lossy().into_owned())
         .unwrap_or_else(|| cwd_text.clone());
     let session_name = acp_session_name(&scoped_session);
-    // Managed launches must never replay an advertised native model/config over the Provider.
     if source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
         && let Some(options) = parsed_options.session_options.as_mut() {
             options.model = None;
@@ -1296,8 +1267,6 @@ pub async fn do_stream_request_acp<H: Host>(
                 *held = Some(Arc::clone(lease));
             }
         }
-        // 同一个 ACP 客户端可能被多个本地请求复用；串行化 prompt 可以避免代理端
-        // 把并发输入混到同一会话流里。
         let _prompt_guard = cached_client.prompt_lock.lock().await;
         #[cfg(target_os = "linux")]
         if let Some(session) = launch_profile.as_ref().and_then(|profile| profile.harn_linux_session.clone()) {
@@ -1386,11 +1355,7 @@ pub async fn do_stream_request_acp<H: Host>(
         }
 
         let acp_session_id = record.acp_session_id.clone();
-        // session/load replays remote history. Complete it before attaching this
-        // turn's output channel so historical updates cannot become a new reply.
         if let Some(reference) = employee_reference {
-            // Legacy process-keyed fingerprints cannot be recomputed. The employee child
-            // must restore the saved local ID in the verified account and target state.
             if (record.agent_command != *reference
                 || !cached_client.client.has_reusable_session(&acp_session_id))
                 && let Err(error) = cached_client.client.load_session(acp_session_id.clone(), &cwd).await
@@ -1404,11 +1369,8 @@ pub async fn do_stream_request_acp<H: Host>(
             let bound_model_id =
                 launch_profile.as_ref().and_then(|profile| profile.session_model_id.as_deref());
             if let Some(model_id) = bound_model_id {
-                // Managed launch identity takes precedence over a saved native selection.
                 acp_access_policy::session_mode_preference::set_desired_model_id(&mut record, Some(model_id));
             }
-            // Capture the non-elevated preference before replaying controls. Automatic
-            // native access sync must never become the saved user preference.
             if acp_access_policy::session_mode_preference::get_desired_mode_id(record.vwacp.as_ref()).is_none() {
                 acp_access_policy::session_mode_preference::set_desired_mode_id(&mut record, parsed_options.session_mode.as_deref());
             }
@@ -1486,8 +1448,6 @@ pub async fn do_stream_request_acp<H: Host>(
                         .iter()
                         .any(|option| option.id.0.as_ref() == id && is_reasoning_config(option))
             };
-            // Typed reasoning options can map to a vendor config ID. Do not let a
-            // desktop request write that ID if the adapter advertises it as a permission control.
             if parsed_options.desktop_workspace.is_some()
                 && info.as_ref().and_then(|info| info.config_options.as_ref()).is_some_and(|options| {
                     options.iter().any(|option| {
@@ -1543,11 +1503,8 @@ pub async fn do_stream_request_acp<H: Host>(
             if launch_profile.is_some() {
                 config_options.retain(|id, _| id != "model" && native_config(id).is_none());
             }
-            // Apply model controls before resolving the current model's effort choices.
             let mut config_options = config_options.into_iter().collect::<Vec<_>>();
             config_options.sort_by_key(|(id, _)| is_reasoning(id));
-            // The adapter may omit effort for the active model. Chat preferences can then use
-            // the model default. Explicit ACP config overrides still require confirmation.
             let explicit_config = merged_options.get("acp_session_config").and_then(Value::as_object);
             let use_default_effort = matches!(acp_agent_name.as_str(), "codex" | "claude")
                 && !explicit_config.is_some_and(|config| {
@@ -1565,7 +1522,6 @@ pub async fn do_stream_request_acp<H: Host>(
                             "The selected OpenAI model does not support reasoning effort {value}"
                         )));
                     }
-                    // The selected OpenAI model owns reasoning on the converted route.
                     responses_effort = Some(value);
                     continue;
                 }
@@ -1703,8 +1659,6 @@ pub async fn do_stream_request_acp<H: Host>(
             let (tx, rx) = mpsc::unbounded_channel::<AcpJsonRpcMessage>();
             (tx, rx)
         };
-        // output_tx 只在本轮请求期间暴露给 ACP 输出回调。请求结束或取消时立即清空，
-        // 避免后续代理消息被投递到已经失效的消费者。
         *cached_client.output_tx.lock() = Some(acp_message_tx.clone());
 
         let prompt_client = cached_client.client.clone();
@@ -1725,7 +1679,6 @@ pub async fn do_stream_request_acp<H: Host>(
             prompt_client
                 .run_prompt(
                     PromptRequest::from_content(prompt_cwd, prompt_text)
-                        // 历史由 ACP 对端保存；恢复失败不能静默换成没有历史的新会话。
                         .with_session_strategy(SessionStrategy::ResumeOrLoad(prompt_session_id)),
                     &mut on_prompt_event,
                 )
@@ -1745,7 +1698,6 @@ pub async fn do_stream_request_acp<H: Host>(
                 return std::future::pending::<()>().await;
             };
             stop.cancelled().await;
-            // Stop may arrive before the actor has registered its prompt.
             while !cached_client.client.cancel(&stop_session).await.unwrap_or(false) {
                 tokio::time::sleep(std::time::Duration::from_millis(15)).await;
             }
@@ -1972,7 +1924,6 @@ pub async fn do_stream_request_acp<H: Host>(
                 && !recovered_session_change
                 && is_acp_session_changed_error(&err)
             {
-                // 会话漂移不是丢弃历史的授权。只重试一次恢复原记录，失败明确上抛。
                 recovered_session_change = true;
                 force_new_session = false;
                 tracing::warn!(
@@ -2039,8 +1990,6 @@ pub async fn do_stream_request_acp<H: Host>(
             return Err(err);
         }
 
-        // Keep the original recovery path available if the CLI refuses to load
-        // the saved session or the user cancels the first recovery attempt.
         if recovered.is_some()
             && let Err(error) = selection_store.commit(&selection)
         {
@@ -2113,7 +2062,6 @@ pub(super) fn validate_linux_session_mcp(
     }
     let backend = acp_agent_registry::agent_registry::desktop_permission_agent(agent);
     let supported = match (backend, source) {
-        // Preserve GLM's native MCP and explicit custom ACP declarations.
         (None, _) | (Some("glm-acp-agent"), AcpModelSource::CliLocal) => true,
         (Some("antigravity"), AcpModelSource::SessionModel) => {
             acp_agent_registry::ANTIGRAVITY_SESSION_MODEL_TARGET
@@ -2168,7 +2116,6 @@ pub(super) fn validate_linux_skill_launch(
         .map_err(to_api_error)
 }
 
-/// Check the selected model against current provider metadata before preparing a managed launch.
 pub fn validate_session_model(
     agent: &str,
     model: &provider::Model,
@@ -2253,8 +2200,6 @@ fn employee_launch_config(
         super::host::EmployeeAcpKind::Shared => "shared",
     };
     let binding = serde_json::json!([launch.account_scope, kind, launch.employee_id]);
-    // This reference is persisted across gateway restarts. Its inputs are
-    // binding identifiers only. The request credential stays in the launch environment.
     use sha2::{Digest, Sha256};
     let reference = format!(
         "{EMPLOYEE_REFERENCE_PREFIX}v1:{}",
@@ -2300,15 +2245,12 @@ fn is_usable_copilot_token(value: &str) -> bool {
     !value.is_empty() && value != auth::OAUTH_DUMMY_KEY
 }
 
-/// Validate advertised choices before requesting a mode, including permissive peers.
 pub async fn apply_default_mode(
     client: &acp_client::AcpClient,
     session_id: &str,
     cwd: &std::path::Path,
     mode: String,
 ) -> Result<(), Error> {
-    // The actor restores the original session and validates advertised modes before setting it.
-    // A new connection has no cached capabilities until that restoration finishes.
     if client.session_capabilities(session_id).is_none() {
         return client
             .set_session_mode(session_id.to_string(), cwd, mode)

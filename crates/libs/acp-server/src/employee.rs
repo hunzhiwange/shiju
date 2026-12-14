@@ -1,5 +1,3 @@
-//! ACP stdio Agent for a single employee and authenticated account.
-
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -96,7 +94,6 @@ impl EmployeeAgent {
     async fn visible_conversations(&self) -> Result<Vec<Conversation>> {
         let mut items = self.client.list_conversations(&self.target).await.map_err(cloud_error)?;
         items.retain(|item| self.matches(item));
-        // Agent Cloud returns updated_at descending, with the conversation ID as a tiebreaker.
         Ok(items)
     }
 }
@@ -296,8 +293,6 @@ impl<U: SessionUpdateSink> Agent for Connection<U> {
         if let Some(active) = active {
             active.cancelled.set(true);
             active.changed.notify_one();
-            // The prompt owns the file lease. Persist the intent immediately even if
-            // the POST is still in flight or the host disconnects before it resolves.
             if active.armed.get()
                 && let Some(mut state) = self.agent.store.read(id)?
                 && let Some(pending) = &mut state.pending
@@ -364,8 +359,6 @@ impl<U: SessionUpdateSink> Connection<U> {
             let key = pending.key.clone();
             let submission = self.submit(state.cloud_id.as_deref(), text, &key).await;
             let lost_response = submission.as_ref().is_err_and(|error| uncertain(*error));
-            // An interrupted response may already have committed the turn.
-            // Use the original request identity to obtain the ID for cancel.
             let submission = if lost_response && active.cancelled.get() {
                 self.submit(state.cloud_id.as_deref(), text, &key).await
             } else {
@@ -658,7 +651,6 @@ impl<U: SessionUpdateSink> Connection<U> {
             let text = match reply.body.strip_prefix(emitted) {
                 Some("") => return Ok(()),
                 Some(suffix) => suffix.to_owned(),
-                // Preserve the canonical answer if the runtime rewrote already displayed text.
                 None => format!("\n\n{}", reply.body),
             };
             ContentChunk::new(text.into())

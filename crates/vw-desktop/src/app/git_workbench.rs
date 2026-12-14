@@ -1,4 +1,3 @@
-//! 独立标签页的项目、工作树和文件浏览状态。
 use std::collections::HashMap;
 
 use crate::app::message::git::{self, GitMessage, Source};
@@ -39,7 +38,6 @@ pub(crate) enum Event {
     Git(u64, Box<GitMessage>),
     Files(u64, files::Event),
     AutoSaveDelayElapsed(u64, u64),
-    // 保存可能在切换项目后完成，按预览标签标识投递。
     FileSaved(u64, String, Result<(), String>),
 }
 
@@ -148,12 +146,15 @@ impl Workbench {
     }
 
     pub(crate) fn client(&self) -> Result<GatewayClient, String> {
-        let endpoint = self.endpoint.clone().ok_or_else(|| "网关连接不可用".to_owned())?;
-        // 拒绝在设置已切换后把旧项目的操作发送给任何网关。
-        if !same_endpoint(&endpoint, &crate::app::config::gateway_client_endpoint()) {
+        GatewayClient::new(self.checked_endpoint()?.clone())
+    }
+
+    fn checked_endpoint(&self) -> Result<&GatewayEndpoint, String> {
+        let endpoint = self.endpoint.as_ref().ok_or_else(|| "网关连接不可用".to_owned())?;
+        if !same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint()) {
             return Err("网关已切换，请刷新项目列表".into());
         }
-        GatewayClient::new(endpoint)
+        Ok(endpoint)
     }
 
     fn local(&self) -> bool {
@@ -354,7 +355,6 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::Git(epoch, event) if epoch == app.git_workbench.epoch => update_git(app, *event),
-        // Preview reads follow the unique request, even after its project is parked.
         Event::Files(_, event @ files::Event::Opened(..)) => files::update(app, event),
         Event::Files(epoch, event) if epoch == app.git_workbench.epoch => files::update(app, event),
         Event::AutoSaveDelayElapsed(id, revision) => files::auto_save_elapsed(app, id, revision),
@@ -582,7 +582,6 @@ pub(super) fn select_inline_project(app: &mut App, path: String) -> Task<Message
     {
         return Task::none();
     }
-    // 沿用项目导航，并清除旧仓库的变更选择、差异和操作弹窗。
     let mut git = GitState::new(app.git.show_git_diff_summary, app.git.show_git_diff_highlight);
     git.diff_theme = app.git.diff_theme;
     git.merge_view = app.git.merge_view;
@@ -723,7 +722,7 @@ fn update_git(app: &mut App, event: GitMessage) -> Task<Message> {
             if state.busy() {
                 return Task::none();
             }
-            if let Err(error) = state.client() {
+            if let Err(error) = state.checked_endpoint() {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,
                     "Git 操作失败：%s",

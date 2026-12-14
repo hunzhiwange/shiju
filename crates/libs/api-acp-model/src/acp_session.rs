@@ -1,7 +1,5 @@
-//! Native ACP controls and non-secret client model-source state; reads never start a CLI.
 use serde::{Deserialize, Serialize};
 
-/// Non-sensitive product identity tied to a server-owned session binding.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct EmployeeTarget {
@@ -57,7 +55,6 @@ pub struct AcpSessionOption {
     pub choices: Vec<AcpChoice>,
 }
 
-/// Observed tool permission boundary, separate from the user's requested grant.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AcpAccessSupport {
@@ -73,10 +70,8 @@ pub enum AcpAccessSupport {
 pub struct AcpAccessStatus {
     pub requested: bool,
     pub backend: String,
-    /// Advertised handshake version; this is not real-provider acceptance evidence.
     pub version: Option<String>,
     pub support: AcpAccessSupport,
-    /// Fixed client explanation, never provider errors, command payloads or environment.
     pub explanation: String,
 }
 
@@ -88,7 +83,6 @@ pub struct AcpSessionOptions {
     pub model_source_capabilities: Vec<crate::acp_model_source::AcpModelSourceCapability>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub selected_model: Option<crate::acp_model_source::AcpSessionModelSelection>,
-    /// The exact release with real model-request evidence; other releases are unverified.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub verified_cli_release: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

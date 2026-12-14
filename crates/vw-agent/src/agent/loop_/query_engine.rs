@@ -1,5 +1,4 @@
-//! Concrete query host binding; orchestration belongs to agent-loop.
-use crate::{config::Config, memory::{self, Memory}, observability::Observer, tools::Tool};
+use crate::{config::Config, observability::Observer, tools::Tool};
 use model_types::{ChatMessage, Provider};
 use std::sync::Arc;
 use anyhow::Result;
@@ -8,12 +7,11 @@ pub type QueryEngine = agent_loop::query_engine::QueryEngine<super::core::skills
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl agent_loop::query_engine::QueryEngineHost for super::core::skills::NativeCoreSkillHost {
-    fn assemble_tools(config: &Config, session_id: &str) -> Result<(Arc<dyn Memory>, Vec<Box<dyn Tool>>)> {
-        let runtime = Arc::from(crate::runtime::create_runtime(&config.runtime)?);
+    fn assemble_tools(config: &Config, session_id: &str) -> Result<Vec<Box<dyn Tool>>> {
+        let runtime = crate::runtime::create_runtime(&config.security.sandbox);
         let security = Arc::new(crate::security::SecurityPolicy::from_configs(&config.autonomy, &config.security, &config.workspace_dir));
-        let memory: Arc<dyn Memory> = Arc::from(memory::create_memory_with_storage(&config.memory, Some(&config.storage.provider.config), &config.workspace_dir, config.api_key.as_deref())?);
-        let tools = crate::tools::all_tools_with_runtime(Arc::new(config.clone()), &security, runtime, memory.clone(), &config.browser, &config.http_request, &config.web_fetch, &config.workspace_dir, &config.agents, config.api_key.as_deref(), config, Some(session_id));
-        Ok((memory, tools))
+        let tools = crate::tools::all_tools_with_runtime(Arc::new(config.clone()), &security, runtime, &config.browser, &config.http_request, &config.web_fetch, &config.workspace_dir, &config.agents, config.api_key.as_deref(), config, Some(session_id));
+        Ok(tools)
     }
     async fn team_runtime_instructions(session: &str, enabled: bool) -> String { crate::session::system::team_runtime_instructions(session, enabled).await }
     async fn restore_history(session: &str, source: &[serde_json::Value]) -> std::result::Result<Vec<serde_json::Value>, String> { crate::session::compaction_checkpoint::restore(session, source).await }

@@ -1,4 +1,3 @@
-//! 将调度存储作用域与生命周期动作绑定到核心策略。
 use anyhow::Result;
 use serde_json::Value;
 use vw_api_transport::common::TimestampMs;

@@ -1,5 +1,3 @@
-//! StepFun balance lookup on the authorized execution host.
-
 use std::time::Duration;
 
 use reqwest::{
@@ -16,7 +14,6 @@ use app_provider_validation::validation::header_value;
 const ORIGIN: &str = "https://api.stepfun.com";
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// The execution host resolves and authorizes use of the provider key before calling.
 pub async fn query_stepfun(api_key: &str) -> Result<UsageWallet, UsageQueryErrorCode> {
     query_at(client_builder(), ORIGIN, api_key).await
 }

@@ -1,5 +1,3 @@
-//! OpenCode Go quota queries on the authorized execution host.
-
 use chrono::DateTime;
 use reqwest::{
     ClientBuilder, RequestBuilder, StatusCode,
@@ -27,8 +25,6 @@ use app_usage_core::detect::{
     CodingPlanProvider, NativeUsageCapability, ZhipuPlanSelection, detect_native_usage,
 };
 
-/// Queries the fixed OpenCode Go usage endpoint for either supported Go inference base.
-/// The caller authorizes access to opencode.ai and the use of the resolved credential.
 pub async fn query_opencode_go(
     base_url: &str,
     api_key: &str,
@@ -135,7 +131,6 @@ async fn read_plan(request: RequestBuilder) -> Result<Vec<UsageQuotaWindow>, Que
         let Ok(utilization) = UsageNumber::try_from(percent) else {
             continue;
         };
-        // At zero utilization the upstream reset time is a placeholder.
         let resets_at = window["resetsAt"]
             .as_str()
             .filter(|reset| percent > 0.0 && DateTime::parse_from_rfc3339(reset).is_ok())

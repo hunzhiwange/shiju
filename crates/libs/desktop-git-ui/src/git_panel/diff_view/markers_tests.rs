@@ -1,6 +1,3 @@
-//! 验证差异行标记、行号色调及明暗主题下的透明度计算。
-//! 测试逐一覆盖新增、删除、中性标记和强调状态，避免主题分支退化。
-
 use iced::{Color, Theme};
 
 #[test]
@@ -84,17 +81,14 @@ fn line_marker_cells_cover_add_delete_none_and_emphasis() {
 
 #[test]
 fn marker_alpha_remaining_branches() {
-    // (None, true, false) → is_dark=false branch of LineMarkerKind::None if emphasized
     assert_eq!(
         super::markers::emphasized_marker_alpha(super::markers::LineMarkerKind::None, true, false),
         0.28
     );
-    // (Add, true, true) → is_dark=true branch of _ if emphasized
     assert_eq!(
         super::markers::emphasized_marker_alpha(super::markers::LineMarkerKind::Add, true, true),
         0.82
     );
-    // (None, false, false) → LineMarkerKind::None arm (not emphasized, is_dark=false)
     assert_eq!(
         super::markers::emphasized_marker_alpha(super::markers::LineMarkerKind::None, false, false),
         0.0
@@ -118,9 +112,7 @@ fn mix_color_boundaries() {
     let a = Color::from_rgba(0.2, 0.4, 0.6, 0.8);
     let b = Color::from_rgba(0.8, 0.6, 0.4, 0.2);
 
-    // t exactly 0.0 returns a unchanged (not clamped)
     assert_eq!(super::markers::mix_color(a, b, 0.0), a);
-    // t exactly 1.0 returns b unchanged (not clamped)
     assert_eq!(super::markers::mix_color(a, b, 1.0), b);
 }
 

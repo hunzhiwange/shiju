@@ -237,9 +237,7 @@ fn channel_bounds_accept_send_sync_types() {
 
 #[tokio::test]
 async fn default_approval_prompt_keeps_full_args_at_boundary() {
-    // 参数序列化后长度恰好为 220，应走非截断分支（不含省略号）。
     let channel = RecordingChannel::default();
-    // {"v":"..."} 固定开销为 8 个字符，填充值长度 212 使总长正好 220。
     let args = serde_json::json!({"v": "y".repeat(212)});
     assert_eq!(args.to_string().len(), 220);
 

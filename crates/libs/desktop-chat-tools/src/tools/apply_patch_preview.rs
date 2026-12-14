@@ -1,6 +1,3 @@
-//! 解析 apply_patch 输出并生成变更预览数据。
-//! 模块只提取文件级差异信息，不直接触碰文件系统，避免预览扩大写入能力。
-
 use std::collections::HashMap;
 use std::path::Path;
 
@@ -10,9 +7,6 @@ use super::changes::parse_changes_files;
 use super::diff_utils::extract_diff_block;
 use super::types::ChangeFile;
 
-/// 执行 collect_apply_patch_changes 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn collect_apply_patch_changes(output: &str, input: &str) -> Vec<ChangeFile> {
     let mut parsed = parse_changes_files(output);
     if let Some(fallback_source) = extract_diff_block(output).filter(|d| !d.trim().is_empty()) {
@@ -31,9 +25,6 @@ pub fn collect_apply_patch_changes(output: &str, input: &str) -> Vec<ChangeFile>
     parsed
 }
 
-/// 执行 find_apply_patch_change 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn find_apply_patch_change<'a>(
     changes: &'a [ChangeFile],
     path: &str,
@@ -49,9 +40,6 @@ pub fn find_apply_patch_change<'a>(
     )
 }
 
-/// 执行 apply_patch_paths_match 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn apply_patch_paths_match(candidate: &str, target: &str) -> bool {
     let candidate = normalize_apply_patch_change_path(candidate);
     let target = normalize_apply_patch_change_path(target);
@@ -61,9 +49,6 @@ pub fn apply_patch_paths_match(candidate: &str, target: &str) -> bool {
         || Path::new(&candidate).file_name() == Path::new(&target).file_name()
 }
 
-/// 执行 parse_apply_patch_change_files 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn parse_apply_patch_change_files(patch_text: &str) -> Vec<ChangeFile> {
     let Ok(parsed) = parse_patch(patch_text) else {
         return Vec::new();
@@ -121,9 +106,6 @@ pub fn parse_apply_patch_change_files(patch_text: &str) -> Vec<ChangeFile> {
         .collect()
 }
 
-/// 执行 parse_unified_diff_change_files 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn parse_unified_diff_change_files(diff: &str) -> Vec<ChangeFile> {
     let mut out = Vec::new();
     let mut current: Option<ChangeFile> = None;

@@ -1,5 +1,3 @@
-//! Shell 权限规则引擎，负责按命令模式、上下文和安全发现产出审批结果。
-
 use std::path::PathBuf;
 
 use glob::Pattern;
@@ -15,7 +13,6 @@ use super::sandbox_allow::SandboxAutoAllow;
 use super::warning::get_destructive_warning;
 use super::{PermissionContext, PermissionResult};
 
-/// RuleAction 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RuleAction {
     Allow,
@@ -23,7 +20,6 @@ pub enum RuleAction {
     Ask,
 }
 
-/// RulePattern 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone)]
 pub enum RulePattern {
     Exact { command: String },
@@ -33,12 +29,10 @@ pub enum RulePattern {
 }
 
 impl RulePattern {
-    /// 执行 matches 操作，并返回调用方需要的结果。
     pub fn matches(&self, cmd: &ParsedCommand) -> bool {
         self.matches_raw(cmd.raw().trim())
     }
 
-    /// 执行 matches_raw 操作，并返回调用方需要的结果。
     pub fn matches_raw(&self, raw: &str) -> bool {
         let raw = raw.trim();
         match self {
@@ -55,7 +49,6 @@ impl RulePattern {
     }
 }
 
-/// RuleCondition 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum RuleCondition {
     InSandbox,
@@ -64,21 +57,15 @@ pub enum RuleCondition {
     WorkdirMatches { path: PathBuf },
 }
 
-/// PermissionRule 结构体保存当前模块对外暴露的数据。
 #[derive(Debug, Clone)]
 pub struct PermissionRule {
-    /// action 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub action: RuleAction,
-    /// pattern 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub pattern: RulePattern,
-    /// condition 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub condition: Option<RuleCondition>,
-    /// reason 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub reason: String,
 }
 
 impl PermissionRule {
-    /// 执行 matches 操作，并返回调用方需要的结果。
     pub fn matches(&self, cmd: &ParsedCommand, context: &PermissionContext) -> bool {
         self.pattern.matches(cmd)
             && self
@@ -88,7 +75,6 @@ impl PermissionRule {
     }
 }
 
-/// RuleEngine 结构体保存当前模块对外暴露的数据。
 pub struct RuleEngine {
     deny_rules: Vec<PermissionRule>,
     ask_rules: Vec<PermissionRule>,
@@ -100,12 +86,10 @@ pub struct RuleEngine {
 }
 
 impl RuleEngine {
-    /// 执行 new 操作，并返回调用方需要的结果。
     pub fn new(strict: bool) -> Self {
         Self::new_with_quoted_newline_blocking(strict, false)
     }
 
-    /// 创建规则引擎，并显式控制是否阻断 Shell 引号内的换行符。
     pub fn new_with_quoted_newline_blocking(
         strict: bool,
         block_quoted_shell_newlines: bool,
@@ -117,7 +101,6 @@ impl RuleEngine {
         Self::new_with_config(strict, true, &validators)
     }
 
-    /// 创建规则引擎，并分别控制命令规则与 Shell validator。
     pub fn new_with_config(
         strict: bool,
         rules_enabled: bool,
@@ -134,19 +117,16 @@ impl RuleEngine {
         }
     }
 
-    /// 执行 with_legacy_allowlist 操作，并返回调用方需要的结果。
     pub fn with_legacy_allowlist(mut self, allowlist: Vec<String>) -> Self {
         self.legacy_allowlist = allowlist;
         self
     }
 
-    /// 执行 with_sandbox_auto_allow 操作，并返回调用方需要的结果。
     pub fn with_sandbox_auto_allow(mut self, sandbox_auto_allow: SandboxAutoAllow) -> Self {
         self.sandbox_auto_allow = sandbox_auto_allow;
         self
     }
 
-    /// 执行 push_rule 操作，并返回调用方需要的结果。
     pub fn push_rule(&mut self, rule: PermissionRule) {
         match rule.action {
             RuleAction::Allow => self.allow_rules.push(rule),
@@ -155,7 +135,6 @@ impl RuleEngine {
         }
     }
 
-    /// 执行 check 操作，并返回调用方需要的结果。
     pub fn check(&self, cmd: &ParsedCommand, context: &PermissionContext) -> PermissionResult {
         if context.mode == PermissionMode::AutoAccept {
             return PermissionResult::allow();

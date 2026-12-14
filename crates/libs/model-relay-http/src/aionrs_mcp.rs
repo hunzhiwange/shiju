@@ -1,4 +1,3 @@
-//! The aionrs sandbox reaches MCP through its existing, authenticated model port.
 use axum::{
     body::{Body, to_bytes},
     extract::Request,
@@ -98,8 +97,6 @@ pub async fn retain_tools(channel: Option<&Socket>, request: &mut Value) -> Resu
     let Some(tools) = request.get_mut("tools").and_then(Value::as_array_mut) else {
         return Ok(());
     };
-    // Only the trusted bridge supplies the discovered catalog. The HTTP caller
-    // cannot add a name by placing it in its model request.
     let catalog = match channel {
         Some(channel) if channel.path.exists() => {
             exchange(channel, json!({ "catalog": true })).await?

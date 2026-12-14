@@ -1,4 +1,3 @@
-//! Authorization precedes storage. Frozen snippets never resolve or open native config files.
 use super::*;
 use axum::{extract::Query, http::HeaderMap};
 use std::path::PathBuf;

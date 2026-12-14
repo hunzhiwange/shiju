@@ -1,5 +1,3 @@
-//! 轨迹详情正文的纯模型。
-
 use serde_json::Value;
 
 use iced::widget::text::Wrapping;

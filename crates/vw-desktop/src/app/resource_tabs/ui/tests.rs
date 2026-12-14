@@ -14,7 +14,7 @@ async fn project_card_routes_left_and_right_clicks_and_blocks_clicks_behind_the_
     let mut renderer =
         <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     let mut app = App::new().0;
-    app.workspace_state.recent_projects = vec!["/repo".to_owned()];
+    app.workspace_state.recent_projects.clear();
     let _ = update(&mut app, Event::NewMain);
     let id = active_promoted(&app).unwrap();
     let mut click = |app: &App, button, point| {
@@ -40,7 +40,12 @@ async fn project_card_routes_left_and_right_clicks_and_blocks_clicks_behind_the_
     let point = Point::new(90.0, 96.0);
     let left = click(&app, mouse::Button::Left, point);
     assert!(matches!(left.as_slice(), [Message::View(ViewMessage::ResourceTab(
-        Event::Launch(owner, Action::OpenMostRecent)
+        Event::Launch(owner, Action::OpenProjectsSettings)
+    ))] if *owner == id));
+    app.workspace_state.recent_projects.push("/repo".to_owned());
+    let left = click(&app, mouse::Button::Left, point);
+    assert!(matches!(left.as_slice(), [Message::View(ViewMessage::ResourceTab(
+        Event::Launch(owner, Action::OpenProjectsSettings)
     ))] if *owner == id));
     let right = click(&app, mouse::Button::Right, point);
     assert!(matches!(right.as_slice(), [Message::View(ViewMessage::ResourceTab(
@@ -101,7 +106,6 @@ async fn open_overflow_hides_trigger_tooltip_and_closes_only_the_hidden_tab() {
         renderer.screenshot(Size::new(260, 160), 1.0, Color::TRANSPARENT)
     };
     let idle = draw(mouse::Cursor::Unavailable);
-    // Neither tab titles nor the close, add and overflow controls may obscure the open menu.
     for x in [36.0, 102.0, 134.0, 166.0] {
         let hovered = draw(mouse::Cursor::Available(Point::new(x, 14.0)));
         assert!(idle[32 * 260 * 4..] == hovered[32 * 260 * 4..]);

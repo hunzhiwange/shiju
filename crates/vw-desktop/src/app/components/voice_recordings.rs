@@ -1,4 +1,3 @@
-//! The archive sits in the existing settings scroll area (4 px gutter).
 use crate::app::message::voice_recordings::{Event, State};
 use crate::app::{App, Message};
 use iced::Element;

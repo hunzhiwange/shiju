@@ -1,7 +1,3 @@
-//! # Workflow 核心状态操作
-//!
-//! 该模块提供核心状态读写、选择管理、本地化反馈和浮层开关等通用逻辑。
-
 use super::*;
 
 impl WorkflowState {

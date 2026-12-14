@@ -1,6 +1,3 @@
-//! 验证只读判定对回退解析、未知选项、变量展开与原地编辑的处理。
-//! 无法证明安全的命令保持非只读，双横线和普通 glob 则遵循明确语义。
-
 use crate::shell::ast::{BashAst, CommandInfo, ParsedCommand, parse_command};
 use crate::shell::readonly::{ReadonlyCheckResult, check_readonly_constraints};
 

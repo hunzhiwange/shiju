@@ -120,7 +120,6 @@ fn cron_history_stale_response_is_ignored() {
     history_loaded(&mut app, current, Ok((history_response(), vec![job("a")])));
     assert_eq!(app.cron_settings.history.runs.len(), 1);
     assert_eq!(app.cron_settings.jobs[0].id, "a");
-    // Duplicate completion for the same request cannot overwrite accepted data.
     history_loaded(&mut app, current, Err("late".into()));
     assert!(app.cron_settings.history.error.is_none());
 }
@@ -142,7 +141,6 @@ fn cron_delivery_accepts_a_saved_or_replacement_webhook() {
     assert!(crate::delivery::validate(&draft).is_ok());
 }
 
-// The desktop host reconciles history visibility after the domain changes tabs.
 fn select_tab(app: &mut Fixture, tab: CronSettingsTab) {
     drop(update(app, SettingsMessage::CronTabSelected(tab)));
     if app.cron_settings.history.sync_context(tab == CronSettingsTab::History, None) {

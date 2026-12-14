@@ -1,6 +1,5 @@
 use super::*;
 
-// 验证 `footer_collapses_for_narrow_widths` 场景的触发条件与预期结果。
 #[test]
 fn footer_collapses_for_narrow_widths() {
     let props = FooterProps {

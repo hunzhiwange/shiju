@@ -1,8 +1,3 @@
-//! CronRun 工具强制执行测试。
-//!
-//! 验证手动触发计划任务时的历史记录、缺失任务错误、只读阻止、监督审批和
-//! 速率限制，确保计划任务不会绕过通用安全策略。
-
 use crate::{CronRunTool, cron_run::ExecuteJobNow};
 use tool_types::Tool;
 use std::sync::Arc;
@@ -59,7 +54,6 @@ pub async fn shell_run_requires_approval_for_medium_risk(execute_job_now: Execut
     assert!(!denied.success);
     assert!(denied.error.unwrap_or_default().contains("explicit approval"));
 
-    // 显式 approved 标志模拟审批完成后的二次调用，验证安全门槛仍由工具执行。
     let approved = tool.execute(json!({ "job_id": job.id, "approved": true })).await.unwrap();
     assert!(approved.success, "{:?}", approved.error);
 }
@@ -117,7 +111,6 @@ pub async fn cron_history_cancelled_manual_run_leaves_no_history(execute_job_now
     assert!(list_runs(&config, &job.id, 10).unwrap().is_empty());
 }
 
-// A local HTTP connection blocks the real shell command until the test releases it.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) async fn shell_barrier() -> (tokio::net::TcpListener, String) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

@@ -1,4 +1,3 @@
-//! Trusted application actions supplied at the native request boundary.
 use std::{future::Future, pin::Pin};
 pub trait Host: Sync {
     fn begin_usage(
@@ -21,8 +20,6 @@ pub trait Host: Sync {
     ) -> Pin<Box<dyn Future<Output = anyhow::Result<bool>> + Send + 'a>>;
 }
 
-/// The SDK receives a short-lived loopback capability. The gateway owns the
-/// upstream credential, the endpoint, and the lifetime of the listener.
 pub struct SessionRelay {
     pub(crate) token: String,
     pub(crate) model: model_types::Model,
@@ -39,7 +36,6 @@ impl SessionRelay {
         Self { token, model, forward_reasoning_effort: false, _listener: Box::new(listener) }
     }
 
-    /// The bound gateway validates and serializes effort for a compatible upstream.
     pub fn with_forwarded_reasoning_effort(mut self) -> Self {
         self.forward_reasoning_effort = true;
         self
@@ -75,7 +71,7 @@ impl Host for RelayHost<'_> {
         _provider: &str,
         _model: &str,
     ) -> Option<agent_usage::native::NativeRequest> {
-        None // The relay records the upstream request.
+        None
     }
 
     fn authorize_model_request<'a>(

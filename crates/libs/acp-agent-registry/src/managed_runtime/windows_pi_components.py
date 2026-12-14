@@ -10,8 +10,6 @@ from windows_tar import create_directory, ordinary_path
 
 
 def runtime_directory(runtime):
-    # Generated SDK declaration paths can exceed MAX_PATH in a private staging
-    # directory. Use Win32 verbatim local-drive paths without changing the tree.
     if os.name != "nt" or str(runtime).startswith("\\\\?\\"):
         return runtime
     if not runtime.is_absolute() or str(runtime).startswith("\\\\"):
@@ -20,8 +18,6 @@ def runtime_directory(runtime):
 
 
 def validate_metadata(member):
-    # Mistral's fixed npm archive uses PAX for long declarations. Interpret only
-    # the already pinned regular member path/size; timestamps are never restored.
     for key, value in member.pax_headers.items():
         if key == "path" and value == member.name:
             continue
@@ -29,8 +25,6 @@ def validate_metadata(member):
             continue
         if key in ("mtime", "atime", "ctime") and re.fullmatch(r"-?[0-9]+(?:\.[0-9]+)?", value):
             continue
-        # Legacy node-tar records npm metadata and inode/owner hints here. They
-        # have no extraction behavior: never restore attributes or run scripts.
         if key.startswith("NODETAR."):
             continue
         if key in ("uid", "gid", "SCHILY.dev", "SCHILY.nlink", "SCHILY.ino") and value.isdigit():
@@ -41,8 +35,6 @@ def validate_metadata(member):
 
 
 def member_path(name):
-    # agent-base 7.1.4's original archive uses this one redundant segment.
-    # Remove it only at the package root; reject every other dot segment.
     if name.startswith("package/./"):
         name = "package/" + name[len("package/./"):]
     if not name.startswith("package/"):
@@ -58,7 +50,6 @@ def member_path(name):
 def extract(archive_path, runtime, inputs, root, unpacked_size):
     if root != "package" or unpacked_size <= 0:
         raise RuntimeError("Pi component has an invalid archive boundary")
-    # Check pinned uncompressed length before tarfile consumes archive metadata.
     with gzip.open(archive_path, "rb") as source:
         remaining = unpacked_size
         while remaining:
@@ -77,16 +68,10 @@ def extract(archive_path, runtime, inputs, root, unpacked_size):
                 continue
             relative = member_path(member.name)
             validate_metadata(member)
-            # node-fetch publishes TS declarations in a literal @types folder,
-            # outside npm's scope layout. They are never loaded by Node; keep
-            # the shared runtime path grammar strict and omit declarations only.
             if relative == "@types" and member.isdir() and not member.size:
                 continue
             if relative.startswith("@types/") and member.isfile() and relative.endswith((".d.ts", ".d.ts.map")):
                 continue
-            # The locked agent-base archive contains both this redundant name
-            # and package/dist/index.js with identical bytes. Verify the extra
-            # member against the same pin and never materialize a second path.
             if member.name == "package/./dist/index.js":
                 expected = inputs.get("dist/index.js")
                 if (redundant_seen or not member.isfile() or expected is None

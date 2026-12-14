@@ -1,5 +1,3 @@
-//! Read the authorized execution host's OpenCode runtime catalog.
-
 use std::{collections::BTreeSet, future::Future, path::Path};
 use vw_api_app_provider_environment::paths::ConfigPathState;
 use vw_api_app_identity::{AppId};
@@ -15,8 +13,6 @@ pub struct OpenCodeModelRef {
     pub model_id: String,
 }
 
-/// The caller authorizes the host and loads its saved OpenCode directory override.
-/// Cancellation uses the caller's task signal and waits for the CLI to exit.
 pub async fn discover(
     host: &LocalReadEnvironment,
     directory_override: Option<&str>,

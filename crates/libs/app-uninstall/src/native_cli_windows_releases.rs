@@ -1,5 +1,3 @@
-//! Release order is significant. The newest reviewed asset comes first per target.
-//! SHA-256 for executable members. Archives use the vendor SHA-256 or SHA-512.
 use super::{
     AppId, Asset,
     HostPlatform::{WindowsArm64, WindowsX64},

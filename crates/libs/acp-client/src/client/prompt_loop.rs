@@ -1,8 +1,3 @@
-//! ACP prompt 执行循环。
-//!
-//! 本模块处理 prompt future、取消信号和 ACP session/update 事件的并发等待。
-//! actor 模块只负责准备可用 runtime，并把请求交给这里执行。
-
 use super::*;
 
 impl AcpClient {

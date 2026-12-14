@@ -32,7 +32,6 @@ pub fn configure(
         "iFlow requires an owned loopback model relay"
     );
     anyhow::ensure!(!profile.model_alias.is_empty(), "iFlow requires a selected model");
-    // Alias variants and alternate credentials must not override the canonical settings.
     anyhow::ensure!(
         !profile.config().env.keys().any(|key| {
             let upper = key.to_ascii_uppercase();
@@ -47,7 +46,6 @@ pub fn configure(
         .to_str()
         .ok_or_else(|| anyhow::anyhow!("iFlow config root is not UTF-8"))?
         .to_owned();
-    // ACP history survives bearer rotation; route settings stay in the disposable root.
     use sha2::Digest;
     let identity = profile.binding.identity();
     let reference = hex::encode(sha2::Sha256::digest(serde_json::to_vec(&serde_json::json!({

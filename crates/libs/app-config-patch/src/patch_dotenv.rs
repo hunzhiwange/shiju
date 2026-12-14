@@ -1,4 +1,3 @@
-//! Named dotenv edits; authorization and transactional file writes belong to callers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PatchError {
     InvalidInput,
@@ -7,7 +6,6 @@ pub enum PatchError {
 #[derive(Default)]
 pub struct DotenvPatch {
     pub clear: Option<fn(&str) -> bool>,
-    /// Raw dotenv values, including any desired quotes. Explicit sets win over removals.
     pub set: Vec<(String, String)>,
     pub remove_if: Vec<(String, Vec<String>)>,
     pub remove: Vec<String>,
@@ -40,7 +38,6 @@ impl DotenvPatch {
                 return Err(PatchError::InvalidInput);
             }
         }
-        // Keep each untouched line's own terminator, including mixed LF/CRLF files.
         let mut lines: Vec<(String, String)> = text
             .split_inclusive('\n')
             .map(|line| {
@@ -105,8 +102,6 @@ impl DotenvPatch {
     }
 }
 
-/// Raw values retain their quotes; duplicate definitions take the last value,
-/// while keys retain their first appearance order (as in the source editor).
 pub fn entries(text: &str) -> Vec<(String, String)> {
     let mut entries: Vec<(String, String)> = Vec::new();
     for raw in text.lines() {

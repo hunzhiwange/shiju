@@ -1,4 +1,3 @@
-//! Agent Cloud schedules embedded in the desktop Cron screen.
 use super::{chat_picker, shared, task_api, tasks};
 use crate::app::components::system_settings_cron;
 use crate::app::message::SettingsMessage;

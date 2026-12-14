@@ -1,4 +1,3 @@
-//! Compose audited manifest/MCP loading and the existing skill inventory.
 use agent_client_protocol::McpServer;
 use anyhow::Result;
 use std::path::Path;

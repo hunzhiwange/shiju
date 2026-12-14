@@ -1,5 +1,3 @@
-//! 终端显示宽度、文本截断、换行与格式化。
-
 #[allow(dead_code)]
 pub mod width;
 pub mod line_truncation;

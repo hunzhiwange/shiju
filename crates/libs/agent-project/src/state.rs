@@ -1,8 +1,3 @@
-//! 项目作用域状态缓存。
-//!
-//! 这里提供按项目根 key 和状态名称分组的惰性单例。状态值以 `Any` 存储，以便不同
-//! 子系统复用同一套生命周期管理，同时通过创建时的泛型类型在取出时恢复强类型。
-
 use super::BoxFuture;
 use std::any::Any;
 use std::collections::HashMap;
@@ -26,14 +21,6 @@ struct State {
 
 static STATE: LazyLock<Mutex<State>> = LazyLock::new(|| Mutex::new(State::default()));
 
-/// 创建一个按 root/name 缓存的状态获取器。
-///
-/// 第一次调用获取器时运行 `init`，后续同一 root/name 复用同一个 `Arc<S>`。可选的
-/// `dispose` 会在对应 root 被释放时执行。
-///
-/// # 返回值
-///
-/// 返回一个异步闭包，调用后得到共享状态实例。
 pub fn create<S, Root, Init, InitFut, Dispose, DisposeFut>(
     root: Root,
     name: &'static str,
@@ -71,7 +58,6 @@ where
             let key = (root)();
             let cell = {
                 let mut lock = STATE.lock().unwrap_or_else(|e| e.into_inner());
-                // 锁只保护表结构，初始化本身交给 OnceCell，避免持锁等待用户异步代码。
                 let entry = lock.records.entry(key).or_default().entry(name).or_insert_with(|| {
                     Entry { cell: Arc::new(OnceCell::new()), dispose: dispose.clone() }
                 });
@@ -88,9 +74,6 @@ where
     }
 }
 
-/// 释放指定 root 下已经初始化的状态。
-///
-/// 未初始化的状态不会调用释放函数；释放函数按记录顺序串行等待完成。
 pub async fn dispose(key: &str) {
     let entries = {
         let mut lock = STATE.lock().unwrap_or_else(|e| e.into_inner());
@@ -106,7 +89,6 @@ pub async fn dispose(key: &str) {
             continue;
         };
         if let Some(v) = entry.cell.get() {
-            // 只释放真正初始化过的值，保持惰性状态的零成本语义。
             tasks.push((dispose)(v.clone()));
         }
     }

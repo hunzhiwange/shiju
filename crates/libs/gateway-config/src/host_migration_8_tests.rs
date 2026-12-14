@@ -1,4 +1,3 @@
-//! Configuration domain scenarios migrated from the host; external lifecycle ports are excluded.
 use crate::host::{ConfigHost, HostFuture, InstanceQuery};
 use agent_config::runtime as config;
 use agent_config::runtime_schema::validate_config;
@@ -37,8 +36,6 @@ impl ConfigHost for TestHost {
     fn resolve_directory(query: &InstanceQuery, headers: &HeaderMap) -> String {
         agent_gateway::instance::resolve_directory(&agent_gateway::instance::InstanceQuery { directory: query.directory.clone() }, headers)
     }
-    // These domain handlers already pass explicit tenant and project root to real storage.
-    // The host tests retain actual instance bootstrap and disposal coverage.
     fn with_instance<T: Send + 'static>(_: String, action: impl FnOnce() -> HostFuture<Result<T, ApiError>> + Send + 'static) -> HostFuture<Result<T, ApiError>> { action() }
     fn list_providers() -> HostFuture<Result<std::collections::HashMap<String, agent_provider::provider::Info>, agent_provider::provider::CatalogError>> { panic!("provider lifecycle remains in the host test") }
     fn build_hook_candidate(_: &TestState, _: &config::Config) -> Result<Option<()>, String> { Ok(None) }

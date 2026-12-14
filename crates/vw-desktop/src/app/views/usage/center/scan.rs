@@ -1,4 +1,3 @@
-//! Desktop composition for the usage scan panel.
 use crate::app::{App, Message, message::ViewMessage};
 pub use desktop_usage::center::scan::{Event, State};
 use desktop_usage::center::{Outcome, scan as domain};

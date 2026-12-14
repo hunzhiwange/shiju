@@ -1,16 +1,3 @@
-//! 任务模式表单模块
-//!
-//! 本模块提供任务模式相关的 UI 组件，用于构建和管理任务执行表单界面。
-//!
-//! # 主要功能
-//!
-//! - 任务优先级配置：允许用户设置任务的执行优先级
-//! - ACP 智能体选择：支持选择不同的 ACP 智能体
-//!
-//! # 架构位置
-//!
-//! 该模块属于输入面板（input_panel）组件的一部分，负责渲染任务模式下的配置表单。
-
 use std::fmt;
 
 use iced::widget::scrollable;
@@ -92,23 +79,6 @@ pub fn task_mode_reasoning_effort_options(
         .unwrap_or_else(|| model_reasoning_effort_options(providers, model))
 }
 
-/// 构建任务模式配置表单
-///
-/// 该函数创建一个包含任务优先级和执行器选择的完整表单界面。
-/// 当任务模式未启用时，返回一个空白占位符。
-///
-/// # 参数
-///
-/// - `input`: 任务表单的只读投影
-/// - `task_mode_enabled`: 任务模式是否启用的标志
-/// - `task_mode_priority`: 当前任务的优先级字符串（数字越小优先级越高）
-/// - `task_mode_model`: 当前任务模式使用的模型标识符
-/// - `task_mode_executor`: 当前选中的 ACP 智能体
-///
-/// # 返回值
-///
-/// 返回一个 Iced UI 元素，包含完整的任务模式表单界面
-///
 pub fn task_mode_form<'a>(
     input: Input<'a>,
     task_mode_enabled: bool,
@@ -117,7 +87,6 @@ pub fn task_mode_form<'a>(
     task_mode_executor: Option<String>,
     task_mode_reasoning_effort: Option<ReasoningEffortDto>,
 ) -> Element<'a, Message> {
-    // 如果任务模式未启用，返回空白占位符
     if !task_mode_enabled {
         return Space::new().into();
     }
@@ -203,7 +172,6 @@ pub fn task_mode_form<'a>(
         .to_string();
     let highlight_toggle = input.expanded || effective_acp_agent.is_some();
 
-    // ACP 智能体切换按钮：显示当前智能体名称和下拉箭头图标
     let executor_toggle = button(
         row![
             acp_agent_icon(
@@ -231,7 +199,6 @@ pub fn task_mode_form<'a>(
     .height(38)
     .on_press(Message::ToggleExecutorPopover);
 
-    // 构建 ACP 智能体选择弹出框内容
     let executor_pop_content: Element<'_, Message> = {
         let mut executor_list = column![].spacing(4);
 
@@ -294,7 +261,6 @@ pub fn task_mode_form<'a>(
             executor_list = executor_list.push(select_btn);
         }
 
-        // 将 ACP 智能体列表包装为弹出框样式
         container(
             scrollable(container(executor_list).padding(iced::Padding {
                 top: 0.0,
@@ -317,8 +283,6 @@ pub fn task_mode_form<'a>(
         .into()
     };
 
-    // 使用 AboveOverlay 组件包装执行器切换按钮和弹出框
-    // 实现点击按钮时显示/隐藏执行器选择列表的交互效果
     let executor_btn: Element<'_, Message> =
         AboveOverlay::new(executor_toggle, executor_pop_content)
             .show(input.expanded)
@@ -327,7 +291,6 @@ pub fn task_mode_form<'a>(
             .on_close(Message::CloseExecutorPopover)
             .into();
 
-    // ACP 智能体行布局：左侧标签，右侧智能体选择按钮
     let executor_row = row![
         settings_field_label(input.i18n.__("ACP 智能体")),
         Space::new().width(Length::Fill),
@@ -369,7 +332,6 @@ pub fn task_mode_form<'a>(
     .align_y(Alignment::Center)
     .spacing(10);
 
-    // 组装完整的表单布局
     let form = column![priority_row, model_row, executor_row,]
         .extend(show_effort.then_some(reasoning_effort_row.into()))
         .spacing(6)

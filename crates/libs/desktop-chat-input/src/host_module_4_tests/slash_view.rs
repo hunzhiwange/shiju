@@ -64,11 +64,9 @@ fn slash_palette_overlay_renders_section_headers_and_show_more() {
     assert_eq!(overlay.as_widget().size().width, Length::Fixed(520.0));
     drop(overlay);
 
-    // Skills header + 3 entries + Show more + spacer, plus other sections.
     let len = overlay_list_len(&app);
     assert!(len > 5, "expected grouped rows with show-more, got {len}");
 
-    // Expanding skills should remove the show-more row for that kind.
     app.state.slash_palette_expanded_kinds.insert(SlashPaletteKind::Skill);
     let expanded_len = overlay_list_len(&app);
     assert!(expanded_len >= len, "expanded list should keep or grow visible rows");

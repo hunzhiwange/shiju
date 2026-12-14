@@ -1,4 +1,3 @@
-//! Single-file Claude Code usage projection. No discovery, scheduling or ledger writes.
 use std::collections::BTreeMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader};
@@ -9,13 +8,10 @@ use vw_api_usage::{UsageProvider, UsageUnixSeconds};
 
 use super::tokens::{ParsedUsage, UsageProtocol, parse_response};
 
-/// Internal projection: project paths must not be exposed in public usage DTOs.
-/// Callers bind host, scope, instance and stable file identity before saving.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClaudeUsageMessage {
     pub message_id: String,
     pub session_id: Option<String>,
-    /// Native cwd, matching the session reader; never guessed from encoded directories.
     pub project_dir: Option<String>,
     pub timestamp: Option<UsageUnixSeconds>,
     pub provider: UsageProvider,
@@ -23,15 +19,11 @@ pub struct ClaudeUsageMessage {
     pub stop_reason: Option<String>,
 }
 
-/// Read only the file selected by the host's authorized native source resolver.
-/// Missing/unreadable files return errors; malformed JSONL rows are skipped.
 pub fn parse_file(path: &Path) -> io::Result<Vec<ClaudeUsageMessage>> {
     let reader = BufReader::new(File::open(path)?);
     parse_reader(reader, path.file_stem().and_then(|stem| stem.to_str()))
 }
 
-/// Parse snapshots, deduplicating by native session and message identity. Claude
-/// can write several content blocks for one API response: these are not increments.
 pub fn parse_reader(
     mut reader: impl BufRead,
     fallback_session_id: Option<&str>,
@@ -52,7 +44,6 @@ pub fn parse_reader(
             continue;
         }
         let Some(message) = value.get("message") else { continue };
-        // An explicit contradictory role is not an assistant usage record.
         if message.get("role").is_some_and(|role| role.as_str() != Some("assistant")) {
             continue;
         }
@@ -69,7 +60,6 @@ pub fn parse_reader(
             session_id: session_id.clone(),
             project_dir: project_dir.clone(),
             timestamp,
-            // A Claude model or directory does not identify the actual supplier.
             provider: UsageProvider::Unknown,
             usage,
             stop_reason: label(message, "stop_reason"),

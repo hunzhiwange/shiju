@@ -130,7 +130,6 @@ fn acp_linux_vtcode_managed_publishes_only_a_verified_private_copy() {
     let fresh = tempfile::tempdir().unwrap();
     assert!(install_packaged(fresh.path(), package.path(), &manifest, &review, target).is_err());
     assert!(!fresh.path().join(&manifest.managed_runtime.directory).exists());
-    // A failed independent installation cannot replace the earlier valid copy.
     verify_payload(&installed, &manifest, &review, target).unwrap();
 }
 

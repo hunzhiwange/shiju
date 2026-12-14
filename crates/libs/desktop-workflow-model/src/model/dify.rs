@@ -1,7 +1,3 @@
-//! # Dify DSL 模型
-//!
-//! 该模块定义用于反序列化 Dify DSL 的中间结构体，供加载流程做结构化解析。
-
 use super::*;
 
 #[derive(Debug, Deserialize)]

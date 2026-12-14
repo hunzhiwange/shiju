@@ -1,5 +1,3 @@
-//! 推理、JSON SSE 与 WebSocket chat 领域客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewayInferenceClient {
     transport: gateway_http::GatewayTransport,

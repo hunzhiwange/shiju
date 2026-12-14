@@ -1,4 +1,3 @@
-//! Per-attempt native observations. UI/session totals are never ledger inputs.
 use app_usage_store::store::{self, StoredUsageRecord, UsageFailure, UsageSourceIdentity};
 use std::time::{Duration, Instant};
 use {
@@ -31,7 +30,6 @@ pub struct NativeRequest {
 }
 
 impl NativeRequest {
-    /// The host supplies scope only after tenant, project and local authorization checks.
     pub fn begin(scope: ProjectScope, host: String,
         database: fn() -> anyhow::Result<agent_database::GlobalDatabase>,
         provider: &str, model: &str, session: Option<&str>) -> Self {
@@ -48,7 +46,6 @@ impl NativeRequest {
         }
     }
 
-    /// A CLI supplies this ID as evidence; never derive it from time or token totals.
     pub fn native_identity(&mut self, app: &str, id: &str) {
         self.measured_latency = false;
         self.app = app.to_owned();

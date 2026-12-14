@@ -1,12 +1,3 @@
-//! 本地输入组合器，返回 [`V3Action`]，不持有请求发送器或运行时。
-//! 普通 Enter 提交非空草稿或附件；任务运行时 Tab 将其加入队列。
-//! 带 Shift、Control 或 Alt 的 Enter 交给 TextArea 编辑并返回 InsertNewline；
-//! 实际换行遵循 TextArea 的按键映射与 Vim 模式。历史导航、附件、光标处
-//! `@token` 替换及失败提交恢复均保留在本地。
-//!
-//! 快速键流复用 PasteBurst 缓冲；粘贴窗口中的 Enter 插入换行。
-//! 调用者须在空闲时调用 flush_paste_burst_if_due 刷新悬挂输入。
-
 use std::cell::RefCell;
 use std::ops::Range;
 use std::time::Instant;
@@ -38,8 +29,6 @@ struct HistorySearchSession {
     matched: bool,
 }
 
-/// 一个没有请求发送器或运行时依赖的本地输入编辑器。
-/// A local composer with no request sender or runtime dependency.
 pub struct ChatComposer {
     textarea: TextArea,
     textarea_state: RefCell<TextAreaState>,
@@ -81,7 +70,6 @@ impl ChatComposer {
         &self.footer_data
     }
 
-    /// Vim is a local editor preference; changing it preserves the draft.
     pub fn set_vim_enabled(&mut self, enabled: bool) {
         if self.textarea.is_vim_enabled() != enabled {
             self.flush_pending_input();
@@ -98,12 +86,10 @@ impl ChatComposer {
         self.placeholder = placeholder.into();
     }
 
-    /// Visible editor text, including folded paste labels.
     pub fn text(&self) -> &str {
         self.textarea.text()
     }
 
-    /// Original draft for external editors and other consumers of user content.
     pub fn expanded_text(&self) -> String {
         self.textarea.expanded_text()
     }
@@ -121,7 +107,6 @@ impl ChatComposer {
         });
     }
 
-    /// Returns the editable file-search query immediately before the cursor.
     pub fn active_file_search_query(&self) -> Option<&str> {
         if self.history_search.is_some() {
             return None;
@@ -130,7 +115,6 @@ impl ChatComposer {
         self.textarea.text().get(range.start + '@'.len_utf8()..range.end)
     }
 
-    /// Replaces the active `@token` without touching text after the cursor.
     pub fn replace_file_search_token(&mut self, path: &str) -> bool {
         let Some(range) = self.file_search_token_range() else {
             return false;
@@ -158,8 +142,6 @@ impl ChatComposer {
     }
 
     pub fn restore_submission(&mut self, text: &str, attachments: Vec<V3Attachment>) {
-        // Queue edits and failed sends carry expanded wire text. Reuse the local
-        // snapshot only when both content and ordered attachments still match.
         let entry = self
             .history
             .entries()
@@ -216,8 +198,6 @@ impl ChatComposer {
         self.footer.set_shortcuts_visible(false);
     }
 
-    /// 本地处理粘贴。粘贴的内容没有业务影响。
-    /// Handle a paste locally.  Pasted text does not have a business side effect.
     pub fn handle_paste(&mut self, pasted: String) -> V3Action {
         self.flush_pending_input();
         self.paste_burst.clear_after_explicit_paste();
@@ -243,12 +223,10 @@ impl ChatComposer {
         }
     }
 
-    /// Deadline for the host event loop to wake without another keypress.
     pub fn next_paste_flush_deadline(&self) -> Option<Instant> {
         self.paste_burst.next_flush_deadline()
     }
 
-    /// Flush a pending key or paste without resetting the Enter protection window.
     pub fn flush_paste_burst_if_due(&mut self, now: Instant) -> bool {
         match self.paste_burst.flush_if_due(now) {
             FlushResult::Typed(ch) => {
@@ -336,7 +314,6 @@ impl ChatComposer {
                 self.history_search.as_mut().unwrap().matched = true;
             }
             HistorySearchResult::NotFound | HistorySearchResult::AtBoundary => {
-                // Keep the last preview and the query even when traversal runs out.
                 self.history_search.as_mut().unwrap().matched = false;
             }
         }
@@ -371,13 +348,10 @@ impl ChatComposer {
         V3Action::None
     }
 
-    /// 将终端的一个键转换为本地编辑或显式的 V3 操作。
-    /// Turn one terminal key into a local edit or an explicit V3 action.
     pub fn handle_key_event(&mut self, event: KeyEvent) -> V3Action {
         self.handle_key_event_at(event, Instant::now())
     }
 
-    /// Handle input at a supplied monotonic time, shared with idle flushing.
     pub fn handle_key_event_at(&mut self, event: KeyEvent, now: Instant) -> V3Action {
         if !matches!(event.kind, KeyEventKind::Press | KeyEventKind::Repeat) {
             return V3Action::None;
@@ -423,8 +397,6 @@ impl ChatComposer {
             self.textarea.input(event);
             return V3Action::None;
         }
-        // Normal-mode commands must never be buffered as pasted text or
-        // interpreted as history/help shortcuts. Enter retains submit policy.
         if self.textarea.is_vim_normal_mode()
             && event.code != KeyCode::Enter
             && !(event.code == KeyCode::Tab && self.footer_data.is_task_running)
@@ -461,7 +433,6 @@ impl ChatComposer {
             return V3Action::InsertNewline;
         }
         if let KeyCode::Char(ch) = event.code {
-            // Keep the empty-draft help shortcut immediate.
             if text_modifiers && !(ch == '?' && self.is_empty() && !self.paste_burst.is_active()) {
                 let decision = if ch.is_ascii() {
                     Some(self.paste_burst.on_plain_char(ch, now))

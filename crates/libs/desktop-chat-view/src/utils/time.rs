@@ -1,7 +1,3 @@
-//! 聊天面板通用辅助函数。
-//!
-//! 本模块提供状态、路径、文本、主题、时间或菜单相关的小型工具，供聊天面板视图复用。
-
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::UNIX_EPOCH;
 
@@ -38,7 +34,6 @@ pub fn project_last_modified_ms(project_updated_at_ms: Option<u64>, project_path
     }
 }
 
-/// 生成 modified label，用于界面中显示更短的相对信息。
 pub fn relative_modified_label(i18n: desktop_i18n::I18n, modified_ms: Option<u64>, now_ms: u64) -> String {
     let Some(modified_ms) = modified_ms else {
         return i18n.__("最后修改 暂无").to_string();
@@ -50,7 +45,6 @@ pub fn relative_modified_label(i18n: desktop_i18n::I18n, modified_ms: Option<u64
     }
 }
 
-/// 生成 time bucket，用于界面中显示更短的相对信息。
 pub fn relative_time_bucket(ts_ms: u64, now_ms: u64) -> (u8, u64) {
     if ts_ms == 0 || ts_ms >= now_ms {
         return (0, 0);
@@ -72,7 +66,6 @@ pub fn relative_time_bucket(ts_ms: u64, now_ms: u64) -> (u8, u64) {
     }
 }
 
-/// 生成 time label for bucket，用于界面中显示更短的相对信息。
 pub fn relative_time_label_for_bucket(bucket: (u8, u64)) -> String {
     match bucket {
         (0, _) => "刚刚".to_string(),
@@ -85,7 +78,6 @@ pub fn relative_time_label_for_bucket(bucket: (u8, u64)) -> String {
     }
 }
 
-/// 生成 time label，用于界面中显示更短的相对信息。
 pub fn relative_time_label(ts_ms: u64) -> String {
     relative_time_label_for_bucket(relative_time_bucket(ts_ms, runtime_time::now_ms()))
 }

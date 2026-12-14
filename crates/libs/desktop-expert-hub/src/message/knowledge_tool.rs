@@ -1,5 +1,3 @@
-//! 知识库工作台消息处理。
-
 #[path = "knowledge_gateway.rs"]
 mod knowledge_gateway;
 use knowledge_gateway::*;
@@ -154,6 +152,12 @@ pub fn update(app: &mut KnowledgeUpdate, message: KnowledgeToolMessage) -> Task<
             app.knowledge.loading_embedding_presets = false;
             match result {
                 Ok(presets) => {
+                    if let KnowledgeDatasetEmbeddingSelection::Model(id) = &app.knowledge.dataset_embedding_selection
+                        && !presets.iter().any(|model| &model.id == id)
+                    {
+                        app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::FollowGlobal;
+                        app.knowledge.embedding_test_result = None;
+                    }
                     app.knowledge.embedding_presets = presets;
                     Task::none()
                 }
@@ -405,6 +409,7 @@ pub fn update(app: &mut KnowledgeUpdate, message: KnowledgeToolMessage) -> Task<
             Task::none()
         }
         KnowledgeToolMessage::DatasetEmbeddingSelectionChanged(selection) => {
+            app.knowledge.embedding_test_result = None;
             app.knowledge.dataset_embedding_selection = selection;
             Task::none()
         }
@@ -437,8 +442,12 @@ pub fn update(app: &mut KnowledgeUpdate, message: KnowledgeToolMessage) -> Task<
         }
         KnowledgeToolMessage::OpenCreateDatasetModal => {
             app.knowledge.create_dataset_modal_open = true;
+            app.knowledge.dataset_embedding_selection = KnowledgeDatasetEmbeddingSelection::FollowGlobal;
+            app.knowledge.embedding_test_result = None;
             app.knowledge.create_dataset_tab = KnowledgeCreateDatasetTab::Basic;
-            Task::none()
+            app.knowledge.loading_embedding_status = true;
+            app.knowledge.loading_embedding_presets = true;
+            Task::batch([load_embedding_status_task(app), load_embedding_presets_task(app)])
         }
         KnowledgeToolMessage::CloseCreateDatasetModal => {
             app.knowledge.create_dataset_modal_open = false;
@@ -838,16 +847,10 @@ fn create_dataset(app: &mut KnowledgeUpdate) -> Task<Message> {
 }
 
 fn selected_dataset_embedding_model(app: &KnowledgeUiState) -> Option<String> {
-    if app.dataset_embedding_selection != KnowledgeDatasetEmbeddingSelection::LockCurrent
-    {
-        return None;
+    match &app.dataset_embedding_selection {
+        KnowledgeDatasetEmbeddingSelection::FollowGlobal => None,
+        KnowledgeDatasetEmbeddingSelection::Model(id) => Some(id.clone()),
     }
-    app
-        .embedding_status
-        .as_ref()
-        .map(|status| status.model.trim())
-        .filter(|model| !model.is_empty())
-        .map(str::to_string)
 }
 
 fn delete_selected_dataset(app: &mut KnowledgeUpdate) -> Task<Message> {
@@ -1131,7 +1134,14 @@ fn run_embedding_test(app: &mut KnowledgeUpdate) -> Task<Message> {
     }
     app.knowledge.testing_embedding = true;
     app.knowledge.embedding_test_result = None;
-    Task::perform(embedding_test_async(app.gateway, embedding_test_request()), |result| {
+    let mut request = embedding_test_request();
+    if let KnowledgeDatasetEmbeddingSelection::Model(id) = &app.knowledge.dataset_embedding_selection
+        && let Some(model) = id.strip_prefix("catalog:")
+    {
+        request.provider_id = Some("catalog".to_owned());
+        request.model = Some(model.to_owned());
+    }
+    Task::perform(embedding_test_async(app.gateway, request), |result| {
         Message::Knowledge(KnowledgeToolMessage::EmbeddingTestFinished(result))
     })
 }

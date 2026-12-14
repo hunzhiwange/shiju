@@ -1,5 +1,3 @@
-//! Native digital employee workbench, scoped to the active ShiJu account.
-
 mod api;
 mod assistants;
 mod assistants_view;
@@ -290,7 +288,6 @@ impl<T: std::fmt::Display> std::fmt::Display for LocalizedOption<T> {
     }
 }
 
-/// Refresh built-in tabs already open when the locale changes.
 pub(crate) fn refresh_titles(app: &mut App) {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     for tab in &mut app.navigation_tabs.open_tabs {

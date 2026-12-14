@@ -1,5 +1,4 @@
 use iced::widget::text_editor;
-/// Git message domain tests; host routing and cross-domain effects stay in vw-desktop.
 use crate::git_panel::diff_view::{GitDiffContextMenuState, GitDiffLineRange};
 use crate::git_panel::types::ConventionalCommitType;
 use crate::message_git::shared as domain;

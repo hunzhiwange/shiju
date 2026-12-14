@@ -1,5 +1,3 @@
-// 本文件验证 QQ 出站消息请求、附件发送、鉴权重试与错误脱敏。
-
 use super::*;
 
 use channel_types::SendMessage;
@@ -383,7 +381,6 @@ async fn upload_media_file_info_with_client_returns_sanitized_error_on_http_fail
 }
 
 #[tokio::test]
-// 缓存令牌支撑正常发送，空载荷则在网络请求前短路。
 async fn send_message_uses_cached_token_and_skips_empty_payload_without_network() {
     let channel = QQChannel::new("app".into(), "secret".into(), vec![]);
     {
@@ -720,7 +717,6 @@ async fn delivery_fixture(
                     },
                 ));
                 if status == 599 {
-                    // Hold the response until the client has returned and the test stops the server.
                     let _ = (&mut stopped).await;
                     return (request, true);
                 }

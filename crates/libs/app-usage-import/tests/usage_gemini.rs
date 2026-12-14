@@ -52,7 +52,6 @@ fn usage17_gemini_repeat_scan_imports_no_new_gemini_records() {
     let repeat = scan(&mut db);
     assert!(repeat.unchanged);
     assert_eq!(repeat.imported, 0);
-    // A rewritten snapshot imports only new stable request IDs.
     std::fs::write(file.path(), document(vec![message("a"), message("b")])).unwrap();
     let changed = scan(&mut db);
     assert_eq!((changed.imported, changed.replayed), (1, 1));
@@ -106,7 +105,6 @@ fn usage17_gemini_preserves_missing_counters_and_defers_missing_identity_or_time
 fn usage17_gemini_reuses_session_decoder_and_defers_partial_documents() {
     let (mut db, scope, source) = context();
     let file = tempfile::NamedTempFile::new().unwrap();
-    // The last snapshot of one message wins before accounting; nested tool usage is ignored.
     let mut updated = message("a");
     updated["tokens"]["input"] = json!(120);
     let text = format!("{{\"sessionId\":\"session\"}}\n{}\n{}\n", message("a"), updated);

@@ -1,5 +1,3 @@
-//! 原生会话运行时边界。
-
 mod lifecycle;
 mod prompt;
 mod types;
@@ -16,8 +14,6 @@ pub use types::{
     PromptTurn, SessionScope, SessionSnapshot, SessionToolset,
 };
 
-// Real NativeSessionIo persistence, tenant isolation and visible-task wiring contracts.
-// Directory-only SessionScope validation lives in session-port::lifecycle tests.
 #[cfg(test)]
 #[path = "../../../../libs/session-engine/tests/host_suites/runtime/lifecycle_tests.rs"]
 mod lifecycle_tests;
@@ -27,7 +23,6 @@ mod lifecycle_tests;
 mod prompt_tests;
 
 pub mod dynamic_calls;
-// Dynamic callback tests live with the shared implementation.
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod dynamic_hosts;

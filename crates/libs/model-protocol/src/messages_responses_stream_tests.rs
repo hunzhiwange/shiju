@@ -278,7 +278,6 @@ fn cc_route_043_messages_responses_stream_expected_behavior() {
         "content_index":0,"item_id":"msg","delta":"你"}),
     );
     assert_eq!(delta[0]["type"], "content_block_start");
-    // Text waits for the authoritative snapshot, which owns URL citations.
     assert_eq!(delta.len(), 1);
     let end = frame(&mut d, terminal(json!([message("你好")])));
     assert_eq!(end[0]["delta"]["text"], "你好");
@@ -293,7 +292,6 @@ fn cc_route_043_messages_responses_stream_expected_behavior() {
 fn cc_route_043_parallel_tool_and_reasoning_indices_remain_stable() {
     let mut d = Decoder::new("client".into());
     frame(&mut d, created());
-    // Arrival order differs from output order, and output indices are not Messages indices.
     let mut added_tool = tool();
     added_tool["arguments"] = json!("");
     added_tool["status"] = json!("in_progress");
@@ -324,7 +322,6 @@ fn cc_route_043_parallel_tool_and_reasoning_indices_remain_stable() {
         json!({"type":"response.function_call_arguments.delta",
         "output_index":1,"delta":"1}"}),
     ));
-    // No arguments.done or output_item.done: terminal must close every open block.
     out.extend(frame(&mut d, terminal(json!([reasoning, tool()]))));
     let starts: Vec<_> = out.iter().filter(|e| e["type"] == "content_block_start").collect();
     assert_eq!(starts.len(), 2);

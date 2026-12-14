@@ -1,4 +1,3 @@
-//! Persisted preferences and statistics generations; quota snapshots remain owned by cache.
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use vw_api_transport::id::ProjectScope;
@@ -8,10 +7,8 @@ use super::store::UsageStoreError;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UsageSourceSettings {
-    /// A preference, never authorization to resolve or open a log path.
     pub scan_enabled: bool,
     pub show_usage: bool,
-    /// None disables automatic refresh; manual queries remain available.
     pub refresh_seconds: Option<u32>,
 }
 
@@ -24,9 +21,7 @@ impl Default for UsageSourceSettings {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageSourceState {
     pub settings: UsageSourceSettings,
-    /// Optimistic concurrency token for preferences only.
     pub settings_revision: u64,
-    /// Include this generation and the full scope key in statistics cache keys.
     pub statistics_revision: u64,
 }
 
@@ -46,8 +41,6 @@ fn storage(_: rusqlite::Error) -> SourceSettingsError {
     SourceSettingsError::StorageUnavailable
 }
 
-/// Use only scope/host/app resolved from the authenticated host context.
-/// Structured encoding also isolates projects and delimiter-containing identifiers.
 pub fn statistics_scope_key(
     scope: &ProjectScope,
     host: &str,
@@ -185,9 +178,6 @@ pub fn save_source_settings(
     Ok(state)
 }
 
-/// Called in the same transaction as a ledger mutation. Replays do not invalidate.
-/// Consumers requery after commit; missed/coalesced notifications are recovered by
-/// comparing this durable generation. Never clears another scope or quota cache.
 pub fn advance_statistics_revision(
     transaction: &Transaction<'_>,
     scope: &ProjectScope,
@@ -205,9 +195,6 @@ pub fn advance_statistics_revision(
     Ok(())
 }
 
-/// Consumption contract for upstream `usage-cache-updated`. The authenticated
-/// event bridge uses the original quota owner and its account/provider key;
-/// these notifications never mutate ledger statistics or execute scripts.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum UsageCacheUpdated {

@@ -1,4 +1,3 @@
-//! Skill replay contracts over real isolated storage and an external mount port.
 use agent_skills::invoked::InvokedSkillRecord;
 use serde_json::Value;
 use crate::skill_checkpoint::{save, restore};

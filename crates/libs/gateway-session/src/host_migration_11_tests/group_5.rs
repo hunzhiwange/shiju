@@ -50,7 +50,6 @@ async fn stream_processing_elapsed_persists_and_reloads_explicit_request_bounds(
     assert_eq!(info.time.llm_elapsed_ms, Some(125));
 }
 
-// 用户消息时间取请求开始时刻，避免长时间生成导致会话排序被响应完成时间扭曲。
 #[tokio::test]
 async fn persist_stream_turn_uses_request_start_for_user_timestamp() {
     let temp = tempfile::tempdir().expect("temporary workspace");

@@ -1,4 +1,3 @@
-//! 通过识矩固定数据网关访问当前用户连接器，禁止传入目标用户或公司身份。
 use super::{ShijuAccountClient, ShijuAccountError, decode_response, endpoint};
 use reqwest::Method;
 use serde::Serialize;
@@ -23,7 +22,6 @@ impl ShijuAccountClient {
     ) -> Result<Vec<ShijuConnector>, ShijuAccountError> {
         let mut connectors: Vec<ShijuConnector> =
             self.connector_request::<(), _>(Method::GET, CONNECTORS_PATH, credential, None).await?;
-        // 即使上游意外返回密码，也不允许它进入桌面列表或调试日志。
         for connector in &mut connectors {
             if let Some(binding) = &mut connector.binding {
                 binding.binding_config.retain(|name, _| {

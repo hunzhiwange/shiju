@@ -1,6 +1,3 @@
-// 宿主保留依据：basic::handle 将项目状态投影到编辑器、聊天输入、缓存及异步任务；保留消息适配契约。
-// 验证项目路径输入、最近项目加载与基础打开流程。
-
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -676,7 +673,6 @@ fn file_tree_empty_directory_snapshot_refresh_updates_tree_and_search_without_at
     assert_eq!(app.current_file_index(), ["/project/readme.txt"]);
     assert_eq!(app.workspace_state.search_panel_file_cache_results, ["/project/readme.txt"]);
     assert_eq!(app.session_state.files, ["/attached.txt"]);
-    // 晚到的本地纯文件缓存不能抹去网关保留的空目录。
     let _ = super::handle(
         &mut app,
         ProjectMessage::FileIndexLoaded {

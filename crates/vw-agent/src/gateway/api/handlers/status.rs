@@ -1,4 +1,3 @@
-//! 状态路由组合：注入宿主现有 skey 认证边界。
 use crate::app::agent::gateway::AppState;
 use axum::{extract::State, http::HeaderMap, response::IntoResponse};
 

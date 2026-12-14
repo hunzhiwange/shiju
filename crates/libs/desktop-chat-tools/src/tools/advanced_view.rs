@@ -1,6 +1,3 @@
-//! 渲染高级工具结果视图。
-//! 该视图把复杂工具输出折叠成摘要、元数据和可展开正文，保持聊天流可扫描。
-
 use iced::widget::{Space, button, column, container, mouse_area, scrollable, text};
 use iced::{Background, Border, Element, Length, Padding, Theme, mouse};
 use serde_json::{Map, Value};
@@ -350,9 +347,6 @@ pub fn compact_browser_success_summary(text: &str) -> String {
     truncate_chars(&compact, 120).to_string()
 }
 
-/// 执行 tool_advanced_view 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn tool_advanced_view<'a>(
     app: AdvancedInput<'a>,
     msg_idx: usize,
@@ -510,7 +504,6 @@ pub fn tool_advanced_view<'a>(
         );
     }
 
-    // 浏览器成功态：单行摘要 + 右侧详情入口，完整结果进弹窗（对齐 skill/mcp）。
     if collapse_success_body {
         return Some(
             mouse_area(

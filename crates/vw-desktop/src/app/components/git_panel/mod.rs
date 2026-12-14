@@ -1,4 +1,3 @@
-//! Git 页面与跨域消息的桌面装配。
 use crate::app::{App, Message, message};
 pub(crate) use desktop_git_ui::git_panel::left_panel::traverse_commit_focus;
 pub use desktop_git_ui::git_panel::ops::{
@@ -13,7 +12,6 @@ fn input(app: &App) -> page::ViewContext<'_> {
         project_path: &app.navigation_tabs.project_path,
         repo_path: git_repo_path_for_app(app),
         context_path: crate::app::message::git::git_context_path_for_app(app),
-        // 工作区资源面板的标题栏负责全屏操作。
         code_mode: false,
         refresh_frame: app.file_manager.file_manager_refresh_frame,
         last_copied_code_hash: app.clipboard_state.last_copied_code_hash,

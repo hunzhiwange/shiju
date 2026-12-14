@@ -1,5 +1,3 @@
-//! `SkillTool` 对模型暴露的提示文本。
-
 use super::{file_url, skill_file_id, skill_location, xml_escape};
 #[cfg(not(target_arch = "wasm32"))]
 use super::accessible_skills;
@@ -16,7 +14,6 @@ pub const SKILL_EXECUTION_POLICY: &str = r#"<skill_execution_policy>
 5. 输出最终结果前，必须逐项确认所有必需步骤均已完成，并具有实际执行依据。
 </skill_execution_policy>"#;
 
-/// Native requests carry a separate, permission-filtered skill catalog.
 pub fn use_catalog_tool_description(specs: &mut [tool_types::ToolSpec]) {
     if let Some(spec) = specs.iter_mut().find(|spec| spec.id == "skill") {
         spec.description = "Load a skill's full instructions by its name in the available skills catalog. Follow the instructions after the tool succeeds.".to_string();

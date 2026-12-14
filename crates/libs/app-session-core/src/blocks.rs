@@ -1,4 +1,3 @@
-//! Shared structured block constructors, preserving upstream tool identity and references.
 use serde_json::Value;
 use vw_api_external_session::*;
 pub use super::tool_normalization::*;
@@ -6,14 +5,12 @@ pub use super::block_preview::*;
 pub use vw_api_external_session::project_content;
 
 
-/// 参数里第一个存在的非空字符串字段。
 pub fn str_field<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str> {
     keys.iter()
         .find_map(|key| input.get(*key).and_then(Value::as_str))
         .filter(|s| !s.trim().is_empty())
 }
 
-/// 参数里第一个存在的非负整数字段（兼容写成字符串的数字）。
 fn u64_field(input: &Value, keys: &[&str]) -> Option<u64> {
     keys.iter().find_map(|key| {
         let value = input.get(*key)?;
@@ -23,7 +20,6 @@ fn u64_field(input: &Value, keys: &[&str]) -> Option<u64> {
     })
 }
 
-/// OpenAI 形状的 `arguments` 是 JSON 字符串：能解析成对象/数组就解析，否则保持原样。
 pub fn parse_arguments(raw: &Value) -> Value {
     match raw {
         Value::String(text) => match serde_json::from_str::<Value>(text) {
@@ -34,7 +30,6 @@ pub fn parse_arguments(raw: &Value) -> Value {
     }
 }
 
-/// 工具参数预览：字符串忽略末尾换行，其余序列化为紧凑 JSON；空参数为空串。
 pub fn input_preview(input: &Value) -> Preview {
     match input {
         Value::Null => preview_chars("", INPUT_PREVIEW_CHARS),
@@ -53,8 +48,6 @@ const PATH_KEYS: &[&str] = &[
     "dir_path",
 ];
 
-/// 按 kind 从参数里提炼 `(title, detail)`（§3.3）。找不到对应字段时 title 为空，
-/// 投影退化为 `[Tool: name]`。
 pub fn title_from_input(
     kind: ToolKind,
     raw_name: &str,
@@ -151,12 +144,10 @@ pub fn title_from_input(
     }
 }
 
-/// 文本行数（空文本为 0）。
 fn text_lines(text: &str) -> u32 {
     saturating_u32(text.lines().count())
 }
 
-/// 统计 unified diff（或带行号的 `+12 xxx` 形式）里的增删行数，跳过 `+++`/`---` 文件头。
 pub fn count_diff_lines(diff: &str) -> (u32, u32) {
     let (mut added, mut removed) = (0u32, 0u32);
     for line in diff.lines() {
@@ -172,7 +163,6 @@ pub fn count_diff_lines(diff: &str) -> (u32, u32) {
     (added, removed)
 }
 
-/// 单文件改动摘要。
 pub fn single_file_diff(path: &str, op: DiffOp, added: u32, removed: u32) -> DiffSummary {
     DiffSummary {
         files: vec![DiffFile {
@@ -187,8 +177,6 @@ pub fn single_file_diff(path: &str, op: DiffOp, added: u32, removed: u32) -> Dif
     }
 }
 
-/// 只凭参数估算 Edit/Write 的改动（`old/new` 字符串按行数计、`edits[]` 求和、`content` 视为新增）。
-/// 拿到工具自己给的 diff 时应以那个为准。
 pub fn diff_from_input(kind: ToolKind, input: &Value) -> Option<DiffSummary> {
     let path = str_field(input, PATH_KEYS)?;
     let pair = |item: &Value| -> Option<(u32, u32)> {
@@ -224,9 +212,6 @@ fn str_field_allow_empty<'a>(input: &'a Value, keys: &[&str]) -> Option<&'a str>
         .find_map(|key| input.get(*key).and_then(Value::as_str))
 }
 
-/// OpenAI 形状的 `tool_calls[]`（`{id, function{name, arguments}}`，也兼容扁平 `{id, name, arguments}`）
-/// → ToolCall。`arguments_ref(pointer)` 为参数全文生成引用，`pointer` 是参数在 `tool_calls`
-/// 数组内的 JSON Pointer（`/{i}/function/arguments` 或扁平形状的 `/{i}/arguments`）。
 pub fn openai_tool_calls(
     calls: Option<&Value>,
     arguments_ref: impl Fn(String) -> Option<ContentRef>,
@@ -255,8 +240,6 @@ pub fn openai_tool_calls(
         .collect()
 }
 
-/// 由参数构造 `ToolCall`：归一化 kind、提炼标题、参数预览；参数超长时调用 `input_full` 生成引用。
-/// Edit/Write 先按参数估算 diff，解析器拿到更准的数据再覆盖。
 pub fn tool_call_block(
     source: ToolSource,
     id: impl Into<String>,
@@ -286,8 +269,6 @@ pub fn tool_call_block(
     }
 }
 
-/// 构造 `ToolResult`：预览 12 行 / 1200 字，超出时调用 `full` 生成引用。
-/// `exit_code` / `duration_ms` / `images` / `saved_path` 由解析器按需补上。
 pub fn tool_result_block(
     call_id: impl Into<String>,
     status: ToolStatus,
@@ -310,8 +291,6 @@ pub fn tool_result_block(
     }
 }
 
-/// 构造 `Thinking`：正文按 [`THINKING_PREVIEW_CHARS`] 截断，超出时调用 `full` 生成引用；
-/// 正文为空视为不可见（redacted）。
 pub fn thinking_block(
     text: &str,
     summary: Option<String>,
@@ -328,8 +307,6 @@ pub fn thinking_block(
     }
 }
 
-/// 构造 `Text`：超过 [`INLINE_TEXT_MAX_CHARS`] 且能给出引用时只放预览（12 行 / 1200 字）+ `full`。
-/// 只用于默认折叠的内容（注入文本）；真人提问与最终回复要完整渲染 Markdown，不走这里。
 pub fn large_text_block(
     text: impl Into<String>,
     full: impl FnOnce() -> Option<ContentRef>,
@@ -347,8 +324,6 @@ pub fn large_text_block(
     }
 }
 
-/// 构造带长说明的 `Event`（压缩摘要）：超过 [`EVENT_PREVIEW_CHARS`] 且能给出引用时只放预览 + `full`；
-/// 拿不到引用时退回带 `…` 的预览，避免把整段摘要塞进 payload。
 pub fn summary_event_block(
     kind: EventKind,
     text: &str,
@@ -371,8 +346,6 @@ pub fn summary_event_block(
 }
 
 
-/// 由替换前后的文本估算 `(+added, -removed)` 行数：去掉首尾相同的行后，
-/// 剩余的旧行算删除、新行算新增。没有结构化 patch 时（如 Claude Edit 的参数）用。
 pub fn line_change_counts(old: &str, new: &str) -> (u32, u32) {
     let old_lines: Vec<&str> = old.lines().collect();
     let new_lines: Vec<&str> = new.lines().collect();
@@ -408,8 +381,6 @@ pub fn starts_turn(message: &SessionMessage) -> bool {
     })
 }
 
-/// 没有原生轮次概念的解析器共用（§4）：按 [`starts_turn`] 递增生成 `t{n}`，
-/// 首条提问之前的内容归 `t0`。已有 `turn_id` 的消息保持不变。
 pub fn assign_turn_ids(messages: &mut [SessionMessage]) {
     let mut turn = 0u32;
     for message in messages {

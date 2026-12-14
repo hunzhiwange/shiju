@@ -1,8 +1,3 @@
-//! Pure authorization policy. Callers must supply the authenticated local OS user,
-//! recheck this live policy before execution, and persist the returned config through
-//! the existing user-private configuration store before acknowledging a settings edit.
-//! Authorization does not prove backend readiness, system permission or lock support.
-
 use vw_api_computer_control::{ComputerControlTarget, ControlErrorCode, PermissionVersion};
 use config_computer_control::{ComputerControlConfig, GrantDecision};
 
@@ -34,8 +29,6 @@ impl ComputerControlPolicy {
         PermissionVersion(self.config.permission_version)
     }
 
-    /// `local_user` must come from the authenticated host session, not a tool argument.
-    /// A grant authorizes only this target; the backend rechecks focus before input.
     pub fn authorize(
         &self,
         local_user: &str,
@@ -86,8 +79,6 @@ impl ComputerControlPolicy {
         Ok(self.version())
     }
 
-    /// `None` deletes a persistent entry. To forbid an application while the broad
-    /// native-app switch is on, store `Deny` rather than removing the entry.
     pub fn set_grant(
         &mut self,
         local_user: &str,
@@ -143,7 +134,6 @@ fn valid_bundle_id(value: &str) -> bool {
         })
 }
 
-// Preserve the existing exclusions from native application authorization.
 fn excluded_native_app(bundle_id: &str) -> bool {
     bundle_id.eq_ignore_ascii_case("com.microsoft.Excel")
         || bundle_id.eq_ignore_ascii_case("com.microsoft.Word")

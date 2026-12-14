@@ -1,4 +1,3 @@
-//! 专用测试进程：真实 Gateway/processor + 本地 OpenAI HTTP 故障边界。
 use axum::{
     Json, Router,
     extract::State,
@@ -61,7 +60,6 @@ async fn model(
         .into_response()
 }
 
-/// 只由显式集成测试命令选择；普通单测不启动常驻服务。
 #[tokio::test(flavor = "multi_thread")]
 async fn recovery_window_gateway_fixture() {
     let Some(root) = std::env::var_os("VW_MODEL_RECOVERY_TEST_ROOT").map(std::path::PathBuf::from)
@@ -101,8 +99,6 @@ async fn recovery_window_gateway_fixture() {
     crate::config::update_global_for_tenant(&tenant, json!({
         "providers": {"recovery-window": {"api":format!("http://127.0.0.1:{model_port}/v1"), "env":["VW_RECOVERY_WINDOW_API_KEY"], "models":{"original":{"status":"active"}}}},
         "default_provider":"recovery-window", "default_model":"recovery-window/original",
-        "reliability":{"provider_retries":2, "provider_backoff_ms":3000},
-        "memory":{"backend":"none","auto_save":false}
     })).await.unwrap();
     let config = crate::config::get_global_for_tenant(&tenant).await.unwrap();
     let (event_tx, _) = tokio::sync::broadcast::channel(64);
@@ -118,8 +114,6 @@ async fn recovery_window_gateway_fixture() {
         ),
         model: "original".into(),
         temperature: 0.0,
-        mem: Arc::new(crate::memory::NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(crate::security::pairing::PairingGuard::new(
             true,
             &["window-fixture-token".into()],
@@ -153,7 +147,6 @@ async fn recovery_window_gateway_fixture() {
         json!({"gateway_port":address.port(), "model_port":model_port}).to_string(),
     )
     .unwrap();
-    // Manual profile editing, restart and theme checks share this explicitly launched fixture.
     tokio::time::timeout(std::time::Duration::from_secs(900), async {
         while !root.join("stop").exists() {
             tokio::time::sleep(std::time::Duration::from_millis(50)).await;

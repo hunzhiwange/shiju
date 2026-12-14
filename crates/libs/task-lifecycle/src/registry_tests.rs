@@ -1,4 +1,3 @@
-//! 注册和替换必须完整保留步骤，并原子拒绝无效配置。
 use crate::TaskLifecycleRegistry;
 use vw_api_task_lifecycle::*;
 

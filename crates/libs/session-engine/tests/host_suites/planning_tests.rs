@@ -1,5 +1,3 @@
-//! 验证规划答案通过真实宿主执行显式、隐式待办写入。
-
 use crate::app::agent::session::session::{Role, Session};
 use crate::app::agent::tools::todo;
 use crate::app::agent::tools::{TODO_WRITE_TOOL_ALIAS, TODO_WRITE_TOOL_ID, ToolRuntimeContext};
@@ -82,7 +80,6 @@ fn ingest_planning_answer_autogenerates_todowrite_for_list_text() {
 }
 
 #[test]
-// 显式待办调用优先，不能再根据正文隐式生成第二份列表。
 fn ingest_planning_answer_runs_explicit_todowrite_and_skips_implicit_fallback() {
     let session_id = unique_session_id("explicit");
     let mut session = Session::new(session_id.clone());

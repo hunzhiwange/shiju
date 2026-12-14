@@ -1,4 +1,3 @@
-//! Deferred Kimi validation fixtures. No tests were executed during implementation.
 use std::{fs::OpenOptions, io::Write};
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -74,7 +73,6 @@ fn usage17_kimi_uncommitted_and_incomplete_tail_are_not_billed() {
         "usage":{"inputOther":100,"output":200}})).unwrap();
     write!(wire, "{}", message()).unwrap();
     assert_eq!(scan_kimi_file(&mut db, &scope, &key, &mut wire, "session", "main", |_| Ok(None)).unwrap().imported, 0);
-    // Scanning repositions the shared handle; append explicitly, as a real writer does.
     use std::io::{Seek, SeekFrom};
     wire.seek(SeekFrom::End(0)).unwrap();
     writeln!(wire).unwrap();

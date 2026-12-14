@@ -1,9 +1,3 @@
-//! Skill 下载来源策略的加载、持久化与域名信任校验。
-//!
-//! 策略文件记录 alias、可信域名和显式阻止域名。下载 skill 前必须通过
-//! 本模块确认来源域名可信；非交互环境默认拒绝未知域名，避免自动化流程
-//! 静默扩大网络获取能力。
-
 use crate::source::parse_skills_sh_source;
 use crate::types::{SkillDownloadPolicy, default_preloaded_skill_aliases};
 use anyhow::{Context, Result};
@@ -13,20 +7,6 @@ use std::path::Path;
 
 const SKILL_DOWNLOAD_POLICY_FILE: &str = ".download-policy.toml";
 
-/// 加载或初始化 skill 下载策略。
-///
-/// # 参数
-///
-/// - `skills_path`: skill 数据目录。
-///
-/// # 返回值
-///
-/// 返回已规范化并补齐默认 alias 的下载策略。
-///
-/// # 错误
-///
-/// 策略文件读取、写入或序列化失败时返回错误。无法解析的策略文件会
-/// 回退为默认策略，再由后续保存路径修复。
 pub fn load_or_init_skill_download_policy(
     skills_path: &Path,
 ) -> Result<SkillDownloadPolicy> {
@@ -60,13 +40,6 @@ pub fn load_or_init_skill_download_policy(
     Ok(policy)
 }
 
-/// 保存 skill 下载策略。
-///
-/// 保存前会规范化可信/阻止域名列表，确保持久化内容稳定。
-///
-/// # 错误
-///
-/// TOML 序列化或文件写入失败时返回错误。
 pub fn save_skill_download_policy(
     skills_path: &Path,
     policy: &SkillDownloadPolicy,
@@ -166,42 +139,10 @@ fn source_urls_for_trust_check(source: &str) -> Vec<String> {
     urls
 }
 
-/// 解析 skill 来源 alias。
-///
-/// # 参数
-///
-/// - `source`: 用户输入的来源或 alias。
-/// - `policy`: 当前下载策略。
-///
-/// # 返回值
-///
-/// 若 alias 存在则返回映射后的真实来源，否则原样返回输入字符串。
 pub fn resolve_skill_source_alias(source: &str, policy: &SkillDownloadPolicy) -> String {
     policy.aliases.get(source.trim()).cloned().unwrap_or_else(|| source.to_string())
 }
 
-/// 确保 skill 来源域名已被信任。
-///
-/// # 参数
-///
-/// - `source`: 真实下载来源，支持普通 URL 与 skills.sh 风格来源。
-/// - `policy`: 可变下载策略，交互确认后会写入可信或阻止列表。
-/// - `skills_path`: 策略文件所在目录。
-///
-/// # 返回值
-///
-/// 域名已可信、来源不需要域名校验或用户确认信任时返回 `Ok(())`。
-///
-/// # 错误
-///
-/// 域名被显式阻止、非交互模式遇到未知域名、用户拒绝信任、确认读取失败
-/// 或策略保存失败时返回错误。
-///
-/// # 安全说明
-///
-/// 未知域名在非交互环境中失败关闭，防止 CI/后台任务在没有人工确认的
-/// 情况下下载新来源；用户拒绝时会把域名写入阻止列表，后续重复尝试也会
-/// 被显式拒绝。
 pub fn ensure_source_domain_trust(
     source: &str,
     policy: &mut SkillDownloadPolicy,
@@ -242,8 +183,6 @@ fn ensure_source_domain_trust_with_interactivity(
         }
 
         if !interactive {
-            // 后台或管道运行时没有可靠的人机确认通道，因此未知域名必须
-            // 显式配置后才能下载。
             anyhow::bail!(
                 "Refusing to download skill from untrusted domain '{host}' in non-interactive mode. \
                  Re-run interactively to approve, or add the domain to trusted_domains in {}/{}.",

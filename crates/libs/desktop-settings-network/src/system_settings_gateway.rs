@@ -1,5 +1,3 @@
-//! 系统设置中 gateway 配置页面的界面拼装与交互消息转换。
-
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{
     HelpRenderer, settings_flexible_row_with_help, settings_group_heading_with_help,
@@ -36,7 +34,6 @@ fn paired_token_list_max_height(token_count: usize) -> f32 {
         + row_spacing_count as f32 * GATEWAY_PAIRED_TOKEN_ROW_SPACING
 }
 
-/// 本页实际使用的只读输入；状态由网络领域拥有。
 #[derive(Clone, Copy)]
 pub struct View<'a> {
     pub gateway_settings: &'a GatewaySettingsState,
@@ -137,13 +134,63 @@ fn number_row<'a>(
 }
 
 pub const GATEWAY_TAB_LABELS: &[(&str, GatewaySettingsTab)] =
-    &[("配置", GatewaySettingsTab::Config), ("skey 管理", GatewaySettingsTab::Skeys)];
+    &[
+        ("服务管理", GatewaySettingsTab::Service),
+        ("配置", GatewaySettingsTab::Config),
+        ("skey 管理", GatewaySettingsTab::Skeys),
+    ];
 
 fn gateway_tab_labels() -> &'static [(&'static str, GatewaySettingsTab)] {
     GATEWAY_TAB_LABELS
 }
 
 pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
+    let s = app.gateway_settings;
+    let i18n = I18n::new(app.desktop_locale);
+    let theme = app.app_theme;
+
+    let tab_bar = settings_tab_row(gateway_tab_labels().iter().map(|(label, tab)| {
+        let label = connection_text(app.desktop_locale, label);
+        settings_tab_button_with_active_help(
+            label,
+            *tab == s.active_tab,
+            Message::Gateway(GatewayMessage::TabSelected(*tab)),
+            || {
+                let summary = (app.render_help)(
+                    label,
+                    connection_text(app.desktop_locale, match tab {
+                        GatewaySettingsTab::Service => "通过本机 gateway 调用 shiju service 管理 OS 服务生命周期。",
+                        GatewaySettingsTab::Config => "配置 Gateway 的监听地址、skey 鉴权和限流。",
+                        GatewaySettingsTab::Skeys => "维护 gateway.skeys 列表。原始 skey 不保存，仅保存哈希、脱敏 skey、名称和过期时间。",
+                    }).into(),
+                    Some(theme.palette().text),
+                    i18n,
+                );
+                settings_help_with_details(summary, i18n, Message::Gateway(GatewayMessage::HelpOpen))
+            },
+        )
+        .into()
+    }))
+    .wrap();
+
+    let active_content = match s.active_tab {
+        GatewaySettingsTab::Service => service_controls_content(app),
+        GatewaySettingsTab::Config => config_content(app),
+        GatewaySettingsTab::Skeys => skeys_content(app),
+    };
+
+    let mut content = column![tab_bar]
+    .spacing(16)
+    .width(Length::Fill);
+
+    if let Some(error) = s.save_error.as_ref().filter(|_| !s.show_add_skey_modal) {
+        content = content.push(settings_error_banner(error.display(app.desktop_locale)));
+    }
+
+    content.push(active_content).into()
+}
+
+fn config_content<'a>(app: View<'a>) -> Element<'a, Message> {
     let s = app.gateway_settings;
     let i18n = I18n::new(app.desktop_locale);
     let theme = app.app_theme;
@@ -213,6 +260,119 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             )
         },
     );
+
+    let webhook_rate_row = number_row(
+        app,
+        connection_text(app.desktop_locale, "每个 IP 每分钟请求上限"),
+        connection_text(app.desktop_locale, "按过去 60 秒内的请求总数计算，超限时返回 HTTP 429。"),
+        s.webhook_rate_limit_per_minute,
+        1..=100_000,
+        connection_text(app.desktop_locale, "次/分钟"),
+        |value| {
+            Message::Gateway(
+                GatewayMessage::WebhookRateLimitPerMinuteChanged(value),
+            )
+        },
+    );
+    let rate_limit_max_keys_row = number_row(
+        app,
+        connection_text(app.desktop_locale, "最多跟踪的 IP 数"),
+        connection_text(app.desktop_locale, "每个限流器单独计数。达到上限后，新 IP 会替换最久未使用的记录。"),
+        s.rate_limit_max_keys,
+        1..=100_000,
+        connection_text(app.desktop_locale, "个键"),
+        |value| {
+            Message::Gateway(GatewayMessage::RateLimitMaxKeysChanged(
+                value,
+            ))
+        },
+    );
+
+    let idempotency_ttl_row = number_row(
+        app,
+        connection_text(app.desktop_locale, "去重有效期（秒）"),
+        connection_text(app.desktop_locale, "从首次记录去重键开始计时。有效期内再次使用同一键会返回 duplicate，即使首次处理失败。"),
+        s.idempotency_ttl_secs,
+        1..=86_400,
+        connection_text(app.desktop_locale, "秒"),
+        |value| {
+            Message::Gateway(GatewayMessage::IdempotencyTtlSecsChanged(
+                value,
+            ))
+        },
+    );
+    let idempotency_max_keys_row = number_row(
+        app,
+        connection_text(app.desktop_locale, "最多缓存的去重键数"),
+        connection_text(app.desktop_locale, "缓存满时，新键会替换最早记录的键。网关重启后清空缓存。"),
+        s.idempotency_max_keys,
+        1..=100_000,
+        connection_text(app.desktop_locale, "个键"),
+        |value| {
+            Message::Gateway(GatewayMessage::IdempotencyMaxKeysChanged(
+                value,
+            ))
+        },
+    );
+
+    column![
+        settings_group_heading_with_help(app.render_help,
+            i18n,
+            theme,
+            connection_text(app.desktop_locale, "监听地址"),
+            connection_text(
+                app.desktop_locale,
+                "控制网关监听 host / port。默认仅绑定回环地址，避免意外暴露到公网。"
+            )
+        ),
+        settings_group_card(column![port_row, settings_divider(), host_row,].spacing(0)),
+        settings_group_heading_with_help(app.render_help,
+            i18n,
+            theme,
+            connection_text(app.desktop_locale, "安全开关"),
+            connection_text(app.desktop_locale, "控制 skey 鉴权、公网绑定与反向代理头信任策略。")
+        ),
+        settings_group_card(
+            column![
+                auth_enabled_row,
+                settings_divider(),
+                allow_public_bind_row,
+                settings_divider(),
+                trust_forwarded_headers_row,
+            ]
+            .spacing(0),
+        ),
+        settings_group_heading_with_help(app.render_help,
+            i18n,
+            theme,
+            connection_text(app.desktop_locale, "接口请求限流"),
+            connection_text(
+                app.desktop_locale,
+                "同一 IP 访问 /v1/webhook、/v1/agent 和 /v1/chat/completions 时共享限额。"
+            )
+        ),
+        settings_group_card(
+            column![webhook_rate_row, settings_divider(), rate_limit_max_keys_row].spacing(0),
+        ),
+        settings_group_heading_with_help(app.render_help,
+            i18n,
+            theme,
+            connection_text(app.desktop_locale, "Webhook 请求去重"),
+            connection_text(app.desktop_locale, "仅对携带非空 X-Idempotency-Key 请求头的 /v1/webhook 请求去重。")
+        ),
+        settings_group_card(
+            column![idempotency_ttl_row, settings_divider(), idempotency_max_keys_row].spacing(0)
+        ),
+    ]
+    .spacing(16)
+    .width(Length::Fill)
+    .into()
+}
+
+fn skeys_content<'a>(app: View<'a>) -> Element<'a, Message> {
+    let s = app.gateway_settings;
+    let i18n = I18n::new(app.desktop_locale);
+    let theme = app.app_theme;
 
     let last_created_skey_panel = s.last_created_skey.as_ref().map(|raw_skey| {
         let copy_label = if s.last_created_skey_copied {
@@ -330,148 +490,11 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         settings_group_card(scrollable_list).padding([16, 0]).into()
     };
 
-    let webhook_rate_row = number_row(
-        app,
-        connection_text(app.desktop_locale, "Webhook速率限制/分钟"),
-        connection_text(app.desktop_locale, "限制 /webhook 每分钟可接受的请求数。"),
-        s.webhook_rate_limit_per_minute,
-        1..=100_000,
-        connection_text(app.desktop_locale, "次/分钟"),
-        |value| {
-            Message::Gateway(
-                GatewayMessage::WebhookRateLimitPerMinuteChanged(value),
-            )
-        },
-    );
-    let rate_limit_max_keys_row = number_row(
-        app,
-        connection_text(app.desktop_locale, "速率限制最大键数"),
-        connection_text(app.desktop_locale, "约束网关内部 key map 规模。"),
-        s.rate_limit_max_keys,
-        1..=100_000,
-        connection_text(app.desktop_locale, "个键"),
-        |value| {
-            Message::Gateway(GatewayMessage::RateLimitMaxKeysChanged(
-                value,
-            ))
-        },
-    );
-
-    let idempotency_ttl_row = number_row(
-        app,
-        connection_text(app.desktop_locale, "幂等性TTL(秒)"),
-        connection_text(app.desktop_locale, "控制 webhook 幂等 key 的存活时间。"),
-        s.idempotency_ttl_secs,
-        1..=86_400,
-        connection_text(app.desktop_locale, "秒"),
-        |value| {
-            Message::Gateway(GatewayMessage::IdempotencyTtlSecsChanged(
-                value,
-            ))
-        },
-    );
-    let idempotency_max_keys_row = number_row(
-        app,
-        connection_text(app.desktop_locale, "幂等性最大键数"),
-        connection_text(app.desktop_locale, "控制幂等缓存允许保留的 key 数量。"),
-        s.idempotency_max_keys,
-        1..=100_000,
-        connection_text(app.desktop_locale, "个键"),
-        |value| {
-            Message::Gateway(GatewayMessage::IdempotencyMaxKeysChanged(
-                value,
-            ))
-        },
-    );
-
     let mut skey_management = column![].spacing(16).width(Length::Fill);
     if let Some(panel) = last_created_skey_panel {
         skey_management = skey_management.push(panel);
     }
     skey_management = skey_management.push(skeys_list);
-
-    let tab_bar = settings_tab_row(gateway_tab_labels().iter().map(|(label, tab)| {
-        let label = connection_text(app.desktop_locale, label);
-        settings_tab_button_with_active_help(
-            label,
-            *tab == s.active_tab,
-            Message::Gateway(GatewayMessage::TabSelected(*tab)),
-            || {
-                let summary = (app.render_help)(
-                    label,
-                    connection_text(app.desktop_locale, "配置 Gateway 的监听地址、skey 鉴权和限流。").into(),
-                    Some(theme.palette().text),
-                    i18n,
-                );
-                settings_help_with_details(summary, i18n, Message::Gateway(GatewayMessage::HelpOpen))
-            },
-        )
-        .into()
-    }))
-    .wrap();
-
-    let config_content: Element<'a, Message> = column![
-        settings_group_heading_with_help(app.render_help,
-            i18n,
-            theme,
-            connection_text(app.desktop_locale, "服务管理"),
-            connection_text(
-                app.desktop_locale,
-                "通过本机 gateway 调用 shiju service 管理 OS 服务生命周期。"
-            )
-        ),
-        service_controls_content(app),
-        settings_group_heading_with_help(app.render_help,
-            i18n,
-            theme,
-            connection_text(app.desktop_locale, "监听地址"),
-            connection_text(
-                app.desktop_locale,
-                "控制网关监听 host / port。默认仅绑定回环地址，避免意外暴露到公网。"
-            )
-        ),
-        settings_group_card(column![port_row, settings_divider(), host_row,].spacing(0)),
-        settings_group_heading_with_help(app.render_help,
-            i18n,
-            theme,
-            connection_text(app.desktop_locale, "安全开关"),
-            connection_text(app.desktop_locale, "控制 skey 鉴权、公网绑定与反向代理头信任策略。")
-        ),
-        settings_group_card(
-            column![
-                auth_enabled_row,
-                settings_divider(),
-                allow_public_bind_row,
-                settings_divider(),
-                trust_forwarded_headers_row,
-            ]
-            .spacing(0),
-        ),
-        settings_group_heading_with_help(app.render_help,
-            i18n,
-            theme,
-            connection_text(app.desktop_locale, "速率限制"),
-            connection_text(
-                app.desktop_locale,
-                "限制 /webhook 请求频率，并约束网关内部 key map 规模。"
-            )
-        ),
-        settings_group_card(
-            column![webhook_rate_row, settings_divider(), rate_limit_max_keys_row].spacing(0),
-        ),
-        settings_group_heading_with_help(app.render_help,
-            i18n,
-            theme,
-            connection_text(app.desktop_locale, "幂等性"),
-            connection_text(app.desktop_locale, "控制 webhook 幂等 key 的存活时间与内存上限。")
-        ),
-        settings_group_card(
-            column![idempotency_ttl_row, settings_divider(), idempotency_max_keys_row].spacing(0)
-        ),
-    ]
-    .spacing(16)
-    .width(Length::Fill)
-    .into();
 
     let skeys_title = connection_text(app.desktop_locale, "skey 管理");
     let skeys_label = settings_hover_help_label(
@@ -494,26 +517,10 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     ]
     .spacing(12)
     .align_y(Alignment::Center);
-    let skeys_content: Element<'a, Message> =
-        column![settings_group_header(skeys_header), skey_management]
-            .spacing(16)
-            .width(Length::Fill)
-            .into();
-
-    let active_content = match s.active_tab {
-        GatewaySettingsTab::Config => config_content,
-        GatewaySettingsTab::Skeys => skeys_content,
-    };
-
-    let mut content = column![tab_bar]
-    .spacing(16)
-    .width(Length::Fill);
-
-    if let Some(error) = s.save_error.as_ref().filter(|_| !s.show_add_skey_modal) {
-        content = content.push(settings_error_banner(error.display(app.desktop_locale)));
-    }
-
-    content.push(active_content).into()
+    column![settings_group_header(skeys_header), skey_management]
+        .spacing(16)
+        .width(Length::Fill)
+        .into()
 }
 
 fn add_skey_modal<'a>(app: View<'a>, dialog: Element<'a, Message>) -> Element<'a, Message> {
@@ -648,7 +655,6 @@ fn view_overlays<'a>(app: View<'a>, dialog: Element<'a, Message>) -> Element<'a,
 #[path = "system_settings_gateway_tests.rs"]
 mod system_settings_gateway_tests;
 
-/// 返回覆盖层；宿主在已有页面上组合，页面消息无需反向映射。
 pub fn overlay<'a>(app: View<'a>) -> Option<Element<'a, Message>> {
     let s = app.gateway_settings;
     if !(s.pending_service_command_confirmation.is_some()

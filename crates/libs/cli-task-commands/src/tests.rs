@@ -1,7 +1,3 @@
-//! 本地任务命令辅助行为的回归测试。
-//! 覆盖首个非空行、项目目录解析在成功与错误边界下的结果。
-//! 任务 JSON 输出场景则使用典型数据确认单项和列表路径均可安全执行。
-
 use std::fs;
 
 use task_types::Task;
@@ -80,7 +76,6 @@ fn resolve_project_dir_rejects_whitespace_only_and_empty_string() {
 fn print_task_json_and_tasks_no_panic_for_typical_inputs() {
     let task = Task::new(7);
 
-    // Just verify it doesn't panic — output goes to stdout
     print_task_json(&task).unwrap();
     print_tasks_json(&[] as &[Task]).unwrap();
     print_tasks_json(&[Task::new(1)]).unwrap();

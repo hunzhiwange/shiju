@@ -543,7 +543,6 @@ pub(super) fn refresh_version_action_views(
     Task::batch([load_marketplace_skills(app, None), load_installed_skills(app, true), detail_task])
 }
 
-/// 下载技能版本到临时文件，并将完成结果映射回技能消息。
 pub fn dispatch_download_with(
     state: &crate::skill_hub::ExpertHubState,
     version_id: u64,

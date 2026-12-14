@@ -1,5 +1,3 @@
-//! Identity checks for the pinned Linux OMP standalone executable.
-
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -71,7 +69,6 @@ pub(super) fn verify(directory: &Path) -> Result<PathBuf, String> {
 }
 
 fn verify_elf_header(header: &[u8; 20], machine: u16) -> Result<(), String> {
-    // ELFCLASS64, ELFDATA2LSB and EV_CURRENT precede the target machine field.
     if header[..7] != *b"\x7fELF\x02\x01\x01"
         || u16::from_le_bytes([header[18], header[19]]) != machine
     {

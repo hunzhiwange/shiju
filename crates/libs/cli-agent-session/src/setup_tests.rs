@@ -1,7 +1,3 @@
-//! CLI 启动配置解析与工具清单组装的测试。
-//! 确认显式覆盖、已配置值和后备值的优先级，包括显式空字符串的语义。
-//! 同时校验核心工具恒存、可选工具独立开关和通道命名。
-
 use super::setup::{build_tool_descriptions, resolve_setup_name, setup_channel_name};
 
 fn has_tool(descriptions: &[(&str, &str)], name: &str) -> bool {
@@ -47,10 +43,17 @@ fn resolve_setup_name_preserves_explicit_empty_override() {
 fn tool_descriptions_always_include_core_tools() {
     let descriptions = build_tool_descriptions(false, false, false);
 
-    for name in
-        ["shell", "file_read", "file_write", "memory_store", "cron_add", "screenshot", "schedule"]
-    {
+    for name in ["shell", "file_read", "apply_patch", "tool_search", "cron_add", "schedule"] {
         assert!(has_tool(&descriptions, name), "missing core tool description: {name}");
+    }
+    for name in [
+        "file_write",
+        "file_edit",
+        "glob",
+        "grep",
+        "screenshot",
+    ] {
+        assert!(!has_tool(&descriptions, name));
     }
 }
 
@@ -124,7 +127,6 @@ fn interactive_setup_allows_missing_default_provider() {
         default_model: Some("token-plan/qwen3.7-plus".to_string()),
         ..Default::default()
     };
-    config.memory.backend = "none".to_string();
     config.providers.clear();
 
     let setup = super::setup::setup_cli(&config, true, None, None)

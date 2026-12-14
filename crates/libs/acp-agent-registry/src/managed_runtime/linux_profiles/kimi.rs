@@ -1,4 +1,3 @@
-//! Pinned upstream Kimi for CLI-local use on GNU Linux.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{Stage, installed_runtime_exists, publish_linux_runtime, root};
 use serde::Deserialize;
@@ -66,7 +65,6 @@ fn discover(root: &Path) -> Result<Option<(String, Vec<String>)>, String> {
 }
 
 fn verify_entry(directory: &Path, entry: &Path, expected_sha256: &str) -> Result<(), String> {
-    // SAFETY: geteuid takes no arguments and reads the current effective user.
     let owner = unsafe { libc::geteuid() };
     let parent = directory.symlink_metadata().map_err(|_| "Missing Kimi runtime directory")?;
     let executable = entry.symlink_metadata().map_err(|_| "Missing fixed Kimi executable")?;
@@ -81,7 +79,6 @@ fn verify_entry(directory: &Path, entry: &Path, expected_sha256: &str) -> Result
     {
         return Err("Unsafe fixed Kimi executable or runtime directory".into());
     }
-    // Kimi may replace and re-exec its binary before parsing the ACP command.
     match directory.join(".staging").symlink_metadata() {
         Err(error) if error.kind() == io::ErrorKind::NotFound => {}
         _ => return Err("Fixed Kimi runtime has an unexpected update staging directory".into()),

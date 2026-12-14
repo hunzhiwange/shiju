@@ -1,5 +1,3 @@
-//! MCP server 状态诊断工具。
-
 use crate::McpToolHost;
 use mcp_client::{
     auth_method_names, management_for_server, management_timeout,

@@ -1,4 +1,3 @@
-//! Cursor uses transient ACP approvals; explicit CLI grants require current authorization.
 use acp_types::AcpError;
 
 pub fn validate_launch(args: &[String], full_access: bool) -> Result<(), AcpError> {

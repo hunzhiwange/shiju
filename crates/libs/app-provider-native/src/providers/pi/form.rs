@@ -1,4 +1,3 @@
-//! Public draft and secret-preserving edits for one Pi provider node.
 use super::{WriteError, invalid, validate};
 use crate::providers::basic;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -117,7 +116,6 @@ pub fn view(row: Option<&Value>, member: Option<&PiProfile>) -> Result<PiFormVie
         (|| {
             let source = catalog.or(native)?;
             let node = public(source)?;
-            // A malformed or credential-bearing legacy transport URL cannot be safely edited.
             let live = native.map(public);
             if matches!(live, Some(None)) {
                 return None;
@@ -174,7 +172,6 @@ pub fn prepare(
         }
         ProviderSecretWrite::Replace { value } => {
             let marker = value.trim();
-            // Pi can execute keys prefixed with '!'. The editor only accepts credentials.
             if marker.is_empty()
                 || marker.starts_with('!')
                 || marker.eq_ignore_ascii_case("[redacted]")
@@ -200,8 +197,6 @@ pub fn prepare(
     Ok((profile, metadata))
 }
 
-/// Directory edits can change public model fields. Native or catalog credentials
-/// remain under their existing owner.
 pub(super) fn directory_declaration(
     profile: &PiProfile,
     previous: Option<&Value>,
@@ -271,8 +266,6 @@ fn check_transport(
     Ok(())
 }
 
-/// Explicit legacy overrides may inherit missing fields. New nodes need a usable transport
-/// and model definitions; the form does not guess model limits or capabilities.
 fn complete_new_node(node: &Map<String, Value>) -> bool {
     node.contains_key("baseUrl")
         && node.contains_key("api")

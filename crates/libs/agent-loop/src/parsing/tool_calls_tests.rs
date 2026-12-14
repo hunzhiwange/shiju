@@ -1,6 +1,3 @@
-//! 测试工具调用解析聚合器对原生、JSON 和 XML 载荷的统一结果。
-//! 各供应商包装格式共享一组结果契约，同时保留无效块为普通文本。
-
 use serde_json::json;
 
 use model_types::ToolCall;
@@ -462,7 +459,7 @@ fn detect_tool_call_parse_issue_catches_tag_and_fence_aliases() {
         "```tool-call\ninvalid\n```",
         "```tool file_read\ninvalid\n```",
         "```tool shell\ninvalid\n```",
-        "```tool memory_store\ninvalid\n```",
+        "```tool cron_add\ninvalid\n```",
         "```tool custom\ninvalid\n```",
     ] {
         assert!(detect_tool_call_parse_issue(marker, &[]).is_some(), "{marker}");

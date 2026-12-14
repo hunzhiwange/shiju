@@ -1,4 +1,3 @@
-//! Provider routes and connection contracts.
 #![cfg(not(target_arch = "wasm32"))]
 
 use std::{collections::HashMap, future::Future, net::SocketAddr, pin::Pin};
@@ -36,11 +35,9 @@ pub struct InstanceQuery {
     pub refresh: bool,
 }
 
-/// Binds the existing tenant and project instance contexts without spawning work.
 pub type SettingsProviderList =
     (HashMap<String, provider::provider::Info>, HashMap<String, String>, Option<String>);
 
-/// Installed only on a loopback listener with tunneling disabled.
 #[derive(Clone, Copy)]
 pub struct LocalProviderCatalog;
 
@@ -172,7 +169,6 @@ pub async fn provider_list<H: ConnectionHost>(
     .await
 }
 
-/// Match the direct local connection permitted to inspect a provider's model catalog.
 pub fn is_local_catalog_request(
     tenant: &TenantScope,
     local: Option<Extension<LocalProviderCatalog>>,
@@ -200,13 +196,10 @@ fn loopback_authority(uri: &Uri, headers: &HeaderMap) -> bool {
     })
 }
 
-/// Remove private transport options from provider catalog responses.
 pub fn redact_provider(provider: &mut provider::provider::Info) {
-    // The compatibility fields remain present for deserialization by older clients.
     provider.key = None;
     provider.options.clear();
     for model in provider.models.values_mut() {
-        // Arbitrary transport options and custom headers may carry credentials.
         model.options.clear();
         model.headers.clear();
         model.variants.retain(|name, values| {

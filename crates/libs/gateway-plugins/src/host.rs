@@ -1,4 +1,3 @@
-//! Host actions retained until plugin lifecycle orchestration moves to its owner.
 use std::{collections::HashMap, path::Path, sync::Mutex};
 use agent_config::runtime::Config;
 use agent_plugins::{PluginInstallResult, PluginManifest};

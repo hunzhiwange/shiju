@@ -1,5 +1,3 @@
-//! 应用消息分派与跨领域更新收尾。
-
 use iced::Task;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -134,7 +132,6 @@ fn copy_code(app: &mut App, text: String) -> Task<Message> {
     ])
 }
 
-// Only called by explicit copy actions; never poll or read clipboard contents here.
 fn copy_text_task(text: String, hash: u64) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -149,7 +146,6 @@ fn copy_text_task(text: String, hash: u64) -> Task<Message> {
 }
 
 impl App {
-    /// 分派消息并执行更新后的跨领域状态同步，返回后续异步任务。
     pub fn update(&mut self, message: Message) -> Task<Message> {
         if matches!(message, Message::View(message::ViewMessage::TaskPetMotionTick)) {
             return self.refresh_task_pet_window();
@@ -182,7 +178,6 @@ impl App {
         let task = self.dispatch(message);
         let task = Task::batch([
             task,
-            // Capture the final tab order, including changes made by native menus and workbenches.
             self.sync_tab_preferences(),
             crate::app::resource_tabs::sync_file_editor(self, resource_file.as_deref()),
         ]);
@@ -277,15 +272,6 @@ impl App {
             ) {
                 message::voice::cancel(self);
             }
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        if matches!(
-            message,
-            Message::Settings(message::SettingsMessage::AgentAppsAuth(
-                message::agent_apps_auth::Event::LoginTick
-            ))
-        ) {
-            return Task::none();
         }
         let project_management_was_visible = self.navigation_tabs.screen == Screen::Projects;
         let usage_was_visible = crate::app::views::usage::center::is_visible(self);
@@ -510,12 +496,9 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Message::TaskQuickActions(msg) => message::task_quick_actions::update(self, msg),
 
-            // LSP 心跳消息（仅非 WASM 目标）
-            // 用于定期检查语言服务器协议的状态
             #[cfg(not(target_arch = "wasm32"))]
             Message::PreviewLspTick => message::preview::tick_lsp(self),
 
-            // Route clipboard menu actions to the focused terminal or editor.
             Message::CopyShortcut => route_clipboard_shortcut(self, ClipboardShortcutKind::Copy),
             Message::CutShortcut => route_clipboard_shortcut(self, ClipboardShortcutKind::Cut),
             Message::PasteShortcut => route_clipboard_shortcut(self, ClipboardShortcutKind::Paste),
@@ -632,17 +615,6 @@ impl App {
             );
         }
 
-        #[cfg(not(target_arch = "wasm32"))]
-        if !message::agent_apps_auth::is_visible(self) {
-            self.agent_apps_auth.login = None;
-            self.agent_apps_auth.binding = None;
-            if self.agent_apps_auth.account_action.as_ref().is_some_and(|action| {
-                !matches!(action.phase, crate::app::state::agent_apps_auth::ActionPhase::Saving)
-            }) {
-                self.agent_apps_auth.account_action = None;
-            }
-            self.agent_apps_auth.focused_service = None;
-        }
         message::agent_apps_diagnostics::model::invalidate(self);
         #[cfg(not(target_arch = "wasm32"))]
         message::voice::invalidate(self);

@@ -17,7 +17,6 @@ const GATEWAY_STARTUP_POLL_INTERVAL: Duration = Duration::from_millis(150);
 
 impl GatewayUiRuntime {
     #[cfg(not(target_arch = "wasm32"))]
-    /// 在进入 tui 前预检 gateway；若 endpoint 指向本地 loopback，则自动尝试拉起。
     pub fn ensure_local_gateway_ready_blocking(
         &self,
     ) -> Result<GatewayPreflightOutcome, String> {

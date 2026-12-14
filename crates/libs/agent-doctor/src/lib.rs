@@ -1,17 +1,3 @@
-//!
-//! # 诊断模块 (Doctor Module)
-//!
-//! 本模块提供 VibeWindow 代理系统的健康检查与诊断功能。
-//!
-//! ## 核心功能
-//!
-//! - **配置语义验证**：检查配置文件完整性、提供者有效性、模型配置、温度范围、网关端口等
-//! - **工作空间完整性**：验证工作目录存在性、可写性、磁盘空间
-//! - **守护进程状态**：检查守护进程心跳、调度器健康度、通道状态
-//! - **运行环境检查**：验证必要的系统工具（git、shell、curl 等）
-//! - **模型探测**：提供者模型目录探测（当前已禁用）
-//! - **运行时追踪**：查询和展示运行时事件追踪数据
-
 use agent_config::runtime::Config;
 use anyhow::Result;
 
@@ -64,19 +50,14 @@ use self::utils::truncate_for_display;
 #[cfg(test)]
 use self::workspace_checks::{parse_df_available_mb, workspace_probe_path};
 
-/// 守护进程心跳过期阈值（秒）
 const DAEMON_STALE_SECONDS: i64 = 30;
 
-/// 调度器健康检查过期阈值（秒）
 const SCHEDULER_STALE_SECONDS: i64 = 120;
 
-/// 通道健康检查过期阈值（秒）
 const CHANNEL_STALE_SECONDS: i64 = 300;
 
-/// 命令版本信息显示的最大字符数
 const COMMAND_VERSION_PREVIEW_CHARS: usize = 60;
 
-/// 诊断结果的严重性等级
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Severity {
@@ -85,7 +66,6 @@ pub enum Severity {
     Error,
 }
 
-/// 结构化诊断结果
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct DiagResult {
     pub severity: Severity,
@@ -93,7 +73,6 @@ pub struct DiagResult {
     pub message: String,
 }
 
-/// 内部诊断项（私有）
 struct DiagItem {
     severity: Severity,
     category: &'static str,
@@ -141,7 +120,6 @@ impl DiagResult {
     }
 }
 
-/// 运行诊断检查并返回结构化结果
 pub fn diagnose(config: &Config) -> Vec<DiagResult> {
     let mut items: Vec<DiagItem> = Vec::new();
 
@@ -153,7 +131,6 @@ pub fn diagnose(config: &Config) -> Vec<DiagResult> {
     items.into_iter().map(DiagItem::into_result).collect()
 }
 
-/// 运行诊断检查并打印人类可读的报告
 pub fn run(config: &Config) -> Result<()> {
     let results = diagnose(config);
 

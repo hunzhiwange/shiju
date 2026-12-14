@@ -1,4 +1,3 @@
-//! Provider domain scenarios registered by their owning crate.
 #[cfg(target_os = "macos")]
 use crate::*;
 

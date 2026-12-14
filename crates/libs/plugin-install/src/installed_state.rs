@@ -1,4 +1,3 @@
-//! Cross-process lifecycle exclusion and deterministic upgrade rollback journal.
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -28,7 +27,6 @@ pub fn key_valid(key: &str) -> bool {
     !key.trim().is_empty() && key != "." && !key.contains("..") && !key.contains(['/', '\\', '\0'])
 }
 
-/// Lock lives beside the store so installing a lock never changes package contents.
 fn open_lock(root: &Path) -> Result<Option<File>> {
     if !root.exists() {
         return Ok(None);
@@ -61,7 +59,6 @@ pub fn lock(root: &Path, load_manifest: impl Fn(&Path) -> Result<plugin_types::P
     recover(root, &load_manifest)?;
     Ok(Some(file))
 }
-/// Read leases coexist across turns; interrupted transactions recover under an exclusive lock.
 pub fn read_lock(root: &Path, load_manifest: impl Fn(&Path) -> Result<plugin_types::PluginManifest>) -> Result<Option<File>> {
     let Some(file) = open_lock(root)? else { return Ok(None) };
     loop {
@@ -83,7 +80,6 @@ pub fn sync_dir(path: &Path) -> Result<()> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        // Directory handles require FILE_FLAG_BACKUP_SEMANTICS; flush failures remain visible.
         OpenOptions::new()
             .read(true)
             .write(true)
@@ -134,7 +130,6 @@ fn move_synced(from: &Path, to: &Path) -> Result<()> {
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
     move_synced(from, to)
 }
-/// Prepared journal always rolls back. Committed journal only removes its owned backup.
 pub fn recover(root: &Path, load_manifest: impl Fn(&Path) -> Result<plugin_types::PluginManifest>) -> Result<()> {
     let path = journal_path(root);
     if !path.try_exists()? {

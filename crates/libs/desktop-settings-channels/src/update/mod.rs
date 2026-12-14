@@ -1,4 +1,3 @@
-//! 渠道设置领域更新；宿主提供网关客户端和有序项目候选。
 mod changes;
 mod text_changes;
 pub mod execution;

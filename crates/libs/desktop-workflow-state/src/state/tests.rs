@@ -1,5 +1,3 @@
-//! 工作流状态测试，验证编辑状态、选择状态和导入状态的转换行为。
-
 use super::*;
 use serde_yaml::{Mapping, Value};
 

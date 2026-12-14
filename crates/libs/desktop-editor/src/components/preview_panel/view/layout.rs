@@ -7,12 +7,10 @@ use desktop_assets::assets::Icon;
 use super::super::{styles::small_icon_svg, widgets::PreviewOverlayHost};
 use super::controls::{overlay_icon_button_style, preview_control_tooltip, fullscreen_icon_style};
 use super::presentation::*;
-/// 本视图产生的导航、窗口与菜单动作；子视图消息原样上抛。
 #[derive(Clone, Debug)]
 pub enum ViewMessage<External> {
     External(External), OpenPathInFinder(String), ToggleHalfFullscreen, ToggleFullscreen, ContextMenuClose,
 }
-/// 主视图实际使用的借用投影，不拥有应用状态。
 pub struct ViewInput<'a> {
     pub active_path: Option<&'a str>,
     pub project_path: Option<&'a str>,
@@ -25,7 +23,6 @@ pub struct ViewInput<'a> {
     pub context_menu_pos: Option<(f32, f32)>,
     pub i18n: desktop_i18n::I18n,
 }
-/// 已有子视图的组合入口；跨域消息由桌面壳映射。
 pub struct ViewParts<'a, External> {
     pub header_tabs: Element<'a, ViewMessage<External>>,
     pub tools: Element<'a, ViewMessage<External>>,
@@ -56,7 +53,6 @@ pub fn view<'a, External: Clone + 'static>(
             if let Some(title) = input.read_only_title {
                 text(title).size(12).into()
             } else if display_segments.is_empty() {
-                // Space 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 Space::new().into()
             } else {
                 let mut row = row![].spacing(2).align_y(iced::Alignment::Center);
@@ -80,7 +76,6 @@ pub fn view<'a, External: Clone + 'static>(
                 row.into()
             }
         } else {
-            // Space 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             Space::new().into()
         };
 
@@ -210,9 +205,7 @@ pub fn lsp_badge<'a, M: 'a>(server: Option<&'static str>, progress: bool, langua
             row![
                 container(Space::new()).width(Length::Fixed(6.0)).height(Length::Fixed(6.0)).style(
                     move |_theme: &iced::Theme| iced::widget::container::Style {
-                        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                         background: Some(Background::Color(dot)),
-                        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                         border: Border { radius: 999.0.into(), ..Border::default() },
                         ..Default::default()
                     }
@@ -224,15 +217,10 @@ pub fn lsp_badge<'a, M: 'a>(server: Option<&'static str>, progress: bool, langua
         )
         .padding([2, 8])
         .style(move |_theme: &iced::Theme| iced::widget::container::Style {
-            // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             text_color: Some(text_color),
-            // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             background: Some(Background::Color(background)),
-            // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             border: Border { width: 1.0, color: border_color, radius: 999.0.into() },
-            // shadow 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             shadow: iced::Shadow::default(),
-            // snap 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
             snap: false,
         })
         .into()

@@ -1,4 +1,3 @@
-//! Project-scoped OMO selection settles in the native file transaction.
 use app_auth::providers::live::{
     commit::{AppState, OmoSelection, PendingTarget, ProviderTransactions},
     stage::FileChange,
@@ -41,8 +40,6 @@ pub(super) fn commit(
     }
 }
 
-/// Clear only the saved standard selection when its native reader confirms absence.
-/// The caller additionally rechecks its authorization, catalog and revision inputs.
 pub fn disable_absent(
     home: &std::path::Path,
     transactions: &ProviderTransactions,

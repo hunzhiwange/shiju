@@ -1,5 +1,3 @@
-//! 系统设置中 web search 配置页面的界面拼装与交互消息转换。
-
 use desktop_ui_controls::system_settings_common::*;
 use crate::help::{settings_page_heading_with_help, settings_group_heading_with_help, settings_flexible_row_with_help};
 use desktop_i18n::I18n;

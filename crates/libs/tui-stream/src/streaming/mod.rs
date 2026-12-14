@@ -1,19 +1,3 @@
-//! TUI 转录管线使用的流式原语。
-//!
-//! `StreamState` 管理以换行为提交门槛的 Markdown 收集器和先进先出渲染行队列。
-//! 控制器把队列行转为历史单元，分块策略计算排空计划，提交节拍负责应用计划。
-//! 所有排空只从队首取出；入队时间用于策略判断最老积压年龄而不检查正文。
-//! Streaming primitives used by the TUI transcript pipeline.
-//!
-//! `StreamState` owns newline-gated markdown collection and a FIFO queue of committed render lines.
-//! Higher-level modules build on top of this state:
-//! - `controller` adapts queued lines into `HistoryCell` emission rules for message and plan streams.
-//! - `chunking` computes adaptive drain plans from queue pressure.
-//! - `commit_tick` binds policy decisions to concrete controller drains.
-//!
-//! The key invariant is queue ordering. All drains pop from the front, and enqueue records an
-//! arrival timestamp so policy code can reason about oldest queued age without peeking into text.
-
 use std::collections::VecDeque;
 use std::path::Path;
 use std::time::Duration;
@@ -30,18 +14,12 @@ pub mod controller;
 mod render;
 mod table_holdback;
 
-/// 在历史单元接入前由隔离流式管线拥有的渲染模式。
-/// Rendering mode owned by the isolated streaming pipeline until history cells
-/// are activated in batch 6.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum StreamRenderMode {
     Rich,
     Raw,
 }
 
-/// 流排空产生的纯 UI 输出；它有意只拥有渲染行，不持有协议或网关状态。
-/// Pure UI output from a stream drain. It intentionally owns rendered lines
-/// and no protocol or Gateway state.
 #[derive(Debug)]
 pub struct StreamingCell {
     lines: Vec<HyperlinkLine>,
@@ -89,8 +67,6 @@ struct QueuedLine {
     enqueued_at: Instant,
 }
 
-/// 持有进行中的 Markdown 流状态以及排队等待提交的行。
-/// Holds in-flight markdown stream state and queued committed lines.
 pub struct StreamState {
     pub(crate) collector: MarkdownStreamCollector,
     queued_lines: VecDeque<QueuedLine>,
@@ -98,13 +74,6 @@ pub struct StreamState {
 }
 
 impl StreamState {
-    /// 创建流状态，使 Markdown 收集器相对 `cwd` 渲染本地文件链接。
-    ///
-    /// 控制器应在生命周期开始时传入一次会话目录，并在活动流期间保持稳定。
-    /// Create stream state whose markdown collector renders local file links relative to `cwd`.
-    ///
-    /// Controllers are expected to pass the session cwd here once and keep it stable for the
-    /// lifetime of the active stream.
     pub fn new(width: Option<usize>, cwd: &Path) -> Self {
         Self {
             collector: MarkdownStreamCollector::new(width, cwd),
@@ -112,51 +81,30 @@ impl StreamState {
             has_seen_delta: false,
         }
     }
-    /// 为下一个流生命周期重置收集器与队列状态。
-    /// Resets collector and queue state for the next stream lifecycle.
     pub fn clear(&mut self) {
         self.collector.clear();
         self.queued_lines.clear();
         self.has_seen_delta = false;
     }
-    /// 从队首排空一条已排队行。
-    /// Drains one queued line from the front of the queue.
     pub fn step(&mut self) -> Vec<HyperlinkLine> {
         self.queued_lines.pop_front().map(|queued| queued.line).into_iter().collect()
     }
-    /// 从队首最多排空 `max_lines` 条已排队行。
-    ///
-    /// 即使传入极大值，也会夹取到当前队列长度以保持有界行为。
-    /// Drains up to `max_lines` queued lines from the front of the queue.
-    ///
-    /// Callers that pass very large values still get bounded behavior because this method clamps to
-    /// the currently available queue length.
     pub fn drain_n(&mut self, max_lines: usize) -> Vec<HyperlinkLine> {
         let end = max_lines.min(self.queued_lines.len());
         self.queued_lines.drain(..end).map(|queued| queued.line).collect()
     }
-    /// 清空排队行，但保留收集器和轮次生命周期状态。
-    /// Clears queued lines while keeping collector/turn lifecycle state intact.
     pub fn clear_queue(&mut self) {
         self.queued_lines.clear();
     }
-    /// 返回当前是否没有等待提交的行。
-    /// Returns whether no lines are queued for commit.
     pub fn is_idle(&self) -> bool {
         self.queued_lines.is_empty()
     }
-    /// 返回当前队列深度。
-    /// Returns the current queue depth.
     pub fn queued_len(&self) -> usize {
         self.queued_lines.len()
     }
-    /// 返回最老已排队行的等待时长。
-    /// Returns the age of the oldest queued line.
     pub fn oldest_queued_age(&self, now: Instant) -> Option<Duration> {
         self.queued_lines.front().map(|queued| now.saturating_duration_since(queued.enqueued_at))
     }
-    /// 使用同一入队时间戳把已提交行追加到队列。
-    /// Appends committed lines to the queue with a shared enqueue timestamp.
     pub fn enqueue(&mut self, lines: Vec<HyperlinkLine>) {
         let now = Instant::now();
         self.queued_lines

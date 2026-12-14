@@ -1,10 +1,8 @@
-//! 实现任务执行器的命令调度、进程输出和辅助处理。
-
 use super::process_utils::{
     build_command_failure_detail, emit_stderr_log, emit_stdout_log, tail_chars, to_shell_command,
 };
 use super::TaskLogStream;
-pub(super) const GIT_MAINTENANCE_COMMAND_TIMEOUT_SECS: u64 = 30;
+pub(super) const GIT_MAINTENANCE_COMMAND_TIMEOUT_SECS: u64 = vw_api_transport::GIT_TIMEOUT_SECS;
 use super::*;
 use vw_api_git::{GitCommandRequest, GitCommandResponse};
 

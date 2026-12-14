@@ -1,4 +1,3 @@
-//! Compile-time embedded, flat catalogs indexed by Chinese source text.
 use std::{
     collections::{BTreeMap, btree_map::Entry},
     fmt,
@@ -80,8 +79,6 @@ fn load_catalog(source: &str, strict: bool) -> Result<BTreeMap<String, String>, 
     Ok(entries)
 }
 
-/// Skip unusable entries and keep the first usable translation for each key.
-/// If the JSON cannot be parsed, the locale falls back to source text.
 pub(crate) struct RuntimeCatalog(Result<BTreeMap<String, String>, serde_json::Error>);
 
 impl RuntimeCatalog {
@@ -104,7 +101,6 @@ static EN: LazyLock<RuntimeCatalog> =
 static ZH_TW: LazyLock<RuntimeCatalog> =
     LazyLock::new(|| RuntimeCatalog::load(include_str!("locales/zh-TW.json")));
 
-/// A locale belongs to the caller; changing languages never changes global state.
 #[derive(Debug, Clone, Copy)]
 pub struct I18n {
     pub(crate) locale: DesktopLocale,
@@ -115,7 +111,6 @@ impl I18n {
         Self { locale }
     }
 
-    /// Missing, blank or damaged translations retain the source text and placeholders.
     pub fn __<'a>(&self, source: &'a str) -> &'a str {
         self.translate_with_catalogs(source, || &EN, || &ZH_TW)
     }

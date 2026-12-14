@@ -1,4 +1,3 @@
-//! Add a reviewed request-owned view to iFlow's native skill discovery.
 use agent_config::schema::AcpAgentConfig;
 use crate::acp::host::SkillLease;
 
@@ -19,7 +18,6 @@ pub(super) fn configure(
             .map_err(super::super::to_api_error)?;
         view.root().to_string_lossy().into_owned()
     } else {
-        // An explicit empty value masks inherited views while preserving native roots.
         String::new()
     };
     config.env.insert(ROOT_ENV.into(), root);

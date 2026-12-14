@@ -46,7 +46,7 @@ const APP_VERSION: &str = product_version::VERSION;
 const ABOUT_TITLE: &str = "关于识矩";
 const ABOUT_SUBTITLE: &str =
     "自主代理运行时，连接桌面端、CLI、网关服务和长驻守护进程。";
-const ABOUT_DESCRIPTION: &str = "项目包含桌面应用、命令行入口、HTTP/WebSocket 网关、任务与记忆管理、通信通道、模型/提供商解析、ACP 桥接和跨平台 WebView helper。";
+const ABOUT_DESCRIPTION: &str = "项目包含桌面应用、命令行入口、HTTP/WebSocket 网关、任务管理、通信通道、模型/提供商解析、ACP 桥接和跨平台 WebView helper。";
 
 async fn renderer() -> Renderer {
     {
@@ -127,7 +127,6 @@ fn capture(
         &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
     );
     assert!(redraw.is_empty(), "{redraw:?}");
-    // UserInterface rebuilds the active overlay after update before drawing it.
     ui.draw(
         renderer,
         theme,
@@ -313,7 +312,6 @@ async fn ui_refresh_41_layout_and_interaction() {
             [Message::Install(InstallMessage::View(ViewMessage::RunInstallCliTool))]
         ));
 
-        // A narrow view must keep the shared source menu inside the overlay.
         if locale == DesktopLocale::TraditionalChinese {
             let [source] = controls.focus.as_slice() else { panic!("source select") };
             assert_eq!(source.height, 38.0);

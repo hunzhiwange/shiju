@@ -1,5 +1,3 @@
-//! Construction and validation of new managed MCP records.
-
 use reqwest::Url;
 use vw_api_mcp_management::{
     McpCatalogRecord, McpCatalogScope, McpConnectionDefinition, McpFailureCode, McpRecordRef,
@@ -8,7 +6,6 @@ use vw_api_mcp_management::{
 
 use super::validation::{validate_connection, validate_new_name};
 
-/// Input for creating one catalog record. The caller supplies the authorized scope separately.
 pub struct McpCatalogDraft {
     pub id: String,
     pub name: Option<String>,
@@ -20,7 +17,6 @@ pub struct McpCatalogDraft {
 }
 
 impl McpCatalogDraft {
-    /// Validate the definition and separate the public record from the private connection.
     pub fn into_record(
         self,
         scope: McpCatalogScope,

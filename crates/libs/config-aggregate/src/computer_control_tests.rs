@@ -12,7 +12,6 @@ fn cc_control_03_config_save_reload_preserves_user_grants_and_version() {
     config.computer_control.permission_version = 7;
     let bytes = serde_json::to_vec(&config).unwrap();
     let path = std::env::temp_dir().join(format!("shiju-cc03-{}.json", std::process::id()));
-    // create_new prevents following an existing path or overwriting another user's file.
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
     #[cfg(unix)]

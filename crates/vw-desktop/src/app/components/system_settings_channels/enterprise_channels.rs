@@ -1,4 +1,3 @@
-//! 通道领域视图的桌面消息适配。
 #[cfg(test)]
 pub(super) fn feishu_panel(app: &App) -> Element<'_, Message> { desktop_settings_channels::enterprise_channels::feishu_panel(super::view_state(app)).map(super::map_message) }
 #[cfg(test)]

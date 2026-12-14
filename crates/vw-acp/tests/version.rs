@@ -1,7 +1,3 @@
-//! 验证 vwacp 版本解析的优先级与缺省行为。
-//!
-//! 普通查询支持 npm 版本元数据，制品查询使用编译时版本。
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;
@@ -54,9 +50,6 @@ fn acp_build_version_ignores_npm_package_metadata() {
     }
 }
 
-/// 生成版本解析测试使用的临时目录。
-///
-/// 返回值用于创建隔离的 package.json，调用方负责清理目录。
 fn unique_temp_dir() -> PathBuf {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
     let pid = std::process::id();

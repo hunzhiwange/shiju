@@ -1,7 +1,3 @@
-//! 本地插件清单的静态路径审计辅助逻辑。
-//!
-//! 解析前拒绝符号链接和越界路径，确保插件声明只访问其规范化根目录。
-
 use anyhow::{Context, Result, bail};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
@@ -9,7 +5,6 @@ use std::path::{Component, Path, PathBuf};
 use plugin_types::path_audit::validate_component_path;
 use plugin_types::PluginPath;
 
-/// 规范化插件根目录，并拒绝符号链接或非目录入口。
 pub fn canonical_plugin_root(plugin_root: &Path) -> Result<PathBuf> {
     let metadata = fs::symlink_metadata(plugin_root).with_context(|| {
         format!("failed to read plugin root metadata: {}", plugin_root.display())
@@ -26,9 +21,7 @@ pub fn canonical_plugin_root(plugin_root: &Path) -> Result<PathBuf> {
         .with_context(|| format!("failed to canonicalize plugin root: {}", plugin_root.display()))
 }
 
-/// 返回通过逐级符号链接检查的插件清单路径。
 pub fn plugin_manifest_path(canonical_root: &Path) -> Result<PathBuf> {
-    // Native packages retain their existing entry point. Legacy alternatives follow Codex order.
     for directory in [".vibewindow-plugin", ".shiju-plugin", ".codex-plugin", ".claude-plugin", ".cursor-plugin"] {
         let relative = Path::new(directory).join("plugin.json");
         ensure_no_symlink_components(canonical_root, &relative, "plugin.json")?;
@@ -56,9 +49,6 @@ pub fn plugin_manifest_path(canonical_root: &Path) -> Result<PathBuf> {
     bail!("plugin manifest not found under {}: plugin.json", canonical_root.display())
 }
 
-/// 将清单中的相对组件路径解析到插件根目录内。
-///
-/// 绝对路径、父目录跳转、符号链接组件和根目录逃逸都会被明确拒绝。
 pub fn resolve_component_path(
     canonical_root: &Path,
     field: &str,

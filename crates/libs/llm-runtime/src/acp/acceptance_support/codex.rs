@@ -1,4 +1,3 @@
-//! Codex real CLI acceptance through the actual host ports.
 use super::AcceptanceHost;
 use agent_provider::provider;
 use crate::StreamEvent;
@@ -112,7 +111,6 @@ async fn codex_request<H: AcceptanceHost>(
     };
     let challenge = input["challenge"].as_str().unwrap();
     let session = if input["mode"] == "session-model-chat" {
-        // A started session keeps its selected model. Test the second model in a new session.
         format!("real-cli-offline-{challenge}-{}", model.id)
     } else {
         format!("real-cli-offline-{challenge}")
@@ -132,7 +130,6 @@ async fn codex_request<H: AcceptanceHost>(
     })
     .await
     .expect("production ACP request timed out");
-    // Persist only fixed boolean classifications, never error text or supplier payloads.
     let error_text = result.as_ref().err().map(ToString::to_string).unwrap_or_default();
     let diagnostic = json!({
         "result_ok": result.is_ok(), "done": done, "has_output": !output.is_empty(),
@@ -177,7 +174,6 @@ pub async fn run<H: AcceptanceHost>(input: Value, mode: &str, effort_check: bool
     } else {
         ("/v1/responses", "openai-responses")
     };
-    // Use a model from the pinned engine's catalog so ACP publishes native efforts.
     let primary = if effort_check { "gpt-5.5" } else { "acp-fixture-primary" };
     H::update_project(root, json!({
         "acp": {agent: config},
@@ -305,8 +301,6 @@ async fn codex_effort_run<H: AcceptanceHost>(input: &Value, model: &provider::Mo
         "previous_preserved",
         current_is(controls::read::<H>(&session, directory).await.unwrap(), "high"),
     );
-    // Each managed request tears down its process and relay lease. The next
-    // request must restore both the original native thread and its saved effort.
     checkpoint("restored", codex_request::<H>(input, model, info, "ACP_EFFORT_RESTORED", false).await);
     let latest = store.read().unwrap().unwrap();
     let record = acp_storage::resolve_session_record(&latest.record_id).await.unwrap();

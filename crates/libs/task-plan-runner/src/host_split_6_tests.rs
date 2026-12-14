@@ -1,4 +1,3 @@
-//! 成功事件顺序与原工作流内重试的领域契约。
 use crate::{PlanTaskEntry, PlanTasksDocument, SessionRunRequest, SessionRunner};
 use async_trait::async_trait;
 use std::collections::VecDeque;
@@ -35,7 +34,6 @@ impl SessionRunner for ScriptedSessionRunner {
                 .map_err(|_| "scripted delta receiver closed".to_string())?;
         }
 
-        // 首次规划调用：在计划目录落盘 tasks.json / plan.md / 任务文件。
         if let Some(fixture) = self.plan_fixture.lock().expect("fixture lock").take() {
             write_plan_fixture(&request.root, &fixture)?;
             let plan_abs = fixture.plan_dir.clone();
@@ -50,7 +48,6 @@ impl SessionRunner for ScriptedSessionRunner {
             .pop_front()
             .unwrap_or_else(|| Err("scripted session runner: no more responses".to_string()));
 
-        // 子任务结束后写入完成清单，使固定目标模式无需模型验收即可完成。
         if response.is_ok()
             && !request.session_id.ends_with("-plan")
         {

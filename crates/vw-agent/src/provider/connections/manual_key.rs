@@ -1,5 +1,3 @@
-//! Manual API-key connections on the gateway execution host.
-
 use super::{
     ApiError, HostFuture, ProviderConnectRequest, ProviderConnectResult, Registry, StatusCode,
     invalid_input, on_storage_thread, valid_id,
@@ -38,8 +36,6 @@ pub(super) fn connect(
         let config = read_config(&scope.tenant, &scope.directory).await?;
         let catalog = provider_model_cache::snapshot().await;
         let target = target(&config, &catalog, &request.provider_id);
-        // The legacy PUT route also accepts keys before a provider has been configured.
-        // Those credentials cannot be used by this relay until there is a valid target.
         let target = match target {
             Ok(target) => Some(ApiKeyTarget { url: target.url, adapter: target.adapter }),
             Err(error) if select
@@ -224,7 +220,6 @@ pub(in crate::provider) fn target(
             if let Some(base) = provider.api.as_deref() {
                 base
             } else {
-                // Preserve catalog providers that declare one compatible base on their models.
                 let provider = super::super::provider::from_models_dev_provider(provider.clone());
                 if provider.models.values().any(|model| model.api.adapter != adapter) {
                     return Err(super::unsupported());
@@ -247,7 +242,6 @@ pub(in crate::provider) fn target(
         adapter,
         protocols: None,
     };
-    // Validate the generation operation as well as the account's catalog operation.
     let (protocol, _) = catalog_operation(&endpoint).ok_or_else(invalid)?;
     if provider_id == super::openrouter_key::PROVIDER && protocol != ModelProtocol::Chat {
         return Err(invalid());
@@ -320,7 +314,6 @@ pub(in crate::provider) async fn discover(
         models
             .into_iter()
             .filter_map(|model| {
-                // Gemini accepts an unqualified model name containing only these characters.
                 (protocol != ModelProtocol::Gemini
                     || model
                         .id

@@ -1,4 +1,3 @@
-//! Only the direct desktop gateway may bind and drive employee sessions.
 use axum::{
     Extension,
     extract::{ConnectInfo, FromRequestParts},

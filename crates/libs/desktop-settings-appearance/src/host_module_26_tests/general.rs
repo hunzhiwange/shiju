@@ -1,4 +1,3 @@
-//! Domain page, help, event, and native rendering assertions without App.
 use super::ui_fixture::{self, general_view as view, *};
 use config_ui::PreviewAutoSaveMode;
 use desktop_ui_controls::settings_navigation::{
@@ -28,7 +27,6 @@ fn general_field_with_help<'a>(
     )
     .id(field.id)
 }
-// 构建后立即消费元素，用于证明选项组合满足 Iced 的生命周期约束。
 fn keep_element(element: Element<'_, Message>) {
     std::hint::black_box(element);
 }
@@ -135,7 +133,6 @@ async fn general_settings_render_chinese_in_light_and_dark_without_overflow() {
                     }
                 }
                 assert_fits(Layout::new(&node), viewport);
-                // 与真实窗口一样先派发重绘，初始化开关与选择框的交互状态。
                 let mut messages = Vec::new();
                 element.as_widget_mut().update(
                     &mut tree,
@@ -628,7 +625,6 @@ mod tab_appearance {
             mouse::Cursor::Unavailable,
             size,
         );
-        // Redraw resolves responsive modal layout before locating the help icon.
         let mut labels = TextBounds::default();
         ui.operate(&renderer, &mut labels);
         let title_bounds = labels.0.iter().rfind(|(label, _)| label == i18n.__(title)).unwrap().1;
@@ -849,8 +845,6 @@ mod tab_appearance {
                 || {
                     crate::system_settings_themes::editor_overlay(
                         &inputs(&app),
-                        // The host settings page fills the window. A standalone gallery
-                        // shrinks the modal stack and clips the form's help targets.
                         iced::widget::container(gallery::view(&app))
                             .width(Length::Fill)
                             .height(Length::Fill)
@@ -872,7 +866,6 @@ mod tab_appearance {
         if !run_isolated("settings_tabs_general_appearance") {
             return;
         }
-        // Domain fixture has no gateway client; rendering is entirely local.
         {
             let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
             for font in desktop_assets::fonts::load_all() {

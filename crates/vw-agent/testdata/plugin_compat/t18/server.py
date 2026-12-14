@@ -1,4 +1,3 @@
-# Authored for VibeWindow; project license applies. All output/state stays in test temp roots.
 import json
 import os
 import sys

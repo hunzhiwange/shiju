@@ -321,7 +321,6 @@ pub fn clear_diff_context_stage_lines(app: &mut State) -> Effect {
         return Effect::None;
     }
 
-    // 目标行已按文件分组。
     for file_lines in lines.chunk_by(|left, right| left.0 == right.0) {
         let file = &file_lines[0].0;
         super::shared::expand_staged_file_for_line_deselection(

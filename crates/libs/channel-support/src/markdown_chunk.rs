@@ -1,10 +1,7 @@
-//! UTF-8 byte-budgeted Markdown chunks. Code lines and table rows are never rewritten.
-
 use std::ops::Range;
 
 use pulldown_cmark::{Event, Options, Parser, Tag};
 
-/// Source table ranges exclude code blocks and retain the original Markdown bytes.
 pub fn markdown_table_ranges(text: &str) -> Vec<Range<usize>> {
     Parser::new_ext(text, Options::ENABLE_TABLES)
         .into_offset_iter()
@@ -12,7 +9,6 @@ pub fn markdown_table_ranges(text: &str) -> Vec<Range<usize>> {
         .collect()
 }
 
-/// Protect fenced/indented blocks and inline code during platform normalization.
 pub fn markdown_code_ranges(text: &str) -> Vec<Range<usize>> {
     Parser::new_ext(text, Options::ENABLE_TABLES)
         .into_offset_iter()
@@ -148,7 +144,6 @@ fn append_code(
     if part.len() + final_closing.len() <= budget {
         part.push_str(final_closing);
     } else {
-        // A source closing fence may be longer than the synthetic one.
         part.push_str(&closing);
         chunks.push(part);
         part = format!("{opening}{final_closing}");
@@ -189,9 +184,6 @@ fn append_table(
     Ok(())
 }
 
-/// Split the complete normalized reply before sending any chunk to a platform.
-/// Callers must build and preflight every final payload (including JSON escaping)
-/// before the first network request; this budget covers only Markdown bytes.
 pub fn split_markdown(text: &str, max_bytes: usize) -> anyhow::Result<Vec<String>> {
     anyhow::ensure!(max_bytes > 0, "Markdown byte budget must be positive");
     let lines = text.split_inclusive('\n').collect::<Vec<_>>();

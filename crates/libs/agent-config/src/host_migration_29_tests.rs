@@ -105,7 +105,6 @@ fn agent_catalog_keeps_all_backends_without_installed_clis() {
         assert_eq!(catalog["acp-snow"].runtime, AgentRuntime::Acp { backend: "snow".into() });
         return;
     }
-    // Isolate executable lookup from this process and the developer's installed CLIs.
     let empty_home =
         std::env::temp_dir().join(format!("shiju-catalog-empty-{}", std::process::id()));
     std::fs::create_dir_all(&empty_home).unwrap();
@@ -704,11 +703,21 @@ fn employee_acp_builtin_profile_is_enabled_by_default() {
 #[test]
 fn employee_acp_builtin_updates_legacy_label_and_preserves_enabled_state() {
     let catalog = load_agent_configs(&json!({"agents":{"acp-employee-acp":{
-        "provider":"", "model":"", "label":"数字员工", "enabled":false
+        "provider":"", "model":"", "label":"数字员工", "enabled":false,
+        "allowed_skills":["legacy"], "allowed_tools":["mcp__example__read"],
+        "defaults": {
+            "full_access":true,
+            "skills":{"mode":"fixed","value":["legacy"]},
+            "mcp":{"mode":"fixed","value":["example"]}
+        }
     }}}));
     let profile = &catalog["acp-employee-acp"];
     assert_eq!(profile.label.as_deref(), Some("识矩数字员工"));
     assert!(!profile.enabled);
+    assert!(!profile.defaults.full_access);
+    assert!(profile.allowed_skills.is_empty() && profile.allowed_tools.is_empty());
+    assert_eq!(profile.defaults.skills, config_agent_profile::AgentDefault::Fixed(vec![]));
+    assert_eq!(profile.defaults.mcp, config_agent_profile::AgentDefault::Fixed(vec![]));
 }
 
 #[test]

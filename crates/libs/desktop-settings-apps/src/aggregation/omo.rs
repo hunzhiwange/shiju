@@ -75,7 +75,6 @@ pub fn update(
     event: Event,
 ) -> Task<Event> {
     if matches!(event, Event::Close) {
-        // Closing detaches the view; it does not claim to cancel a target transaction.
         (*omo) = None;
         *counter = counter.wrapping_add(1);
         return Task::none();

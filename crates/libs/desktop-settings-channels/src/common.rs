@@ -1,5 +1,3 @@
-//! 系统设置中渠道配置页面的分组界面与配置项渲染。
-
 use crate::help::{settings_flexible_row_with_help, settings_hover_help_label};
 use desktop_ui_controls::number_input::NumberInput;
 use desktop_ui_controls::system_settings_common::{
@@ -512,7 +510,6 @@ impl std::fmt::Display for ProjectOption {
     }
 }
 
-/// 在连接实例内选择默认项目，打开下拉框时加载当前租户的候选。
 pub fn default_project_selector(app: ViewState<'_>, key: String) -> Element<'_, Message> {
     let s = &app.channels_settings;
     let active =

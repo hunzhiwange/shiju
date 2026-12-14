@@ -1,7 +1,3 @@
-//! 定时任务与运行记录的持久化操作，并统一调度校验和输出截断边界。
-//!
-//! 原生平台使用 SQLite；WASM 保留可编译接口但明确返回空集合或不支持错误。
-
 use super::{
     CronJob, CronJobPatch, CronRun, DeliveryConfig, JobType, Schedule, SessionTarget,
     normalize_fallbacks, schedule_cron_expression, validate_schedule,
@@ -15,9 +11,7 @@ use rusqlite::types::{FromSqlResult, ValueRef};
 use rusqlite::{Connection, params};
 use uuid::Uuid;
 
-/// 单条运行输出允许持久化的最大 UTF-8 字节数。
 pub const MAX_CRON_OUTPUT_BYTES: usize = 16 * 1024;
-/// 输出被截断时附加的稳定标记。
 pub const TRUNCATED_OUTPUT_MARKER: &str = "\n...[truncated]";
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,7 +22,6 @@ impl rusqlite::types::FromSql for JobType {
     }
 }
 
-/// 创建无有效期限制的任务；带窗口的调用者使用 `add_shell_job_with_window`。
 pub fn add_shell_job(
     config: &Config,
     name: Option<String>,
@@ -38,7 +31,6 @@ pub fn add_shell_job(
     add_shell_job_with_window(config, name, schedule, command, None, None)
 }
 
-/// 创建无有效期限制的任务；带窗口的调用者使用 `add_agent_job_with_window`。
 #[allow(clippy::too_many_arguments)]
 pub fn add_agent_job(
     config: &Config,
@@ -64,13 +56,11 @@ pub fn add_agent_job(
     )
 }
 
-/// 使用 cron 表达式创建默认设置的 shell 任务。
 pub fn add_job(config: &Config, expression: &str, command: &str) -> Result<CronJob> {
     let schedule = Schedule::Cron { expr: expression.to_string(), tz: None };
     add_shell_job(config, None, schedule, command)
 }
 
-/// 校验计划并持久化一个 shell 任务。
 pub fn add_shell_job_with_window(
     config: &Config,
     name: Option<String>,
@@ -125,7 +115,6 @@ pub fn add_shell_job_with_delivery(
 }
 
 #[allow(clippy::too_many_arguments)]
-/// 校验计划并持久化一个代理任务及其会话、模型和投递策略。
 pub fn add_agent_job_with_window(
     config: &Config,
     name: Option<String>,
@@ -175,7 +164,6 @@ pub fn add_agent_job_with_scope(
     })
 }
 
-/// 将完整配置一次写入，提交后才通知调度器。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) -> Result<CronJob> {
     let now = Utc::now();
@@ -246,7 +234,6 @@ pub fn create_job(_config: &Config, _schedule: Schedule, _options: CronJobPatch)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 按下次运行时间升序列出全部任务。
 pub fn list_jobs(config: &Config) -> Result<Vec<CronJob>> {
     with_connection(config, |conn| {
         let mut stmt = conn.prepare(
@@ -268,13 +255,11 @@ pub fn list_jobs(config: &Config) -> Result<Vec<CronJob>> {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台返回空任务列表。
 pub fn list_jobs(_config: &Config) -> Result<Vec<CronJob>> {
     Ok(Vec::new())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 按标识读取任务；不存在时返回明确错误。
 pub fn get_job(config: &Config, job_id: &str) -> Result<CronJob> {
     with_connection(config, |conn| read_job(conn, job_id))
 }
@@ -298,13 +283,11 @@ fn read_job(conn: &Connection, job_id: &str) -> Result<CronJob> {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台始终报告任务不存在。
 pub fn get_job(_config: &Config, job_id: &str) -> Result<CronJob> {
     anyhow::bail!("Cron job '{job_id}' not found (WASM)")
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 删除任务并通知调度器刷新；标识不存在时失败。
 pub fn remove_job(config: &Config, id: &str) -> Result<()> {
     let changed = with_connection(config, |conn| {
         conn.execute("DELETE FROM cron_jobs WHERE id = ?1", params![id])
@@ -321,13 +304,11 @@ pub fn remove_job(config: &Config, id: &str) -> Result<()> {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台不支持删除定时任务。
 pub fn remove_job(_config: &Config, _id: &str) -> Result<()> {
     anyhow::bail!("Cron jobs are not supported on WASM")
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 返回已启用且到期的任务，数量受调度器并发上限约束。
 pub fn due_jobs(config: &Config, now: DateTime<Utc>) -> Result<Vec<CronJob>> {
     let limit = config.scheduler.max_tasks.max(1);
     with_connection(config, |conn| {
@@ -340,7 +321,6 @@ pub fn due_jobs(config: &Config, now: DateTime<Utc>) -> Result<Vec<CronJob>> {
         )?;
         let rows = stmt.query_map([], map_cron_job_row)?;
         let mut jobs = Vec::new();
-        // Use chrono comparisons so optional timestamp precision does not change endpoint semantics.
         for row in rows {
             let job = row?;
             if job.ends_at.is_some_and(|end| now >= end) {
@@ -354,12 +334,10 @@ pub fn due_jobs(config: &Config, now: DateTime<Utc>) -> Result<Vec<CronJob>> {
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台没有可调度任务。
 pub fn due_jobs(_config: &Config, _now: DateTime<Utc>) -> Result<Vec<CronJob>> {
     Ok(Vec::new())
 }
 
-/// 应用任务补丁；计划变化时重新计算下次运行时间并通知调度器。
 pub fn update_job(config: &Config, job_id: &str, patch: CronJobPatch) -> Result<CronJob> {
     update_job_with_access_limit(config, job_id, patch, true)
 }
@@ -511,7 +489,6 @@ fn update_job_record(
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台不支持更新定时任务。
 pub fn update_job_with_access_limit(
     _config: &Config,
     _job_id: &str,
@@ -522,7 +499,6 @@ pub fn update_job_with_access_limit(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 更新任务最近一次执行摘要，输出会按 UTF-8 边界截断。
 pub fn record_last_run(
     config: &Config,
     job_id: &str,
@@ -545,7 +521,6 @@ pub fn record_last_run(
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 兼容实现不持久化最近运行摘要。
 pub fn record_last_run(
     _config: &Config,
     _job_id: &str,
@@ -557,7 +532,6 @@ pub fn record_last_run(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 记录本次结果并按计划推进任务的下次运行时间。
 pub fn reschedule_after_run(
     config: &Config,
     job: &CronJob,
@@ -565,7 +539,6 @@ pub fn reschedule_after_run(
     output: &str,
 ) -> Result<()> {
     let now = Utc::now();
-    // An in-flight run may finish after an edit or pause. Respect the current stored window and schedule.
     let current = get_job(config, &job.id)?;
     let next_run = next_run_in_window(&current.schedule, current.starts_at, current.ends_at, now)?;
     let status = if success { "ok" } else { "error" };
@@ -592,7 +565,6 @@ pub fn reschedule_after_run(
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 兼容实现不持久化重新调度结果。
 pub fn reschedule_after_run(
     _config: &Config,
     _job: &CronJob,
@@ -603,7 +575,6 @@ pub fn reschedule_after_run(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 原子写入运行记录并按配置裁剪该任务的旧历史。
 pub fn record_run(
     config: &Config,
     job_id: &str,
@@ -615,7 +586,6 @@ pub fn record_run(
 ) -> Result<()> {
     let bounded_output = output.map(truncate_cron_output);
     with_connection(config, |conn| {
-        // 插入与裁剪必须处于同一事务；裁剪失败时回滚插入，避免历史表无界增长。
         let tx = conn.unchecked_transaction()?;
 
         tx.execute(
@@ -652,7 +622,6 @@ pub fn record_run(
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 兼容实现不持久化运行历史。
 pub fn record_run(
     _config: &Config,
     _job_id: &str,
@@ -684,14 +653,12 @@ fn truncate_cron_output(output: &str) -> String {
     truncated
 }
 
-/// 跨任务历史窗口中的已结束记录及当前任务名。
 #[derive(Debug)]
 pub struct CronHistoryRecord {
     pub run: CronRun,
     pub name: Option<String>,
 }
 
-/// 多取一条用于判断最近 200 条窗口是否截断。
 pub const CRON_HISTORY_LIMIT: usize = 200;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -719,7 +686,6 @@ pub fn list_history(_config: &Config) -> Result<Vec<CronHistoryRecord>> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 按开始时间倒序列出指定任务的运行历史，最少查询一条。
 pub fn list_runs(config: &Config, job_id: &str, limit: usize) -> Result<Vec<CronRun>> {
     with_connection(config, |conn| {
         let lim = i64::try_from(limit.max(1)).context("Run history limit overflow")?;
@@ -742,12 +708,10 @@ pub fn list_runs(config: &Config, job_id: &str, limit: usize) -> Result<Vec<Cron
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM 平台返回空运行历史。
 pub fn list_runs(_config: &Config, _job_id: &str, _limit: usize) -> Result<Vec<CronRun>> {
     Ok(Vec::new())
 }
 
-/// Read a retained run by its persisted ID, optionally constrained to a task.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn get_run(config: &Config, run_id: i64, job_id: Option<&str>) -> Result<Option<CronRun>> {
     use rusqlite::OptionalExtension;
@@ -911,12 +875,9 @@ fn add_column_if_missing(conn: &Connection, name: &str, sql_type: &str) -> Resul
             return Ok(());
         }
     }
-    // Drop the statement/rows before executing ALTER to release any locks
     drop(rows);
     drop(stmt);
 
-    // Tolerate "duplicate column name" errors to handle the race where
-    // another process adds the column between our PRAGMA check and ALTER.
     match conn.execute(&format!("ALTER TABLE cron_jobs ADD COLUMN {name} {sql_type}"), []) {
         Ok(_) => Ok(()),
         Err(rusqlite::Error::SqliteFailure(err, Some(ref msg)))
@@ -946,7 +907,6 @@ fn migrate_retired_task_pool(conn: &Connection) -> Result<()> {
         |row| row.get(0),
     )?;
     if has_legacy_jobs {
-        // 任务池执行不采用定时任务的完全访问授权，迁移到直接执行时沿用受限权限。
         conn.execute(
             "UPDATE cron_jobs SET task_pool = 0, full_access = 0 WHERE task_pool <> 0",
             [],
@@ -957,7 +917,6 @@ fn migrate_retired_task_pool(conn: &Connection) -> Result<()> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 打开定时任务数据库、确保表结构存在，并把连接交给闭包。
 pub fn with_connection<T>(
     config: &Config,
     f: impl FnOnce(&Connection) -> Result<T>,
@@ -1053,7 +1012,6 @@ fn validate_window(starts_at: Option<DateTime<Utc>>, ends_at: Option<DateTime<Ut
     Ok(())
 }
 
-/// None means the valid window has no remaining occurrence, without inventing a sentinel timestamp.
 pub fn next_run_in_window(
     schedule: &Schedule,
     starts_at: Option<DateTime<Utc>>,
@@ -1065,7 +1023,6 @@ pub fn next_run_in_window(
         return Ok(None);
     }
     let base = match starts_at.filter(|start| *start > from) {
-        // Every retains its interval semantics; calendar schedules may trigger exactly at starts_at.
         Some(start) if matches!(schedule, Schedule::Every { .. }) => start,
         Some(start) => start.checked_sub_signed(chrono::Duration::nanoseconds(1)).unwrap_or(start),
         None => from,

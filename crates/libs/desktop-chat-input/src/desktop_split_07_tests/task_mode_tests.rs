@@ -1,5 +1,3 @@
-//! 验证任务模式表单的执行器选项和布局。
-
 use crate::input_panel::task_mode::{Input, Message, task_mode_form};
 
 use iced::Length;

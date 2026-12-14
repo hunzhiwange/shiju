@@ -1,5 +1,3 @@
-//! 插件 Markdown 技能的严格元数据边界，不改变原始指令字节。
-
 use anyhow::{Result, bail, ensure};
 use serde::Deserialize;
 
@@ -77,8 +75,6 @@ fn single_line(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-// Repair ambiguous unquoted prose only. Preserve block bodies and valid collections;
-// reparsing must still reject unrelated YAML errors.
 fn repair_scalar_lines(yaml: &str) -> String {
     let mut block_indent = None;
     yaml.lines()

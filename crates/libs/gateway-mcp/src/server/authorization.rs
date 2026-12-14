@@ -1,7 +1,6 @@
 use app_access_service::access;
 pub use app_access_service::access::*;
 use vw_api_transport::TenantScope;
-/// Read global MCP form options under the existing tenant and host membership grant.
 pub fn authorize_global_mcp_options(
     path: Option<&std::path::Path>,
     headers: &axum::http::HeaderMap,
@@ -12,7 +11,6 @@ pub fn authorize_global_mcp_options(
     if host.id == target { Ok(()) } else { Err(axum::http::StatusCode::NOT_FOUND) }
 }
 
-/// Native synchronization uses the same administrator-owned roots and write grant as provider edits.
 #[cfg(target_os = "macos")]
 pub fn authorize_mcp_native_write(
     path: Option<&std::path::Path>,

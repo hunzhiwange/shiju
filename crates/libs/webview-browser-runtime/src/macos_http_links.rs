@@ -1,5 +1,3 @@
-//! Send clicked cleartext links to the system browser when ATS blocks them in the app WebView.
-
 use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, NSObjectProtocol, ProtocolObject};
 use objc2::{DeclaredClass, MainThreadOnly, define_class, msg_send};
@@ -61,8 +59,6 @@ pub(crate) fn install(webview: &wry::WebView, proxy: EventLoopProxy<UserEvent>) 
     let handler = mtm.alloc::<ShijuHttpLinkHandler>().set_ivars(proxy);
     let handler: Retained<ShijuHttpLinkHandler> = unsafe { msg_send![super(handler), init] };
 
-    // Keep the message handler out of the page's JavaScript world. Only the
-    // main-frame script can request a browser launch after a real click.
     unsafe {
         let world = WKContentWorld::defaultClientWorld(mtm);
         controller.addScriptMessageHandler_contentWorld_name(

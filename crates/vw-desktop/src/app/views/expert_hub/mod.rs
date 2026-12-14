@@ -1,4 +1,3 @@
-//! 桌面注入页面上下文并映射跨域事件。
 use crate::app::{App, Message, Screen};
 use desktop_expert_hub::views::workspace as domain;
 use iced::Element;

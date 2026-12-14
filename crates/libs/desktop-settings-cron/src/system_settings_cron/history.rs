@@ -1,4 +1,3 @@
-//! 当前工作区的有界运行记录列表与单次详情。
 use super::*;
 use crate::message::HistoryMessage as Event;
 use crate::state::{CronHistoryState, CronHistoryStatus};
@@ -18,7 +17,6 @@ fn event(value: Event) -> Message {
 }
 
 pub fn run_key(run: &CronHistoryRunDto) -> String {
-    // Prefer execution identity for active snapshots and database identity for stored rows.
     match (&run.execution_id, run.id) {
         (Some(id), _) => format!("{}:execution:{id}", run.job_id),
         (None, Some(id)) => format!("{}:history:{id}", run.job_id),

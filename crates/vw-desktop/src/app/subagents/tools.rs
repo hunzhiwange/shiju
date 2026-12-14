@@ -1,5 +1,3 @@
-//! Tool activity within the current child transcript.
-
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::LazyLock;
@@ -64,6 +62,8 @@ pub(super) fn views<'a>(
         i18n,
         hovered: None,
         expanded: &state.commands_expanded,
+        expand_shell_by_default: app.general_settings.dialogue_flow_expand_shell_tool_section,
+        expand_edits_by_default: app.general_settings.dialogue_flow_expand_edit_tool_section,
         file_expanded: &NO_EXPANDED_FILES,
         project_path: None,
         text: text.clone(),

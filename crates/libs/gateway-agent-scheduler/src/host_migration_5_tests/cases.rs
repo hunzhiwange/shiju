@@ -21,9 +21,6 @@ use vw_api_task::{
 };
 use vw_api_transport::common::TimestampMs;
 
-// 测试使用独立租户、项目和执行器夹具，防止调度状态在作用域之间串扰。
-
-// 失败转换同时检查任务、运行和事件投影，避免只更新其中一个状态视图。
 #[tokio::test]
 async fn agent_scheduler_sse_uses_extension_tenant_scope_and_isolates_projects() {
     let project_id = format!("scheduler-sse-scope-{}", Uuid::new_v4());
@@ -159,7 +156,6 @@ async fn agent_scheduler_api_creates_task_and_wakes_dispatch_engine() {
     assert_eq!(outbox.messages[0].id, "outbox-task-api-1");
 }
 
-// 网关命令测试通过真实存储观察排队与执行结果，避免只验证路由已注册。
 #[tokio::test]
 async fn agent_scheduler_gateway_command_runs_task() {
     acceptance_gateway_task(false).await;
@@ -484,7 +480,6 @@ async fn global_dispatch_pause_preserves_manual_start_across_projects() -> Resul
     Ok(())
 }
 
-// 项目唤醒只应选择图依赖已就绪且生命周期允许的任务。
 #[tokio::test]
 async fn agent_scheduler_project_wake_skips_lifecycle_ineligible_queued_task() {
     let temp = tempfile::tempdir().expect("temp project root");
@@ -789,7 +784,6 @@ async fn project_wake_does_not_apply_staff_plan() {
     assert!(matches!(task.status, AgentTaskStatus::Running | AgentTaskStatus::Completed));
 }
 
-// 任务板是事件投影而非独立真相源，此处固定首次唤醒后的投影同步。
 #[tokio::test]
 async fn agent_scheduler_project_wake_updates_task_board_projection_from_initial_pending_map() {
     let temp = tempfile::tempdir().expect("temp project root");
@@ -1248,7 +1242,6 @@ async fn agent_scheduler_task_board_uses_task_board_status_key_metadata() {
     assert_eq!(status_key("task-campaign-review"), "campaign_queued");
 }
 
-// 任务图替换按项目作用域执行，并要求非法图整体拒绝而不是部分落库。
 #[tokio::test]
 async fn agent_scheduler_gateway_replaces_and_reads_scoped_task_graph() {
     let _ = agent_scheduler_project_task_graph;
@@ -1964,7 +1957,6 @@ async fn agent_scheduler_gateway_legacy_import_is_idempotent_and_persists_workfl
     assert_eq!(events["events"].as_array().expect("events").len(), 1);
 }
 
-// 本地启动命令只确认调度已接受，不等待长任务结束，防止网关请求被执行时长阻塞。
 #[tokio::test]
 async fn agent_scheduler_gateway_local_command_returns_before_execution_finishes() {
     let temp = tempfile::tempdir().expect("temp project root");
@@ -2150,8 +2142,6 @@ async fn agent_scheduler_gateway_start_is_idempotent_for_running_task() {
         store.load_task(&project_path, &task_id).expect("load scheduler task").expect("task");
     assert_eq!(task.status, AgentTaskStatus::Running);
 }
-
-// 合并测试使用真实 Git 分支和锁，验证默认目标、锁释放及失败诊断形成完整事务边界。
 
 #[test]
 fn gateway_local_agent_stream_request_forwards_execution_selection() {
@@ -2444,7 +2434,6 @@ pub(super) fn create_task_request(task_id: &str) -> AgentSchedulerCreateTaskRequ
     }
 }
 
-// 无作用域路由必须先解析租户和项目上下文，再允许调用任何调度存储方法。
 #[tokio::test]
 async fn scheduler_unscoped_handlers_reject_invalid_or_missing_context() {
     assert_eq!(

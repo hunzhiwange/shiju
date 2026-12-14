@@ -26,8 +26,6 @@ fn omp_launch_profile(generation: u64) -> AcpLaunchProfile {
         model: "provider/model".into(),
         generation,
     };
-    // Windows profiles currently support only GLM's verified private directory.
-    // Borrow that directory to reach OMP's own gate without enabling OMP launches.
     #[cfg(windows)]
     return AcpLaunchProfile::new_for_agent("glm-acp-agent", &config, identity).unwrap();
     #[cfg(not(windows))]
@@ -304,8 +302,6 @@ async fn acp_platform_omp_contract_cli_local() {
     first.close().await.unwrap();
     assert!(!session.unwrap().unwrap().session_id.is_empty());
 
-    // Keep the persisted command and args while replacing the installed file.
-    // A new ACP client must recheck the entry before handing it to the OS.
     fs::write(&entry, b"unreviewed executable").unwrap();
     let second = client();
     let session =

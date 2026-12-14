@@ -1,4 +1,3 @@
-//! Real CoreGraphics event objects, without posting any keys into the user's session.
 use super::*;
 unsafe extern "C" {
     fn CGEventCreateKeyboardEvent(source: Ref, key: u16, down: bool) -> Ref;
@@ -24,8 +23,6 @@ fn context() -> (Context, Receiver<(Input, Instant)>) {
     )
 }
 fn emit(context: &mut Context, kind: u32, key: u16, flags: u32, repeat: bool) {
-    // SAFETY: create/set/release owned event objects. callback sees a live local Context;
-    // no CGEventPost or system authorization call occurs.
     unsafe {
         let event = CGEventCreateKeyboardEvent(ptr::null(), key, kind == 10);
         assert!(!event.is_null());
@@ -82,8 +79,6 @@ fn voice_task_15_native_double_tap_survives_timer_and_finishes_once() {
     let now = Instant::now();
     let mut machine = Machine::default();
     let mut actions = Vec::new();
-    // Include a repeated down and modifier-first release in each tap. The later
-    // letter-up must not create an extra release or reset hands-free mode.
     for (ms, kind, key, flags, repeat) in [
         (0, 10, 0, CONTROL | ALT, false),
         (10, 10, 0, CONTROL | ALT, true),

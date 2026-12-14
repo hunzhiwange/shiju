@@ -1,5 +1,3 @@
-//! 公共 SkillHub 目录的技能市场适配器。
-
 use skill_market_types::{
     SkillMarketCategoryDto,
     SkillMarketCoordinateDto,
@@ -44,7 +42,6 @@ const SKILL_FILE_PATH: &str = "SKILL.md";
 const SKILL_FILE_REDIRECT_HOST: &str = "skillhub-1388575217.cos.accelerate.myqcloud.com";
 const MAX_ARTIFACT_BYTES: usize = 32 * 1024 * 1024;
 
-/// 公共 SkillHub HTTP API 的市场提供方实现。
 pub(crate) struct SkillHubProvider {
     source: SkillMarketSourceDto,
     client: Client,
@@ -52,13 +49,11 @@ pub(crate) struct SkillHubProvider {
 }
 
 impl SkillHubProvider {
-    /// 使用固定生产端点创建提供方。
     pub(crate) fn new() -> Result<Self, SkillMarketProviderError> {
         Self::build(PRODUCTION_BASE_URL)
     }
 
     #[cfg(test)]
-    /// 使用显式基础地址创建提供方，供受控环境与测试使用。
     pub(crate) fn with_base_url(base_url: &str) -> Result<Self, SkillMarketProviderError> {
         Self::build(base_url)
     }
@@ -437,8 +432,6 @@ impl SkillMarketProvider for SkillHubProvider {
             {
                 SkillMarketCoordinateDto { locator, version }
             } else {
-                // SkillHub can omit a suite member's namespace while its public detail
-                // endpoint still resolves the canonical coordinate by slug.
                 let mut url = self.endpoint(&["api", "v1", "skills", &locator.slug])?;
                 if !locator.namespace.trim().is_empty() {
                     url.query_pairs_mut().append_pair("namespace", &locator.namespace);
@@ -481,7 +474,6 @@ impl SkillMarketProvider for SkillHubProvider {
     }
 }
 
-/// 校验技能文件重定向地址，仅接受允许主机上的 HTTPS 下载路径。
 pub(super) fn skill_file_redirect_url(location: &str) -> Result<Url, SkillMarketProviderError> {
     let url = Url::parse(location).map_err(|_| {
         SkillMarketProviderError::InvalidResponse(
@@ -516,7 +508,6 @@ pub(super) fn skill_file_redirect_url(location: &str) -> Result<Url, SkillMarket
     Ok(url)
 }
 
-/// 校验技能制品重定向地址及 ZIP 归档路径。
 pub(super) fn skill_artifact_redirect_url(location: &str) -> Result<Url, SkillMarketProviderError> {
     let url = Url::parse(location).map_err(|_| {
         SkillMarketProviderError::InvalidResponse(
@@ -940,7 +931,6 @@ struct RawSkillSet {
 #[derive(Deserialize)]
 struct RawSkillSetMember {
     slug: String,
-    // Unresolved catalog members have no namespace; installation validates it separately.
     #[serde(default, deserialize_with = "deserialize_null_default")]
     namespace: String,
     version: Option<String>,

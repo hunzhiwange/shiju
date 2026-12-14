@@ -76,7 +76,6 @@ pub struct State {
     pub save_error: Option<String>,
     pub save_error_translation: Option<desktop_i18n::format::Message>,
     pub status_message: Option<String>,
-    /// 待删除确认的 MCP 服务器索引。
     pub delete_pending: Option<usize>,
 }
 

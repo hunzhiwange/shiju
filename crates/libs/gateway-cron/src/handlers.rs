@@ -1,20 +1,3 @@
-//! 定时任务（Cron）API 处理器模块
-//!
-//! 本模块提供与定时任务管理相关的 HTTP API 端点处理器，包括：
-//! - 列出所有定时任务
-//! - 添加新的定时任务
-//! - 删除指定的定时任务
-//! - 更新指定的定时任务
-//!
-//! 所有端点均需要身份认证，通过 `auth::require_auth` 进行验证。
-//!
-//! # API 端点
-//!
-//! - `GET /api/cron` - 获取所有定时任务列表
-//! - `POST /api/cron` - 添加新的定时任务
-//! - `DELETE /api/cron/:id` - 删除指定的定时任务
-//! - `PATCH /api/cron/:id` - 更新指定的定时任务
-
 use crate::requests::{CronAddBody, CronUpdateBody};
 use crate::state::CronState as AppState;
 use axum::{
@@ -224,7 +207,6 @@ fn cron_field_error(error: String) -> axum::response::Response {
     (StatusCode::BAD_REQUEST, JsonResponse(serde_json::json!({"error": error}))).into_response()
 }
 
-/// 计算最多五次执行候选；身份认证先于校验，不创建任务或运行记录。
 pub async fn handle_api_cron_preview(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -239,56 +221,18 @@ pub async fn handle_api_cron_preview(
     }
 }
 
-/// 处理定时任务列表请求
-///
-/// 返回当前系统中所有已配置的定时任务，包括其 ID、名称、命令、
-/// 下次执行时间、上次执行时间、上次执行状态以及是否启用等信息。
-///
-/// # 参数
-///
-/// - `State(state)` - 应用状态，包含配置和运行时信息
-/// - `headers` - HTTP 请求头，用于身份认证
-///
-/// # 返回值
-///
-/// 成功时返回 JSON 格式的任务列表：
-/// ```json
-/// {
-///   "jobs": [
-///     {
-///       "id": "job_123",
-///       "name": "备份任务",
-///       "command": "/usr/bin/backup.sh",
-///       "next_run": "2024-01-01T00:00:00Z",
-///       "last_run": "2023-12-31T00:00:00Z",
-///       "last_status": "success",
-///       "enabled": true
-///     }
-///   ]
-/// }
-/// ```
-///
-/// 失败时返回 500 状态码和错误信息。
-///
-/// # 认证
-///
-/// 需要有效的认证令牌，否则返回 401 未授权错误。
 pub async fn handle_api_cron_list(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> impl IntoResponse {
-    // 验证请求的身份认证信息
     if let Err(e) = (state.authenticate)(&headers) {
         return e.into_response();
     }
 
-    // 获取配置的克隆副本以避免长时间持有锁
     let config = state.config.lock().clone();
 
-    // 尝试列出所有定时任务
     match agent_cron::list_jobs(&config) {
         Ok(jobs) => {
-            // 将任务列表转换为 JSON 格式
             let jobs_json: Vec<serde_json::Value> = jobs.iter().map(cron_job_json).collect();
             JsonResponse(serde_json::json!({
                 "jobs": jobs_json, "execution_options_supported": true,
@@ -302,7 +246,6 @@ pub async fn handle_api_cron_list(
     }
 }
 
-/// 当前进程工作区的运行快照与最近结束记录；执行器必须与 API 同进程。
 pub async fn handle_api_cron_history(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -313,7 +256,6 @@ pub async fn handle_api_cron_history(
     let config = state.config.lock().clone();
     match agent_cron::history::snapshot(&config) {
         Ok(value) => JsonResponse(value).into_response(),
-        // 数据库错误可能携带路径或损坏的载荷；不向客户端或日志透出原值。
         Err(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             JsonResponse(serde_json::json!({"error": "Failed to query cron history"})),
@@ -322,7 +264,6 @@ pub async fn handle_api_cron_history(
     }
 }
 
-/// 处理定时任务历史执行记录请求。
 pub async fn handle_api_cron_runs(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -347,9 +288,6 @@ pub async fn handle_api_cron_runs(
     }
 }
 
-/// 处理定时任务更新请求。
-///
-/// 该接口只暴露桌面管理界面当前需要的字段；不支持的任务类型与投递策略保持原值。
 pub async fn handle_api_cron_update(
     State(state): State<AppState>,
     headers: HeaderMap,
@@ -452,7 +390,6 @@ pub async fn handle_api_cron_update(
         if let Some(best_effort) = body.delivery_best_effort {
             merged.best_effort = best_effort;
         }
-        // A task with an obsolete group target must still be able to turn delivery off.
         if merged.mode.eq_ignore_ascii_case("none")
             && body.delivery_to.is_none()
             && merged.channel.as_deref().is_some_and(|channel| channel.eq_ignore_ascii_case("wecom_webhook"))
@@ -517,48 +454,15 @@ pub async fn handle_api_cron_update(
     }
 }
 
-/// 处理添加定时任务请求
-///
-/// 根据请求体中的信息创建新的定时任务。任务创建后将按照
-/// 指定的 cron 表达式自动执行。
-///
-/// # 参数
-///
-/// - `State(state)` - 应用状态，包含配置和运行时信息
-/// - `headers` - HTTP 请求头，用于身份认证
-/// - `Json(body)` - 请求体，包含任务名称、调度表达式和要执行的命令
-///
-/// # 返回值
-///
-/// 成功时返回新创建的任务信息：
-/// ```json
-/// {
-///   "status": "ok",
-///   "job": {
-///     "id": "job_456",
-///     "name": "日志清理",
-///     "command": "/usr/bin/clean-logs.sh",
-///     "enabled": true
-///   }
-/// }
-/// ```
-///
-/// 失败时返回 500 状态码和错误信息。
-///
-/// # 认证
-///
-/// 需要有效的认证令牌，否则返回 401 未授权错误。
 pub async fn handle_api_cron_add(
     State(state): State<AppState>,
     headers: HeaderMap,
     JsonResponse(body): JsonResponse<CronAddBody>,
 ) -> impl IntoResponse {
-    // 验证请求的身份认证信息
     if let Err(e) = (state.authenticate)(&headers) {
         return e.into_response();
     }
 
-    // 获取配置的克隆副本以避免长时间持有锁
     let config = state.config.lock().clone();
     let (
         log_job_type,
@@ -701,44 +605,17 @@ pub async fn handle_api_cron_add(
     }
 }
 
-/// 处理删除定时任务请求
-///
-/// 根据 ID 删除指定的定时任务。删除后任务将不再执行。
-///
-/// # 参数
-///
-/// - `State(state)` - 应用状态，包含配置和运行时信息
-/// - `headers` - HTTP 请求头，用于身份认证
-/// - `Path(id)` - URL 路径参数，指定要删除的任务 ID
-///
-/// # 返回值
-///
-/// 成功时返回：
-/// ```json
-/// {
-///   "status": "ok"
-/// }
-/// ```
-///
-/// 失败时返回 500 状态码和错误信息。
-///
-/// # 认证
-///
-/// 需要有效的认证令牌，否则返回 401 未授权错误。
 pub async fn handle_api_cron_delete(
     State(state): State<AppState>,
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> impl IntoResponse {
-    // 验证请求的身份认证信息
     if let Err(e) = (state.authenticate)(&headers) {
         return e.into_response();
     }
 
-    // 获取配置的克隆副本以避免长时间持有锁
     let config = state.config.lock().clone();
 
-    // 尝试删除指定的任务
     match agent_cron::remove_job(&config, &id) {
         Ok(()) => JsonResponse(serde_json::json!({"status": "ok"})).into_response(),
         Err(e) => (

@@ -1,4 +1,3 @@
-//! Credential precedence for an explicitly selected provider and current auth snapshot.
 use axum::http::{HeaderMap, StatusCode, header};
 use model_protocols::{ModelProtocol, ProtocolAuthentication, ProtocolEndpoint};
 
@@ -39,7 +38,6 @@ pub fn is_opencode_console_key(key: &str) -> bool {
     })
 }
 
-/// A credential resolved by the gateway for the already bound connection.
 pub struct BoundCredential(BoundAuth);
 
 enum BoundAuth {
@@ -87,7 +85,6 @@ enum BoundAuth {
 }
 
 impl BoundCredential {
-    /// Bind the grant to the inference operation selected by the DigitalOcean adapter.
     pub fn digitalocean_oauth(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         let operation = model_protocol::endpoint_urls::chat_url(api)?;
@@ -99,7 +96,6 @@ impl BoundCredential {
         Ok(Self(BoundAuth::ApiKey(key)))
     }
 
-    /// Bind the Snowflake grant to the selected account's Cortex Chat operation.
     pub fn snowflake_oauth(key: String, api: &model_types::ApiInfo) -> Result<Self, StatusCode> {
         Self::snowflake(key, api, true)
     }
@@ -114,7 +110,6 @@ impl BoundCredential {
         Ok(Self(BoundAuth::Snowflake { key, base: api.url.clone(), operation, oauth }))
     }
 
-    /// The gateway supplies the official regional base validated for this connection.
     pub fn bedrock_key(key: String, base: String) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         if !key.bytes().all(|byte| byte.is_ascii_graphic()) {
@@ -147,7 +142,6 @@ impl BoundCredential {
         Ok(Self(BoundAuth::KuaeCoding(key)))
     }
 
-    /// Bind an Alibaba Token Plan key to the selected region's Chat operation.
     pub fn alibaba_token(key: String, base: &'static str) -> Result<Self, StatusCode> {
         validate_key(&key)?;
         if !matches!(
@@ -160,7 +154,6 @@ impl BoundCredential {
         Ok(Self(BoundAuth::AlibabaToken { key, base }))
     }
 
-    /// Bind the already selected regional Coding Plan key to its Chat operation.
     pub fn alibaba_coding(key: String, base: &'static str) -> Result<Self, StatusCode> {
         if !key.strip_prefix("sk-sp-").is_some_and(|suffix| !suffix.is_empty())
             || !key.bytes().all(|byte| byte.is_ascii_graphic())
@@ -344,7 +337,6 @@ impl BoundCredential {
         }))
     }
 
-    /// The gateway supplies a base URL vetted against the account's GitHub authority.
     pub fn copilot(base: reqwest::Url, headers: HeaderMap) -> Result<Self, StatusCode> {
         if base.scheme() != "https"
             || base.host_str().is_none()
@@ -520,7 +512,6 @@ impl BoundCredential {
                 if !opencode_target(endpoint, url, prefix) {
                     return Err(StatusCode::FORBIDDEN);
                 }
-                // Console documents bearer authentication for each inference API.
                 let mut endpoint = endpoint.clone();
                 endpoint.authentication = ProtocolAuthentication::Bearer {};
                 let mut headers = model_protocol::generation::endpoint_headers(&endpoint, key)?;

@@ -1,6 +1,3 @@
-//! 验证 PostgreSQL 生命周期存储对后端类型与作用域的约束。
-//! PostgreSQL 夹具固定租户作用域，并验证时间戳转换采用饱和策略。
-
 use super::*;
 use crate::{DEFAULT_TASK_LIFECYCLE_WORKFLOW_ID, built_in_workflow_by_id};
 

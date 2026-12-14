@@ -1,8 +1,3 @@
-//! 验证插件目录的筛选、操作消息、详情面板和各类加载状态。
-//!
-//! 插件夹具组合加载、空、筛选、选中、忙碌和禁用状态，覆盖详情面板回退。
-
-
 use crate::types::PluginCatalogItem;
 
 fn plugin(
@@ -77,6 +72,7 @@ fn desktop_plugins_tab_renders_catalog_items() {
         config_ui::DesktopLocale::SimplifiedChinese,
         Some(&plugin),
         false,
+        true,
     );
 }
 
@@ -152,10 +148,12 @@ fn plugin_detail_panel_builds_empty_busy_and_disabled_variants() {
         config_ui::DesktopLocale::SimplifiedChinese,
         None,
         false,
+        true,
     );
     let _ = super::plugin_detail_panel(
         config_ui::DesktopLocale::SimplifiedChinese,
         Some(&disabled),
+        true,
         true,
     );
     let _ = super::plugin_catalog_item(
@@ -210,6 +208,7 @@ impl Fixture {
             plugin_catalog: &self.skills_settings.plugin_catalog,
             selected_plugin_id: &self.skills_settings.selected_plugin_id,
             plugin_loading: self.skills_settings.plugin_loading,
+            can_open_folder: true,
             plugin_status_message: &self.skills_settings.plugin_status_message,
             plugin_status_message_translation: &self.skills_settings.translation,
             plugin_status_is_error: self.skills_settings.plugin_status_is_error,
@@ -313,7 +312,7 @@ async fn desktop_gettext_extensions_visible_copy() {
             )
         );
         let item = plugin("private-plugin", name, true, Some("/私人/%s"));
-        let _ = super::plugin_detail_panel(locale, Some(&item), false);
+        let _ = super::plugin_detail_panel(locale, Some(&item), false, true);
         assert_eq!(item.display_name, name);
         assert_eq!(item.source_path.as_deref(), Some("/私人/%s"));
     }

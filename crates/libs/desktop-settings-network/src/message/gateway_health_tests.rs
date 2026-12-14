@@ -1,5 +1,3 @@
-// 验证网关健康检查地址规范化及不可达服务的状态更新。
-
 use super::gateway_health::check_servers;
 use crate::server_health_key;
 use crate::state::GatewayClientServerDraft;

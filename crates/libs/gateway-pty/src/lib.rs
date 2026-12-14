@@ -1,5 +1,3 @@
-//! PTY 生命周期与 WebSocket 领域客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewayPtyClient {
     transport: gateway_http::GatewayTransport,

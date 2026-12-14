@@ -1,4 +1,3 @@
-//! Bind scripted external services to the real loop, LLM parser and tool executor.
 use super::host::DomainHost;
 use crate::core::{llm_round::LlmServices, tool_execution::{CallView, OutcomeView, ToolBatch, ToolExecutionServices}, tool_loop::LoopServices};
 use crate::parsing::ParsedToolCall;

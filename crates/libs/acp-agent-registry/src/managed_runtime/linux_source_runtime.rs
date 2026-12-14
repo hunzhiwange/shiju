@@ -1,6 +1,3 @@
-//! Boots a fixed build recipe independently of the reviewed output hashes.
-//! Persistent discovery trusts compiled output hashes, never a local receipt.
-
 use super::{
     Stage,
     linux_profiles::{InstallFuture, Reviewed},
@@ -20,25 +17,20 @@ use std::{
     path::{Path, PathBuf},
 };
 
-/// Compile this metadata into the provider module from a reviewed recipe.
 #[derive(serde::Deserialize, Serialize)]
 pub struct LinuxSourceRecipe {
     pub revision: String,
     pub version: String,
     pub target: String,
-    /// SHA-256 of the fixed source, patch, dependency-lock and toolchain recipe.
     pub recipe_sha256: String,
     pub entry: PathBuf,
     pub args: Vec<String>,
     pub native: Option<LinuxRuntimeEntry>,
-    /// Exact relative output paths and whether each must be executable.
     pub files: BTreeMap<PathBuf, bool>,
-    /// Reviewed hashes for this target. None permits a candidate build only.
     pub reviewed_files: Option<BTreeMap<PathBuf, String>>,
 }
 
 pub(super) type RecipeForTarget = fn() -> Result<Option<LinuxSourceRecipe>, String>;
-/// Write the candidate to staging_root/<revision> without publishing it.
 pub(super) type Build = for<'a> fn(&'a Path, &'a mut InstallLog) -> InstallFuture<'a>;
 
 impl LinuxSourceRecipe {
@@ -77,8 +69,6 @@ impl LinuxSourceRecipe {
         {
             return Err("Invalid reviewed Linux source recipe digest".into());
         }
-        // Validate the path, executable layout and target before calling the build hook.
-        // These placeholder hashes are never returned by discovery or used as proof.
         validate(&self.contract(|_, _| Ok("0".repeat(64)))?)?;
         let bytes = serde_json::to_vec(self).map_err(|_| "Cannot encode Linux source recipe")?;
         Ok(Sha256::digest(bytes).into())

@@ -1,4 +1,3 @@
-//! 桌面文件卡片与历史领域视图的消息适配。
 use crate::git_panel::diff_view::history;
 use crate::git_panel::diff_view::history::HistoryAction;
 use crate::git_panel::diff_view::history::HistoryEvent;

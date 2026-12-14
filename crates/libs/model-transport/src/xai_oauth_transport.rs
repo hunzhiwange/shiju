@@ -1,7 +1,5 @@
-//! xAI managed-token wire boundary; refresh and account selection stay with the auth owner.
 use axum::http::{HeaderMap, StatusCode};
 
-/// Managed xAI credentials must never follow an editable third-party base URL.
 pub fn validate_url(url: &reqwest::Url) -> Result<(), StatusCode> {
     if url.scheme() != "https"
         || url.host_str() != Some("api.x.ai")
@@ -17,7 +15,6 @@ pub fn validate_url(url: &reqwest::Url) -> Result<(), StatusCode> {
     Ok(())
 }
 
-/// Apply after all client/provider overrides, using only the selected account's token.
 pub fn apply(request: &mut reqwest::Request, fresh: &HeaderMap) -> Result<(), StatusCode> {
     validate_url(request.url())?;
     let authorization = fresh.get("authorization").ok_or(StatusCode::UNAUTHORIZED)?;

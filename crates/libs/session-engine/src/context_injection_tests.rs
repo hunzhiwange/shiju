@@ -1,5 +1,3 @@
-//! 验证会话上下文来源的注入顺序、去重与可见性边界。
-
 use serde_json::json;
 
 use super::{ContextRole, assemble_agents_context};
@@ -19,7 +17,6 @@ fn resolved(filepath: &str, content: &str) -> Resolved {
 }
 
 #[test]
-// 代理指令以系统提醒前置，确保不会被当作普通用户内容。
 fn agents_context_injection_prepends_system_reminder() {
     let history = vec![
         json!({ "role": "user", "content": "original user bytes" }),

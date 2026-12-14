@@ -1,5 +1,3 @@
-//! Usage pricing, selection, and presentation rules.
-
 pub mod binding;
 pub mod cost;
 pub mod detect;

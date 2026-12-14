@@ -1,4 +1,3 @@
-//! Git HTTP routes and repository operations.
 #![cfg(not(target_arch = "wasm32"))]
 use std::{future::Future, pin::Pin, sync::Arc};
 use gateway_types::ApiError;
@@ -6,7 +5,6 @@ use gateway_types::ApiError;
 mod git;
 mod git_command;
 
-/// Host binds the project instance and runs its existing bootstrap before listing.
 pub trait Host: Send + Sync {
     fn list_directories(&self, directory: String) -> Pin<Box<dyn Future<Output = Result<Vec<String>, ApiError>> + Send + '_>>;
 }

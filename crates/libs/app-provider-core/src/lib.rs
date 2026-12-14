@@ -1,4 +1,3 @@
-//! Provider catalog rules without host access or native activation.
 use app_provider_validation::{validate_identity, validate_profile};
 use app_provider_validation::validation;
 

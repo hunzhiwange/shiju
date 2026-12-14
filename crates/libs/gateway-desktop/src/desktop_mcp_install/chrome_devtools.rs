@@ -57,7 +57,6 @@ pub(super) fn managed_version(config: &Value, root: &Path) -> Option<Version> {
         return (entry == entry_at(root, &version).as_path()).then_some(version);
     }
 
-    // Legacy installations used npx and populated PATH so its shebang could find Node.
     let npx = if cfg!(windows) { "npx.cmd" } else { "npx" };
     let [yes, package, flags @ ..] = args.as_slice() else { return None };
     if yes != "-y"

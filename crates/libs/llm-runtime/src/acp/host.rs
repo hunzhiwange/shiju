@@ -1,4 +1,3 @@
-//! Trusted host IO used at the original request sequence points.
 use std::{collections::HashMap, future::Future, pin::Pin, path::{Path, PathBuf}, sync::Arc};
 use agent_config::schema::{Config, AcpAgentConfig};
 use model_types as provider;
@@ -33,7 +32,6 @@ pub struct DesktopContext {
     pub full_access: bool,
 }
 
-/// Request-only data supplied by the host after checking the server-owned binding.
 #[derive(Clone)]
 pub struct EmployeeAcpLaunch {
     pub employee_id: String,
@@ -57,11 +55,7 @@ pub trait Host: Send + Sync + 'static {
     fn tenant() -> vw_api_transport::TenantScope;
     fn tool_context() -> Option<Self::TurnContext>;
     fn desktop_context(context: &Self::TurnContext) -> Option<DesktopContext>;
-    /// Current authenticated workspace for the Linux Auggie supervisor. A CLI
-    /// turn still needs a host-owned session/workspace; request cwd is no grant.
     fn scoped_workspace_context(_context: &Self::TurnContext) -> Option<DesktopContext> { None }
-    /// Non-desktop native access comes from the authenticated gateway turn,
-    /// never from JSON options. None is the default for hosts without this grant.
     fn gateway_native_context(_context: &Self::TurnContext) -> Option<DesktopContext> { None }
     fn worktree_lease(cwd: &Path) -> anyhow::Result<Option<Arc<std::fs::File>>>;
     fn open_selection(session: &str, cwd: &str) -> anyhow::Result<super::lifecycle::Store>;
@@ -69,14 +63,12 @@ pub trait Host: Send + Sync + 'static {
     fn model_source(options: &serde_json::Value) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, String>;
     fn config() -> HostFuture<'static, anyhow::Result<Config>>;
     fn project_id() -> Option<String>;
-    /// Install the bounded workbench connection for this authenticated turn, if any.
     fn apply_workbench_child_environment(
         _session: &str,
         _cwd: &Path,
         _env: &mut HashMap<String, String>,
     ) {
     }
-    /// The outer option identifies a journaled workbench turn.
     fn workbench_anchor(
         _session: &str,
         _cwd: &Path,
@@ -90,8 +82,6 @@ pub trait Host: Send + Sync + 'static {
     ) -> HostFuture<'static, anyhow::Result<()>> {
         Box::pin(async { Ok(()) })
     }
-    /// Return launch data only for this turn's authenticated employee binding.
-    /// The gateway carries it across the stream worker boundary outside JSON options.
     fn employee_acp_launch(_session: &str) -> Option<EmployeeAcpLaunch> {
         None
     }

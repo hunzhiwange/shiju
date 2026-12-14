@@ -21,7 +21,6 @@ desktop-settings-appearance = { path = "../desktop-settings-appearance" }
 desktop-settings-channels = { path = "../desktop-settings-channels" }
 desktop-settings-cron = { path = "../desktop-settings-cron" }
 desktop-settings-mcp = { path = "../desktop-settings-mcp" }
-desktop-settings-memory = { path = "../desktop-settings-memory" }
 desktop-settings-network = { path = "../desktop-settings-network" }
 desktop-settings-providers = { path = "../desktop-settings-providers" }
 desktop-settings-runtime = { path = "../desktop-settings-runtime" }

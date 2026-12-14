@@ -1,4 +1,3 @@
-//! Schedule protocol, calendar and preview assertions.
 use super::*;
 
 async fn wb_add_json(value: serde_json::Value) -> (StatusCode, serde_json::Value) {
@@ -102,7 +101,6 @@ async fn wb_schedule_api_preview_matches_persisted_schedule() {
     let state = || State(state_with_config(config.clone(), false));
     let input = serde_json::json!({"schedule_kind":"biweekly", "anchor_date":"2099-01-01", "weekdays":[1,3],
         "hour":9, "minute":30, "timezone":"Asia/Shanghai", "start_date":"2099-01-01", "end_date":"2099-03-01", "command":"echo ok"});
-    // Initialize SQLite, then prove preview leaves both jobs and run history unchanged.
     assert!(agent_cron::list_jobs(&config.lock()).unwrap().is_empty());
     let before_runs = agent_cron::list_runs(&config.lock(), "missing", 100).unwrap().len();
     let (status, preview) = response_json(

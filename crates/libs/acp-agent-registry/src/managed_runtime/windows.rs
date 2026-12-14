@@ -1,4 +1,3 @@
-//! Per-key Windows contracts compiled into the gateway.
 use super::{Contract, Digest, Path, PathBuf, Sha256};
 use serde::Deserialize;
 use std::io::{Read, Seek, SeekFrom};
@@ -15,8 +14,6 @@ macro_rules! windows_contracts {
     };
 }
 
-// Each adapter owns its JSON and optional unified patch. The shared dispatcher
-// never discovers contracts or scripts in an installation or configuration dir.
 windows_contracts![
     "aionrs",
     "amp-acp",
@@ -120,7 +117,6 @@ struct RuntimeComponent {
     files: std::collections::BTreeMap<String, ComponentFile>,
 }
 
-/// Fixed download with installed paths relative to the standalone runtime root.
 #[derive(Deserialize)]
 struct NativeArtifact {
     #[serde(flatten)]
@@ -153,8 +149,6 @@ struct NativeArtifact {
     session_model: bool,
 }
 
-/// Additional fixed upstream archives composing one installed identity. Members
-/// map exact archive names to paths already pinned by the enclosing contract.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ArchiveComponent {
@@ -165,7 +159,6 @@ struct ArchiveComponent {
     members: std::collections::BTreeMap<String, String>,
 }
 
-/// One signed MSI used exclusively as a read-only database, never installed.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct MsiPayload {
@@ -178,8 +171,6 @@ struct MsiPayload {
     file_size: u64,
 }
 
-/// A fixed npm CLI symlink becomes a regular forwarding script locally. Loading
-/// the original module preserves its relative requires; copying its bytes does not.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NodeCliLink {
@@ -286,8 +277,6 @@ fn node_artifact_path(path: &str) -> bool {
         } else {
             component
         };
-        // The reviewed LangGraph distribution carries regular bundled files
-        // under .pnpm/package@version. This remains one literal path component.
         let valid = if parent == ".pnpm" && components.peek().is_some() {
             file_component_with(name, b"@")
         } else {
@@ -395,8 +384,6 @@ impl NativeArtifact {
             return Err(INVALID_CONTRACT.into());
         }
         if !self.archive_components.is_empty() {
-            // Composite identities use the fixed Node/absolute-script boundary.
-            // Never add a second executable search path or a mutable npm install.
             if self.script.is_none() || !matches!(self.archive_format, ArchiveFormat::Zip)
                 || self.archive_size.is_none_or(|size| size == 0)
             {
@@ -482,8 +469,6 @@ impl NativeArtifact {
                 return Err(INVALID_CONTRACT.into());
             }
         }
-        // Include empty directories in the alias/conflict check while keeping
-        // their identities separate from the ordinary file digest table.
         let mut identities = files.clone();
         for name in &self.archive_empty_directories {
             if !tar_artifact_path(name) || identities.insert(name.clone(), String::new()).is_some() {
@@ -707,8 +692,6 @@ fn verify_native(
                 let relative = component.prefix.as_ref().map_or_else(
                     || name.clone(), |prefix| format!("{prefix}/{name}"),
                 );
-                // Input size is pinned during extraction. Patched JS is instead
-                // pinned by the final tree digest checked above.
                 if !artifact.original.contains_key(&relative)
                     && path.metadata().ok().map(|metadata| metadata.len()) != Some(file.size) {
                     return Err("Windows ACP component file size differs from the reviewed input".into());
@@ -827,7 +810,6 @@ fn native_root(agent: &str) -> Result<PathBuf, String> {
 #[cfg(windows)]
 fn native_directory(root: &Path, agent: &str, artifact: &NativeArtifact) -> PathBuf {
     if agent == "qwen" && let Some(patch) = &artifact.contract.patch_sha256 {
-        // Keep the stock installation intact; patch revisions get a fresh tree.
         return root.join(format!("{agent}-{}-{ARCH}-model-source-{}", artifact.contract.version, &patch[..12]));
     }
     root.join(format!("{agent}-{}-{ARCH}", artifact.contract.version))
@@ -892,14 +874,9 @@ pub(super) fn sources(agent: &str) -> Result<(bool, bool), String> {
     }
 }
 
-// The profile is checked before and after Codex adds its one fixed managed
-// suffix. Interpreter switches, reordered suffixes and extra CLI flags remain
-// part of the identity check and cannot redirect the reviewed script.
 fn identity_arguments<'a>(agent: &str, args: Option<&'a [String]>, session_model: Option<bool>) -> Option<&'a [String]> {
     if agent == "gemini" && session_model == Some(true) {
         return args.map(|args| {
-            // Only the fixed managed suffix may be appended to Node + script
-            // + ACP. Installation identity still checks the complete base.
             if args.len() == 3 && args[2] == "--shiju-model-source" {
                 &args[..2]
             } else {
@@ -941,8 +918,6 @@ pub(super) fn verify_launch(
     let args = if agent == "qwen" && session_model == Some(true) {
         match args {
             Some(args) if args.len() != 3 => {
-                // Before configuration the profile has only the fixed base;
-                // after configuration accept exactly the reviewed managed route.
                 if !acp_access_policy::access_policy::qwen::verified_entry(command, args) {
                     return Err("Windows Qwen managed arguments differ from the reviewed launch".into());
                 }

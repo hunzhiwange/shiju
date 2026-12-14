@@ -1,5 +1,3 @@
-//! Current gateway archived metadata, with shared selects and one list scroll.
-
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::overlays::BelowOverlay;
 use desktop_ui_controls::system_settings_common::{
@@ -132,7 +130,6 @@ pub fn page(state: &ArchivedChatsState, locale: DesktopLocale) -> Element<'_, Me
                 .padding([32, 0]),
         );
     } else if state.error.is_some() {
-        // Raw transport errors may contain addresses; keep user-facing feedback localized.
         list = list
             .push(settings_error_banner(i18n.__("无法加载已归档的聊天，请重试。")))
             .push(action(i18n.__("重试"), ArchivedChatsMessage::Refresh));

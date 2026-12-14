@@ -1,7 +1,3 @@
-//! sed parser 与 validation 的行为测试。
-//!
-//! 测试覆盖允许的原地替换/打印命令，以及会写文件或执行命令的危险 sed 脚本阻断。
-
 use std::path::PathBuf;
 
 use crate::shell::ast::parse_command;

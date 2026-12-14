@@ -1,7 +1,6 @@
 use super::{ApprovalRequest, ApprovalResponse, summarize_args};
 use std::io::{self, BufRead, Write};
 
-/// 显示审批提示并从标准输入读取用户响应。
 pub(super) fn prompt_cli_interactive(request: &ApprovalRequest) -> ApprovalResponse {
     if prompt_cli_should_default_to_no_without_reading_stdin() {
         return ApprovalResponse::No;

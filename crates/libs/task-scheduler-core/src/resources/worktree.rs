@@ -1,5 +1,3 @@
-//! 将逻辑工位池适配为现有调度资源租约；保留历史模块和构造入口。
-
 use anyhow::{Result, bail};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -13,14 +11,12 @@ use project_types as project;
 use task_worktree_pool::TaskWorktreePoolService;
 
 #[derive(Clone)]
-/// 将逻辑工位池适配为调度资源提供者。
 pub struct WorktreeResourceProvider {
     pool: TaskWorktreePoolService,
     project: project::Info,
 }
 
 impl WorktreeResourceProvider {
-    /// 绑定工作树池与目标项目；后续租约只能在该项目内创建。
     pub fn new(pool: TaskWorktreePoolService, project: project::Info) -> Self {
         Self { pool, project }
     }
@@ -94,7 +90,6 @@ fn leased_task_id(desk_task_id: Option<TaskId>, request_task_id: &TaskId) -> Res
 }
 
 fn validate_worktree_lease(lease: &ResourceLease) -> Result<()> {
-    // 释放路径只接受逻辑工位租约，避免误回收 Git 或其它资源。
     if lease.resource_kind != ResourceKind::WorkerSlot {
         bail!("resource lease is not a worktree lease");
     }

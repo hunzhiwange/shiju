@@ -1,5 +1,3 @@
-//! macOS 系统菜单栏安装与事件桥接。
-
 use std::sync::Mutex;
 
 use iced::Subscription;
@@ -15,12 +13,8 @@ const QUIT_MENU_ID: &str = "shiju.quit";
 
 static INSTALLED_SNAPSHOT: Lazy<Mutex<Option<NativeMenuSnapshot>>> = Lazy::new(|| Mutex::new(None));
 
-/// 按快照安装或重建原生菜单；调用者必须位于 GUI 主线程。
 pub fn install_or_sync(snapshot: NativeMenuSnapshot) {
-    // Unit tests drive App::update on harness workers without an AppKit event loop.
-    // Explicit native-window tests still run this path on the real main thread.
     #[cfg(test)]
-    // SAFETY: pthread_main_np takes no pointers and only reports the current thread.
     if unsafe { libc::pthread_main_np() } == 0 {
         return;
     }
@@ -35,10 +29,7 @@ pub fn install_or_sync(snapshot: NativeMenuSnapshot) {
     let Some((menu, window_menu, help_menu)) = build_menu(&snapshot) else {
         return;
     };
-    // NSApp 会持有主菜单；Menu 本身不是 Send，不能放进跨线程静态存储。
     menu.init_for_nsapp();
-    // 注册为系统窗口/帮助菜单后，macOS 会自动注入填充、居中、移动与调整大小、
-    // 全屏幕平铺等标准项（以及窗口搜索框）。
     window_menu.set_as_windows_menu_for_nsapp();
     help_menu.set_as_help_menu_for_nsapp();
     std::mem::forget(menu);
@@ -54,7 +45,6 @@ fn native_menu_events() -> impl iced::futures::Stream<Item = Event> {
         32,
         |mut output: iced::futures::channel::mpsc::Sender<Event>| async move {
             loop {
-                // Tokio waits for blocking tasks on shutdown, even after cancellation.
                 let received = tokio::task::spawn_blocking(|| {
                     MenuEvent::receiver().recv_timeout(std::time::Duration::from_millis(100))
                 })
@@ -101,7 +91,6 @@ fn build_menu(snapshot: &NativeMenuSnapshot) -> Option<(Menu, Submenu, Submenu)>
     app_menu.append(&PredefinedMenuItem::hide_others(Some(i18n.__("隐藏其他")))).ok()?;
     app_menu.append(&PredefinedMenuItem::show_all(Some(i18n.__("显示全部")))).ok()?;
     app_menu.append(&PredefinedMenuItem::separator()).ok()?;
-    // 使用应用消息完成保存和本地清理，避免系统 terminate 绕过退出流程。
     app_menu
         .append(&MenuItem::with_id(
             QUIT_MENU_ID,
@@ -130,8 +119,6 @@ fn build_menu(snapshot: &NativeMenuSnapshot) -> Option<(Menu, Submenu, Submenu)>
 }
 
 fn build_window_menu(snapshot: &NativeMenuSnapshot) -> Option<Submenu> {
-    // 仅放置基础项；填充 / 居中 / 移动与调整大小 / 全屏幕平铺等由
-    // `set_as_windows_menu_for_nsapp` 触发系统注入。
     let i18n = desktop_i18n::I18n::new(snapshot.locale);
     let window_menu = Submenu::new(i18n.__("窗口"), true);
     window_menu.append(&PredefinedMenuItem::minimize(Some(i18n.__("最小化")))).ok()?;
@@ -173,8 +160,6 @@ fn append_entries(
                 let Some(action) = *action else {
                     continue;
                 };
-                // 剪切/复制/粘贴不注册系统加速键：否则 macOS 会截获 ⌘X/⌘C/⌘V，
-                // iced 自绘输入框与代码编辑器收不到按键。菜单点击仍走应用内路由。
                 let accelerator = match action {
                     NativeMenuAction::EditCut
                     | NativeMenuAction::EditCopy

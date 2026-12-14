@@ -1,4 +1,3 @@
-//! 探索摘要数字的逐位翻转绘制。
 use iced::widget::canvas::{Frame, Geometry, Program, Text as CanvasText};
 use iced::widget::{canvas, row};
 use iced::{Alignment, Color, Element, Length, Theme};

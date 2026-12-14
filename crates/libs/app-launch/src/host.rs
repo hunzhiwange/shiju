@@ -1,12 +1,9 @@
-//! Current configuration belongs to the authorized execution host, not the OS terminal.
 use super::request::LaunchMaterial;
 use std::{
     path::{Path, PathBuf},
     process::Command,
 };
 
-/// Inputs are freshly validated host material and administrator-owned environment paths.
-/// No shell evaluates this command; the terminal is only a PTY frontend.
 pub fn command(
     material: LaunchMaterial,
     home: &Path,

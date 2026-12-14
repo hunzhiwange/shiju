@@ -1,5 +1,3 @@
-//! 定义任务看板消息类型，作为界面事件与状态更新之间的契约。
-
 use desktop_task_model::{Task, TaskBoardSettings, TaskStatus, TaskType};
 use desktop_task_executor::executor::state::WorktreePoolSnapshot;
 
@@ -59,7 +57,6 @@ pub enum WorkProjectAccessEvent {
 }
 
 #[derive(Debug, Clone)]
-/// 描述 TaskBoardMessage 支持的离散状态或消息分支。
 pub enum TaskBoardMessage {
     Detail(crate::detail::Event),
     ExecutionSessions(crate::execution_sessions::Event),

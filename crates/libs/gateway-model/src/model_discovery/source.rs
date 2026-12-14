@@ -1,4 +1,3 @@
-//! Convert authorized, saved provider records into fixed native discovery inputs.
 use app_provider_services::AppProviderStore;
 use agent_database::GlobalDatabase;
 use axum::http::StatusCode;
@@ -55,8 +54,6 @@ pub(super) fn prepare(
 ) -> Result<Work, StatusCode> {
     let deployment = &input.deployment;
     let app = deployment.app_id;
-    // The native CLI uses the authorized host login or a saved key. It cannot
-    // select another login by ID without changing the host's live configuration.
     if input.account_id.is_some()
         || matches!(input.method, ModelDiscoveryMethod::OpenCode) && app != AppId::OpenCode
         || matches!(input.method, ModelDiscoveryMethod::Agy) && app != AppId::Agy
@@ -144,7 +141,8 @@ fn http_credentials(
             .map_err(|_| unsupported)?;
             Ok((identity.endpoint, profile.api_key.ok_or(unsupported)?, OpenaiResponses))
         }
-        AppId::Claude if let Some(native) = row.get("claude") => {
+        AppId::Claude if row.get("claude").is_some() => {
+            let native = row.get("claude").ok_or(unsupported)?;
             let profile: ClaudeProfile =
                 serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
             let ClaudeConfig::ThirdParty { base_url, api_key, .. } = profile.config else {
@@ -152,7 +150,8 @@ fn http_credentials(
             };
             Ok((base_url, api_key, Anthropic))
         }
-        AppId::Gemini if let Some(native) = row.get("gemini") => {
+        AppId::Gemini if row.get("gemini").is_some() => {
+            let native = row.get("gemini").ok_or(unsupported)?;
             let profile: GeminiProfile =
                 serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
             let GeminiConfig::ThirdParty { base_url, api_key } = profile.config else {
@@ -216,8 +215,6 @@ pub(super) fn entries(
     deployment: &ModelCatalogIdentity,
     ids: Vec<String>,
 ) -> Result<Vec<ModelCatalogEntry>, Failure> {
-    // The scoped wire shape repeats deployment fields per row. Bound the
-    // expanded response independently of the raw HTTP/CLI payload limit.
     if ids.len() > 1024 {
         return Err(Failure::InvalidResponse);
     }

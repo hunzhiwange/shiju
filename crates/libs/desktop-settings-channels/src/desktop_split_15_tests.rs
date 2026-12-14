@@ -1,4 +1,3 @@
-//! Local channel overview behavior; host page composition remains in vw-desktop.
 use crate::test_support::Fixture;
 use crate::{messages::Message, overview::*, state::ChannelsSettingsTab};
 fn test_app() -> Fixture {

@@ -1,4 +1,3 @@
-//! Display-only model settings catalog. Provider IDs and model content stay verbatim.
 use config_ui::DesktopLocale;
 
 pub fn text(locale: DesktopLocale, source: &str) -> &str {

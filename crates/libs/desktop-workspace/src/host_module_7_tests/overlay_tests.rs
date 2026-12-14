@@ -68,7 +68,7 @@ fn recent_overlay_closed_preserves_open_picker_but_otherwise_resets_overlay_stat
 
     app.picker.new_session_picker_project = None;
     app.session_menu_id = Some("s1".to_string());
-    app.project_tools_menu_path = Some("/tmp/project".to_string());
+    app.project_tools_menu_path = Some("/tmp/other".to_string());
 
     let _ = apply(&mut app, Event::Close);
 
@@ -77,12 +77,28 @@ fn recent_overlay_closed_preserves_open_picker_but_otherwise_resets_overlay_stat
     assert!(app.project_tools_menu_path.is_none());
 }
 #[test]
-fn recent_overlay_closed_clears_anchor_and_all_picker_state() {
+fn recent_overlay_stays_open_until_the_session_menu_is_dismissed() {
+    let mut app = app();
+    app.hovered_recent_project = Some("/tmp/project".into());
+    app.session_menu_id = Some("s1".into());
+    app.session_menu_anchor = Some(iced::Point::new(12.0, 24.0));
+
+    let _ = apply(&mut app, Event::Close);
+    assert_eq!(app.hovered_recent_project.as_deref(), Some("/tmp/project"));
+    assert_eq!(app.session_menu_id.as_deref(), Some("s1"));
+    assert_eq!(app.session_menu_anchor, Some(iced::Point::new(12.0, 24.0)));
+
+    app.session_menu_id = None;
+    app.session_menu_anchor = None;
+    let _ = apply(&mut app, Event::Close);
+    assert!(app.hovered_recent_project.is_none());
+}
+#[test]
+fn recent_overlay_closed_clears_stale_anchor_and_all_picker_state() {
     let mut app = app();
     app.hovered_recent_project = Some("/tmp/project".to_string());
-    app.session_menu_id = Some("session-1".to_string());
     app.session_menu_anchor = Some(iced::Point::new(12.0, 24.0));
-    app.project_tools_menu_path = Some("/tmp/project".to_string());
+    app.project_tools_menu_path = Some("/tmp/other".to_string());
     app.picker.new_session_picker_options =
         vec![("/tmp/worktree".to_string(), "Worktree".to_string())];
     app.picker.new_session_worktree_name = "feature".to_string();

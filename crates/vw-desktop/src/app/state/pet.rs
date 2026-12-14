@@ -1,5 +1,3 @@
-//! 管理任务宠物窗口的条目、头像、动画与窗口交互状态。
-
 use super::*;
 use crate::app::models::ChatRole;
 
@@ -17,7 +15,6 @@ impl App {
         )
     }
 
-    /// 注册主窗口与宠物窗口标识，并初始化宠物窗口位置。
     pub fn register_window_ids(
         &mut self,
         main_window_id: iced::window::Id,
@@ -43,7 +40,6 @@ impl App {
         size
     }
 
-    /// Resize only at transition boundaries, keeping the dock centered on its previous anchor.
     pub(crate) fn refresh_task_pet_window(&mut self) -> iced::Task<crate::app::Message> {
         let Some(id) = self.task_pet_window_id.filter(|_| self.companion_navigation.task_pet_visible) else {
             return iced::Task::none();
@@ -118,7 +114,6 @@ impl App {
         None
     }
 
-    /// 从运行时请求重建宠物条目，同时保留仍有效的完成项与交互选择。
     pub(crate) fn sync_task_pet_from_runtime(&mut self) {
         let active = self.session_state.session_runtime_states
             .values()
@@ -177,7 +172,6 @@ impl App {
         self.task_pet_state().start_task_pet_drag()
     }
 
-    /// 根据拖动偏移移动窗口，并将位置限制在当前显示器工作区内。
     pub(crate) fn drag_task_pet_to(&mut self, x: f32, y: f32) {
         let size = self.task_pet_window_size();
         self.task_pet_state().drag_task_pet_to(x, y, size)
@@ -253,12 +247,10 @@ impl App {
         self.task_pet_state().update_task_pet_reply_input(value)
     }
 
-    /// 取出非空回复及目标会话，并同时关闭回复编辑状态。
     pub(crate) fn take_task_pet_reply(&mut self) -> Option<(String, String)> {
         self.task_pet_state().take_task_pet_reply()
     }
 
-    /// 将单击解释为选择、双击解释为打开会话，并返回可导航会话标识。
     pub(crate) fn task_pet_item_clicked(&mut self, request_id: u64) -> Option<String> {
         self.task_pet_state().task_pet_item_clicked(request_id)
     }

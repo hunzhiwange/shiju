@@ -1,4 +1,3 @@
-//! App缓存同步的组合断言；测量组件断言随组件迁移。
 use super::apply_chat_message_measurements;
 use crate::host_module_5_tests::fixture::RenderFixture as App;
 use crate::message_measure::ChatMessageMeasurement;

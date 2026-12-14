@@ -116,7 +116,6 @@ impl TaskCreationDraftRuntime for Model {
     ) -> Result<String, ApiError> {
         self.calls.lock().unwrap().push((context, request));
         if self.cancel {
-            // Retain a token outside the HTTP future so the test can observe cancellation.
             *self.cancellation.lock().unwrap() = Some(cancellation.clone());
             self.started.notify_one();
             cancellation.cancelled().await;

@@ -1,4 +1,3 @@
-//! Bounded owner-scoped transcription cancellation and deduplication.
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -29,7 +28,6 @@ pub struct Requests(
 );
 impl Default for Requests {
     fn default() -> Self {
-        // Bound concurrent HTTP buffers and upstream operations across owners.
         Self(Mutex::new(HashMap::new()), Arc::new(tokio::sync::Semaphore::new(4)))
     }
 }
@@ -39,8 +37,6 @@ impl Requests {
     }
 }
 
-// Dropping the operation future cancels upstream and wakes every waiter.
-// Retained records contain no audio or credentials.
 pub struct Pending {
     requests: Arc<Requests>,
     owner: Owner,

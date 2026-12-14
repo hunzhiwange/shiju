@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use crate::state::BrowserSettingsState;
 use iced::widget::text_editor;
 
@@ -122,7 +120,6 @@ pub fn browser_config(s: &BrowserSettingsState) -> Result<config_tools::BrowserC
     Ok(browser)
 }
 
-/// 返回局部效果，由宿主继续执行保存、安装或反馈。
 pub fn update(app: &mut BrowserSettingsState, message: BrowserMessage) -> Effect {
 
     match message {

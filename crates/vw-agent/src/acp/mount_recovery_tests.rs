@@ -1,4 +1,3 @@
-//! Real process, SkillTool and checkpoint context ports for ACP recovery contracts.
 use super::{VibeWindowBackend, backend::NativeAcpHost};
 use agent_acp::host_migration_53_recovery_contracts as contracts;
 

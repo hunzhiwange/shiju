@@ -1,5 +1,3 @@
-//! Read-only Codex model defaults and deployment metadata.
-
 use super::preset_search::{PresetPlan, PresetRegion};
 use serde::Deserialize;
 
@@ -47,9 +45,7 @@ pub struct CodexPreset {
     pub auth_provider: Option<CodexPresetAuthProvider>,
     #[serde(default, rename = "requiresOAuth")]
     pub requires_oauth: bool,
-    /// The explicit Codex TOML fallback flag, independent of the account source.
     pub requires_openai_auth: Option<bool>,
-    /// Upstream format override or the format declared by the Codex config.
     pub api_format: Option<CodexPresetApiFormat>,
     pub base_url: Option<String>,
     pub default_model: Option<String>,
@@ -68,14 +64,12 @@ pub struct CodexPresetModel {
     pub context_window: Option<u64>,
     pub reasoning_levels: Option<Vec<String>>,
     pub default_reasoning_level: Option<String>,
-    /// An omitted list leaves the input capabilities unspecified.
     pub input_modalities: Option<Vec<String>>,
     pub supports_parallel_tool_calls: Option<bool>,
     pub base_instructions: Option<String>,
 }
 
 impl CodexPreset {
-    /// Look up an exact model ID on a declared endpoint of this selected preset.
     pub fn model_at_endpoint(&self, endpoint: &str, model: &str) -> Option<&CodexPresetModel> {
         if self.base_url.as_deref() != Some(endpoint)
             && !self.endpoint_candidates.iter().any(|candidate| candidate == endpoint)

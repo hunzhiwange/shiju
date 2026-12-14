@@ -1,13 +1,11 @@
 use agent_config::runtime::Config;
-use agent_memory::Memory;
 use tool_types::Tool;
 use agent_observability::Observer;
 use model_types::{ChatMessage, Provider};
 use std::sync::Arc;
 use anyhow::Result;
-pub type QueryTools = (Arc<dyn Memory>, Vec<Box<dyn Tool>>);
+pub type QueryTools = Vec<Box<dyn Tool>>;
 
-/// Host I/O retains the caller's tenant, tool and cancellation scopes.
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait QueryEngineHost: agent_loop::core::skills::CoreSkillHost<Context: tool_context::host::ContextHost<HookRunner = agent_hooks::HookRunner>> {

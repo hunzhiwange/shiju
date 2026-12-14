@@ -1,5 +1,3 @@
-//! Contracts shared by application and installer updates.
-
 pub const DEFAULT_RELEASE_API: &str = "https://api.github.com/repos/hunzhiwange/shiju/releases/latest";
 
 #[derive(Debug, Clone, PartialEq)]

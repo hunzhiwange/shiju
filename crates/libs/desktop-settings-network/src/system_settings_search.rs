@@ -1,19 +1,13 @@
-//! 设置条目的文字与拼音匹配；导航目标由宿主提供。
 use std::borrow::Cow;
 use pinyin::ToPinyin;
-/// 一个可导航系统设置目标的搜索元数据。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SystemSettingsSearchEntry<T> {
     pub original_label: &'static str,
     pub original_parent_label: Option<&'static str>,
     pub ancestor_label: Option<&'static str>,
-    /// 搜索结果的主标签。
     pub label: &'static str,
-    /// 可选的上级设置分区标签。
     pub parent_label: Option<&'static str>,
-    /// 补充检索词，不参与界面展示。
     pub keywords: &'static [&'static str],
-    /// 命中后使用的强类型导航目标。
     pub target: T,
 }
 
@@ -35,7 +29,6 @@ impl<T: Copy> SystemSettingsSearchEntry<T> {
         }
     }
 
-    /// 使用文字、拼音全拼和首字母形式匹配查询。空查询匹配全部条目。
     pub fn matches(&self, query: &str) -> bool {
         let forms = literal_search_forms(query);
         forms.is_empty() || self.match_rank(&forms).is_some()

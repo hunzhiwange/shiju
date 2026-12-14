@@ -991,7 +991,6 @@ fn task_board_handoff_e2e_task_board_ai_create_project_switch_reloads_and_drops_
     let generation = old.generation.as_ref().unwrap().0;
     app.navigation_tabs.project_path = Some("/project-b".into());
     dispatch(&mut app, TaskBoardMessage::Creation(Event::PickProject("/project-b".into())));
-    // The original request can report success while the new directory is loading.
     send(
         &mut app,
         AiEvent::DraftGenerated {

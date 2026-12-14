@@ -43,9 +43,8 @@ fn voice_task_07_new_draft_start_preserves_keyboard_editor_without_creating_sess
 fn recognize(app: &mut App) -> u64 {
     let task = app.update(Message::Voice(Event::Start));
     assert_eq!(app.voice.draft.phase, Phase::Recording);
-    drop(task); // Do not poll physical capture/permission IO in this App wiring test.
+    drop(task);
     let generation = app.voice.draft.generation;
-    // Replace only physical capture + OS recognition with its completed boundary event.
     app.voice.draft.phase = Phase::Transcribing;
     generation
 }

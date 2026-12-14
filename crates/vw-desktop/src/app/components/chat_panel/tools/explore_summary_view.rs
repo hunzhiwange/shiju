@@ -1,4 +1,3 @@
-//! 桌面探索摘要只读投影。
 pub fn tool_explore_summary_view<'a>(app: &'a crate::app::App, msg_idx: usize, group_idx: usize, items: &[super::types::ExploreItem], force_running: bool, closed_by_following_block: bool) -> Option<iced::Element<'a, crate::app::Message>> {
  let input = desktop_chat_tools::tools::explore_input::ExploreInput {
   i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale), hovered: app.chat_interaction.chat_tool_hovered_idx,

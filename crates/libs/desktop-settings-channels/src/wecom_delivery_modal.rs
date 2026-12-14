@@ -1,4 +1,3 @@
-//! 智能机器人连接弹窗，仅内容区滚动。
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_error_banner, settings_modal_header, settings_modal_layout, settings_modal_overlay,

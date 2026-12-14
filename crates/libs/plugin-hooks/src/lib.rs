@@ -1,5 +1,3 @@
-//! Plugin hook protocol, matching, asynchronous ownership and content trust.
-
 pub mod hook_async;
 pub mod hook_matcher;
 pub mod hook_permission;

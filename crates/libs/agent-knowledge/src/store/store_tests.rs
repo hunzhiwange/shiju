@@ -1,12 +1,9 @@
-// 验证知识存储抽象的后端选择、输入校验与公共契约。
-
-// 公共行为矩阵同时覆盖提供方连线、安全输入及多种检索模式。
 use crate::fusion::{RetrievalSource, RetrievedCandidate};
 use super::*;
 use agent_database::global_database::GlobalDatabase;
 use agent_database::global_database::config::DatabaseProvider;
-use memory_types::memory::embeddings::EmbeddingProvider;
-use memory_algorithms::vector;
+use crate::embeddings::EmbeddingProvider;
+use crate::vector;
 use async_trait::async_trait;
 use axum::http::StatusCode;
 use rusqlite::{Connection, params};
@@ -1343,7 +1340,7 @@ fn validation_rejects_invalid_dataset_document_retrieve_and_ids() {
     assert_api_error(
         validate_dataset_request(&body, true, None).unwrap_err(),
         StatusCode::BAD_REQUEST,
-        "configured memory embedding provider",
+        "configured knowledge embedding provider",
     );
 
     body = dataset_request("Dataset");

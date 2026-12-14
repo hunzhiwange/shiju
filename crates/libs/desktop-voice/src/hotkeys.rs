@@ -1,4 +1,3 @@
-//! Only configured shortcut actions cross the OS boundary; other keystrokes are discarded.
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, Instant};
 
@@ -8,7 +7,6 @@ pub const ALT: u32 = 1 << 19;
 pub const COMMAND: u32 = 1 << 20;
 pub const MODIFIERS: u32 = SHIFT | CONTROL | ALT | COMMAND;
 const DOUBLE_TAP: Duration = Duration::from_millis(280);
-// Physical ANSI keys: independent of the current input method, including Chinese IMEs.
 const KEYS: &[(u16, &str)] = &[
     (0, "A"),
     (1, "S"),
@@ -138,7 +136,6 @@ impl Machine {
                 self.hands_free = true;
                 return None;
             }
-            // A delayed timer must never convert a late press into hands-free.
             self.reset();
             return Some(Action::Finish);
         }
@@ -227,7 +224,6 @@ impl Runtime {
         self.blocked = true;
         self.error = None;
     }
-    /// Only a successful explicit save can clear a safety stop or manual disable.
     pub fn resume_after_save(&mut self) {
         self.blocked = false;
         self.error = None;
@@ -268,7 +264,6 @@ impl Runtime {
         if let Some(listener) = &self.listener {
             let inputs = listener.poll();
             for (input, at) in inputs {
-                // A blocked UI must not start recording from an old queued shortcut.
                 let input =
                     if at.elapsed() > Duration::from_secs(1) { Input::Unsafe } else { input };
                 if let Some(action) = self.machine.input(input, at) {

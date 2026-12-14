@@ -1,4 +1,3 @@
-//! Shared revert orchestration with the existing metadata storage binding.
 pub use session_engine::revert::{Error, RevertInput};
 use super::session_io::NativeSessionIo;
 pub async fn revert(input: RevertInput) -> Result<session_info::Info, Error> { session_engine::revert::revert::<NativeSessionIo>(input).await }

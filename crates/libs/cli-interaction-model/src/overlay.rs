@@ -1,8 +1,3 @@
-//! 新 TUI 的弹层状态模型。
-//!
-//! 这一层只定义 overlay 的内部表示与焦点关系，不直接包含 renderer、快捷键或网络请求。
-//! 当前先覆盖 confirm/search/question/todo/task/palette/error 七类稳定宿主。
-
 use serde_json::Value;
 use vw_api_workflow::WorkflowPauseDto;
 use question_types as question;
@@ -21,7 +16,6 @@ use super::settings_panel::{SettingsPanel, SettingsValues};
 use super::ui_message::{UiMessageId, UiStepState, UiTokenUsage, UiTurnTerminal};
 use super::workflow_panel::WorkflowPanel;
 
-/// 当前焦点位于 prompt 还是 overlay。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum OverlayFocus {
     #[default]
@@ -29,9 +23,6 @@ pub enum OverlayFocus {
     Overlay,
 }
 
-/// overlay 顶层状态。
-///
-/// 采用简单栈结构承接后续 phase 的 modal manager；当前不引入额外路由层。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OverlayState {
     pub stack: Vec<UiOverlay>,
@@ -39,13 +30,11 @@ pub struct OverlayState {
 }
 
 impl OverlayState {
-    /// 压入一个新的 overlay，并把焦点切到 overlay 区域。
     pub fn push(&mut self, overlay: UiOverlay) {
         self.stack.push(overlay);
         self.focus = OverlayFocus::Overlay;
     }
 
-    /// 弹出顶部 overlay；如果栈空则把焦点还给 prompt。
     pub fn pop(&mut self) -> Option<UiOverlay> {
         let overlay = self.stack.pop();
         if self.stack.is_empty() {
@@ -54,19 +43,16 @@ impl OverlayState {
         overlay
     }
 
-    /// 返回当前活动 overlay。
     pub fn active(&self) -> Option<&UiOverlay> {
         self.stack.last()
     }
 
-    /// 清空所有 overlay，并恢复 prompt 焦点。
     pub fn clear(&mut self) {
         self.stack.clear();
         self.focus = OverlayFocus::Prompt;
     }
 }
 
-/// overlay 的逻辑种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiOverlayKind {
     Confirm,
@@ -78,7 +64,6 @@ pub enum UiOverlayKind {
     Report,
     Error,
     Mcp,
-    Memory,
     Settings,
     Permissions,
     Integration,
@@ -88,7 +73,6 @@ pub enum UiOverlayKind {
     Schedules,
 }
 
-/// 顶层 overlay 枚举。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum UiOverlay {
     Confirm(UiConfirmOverlay),
@@ -100,7 +84,6 @@ pub enum UiOverlay {
     Report(UiReportOverlay),
     Error(UiErrorOverlay),
     Mcp(UiMcpOverlay),
-    Memory(UiMemoryOverlay),
     Settings(SettingsPanel),
     Permissions(UiPermissionOverlay),
     Integration(IntegrationPanel),
@@ -111,7 +94,6 @@ pub enum UiOverlay {
 }
 
 impl UiOverlay {
-    /// 返回 overlay 的逻辑分类。
     pub fn kind(&self) -> UiOverlayKind {
         match self {
             Self::Confirm(_) => UiOverlayKind::Confirm,
@@ -123,7 +105,6 @@ impl UiOverlay {
             Self::Report(_) => UiOverlayKind::Report,
             Self::Error(_) => UiOverlayKind::Error,
             Self::Mcp(_) => UiOverlayKind::Mcp,
-            Self::Memory(_) => UiOverlayKind::Memory,
             Self::Settings(_) => UiOverlayKind::Settings,
             Self::Permissions(_) => UiOverlayKind::Permissions,
             Self::Integration(_) => UiOverlayKind::Integration,
@@ -142,7 +123,6 @@ pub struct UiPermissionOverlay {
 }
 
 impl UiPermissionOverlay {
-    /// 将当前队首权限转换为只读安全弹层；不会在渲染层制造授权结果。
     pub fn current_request(&self) -> Option<V3ApprovalRequest> {
         let request = self.queue.current()?;
         let kind = match request.preview {
@@ -180,7 +160,6 @@ impl UiPermissionOverlay {
     }
 }
 
-/// 确认框携带的类型化意图。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum UiConfirmIntent {
     #[default]
@@ -208,13 +187,6 @@ pub enum UiConfirmIntent {
         hook_hash: String,
         trusted: bool,
     },
-    MemoryStore {
-        key: String,
-        content: String,
-    },
-    MemoryDelete {
-        key: String,
-    },
     TaskControl {
         id: String,
         action: TaskControlAction,
@@ -231,7 +203,6 @@ pub enum UiConfirmIntent {
     },
 }
 
-/// 确认对话框。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiConfirmOverlay {
     pub request_id: String,
@@ -244,7 +215,6 @@ pub struct UiConfirmOverlay {
 }
 
 impl UiConfirmOverlay {
-    /// 将内部类型化确认投影为 V3 的只读审批面；渲染层不能执行 intent。
     pub fn to_v3_request(&self) -> V3ApprovalRequest {
         V3ApprovalRequest::new(
             self.request_id.clone(),
@@ -267,7 +237,6 @@ impl UiConfirmOverlay {
     }
 }
 
-/// 搜索命中的一条结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiSearchMatch {
     pub message_id: Option<UiMessageId>,
@@ -276,7 +245,6 @@ pub struct UiSearchMatch {
     pub preview: String,
 }
 
-/// 搜索弹层。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiSearchOverlay {
     pub query: String,
@@ -285,7 +253,6 @@ pub struct UiSearchOverlay {
     pub case_sensitive: bool,
 }
 
-/// question 里的单个可选项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiQuestionOption {
     pub label: String,
@@ -293,7 +260,6 @@ pub struct UiQuestionOption {
     pub preview: Option<String>,
 }
 
-/// question 里的单个问题定义。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiQuestionPrompt {
     pub header: String,
@@ -303,14 +269,12 @@ pub struct UiQuestionPrompt {
     pub allow_custom_input: bool,
 }
 
-/// question 对应的工具调用上下文。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiQuestionToolContext {
     pub message_id: String,
     pub call_id: String,
 }
 
-/// question 在宿主里的展示表面类型。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiQuestionSurfaceKind {
     Question,
@@ -318,7 +282,6 @@ pub enum UiQuestionSurfaceKind {
     PermissionRequest,
 }
 
-/// question 弹层。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiQuestionOverlay {
     pub request_id: String,
@@ -330,7 +293,6 @@ pub struct UiQuestionOverlay {
 }
 
 impl UiQuestionOverlay {
-    /// 将共享层 question 请求转为新 TUI 内部弹层结构。
     pub fn from_request(request: &question::Request) -> Self {
         let prompts = request
             .questions
@@ -365,7 +327,6 @@ impl UiQuestionOverlay {
         }
     }
 
-    /// 将 Workflow human-input pause 映射为无 token 的 typed question。
     pub fn from_workflow_pause(
         request_id: String,
         session_id: String,
@@ -454,7 +415,6 @@ impl UiQuestionOverlay {
         }
     }
 
-    /// 转为渲染 crate 的只读提问结构，使用稳定索引保持回答顺序。
     pub fn to_v3_request(&self) -> V3UserInputRequest {
         let questions = self
             .prompts
@@ -507,7 +467,6 @@ pub fn workflow_action_label(label: &str, id: &str) -> String {
     format!("{} [{}]", label.trim(), id.trim())
 }
 
-/// todo 条目的内部视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiTodoItem {
     pub id: String,
@@ -527,7 +486,6 @@ impl From<&Todo> for UiTodoItem {
     }
 }
 
-/// todo 弹层。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiTodoOverlay {
     pub session_id: Option<String>,
@@ -537,7 +495,6 @@ pub struct UiTodoOverlay {
 }
 
 impl UiTodoOverlay {
-    /// 基于共享层 todo 列表创建内部弹层视图。
     pub fn from_todos(session_id: Option<&str>, todos: &[Todo]) -> Self {
         Self {
             session_id: session_id.map(ToOwned::to_owned),
@@ -548,7 +505,6 @@ impl UiTodoOverlay {
     }
 }
 
-/// task 面板中的单条 step 摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiTaskStepItem {
     pub message_id: UiMessageId,
@@ -561,7 +517,6 @@ pub struct UiTaskStepItem {
     pub usage: UiTokenUsage,
 }
 
-/// task / step 摘要面板。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiTaskOverlay {
     pub session_id: Option<String>,
@@ -573,7 +528,6 @@ pub struct UiTaskOverlay {
     pub selected_index: usize,
 }
 
-/// palette 中的一条命令项。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiPaletteItem {
     pub id: String,
@@ -586,7 +540,6 @@ pub struct UiPaletteItem {
     pub replacement: String,
 }
 
-/// 命令面板弹层。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiCommandPaletteOverlay {
     pub query: String,
@@ -610,7 +563,6 @@ impl Default for UiCommandPaletteOverlay {
     }
 }
 
-/// 只读命令报告弹层。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiReportOverlay {
     pub title: String,
@@ -619,7 +571,6 @@ pub struct UiReportOverlay {
     pub scroll_offset: usize,
 }
 
-/// 错误弹层。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiErrorOverlay {
     pub title: String,
@@ -627,7 +578,6 @@ pub struct UiErrorOverlay {
     pub recoverable: bool,
 }
 
-/// MCP 服务器的传输协议类型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum McpServerTransport {
     Stdio,
@@ -636,7 +586,6 @@ pub enum McpServerTransport {
 }
 
 impl McpServerTransport {
-    /// 返回传输协议的显示标签。
     pub fn label(&self) -> &'static str {
         match self {
             Self::Stdio => "stdio",
@@ -646,42 +595,16 @@ impl McpServerTransport {
     }
 }
 
-/// MCP 服务器的 UI 视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiMcpServerInfo {
     pub name: String,
     pub transport: McpServerTransport,
-    /// stdio 时为命令路径，sse/http 时为 URL。
     pub address: String,
 }
 
-/// MCP 服务器列表面板。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct UiMcpOverlay {
     pub servers: Vec<UiMcpServerInfo>,
     pub selected_index: usize,
-    /// 配置来源路径（project 或 global），用于显示。
     pub config_source: String,
-}
-
-/// 单个内存文件条目。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UiMemoryEntry {
-    /// 作用域标签："project" / "global"。
-    pub scope: String,
-    /// 文件名（不含路径）。
-    pub filename: String,
-    /// 完整文件路径，用于显示。
-    pub path: String,
-    /// 文件前 N 行预览内容。
-    pub preview_lines: Vec<String>,
-    /// 文件总行数。
-    pub total_lines: usize,
-}
-
-/// 内存文件列表面板。
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct UiMemoryOverlay {
-    pub entries: Vec<UiMemoryEntry>,
-    pub selected_index: usize,
 }

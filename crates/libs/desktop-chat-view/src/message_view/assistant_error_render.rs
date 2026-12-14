@@ -1,4 +1,3 @@
-//! 桌面编辑器注入与领域错误卡片适配。
 use super::render_snapshot::MessageViewSnapshot;
 use super::render_support::message_editor_body;
 use super::render_support::tool_text_editor;
@@ -12,7 +11,6 @@ pub fn assistant_api_error_view<'a, M: Clone + 'static>(
     text_idx: Option<usize>,
     content: &str,
 ) -> Option<Element<'a, M>> {
-    // Invalid payloads must not touch the editor path.
     let error = super::assistant_error::parse_assistant_api_error(content)?;
     let editor = if let Some(text_idx) = text_idx {
         tool_text_editor(

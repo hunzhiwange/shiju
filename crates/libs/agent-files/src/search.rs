@@ -14,7 +14,6 @@ static LOG: LazyLock<log::Logger> = LazyLock::new(|| {
     }))
 });
 
-/// 搜索文件和目录。
 pub fn search(root: impl AsRef<Path>, input: SearchInput) -> Vec<String> {
     let query = input.query.trim().to_string();
     let kind = input

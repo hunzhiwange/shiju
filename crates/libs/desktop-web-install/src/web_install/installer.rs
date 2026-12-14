@@ -1,4 +1,3 @@
-//! 下载独立 Web 压缩包，在暂存目录中解压并检查内容后切换安装目录。
 use super::Event;
 use anyhow::Result;
 use super::copy::{self, ProductContext as _};
@@ -87,7 +86,6 @@ fn release_urls(source: UpdateSource, payload: &[u8]) -> Result<(String, String)
             Ok((name, zip))
         }
         UpdateSource::Shiju => {
-            // 与桌面更新共用 latest/manifest.json，Web 包使用相同版本目录与 ZIP 格式。
             let manifest: ShijuManifest = serde_json::from_slice(payload)?;
             let tag = format!("v{}", manifest.version);
             let name = archive_name(&tag)?;
@@ -240,7 +238,6 @@ fn extract(bytes: &[u8], destination: &Path, stem: &str) -> Result<PathBuf> {
     for index in 0..archive.len() {
         let mut entry = archive.by_index(index)?;
         let path = entry.enclosed_name().product_context("Web 发布包包含不安全路径")?;
-        // 拒绝软链接、Windows 路径及其它平台特殊文件。
         if entry.name()?.contains('\\')
             || path.components().any(|c| !matches!(c, Component::Normal(_)))
             || entry.unix_mode().is_some_and(|mode| {

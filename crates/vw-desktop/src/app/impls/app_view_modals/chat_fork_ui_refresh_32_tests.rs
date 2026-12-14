@@ -1,4 +1,3 @@
-//! Exercise the session dialogs through Iced's headless layout, event and draw paths.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::{App, ForkSessionTarget, Message, with_chat_fork_dialog};
@@ -269,7 +268,6 @@ fn click_user_fork(app: &mut App, renderer: &mut Renderer, row: usize) -> ChatMe
     let mut tree = Tree::new(element.as_widget());
     let limits = layout::Limits::new(Size::ZERO, Size::new(420.0, 480.0));
     let node = element.as_widget_mut().layout(&mut tree, renderer, &limits);
-    // The fork action is the first of the three compact 13px footer buttons.
     let point =
         find_layout(Layout::new(&node), |bounds| bounds.width == 13.0 && bounds.height == 13.0)
             .expect("fork action in the user message footer")
@@ -318,7 +316,6 @@ async fn next_output(task: iced::Task<Message>, matches: impl Fn(&Message) -> bo
     .expect("gateway fixture timed out")
 }
 
-// Same first turn and tool block as the gateway fork acceptance fixture.
 const FORK_USER: &str = "fork-retained-user";
 const FORK_ANSWER: &str = "fork-retained-answer";
 const FORK_SECOND: &str = "fork-discarded-second";
@@ -439,7 +436,6 @@ async fn serve_fork_gateway(
             ),
             _ => ("404 Not Found", json!({"error": "unexpected fixture request"})),
         };
-        // Normal worktree opening also reads optional project preferences.
         if method != "GET" || route != "/v1/desktop/project-preferences" {
             requests.send(FixtureRequest { method, path, body }).unwrap();
         }
@@ -552,7 +548,6 @@ async fn fork_desktop_clicks_send_frozen_turn_and_open_gateway_history() {
         .map(|id| Some(id.into()))
         .to_vec();
 
-        // A missing user ID must not trigger any writes or borrow the tool row's ID.
         app.chat_view.chat_message_ids[2] = None;
         let open = click_user_fork(&mut app, &mut renderer, 2);
         let _ = chat::update(&mut app, open);
@@ -569,7 +564,6 @@ async fn fork_desktop_clicks_send_frozen_turn_and_open_gateway_history() {
         let _ = chat::update(&mut app, open);
         assert_eq!(app.session_state.chat_fork_dialog.as_ref().unwrap().anchor.user_message_id, turn_id);
 
-        // Paging can change the rows while the modal is open.
         app.chat_view.chat.remove(0);
         app.chat_view.chat_message_ids.remove(0);
         let confirm = click_fork_target(&app, &mut renderer, target);

@@ -1,5 +1,3 @@
-//! Transient script trials for the provider usage settings modal.
-
 use gateway_app_usage::{AppsUsageCredentialRefs, AppsUsageScriptTrial, AppsUsageTemplate, AppsUsageWriteError};
 use std::fmt;
 

@@ -152,7 +152,6 @@ impl<'a> Scene<'a> {
             base_cursor,
             &self.viewport,
         );
-        // Rebuild the overlay after update and paint it in the same layer as the Iced runtime.
         if let Some(overlay) = self.element.as_widget_mut().overlay(
             &mut self.tree,
             root,
@@ -416,7 +415,6 @@ async fn ui_refresh_03_layout_and_interaction_keeps_actions_fixed() {
     assert!(header.y + header.height < scroll_bounds.y);
     assert!(scroll_bounds.y + scroll_bounds.height < footer_bounds.y);
 
-    // Focus navigation must reach the selector inside the modal.
     let mut focus: Box<dyn widget::Operation> =
         Box::new(widget::operation::focusable::focus_next());
     loop {
@@ -498,7 +496,7 @@ async fn ui_refresh_03_layout_and_interaction_keeps_actions_fixed() {
     assert_eq!(crop(&before, footer_bounds), crop(&after, footer_bounds));
     assert_ne!(crop(&before, scroll_bounds), crop(&after, scroll_bounds));
 
-    scene.click(Point::new(12.0, 12.0)); // Backdrop over the background button.
+    scene.click(Point::new(12.0, 12.0));
     assert!(scene.messages.is_empty());
     scene.click(cancel_point);
     assert!(matches!(

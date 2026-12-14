@@ -1,4 +1,3 @@
-//! Global MCP form and explicit synchronization through the gateway.
 use super::{McpMessage, SettingsMessage};
 use crate::app::{App, Message};
 use desktop_settings_mcp::management_context::Context;

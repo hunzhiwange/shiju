@@ -110,7 +110,6 @@ pub(in crate::store) fn task_field_changes(
     for (field, key) in [(Field::IssueLinks, "issue_links"), (Field::PullRequests, "pull_requests")] {
         let old_items = old_collaboration[key].as_array().map(Vec::as_slice).unwrap_or_default();
         let new_items = new_collaboration[key].as_array().map(Vec::as_slice).unwrap_or_default();
-        // Compare entries without copying URLs, titles or notes into history.
         if old_items.iter().any(|item| !new_items.contains(item)) {
             changes.push(Change { field: field.clone(), from: Some(Detail::Content), to: None });
         }
@@ -182,7 +181,6 @@ fn text(value: &Value) -> Option<Detail> {
 }
 
 fn content_change(field: Field, from: &Value, to: &Value) -> Option<Change> {
-    // Record the edit without preserving arbitrary text or URLs in the history.
     let present = |value: &Value| {
         (value.as_str().is_some_and(|text| !text.trim().is_empty())
             || value.as_array().is_some_and(|items| !items.is_empty()))
@@ -265,7 +263,6 @@ fn property_value(value: &Value, property: &AgentSchedulerTaskPropertyDto) -> Op
         Property::Checkbox(value) => Some(Detail::Flag(value)),
         Property::SingleSelect(id) => Some(Detail::Text(option_name(id))),
         Property::MultiSelect(ids) => list(ids.into_iter().map(option_name).collect()),
-        // Free-form contents and URLs can carry credentials or other sensitive text.
         Property::Text(value) | Property::Link(value) => {
             (!value.trim().is_empty()).then_some(Detail::Content)
         }

@@ -6,10 +6,6 @@ use crate::model::{
 use serde_json::{Map, Value};
 use std::collections::HashMap;
 
-/// 规范化 AIEOS 身份数据。
-///
-/// 将原始 JSON 值转换为强类型的 `AieosIdentity` 结构，
-/// 对各个数据段进行规范化处理。
 pub fn normalize_aieos_identity(payload: &Value) -> AieosIdentity {
     AieosIdentity {
         identity: normalize_identity_section(value_at_path(payload, &["identity"])),

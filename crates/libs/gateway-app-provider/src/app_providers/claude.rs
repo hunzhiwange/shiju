@@ -1,4 +1,3 @@
-//! Native Claude config operations with explicit host authorization and redacted transport errors.
 use crate::AgentAppsReadError as Error;
 use super::GatewayAppProviderClient;
 use vw_api_app_provider_base::claude::*;

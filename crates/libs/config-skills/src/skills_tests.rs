@@ -1,14 +1,9 @@
-//! 验证技能目录来源、提示注入模式与安全策略的默认值和解析规则。
-//! 外部名称、显示标签和安全子开关分别锁定，避免配置迁移时相互耦合。
-
-// 此哨兵保护拆分后的技能配置测试文件仍由父模块编译。
 #[test]
 fn task_631_test_module_is_wired() {
     let path = std::path::Path::new(file!());
     assert!(path.ends_with("skills_tests.rs"));
 }
 
-// 项目技能默认加载，提示使用紧凑模式。
 #[test]
 fn skills_config_defaults_to_project_auto_load_and_compact_mode() {
     let config = super::SkillsConfig::default();
@@ -17,7 +12,6 @@ fn skills_config_defaults_to_project_auto_load_and_compact_mode() {
 
     let serialized = serde_json::to_value(&config).unwrap();
     let mut keys = serialized.as_object().unwrap().keys().map(String::as_str).collect::<Vec<_>>();
-    // serde_json 的 preserve_order 特性可由工作区其他依赖启用，键集合不依赖迭代顺序。
     keys.sort_unstable();
     assert_eq!(
         keys,
@@ -29,7 +23,6 @@ fn skills_config_defaults_to_project_auto_load_and_compact_mode() {
     assert_eq!(parsed.prompt_injection_mode, super::SkillsPromptInjectionMode::Compact);
 }
 
-// 每项安全检查都可独立配置；空对象必须保持全部关闭的兼容行为。
 #[test]
 fn skill_security_defaults_off_and_round_trips_independently() {
     fn assert_all_disabled(security: &super::SkillSecurityConfig) {
@@ -82,7 +75,6 @@ fn skill_security_defaults_off_and_round_trips_independently() {
     assert_eq!(round_tripped.security, configured.security);
 }
 
-// 提示注入模式同样先清理输入再匹配，错误值需向调用方返回明确失败。
 #[test]
 fn parse_skills_prompt_injection_mode_accepts_trimmed_case_insensitive_values() {
     assert_eq!(
@@ -111,7 +103,6 @@ fn skills_prompt_injection_mode_round_trips_as_snake_case() {
     assert_eq!(parsed, super::SkillsPromptInjectionMode::Compact);
 }
 
-// 旧目录提供方字段可随其他技能配置一起读取。
 #[test]
 fn skills_config_ignores_legacy_directory_provider() {
     let parsed: super::SkillsConfig = serde_json::from_value(serde_json::json!({

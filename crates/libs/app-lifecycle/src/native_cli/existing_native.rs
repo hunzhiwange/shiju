@@ -1,4 +1,3 @@
-//! Official installers for the standalone Antigravity, Oh My Pi and Hermes CLIs.
 use super::{Channel, HostPlatform, ManagedCommand, Recipe};
 use crate::{native_hermes_agy, native_kimi_omp};
 use std::path::Path;

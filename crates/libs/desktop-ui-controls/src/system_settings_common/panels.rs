@@ -1,5 +1,3 @@
-//! 系统设置页面复用的通用控件、样式与辅助能力。
-
 use super::styles::{
     settings_modal_backdrop_style, settings_modal_card_style, settings_muted_text_style,
     settings_panel_style,
@@ -36,7 +34,6 @@ pub fn settings_content_panel_style(theme: &Theme) -> iced::widget::container::S
     style
 }
 
-/// 构建系统设置一级分区的无框内容容器。
 pub fn settings_section_content<'a, Message: Clone + 'a>(
     content: impl Into<Element<'a, Message>>,
 ) -> iced::widget::Container<'a, Message> {
@@ -50,7 +47,6 @@ pub fn settings_section_content_style(_theme: &Theme) -> iced::widget::container
     iced::widget::container::Style::default()
 }
 
-/// 常规设置样式的页面标题与说明。
 pub fn settings_page_heading<'a, Message: Clone + 'a>(
     title: &'a str,
     description: &'a str,
@@ -63,14 +59,12 @@ pub fn settings_page_heading<'a, Message: Clone + 'a>(
     .into()
 }
 
-/// 分组标题左侧使用主题色竖线，下方保留与正文同宽的细线。
 pub fn settings_group_header<'a, Message: Clone + 'a>(
     heading: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
     settings_group_header_with_description(heading.into(), "")
 }
 
-/// 设置分组上方的标题与说明。
 pub fn settings_group_heading<'a, Message: Clone + 'a>(
     title: &'a str,
     description: &'a str,
@@ -103,10 +97,8 @@ fn settings_group_header_with_description<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 设置行与分组标题共用内容边缘，行间可用 `settings_divider` 分隔。
 pub use self::settings_section_content as settings_group_card;
 
-/// 将说明放在标签下方，并使控件与文字区垂直居中。
 pub fn settings_row<'a, Message: Clone + 'a>(
     label: &'a str,
     description: &'a str,
@@ -117,7 +109,6 @@ pub fn settings_row<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 在窄内容区为说明保留一半可用宽度，宽屏仍限制控件的最大宽度。
 pub fn settings_row_with_flexible_control<'a, Message: Clone + 'a>(
     label: &'a str,
     description: &'a str,
@@ -140,7 +131,6 @@ pub fn settings_flexible_row<'a, Message: Clone + 'a>(
     )
 }
 
-/// 字段说明使用问号，控件可继续显示错误和其它常驻提示。
 pub fn settings_flexible_row_with_label<'a, Message: Clone + 'a>(
     label: impl Into<Element<'a, Message>>,
     max_control_width: f32,
@@ -179,7 +169,6 @@ fn settings_row_labels<'a, Message: Clone + 'a>(
     }
 }
 
-/// 窄表单中为单行控件保留全宽，空间足够时采用常规设置的左右布局。
 pub fn settings_responsive_row<'a, Control, Message: Clone + 'a>(
     label: &'a str,
     description: &'a str,
@@ -202,7 +191,6 @@ where
     .into()
 }
 
-/// 弹窗标题占用可用宽度，操作区和关闭按钮固定在右侧。
 pub fn settings_modal_header<'a, Message: Clone + 'a>(
     title: impl Into<Element<'a, Message>>,
     actions: impl Into<Element<'a, Message>>,
@@ -213,7 +201,6 @@ pub fn settings_modal_header<'a, Message: Clone + 'a>(
         .into()
 }
 
-/// 只滚动弹窗内容，将标题区和可选操作区固定在卡片内。
 pub fn settings_modal_layout<'a, Message: Clone + 'a>(
     header: impl Into<Element<'a, Message>>,
     body: impl Into<Element<'a, Message>>,
@@ -222,7 +209,6 @@ pub fn settings_modal_layout<'a, Message: Clone + 'a>(
     settings_modal_layout_with_scroll_id(header, body, footer, None)
 }
 
-/// 保留可定位的内容区，供需要恢复或检查滚动位置的调用者使用。
 pub fn settings_modal_layout_with_scroll_id<'a, Message: Clone + 'a>(
     header: impl Into<Element<'a, Message>>,
     body: impl Into<Element<'a, Message>>,
@@ -260,7 +246,6 @@ pub fn settings_modal_overlay<'a, Message: Clone + 'a>(
     modal_overlay(base, close_message, card.into(), false)
 }
 
-/// Keep the background at the same tree position as the modal opens and closes.
 pub fn settings_optional_modal_overlay<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     modal: Option<(Message, Element<'a, Message>)>,
@@ -272,7 +257,6 @@ pub fn settings_optional_modal_overlay<'a, Message: Clone + 'a>(
     }
 }
 
-/// 让当前弹窗通过 Escape 发送和关闭按钮相同的取消消息。
 pub fn settings_modal_overlay_with_escape<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     close_message: Message,
@@ -284,7 +268,6 @@ pub fn settings_modal_overlay_with_escape<'a, Message: Clone + 'a>(
     )
 }
 
-/// 为已装配的设置弹窗添加 Escape 关闭行为。
 pub fn with_settings_modal_escape<'a, Message: Clone + 'a>(
     modal: Element<'a, Message>,
     close_message: Message,
@@ -292,7 +275,6 @@ pub fn with_settings_modal_escape<'a, Message: Clone + 'a>(
     stack![modal, Element::new(ModalEscape(close_message))].into()
 }
 
-/// 同时支持遮罩点击和 Escape 取消，底层表单不接收事件。
 pub fn settings_modal_overlay_with_escape_and_backdrop_dismiss<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     close_message: Message,
@@ -354,7 +336,6 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for ModalEscape<Message> {
     }
 }
 
-/// 将遮罩点击映射为取消，同时隔离底层控件的事件与焦点。
 pub fn settings_modal_overlay_with_backdrop_dismiss<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     close_message: Message,
@@ -363,7 +344,6 @@ pub fn settings_modal_overlay_with_backdrop_dismiss<'a, Message: Clone + 'a>(
     modal_overlay(Some(base), close_message, card.into(), true)
 }
 
-/// 在页面右边缘显示全高抽屉，关闭后保留页面的滚动位置。
 pub fn settings_right_drawer_overlay<'a, Message: Clone + 'a>(
     base: Element<'a, Message>,
     drawer: Option<(Message, Element<'a, Message>)>,
@@ -397,7 +377,6 @@ fn modal_overlay<'a, Message: Clone + 'a>(
     dismiss_on_backdrop: bool,
 ) -> Element<'a, Message> {
     let card = if dismiss_on_backdrop { opaque(card) } else { card };
-    // 缩放会减少逻辑可用尺寸；先预留窗口边距，再让卡片和内容滚动区收缩。
     let centered = container(card).padding(12).center_x(Length::Fill).center_y(Length::Fill);
     let modal_layer: Element<'_, Message> =
         if dismiss_on_backdrop { centered.into() } else { opaque(centered) };
@@ -411,12 +390,10 @@ fn modal_overlay<'a, Message: Clone + 'a>(
     }
 }
 
-/// Paint a view while a floating control owns input and overlays.
 pub fn settings_inactive_view<'a, Message: 'a>(content: Element<'a, Message>) -> Element<'a, Message> {
     Element::new(ModalBackground(content))
 }
 
-// Paint the underlying view without exposing its overlays, focus targets, or events.
 struct ModalBackground<'a, Message>(Element<'a, Message>);
 
 impl<Message> Widget<Message, Theme, Renderer> for ModalBackground<'_, Message> {
@@ -529,7 +506,6 @@ pub fn settings_success_badge<Message: Clone + 'static>(
         .into()
 }
 
-/// 将字段提示紧贴在对应控件下方，避免提示脱离字段落到面板底部。
 pub fn settings_control_with_hint<'a, Message: Clone + 'a>(
     control: impl Into<Element<'a, Message>>,
     hint: &'a str,
@@ -696,7 +672,6 @@ pub fn settings_group_heading_with_help<
         .wrap(),
     )
 }
-/// Show contextual help when the pointer hovers over the field's question mark.
 pub fn settings_flexible_row_with_help<
     'a,
     Message: crate::selectable_text::markdown_selection::SelectionMessage + 'static,

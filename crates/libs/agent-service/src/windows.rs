@@ -6,7 +6,6 @@ use std::process::Command;
 
 use super::common::{run_capture, run_checked};
 
-/// Windows 任务计划程序中的任务名称。
 const WINDOWS_TASK_NAME: &str = "ShiJu Daemon";
 
 pub(super) fn windows_task_name() -> &'static str {
@@ -19,7 +18,7 @@ fn schtasks_command(program: &Path) -> Command {
     let command = {
         use std::os::windows::process::CommandExt;
         let mut command = command;
-        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+        command.creation_flags(0x0800_0000);
         command
     };
     command
@@ -47,14 +46,12 @@ pub(super) fn install_windows_with_schtasks(config: &Config, schtasks: &Path) ->
     );
     fs::write(&wrapper, &wrapper_content)?;
 
-    // wscript 本身没有控制台；等待隐藏的 daemon 退出，让计划任务保持运行状态。
     let launcher = logs_dir.join("shiju-daemon.js");
     let command = format!("cmd.exe /d /c \"\"{}\"\"", wrapper.display());
     let script = format!(
         "var shell = new ActiveXObject(\"WScript.Shell\");\r\nWScript.Quit(shell.Run({}, 0, true));\r\n",
         serde_json::to_string(&command)?
     );
-    // Windows Script Host 使用带 BOM 的 UTF-16，保留中文用户目录。
     let script_bytes: Vec<u8> = std::iter::once(0xfeff_u16)
         .chain(script.encode_utf16())
         .flat_map(u16::to_le_bytes)

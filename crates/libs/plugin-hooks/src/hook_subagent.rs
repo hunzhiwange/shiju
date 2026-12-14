@@ -1,4 +1,3 @@
-//! Plugin hook protocol implementation.
 use anyhow::{Result, ensure};
 use serde_json::{Value, json};
 use tool_context::context::{ToolUseContext, scope_tool_use_context};
@@ -80,7 +79,6 @@ pub fn parse(code: Option<i32>, stdout: &[u8], stderr: &[u8], stop: bool) -> Res
         tracing::warn!("invalid subagent hook output");
         return Ok(Value::Null);
     }
-    // SubagentStart only injects context; universal continue:false is ignored by the baseline.
     Ok(value)
 }
 

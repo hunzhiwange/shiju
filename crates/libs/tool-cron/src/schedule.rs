@@ -1,4 +1,3 @@
-//! Tool schedule inputs are converted to the same domain representation used by the gateway.
 use agent_cron::{CronJobPatch, Schedule, schedule::input};
 use serde::Deserialize;
 use serde_json::{Value, json};

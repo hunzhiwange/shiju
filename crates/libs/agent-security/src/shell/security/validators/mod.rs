@@ -1,8 +1,3 @@
-//! shell 安全 validator 注册与共享辅助逻辑。
-//!
-//! 每个 validator 聚焦一种危险模式，本模块负责按固定顺序构建流水线，并提供创建
-//! finding、读取命令文本、检查 shell 边界等小工具。
-
 mod backslash;
 mod brace_expansion;
 mod comment_quote_desync;
@@ -63,13 +58,6 @@ use regex::Regex;
 use std::sync::LazyLock;
 use config_security::BashValidatorChecksConfig;
 
-/// 构建默认 shell 安全校验器集合。
-///
-/// 参数：
-/// - `strict`：是否把命令替换、进程替换等能力视为阻断级风险。
-///
-/// 返回值：按执行顺序排列的 validator 列表。
-/// 错误处理：该函数不返回错误；正则初始化失败会在开发期通过 `expect` 暴露。
 pub(super) fn build_validators(
     strict: bool,
     config: &BashValidatorChecksConfig,
@@ -116,7 +104,6 @@ pub(super) fn block(
     message: impl Into<String>,
     suggestion: Option<&str>,
 ) -> SecurityFinding {
-    // 安全流水线通过 finding 传递阻断原因，避免在多个 validator 中混用异常控制流。
     SecurityFinding {
         severity: Severity::Block,
         category,
@@ -142,12 +129,10 @@ pub(super) fn raw(cmd: &ParsedCommand) -> &str {
     cmd.raw()
 }
 
-/// 取得结构化命令信息；fallback 解析时返回 `None`。
 pub(super) fn info(cmd: &ParsedCommand) -> Option<&CommandInfo> {
     cmd.info()
 }
 
-/// 返回小写化后的命令名与参数 token。
 pub(super) fn lower_tokens(cmd: &ParsedCommand) -> Vec<String> {
     match cmd {
         ParsedCommand::Ast(_, info) => std::iter::once(info.name.as_str())
@@ -160,7 +145,6 @@ pub(super) fn lower_tokens(cmd: &ParsedCommand) -> Vec<String> {
     }
 }
 
-/// 粗略判断 shell 引号、反引号或括号是否未闭合。
 pub(super) fn looks_unbalanced_shell(command: &str) -> bool {
     let mut single = false;
     let mut double = false;
@@ -226,7 +210,6 @@ pub(super) fn has_unquoted_hash(command: &str) -> bool {
             '"' if !single => double = !double,
             '#' if !single && !double && idx > 0 => {
                 let prev = command[..idx].chars().last().unwrap_or(' ');
-                // mid-word `#` 会让审阅者和 shell 对命令边界产生不同理解。
                 if !prev.is_whitespace() {
                     return true;
                 }

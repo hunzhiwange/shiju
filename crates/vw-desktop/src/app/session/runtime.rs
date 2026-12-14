@@ -1,5 +1,3 @@
-//! 维护聊天会话的加载、运行态和 UI 分块派生逻辑。
-
 use super::{App, EMPTY_SESSION_ID};
 use crate::app::state::{SessionRuntimeState, SessionToolInventory};
 use config_agent_profile::{AgentDefault, AgentRuntime};
@@ -375,7 +373,6 @@ impl App {
         self.session_state.acp_recent_count = runtime.acp_recent_count;
     }
 
-    /// 首次打开历史会话时，以全局最后选择占位并等待恢复会话自己的模型。
     pub(crate) fn prepare_historical_session_model(&mut self, session_id: &str) {
         desktop_session::session::runtime::prepare_historical_session_model(
             self.session_runtime_defaults(session_id),
@@ -384,7 +381,6 @@ impl App {
         );
     }
 
-    /// 用最后一个有模型记录的历史步骤初始化会话模型。
     pub(crate) fn restore_session_model_from_steps(
         &mut self,
         session_id: &str,
@@ -397,7 +393,6 @@ impl App {
         self.restore_session_model_from_history(session_id, &model)
     }
 
-    /// 用历史记录中的模型初始化等待恢复的会话。
     pub(crate) fn restore_session_model_from_history(
         &mut self,
         session_id: &str,
@@ -409,7 +404,6 @@ impl App {
         desktop_session::session::runtime::restore_session_model_from_history(runtime, model)
     }
 
-    /// 用户显式选择模型后，历史加载结果不得再覆盖该选择。
     pub(crate) fn cancel_session_model_history_restore(&mut self, session_id: &str) {
         desktop_session::session::runtime::cancel_model_history_restore(
             self.session_state.session_runtime_states.get_mut(session_id),

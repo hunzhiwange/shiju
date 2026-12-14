@@ -1,4 +1,3 @@
-//! Cross-page legacy-control source contracts; serialized settings assertions live in desktop-task-board.
 #[test]
 fn legacy_task_board_switches_are_ignored_after_capability_cutover() {
     let control_source = include_str!("../../../views/task_board/control.rs");

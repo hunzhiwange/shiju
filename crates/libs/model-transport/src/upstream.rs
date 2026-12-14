@@ -1,4 +1,3 @@
-//! HTTP execution for a destination and request already authorized by the caller.
 use axum::{
     body::Body,
     http::{StatusCode, header},
@@ -22,7 +21,6 @@ pub async fn execute(
         biased;
         () = cancel.cancelled() => Err(StatusCode::REQUEST_TIMEOUT),
         response = client.execute(request) => response.map_err(|error| {
-            // Do not log the URL, headers or the error chain, which may contain credentials.
             tracing::warn!(
                 timeout = error.is_timeout(),
                 request = error.is_request(),

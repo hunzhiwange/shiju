@@ -1,38 +1,24 @@
-//! Git 状态、分支、diff、提交历史与远端同步协议。
-
 use vw_api_transport::id::{ProjectId, WorktreeId};
 use serde::{Deserialize, Serialize};
 
-/// Git 中文件变更状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GitFileStatus {
-    /// 新增文件。
     Added,
-    /// 已修改文件。
     Modified,
-    /// 已删除文件。
     Deleted,
-    /// 已重命名文件。
     Renamed,
-    /// 已复制文件。
     Copied,
-    /// 未跟踪文件。
     Untracked,
-    /// 文件类型发生变化。
     TypeChanged,
 }
 
-/// 单个变更文件摘要。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitChangedFileDto {
-    /// 文件路径。
     pub path: String,
-    /// 变更状态。
     pub status: GitFileStatus,
 }
 
-/// 获取 Git 状态请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitStatusRequest {
     pub project_id: ProjectId,
@@ -40,7 +26,6 @@ pub struct GitStatusRequest {
     pub worktree_id: Option<WorktreeId>,
 }
 
-/// 仓库 Git 状态摘要。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitStatusDto {
     pub branch: String,
@@ -56,19 +41,14 @@ pub struct GitStatusDto {
     pub untracked: Vec<GitChangedFileDto>,
 }
 
-/// Git diff 的取值范围。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum GitDiffScope {
-    /// 工作区相对暂存区或 HEAD 的差异。
     WorkingTree,
-    /// 暂存区相对 HEAD 的差异。
     Staged,
-    /// 基线到当前 HEAD 的整体差异。
     BaseToHead,
 }
 
-/// 获取 Git diff 请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitDiffRequest {
     pub project_id: ProjectId,
@@ -77,32 +57,27 @@ pub struct GitDiffRequest {
     pub scope: GitDiffScope,
 }
 
-/// Git diff 响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitDiffDto {
     pub patch: String,
 }
 
-/// 列出分支请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ListGitBranchesRequest {
     pub project_id: ProjectId,
 }
 
-/// Git 分支摘要。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitBranchDto {
     pub name: String,
     pub current: bool,
 }
 
-/// 列出分支响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ListGitBranchesResponse {
     pub items: Vec<GitBranchDto>,
 }
 
-/// 检出分支请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitCheckoutRequest {
     pub project_id: ProjectId,
@@ -115,14 +90,12 @@ pub struct GitCheckoutRequest {
     pub from_ref: Option<String>,
 }
 
-/// 检出分支响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitCheckoutResponse {
     pub ok: bool,
     pub branch: GitBranchDto,
 }
 
-/// 创建提交请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitCommitRequest {
     pub project_id: ProjectId,
@@ -141,28 +114,24 @@ pub struct GitCommitRequest {
     pub selected_old_lines: Vec<GitLineSelectionDto>,
 }
 
-/// 单个 hunk 选择项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitHunkSelectionDto {
     pub path: String,
     pub index: usize,
 }
 
-/// 单行选择项。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct GitLineSelectionDto {
     pub path: String,
     pub line: usize,
 }
 
-/// 提交结果摘要。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitCommitDto {
     pub sha: String,
     pub message: String,
 }
 
-/// 创建提交响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitCommitResponse {
     pub ok: bool,
@@ -175,7 +144,6 @@ fn default_commit_created() -> bool {
     true
 }
 
-/// 受限 Git 命令请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitCommandRequest {
     pub directory: String,
@@ -184,7 +152,6 @@ pub struct GitCommandRequest {
     pub timeout_secs: Option<u64>,
 }
 
-/// 受限 Git 命令响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitCommandResponse {
     pub success: bool,
@@ -194,7 +161,6 @@ pub struct GitCommandResponse {
     pub stderr: String,
 }
 
-/// 合并分支请求。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitMergeRequest {
     pub project_id: ProjectId,
@@ -202,7 +168,6 @@ pub struct GitMergeRequest {
     pub target_branch: String,
 }
 
-/// 合并分支响应。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitMergeResponse {
     pub ok: bool,
@@ -214,7 +179,13 @@ pub struct GitMergeResponse {
     pub message: String,
 }
 
-/// 仓库摘要与提交历史查询；目录由网关根据项目和 worktree 校验。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GitRepositoryContext {
+    pub project_id: ProjectId,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worktree_id: Option<WorktreeId>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitRepositoryRequest {
     pub project_id: ProjectId,
@@ -261,7 +232,6 @@ pub struct GitRepositoryDto {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitHistoryFileDto {
     pub path: String,
-    /// 重命名前的文件路径。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub old_path: Option<String>,
     pub status: GitFileStatus,
@@ -287,6 +257,15 @@ pub enum GitRemoteAction {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GitTrackingStatus {
+    pub branch: String,
+    pub head_sha: String,
+    pub ahead_behind: (usize, usize),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GitRemoteResponse {
     pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracking: Option<GitTrackingStatus>,
 }

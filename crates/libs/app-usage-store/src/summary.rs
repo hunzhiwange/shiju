@@ -1,5 +1,3 @@
-//! Scope-bound summaries over canonical ledger rows and disjoint archived rows.
-//! Source links are filters, never additional requests. Resolve ranges once in the caller.
 use std::{
     collections::{BTreeMap, BTreeSet},
     str::FromStr,
@@ -26,11 +24,8 @@ pub struct UsageSummary {
     pub cancelled_requests: u64,
     pub unknown_status_requests: u64,
     pub known_cost_usd: String,
-    /// Groups keep input/reasoning semantics and missing-counter shapes separate.
-    /// Never sum cache creation's 1h subset or included reasoning a second time.
     pub token_groups: Vec<UsageTokens>,
     pub requests_without_tokens: u64,
-    /// UTC day boundary, including history whose details have been pruned.
     pub first_usage_date: Option<UsageUnixSeconds>,
 }
 
@@ -58,7 +53,6 @@ impl Default for UsageSummary {
 pub enum UsageSummaryError {
     InvalidInput,
     StorageUnavailable,
-    /// Legacy day-only archives cannot answer a partial-day query exactly.
     ArchivePrecisionUnavailable,
 }
 impl std::fmt::Display for UsageSummaryError {
@@ -111,7 +105,6 @@ fn in_range(d: &UsageRollupDimensions, r: &UsageResolvedRange) -> Result<bool> {
     Ok(true)
 }
 
-/// One SQLite read snapshot prevents a concurrent prune from omitting or doubling history.
 pub(super) fn load(
     connection: &Connection,
     scope: &ProjectScope,
@@ -263,7 +256,6 @@ pub fn get_usage_summary(
     Ok(summary)
 }
 
-/// A canonical request contributes once per matching app, regardless of source-link count.
 pub fn get_usage_summary_by_app(
     connection: &Connection,
     scope: &ProjectScope,
@@ -287,8 +279,6 @@ pub fn get_usage_summary_by_app(
     Ok(groups)
 }
 
-/// Session identity includes the app; equal native IDs across apps never collapse.
-/// Requests without a session remain in global/app totals only.
 pub fn get_session_usage_summary(
     connection: &Connection,
     scope: &ProjectScope,
@@ -312,7 +302,6 @@ pub fn get_session_usage_summary(
     Ok(groups)
 }
 
-/// Uses exactly the same range and filters as the summary.
 pub fn get_first_usage_date(
     connection: &Connection,
     scope: &ProjectScope,

@@ -1,7 +1,5 @@
-//! Lifecycle network effects with a host-provided gateway client.
 use super::*;
 
-/// 创建从网关刷新生命周期列表的异步任务。
 pub fn load_lifecycle_workflows_task(notify_error: bool, client: ClientResult) -> Task<Message> {
     Task::perform(load_lifecycle_workflows_via_gateway(client), move |result| {
         Message::WorkflowManager(WorkflowManagerMessage::LifecycleWorkflowsLoaded {
@@ -65,7 +63,6 @@ async fn save_lifecycle_workflow_with_client(
     original_id: Option<&str>,
     body: &TaskLifecycleWorkflowUpsertBody,
 ) -> std::result::Result<(), String> {
-    // 网关不支持直接重命名：先创建新 ID，成功后再删除旧记录，避免先删造成丢失。
     let workflow_id = body.workflow.id.as_str();
     match original_id.map(str::trim).filter(|id| !id.is_empty()) {
         Some(original_id) if original_id == workflow_id => {

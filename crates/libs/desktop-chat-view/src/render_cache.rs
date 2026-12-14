@@ -1,9 +1,7 @@
-//! 聊天视图拥有的解析缓存与修订键。
 use crate::message_view::ParsedChatBlock;
 use desktop_session::timeline_identity::{ChatEntryKey, ChatEntryRevision};
 
 #[derive(Debug, Clone, Default)]
-/// 表示 ChatRenderCacheEntry 相关的应用状态或派生数据。
 pub struct ChatRenderCacheEntry {
     pub revision_key: Option<RevisionRenderKey>,
     pub content_hash: u64,
@@ -30,7 +28,6 @@ pub struct ToolBlockRenderMetadata {
 }
 
 
-/// Parsed tool payload cached independently of generated display text.
 #[derive(Debug, Clone)]
 pub struct ToolCardTextSource {
     pub tool_name: String,

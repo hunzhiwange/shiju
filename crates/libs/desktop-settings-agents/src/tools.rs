@@ -1,7 +1,6 @@
 use crate::help::{settings_hover_help_label, settings_group_heading_with_help};
-// 系统设置中智能体配置页面的界面拼装与交互消息转换。
 
-use super::shared::is_dark_theme;
+use super::shared::{card_description, is_dark_theme, with_card_tooltip};
 use desktop_ui_controls::system_settings_common::{
     rounded_action_btn_style,
     settings_muted_text_style, settings_panel_style, settings_segment_button_style,
@@ -24,7 +23,6 @@ pub enum ToolGroup {
     Execute,
     Web,
     Collaboration,
-    Memory,
     Integration,
     Other,
 }
@@ -125,11 +123,6 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
                 group, label: "协作", description: "委托子代理、调度计划和任务流转。"
             }
         }
-        ToolGroup::Memory => {
-            ToolGroupMeta {
-                group, label: "记忆", description: "读写长期记忆和上下文数据。"
-            }
-        }
         ToolGroup::Integration => ToolGroupMeta {
             group,
             label: "系统",
@@ -143,14 +136,13 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
     }
 }
 
-pub fn tool_group_order() -> [ToolGroup; 8] {
+pub fn tool_group_order() -> [ToolGroup; 7] {
     [
         ToolGroup::Files,
         ToolGroup::Search,
         ToolGroup::Execute,
         ToolGroup::Web,
         ToolGroup::Collaboration,
-        ToolGroup::Memory,
         ToolGroup::Integration,
         ToolGroup::Other,
     ]
@@ -159,23 +151,23 @@ pub fn tool_group_order() -> [ToolGroup; 8] {
 pub fn tool_preset_meta() -> [ToolPresetMeta; 5] {
     [
         ToolPresetMeta {
-            key: "minimal", label: "最小", description: "只保留只读分析能力。"
+            key: "full", label: "全部", description: "全部可见工具"
+        },
+        ToolPresetMeta {
+            key: "minimal", label: "最小", description: "只读分析"
         },
         ToolPresetMeta {
             key: "coding",
             label: "编码",
-            description: "补齐读写、编辑、命令和 Git。",
+            description: "文件读写与命令执行",
         },
         ToolPresetMeta {
             key: "research",
             label: "研究",
-            description: "补齐浏览器、联网和页面取证。",
+            description: "网页浏览与搜索",
         },
         ToolPresetMeta {
-            key: "collab", label: "协作", description: "补齐委托、调度和记忆写入。"
-        },
-        ToolPresetMeta {
-            key: "full", label: "全部", description: "启用当前可见的全部工具。"
+            key: "collab", label: "协作", description: "委托与调度"
         },
     ]
 }
@@ -184,13 +176,13 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
     match preset_key {
         "minimal" => tool_matches_any(
             tool_id,
-            &["ls", "read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
+            &["read", "file_read", "pdf_read", "grep", "glob", "question"],
         ),
         "coding" => {
             tool_in_preset(tool_id, "minimal")
                 || tool_matches_any(
                     tool_id,
-                    &["write", "file_write", "apply_patch", "bash", "shell", "git_operations"],
+                    &["write", "file_write", "apply_patch", "bash", "shell"],
                 )
         }
         "research" => {
@@ -220,7 +212,6 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
                         "list_threads",
                         "read_thread",
                         "send_message_to_thread",
-                        "handoff_thread",
                         "read_task_board",
                         "manage_task_board",
                         "move_workflow_step",
@@ -236,8 +227,6 @@ pub fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
                         "cron_update",
                         "cron_run",
                         "cron_runs",
-                        "memory_store",
-                        "memory_forget",
                         "todoread",
                         "todowrite",
                     ],
@@ -252,7 +241,6 @@ pub fn preset_tool_count(available_tools: &[String], preset_key: &str) -> usize 
     available_tools.iter().filter(|tool_id| tool_in_preset(tool_id, preset_key)).count()
 }
 
-/// 按工具列表子 Tab 过滤可见工具：可选不含内置，内置仅含必选目录。
 pub fn tools_for_list_tab<'a>(available_tools: &'a [String], tab: &str) -> Vec<&'a str> {
     available_tools
         .iter()
@@ -316,11 +304,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "从工作区 PDF 中提取纯文本，可限制返回字符数；纯图片或加密 PDF 可能为空。",
             group: ToolGroup::Files,
         },
-        "ls" => ToolMeta {
-            name: "目录列表",
-            description: "列出目录树结构，支持忽略模式过滤，适合快速查看项目层级。",
-            group: ToolGroup::Files,
-        },
         "write" | "file_write" => ToolMeta {
             name: "写入文件",
             description: "向目标路径写入完整内容；已有文件会整体覆盖，通常要求先读取再写入。",
@@ -379,11 +362,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
         "process" => ToolMeta {
             name: "后台进程",
             description: "启动长时间运行的后台命令、查看输出并终止进程。",
-            group: ToolGroup::Execute,
-        },
-        "git_operations" => ToolMeta {
-            name: "Git 操作",
-            description: "以结构化参数执行 status、diff、log、add、commit、checkout、stash 等操作。",
             group: ToolGroup::Execute,
         },
         "notebook_edit" | "NotebookEdit" => ToolMeta {
@@ -461,11 +439,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "由正在执行的智能体完成或退回自己的任务步骤。",
             group: ToolGroup::Collaboration,
         },
-        "handoff_thread" => ToolMeta {
-            name: "交接任务",
-            description: "当前运行时暂不支持任务交接，调用时会返回明确错误。",
-            group: ToolGroup::Collaboration,
-        },
         "set_thread_title" => ToolMeta {
             name: "修改任务标题",
             description: "修改可见任务的标题。",
@@ -541,16 +514,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "覆盖或合并当前会话任务清单，用于持续更新执行进度。",
             group: ToolGroup::Collaboration,
         },
-        "enter_worktree" | "EnterWorktree" => ToolMeta {
-            name: "进入 Worktree",
-            description: "创建并绑定真实 Git worktree，后续工具调用切换到该隔离工作区。",
-            group: ToolGroup::Execute,
-        },
-        "exit_worktree" | "ExitWorktree" => ToolMeta {
-            name: "退出 Worktree",
-            description: "退出当前绑定的 worktree；默认要求工作树干净，force 可强制移除。",
-            group: ToolGroup::Execute,
-        },
         "question" | "AskUserQuestion" => ToolMeta {
             name: "用户提问",
             description: "向用户发起澄清问题，支持单选、多选和自定义输入。",
@@ -570,21 +533,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             name: "加载技能",
             description: "把指定技能内容注入当前上下文，适合临时加载专项工作流或知识。",
             group: ToolGroup::Collaboration,
-        },
-        "memory_recall" => ToolMeta {
-            name: "读取记忆",
-            description: "在长期记忆中按相关性检索事实、偏好和上下文。",
-            group: ToolGroup::Memory,
-        },
-        "memory_store" => ToolMeta {
-            name: "写入记忆",
-            description: "把事实、偏好或笔记写入长期记忆，并按类别归档。",
-            group: ToolGroup::Memory,
-        },
-        "memory_forget" => ToolMeta {
-            name: "删除记忆",
-            description: "按键删除记忆，适合清理过时事实或敏感内容。",
-            group: ToolGroup::Memory,
         },
         "Config" => ToolMeta {
             name: "配置管理",
@@ -630,6 +578,21 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             name: "远端触发",
             description: "触发远端任务或环境动作；稳定后端未接入时会显式报错。",
             group: ToolGroup::Integration,
+        },
+        "McpResource" => ToolMeta {
+            name: "MCP 资源",
+            description: "列出 MCP 服务器上的资源、资源模板和提示词，读取资源内容或获取提示词。",
+            group: ToolGroup::Integration,
+        },
+        "media_status" => ToolMeta {
+            name: "查询媒体任务",
+            description: "查看当前会话中一个或多个媒体任务的进度，或等待并获取结果。",
+            group: ToolGroup::Other,
+        },
+        "media_submit" => ToolMeta {
+            name: "提交媒体任务",
+            description: "提交任务以生成或编辑图片、生成视频或语音、转写音频，或分析图片和视频。",
+            group: ToolGroup::Other,
         },
         "invalid" => ToolMeta {
             name: "无效调用",
@@ -759,19 +722,12 @@ pub fn view<'a>(
                                 .into()
                         };
 
+                        let description = tr(input.locale, meta.description);
                         let mut card =
                             button(
                                 column![
                                     title,
-                                    text(tr(input.locale, meta.description)).size(12).style(
-                                        move |theme: &Theme| {
-                                            iced::widget::text::Style {
-                                                color: Some(theme.palette().text.scale_alpha(
-                                                    if checked { 0.72 } else { 0.66 },
-                                                )),
-                                            }
-                                        }
-                                    ),
+                                    card_description(description, checked),
                                     text(tool_id.clone()).size(11).style(move |theme: &Theme| {
                                         iced::widget::text::Style {
                                             color: Some(
@@ -799,7 +755,7 @@ pub fn view<'a>(
                             card = card.on_press(message);
                         }
 
-                        card.into()
+                        with_card_tooltip(card, description)
                     })
                     .collect::<Vec<Element<'_, Message>>>();
 
@@ -863,7 +819,8 @@ pub fn view<'a>(
                         ]
                         .spacing(4),
                     )
-                    .padding([10, 14])
+                    .width(Length::Fill)
+                    .padding([8, 10])
                     .style(rounded_action_btn_style);
 
                     let button = if is_useful {
@@ -880,8 +837,8 @@ pub fn view<'a>(
                     button.into()
                 })
                 .collect::<Vec<Element<'_, Message>>>())
-            .spacing(10)
-            .wrap();
+            .width(Length::Fill)
+            .spacing(8);
 
             column![
                 tabs_row,

@@ -1,4 +1,3 @@
-//! Real stdio process ownership and lifecycle acceptance.
 use super::mcp_connections::McpSessionConnections;
 use crate::plugins::{PluginDiscoveryOptions, merge_enabled_plugin_mcp_servers};
 use agent_client_protocol::{McpServer, McpServerStdio};

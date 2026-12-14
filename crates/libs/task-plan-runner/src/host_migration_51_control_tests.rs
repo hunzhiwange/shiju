@@ -1,6 +1,3 @@
-//! 验证任务计划运行的控制指令、终止条件与状态变更。
-//! 停止操作按租户隔离并递归取消后代；终态快照有界且不可被后续停止覆盖。
-
 use crate::PlanRunControlRegistry;
 use session_engine::child_agent::coordinator::ChildAgentCoordinator;
 use vw_api_transport::id::TenantScope;
@@ -97,7 +94,6 @@ fn task_plan_run_stop_is_tenant_scoped_and_cancels_descendants() {
 
 
 #[test]
-// 终态历史有界保存，已经停止的运行不能被较晚控制消息改回非终态。
 fn task_plan_run_control_bounds_terminal_snapshots_and_preserves_terminal_stop() {
     crate::test_host::install();
     let registry = PlanRunControlRegistry::new(1);

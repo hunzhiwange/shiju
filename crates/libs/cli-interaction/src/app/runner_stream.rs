@@ -1,5 +1,3 @@
-//! 活动流事件归并。
-
 use super::{
     ActiveRunner,
     ActiveStreamKind,

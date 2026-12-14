@@ -1,27 +1,18 @@
 use vw_api_app_operations::{AppActionPreviewRequest, AppActionSubmitRequest, AppActionTarget, AppLifecycleAction, AppOperationPhase};
-use vw_api_app_identity::{AppId, AppInstallationEnvironment, LaunchRequest};
+use vw_api_app_identity::{AppId, AppInstallationEnvironment};
 use axum::{Router, middleware};
 use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
-use vw_agent_apps::apps::launch::request::LaunchMaterial;
 use {
     vw_api_transport::id::TaskId,
     vw_api_transport::id::TenantScope,
     vw_api_task::TaskStatus,
 };
 use {gateway_endpoint::{GatewayEndpoint}, gateway_app_lifecycle::{AgentAppsLifecycleError, GatewayAppLifecycleClient}};
-fn terminal(_: Option<&str>, _: &Path, material: &LaunchMaterial) -> Result<(), String> {
-    use std::io::Read;
-    let mut stream = std::os::unix::net::UnixStream::connect(material.cwd.join("io"))
-        .map_err(|_| "fixture attach failed")?;
-    std::thread::spawn(move || {
-        let mut output = Vec::new();
-        let _ = stream.read_to_end(&mut output);
-    });
-    Ok(())
-}
+
 const TOKEN: &str = "lifecycle-fixture-token-with-explicit-write-grants";
+
 fn script(path: &Path, value: &str) {
     std::fs::write(path, value).unwrap();
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -58,15 +49,13 @@ ln -sf '{prefix}/lib/node_modules/@openai/codex/cli' '{prefix}/bin/codex'
         );
         let policy = root.path().join("policy.json");
         let p = json!({"principals":[{"id":"writer","token_sha256":hex::encode(Sha256::digest(TOKEN)),"grants":[
-        {"platform_id":"p","company_id":"a","host_id":"host","launch":true,"actions":["install","update","uninstall"]},
-        {"platform_id":"p","company_id":"b","host_id":"host","launch":true,"actions":["install","update","uninstall"]}]}],
+        {"platform_id":"p","company_id":"a","host_id":"host","actions":["install","update","uninstall"]},
+        {"platform_id":"p","company_id":"b","host_id":"host","actions":["install","update","uninstall"]}]}],
         "hosts":[{"id":"host","online":true,"binding":"local","home":root.path(),"search_paths":[prefix.join("bin")],"applications":root.path().join("Applications"),"lifecycle":{"prefix":prefix,"npm":prefix.join("bin/npm")}}]});
         std::fs::write(&policy, serde_json::to_vec(&p).unwrap()).unwrap();
         std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
         let db = agent_database::GlobalDatabase::for_home(root.path()).unwrap();
         let app = super::lifecycle::router_with_policy(Some(policy.clone()))
-            .merge(super::read::router_with_policy(Some(policy.clone())))
-            .merge(super::launch::router_with_terminal(Some(policy.clone()), terminal))
             .layer(axum::Extension(db))
             .layer(middleware::from_fn(gateway_types::tenant_scope::tenant_scope_middleware));
         Self { root, app }
@@ -97,12 +86,6 @@ impl Gateway {
                 .with_tenant_scope(TenantScope::new("p", company).unwrap()),
         )
         .unwrap())
-    }
-    fn settings_client(&self, company: &str) -> gateway_app_settings::GatewayAppSettingsClient {
-        gateway_app_settings::GatewayAppSettingsClient::new(gateway_http::GatewayTransport::new(
-            GatewayEndpoint::new("127.0.0.1", self.port)
-                .with_tenant_scope(TenantScope::new("p", company).unwrap()),
-        ).unwrap())
     }
     async fn action(&self, action: AppLifecycleAction, target: AppActionTarget) -> TaskId {
         let c = self.client("a");
@@ -151,50 +134,17 @@ fn environment() -> AppActionTarget {
     }
 }
 #[tokio::test]
-async fn cc_apps_remote_host_isolation_sdk_install_launch_uninstall_and_cancel() {
-    let client_root = tempfile::tempdir().unwrap();
+async fn cc_apps_remote_host_isolation_sdk_install_uninstall_and_cancel() {
     let a = Gateway::new().await;
     let b = Gateway::new().await;
-    // Same host ID on two gateways intentionally stresses endpoint selection.
     for (selected, untouched) in [(&a, &b), (&b, &a)] {
         let id = selected.action(AppLifecycleAction::Install, environment()).await;
         assert_eq!(selected.wait(&id).await, TaskStatus::Completed);
         assert!(selected.fixture.root.path().join("prefix/bin/codex").exists());
         assert!(!untouched.fixture.root.path().join("prefix/bin/codex").exists());
-        let installations =
-            gateway_app_read::GatewayAppReadClient::new(gateway_http::GatewayTransport::new(GatewayEndpoint::new("127.0.0.1", selected.port).with_tenant_scope(TenantScope::new("p", "a").unwrap())).unwrap()).agent_apps_installations_authorized("host", AppId::Codex, TOKEN).await.unwrap();
+        let installations = selected.client("a")
+            .native_cli_status_authorized("host", AppId::Codex, TOKEN).await.unwrap();
         let installation_id = installations.installations[0].id.clone();
-        let request = LaunchRequest {
-            app_id: AppId::Codex,
-            installation_id: installation_id.clone(),
-            cwd: selected.fixture.root.path().to_str().unwrap().into(),
-            args: vec![],
-            skip_permissions: false,
-        };
-        let mut invalid = request.clone();
-        invalid.cwd = client_root.path().to_str().unwrap().into();
-        let settings = selected.settings_client("a");
-        assert!(settings.agent_apps_launch_authorized("host", &invalid, TOKEN).await.is_err());
-        assert!(
-            untouched
-                .settings_client("a")
-                .agent_apps_launch_authorized("host", &request, TOKEN)
-                .await
-                .is_err()
-        );
-        settings.agent_apps_launch_authorized("host", &request, TOKEN).await.unwrap();
-        for _ in 0..100 {
-            if std::fs::read_to_string(selected.fixture.root.path().join("launched"))
-                .is_ok_and(|value| value == "launched") {
-                break;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-        assert_eq!(
-            std::fs::read_to_string(selected.fixture.root.path().join("launched")).unwrap(),
-            "launched"
-        );
-        assert!(!untouched.fixture.root.path().join("launched").exists());
         let id = selected
             .action(
                 AppLifecycleAction::Uninstall,
@@ -203,7 +153,6 @@ async fn cc_apps_remote_host_isolation_sdk_install_launch_uninstall_and_cancel()
             .await;
         assert_eq!(selected.wait(&id).await, TaskStatus::Completed);
         assert!(!selected.fixture.root.path().join("prefix/bin/codex").exists());
-        std::fs::remove_file(selected.fixture.root.path().join("launched")).unwrap();
     }
     std::fs::write(a.fixture.root.path().join("fail"), "").unwrap();
     let failed = a.action(AppLifecycleAction::Install, environment()).await;
@@ -248,5 +197,4 @@ async fn cc_apps_remote_host_isolation_sdk_install_launch_uninstall_and_cancel()
             .unwrap()
             .success()
     );
-    assert_eq!(std::fs::read_dir(client_root.path()).unwrap().count(), 0);
 }

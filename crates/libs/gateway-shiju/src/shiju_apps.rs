@@ -1,9 +1,3 @@
-//! SHIJU 应用网关接口，代理目录、安装项、密钥绑定与启动准备请求。
-//!
-//! 应用操作要求专用凭据头；上游错误类型在此转换为稳定 HTTP 语义。
-//!
-//! SHIJU application gateway API.
-
 use std::sync::Arc;
 
 use axum::extract::{Extension, Path};
@@ -24,7 +18,6 @@ use gateway_shiju_app::{
 use gateway_types::ApiError;
 use shiju_client::apps::{ShijuAppClient, ShijuAppError, ShijuAppErrorKind};
 
-/// 使用生产 SHIJU 客户端构建应用路由。
 pub fn router<S>() -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -34,7 +27,6 @@ where
     router_with_client(client)
 }
 
-/// 使用显式客户端构建应用路由。
 pub fn router_with_client<S>(client: ShijuAppClient) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
@@ -214,7 +206,6 @@ async fn prepare_launch_post(
 ) -> Result<Json<ShijuAppLaunchDto>, ApiError> {
     let credential = credential(&headers)?;
     client.prepare_launch(credential.expose(), &installation_id).await.map(Json).map_err(|error| {
-        // Launch errors contain fixed client messages, never upstream response bodies.
         match error.kind() {
             ShijuAppErrorKind::InvalidInput => ApiError::bad_request(error.to_string()),
             ShijuAppErrorKind::Upstream => ApiError::internal(error.to_string()),

@@ -1,4 +1,3 @@
-//! Cross-feature cancellation uses real HTTP sockets and the production message router.
 use desktop_voice::acceptance_fixture;
 use crate::app::{
     App,
@@ -18,8 +17,6 @@ fn voice_task_19_voice_acceptance_cancel_has_no_external_write() {
     app.session_state.active_session_id = Some("acceptance-cancel".into());
     app.current_session_runtime_mut().input_editor =
         iced::widget::text_editor::Content::with_text("原始草稿");
-    // Capture a failed OS boundary: cancellation must discard the external destination,
-    // rather than fall back into the current chat or preserve text for later copying.
     let endpoint = crate::app::gateway_client_endpoint();
     let scope = crate::app::message::voice_draft::Scope {
         endpoint: endpoint.base_url(),
@@ -72,10 +69,8 @@ fn voice_task_19_voice_acceptance_end_closes_all_streams() {
         Some(acceptance_fixture::pending_preview(endpoint).unwrap());
     waiting.recv_timeout(Duration::from_secs(5)).unwrap();
     let began = Instant::now();
-    // The same shutdown entry point is called when the production window closes.
     voice::cancel(&mut app);
     let stopped = app.voice.settings.preview.is_none();
-    // Reap even on the red path, before reporting the failed lifecycle assertion.
     app.voice.settings.preview.take();
     server.join().unwrap();
     assert!(stopped, "ending voice must cancel the pending preview HTTP stream");

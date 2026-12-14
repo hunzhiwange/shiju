@@ -2,7 +2,6 @@ use super::Icon;
 use iced::widget::svg;
 use std::collections::HashMap;
 
-/// 根据文件名的扩展名选择图标，匹配时忽略大小写。
 pub fn file_icon_for(name: &str) -> Icon {
     let lower = name.to_ascii_lowercase();
     match lower.rsplit_once('.').map(|(_, extension)| extension) {
@@ -37,15 +36,12 @@ pub fn file_icon_for(name: &str) -> Icon {
 }
 
 pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
-    // === 文件类型图标 ===
 
-    // Rust 语言文件图标
     m.insert(
         Icon::Rust,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/rust.svg")),
     );
 
-    // TypeScript 语言文件图标
     m.insert(
         Icon::Typescript,
         svg::Handle::from_memory(include_bytes!(
@@ -53,7 +49,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // JavaScript 语言文件图标
     m.insert(
         Icon::Javascript,
         svg::Handle::from_memory(include_bytes!(
@@ -61,25 +56,21 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // JSON 文件图标
     m.insert(
         Icon::Json,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/json.svg")),
     );
 
-    // TOML 配置文件图标
     m.insert(
         Icon::Toml,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/toml.svg")),
     );
 
-    // YAML 配置文件图标
     m.insert(
         Icon::Yaml,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/yaml.svg")),
     );
 
-    // Markdown 文件图标
     m.insert(
         Icon::Markdown,
         svg::Handle::from_memory(include_bytes!(
@@ -87,19 +78,16 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // HTML 文件图标
     m.insert(
         Icon::Html,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/html.svg")),
     );
 
-    // CSS 样式文件图标
     m.insert(
         Icon::Css,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/css.svg")),
     );
 
-    // Python 语言文件图标
     m.insert(
         Icon::Python,
         svg::Handle::from_memory(include_bytes!(
@@ -107,7 +95,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // Go 语言文件图标
     m.insert(
         Icon::Go,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/file-types/go.svg")),
@@ -129,7 +116,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         m.insert(icon, svg::Handle::from_memory(asset));
     }
 
-    // 控制台图标
     m.insert(
         Icon::Console,
         svg::Handle::from_memory(include_bytes!(
@@ -137,7 +123,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 文档图标
     m.insert(
         Icon::Document,
         svg::Handle::from_memory(include_bytes!(
@@ -145,7 +130,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 二维码图标
     m.insert(
         Icon::QrCode,
         svg::Handle::from_memory(include_bytes!(
@@ -153,7 +137,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 剪刀/剪切图标
     m.insert(
         Icon::Scissors,
         svg::Handle::from_memory(include_bytes!(
@@ -161,7 +144,6 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
 
-    // 复制图标
     m.insert(
         Icon::Copy,
         svg::Handle::from_memory(include_bytes!("../../../../../assets/icons/bootstrap/copy.svg")),

@@ -86,9 +86,6 @@ async fn write_headers(socket: &mut TcpStream, status: &str, length: u32) {
 
 #[tokio::test]
 async fn diagnostic_speedtest_reports_each_endpoint() {
-    // Keep proxy isolation local to this fixture process: changing the parent
-    // environment would race other tests, while host proxies can turn a closed
-    // fixture connection into an HTTP 502 response.
     const CHILD: &str = "SHIJU_SPEEDTEST_FIXTURE_CHILD";
     if std::env::var_os(CHILD).is_none() {
         let mut child = tokio::process::Command::new(std::env::current_exe().unwrap())
@@ -147,7 +144,7 @@ async fn diagnostic_speedtest_reports_each_endpoint() {
         drop(warmup);
         let mut measured = get(&fast, "/fast").await;
         write_headers(&mut measured, "500 Internal Server Error", 16).await;
-        measured // Leave the response body unfinished.
+        measured
     });
     let error_fixture = tokio::spawn(async move {
         write_headers(&mut get(&unreachable, "/unreachable").await, "200 OK", 0).await;

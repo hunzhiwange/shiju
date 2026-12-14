@@ -22,8 +22,6 @@ vw-api-transport = { path = "../api-transport" }
 config-observability = { path = "../config-observability" }
 config-hooks = { path = "../config-hooks" }
 config-automation = { path = "../config-automation" }
-config-reliability = { path = "../config-reliability" }
-config-runtime = { path = "../config-runtime" }
 config-skills = { path = "../config-skills" }
 config-agent = { path = "../config-agent" }
 gateway-config = { path = "../gateway-config" }

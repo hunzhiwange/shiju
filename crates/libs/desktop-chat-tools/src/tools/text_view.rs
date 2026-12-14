@@ -1,15 +1,3 @@
-//! 工具文本视图组件
-//!
-//! 本模块提供了用于渲染工具调用结果的文本视图组件。主要用于在聊天面板中
-//! 以可交互的方式展示工具的输入、输出以及错误信息。
-//!
-//! # 主要功能
-//!
-//! - 解析工具调用的 JSON 格式输出
-//! - 根据工具执行状态（成功/错误/拒绝）显示不同的视觉样式
-//! - 通过详情弹窗显示完整输出
-//! - 提供悬停交互效果
-
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{Space, button, container, mouse_area, row};
 use iced::{Alignment, Element, Length, Theme};
@@ -92,59 +80,6 @@ fn workflow_preview_button<'a>(
         .into()
 }
 
-/// 创建工具文本视图组件
-///
-/// 该函数解析工具调用的文本输出，并根据工具类型、执行状态等信息
-/// 生成相应的 UI 元素。完整结果统一通过详情弹窗展示。
-///
-/// # 参数
-///
-/// * `app` - 工具卡片只读输入，包含语言和悬停状态
-/// * `msg_idx` - 消息索引，用于生成唯一标识符
-/// * `tool_idx` - 工具索引，用于生成唯一标识符
-/// * `visible` - 工具调用的原始文本输出，格式为 "tool <name>\n{json}"
-///
-/// # 返回值
-///
-/// * `Some(Element)` - 成功解析并生成 UI 元素时返回
-/// * `None` - 以下情况返回 None：
-///   - 文本格式不正确（缺少换行符或 "tool " 前缀）
-///   - 工具名称为空，或普通工具命中专用视图的排除规则
-///   - JSON 解析失败
-///   - 显示内容为空且没有 ACP 生命周期状态
-///
-/// # 示例
-///
-/// ```ignore
-/// let visible = "tool search\n{\"status\": \"success\", \"input\": \"query\", \"output\": \"results\"}";
-/// if let Some(element) = tool_text_view(&app, 0, 0, visible) {
-///     // 将 element 添加到 UI 中
-/// }
-/// ```
-///
-/// # 实现细节
-///
-/// ## 文本格式解析
-///
-/// 输入文本的预期格式为：
-/// ```text
-/// tool <tool_name>
-/// {"status": "success|error|denied", "input": "...", "output": "...", "error": "..."}
-/// ```
-///
-/// ## 排除的工具列表
-///
-/// 以下工具类型会被排除，不显示在此视图中：
-/// - bash：Bash 命令执行
-/// - todoread/todowrite：待办事项读写
-/// - write/apply_patch：文件编辑操作
-/// - read/file_read/pdf_read：文件读取操作
-///
-/// ## 视觉样式
-///
-/// - **成功状态**：显示工具名称与摘要
-/// - **错误/拒绝状态**：使用错误标题，并保留详情入口
-/// - **详情结果**：点击右侧箭头后在弹窗中显示
 pub fn tool_text_view<'a>(
     app: &CardInput<'a>,
     msg_idx: usize,

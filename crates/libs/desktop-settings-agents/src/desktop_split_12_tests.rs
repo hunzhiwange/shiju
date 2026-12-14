@@ -1,5 +1,3 @@
-//! Local agents settings coverage migrated from the desktop host.
-//! Only the selectable chat help boundary is supplied by this fixture.
 use crate::{agents_state::AgentsSettingsState, message::Event, state::DelegateAgentSettingsEntry};
 use config_ui::DesktopLocale;
 use iced::{Element, Theme};

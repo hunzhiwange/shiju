@@ -1,8 +1,3 @@
-//! # 工具调用循环核心模块
-//!
-//! 本模块保留工具循环的对外入口，并将 LLM 轮次处理、进度输出、
-//! 工具执行和完成声明检测拆分到 `tool_loop/` 子模块，降低单文件职责密度。
-
 #[cfg(test)]
 mod detection;
 mod llm_round;
@@ -35,7 +30,6 @@ use tokio_util::sync::CancellationToken;
 use super::super::approval::TOOL_LOOP_NON_CLI_APPROVAL_CONTEXT;
 use super::super::utils::scrub_credentials;
 
-/// 执行代理工具调用循环的核心函数。
 #[allow(clippy::too_many_arguments)]
 pub async fn run_tool_call_loop(
     provider: &dyn Provider,

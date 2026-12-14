@@ -1,5 +1,3 @@
-//! 供应商局部配置指纹与候选建议，不安装宿主服务。
-
 use super::*;
 
 #[test]
@@ -19,7 +17,6 @@ fn suggestions_prefer_close_candidates() {
 }
 
 #[test]
-// 指纹只跟踪供应商快照，避免无关配置变化触发实例重建。
 fn config_fingerprint_ignores_unrelated_configuration() {
     let base = config::Config::default();
     let mut changed = base.clone();

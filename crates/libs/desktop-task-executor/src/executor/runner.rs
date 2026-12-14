@@ -1,5 +1,3 @@
-//! 任务执行器的 runner.rs 子模块。
-
 #[cfg(not(target_arch = "wasm32"))]
 use super::backend_output::{TASK_AUTOMATION_TOOL_GUARDRAIL, build_model_prompt};
 #[cfg(not(target_arch = "wasm32"))]
@@ -22,20 +20,10 @@ const TASK_GATEWAY_CONTINUE_PROMPT: &str =
     "检查一下任务是否完成，完成了就请直接结束，否则继续执行。";
 #[cfg(not(target_arch = "wasm32"))]
 const TASK_GATEWAY_IDLE_TIMEOUT_SECS: u64 = 10 * 60;
-/// 空窗超时后，在同一会话发送 continue 提示重试的最大次数。
-///
-/// 任务池里 agent 经常自行运行分钟级命令（如 cargo llvm-cov、长测试），单次重试不足以
-/// 让长任务跑完；这里允许多次接续，每次都沿用同一会话，避免把仍在执行的任务误判为失败。
 #[cfg(not(target_arch = "wasm32"))]
 const TASK_GATEWAY_CONTINUE_RETRY_MAX_ATTEMPTS: usize = 3;
-/// ACP 子进程启动失败（如二进制找不到、进程未就绪）时，用全新会话重试的最大次数。
-///
-/// 这类错误发生在会话建立之前，进程根本没起来，沿用同一会话发 continue 无意义；
-/// 必须丢弃失败会话、重新拉起进程。启动失败常是临时竞态（二进制刚装好、路径未刷新、
-/// 进程被并发清理），短暂退避后重试通常即可恢复，避免把可恢复的启动抖动误判为任务失败。
 #[cfg(not(target_arch = "wasm32"))]
 const TASK_GATEWAY_SPAWN_RETRY_MAX_ATTEMPTS: usize = 3;
-/// 启动失败重试前的退避秒数，给进程清理与文件系统刷新留出时间。
 #[cfg(not(target_arch = "wasm32"))]
 const TASK_GATEWAY_SPAWN_RETRY_DELAY_SECS: u64 = 2;
 #[cfg(not(target_arch = "wasm32"))]
@@ -83,7 +71,6 @@ fn gateway_prompt_options_for_mode(
 ) -> Map<String, Value> {
     let mut options = Map::new();
     options.insert("cwd".to_string(), json!(execution_path));
-    // A named agent may resolve to ACP at the gateway even without an explicit backend.
     options.insert("acp_background".to_string(), json!(true));
     if acp_enabled {
         options.insert("acp_permission_mode".to_string(), json!("approve-reads"));
@@ -369,7 +356,6 @@ fn gateway_task_stream_request(
     let acp_enabled = acp_agent.is_some();
     let native_model = model == desktop_task_model::TASK_MODEL_ACP_NATIVE;
     let cli_local = native_model && acp_enabled;
-    // A CLI-local selection explicitly targets the selected ACP backend.
     let agent = if cli_local { None } else { agent };
     let mut options = gateway_prompt_options_for_mode(execution_path, acp_enabled, session_mode);
     if agent.is_some() {
@@ -452,12 +438,6 @@ fn execute_task_with_selected_backend_in_session(endpoint: fn() -> vw_gateway_cl
     )
 }
 
-/// 判断错误是否为 ACP 子进程启动失败，需要丢弃会话、用全新会话重新拉起进程。
-///
-/// 典型表现是 spawn 阶段的 `No such file or directory (os error 2)`、`os error 2`、
-/// `failed to spawn`、`acp command is empty` 等——进程根本没起来，会话尚未建立。
-/// 注意排除 ACP 运行起来之后才可能出现的运行期错误（例如代理工具自身报告找不到某个
-/// 项目文件），那类错误不应触发整会话重启。
 #[cfg(not(target_arch = "wasm32"))]
 fn is_gateway_spawn_retry_error(error: &str) -> bool {
     let normalized = error.to_ascii_lowercase();
@@ -513,8 +493,6 @@ fn execute_prompt_with_continue_retry_on_timeout_in_mode(
 ) -> Result<String, String> {
     let mut result = execute(initial_prompt, initial_session_mode);
 
-    // ACP 子进程启动失败时，会话尚未建立，只能丢弃失败会话、用全新会话重新拉起进程。
-    // 这里用初始提示与初始会话模式重试，避免把可恢复的启动抖动误判为任务失败。
     let mut spawn_attempts = 0usize;
     while spawn_attempts < TASK_GATEWAY_SPAWN_RETRY_MAX_ATTEMPTS {
         let spawn_error = match &result {

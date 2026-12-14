@@ -1,5 +1,3 @@
-//! 桌面内嵌字体的测试，覆盖注册顺序、文件签名和字重资产差异。
-//! 渲染检查覆盖内嵌字体和 macOS 的实际界面字体回退。
 use std::borrow::Cow;
 
 #[test]
@@ -55,7 +53,6 @@ fn embedded_cjk_font_shapes_and_rasterizes_mixed_ui_text() {
         Attrs, Buffer, Family, FontSystem, Metrics, Shaping, SwashCache, Weight,
     };
 
-    // 不扫描系统字体，确认缺少可读取的苹方时也能完成实际字形渲染。
     let mut db = iced::advanced::graphics::text::cosmic_text::fontdb::Database::new();
     db.load_font_data(super::NOTO_SANS_CJK_SC_REGULAR.to_vec());
     db.load_font_data(super::NOTO_SANS_CJK_SC_BOLD.to_vec());

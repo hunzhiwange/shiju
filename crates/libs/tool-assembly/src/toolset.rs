@@ -1,4 +1,3 @@
-//! Registry adaptation and tool call protocol helpers.
 use crate::{Tool, ToolCallResult, ToolRenderHint, ToolResult, ToolSpec, ExecutedToolCall, ToolCallError, is_web_fetch_tool_id};
 use async_trait::async_trait;
 use serde_json::Value;
@@ -67,7 +66,7 @@ impl Tool for ArcDelegatingTool {
     }
 
     fn spec(&self) -> ToolSpec {
-        self.inner.spec()
+        crate::exposure::registered_spec(self.inner.spec())
     }
 }
 
@@ -76,8 +75,6 @@ pub fn boxed_registry_from_arcs(tools: Vec<Arc<dyn Tool>>) -> Vec<Box<dyn Tool>>
 }
 
 pub fn finish_tool_call(executed: ExecutedToolCall) -> Result<ToolCallResult, ToolCallError> {
-    // A managed process terminal snapshot is protocol data even when the command
-    // failed or was cancelled. Flattening it would discard its handle and stderr.
     let shell_snapshot =
         matches!(executed.tool_name.as_str(), "bash" | "bash_wait" | "bash_cancel")
             && executed.result.data.get("process_id").and_then(Value::as_str).is_some()
@@ -94,7 +91,6 @@ pub fn finish_tool_call(executed: ExecutedToolCall) -> Result<ToolCallResult, To
     ))
 }
 
-/// 检测文件是否为二进制内容。
 pub fn is_binary(path: &std::path::Path) -> bool {
     let ext = path.extension().and_then(|ext| ext.to_str()).unwrap_or("").to_ascii_lowercase();
     match ext.as_str() {

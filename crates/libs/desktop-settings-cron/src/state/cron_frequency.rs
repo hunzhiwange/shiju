@@ -1,5 +1,3 @@
-//! 常用执行频率与 Cron 表达式之间的保守映射。
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CronFrequency {
     Minutes,

@@ -1,5 +1,3 @@
-//! 验证 ACP 请求选项、模型和消息载荷的构造规则。
-
 use std::collections::HashMap;
 
 use serde_json::json;
@@ -99,7 +97,6 @@ async fn acp_model_source_launch_profile_production_request_rejects_unverified_d
         worktree: project.worktree.clone(),
         project,
     };
-    // A synthetic driver stays unverified as reviewed CLI support expands.
     let result = crate::project::instance::provide_context(
         context,
         do_stream_request_acp(

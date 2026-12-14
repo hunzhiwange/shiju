@@ -1,13 +1,9 @@
-//! 运行器面板请求。
-
 use super::{
     ActiveHookMutation,
     ActiveRunner,
     Arc,
     HookCatalogItem,
     HostMessage,
-    IntegrationKind,
-    MemoryMutation,
     Result,
     UiConfirmIntent,
     UiConfirmOverlay,
@@ -19,8 +15,6 @@ use super::{
     spawn_hook_audit,
     spawn_hook_catalog,
     spawn_hook_mutation,
-    spawn_memory_mutation,
-    spawn_memory_search,
     spawn_session_diff,
     spawn_task_detail,
     spawn_workspace_file_read,
@@ -55,8 +49,6 @@ impl ActiveRunner {
             let _ = sender.send(HostMessage::EditorFinished(result));
         });
         if let Err(error) = spawn {
-            // Use the same completion path so the draft stays intact and the
-            // event loop restores terminal ownership on the next drain.
             let _ = self.host_sender.send(HostMessage::EditorFinished(Err(error.to_string())));
         }
     }
@@ -142,97 +134,6 @@ impl ActiveRunner {
     pub(super) fn start_hook_audit(&mut self, app: &V3GatewayApp) {
         self.hooks_generation = self.hooks_generation.wrapping_add(1);
         spawn_hook_audit(app.runtime().clone(), self.hooks_generation, self.host_sender.clone());
-    }
-
-    pub(super) fn start_memory_search(&mut self, app: &V3GatewayApp, query: Option<String>) {
-        self.memory_generation = self.memory_generation.wrapping_add(1);
-        spawn_memory_search(
-            app.runtime().clone(),
-            self.memory_generation,
-            query,
-            self.host_sender.clone(),
-        );
-    }
-
-    pub(super) fn open_memory_store_confirmation(&self, app: &mut V3GatewayApp, key: &str, content: String) {
-        let key = key.trim();
-        let result = if self.memory_mutation_generation.is_some() {
-            Err("a memory mutation is already in progress".to_string())
-        } else {
-            Ok(UiConfirmOverlay {
-                request_id: format!("memory-store-{key}"),
-                title: "确认写入 core 记忆".to_string(),
-                body: format!("写入 core 记忆 Key: {key}\n服务端同名记忆可能被覆盖。"),
-                confirm_label: "写入".to_string(),
-                cancel_label: "取消".to_string(),
-                destructive: true,
-                intent: UiConfirmIntent::MemoryStore { key: key.to_string(), content },
-            })
-        };
-        app.show_integration_confirmation(result);
-    }
-
-    pub(super) fn open_memory_delete_confirmation(&self, app: &mut V3GatewayApp, key: &str) {
-        let result = if self.memory_mutation_generation.is_some() {
-            Err("a memory mutation is already in progress".to_string())
-        } else {
-            self.require_memory_key(app, key).map(|()| UiConfirmOverlay {
-                request_id: format!("memory-delete-{}", key.trim()),
-                title: "确认删除记忆".to_string(),
-                body: format!("删除当前目录记忆 Key: {}", key.trim()),
-                confirm_label: "删除".to_string(),
-                cancel_label: "保留记忆".to_string(),
-                destructive: true,
-                intent: UiConfirmIntent::MemoryDelete { key: key.trim().to_string() },
-            })
-        };
-        app.show_integration_confirmation(result);
-    }
-
-    pub(super) fn require_memory_key(&self, app: &V3GatewayApp, key: &str) -> Result<(), String> {
-        if self.memory_snapshot_directory.as_deref() != Some(app.runtime().directory()) {
-            return Err(
-                "memory deletion requires a query snapshot from the current directory".to_string()
-            );
-        }
-        let key = key.trim();
-        app.state()
-            .integration_catalog
-            .iter()
-            .any(|item| item.kind == IntegrationKind::Memory && item.id == key)
-            .then_some(())
-            .ok_or_else(|| {
-                "memory deletion requires an exact key from the current memory snapshot".to_string()
-            })
-    }
-
-    pub(super) fn start_memory_mutation(
-        &mut self,
-        app: &V3GatewayApp,
-        mutation: MemoryMutation,
-    ) -> Result<(), String> {
-        if self.directory_switch_source.is_some() {
-            return Err("cannot mutate memory while a directory switch is active".to_string());
-        }
-        if self.memory_mutation_generation.is_some() {
-            return Err("a memory mutation is already in progress".to_string());
-        }
-        if matches!(mutation, MemoryMutation::Delete { .. }) {
-            self.require_memory_key(app, mutation.key())?;
-        }
-        let query = (self.memory_snapshot_directory.as_deref() == Some(app.runtime().directory()))
-            .then(|| self.memory_snapshot_query.clone())
-            .flatten();
-        self.memory_generation = self.memory_generation.wrapping_add(1);
-        self.memory_mutation_generation = Some(self.memory_generation);
-        spawn_memory_mutation(
-            app.runtime().clone(),
-            self.memory_generation,
-            mutation,
-            query,
-            self.host_sender.clone(),
-        );
-        Ok(())
     }
 
     pub(super) fn open_hook_mutation_confirmation(

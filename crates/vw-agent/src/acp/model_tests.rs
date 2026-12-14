@@ -1,4 +1,3 @@
-//! Real configuration persistence and runtime request model boundary.
 use super::super::{VibeWindowBackend, start_prompt_with_runtime_runner};
 struct NativeModelPorts;
 #[async_trait::async_trait]

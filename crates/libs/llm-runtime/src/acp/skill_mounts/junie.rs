@@ -1,4 +1,3 @@
-//! Publish the validated skill view to the reviewed Junie launcher.
 use super::super::{
     Error, host::SkillLease, model_source::profile::AcpLaunchProfile, to_api_error,
 };

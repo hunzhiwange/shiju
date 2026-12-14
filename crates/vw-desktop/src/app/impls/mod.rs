@@ -1,6 +1,3 @@
-//! 汇总 App 的分片实现模块。
-//! 本模块作为实现层入口，保持主应用类型的行为按领域拆分。
-
 use super::*;
 
 pub(super) use crate::app::components;

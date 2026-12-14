@@ -177,7 +177,6 @@ fn capture(
         &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
     );
     assert!(redraw.is_empty(), "{redraw:?}");
-    // UserInterface rebuilds the active overlay after update before drawing it.
     ui.draw(
         renderer,
         theme,

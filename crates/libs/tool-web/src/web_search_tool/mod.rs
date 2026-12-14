@@ -1,7 +1,3 @@
-//! 网络搜索工具（多提供方）
-//!
-//! 通用网络搜索工具，支持 DuckDuckGo、Brave、Serper、Firecrawl、Tavily 等多种提供方。
-
 use tool_types::{
     Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,
 };
@@ -24,42 +20,14 @@ struct SearchResultItem {
     snippet: Option<String>,
 }
 
-/// 网络搜索工具结构体
-///
-/// 支持多种搜索引擎提供方：
-/// - `duckduckgo`：DuckDuckGo（免费，无需 API 密钥）
-/// - `brave`：Brave Search（需要 API 密钥）
-/// - `serper`：Serper Google Search（需要 API 密钥）
-/// - `google`：Google Search（通过 Serper API，需要 API 密钥）
-/// - `bing`：Bing Search（通过 Serper API，需要 API 密钥）
-/// - `firecrawl`：Firecrawl（需要 API 密钥和 `firecrawl` 特性）
-/// - `tavily`：Tavily（需要 API 密钥）
-///
-/// # 字段说明
-/// - `security`：安全策略，用于权限控制
-/// - `provider`：搜索引擎提供方名称（小写）
-/// - `api_keys`：API 密钥列表（支持多个密钥轮询使用）
-/// - `api_url`：自定义 API 端点 URL（可选）
-/// - `max_results`：返回结果的最大数量（1-10）
-/// - `timeout_secs`：HTTP 请求超时时间（秒）
-/// - `user_agent`：HTTP User-Agent 字符串
-/// - `key_index`：当前密钥索引（用于轮询）
 pub struct WebSearchTool {
-    /// 安全策略引用，用于检查执行权限
     security: Arc<SecurityPolicy>,
-    /// 搜索提供方名称（已转换为小写）
     provider: String,
-    /// API 密钥列表（支持逗号分隔的多个密钥，用于负载均衡）
     pub(crate) api_keys: Vec<String>,
-    /// 可选的自定义 API URL（覆盖默认端点）
     api_url: Option<String>,
-    /// 返回结果的最大数量（范围 1-10）
     max_results: usize,
-    /// HTTP 请求超时时间（秒，最小值为 1）
     timeout_secs: u64,
-    /// HTTP 请求的 User-Agent 字符串
     user_agent: String,
-    /// 当前使用的 API 密钥索引（原子操作，支持并发轮询）
     key_index: Arc<AtomicUsize>,
 }
 
@@ -73,34 +41,6 @@ struct Args {
 }
 
 impl WebSearchTool {
-    /// 创建新的网络搜索工具实例
-    ///
-    /// # 参数
-    /// - `security`：安全策略，用于权限检查
-    /// - `provider`：搜索引擎提供方，支持 `duckduckgo`、`brave`、`serper`、`google`、`bing`
-    /// - `api_key`：API 密钥（支持逗号分隔的多个密钥，用于轮询负载均衡）
-    /// - `api_url`：可选的自定义 API URL（覆盖默认端点）
-    /// - `max_results`：返回结果的最大数量（1-10，超出范围自动调整）
-    /// - `timeout_secs`：请求超时时间（秒，最小值为 1）
-    /// - `user_agent`：HTTP User-Agent 字符串
-    ///
-    /// # 示例
-    /// ```ignore
-    /// use std::sync::Arc;
-    /// use agent_security::SecurityPolicy;
-    /// use tool_web::WebSearchTool;
-    ///
-    /// let security = Arc::new(SecurityPolicy::default());
-    /// let tool = WebSearchTool::new(
-    ///     security,
-    ///     "duckduckgo".to_string(),
-    ///     None,
-    ///     None,
-    ///     5,
-    ///     30,
-    ///     config_tools::DEFAULT_USER_AGENT.to_string(),
-    /// );
-    /// ```
     pub fn new(
         security: Arc<SecurityPolicy>,
         provider: String,
@@ -110,7 +50,6 @@ impl WebSearchTool {
         timeout_secs: u64,
         user_agent: String,
     ) -> Self {
-        // 解析逗号分隔的 API 密钥列表，用于轮询负载均衡
         let api_keys = api_key
             .as_ref()
             .map(|keys| {
@@ -163,14 +102,6 @@ impl WebSearchTool {
             .unwrap_or_else(|| default_endpoint.to_string())
     }
 
-    /// 获取下一个 API 密钥（轮询策略）
-    ///
-    /// 使用原子计数器实现轮询负载均衡，确保多个 API 密钥均匀使用。
-    /// 当只有一个密钥时始终返回该密钥。
-    ///
-    /// # 返回值
-    /// - `Some(String)`：下一个可用的 API 密钥
-    /// - `None`：未配置任何 API 密钥
     pub(crate) fn get_next_api_key(&self) -> Option<String> {
         if self.api_keys.is_empty() {
             return None;
@@ -254,15 +185,6 @@ impl WebSearchTool {
         (provider, results)
     }
 
-    /// 构建 HTTP 客户端
-    ///
-    /// 创建配置好的 `reqwest::Client` 实例，包含：
-    /// - 请求超时设置（非 WASM 目标）
-    /// - User-Agent 头
-    ///
-    /// # 返回值
-    /// - `Ok(Client)`：成功构建的 HTTP 客户端
-    /// - `Err`：客户端构建失败
     fn build_client(&self) -> anyhow::Result<reqwest::Client> {
         let builder = reqwest::Client::builder();
         #[cfg(not(target_arch = "wasm32"))]
@@ -275,20 +197,6 @@ impl WebSearchTool {
         builder.build().map_err(|e| anyhow::anyhow!(e.to_string()))
     }
 
-    /// 使用 DuckDuckGo HTML 接口执行网络搜索（免费，无需 API 密钥）
-    ///
-    /// 通过 DuckDuckGo 的 HTML 搜索页面获取结果，然后解析 HTML 提取
-    /// 搜索结果。
-    ///
-    /// # 参数
-    /// - `query`：搜索查询字符串
-    ///
-    /// # 返回值
-    /// - `Ok(String)`：格式化的搜索结果（包含标题、URL 和摘要）
-    /// - `Err`：请求失败或解析错误
-    ///
-    /// # 注意
-    /// 此方法不需要 API 密钥。
     async fn search_duckduckgo(&self, query: &str) -> anyhow::Result<String> {
         let encoded_query = urlencoding::encode(query);
         let search_url = format!("https://html.duckduckgo.com/html/?q={}", encoded_query);
@@ -313,39 +221,15 @@ impl WebSearchTool {
         self.parse_duckduckgo_results(&html, query)
     }
 
-    /// 解析 DuckDuckGo 搜索的 HTML 响应为格式化结果
-    ///
-    /// 使用正则表达式从 HTML 中提取：
-    /// - 结果链接（`<a class="result__a">`）
-    /// - 摘要片段（`<a class="result__snippet">`）
-    ///
-    /// # 参数
-    /// - `html`：DuckDuckGo 返回的 HTML 响应
-    /// - `query`：原始搜索查询（用于上下文显示）
-    ///
-    /// # 返回值
-    /// - `Ok(String)`：格式化的搜索结果字符串
-    /// - `Err`：正则表达式编译失败
-    ///
-    /// # 输出格式
-    /// ```text
-    /// Search results for: <query> (via DuckDuckGo)
-    /// 1. <标题>
-    ///    <URL>
-    ///    <摘要>
-    /// 2. ...
-    /// ```
     pub(crate) fn parse_duckduckgo_results(
         &self,
         html: &str,
         query: &str,
     ) -> anyhow::Result<String> {
-        // 提取结果链接：<a class="result__a" href="...">Title</a>
         let link_regex = Regex::new(
             r#"<a[^>]*class="[^"]*result__a[^"]*"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)</a>"#,
         )?;
 
-        // 提取摘要片段：<a class="result__snippet">...</a>
         let snippet_regex = Regex::new(r#"<a class="result__snippet[^"]*"[^>]*>([\s\S]*?)</a>"#)?;
 
         let link_matches: Vec<_> =
@@ -370,7 +254,6 @@ impl WebSearchTool {
             lines.push(format!("{}. {}", i + 1, title.trim()));
             lines.push(format!("   {}", url_str.trim()));
 
-            // 如果有摘要则添加
             if i < snippet_matches.len() {
                 let snippet = strip_tags(&snippet_matches[i][1]);
                 let snippet = snippet.trim();
@@ -383,19 +266,6 @@ impl WebSearchTool {
         Ok(lines.join("\n"))
     }
 
-    /// 使用 Brave Search API 执行网络搜索
-    ///
-    /// 调用 Brave Search API 获取 JSON 格式的搜索结果。
-    ///
-    /// # 参数
-    /// - `query`：搜索查询字符串
-    ///
-    /// # 返回值
-    /// - `Ok(String)`：格式化的搜索结果
-    /// - `Err`：API 密钥未配置、请求失败或响应解析错误
-    ///
-    /// # 配置要求
-    /// 需要在配置文件中设置 `[web_search].api_key`
     async fn search_brave(&self, query: &str) -> anyhow::Result<String> {
         let auth_token = self
             .get_next_api_key()
@@ -426,17 +296,6 @@ impl WebSearchTool {
         self.parse_brave_results(&json, query)
     }
 
-    /// 解析 Brave Search API 的 JSON 响应为格式化结果
-    ///
-    /// 从 JSON 响应中提取 `web.results` 数组，格式化为可读文本。
-    ///
-    /// # 参数
-    /// - `json`：Brave API 返回的 JSON 响应
-    /// - `query`：原始搜索查询（用于上下文显示）
-    ///
-    /// # 返回值
-    /// - `Ok(String)`：格式化的搜索结果字符串
-    /// - `Err`：响应格式无效（缺少 `web.results` 字段）
     fn parse_brave_results(&self, json: &serde_json::Value, query: &str) -> anyhow::Result<String> {
         let results = json
             .get("web")
@@ -550,25 +409,6 @@ impl WebSearchTool {
         Ok(lines.join("\n"))
     }
 
-    /// 使用 Firecrawl Search API 执行网络搜索
-    ///
-    /// 调用 Firecrawl 搜索端点获取增强的搜索结果。
-    ///
-    /// # 参数
-    /// - `query`：搜索查询字符串
-    ///
-    /// # 返回值
-    /// - `Ok(String)`：格式化的搜索结果
-    /// - `Err`：API 密钥未配置、请求失败或 API 返回错误
-    ///
-    /// # 配置要求
-    /// - 需要启用 `firecrawl` Cargo 特性
-    /// - 需要在配置文件中设置 `[web_search].api_key`
-    /// - 可通过 `[web_search].api_url` 覆盖默认端点
-    ///
-    /// # API 端点
-    /// - 默认：`https://api.firecrawl.dev/v1/search`
-    /// - 自定义：`{api_url}/v1/search`
     #[cfg(feature = "firecrawl")]
     async fn search_firecrawl(&self, query: &str) -> anyhow::Result<String> {
         let auth_token = self.get_next_api_key().ok_or_else(|| {
@@ -641,38 +481,12 @@ impl WebSearchTool {
         Ok(lines.join("\n"))
     }
 
-    /// Firecrawl 搜索存根（未启用特性时）
-    ///
-    /// 当 `firecrawl` 特性未启用时，调用此方法将返回错误。
-    ///
-    /// # 返回值
-    /// 始终返回错误，提示需要启用 `firecrawl` 特性
     #[cfg(not(feature = "firecrawl"))]
     #[allow(clippy::unused_async)]
     async fn search_firecrawl(&self, _query: &str) -> anyhow::Result<String> {
         anyhow::bail!("web_search provider 'firecrawl' requires Cargo feature 'firecrawl'")
     }
 
-    /// 使用 Tavily Search API 执行网络搜索
-    ///
-    /// Tavily 是专为 AI 应用优化的搜索 API，返回高质量、结构化的搜索结果。
-    ///
-    /// # 参数
-    /// - `query`：搜索查询字符串
-    ///
-    /// # 返回值
-    /// - `Ok(String)`：格式化的搜索结果（包含标题、URL 和内容片段）
-    /// - `Err`：API 密钥未配置、请求失败或 API 返回错误
-    ///
-    /// # 配置要求
-    /// - 需要在配置文件中设置 `[web_search].api_key`
-    /// - 可通过 `[web_search].api_url` 覆盖默认端点
-    ///
-    /// # API 参数
-    /// - `search_depth`: "basic"（基础搜索深度）
-    /// - `include_answer`: false（不包含 AI 生成答案）
-    /// - `include_raw_content`: false（不包含原始 HTML）
-    /// - `include_images`: false（不包含图片结果）
     async fn search_tavily(&self, query: &str) -> anyhow::Result<String> {
         let api_key = self.get_next_api_key().ok_or_else(|| {
             anyhow::anyhow!(
@@ -716,7 +530,6 @@ impl WebSearchTool {
         let parsed: serde_json::Value = serde_json::from_str(&body)
             .map_err(|e| anyhow::anyhow!("Invalid Tavily response JSON: {e}"))?;
 
-        // 检查响应中是否包含 API 错误
         if let Some(error) = parsed.get("error").and_then(|e| e.as_str()) {
             anyhow::bail!("Tavily API error: {}", error);
         }
@@ -749,26 +562,6 @@ impl WebSearchTool {
     }
 }
 
-/// 解码 DuckDuckGo 重定向 URL 以提取实际目标 URL
-///
-/// DuckDuckGo 的搜索结果链接是重定向 URL，格式如：
-/// `https://duckduckgo.com/l/?uddg=<encoded_url>&rut=...`
-///
-/// 此函数从重定向 URL 中提取 `uddg` 参数并解码。
-///
-/// # 参数
-/// - `raw_url`：DuckDuckGo 返回的重定向 URL
-///
-/// # 返回值
-/// - 解码后的目标 URL
-/// - 如果解码失败或不是重定向 URL，返回原始 URL
-///
-/// # 示例
-/// ```ignore
-/// let redirect = "https://duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com";
-/// let decoded = decode_ddg_redirect_url(redirect);
-/// assert_eq!(decoded, "https://example.com");
-/// ```
 pub(crate) fn decode_ddg_redirect_url(raw_url: &str) -> String {
     if let Some(index) = raw_url.find("uddg=") {
         let encoded = &raw_url[index + 5..];
@@ -781,59 +574,22 @@ pub(crate) fn decode_ddg_redirect_url(raw_url: &str) -> String {
     raw_url.to_string()
 }
 
-/// 移除 HTML 标签，仅保留纯文本内容
-///
-/// 使用正则表达式 `<[^>]+>` 匹配并删除所有 HTML 标签。
-///
-/// # 参数
-/// - `content`：包含 HTML 标签的内容
-///
-/// # 返回值
-/// 不包含 HTML 标签的纯文本字符串
-///
-/// # 示例
-/// ```ignore
-/// let html = "<b>Hello</b> <em>World</em>";
-/// let text = strip_tags(html);
-/// assert_eq!(text, "Hello World");
-/// ```
 pub(crate) fn strip_tags(content: &str) -> String {
     let re = Regex::new(r"<[^>]+>").unwrap();
     re.replace_all(content, "").to_string()
 }
 
-/// Tool trait 实现
-///
-/// 将 WebSearchTool 注册为代理可调用的工具。
-/// 根据配置的提供方自动路由到相应的搜索引擎。
-///
-/// # 平台兼容性
-/// - 原生平台：支持 `Send` trait
-/// - WASM 平台：不支持 `Send`（使用 `?Send` 标记）
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl Tool for WebSearchTool {
-    /// 返回工具名称
-    ///
-    /// # 返回值
-    /// 固定返回 `"web_search_tool"`
     fn name(&self) -> &str {
         "web_search_tool"
     }
 
-    /// 返回工具描述
-    ///
-    /// # 返回值
-    /// 中文描述，说明工具用途：搜索网络信息，返回标题、URL 和描述
     fn description(&self) -> &str {
         "Search the web for information. Returns relevant results with titles, URLs, and descriptions. Use it for current information, news, or research topics."
     }
 
-    /// 返回工具参数 JSON Schema
-    ///
-    /// # 返回值
-    /// JSON Schema 定义，包含一个必填参数：
-    /// - `query`（string）：搜索查询词
     fn parameters_schema(&self) -> serde_json::Value {
         json!({
             "type": "object",
@@ -969,27 +725,7 @@ impl Tool for WebSearchTool {
         })
     }
 
-    /// 执行网络搜索
-    ///
-    /// # 参数
-    /// - `args`：JSON 对象，必须包含 `query` 字段
-    ///
-    /// # 返回值
-    /// - `Ok(ToolResult { success: true, ... })`：搜索成功，结果在 `output` 字段
-    /// - `Err`：参数错误或搜索失败
-    ///
-    /// # 安全检查
-    /// 1. 检查 `can_act()` - 是否允许执行操作（非只读模式）
-    ///
-    /// # 提供方路由
-    /// - `duckduckgo` / `ddg` → DuckDuckGo 搜索（免费）
-    /// - `brave` → Brave Search API
-    /// - `serper` / `google` → Google Search（通过 Serper API）
-    /// - `bing` → Bing Search（通过 Serper API）
-    /// - `firecrawl` → Firecrawl Search API
-    /// - `tavily` → Tavily Search API
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
-        // 安全策略检查：是否允许执行操作
         if !self.security.can_act() {
             return Ok(ToolResult {
                 success: false,
@@ -998,7 +734,6 @@ impl Tool for WebSearchTool {
             });
         }
 
-        // 提取并验证查询参数
         let args: Args = serde_json::from_value(args)
             .map_err(|error| anyhow::anyhow!("Missing or invalid parameters: {error}"))?;
         let query = args.query.as_str();
@@ -1007,15 +742,12 @@ impl Tool for WebSearchTool {
             .map(|requested| self.with_max_results(requested))
             .unwrap_or_else(|| self.with_max_results(self.max_results));
 
-        // 检查查询是否为空
         if query.trim().is_empty() {
             anyhow::bail!("Search query cannot be empty");
         }
 
-        // 记录搜索日志
         tracing::info!("Searching web for: {}", query);
 
-        // 根据提供方路由到相应的搜索引擎
         let result = match search_tool.provider.as_str() {
             "duckduckgo" | "ddg" => search_tool.search_duckduckgo(query).await?,
             "brave" => search_tool.search_brave(query).await?,

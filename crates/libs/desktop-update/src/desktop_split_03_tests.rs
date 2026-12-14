@@ -1,4 +1,3 @@
-//! 应用初始化的跨域配置接线测试。
 use serde_json::json;
 #[test]
 fn app_update_initial_config_defaults_and_rejects_invalid_sources() {

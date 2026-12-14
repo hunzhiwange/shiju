@@ -33,7 +33,6 @@ async fn windows_stakpak_actor_runs_normal_initialize_session_and_prompt_then_jo
                     std::future::pending::<io::Result<()>>().await
                 };
                 tokio::select! { result = protocol => result?, _ = revoked => {} }
-                // Cleanup is asynchronous; a drop or signal alone cannot satisfy close().
                 tokio::task::yield_now().await;
                 cleaned.store(true, Ordering::SeqCst);
                 Ok(())

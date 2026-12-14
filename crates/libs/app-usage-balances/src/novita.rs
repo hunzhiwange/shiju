@@ -1,5 +1,3 @@
-//! Novita wallet lookup on the authorized execution host.
-
 use std::time::Duration;
 
 use reqwest::{
@@ -16,7 +14,6 @@ use app_provider_validation::validation::header_value;
 const ORIGIN: &str = "https://api.novita.ai";
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// The execution host must resolve and authorize the Novita API key before calling.
 pub async fn query_novita(api_key: &str) -> Result<UsageWallet, UsageQueryErrorCode> {
     let client = client_builder().build().map_err(transport_error)?;
     query_at(&client, ORIGIN, api_key).await
@@ -70,7 +67,6 @@ async fn query_at(
         remaining: Some(balance.available_balance.in_usd()?),
         total: None,
         used: None,
-        // The balance endpoint has no gift amount. Its credit limit is a borrowing limit.
         granted: None,
         topped_up: balance.cash_balance.map(BalanceAmount::in_usd).transpose()?,
         detail_url: None,

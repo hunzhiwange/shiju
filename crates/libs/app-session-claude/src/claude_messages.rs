@@ -1,4 +1,3 @@
-//! Claude transcript parsing, migrated from the pinned upstream snapshot.
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -20,7 +19,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     let mut lines = LineSpans::new(BufReader::with_capacity(256 * 1024, file));
     let mut builder = TranscriptBuilder::new(path.with_extension(""));
 
-    // Malformed JSON records are skipped; I/O failures are reported explicitly.
     while let Some(span) = lines.next_line().map_err(|e| format!("Failed to read session record: {e}"))? {
         if span.bytes.is_empty() {
             continue;
@@ -35,7 +33,6 @@ pub fn load_messages(path: &Path) -> Result<Vec<SessionMessage>, String> {
     Ok(builder.finish())
 }
 
-/// 解析中的消息；全部记录处理完后再统一投影出 `content`（结果记录会回填前面的 ToolCall）。
 struct Draft {
     role: String,
     ts: Option<i64>,
@@ -43,12 +40,9 @@ struct Draft {
     injected: bool,
     blocks: Vec<SessionBlock>,
     meta: Option<MessageMeta>,
-    /// assistant 的 API `message.id`：Claude Code 把一次回复按内容块拆成多条记录，
-    /// 同 id 的相邻记录合并成一条消息
     api_id: Option<String>,
 }
 
-/// 已见过的 tool_use 在 `drafts` 中的位置，供结果记录配对与回填。
 struct CallSlot {
     draft: usize,
     block: usize,
@@ -57,11 +51,9 @@ struct CallSlot {
 }
 
 struct TranscriptBuilder {
-    /// 会话附属目录 `<sessionId>/`（tool-results 等落盘文件）
     sidecar_dir: PathBuf,
     drafts: Vec<Draft>,
     calls: HashMap<String, CallSlot>,
-    /// pr-link 会在每轮结束时重复写入，同一个 URL 只出一次
     pr_urls: HashSet<String>,
 }
 
@@ -124,7 +116,6 @@ impl TranscriptBuilder {
                     self.push_assistant(role, message, uuid, thinking_ms, ts, line);
                 }
             }
-            // attachment、file-history-*、queue-operation、mode、custom-title 等：跳过
             _ => {}
         }
     }
@@ -162,8 +153,6 @@ impl TranscriptBuilder {
         );
     }
 
-    // ── system / pr-link ──
-
     fn push_system(&mut self, record: &RawRecord<'_>, ts: Option<i64>, line: JsonlSpan) {
         match record.subtype.as_str() {
             Some("stop_hook_summary") => {
@@ -191,7 +180,6 @@ impl TranscriptBuilder {
                     .unwrap_or("Conversation compacted");
                 self.push_event(ts, EventKind::Compaction, Some(text.to_string()), None);
             }
-            // 新版 Claude Code 把本地斜杠命令记成 system.local_command
             Some("local_command") => {
                 if let Some(content) = record.content.as_str() {
                     let uuid = record.uuid.as_str().map(str::to_string);
@@ -204,7 +192,6 @@ impl TranscriptBuilder {
                     );
                 }
             }
-            // turn_duration、api_error、informational、away_summary…：不展示
             _ => {}
         }
     }
@@ -224,8 +211,6 @@ impl TranscriptBuilder {
         self.push_event(ts, EventKind::PrLink, Some(text), Some(url.to_string()));
     }
 
-    /// `/compact` 之后的摘要记录：并入紧邻的 compact_boundary 事件，没有则单独成一条。
-    /// 摘要通常有数 KB，只放预览，全文按 `/message/content` 引用取。
     fn push_compact_summary(&mut self, content: RawContent<'_>, ts: Option<i64>, line: JsonlSpan) {
         let summary = content_text(&content);
         if summary.trim().is_empty() {
@@ -247,8 +232,6 @@ impl TranscriptBuilder {
         self.push_draft("system", ts, None, vec![block]);
     }
 
-    // ── assistant ──
-
     fn push_assistant(
         &mut self,
         role: String,
@@ -259,7 +242,6 @@ impl TranscriptBuilder {
         line: JsonlSpan,
     ) {
         let mut blocks = Vec::new();
-        // (块下标, tool_use id, 工具名)
         let mut calls: Vec<(usize, String, String)> = Vec::new();
         match message.content {
             RawContent::Text(text) => {
@@ -337,8 +319,6 @@ impl TranscriptBuilder {
         }
     }
 
-    // ── user（提问 / 工具结果 / 注入内容）──
-
     fn push_user(
         &mut self,
         content: RawContent<'_>,
@@ -361,7 +341,6 @@ impl TranscriptBuilder {
                             .is_some_and(|i| i.kind.as_str() == Some("tool_result"))
                     })
                     .count();
-                // 顶层 toolUseResult 只描述一个结果；多结果记录不知道属于谁，不用
                 let tool_use_result = tool_use_result.filter(|_| result_count == 1);
                 for (i, item) in items.into_iter().enumerate() {
                     let Some(item) = item.0 else { continue };
@@ -399,8 +378,6 @@ impl TranscriptBuilder {
         self.push_user_texts(texts, results, images, uuid, ts);
     }
 
-    /// 按 §4.1 给用户文本归类：中断 / 斜杠命令 / `!` 命令 / 注入内容 / 普通提问。
-    /// `texts` 每项带上它在源记录里的引用，超长注入文本只放预览 + 引用。
     fn push_user_texts(
         &mut self,
         texts: Vec<(Cow<'_, str>, ContentRef)>,
@@ -434,7 +411,6 @@ impl TranscriptBuilder {
             } else if first.starts_with("<bash-input>") {
                 blocks.extend(user_bash_blocks(first, uuid.as_deref()));
             } else if is_injected_text(first) {
-                // 与工具结果同记录的注入文本直接丢弃；单独成条时整条标 injected、保留原文
                 if !has_results {
                     injected = true;
                     blocks.extend(injected_blocks(&texts));
@@ -448,7 +424,6 @@ impl TranscriptBuilder {
                 if !stripped.is_empty() {
                     blocks.extend(stripped.into_iter().map(SessionBlock::text));
                 } else if !has_results && images.is_empty() {
-                    // 全是 <system-reminder>：整条注入，保留原文
                     injected = true;
                     blocks.extend(injected_blocks(&texts));
                 }

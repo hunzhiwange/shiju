@@ -133,6 +133,8 @@ version = sys.argv[3]
 text = template.read_text(encoding="utf-8")
 text = text.replace("{{ .Version }}", version)
 text = text.replace("{{ .Binary }}", "shi-ju")
+extensions = (template.parent.parent / "text-extensions.txt").read_text(encoding="ascii").split()
+text = text.replace("{{ .TextExtensions }}", ";".join(extensions))
 dst.write_text(text, encoding="utf-8")
 
 # WixUI ships a placeholder EULA; display the repository's actual license instead.

@@ -1,4 +1,3 @@
-//! Agy catalog editor: public revision, write-only credentials, no live activation.
 use super::*;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -78,7 +77,6 @@ impl AppProviderStore {
             }
             ProviderSecretWrite::Clear => None,
         };
-        // A retained credential must never be redirected to a new endpoint.
         if matches!(body.api_key, ProviderSecretWrite::Keep)
             && api_key.is_some()
             && previous.as_ref().is_some_and(|p| p.base_url != body.base_url)
@@ -102,7 +100,6 @@ impl AppProviderStore {
         for key in ["apiKey", "baseUrl", "protocol", "model", "requestOptions"] {
             next.as_object_mut().ok_or("invalid profile")?.remove(key);
         }
-        // Preserve unrelated metadata and settings; only these profile fields are owned here.
         let encoded = serde_json::to_value(&profile).map_err(|_| "invalid profile")?;
         let node = next.as_object_mut().ok_or("invalid profile")?.entry("agy").or_insert(json!({}));
         let object = node.as_object_mut().ok_or("invalid profile")?;
@@ -145,7 +142,6 @@ impl AppProviderStore {
 }
 
 impl AppProviderStore {
-    /// Caller retains the exclusive catalog lease until this conditional deletion completes.
     pub fn agy_form_delete(&self, tenant: &TenantScope, id: &str) -> Result<(), String> {
         let key = Self::key(AppId::Agy, id)?;
         let raw = self
@@ -158,7 +154,6 @@ impl AppProviderStore {
         if super::agy_binding::has_agy_binding(&row) {
             return Err("Agy provider is referenced".into());
         }
-        // Unknown metadata can carry bindings; refuse rather than guess reference semantics.
         if row
             .get("meta")
             .is_some_and(|m| !m.is_null() && m.as_object().is_none_or(|m| !m.is_empty()))

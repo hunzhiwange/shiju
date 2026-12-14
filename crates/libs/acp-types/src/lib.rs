@@ -1,5 +1,3 @@
-//! ACP 协议、共享类型与错误定义。
-
 #![allow(clippy::result_large_err)]
 
 pub mod types;

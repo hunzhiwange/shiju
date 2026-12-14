@@ -1,4 +1,3 @@
-//! 工具调用调度、去重、权限拒绝与历史写回规则。
 use std::{sync::Arc, collections::HashSet, time::Duration};
 use anyhow::Result;
 use model_types::{ChatMessage, ToolCall};
@@ -12,7 +11,6 @@ use serde_json::{Value, json};
 use super::tool_loop::LoopFuture;
 use vw_api_tools::ToolResultDto;
 
-/// 借用已有解析/调度类型，避免在迁移时复制AST或结果所有者。
 pub struct CallView<'a> { pub name: &'a str, pub arguments: &'a Value, pub tool_call_id: Option<&'a str> }
 pub struct OutcomeView<'a> {
     pub tool_name: &'a str, pub output: &'a str, pub success: bool,
@@ -71,8 +69,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
 ) -> Result<()> {
     let catalog_registry = tool_use_context.catalog_registry();
     let tools_registry = catalog_registry.as_deref().unwrap_or(tools_registry);
-    // 每轮工具执行都携带当前历史快照，工具可以基于一致视图读取上下文，而不会
-    // 观察到本轮尚未写回的部分结果。
     let iteration_tool_use_context = Arc::new(
         tool_use_context
             .as_ref()
@@ -87,7 +83,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
     );
     #[cfg(not(target_arch = "wasm32"))]
     let (mut native_outputs, native_calls) = {
-        // Validate and prepare dedicated output before the executor can load any hit.
         let mut native_outputs = std::collections::HashMap::new();
         let mut native_calls = Vec::new();
         for call in native_tool_calls
@@ -118,8 +113,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
         let tool_args = call.arguments.clone();
 
         if excluded_tools.iter().any(|excluded| excluded == &tool_name) {
-            // 通道策略是默认拒绝边界：被排除的工具不能进入调度层，错误结果仍写回
-            // 历史，让模型知道该能力在当前通道不可用。
             let blocked = format!("Tool '{tool_name}' is not available in this channel.");
             runtime_trace::record_event(
                 "tool_call_result",
@@ -156,7 +149,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
             signature.1 = format!("{}#{}", signature.1, tool_call_id);
         }
         if !seen_tool_signatures.insert(signature) {
-            // 同一 turn 内重复的工具调用通常是模型重发，直接跳过可避免重复副作用。
             let duplicate = format!(
                 "Skipped duplicate tool call '{tool_name}' with identical arguments in this turn."
             );
@@ -216,8 +208,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
 
     let mut executed_outcomes = Vec::with_capacity(executable_calls.len());
     for batch in (services.schedule)(&executable_calls, tools_registry) {
-        // 调度器根据工具声明决定并行或顺序执行，既保留可并发工具的效率，也避免
-        // 对有副作用或顺序要求的工具打乱执行次序。
         let mut batch_outcomes = match batch.parallel {
             true => {
                 (services.execute_parallel)(
@@ -296,8 +286,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
         }
     }
 
-    // ordered_results 按原始工具调用顺序填充，确保写回历史的顺序与模型请求一致，
-    // 即便中间批次可能并行完成。
     let history_entries: Vec<ToolResultHistoryEntry> = ordered_results
         .into_iter()
         .flatten()
@@ -308,7 +296,6 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
         })
         .collect();
 
-    // Keep only batches that can be restored with a result for every call.
     let mut complete_batch = all_outcomes_returned
         && !tool_calls.is_empty()
         && history_entries.len() == tool_calls.len();

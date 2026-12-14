@@ -1,5 +1,3 @@
-//! PostgreSQL 知识文档的持久化、筛选与状态映射。
-
 use anyhow::{Context, Result, bail};
 use postgres::{GenericClient, Row};
 use serde_json::Value;
@@ -25,7 +23,6 @@ const DOCUMENT_SELECT: &str =
      FROM knowledge_documents d";
 
 impl PostgresKnowledgeStore {
-    /// 按数据集和查询条件列出当前租户文档。
     pub fn list_documents(
         &self,
         tenant: &TenantScope,
@@ -66,7 +63,6 @@ impl PostgresKnowledgeStore {
         rows.iter().map(document_from_row).collect()
     }
 
-    /// 按标识读取单个租户文档。
     pub fn get_document(
         &self,
         tenant: &TenantScope,
@@ -76,7 +72,6 @@ impl PostgresKnowledgeStore {
         query_document(&mut *connection, tenant, document_id)
     }
 
-    /// 创建尚未分块的文档记录，并初始化内容摘要与状态。
     pub fn create_document(
         &self,
         tenant: &TenantScope,
@@ -127,7 +122,6 @@ impl PostgresKnowledgeStore {
             .context("PostgreSQL knowledge document was not saved")
     }
 
-    /// 在允许的状态转换范围内更新文档属性。
     pub fn update_document(
         &self,
         tenant: &TenantScope,
@@ -168,7 +162,6 @@ impl PostgresKnowledgeStore {
         query_document(&mut *connection, tenant, document_id)
     }
 
-    /// 删除文档并返回删除前的投影。
     pub fn delete_document(
         &self,
         tenant: &TenantScope,

@@ -1,4 +1,3 @@
-//! 工具流文本投影；宿主保留请求路由、定时刷新和消息 ID 接线。
 use crate::message::chat::stream::{
     stream_events::{
         append_stream_delta_to_tail, prepare_buffered_tool_line, queue_delta,

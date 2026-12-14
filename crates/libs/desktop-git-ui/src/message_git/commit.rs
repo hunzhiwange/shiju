@@ -1,4 +1,3 @@
-//! Git 提交表单与提交请求。
 use crate::git_panel::types::ConventionalCommitType;
 use std::collections::{HashMap, HashSet};
 use iced::widget::text_editor;

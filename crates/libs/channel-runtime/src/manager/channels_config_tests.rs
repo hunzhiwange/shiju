@@ -140,8 +140,6 @@ fn collect_configured_channels_skips_feishu_without_feature() {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn collect_configured_channels_skips_instance_channels_when_profiles_invalid() {
-    // 不安全的实例 id（包含 ':'）使 resolve_channel_instance_profiles 失败，
-    // 进而跳过受 profile 校验保护的 DingTalk（含其命名实例）。
     let mut config = Config::default();
     config.channels_config.dingtalk = Some(dingtalk_config());
     config

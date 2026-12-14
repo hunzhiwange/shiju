@@ -1,4 +1,3 @@
-//! Codex rollout state transitions, migrated from the pinned source.
 use super::*;
 
 impl RolloutParser {
@@ -56,7 +55,6 @@ impl RolloutParser {
                     self.compaction_event(ts, summary);
                 }
             }
-            // session_meta / world_state / inter_agent_communication_metadata …：不产生消息
             _ => {}
         }
     }
@@ -165,8 +163,6 @@ impl RolloutParser {
         }
     }
 
-    // ─── 轮次 ────────────────────────────────────────────────────────
-
     pub(super) fn start_turn(&mut self, turn: String) {
         if self.turn_id.as_deref() != Some(turn.as_str()) {
             self.flush_pool(None);
@@ -180,7 +176,6 @@ impl RolloutParser {
         self.flush_model_event();
     }
 
-    // 模型与上一个不同才记一次 ModelChange（第一次只作为基准）
     pub(super) fn note_model(&mut self, model: String, ts: Option<i64>) {
         if self.last_model.as_ref().is_some_and(|last| *last != model) {
             self.pending_model_event = Some((model.clone(), ts));
@@ -220,10 +215,8 @@ impl RolloutParser {
         );
     }
 
-    // `summary` 为带摘要的 Compaction 事件块（`compacted` 记录）；其余来源只标记发生过压缩。
     pub(super) fn compaction_event(&mut self, ts: Option<i64>, summary: Option<SessionBlock>) {
         if let Some(idx) = self.last_compaction {
-            // 同一次压缩的多种记录：补上缺的摘要即可
             if let (Some(first), Some(summary)) = (self.messages[idx].blocks.first_mut(), summary)
                 && matches!(first, SessionBlock::Event { text: None, .. })
             {
@@ -236,8 +229,6 @@ impl RolloutParser {
         let idx = self.push("system", ts, None, vec![block], false);
         self.last_compaction = Some(idx);
     }
-
-    // ─── 消息输出 ────────────────────────────────────────────────────
 
     pub(super) fn push(
         &mut self,
@@ -261,8 +252,6 @@ impl RolloutParser {
         self.messages.len() - 1
     }
 
-    // 助手侧块：前一条是同一轮「只有思考」的助手消息时并入，否则新起一条。
-    // 返回 `(消息下标, 首个新块下标)`。
     pub(super) fn push_assistant(
         &mut self,
         ts: Option<i64>,
@@ -311,7 +300,6 @@ impl RolloutParser {
                         .stop_reason = Some(phase);
                 }
             }
-            // developer / system：系统注入，默认隐藏；超长时只放预览 + 引用
             _ => {
                 let text = contents.joined_text("\n");
                 if !text.trim().is_empty() {

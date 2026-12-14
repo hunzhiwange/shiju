@@ -1,5 +1,3 @@
-//! ACP 代理注册、受审运行时验证与安装。
-
 pub mod agent_registry;
 #[cfg(not(target_arch = "wasm32"))]
 mod install;
@@ -36,14 +34,11 @@ pub use managed_runtime::{
     sigit_linux_skill_snapshot_reviewed, verify_sigit_linux_skill_snapshot_launch,
 };
 
-/// Resolve the native CLI that serves the built-in Employee ACP stdio protocol.
 pub fn employee_acp_executable() -> std::io::Result<std::path::PathBuf> {
     #[cfg(all(unix, debug_assertions))]
     if std::env::var_os("SHIJU_RELAX_GATEWAY").as_deref() == Some(std::ffi::OsStr::new("1")) {
         use std::{io, os::unix::fs::PermissionsExt, path::PathBuf};
 
-        // Relax runs the gateway inside its loader. Use the installed native CLI
-        // so the ACP child can start directly on stdio with its restricted environment.
         let executable = std::env::var_os("HOME")
             .map(PathBuf::from)
             .filter(|home| home.is_absolute())

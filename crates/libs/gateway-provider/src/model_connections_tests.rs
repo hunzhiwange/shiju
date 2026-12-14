@@ -556,7 +556,6 @@ fn chatgpt_selection_survives_reopen_and_respects_directory_overrides() {
     let inherited = selections["openai"].as_ref().unwrap();
     assert_eq!(inherited.summary.connection_id, chatgpt.connection_id);
     assert!(inherited.summary.selected);
-    // Desktop selection refreshes and pinning an inherited account keep active relays valid.
     store.select(&first, &chatgpt.connection_id).unwrap();
     store.select(&fresh, &chatgpt.connection_id).unwrap();
     assert!(store.catalog_connections(&fresh).unwrap()["openai"] == selections["openai"]);

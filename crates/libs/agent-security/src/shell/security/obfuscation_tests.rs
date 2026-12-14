@@ -1,5 +1,3 @@
-//! 混淆风险筛选辅助函数的行为测试。
-
 use super::SecurityPipeline;
 use super::obfuscation::{has_blocking_obfuscation, obfuscation_findings};
 

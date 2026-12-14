@@ -1,103 +1,10 @@
-// 本文件验证消息处理辅助流程中的记忆召回、工具存储与发送记录。
-
 use super::*;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::AutonomyConfig;
 use crate::app::agent::hooks::{HookHandler, HookResult};
-use crate::app::agent::memory::{MemoryCategory, MemoryEntry};
 use crate::app::agent::observability::NoopObserver;
 use model_types::Provider;
 use std::sync::atomic::{AtomicUsize, Ordering};
-
-#[derive(Clone, Debug)]
-struct StoredMemoryRecord {
-    key: String,
-    content: String,
-    category: MemoryCategory,
-    session_id: Option<String>,
-}
-
-#[derive(Default)]
-struct RecordingMemory {
-    stores: AtomicUsize,
-    stored_records: Mutex<Vec<StoredMemoryRecord>>,
-    recall_queries: Mutex<Vec<String>>,
-    recall_entries: Vec<MemoryEntry>,
-}
-
-impl RecordingMemory {
-    // 召回夹具显式注入排序结果，隔离验证提示上下文拼装。
-    fn with_recall_entries(recall_entries: Vec<MemoryEntry>) -> Self {
-        Self { recall_entries, ..Self::default() }
-    }
-
-    fn stored_records(&self) -> Vec<StoredMemoryRecord> {
-        self.stored_records.lock().unwrap().clone()
-    }
-
-    fn recall_queries(&self) -> Vec<String> {
-        self.recall_queries.lock().unwrap().clone()
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
-impl Memory for RecordingMemory {
-    fn name(&self) -> &str {
-        "recording"
-    }
-
-    async fn store(
-        &self,
-        key: &str,
-        content: &str,
-        category: MemoryCategory,
-        session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
-        self.stores.fetch_add(1, Ordering::SeqCst);
-        self.stored_records.lock().unwrap().push(StoredMemoryRecord {
-            key: key.to_string(),
-            content: content.to_string(),
-            category,
-            session_id: session_id.map(str::to_string),
-        });
-        Ok(())
-    }
-
-    async fn recall(
-        &self,
-        query: &str,
-        _limit: usize,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        self.recall_queries.lock().unwrap().push(query.to_string());
-        Ok(self.recall_entries.clone())
-    }
-
-    async fn get(&self, _key: &str) -> anyhow::Result<Option<MemoryEntry>> {
-        Ok(None)
-    }
-
-    async fn list(
-        &self,
-        _category: Option<&MemoryCategory>,
-        _session_id: Option<&str>,
-    ) -> anyhow::Result<Vec<MemoryEntry>> {
-        Ok(Vec::new())
-    }
-
-    async fn forget(&self, _key: &str) -> anyhow::Result<bool> {
-        Ok(false)
-    }
-
-    async fn count(&self) -> anyhow::Result<usize> {
-        Ok(0)
-    }
-
-    async fn health_check(&self) -> bool {
-        true
-    }
-}
 
 #[derive(Default)]
 struct RecordingChannel {
@@ -194,20 +101,7 @@ fn channel_message(content: &str) -> traits::ChannelMessage {
     }
 }
 
-fn memory_entry(key: &str, content: &str, score: Option<f64>) -> MemoryEntry {
-    MemoryEntry {
-        id: key.to_string(),
-        key: key.to_string(),
-        content: content.to_string(),
-        category: MemoryCategory::Core,
-        timestamp: "2026-01-01T00:00:00Z".to_string(),
-        session_id: None,
-        score,
-    }
-}
-
 fn test_context(
-    memory: Arc<dyn Memory>,
     hooks: Option<Arc<crate::app::agent::hooks::HookRunner>>,
 ) -> ChannelRuntimeContext {
     let provider: Arc<dyn Provider> = Arc::new(StaticProvider);
@@ -218,28 +112,22 @@ fn test_context(
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::clone(&provider),
         default_provider: Arc::new("test-provider".to_string()),
-        memory,
         tools_registry: Arc::new(Vec::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("model".to_string()),
         temperature: 0.0,
-        auto_save_memory: true,
         max_iterations: 1,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(crate::app::agent::config::ReliabilityConfig::default()),
         provider_runtime_options: crate::app::agent::providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(".")),
         message_timeout_secs: 30,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks,
-        query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -253,7 +141,7 @@ fn log_inbound_message_accepts_long_unicode_content() {
 
 #[tokio::test]
 async fn apply_inbound_hooks_returns_original_message_without_hooks() {
-    let ctx = test_context(Arc::new(RecordingMemory::default()), None);
+    let ctx = test_context(None);
     let msg = channel_message("hello");
 
     let processed = apply_inbound_hooks(&ctx, msg.clone()).await.expect("message should continue");
@@ -265,7 +153,7 @@ async fn apply_inbound_hooks_returns_original_message_without_hooks() {
 async fn apply_inbound_hooks_applies_modified_message() {
     let mut runner = crate::hooks::new_hook_runner();
     runner.register(Box::new(MutatingHook));
-    let ctx = test_context(Arc::new(RecordingMemory::default()), Some(Arc::new(runner)));
+    let ctx = test_context(Some(Arc::new(runner)));
 
     let processed = apply_inbound_hooks(&ctx, channel_message("hello")).await.unwrap();
 
@@ -276,7 +164,7 @@ async fn apply_inbound_hooks_applies_modified_message() {
 async fn apply_inbound_hooks_returns_none_when_hook_cancels() {
     let mut runner = crate::hooks::new_hook_runner();
     runner.register(Box::new(CancelHook));
-    let ctx = test_context(Arc::new(RecordingMemory::default()), Some(Arc::new(runner)));
+    let ctx = test_context(Some(Arc::new(runner)));
 
     assert!(apply_inbound_hooks(&ctx, channel_message("hello")).await.is_none());
 }
@@ -307,55 +195,22 @@ async fn notify_provider_init_failure_without_channel_is_noop() {
     notify_provider_init_failure(&msg, None, "openai", anyhow::anyhow!("boom")).await;
 }
 
-#[tokio::test]
-async fn maybe_auto_save_message_records_conversation_memory_with_threaded_key() {
-    let memory = Arc::new(RecordingMemory::default());
-    let ctx = test_context(Arc::clone(&memory) as Arc<dyn Memory>, None);
-
-    maybe_auto_save_message(&ctx, &channel_message("short")).await;
-    maybe_auto_save_message(&ctx, &channel_message("this message is long enough")).await;
-
-    assert_eq!(memory.stores.load(Ordering::SeqCst), 1);
-    let records = memory.stored_records();
-    assert_eq!(records.len(), 1);
-    assert_eq!(
-        records[0].key,
-        conversation_memory_key(&channel_message("this message is long enough"))
-    );
-    assert_eq!(records[0].content, "this message is long enough");
-    assert_eq!(records[0].category, MemoryCategory::Conversation);
-    assert!(records[0].session_id.is_none());
-}
-
-#[tokio::test]
-async fn maybe_auto_save_message_respects_disabled_flag_and_character_boundary() {
-    let memory = Arc::new(RecordingMemory::default());
-    let mut ctx = test_context(Arc::clone(&memory) as Arc<dyn Memory>, None);
-    let exact_minimum = "好".repeat(AUTOSAVE_MIN_MESSAGE_CHARS);
-
-    maybe_auto_save_message(&ctx, &channel_message(&exact_minimum)).await;
-    ctx.auto_save_memory = false;
-    maybe_auto_save_message(&ctx, &channel_message("this message is also long enough")).await;
-
-    assert_eq!(memory.stores.load(Ordering::SeqCst), 1);
-}
-
 #[test]
 fn has_prior_history_reports_only_non_empty_history() {
-    let ctx = test_context(Arc::new(RecordingMemory::default()), None);
+    let ctx = test_context(None);
 
-    assert!(!has_prior_history(&ctx, "sender"));
+    assert!(!!load_prior_turns(&ctx, "sender").is_empty());
     ctx.conversation_histories
         .lock()
         .unwrap()
         .insert("sender".to_string(), vec![ChatMessage::user("hello")]);
 
-    assert!(has_prior_history(&ctx, "sender"));
+    assert!(!load_prior_turns(&ctx, "sender").is_empty());
 }
 
 #[test]
 fn has_prior_history_recovers_from_poisoned_lock() {
-    let ctx = test_context(Arc::new(RecordingMemory::default()), None);
+    let ctx = test_context(None);
     let histories = Arc::clone(&ctx.conversation_histories);
     let poison_result = std::panic::catch_unwind(move || {
         let mut guard = histories.lock().unwrap();
@@ -364,78 +219,20 @@ fn has_prior_history_recovers_from_poisoned_lock() {
     });
 
     assert!(poison_result.is_err());
-    assert!(has_prior_history(&ctx, "sender"));
+    assert!(!load_prior_turns(&ctx, "sender").is_empty());
 }
 
 #[tokio::test]
 async fn load_prior_turns_preserves_cached_message_boundaries() {
-    let ctx = test_context(Arc::new(RecordingMemory::default()), None);
+    let ctx = test_context(None);
     ctx.conversation_histories
         .lock()
         .unwrap()
         .insert("sender".to_string(), vec![ChatMessage::user("one"), ChatMessage::user("two")]);
 
-    let turns = load_prior_turns(&ctx, "sender", "ignored", true).await;
+    let turns = load_prior_turns(&ctx, "sender");
 
     assert_eq!(turns.len(), 2);
     assert_eq!(turns[0].content, "one");
     assert_eq!(turns[1].content, "two");
-}
-
-#[tokio::test]
-async fn load_prior_turns_injects_memory_context_for_first_user_turn() {
-    let memory = Arc::new(RecordingMemory::with_recall_entries(vec![memory_entry(
-        "prefers_short_answers",
-        "Use concise responses.",
-        Some(0.8),
-    )]));
-    let ctx = test_context(Arc::clone(&memory) as Arc<dyn Memory>, None);
-    ctx.conversation_histories
-        .lock()
-        .unwrap()
-        .insert("sender".to_string(), vec![ChatMessage::user("placeholder")]);
-
-    let turns = load_prior_turns(&ctx, "sender", "What should I do?", false).await;
-
-    assert_eq!(memory.recall_queries(), vec!["What should I do?".to_string()]);
-    assert_eq!(turns.len(), 1);
-    assert!(turns[0].content.starts_with("[Memory context]\n"));
-    assert!(turns[0].content.contains("- prefers_short_answers: Use concise responses.\n"));
-    assert!(turns[0].content.ends_with("What should I do?"));
-    assert!(!turns[0].content.contains("placeholder"));
-}
-
-#[tokio::test]
-async fn load_prior_turns_does_not_inject_memory_when_last_turn_is_assistant() {
-    let memory = Arc::new(RecordingMemory::with_recall_entries(vec![memory_entry(
-        "prefers_short_answers",
-        "Use concise responses.",
-        None,
-    )]));
-    let ctx = test_context(Arc::clone(&memory) as Arc<dyn Memory>, None);
-    ctx.conversation_histories
-        .lock()
-        .unwrap()
-        .insert("sender".to_string(), vec![ChatMessage::assistant("already answered")]);
-
-    let turns = load_prior_turns(&ctx, "sender", "What should I do?", false).await;
-
-    assert_eq!(memory.recall_queries(), vec!["What should I do?".to_string()]);
-    assert_eq!(turns.len(), 1);
-    assert_eq!(turns[0].content, "already answered");
-}
-
-#[tokio::test]
-async fn load_prior_turns_queries_memory_but_keeps_missing_history_empty() {
-    let memory = Arc::new(RecordingMemory::with_recall_entries(vec![memory_entry(
-        "preference",
-        "Remember this.",
-        Some(0.9),
-    )]));
-    let ctx = test_context(Arc::clone(&memory) as Arc<dyn Memory>, None);
-
-    let turns = load_prior_turns(&ctx, "missing", "new question", false).await;
-
-    assert_eq!(memory.recall_queries(), vec!["new question".to_string()]);
-    assert!(turns.is_empty());
 }

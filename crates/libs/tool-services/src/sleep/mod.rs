@@ -1,8 +1,3 @@
-//! Sleep 工具实现。
-//!
-//! 该工具提供短时间等待能力，用于外部状态收敛或退避。等待上限固定为 60 秒，避免
-//! 自动代理通过 sleep 长时间占用执行槽。
-
 use tool_types::{Tool, ToolResult, ToolSpec};
 use async_trait::async_trait;
 use serde::Deserialize;
@@ -11,26 +6,18 @@ use std::time::Duration;
 
 const MAX_SLEEP_MS: u64 = 60_000;
 
-/// Sleep 工具入参。
 #[derive(Debug, Clone, Deserialize)]
 struct Args {
-    /// 毫秒单位等待时长，优先于 `seconds`。
     #[serde(default)]
     duration_ms: Option<u64>,
-    /// 秒单位等待时长，会转换为毫秒。
     #[serde(default)]
     seconds: Option<f64>,
 }
 
-/// 短等待工具。
 #[derive(Clone, Default)]
 pub struct SleepTool;
 
 impl SleepTool {
-    /// 创建 Sleep 工具实例。
-    ///
-    /// 返回值：无状态工具实例。
-    /// 错误处理：该函数不返回错误。
     pub fn new() -> Self {
         Self
     }
@@ -46,7 +33,6 @@ impl SleepTool {
         };
 
         if duration_ms > MAX_SLEEP_MS {
-            // sleep 是调度辅助而不是长期任务挂起机制，固定上限能保护运行时吞吐。
             anyhow::bail!("sleep duration exceeds {MAX_SLEEP_MS} ms");
         }
 

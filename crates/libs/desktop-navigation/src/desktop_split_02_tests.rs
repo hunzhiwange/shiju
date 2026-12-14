@@ -1,4 +1,3 @@
-// Tests migrated from desktop host state; production types retain their original owners.
 mod behavior_0 {
 use crate::components::top_bar::types::{TopBarGatewayTab};
 #[test]

@@ -1,13 +1,9 @@
-//! 验证编辑器设置的主题来源、数值边界与字段行布局。
-//! 跟随系统与独立主题两条路径均覆盖最小、最大配置值。
-
 use super::ui_fixture::*;
 use iced::Element;
 fn test_app() -> Fixture {
     Fixture::default()
 }
 
-// 这些用例验证所有状态均可构建，不依赖窗口渲染后的像素结果。
 fn keep_element(element: Element<'_, Message>) {
     std::hint::black_box(element);
 }

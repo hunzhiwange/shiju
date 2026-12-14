@@ -2,7 +2,6 @@ use anyhow::{Result, ensure};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
 
-/// Project status set by the user in the task pool.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum WorkProjectStatus {
@@ -35,7 +34,6 @@ pub struct WorkProjectProperties {
     pub due_date: Option<NaiveDate>,
 }
 
-/// A single property edit. A null value clears the lead or date.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "field", content = "value", rename_all = "snake_case")]
 pub enum WorkProjectPropertyChange {

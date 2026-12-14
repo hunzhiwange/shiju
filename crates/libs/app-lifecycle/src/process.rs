@@ -1,4 +1,3 @@
-//! Blocking process execution inside the host lifecycle write lock.
 use super::{coordinator::ToolLifecycleCoordinator, native_primary::InstallEnvironment, update};
 use app_versions::node::NodeRequirement;
 use std::io::Read;
@@ -8,14 +7,10 @@ use vw_api_app_identity::{AppId, AppInstallationReport};
 #[derive(Debug)]
 pub struct ProcessResult {
     pub exit_code: Option<i32>,
-    /// Installer output is untrusted and may contain credentials. Only bounded,
-    /// content-free diagnostics leave the executor.
     pub output: String,
     pub installations: AppInstallationReport,
 }
 
-/// Host callbacks perform fresh discovery and Node checks, never client input.
-/// All callbacks and the child wait execute under the same host write lock.
 pub async fn install<G, P>(
     app: AppId,
     environment: InstallEnvironment,
@@ -48,7 +43,6 @@ where
         .await
 }
 
-/// Rebuild task 19's plan from fresh host observations before any child starts.
 pub async fn upgrade<R, G, P>(
     app: AppId,
     preview: update::UpdatePlan,
@@ -108,8 +102,6 @@ pub fn command(
     Ok(command)
 }
 
-/// Conservative batch literals: reject expansion and shell metacharacters.
-/// Rules are platform independent so Windows fixtures run on macOS too.
 #[cfg(any(windows, test))]
 pub(super) fn windows_batch(program: &str, args: &[String]) -> Result<String, String> {
     let quote = |s: &str| {
@@ -232,12 +224,10 @@ pub fn run_command(mut command: Command) -> Result<(Option<i32>, String), String
                 cancelled = true;
                 #[cfg(unix)]
                 {
-                    // The child owns this fresh group; never signal the host group.
                     let result = unsafe { libc::kill(-(child.id() as i32), libc::SIGKILL) };
                     if result != 0
                         && std::io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH)
                     {
-                        // Keep holding the write lock rather than claim cancellation.
                         let _ = child.kill();
                     }
                 }
@@ -291,7 +281,6 @@ pub(super) fn install_recipe(
     .map_err(str::to_owned)
 }
 
-/// Child-only environment; never mutates the gateway process environment.
 pub struct WriteProcessEnvironment {
     home: std::path::PathBuf,
     prefix: std::path::PathBuf,
@@ -306,7 +295,6 @@ impl WriteProcessEnvironment {
         Self { home, prefix, tools }
     }
 
-    /// Keep the returned private empty npm configuration alive through child exit.
     pub fn apply(
         &self,
         command: &mut std::process::Command,

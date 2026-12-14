@@ -18,25 +18,16 @@ impl Default for ThemeFixture {
 fn editor_message(message: EditorMessage) -> EditorMessage {
     message
 }
-/// 设置面板控件产生的局部交互。
 enum SettingsControl {
-    /// 关闭设置面板。
     Close,
-    /// 更新编辑器字号。
     FontSize(f32),
-    /// 切换自动行高。
     AutoLineHeight(bool),
-    /// 更新手动行高。
     LineHeight(f32),
-    /// 更新编辑器语言。
     Language(iced_code_editor::i18n::Language),
-    /// 切换跟随系统主题。
     FollowSystemTheme(bool),
-    /// 更新手动主题。
     Theme(iced::Theme),
 }
 
-/// 将设置面板的局部交互映射为应用消息。
 fn control_message(control: SettingsControl) -> EditorMessage {
 
 
@@ -53,17 +44,14 @@ fn control_message(control: SettingsControl) -> EditorMessage {
     }
 }
 
-/// 返回设置面板当前应显示的编辑器主题。
 fn selected_editor_theme(app: &ThemeFixture) -> iced::Theme {
     if app.editor_follow_system_theme { app.app_theme.clone() } else { app.editor_theme.clone() }
 }
 
-/// 格式化字号徽标。
 fn font_size_badge_label(font_size: f32) -> String {
     format!("{font_size:.0}px")
 }
 
-/// 格式化行高徽标。
 fn line_height_badge_label(line_height: f32) -> String {
     format!("{line_height:.1}px")
 }

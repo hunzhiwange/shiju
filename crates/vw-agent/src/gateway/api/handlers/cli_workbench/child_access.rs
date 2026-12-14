@@ -1,5 +1,3 @@
-//! Loopback gateway access bound to the launching session's project and user.
-
 use std::{
     ffi::{OsStr, OsString},
     net::{Ipv4Addr, SocketAddr},
@@ -72,7 +70,6 @@ impl Drop for ChildAccess {
     }
 }
 
-/// Prefer the CLI shipped alongside this gateway over a different installation on PATH.
 pub(crate) fn cli_search_path(existing: Option<&OsStr>) -> Option<OsString> {
     let gateway = std::env::current_exe().ok()?;
     let bin = gateway.parent()?;
@@ -115,7 +112,6 @@ async fn authorize(
             return Err(not_found());
         }
         match &source.info.target {
-            // An ACP session can receive both local and remote turns.
             CliWorkbenchTarget::Acp { .. } => source
                 .turn
                 .as_ref()
@@ -136,8 +132,6 @@ async fn authorize(
 #[path = "child_access_tests.rs"]
 mod tests;
 
-/// An ephemeral, owner-only Unix socket. Recovery reports have no route on the
-/// HTTP gateway or on the child's collaboration listener.
 #[cfg(target_os = "macos")]
 pub(super) mod codex_reports {
     use std::{
@@ -179,7 +173,6 @@ pub(super) mod codex_reports {
     fn peer_pid(socket: &UnixStream) -> Option<u32> {
         let mut pid: libc::pid_t = 0;
         let mut length = std::mem::size_of_val(&pid) as libc::socklen_t;
-        // The kernel resolves the connector's PID. Report contents never determine it.
         let result = unsafe {
             libc::getsockopt(
                 socket.as_raw_fd(),

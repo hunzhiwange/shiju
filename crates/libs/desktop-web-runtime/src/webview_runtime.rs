@@ -1,5 +1,3 @@
-//! 管理桌面端停靠 WebView 辅助进程、控制协议与停靠几何。
-
 use std::fmt;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
@@ -102,7 +100,6 @@ impl EmbeddedWebviewFocus {
             self.unfocused_since = None;
             return main_focused || visible;
         }
-        // Focus events from the main window and helper arrive independently.
         visible
             && self.unfocused_since.get_or_insert_with(Instant::now).elapsed()
                 < Duration::from_millis(250)
@@ -369,7 +366,6 @@ impl WorkBrowserController {
         protocol_result.and(terminate_result)
     }
 
-    /// 关机专用快速终止：不写控制管道，也不等待子进程退出。
     pub fn shutdown(&mut self) {
         if let Some(mut process) = self.process.take() {
             let _ = process.terminate_now();
@@ -412,7 +408,6 @@ pub fn activate_webview(pid: u32) {
         return;
     };
 
-    // macOS 14+ expects the foreground app to yield before activating the helper.
     let options = if app.respondsToSelector(sel!(yieldActivationToApplication:)) {
         app.yieldActivationToApplication(&helper);
         NSApplicationActivationOptions::empty()
@@ -525,7 +520,6 @@ fn webview_helper_candidates_from(current_exe: Option<&Path>) -> Vec<PathBuf> {
             .find(|dir| dir.ends_with("target") || dir.ends_with("target-dir"))?
             .parent()
     }) {
-        // Relax 从 target/rust-slot-* 运行，原生辅助程序按 Cargo 配置产出到 target-dir。
         for profile_dir in
             ["target-dir/debug", "target-dir/release", "target/release", "target/debug"]
         {

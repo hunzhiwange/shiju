@@ -1,4 +1,3 @@
-//! History assertions driven by the real inbound host and real message storage.
 use channel_support::runtime_state::ChannelRuntimeContext;
 use channel_types as traits;
 use session_engine::message;

@@ -1,4 +1,3 @@
-//! Authorized request execution and byte-preserving Chat responses.
 use axum::{http::{StatusCode, header}, response::Response};
 use std::time::Duration;
 use tokio_util::sync::CancellationToken;
@@ -38,7 +37,6 @@ pub(super) async fn send(
         headers.insert(name, value);
     }
     let request = client.post(url.clone()).headers(headers);
-    // Keep the total deadline for JSON callers, including subscriptions buffered from SSE.
     let request = if streaming { request } else { request.timeout(upstream::REQUEST_TIMEOUT) };
     #[cfg(not(target_arch = "wasm32"))]
     let request = if credential.codex_quota().is_some() {
@@ -51,7 +49,6 @@ pub(super) async fn send(
     let outgoing = request.build().map_err(|_| StatusCode::BAD_GATEWAY)?;
     use crate::relay_diagnostics::{self, Phase, Rejection};
     let response = upstream::execute(client, &url, outgoing, cancel).await.inspect_err(|status| {
-        // An HTTP rejection is still a Response here. Err(403) is the target guard.
         let reason = if *status == StatusCode::FORBIDDEN {
             Rejection::UpstreamTarget
         } else {
@@ -148,7 +145,6 @@ fn log_subscription_rejection<'a>(
     subscription: &str,
     body_state: &str,
 ) {
-    // Provider error messages and nested parameter names can echo request data.
     let code = codes
         .find(|code| {
             matches!(
@@ -272,7 +268,6 @@ pub fn chat_response(
     if let Some(content_type) = response.headers().get(header::CONTENT_TYPE) {
         result = result.header(header::CONTENT_TYPE, content_type);
     }
-    // Preserve SSE deltas, parallel call indexes, finish reasons and usage byte-for-byte.
     let body = upstream::response_body(response, cancel.clone());
     let body = if streaming {
         crate::stream_observer::validated_body(

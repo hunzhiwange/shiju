@@ -1,6 +1,3 @@
-//! 管理桌面端语言服务协议能力。
-//! 本模块把编辑器可见的诊断、补全和后台 LSP 生命周期分离。
-
 #![cfg(not(target_arch = "wasm32"))]
 
 pub use iced_code_editor::LspEvent;

@@ -1,4 +1,3 @@
-//! 智能体目录、配置与局部更新。跨域操作由壳处理。
 use crate::state::*;
 use desktop_i18n::settings_models::messages::Feedback;
 use iced::{Task, widget::text_editor};
@@ -93,8 +92,6 @@ pub(crate) fn refresh_task(access: desktop_config::ConfigAccess, client: Client)
     Task::batch([refresh_providers_task(access.clone(), client.clone()), refresh_tools_task(access.clone(), client.clone())])
 }
 
-// Load independently: provider failures must not hide tools, and WASM cannot use
-// the legacy synchronous gateway shim (which returns an empty default).
 fn refresh_tools_task(_access: desktop_config::ConfigAccess, client: Client) -> Task<Message> {
     Task::perform(async move { gateway_interaction::GatewayInteractionClient::new(client.clone()?.transport().clone()).tools_list().await }, |result| {
         Message::Settings(SettingsMessage::Agents(AgentsMessage::ToolsLoaded(result)))
@@ -206,9 +203,7 @@ fn parse_catalog_profiles(value: serde_json::Value) -> Result<Vec<CatalogAgent>,
 
 fn merge_catalog_definitions(config: &mut config_aggregate::Config, catalog: Vec<CatalogAgent>) {
     for mut agent in catalog {
-        // The server owns official identities and backend bindings, including disabled presets.
         if let Some(original) = config.agents.get(&agent.key) {
-            agent.definition.api_key = original.api_key.clone();
             agent.definition.options = original.options.clone();
         }
         config.agents.insert(agent.key, agent.definition);
@@ -253,13 +248,13 @@ fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
     match preset_key {
         "minimal" => tool_matches_any(
             tool_id,
-            &["ls", "read", "file_read", "pdf_read", "grep", "glob", "memory_recall", "question"],
+            &["read", "file_read", "pdf_read", "grep", "glob", "question"],
         ),
         "coding" => {
             tool_in_preset(tool_id, "minimal")
                 || tool_matches_any(
                     tool_id,
-                    &["write", "file_write", "apply_patch", "bash", "shell", "git_operations"],
+                    &["write", "file_write", "apply_patch", "bash", "shell"],
                 )
         }
         "research" => {
@@ -292,8 +287,6 @@ fn tool_in_preset(tool_id: &str, preset_key: &str) -> bool {
                         "cron_update",
                         "cron_run",
                         "cron_runs",
-                        "memory_store",
-                        "memory_forget",
                         "todoread",
                         "todowrite",
                     ],
@@ -320,6 +313,9 @@ fn edit_allowed_tools(
     agent_key: &str,
     edit: impl FnOnce(&[String], &DelegateAgentSettingsEntry) -> Option<Vec<String>>,
 ) -> Task<Message> {
+    if agent_key == crate::acp::EMPLOYEE_ACP_PROFILE {
+        return Task::none();
+    }
     let available_tools = app.state.available_tools.clone();
     let live_mcp_tools = if agent_key == config_agent::SHIJU_BUTLER_AGENT_KEY {
         app.state
@@ -337,7 +333,6 @@ fn edit_allowed_tools(
             return Task::none();
         };
         if agent_key == config_agent::SHIJU_BUTLER_AGENT_KEY {
-            // Preserve MCP permissions when the ordinary tool selection becomes explicit.
             if tools.is_empty() {
                 tools.extend(
                     config_tools::BUILTIN_REQUIRED_TOOL_IDS.iter().map(|tool| (*tool).into()),
@@ -372,7 +367,6 @@ pub fn build_agents_settings_patch(
         let provider = entry.provider.trim().to_string();
         let model = entry.model.trim().to_string();
         let system_prompt = entry.system_prompt_editor.text().trim().to_string();
-        let api_key = entry.api_key_input.trim().to_string();
         let mut allowed_tools = entry
             .allowed_tools
             .iter()
@@ -404,16 +398,6 @@ pub fn build_agents_settings_patch(
                     .then_some(system_prompt)
                     .map_or(serde_json::Value::Null, serde_json::Value::String),
             );
-            agent.insert(
-                "api_key".to_string(),
-                (!api_key.is_empty())
-                    .then_some(api_key)
-                    .map_or(serde_json::Value::Null, serde_json::Value::String),
-            );
-            agent.insert(
-                "temperature".to_string(),
-                serde_json::json!(entry.temperature.clamp(0.0, 2.0)),
-            );
             if entry.key == MAIN_AGENT_KEY {
                 agent.insert(
                     "max_parallel_subagents".to_string(),
@@ -434,8 +418,6 @@ pub fn build_agents_settings_patch(
                 "model": model,
                 "force_model_selection": entry.force_model_selection,
                 "system_prompt": (!system_prompt.is_empty()).then_some(system_prompt),
-                "api_key": (!api_key.is_empty()).then_some(api_key),
-                "temperature": entry.temperature.clamp(0.0, 2.0),
                 "max_depth": entry.max_depth.clamp(1, 32),
                 "agentic": entry.agentic,
                 "allowed_tools": allowed_tools,
@@ -479,11 +461,6 @@ pub fn build_agents_settings_patch(
             );
         } else {
             patch.insert("default_model".to_string(), serde_json::Value::Null);
-        }
-        if let Some(temperature) =
-            serde_json::Number::from_f64(main.temperature.clamp(0.0, 2.0) as f64)
-        {
-            patch.insert("default_temperature".to_string(), serde_json::Value::Number(temperature));
         }
     }
 
@@ -617,6 +594,15 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 | AgentsMessage::ProfileModelSourceLoaded { .. }
         )
     {
+        return Task::none();
+    }
+    if matches!(&message,
+        AgentsMessage::SkillPolicyChanged(key, _)
+        | AgentsMessage::AllowedSkillToggled(key, _, _)
+        | AgentsMessage::AllowedSkillsSelectAll(key, _)
+        | AgentsMessage::AllowedSkillsInvertSelection(key, _)
+        if key == crate::acp::EMPLOYEE_ACP_PROFILE
+    ) {
         return Task::none();
     }
     let invert_skill_selection =
@@ -770,7 +756,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             refresh_catalog_task(access, client, app.state.refresh_generation, !app.state.catalog_cached)
         }
         AgentsMessage::Loaded(res) => {
-            // Catalog normalization is part of loading, not a user edit.
             match res {
                 Ok((providers, provider_models, available_tools)) => {
                     app.state.providers = providers;
@@ -906,7 +891,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             Task::none()
         }
         AgentsMessage::ProjectChanged(_) => {
-            // Application workspace changes never reload or retarget global definitions.
             app.state.project_path = None;
             Task::none()
         }
@@ -987,15 +971,18 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
         }
         AgentsMessage::DetailTabSelected(tab_key) => {
             app.state.profile_icon_picker = false;
-            let acp_draft = app.state.profile_modal.as_ref().is_some_and(|draft| {
-                matches!(draft.runtime, config_agent_profile::AgentRuntime::Acp { .. })
+            let unsupported = app.state.profile_modal.as_ref().is_some_and(|draft| {
+                match tab_key.as_str() {
+                    AGENT_DETAIL_TOOLS_TAB => matches!(draft.runtime, config_agent_profile::AgentRuntime::Acp { .. }),
+                    AGENT_DETAIL_SKILLS_TAB | AGENT_DETAIL_MCP_TAB => draft.is_employee(),
+                    _ => false,
+                }
             });
-            app.state.active_detail_tab =
-                if acp_draft && tab_key == crate::state::AGENT_DETAIL_TOOLS_TAB {
-                    crate::state::AGENT_DETAIL_BASIC_TAB.to_string()
-                } else {
-                    tab_key
-                };
+            app.state.active_detail_tab = if unsupported {
+                AGENT_DETAIL_BASIC_TAB.to_string()
+            } else {
+                tab_key
+            };
             app.state.save_error = None;
             Task::none()
         }
@@ -1077,20 +1064,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 return mark_agents_settings_dirty(app);
             }
             Task::none()
-        }
-        AgentsMessage::ApiKeyChanged(agent_key, api_key) => {
-            if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.api_key_input = api_key;
-            }
-            app.state.save_error = None;
-            mark_agents_settings_dirty(app)
-        }
-        AgentsMessage::TemperatureChanged(agent_key, temperature) => {
-            if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.temperature = temperature.clamp(0.0, 2.0);
-            }
-            app.state.save_error = None;
-            mark_agents_settings_dirty(app)
         }
         AgentsMessage::MaxHistoryMessagesChanged(agent_key, value) => {
             if let Some(entry) = find_entry_mut(app, &agent_key) {

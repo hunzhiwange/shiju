@@ -1,4 +1,3 @@
-//! Restricted archived-root deletion; partial failures preserve the root for retry.
 use std::path::PathBuf;
 use axum::{Json, extract::{Path, Query, State}, http::HeaderMap};
 use vw_api_transport::id::TenantScope;
@@ -58,7 +57,6 @@ pub async fn delete<H: SessionHost>(
         scope.directory().to_string_lossy().into_owned(),
         move || {
             Box::pin(async move {
-                // Writers holding history always acquire metadata second.
                 let mut lock_ids = order.clone();
                 lock_ids.sort();
                 let mut history = Vec::with_capacity(lock_ids.len());
@@ -90,7 +88,6 @@ pub async fn delete<H: SessionHost>(
                         .expect("validated deletion candidate")
                         .clone();
                     let result = H::remove_archived_locked(info).await;
-                    // Also invalidate a failed node whose history may have been partially cleaned.
                     H::invalidate_engine(&state, &id).await;
                     result.map_err(|error| ApiError::internal(error.to_string()))?;
                     deleted_ids.push(id);

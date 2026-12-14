@@ -1,15 +1,11 @@
-//! 验证自主运行设置的权限选项、边界值、帮助层与视图状态。
-//! 默认拒绝、完全访问和数值极限分别覆盖安全级别的显式切换。
-
 use super::*;
-use desktop_settings_security::app_init::state::{AutonomyListKind, AutonomySettingsTab};
+use desktop_settings_security::app_init::state::AutonomyListKind;
 
 use iced::Element;
 use iced::advanced::widget::Tree;
 use iced::widget::{text, text_input};
 use config_security::{AutonomyLevel, ShellRedirectPolicy};
 
-// 自主运行权限在测试内显式设置，避免继承本地高权限配置。
 fn test_app() -> Fixture {
     Fixture::default()
 }
@@ -75,7 +71,7 @@ fn view_builds_each_redirect_policy() {
         [ShellRedirectPolicy::Block, ShellRedirectPolicy::Strip, ShellRedirectPolicy::Allow]
     {
         app.autonomy_settings.shell_redirect_policy = redirect_policy;
-        keep_element(view(&inputs(&app)));
+        keep_element(command_settings(&inputs(&app)));
     }
 }
 
@@ -104,7 +100,7 @@ fn view_builds_empty_and_unicode_list_items() {
     app.autonomy_settings.allowed_commands = vec!["cargo test".to_string()];
     app.autonomy_settings.forbidden_paths = vec!["/工作区/私密 目录".to_string()];
     app.autonomy_settings.auto_approve = vec!["retired_tool".to_string()];
-    app.autonomy_settings.active_tab = AutonomySettingsTab::ToolsAndPaths;
+    keep_element(command_settings(&inputs(&app)));
     keep_element(view(&inputs(&app)));
 
 }
@@ -116,7 +112,7 @@ fn list_editor_renders_one_tag_per_saved_item() {
     let i18n = I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
     let element = list_editor(
         i18n, &state, AutonomyListKind::AllowedCommands,
-        settings_field_label("允许命令").into(), Some("说明"), &[],
+        settings_field_label("允许命令").into(), Some("说明"),
     );
     let tree = Tree::new(element.as_widget());
     let tags = &tree.children[2].children[0].children[0].children[0].children[0];
@@ -144,20 +140,13 @@ fn autonomy_help_example_keeps_agent_tool_available() {
 }
 
 #[test]
-fn view_renders_only_selected_autonomy_tab() {
-    let mut app = test_app();
-
-    for (tab, panel_children) in [
-        (AutonomySettingsTab::Permissions, 9),
-        (AutonomySettingsTab::ToolsAndPaths, 11),
-    ] {
-        app.autonomy_settings.active_tab = tab;
-        let element = view(&inputs(&app));
-        let tree = Tree::new(element.as_widget());
-
-        assert_eq!(tree.children.len(), 2);
-        assert_eq!(tree.children[1].children.len(), panel_children);
-    }
+fn permissions_and_command_settings_render_separately() {
+    let app = test_app();
+    let input = inputs(&app);
+    let permissions = content(&input);
+    assert_eq!(permissions.len(), 1);
+    assert_eq!(permissions[0].as_widget().children().len(), 7);
+    assert_eq!(command_settings(&input).as_widget().children().len(), 1);
 }
 
 #[derive(Default)] struct Fixture { autonomy_settings: desktop_settings_security::app_init::state::AutonomySettingsState }

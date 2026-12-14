@@ -1,5 +1,3 @@
-//! 原生非 CLI 审批与 ACP 权限请求之间的一次性桥接。
-
 use std::sync::Arc;
 
 use tokio::sync::mpsc;

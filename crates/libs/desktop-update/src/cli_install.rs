@@ -1,4 +1,3 @@
-//! CLI installation and installed-version detection.
 #[derive(Debug, Clone)]
 pub enum InstallError {
     Diagnostic(String),

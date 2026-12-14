@@ -1,5 +1,3 @@
-//! 消息附件视图模型。
-
 use std::path::{Path, PathBuf};
 
 use vw_tui::{V3Attachment, V3AttachmentKind};
@@ -10,7 +8,6 @@ use super::UiMessageBase;
 
 const MAX_ATTACHMENT_BYTES: u64 = 5 * 1024 * 1024;
 
-/// 在请求边界内解析并读取附件；返回值不保留未校验路径。
 pub fn prepare_prompt_attachments(
     workspace_root: Option<&Path>,
     attachments: &[V3Attachment],
@@ -196,7 +193,6 @@ fn file_uri(path: &Path) -> String {
     format!("file://{encoded}")
 }
 
-/// 终端中可见的附件类别。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UiAttachmentKind {
     Image,
@@ -206,7 +202,6 @@ pub enum UiAttachmentKind {
     Resource,
 }
 
-/// 一条独立附件消息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UiAttachment {
     pub base: UiMessageBase,

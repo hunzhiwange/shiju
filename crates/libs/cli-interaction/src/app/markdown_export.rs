@@ -1,4 +1,3 @@
-//! Export domain messages, never terminal buffers or attachment payloads.
 use std::path::{Path, PathBuf};
 use cli_interaction_model::UiMessage;
 use cli_interaction_state::TuiState;
@@ -20,7 +19,6 @@ pub(crate) fn markdown(state: &TuiState) -> Result<String, String> {
             UiMessage::ToolCall(m) => ("Tool call", m.arguments.as_deref().or(m.summary.as_deref()).unwrap_or_default()),
             UiMessage::ToolResult(m) => ("Tool result", &m.content),
             UiMessage::Error(m) => ("Error", &m.message),
-            // Even names/previews/URIs may contain credentials or encoded data.
             UiMessage::Attachment(_) => ("Attachment", "[附件已省略；不导出名称、路径、预览或二进制内容]"),
             UiMessage::CompactBoundary(m) => ("Compact boundary", &m.summary),
             UiMessage::Progress(m) => ("Progress", &m.label),
@@ -44,15 +42,12 @@ pub(crate) fn export(state: &TuiState, root: &Path, path: &str) -> Result<PathBu
     Ok(root.join(path))
 }
 
-/// Descriptor-relative traversal prevents parent symlink substitution. Publish only
-/// after the complete private file has been synced; linkat never replaces a name.
 #[cfg(unix)]
 fn write_new(root: &Path, relative: &Path, content: &[u8]) -> std::io::Result<()> {
     use std::{ffi::CString, fs::File, io::Write, os::{fd::{AsRawFd, FromRawFd}, unix::ffi::OsStrExt}, sync::atomic::{AtomicU64, Ordering}};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let open_dir = |parent: &File, name: &std::ffi::OsStr| -> std::io::Result<File> {
         let name = CString::new(name.as_bytes())?;
-        // SAFETY: parent descriptor and name remain live; returned fd is owned.
         let fd = unsafe { libc::openat(parent.as_raw_fd(), name.as_ptr(), libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC) };
         if fd < 0 { return Err(std::io::Error::last_os_error()); }
         Ok(unsafe { File::from_raw_fd(fd) })
@@ -65,20 +60,17 @@ fn write_new(root: &Path, relative: &Path, content: &[u8]) -> std::io::Result<()
     }
     let destination = CString::new(relative.file_name().ok_or(std::io::ErrorKind::InvalidInput)?.as_bytes())?;
     let temporary = CString::new(format!(".shiju-export-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)))?;
-    // SAFETY: valid directory descriptor and NUL-terminated name, with mode for O_CREAT.
     let fd = unsafe { libc::openat(directory.as_raw_fd(), temporary.as_ptr(), libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC, 0o600) };
     if fd < 0 { return Err(std::io::Error::last_os_error()); }
     let mut file = unsafe { File::from_raw_fd(fd) };
     let result = (|| {
         file.write_all(content)?;
         file.sync_all()?;
-        // SAFETY: names and directory remain live. No flags: do not follow links.
         if unsafe { libc::linkat(directory.as_raw_fd(), temporary.as_ptr(), directory.as_raw_fd(), destination.as_ptr(), 0) } < 0 {
             return Err(std::io::Error::last_os_error());
         }
         Ok(())
     })();
-    // SAFETY: remove only the temporary name created by this invocation.
     unsafe { libc::unlinkat(directory.as_raw_fd(), temporary.as_ptr(), 0); }
     result
 }

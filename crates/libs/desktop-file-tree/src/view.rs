@@ -21,27 +21,6 @@ const FILE_MANAGER_SEARCH_BUTTON_SIZE: f32 = 28.0;
 pub(crate) const FILE_MANAGER_SEARCH_TAB_WIDTH: f32 = 36.0;
 pub(crate) const FILE_MANAGER_MODE_BAR_HEIGHT: f32 = 30.0;
 
-/// 渲染文件树视图
-///
-/// 创建一个简单的文件树视图，用于在侧边栏显示项目的目录结构。
-/// 如果没有打开项目，则显示提示信息。
-///
-/// # 参数
-///
-/// - `app`：文件树只读投影，包含项目路径等信息
-///
-/// # 返回值
-///
-/// 返回一个 Iced UI 元素，包含：
-/// - 未打开项目时：显示"未打开项目"的提示文本
-/// - 已打开项目时：显示可滚动的文件树列表
-///
-/// # 示例
-///
-/// ```ignore
-/// let sidebar_content = file_tree::view(inputs);
-/// // 将 sidebar_content 添加到侧边栏容器中
-/// ```
 pub fn view(app: FileTreeView<'_>) -> Element<'_, Message> {
     if app.project_path.is_none() {
         column![text(desktop_i18n::I18n::new(app.desktop_locale).__("未打开项目"))].into()
@@ -72,43 +51,6 @@ pub(crate) fn scroll_surface(scroll: Scrollable<'_, Message>, drag_targets: bool
     Element::new(surface)
 }
 
-/// 渲染文件管理器视图
-///
-/// 创建一个功能更丰富的文件管理器视图，提供文件树展示和 Git 更改追踪功能。
-/// 该视图包含一个模式栏，允许用户在"更改"、"全部文件"和搜索之间切换。
-///
-/// # 参数
-///
-/// - `app`：文件树只读投影，包含以下相关信息：
-///   - `project_path`：项目路径（如果已打开）
-///   - `git_changed_files`：Git 已更改的文件列表
-///   - `git_changed_files_loading`：Git 更改是否正在加载中
-///   - `file_manager_show_changes`：是否显示 Git 更改视图
-///   - `find_results_tabs`：查找结果标签页列表
-///   - `active_find_results_tab_id`：当前激活的查找结果标签页 ID
-///
-/// # 返回值
-///
-/// 返回一个 Iced UI 元素，包含以下组件（从上到下）：
-/// 1. **模式栏**：在"更改"、"全部文件"和搜索之间切换
-/// 2. **内容区域**：
-///    - 如果有活动的查找结果标签页：显示查找结果列表
-///    - 如果启用了"显示更改"：显示 Git 更改的文件列表
-///    - 否则：显示完整的文件树
-///
-/// # 视觉样式
-///
-/// - 切换按钮采用主题色高亮显示活动状态
-/// - 悬停和按下状态使用半透明的主题色背景
-/// - 所有元素使用统一的间距和圆角边框
-///
-/// # 示例
-///
-/// ```ignore
-/// // 在主界面中渲染文件管理器
-/// let file_manager = file_tree::view_file_manager(inputs);
-/// sidebar.push(file_manager);
-/// ```
 pub fn view_file_manager(app: FileTreeView<'_>) -> Element<'_, Message> {
     view_file_manager_with_changes(app, app.git_changed_files)
 }
@@ -117,7 +59,6 @@ pub fn view_file_manager_with_changes<'a>(
     app: FileTreeView<'a>,
     changes: &[String],
 ) -> Element<'a, Message> {
-    // 工作模式直接复用本函数；构建视图只读取文件管理器状态，不改写代码模式面板开关。
     if app.project_path.is_none() {
         return column![text(desktop_i18n::I18n::new(app.desktop_locale).__("未打开项目"))]
             .into();
@@ -251,7 +192,6 @@ pub fn view_file_manager_with_changes<'a>(
         hover(base, refresh)
     };
 
-    // 组装单层模式栏，避免文件和搜索再形成第二层标签页。
     let header = row![
         mode_segment(
             changes_btn.into(),
@@ -276,20 +216,15 @@ pub fn view_file_manager_with_changes<'a>(
     .align_y(iced::Alignment::Center)
     .padding([0, 5]);
 
-    // 根据当前状态选择要显示的内容
-    // 优先级：查找结果 > Git 更改 > 完整文件树
     let list_content = if app.active_find_results_tab_id.is_some() {
-        // 如果有活动的查找结果标签页，显示查找结果列表
         find_results::build_find_results_list(app)
     } else if app.file_manager_show_changes {
-        // 如果启用了"显示更改"，显示 Git 更改的文件列表
         scroll_tree(
             container(tree_list::build_changes_list_for(app, changes)).width(Length::Fill).into(),
             false,
             None,
         )
     } else {
-        // 否则显示完整的文件树
         scroll_tree(
             container(tree_list::build_file_tree_list(app))
                 .padding([0, 7])
@@ -308,8 +243,6 @@ pub fn view_file_manager_with_changes<'a>(
         find_results::build_find_results_tabs(app)
     };
 
-    // 组装完整的文件管理器界面
-    // 布局顺序：模式栏 -> 搜索结果标签页 -> 内容区域
     let filter = (!searching).then(|| file_filter_input(app));
     let base: Element<'_, Message> = column![header, filter, results_tabs, content]
         .spacing(2)

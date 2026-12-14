@@ -1,6 +1,3 @@
-//! 代理会话组合状态测试，覆盖默认值、交接消费及步骤时间元数据。
-//! 回放模式与发送策略解析断言归会话库 request_tests。
-
 type SessionRuntimeState = super::SessionRuntimeState<()>;
 use crate::session::active::StepUiMeta;
 use super::{

@@ -24,7 +24,6 @@ fn codex_plugin_compat_t52_restores_old_version_after_failed_upgrade() {
     assert_eq!(preview.old_version.as_deref(), Some("1"));
     assert_eq!(preview.new_version.as_deref(), Some("2"));
     assert_eq!(load_plugin_manifest(&old.installed_dir).unwrap().version.as_deref(), Some("1"));
-    // A changed installed package invalidates the preview without overwriting it.
     fs::write(old.installed_dir.join("changed"), b"changed after preview").unwrap();
     assert!(activate_plugin_upgrade(preview).is_err());
     assert_eq!(load_plugin_manifest(&old.installed_dir).unwrap().version.as_deref(), Some("1"));
@@ -69,7 +68,6 @@ fn codex_plugin_compat_t52_recovers_journaled_interruption() {
     )
     .unwrap();
     fs::rename(&installed.installed_dir, transaction.join("old/fixture@alpha")).unwrap();
-    // Restart path: taking the store lock performs recovery before discovery can read.
     let _guard = plugin_install::installed_state::lock(&plugins, crate::manifest::load_plugin_manifest).unwrap();
     assert_eq!(
         load_plugin_manifest(&installed.installed_dir).unwrap().version.as_deref(),

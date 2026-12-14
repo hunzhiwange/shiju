@@ -3,7 +3,6 @@ use gateway_endpoint::GatewayEndpoint;
 use vw_gateway_client::GatewayClient;
 use crate::access::run_gateway_call;
 impl crate::ConfigAccess {
-/// 同步加载静态工具标识；连接失败时返回空列表并过滤动态 MCP 工具。
 pub fn load_tools_list_via_gateway(&self) -> Vec<String> {
     let endpoint = self.endpoint.clone();
 
@@ -65,7 +64,6 @@ pub fn load_vibewindow_root_json() -> serde_json::Value {
         .unwrap_or_else(|| serde_json::json!({}))
 }
 #[cfg(not(target_arch = "wasm32"))]
-/// 从桌面根配置按路径读取并反序列化值；缺失或类型错误均返回 `None`。
 pub fn load_config_value_at_path<T: DeserializeOwned>(path: &[&str]) -> Option<T> {
     let root = load_vibewindow_root_json();
     let mut current = &root;

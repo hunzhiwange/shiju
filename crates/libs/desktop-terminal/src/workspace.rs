@@ -1,4 +1,3 @@
-//! Local project terminal layout. Restored tabs start interactive shells.
 use crate::{TerminalState, panes::{TerminalPane, TerminalPanes}};
 use iced::widget::pane_grid::{Axis, Configuration, Node, State};
 use serde::{Deserialize, Serialize};
@@ -61,7 +60,6 @@ enum Layout<T> {
 fn deserialize_split_ratio<'de, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<f32, D::Error> {
-    // A flattened workspace buffers arbitrary-precision JSON decimals as Number values.
     serde_json::Number::deserialize(deserializer)?
         .as_f64()
         .map(|ratio| ratio as f32)
@@ -213,7 +211,6 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         Ok(())
     }
 
-    /// Load onto a newly created project state before its default shell is started.
     pub fn restore_workspace(&mut self, path: &Path, project: &Path) -> io::Result<bool> {
         let Some(workspace): Option<Workspace> = read_json(path)? else {
             return Ok(false);

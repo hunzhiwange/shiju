@@ -1,7 +1,3 @@
-//! Pi session discovery on the authorized execution host.
-//!
-//! Environment values and project cwd are resolved by the host, never from a
-//! request path or the desktop process's ambient environment.
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -33,9 +29,6 @@ pub enum PiSessionDiscovery {
     Unavailable { reason: String },
 }
 
-/// All paths and environment values must come from the selected execution host.
-/// An instance override takes precedence over PI_CODING_AGENT_DIR. A relative
-/// sessionDir is usable only with that session's authoritative launch cwd.
 pub struct PiSessionContext<'a> {
     pub home: &'a Path,
     pub configured_agent_dir: Option<&'a Path>,
@@ -86,8 +79,6 @@ fn expand_home(value: &str, home: &Path) -> PathBuf {
     }
 }
 
-// Reject symlinked components before enumerating; a later source-access task
-// additionally binds individual reads to the authorized source identity.
 fn inspect_directory(path: &Path, allow_missing: bool) -> io::Result<()> {
     let mut current = PathBuf::new();
     for part in path.components() {
@@ -113,8 +104,6 @@ fn resolve_root(context: &PiSessionContext<'_>) -> io::Result<SessionRootResolut
             None => context.home.join(".pi/agent"),
         },
     };
-    // An explicit session environment override is authoritative even if the
-    // native settings file is broken, matching Pi's precedence.
     let configured = match context.env_session_dir.filter(|value| !value.is_empty()) {
         Some(value) => Some(value.to_owned()),
         None => {
@@ -162,9 +151,6 @@ fn resolve_root(context: &PiSessionContext<'_>) -> io::Result<SessionRootResolut
     }
 }
 
-/// Enumerate all project buckets for the default layout. Explicit sessionDir
-/// roots are flat; only per-session fork/subagent trees are walked recursively.
-/// Metadata parsing and active branch selection belong to the Pi parser.
 pub fn session_files(context: &PiSessionContext<'_>) -> io::Result<Vec<PathBuf>> {
     let (root, layout) = match resolve_root(context)? {
         SessionRootResolution::Available { root, layout } => (root, layout),
@@ -229,7 +215,6 @@ fn collect_children(root: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     Ok(())
 }
 
-// Tree parsing is separate from host-context discovery.
 pub use super::pi_tree::{load_messages, scan_sessions};
 
 pub use super::pi_tree::verify_pi_session_id;

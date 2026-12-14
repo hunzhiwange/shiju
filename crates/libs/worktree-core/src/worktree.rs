@@ -1,8 +1,3 @@
-//! Git Worktree 管理模块
-//!
-//! 本模块按职责拆分为类型、事件、命名规则、原生实现细节和公开操作，
-//! 保持 `worktree::...` 外部接口不变。
-
 #[path = "worktree_event.rs"]
 pub mod event;
 

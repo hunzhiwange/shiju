@@ -1,5 +1,3 @@
-// 覆盖命令、代理和技能列表等只读辅助路由。
-
 use super::*;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -20,7 +18,6 @@ async fn route_status(method: Method, uri: &str) -> StatusCode {
         .status()
 }
 
-// 这些只读目录接口固定公开字段，且不依赖遗留项目文件是否可解析。
 #[test]
 fn router_builds_with_unit_state() {
     let _ = router::<()>();

@@ -1,4 +1,3 @@
-//! Pure catalog metadata projection; never reads or writes native application configuration.
 use vw_api_app_provider_edit::presentation::AppProviderPresentation;
 pub fn read(stored: &serde_json::Value) -> Result<AppProviderPresentation, String> {
     if !stored.is_object() {

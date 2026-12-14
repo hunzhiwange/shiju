@@ -1,4 +1,3 @@
-//! Desktop chat projection and native speech facade.
 #[cfg(test)]
 pub(crate) fn speech_text(raw: &str) -> String {
     if raw.len() > 65_536 {

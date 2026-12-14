@@ -1,4 +1,3 @@
-//! Catalog and profile layout, local events and disabled controls.
 use super::profile_update::{ProfileFixture, dispatch};
 use super::{profile_inputs as inputs, profile_render as profile_modal};
 use crate::agents_state::AgentConfigTab;
@@ -36,7 +35,6 @@ fn isolated(test: &str) -> bool {
         return true;
     }
     let home = tempfile::tempdir().unwrap();
-    // ProfileFixture startup reads configuration synchronously. An invalid URL keeps those reads offline.
     let gateway = GatewayClientSystemSettingsConfig {
         host: "[".into(),
         servers: Vec::new(),

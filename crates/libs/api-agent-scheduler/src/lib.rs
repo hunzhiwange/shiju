@@ -1,5 +1,3 @@
-//! Agent Scheduler 中性边界契约。
-
 mod tasks;
 mod capabilities;
 mod events;

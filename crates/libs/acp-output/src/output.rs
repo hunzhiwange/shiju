@@ -1,15 +1,3 @@
-//! 文本、JSON 与静默模式的输出格式化实现。
-//!
-//! 本模块负责把 ACP 运行时产生的消息流转换为适合终端用户消费的输出。
-//! 它同时支持人类可读文本、结构化 JSON 以及静默模式三种呈现方式。
-//!
-//! # 主要职责
-//!
-//! - 跟踪会话过程中的 JSON-RPC 消息和错误事件
-//! - 把消息映射为稳定的终端输出格式
-//! - 在需要时抑制重复、冗余或读类工具输出
-//! - 为 CLI 层提供统一的格式化器抽象
-
 use std::collections::HashMap;
 use std::io::Write;
 
@@ -379,25 +367,19 @@ impl<W: Write> OutputFormatter for TextOutputFormatter<W> {
                 self.flush_thought_buffer();
                 self.flush_chunk_buffer();
 
-                // TS behavior: it logs all client operations EXCEPT those handled completely silently
-                // But it DOES log `initialize`, `session/new`, `session/load` etc. initially
-                // The spam issue comes from `prompt_runner.rs` emitting multiple callbacks or retries.
-                // Here we just render what we get, but hide repeated identical methods
                 if self.last_client_op.as_deref() == Some(method) {
-                    // Skip consecutive identical operations (e.g. initialize, initialize)
                 } else if self.last_load_request_id.is_some()
                     && (method == "initialize"
                         || method == "session/new"
                         || method == "session/load"
                         || method == "session/resume")
                 {
-                    // Also hide silent background reconnects if a load/resume already failed
                 } else {
                     self.last_client_op = Some(method.to_string());
                     self.render_client_operation(method);
                 }
             } else {
-                self.last_client_op = None; // Reset on normal prompt traffic
+                self.last_client_op = None;
             }
             if method == "session/load" || method == "session/resume" {
                 self.last_load_request_id = json_rpc_id_key(value.get("id"));

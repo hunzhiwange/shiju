@@ -1,4 +1,3 @@
-//! Authorized owner of host maintenance handles. Disconnects never abort workers.
 use super::catalog::Policy;
 use axum::{
     Extension, Json,
@@ -69,7 +68,6 @@ pub(super) async fn submit(
             generation: generation.clone(),
         };
         let mut map = jobs.0.lock().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        // Bound retained handles; persisted terminal records remain queryable.
         map.retain(|id, j| {
             j.operation.snapshot().details.phase != MaintenancePhase::Terminal
                 || host::save(&j.target, &j.principal, &j.root, &progress(id, j)).is_err()
@@ -108,7 +106,6 @@ pub(super) async fn submit(
             map.remove(&operation_id);
             return Err(StatusCode::CONFLICT);
         }
-        // Persist after termination, including queued cancellation/coordinator rejection.
         tokio::spawn(async move {
             worker.wait().await;
             let j = Job {

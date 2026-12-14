@@ -1,5 +1,3 @@
-//! 关于对话框与应用信息复制。
-
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_group_card,
     settings_modal_header, settings_modal_layout, settings_modal_overlay,
@@ -17,7 +15,7 @@ const APP_VERSION: &str = product_version::VERSION;
 const ABOUT_TITLE: &str = "关于识矩";
 const ABOUT_SUBTITLE: &str =
     "自主代理运行时，连接桌面端、CLI、网关服务和长驻守护进程。";
-const ABOUT_DESCRIPTION: &str = "项目包含桌面应用、命令行入口、HTTP/WebSocket 网关、任务与记忆管理、通信通道、模型/提供商解析、ACP 桥接和跨平台 WebView helper。";
+const ABOUT_DESCRIPTION: &str = "项目包含桌面应用、命令行入口、HTTP/WebSocket 网关、任务管理、通信通道、模型/提供商解析、ACP 桥接和跨平台 WebView helper。";
 
 fn about_copy_text(i18n: desktop_i18n::I18n) -> String {
     format!(
@@ -33,7 +31,6 @@ fn hash_copy_text(content: &str) -> u64 {
     hasher.finish()
 }
 
-/// 复制反馈由当前文案的哈希匹配决定。
 pub fn view<'a>(app: &Input) -> Element<'a, Message> {
     let close_message = Message::Close;
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);

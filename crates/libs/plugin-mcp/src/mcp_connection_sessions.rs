@@ -1,4 +1,3 @@
-//! Native chat ownership is tenant/workspace/session scoped. No cross-chat connection sharing.
 use super::mcp_connections::McpSessionConnections;
 use sha2::{Digest, Sha256};
 use std::{

@@ -31,7 +31,6 @@ pub fn content<'a, K: Copy + PartialEq + 'static, Message: Clone + 'static>(app:
     .align_y(Alignment::Center);
     let preview = column![
         avatar_preview(app.task_pet_avatar_kind, 96.0 * app.preview_scale),
-        // 预览只显示外观，不接受工具栏或操作系统窗口事件。
         container(text(i18n.__("迷你工具栏")).size(13))
             .padding([8, 16])
             .style(|theme| {

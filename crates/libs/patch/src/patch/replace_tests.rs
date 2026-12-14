@@ -93,7 +93,6 @@ fn seek_sequence_matches_multiline_pattern_in_middle_of_lines() {
 
 #[test]
 fn seek_sequence_falls_back_to_loop_when_eof_tail_does_not_match() {
-    // eof 为真但末尾行与模式不同，应跳过尾部分支走主循环匹配中间行。
     let lines = vec!["target".to_string(), "trailing".to_string()];
     let pattern = vec!["target".to_string()];
 
@@ -199,7 +198,6 @@ fn compute_replacements_returns_contextual_error_when_old_lines_are_missing() {
 
 #[test]
 fn compute_replacements_advances_line_index_past_matched_context() {
-    // change_context 命中后 line_index 前移，旧内容应在上下文之后定位。
     let lines =
         vec!["dup".to_string(), "marker".to_string(), "dup".to_string(), "tail".to_string()];
     let chunks = vec![chunk(&["dup"], &["DUP"], Some("marker"), None)];
@@ -227,7 +225,6 @@ fn compute_replacements_sorts_multiple_chunks_by_start_index() {
 
 #[test]
 fn compute_replacements_keeps_error_when_trailing_empty_pop_still_misses() {
-    // 模式尾部为空被裁掉后仍找不到匹配，应返回上下文错误。
     let lines = vec!["alpha".to_string()];
     let chunks = vec![chunk(&["missing", ""], &["new", ""], None, None)];
 

@@ -1,4 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
 use crate::Message as SettingsMessage;
 use crate::app_init::state::WebSearchSettingsState;
 
@@ -79,7 +78,6 @@ fn persist_web_search_settings(app: &mut WebSearchSettingsState) -> Result<Effec
     })
 }
 
-/// 返回领域效果，由宿主执行持久化或平台动作。
 pub fn update(app: &mut WebSearchSettingsState, message: SettingsMessage) -> Effect {
     let SettingsMessage::WebSearch(message) = message else {
         return Effect::None;
@@ -133,7 +131,6 @@ mod web_search_tests;
 
 pub enum Effect { None, Persist(config_tools::WebSearchConfig) }
 
-/// Apply only fields owned by this settings page.
 pub fn apply_config(target: &mut config_tools::WebSearchConfig, value: config_tools::WebSearchConfig) {
         target.enabled = value.enabled;
         target.provider = value.provider;

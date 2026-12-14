@@ -1,5 +1,3 @@
-//! Canonical hierarchical OS locks, outside business directories.
-//! Shared ancestor locks allow siblings to overlap; the leaf is exclusive.
 use std::collections::HashMap;
 use std::fs::{File, OpenOptions, TryLockError};
 use std::io::Write;
@@ -48,8 +46,6 @@ impl WorkspaceClaim {
                 }
             }
         }
-        // A crashed scheduler can leave child writers behind after its OS locks
-        // disappear. Never infer their shutdown from an unlocked file or a TTL.
         for entry in std::fs::read_dir(root)? {
             let entry = entry?;
             if !entry.file_name().to_string_lossy().starts_with("active-") {
@@ -123,7 +119,6 @@ impl WorkspaceClaim {
         Self::take_canonical(&path.canonicalize()?, owner)
     }
 
-    /// Use the canonical path captured at acquisition, even after explicit removal.
     pub fn take_canonical(path: &Path, owner: &str) -> Result<Option<Self>> {
         let key = (path.to_path_buf(), owner.to_owned());
         let mut claims =
@@ -159,7 +154,6 @@ impl Drop for WorkspaceClaim {
         if let Err(error) = self.clear_record() {
             tracing::error!(%error, marker = %self.marker.display(), "workspace ownership record retained");
         }
-        // Explicit unlock also releases a handle temporarily inherited during fork/exec.
         for file in &self.files {
             if let Err(error) = file.unlock() {
                 tracing::warn!(%error, "failed to unlock workspace claim");

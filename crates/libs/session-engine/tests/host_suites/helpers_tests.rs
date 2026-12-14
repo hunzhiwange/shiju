@@ -1,5 +1,3 @@
-//! 验证工具筛选、ACP 判定以及敏感预览的清理与截断。
-
 use super::*;
 use serde_json::json;
 use std::collections::HashSet;
@@ -22,7 +20,7 @@ fn allowed_tool_ids_include_aliases_and_request_filter_intersects_base_set() {
     let expected = base
         .iter()
         .filter(|tool| {
-            tool.as_str() == selected || config_tools::is_builtin_required_tool_id(tool)
+            tool.as_str() == selected || config_tools::is_required_in_restricted_request(tool)
         })
         .cloned()
         .collect::<HashSet<_>>();
@@ -33,6 +31,6 @@ fn allowed_tool_ids_include_aliases_and_request_filter_intersects_base_set() {
     assert!(
         empty_selection
             .iter()
-            .all(|tool| { config_tools::is_builtin_required_tool_id(tool) })
+            .all(|tool| { config_tools::is_required_in_restricted_request(tool) })
     );
 }

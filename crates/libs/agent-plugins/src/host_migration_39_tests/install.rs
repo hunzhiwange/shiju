@@ -1,4 +1,3 @@
-//! Installation directory projection uses the same domain entry as the CLI.
 use crate::cli::install_dir_from_config;
 use agent_config::runtime::Config;
 use std::path::Path;

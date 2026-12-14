@@ -1,8 +1,3 @@
-//! CLI 核心规划与运行时兼容性测试。
-//!
-//! 这些用例覆盖顶层动词、启动规划、输出策略、路径检测和权限错误码，
-//! 用来保持 Rust CLI 与既有 TypeScript 行为一致。
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::PathBuf;

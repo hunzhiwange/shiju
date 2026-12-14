@@ -1,13 +1,10 @@
-//! Host-side upgrade planning. Plans are never deserialized from client input.
 use vw_api_app_identity::{AppInstallation, AppInstallationId, AppInstallationReport};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateCommand {
     pub program: String,
     pub args: Vec<String>,
-    /// Process-scoped settings; never modify the host global environment.
     pub env: Vec<(String, String)>,
-    /// Prepend this directory to the host environment's PATH for env shebangs.
     pub path_prefix: String,
 }
 
@@ -18,8 +15,6 @@ pub struct UpdatePlan {
     pub needs_confirmation: bool,
 }
 
-/// `report` and `companions` are observations from the authorized execution
-/// host, not DTOs accepted from clients. The caller owns host/scope authorization.
 pub fn plan(
     report: &AppInstallationReport,
     selected: &AppInstallationId,
@@ -60,8 +55,6 @@ impl UpdatePlan {
         })
     }
 
-    /// Invoke with fresh host discoveries while holding the application write lock.
-    /// PATH-default changes alone do not change the selected installation.
     pub fn revalidate(
         &self,
         report: &AppInstallationReport,
@@ -122,8 +115,6 @@ fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand
     )?;
     let lower = real.to_ascii_lowercase();
     let dir = parent(&path)?;
-    // Companions must be freshly resolved by the authorized host, including .cmd
-    // versus .exe on Windows. Never search PATH or synthesize a missing program.
     let sibling = |name: &str| -> Result<String, &'static str> {
         for observed in companions {
             let candidate = checked_path(observed, windows)?;
@@ -226,8 +217,6 @@ fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand
                 || path.replace('\\', "/").contains("/.grok/bin/") =>
         {
             let mut update = self_update(&["update"])?;
-            // The native updater may delegate to npm according to Grok's own
-            // receipt. Preserve npm 12 postinstall behavior within this tree.
             update.env = vec![
                 ("npm_config_allow_scripts".into(), "@xai-official/grok".into()),
                 ("npm_config_ignore_scripts".into(), "false".into()),
@@ -243,8 +232,6 @@ fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand
             self_update(&["upgrade"])
         }
         Kimi if inst.source == Native => {
-            // Old Kimi silently ignores --yes. Require a known modern version;
-            // legacy native installations rerun the installer in the same root.
             let modern = inst
                 .version
                 .as_deref()
@@ -304,8 +291,6 @@ fn installer(
     dir: &str,
     companions: &[String],
 ) -> Result<UpdateCommand, &'static str> {
-    // Absolute host interpreter resolution is deliberately required from the
-    // executor; installer plans carry a fixed interpreter, never a PATH tool.
     if windows {
         let program = companions
             .iter()
@@ -313,8 +298,6 @@ fn installer(
             .ok_or("verified PowerShell interpreter required")?;
         let program = checked_path(program, true)?;
         let mut args = recipe.args;
-        // Existing recipes isolate installer exit in a child. Pin that child to
-        // the same verified interpreter as well.
         if let Some(script) = args.last_mut() {
             *script =
                 script.replace("& powershell ", &format!("& '{}' ", program.replace('\'', "''")));

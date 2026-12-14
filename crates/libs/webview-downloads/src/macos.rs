@@ -122,8 +122,6 @@ define_class!(
             response: &WKNavigationResponse,
             decision: &Block<dyn Fn(WKNavigationResponsePolicy)>,
         ) {
-            // Wry's default policy only checks the MIME type. PDFs and images can still
-            // be explicit attachments.
             let attachment = unsafe { response.response() }
                 .downcast::<NSHTTPURLResponse>()
                 .ok()
@@ -150,7 +148,6 @@ pub fn enable_attachments(
 
     let mtm = MainThreadMarker::new()?;
     let webview = webview.webview();
-    // WKDownload and its navigation policies were added in macOS 11.3.
     objc2::runtime::AnyClass::get(c"WKDownload")?;
     let original = unsafe { webview.navigationDelegate() }?;
     if !original
@@ -168,7 +165,6 @@ pub fn enable_attachments(
     let delegate: Retained<AttachmentNavigationDelegate> =
         unsafe { msg_send![super(delegate), init] };
     unsafe { webview.setNavigationDelegate(Some(ProtocolObject::from_ref(&*delegate))) };
-    // WKWebView's delegate reference is weak. The caller keeps this guard alive.
     Some(delegate)
 }
 

@@ -173,9 +173,9 @@ fn move_tab_preserves_fixed_slots_selection_and_project_state() {
 #[test]
 fn tab_closed_inactive_removes_only_requested_tab() {
     let mut app = test_app();
-    app.open_tabs.push(tab("apps", Screen::Apps, None));
+    app.open_tabs.push(tab("projects", Screen::Projects, None));
 
-    let _ = update(&mut app, domain::Message::TabClosed("apps".to_string()));
+    let _ = update(&mut app, domain::Message::TabClosed("projects".to_string()));
 
     assert_eq!(app.open_tabs.len(), 1);
     assert_eq!(app.open_tabs[0].id, "home");
@@ -204,7 +204,7 @@ fn bulk_close_uses_main_tab_order_and_preserves_home_and_find_tabs() {
     ] {
         let mut app = test_app();
         app.open_tabs.extend([
-            tab("left", Screen::Apps, None),
+            tab("left", Screen::Projects, None),
             tab("target", Screen::Project, Some("/target")),
             tab("right", Screen::Project, Some("/right")),
             tab("find:internal", Screen::Project, Some("/right")),
@@ -297,11 +297,11 @@ fn tab_closed_active_project_switches_to_last_project_and_restores_preview() {
 #[test]
 fn tab_closed_last_tab_falls_back_to_unselected_home_screen() {
     let mut app = test_app();
-    app.open_tabs = vec![tab("apps", Screen::Apps, None)];
-    app.active_tab_id = Some("apps".to_string());
-    app.screen = Screen::Apps;
+    app.open_tabs = vec![tab("projects", Screen::Projects, None)];
+    app.active_tab_id = Some("projects".to_string());
+    app.screen = Screen::Projects;
 
-    let _ = update(&mut app, domain::Message::TabClosed("apps".to_string()));
+    let _ = update(&mut app, domain::Message::TabClosed("projects".to_string()));
 
     assert!(app.open_tabs.is_empty());
     assert_eq!(app.active_tab_id, None);

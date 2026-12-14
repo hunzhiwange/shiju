@@ -1,5 +1,3 @@
-//! Official Kimi quota for the account selected by the authorized execution host.
-
 use reqwest::Request;
 use {
     vw_api_transport::TimestampMs,
@@ -23,8 +21,6 @@ use app_auth::auth::kimi_account::KimiAccountTarget;
 use app_auth::auth::kimi_account::KimiNativeTarget;
 use app_usage_coding::kimi::query_windows;
 
-/// Query a verified managed account. The caller must authorize regional egress
-/// and may supply the account's authorized native profile for renewal.
 pub async fn query_kimi_account(
     auth: &KimiDeviceAuth,
     credentials: &CredentialFileStore,

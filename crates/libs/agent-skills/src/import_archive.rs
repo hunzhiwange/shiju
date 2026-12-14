@@ -1,8 +1,3 @@
-//! Bounded ZIP extraction. No archive entry ever creates an operating-system link.
-//!
-//! Adapted from the preserved cc-switch 4.0.25 skill service (MIT). Callers keep
-//! the returned guard alive until installation/publication has finished.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
@@ -92,8 +87,6 @@ fn extract<R: Read + Seek>(mut reader: R, temporary_parent: Option<&Path>) -> io
     for path in entries.keys().filter(|path| !path.as_os_str().is_empty()) {
         children.entry(path.parent().unwrap().to_path_buf()).or_default().push(path.clone());
     }
-    // Resolve against the immutable archive tree, never against earlier copies.
-    // This makes link chains independent of ZIP order and detects directory cycles.
     for (path, entry) in &entries {
         if matches!(entry, Entry::Link(_)) {
             materialize(path, &entries, &children, guard.path(), &mut total)?;
@@ -176,7 +169,6 @@ fn charge(total: &mut u64, amount: u64) -> io::Result<()> {
 }
 
 fn write_file<R: Read>(reader: &mut R, path: &Path, total: &mut u64) -> io::Result<()> {
-    // Never overwrite an alias on a case-insensitive or Unicode-normalizing volume.
     let mut writer = OpenOptions::new().write(true).create_new(true).open(path)?;
     let before = *total;
     let mut buffer = [0; 16 * 1024];
@@ -237,7 +229,6 @@ fn materialize(
                 }
             }
             None => {
-                // A link can also occur in an intermediate target component.
                 let prefix = source
                     .ancestors()
                     .skip(1)

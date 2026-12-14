@@ -1,17 +1,10 @@
-//! Read-only observations of tenant records and explicitly authorized host configuration.
 use std::{collections::BTreeMap, path::Path};
 use vw_api_app_provider_base::AppProviderSummary;
 use vw_api_app_provider_edit::catalog::*;
 use vw_api_app_identity::{AppId};
 
-/// `home` is the administrator-authorized execution home, never a client path.
-/// Native reads cover Kimi TOML, OpenCode/OpenClaw JSON/JSONC, Hermes YAML, Pi models JSONC, OMP models YAML and Mcode custom-provider YAML.
-/// Hermes also honors an execution-host HERMES_HOME beneath this authorized HOME.
-/// No CC database, ambient client home, separate credential files or processes are read.
-/// Configurations can contain secrets; only the typed metadata projection leaves this owner.
 pub fn read(home: &Path, app: AppId, rows: Vec<AppProviderSummary>) -> ProviderCatalog {
     let unavailable = |reason| ProviderSelection::Unavailable { reason };
-    // Kimi is exceptional: its native default_model provides a selected member.
     let additive = matches!(
         app,
         AppId::OpenCode

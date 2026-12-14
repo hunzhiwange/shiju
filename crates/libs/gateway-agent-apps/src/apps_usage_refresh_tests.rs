@@ -306,7 +306,7 @@ fn managed_codex_fixture_at(
     )
     .unwrap();
     providers.codex_save(&tenant, "official", &profile, None, None).unwrap();
-    providers.bind_codex_account(scope, &root, "official", None, Some("managed")).unwrap();
+    fixture.seed_codex_binding(scope, Some("managed"));
     save
 }
 
@@ -379,7 +379,6 @@ async fn codex_http_fixture(
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
-    // Self-contained loopback TLS fixture. The private key is test material.
     let ca = STANDARD.decode(FIXTURE_CA).unwrap();
     let leaf = STANDARD.decode(FIXTURE_CERT).unwrap();
     let key = STANDARD.decode(FIXTURE_KEY).unwrap();

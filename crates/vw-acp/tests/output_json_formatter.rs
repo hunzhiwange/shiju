@@ -1,20 +1,13 @@
-//! 验证 JSON 输出 formatter 的协议保持与敏感内容脱敏。
-//!
-//! JSON 输出通常被机器读取，因此测试既检查 JSON-RPC 结构稳定，也检查 read 类
-//! 响应和工具更新不会把文件内容直接透出到日志流。
-
 use serde_json::{Value, json};
 use vw_acp::{
     AcpJsonRpcMessage, OutputErrorCode, OutputErrorOrigin, OutputErrorParams, OutputFormatter,
     OutputFormatterContext, create_json_output_formatter,
 };
 
-/// 将 JSON 值转换成 ACP JSON-RPC 消息，避免每个用例重复反序列化样板代码。
 fn acp_message(value: Value) -> AcpJsonRpcMessage {
     serde_json::from_value(value).expect("message should deserialize into ACP JSON-RPC type")
 }
 
-/// 验证开启脱敏时，文件读取响应中的 content 被替换但其它字段保持原样。
 #[test]
 fn output_json_formatter_sanitizes_read_responses() {
     let mut formatter = create_json_output_formatter(
@@ -57,7 +50,6 @@ fn output_json_formatter_sanitizes_read_responses() {
     );
 }
 
-/// 验证 read 类工具的初始更新和后续更新都会同时脱敏结构化 content 与 rawOutput。
 #[test]
 fn output_json_formatter_sanitizes_read_like_tool_updates() {
     let mut formatter = create_json_output_formatter(Vec::new(), true, None);
@@ -117,7 +109,6 @@ fn output_json_formatter_sanitizes_read_like_tool_updates() {
 
     let first: Value = serde_json::from_str(lines[0]).expect("first line should be valid json");
     let second: Value = serde_json::from_str(lines[1]).expect("second line should be valid json");
-    // 同一工具调用可能分多次更新，脱敏必须覆盖每一帧，不能只处理首条消息。
     for entry in [first, second] {
         assert_eq!(
             entry
@@ -143,7 +134,6 @@ fn output_json_formatter_sanitizes_read_like_tool_updates() {
     }
 }
 
-/// 验证 formatter 能把内部输出错误转换为带 session 上下文的 JSON-RPC error 行。
 #[test]
 fn output_json_formatter_emits_jsonrpc_error_response() {
     let mut formatter = create_json_output_formatter(

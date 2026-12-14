@@ -1,4 +1,3 @@
-//! Host project ownership adapter for managed runtime selections.
 use std::path::Path;
 use agent_client_protocol::McpServer;
 use vw_api_transport::ProjectScope;

@@ -1,5 +1,3 @@
-//! 验证工具执行事件、批处理并发、结果记录与子代理生命周期。
-
 use crate::app::agent::session::processor::{StreamEvent, ToolCallStatus, ToolEventKind};
 use crate::app::agent::session::session::{Role, Session};
 use crate::app::agent::tools::{ToolCallError, ToolRuntimeContext, ToolUseContext, todo};
@@ -10,6 +8,32 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
+
+#[test]
+fn batch_cannot_dispatch_a_visible_tool_when_batch_itself_is_hidden() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = Some(workspace.path().to_string_lossy().into_owned());
+    std::fs::write(workspace.path().join("visible.txt"), "BATCH_MUST_NOT_RUN").unwrap();
+    let ctx = ToolRuntimeContext::new("hidden-batch", root.clone())
+        .with_test_config(crate::config::Config::default())
+        .with_tool_use_context(
+            ToolUseContext::new("hidden-batch", root)
+                .with_tool_exposure_snapshot(["file_read".to_string()]),
+        );
+    let mut session = Session::new("hidden-batch".to_string());
+    let output = super::run_tool_and_record(
+        &mut session,
+        "batch",
+        &json!({"tool_calls":[{"tool":"file_read","args":{"path":"visible.txt"}}]}).to_string(),
+        &ctx,
+        false,
+        &mut |_| true,
+        &mut Default::default(),
+    )
+    .unwrap();
+    assert!(output.contains("not exposed"), "{output}");
+    assert!(!output.contains("BATCH_MUST_NOT_RUN"));
+}
 
 #[test]
 fn codex_discovery_processor_batch_inner_call_respects_request_snapshot() {
@@ -221,7 +245,6 @@ fn agent_tool_workers_keep_project_and_tenant_in_tool_runtime() {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
-// 子代理并发启动，但汇总结果仍按原调用顺序稳定返回。
 fn three_agent_tool_executions_start_in_parallel_and_keep_result_order() {
     let active = Arc::new(AtomicUsize::new(0));
     let max_active = Arc::new(AtomicUsize::new(0));
@@ -815,7 +838,6 @@ fn run_batch_tool_and_record_accepts_tool_calls_alias_and_summarizes_mixed_resul
 }
 
 #[test]
-// 批处理中单个子工具被拒绝时保留权限请求上下文，不中断其他结果记录。
 fn run_batch_tool_and_record_records_denied_subtool_with_permission_request() {
     let dir = tempfile::tempdir().expect("temp dir");
     let session_id = unique_session("tools-batch-denied");
@@ -1122,7 +1144,6 @@ fn shell_session_batch_records_real_independent_handles() {
             Some(payload["metadata"]["process_id"].as_str().unwrap().to_string())
         })
         .collect();
-    // Reap real children before reporting any assertion failure.
     for handle in &handles {
         let cancelled = crate::tools::execute_tool_call(
             "bash_cancel",

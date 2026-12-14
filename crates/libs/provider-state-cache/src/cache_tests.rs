@@ -67,7 +67,6 @@ async fn concurrent_get_or_init_shares_initialization() {
 
 #[tokio::test]
 async fn invalidate_missing_key_is_noop() {
-    // 对从未插入的 key 调用 invalidate 应安全返回，命中 remove 返回 None 的分支。
     super::invalidate("cache-tests-never-inserted").await;
 
     let value =
@@ -77,7 +76,6 @@ async fn invalidate_missing_key_is_noop() {
 
 #[tokio::test]
 async fn get_or_init_recovers_from_poisoned_mutex() {
-    // 制造一次 Mutex 中毒，验证 unwrap_or_else(into_inner) 恢复路径仍可正常工作。
     super::invalidate("cache-tests-poison").await;
 
     let poisoned = std::panic::catch_unwind(|| {
@@ -90,7 +88,6 @@ async fn get_or_init_recovers_from_poisoned_mutex() {
     let value = super::get_or_init("cache-tests-poison", || async { Arc::new(99_u8) }).await;
     assert_eq!(*value, 99);
 
-    // invalidate 同样走中毒恢复分支。
     super::invalidate("cache-tests-poison").await;
 }
 

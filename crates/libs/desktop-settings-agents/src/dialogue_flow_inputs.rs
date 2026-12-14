@@ -1,4 +1,3 @@
-/// 仅借用此页面实际读取的数据与帮助渲染入口。
 pub struct View<'a> {
     pub dialogue_flow_show_reasoning_summary: bool,
     pub dialogue_flow_expand_shell_tool_section: bool,

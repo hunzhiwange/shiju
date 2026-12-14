@@ -1,4 +1,3 @@
-//! Provider mode, native catalog and publication services.
 pub mod providers;
 pub mod aggregation;
 pub mod models {

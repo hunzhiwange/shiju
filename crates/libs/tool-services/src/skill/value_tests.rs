@@ -1,5 +1,3 @@
-//! 技能参数、描述序列化及局部值行为；不依赖代理宿主。
-
 use super::{
     Args, available_skill_names, base_dir_url, explicitly_referenced_skill_names, file_url,
     skill_file_id, skill_location, skill_matches_name, skill_prompt_content,

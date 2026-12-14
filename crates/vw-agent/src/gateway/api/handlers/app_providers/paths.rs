@@ -1,4 +1,3 @@
-//! Compatibility imports for routes and native transaction helpers.
 pub(super) use gateway_app_providers::path_routes::*;
 #[cfg(target_os = "macos")]
 #[cfg(any(test, target_arch = "wasm32"))]

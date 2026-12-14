@@ -103,8 +103,6 @@ int main(int argc, char **argv) {
             .unwrap()
             .success()
     );
-    // Replace only the official downloader boundary. The production command,
-    // bash installer argv, child environment, discovery and removal all run.
     let downloader = write.prefix.join("bin/curl");
     std::fs::write(
         &downloader,
@@ -236,6 +234,5 @@ async fn cc_apps_omp_managed_cancel_reaps_installer_without_source_receipt() {
     op.cancel_and_wait().await;
     assert_eq!(op.snapshot().phase, Phase::Terminal);
     assert!(!directory.join(".shiju-omp/receipt").exists());
-    // SAFETY: signal zero checks only the observed disposable installer process.
     assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
 }

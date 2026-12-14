@@ -1,7 +1,6 @@
 use super::*;
 use tokio::{net::TcpListener, time::Duration};
 
-// Snapshot reads are an external port; validation, error summaries and persistence remain real.
 struct SavedConfigHost;
 #[async_trait::async_trait]
 impl crate::delivery::DeliveryHost for SavedConfigHost {

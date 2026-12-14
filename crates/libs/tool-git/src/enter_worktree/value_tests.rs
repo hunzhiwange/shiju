@@ -1,5 +1,3 @@
-//! 工具输入与规格的局部契约，不调用宿主服务。
-
 use super::value_test_host::InputHost;
 use serde_json::json;
 use tool_types::Tool;

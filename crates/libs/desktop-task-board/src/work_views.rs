@@ -1,4 +1,3 @@
-//! 从当前项目任务快照派生的只读工作视图，不参与存储和调度。
 use chrono::{DateTime, Datelike, Days, Local, NaiveDate};
 use desktop_task_model::{
     StatusRole, TASK_AGENT_MAIN, Task, TaskResolution, TaskStatus, TaskType, TaskVersionField, TaskWorkflow,
@@ -492,7 +491,6 @@ impl WorkPriorityLevel {
 
     pub fn for_priority(priority: u32) -> Self {
         match priority {
-            // 999 是默认任务优先级，0 也表示无优先级。
             0 | 999 => Self::None,
             1..=100 => Self::Urgent,
             101..=250 => Self::High,
@@ -1005,7 +1003,6 @@ impl WorkDisplayProfiles {
 
     pub fn from_shared(mut options: WorkDisplay) -> Self {
         let mut profiles = Self::default();
-        // 保留旧的通用设置，只把特定布局的配置迁入对应布局。
         profiles.detailed.sort.clone_from(&options.sort);
         profiles.detailed.ascending = options.ascending;
         profiles.detailed.show_subtasks = options.show_subtasks;
@@ -1039,7 +1036,6 @@ struct WorkDisplayProfilesWire {
     table: Option<WorkDisplay>,
     swimlane: Option<WorkDisplay>,
     gantt: Option<WorkDisplay>,
-    // Older records flatten one WorkDisplay into the options object.
     #[serde(flatten)]
     shared: WorkDisplay,
 }
@@ -1186,7 +1182,6 @@ impl WorkSort {
     }
 }
 
-/// 使用任务已有的配置标识；同名内置智能体与 ACP 执行器互不匹配。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ExecutionAgent {
@@ -1208,8 +1203,6 @@ impl ExecutionAgent {
     }
 }
 
-/// 空选项列表表示不限制；同字段选项取并集，不同字段取交集。
-/// 状态 key 不转换为默认状态：工作流移除 key 后，规则保留且无匹配。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkViewFilter {

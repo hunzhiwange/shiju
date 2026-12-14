@@ -1,4 +1,3 @@
-//! Application composition for the extracted worktree service.
 pub use worktree_core::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use super::host_adapter::initialize_host;

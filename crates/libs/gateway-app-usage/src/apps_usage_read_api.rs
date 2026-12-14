@@ -1,5 +1,3 @@
-//! Read usage resources from the authorized execution host.
-
 use super::GatewayAppUsageClient;
 use gateway_http::apply_request_context;
 use reqwest::header::CACHE_CONTROL;
@@ -7,7 +5,6 @@ use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use vw_api_apps_usage::apps_usage::{UsageSnapshotQuery, UsageSnapshotResponse};
 use vw_api_app_auth::AuthError;
 
-/// Read failure with the HTTP status and the typed gateway error when available.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AppsUsageReadError {
     InvalidPrincipalToken,
@@ -32,22 +29,17 @@ impl std::fmt::Display for AppsUsageReadError {
 
 impl std::error::Error for AppsUsageReadError {}
 
-/// Template metadata for the selected application. Native templates have no script source.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct AppsUsageTemplate {
-    /// Stable identifier assigned by the gateway.
     pub template: String,
-    /// Unexpanded preset source.
     pub source: Option<String>,
 }
 
-/// Saved query settings returned by the gateway.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppsUsageSettings {
     pub template: String,
     pub enabled: bool,
-    /// Zero disables automatic refresh.
     pub refresh_interval_minutes: u16,
     #[serde(default)]
     pub display: AppsUsageDisplay,
@@ -65,7 +57,6 @@ pub enum AppsUsageDisplay {
     Used,
 }
 
-/// Opaque references to credentials managed by the execution host.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AppsUsageCredentialRefs {
@@ -85,7 +76,6 @@ pub struct AppsUsageSigningCredentialRefs {
 }
 
 impl GatewayAppUsageClient {
-    /// Read the current usage capabilities and cached snapshot for this selection.
     pub async fn apps_usage_snapshot(
         &self,
         selection: &UsageSnapshotQuery,
@@ -94,7 +84,6 @@ impl GatewayAppUsageClient {
         self.apps_usage_read("/v1/apps/usage/snapshot", selection, principal_token).await
     }
 
-    /// Read provider limits using the same authorized snapshot contract.
     pub async fn usage_limits(
         &self,
         selection: &UsageSnapshotQuery,
@@ -103,7 +92,6 @@ impl GatewayAppUsageClient {
         self.apps_usage_read("/v1/usage/limits", selection, principal_token).await
     }
 
-    /// Read template metadata. Leave the query kind unset.
     pub async fn apps_usage_templates(
         &self,
         selection: &UsageSnapshotQuery,
@@ -112,7 +100,6 @@ impl GatewayAppUsageClient {
         self.apps_usage_read("/v1/apps/usage/templates", selection, principal_token).await
     }
 
-    /// Read saved settings, or `None` if this selection has no settings. Leave the query kind unset.
     pub async fn apps_usage_settings(
         &self,
         selection: &UsageSnapshotQuery,

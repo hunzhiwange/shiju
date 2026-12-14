@@ -1,4 +1,3 @@
-//! Shared HTTP assertions; callers supply the actual scoped host server.
 use serde_json::Value;
 #[async_trait::async_trait]
 pub trait RelayHarness: Sync {
@@ -273,7 +272,6 @@ pub async fn acp_model_source_relay_binding_http_isolation_limits_and_lifecycle(
     drop(held);
     tokio::time::sleep(Duration::from_millis(30)).await;
     backend.mode.store(0, Ordering::SeqCst);
-    // An actual child process crosses the HTTP boundary; the capability travels over stdin.
     use tokio::io::AsyncWriteExt;
     let mut child = tokio::process::Command::new("python3").arg("-c").arg("import sys,json,urllib.request; v=json.load(sys.stdin); r=urllib.request.urlopen(urllib.request.Request(v['url'], data=b'{\"model\":\"model\",\"messages\":[]}', headers={'Authorization':'Bearer '+v['token'],'Content-Type':'application/json'})); print(r.status); r.read()")
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null()).spawn().unwrap();
@@ -291,7 +289,6 @@ pub async fn acp_model_source_relay_binding_http_isolation_limits_and_lifecycle(
     let output = child.wait_with_output().await.unwrap();
     assert!(output.status.success());
     assert_eq!(String::from_utf8(output.stdout).unwrap().trim(), "200");
-    // Model removal is checked against the real tenant/project catalog, not a mock flag.
     harness.configure(serde_json::json!({"providers":{"relay-fixture":{"models":{"model":{"status":"disabled"}}}}})).await;
     let count = backend.calls.load(Ordering::SeqCst);
     assert_eq!(
@@ -306,7 +303,6 @@ pub async fn acp_model_source_relay_binding_http_isolation_limits_and_lifecycle(
         403
     );
     assert_eq!(backend.calls.load(Ordering::SeqCst), count);
-    // Restore the model before checking the per-listener request rate.
     harness.configure(serde_json::json!({"providers":{"relay-fixture":{"models":{"model":{"status":"active"}}}}})).await;
     backend.mode.store(0, Ordering::SeqCst);
     let limited = RelayBinding::new(id.clone(), Duration::from_secs(60)).unwrap();
@@ -347,8 +343,6 @@ pub async fn acp_model_source_relay_expiry_cancels_an_established_http_stream(ha
         mode: AtomicUsize::new(2),
         cancellation: parking_lot::Mutex::new(None),
     });
-    // Let catalog setup finish before advancing time; startup latency is not a
-    // lease-expiry assertion. This test owns its runtime so the clock stays local.
     let binding = RelayBinding::new(id.clone(), Duration::from_secs(60)).unwrap();
     let server = harness.start(binding.clone(), backend.clone()).await;
     let mut response = reqwest::Client::new()

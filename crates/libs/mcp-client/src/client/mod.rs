@@ -1,4 +1,3 @@
-//! MCP handshake, transport lifecycle and server requests.
 use agent_client_protocol::{HttpHeader, McpServer, McpServerStdio};
 use anyhow::Context;
 use reqwest_012::header::{HeaderMap, HeaderName, HeaderValue};
@@ -22,7 +21,6 @@ mod wire_stdio;
 pub use wire_http::ConnectionCheckCleanup;
 pub use wire_stdio::ProbeChild;
 
-/// Host actions used by an existing connection; identity and cancellation stay explicit.
 pub trait ClientHost: Send + Sync {
     fn supports_elicitation(&self) -> bool { true }
     fn runtime_stdio_cwd(&self, server: &McpServerStdio) -> anyhow::Result<Option<std::path::PathBuf>>;
@@ -272,7 +270,6 @@ async fn with_connect_timeout<T>(
 
 pub type RunningMcpPeer = rmcp::service::RunningService<rmcp::RoleClient, NoopClient>;
 
-/// Open a caller-owned stdio command without granting host callbacks.
 pub async fn open_isolated_stdio_peer(
     command: Command,
     timeout: Duration,
@@ -285,7 +282,6 @@ pub async fn open_isolated_stdio_peer(
     Ok(peer)
 }
 
-/// Open a durable peer using the caller's trusted host actions and interaction owner.
 pub async fn open_server_peer(
     host: std::sync::Arc<dyn ClientHost>,
     server: McpServer,
@@ -296,7 +292,6 @@ pub async fn open_server_peer(
     open_server_peer_inner(host, server, timeout, closed, form_owner, None, None, None).await
 }
 
-/// Open an explicit catalog probe with no session interaction privileges.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn open_connection_check_peer(
     host: std::sync::Arc<dyn ClientHost>,
@@ -402,7 +397,6 @@ async fn open_server_peer_inner(
                 reqwest_012::Client::builder()
                     .default_headers(headers)
                     .connect_timeout(timeout)
-                    // A redirect must not forward custom credential headers to another endpoint.
                     .redirect(reqwest_012::redirect::Policy::none())
                     .build()
                     .context("failed to build source-bound plugin MCP HTTP client")
@@ -433,8 +427,6 @@ async fn open_server_peer_inner(
         }
         _ => anyhow::bail!("unsupported MCP server transport"),
     };
-    // rmcp 0.8 accepts arbitrary initialize versions. Retire an unsupported peer before
-    // catalog discovery or tool execution can use it.
     if let Err(error) = crate::capabilities::validate_server_protocol(running.peer_info()) {
         let _ = running.cancel().await;
         return Err(error);

@@ -1,5 +1,3 @@
-//! Offline acceptance against the installed, hash-verified Claude adapter.
-
 use std::path::Path;
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};

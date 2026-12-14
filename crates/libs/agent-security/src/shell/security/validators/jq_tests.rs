@@ -1,6 +1,3 @@
-//! 验证 jq 校验器对危险过滤器用法与常规查询的分类。
-//! 允许用例约束规则仅识别可越过命令安全边界的 jq 形态。
-
 use super::*;
 use crate::shell::ast::parse_command;
 use crate::shell::security::{SecurityValidator, Severity};

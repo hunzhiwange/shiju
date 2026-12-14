@@ -19,7 +19,7 @@ fn new_main_tabs_keep_independent_drafts_and_only_replace_the_source() {
     use desktop_apps_ui::apps_tiles::Event as Action;
 
     let mut app = App::new().0;
-    let _ = app.update(Message::View(ViewMessage::OpenApps));
+    let _ = app.update(Message::View(ViewMessage::OpenProjects));
     let _ = app.update(super::message(Event::NewMain));
     let first = active_promoted(&app).unwrap();
     let _ = app.update(super::message(Event::AddressChanged(first, "knowledge".into())));
@@ -36,7 +36,7 @@ fn new_main_tabs_keep_independent_drafts_and_only_replace_the_source() {
     assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
     assert!(find(&app, first).is_none());
     let ids: Vec<_> = app.navigation_tabs.open_tabs.iter().map(|tab| tab.id.as_str()).collect();
-    assert_eq!(ids, ["home", "apps", "knowledge", tabs::work_resource_tab_id(second).as_str()]);
+    assert_eq!(ids, ["home", "projects", "knowledge", tabs::work_resource_tab_id(second).as_str()]);
     let _ = app.update(Message::View(ViewMessage::TabSelected(tabs::work_resource_tab_id(second))));
     let _ = app.update(super::message(Event::Launch(second, Action::OpenKnowledge)));
     assert_eq!(app.navigation_tabs.open_tabs.len(), 3);

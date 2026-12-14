@@ -1,4 +1,3 @@
-//! Stream event state transitions; host tests retain cross-domain effect wiring.
 use crate::message::chat::request::{AcpHistoryReplayMode, AgentRequest};
 use crate::message::chat::stream::stream_events::*;
 use crate::message::chat::stream::tail::StreamTailState;
@@ -42,7 +41,6 @@ fn agent_request(id: u64, session_id: &str) -> Arc<AgentRequest> {
 }
 
 #[test]
-// 思考标签可能跨多个增量拆分，尾部状态机需要在不重扫完整消息的情况下拼接。
 fn stream_tail_state_handles_split_think_tags_from_deltas() {
     let cases = [
         vec!["plain response"],

@@ -1,4 +1,3 @@
-//! 我创建的应用表格，对应平台可管理应用列表。
 use desktop_app_launch::{ShijuAppDetailTarget, ShijuAppsLoadState, ShijuAppsState};
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;

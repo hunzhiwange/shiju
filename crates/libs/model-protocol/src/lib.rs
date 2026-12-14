@@ -1,4 +1,3 @@
-//! Model wire protocol validation and endpoint policies.
 pub mod alpha_search;
 pub mod chat;
 pub mod compaction;
@@ -96,7 +95,6 @@ pub mod protocol_bridge_stream;
 #[cfg(test)]
 mod messages_thinking_core_tests;
 
-// Messages protocol tests follow their production modules.
 #[cfg(test)]
 mod messages_chat_request_tests;
 #[cfg(test)]
@@ -116,7 +114,6 @@ mod messages_responses_stream_tests;
 #[cfg(test)]
 mod messages_request_core_tests;
 
-// Native protocol and Messages conversion tests follow their implementation owners.
 #[cfg(test)]
 mod native_chat_tests;
 #[cfg(test)]
@@ -128,7 +125,6 @@ mod native_responses_tests;
 #[cfg(test)]
 mod messages_tests;
 
-// Responses bridge tests follow their production owners.
 #[cfg(test)]
 mod reasoning_bridge_tests;
 #[cfg(test)]

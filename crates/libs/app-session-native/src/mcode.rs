@@ -1,4 +1,3 @@
-//! Read-only MCode runtime history. Paths and environment belong to the trusted host.
 use std::path::{Component, Path, PathBuf};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
@@ -6,7 +5,6 @@ use vw_api_external_session::*;
 
 const DATABASE: &str = "v2/sqlite/runtime-state.sqlite";
 
-/// Resolve the selected host's environment explicitly; never consult gateway HOME.
 pub fn data_dir(home: &Path, minimax: Option<&str>, mavis: Option<&str>) -> Result<PathBuf, String> {
     let root = [minimax, mavis].into_iter().flatten().map(str::trim)
         .find(|value| !value.is_empty()).map(PathBuf::from)
@@ -81,7 +79,6 @@ pub fn load_messages(root: &Path, session_id: &str) -> Result<Vec<SessionMessage
     read_messages(&conn, session_id).map_err(|_| "Cannot read MCode messages".into())
 }
 
-/// MCode only exposes a display projection; deletion is not supported.
 pub fn delete_session(_root: &Path, _session_id: &str) -> Result<(), String> {
     Err("MCode session deletion is unsupported".into())
 }
@@ -115,7 +112,6 @@ fn read_messages(conn: &Connection, id: &str) -> rusqlite::Result<Vec<SessionMes
                 .filter(|time| time.is_finite())
                 .map(|time| time.floor() as i64)
         });
-        // 只暴露展示行，没有执行过程：只有 Text
         let text = app_session_core::utils::extract_text(&value["msg_content"]);
         let blocks = if text.trim().is_empty() {
             Vec::new()

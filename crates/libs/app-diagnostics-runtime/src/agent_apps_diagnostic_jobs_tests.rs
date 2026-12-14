@@ -365,7 +365,6 @@ async fn diagnostic_cancel_is_terminal_and_releases_capacity() {
                         cleanup.acquire().await.unwrap().forget();
                         child.kill().await.unwrap();
                         reaped.send(child.wait().await.unwrap()).unwrap();
-                        // A successful result racing with cancellation must be discarded.
                         Ok(result(204))
                     }
                 })

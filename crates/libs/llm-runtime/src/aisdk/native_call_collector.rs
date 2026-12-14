@@ -1,4 +1,3 @@
-//! Native call identity and search argument validation.
 use std::collections::HashMap;
 use serde::Deserialize;
 use serde_json::Value;
@@ -12,7 +11,6 @@ pub struct NativeCallCollector {
 }
 
 impl NativeCallCollector {
-    /// Identical Available/Done notifications are one call. Conflicting identities fail closed.
     pub fn record(&mut self, call: ToolCall) -> Result<Option<ToolCall>, Error> {
         if let Some(previous) = self.calls.get(&call.id) {
             if previous.kind != call.kind

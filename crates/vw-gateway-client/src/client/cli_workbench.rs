@@ -1,4 +1,3 @@
-//! CLI workbench requests use the endpoint's authenticated tenant and user.
 use gateway_http::apply_request_context;
 use serde::{Serialize, de::DeserializeOwned};
 use vw_api_types::cli_workbench::*;
@@ -6,7 +5,6 @@ use vw_api_types::cli_workbench::*;
 use super::GatewayClient;
 
 impl GatewayClient {
-    /// Scope only this request client to an employee operation on the local workbench.
     pub fn with_workbench_employee(mut self, credential: Option<super::ShijuCredential>) -> Self {
         self.workbench_employee = credential;
         self
@@ -154,7 +152,6 @@ impl GatewayClient {
         self.cli_workbench_request(reqwest::Method::GET, &path, None::<&()>).await
     }
 
-    /// Wait for a newer snapshot or a terminal state. An unchanged revision is a heartbeat.
     pub async fn cli_workbench_subscribe(
         &self,
         project_id: &str,

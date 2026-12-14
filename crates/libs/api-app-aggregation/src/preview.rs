@@ -1,4 +1,3 @@
-//! Aggregation and native directory resources scoped to a project.
 use vw_api_transport::id::ProjectId;
 use serde::{Deserialize, Serialize};
 

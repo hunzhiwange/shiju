@@ -1,33 +1,25 @@
 use serde_json::Value;
 
-/// 工具权限决策结果。
 #[derive(Debug, Clone)]
 pub enum PermissionDecision {
-    /// 允许执行，并可能附带归一化后的输入。
     Allow { reason: Option<String>, updated_input: Value, warning: Option<String> },
-    /// 需要继续走审批确认。
     Ask { reason: String, updated_input: Value, warning: Option<String> },
-    /// 拒绝执行。
     Deny { reason: String, updated_input: Option<Value>, warning: Option<String> },
 }
 
 impl PermissionDecision {
-    /// 构造允许决策。
     pub fn allow(updated_input: Value) -> Self {
         Self::Allow { reason: None, updated_input, warning: None }
     }
 
-    /// 构造需要审批的决策。
     pub fn ask(reason: impl Into<String>, updated_input: Value) -> Self {
         Self::Ask { reason: reason.into(), updated_input, warning: None }
     }
 
-    /// 构造拒绝决策。
     pub fn deny(reason: impl Into<String>) -> Self {
         Self::Deny { reason: reason.into(), updated_input: None, warning: None }
     }
 
-    /// 为决策补充 warning。
     pub fn with_warning(mut self, warning: Option<String>) -> Self {
         match &mut self {
             Self::Allow { warning: slot, .. }
@@ -37,7 +29,6 @@ impl PermissionDecision {
         self
     }
 
-    /// 为拒绝决策补充输入快照。
     pub fn with_updated_input(mut self, updated_input: Value) -> Self {
         if let Self::Deny { updated_input: slot, .. } = &mut self {
             *slot = Some(updated_input);
@@ -45,7 +36,6 @@ impl PermissionDecision {
         self
     }
 
-    /// 读取决策原因。
     pub fn reason(&self) -> Option<&str> {
         match self {
             Self::Allow { reason, .. } => reason.as_deref(),
@@ -53,7 +43,6 @@ impl PermissionDecision {
         }
     }
 
-    /// 读取 warning。
     pub fn warning(&self) -> Option<&str> {
         match self {
             Self::Allow { warning, .. }
@@ -62,7 +51,6 @@ impl PermissionDecision {
         }
     }
 
-    /// 读取更新后的输入。
     pub fn updated_input(&self) -> Option<&Value> {
         match self {
             Self::Allow { updated_input, .. } | Self::Ask { updated_input, .. } => {
@@ -78,7 +66,6 @@ use tool_types::{Tool, ToolSpec};
 use crate::approval::{ApprovalRequest, ApprovalResponse, NonCliApprovalPrompt};
 use vw_api_tools::PermissionRequestDto;
 
-/// 执行统一权限流水线，并返回最终可执行输入。
 pub async fn finalize_tool_input<H: ContextHost>(
     tool: &dyn Tool,
     input: Value,
@@ -127,7 +114,6 @@ pub async fn resolve_permission_decision<H: ContextHost>(
 ) -> PermissionDecision {
     let spec = tool.spec();
     use permission_types::Action;
-    // Agent preferences can restrict the existing pipeline, never bypass it.
     let pattern = input
         .get("file_path")
         .or_else(|| input.get("path"))
@@ -249,8 +235,6 @@ pub async fn request_interactive_approval_with_display<H: ContextHost>(
 
     let updated_input =
         pending.updated_input().cloned().unwrap_or_else(|| Value::Object(Default::default()));
-    // Host-controlled display metadata prevents inline file bytes or page text
-    // entering generic prompts/audit logs. Execution still uses the exact input.
     let display = display.unwrap_or_else(|| updated_input.clone());
     let channel_name = context.channel().unwrap_or("cli");
 
@@ -368,7 +352,6 @@ pub fn security_decision<H: ContextHost>(
         return H::shell_security_decision(spec.id.as_str(), input, security, &command, approved);
     }
 
-    // 客户端声明的只读属性仅供展示，不授予绕过宿主安全策略的能力。
     let read_only = spec.read_only && spec.source != vw_api_tools::ToolSource::Client;
     if !read_only && !H::can_act(security) {
         return PermissionDecision::deny(format!(
@@ -451,7 +434,6 @@ pub fn mark_input_as_approved(tool_name: &str, input: Value) -> Value {
     Value::Object(map)
 }
 
-/// Always request concrete host scope approval without inheriting turn bypass.
 #[cfg(unix)]
 pub async fn request_control_scope_approval<H: ContextHost>(name: &str, input: Value, context: &ToolUseContext<H>) -> bool {
     let strict = context.clone().with_bypass_non_cli_approval_for_turn(false);

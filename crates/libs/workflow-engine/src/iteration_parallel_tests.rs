@@ -252,7 +252,6 @@ async fn workflow_parallel_iteration_cancellation_stops_active_and_queued_branch
     }
     budget.cancel();
     assert_eq!(finish(task).await.status, WorkflowRunStatus::Failed);
-    // JoinSet abort is drained in the iteration. No new provider call may start.
     assert_eq!(provider.active.load(AtomicOrdering::SeqCst), 0);
     assert!(entered.try_recv().is_err());
     drop(gates);

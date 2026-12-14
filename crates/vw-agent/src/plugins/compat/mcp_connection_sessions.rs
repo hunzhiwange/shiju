@@ -1,4 +1,3 @@
-//! Host identity bridge; registry state belongs exclusively to plugin-mcp.
 use std::{path::Path, sync::Arc};
 use super::mcp_connections::{McpSessionConnections, host};
 pub(crate) fn connections(session: &str, root: &Path) -> Arc<McpSessionConnections> {

@@ -1,10 +1,6 @@
-// 验证网关顶层鉴权、超时选择与受保护路由的组合行为。
-
-// 测试将启动期和常规 REST 路径分开，确认二者应用不同的认证例外。
 use super::*;
 
 use crate::app::agent::config::Config;
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::Router;
@@ -36,15 +32,12 @@ impl Provider for StaticProvider {
     }
 }
 
-// 认证状态显式控制配对开关与令牌集合，避免从用户环境读取隐式配置。
 fn auth_state(require_pairing: bool, paired_tokens: &[String]) -> AppState {
     AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, paired_tokens)),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -61,7 +54,6 @@ fn auth_state(require_pairing: bool, paired_tokens: &[String]) -> AppState {
     }
 }
 
-// 启动期应用单独组装，用来证明引导端点的例外不会扩散到常规路由。
 fn bootstrap_rest_app(state: AppState) -> Router {
     Router::<AppState>::new()
         .merge(bootstrap::external_router())

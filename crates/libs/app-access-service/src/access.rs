@@ -1,4 +1,3 @@
-//! Application execution context; authentication is owned by the ShiJu Gateway.
 use axum::http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -111,7 +110,6 @@ struct Grant {
     usage_refresh: Vec<UsageRefreshPermit>,
     #[serde(default)]
     usage_read: Vec<UsageReadPermit>,
-    /// Project-wide canonical ledger access, independent of balance and native history grants.
     #[serde(default)]
     usage_ledger_read_projects: Vec<vw_api_transport::ProjectId>,
     #[cfg(target_os = "macos")]
@@ -133,44 +131,9 @@ struct Grant {
     #[serde(default)]
     auth_binding_write: Vec<AuthService>,
     #[serde(default)]
-    auth_default_write: Vec<AuthService>,
-    #[serde(default)]
-    auth_account_delete: Vec<AuthService>,
-    #[serde(default)]
-    auth_logout: Vec<AuthService>,
-    #[serde(default)]
-    auth_account_revoke: Vec<AuthService>,
-    #[serde(default)]
     auth_flow_start: Vec<AuthService>,
-    /// Explicit deployment assertion for direct, same-host browser clients.
-    #[serde(default)]
-    auth_browser_local: bool,
     #[serde(default)]
     launch: bool,
-    #[serde(default)]
-    hermes_dashboard: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    hermes_memory_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    openclaw_settings_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    openclaw_env_sensitive_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    openclaw_settings_write: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    hermes_memory_write: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    workspace_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    project_profiles_read: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    project_profiles_create: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    project_profiles_maintain: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    workspace_write: Vec<vw_api_transport::ProjectId>,
-    #[serde(default)]
-    identities: Vec<IdentityPermit>,
     #[cfg(target_os = "macos")]
     #[serde(default, rename = "mcp_probe")]
     _legacy_mcp_probe: Option<serde::de::IgnoredAny>,
@@ -302,8 +265,6 @@ impl UsageRefreshTarget {
     }
 }
 
-/// The administrator's explicit background grants authorize this entry point.
-/// This is independent of request authentication and never uses a client token.
 #[cfg(target_os = "macos")]
 pub fn usage_refresh_targets(path: &Path) -> Vec<UsageRefreshTarget> {
     usage_targets(path)
@@ -390,24 +351,13 @@ pub fn usage_targets(path: &Path) -> Result<Vec<UsageRefreshTarget>, StatusCode>
     }
     Ok(targets)
 }
-#[derive(Clone, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct IdentityPermit {
-    pub app_id: vw_api_app_identity::AppId,
-    pub kind: vw_api_app_identity::LaunchIdentityKind,
-    pub id: String,
-}
 pub struct Authorization {
     external_history: Vec<ExternalHistoryPermit>,
     pub host: Host,
     pub principal: String,
     #[cfg(target_os = "macos")]
     pub usage_script_origins: Vec<reqwest::Url>,
-    pub identities: Vec<IdentityPermit>,
     native_slots: Vec<(AuthService, bool)>,
-    pub auth_browser_local: bool,
-    pub can_set_default: bool,
-    pub can_revoke: bool,
 }
 impl Authorization {
     pub fn native_login_owner(&self, service: AuthService) -> Option<bool> {
@@ -459,7 +409,6 @@ pub struct Host {
     pub(crate) _legacy_skills_root: (),
     #[serde(default, rename = "skill_install_files", deserialize_with = "discard_legacy_field")]
     pub(crate) _legacy_skill_install_files: (),
-    /// Trusted host configuration, never a request-supplied path.
     #[serde(default)]
     pub pi_directory: Option<PathBuf>,
     #[serde(default)]
@@ -500,7 +449,7 @@ pub fn authorize_action(
     target: &str,
     action: Option<vw_api_app_operations::AppLifecycleAction>,
 ) -> Result<Host, StatusCode> {
-    authorize_preferences(path, headers, tenant, target, action, false).map(|(host, _)| host)
+    authorize_scoped(path, headers, tenant, target, action, Capability::Read).map(|a| a.host)
 }
 
 pub struct LifecycleAccess {
@@ -514,8 +463,6 @@ impl LifecycleAccess {
     }
 }
 
-/// Lifecycle routes run behind gateway pairing. An explicit host policy also
-/// requires the matching application credential and tenant/host grant.
 pub fn authorize_lifecycle(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -588,34 +535,6 @@ pub fn authorize_lifecycle(
     Ok(LifecycleAccess { host, actions })
 }
 
-pub fn authorize_preferences(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    action: Option<vw_api_app_operations::AppLifecycleAction>,
-    write_host: bool,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(
-        path,
-        headers,
-        tenant,
-        target,
-        action,
-        if write_host { Capability::PreferencesWrite } else { Capability::Read },
-    )
-    .map(|a| (a.host, a.principal))
-}
-
-pub fn authorize_launch_session(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(path, headers, tenant, target, None, Capability::Launch)
-        .map(|a| (a.host, a.principal))
-}
 pub fn authorize_identity_launch(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -634,20 +553,12 @@ enum Capability<'a> {
     ExternalHistoryDelete(&'a vw_api_transport::ProjectId),
     ExternalHistoryResume(&'a vw_api_transport::ProjectId),
     ExternalTerminalSettings,
-    ProjectProfiles(&'a vw_api_transport::ProjectId, bool),
-    ProjectProfilesMaintain(&'a vw_api_transport::ProjectId),
-    OpenClawEnvRead(&'a vw_api_transport::ProjectId),
-    OpenClawSettings(&'a vw_api_transport::ProjectId, bool),
-    Workspace(&'a vw_api_transport::ProjectId, bool),
-    HermesDashboard(&'a vw_api_transport::ProjectId),
-    HermesMemory(&'a vw_api_transport::ProjectId, bool),
     UsageRead(&'a vw_api_apps_usage::apps_usage::UsageSnapshotQuery),
     #[cfg(target_os = "macos")]
     UsageScript(&'a UsageSnapshotQuery, UsageScriptAction),
     #[cfg(target_os = "macos")]
     UsageCancel(&'a vw_api_apps_usage::apps_usage::UsageSnapshotQuery),
     Read,
-    PreferencesWrite,
     Launch,
     ProviderConfigRead,
     #[cfg(target_os = "macos")]
@@ -665,9 +576,6 @@ enum Capability<'a> {
         bindings: bool,
     },
     AuthBindingWrite(AuthService),
-    AuthDefaultWrite(AuthService),
-    AuthAccountDelete(AuthService),
-    AuthAccountTerminate(AuthService, AccountTermination),
     AuthFlowStart(AuthService),
 }
 
@@ -779,50 +687,6 @@ pub fn authorize_auth_binding(
     authorize_scoped(path, headers, tenant, target, None, Capability::AuthBindingWrite(service))
 }
 
-pub fn authorize_auth_default(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    service: AuthService,
-) -> Result<Authorization, StatusCode> {
-    authorize_scoped(path, headers, tenant, target, None, Capability::AuthDefaultWrite(service))
-}
-
-pub fn authorize_auth_account_delete(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    service: AuthService,
-) -> Result<Authorization, StatusCode> {
-    authorize_scoped(path, headers, tenant, target, None, Capability::AuthAccountDelete(service))
-}
-
-#[derive(Clone, Copy)]
-pub enum AccountTermination {
-    Logout,
-    Revoke,
-}
-
-pub fn authorize_auth_account_termination(
-    path: Option<&Path>,
-    headers: &HeaderMap,
-    tenant: &TenantScope,
-    target: &str,
-    service: AuthService,
-    action: AccountTermination,
-) -> Result<Authorization, StatusCode> {
-    authorize_scoped(
-        path,
-        headers,
-        tenant,
-        target,
-        None,
-        Capability::AuthAccountTerminate(service, action),
-    )
-}
-
 pub fn authorize_auth_flow_start(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -865,8 +729,6 @@ fn authorize_scoped(
     execution_context(path, "gateway", tenant, target, action, capability)
 }
 
-// Authentication belongs to the enclosing Gateway pairing middleware. Application
-// routes resolve execution metadata only; legacy app tokens and grants are ignored.
 fn execution_context(
     path: Option<&Path>,
     _: &str,
@@ -877,8 +739,6 @@ fn execution_context(
 ) -> Result<Authorization, StatusCode> {
     let _ = target;
     let mut host = gateway_host(tenant)?;
-    // The Gateway supplies tenant authentication. This policy contributes only the
-    // local host's explicit Copilot instance allowlist for the authenticated tenant.
     if matches!(
         capability,
         Capability::AuthFlowStart(AuthService::GithubCopilot)
@@ -909,12 +769,11 @@ fn execution_context(
         provider: i.provider, instance_id: i.instance_id.clone(),
     }).collect();
     Ok(Authorization {
-        host, external_history, principal: "desktop-local-user".into(), identities: Vec::new(),
+        host, external_history, principal: "desktop-local-user".into(),
         #[cfg(target_os = "macos")]
         usage_script_origins: Vec::new(),
         native_slots: vec![(AuthService::ClaudeOfficial, true), (AuthService::AgyOauth, true),
             (AuthService::DshAccount, true), (AuthService::KimiOauth, true)],
-        auth_browser_local: true, can_set_default: true, can_revoke: true,
     })
 }
 
@@ -959,7 +818,6 @@ fn load(path: &Path) -> Result<Policy, PolicyError> {
             .open(path.parent().ok_or(PolicyError)?)
             .map_err(|_| PolicyError)?;
         let parent = directory.metadata().map_err(|_| PolicyError)?;
-        // The configured directory must not allow another OS principal to replace grants.
         let uid = unsafe { libc::geteuid() };
         if !parent.is_dir()
             || parent.mode() & 0o022 != 0
@@ -970,8 +828,6 @@ fn load(path: &Path) -> Result<Policy, PolicyError> {
         use std::os::unix::ffi::OsStrExt;
         let name =
             std::ffi::CString::new(path.file_name().ok_or(PolicyError)?.as_bytes()).map_err(|_| PolicyError)?;
-        // Keep the validated directory open so path replacement cannot change its identity.
-        // SAFETY: directory is live and name is a NUL-terminated single path component.
         let fd = unsafe {
             libc::openat(
                 directory.as_raw_fd(),
@@ -982,7 +838,6 @@ fn load(path: &Path) -> Result<Policy, PolicyError> {
         if fd < 0 {
             return Err(PolicyError);
         }
-        // SAFETY: openat returned an owned descriptor, consumed exactly once here.
         let file = unsafe { std::fs::File::from_raw_fd(fd) };
         let metadata = file.metadata().map_err(|_| PolicyError)?;
         if !metadata.is_file()
@@ -1072,9 +927,6 @@ fn parse_policy(bytes: &[u8]) -> Result<Policy, PolicyError> {
                 g.platform_id.trim().is_empty()
                     || g.company_id.trim().is_empty()
                     || !ids.contains(&g.host_id)
-                    || g.identities
-                        .iter()
-                        .any(|p| vw_agent_apps::providers::validate_identity(&p.id).is_err())
             })
         {
             return Err(PolicyError);
@@ -1099,7 +951,6 @@ pub fn authorize_mcp_catalog_write(
         .map(|authorization| authorization.principal)
 }
 
-/// Fixed ELF review requires a separate host-admin grant, even when gateway pairing is disabled.
 pub fn authorize_mcp_linux_stdio_review(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -1136,7 +987,6 @@ pub fn authorize_mcp_linux_stdio_review(
     }
 }
 
-/// Configuration metadata reads require an independent administrator grant.
 pub fn authorize_provider_config(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -1158,8 +1008,6 @@ pub fn authorize_provider_discovery(
         .map(|a| (a.host, a.principal))
 }
 
-/// Startup consumes the same administrator-owned host identities and private
-/// roots as account execution. No request path, token or ambient HOME fallback.
 #[cfg(target_os = "macos")]
 pub fn recover_provider_policy(path: &Path) -> Result<(), PolicyError> {
     use vw_agent_apps::providers::live::{
@@ -1174,7 +1022,6 @@ pub fn recover_provider_policy(path: &Path) -> Result<(), PolicyError> {
         let Some(root) = host.credential_root else {
             continue;
         };
-        // Unused hosts have no transactions. Do not provision a root at startup.
         if !root.join("provider-live").try_exists().map_err(|_| PolicyError)? {
             continue;
         }
@@ -1198,7 +1045,6 @@ pub fn recover_provider_policy(path: &Path) -> Result<(), PolicyError> {
             continue;
         }
         let keychain = vw_agent_apps::auth::claude_keychain::MacOsKeychain;
-        // Validate the login journal before provider recovery can publish the pointer.
         let settle_login = match login.as_ref().map(|login| login.recover(&transactions, &keychain))
         {
             Some(Err(WriteError::Recovered)) => login.as_ref(),
@@ -1249,7 +1095,6 @@ pub fn authorize_provider_editor(
     authorize_scoped(path, headers, tenant, target, None, capability)
 }
 
-/// Configuration writes do not grant access to every registered official identity.
 pub fn authorize_provider_login(
     path: Option<&Path>,
     headers: &HeaderMap,
@@ -1262,7 +1107,6 @@ pub fn authorize_provider_login(
     Ok(())
 }
 
-/// Import only empty exclusive catalogs for administrator-authorized startup hosts.
 #[cfg(target_os = "macos")]
 pub fn import_provider_policy(
     path: &Path,
@@ -1294,7 +1138,6 @@ pub fn import_provider_policy(
     Ok(())
 }
 
-/// Read authorization never grants native slot ownership or permission to publish.
 #[cfg(target_os = "macos")]
 pub fn authorize_aggregation_read(
     path: Option<&Path>,
@@ -1345,7 +1188,6 @@ fn authorize_aggregation(
 
 }
 
-/// Resolve current diagnostic membership before looking up a task. An ID grants no access.
 #[cfg(target_os = "macos")]
 pub fn authorize_diagnostic_job(
     path: Option<&Path>,
@@ -1363,8 +1205,6 @@ pub fn authorize_diagnostic_job(
     .map(|authorization| authorization.principal)
 }
 
-/// Diagnostics use the existing application management and saved-provider read grants.
-/// Model selection is additionally checked against the saved deployment by the executor.
 #[cfg(target_os = "macos")]
 pub fn authorize_diagnostic_probe(
     path: Option<&Path>,
@@ -1390,7 +1230,6 @@ pub struct PiDirectoryContext {
     pub principal: String,
 }
 
-/// Pi-specific directory permission is checked in the same grant as provider access.
 #[cfg(target_os = "macos")]
 pub fn authorize_pi_directory(
     path: Option<&Path>,
@@ -1418,72 +1257,6 @@ pub fn authorize_pi_directory(
     })
 }
 
-
-/// Dashboard process control requires an explicit project grant on the target host.
-pub fn authorize_hermes_dashboard(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::HermesDashboard(project.project_id()))
-        .map(|a| (a.host, a.principal))
-}
-
-/// Explicit project memory grants; dashboard/provider grants do not imply access.
-pub fn authorize_hermes_memory(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, write: bool,
-) -> Result<Host, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::HermesMemory(project.project_id(), write)).map(|a| a.host)
-}
-
-
-/// Workspace contents need explicit project grants, independent of providers.
-pub fn authorize_workspace(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, write: bool,
-) -> Result<(Host, String), StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::Workspace(project.project_id(), write)).map(|a| (a.host, a.principal))
-}
-
-/// Settings grants are scoped independently from provider import and workspace IO.
-pub fn authorize_openclaw_settings(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, write: bool,
-) -> Result<Host, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::OpenClawSettings(project.project_id(), write)).map(|a| a.host)
-}
-
-/// Additional sensitive permission; ordinary configuration read is insufficient.
-pub fn authorize_openclaw_env_read(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str,
-) -> Result<Host, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::OpenClawEnvRead(project.project_id())).map(|a| a.host)
-}
-
-/// Profile access never follows implicitly from provider or workspace grants.
-pub fn authorize_project_profiles(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str, create: bool,
-) -> Result<String, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::ProjectProfiles(project.project_id(), create)).map(|a| a.host.id)
-}
-
-/// Maintenance is an explicit shared-entity grant, independent of creation.
-pub fn authorize_project_profiles_maintenance(
-    path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope,
-    target: &str,
-) -> Result<String, StatusCode> {
-    authorize_scoped(path, headers, project.tenant_scope(), target, None,
-        Capability::ProjectProfilesMaintain(project.project_id())).map(|a| a.host.id)
-}
-
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 #[expect(dead_code, reason = "Preserve legacy policy schema and gateway adapter contracts")]
@@ -1492,7 +1265,6 @@ struct ExternalHistoryPermit {
     provider: vw_api_external_session::SessionProvider,
     instance_id: String,
 }
-/// Administrator-owned native instance paths; never populated from request data.
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ExternalHistoryInstance {
@@ -1573,7 +1345,6 @@ pub fn authorize_external_history(
     Ok((authorization.principal, authorization.host.home, instances))
 }
 
-/// Deletion never inherits a history read grant.
 pub fn authorize_external_history_delete(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, target: &str,
 ) -> Result<(String, PathBuf, Vec<ExternalHistoryInstance>), StatusCode> {
@@ -1593,7 +1364,6 @@ pub fn authorize_external_history_delete(
     Ok((authorization.principal, authorization.host.home, instances))
 }
 
-/// Maintenance never inherits read, deletion or provider configuration authority.
 pub fn authorize_external_history_maintenance(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, target: &str,
 ) -> Result<(String, PathBuf, Vec<ExternalHistoryInstance>, PathBuf), StatusCode> {
@@ -1614,15 +1384,12 @@ pub fn authorize_external_history_maintenance(
     Ok((authorization.principal, authorization.host.home, instances, private))
 }
 
-/// Enumerate native sources on the gateway's local machine, without an access file.
 pub fn usage_scan_targets(scope: &vw_api_transport::ProjectScope) -> Result<Vec<(vw_api_transport::ProjectScope, String, PathBuf, ExternalHistoryInstance)>, StatusCode> {
     let host = gateway_host(scope.tenant_scope())?;
     Ok(host.external_session_instances.into_iter().map(|instance|
         (scope.clone(), "desktop-local-user".into(), host.home.clone(), instance)).collect())
 }
 
-/// Ledger records combine native and relay sources, so a native instance grant
-/// cannot authorize project-wide ledger queries.
 pub fn authorize_usage_ledger_read(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, host: &str,
 ) -> Result<(), StatusCode> {
@@ -1631,7 +1398,6 @@ pub fn authorize_usage_ledger_read(
     Ok(())
 }
 
-/// Event subscriptions retain the authenticated principal for quota isolation.
 pub fn authorize_usage_events(
     path: Option<&Path>, headers: &HeaderMap, project: &vw_api_transport::ProjectScope, host: &str,
 ) -> Result<String, StatusCode> {

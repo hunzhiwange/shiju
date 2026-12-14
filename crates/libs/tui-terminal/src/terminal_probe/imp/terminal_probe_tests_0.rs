@@ -42,7 +42,7 @@ fn terminal_probe_leaves_input_queued_after_reaching_its_byte_budget() {
 
         tty.read_available(
             &mut buffer,
-            Instant::now() + Duration::from_secs(/*secs*/ 1),
+            Instant::now() + Duration::from_secs(1),
             max_bytes,
         )
         .expect("respect terminal probe byte budget");
@@ -125,7 +125,7 @@ fn startup_probe_finds_responses_after_large_typeahead() {
 
     let probe = read_startup_probe(
         &mut tty,
-        Duration::from_secs(/*secs*/ 1),
+        Duration::from_secs(1),
         StartupKeyboardEnhancementProbe::Query,
         &mut buffer,
     )

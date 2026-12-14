@@ -1,4 +1,3 @@
-//! 尺寸草稿弹窗；底层页面不接受事件，取消不写入偏好。
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_modal_header, settings_modal_layout, settings_modal_overlay_with_escape,
@@ -34,7 +33,6 @@ pub fn with_size_modal<'a, K: Copy + PartialEq, Message: Clone + 'static>(
     let slider: Element<'_, Message> = if enabled {
         slider.into()
     } else {
-        // 禁用控件不发布事件，保留原生主题轨道外观。
         iced::widget::stack![
             slider,
             iced::widget::opaque(Space::new().width(Length::Fill).height(24))

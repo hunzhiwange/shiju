@@ -1,4 +1,3 @@
-//! Persistence assertions shared by the concrete host stream adapter.
 use crate::stream::StreamTurnMessageIds;
 use agent_project as project;
 use session_ui_types as ui_models;
@@ -6,7 +5,6 @@ pub async fn persist_stream_chat_turn_creates_user_and_assistant_messages<H: cra
     let temp = tempfile::tempdir().expect("tempdir");
     let session_id = format!("ses_stream_test_{}", uuid::Uuid::new_v4());
 
-    // 流式持久化依赖当前项目实例目录；测试用临时目录隔离真实用户数据。
     let (assistant_id, user_id, stored) =
         project::instance::provide(temp.path(), None, move || {
             Box::pin(async move {
@@ -40,7 +38,6 @@ pub async fn persist_stream_chat_turn_creates_user_and_assistant_messages<H: cra
 
     assert_eq!(stored.len(), 2);
 
-    // 用户消息也携带模型引用，后续 UI 和审计视图需要用它重建上下文。
     let user_message = stored
         .iter()
         .find(|message| message.info.id() == user_id)
@@ -62,7 +59,6 @@ pub async fn persist_stream_chat_turn_creates_user_and_assistant_messages<H: cra
         .expect("user text part should be present");
     assert_eq!(user_text, "hello from user");
 
-    // 助手消息必须挂到用户消息下面，避免会话树在回放时丢失父子关系。
     let assistant_message = stored
         .iter()
         .find(|message| message.info.id() == assistant_id)
@@ -94,7 +90,6 @@ pub async fn persist_stream_chat_turn_creates_user_and_assistant_messages<H: cra
 pub async fn persist_stream_chat_turn_reuses_preallocated_message_ids<H: crate::stream_host::StreamHost>() {
     let temp = tempfile::tempdir().expect("tempdir");
     let session_id = "ses_stream_preallocated";
-    // 预分配 id 来自流式响应开始阶段，落盘必须复用同一组 id 才能和前端事件对齐。
     let preallocated =
         StreamTurnMessageIds::new("msg_assistant_preallocated", "msg_user_preallocated");
 

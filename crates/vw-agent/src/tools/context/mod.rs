@@ -1,4 +1,3 @@
-//! Concrete host capability wiring for the shared tool runtime.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod run_worktree;
 pub(crate) mod shell_policy;
@@ -43,6 +42,9 @@ impl ContextHost for AgentContextHost {
     fn permission_action(policy: &Self::EffectiveDefaults, permission: &str, aliases: &[String], pattern: &str) -> permission_types::Action { policy.permission_action_with_aliases(permission, aliases, pattern) }
     fn catalog_authorizes(catalog: &Self::ToolCatalogSnapshot, id: &str) -> bool { catalog.authorizes(id) }
     fn discovery_authorizes(discovery: &Self::ToolDiscoverySession, id: &str) -> bool { discovery.authorizes(id) }
+    fn discovery_deferred_builtin(discovery: &Self::ToolDiscoverySession, id: &str) -> bool {
+        discovery.is_deferred_builtin(id)
+    }
     fn catalog_registry(catalog: &Self::ToolCatalogSnapshot) -> Vec<Box<dyn Tool>> { super::toolset::boxed_registry_from_arcs(catalog.tools().to_vec()) }
     fn security_workspace(security: &SecurityPolicy) -> PathBuf { security.workspace_dir.clone() }
     fn image_scope_key(scope: &ImageAssetScope) -> String { scope.key().to_string() }

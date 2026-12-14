@@ -1,5 +1,3 @@
-//! 任务看板主体的测试，覆盖列生成、卡片排序、状态标签与拖拽绘制。
-//! fixture 包含自定义工作流和归档任务，用于验证筛选及未知配置回退。
 use super::{BoardSlots, BoardView};
 use crate::message::TaskBoardMessage as Message;
 use desktop_task_model::{
@@ -139,7 +137,6 @@ fn kanban_falls_back_to_default_on_unknown_workflow() {
     app.task_board_settings.workflow_id = "missing_workflow".to_string();
 
     let columns = super::kanban_columns(&app.view(), &[]);
-    // 默认通用工作流不包含完整内置状态目录中的开发专属阶段。
     let default_statuses = desktop_task_model::default_task_workflow()
         .statuses
         .iter()

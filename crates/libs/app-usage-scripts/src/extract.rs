@@ -1,5 +1,3 @@
-//! Validates and normalizes script output before it leaves the execution host.
-
 use std::fmt;
 
 use serde_json::Value;
@@ -32,7 +30,6 @@ impl fmt::Display for ExtractError {
 impl std::error::Error for ExtractError {}
 
 impl PreparedUsageScript<'_> {
-    /// Run the extractor and return only validated package fields.
     pub async fn extract_packages(
         &self,
         response: &str,
@@ -64,7 +61,6 @@ fn validate_package(
     }
     let package: UsageScriptPackage =
         serde_json::from_value(item).map_err(|_| ExtractError::InvalidPackage)?;
-    // An explicitly invalid plan may only carry a reason, as in the New API template.
     if package.is_valid != Some(false)
         && package.total.is_none()
         && package.used.is_none()

@@ -1,10 +1,5 @@
-//! model_tests.rs 测试模块。
-//!
-//! 这些测试固定相邻解析器、视图辅助函数或状态计算的行为，防止后续 UI 重排时破坏边界契约。
-
 use super::model::{FileTreeNode, build_file_tree_model, build_file_tree_subtree};
 
-/// 构建 file tree model groups files by directory 对应的 Iced 界面片段或中间数据。
 #[test]
 fn build_file_tree_model_groups_files_by_directory() {
     let files = vec![
@@ -21,7 +16,6 @@ fn build_file_tree_model_groups_files_by_directory() {
     assert!(src.files.contains(&"src/lib.rs".to_string()));
 }
 
-/// 构建 file tree model accepts relative paths 对应的 Iced 界面片段或中间数据。
 #[test]
 fn build_file_tree_model_accepts_relative_paths() {
     let files = vec!["src/main.rs".to_string(), "src/lib.rs".to_string(), "README.md".to_string()];
@@ -32,7 +26,6 @@ fn build_file_tree_model_accepts_relative_paths() {
     assert!(tree.children.contains_key("src"));
 }
 
-/// 构建 file tree model strips project name prefix 对应的 Iced 界面片段或中间数据。
 #[test]
 fn build_file_tree_model_strips_project_name_prefix() {
     let files = vec![
@@ -47,7 +40,6 @@ fn build_file_tree_model_strips_project_name_prefix() {
     assert!(tree.children.contains_key("src"));
 }
 
-/// 构建 file tree subtree loads only requested directory 对应的 Iced 界面片段或中间数据。
 #[test]
 fn build_file_tree_subtree_loads_only_requested_directory() {
     let files = vec![
@@ -65,7 +57,6 @@ fn build_file_tree_subtree_loads_only_requested_directory() {
     assert!(!tree.children.contains_key("tests"));
 }
 
-/// 验证 subtree returns nested directory without rebuilding paths 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn subtree_returns_nested_directory_without_rebuilding_paths() {
     let files = vec![
@@ -79,7 +70,6 @@ fn subtree_returns_nested_directory_without_rebuilding_paths() {
     assert!(nested.children.contains_key("deeper"));
 }
 
-/// 验证 empty model reports no entries 这一行为，确保对应解析或视图契约稳定。
 #[test]
 fn empty_model_reports_no_entries() {
     let tree = FileTreeNode::default();

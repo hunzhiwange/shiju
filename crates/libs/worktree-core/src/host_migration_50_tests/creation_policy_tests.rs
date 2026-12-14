@@ -132,7 +132,6 @@ async fn worktree_creation_policy_normal_and_fork_share_tenant_settings() {
         vw_api_transport::TenantScope::new("creation-policy", uuid::Uuid::new_v4().to_string())
             .unwrap();
     session_store::ui_store::with_tenant_scope(tenant.clone(), async {
-        // Initialization reads the authoritative project settings in the active tenant.
         project::from_directory(&tenant, &primary).await.unwrap();
         crate::config::update_global_for_tenant(
             &tenant,

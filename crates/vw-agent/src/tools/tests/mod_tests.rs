@@ -1,8 +1,3 @@
-//! tools 模块注册与序列化回归测试。
-//!
-//! 覆盖默认工具集合、运行时差异、注册表暴露面和基础 serde 行为，防止工具能力在
-//! 不同配置下被意外扩大或遗漏。
-
 use super::*;
 use serde_json::json;
 use std::path::Path;

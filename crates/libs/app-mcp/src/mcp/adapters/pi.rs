@@ -1,5 +1,3 @@
-//! Pi's user-level mcp.json on the authorized execution host.
-
 use crate::{
     mcp::{
         native_file::{JsonServerEdit, JsonServerPatch, NativeFile},
@@ -39,32 +37,23 @@ impl From<WriteError> for PiMcpError {
     }
 }
 
-/// A host-private import candidate. The catalog owner must vet connection
-/// values and native options before storage or display.
 pub struct PiMcpServer {
     pub connection: McpConnectionDefinition,
-    /// On read, this is the native file state. The catalog retains its own desired state.
     pub enabled: bool,
     pub options: Map<String, Value>,
 }
 
 pub enum PiMcpEdit<'a> {
-    /// An existing Pi name conflicts with a new binding.
     Insert(&'a PiMcpServer),
-    /// Replace the verified binding's connection while retaining its enabled state.
     Update(&'a McpConnectionDefinition),
-    /// Replace the connection and enable the binding in the same transaction.
     Enable(&'a McpConnectionDefinition),
-    /// Explicitly change the verified binding's native enabled flag.
     SetEnabled(bool),
-    /// Delete the verified binding.
     Remove,
 }
 
 pub struct PiMcp<'a>(NativeFile<'a>);
 
 impl<'a> PiMcp<'a> {
-    /// Use the guard from the authorized Pi installation's agent directory.
     pub fn new(guard: &'a mut AppWriteGuard) -> Result<Self, WriteError> {
         if guard.app() != AppId::Pi {
             return Err(WriteError::InvalidResource);
@@ -93,8 +82,6 @@ impl<'a> PiMcp<'a> {
             .collect())
     }
 
-    /// Connection credentials must be resolved on the execution host.
-    /// Preflight rechecks ownership and the saved revision before publication.
     pub fn apply(
         self,
         transactions: &ProviderTransactions,

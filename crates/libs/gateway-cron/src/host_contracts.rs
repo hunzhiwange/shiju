@@ -1,5 +1,3 @@
-//! Assertion drivers for native cron adapters. Callers supply actual authentication,
-//! delivery ports and the composed router; this module never substitutes admission.
 use crate::{handlers::*, requests::{CronAddBody, CronUpdateBody}, state::CronState};
 use axum::{body::to_bytes, extract::{State, Path}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Json as JsonResponse}};
 use agent_config::runtime::Config;

@@ -3,7 +3,6 @@ use acp_types::{AcpMcpServer, McpCatalogMount};
 use agent_client_protocol::McpServerStdio;
 use std::path::{Path, PathBuf};
 
-/// Owned proof for one project service. Check it again before discovery and execution.
 pub struct ReviewedProjectStdio {
     project: ProjectScope,
     selection: StoredSelection,
@@ -55,8 +54,6 @@ impl ReviewedProjectStdio {
 }
 
 impl McpCatalogStore {
-    /// Read from the exact trusted project of the ACP launch. The request can only
-    /// narrow the already approved catalog selection to an exact connection match.
     pub fn reviewed_project_stdio(
         &self,
         project: &ProjectScope,
@@ -75,7 +72,6 @@ impl McpCatalogStore {
         Ok(proof)
     }
 
-    /// Resolve an already-authorized mount from a committed host session record.
     pub fn reviewed_mounted_stdio(
         &self,
         project: &ProjectScope,

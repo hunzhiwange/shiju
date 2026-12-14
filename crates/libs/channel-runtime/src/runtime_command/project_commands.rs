@@ -1,4 +1,3 @@
-//! 当前聊天的项目查询和选择；校验全部成功后同步提交，不自动恢复旧上下文。
 use super::*;
 use super::command::{ChannelRuntimeCommand, parse_runtime_command};
 
@@ -24,7 +23,6 @@ async fn project_command(
         let mut projects = agent_project::list(&chat.tenant).await?;
         projects.sort_by(|a, b| a.id.cmp(&b.id));
         let mut response = String::from("项目（使用 /project <稳定ID> 选择）：\n");
-        // 先过滤失效目录，再限制条数，避免旧登记挤掉可访问项目。
         projects.retain(|project| {
             std::fs::canonicalize(&project.worktree).is_ok_and(|path| path.is_dir())
         });
@@ -45,7 +43,6 @@ async fn project_command(
         }
         return Ok(response);
     }
-    // 与模型执行共用聊天锁；拒绝繁忙请求，不排队应用过期选择。
     let gate = channel_chat_gate(ctx, msg);
     let _guard = gate.try_write().map_err(|_| anyhow::anyhow!("当前聊天繁忙，请先使用 /stop"))?;
     let mut candidate = ctx.clone();
@@ -69,12 +66,10 @@ async fn project_command(
     if id == "default" {
         state.selections.remove(&chat);
     } else {
-        // 只接受精确 ID，绝不把目录或名称交给项目发现 API。
         state.selections.insert(chat.clone(), id.clone());
     }
     candidate.project_state = Arc::new(Mutex::new(state));
     let snapshot = resolve_channel_message_snapshot(&candidate, msg).await?;
-    // 校验完成后没有 await：历史、会话映射与选择在同一聊天锁内原子更新。
     let key = snapshot.scope.key();
     ctx.conversation_histories.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);
     ctx.route_overrides.lock().unwrap_or_else(|e| e.into_inner()).remove(&key);

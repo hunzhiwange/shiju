@@ -1,15 +1,3 @@
-//! 本模块集中实现 `chat_composer_history` 在底部面板中的职责。
-//! 关键声明 `HistoryEntry`、`new`、`with_draft_state`、`HistorySearchDirection` 共同界定本文件的对外交互面。
-//! 状态读取与更新均沿用既有类型，不在渲染路径中引入额外业务副作用。
-//! 交互分支通过明确枚举或返回值向上层传递选择结果。
-
-//! v3 输入核心本地历史模块
-//! Local composer history for the v3 input core.
-//!
-//! History recall is deliberately local in this batch. Persistent session lookup belongs to the
-//! later CLI bridge, so this module stores drafts, deduplicates adjacent submissions, and performs
-//! reverse search without knowing about Gateway requests, permissions, or session identifiers.
-
 use std::path::PathBuf;
 use tui_contracts::event::V3Attachment;
 use tui_contracts::presentation::MentionBinding;
@@ -73,8 +61,6 @@ pub enum HistorySearchResult {
     NotFound,
 }
 
-/// 编辑器在会话桥接前使用的内存式历史
-/// In-memory shell-style history used by the editor before a session bridge is attached.
 #[derive(Debug, Default)]
 pub struct ChatComposerHistory {
     entries: Vec<HistoryEntry>,

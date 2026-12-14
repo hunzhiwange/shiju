@@ -1,5 +1,3 @@
-//! 处理应用视图级别的主题或布局消息。
-
 use super::ViewMessage;
 use crate::app::config::SystemSettingsSection;
 use crate::app::theme_catalog::config_value_for_theme;

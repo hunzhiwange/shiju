@@ -34,7 +34,6 @@ fn cc_mcp_t08_deleted_record_is_hidden_and_retains_existing_bindings() -> anyhow
             binding(&created.record, "first-installation", true),
             binding(&created.record, "second-installation", false),
         ];
-        // Task 24 adds binding writes. Seed persisted bindings on the real backend.
         let storage = GatewaySettingsStore::new(database.clone())?;
         let (tenant, namespace) = catalog_location(&scope).unwrap();
         let mut active: serde_json::Value =
@@ -82,7 +81,6 @@ fn cc_mcp_t08_deleted_record_is_hidden_and_retains_existing_bindings() -> anyhow
         assert_eq!(reopened.delete(&scope, &current.record), Ok(expected.to_vec()));
         assert_eq!(reopened.create(&scope, draft()), Err(McpFailureCode::Conflict));
 
-        // A late failure cannot turn a completed cleanup back into a pending one.
         reopened.record_revocation_result(&scope, &current.record, &targets[1], failure).unwrap();
         assert_eq!(reopened.delete(&scope, &current.record), Ok(expected.to_vec()));
         reopened.record_revocation_result(&scope, &current.record, &targets[0], Ok(())).unwrap();

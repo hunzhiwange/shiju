@@ -1,7 +1,5 @@
-//! Preserve the single replay-safety boundary for partial model output.
 use message_types as message;
 
-/// 标记无法安全重放的响应，让上层压缩与 ACP 恢复也遵守同一边界。
 pub fn prevent_error_replay(error: &mut message::AssistantError) {
     if let message::AssistantError::Unknown { message }
     | message::AssistantError::ContextOverflowError { message, .. } = error

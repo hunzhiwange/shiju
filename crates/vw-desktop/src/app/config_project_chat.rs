@@ -1,5 +1,3 @@
-//! Scope project model reads to the current selection and serialize writes per project.
-
 use super::gateway_client_endpoint;
 use super::{ChatModelPreferences, ProjectPreferencesScope};
 use crate::app::{App, Message};

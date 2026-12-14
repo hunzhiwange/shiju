@@ -8,7 +8,6 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use vw_api_tools::StructuredPatchHunkDto;
 
-/// patch 汇总信息。
 #[derive(Debug, Clone)]
 pub struct PatchSummary {
     pub hunks: Vec<StructuredPatchHunkDto>,
@@ -16,7 +15,6 @@ pub struct PatchSummary {
     pub deletions: usize,
 }
 
-/// 字符串替换规划结果。
 #[derive(Debug, Clone)]
 pub(crate) struct ReplacementPlan {
     pub updated_content: String,

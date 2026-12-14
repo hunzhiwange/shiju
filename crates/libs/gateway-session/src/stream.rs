@@ -1,9 +1,3 @@
-//! 桌面聊天流式接口。
-//!
-//! 本模块把 gateway chat 请求转换为 session processor 请求，并把处理器事件编码为
-//! SSE 帧返回桌面端。它还负责合并 agent/model/options 覆盖项、把 tool 消息转换为
-//! session 可理解的文本，以及在流结束后补写桌面会话消息。
-
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -71,9 +65,6 @@ pub async fn start_subagent_chat_stream<H: StreamHost>(
     }
 }
 
-/// 单轮流式对话预分配的消息 id。
-///
-/// 预分配 id 让前端可以在流完成事件中得到稳定的 assistant/user 消息关联。
 #[derive(Debug, Clone)]
 pub struct StreamTurnMessageIds {
     pub assistant_id: String,
@@ -82,16 +73,6 @@ pub struct StreamTurnMessageIds {
 }
 
 impl StreamTurnMessageIds {
-    /// 创建一组流式对话消息 id。
-    ///
-    /// # 参数
-    ///
-    /// * `assistant_id` - assistant 消息 id。
-    /// * `user_id` - user 消息 id。
-    ///
-    /// # 返回值
-    ///
-    /// 返回用于持久化流式轮次的 id 容器。
     pub fn new(assistant_id: impl Into<String>, user_id: impl Into<String>) -> Self {
         Self { assistant_id: assistant_id.into(), user_id: user_id.into(), append_user: true }
     }
@@ -161,7 +142,6 @@ impl StreamTrajectoryRecorder {
 
     fn record_collected_terminal(&mut self, state: ChildAgentTerminalState, observed_ms: u64) {
         self.collected_terminal = true;
-        // The executor supplied an outcome but no model step or measured processing interval.
         self.step_mut(0, observed_ms).finish_reason = Some(
             match state {
                 ChildAgentTerminalState::Succeeded => COLLECTED_CHILD_SUCCEEDED,
@@ -529,7 +509,6 @@ pub fn merge_gateway_request_options(
     agent: Option<String>,
     allowed_tools: Option<Vec<String>>,
     chat_system_prompt: Option<String>,
-    temperature: Option<f64>,
     top_p: Option<f64>,
     acp_agent: Option<String>,
     acp_allowed_tools: Option<Vec<String>>,
@@ -555,14 +534,7 @@ pub fn merge_gateway_request_options(
     if let Some(chat_system_prompt) = chat_system_prompt
         && !merged.contains_key("chat_system_prompt")
     {
-        // 用户显式 options 优先；agent 默认值只填补缺失项，避免覆盖调用方意图。
         merged.insert("chat_system_prompt".to_string(), Value::String(chat_system_prompt));
-    }
-
-    if let Some(temperature) = temperature
-        && !merged.contains_key("temperature")
-    {
-        merged.insert("temperature".to_string(), Value::from(temperature));
     }
 
     if let Some(top_p) = top_p
@@ -605,7 +577,6 @@ pub struct DelegateRequestOverrides {
     pub model: Option<String>,
     pub allowed_tools: Option<Vec<String>>,
     pub chat_system_prompt: Option<String>,
-    pub temperature: Option<f64>,
     pub top_p: Option<f64>,
     pub default_allowed_skills: Option<Vec<String>>,
     pub skill_policy: Option<config_agent::DelegateCapabilityPolicy>,
@@ -972,7 +943,6 @@ pub(crate) async fn resolve_delegate_overrides_from_config<H: StreamHost>(
     explicit_allowed_tools: Option<Vec<String>>,
     explicit_model: Option<String>,
 ) -> Result<DelegateRequestOverrides, ApiError> {
-    // A missing model inherits the agent's configured defaults.
     let explicit_model = explicit_model
         .filter(|model| !model.trim().is_empty());
     let workspace = instance::directory();
@@ -987,7 +957,6 @@ pub(crate) async fn resolve_delegate_overrides_from_config<H: StreamHost>(
     resolve_delegate_policy(agent_name, config, defaults, explicit_allowed_tools, explicit_model)
 }
 
-/// Apply the resolved defaults and caller tool selection without environment access.
 pub fn resolve_delegate_policy(
     agent_name: String,
     config: config_agent::AgentDefinitionConfig,
@@ -1026,14 +995,12 @@ pub fn resolve_delegate_policy(
         .as_ref()
         .is_some_and(|defaults| defaults.mcp_fixed && !defaults.effective.mcp.is_empty());
     let default_tools = |mut configured: Vec<String>| {
-        // Resolve the marker against the live catalog after the fixed server filter.
         if has_fixed_mcp && configured.iter().all(|tool| !tool.starts_with("mcp__")) {
             configured.push(INHERIT_MCP_TOOLS.to_string());
         }
         configured
     };
 
-    // 交互式主代理使用请求工具选择及会话的实时目录。
     if config_agent::can_delegate_from_agent(&agent_name) {
         let allowed_tools = if agent_name == config_agent::SHIJU_BUTLER_AGENT_KEY
             && !config.allowed_tools.is_empty()
@@ -1060,7 +1027,6 @@ pub fn resolve_delegate_policy(
             default_allowed_skills: normalize_tool_ids(config.allowed_skills),
             skill_policy: Some(config.skill_policy),
             chat_system_prompt,
-            temperature: config.temperature,
             top_p: config.top_p,
             ..DelegateRequestOverrides::default()
         });
@@ -1083,7 +1049,6 @@ pub fn resolve_delegate_policy(
         skill_policy: Some(config.skill_policy),
         trusted_user_selected_skills: None,
         chat_system_prompt,
-        temperature: config.temperature,
         top_p: config.top_p,
     })
 }
@@ -1152,7 +1117,6 @@ pub fn merge_delegate_capability_policy_options(
     options
 }
 
-/// 将完整强制绑定置于显式父模型之前；普通 agent 绑定只作为 Auto 软偏好。
 pub fn delegated_model_override(
     config: &config_agent::DelegateAgentConfig,
     explicit_model: Option<String>,
@@ -1184,7 +1148,6 @@ pub async fn start_gateway_chat_stream<H: StreamHost>(
     Ok(rx)
 }
 
-/// In-process interactive stream for an employee already bound by the local gateway.
 pub async fn start_employee_chat_stream<H: StreamHost>(
     tenant: TenantScope,
     dir: String,
@@ -1220,8 +1183,6 @@ pub(crate) fn validate_public_acp_chat_options(options: Option<&Value>) -> Resul
     if options.get("acp_session_mode").is_some() {
         return Err(ApiError::bad_request("acp_session_mode is private; use full_access"));
     }
-    // On the first request even a custom permission config ID may not be known.
-    // Only the session options endpoint can validate an ID against live capabilities.
     if options
         .get("acp_session_config")
         .is_some_and(|value| !value.as_object().is_some_and(Map::is_empty))
@@ -1233,8 +1194,6 @@ pub(crate) fn validate_public_acp_chat_options(options: Option<&Value>) -> Resul
     Ok(())
 }
 
-/// Carry the public model source into the processor's ACP runtime options.
-/// Older clients supplied the source only in options; keep that explicit choice.
 pub fn merge_acp_model_source(body: &mut GatewayChatStreamRequest) -> Result<(), ApiError> {
     let mut options = match body.options.take() {
         None => Map::new(),
@@ -1302,7 +1261,13 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         if content.as_str().is_none_or(|text| text.trim().is_empty()) {
             return Err(invalid_text());
         }
-        // The product owns model selection for employee chat.
+        body.allowed_tools = Some(Vec::new());
+        body.acp_allowed_tools = Some(Vec::new());
+        if let Some(options) = body.options.as_mut().and_then(Value::as_object_mut) {
+            for key in ["tool_ids", "skill_ids", "mcp_tool_ids"] {
+                options.remove(key);
+            }
+        }
         body.model = None;
         body.reasoning_effort = None;
     }
@@ -1403,13 +1368,11 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     if employee {
         body.acp_model_source = AcpModelSource::CliLocal;
     } else if acp_backend.is_some() && binding.force_model_selection {
-        // CLI-local execution takes its model from the CLI's own configuration.
         body.acp_model_source = AcpModelSource::SessionModel;
     }
     let model = if employee {
         None
     } else if cron_run {
-        // Each scheduled invocation uses the saved configuration, even with existing history.
         body.model.clone()
     } else {
         let inherit_source = is_scheduler_followup(session, background_full_access);
@@ -1431,7 +1394,6 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         false
     } else {
         match background_acp_access {
-            // The automation grant is for this turn only. Never persist it as a chat preference.
             Some(granted) => granted || scheduler_handoff_acp,
             None => {
                 let initial_access = binding.defaults.full_access
@@ -1460,7 +1422,6 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
             values.insert(key.into(), value);
         }
         if let Some(effort) = body.reasoning_effort {
-            // Explicit scheduler effort must be confirmed by the active ACP model.
             values.insert("acp_session_config".into(), serde_json::json!({"reasoning_effort": effort}));
         }
     }
@@ -1763,7 +1724,6 @@ async fn start_chat_producer<H: StreamHost>(
         delegate_overrides.agent,
         delegate_overrides.allowed_tools,
         delegate_overrides.chat_system_prompt,
-        delegate_overrides.temperature,
         delegate_overrides.top_p,
         delegate_overrides.acp_backend,
         acp_allowed_tools,
@@ -1790,10 +1750,6 @@ async fn start_chat_producer<H: StreamHost>(
         return Err(ApiError::bad_request("Harn continuation requires a new user message"));
     }
     let approval_manager = H::approval_manager().await;
-    let reliability = H::project_config(&tenant, Path::new(&dir))
-        .await
-        .map_err(|error| ApiError::bad_request(error.to_string()))?
-        .reliability;
 
     let root_dir = dir;
     let project_context = instance::Context {
@@ -1825,11 +1781,7 @@ async fn start_chat_producer<H: StreamHost>(
     } else {
         Some(preallocate_stream_turn_message_ids()?)
     };
-    // Snapshot before reserve_stream_agent_session or any current-turn append.
-    // Follow-ups to scheduler executions and supported ACP turns use the tenant's
-    // stored transcript and accept only the new user message from the caller.
     let scheduler_followup = is_scheduler_followup(&stream_session_id, background_full_access);
-    // An ACP prompt can include tools and waits inside the external agent.
     let count_scheduler_llm_time = !preserve_structured_prompt && background_full_access.is_some()
         && stream_session_id.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX);
     let use_persisted_history = persisted_acp_history || scheduler_followup;
@@ -1887,8 +1839,6 @@ async fn start_chat_producer<H: StreamHost>(
         .map_err(|error| ApiError::internal(error.to_string()))?
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     }
-    // The same prompt guard also serializes model-source changes. Rejections above
-    // leave forks selectable; once execution is accepted, errors cannot unlock them.
     if !stream_session_id.is_empty() {
         H::start_fork_execution(&project_context.project.id, &stream_session_id)
             .await
@@ -1988,7 +1938,6 @@ async fn start_chat_producer<H: StreamHost>(
                     query: query.clone(),
                     root: root_dir.clone(),
                     model: model.clone(),
-                    reliability: reliability.clone(),
                     options: options.clone(),
                     background_acp,
                     approval_reply_target,
@@ -2125,8 +2074,6 @@ async fn start_chat_producer<H: StreamHost>(
                         ),
                     }
                 }
-                // Media steps have their own display model. Native history also supplies the
-                // binding for future chat turns, so persist the chat model there.
                 let history_model = if direct_file_media {
                     model.as_deref()
                 } else {
@@ -2422,8 +2369,6 @@ async fn start_chat_producer<H: StreamHost>(
                     break;
                 }
             }
-            // UI terminal events may precede processor cleanup (especially on cancel).
-            // Keep the producer sender alive until the writer has actually stopped.
             match turn.worker.join() {
                 Ok(Ok(())) => {}
                 _ => {
@@ -2500,7 +2445,6 @@ pub async fn collect_background_gateway_chat_stream<H: StreamHost>(
         .await
 }
 
-/// Publish the persisted terminal turn of a Cron run even without an assistant text response.
 pub async fn collect_cron_gateway_chat_stream<H: StreamHost>(
     dir: String,
     body: GatewayChatStreamRequest,
@@ -2509,7 +2453,6 @@ pub async fn collect_cron_gateway_chat_stream<H: StreamHost>(
     collect_gateway_chat_stream_for_turn::<H>(dir, body, Some(acp_full_access), true, |_| {}).await
 }
 
-/// Scheduler collection waits for producer shutdown even after an early terminal event.
 pub async fn collect_scheduler_gateway_chat_stream<H: StreamHost>(
     dir: String,
     body: GatewayChatStreamRequest,
@@ -2519,7 +2462,6 @@ pub async fn collect_scheduler_gateway_chat_stream<H: StreamHost>(
     collect_scheduler_turn::<H>(dir, body, cancellation, false, observe_payload).await
 }
 
-/// Plan turns leave their descendants under the plan's cancellation and wait boundary.
 pub async fn collect_scheduler_plan_turn<H: StreamHost>(
     dir: String,
     body: GatewayChatStreamRequest,
@@ -2590,7 +2532,6 @@ pub(crate) async fn collect_gateway_chat_stream_for_turn<H: StreamHost>(
 ) -> Result<GatewayChatStreamCollected, ApiError> {
     let tenant = H::current_tenant_scope();
     let cancellation = tokio_util::sync::CancellationToken::new();
-    // AgentTool can drop the collector on stop while the gateway producer is still active.
     let _cancel_on_drop = cancellation.clone().drop_guard();
     let rx = H::with_tenant_instance(tenant.clone(), dir.clone(), move || {
         Box::pin(async move {
@@ -2642,7 +2583,6 @@ async fn collect_gateway_chat_stream_payloads_borrowed(
                 "chat.step_start" | "chat.tool" | "chat.tool_calls" | "chat.post_tool_round"
                 | "chat.todo_continuation",
             ) if task_reply => {
-                // Text followed by another model step or tool activity was intermediate.
                 reply_start = output.len();
             }
             Some("chat.done") => {
@@ -2672,23 +2612,6 @@ async fn collect_gateway_chat_stream_payloads_borrowed(
     Err(ApiError::internal("gateway chat stream closed before completion"))
 }
 
-/// 处理桌面聊天流式请求。
-///
-/// # 参数
-///
-/// * `query` - 实例目录查询。
-/// * `headers` - 可携带实例目录 header。
-/// * `body` - 聊天历史、模型、agent 与 options。
-///
-/// # 返回值
-///
-/// 返回 `text/event-stream` 响应，事件类型包括 delta、step_start、step_finish、
-/// post_tool_round、done 和 error。
-///
-/// # 错误处理
-///
-/// 实例解析、agent 解析或 processor 初始化失败时返回 [`ApiError`]；流内错误会编码为
-/// `chat.error` 事件发送给前端。
 pub async fn chat_stream<H: StreamHost>(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
@@ -2705,7 +2628,6 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
     local_media_principal: Option<[u8; 32]>,
 ) -> Result<impl IntoResponse, ApiError> {
     validate_public_acp_chat_options(body.options.as_ref())?;
-    // Public background requests can only opt into the restricted ACP path.
     let background_full_access = (body
         .options
         .as_ref()
@@ -2782,12 +2704,10 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
                 &tenant_for_stream, session_id.as_deref(), &headers, local_media_principal,
             ).await;
             if let Some(principal) = tool_principal {
-                // Replay can contain tool results from jobs owned by this principal.
                 serialized.extend_from_slice(&principal);
             }
             let mut signature = request_signature(&serialized);
             if let Some(auth) = &authorization {
-                // Each credential generation owns its own resumable delivery.
                 signature.push_str(&format!(":{}", auth.generation));
             }
             let mut opened = global_stream_store()
@@ -2883,15 +2803,6 @@ pub async fn chat_stream_stop(
     Json(serde_json::json!({ "cancelled": cancelled }))
 }
 
-/// 拆分流式请求中的模型引用。
-///
-/// # 参数
-///
-/// * `model` - 可选模型引用，通常形如 `provider/model`。
-///
-/// # 返回值
-///
-/// 返回 session 消息可保存的 provider/model 结构；空值返回空引用。
 pub fn split_stream_model_ref(model: Option<&str>) -> message::ModelRef {
     let Some(model) = model.map(str::trim).filter(|value| !value.is_empty()) else {
         return message::ModelRef { provider_id: String::new(), model_id: String::new() };
@@ -2915,26 +2826,6 @@ pub fn token_info_from_usage(usage: &ui_models::TokenUsage) -> message::TokenInf
     }
 }
 
-/// 持久化一轮流式聊天的 user/assistant 消息。
-///
-/// # 参数
-///
-/// * `session_id` - 目标会话 id。
-/// * `query` - 本轮用户输入。
-/// * `assistant_text` - assistant 最终文本。
-/// * `model` - 可选模型引用。
-/// * `usage` - token 使用量。
-/// * `finish_reason` - 可选完成原因。
-/// * `preallocated_ids` - 可选预分配消息 id。
-/// * `extra_assistant_parts` - 本轮附加到 assistant 消息的回滚追踪片段。
-///
-/// # 返回值
-///
-/// 返回 `(assistant_id, user_id)`，用于 done 事件回传。
-///
-/// # 错误处理
-///
-/// id 生成或消息/片段写入失败时返回 [`ApiError`]。
 pub async fn persist_stream_chat_turn<H: StreamHost>(
     session_id: &str,
     query: &str,
@@ -2994,7 +2885,6 @@ pub async fn persist_child_agent_turn<H: StreamHost>(
     .map(|(assistant_id, user_id, _)| (assistant_id, user_id))
 }
 
-/// Commit a turn returned by an executor that does not write a gateway trajectory.
 pub fn commit_collected_child_agent_turn<H: StreamHost>(
     session_id: &str,
     prompt: &str,
@@ -3026,7 +2916,6 @@ pub fn commit_collected_child_agent_turn<H: StreamHost>(
     Ok(())
 }
 
-/// Persist a turn and return its history guard so summary updates remain serialized.
 #[allow(clippy::too_many_arguments)]
 pub async fn persist_stream_messages(
     now: u64,
@@ -3260,7 +3149,6 @@ pub fn commit_stream_session_trajectory(
             }),
         },
     )?;
-    // The existing turn and its raw artifacts already committed together.
     if !appended {
         return Ok(None);
     }

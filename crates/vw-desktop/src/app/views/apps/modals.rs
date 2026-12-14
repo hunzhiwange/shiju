@@ -1,4 +1,3 @@
-//! Desktop rich help and message adapters for bookmark forms.
 use crate::app::{App, Message};
 use crate::app::message::ViewMessage;
 use crate::app::i18n::I18n;

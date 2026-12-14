@@ -1,5 +1,3 @@
-//! Model capability projection and serialization tests.
-
 #[test]
 fn native_tool_search_capability_ordinary_toolcall_does_not_enable_native_search() {
     let capabilities = super::default_model_capabilities();

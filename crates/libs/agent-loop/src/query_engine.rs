@@ -1,15 +1,4 @@
-// 会话级查询引擎。
-//
-// 该模块参考 Claude Code 的 QueryEngine 分层，将“运行时装配”和“多轮消息提交”
-// 从 `runner` 中拆开：
-// - `QueryEngine::new` 负责一次性组装 provider、工具、记忆、系统提示
-// - `QueryEngine::submit_message` 负责向既有历史追加用户消息并执行单轮工具循环
-//
-// 这样可以在不改动底层 `core` 工具循环语义的前提下，为后续接入历史压缩、预算、
-// 任务编排和会话持久化提供稳定挂点。
-
 use agent_config::runtime::Config;
-use agent_memory::Memory;
 use agent_observability::{Observer, ObserverEvent};
 use model_types::{ChatMessage, Provider};
 
@@ -22,15 +11,10 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 use config_agent::merged_agent_configs;
 
-use agent_loop::context::build_context;
 use agent_loop::core::tool_loop::track_confirmed_tool_history;
 
 use agent_loop::instructions::build_shell_policy_instructions;
 
-/// 会话级查询引擎。
-///
-/// 该结构体持有一轮会话内可复用的运行时依赖，并维护消息历史，
-/// 以便调用方按 Claude Code 的方式持续提交多条用户消息。
 #[derive(Debug, Clone, Default)]
 pub struct QueryEngineUsage {
     pub input_tokens: i64,
@@ -84,14 +68,12 @@ pub struct QueryEngine<H: QueryEngineHost> {
     tools_registry: Vec<Box<dyn Tool>>,
     observer: Arc<RecordingObserver>,
     provider: Arc<dyn Provider>,
-    memory: Arc<dyn Memory>,
     provider_name: String,
     model_name: String,
     default_temperature: f64,
     multimodal_config: config_tools::MultimodalConfig,
     max_iterations: usize,
     max_history_messages: usize,
-    min_memory_relevance_score: f64,
     turn_count: usize,
     timezone: Tz,
     hook_runtime: Option<agent_hooks::HookRuntime>,
@@ -113,8 +95,6 @@ impl RecordingObserver {
         Self { inner, state: Mutex::new(RecordingObserverState::default()) }
     }
 
-    // SessionLlmProvider delegates real attempts to Gateway/aisdk. These totals
-    // are UI snapshots only; the lower request bridge owns ledger observations.
     fn usage_snapshot(&self) -> QueryEngineUsage {
         self.state.lock().expect("recording observer state poisoned").usage.clone()
     }
@@ -177,12 +157,10 @@ impl Observer for RecordingObserver {
 }
 
 impl<H: QueryEngineHost> QueryEngine<H> {
-    /// 从配置构建一个可复用的会话级引擎。
     pub async fn new(config: Config, session_id: &str) -> Result<Self> {
         Self::new_with_provider(config, session_id, None).await
     }
 
-    /// 从配置构建引擎，并可复用调用方已经解析好的 provider。
     pub async fn new_with_provider(
         config: Config,
         session_id: &str,
@@ -191,7 +169,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         Self::new_with_provider_and_hook_runtime(config, session_id, provider_override, None).await
     }
 
-    /// 从配置构建引擎，并复用网关持有的可热替换钩子运行时。
     pub async fn new_with_provider_and_hook_runtime(
         config: Config,
         session_id: &str,
@@ -205,7 +182,7 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             Arc::from(agent_observability::create_observer(&config.observability));
         let observer = Arc::new(RecordingObserver::new(base_observer));
 
-        let (memory, tools_registry) = H::assemble_tools(&config, session_id)?;
+        let tools_registry = H::assemble_tools(&config, session_id)?;
 
         let provider_name = config.default_provider.as_deref().unwrap_or("openrouter").to_string();
         let model_name = config
@@ -219,7 +196,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             provider_api_url: config.api_url.clone(),
             vibewindow_dir: config.config_path.parent().map(std::path::PathBuf::from),
             secrets_encrypt: config.secrets.encrypt,
-            reasoning_enabled: config.runtime.reasoning_enabled,
             reasoning_level: config.effective_provider_reasoning_level(),
             custom_provider_api_mode: config.provider_api.map(|mode| mode.as_compatible_mode()),
             max_tokens_override: None,
@@ -229,13 +205,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         let provider: Arc<dyn Provider> = if let Some(provider) = provider_override {
             provider
         } else {
-            Arc::from(agent_providers::create_routed_provider_with_options(
+            Arc::from(agent_providers::create_provider_with_url_and_options(
                 &provider_name,
                 config.api_key.as_deref(),
                 config.api_url.as_deref(),
-                &config.reliability,
-                &config.model_routes,
-                &model_name,
                 &provider_runtime_options,
             )?)
         };
@@ -285,14 +258,12 @@ impl<H: QueryEngineHost> QueryEngine<H> {
             tools_registry,
             observer,
             provider,
-            memory,
             provider_name,
             model_name,
             default_temperature: config.default_temperature,
             multimodal_config: config.multimodal,
             max_iterations: main_agent.max_iterations,
             max_history_messages: main_agent.max_history_messages,
-            min_memory_relevance_score: config.memory.min_relevance_score,
             turn_count: 0,
             timezone,
             hook_runtime,
@@ -300,7 +271,6 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         })
     }
 
-    /// 提交一条用户消息并在当前会话历史上执行一次 agent 轮次。
     pub async fn submit_message(&mut self, message: &str) -> Result<String> {
         let context = match self.skill_session.as_ref() {
             Some(skills) => Box::pin(skills.project_context()).await?,
@@ -315,15 +285,8 @@ impl<H: QueryEngineHost> QueryEngine<H> {
 
     async fn submit_message_in_project(&mut self, message: &str) -> Result<String> {
         let history_snapshot = self.history.clone();
-        let memory_context =
-            build_context(self.memory.as_ref(), message, self.min_memory_relevance_score).await;
-
         let now = agent_util::locale::configured_datetime(self.timezone);
-        let enriched = if memory_context.is_empty() {
-            format!("[{now}] {message}")
-        } else {
-            format!("{memory_context}[{now}] {message}")
-        };
+        let enriched = format!("[{now}] {message}");
 
         self.history.push(ChatMessage::user(enriched));
         if let Some(skills) = self.skill_session.as_mut() {
@@ -401,12 +364,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         Ok(context)
     }
 
-    /// 返回当前会话已成功提交的轮次数。
     pub fn turn_count(&self) -> usize {
         self.turn_count
     }
 
-    /// 返回当前会话累计的 LLM 使用量与已消耗预算快照。
     pub fn session_state(&self) -> QueryEngineSessionState {
         let non_system_messages = self.non_system_message_count();
         QueryEngineSessionState {
@@ -423,12 +384,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         }
     }
 
-    /// 导出当前会话历史快照，供 session fork 等上层生命周期管理复用。
     pub fn history_snapshot(&self) -> Vec<ChatMessage> {
         self.history.clone()
     }
 
-    /// 导出当前引擎快照，供 session fork 等生命周期管理复用。
     pub fn snapshot(&self) -> QueryEngineSnapshot {
         QueryEngineSnapshot {
             history: self.history.clone(),
@@ -437,12 +396,10 @@ impl<H: QueryEngineHost> QueryEngine<H> {
         }
     }
 
-    /// 用外部提供的历史覆盖当前会话历史。
     pub fn replace_history(&mut self, history: Vec<ChatMessage>) {
         self.history = history;
     }
 
-    /// 用已有引擎快照恢复会话态，供 fork 后的子引擎继承父会话进度。
     pub fn restore_snapshot(&mut self, snapshot: QueryEngineSnapshot) {
         self.history = snapshot.history;
         self.turn_count = snapshot.turn_count;
@@ -458,12 +415,8 @@ fn build_tool_descriptions(config: &Config) -> Vec<(&'static str, &'static str)>
     let mut tool_descs = vec![
         ("bash", "Execute terminal commands."),
         ("file_read", "Read file contents."),
-        ("file_edit", "Edit existing file contents by targeted replacement."),
-        ("file_write", "Create files or fully overwrite files."),
-        ("memory_store", "Save to memory."),
-        ("memory_recall", "Search memory."),
-        ("memory_forget", "Delete a memory entry."),
-        ("screenshot", "Capture a screenshot."),
+        ("apply_patch", "Make focused changes to project files."),
+        ("tool_search", "Find deferred tools by name or keyword before using them."),
     ];
 
     if config.browser.enabled {

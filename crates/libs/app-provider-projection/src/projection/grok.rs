@@ -1,4 +1,3 @@
-//! Grok whole-model-table projection, including retired tables and summary following.
 use super::{Error, Projected, patch, toml, value};
 use app_config_patch::patch_toml::TomlPatch;
 use serde_json::Value;
@@ -35,7 +34,6 @@ pub fn document(
     let row_doc = toml(row.get("config").and_then(Value::as_str).unwrap_or(""), "draft.config")?;
     let before = value(&live)?;
     let target = if official { None } else { selected(&row_doc) };
-    // Source displays invalid/ambiguous stored rows for repair instead of fabricating a live projection.
     let invalid = !official
         && target.as_ref().is_none_or(|id| {
             !row_doc
@@ -81,7 +79,6 @@ pub fn document(
     match &target {
         Some(id) => {
             edits.set.push((path(&["models", "default"]), toml_edit::value(id.clone())));
-            // Copy every key, including env_key, headers and vendor extension options.
             let source = row_doc
                 .get("model")
                 .and_then(|p| p.get(id))

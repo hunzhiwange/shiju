@@ -1,4 +1,3 @@
-//! Compose account, editor and notification domain views.
 use super::{App, Message};
 use iced::Element;
 pub(crate) use desktop_navigation::status_bar::STATUS_BAR_HEIGHT;

@@ -1,4 +1,3 @@
-//! Onboarding admission and path reauditing through real plugin discovery.
 use agent_config::runtime::Config;
 use std::fs;
 use std::path::{Path, PathBuf};

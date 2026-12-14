@@ -1,5 +1,3 @@
-//! Bind the SCNet Token Plan connection to the models.dev Chat deployment.
-
 use agent_provider::model_catalog::AuthorizedModels;
 use model_transport::credential::{SCNET_TOKEN_BASE, is_scnet_token_key};
 use model_types::ApiInfo;
@@ -40,8 +38,6 @@ pub(in crate::provider) async fn discover(
     if target(provider).as_ref() != Some(endpoint) || !accepts_key(PROVIDER, key) {
         return None;
     }
-    // SCNet shares its model listing with pay-as-you-go. Keep the model IDs
-    // that also appear in the current Token Plan catalog.
     let mut model_ids = super::manual_key::discover(endpoint, key).await?;
     model_ids.retain(|id| provider.models.contains_key(id));
     Some(AuthorizedModels::with_endpoint(model_ids, endpoint.clone()))

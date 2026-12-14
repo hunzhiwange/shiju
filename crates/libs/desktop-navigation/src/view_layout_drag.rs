@@ -1,4 +1,3 @@
-//! Panel drag geometry, independent of native windows and cross-domain drag owners.
 use super::{
     MAX_WORK_SIDEBAR_WIDTH, MAX_WORK_SPLIT_RATIO, MIN_WORK_SIDEBAR_WIDTH, MIN_WORK_SPLIT_RATIO,
 };
@@ -226,7 +225,6 @@ pub fn update(
     }
 }
 
-/// Finish local drags and return the code-mode file pane preference when it was dragged.
 pub fn finish(app: &mut State, workspace: &mut crate::panel::work_workspace::State) -> Option<f32> {
     if app.dragging_settings {
         app.dragging_settings = false;

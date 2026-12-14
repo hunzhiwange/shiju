@@ -1,7 +1,6 @@
 use super::{digest, public_original};
 use crate::{install_plugin_from_marketplace, prepare_plugin_upgrade};
 use std::{path::Path, future::Future};
-/// Run the original package lifecycle with the application's real skill invocation.
 pub async fn lifecycle<F, Fut>(fixtures: &Path, invoke: F,
     load_skills: &dyn Fn(&Path, &agent_config::runtime::Config) -> Vec<agent_skills::Skill>,
     close_plugin: &dyn Fn(&Path))

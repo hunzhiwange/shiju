@@ -1,25 +1,8 @@
-//! # CLI 命令行接口模块
-//!
-//! 本模块定义了 VibeWindow 代理的命令行界面（CLI）结构，包含所有子命令、
-//! 参数解析和 shell 补全生成功能。
-//!
-//! ## 主要功能
-//!
-//! - 定义顶层 CLI 结构 [`Cli`] 和全局参数
-//! - 定义所有子命令枚举 [`Commands`]，包括 agent、gateway、daemon 等
-//! - 支持多种 shell 的自动补全脚本生成
-//! - 提供任务管理、安全控制、诊断等子命令的参数定义
-//!
-//! ## 架构说明
-//!
-//! 使用 `clap` 库的派生宏实现命令行参数解析，通过 `#[derive(Parser)]` 和
-//! `#[derive(Subcommand)]` 自动生成解析逻辑。跨包使用的命令类型公开，解析辅助实现保持私有。
-
 use clap::{CommandFactory, Parser, Subcommand, ValueEnum};
 
 use crate::parse_temperature;
 use agent_cli_types::{
-    ChannelCommands, CronCommands, IntegrationCommands, MemoryCommands, PluginCommands,
+    ChannelCommands, CronCommands, IntegrationCommands, PluginCommands,
     ServiceCommands, SkillCommands,
 };
 use config_security as security;
@@ -28,60 +11,29 @@ use cli_gateway_commands::{
     ApiOptions, RootApiCommands, RootConfigCommands, cli_workbench::WorkbenchArgs,
 };
 
-/// Shell 补全脚本支持的 shell 类型枚举
-///
-/// 定义了 `shiju completions` 命令支持的所有目标 shell 类型，
-/// 用于生成对应 shell 的命令行自动补全脚本。
 #[derive(Copy, Clone, Debug, Eq, PartialEq, ValueEnum)]
 pub enum CompletionShell {
-    /// Bash shell 补全
     #[value(name = "bash")]
     Bash,
-    /// Fish shell 补全
     #[value(name = "fish")]
     Fish,
-    /// Zsh shell 补全
     #[value(name = "zsh")]
     Zsh,
-    /// PowerShell 补全
     #[value(name = "powershell")]
     PowerShell,
-    /// Elvish shell 补全
     #[value(name = "elvish")]
     Elvish,
 }
 
-/// VibeWindow CLI 主入口结构体
-///
-/// 定义了命令行工具的顶层参数和子命令结构。
-/// 使用 clap 的 Parser 派生宏自动实现参数解析。
-///
-/// # 全局参数
-///
-/// - `--config-dir`: 指定配置文件目录路径（可选）
-///
-/// # 示例
-///
-/// ```bash
-/// # 使用默认配置目录
-/// shiju agent
-/// # 指定自定义配置目录
-/// shiju --config-dir /path/to/config agent
-/// ```
 #[derive(Parser, Debug)]
 #[command(name = "shiju")]
 #[command(author = "theonlyhennygod")]
 #[command(version = product_version::VERSION)]
 #[command(about = "The fastest, smallest AI assistant.", long_about = None)]
 pub struct Cli {
-    /// 配置文件目录路径（全局参数）
-    ///
-    /// 指定 VibeWindow 配置文件的存储目录。如未指定，
-    /// 将使用系统默认位置（~/.config/vibewindow 或平台等效路径）。
     #[arg(long, global = true)]
     pub config_dir: Option<String>,
 
-    /// 要执行的子命令（必需）
     #[command(subcommand)]
     pub command: Commands,
 }
@@ -92,19 +44,13 @@ pub enum EmployeeAcpKind {
     Shared,
 }
 
-/// CLI 子命令枚举
-///
-/// 定义了 VibeWindow 支持的所有一级子命令。每个变体对应一个独立的功能模块，
-/// 部分命令还包含二级子命令（通过嵌套的 `#[command(subcommand)]` 实现）。
 #[derive(Subcommand, Debug)]
 pub enum Commands {
-    /// 通过 stdin/stdout 运行本地 ACP Agent。
     Acp,
 
     #[command(hide = true)]
     EmployeeAcpProbe,
 
-    /// 通过 stdin/stdout 运行绑定到当前账号和数字员工的 ACP Agent。
     EmployeeAcp {
         #[arg(long)]
         employee_id: String,
@@ -116,25 +62,9 @@ pub enum Commands {
         account_scope: String,
     },
 
-    /// 直接调用远程 Gateway API 命令族。
     #[command(flatten)]
     Api(RootApiCommands),
 
-    /// 启动 AI 代理循环
-    ///
-    /// 启动与配置的 AI 提供商的交互式聊天会话。使用 --message 参数可执行
-    /// 单次查询而无需进入交互模式。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju agent                              # 交互式会话
-    /// shiju agent -m "总结今日日志"             # 单条消息模式
-    /// shiju agent -p anthropic --model claude-sonnet-4-20250514
-    /// shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
-    /// shiju agent --autonomy-level full
-    /// shiju agent -m "快速任务" --memory-backend none
-    /// ```
     #[command(long_about = "\
 Start the AI agent loop.
 
@@ -147,58 +77,33 @@ Examples:
   shiju agent -p anthropic --model claude-sonnet-4-20250514
   shiju agent --peripheral nucleo-f401re:/dev/ttyACM0
   shiju agent --autonomy-level full
-  shiju agent -m \"quick task\" --memory-backend none")]
+  shiju agent -m \"quick task\"")]
     Agent {
-        /// 单条消息模式（不进入交互模式）
         #[arg(short, long)]
         message: Option<String>,
 
-        /// 使用的提供商（openrouter, anthropic, openai, openai-codex）
         #[arg(short, long)]
         provider: Option<String>,
 
-        /// 使用的模型名称
         #[arg(long)]
         model: Option<String>,
 
-        /// 温度参数（0.0 - 2.0），控制输出随机性
         #[arg(short, long, default_value = "0.7", value_parser = parse_temperature)]
         temperature: f64,
 
-        /// 附加外设设备（格式：board:path，例如 nucleo-f401re:/dev/ttyACM0）
         #[arg(long)]
         peripheral: Vec<String>,
 
-        /// 自主级别（read_only, supervised, full）
         #[arg(long, value_parser = clap::value_parser!(security::AutonomyLevel))]
         autonomy_level: Option<security::AutonomyLevel>,
 
-        /// 每条消息最大工具调用迭代次数
         #[arg(long)]
         max_iterations: Option<usize>,
 
-        /// 最大对话历史消息数
         #[arg(long)]
         max_history_messages: Option<usize>,
-
-        /// 记忆后端类型（sqlite, markdown, none）
-        #[arg(long)]
-        memory_backend: Option<String>,
     },
 
-    /// 启动网关服务器（webhooks、websockets）
-    ///
-    /// 运行 HTTP/WebSocket 网关，接收传入的 webhook 事件和 WebSocket 连接。
-    /// 绑定地址默认使用配置文件中的值（gateway.host / gateway.port）。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju gateway                  # 使用配置默认值
-    /// shiju gateway -p 8080          # 在 8080 端口监听
-    /// shiju gateway --host 0.0.0.0   # 绑定到所有网络接口
-    /// shiju gateway -p 0             # 使用随机可用端口
-    /// ```
     #[command(long_about = "\
 Start the gateway server (webhooks, websockets).
 
@@ -212,31 +117,13 @@ Examples:
   shiju gateway --host 0.0.0.0   # bind to all interfaces
   shiju gateway -p 0             # random available port")]
     Gateway {
-        /// 监听端口（使用 0 表示随机可用端口）；默认使用配置中的 gateway.port
         #[arg(short, long)]
         port: Option<u16>,
 
-        /// 绑定主机地址；默认使用配置中的 gateway.host
         #[arg(long)]
         host: Option<String>,
     },
 
-    /// 启动长时间运行的自主运行时（网关 + 通道 + 调度器）
-    ///
-    /// 启动完整的 VibeWindow 运行时：网关服务器、所有已配置的通道
-    /// （Telegram、Discord、Slack 等）和 cron 调度器。
-    /// 这是在生产环境中或将 VibeWindow 作为常驻助手运行的推荐方式。
-    ///
-    /// 使用 'shiju service install' 可将守护进程注册为操作系统
-    /// 服务（systemd/launchd），实现开机自启动。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju daemon                   # 使用配置默认值
-    /// shiju daemon -p 9090           # 网关使用 9090 端口
-    /// shiju daemon --host 127.0.0.1  # 仅监听本地主机
-    /// ```
     #[command(long_about = "\
 Start the long-running autonomous daemon.
 
@@ -253,76 +140,40 @@ Examples:
   shiju daemon -p 9090           # gateway on port 9090
   shiju daemon --host 127.0.0.1  # localhost only")]
     Daemon {
-        /// 监听端口（使用 0 表示随机可用端口）；默认使用配置中的 gateway.port
         #[arg(short, long)]
         port: Option<u16>,
 
-        /// 绑定主机地址；默认使用配置中的 gateway.host
         #[arg(long)]
         host: Option<String>,
     },
 
-    /// 管理 OS 服务生命周期（launchd/systemd 用户服务）
     Service {
-        /// 使用的 init 系统：auto（自动检测）、systemd 或 openrc
         #[arg(long, default_value = "auto", value_parser = ["auto", "systemd", "openrc"])]
         service_init: String,
 
-        /// 服务子命令
         #[command(subcommand)]
         service_command: ServiceCommands,
     },
 
-    /// 管理本机后台 server 服务（兼容 `shiju server start`）
-    ///
-    /// 这是 `service` 命令的兼容别名，便于桌面端和旧脚本使用
-    /// `shiju server start` 启动本机常驻服务。
     Server {
-        /// 使用的 init 系统：auto（自动检测）、systemd 或 openrc
         #[arg(long, default_value = "auto", value_parser = ["auto", "systemd", "openrc"])]
         service_init: String,
 
-        /// server 生命周期子命令
         #[command(subcommand)]
         server_command: ServiceCommands,
     },
 
-    /// 运行诊断（用于守护进程/调度器/通道健康检查）
     Doctor {
-        /// 诊断子命令
         #[command(subcommand)]
         doctor_command: Option<DoctorCommands>,
     },
 
-    /// 显示系统状态（完整详情）
     Status,
 
-    /// Check for an official ShiJu CLI release.
     Update {
-        /// Install the release after stopping other ShiJu processes.
         #[arg(long)]
         apply: bool,
     },
-    /// 配置和管理计划任务
-    ///
-    /// 使用 cron 表达式、RFC 3339 时间戳、持续时间或固定间隔来调度
-    /// 重复性、一次性或基于间隔的任务。
-    ///
-    /// Cron 表达式使用标准 5 字段格式：'min hour day month weekday'。
-    /// 时区默认为 UTC，可通过 --tz 参数和 IANA 时区名称覆盖。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju cron list
-    /// shiju cron add '0 9 * * 1-5' 'Good morning' --tz America/New_York
-    /// shiju cron add '*/30 * * * *' 'Check system health'
-    /// shiju cron add-at 2025-01-15T14:00:00Z 'Send reminder'
-    /// shiju cron add-every 60000 'Ping heartbeat'
-    /// shiju cron once 30m 'Run backup in 30 minutes'
-    /// shiju cron pause <task-id>
-    /// shiju cron update <task-id> --expression '0 8 * * *' --tz Europe/London
-    /// ```
     #[command(long_about = "\
 Configure and manage scheduled tasks.
 
@@ -343,57 +194,32 @@ Examples:
   shiju cron pause <task-id>
   shiju cron update <task-id> --expression '0 8 * * *' --tz Europe/London")]
     Cron {
-        /// 计划任务子命令
         #[command(subcommand)]
         cron_command: CronCommands,
     },
 
-    /// 列出支持的 AI 提供商
     Providers,
 
-    /// 列出、启动或诊断消息通道。
     Channel {
-        /// 通道子命令
         #[command(subcommand)]
         channel_command: ChannelCommands,
     },
 
-    /// 浏览 50+ 集成
     Integrations {
-        /// 集成子命令
         #[command(subcommand)]
         integration_command: IntegrationCommands,
     },
 
-    /// 管理技能（用户定义的能力）
     Skills {
-        /// 技能子命令
         #[command(subcommand)]
         skill_command: SkillCommands,
     },
 
-    /// 管理插件包
     Plugins {
-        /// 插件子命令
         #[command(subcommand)]
         plugin_command: PluginCommands,
     },
 
-    /// 从 CLI 管理项目任务
-    ///
-    /// 创建和读取存储在 .vibewindow/tasks 目录中的项目任务。
-    /// 使用 --project-dir 指定目标项目路径，默认为当前工作目录。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju task create --prompt "检查 OAuth 回调并修复"
-    /// shiju task create --prompt "检查 OAuth 回调并修复" --task-split off
-    /// shiju task create --project-dir /path/to/repo --description "补充测试" --subtask "单元测试" --subtask "集成测试"
-    /// shiju task read
-    /// shiju task read --id T20260317.0001
-    /// shiju task read --project-dir /path/to/repo --status pending --limit 20
-    /// ```
     #[command(long_about = "\
 Create and read project tasks stored in .vibewindow/tasks.
 
@@ -408,71 +234,12 @@ Examples:
   shiju task read --id T20260317.0001
   shiju task read --project-dir /path/to/repo --status pending --limit 20")]
     Task {
-        /// 项目目录路径
         #[arg(long, default_value = ".")]
         project_dir: String,
-        /// 任务子命令
         #[command(subcommand)]
         task_command: TaskCommands,
     },
 
-    /*
-    /// Migrate data from other agent runtimes
-    Migrate {
-        #[command(subcommand)]
-        migrate_command: MigrateCommands,
-    },
-
-    /// Manage provider subscription authentication profiles
-    Auth {
-        #[command(subcommand)]
-        auth_command: AuthCommands,
-    },
-    */
-    /// 管理代理记忆（列出、获取、统计、清除）
-    ///
-    /// 列出、检查和清除代理存储的记忆条目。支持按类别和会话过滤、
-    /// 分页以及带确认的批量清除。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju memory stats
-    /// shiju memory list
-    /// shiju memory list --category core --limit 10
-    /// shiju memory get <key>
-    /// shiju memory clear --category conversation --yes
-    /// ```
-    #[command(long_about = "\
-Manage agent memory entries.
-
-List, inspect, and clear memory entries stored by the agent. \
-Supports filtering by category and session, pagination, and \
-batch clearing with confirmation.
-
-Examples:
-  shiju memory stats
-  shiju memory list
-  shiju memory list --category core --limit 10
-  shiju memory get <key>
-  shiju memory clear --category conversation --yes")]
-    Memory {
-        /// 记忆子命令
-        #[command(subcommand)]
-        memory_command: MemoryCommands,
-    },
-
-    /// 管理配置
-    ///
-    /// 检查和导出配置设置。使用 'schema' 子命令可转储配置文件的
-    /// 完整 JSON Schema，其中记录了每个可用的键、类型和默认值。
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// shiju config schema              # 打印 JSON Schema 到标准输出
-    /// shiju config schema > schema.json
-    /// ```
     #[command(long_about = "\
 Manage VibeWindow configuration.
 
@@ -484,29 +251,15 @@ Examples:
   shiju config schema              # print JSON Schema to stdout
   shiju config schema > schema.json")]
     Config {
-        /// Gateway 连接、认证与输出参数。
         #[command(flatten)]
         api_options: ApiOptions,
 
-        /// 配置子命令
         #[command(subcommand)]
         config_command: ConfigCommands,
     },
 
-    /// 在我的工作台内发现会话并协作。
     Workbench(WorkbenchArgs),
 
-    /// 生成 shell 补全脚本到标准输出
-    ///
-    /// 脚本输出到标准输出，可以直接 source 使用：
-    ///
-    /// # 示例
-    ///
-    /// ```bash
-    /// source <(shiju completions bash)
-    /// shiju completions zsh > ~/.zfunc/_shiju
-    /// shiju completions fish > ~/.config/fish/completions/shiju.fish
-    /// ```
     #[command(long_about = "\
 Generate shell completion scripts for `shiju`.
 
@@ -517,7 +270,6 @@ Examples:
   shiju completions zsh > ~/.zfunc/_shiju
   shiju completions fish > ~/.config/fish/completions/shiju.fish")]
     Completions {
-        /// 目标 shell 类型
         #[arg(value_enum)]
         shell: CompletionShell,
     },
@@ -536,113 +288,65 @@ impl Commands {
     }
 }
 
-/// 配置管理子命令
 #[derive(Subcommand, Debug)]
 pub enum ConfigCommands {
-    /// 将完整的配置 JSON Schema 转储到标准输出
     Schema,
 
-    /// 远程 Gateway 配置操作。
     #[command(flatten)]
     Gateway(RootConfigCommands),
 }
 
-/// 任务管理子命令
 #[derive(Subcommand, Debug)]
 pub enum TaskCommands {
-    /// 创建任务
     Create {
-        /// 任务优先级（数字越小优先级越高）
         #[arg(long, default_value = "999")]
         priority: u32,
-        /// 任务提示内容
         #[arg(long)]
         prompt: Option<String>,
-        /// 任务描述
         #[arg(long)]
         description: Option<String>,
-        /// 任务负责人
         #[arg(long)]
         assignee: Option<String>,
-        /// 模型名称
         #[arg(long)]
         model: Option<String>,
-        /// 执行器 ID：internal、opencode、claude、codex
         #[arg(long)]
         executor: Option<String>,
     },
-    /// 读取任务
     Read {
-        /// 按 ID 读取单个任务
         #[arg(long)]
         id: Option<String>,
-        /// 按状态键过滤
         #[arg(long)]
         status: Option<String>,
-        /// 包含已归档任务
         #[arg(long)]
         include_archived: bool,
-        /// 包含已删除任务
         #[arg(long)]
         include_deleted: bool,
-        /// 列表模式下返回的最大任务数
         #[arg(long, default_value = "50")]
         limit: usize,
     },
 }
 
-/// 诊断子命令
 #[derive(Subcommand, Debug)]
 pub enum DoctorCommands {
-    /// 探测各提供商的模型目录并报告可用性
     Models {
-        /// 仅探测特定提供商（默认：所有已知提供商）
         #[arg(long)]
         provider: Option<String>,
 
-        /// 优先使用缓存的目录（跳过强制实时刷新）
         #[arg(long)]
         use_cache: bool,
     },
-    /// 查询运行时追踪事件（工具诊断和模型回复）
     Traces {
-        /// 按 ID 显示特定追踪事件
         #[arg(long)]
         id: Option<String>,
-        /// 按事件类型过滤列表输出
         #[arg(long)]
         event: Option<String>,
-        /// 在消息/载荷中进行不区分大小写的文本匹配
         #[arg(long)]
         contains: Option<String>,
-        /// 显示的最大事件数
         #[arg(long, default_value = "20")]
         limit: usize,
     },
 }
 
-/// 生成 shell 补全脚本
-///
-/// 为指定的 shell 类型生成命令行自动补全脚本，并写入到提供的 writer 中。
-///
-/// # 参数
-///
-/// * `shell` - 目标 shell 类型（bash、fish、zsh、powershell、elvish）
-/// * `writer` - 用于写入补全脚本的输出流
-///
-/// # 返回值
-///
-/// 成功时返回 `Ok(())`，失败时返回错误信息
-///
-/// # 示例
-///
-/// ```ignore
-/// use std::io::stdout;
-/// use vibe_agent::cli::{write_shell_completion, CompletionShell};
-///
-/// let mut out = stdout();
-/// write_shell_completion(CompletionShell::Bash, &mut out)?;
-/// ```
 pub fn write_shell_completion<W: std::io::Write>(
     shell: CompletionShell,
     writer: &mut W,
@@ -650,11 +354,9 @@ pub fn write_shell_completion<W: std::io::Write>(
     use clap_complete::generate;
     use clap_complete::shells;
 
-    // 获取 CLI 命令结构用于生成补全
     let mut cmd = Cli::command();
     let bin_name = cmd.get_name().to_string();
 
-    // 根据目标 shell 类型生成对应的补全脚本
     match shell {
         CompletionShell::Bash => generate(shells::Bash, &mut cmd, bin_name.clone(), writer),
         CompletionShell::Fish => generate(shells::Fish, &mut cmd, bin_name.clone(), writer),
@@ -665,7 +367,6 @@ pub fn write_shell_completion<W: std::io::Write>(
         CompletionShell::Elvish => generate(shells::Elvish, &mut cmd, bin_name, writer),
     }
 
-    // 确保所有数据都写入到输出流
     writer.flush()?;
     Ok(())
 }

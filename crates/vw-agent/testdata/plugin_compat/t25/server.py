@@ -1,5 +1,3 @@
-# SPDX-License-Identifier: MIT
-# Local MCP 2025-06-18 form fixture; synthetic data only.
 import json
 import sys
 

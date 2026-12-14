@@ -1,5 +1,3 @@
-//! Shell 路径约束检查，负责把命令参数和重定向路径限制在允许根目录内。
-
 use std::path::{Component, Path, PathBuf};
 
 use directories::BaseDirs;
@@ -8,17 +6,14 @@ use crate::shell::ast::{CommandInfo, ParsedCommand, RedirectKind, strip_wrappers
 
 mod extractors;
 
-/// 重导出 extractors::{PATH_EXTRACTORS, PathArgKind, PathExtractor}，保持外部调用路径稳定。
 pub use extractors::{PATH_EXTRACTORS, PathArgKind, PathExtractor};
 
-/// PathCheckResult 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PathCheckResult {
     Allowed,
     Blocked { path: PathBuf, reason: String },
 }
 
-/// 执行 check_path_constraints 操作，并返回调用方需要的结果。
 pub fn check_path_constraints(
     cmd: &ParsedCommand,
     workspace_dir: &Path,
@@ -53,7 +48,6 @@ pub fn check_path_constraints(
     PathCheckResult::Allowed
 }
 
-/// 执行 extract_redirect_paths 操作，并返回调用方需要的结果。
 pub fn extract_redirect_paths(cmd: &ParsedCommand) -> Vec<PathBuf> {
     command_info(cmd)
         .map(|info| {

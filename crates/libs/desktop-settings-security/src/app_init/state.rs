@@ -21,11 +21,7 @@ impl AutonomyListKind {
     }
 
     pub const fn has_suggestions(self) -> bool {
-        matches!(self, Self::AllowedCommands) || self.is_tool_list()
-    }
-
-    pub const fn is_tool_list(self) -> bool {
-        matches!(self, Self::AutoApprove | Self::AlwaysAsk)
+        matches!(self, Self::AllowedCommands)
     }
 }
 
@@ -73,48 +69,37 @@ impl AutonomyListEditorState {
     }
 }
 
-/// 自主性设置面板状态
-///
-/// 管理 Agent 自主性级别的配置，包括权限控制、
-/// 风险管理和审批策略等。
 #[derive(Debug, Clone)]
 pub struct AutonomySettingsState {
-    /// 当前显示的执行权限页签
     pub active_tab: AutonomySettingsTab,
-    /// 自主性级别
+    pub tool_query: String,
     pub level: config_security::AutonomyLevel,
-    /// 是否限制在工作区
     pub workspace_only: bool,
-    /// 允许的命令列表
     pub allowed_commands: Vec<String>,
-    /// 禁止的路径列表
     pub forbidden_paths: Vec<String>,
-    /// 中等风险操作是否需要审批
     pub require_approval_for_medium_risk: bool,
-    /// 是否阻止高风险命令
     pub block_high_risk_commands: bool,
-    /// Shell 重定向策略
     pub shell_redirect_policy: config_security::ShellRedirectPolicy,
-    /// Shell 环境变量透传
     pub shell_env_passthrough: Vec<String>,
-    /// 自动审批的操作
     pub auto_approve: Vec<String>,
-    /// 始终询问的操作
     pub always_ask: Vec<String>,
-    /// 允许的根目录
     pub allowed_roots: Vec<String>,
-    /// 六个逐项列表的草稿输入
     pub list_editor: AutonomyListEditorState,
-    /// 是否显示帮助对话框
     pub show_help_modal: bool,
-    /// 保存错误信息
     pub save_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AutonomySettingsTab {
     Permissions,
-    ToolsAndPaths,
+
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToolApproval {
+    Default,
+    AutoApprove,
+    AlwaysAsk,
 }
 
 impl Default for AutonomySettingsState {
@@ -127,6 +112,7 @@ impl AutonomySettingsState {
     pub fn from_config(config: &config_security::AutonomyConfig) -> Self {
         Self {
             active_tab: AutonomySettingsTab::Permissions,
+            tool_query: String::new(),
             level: config.level,
             workspace_only: config.workspace_only,
             allowed_commands: config.allowed_commands.clone(),
@@ -141,6 +127,16 @@ impl AutonomySettingsState {
             list_editor: AutonomyListEditorState::default(),
             show_help_modal: false,
             save_error: None,
+        }
+    }
+
+    pub fn tool_approval(&self, name: &str) -> ToolApproval {
+        if self.always_ask.iter().any(|tool| tool == name) {
+            ToolApproval::AlwaysAsk
+        } else if self.auto_approve.iter().any(|tool| tool == name) {
+            ToolApproval::AutoApprove
+        } else {
+            ToolApproval::Default
         }
     }
 

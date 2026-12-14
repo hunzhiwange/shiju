@@ -1,7 +1,3 @@
-//! 租户配置保存流程，负责校验、密钥加密及全局与项目覆盖的持久化。
-//!
-//! 持久化前会移除运行期 skey；项目配置只保存相对基础配置的覆盖形状，避免复制全局值。
-
 use anyhow::{Context, Result};
 #[cfg(target_arch = "wasm32")]
 use anyhow::bail;
@@ -18,7 +14,6 @@ use crate::runtime_schema::config_load::load_or_init_config_for_tenant;
 use agent_database::GlobalDatabase;
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 校验并加密配置后写入指定租户；运行期 skey 永不落库。
 pub fn save_config_to_store(
     config: &Config,
     tenant: &TenantScope,
@@ -27,7 +22,6 @@ pub fn save_config_to_store(
     store.upsert(tenant, &encode_config_for_storage(config)?)
 }
 
-/// 将配置保存到指定租户；原生平台把阻塞式数据库操作移出异步执行器。
 pub async fn save_config_for_tenant(config: &Config, tenant: &TenantScope) -> Result<()> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -58,7 +52,6 @@ pub async fn save_config_for_tenant(config: &Config, tenant: &TenantScope) -> Re
     }
 }
 
-/// 将配置保存到默认租户。
 pub async fn save_config(config: &Config) -> Result<()> {
     save_config_for_tenant(config, &TenantScope::default()).await
 }
@@ -101,7 +94,6 @@ pub fn prepare_project_override(base: &Config, raw_override: Value, patch: Value
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 项目配置持久化的宿主组合。
 struct ProjectConfigHost;
 #[cfg(not(target_arch = "wasm32"))]
 impl crate::schema::config_save::ProjectConfigHost for ProjectConfigHost {

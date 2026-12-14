@@ -267,7 +267,6 @@ async fn dynamic_tools_client_dropped_future_releases_host_connection() {
     let future = tokio::spawn(async move {
         client.stream_dynamic_tool_calls("session", None, &host, |_| true).await
     });
-    // Receiving the recorded request proves the connection was established.
     tokio::task::block_in_place(|| {
         server.request();
     });
@@ -423,7 +422,7 @@ async fn dynamic_tools_client_response_transport_failure_is_not_retried() {
         socket.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
         let request = read_request(&mut socket);
         assert!(request.starts_with("POST /v1/session/session/dynamic-tools/calls/call/response "));
-        drop(socket); // The response may have executed, but its acknowledgement was lost.
+        drop(socket);
         done_rx.recv_timeout(Duration::from_secs(5)).unwrap();
         listener.set_nonblocking(true).unwrap();
         assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);

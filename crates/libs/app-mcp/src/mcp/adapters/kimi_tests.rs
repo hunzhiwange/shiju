@@ -108,7 +108,6 @@ fn cc_mcp_t19_updates_and_revokes_only_the_managed_entry() {
     );
     assert_eq!(fs::metadata(fixture.path()).unwrap().permissions().mode() & 0o777, 0o600);
 
-    // Simulate a native tool adding options to the managed entry.
     let mut native = fixture.native();
     native["mcpServers"]["managed"]["deferred"] = Value::Bool(true);
     native["mcpServers"]["managed"]["toolTimeoutMs"] = 1234.into();
@@ -145,10 +144,10 @@ fn cc_mcp_t19_updates_and_revokes_only_the_managed_entry() {
     assert_eq!(native["mcpServers"]["user"]["command"], "keep");
     assert_eq!(native["mcpServers"]["user"]["enabled"], false);
 
-    fixture.apply("managed", kimi::Edit::Remove).unwrap(); // disable
+    fixture.apply("managed", kimi::Edit::Remove).unwrap();
     assert!(!fixture.read().unwrap().contains_key("managed"));
     let disabled = fs::read(fixture.path()).unwrap();
-    fixture.apply("managed", kimi::Edit::Remove).unwrap(); // delete after disable
+    fixture.apply("managed", kimi::Edit::Remove).unwrap();
     assert_eq!(fs::read(fixture.path()).unwrap(), disabled);
     assert_eq!(fixture.native()["mcpServers"]["user"], native["mcpServers"]["user"]);
     assert!(!fixture.home.path().join("executed").exists());

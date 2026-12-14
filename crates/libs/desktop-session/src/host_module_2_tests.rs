@@ -225,7 +225,6 @@ fn send_current_session_input_disables_workflow_mode_for_plan_run_child_session(
         !request.goal_mode_enabled,
         "child session send must not carry goal_mode into plan-run"
     );
-    // UI 开关可仍为 true；发送路径强制隔离即可。
     assert!(runtime.workflow_mode_enabled);
     assert!(runtime.goal_mode_enabled);
 }

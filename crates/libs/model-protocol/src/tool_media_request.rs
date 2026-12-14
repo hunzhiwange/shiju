@@ -3,8 +3,6 @@ use super::tool_media::{
 };
 use serde_json::{Value, json};
 
-/// Extract only tool-result payloads, leaving all other request validation to
-/// the existing resident converter. No paths or URLs are opened here.
 pub fn messages(body: &mut Value) -> Vec<(String, Vec<Value>)> {
     let mut plans = Vec::new();
     if let Some(messages) = body["messages"].as_array_mut() {
@@ -53,8 +51,6 @@ pub fn responses(body: &mut Value) -> Vec<(String, Vec<Value>)> {
     plans
 }
 
-/// Flush after the complete contiguous tool-result round, including parallel
-/// calls. Inserting a user turn between tool results invalidates Chat history.
 pub fn attach(chat: &mut Value, plans: Vec<(String, Vec<Value>)>) {
     let Some(messages) = chat["messages"].as_array_mut() else {
         return;
@@ -76,8 +72,6 @@ pub fn attach(chat: &mut Value, plans: Vec<(String, Vec<Value>)>) {
     *messages = output;
 }
 
-/// Keep the shared text bridge strict. Resident media travels through explicit
-/// request-local placeholders and is restored only in protocol content arrays.
 pub fn request(
     target: model_protocols::ModelProtocol,
     chat: &Value,

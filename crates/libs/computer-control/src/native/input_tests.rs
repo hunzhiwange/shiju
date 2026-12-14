@@ -255,8 +255,6 @@ async fn cc_control_06_revocation_permission_and_lock_reject_without_input() {
     );
     os.0.lock().missing_ax = false;
     o.locked.store(true, Ordering::SeqCst);
-    // macOS supports locked native input, but this fixture has no locked-use grant.
-    // Other platforms reject locked native input before checking that grant.
     let locked_error = if cfg!(target_os = "macos") {
         ControlErrorCode::PermissionDenied
     } else {
@@ -434,7 +432,6 @@ async fn cc_runtime_04_interruptions_release_without_remaining_moves() {
         let s = os.0.lock();
         assert!(matches!(s.events[0], InputEvent::MouseDown { .. }));
         if mode == 6 {
-            // Never inject cleanup into a different instance reusing the PID.
             assert_eq!(s.events.len(), 1);
         } else {
             assert_eq!(s.events.len(), 2);

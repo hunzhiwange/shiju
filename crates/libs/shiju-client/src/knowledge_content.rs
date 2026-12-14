@@ -1,4 +1,3 @@
-//! 按上游字符偏移读取正文；文件名仅用于寻址，身份始终由 ID 核验。
 use super::*;
 use gateway_shiju_knowledge::{ShijuKnowledgeReadDto, ShijuKnowledgeReadRequest};
 
@@ -149,7 +148,6 @@ fn extract_content(section: &str, has_more: bool) -> Result<&str, ShijuAccountEr
     let mut continuation = None;
     let mut instructions = None;
     let mut offset = 0;
-    // 第一个正文标题来自接口包装；后续同名标题属于文档正文，必须原样保留。
     for line in section.split_inclusive('\n') {
         let heading = line.strip_suffix('\n').unwrap_or(line);
         let slot = match heading.trim() {

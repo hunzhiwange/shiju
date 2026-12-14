@@ -247,16 +247,13 @@ fn themes_gallery_pages_six_cards() {
 
 #[test]
 fn themes_gallery_page_clamps_after_shrink() {
-    // 13 条时末页为 2；下一页/越界均夹紧到末页。
     assert_eq!(clamp_gallery_page(0, 13), 0);
     assert_eq!(clamp_gallery_page(2, 13), 2);
     assert_eq!(clamp_gallery_page(100, 13), 2);
 
-    // 条目缩减到一页后，原 page_index=2 回退到 0。
     assert_eq!(clamp_gallery_page(2, 6), 0);
     assert_eq!(clamp_gallery_page(1, 6), 0);
 
-    // 7 条仍有两页时，page 1 保留。
     assert_eq!(clamp_gallery_page(1, 7), 1);
     assert_eq!(gallery_page_count(0), 1);
     assert_eq!(clamp_gallery_page(3, 0), 0);

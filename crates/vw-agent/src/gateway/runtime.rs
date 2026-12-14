@@ -1,7 +1,3 @@
-//! Gateway HTTP 服务运行时入口。
-//!
-//! 宿主只初始化数据库与实际路由，服务运行交给 agent-gateway。
-
 use std::net::SocketAddr;
 use gateway_types::{ApiError, ServeOptions};
 

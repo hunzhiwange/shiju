@@ -1,5 +1,3 @@
-//! 处理渠道设置子模块的状态变更、字段转换和持久化。
-
 use crate::state::ChannelsSettingsState;
 use std::collections::BTreeSet;
 #[cfg(not(target_arch = "wasm32"))]

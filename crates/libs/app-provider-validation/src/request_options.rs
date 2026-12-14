@@ -1,10 +1,8 @@
-//! Request options saved in native provider catalog records.
 use serde_json::Value;
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_base::validation::ProviderRequestOptions;
 use vw_api_app_provider_edit::request_options::{RequestOptionsApplication, RequestOptionsView};
 
-/// Extract the request options supported by the current provider catalog.
 pub fn read_stored(value: &Value) -> Result<ProviderRequestOptions, &'static str> {
     let fields = value.as_object().ok_or("invalid stored application provider profile")?;
     let selected = ["cacheInjection", "requestHeaders", "apiKeyField"]

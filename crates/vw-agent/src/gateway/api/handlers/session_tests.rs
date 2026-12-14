@@ -1,13 +1,7 @@
-//! 会话 Gateway 路由、租户作用域与持久化行为测试。
-//!
-//! 这些测试覆盖路由方法契约、请求级租户隔离，以及流式聊天落盘时的模型标识
-//! 拆分、用户/助手消息生成和预分配消息 id 复用。
-
 use super::router;
 
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::Router;
@@ -43,8 +37,6 @@ fn state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

@@ -1,4 +1,3 @@
-//! Publish the trusted session lease under Droid's private personal scanner root.
 use super::super::{host::SkillLease, model_source::profile::AcpLaunchProfile};
 use std::path::{Path, PathBuf};
 

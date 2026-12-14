@@ -1,4 +1,3 @@
-//! 文件树原位新建和重命名，保留图标和层级。
 use iced::widget::{container, text_input};
 use iced::{Background, Color, Element, Length, Theme};
 
@@ -35,7 +34,6 @@ pub(crate) fn create_view<'a>(
             depth,
             icon,
             settings_text_input(i18n.__(placeholder), &draft.name)
-                // 保持原位输入与相邻文件行的字号、行高一致。
                 .padding(0)
                 .size(13)
                 .style(input_style)
@@ -94,7 +92,6 @@ pub fn view(
         depth,
         icon,
         settings_text_input("", app.file_tree_rename_value)
-            // 行内编辑沿用文件名字号与行高，不使用表单控件的额外留白。
             .padding(0)
             .size(13)
             .style(input_style)

@@ -1,4 +1,3 @@
-//! Compose panels that still belong to the desktop workflow shell.
 use super::*;
 pub(super) fn build_node_visual_section<'a>(
     i18n: desktop_i18n::I18n,
@@ -114,7 +113,6 @@ pub(super) fn build_node_visual_section<'a>(
         )),
         _ => None,
     };
-    // Local panels return workflow messages; shell-owned panels are already mapped.
     if supplemental.is_some() {
         return supplemental;
     }

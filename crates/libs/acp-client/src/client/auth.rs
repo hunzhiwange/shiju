@@ -1,8 +1,3 @@
-//! ACP 客户端认证协商。
-//!
-//! 本模块只负责从代理声明的认证方法中选择可用凭据，并在初始化后执行
-//! `authenticate` 请求。进程启动、会话控制和 prompt 循环仍由 actor 模块处理。
-
 use super::*;
 
 impl AcpClient {

@@ -1,9 +1,3 @@
-//! 网关 Git 提交、合并、历史与远端路由（git2）。
-//!
-//! 提交、合并、历史及远端数据操作使用 libgit2；通用命令接口独立保留。
-//! 仍依赖 Git CLI、不在本计划范围的路径：`/v1/git/command`、普通 worktree 的
-//! fetch/submodule、skill clone/pull、snapshot 等。
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 
@@ -533,7 +527,6 @@ fn git_stage_file(directory: &str, file: &str) -> Result<(), String> {
     if absolute.exists() {
         index.add_path(relative).map_err(|err| err.to_string())?;
     } else {
-        // `git add -A -- path` stages deletions when the worktree file is gone.
         let _ = index.remove_path(relative);
     }
     index.write().map_err(|err| err.to_string())?;

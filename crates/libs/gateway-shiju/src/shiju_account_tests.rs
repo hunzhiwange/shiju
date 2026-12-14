@@ -1,5 +1,3 @@
-// 覆盖识炬账号路由的敏感输入校验与上游错误映射。
-
 use axum::body::{Body, to_bytes};
 use axum::http::{Request, StatusCode};
 use serde_json::Value;
@@ -23,7 +21,6 @@ async fn response(request: Request<Body>) -> (StatusCode, Value) {
     (status, value)
 }
 
-// 敏感字段在访问上游前完成校验，错误响应只保留允许公开的状态和消息。
 #[tokio::test]
 async fn shiju_account_routes_require_valid_sensitive_inputs() {
     let (status, body) =

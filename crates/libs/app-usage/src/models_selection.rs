@@ -1,4 +1,3 @@
-//! Pure price selection over the shared models.dev catalog; no network or cache ownership.
 use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
@@ -54,8 +53,6 @@ pub fn normalize_models_dev_model_id(id: &str) -> String {
     normalized.strip_suffix("[1m]").unwrap_or(&normalized).trim().to_owned()
 }
 
-/// Flatten the existing shared snapshot's providers. Stable key ordering breaks ties
-/// because the shared catalog uses HashMap and cannot retain JSON insertion order.
 pub fn flatten_models(providers: &HashMap<String, Provider>) -> Vec<ModelsDevEntry> {
     let mut entries = Vec::new();
     let mut providers: Vec<_> = providers.iter().collect();
@@ -94,7 +91,6 @@ pub fn flatten_models(providers: &HashMap<String, Provider>) -> Vec<ModelsDevEnt
     entries
 }
 
-/// Canonical providers only, at most six entries per family in candidate order.
 pub fn get_common_model_keys(entries: &[ModelsDevEntry]) -> HashSet<String> {
     let mut keys = HashSet::new();
     let rules: [(&str, &[&str]); 11] = [
@@ -133,7 +129,6 @@ pub fn resolve_models_dev_selection(
     }).cloned().collect()
 }
 
-/// Decimal strings accepted by the pricing store, without exponent notation.
 pub fn format_price(value: f64) -> String {
     if !value.is_finite() || value <= 0.0 || value >= 1e12 {
         return "0".into();
@@ -142,7 +137,6 @@ pub fn format_price(value: f64) -> String {
     fixed.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
 
-/// The first selected candidate for each normalized identity supplies its price.
 pub fn to_model_pricing(entries: &[ModelsDevEntry]) -> Vec<ModelPricingInfo> {
     let mut seen = HashSet::new();
     entries.iter().filter(|entry| seen.insert(&entry.normalized_id)).map(|entry| ModelPricingInfo {

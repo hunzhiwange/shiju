@@ -1,5 +1,3 @@
-//! Inline Markdown, web links, and GFM tables in assistant replies.
-
 use super::fixture::Message;
 use super::markdown_links::{LinkTarget, WorkspaceLinks};
 pub(super) use crate::message_view::markdown_rich::{Inline, MarkdownTable};

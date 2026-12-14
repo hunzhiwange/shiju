@@ -109,8 +109,6 @@ async fn voice_task_10_voice_stream_rejects_cross_session_cancel() {
     let mut source = fixture().await;
     let mut target = fixture().await;
     send(&mut source.peer, "foreign", 1, VoiceEvent::SessionStop {}).await;
-    // A foreign target must be rejected at the reader, rather than reaching its
-    // priority channel. Assert the real channel closes without delivering it.
     let (media, mut media_rx) = mpsc::channel(QUEUE);
     let (control, mut control_rx) = mpsc::channel(QUEUE);
     let closed = CancellationToken::new();
@@ -371,7 +369,6 @@ fn screen_payload() -> ScreenPayload {
 async fn voice_task_17_gateway_screen_is_forwarded_only_on_its_connection() {
     let mut fixture = fixture().await;
     send(&mut fixture.peer, "local", 1, VoiceEvent::ScreenShare(screen_payload())).await;
-    // Ordered media commit produces a response after the image; wait for it before closing.
     send(
         &mut fixture.peer,
         "local",
@@ -411,7 +408,6 @@ async fn voice_task_17_gateway_cross_session_screen_is_not_forwarded() {
     assert!(commands.is_empty());
 }
 
-// Bridge fixtures have no chat binding; any attempt to enter host IO is a failure.
 struct NoHost;
 impl crate::host::VoiceHost for NoHost {
     async fn with_tenant_scope<T: Send>(_: TenantScope, _: impl std::future::Future<Output = T> + Send) -> T { panic!("unbound bridge entered tenant scope") }

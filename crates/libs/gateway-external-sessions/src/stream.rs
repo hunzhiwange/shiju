@@ -1,4 +1,3 @@
-//! Bounded NDJSON reads. Cancellation waits for the owned blocking parser to exit.
 use super::{
     catalog::Policy,
     messages::{Failure, failure},

@@ -1,5 +1,3 @@
-//! `session` 核心生命周期路由与确认测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

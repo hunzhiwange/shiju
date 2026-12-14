@@ -1,6 +1,3 @@
-//! 项目状态测试，覆盖最近项目兼容解析、可见性过滤和项目作用域切换。
-//! 路径边界同时兼顾 Unix 与 Windows 分隔符，隐藏目录和空名称需安全拒绝。
-
 #[test]
 fn test_module_is_wired() {
     let module = std::hint::black_box(module_path!());
@@ -353,22 +350,15 @@ fn open_project_creates_a_tab_and_waits_for_the_gateway_project_list() {
     let (mut app, _task) = crate::app::App::new();
     app.navigation_tabs.open_tabs.clear();
     app.navigation_tabs.project_path = None;
-    app.navigation_tabs.active_tab_id = Some("apps".into());
+    app.navigation_tabs.active_tab_id = None;
     app.workspace_state.recent_projects.clear();
     app.workspace_state.recent_projects_edits.clear();
-    app.navigation_tabs.open_tabs.push(crate::app::AppTab {
-        id: "apps".to_string(),
-        title: "Apps".to_string(),
-        screen: crate::app::Screen::Apps,
-        project_path: None,
-    });
     let mut meta = recent_meta("/repo/alpha");
     meta.name = "Alpha Project".to_string();
     app.workspace_state.recent_projects_meta = vec![meta];
 
     let _ = app.open_project("/repo/alpha".to_string());
 
-    assert!(app.navigation_tabs.open_tabs.iter().all(|tab| tab.id != "apps"));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/repo/alpha"));
     assert_eq!(app.navigation_tabs.screen, crate::app::Screen::Project);
     assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some("project_/repo/alpha"));

@@ -1,6 +1,4 @@
 #![cfg(unix)]
-//! Native model tools share the gateway's authoritative host. Tool arguments never
-//! carry host credentials, permission versions or control-session identities.
 mod service_backend;
 
 use tool_types::{Tool, ToolCallResult, ToolResult};
@@ -46,7 +44,6 @@ type BackendFactory = dyn Fn(
     + Send
     + Sync;
 
-// Narrow external OS boundary; host policy, IPC, sequence checks and registry are real.
 #[async_trait::async_trait]
 pub trait NativeBackend: Send + Sync {
     async fn observe(&self, screenshot: bool) -> NativeResult<ControlOutput>;
@@ -78,7 +75,6 @@ fn control_error(code: ControlErrorCode) -> anyhow::Error {
     anyhow::anyhow!("computer control denied: {code:?}. {guidance}")
 }
 fn local_user() -> String {
-    // SAFETY: geteuid has no preconditions.
     format!("uid:{}", unsafe { libc::geteuid() })
 }
 
@@ -106,7 +102,6 @@ pub struct NativeControlRuntime {
     require_app_approval: bool,
 }
 impl NativeControlRuntime {
-    /// The bootstrap owner keeps this authority alive until gateway shutdown.
     pub fn start(config: ComputerControlConfig) -> anyhow::Result<Arc<Self>> {
         let mut shared = GATEWAY_RUNTIME.write();
         if shared.upgrade().is_some() {
@@ -158,7 +153,6 @@ impl NativeControlRuntime {
             require_app_approval,
         })
     }
-    /// Deterministic, instance-local desktop evidence for downstream protocol tests.
     #[cfg(feature = "test-support")]
     pub fn with_factory_and_lock_state(
         policy: Arc<RwLock<ComputerControlPolicy>>,
@@ -182,8 +176,6 @@ impl NativeControlRuntime {
 
     pub fn control_policy(&self) -> &Arc<RwLock<ComputerControlPolicy>> { &self.policy }
 
-    // Both desktop settings and the authenticated app confirmation use this
-    // serialized write path. A stale prompt cannot overwrite a later revocation.
     pub async fn update_policy(
         &self,
         expected: PermissionVersion,
@@ -237,8 +229,6 @@ impl NativeControlRuntime {
                     let runtime = self.clone();
                     let bundle_id = bundle_id.clone();
                     let save_cancel = cancel.clone();
-                    // Finish an explicitly confirmed save once it starts even
-                    // if the tool caller disconnects during the database write.
                     self.gateway_runtime.spawn(async move {
                         runtime.update_policy(version, |next| {
                             if save_cancel.is_cancelled() { return Err("application approval cancelled"); }
@@ -293,8 +283,6 @@ impl NativeControlRuntime {
             });
         }
         let lifetime = Duration::from_secs(300);
-        // A tool call may run on a short-lived executor. Register both socket
-        // ends with the gateway's reactor and run the host on that same runtime.
         let (client, server) = {
             let _gateway = self.gateway_runtime.enter();
             UnixStream::pair()?
@@ -357,7 +345,6 @@ impl NativeControlRuntime {
             })
             .await
         });
-        // Construct the guard before any await so cancellation cannot leak a host session.
         let mut session = NativeSession {
             host: self.host.clone(),
             id: ticket.session_id.clone(),
@@ -472,8 +459,6 @@ impl NativeSession {
             .collect();
         Ok(ToolCallResult {
             data: json!({"success":true,"output":output}),
-            // Native providers consume tool results as text. Deliver image markers
-            // as a user message through the existing multimodal preparation path.
             model_result: Value::String(match &output {
                 ControlOutput::Observation { text, .. } => text.clone(),
                 ControlOutput::Acknowledged => "Native action completed".into(),
@@ -589,7 +574,6 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
         bail!("computer control requires structured executor call");
     }
     async fn call(&self, input: Value) -> anyhow::Result<ToolCallResult> {
-        // Repeat after hooks; full access and generic tool approval never grant OS scope.
         self.check_permissions(&input).await?;
         let input = parse(input)?;
         let context = self.context()?;
@@ -642,7 +626,6 @@ impl<H: ContextHost> Tool for ComputerControlTool<H> {
     }
 }
 
-// Cancels effects even when the executor future is dropped or its task is aborted.
 struct InFlight {
     host: Arc<ControlHost>,
     id: ControlSessionId,

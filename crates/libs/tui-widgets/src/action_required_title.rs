@@ -1,13 +1,5 @@
-//! 本模块集中实现 `action_required_title` 在底部面板中的职责。
-
-//! 用于显式用户操作的标题文本
-//! Shared title text for overlays that require an explicit user action.
-
 pub const ACTION_REQUIRED_PREVIEW_PREFIX: &str = "[ ! ] Action Required";
 
-/// 中性产品标题部分。一个旋转器刻意被排除，以确保等待动画无法掩盖审批或问题仍处于待处理状态的事实。
-/// Product-neutral title parts.  A spinner is deliberately excluded so a waiting animation
-/// cannot hide the fact that an approval or question is still pending.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ActionRequiredTitleItem {
     Spinner,

@@ -1,8 +1,3 @@
-//! IFS 注入 validator。
-//!
-//! IFS 会改变 shell 对参数的分词规则；攻击者可以借此绕过静态 token 检查，因此出现
-//! 赋值或引用时直接阻断。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 

@@ -14,7 +14,6 @@ pub(super) fn view<'a>(
     i18n: I18n,
 ) -> Element<'a, Message> {
     if mode == PublicDetailMode::Markdown || items.is_empty() {
-        // 分开两种视图的控件树，切换时重置选区。
         column![selectable_readonly_text(text, Length::Fill, Font::DEFAULT, &[], i18n)].into()
     } else {
         selectable_markdown(

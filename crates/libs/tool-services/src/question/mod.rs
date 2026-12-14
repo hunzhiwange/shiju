@@ -1,8 +1,3 @@
-//! 用户交互提问工具
-//!
-//! 在执行过程中向用户提问以收集偏好、澄清模糊指令或获取决策。
-//! 支持预设选项列表、多选和自定义输入。
-
 use tool_types::{
     Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,
 };
@@ -29,39 +24,23 @@ const MIN_OPTIONS: usize = 2;
 const MAX_OPTIONS: usize = 4;
 const CUSTOM_ANSWER_PREFIX: &str = "__custom__:";
 
-/// 单个选项的输入结构
-///
-/// 表示用户可选的一个具体选项，包含显示标签和详细描述。
-/// 用于构建选择题的选项列表。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct OptionInput {
-    /// 选项的显示标签（1-5个单词，简洁）
     label: String,
-    /// 选项的详细说明
     description: String,
-    /// 宿主支持时用于辅助比较的预览内容
     #[serde(default)]
     preview: Option<String>,
 }
 
-/// 单个问题的输入结构
-///
-/// 定义一个向用户提问的问题，包含问题内容、标题、选项列表、
-/// 是否允许多选以及是否允许自定义输入等配置。
 #[derive(Debug, Clone, Deserialize, Serialize)]
 struct QuestionInput {
-    /// 完整的问题文本
     question: String,
-    /// 简短标签（最多30个字符），用于界面显示
     #[serde(default)]
     header: Option<String>,
-    /// 可选的选项列表，用于构建选择题
     #[serde(default)]
     options: Option<Vec<OptionInput>>,
-    /// 是否允许选择多个选项
     #[serde(default, rename = "multiSelect", alias = "multiple")]
     multi_select: Option<bool>,
-    /// 是否允许用户自定义输入（默认启用时会自动添加"其他"选项）
     #[serde(default)]
     custom: Option<bool>,
 }
@@ -80,21 +59,13 @@ struct MetadataInput {
     source: Option<String>,
 }
 
-/// 工具参数结构
-///
-/// 包含要向用户提问的问题列表。
-/// 是 QuestionTool 的输入参数 schema 的 Rust 表示。
 #[derive(Debug, Clone, Deserialize)]
 struct ArgsInput {
-    /// 要提问的问题列表
     questions: Vec<QuestionInput>,
-    /// 已采集答案的回填内容
     #[serde(default)]
     answers: Option<BTreeMap<String, String>>,
-    /// 每个问题的附加标注
     #[serde(default)]
     annotations: Option<BTreeMap<String, AnnotationInput>>,
-    /// 额外元信息
     #[serde(default)]
     metadata: Option<MetadataInput>,
 }
@@ -143,56 +114,17 @@ struct CollectedAnswers {
     annotations: Option<BTreeMap<String, AnnotationInput>>,
 }
 
-/// 用户交互提问工具
-///
-/// 该工具允许代理在执行过程中向用户提问，用于：
-/// - 收集用户偏好或需求
-/// - 澄清模糊的指令
-/// - 获取关键决策
-/// - 在多个执行路径中选择
-///
-/// 支持多种问题类型：
-/// - 开放式问题（允许自定义输入）
-/// - 单选题（从预设选项中选择一个）
-/// - 多选题（从预设选项中选择多个）
-///
-/// # 示例
-///
-/// ```ignore
-/// let tool = QuestionTool::new("session-123".to_string());
-/// let result = tool.execute(args).await?;
-/// ```
 #[derive(Clone)]
 pub struct QuestionTool<H: QuestionHost> {
     host: std::marker::PhantomData<H>,
-    /// 当前会话ID，用于标识提问来源和路由回答
     session_id: String,
 }
 
 impl<H: QuestionHost> QuestionTool<H> {
-    /// 创建新的提问工具实例
-    ///
-    /// # 参数
-    ///
-    /// * `session_id` - 会话标识符，用于关联提问和回答
-    ///
-    /// # 返回值
-    ///
-    /// 返回初始化后的 QuestionTool 实例
     pub fn new(session_id: String) -> Self {
         Self { session_id, host: std::marker::PhantomData }
     }
 
-    /// 生成工具参数的 JSON Schema
-    ///
-    /// 定义了工具接受的参数结构，包括问题数组、选项数组等。
-    /// 该 schema 用于：
-    /// - 验证输入参数
-    /// - 为 LLM 提供工具调用规范
-    ///
-    /// # 返回值
-    ///
-    /// 返回 JSON Schema 格式的参数定义
     fn schema() -> serde_json::Value {
         json!({
             "type": "object",
@@ -417,18 +349,6 @@ impl<H: QuestionHost> QuestionTool<H> {
     }
 }
 
-/// 从问题文本生成简短标题
-///
-/// 如果用户未提供 header 字段，则从完整问题文本中提取前 12 个字符作为简短标题。
-/// 用于在界面中显示简洁的问题标识。
-///
-/// # 参数
-///
-/// * `question` - 完整的问题文本
-///
-/// # 返回值
-///
-/// 返回最多 12 个字符的问题前缀作为标题
 pub fn header_from_question(question: &str) -> String {
     question.chars().take(MAX_HEADER_CHARS).collect()
 }
@@ -642,29 +562,17 @@ fn model_result_text(
     )
 }
 
-/// 实现 Tool trait，使 QuestionTool 可作为代理工具使用
-///
-/// 提供工具的基本信息和执行逻辑，符合工具系统的标准接口。
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
 impl<H: QuestionHost> Tool for QuestionTool<H> {
-    /// 返回工具名称
-    ///
-    /// 工具名称用于在系统中注册和调用该工具。
     fn name(&self) -> &str {
         "question"
     }
 
-    /// 返回工具描述
-    ///
-    /// 描述内容从外部文件 question.txt 加载，用于向 LLM 解释工具用途。
     fn description(&self) -> &str {
         include_str!("question.txt")
     }
 
-    /// 返回工具参数的 JSON Schema
-    ///
-    /// 定义了调用该工具时所需的参数结构。
     fn parameters_schema(&self) -> serde_json::Value {
         Self::schema()
     }
@@ -730,33 +638,11 @@ impl<H: QuestionHost> Tool for QuestionTool<H> {
         }
     }
 
-    /// 执行提问操作
-    ///
-    /// 将问题发送给用户并等待回答。支持单选、多选和自定义输入。
-    ///
-    /// # 参数
-    ///
-    /// * `args` - JSON 格式的参数，包含要提问的问题列表
-    ///
-    /// # 返回值
-    ///
-    /// 返回工具执行结果：
-    /// - 成功时，`output` 包含用户回答的 JSON 字符串
-    /// - 用户拒绝时，`success` 为 false，`error` 包含拒绝原因
-    /// - 其他错误时，`error` 包含错误详情
-    ///
-    /// # 错误处理
-    ///
-    /// - 参数解析失败：返回错误消息
-    /// - 用户拒绝回答：返回 ToolResult，success 为 false
-    /// - 序列化失败：返回错误信息
     async fn execute(&self, args: serde_json::Value) -> anyhow::Result<ToolResult> {
-        // 解析并验证输入参数
         let args: NormalizedArgs = serde_json::from_value(args)
             .map_err(|e| anyhow::anyhow!("Missing or invalid parameters: {e}"))?;
 
         match self.collect_answers(&args).await {
-            // 用户成功回答，序列化回答结果
             Ok(collected) => Ok(ToolResult {
                 success: true,
                 output: serde_json::to_string(&json!({
@@ -767,13 +653,11 @@ impl<H: QuestionHost> Tool for QuestionTool<H> {
                 .map_err(|e| anyhow::anyhow!("Failed to serialize answers: {e}"))?,
                 error: None,
             }),
-            // 用户明确拒绝回答
             Err(question::Error::Rejected(err)) => Ok(ToolResult {
                 success: false,
                 output: String::new(),
                 error: Some(format!("Denied: {err}")),
             }),
-            // 其他错误情况
             Err(err) => Ok(ToolResult {
                 success: false,
                 output: String::new(),
@@ -783,9 +667,6 @@ impl<H: QuestionHost> Tool for QuestionTool<H> {
     }
 }
 
-/// 单元测试模块
-///
-/// 测试 QuestionTool 的各种功能，包括参数解析、问题格式转换和执行逻辑。
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;

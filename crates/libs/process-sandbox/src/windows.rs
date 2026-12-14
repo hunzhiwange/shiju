@@ -1,5 +1,3 @@
-//! Offline Win32 AppContainer launch with handle-only private stdio.
-
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::mem::{size_of, size_of_val};
@@ -69,16 +67,10 @@ pub struct Launch {
     pub profile: AppContainerProfile,
 }
 
-/// Launch a caller-reviewed native image in a fresh LPAC without network or child-process
-/// grants. Files or services needed by the protocol must be mediated by the host. Windows
-/// resources explicitly accessible to LPACs and the private profile remain accessible.
-/// The caller owns the supplied non-inheritable, kill-on-close job.
 pub fn spawn(job: BorrowedHandle<'_>, executable: &Path, args: &[OsString]) -> io::Result<Launch> {
     spawn_impl(job, executable, args, false, false)
 }
 
-/// Launch with a fresh scratch cwd inside the request's AppContainer profile.
-/// No caller-owned workspace, environment or additional handles are accepted.
 pub fn spawn_with_scratch(
     job: BorrowedHandle<'_>,
     executable: &Path,
@@ -87,8 +79,6 @@ pub fn spawn_with_scratch(
     spawn_impl(job, executable, args, true, false)
 }
 
-/// Give a reviewed LPAC worker one private duplex pipe in addition to stdio.
-/// The decimal inherited handle is delivered in SHIJU_ACP_SESSION_PIPE.
 pub fn spawn_with_session_pipe(
     job: BorrowedHandle<'_>,
     executable: &Path,
@@ -167,8 +157,6 @@ fn spawn_impl(
         (None, None)
     };
 
-    // Keep inheritable copies out of the multi-threaded host's handle table. This
-    // process stays suspended and joins the kill-on-close job at creation.
     let job_handles = [job.as_raw_handle()];
     let mut helper_attributes = Attributes::new(1)?;
     helper_attributes.set(PROC_THREAD_ATTRIBUTE_JOB_LIST, &job_handles)?;
@@ -212,8 +200,6 @@ fn spawn_impl(
     let (process, thread) =
         create(&image, command.as_mut_ptr(), &environment, cwd, &attributes, Some(stdio))?;
 
-    // The selected parent supplies the job membership. Check it and the actual
-    // token before resuming any code, even on systems with different OS policy.
     let ready = (|| {
         let mut in_job = 0;
         check(unsafe {
@@ -236,7 +222,6 @@ fn spawn_impl(
         Ok(())
     })();
     if let Err(error) = ready {
-        // Also cover an unexpected job membership failure while still suspended.
         unsafe {
             TerminateProcess(process.as_raw_handle(), 1);
             WaitForSingleObject(process.as_raw_handle(), 5_000);
@@ -268,7 +253,6 @@ struct ScratchDirectory {
     _ancestors: Vec<OwnedHandle>,
 }
 
-// The SID is immutable, private to this uniquely owned profile, and freed only on drop.
 unsafe impl Send for AppContainerProfile {}
 
 impl AppContainerProfile {
@@ -334,7 +318,6 @@ impl AppContainerProfile {
         let user = String::from_utf16_lossy(unsafe { null_terminated(user.0.cast()) });
         let package = sid_string(self.sid)?;
         let package = String::from_utf16_lossy(unsafe { null_terminated(package.0.cast()) });
-        // The package gets modify rights only in this empty directory.
         let descriptor = security_descriptor(&format!(
             "D:P(A;OICI;FA;;;{user})(A;OICI;0x1301bf;;;{package})(A;;RC;;;OW)"
         ))?;
@@ -486,8 +469,6 @@ fn verify_lpac(process: HANDLE, expected_sid: PSID, scratch: Option<&OwnedHandle
         ));
     }
 
-    // Exercise the access decision that distinguishes an LPAC. Use a positive
-    // control with its actual package SID to rule out an unrelated token denial.
     let mut impersonation = null_mut();
     check(unsafe {
         DuplicateToken(token.as_raw_handle(), SecurityImpersonation, &mut impersonation)
@@ -517,7 +498,6 @@ fn verify_lpac(process: HANDLE, expected_sid: PSID, scratch: Option<&OwnedHandle
         if result != 0 {
             return Err(io::Error::from_raw_os_error(result as i32));
         }
-        // FILE_LIST_DIRECTORY | FILE_ADD_FILE | FILE_TRAVERSE.
         if !token_has_access(&impersonation, &descriptor, 0x23)?
             || token_has_access(&impersonation, &descriptor, WRITE_DAC)?
             || token_has_access(&impersonation, &descriptor, WRITE_OWNER)?
@@ -594,7 +574,6 @@ fn sid_string(sid: PSID) -> io::Result<LocalMemory> {
 
 fn logon_pipe_descriptor() -> io::Result<LocalMemory> {
     let token = process_token(unsafe { GetCurrentProcess() }, TOKEN_QUERY)?;
-    // TokenLogonSid returns one SID_AND_ATTRIBUTES and its trailing SID.
     let mut groups = [0usize; 32];
     query_token(&token, TokenLogonSid, &mut groups)?;
     let groups = unsafe { &*groups.as_ptr().cast::<TOKEN_GROUPS>() };
@@ -603,8 +582,6 @@ fn logon_pipe_descriptor() -> io::Result<LocalMemory> {
     }
     let sid = sid_string(groups.Groups[0].Sid)?;
     let sid = String::from_utf16_lossy(unsafe { null_terminated(sid.0.cast()) });
-    // Disable implicit owner WRITE_DAC so the same account in another logon
-    // cannot reopen the pipe by claiming owner access.
     security_descriptor(&format!("D:P(A;;GA;;;{sid})(A;;RC;;;OW)"))
 }
 
@@ -716,7 +693,6 @@ fn system_directory(get: unsafe extern "system" fn(*mut u16, u32) -> u32) -> io:
     Ok(PathBuf::from(OsString::from_wide(&buffer[..length])))
 }
 
-// The caller owns a live, NUL-terminated Windows string for the returned slice's lifetime.
 unsafe fn null_terminated<'a>(ptr: *const u16) -> &'a [u16] {
     let length = (0..).take_while(|&i| unsafe { *ptr.add(i) != 0 }).count();
     unsafe { std::slice::from_raw_parts(ptr, length) }

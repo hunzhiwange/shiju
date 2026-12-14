@@ -1,5 +1,3 @@
-//! Cron 快照详情与受限运行历史投影。
-
 use gateway_cron::{CronJobDto, CronUpdateRequest};
 use cli_interaction_model::snapshots::{
     CronJobSnapshot, CronDetailView, CronRunSummary, bounded_text,

@@ -1,9 +1,3 @@
-//! Pi 与 OpenClaw（同构 JSONL）的记录 → block 映射（§4.5）。
-//!
-//! 调用方负责逐行读取并决定哪些记录参与（Pi 只取活动分支，OpenClaw 全取），
-//! 每条记录连同它在文件里的字节区间交给 [`PiTranscript::push_entry`]，大内容据此
-//! 生成 [`ContentRef::Jsonl`] 引用。
-
 use std::collections::HashMap;
 
 use serde_json::Value;
@@ -21,11 +15,9 @@ use app_session_core::blocks::{
 use app_session_core::utils::extract_text;
 use super::pi_jsonl::{parse_timestamp_to_ms, JsonlSpan};
 
-/// 逐条累积 Pi / OpenClaw 记录，最后统一分配 turn。
 #[derive(Default)]
 pub struct PiTranscript {
     messages: Vec<SessionMessage>,
-    /// toolCall.id → (消息下标, block 下标)，toolResult 回填 diff 用
     calls: HashMap<String, (usize, usize)>,
 }
 
@@ -34,7 +26,6 @@ impl PiTranscript {
         Self::default()
     }
 
-    /// 处理一条记录。`entry_id` 为记录自身的 id（Pi v2+ / OpenClaw 有则传）。
     pub fn push_entry(&mut self, value: &Value, span: JsonlSpan, entry_id: Option<String>) {
         let entry_ts = value.get("timestamp").and_then(parse_timestamp_to_ms);
         let message = match value.get("type").and_then(Value::as_str) {
@@ -111,7 +102,6 @@ impl PiTranscript {
             "branchSummary" | "compactionSummary" => {
                 summary_event(msg, ts, span, "/message/summary")
             }
-            // system（system prompt sections）等非对话内容跳过
             _ => None,
         }
     }
@@ -169,7 +159,6 @@ impl PiTranscript {
             _ => {}
         }
 
-        // 中断 / 截断 / 出错追加事件
         match msg.get("stopReason").and_then(Value::as_str) {
             Some("aborted") => blocks.push(SessionBlock::event(EventKind::Aborted, None, None)),
             Some("length") => blocks.push(SessionBlock::event(
@@ -238,7 +227,6 @@ impl PiTranscript {
             _ => {}
         }
         let text = texts.iter().map(|(_, t)| *t).collect::<Vec<_>>().join("\n");
-        // 一段文本精确指向它；多段指向整个 content 数组（取回时 `{text}` 项按行拼接，与预览一致）
         let pointer = match texts.as_slice() {
             [] => None,
             [(i, _)] if *i != usize::MAX => Some(format!("/message/content/{i}/text")),
@@ -261,7 +249,6 @@ impl PiTranscript {
             ..
         } = &mut block
         {
-            // details.exitCode / durationMs 待核实；bash 失败时 Pi 在输出末尾写 "Command exited with code N"
             *exit_code = details
                 .and_then(|d| d.get("exitCode"))
                 .and_then(Value::as_i64)
@@ -277,7 +264,6 @@ impl PiTranscript {
                 .map(str::to_string);
         }
 
-        // edit 的 details.diff 是带行号的 diff，回填到对应 ToolCall
         if let Some(diff_text) = details.and_then(|d| d.get("diff")).and_then(Value::as_str) {
             self.backfill_diff(
                 call_id,
@@ -314,7 +300,6 @@ impl PiTranscript {
     }
 }
 
-/// user / custom 内容：字符串或 `[{text}|{image}]`。
 fn content_blocks(content: Option<&Value>, span: JsonlSpan) -> Vec<SessionBlock> {
     let mut blocks = Vec::new();
     match content {
@@ -347,7 +332,6 @@ fn content_blocks(content: Option<&Value>, span: JsonlSpan) -> Vec<SessionBlock>
     blocks
 }
 
-/// `{type: image, data: <base64>, mimeType}` → 内联图片引用。
 fn inline_image(item: &Value, span: JsonlSpan, index: usize) -> Option<ImageRef> {
     let data = item.get("data").and_then(Value::as_str)?;
     let media_type = item
@@ -365,7 +349,6 @@ fn inline_image(item: &Value, span: JsonlSpan, index: usize) -> Option<ImageRef>
     })
 }
 
-/// 用户 `!cmd`：ToolCall（by_user）+ ToolResult，归在 user 消息里。
 fn bash_execution_message(
     msg: &Value,
     span: JsonlSpan,
@@ -430,7 +413,6 @@ fn event_message(kind: EventKind, text: String, ts: Option<i64>) -> Option<Sessi
     })
 }
 
-/// compaction / branch_summary：只放摘要预览，全文按 `pointer` 引用取。
 fn summary_event(
     value: &Value,
     ts: Option<i64>,
@@ -449,7 +431,6 @@ fn summary_event(
     })
 }
 
-/// `model / usage{input, output, cacheRead, cacheWrite, cost.total} / stopReason` → meta（0 视为缺省）。
 fn assistant_meta(msg: &Value) -> Option<MessageMeta> {
     let usage = msg.get("usage");
     let count = |key: &str| {
@@ -481,7 +462,6 @@ fn assistant_meta(msg: &Value) -> Option<MessageMeta> {
     (meta != MessageMeta::default()).then_some(meta)
 }
 
-/// 末行 `Command exited with code N` → N
 fn parse_exit_code(text: &str) -> Option<i32> {
     text.lines()
         .rev()

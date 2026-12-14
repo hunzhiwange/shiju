@@ -11,7 +11,6 @@ doctest = false
 test-support = ["dep:plugin-mcp", "dep:tool-types", "dep:tool-catalog"]
 
 [dependencies]
-vw-api-app-provider-base = { path = "../api-app-provider-base" }
 plugin-mcp = { path = "../plugin-mcp", optional = true }
 tool-types = { path = "../tool-types", optional = true }
 tool-catalog = { path = "../tool-catalog", optional = true }
@@ -25,7 +24,6 @@ acp-types = { path = "../acp-types" }
 acp-server = { path = "../acp-server" }
 session-port = { path = "../session-port" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
-vw-api-project-profiles = { path = "../api-project-profiles" }
 reqwest_012 = { package = "reqwest", version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
 agent-database = { path = "../agent-database" }
 app-settings-store = { path = "../app-settings-store" }
@@ -43,23 +41,14 @@ tokio = { version = "1", features = ["rt", "macros", "time"] }
 tokio-util = { version = "0.7.18", features = ["rt"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-axum = { version = "0.8.8", default-features = false }
-vw-api-tools = { path = "../api-tools" }
-hex = "0.4"
 libc = "0.2"
-uuid = { version = "1.11", features = ["v4", "js"] }
 
 [dev-dependencies]
 base64 = "0.22"
-vw-api-task = { path = "../api-task" }
-futures-util = "0.3"
 rmcp = { version = "0.8.0", features = ["client"] }
-axum = { version = "0.8.8", features = ["json", "http1", "tokio"] }
 agent-database = { path = "../agent-database", features = ["test-support"] }
 tempfile = "3"
 tokio = { version = "1", features = ["rt", "time", "net", "io-util", "sync", "macros", "test-util"] }
-uuid = { version = "1.11", features = ["v4", "js"] }
-vw-api-types = { path = "../../vw-api-types" }
 
 [target.'cfg(all(target_os = "linux", target_env = "gnu"))'.dependencies]
 libc = "0.2"

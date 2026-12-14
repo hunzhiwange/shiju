@@ -1,4 +1,3 @@
-//! Process-tree lifecycle shared by cancellation, deadlines and host shutdown.
 use anyhow::Context;
 #[cfg(unix)]
 use std::time::Duration;
@@ -35,6 +34,10 @@ pub fn spawn(command: &mut Command) -> anyhow::Result<(Child, ProcessTree)> {
     }) {
         anyhow::bail!("Shell process runtime cannot guarantee remote process-tree termination");
     }
+    spawn_local(command)
+}
+
+pub(super) fn spawn_local(command: &mut Command) -> anyhow::Result<(Child, ProcessTree)> {
     #[cfg(unix)]
     {
         command.process_group(0);
@@ -58,8 +61,6 @@ pub fn spawn(command: &mut Command) -> anyhow::Result<(Child, ProcessTree)> {
 #[cfg(unix)]
 fn signal(pid: Option<u32>, force: bool) {
     if let Some(pid) = pid.and_then(|pid| i32::try_from(pid).ok()).filter(|pid| *pid > 0) {
-        // SAFETY: spawn places the child in a private group. Negative PID signals
-        // only that group, never the application's own group.
         unsafe {
             libc::kill(-pid, if force { libc::SIGKILL } else { libc::SIGTERM });
         }
@@ -74,7 +75,6 @@ impl ProcessTree {
         #[cfg(unix)]
         {
             signal(self.pid, false);
-            // Let the shell reap its children and flush TERM handlers before escalation.
             tokio::time::sleep(Duration::from_millis(250)).await;
             signal(self.pid, true);
         }
@@ -88,6 +88,5 @@ impl Drop for ProcessTree {
     fn drop(&mut self) {
         #[cfg(unix)]
         signal(self.pid, true);
-        // On Windows the owned job kills all remaining members when its handle closes.
     }
 }

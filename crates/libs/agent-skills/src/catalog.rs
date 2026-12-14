@@ -1,4 +1,3 @@
-//! Local/plugin skill loading, project selection and catalog precedence.
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use config_skills::{SkillsConfig, SkillSecurityConfig};
@@ -13,7 +12,6 @@ fn extend_unique_skills(
     for skill in items {
         let key = match &skill.plugin_source {
             Some(source) => {
-                // 项目同名技能仍优先；不同插件的同名技能保留各自身份供调用层消歧。
                 if seen.contains(&(None, skill.name.clone())) {
                     tracing::warn!(
                         plugin = source.plugin_id,
@@ -67,7 +65,6 @@ pub fn load_project_skills_with_config(
     skills
 }
 
-/// Load local sources without querying plugin services.
 pub fn load_skills(workspace: &Path) -> Vec<Skill> {
     load_catalog(
         workspace,
@@ -78,7 +75,6 @@ pub fn load_skills(workspace: &Path) -> Vec<Skill> {
     )
 }
 
-/// Query plugin inventory only after local discovery, then apply local precedence.
 pub fn load_skills_with_config(
     workspace: &Path,
     config: &SkillsConfig,
@@ -149,15 +145,12 @@ pub fn skills_dir(workspace: &Path) -> PathBuf {
     workspace.join("skills")
 }
 
-/// Borrow the existing host-owned mount lease and validate its live revocation state.
-/// Ownership and revocation remain with the inbound session.
 pub trait SessionSkillInventory {
     fn validate(&self) -> anyhow::Result<()>;
     fn view(&self) -> Option<&crate::session_mounts::SessionSkillView>;
     fn mounts(&self) -> &[acp_types::SessionSkillMount];
 }
 
-/// Load mounted skills with validation on both sides of the directory reads.
 pub fn extend_session_skills(
     sources: &impl SessionSkillInventory,
     mut skills: Vec<Skill>,
@@ -188,7 +181,6 @@ pub fn extend_session_skills(
     Ok(skills)
 }
 
-/// Compose the catalog before validating and extending the inbound mount lease.
 pub fn load_session_skills(
     workspace: &Path,
     config: &SkillsConfig,

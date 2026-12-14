@@ -8,7 +8,6 @@ use super::quick_message::Message;
 use super::quick_messages::{dropdown_icon, shortcut_group_title, shortcut_trigger};
 use super::quick_styles;
 
-// Keep these entries aligned with the QwenPaw Matrix direct-chat command allowlist.
 const MODEL_COMMANDS: &[(&str, &str, bool)] = &[
     ("/model", "查看当前模型", false),
     ("/model list", "查看可用模型", false),
@@ -17,7 +16,7 @@ const MODEL_COMMANDS: &[(&str, &str, bool)] = &[
 ];
 
 const CONVERSATION_COMMANDS: &[(&str, &str, bool)] = &[
-    ("/new", "开启新对话并保存长期记忆", false),
+    ("/new", "开启新对话", false),
     ("/clear", "清空对话上下文", false),
 ];
 

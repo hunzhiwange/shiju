@@ -1,5 +1,3 @@
-// 本文件验证 Lark 令牌 HTTP 流程、媒体获取、富文本发送与反应重试。
-
 use super::token_test_support::*;
 use channel_types::{Channel, SendMessage};
 use std::time::{Duration, Instant};
@@ -10,7 +8,6 @@ async fn get_tenant_access_token_times_out_when_server_never_responds() {
     let ch = test_channel(&format!("http://{}", listener.local_addr().unwrap()));
     let request = ch.get_tenant_access_token();
     tokio::pin!(request);
-    // 保持连接打开但不返回响应，验证客户端自身的超时而非连接失败。
     let (_connection, _) = tokio::select! {
         connection = listener.accept() => connection.unwrap(),
         result = &mut request => panic!("request ended before connection: {result:?}"),
@@ -184,7 +181,6 @@ async fn fetch_image_marker_uses_png_fallback_for_non_image_content_type() {
 }
 
 #[tokio::test]
-// 媒体请求仅在令牌失效后刷新一次，避免无限重试。
 async fn fetch_image_marker_retries_once_after_invalid_token_response() {
     let mut server = TestServer::spawn(vec![
         MockResponse::json(200, r#"{"code":0,"tenant_access_token":"old-token","expire":180}"#),
@@ -468,8 +464,6 @@ async fn markdown_delivery_lark_transport_failure_and_timeout_stop_current_part(
         ChannelDeliveryError, DeliveryFailureKind,
     };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    // Client construction loads runtime proxy/TLS settings synchronously before
-    // the request timer starts. Allow that setup within the fixture deadline.
     let request_wait = Duration::from_secs(35);
     for mode in ["disconnect", "truncated", "timeout"] {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -533,7 +527,6 @@ async fn markdown_delivery_lark_transport_failure_and_timeout_stop_current_part(
             assert!(delivery_text(&request).starts_with(&format!("```rust\n{label}")));
         }
         if mode == "timeout" {
-            // Advance the real request timer only after the server has received B.
             tokio::time::pause();
             tokio::time::advance(Duration::from_secs(31)).await;
             tokio::time::resume();

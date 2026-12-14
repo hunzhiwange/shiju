@@ -1,4 +1,3 @@
-//! Ordered quick-message editing and persistence outcomes.
 use config_ui::{QuickMessageConfig, QuickMessageGroup, QuickMessageKind};
 use super::system_settings_themes::update::ToastKind;
 #[derive(Debug, Clone)]

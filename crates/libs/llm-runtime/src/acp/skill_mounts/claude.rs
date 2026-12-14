@@ -1,4 +1,3 @@
-//! Claude SDK local plugin manifest over the owned session skill view.
 pub(super) fn prepare(
     view: &agent_skills::session_mounts::SessionSkillView,
 ) -> Result<(), super::Error> {

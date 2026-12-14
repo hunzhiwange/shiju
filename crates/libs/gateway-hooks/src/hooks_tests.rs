@@ -1,9 +1,6 @@
-// 覆盖钩子信任变更、运行时重载及审计数据脱敏。
-
 use super::*;
 use crate::app::agent::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
 use crate::app::agent::hooks::build_hook_runtime;
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::tools::ToolResult;
@@ -84,8 +81,6 @@ fn state(config: crate::config::Config) -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -133,8 +128,6 @@ async fn mutate(app: &axum::Router, path: &str, plugin_id: &str, hook_hash: &str
         .status()
 }
 
-// 审计响应只检查必要元数据，明确禁止把钩子参数或敏感载荷回传给客户端。
-// 拒绝路径除状态码外还检查状态保持不变，防止错误响应掩盖已发生的副作用。
 #[tokio::test]
 async fn hook_trust_rejects_stale_or_unknown_hash() {
     let root = tempfile::tempdir().expect("temp dir");

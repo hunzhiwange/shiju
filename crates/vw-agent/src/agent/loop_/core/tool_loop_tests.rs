@@ -1,5 +1,3 @@
-//! 真实宿主子代理事件投递与完成检测出口契约。
-
 use super::*;
 use model_types::ProviderCapabilities;
 use async_trait::async_trait;

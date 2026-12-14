@@ -1,4 +1,3 @@
-//! Right-hand usage settings. The scan owner retains jobs after dismissal.
 use super::{
     Outcome,
     scan::{self, Action, Event, Navigation, State},
@@ -107,7 +106,6 @@ fn scan_controls(i18n: desktop_i18n::I18n, state: &State, ready: bool) -> Elemen
     ].spacing(10);
 
     if let Some(job) = &state.job {
-        // Job payloads may include paths. Show only the task status.
         let phase = job
             .progress
             .get("phase")

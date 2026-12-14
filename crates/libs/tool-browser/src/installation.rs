@@ -1,4 +1,3 @@
-//! 代理浏览器用户级安装与运行入口；固定包来源，不修改系统 PATH。
 use shell_command::tokio_command;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -29,7 +28,6 @@ pub(super) fn agent_browser_command() -> tokio::process::Command {
     }
 }
 
-/// npm 的 JS 入口绕过 Windows 的批处理 shim，所有路径均按独立参数传递。
 fn npm_entry() -> Result<PathBuf, String> {
     let npm = shell_command::resolve_executable("npm")
         .or_else(|| shell_command::resolve_executable("npm.cmd"))
@@ -94,14 +92,12 @@ async fn run(
     Ok(())
 }
 
-/// 在网关主机安装固定版本 CLI、下载 Chrome，再实际启动无头浏览器验证依赖。
 pub async fn install() -> Result<(), String> {
     if !cfg!(any(target_os = "macos", target_os = "linux", target_os = "windows")) {
         return Err("当前系统不支持一键安装代理浏览器".into());
     }
     let root = install_root()?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(600);
-    // 已成功安装时只重新验证，避免覆盖正在被工具使用的文件。
     if !root.join("ready").is_file() {
         let npm = npm_entry()?;
         let mut command = tokio_command("node");
@@ -118,7 +114,6 @@ pub async fn install() -> Result<(), String> {
     let mut command = tokio_command("node");
     command.arg(entry(&root)).arg("install");
     run(command, deadline).await.map_err(|error| format!("下载 Chrome 失败：{error}"))?;
-    // Linux 系统库缺失时明确失败；不自动提权安装系统包。
     let session = format!("shiju-install-{}", std::process::id());
     let mut command = tokio_command("node");
     command.arg(entry(&root)).args(["--session", &session, "open", "about:blank"]);

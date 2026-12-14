@@ -1,13 +1,11 @@
 use serde::{Deserialize, Serialize};
 
-/// 项目当前使用的版本控制系统类型。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Vcs {
     Git,
 }
 
-/// 项目图标与主题色配置。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct Icon {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -18,14 +16,12 @@ pub struct Icon {
     pub color: Option<String>,
 }
 
-/// 项目级快捷命令配置。
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 pub struct Commands {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub start: Option<String>,
 }
 
-/// 项目的创建与更新时间信息。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct TimeInfo {
     pub created: u64,
@@ -34,7 +30,6 @@ pub struct TimeInfo {
     pub initialized: Option<u64>,
 }
 
-/// 项目在共享层中的完整描述。
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Info {
     pub id: String,
@@ -51,7 +46,6 @@ pub struct Info {
     pub sandboxes: Vec<String>,
 }
 
-/// 更新项目元数据时使用的输入结构。
 #[derive(Debug, Clone)]
 pub struct UpdateInput {
     pub project_id: String,
@@ -60,7 +54,6 @@ pub struct UpdateInput {
     pub commands: Option<CommandsUpdate>,
 }
 
-/// 图标配置的增量更新载荷。
 #[derive(Debug, Clone)]
 pub struct IconUpdate {
     pub url: Option<Option<String>>,
@@ -68,7 +61,6 @@ pub struct IconUpdate {
     pub color: Option<Option<String>>,
 }
 
-/// 命令配置的增量更新载荷。
 #[derive(Debug, Clone)]
 pub struct CommandsUpdate {
     pub start: Option<Option<String>>,

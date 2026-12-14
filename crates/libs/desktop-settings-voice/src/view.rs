@@ -1,4 +1,3 @@
-//! Native voice settings and their transactional editor.
 use config_voice::{RecognitionLanguage, VoiceName};
 use desktop_i18n::I18n;
 use desktop_ui_controls::system_settings_common::*;

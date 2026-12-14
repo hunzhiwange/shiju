@@ -1,7 +1,3 @@
-//! 系统设置 - 定时任务配置界面组件
-//!
-//! 本模块提供 Cron 全局配置、任务列表管理与任务添加界面。
-
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE, danger_action_btn_style,
     primary_action_btn_style, rounded_action_btn_style, settings_checkbox_style,
@@ -49,7 +45,6 @@ pub struct WeComNotification {
     pub loading: bool,
 }
 
-/// Borrowed inputs read by the Cron UI; the host retains navigation and other settings.
 pub struct ViewData<'a> {
     pub cron_settings: &'a crate::state::CronSettingsState,
     pub system_timezone: NamedTimeZone,
@@ -247,7 +242,6 @@ fn save_error_banner<'a>(app: &ViewData<'a>) -> Option<Element<'a, Message>> {
 
 fn cron_modal_style(theme: &Theme) -> container::Style {
     let mut style = settings_modal_card_style(theme);
-    // Keep the task list from showing through either dialog.
     if let Some(Background::Color(color)) = &mut style.background {
         color.a = 1.0;
     }
@@ -437,7 +431,6 @@ pub fn view_overlays<'a, M: Clone + 'static>(app: &ViewData<'a>, dialog: Element
     )
 }
 
-/// 运行记录的筛选入口与当前加载状态。
 fn history_tab<'a>(app: &ViewData<'a>) -> Element<'a, Message> {
     history::view(app)
 }

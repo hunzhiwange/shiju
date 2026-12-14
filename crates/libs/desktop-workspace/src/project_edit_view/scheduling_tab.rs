@@ -1,6 +1,3 @@
-//! 渲染应用视图中的模态窗口。
-//! 本模块只描述模态内容和交互消息，不直接承担持久化策略。
-
 use super::headings::*;
 
 use desktop_ui_controls::system_settings_common::{
@@ -15,7 +12,6 @@ use iced::{Element, Length};
 use super::common::numeric_row;
 use super::{View, Message};
 
-/// 工作流选择项，承载稳定 id 与展示标签，仅用于调度页内置工作流选择控件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct WorkflowOption {
     id: String,

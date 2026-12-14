@@ -1,4 +1,3 @@
-//! Real persisted project fixtures for native MCP acceptance.
 use std::path::Path;
 use agent_database::GlobalDatabase;
 use agent_project::{Info, TimeInfo, instance, store::ProjectStore};

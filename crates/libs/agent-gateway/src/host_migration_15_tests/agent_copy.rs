@@ -1,4 +1,3 @@
-//! Agent-copy domain tests use the real tenant configuration database.
 use axum::{Json, extract::{Extension, Path, Query}, http::HeaderMap};
 use gateway_misc::host::{MiscHost, HostFuture, InstanceQuery};
 use gateway_misc::{AgentInfo, SkillInfo};

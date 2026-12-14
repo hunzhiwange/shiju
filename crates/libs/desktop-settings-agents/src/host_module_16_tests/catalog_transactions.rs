@@ -1,10 +1,8 @@
-//! Catalog transactions and page layout over real domain state.
 use super::profile_inputs as inputs;
 use super::profile_update::{ProfileFixture, dispatch};
 use crate::catalog::CatalogFilter;
 
 fn catalog_config() -> config_aggregate::Config {
-    // Wire-shaped catalog fixture: official identities come from the gateway, not CLI detection.
     let mut config: config_aggregate::Config =
         serde_json::from_value(serde_json::json!({})).unwrap();
     for backend in [

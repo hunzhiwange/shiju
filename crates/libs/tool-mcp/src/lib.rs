@@ -1,4 +1,3 @@
-//! MCP inspection, status, resource and dynamic tool execution.
 pub mod mcp_inspect;
 pub mod mcp_resource;
 pub mod mcp_status;

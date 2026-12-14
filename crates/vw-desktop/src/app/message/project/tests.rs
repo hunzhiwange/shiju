@@ -1,6 +1,3 @@
-// 宿主保留依据：project::update 向 basic/find/file_tree/session 分派消息，保留宿主路由契约。
-// 验证项目顶层更新函数向各领域处理器正确分派消息。
-
 use super::{ProjectMessage, update};
 use crate::app::{App, state::FindInFolderTab};
 

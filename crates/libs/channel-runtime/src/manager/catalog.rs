@@ -1,4 +1,3 @@
-//! 显式命令目录：解析参数和聊天帮助共用，未接通能力不注册。
 pub struct CommandMetadata {
     pub name: &'static str,
     pub group: &'static str,
@@ -384,7 +383,6 @@ fn entry(meta: &CommandMetadata) -> String {
     )
 }
 
-/// 按完整命令条目打包，保守字节上限低于文本平台限制，交由原通道 send 发送。
 pub fn help_messages(query: &str) -> Vec<String> {
     let query = query.trim_start_matches('/').to_ascii_lowercase();
     if !query.is_empty() {

@@ -1,4 +1,3 @@
-//! Public projection and write preparation for a single Hermes provider.
 use super::{WriteError, invalid, normalize_declaration, validate};
 use crate::providers::basic;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
@@ -45,7 +44,6 @@ pub fn view(row: &Value) -> Result<HermesFormView, WriteError> {
                         *model = Value::Object(fields);
                     }
                 }
-                // Legacy URLs with embedded authentication must never enter a desktop draft.
                 if public.get("base_url").is_some_and(|value| !public_url(value)) {
                     public.remove("base_url");
                 }
@@ -156,7 +154,6 @@ pub fn prepare(
     match &body.api_key {
         ProviderSecretWrite::Keep => {}
         ProviderSecretWrite::Clear => {
-            // The native patch treats omission as keep.
             next.insert("api_key".into(), json!(""));
         }
         ProviderSecretWrite::Replace { value } => {

@@ -1,16 +1,3 @@
-//! 文件树列表渲染模块
-//!
-//! 本模块提供文件树的 UI 渲染功能，包括：
-//! - 项目文件树列表：显示项目的目录结构和文件
-//! - Git 变更列表：显示当前 Git 仓库中已修改的文件
-//!
-//! # 核心功能
-//!
-//! - 构建层级目录结构的可展开/折叠树形视图
-//! - 支持文件和目录的右键菜单
-//! - 支持文件拖拽操作
-//! - 支持文件/目录的点击选中与预览
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use iced::widget::{button, column, container, row, svg, text, tooltip};
@@ -27,14 +14,12 @@ use crate::model::{FileTreeNode, matches_file_filter, normalize_file_filter};
 use crate::widgets::RightClickArea;
 use crate::{FileTreeView, Message, ProjectMessage, message};
 
-/// Git 变更列表使用的目录节点。
 #[derive(Default)]
 pub(super) struct DirNode {
     pub(super) children: BTreeMap<String, DirNode>,
     pub(super) files: Vec<String>,
 }
 
-/// 将 Git 变更文件路径插入目录树。
 pub(super) fn insert_path(tree: &mut DirNode, rel: &str) {
     let parts = rel.split('/').filter(|segment| !segment.is_empty()).collect::<Vec<_>>();
     if parts.is_empty() {
@@ -55,10 +40,6 @@ pub(super) fn insert_path(tree: &mut DirNode, rel: &str) {
     }
 }
 
-/// 变更列表目录展开键（`chg:` 前缀），覆盖路径上每一层祖先目录。
-///
-/// 渲染侧使用 `chg:{相对目录}` 作为展开状态键；若漏掉前缀或中间层，
-/// 嵌套变更会保持折叠，只剩仓库根部的新增文件可见。
 pub fn change_list_expand_keys<'a, I>(files: I) -> BTreeSet<String>
 where
     I: IntoIterator<Item = &'a str>,
@@ -131,7 +112,6 @@ pub(super) fn changes_row_button_style(
     style
 }
 
-/// 目录落点使用主题主色，明暗主题均保持文本对比度。
 pub(super) fn file_tree_drop_directory_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -164,8 +144,6 @@ fn directory_drop_area<'a>(
             })
         });
     }
-    // Register targets before a gesture starts: a native batch can contain the
-    // press, movement and release before the next view rebuild.
     if !app.file_tree_operation_in_progress
         && let Some(project_path) = &app.project_path
     {
@@ -181,44 +159,7 @@ fn directory_drop_area<'a>(
     }
 }
 
-/// 构建项目文件树列表
-///
-/// 根据应用状态渲染项目目录的树形结构视图。支持：
-/// - 目录的展开/折叠
-/// - 文件的点击预览
-/// - 右键菜单
-/// - 拖拽操作
-///
-/// # 参数
-///
-/// * `app` - 文件树只读投影，包含项目路径、文件索引、展开状态等信息
-///
-/// # 返回值
-///
-/// 返回渲染好的文件树 UI 元素
-///
-/// # 示例
-///
-/// ```ignore
-/// let tree_element = build_file_tree_list(inputs);
-/// ```
 pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
-    /// 递归渲染目录节点
-    ///
-    /// 将目录树结构渲染为 UI 元素，包括目录项和文件项。
-    /// 支持目录的展开/折叠、右键菜单、拖拽等交互。
-    ///
-    /// # 参数
-    ///
-    /// * `app` - 文件树只读投影
-    /// * `node` - 当前要渲染的目录节点
-    /// * `prefix` - 当前目录的相对路径前缀
-    /// * `depth` - 当前目录的层级深度（用于缩进）
-    /// * `project_root` - 项目根目录的绝对路径
-    ///
-    /// # 返回值
-    ///
-    /// 返回渲染好的目录内容 UI 元素
     fn render_dir<'a>(
         app: FileTreeView<'a>,
         node: &FileTreeNode,
@@ -239,12 +180,9 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             }
         }
 
-        // 遍历并渲染所有子目录
         for (name, child_node) in &node.children {
-            // 构建完整的相对路径
             let full =
                 if prefix.is_empty() { name.clone() } else { format!("{}/{}", prefix, name) };
-            // 检查当前目录是否处于展开状态
             let expanded = filtering || app.file_tree_expanded_set.contains(&full);
             let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
@@ -259,7 +197,6 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 themed_icon_svg(row_layout::folder_icon(expanded)),
                 text(full.split('/').next_back().unwrap_or(&full).to_string()).size(13),
             );
-            // 构建可点击的目录按钮，点击时切换展开/折叠状态
             let header_btn = button(container(header_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
                 .on_press(Message::None)
@@ -285,11 +222,9 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 })
                 .width(Length::Fill);
 
-            // 构建目录的绝对路径
             let abs_path =
                 std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             let abs_path_for_click = abs_path.clone();
-            // 包装为支持右键菜单和拖拽的区域
             let right_click = Element::new(
                 RightClickArea::new(
                     tree_gutter::view(depth, header_btn.into()),
@@ -324,46 +259,38 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
 
             let right_click = directory_drop_area(app, right_click, abs_path.clone());
 
-            // 检查是否需要显示右键菜单（当前路径与菜单路径匹配）
             let item = if app.file_tree_menu_path.as_deref()
                 == Some(std::path::Path::new(project_root).join(&full).to_string_lossy().as_ref())
                 && app.file_tree_menu_source.as_deref() == Some("tree-dir")
             {
-                // 显示右键菜单覆盖层
                 file_tree_menu_overlay(app, right_click, true)
             } else {
                 right_click
             };
 
             col = col.push(item);
-            // 如果目录已展开，递归渲染子目录内容
             if expanded {
                 col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering));
             }
         }
 
-        // 遍历并渲染所有文件
         for rel in &node.files {
-            // 提取文件名（路径的最后一部分）
             let file_name = std::path::Path::new(rel)
                 .file_name()
                 .and_then(|s| s.to_str())
                 .unwrap_or(rel)
                 .to_string();
-            // 构建文件的绝对路径
             let abs = std::path::Path::new(project_root).join(rel).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
                 col = col.push(super::inline_rename::view(app, depth, false, false));
                 continue;
             }
             let selected = app.file_tree_selection.contains(project_root, &abs);
-            // 构建文件行：缩进 + 文件图标 + 文件名
             let content_row = row_layout::content(
                 depth,
                 file_name_icon_svg(&file_name),
                 text(file_name).size(13),
             );
-            // 构建可点击的文件按钮，点击时打开文件预览
             let btn = button(container(content_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
                 .on_press(Message::None)
@@ -371,7 +298,6 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 .width(Length::Fill);
 
             let abs_for_right_click = abs.clone();
-            // 包装为支持右键菜单和拖拽的区域
             let right_click = Element::new(
                 RightClickArea::new(
                     tree_gutter::view(depth, btn.into()),
@@ -404,7 +330,6 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 .on_drag_cancel(Message::Project(ProjectMessage::FileTreeDragCancel)),
             );
 
-            // 检查是否需要显示右键菜单
             let item = if app.file_tree_menu_path.as_deref() == Some(&abs)
                 && app.file_tree_menu_source.as_deref() == Some("tree-file")
             {
@@ -566,27 +491,6 @@ fn project_directory_row<'a>(
     }
 }
 
-/// 构建 Git 变更文件列表
-///
-/// 根据 Git 仓库状态渲染已修改文件的树形结构视图。支持：
-/// - 目录的展开/折叠
-/// - 变更文件的点击查看
-/// - 右键菜单
-/// - 拖拽操作
-///
-/// # 参数
-///
-/// * `app` - 文件树只读投影，包含 Git 变更文件列表、展开状态等信息
-///
-/// # 返回值
-///
-/// 返回渲染好的变更文件列表 UI 元素
-///
-/// # 示例
-///
-/// ```ignore
-/// let changes_element = build_changes_list(inputs);
-/// ```
 pub fn build_changes_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     build_changes_list_for(app, app.git_changed_files)
 }
@@ -595,36 +499,17 @@ pub(crate) fn build_changes_list_for<'a>(
     app: FileTreeView<'a>,
     files: &[String],
 ) -> Element<'a, Message> {
-    // 处理空列表情况
     if files.is_empty() {
         if app.git_changed_files_loading {
-            // 显示加载中状态
             return column![text(desktop_i18n::I18n::new(app.desktop_locale).__("加载中"))]
                 .padding(10)
                 .into();
         }
-        // 显示无变更状态
         return column![text(desktop_i18n::I18n::new(app.desktop_locale).__("无变更"))]
             .padding(10)
             .into();
     }
 
-    /// 递归渲染变更目录节点
-    ///
-    /// 将变更文件树结构渲染为 UI 元素，包括目录项和文件项。
-    /// 支持目录的展开/折叠、右键菜单、拖拽等交互。
-    ///
-    /// # 参数
-    ///
-    /// * `app` - 文件树只读投影
-    /// * `node` - 当前要渲染的目录节点
-    /// * `prefix` - 当前目录的相对路径前缀
-    /// * `depth` - 当前目录的层级深度（用于缩进）
-    /// * `project_root` - 项目根目录的绝对路径
-    ///
-    /// # 返回值
-    ///
-    /// 返回渲染好的目录内容 UI 元素
     fn render_dir<'a>(
         app: FileTreeView<'a>,
         node: DirNode,
@@ -635,13 +520,9 @@ pub(crate) fn build_changes_list_for<'a>(
     ) -> Element<'a, Message> {
         let mut col = column![].spacing(0).width(Length::Fill);
 
-        // 遍历并渲染所有子目录
         for (name, child) in node.children.into_iter() {
-            // 构建完整的相对路径
             let full = if prefix.is_empty() { name } else { format!("{}/{}", prefix, name) };
-            // 变更列表使用 "chg:" 前缀作为展开状态的键
             let key = format!("chg:{}", full);
-            // 检查当前目录是否处于展开状态
             let expanded = filtering || app.file_tree_expanded_set.contains(&key);
             let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
@@ -656,7 +537,6 @@ pub(crate) fn build_changes_list_for<'a>(
                 themed_icon_svg(row_layout::folder_icon(expanded)),
                 text(full.split('/').next_back().unwrap_or(&full).to_string()).size(13),
             );
-            // 构建可点击的目录按钮，点击时切换展开/折叠状态
             let header_btn = button(container(header_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
                 .on_press_maybe((!filtering).then_some(Message::Project(
@@ -665,11 +545,9 @@ pub(crate) fn build_changes_list_for<'a>(
                 .style(|theme, status| changes_row_button_style(theme, status, false))
                 .width(Length::Fill);
 
-            // 构建目录的绝对路径
             let abs_path =
                 std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             let abs_path_for_click = abs_path.clone();
-            // 包装为支持右键菜单和拖拽的区域
             let right_click = Element::new(
                 RightClickArea::new(
                     tree_gutter::view(depth, header_btn.into()),
@@ -690,26 +568,21 @@ pub(crate) fn build_changes_list_for<'a>(
                 .for_row("changes-dir", abs_path.clone()),
             );
 
-            // 检查是否需要显示右键菜单（当前路径与菜单路径匹配）
             let item = if app.file_tree_menu_path.as_deref() == Some(&abs_path)
                 && app.file_tree_menu_source.as_deref() == Some("changes-dir")
             {
-                // 显示右键菜单覆盖层
                 file_tree_menu_overlay(app, right_click, true)
             } else {
                 right_click
             };
 
             col = col.push(item);
-            // 如果目录已展开，递归渲染子目录内容
             if expanded {
                 col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering));
             }
         }
 
-        // 遍历并渲染所有变更文件
         for rel in node.files.into_iter() {
-            // 提取文件名（路径的最后一部分）
             let file_name = std::path::Path::new(&rel)
                 .file_name()
                 .and_then(|s| s.to_str())
@@ -721,18 +594,14 @@ pub(crate) fn build_changes_list_for<'a>(
                 col = col.push(super::inline_rename::view(app, depth, false, false));
                 continue;
             }
-            // 检查文件是否被选中（当前聚焦的变更文件）
             let selected = app.git_focused_file.as_deref() == Some(rel.as_str());
-            // 构建文件行：缩进 + 文件图标 + 文件名
             let content_row = row_layout::content(
                 depth,
                 file_name_icon_svg(&file_name),
                 text(file_name).size(13),
             );
-            // 构建文件的绝对路径
             let abs = std::path::Path::new(project_root).join(&rel).to_string_lossy().to_string();
             let rel_for_open = rel.clone();
-            // 构建可点击的文件按钮，点击时打开变更文件查看
             let btn = button(container(content_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
                 .on_press(Message::Project(message::ProjectMessage::OpenChangedFile(rel_for_open)))
@@ -740,7 +609,6 @@ pub(crate) fn build_changes_list_for<'a>(
                 .width(Length::Fill);
 
             let abs_for_click = abs.clone();
-            // 包装为支持右键菜单和拖拽的区域
             let right_click = Element::new(
                 RightClickArea::new(
                     tree_gutter::view(depth, btn.into()),
@@ -758,7 +626,6 @@ pub(crate) fn build_changes_list_for<'a>(
                 .for_row("changes-file", abs.clone()),
             );
 
-            // 检查是否需要显示右键菜单
             let item = if app.file_tree_menu_path.as_deref() == Some(&abs)
                 && app.file_tree_menu_source.as_deref() == Some("changes-file")
             {
@@ -773,11 +640,8 @@ pub(crate) fn build_changes_list_for<'a>(
         col.into()
     }
 
-    // 获取项目根路径
     let root = app.project_path.as_deref().unwrap_or("");
-    // 初始化目录树根节点
     let mut tree = DirNode::default();
-    // 将所有变更文件路径插入目录树
     let query = normalize_file_filter(app.file_filter);
     for f in files.iter().filter(|path| matches_file_filter(path, &query)) {
         insert_path(&mut tree, f);
@@ -787,7 +651,6 @@ pub(crate) fn build_changes_list_for<'a>(
         return no_matching_files(app);
     }
 
-    // 渲染变更文件树
     render_dir(app, tree, String::new(), 0, root, !query.is_empty())
 }
 

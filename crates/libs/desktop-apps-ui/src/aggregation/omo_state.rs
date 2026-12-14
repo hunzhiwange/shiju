@@ -73,7 +73,6 @@ impl Form {
                 self.error = None;
             }
             Err(e) => {
-                // A failed write may have reached the target: re-read before any retry.
                 self.snapshot = None;
                 self.error = Some(failure(&e));
             }

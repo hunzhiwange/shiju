@@ -1,6 +1,3 @@
-//! 渲染配置工具结果。
-//! 视图解析结构化配置操作结果，并以明确状态展示成功、失败和变更值。
-
 use iced::widget::{Space, button, column, container, mouse_area, row, text};
 use iced::{Background, Border, Element, Length, Theme};
 use serde::Deserialize;
@@ -219,9 +216,6 @@ fn success_body<'a>(
     }
 }
 
-/// 执行 tool_config_view 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn tool_config_view<'a>(
     app: &CardInput<'a>,
     msg_idx: usize,

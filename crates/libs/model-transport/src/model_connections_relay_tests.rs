@@ -171,7 +171,6 @@ async fn ordinary_bound_gemini_maps_effort_and_replays_signed_tool_results() {
     binding.relay.session = "gemini-chat-test:ordinary".into();
     let credential = BoundCredential::api_key("fixture-key".into()).unwrap();
     let execute = async |body: &Value| {
-        // Ordinary relays are reopened between model calls.
         ProviderTransport::new().unwrap().execute_bound(
             &binding, &model, &credential, "/v1/chat/completions",
             body.to_string().as_bytes(), CancellationToken::new(),
@@ -367,7 +366,6 @@ async fn model_connections_relay_streams_tool_round_trip_under_bound_credential(
     assert_eq!(request["messages"], body["messages"]);
     assert_eq!(request["tools"], body["tools"]);
 
-    // The same provider still has a billing credential in the legacy path.
     let mut legacy = info.clone();
     let legacy_api = &mut legacy.models.get_mut("selected").unwrap().api;
     legacy_api.url = format!("http://{address}/billing/chat/completions");
@@ -2133,7 +2131,6 @@ mod model_connection_acp_bound_protocol_bridge {
         let execute = |body: Value| {
             let (binding, model, credential) = (&binding, &model, &credential);
             with_loopback_chatgpt(address, async move {
-                // The gateway can re-create a transport for the same bound session.
                 ProviderTransport::new().unwrap().execute_bound(
                     binding, model, credential, CHAT, body.to_string().as_bytes(), CancellationToken::new(),
                 ).await

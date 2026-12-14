@@ -1,4 +1,3 @@
-//! Shared catalog owner; preserves type and state identity.
 pub use tool_catalog::tool_search::*;
 
 use crate::{Tool, ToolResult};
@@ -6,7 +5,6 @@ use tool_context::{host::ContextHost, context::{ToolUseContext, current_tool_use
 use serde_json::Value;
 use async_trait::async_trait;
 
-/// Authorized session and successful execution receipt supplied by the concrete host.
 pub trait SearchHost: ContextHost {
     fn search_session(context: &ToolUseContext<Self>) -> Option<std::sync::Arc<ToolDiscoverySession>>;
     fn record_search(context: &ToolUseContext<Self>, input: Value);

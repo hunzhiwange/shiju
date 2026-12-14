@@ -1,4 +1,3 @@
-//! Host composition preserves session approval, tenant scope and cancellation.
 use std::path::{Path, PathBuf};
 use vw_api_transport::TenantScope;
 

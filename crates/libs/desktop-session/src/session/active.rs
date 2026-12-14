@@ -1,4 +1,3 @@
-//! 活动会话的步骤与消息派生数据。
 use crate::message::chat::trajectory::SessionStepRawKey;
 use desktop_i18n::chat::MessageMeta;
 use serde_json::Value;
@@ -76,7 +75,6 @@ fn build_message_meta_label(
             if session_text::parse_task_session_source_marker(&message.content).is_some() {
                 return Some(MessageMeta::TaskSource);
             }
-            // The gateway records the request start on its reply, including split replies.
             let started_ms = chat[idx + 1..]
                 .iter()
                 .take_while(|message| message.role != ChatRole::User)
@@ -221,7 +219,6 @@ pub fn refresh_tail_message_meta(
     }
 }
 
-/// 原始载荷增量不能覆盖已有的完整缓存；索引始终覆盖所有稳定键。
 pub fn insert_missing_raw(
     stored: &mut HashMap<crate::message::chat::trajectory::SessionStepRawKey, serde_json::Value>,
     indices: &mut std::collections::HashSet<crate::message::chat::trajectory::SessionStepRawKey>,
@@ -238,7 +235,6 @@ pub fn insert_missing_raw(
     changed
 }
 
-/// 估算会话投影中持有的文本与 JSON 数据容量。
 pub fn estimated_bytes(
     steps: &[ChatSessionStep],
     calls: &[Value],

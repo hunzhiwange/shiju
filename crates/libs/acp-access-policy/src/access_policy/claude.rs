@@ -1,4 +1,3 @@
-//! Fixed Claude ACP runtime identities and permission controls.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption};
 use sha2::{Digest, Sha256};
 use std::io::Read;
@@ -8,7 +7,6 @@ pub const FULL_MODE: &str = "bypassPermissions";
 pub const AUTO_MODE: &str = "auto";
 pub const RESTRICTED_MODE: &str = "default";
 
-// This SDK mode includes filesystem shell commands and may skip canUseTool.
 pub const ACCEPT_EDITS_MODE: &str = "acceptEdits";
 
 pub fn desktop_restricted_mode(value: &str) -> bool {
@@ -43,13 +41,10 @@ pub fn advertises_mode(options: Option<&[SessionConfigOption]>, value: &str) -> 
     })
 }
 
-/// Verify the actual npm entry and SDK, rather than trusting agentInfo or an npx label.
 pub fn verified_entry(command: &str, args: &[String]) -> bool {
     args.is_empty() && verified_legacy_engine(command, false).is_some()
 }
 
-/// Resolve the reviewed engine for a managed Linux launch with no CLI overrides.
-/// Only the legacy SDK can send Messages that the host relay can convert.
 #[cfg(target_os = "linux")]
 pub fn verified_linux_engine(
     command: &str,
@@ -67,7 +62,6 @@ pub fn verified_linux_engine(
     engine.canonicalize().ok()
 }
 
-/// Verify the separate GNU model-only candidate without treating it as the ordinary runtime.
 #[cfg(target_os = "linux")]
 pub fn verified_linux_model_only_engine(command: &str, args: &[String]) -> Option<PathBuf> {
     if !args.is_empty() || !Path::new(command).is_absolute() {
@@ -111,7 +105,6 @@ fn verified_legacy_engine(command: &str, model_only: bool) -> Option<PathBuf> {
     let sdk = {
         let arch = linux_gnu_npm_arch()?;
         let sdk = sdk.canonicalize().ok()?;
-        // SDK 0.2.96 tries the platform package before its bundled cli.js.
         let engine = format!("@anthropic-ai/claude-agent-sdk-linux-{arch}");
         if node_dependency(&sdk, &engine).is_some()
             || node_dependency(&sdk, &format!("{engine}-musl")).is_some()
@@ -123,7 +116,6 @@ fn verified_legacy_engine(command: &str, model_only: bool) -> Option<PathBuf> {
     matches_hashes(&sdk, &files).then(|| sdk.join("cli.js"))
 }
 
-/// The native SDK engine is reviewed for the managed model route only.
 pub fn verified_effort_entry(command: &str) -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
         && verified_effort_engine(command).is_some()
@@ -154,7 +146,6 @@ fn verified_effort_engine(command: &str) -> Option<PathBuf> {
     if !matches_hashes(&sdk, &files) {
         return None;
     }
-    // The SDK tries the musl engine first on Linux even on a glibc host.
     if cfg!(target_os = "linux")
         && node_dependency(&sdk, &format!("{engine_package}-musl")).is_some()
     {
@@ -207,7 +198,6 @@ fn adapter_package(command: &str) -> Option<PathBuf> {
 }
 
 fn node_dependency(from: &Path, package: &str) -> Option<PathBuf> {
-    // Never skip a nearer dependency with a different identity.
     from.ancestors().map(|dir| dir.join("node_modules").join(package)).find(|dir| dir.exists())
 }
 

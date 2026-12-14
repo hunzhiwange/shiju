@@ -1,5 +1,3 @@
-//! Dify if-else 条件判断。
-
 use super::model::{array_field, string_field};
 use super::template::value_to_text;
 use super::variables::{VariablePool, selector_from_value};

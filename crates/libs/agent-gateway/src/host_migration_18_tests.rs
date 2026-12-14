@@ -1,9 +1,7 @@
-//! Domain policy coverage; extension types are unused by these handlers.
 use agent_config::runtime::Config;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
 use gateway_pairing::pairing::PairingGuard;
 use model_types::Provider;
-use memory_types::memory::NoneMemory;
 use parking_lot::Mutex;
 use std::{sync::Arc, time::Duration};
 use crate::request_policy::*;

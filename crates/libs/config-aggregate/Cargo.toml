@@ -11,14 +11,11 @@ config-channels = { path = "../config-channels" }
 config-computer-control = { path = "../config-computer-control" }
 config-gateway = { path = "../config-gateway" }
 config-hooks = { path = "../config-hooks" }
-config-memory = { path = "../config-memory" }
 config-observability = { path = "../config-observability" }
 config-plugins = { path = "../config-plugins" }
 config-provider = { path = "../config-provider" }
 config-proxy = { path = "../config-proxy" }
-config-reliability = { path = "../config-reliability" }
 config-routing = { path = "../config-routing" }
-config-runtime = { path = "../config-runtime" }
 config-runtime-paths = { path = "../config-runtime-paths" }
 config-security = { path = "../config-security" }
 config-skills = { path = "../config-skills" }

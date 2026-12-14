@@ -1,5 +1,3 @@
-//! 预先打开授权窗口，避免异步取得登录地址后被浏览器拦截。
-
 use std::cell::RefCell;
 
 thread_local! {
@@ -28,7 +26,6 @@ pub fn open_external(url: &str) -> bool {
 
 fn open_isolated_window() -> Option<web_sys::Window> {
     let window = web_sys::window()?.open_with_url_and_target("about:blank", "_blank").ok()??;
-    // 授权站点不能通过 opener 操作应用页面。
     if js_sys::Reflect::set(window.as_ref(), &"opener".into(), &wasm_bindgen::JsValue::NULL)
         != Ok(true)
     {
@@ -40,7 +37,6 @@ fn open_isolated_window() -> Option<web_sys::Window> {
 
 pub fn navigate(url: &str) -> bool {
     AUTHORIZATION_WINDOW.with(|slot| {
-        // 进入跨站授权页后释放句柄；opener 已清除，浏览器不允许应用关闭该页。
         slot.borrow_mut().take().is_some_and(|window| navigate_window(&window, url))
     })
 }

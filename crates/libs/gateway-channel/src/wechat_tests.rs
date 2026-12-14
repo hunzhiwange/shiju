@@ -10,7 +10,6 @@ async fn fixture(body: &'static str) -> (String, tokio::task::JoinHandle<String>
     let address = listener.local_addr().expect("WeChat fixture address");
     let handle = tokio::spawn(async move {
         let (mut stream, _) = listener.accept().await.expect("accept WeChat request");
-        // TCP reads can split the headers and body across separate packets.
         let request = tokio::time::timeout(std::time::Duration::from_secs(5), async {
             let mut request = Vec::new();
             let mut buffer = [0_u8; 2048];

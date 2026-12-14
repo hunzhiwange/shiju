@@ -1,4 +1,3 @@
-//! 输入面板公共控件与上下文卡片。
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
@@ -109,7 +108,6 @@ pub fn selected_context_card<'a, Message: Clone + 'a>(
     ]
     .spacing(4)
     .align_y(Alignment::Center);
-    // 渲染器将圆角限制在高度的一半，主题圆角较大时仍让横条完整覆盖上角。
     let controls = row![Space::new().height(radius * 2.0), controls].align_y(Alignment::Center);
     container(controls)
         .padding(iced::Padding::ZERO.right(8))
@@ -360,7 +358,6 @@ pub fn selected_context_summary(i18n: I18n, tool_names: &[String], skill_names: 
     (!lines.is_empty()).then(|| lines.join("  /  "))
 }
 
-/// 窄屏主操作始终独立成行，次级操作由宿主放入已有菜单。
 pub fn mobile_controls<'a, Message: 'a>(
     menu: Element<'a, Message>,
     attachment: Element<'a, Message>,
@@ -376,7 +373,6 @@ pub fn mobile_controls<'a, Message: 'a>(
     actions.padding([4, 7]).width(Length::Fill).into()
 }
 
-/// 先采用已配置目录的标题，再回退市场目录和原始标识。
 pub fn skill_title<'a>(skill_id: &str, mut titles: impl Iterator<Item = (&'a str, &'a str)>) -> String {
     titles.find(|(id, _)| *id == skill_id).map(|(_, title)| title.to_owned()).unwrap_or_else(|| skill_id.to_owned())
 }

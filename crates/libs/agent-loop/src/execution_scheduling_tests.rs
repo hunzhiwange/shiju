@@ -1,4 +1,3 @@
-//! Pure batch grouping belongs to the execution library; no host context is used.
 use super::*;
 use async_trait::async_trait;
 use std::sync::atomic::{AtomicUsize, Ordering};

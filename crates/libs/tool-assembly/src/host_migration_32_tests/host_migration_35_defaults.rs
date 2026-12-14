@@ -1,4 +1,3 @@
-//! Concrete default domain tools use the production domain constructor.
 use agent_security::SecurityPolicy;
 use std::sync::Arc;
 #[test]
@@ -17,7 +16,7 @@ fn default_tools_names() {
     assert!(names.contains(&"file_edit"));
     assert!(names.contains(&"file_write"));
     assert!(names.contains(&"apply_patch"));
-    assert!(names.contains(&"ls"));
+    assert!(!names.contains(&"ls"));
     assert!(names.contains(&"glob"));
     assert!(names.contains(&"grep"));
     assert!(!names.contains(&"lsp"));

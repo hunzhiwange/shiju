@@ -1,5 +1,3 @@
-//! Docked browser input, error and focus state.
-
 #[derive(Debug)]
 pub struct WorkBrowserState {
     pub address: String,
@@ -14,7 +12,6 @@ pub struct WorkBrowserState {
 }
 
 impl WorkBrowserState {
-    /// The last navigation, independent of unsubmitted address-bar edits.
     pub fn navigation_url(&self) -> Option<&str> {
         self.navigation_url.as_deref()
     }

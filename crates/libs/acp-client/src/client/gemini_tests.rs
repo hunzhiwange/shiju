@@ -1,4 +1,3 @@
-//! Gemini's legacy mode ACK cannot prove safe native permission revocation.
 use super::*;
 
 pub(super) fn modes(mode: &str) -> acp::SessionModeState {
@@ -226,7 +225,6 @@ async fn acp_full_access_gemini_workflow_confirmation_is_not_automatic_tool_appr
         let (tx, _) = mpsc::unbounded_channel();
         let event_client =
             fixture.client.build_event_client(Path::new("/tmp"), Arc::new(Mutex::new(None)), tx);
-        // Gemini maps Plan and Communicate to Other, without a typed workflow payload.
         for kind in [Some("other"), Some("switch_mode"), None] {
             let mut call = serde_json::json!({"toolCallId":"workflow", "title":"Workflow"});
             if let Some(kind) = kind {

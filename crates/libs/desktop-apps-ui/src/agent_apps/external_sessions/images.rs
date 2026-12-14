@@ -1,4 +1,3 @@
-//! Images are fetched only from the authorized SDK, never from source paths or URLs.
 use super::{Event as ParentEvent, message, reader};
 use desktop_ui_controls::system_settings_common::*;
 use super::Event as Message;
@@ -133,7 +132,7 @@ pub(super) fn view<'a>(i18n: desktop_i18n::I18n, reader: &'a reader::State, refe
     let label = reference.alt.as_deref().unwrap_or(i18n.__("会话图片"));
     if let Some(handle) = entry.and_then(|e| e.handle.as_ref()) {
         column![
-            text(label),
+            text(label).size(12),
             button(image(handle.clone()).height(160).content_fit(iced::ContentFit::Contain))
                 .padding(8)
                 .style(rounded_action_btn_style)
@@ -142,17 +141,18 @@ pub(super) fn view<'a>(i18n: desktop_i18n::I18n, reader: &'a reader::State, refe
         .spacing(6)
         .into()
     } else {
-        button(text(if entry.is_some_and(|e| e.pending) {
+        let caption = if entry.is_some_and(|e| e.pending) {
             i18n.__("正在读取图片…").to_owned()
         } else {
             i18n.sprintf("显示图片 · %s", &[label.to_string().into()])
-        }))
-        .padding([8, 12])
-        .style(rounded_action_btn_style)
-        .on_press_maybe(
-            (!entry.is_some_and(|e| e.pending)).then(|| event(Event::Load(reference.clone()))),
-        )
-        .into()
+        };
+        button(text(caption).size(12))
+            .padding([8, 12])
+            .style(rounded_action_btn_style)
+            .on_press_maybe(
+                (!entry.is_some_and(|e| e.pending)).then(|| event(Event::Load(reference.clone()))),
+            )
+            .into()
     }
 }
 pub(super) fn overlay<'a>(i18n: desktop_i18n::I18n,

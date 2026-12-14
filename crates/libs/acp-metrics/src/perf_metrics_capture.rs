@@ -1,5 +1,3 @@
-//! 性能指标捕获文件的安装、检查点与落盘。
-
 use std::collections::HashMap;
 use std::fs::{OpenOptions, create_dir_all};
 use std::io::Write;

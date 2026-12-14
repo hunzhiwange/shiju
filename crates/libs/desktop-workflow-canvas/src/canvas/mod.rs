@@ -1,7 +1,3 @@
-//! # Workflow 画布组件
-//!
-//! 该模块定义工作流画布组件，负责节点与连线的命中测试、鼠标交互和画布绘制调度。
-
 use desktop_assets::assets;
 use crate::CanvasMessage;
 use desktop_workflow_model::{

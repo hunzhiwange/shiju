@@ -1,6 +1,3 @@
-//! 将嵌套浮层作为整体命中，子浮层未命中时继续检查父浮层。
-//! Iced 0.14 的 Nested 只返回最深层的交互结果，非交互式 tooltip 会丢失父层命中。
-//! 保留 Iced 的布局与事件流程，仅在这一整体浮层内部补齐命中回退。
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer, widget};
 use iced::{Event, Size};
 use std::cell::RefCell;
@@ -101,7 +98,6 @@ fn nested<Message, Theme, Renderer: iced::advanced::Renderer>(
     overlay::Nested::new(overlay::Element::new(Box::new(BorrowedOverlay(root))))
 }
 
-/// 借用同一棵浮层树，让 Iced 继续负责布局、绘制、事件和控件操作。
 struct BorrowedOverlay<'a, Message, Theme, Renderer>(
     &'a mut dyn overlay::Overlay<Message, Theme, Renderer>,
 );

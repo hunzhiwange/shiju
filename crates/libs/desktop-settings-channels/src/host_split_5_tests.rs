@@ -1,5 +1,4 @@
 #![cfg(not(target_arch = "wasm32"))]
-//! Channel form rendering and editing through the production domain update entry.
 use crate::{
     basic_channels,
     channel_render_fixture::*,
@@ -41,7 +40,6 @@ fn update(app: &mut Fixture, message: ChannelsMessage) {
         client: Err("fixture has no gateway".into()),
         project_choices: Vec::new(),
     };
-    // Apply production state changes; do not execute persistence/network effects.
     drop(crate::update::updates::update(&mut app.channels_settings, &services, message));
 }
 fn fixture() -> Fixture {

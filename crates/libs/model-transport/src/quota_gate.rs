@@ -1,4 +1,3 @@
-//! Account-scoped official quota observations; never queries or refreshes credentials.
 use std::{collections::HashMap, sync::{Mutex, OnceLock}, time::{Duration, Instant}};
 use axum::http::{HeaderMap, StatusCode};
 use vw_api_apps_usage::apps_usage::{UsageCredentialState, UsageQueryData, UsageQueryOutcome, UsageQueryResult};
@@ -37,7 +36,6 @@ pub fn admit(account: &Account) -> Result<(), StatusCode> {
         Decision::Unknown | Decision::Available => Ok(()),
     }
 }
-/// Only successful official Codex results are authoritative. Never use stale fallback data.
 pub fn publish(account: Account, result: &UsageQueryResult) {
     if result.credential_state != UsageCredentialState::Valid { return; }
     let UsageQueryOutcome::Success { data: UsageQueryData::OfficialSubscription(data) } = &result.outcome else { return; };
@@ -53,7 +51,6 @@ pub fn publish(account: Account, result: &UsageQueryResult) {
         }).collect();
     store(account, windows);
 }
-/// Called before interpreting success/error bodies, including 401 and 429 responses.
 pub fn observe(account: Account, headers: &HeaderMap) {
     let text = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
     let active = text("x-codex-active-limit").filter(|s| !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'));
@@ -68,6 +65,5 @@ pub fn observe(account: Account, headers: &HeaderMap) {
             .or_else(|| text(&format!("{prefix}-reset-after-seconds")).and_then(|s| s.parse::<i64>().ok()).filter(|v| *v >= 0).and_then(|v| chrono::Utc::now().timestamp().checked_add(v)));
         windows.push((used, reset));
     }
-    // Missing or malformed headers cannot erase a known exhausted reading.
     if !windows.is_empty() { store(account, windows); }
 }

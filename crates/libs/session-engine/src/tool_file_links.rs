@@ -1,10 +1,7 @@
-//! 文件链接辅助逻辑，负责从工具输入输出中提取、压缩和生成可展示的文件引用。
-
 use tool_assembly::runtime::{ToolRuntimeContext, RuntimeHost};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// 执行 extract_file_link_blocks 操作，并返回调用方需要的结果。
 pub fn extract_file_link_blocks(s: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut i = 0usize;
@@ -23,7 +20,6 @@ pub fn extract_file_link_blocks(s: &str) -> Vec<String> {
     out
 }
 
-/// 执行 compact_file_link 操作，并返回调用方需要的结果。
 pub fn compact_file_link(s: &str) -> String {
     let start = match s.find("<file_link>") {
         Some(v) => v,
@@ -86,7 +82,6 @@ pub fn normalize_file_reference_candidate(input: &str) -> Option<String> {
     if normalized.is_empty() { None } else { Some(normalized.to_string()) }
 }
 
-/// 执行 maybe_inject_file_link 操作，并返回调用方需要的结果。
 pub fn maybe_inject_file_link<H: RuntimeHost>(
     name: &str,
     input: &str,
@@ -115,7 +110,6 @@ pub fn maybe_inject_file_link<H: RuntimeHost>(
     format!("{}\n{}", link, output)
 }
 
-/// 执行 extract_file_path_from_input 操作，并返回调用方需要的结果。
 pub fn extract_file_path_from_input(input: &str) -> Option<String> {
     let raw = input.trim();
     if raw.is_empty() {
@@ -132,7 +126,6 @@ pub fn extract_file_path_from_input(input: &str) -> Option<String> {
         .and_then(normalize_file_reference_candidate)
 }
 
-/// 执行 resolve_full_path 操作，并返回调用方需要的结果。
 pub fn resolve_full_path<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>, p: &str) -> PathBuf {
     let p = p.trim();
     if Path::new(p).is_absolute() {
@@ -144,7 +137,6 @@ pub fn resolve_full_path<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>, p: &str) -
     PathBuf::from(p)
 }
 
-/// 执行 build_file_link 操作，并返回调用方需要的结果。
 pub fn build_file_link<H: RuntimeHost>(ctx: &ToolRuntimeContext<H>, p: &str) -> Option<String> {
     let full = resolve_full_path(ctx, p);
     let base = ctx

@@ -1,5 +1,3 @@
-//! Codex、Claude 与 Cursor 旧版清单的声明归一化；不执行声明内容。
-
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use serde_json::Value;
@@ -166,7 +164,6 @@ fn normalize_default_prompts(value: Option<serde_json::Value>) -> Vec<String> {
     prompts
 }
 
-/// Only absent declarations use the conventional file; explicit empty lists stay empty.
 pub fn default_hook_sources(root: &Path) -> Result<Vec<PluginHookSource>> {
     if root.join("hooks/hooks.json").is_file() {
         return Ok(vec![PluginHookSource::Path(resolve_component_path(

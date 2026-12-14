@@ -1,4 +1,4 @@
-use super::{AppCatalogResponse, AppId, AppRuntimeKind};
+use super::{AppId, AppRuntimeKind};
 use serde_json::json;
 
 #[test]
@@ -96,13 +96,13 @@ fn cc_apps_catalog_roundtrip_distinct_runtime_kinds() {
     assert!(serde_json::from_value::<AppRuntimeKind>(json!("cli")).is_err());
 }
 #[test]
-fn cc_apps_catalog_roundtrip_response_preserves_runtime_identity() {
-    let wire = json!({"apps": [{"id": "grokbuild", "name": "Grok Build", "cliCommand": "grok", "runtimeKinds": ["native_cli", "acp_adapter"]}, {"id": "claude-desktop", "name": "Claude Desktop", "cliCommand": null, "runtimeKinds": ["desktop_app"]}]});
-    let response: AppCatalogResponse = serde_json::from_value(wire.clone()).unwrap();
+fn cc_apps_catalog_roundtrip_entries_preserves_runtime_identity() {
+    let wire = json!([{"id": "grokbuild", "name": "Grok Build", "cliCommand": "grok", "runtimeKinds": ["native_cli", "acp_adapter"]}, {"id": "claude-desktop", "name": "Claude Desktop", "cliCommand": null, "runtimeKinds": ["desktop_app"]}]);
+    let response: Vec<super::AppCatalogEntry> = serde_json::from_value(wire.clone()).unwrap();
     assert_eq!(serde_json::to_value(response).unwrap(), wire);
     let mut invalid = wire;
-    invalid["apps"][0]["id"] = json!("grok");
-    assert!(serde_json::from_value::<AppCatalogResponse>(invalid).is_err());
-    let empty: AppCatalogResponse = serde_json::from_value(json!({"apps": []})).unwrap();
-    assert!(empty.apps.is_empty());
+    invalid[0]["id"] = json!("grok");
+    assert!(serde_json::from_value::<Vec<super::AppCatalogEntry>>(invalid).is_err());
+    let empty: Vec<super::AppCatalogEntry> = serde_json::from_value(json!([])).unwrap();
+    assert!(empty.is_empty());
 }

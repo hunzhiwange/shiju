@@ -1,4 +1,3 @@
-//! Versioned OpenCode Browse binaries from Anomaly's stable release service.
 use acp_agent_registry::{InstallDownload, InstallLog};
 use semver::Version;
 use serde::Deserialize;
@@ -54,7 +53,6 @@ fn asset_target() -> Result<String, String> {
     let (os, arch) = match (std::env::consts::OS, std::env::consts::ARCH) {
         (os @ ("macos" | "linux"), "aarch64") => (os, "arm64"),
         (os @ ("macos" | "linux" | "windows"), "x86_64") => (os, "x64"),
-        // Anomaly uses the x64 build through Windows on ARM emulation.
         ("windows", "aarch64") => ("windows", "x64"),
         _ => return Err("此平台暂无 OpenCode Browse 发布包".into()),
     };
@@ -156,7 +154,6 @@ pub(super) fn managed_version(root: &Path, binary: &Path) -> Option<Version> {
     (binary == binary_at(root, &version).as_path()).then_some(version)
 }
 
-// Only the upstream installer's conventional locations may be probed.
 pub(super) fn is_official_path(binary: &Path) -> bool {
     let name = binary_name();
     let browse_home = std::env::var_os("OPENCODE_BROWSER_HOME")
@@ -211,7 +208,6 @@ pub(super) fn set_managed_environment(configuration: &mut serde_json::Value) -> 
         configuration["env"] = serde_json::json!([]);
     }
     let env = configuration["env"].as_array_mut().ok_or("OpenCode Browse 的环境变量配置无效")?;
-    // The gateway manages the versioned binary. Other Browse launchers retain their update settings.
     env.retain(|entry| entry["name"].as_str().map(str::trim) != Some(AUTO_UPDATE_ENV));
     env.push(serde_json::json!({"name": AUTO_UPDATE_ENV, "value": "off"}));
     Ok(())

@@ -97,7 +97,6 @@ pub fn paste_targets(files: &[String], destination: &str, sources: &[String]) ->
 #[path = "file_tree_tests.rs"]
 mod file_tree_tests;
 
-/// Validate a frozen selection without accepting parent traversal or self moves.
 pub fn plan_move(root: &str, directory: &str, files: &[String], sources: Vec<String>) -> Option<Vec<(String, String)>> {
     let directory_path = Path::new(directory);
     let root_path = Path::new(root);
@@ -127,7 +126,6 @@ pub fn plan_move(root: &str, directory: &str, files: &[String], sources: Vec<Str
     Some(moves)
 }
 
-/// Native imports may only target a directory inside the receiving project snapshot.
 pub fn valid_external_drop(root: &str, source: &str, directory: &str, files: &[String]) -> bool {
     Path::new(source).is_absolute()
         && Path::new(directory).starts_with(root)
@@ -152,7 +150,6 @@ pub fn import_feedback(source: &str, result: Result<vw_api_file::file::LocalImpo
                 )
             }
         }
-        // Transport failure can occur after publication. Never retry automatically.
         Err(error) => (
             FeedbackKind::Error,
             format!("导入失败或结果未知，请刷新确认: {name}: {error}"),

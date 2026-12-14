@@ -16,7 +16,7 @@ fn assistant(content: &str) -> ChatMessage {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test(flavor = "multi_thread")]
-async fn thinking_pulse_shapes_all_animation_frames_with_fixed_layout() {
+async fn thinking_glyph_keeps_fixed_layout_across_frames() {
     let renderer =
         <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
             .await
@@ -34,6 +34,11 @@ async fn thinking_pulse_shapes_all_animation_frames_with_fixed_layout() {
         let node = element.as_widget_mut().layout(&mut tree, &renderer, &limits);
         let row = Layout::new(&node).children().next().expect("status row");
         let indicator = row.children().next().expect("thinking indicator");
+        let glyph = indicator.children().next().expect("thinking glyph");
+        assert_eq!(indicator.bounds().x, row.bounds().x, "frame {frame}");
+        assert_eq!(glyph.bounds().size(), Size::new(14.0, 14.0));
+        assert_eq!(glyph.bounds().x + 1.0, row.bounds().x);
+        assert_eq!(glyph.bounds().center().y, indicator.bounds().center().y - 1.0);
         let geometry = (indicator.bounds().size(), row.bounds().height);
 
         if let Some(expected) = expected {
@@ -77,6 +82,8 @@ async fn global_status_spinner_rotates_at_text_height() {
             let row = layout.children().next().expect("status row");
             let mut children = row.children();
             let indicator = children.next().expect("spinner slot");
+            let spinner = indicator.children().next().expect("spinner").bounds();
+            assert!((spinner.x + spinner.height / 10.0 - row.bounds().x).abs() < 0.001);
             let detail = children.next().expect("status text").bounds();
             let slot_size = COMPACT_ACTIVITY_SLOT_SIZE;
             assert_eq!(indicator.bounds().size(), Size::new(slot_size, slot_size));
@@ -105,7 +112,6 @@ async fn global_status_spinner_rotates_at_text_height() {
             spinner_top = spinner_top.min((first as f32 + 0.5) / 2.0 - text_center);
             spinner_bottom = spinner_bottom.max((last as f32 + 0.5) / 2.0 - text_center);
         }
-        // The full animation rotates around the text center.
         let offset = (spinner_top + spinner_bottom) / 2.0;
         assert!(offset.abs() <= 0.5, "theme {theme:?}, spinner offset {offset}");
     }
@@ -167,11 +173,13 @@ async fn global_status_keeps_height_during_request_state_transitions() {
     app.requesting = true;
     let limits = layout::Limits::new(Size::ZERO, Size::new(480.0, 100.0));
     let mut expected_height = None;
+    let mut expected_bounds = None;
     for content in [
         "",
         "<think>正在分析",
         "tool read\n{\"status\":\"running\",\"input\":\"src/main.rs\"}",
         "正常回复",
+        "<think>English 中文 🧩\n第二行</think>",
         "<think>继续分析",
     ] {
         app.chat = if content.is_empty() { Vec::new() } else { vec![assistant(content)] };
@@ -180,6 +188,16 @@ async fn global_status_keeps_height_during_request_state_transitions() {
             let mut element = chat_global_status_view(&app);
             let mut tree = Tree::new(element.as_widget());
             let node = element.as_widget_mut().layout(&mut tree, &renderer, &limits);
+            if let Some(row) = Layout::new(&node).children().next() {
+                let mut children = row.children();
+                let slot = children.next().expect("activity slot").bounds();
+                let detail = children.next().expect("status text").bounds();
+                assert_eq!(slot.height, 18.0);
+                assert_eq!(slot.y, detail.y);
+                assert_eq!(slot.height, detail.height);
+                let bounds = (slot, detail);
+                assert_eq!(*expected_bounds.get_or_insert(bounds), bounds, "{content}");
+            }
             let height = node.size().height;
             assert!(height > 0.0);
             if let Some(expected) = expected_height {

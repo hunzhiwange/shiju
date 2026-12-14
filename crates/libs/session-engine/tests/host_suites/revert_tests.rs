@@ -1,5 +1,3 @@
-//! 经 NativeSessionIo 验证回滚入口的宿主契约；局部协议测试见 src/revert_tests.rs。
-
 use super::super::session as session_api;
 
 fn session_info(revert: Option<session_api::RevertInfo>) -> session_api::Info {

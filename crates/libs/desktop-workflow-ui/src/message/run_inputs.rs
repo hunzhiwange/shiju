@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 pub fn build_run_request_inputs(
     prompt: &desktop_workflow_state::state::WorkflowRunPromptDraft,
 ) -> Result<(String, BTreeMap<String, serde_json::Value>), desktop_i18n::workflow::Feedback> {
-    // 提交前统一按输入定义解析和校验，避免把界面草稿字符串直接交给运行时。
     let mut parsed = BTreeMap::new();
     let mut query = prompt.query.trim().to_string();
 

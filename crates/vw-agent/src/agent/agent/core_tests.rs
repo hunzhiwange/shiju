@@ -1,6 +1,6 @@
 #[test]
-fn from_config_builds_agent_with_none_memory_and_supported_provider() {
-    agent_loop::agent::test_support::core_tests::from_config_builds_agent_with_none_memory_and_supported_provider::<crate::agent::loop_::core::skills::NativeCoreSkillHost>();
+fn from_config_builds_agent_with_supported_provider() {
+    agent_loop::agent::test_support::core_tests::from_config_builds_agent_with_supported_provider::<crate::agent::loop_::core::skills::NativeCoreSkillHost>();
 }
 #[test]
 fn from_config_rejects_unknown_provider() {

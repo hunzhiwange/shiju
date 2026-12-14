@@ -64,7 +64,6 @@ async fn diagnostic_stream_check_requires_valid_completion() {
                 Some(json!({"meta":{"apiFormat":format}})),
             )
             .unwrap();
-        // One valid increment without the protocol's terminal event.
         let truncated = valid.rsplit_once("data:").unwrap().0.to_owned();
         let empty_output = valid.replace("\"OK\"", "\"\"");
         use DiagnosticFailureCode::{
@@ -300,7 +299,6 @@ async fn diagnostic_stream_check_classifies_first_event_and_idle_timeouts() {
         drop(response);
         server.await.unwrap();
     }
-    // Buffered bytes cannot turn an already elapsed first-event deadline into success.
     let mut response = crate::diagnostic_stream_fixtures::source(valid).await;
     let mut phase = DiagnosticPhase::FirstEvent;
     let started = tokio::time::Instant::now() - Duration::from_secs(11);

@@ -1,5 +1,3 @@
-//! 受限预览文件读取与类型识别；显示消息由调用方提供。
-
 use crate::{PREVIEW_MAX_BYTES, format_text_preview_content, strip_ansi_and_controls, wrap_long_lines};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -46,7 +44,6 @@ fn read_preview_sample(path: &str) -> Option<Vec<u8>> {
 
 pub fn file_looks_like_text(path: &str) -> bool {
     match lowercase_extension(path).as_str() {
-        // The text preview already decodes invalid UTF-8 lossily.
         "txt" | "md" | "markdown" | "mdx" | "rst" | "adoc" | "log" | "csv" | "tsv" | "json"
         | "jsonc" | "jsonl" | "toml" | "yaml" | "yml" | "ini" | "cfg" | "conf" | "xml" | "html"
         | "htm" | "css" | "scss" | "js" | "mjs" | "cjs" | "jsx" | "ts" | "tsx" | "vue"
@@ -59,7 +56,6 @@ pub fn file_looks_like_text(path: &str) -> bool {
         return true;
     };
 
-    // Look past the sample boundary only to complete a UTF-8 character that starts within it.
     match std::str::from_utf8(&sample) {
         Ok(_) => true,
         Err(error) => error.valid_up_to() >= SAMPLE_BYTES,
@@ -67,24 +63,19 @@ pub fn file_looks_like_text(path: &str) -> bool {
 }
 
 pub fn read_preview_text(path: &str) -> (String, bool) {
-    /// 最大读取字节数（约 300KB）
     const MAX_BYTES: usize = 300_000;
-    /// 每行最大字符数
     const MAX_LINE: usize = 512;
-    /// 最大行数
     const MAX_LINES: usize = 5000;
 
     let mut truncated = false;
     let mut buf: Vec<u8> = Vec::new();
 
-    // 尝试读取文件（限制字节数）
     let read_ok = (|| {
         use std::fs::File;
         use std::io::{BufReader, Read};
 
         let f = File::open(path)?;
 
-        // 检查文件大小，标记是否需要截断
         if let Ok(m) = f.metadata()
             && m.len() > MAX_BYTES as u64
         {
@@ -99,21 +90,16 @@ pub fn read_preview_text(path: &str) -> (String, bool) {
     })()
     .is_ok();
 
-    // 转换为字符串
     let content = if read_ok {
         String::from_utf8_lossy(&buf).to_string()
     } else {
-        // 回退：尝试直接读取整个文件
         std::fs::read_to_string(path).unwrap_or_else(|_| String::new())
     };
 
-    // 清理 ANSI 转义序列和控制字符
     let cleaned = strip_ansi_and_controls(&content);
 
-    // 长行自动换行
     let wrapped = wrap_long_lines(&cleaned, MAX_LINE);
 
-    // 限制行数
     let limited = {
         let mut out = String::new();
         for (line_index, line) in wrapped.lines().enumerate() {
@@ -135,10 +121,8 @@ pub fn read_file_preview(path: &str) -> FilePreview {
 
     let ext = lowercase_extension(path);
 
-    // 检测文件类型
     let is_image = matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "gif" | "bmp" | "webp");
     let is_svg = ext.as_str() == "svg";
-    // 处理图片文件
     if is_image || is_svg {
         return FilePreview::Image;
     }
@@ -153,14 +137,12 @@ pub fn read_file_preview(path: &str) -> FilePreview {
 
     let mut buf: Vec<u8> = Vec::new();
 
-    // 尝试读取文件（限制字节数）
     let read_ok = (|| {
         use std::fs::File;
         use std::io::{BufReader, Read};
 
         let f = File::open(path)?;
 
-        // 检查文件大小，标记是否需要截断
         if let Ok(m) = f.metadata()
             && m.len() > PREVIEW_MAX_BYTES as u64
         {
@@ -175,11 +157,9 @@ pub fn read_file_preview(path: &str) -> FilePreview {
     })()
     .is_ok();
 
-    // 转换为字符串
     let content = if read_ok {
         String::from_utf8_lossy(&buf).to_string()
     } else {
-        // 回退：尝试直接读取整个文件
         std::fs::read_to_string(path).unwrap_or_else(|_| String::new())
     };
 

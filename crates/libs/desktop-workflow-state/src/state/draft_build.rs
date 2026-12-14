@@ -1,7 +1,3 @@
-//! # Workflow 草稿构建
-//!
-//! 该模块负责在 YAML 数据与可视化草稿之间转换，重点处理开始变量和条件分支草稿。
-
 use super::*;
 
 pub(super) fn build_node_visual_draft(

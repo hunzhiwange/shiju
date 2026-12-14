@@ -1,8 +1,5 @@
-// 本文件验证渠道运行时配置的默认值、超时预算与自主策略保留行为。
-
 use agent_approval::ApprovalManager;
 use agent_config::schema::{AutonomyConfig, Config};
-use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use agent_providers::ProviderRuntimeOptions;
@@ -103,21 +100,17 @@ fn context(vibewindow_dir: Option<PathBuf>) -> ChannelRuntimeContext {
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::clone(&provider),
         default_provider: Arc::new("ctx-provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::<Box<dyn Tool>>::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("ctx-model".to_string()),
         temperature: 0.8,
-        auto_save_memory: false,
         max_iterations: 2,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::<String, Vec<ChatMessage>>::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: Some("ctx-key".to_string()),
         api_url: Some("https://ctx.example.test".to_string()),
-        reliability: Arc::new(Default::default()),
         provider_runtime_options: ProviderRuntimeOptions {
             vibewindow_dir,
             ..ProviderRuntimeOptions::default()
@@ -126,8 +119,6 @@ fn context(vibewindow_dir: Option<PathBuf>) -> ChannelRuntimeContext {
         message_timeout_secs: 30,
         multimodal: Default::default(),
         hooks: None,
-        query_classification: Default::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -139,12 +130,10 @@ fn defaults(provider: &str, model: &str) -> ChannelRuntimeDefaults {
         temperature: 0.4,
         api_key: Some("cached-key".to_string()),
         api_url: Some("https://cached.example.test".to_string()),
-        reliability: Default::default(),
     }
 }
 
 #[test]
-// 超时预算覆盖下限、倍率与饱和运算，防止极端配置发生整数回绕。
 fn timeout_helpers_apply_floor_scale_and_saturating_math() {
     assert_eq!(effective_channel_message_timeout_secs(1), 30);
     assert_eq!(effective_channel_message_timeout_secs(45), 45);
@@ -401,7 +390,6 @@ async fn load_runtime_defaults_reads_toml_config_and_policy() {
         api_url: Some("https://runtime.example.test/v1".to_string()),
         ..Config::default()
     };
-    config.reliability.provider_retries = 7;
     config.autonomy.auto_approve = vec!["shell".to_string()];
     config.autonomy.always_ask = vec!["file_write".to_string()];
 
@@ -415,7 +403,6 @@ async fn load_runtime_defaults_reads_toml_config_and_policy() {
     assert_eq!(defaults.temperature, 0.35);
     assert_eq!(defaults.api_key.as_deref(), Some("secret"));
     assert_eq!(defaults.api_url.as_deref(), Some("https://runtime.example.test/v1"));
-    assert_eq!(defaults.reliability.provider_retries, 7);
     assert_eq!(policy.auto_approve, vec!["shell"]);
     assert_eq!(policy.always_ask, vec!["file_write"]);
 }
@@ -473,7 +460,6 @@ async fn maybe_apply_runtime_config_update_applies_changed_config_to_runtime_sta
     let _env = ConfigEnvGuard::new();
     let dir = tempfile::tempdir().unwrap();
     let mut ctx = context(Some(dir.path().to_path_buf()));
-    // 显式使用监督模式，确保热重载后的工具审批策略可被观察。
     ctx.approval_manager = Arc::new(ApprovalManager::from_config(&AutonomyConfig {
         level: agent_config::schema::AutonomyLevel::Supervised,
         ..AutonomyConfig::default()

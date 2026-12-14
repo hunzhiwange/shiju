@@ -1,4 +1,3 @@
-//! Bind MiMo fixtures only to independently reviewed executable digests.
 use std::{fs, path::Path};
 
 use serde_json::Value;
@@ -7,7 +6,6 @@ use sha2::{Digest, Sha256};
 const CONTRACTS: &str =
     include_str!("../../../libs/acp-agent-registry/src/managed_runtime/contracts.json");
 const ENTRY: &str = "config/acp-runtime/mimo-code-0.1.17-model-source-v1/mimo";
-// Trust roots live in source, never in the supplied build receipt.
 const HISTORICAL_SHA256: &str = "c086c1bd5c4ada962880f7636de5b07fc442db19edccf3e383887f6f3c47f7ae";
 const REBUILT_SHA256: &str = "499ce942e973c263c869953fb7fdc8fb6752aec29c670a78d9193adbd6c071b1";
 const LOCK: &str = "5d28aa8cb809436d83dfa503d3dd48ca299b835a23d2e91adf255c87136baa18";
@@ -48,8 +46,6 @@ fn bind_reviewed_card(bytes: &[u8], receipt: &Value, digest: &str) -> Result<Vec
     if receipt["sha256"] != digest {
         return Err("MiMo build executable checksum mismatch".into());
     }
-    // The original reviewed artifact predates these extra receipt fields. Its
-    // fixed executable digest remains the trust root; reject conflicting extras.
     let rebuilt = digest == REBUILT_SHA256;
     for (field, expected) in [
         ("bun_sha256", contract["bun_sha256"].as_str().ok_or("Invalid MiMo Bun contract")?),
@@ -71,8 +67,6 @@ fn bind_reviewed_card(bytes: &[u8], receipt: &Value, digest: &str) -> Result<Vec
     {
         return Err("MiMo fixture runtime identity mismatch".into());
     }
-    // Production discovery and executable verification still run after this.
-    // Only the two reviewed builds can reach this point, regardless of receipt claims.
     runtime["sha256"] = Value::String(digest.to_owned());
     serde_json::to_vec(&card).map_err(|_| "Cannot encode MiMo fixture".into())
 }

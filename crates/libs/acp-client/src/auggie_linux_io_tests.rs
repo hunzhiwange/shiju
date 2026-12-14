@@ -175,7 +175,6 @@ fn acp_linux_auggie_checkpoint_is_private_under_permissive_umask() {
         assert!(stdout.contains("running 1 test"), "child test filter matched no test: {stdout}");
         return;
     }
-    // This process runs only this test; the parent's parallel tests keep their umask.
     unsafe { libc::umask(0) };
     let (_directory, root, staged) = roots();
     let mut lease = HistoryLease::restore(root.clone(), staged.clone()).unwrap();

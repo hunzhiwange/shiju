@@ -1,8 +1,3 @@
-//! 通道运行时命令处理模块。
-//!
-//! 该模块保留原有外部接口，并按职责将实现拆分到同名子目录中，
-//! 便于分别维护命令解析、审批配置、任务模式和命令执行逻辑。
-
 mod approval_commands;
 mod approval_config;
 pub(crate) mod catalog;

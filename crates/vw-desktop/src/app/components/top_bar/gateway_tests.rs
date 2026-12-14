@@ -1,7 +1,3 @@
-//! 验证顶部栏网关状态展示、连接操作和异常状态反馈。
-//!
-//! 网关夹具覆盖连接中、已连接、断开和错误状态，并检查对应操作是否可用。
-
 use super::super::mapping::map_message;
 use crate::app::components::system_settings::SystemTab;
 use crate::app::message::view::MenuType;

@@ -1,5 +1,3 @@
-//! 沙箱自动放行测试，覆盖只读命令、编辑命令和沙箱开关边界。
-
 use crate::shell::ast::{ParsedCommand, parse_command};
 
 use super::sandbox_allow::SandboxAutoAllow;

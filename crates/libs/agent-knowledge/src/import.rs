@@ -1,14 +1,9 @@
-//! 知识文档导入请求的解析与内容提取。
-//!
-//! 在进入存储层前校验文件名、类型和大小，并将支持的来源转换为文本载荷。
-
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use vw_api_knowledge::{KnowledgeDocumentCreateRequest, KnowledgeDocumentImportRequest};
 
-/// 文档导入失败；宿主将校验错误映射为 400、能力缺失映射为 501。
 #[derive(Debug)]
 pub enum KnowledgeImportError {
     BadRequest(String),
@@ -36,12 +31,9 @@ impl std::fmt::Display for KnowledgeImportError {
 
 impl std::error::Error for KnowledgeImportError {}
 
-/// 单个导入源允许接收的最大编码前文件大小。
 pub const MAX_IMPORT_FILE_BYTES: usize = 20 * 1024 * 1024;
-/// 从导入源提取出的 UTF-8 文本最大大小。
 pub const MAX_EXTRACTED_TEXT_BYTES: usize = 5 * 1024 * 1024;
 
-/// 已完成校验与文本提取、可直接交给知识存储层的导入结果。
 #[derive(Debug, Clone)]
 pub struct ParsedDocumentImport {
     pub create: KnowledgeDocumentCreateRequest,
@@ -59,9 +51,6 @@ enum ImportKind {
     Pdf,
 }
 
-/// 校验导入请求并提取受支持的文本、Markdown 或 PDF 内容。
-///
-/// 大小检查在 Base64 解码前后分别执行，避免超大载荷造成不必要的内存占用。
 pub fn parse_document_import(
     body: KnowledgeDocumentImportRequest,
 ) -> Result<ParsedDocumentImport, KnowledgeImportError> {

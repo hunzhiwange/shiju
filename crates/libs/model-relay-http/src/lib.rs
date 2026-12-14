@@ -1,4 +1,3 @@
-//! Loopback-only authorized model HTTP service.
 mod aionrs_mcp;
 mod aionrs_stream;
 mod server;

@@ -354,8 +354,6 @@ async fn fixture_upstream() -> (reqwest::Client, tokio::task::JoinHandle<()>) {
     use hyper_util::rt::TokioIo;
     use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 
-    // Existing development fixture key and certificate. The local client resolves
-    // only the fixture names to this listener and verifies the exact target/credential pair.
     let pem = |value: &str| {
         STANDARD
             .decode(value.lines().filter(|line| !line.starts_with("-----")).collect::<String>())

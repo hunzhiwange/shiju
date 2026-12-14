@@ -1,4 +1,3 @@
-//! Recent project list mutations; persistence and navigation are shell effects.
 #[derive(Debug, Clone)]
 pub enum Event {
     QueryChanged(String),
@@ -48,7 +47,6 @@ pub fn apply(state: State<'_>, event: Event, current_path: Option<&str>) -> Opti
     None
 }
 
-/// Remove project metadata and rebuild display names from authoritative rows.
 pub fn reconcile_deleted(
     paths: &[String],
     edits: &mut Vec<String>,
@@ -75,7 +73,6 @@ pub fn set_worktree_enabled(
     })
 }
 
-/// Apply list mutations together with the metadata projection.
 pub fn apply_with_metadata(
     state: State<'_>,
     event: Event,

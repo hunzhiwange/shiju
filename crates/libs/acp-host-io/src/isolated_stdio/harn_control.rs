@@ -1,4 +1,3 @@
-//! Read-only candidate ACP control bridge outside the native sandbox.
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
@@ -130,8 +129,6 @@ impl Control {
             {
                 return Route::Host(frame);
             }
-            // Never let a native extension bypass the read-only builtin gate
-            // by directly requesting host filesystem, terminal or permission RPCs.
             return if frame.get("id").is_some() {
                 Route::Native(fail(&frame, "Harn candidate refuses this native host method"))
             } else {
@@ -146,8 +143,6 @@ impl Control {
         if params["name"] == "shiju_mcp_catalog" {
             return Route::Native(json!({"jsonrpc":"2.0","id":frame["id"],"result":[]}));
         }
-        // This independently runnable branch is deliberately read-only. Writes
-        // need the original tool ID, explicit host permission and writeback.
         if params["name"] != "read_file" || params["args"].as_array().is_none_or(|a| a.len() != 1) {
             return Route::Native(fail(&frame, "Harn candidate supports only scoped host reads"));
         }

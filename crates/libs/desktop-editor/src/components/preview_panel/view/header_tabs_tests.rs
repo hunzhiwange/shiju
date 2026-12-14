@@ -43,7 +43,6 @@ async fn overflow_closes_the_target_file_without_selecting_it() {
     let mut renderer =
         <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
     let paths = ["a/shared-document.rs", "b/shared-document.rs", "c/shared-document.rs"];
-    // Only the active file fits. The two hidden files have the same display name.
     for (x, expected) in [(90.0, ("select", 1)), (263.0, ("close", 1))] {
         let tabs = paths
             .iter()
@@ -66,7 +65,6 @@ async fn overflow_closes_the_target_file_without_selecting_it() {
             &mut renderer,
         );
         let mut messages = Vec::new();
-        // This y-coordinate checks that the second row is reachable at the compact spacing.
         for point in [Point::new(286.0, 15.0), Point::new(x, 78.0)] {
             ui.update(
                 &[

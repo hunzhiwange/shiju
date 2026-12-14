@@ -1,17 +1,7 @@
-//! 配置语义诊断检查。
-//!
-//! 本模块为 `doctor` 命令提供配置层面的健康检查：确认配置文件存在、provider 可创建、
-//! 默认模型和温度范围合理，并对路由、embedding 与 agent 配置给出可操作的诊断项。
-
 use super::DiagItem;
 use agent_config::runtime::Config;
 use agent_config::runtime_schema::ChannelsConfigExt;
 
-/// 检查已加载配置的语义一致性。
-///
-/// 参数 `config` 是运行时加载后的配置快照，`items` 用于追加诊断结果。函数不返回
-/// 错误；所有异常都会转换为 ok/warn/error 级别的 `DiagItem`，便于 doctor 命令一次
-/// 展示完整问题列表。
 pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>) {
     let cat = "config";
 
@@ -37,8 +27,6 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
         items.push(DiagItem::error(cat, "no default_provider configured"));
     }
 
-    // Ollama 默认依赖本地服务，不要求 API key；其他 provider 缺少 key 时只警告，
-    // 因为调用方仍可能通过环境变量或 provider 默认机制注入凭证。
     if config.default_provider.as_deref() != Some("ollama") {
         if config.api_key.is_some() {
             items.push(DiagItem::ok(cat, "API key configured"));
@@ -81,27 +69,6 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
         items.push(DiagItem::error(cat, "gateway port is 0 (invalid)"));
     }
 
-    for route in &config.model_routes {
-        if route.hint.is_empty() {
-            items.push(DiagItem::warn(cat, "model route with empty hint"));
-        }
-        if let Some(reason) = provider_validation_error(&route.provider) {
-            items.push(DiagItem::warn(
-                cat,
-                format!(
-                    "model route \"{}\" uses invalid provider \"{}\": {}",
-                    route.hint, route.provider, reason
-                ),
-            ));
-        }
-        if route.model.is_empty() {
-            items.push(DiagItem::warn(
-                cat,
-                format!("model route \"{}\" has empty model", route.hint),
-            ));
-        }
-    }
-
     for route in &config.embedding_routes {
         if route.hint.trim().is_empty() {
             items.push(DiagItem::warn(cat, "embedding route with empty hint"));
@@ -129,10 +96,8 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
         }
     }
 
-    // memory.embedding_model 支持 hint 引用；这里提前提示缺失路由，避免运行时才发现
-    // embedding 后端无法解析。
     if let Some(hint) = config
-        .memory
+        .knowledge
         .embedding_model
         .strip_prefix("hint:")
         .map(str::trim)
@@ -141,7 +106,7 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
             items.push(DiagItem::warn(
                 cat,
                 format!(
-                    "memory.embedding_model uses hint \"{hint}\" but no matching [[embedding_routes]] entry exists"
+                    "knowledge.embedding_model uses hint \"{hint}\" but no matching [[embedding_routes]] entry exists"
                 ),
             ));
         }
@@ -172,10 +137,6 @@ pub(super) fn check_config_semantics(config: &Config, items: &mut Vec<DiagItem>)
     }
 }
 
-/// 校验普通 LLM provider 名称是否能创建实例。
-///
-/// 参数 `name` 是配置中的 provider 名称。返回 `None` 表示有效；返回 `Some` 时包含
-/// 首行错误原因，供诊断输出保持简短。
 pub(super) fn provider_validation_error(name: &str) -> Option<String> {
     match agent_providers::create_provider(name, None) {
         Ok(_) => None,
@@ -183,11 +144,6 @@ pub(super) fn provider_validation_error(name: &str) -> Option<String> {
     }
 }
 
-/// 校验 embedding provider 配置。
-///
-/// 参数 `name` 支持 `none`、`openai`、`alibaba`、`alibaba-cn` 或 `custom:<url>`。
-/// 返回 `None` 表示有效；返回 `Some` 时说明不支持的值、空 URL 或 URL scheme 错误。
-/// 只允许 http/https，避免把 embedding 请求导向未定义的传输协议。
 pub(super) fn embedding_provider_validation_error(name: &str) -> Option<String> {
     let normalized = name.trim();
 

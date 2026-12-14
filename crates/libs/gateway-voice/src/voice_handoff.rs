@@ -1,4 +1,3 @@
-//! Connection-owned work admission and result projection. No permission overrides.
 use crate::host::VoiceHost;
 use std::collections::HashMap;
 use vw_api_voice::{HandoffStatus, VoiceCounter, VoiceErrorCode, VoiceId};
@@ -56,7 +55,6 @@ impl Outcome {
     }
 }
 pub(crate) fn bounded_text(mut text: String) -> String {
-    // Keep the serialized handoff frame below 64 KiB even for control-heavy tool output.
     text.retain(|c| !c.is_control() || matches!(c, '\n' | '\r' | '\t'));
     if text.len() > 16 * 1024 {
         let mut end = 16 * 1024 - "…".len();
@@ -80,7 +78,6 @@ pub struct Update {
     pub status: HandoffStatus,
     pub text: String,
 }
-/// One owner per authenticated socket; dropping it cancels the existing session collector.
 pub struct Handoffs<H: VoiceHost> {
     host: std::marker::PhantomData<H>,
     binding: Binding,
@@ -148,7 +145,6 @@ async fn run<H: VoiceHost>(binding: Binding, call: HandoffCall, tx: tokio::sync:
     if !send(HandoffStatus::Accepted, "已交给当前 ShiJu 聊天会话。") {
         return;
     }
-    // The binding was fixed by authenticated upgrade, never supplied by service arguments.
     let scope = binding.tenant.clone();
     let session = binding.chat_session.as_ref().to_owned();
     let owned = H::load_snapshot(scope, session).await;
@@ -165,8 +161,6 @@ async fn run<H: VoiceHost>(binding: Binding, call: HandoffCall, tx: tokio::sync:
         let _ = send(HandoffStatus::Failed, "工作审批服务不可用。");
         return;
     };
-    // No full_access, tool allowlist or background permission overrides. Session binding
-    // and the standard producer select the existing agent/model/approval policy.
     let mut messages: Vec<_> = snapshot
         .into_iter()
         .flat_map(|snapshot| snapshot.messages)

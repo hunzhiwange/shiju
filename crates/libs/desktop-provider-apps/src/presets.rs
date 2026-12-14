@@ -1,4 +1,3 @@
-//! Read-only presets for the existing application create forms.
 use crate::state::{desktop, edit};
 use vw_api_app_provider_edit::catalog::ModelDevProviderPreset;
 

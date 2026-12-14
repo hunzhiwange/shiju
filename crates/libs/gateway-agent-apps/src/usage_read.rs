@@ -1,4 +1,3 @@
-//! Read-only gateway boundary for authorized usage snapshots.
 use std::path::PathBuf;
 #[cfg(target_os = "macos")]
 use std::{sync::Arc, time::Instant};

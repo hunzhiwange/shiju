@@ -1,4 +1,3 @@
-//! 浏览器与网关设置的局部消息。
 use iced::widget::text_editor;
 use crate::state::GatewaySettingsTab;
 
@@ -74,6 +73,8 @@ pub enum GatewayMessage {
 
 #[derive(Debug, Clone)]
 pub enum GatewayClientMessage {
+    OpenManager,
+    CloseManager,
     SelectServer(String),
     AddServer,
     RemoveServerRequested(String),

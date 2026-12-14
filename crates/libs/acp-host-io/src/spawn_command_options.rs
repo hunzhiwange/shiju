@@ -1,5 +1,3 @@
-//! 跨平台子进程启动参数的组装辅助。
-
 #[cfg(not(windows))]
 use shell_command::tokio_command;
 use std::collections::HashMap;
@@ -90,8 +88,6 @@ fn pin_windows_command(path: &Path) -> io::Result<PathBuf> {
     Ok(target)
 }
 
-// Recognize the npm cmd-shim template for Node without flags or environment assignments.
-// Other batch files retain their own behavior and the restricted batch argument contract.
 #[cfg(windows)]
 fn npm_node_entry(shim: &Path) -> io::Result<Option<PathBuf>> {
     use std::io::Read;
@@ -201,8 +197,6 @@ fn windows_spawn_command(
     }
 
     if batch {
-        // Rust starts the system cmd.exe with AutoRun and delayed expansion disabled
-        // for an absolute .cmd/.bat. A shim may parse its arguments again with %*.
         let safe_path = target.to_str().is_some_and(|path| {
             !path.contains(['%', '!', '^', '"', '&', '|', '<', '>'])
                 && !path.chars().any(char::is_control)
@@ -230,7 +224,6 @@ fn windows_spawn_command(
     Ok(Command::new(target))
 }
 
-/// Resolve a command and bind its arguments before it can be spawned.
 pub fn build_spawn_command(
     command_name: impl AsRef<OsStr>,
     args: &[impl AsRef<OsStr>],
@@ -244,7 +237,6 @@ pub fn build_spawn_command(
 
     #[cfg(target_os = "linux")]
     let mut command = if env_overrides.contains_key("PATH") {
-        // Let exec search the child's PATH from the child's working directory.
         Command::new(command_name)
     } else if let Some(name) =
         command_name.to_str().filter(|name| !name.contains('/') && *name == name.trim())

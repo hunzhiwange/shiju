@@ -1,4 +1,3 @@
-//! Typed raw session operations; routing and orchestration live in gateway-session.
 use session_info::Info;
 use session_port::{CreateSessionInput, SessionScope, SessionSnapshot, LifecycleError};
 use vw_api_transport::TenantScope;

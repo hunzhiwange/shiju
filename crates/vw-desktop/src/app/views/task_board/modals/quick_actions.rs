@@ -456,7 +456,7 @@ pub(crate) fn view_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Elem
                 body = body.push(text(title));
             }
             if choices.actions.is_empty() {
-                body = body.push(text(i18n.__("请在「任务与工作流」设置中为当前项目添加快捷操作。")));
+                body = body.push(text(i18n.__("请在任务池的「配置」中为当前项目添加快捷操作。")));
             }
             for action in &choices.actions {
                 body = body.push(button(text(&action.name).size(13))

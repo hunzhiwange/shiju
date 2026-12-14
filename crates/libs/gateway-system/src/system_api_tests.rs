@@ -1,5 +1,3 @@
-//! 系统状态与发现客户端的线协议测试。
-
 use serde_json::{Value, json};
 use vw_api_transport::id::TenantScope;
 

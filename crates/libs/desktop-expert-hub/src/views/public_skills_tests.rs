@@ -1,6 +1,3 @@
-//! 技能模块测试，覆盖来源选择、推荐卡片和技能标签。
-//! 来源选择器仅在确有多个来源时出现，窄布局仍需保持卡片背景与中文文本可读。
-
 use gateway_skill_market::{
     SkillMarketCategoryDto,
     SkillMarketCoordinateDto,
@@ -343,7 +340,6 @@ impl<'a> SkillControls<'a> {
         let opened = self.draw(renderer, theme, mouse::Cursor::Unavailable);
         let menu = self.menu_bounds(renderer, name);
 
-        // Menu rows are 36px high with 2px between them.
         let first_y = (menu.y + 18.0) as usize;
         let second = Point::new(menu.center().x, menu.y + 56.0);
         let width = self.size.width as usize;
@@ -384,7 +380,6 @@ async fn skill_form_controls_render_source_and_sort() {
     app.expert_hub.public_market.query.keyword_draft = "fixture".into();
     for (locale, name) in CONTROL_LOCALES {
         app.desktop_locale = locale;
-        // Identical long display names must still select the correct source ID.
         let mut sources = vec![
             SkillMarketSourceDto { source: "skillhub".into(), display_name: name.repeat(8) },
             SkillMarketSourceDto { source: "second".into(), display_name: name.repeat(8) },

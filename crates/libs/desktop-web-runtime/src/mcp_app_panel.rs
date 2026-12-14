@@ -1,4 +1,3 @@
-//! A session owns each isolated application process and revokes it on disposal.
 use crate::mcp_app_bridge::McpAppProcess;
 use crate::mcp_app_download::select_destination;
 use anyhow::{Result, bail};
@@ -182,7 +181,6 @@ async fn confirm_external_link( i18n: desktop_i18n::I18n, origin: String) -> boo
             return;
         }
         let mtm = MainThreadMarker::new().expect("confirmation runs on the main thread");
-        // Use an app-owned alert so a system notification's default response cannot approve.
         let alert = NSAlert::new(mtm);
         alert.setMessageText(&NSString::from_str(i18n.__("打开 MCP 外部链接")));
         alert.setInformativeText(&NSString::from_str(&i18n.sprintf("是否使用系统浏览器打开此来源的链接？\n%s", &[origin.to_string().into()])));
@@ -206,8 +204,6 @@ async fn confirm_external_link( i18n: desktop_i18n::I18n, origin: String) -> boo
         == rfd::MessageDialogResult::Yes
 }
 
-// On Windows, open::that uses cmd in the pinned version. Use ShellExecute
-// so the confirmed URL is passed as data, without shell expansion.
 fn open_system_browser(url: &str) -> bool {
     #[cfg(windows)]
     {

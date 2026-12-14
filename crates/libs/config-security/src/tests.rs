@@ -1,28 +1,18 @@
-//! 验证顶层安全配置与各安全子系统的组合默认值。
-
-// 沙箱和系统调用告警默认关闭；显式开启 Bash 安全后各子检查仍可单独控制。
 #[test]
-fn security_defaults_disable_sandbox_and_syscall_alerting() {
+fn security_defaults_disable_bash_and_sandbox() {
     let security = super::SecurityConfig::default();
 
     assert!(!security.bash.enabled);
-    assert_eq!(security.sandbox.enabled, Some(false));
-    assert_eq!(security.sandbox.backend, super::SandboxBackend::None);
-    assert!(!security.syscall_anomaly.enabled);
-    assert!(!security.syscall_anomaly.alert_on_unknown_syscall);
+    assert!(!security.sandbox.enabled);
 }
 
 #[test]
 fn missing_security_fields_use_disabled_defaults() {
     let security: super::SecurityConfig = serde_json::from_str("{}").unwrap();
     let sandbox: super::SandboxConfig = serde_json::from_str("{}").unwrap();
-    let syscall_anomaly: super::SyscallAnomalyConfig = serde_json::from_str("{}").unwrap();
 
     assert!(!security.bash.enabled);
-    assert_eq!(sandbox.enabled, Some(false));
-    assert_eq!(sandbox.backend, super::SandboxBackend::None);
-    assert!(!syscall_anomaly.enabled);
-    assert!(!syscall_anomaly.alert_on_unknown_syscall);
+    assert!(!sandbox.enabled);
 }
 
 #[test]
@@ -32,7 +22,7 @@ fn bash_security_can_be_enabled_explicitly() {
 
     assert!(security.bash.enabled);
     assert!(security.bash.policy.enabled);
-    assert!(security.bash.policy.read_only);
+    assert!(security.bash.policy.workspace_paths);
     assert!(security.bash.policy.unsafe_shell_patterns);
     assert!(security.bash.policy.command_rules);
     assert!(security.bash.policy.workspace_paths);

@@ -1,5 +1,3 @@
-//! 真实安装、发现与生命周期入口的来源身份验收。
-
 use plugin_install::identity::metadata_path;
 use crate::install::{install_plugin_from_marketplace, install_plugin_from_source};
 use crate::{PluginDiscoveryOptions, PluginIdentity, discover_plugins};
@@ -287,7 +285,6 @@ fn codex_plugin_compat_t06_rejects_local_marketplace_key_collisions_across_sourc
     assert_eq!(fs::read(package.join(".vibewindow-plugin/plugin.json")).unwrap(), PACKAGE);
 }
 
-// Preserve the host lifecycle wiring: its close callback is a plugin-mcp re-export.
 fn set_plugin_enabled(root: &Path, name: &str, enabled: bool) -> anyhow::Result<()> {
     crate::install::set_plugin_enabled(
         root,

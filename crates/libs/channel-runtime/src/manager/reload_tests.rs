@@ -1,4 +1,3 @@
-//! 重载和取消必须释放监听器持有的真实 socket，避免端口泄漏与重复消费。
 use super::*;
 use std::net::SocketAddr;
 
@@ -98,8 +97,6 @@ async fn wecom_runtime_manager_stop_and_drop_release_authenticated_connection() 
         listeners.handles.push(spawn_supervised_listener(
             ConfiguredChannel::new("WeCom", Arc::new(channel)),
             tx,
-            1,
-            1,
         ));
         let (stream, _) =
             tokio::time::timeout(Duration::from_secs(2), socket.accept()).await.unwrap().unwrap();

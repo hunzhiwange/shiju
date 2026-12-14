@@ -1,5 +1,3 @@
-//! 验证安全策略的命令、路径、权限、速率和配置优先级。
-
 use super::*;
 use crate::shell::permissions::{Permission, PermissionContext, PermissionMode};
 use std::path::{Path, PathBuf};
@@ -129,7 +127,6 @@ fn unsafe_shell_patterns_relax_legacy_command_checks() {
 }
 
 #[test]
-// 路径规范化后再检查允许根，阻止通过父目录片段逃逸。
 fn path_checks_reject_escape_and_allow_configured_roots() {
     let workspace = PathBuf::from("/workspace/project");
     let policy = SecurityPolicy {
@@ -235,7 +232,6 @@ fn normalize_path_collapses_dot_and_parent_components() {
 }
 
 #[test]
-// 只读模式同时拒绝显式写命令和可能动态生成写目标的变量展开。
 fn shell_permission_rejects_read_only_writes_and_variable_expansion() {
     let read_only = SecurityPolicy {
         autonomy: AutonomyLevel::ReadOnly,
@@ -268,13 +264,12 @@ fn quoted_shell_newline_blocking_is_configurable() {
 }
 
 #[test]
-// 总开关、策略组和单项开关按层级生效，低层配置不能越过上层禁用。
 fn policy_checks_follow_master_group_and_item_precedence() {
     let mut policy = SecurityPolicy::default();
-    assert!(policy.policy_check_enabled(|config| config.read_only));
+    assert!(policy.policy_check_enabled(|config| config.redirects));
 
-    policy.bash_security.policy.read_only = false;
-    assert!(!policy.policy_check_enabled(|config| config.read_only));
+    policy.bash_security.policy.redirects = false;
+    assert!(!policy.policy_check_enabled(|config| config.redirects));
     assert!(policy.policy_check_enabled(|config| config.command_rules));
 
     policy.bash_security.policy.enabled = false;
@@ -318,24 +313,6 @@ fn validator_group_can_be_disabled_without_disabling_command_rules() {
 
 #[test]
 fn policy_items_gate_only_their_assigned_checks() {
-    let mut read_only = SecurityPolicy {
-        autonomy: AutonomyLevel::ReadOnly,
-        allowed_commands: vec!["touch".into()],
-        ..SecurityPolicy::default()
-    };
-    read_only.bash_security.validators.enabled = false;
-    read_only.bash_security.policy.command_rules = false;
-    read_only.bash_security.policy.risk = false;
-    assert!(matches!(
-        read_only.check_shell_permission("touch file", &context(&read_only, true)).permission,
-        Some(Permission::Deny { .. })
-    ));
-    read_only.bash_security.policy.read_only = false;
-    assert!(matches!(
-        read_only.check_shell_permission("touch file", &context(&read_only, true)).permission,
-        Some(Permission::Allow)
-    ));
-
     let mut unsafe_patterns =
         SecurityPolicy { allowed_commands: vec!["echo".into()], ..SecurityPolicy::default() };
     unsafe_patterns.bash_security.validators.enabled = false;

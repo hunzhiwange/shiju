@@ -1,4 +1,3 @@
-//! 从项目管理列表加载工作项目，并在当前 Gateway 租户解析会话归属。
 use super::persist::{build_channels_config_from_settings, persist_channels_settings};
 use super::{Effect as Message, Services};
 use crate::messages::ChannelsMessage;
@@ -24,7 +23,6 @@ fn configured(app: &ChannelsSettingsState, instance: &str) -> Result<(), String>
     Ok(())
 }
 
-/// 使用项目管理中的名称和顺序，不枚举 Gateway 的工作区登记记录。
 pub fn load_active(app: &mut ChannelsSettingsState, services: &Services) -> Task<Message> {
     let instance = build_channels_config_from_settings(app)
         .ok()
@@ -132,7 +130,6 @@ pub fn select(
     }
 }
 
-/// 删除或重命名实例后，仅保留仍然配置的真实实例键。
 pub fn retain_configured_bindings(app: &mut ChannelsSettingsState) {
     if let Ok(config) = build_channels_config_from_settings(app)
         && let Ok(profiles) = config.resolve_channel_instance_profiles()
@@ -144,7 +141,6 @@ pub fn retain_configured_bindings(app: &mut ChannelsSettingsState) {
     }
 }
 
-/// Keep managed order and prefer edited names, then stored names, then directory names.
 pub fn project_choices<'a>(
     projects: &[String],
     edits: &[String],

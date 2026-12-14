@@ -1,4 +1,3 @@
-//! Native voice interaction, shortcuts and insertion safety.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod conversation;
 #[cfg(not(target_arch = "wasm32"))]

@@ -1,4 +1,3 @@
-//! Real host project/configuration injection for the shared CLI acceptance suite.
 async fn run(value: &str) {
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     crate::session::llm::prompt::ensure_host();

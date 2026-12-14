@@ -1,4 +1,3 @@
-//! Server-owned distinction between inherited fork history and its own execution.
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
@@ -15,7 +14,6 @@ const NAMESPACE: &str = "session.fork-execution";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ForkExecution {
-    /// IDs belong to the copied target history, never supplied by clients.
     pub inherited_message_ids: Vec<String>,
     pub started: bool,
 }
@@ -42,7 +40,6 @@ async fn save(home: PathBuf, tenant: TenantScope, project: &str, session: &str, 
     .await?
 }
 
-/// Stage one complete boundary record before publishing the new session row.
 pub async fn create(
     home: PathBuf, tenant: TenantScope,
     project: &str,
@@ -60,8 +57,6 @@ pub async fn remove(home: PathBuf, tenant: TenantScope, project: &str, session: 
     .await?
 }
 
-/// Call under message::lock_stream_prompt after request validation, before spawning execution.
-/// Once set, cancellation and runtime failures must never undo this transition.
 pub async fn start(home: PathBuf, tenant: TenantScope, project: &str, session: &str) -> Result<()> {
     if let Some(mut state) = load_scoped(home.clone(), tenant.clone(), project, session).await?
         && !state.started
@@ -76,7 +71,6 @@ pub async fn is_selectable(home: PathBuf, tenant: TenantScope, project: &str, se
     Ok(load_scoped(home, tenant, project, session).await?.is_some_and(|state| !state.started))
 }
 
-/// Reload the authoritative execution state instead of trusting a serialized projection.
 pub async fn project(home: PathBuf, tenant: TenantScope, info: &mut session_info::Info) -> Result<()> {
     info.fork_execution_started = if info.source_slug().starts_with("turn-fork-") {
         load_scoped(home, tenant, &info.project_id, &info.id).await?.map(|state| state.started)

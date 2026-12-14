@@ -1,6 +1,3 @@
-//! 验证委派执行的提供方创建、超时、错误及安全检查边界。
-//! 模拟提供方分别触发空响应、超时和业务错误，代理工具转发不重复执行同一安全检查。
-
 use super::*;
 use crate::app::agent::config::DelegateAgentConfig;
 use model_types::{ChatRequest, ChatResponse, Provider};
@@ -33,8 +30,6 @@ fn delegate_config(provider: &str) -> DelegateAgentConfig {
         model: "test-model".to_string(),
         force_model_selection: false,
         system_prompt: None,
-        api_key: None,
-        temperature: None,
         top_p: None,
         identity_format: None,
         hidden: false,
@@ -132,7 +127,6 @@ impl Provider for ErrorResponseProvider {
 }
 
 #[tokio::test]
-// 代理工具转发沿用上层已完成的安全判定，重复检查会错误消耗额度或再次请求批准。
 async fn execute_skips_duplicate_security_check_for_agent_tool_forwarding() {
     let mut agents = HashMap::new();
     agents.insert("worker".to_string(), invalid_provider_config());
@@ -161,7 +155,6 @@ async fn execute_skips_duplicate_security_check_for_agent_tool_forwarding() {
 #[tokio::test]
 async fn execute_with_provider_factory_formats_empty_non_agentic_response() {
     let mut config = delegate_config("mock-provider");
-    config.api_key = Some("agent-secret".to_string());
     config.system_prompt = Some("system rules".to_string());
 
     let mut agents = HashMap::new();
@@ -181,7 +174,7 @@ async fn execute_with_provider_factory_formats_empty_non_agentic_response() {
         }),
         &|provider, credential, _options: &ProviderRuntimeOptions| {
             assert_eq!(provider, "mock-provider");
-            assert_eq!(credential, Some("agent-secret"));
+            assert_eq!(credential, Some("fallback-secret"));
             Ok(Box::new(EmptyResponseProvider))
         },
     )

@@ -1,9 +1,6 @@
-// 覆盖渠道密钥的加解密往返、可选字段与错误上下文。
-
 use super::{ChannelsConfig, decrypt_channel_secrets, encrypt_channel_secrets};
 use secret_store::secrets::SecretStore;
 
-// 启用与禁用加密的夹具并列存在，用于确认明文模式不会被意外改写。
 #[test]
 fn channel_secret_round_trip_is_noop_when_encryption_disabled() {
     let tmp = tempfile::tempdir().unwrap();

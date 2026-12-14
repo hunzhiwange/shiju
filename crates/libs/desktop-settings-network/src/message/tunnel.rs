@@ -1,4 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
 use crate::Message as SettingsMessage;
 use crate::app_init::state::TunnelSettingsState;
 
@@ -71,7 +70,6 @@ fn persist_tunnel_settings(app: &mut TunnelSettingsState) -> Effect {
     Effect::Persist(config)
 }
 
-/// 返回领域效果，由宿主执行持久化或平台动作。
 pub fn update(app: &mut TunnelSettingsState, message: SettingsMessage) -> Effect {
     let SettingsMessage::Tunnel(message) = message else {
         return Effect::None;

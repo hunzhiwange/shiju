@@ -1,4 +1,3 @@
-//! Misc route host composition and integration tests.
 use axum::{Router, http::HeaderMap};
 use gateway_misc::host::{HostFuture, MiscHost};
 use gateway_misc::{AgentInfo, SkillInfo};

@@ -3,7 +3,6 @@ use std::path::PathBuf;
 use super::*;
 use crate::V3TokenUsage;
 
-// 构造覆盖会话标题及各类令牌计数的稳定展示数据。
 fn fixture() -> V3SessionDisplayData {
     V3SessionDisplayData {
         version: "0.4.0".to_string(),
@@ -19,7 +18,6 @@ fn fixture() -> V3SessionDisplayData {
 }
 
 #[test]
-// 验证卡片只显示 v3 桥接数据，不混入服务限额等外部状态。
 fn status_indicator_card_uses_vibe_data_without_service_limits() {
     let cell = StatusHistoryCell::new(fixture());
     let rendered = cell
@@ -32,7 +30,6 @@ fn status_indicator_card_uses_vibe_data_without_service_limits() {
 }
 
 #[test]
-// 验证窄终端下字段仍按卡片布局折叠并保持可读。
 fn status_indicator_card_folds_at_narrow_width() {
     let cell = StatusHistoryCell::new(fixture());
     let rendered = cell

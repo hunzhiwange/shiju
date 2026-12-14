@@ -1,4 +1,3 @@
-// 浏览器与计算机使用的嵌套配置需同时保护禁用默认和显式覆盖。
 #[test]
 fn browser_computer_use_config_defaults_and_overrides_deserialize() {
     let config = super::BrowserComputerUseConfig::default();

@@ -1,5 +1,3 @@
-//! 组合专家、连接器、技能与资料知识库的专家中心桌面视图。
-
 pub use crate::message::skill_hub::SkillHubMessage;
 use desktop_skill_hub::skill_hub::ExpertHubSection;
 type WorkspaceInput<'a> = ViewInput<'a>;
@@ -52,7 +50,6 @@ fn section_tabs<M: Clone + 'static>(
     .map(map)
 }
 
-/// 构建专家中心一级分区，并为技能分区选择公共或识矩子页面。
 pub fn view<'a, M: Clone + 'static>(
     app: &WorkspaceInput<'a>,
     map: fn(Message) -> M,
@@ -78,7 +75,6 @@ pub fn view<'a, M: Clone + 'static>(
     connectors::with_binding_modal(app, base, map)
 }
 
-/// 构建兼容的识矩技能入口，复用专家中心技能列表与详情。
 pub fn shiju_skills_view<'a, M: Clone + 'static>(
     app: &WorkspaceInput<'a>,
     map: fn(Message) -> M,

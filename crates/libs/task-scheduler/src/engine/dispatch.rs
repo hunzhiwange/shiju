@@ -1,5 +1,3 @@
-//! 检查任务就绪状态和本地派发条件。
-
 use anyhow::{Context, Result, bail};
 use serde_json::Value;
 use vw_api_task::TaskPoolWorkflowSnapshotDto;
@@ -118,7 +116,6 @@ pub enum DispatchBlocker {
     SubtaskPhase { phase: u16, task_ids: Vec<TaskId> },
 }
 
-/// Read model for explaining what blocks new dispatches of queued tasks.
 pub struct DispatchReadinessSnapshot {
     workflow: TaskPoolWorkflowSnapshotDto,
     graph: TaskGraph,

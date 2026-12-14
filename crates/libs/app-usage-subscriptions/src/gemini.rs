@@ -1,5 +1,3 @@
-//! Official Gemini Code Assist quota for the authorized native CLI login.
-
 use std::{collections::BTreeMap, io::Read, path::Path};
 
 use chrono::DateTime;
@@ -25,9 +23,6 @@ pub(super) struct GeminiOAuth<'a> {
     pub client_credentials: Option<(&'a str, &'a str)>,
 }
 
-/// Query the native login for an official Gemini provider. The caller must
-/// authorize use of the host's exclusively owned CLI slot, its HOME and
-/// egress to cloudcode-pa.googleapis.com and oauth2.googleapis.com.
 pub async fn query_gemini(home: &Path, now: TimestampMs, correlation_id: &str) -> UsageQueryResult {
     let keychain_home = std::env::var_os("HOME");
     let client_id = std::env::var("SHIJU_GEMINI_OAUTH_CLIENT_ID").ok();
@@ -142,7 +137,7 @@ impl NativeGeminiAccount {
                 "main-account",
             )) {
                 Ok(bytes) => return Self::parse(&bytes),
-                Err(error) if error.code() == -25300 => {} // errSecItemNotFound
+                Err(error) if error.code() == -25300 => {}
                 Err(_) => return Err(ParseError),
             }
         }
@@ -175,7 +170,6 @@ impl NativeGeminiAccount {
         Ok(account)
     }
 
-    /// Refresh only for this query. The CLI owns writes to the login slot.
     async fn access_token(
         self,
         client: &Client,

@@ -1,24 +1,3 @@
-//! 定时任务调度的宿主适配；轮询、重试与执行规则由 agent-cron 持有。
-//!
-//! ## 使用示例
-//!
-//! ```rust,no_run
-//! use vibe_agent::app::agent::config::Config;
-//! use vibe_agent::app::agent::cron::scheduler;
-//!
-//! #[tokio::main]
-//! async fn main() {
-//!     let config = Config::load().unwrap();
-//!     scheduler::run(config).await.unwrap();
-//! }
-//! ```
-//!
-//! ## 注意事项
-//!
-//! - WASM 目标平台不支持 Shell 命令执行和部分通道功能
-//! - 高频 Agent 任务（间隔小于5分钟）会触发警告
-//! - 一次性任务执行成功后会自动删除，失败则会被禁用
-
 use super::CronJob;
 use crate::app::agent::config::Config;
 use anyhow::Result;
@@ -28,13 +7,10 @@ use agent_security::SecurityPolicy;
 use chrono::{DateTime, Utc};
 #[cfg(test)]
 use std::sync::Arc;
-// Execution rule tests live in agent-cron.
-// Shell command and pure scheduling tests live in agent-cron.
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use agent_cron::scheduler::notify_schedule_changed;
 #[cfg(not(target_arch = "wasm32"))]
 use agent_cron::scheduler::{cron_gateway_agent_request, format_gateway_agent_output};
-// Gateway request options are tested by their agent-cron owner.
 
 pub(crate) struct Host;
 #[async_trait::async_trait]

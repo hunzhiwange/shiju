@@ -1,5 +1,3 @@
-//! Read-only Codex model metadata fill suggestions.
-
 use std::collections::BTreeMap;
 use vw_api_model_catalog::{
     CodexNativeModel, ModelMetadataDto, ModelMetadataField, ModelMetadataProvenance,
@@ -8,7 +6,6 @@ use vw_api_model_catalog::{
 const CODEX_REASONING_LEVELS: [&str; 8] =
     ["none", "minimal", "low", "medium", "high", "xhigh", "max", "ultra"];
 
-/// Only the fields that can be added to the draft.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct CodexModelFill {
     pub context_window: Option<String>,
@@ -17,8 +14,6 @@ pub struct CodexModelFill {
     pub provenance: BTreeMap<ModelMetadataField, ModelMetadataProvenance>,
 }
 
-/// Compute a draft patch from metadata already resolved for this Codex deployment and model.
-/// `current` holds the row's existing catalog metadata alongside its saved native fields.
 pub fn fill_codex_catalog_model(
     row: &CodexNativeModel,
     current: &ModelMetadataDto,
@@ -55,7 +50,6 @@ pub fn fill_codex_catalog_model(
         }
     }
 
-    // A text-only suggestion would disable Codex's image input.
     if current.input_modalities.is_none()
         && resolved
             .input_modalities

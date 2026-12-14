@@ -1,4 +1,3 @@
-//! Project scope composition and thin compatibility bindings for session-engine.
 use super::runner_host::AgentRunnerHost;
 #[cfg(test)]
 use super::types::CompactionPhase;
@@ -28,7 +27,6 @@ pub fn run(req: Request, on_event: impl FnMut(StreamEvent) -> bool + Send + 'sta
     run_with_persisted_history(req, None, None, on_event);
 }
 
-/// The gateway supplies the project of the session it admitted and reserved for this turn.
 pub(crate) fn run_gateway_turn(
     req: Request,
     persisted_history: Option<Vec<Value>>,
@@ -84,7 +82,6 @@ fn run_in_project(
     on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
     #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-    // Runner model selection can discover expired account grants before the ACP worker starts.
     if let Some(backend) = req.options.get("acp_agent").and_then(Value::as_str)
         && (backend == "auggie"
             || (matches!(backend, "aionrs" | "sigit") && req.channel_name.as_deref() == Some("desktop")))

@@ -1,4 +1,3 @@
-//! Pure paste conversion. Never reads files, resolves credentials or starts processes.
 use serde_json::Value;
 use std::collections::BTreeMap;
 use vw_api_mcp_management::*;

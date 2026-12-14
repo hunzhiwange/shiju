@@ -1,5 +1,3 @@
-// 验证网页搜索提供商、结果上限与超时配置校验。
-
 use super::*;
 type App = WebSearchSettingsState;
 

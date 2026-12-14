@@ -60,7 +60,6 @@ async fn cc04_universal_sync_sdk_api_persistence_and_partial_failure() {
         before["sortIndex"] = serde_json::json!(9);
         before["settingsConfig"]["env"]["APP_ONLY"] = serde_json::json!("keep");
         settings.upsert(&tenant, "app_providers.records", key, &before.to_string()).unwrap();
-        // One corrupt child fails without preventing other selected apps from persisting.
         settings
             .upsert(
                 &tenant,

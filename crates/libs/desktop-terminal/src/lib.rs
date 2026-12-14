@@ -1,4 +1,3 @@
-//! Terminal state, local messages, updates and views; the host applies cross-domain effects.
 #[cfg(not(target_arch = "wasm32"))]
 pub mod attached;
 pub mod message;
@@ -7,7 +6,6 @@ pub mod panes;
 #[path = "components/terminal_panel.rs"]
 pub mod terminal_panel;
 
-/// 单个终端标签及其原生终端实例和重命名草稿。
 pub struct TerminalTab {
     pub id: u64,
     pub title: String,
@@ -21,7 +19,6 @@ pub struct TerminalTab {
     pub edit_title: Option<String>,
 }
 
-/// Borrowed inputs used by terminal rendering; no application state is copied.
 #[derive(Clone, Copy)]
 pub struct ViewInput<'a> {
     pub tabs: &'a [TerminalTab],

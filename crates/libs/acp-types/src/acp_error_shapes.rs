@@ -1,5 +1,3 @@
-//! ACP 错误结构的提取、识别与格式化辅助。
-
 use serde_json::Value;
 
 use crate::types::OutputErrorAcpPayload;

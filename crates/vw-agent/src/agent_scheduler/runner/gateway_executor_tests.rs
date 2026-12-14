@@ -1,6 +1,3 @@
-//! 测试网关执行器的请求转换、流事件处理、取消与结果归档。
-//! 脚本化事件流覆盖完成、失败与取消，确保最终归档不依赖用户可见文本解析。
-
 use std::path::Path;
 use std::sync::Arc;
 
@@ -41,7 +38,6 @@ async fn acp_background_approval_scheduler_writes_only_inside_worktree() -> Resu
     let mut task = execution_request(Some("acp-codex"), Some("codex"))?;
     task.workspace.path = workspace.to_string_lossy().into_owned();
     let mut request = gateway_local_agent_stream_request(&task);
-    // The controlled peer exercises host callbacks without a supplier model or credentials.
     request.acp_model_source = AcpModelSource::CliLocal;
     request.model = None;
 
@@ -323,7 +319,6 @@ async fn exercise_task_pool_worktree(git: bool, fail_run: bool) -> Result<()> {
                         Some("model failed".into()),
                     )?
                     .expect("finished run");
-                // Shutdown drops all in-memory ownership; recovery keeps the checkout and artifact.
                 context.run_worktree_owner().unwrap().release_directories()?;
 
                 assert_eq!(std::fs::read_to_string(workspace.join("draft.txt"))?, "recoverable");

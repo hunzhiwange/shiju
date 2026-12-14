@@ -1,4 +1,3 @@
-//! Domain cache and supplier lifecycle contracts migrated from the host.
 use crate::acp::{cache::ACP_CLIENT_CACHE, lifecycle, skill_mounts::MountedSkills};
 use crate::acp::host_migration_20_tests::{ParsedAcpOptions, get_cached_acp_client};
 static CACHE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());

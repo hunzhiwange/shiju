@@ -1,8 +1,3 @@
-//! 执行已解析的工具调用并把结果追加回对话历史。
-//!
-//! 本模块位于工具循环中段：负责通道级工具禁用、重复调用去重、进度事件、
-//! 顺序/并行调度，以及为下一轮 LLM 构造工具结果消息。
-
 use crate::app::agent::observability::Observer;
 use model_types::{ChatMessage, ToolCall};
 use crate::app::agent::tools::{
@@ -28,11 +23,6 @@ use super::super::super::utils::scrub_credentials;
 #[path = "tool_execution_tests.rs"]
 mod tool_execution_tests;
 
-/// 执行本轮所有工具调用，并更新对话历史。
-///
-/// 参数包含当前历史、解析后的工具调用、工具注册表、观测器、通道上下文、
-/// 取消令牌与去重集合。函数返回 `Ok(())` 表示已把助手消息和工具结果写回历史；
-/// 工具执行调度或取消失败时返回错误。
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn execute_tool_calls_and_update_history(
     history: &mut Vec<ChatMessage>,

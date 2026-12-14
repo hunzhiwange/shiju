@@ -1,9 +1,7 @@
-//! Official Codex OAuth wire boundary. Account lifecycle stays with the auth owner.
 use axum::http::StatusCode;
 use model_protocol::responses::UpstreamBadRequest;
 use serde_json::{Value, json};
 
-/// Never send an official account token to a provider-configured third party.
 pub fn validate_url(url: &reqwest::Url) -> Result<(), StatusCode> {
     if url.scheme() != "https"
         || url.host_str() != Some("chatgpt.com")
@@ -22,7 +20,6 @@ pub fn validate_url(url: &reqwest::Url) -> Result<(), StatusCode> {
     Ok(())
 }
 
-/// The official Codex endpoint accepts zstd JSON for large image and tool-history requests.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) async fn compressed_request(
     request: reqwest::RequestBuilder,
@@ -39,7 +36,6 @@ pub(super) async fn compressed_request(
         .body(compressed))
 }
 
-/// Translate defaults emitted by the ordinary Responses SDK to the Codex wire format.
 pub(super) fn prepare_sdk_input(body: &mut Value) {
     let Some(request) = body.as_object_mut() else { return };
     if let Some(items) = request.get_mut("input").and_then(Value::as_array_mut) {
@@ -67,13 +63,11 @@ pub(super) fn prepare_sdk_input(body: &mut Value) {
             }
         }
     }
-    // The SDK always serializes its default plain-text format and null verbosity.
     if request.get("text") == Some(&json!({"format":{"type":"text"},"verbosity":null})) {
         request.remove("text");
     }
     if let Some(tools) = request.get_mut("tools").and_then(Value::as_array_mut) {
         for tool in tools {
-            // Ordinary SDK functions can contain schemas outside the strict subset.
             if tool["type"] == "function" {
                 tool["strict"] = false.into();
             }
@@ -81,7 +75,6 @@ pub(super) fn prepare_sdk_input(body: &mut Value) {
     }
 }
 
-/// Codex sometimes sends a free-form detail instead of a machine-readable code.
 pub(super) fn rejection(payload: &Value) -> UpstreamBadRequest {
     let message = payload["detail"]
         .as_str()

@@ -1,4 +1,3 @@
-//! Explicit window acceptance backend processes; callers own the UI thread and daemon.
 use std::{
     path::{Path, PathBuf},
     process::{Child, Command},

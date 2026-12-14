@@ -1,5 +1,3 @@
-//! 工作流文档编辑条目、历史快照与已保存应用摘要。
-
 use desktop_workflow_model::{
     WorkflowAppMeta, WorkflowConnectionDraft, WorkflowConversationVariable, WorkflowDocument,
     WorkflowEnvironmentVariable,

@@ -1,4 +1,3 @@
-//! Unified prompt rendering and capability decisions.
 use std::collections::BTreeSet;
 use agent_project::instance;
 const PROMPT_UNIFIED: &str = include_str!("prompt/unified.txt");
@@ -75,7 +74,7 @@ fn runtime_capability_instructions(available_tool_ids: &[String], recursive_poli
 
     if has_tool(&tool_ids, &["bash", "shell"]) {
         sections.push(
-            "## Command Execution\n- Use `bash` for project CLIs, builds, tests, and Git. Check the exit code of every result; when a command fails, investigate the cause first and do not treat failed output as valid evidence.\n- Do not use shell commands such as `cat`, `find`, or `grep` to bypass available specialized file tools unless project protocols explicitly require it."
+            "## Command Execution\n- Use `bash` for project CLIs, builds, tests, and Git. Check the exit code of every result; when a command fails, investigate the cause first and do not treat failed output as valid evidence.\n- For file searches without a dedicated tool, use permitted shell commands such as `rg`, `find`, or `grep`. Respect command approvals and file access restrictions."
                 .to_string(),
         );
     }
@@ -112,6 +111,13 @@ fn runtime_capability_instructions(available_tool_ids: &[String], recursive_poli
     if has_tool(&tool_ids, &["process"]) {
         sections.push(
             "## Background Tasks\n- Run long-running commands in the background with `process` and record the task ID. Continue independent work in the meantime; do not busy-wait with `sleep`.\n- Before the final response, read the output of tasks that remain relevant, confirm their exit status, and terminate background tasks that no longer provide value. Running does not mean validation passed."
+                .to_string(),
+        );
+    }
+
+    if has_tool(&tool_ids, &["tool_search"]) {
+        sections.push(
+            "## Tool Discovery\n- If a needed capability is missing, use `tool_search` before concluding it is unavailable. Search related tool IDs together and call the returned tools in the next round."
                 .to_string(),
         );
     }
@@ -247,18 +253,15 @@ pub fn render_unified_prompt_from_ref_with_modes(
 }
 
 pub fn resolve_cwd(root: Option<&str>) -> String {
-    // 优先使用传入的 root 参数（过滤空白字符串）
     if let Some(root) = root.filter(|s| !s.trim().is_empty()) {
         return root.trim().to_string();
     }
 
-    // 尝试从项目实例获取目录
     let cwd = instance::directory();
     if !cwd.trim().is_empty() {
         return cwd;
     }
 
-    // 回退到系统当前目录
     std::env::current_dir().ok().map(|p| p.to_string_lossy().to_string()).unwrap_or_default()
 }
 

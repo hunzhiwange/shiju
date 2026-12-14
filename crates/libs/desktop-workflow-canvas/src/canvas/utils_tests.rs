@@ -1,5 +1,3 @@
-//! 工作流画布辅助函数测试，验证坐标、尺寸和布局计算的稳定性。
-
 use super::*;
 use serde_yaml::Value;
 

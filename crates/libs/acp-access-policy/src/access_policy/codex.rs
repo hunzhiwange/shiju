@@ -1,4 +1,3 @@
-//! Fixed Codex ACP 2.5.0 controls. Runtime identity and readback are separate gates.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption};
 
 pub const FULL_MODE: &str = "agent-full-access";

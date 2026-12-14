@@ -1,4 +1,3 @@
-//! Domain acceptance assertions run against the real host processor, MCP and permission scope.
 use session_engine::host_migration_23_acceptance as suite;
 use super::processor;
 use std::path::Path;

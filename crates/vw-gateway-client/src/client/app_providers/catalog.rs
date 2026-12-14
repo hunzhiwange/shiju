@@ -9,7 +9,6 @@ impl GatewayClient {
 }
 
 impl GatewayClient {
-    /// Native transport only; token authorizes the selected execution host independently.
     pub async fn app_provider_catalog(
         &self,
         app: AppId,

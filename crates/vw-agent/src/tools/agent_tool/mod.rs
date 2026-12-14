@@ -1,4 +1,3 @@
-//! 宿主具体类型组合与集成测试注册。
 pub type AgentTool = tool_agents::agent_tool::AgentTool<super::agent_hosts::ToolAgentHost>;
 pub use tool_agents::agent_tool::{AgentToolChildSessionCreated, AgentToolChildSessionCreatedCallback};
 #[cfg(test)]

@@ -1,5 +1,3 @@
-//! 任务生命周期工作流领域客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewayTaskLifecycleClient {
     transport: gateway_http::GatewayTransport,

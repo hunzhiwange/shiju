@@ -1,10 +1,6 @@
-// 覆盖聊天处理链中的工具调用、多模态预处理、超时与响应生成。
-
-// provider、OCR 与工具均由桩实现注入，以隔离网络并观察会话缓存行为。
 use super::*;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::NoneMemory;
 use crate::app::agent::multimodal::ocr::ImageTextExtractor;
 use model_types::{ChatRequest, ChatResponse, Provider, ToolCall};
 use crate::app::agent::security::pairing::PairingGuard;
@@ -14,7 +10,6 @@ use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
 
-// 静态 provider 返回可预测文本，队列 provider 则驱动多轮工具调用场景。
 struct StaticProvider;
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -77,7 +72,6 @@ impl Provider for ToolCallingProvider {
     }
 }
 
-// 工具调用响应与普通文本响应分开构造，便于精确控制模型轮次。
 fn tool_call_response(id: &str) -> ChatResponse {
     ChatResponse {
         text: None,
@@ -176,8 +170,6 @@ fn state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.25,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

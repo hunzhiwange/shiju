@@ -1,4 +1,3 @@
-//! Resident third-party Responses repair, before protocol observation.
 use axum::body::{Body, Bytes};
 use futures_util::StreamExt;
 use serde_json::Value;
@@ -27,7 +26,6 @@ impl Repair {
             let value = event.as_ref().unwrap();
             let id = value["item_id"].as_str().ok_or_else(invalid)?;
             let delta = value["delta"].as_str().ok_or_else(invalid)?;
-            // Account for IDs as well as payload; empty deltas cannot grow the map unboundedly.
             self.retain(id.len().saturating_add(delta.len()))?;
             self.arguments.entry(id.into()).or_default().push_str(delta);
             return Ok(raw);
@@ -48,7 +46,6 @@ impl Repair {
             self.held.push((id, raw, event.unwrap()));
             return Ok(String::new());
         }
-        // Never flush speculative tool completions on a failed upstream terminal.
         if matches!(kind, "error" | "response.failed" | "response.incomplete") {
             self.held.clear();
             self.arguments.clear();
@@ -77,7 +74,6 @@ impl Repair {
                 } else {
                     held["arguments"] = arguments.into();
                 }
-                // Preserve event/id/retry fields; only the JSON data field changes.
                 for line in original.lines().filter(|line| !line.starts_with("data:")) {
                     if !line.is_empty() {
                         out.push_str(line);
@@ -131,7 +127,7 @@ pub fn body(body: Body) -> Body {
                     Some(Err(_)) => {
                         return Some((Err(invalid()), (stream, lines, block, repair, true)));
                     }
-                    None => return None, // Downstream observer rejects missing terminal; do not flush held ends.
+                    None => return None,
                 };
                 let result = (|| {
                     let mut output = String::new();

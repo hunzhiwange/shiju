@@ -1,4 +1,3 @@
-//! Native candidate acceptance against a synthetic Chat endpoint through the real Worker.
 #![cfg(all(
     target_os = "linux",
     target_env = "gnu",
@@ -378,7 +377,6 @@ async fn scenario(trace: &Trace, deadline: Instant) {
         for name in ["workspace", "state", "config", "host"] {
             fs::DirBuilder::new().mode(0o700).create(root.join(name)).unwrap();
         }
-        // Only the approved ACP read fixture sees the content. The native sandbox's work tree is empty.
         let allowed = root.join("host/probe.txt");
         file(&allowed, TEXT.as_bytes());
         let config = root.join("config");
@@ -584,7 +582,6 @@ async fn exercise(
             "stop",
         )
         .await;
-        // This fixed Harn version asks the model to confirm a tool-free final answer.
         let (mut client, confirmation) =
             chat_request(trace, ChatRequest::FollowupConfirmation, &listener).await;
         assert!(
@@ -622,7 +619,6 @@ async fn exercise(
                 .contains(SECOND)
         );
     };
-    // Keep the fixture in the same future so a probe deadline cancels both sides.
     tokio::join!(fixture, turns);
 
     peer.prompt(trace, AcpRequest::CancelTurn, session, "Wait for cancellation.").await;

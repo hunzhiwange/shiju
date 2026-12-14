@@ -1,4 +1,3 @@
-//! Gateway-owned PTY process; only a private socket path reaches the OS terminal.
 use super::request::LaunchMaterial;
 use std::{
     fs::File,
@@ -25,7 +24,6 @@ pub struct TerminalSession {
     private: tempfile::TempDir,
 }
 impl TerminalSession {
-    /// The boundary launches only a credential-free terminal client on the granted host.
     pub fn connect_with(
         root: &Path,
         launch: impl FnOnce(&Path, &LaunchMaterial) -> Result<(), String>,
@@ -74,10 +72,9 @@ impl TerminalSession {
                 _ => return Err("terminal did not attach; CLI was not started".into()),
             }
         };
-        drop(listener); // One terminal connection only; no reconnect or replay.
+        drop(listener);
         Ok(Self { stream, private })
     }
-    /// Holds the command's owning material in the caller until all IO/child resources are reaped.
     pub fn run(self, command: &mut Command, started: impl FnOnce()) -> io::Result<ExitStatus> {
         let Self { stream, private } = self;
         let (master, slave) = open_pty(24, 80)?;
@@ -88,7 +85,6 @@ impl TerminalSession {
             .env("LINES", "24");
         stream.set_read_timeout(Some(Duration::from_millis(100)))?;
         stream.set_write_timeout(Some(Duration::from_millis(100)))?;
-        // All fallible descriptor setup precedes starting copy workers.
         let input_socket = stream.try_clone()?;
         let input_master = master.try_clone()?;
         let output_socket = stream.try_clone()?;
@@ -112,7 +108,6 @@ impl TerminalSession {
         };
         child.terminate();
         let result = child.reap();
-        // Let already-buffered PTY output reach the terminal before closing its socket.
         std::thread::sleep(Duration::from_millis(40));
         done.store(true, Ordering::SeqCst);
         let _ = stream.shutdown(std::net::Shutdown::Both);
@@ -129,7 +124,6 @@ pub(crate) fn open_pty(rows: u16, cols: u16) -> io::Result<(File, File)> {
     let mut master = -1;
     let mut slave = -1;
     let mut size = libc::winsize { ws_row: rows, ws_col: cols, ws_xpixel: 0, ws_ypixel: 0 };
-    // SAFETY: valid out-pointers and winsize; returned descriptors are consumed once.
     if unsafe {
         libc::openpty(
             &mut master,
@@ -151,7 +145,6 @@ pub(crate) fn open_pty(rows: u16, cols: u16) -> io::Result<(File, File)> {
             return Err(io::Error::last_os_error());
         }
     }
-    // Slave remains blocking; master copies periodically observe shutdown.
     if unsafe { libc::fcntl(master, libc::F_SETFL, libc::O_NONBLOCK) } < 0 {
         return Err(io::Error::last_os_error());
     }
@@ -163,8 +156,6 @@ fn configure_pty_child(command: &mut Command, slave: &File) -> io::Result<()> {
         .stdout(Stdio::from(slave.try_clone()?))
         .stderr(Stdio::from(slave.try_clone()?));
     let slave_fd = slave.as_raw_fd();
-    // SAFETY: only async-signal-safe libc calls occur between fork and exec.
-    // ChildGroup::spawn keeps the slave descriptor live until spawn returns.
     unsafe {
         command.pre_exec(move || {
             if libc::setsid() < 0 || libc::ioctl(slave_fd, libc::TIOCSCTTY as _, 0) < 0 {
@@ -244,7 +235,6 @@ fn pump(
     })
 }
 
-/// Unwinding or a transport setup failure must not leave a running credentialed child.
 pub(crate) struct ChildGroup {
     child: std::process::Child,
     active: bool,
@@ -254,7 +244,6 @@ impl ChildGroup {
     pub(crate) fn spawn(command: &mut Command, slave: File) -> io::Result<Self> {
         configure_pty_child(command, &slave)?;
         let spawned = command.spawn();
-        // Release the command's retained slave descriptors as well as our original copy.
         command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         drop(slave);
         Ok(Self { child: spawned?, active: true })
@@ -265,7 +254,6 @@ impl ChildGroup {
     }
 
     pub(crate) fn has_exited(&self) -> io::Result<bool> {
-        // WNOWAIT reserves the group leader's PID until the group has been stopped.
         loop {
             let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
             let result = unsafe {
@@ -287,7 +275,6 @@ impl ChildGroup {
     }
 
     pub(crate) fn terminate(&self) {
-        // The unreaped leader still reserves the process group ID.
         unsafe {
             libc::kill(-(self.id() as libc::pid_t), libc::SIGKILL);
         }

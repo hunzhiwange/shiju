@@ -1,4 +1,3 @@
-//! Explicit native production-component rendering acceptance.
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 #[path = "../src/app/mod.rs"]
 mod app;
@@ -8,7 +7,6 @@ mod apps;
 mod desktop_update_helper;
 #[path = "../src/fonts.rs"]
 mod fonts;
-// 显式原生窗口验收：不执行 App 启动任务，不连接网关，不保存配置。
 use crate::app::{App, Message as AppMessage};
 use iced::widget::{container, text};
 use iced::{Element, Length, Task, Theme, window};

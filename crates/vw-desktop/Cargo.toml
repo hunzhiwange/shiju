@@ -31,7 +31,6 @@ desktop-provider-apps = { path = "../libs/desktop-provider-apps" }
 desktop-apps-ui = { path = "../libs/desktop-apps-ui" }
 desktop-usage = { path = "../libs/desktop-usage" }
 desktop-session = { path = "../libs/desktop-session" }
-desktop-settings-account = { path = "../libs/desktop-settings-account" }
 desktop-settings-sessions = { path = "../libs/desktop-settings-sessions" }
 desktop-chat-input = { path = "../libs/desktop-chat-input" }
 desktop-settings-apps = { path = "../libs/desktop-settings-apps" }
@@ -50,7 +49,6 @@ desktop-settings-shell = { path = "../libs/desktop-settings-shell" }
 desktop-settings-network = { path = "../libs/desktop-settings-network" }
 desktop-ui-controls = { path = "../libs/desktop-ui-controls" }
 desktop-navigation = { path = "../libs/desktop-navigation" }
-desktop-settings-memory = { path = "../libs/desktop-settings-memory" }
 desktop-settings-cron = { path = "../libs/desktop-settings-cron" }
 desktop-settings-security = { path = "../libs/desktop-settings-security" }
 desktop-settings-channels = { path = "../libs/desktop-settings-channels" }
@@ -96,17 +94,9 @@ gateway-aggregation-omo = { path = "../libs/gateway-aggregation-omo" }
 gateway-usage-read = { path = "../libs/gateway-usage-read" }
 gateway-usage-scan = { path = "../libs/gateway-usage-scan" }
 gateway-usage-price = { path = "../libs/gateway-usage-price" }
-vw-api-hermes-dashboard = { path = "../libs/api-hermes-dashboard" }
-vw-api-project-profiles = { path = "../libs/api-project-profiles" }
 gateway-app-usage = { path = "../libs/gateway-app-usage" }
-vw-api-openclaw-settings = { path = "../libs/api-openclaw-settings" }
-gateway-openclaw-settings = { path = "../libs/gateway-openclaw-settings" }
-vw-api-hermes-memory = { path = "../libs/api-hermes-memory" }
-vw-api-workspace-memory = { path = "../libs/api-workspace-memory" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 gateway-external-session = { path = "../libs/gateway-external-session" }
-gateway-workspace-memory = { path = "../libs/gateway-workspace-memory" }
-gateway-hermes-memory = { path = "../libs/gateway-hermes-memory" }
 vw-api-voice = { path = "../libs/api-voice" }
 vw-api-apps-usage = { path = "../libs/api-apps-usage" }
 vw-api-usage = { path = "../libs/api-usage" }
@@ -155,7 +145,6 @@ model-catalog-types = { path = "../libs/model-catalog-types" }
 vw-api-task-lifecycle = { path = "../libs/api-task-lifecycle" }
 config-agent = { path = "../libs/config-agent" }
 model-reasoning = { path = "../libs/model-reasoning" }
-gateway-app-settings = { path = "../libs/gateway-app-settings" }
 gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 config-agent-profile = { path = "../libs/config-agent-profile" }
 vw-api-project = { path = "../libs/api-project" }
@@ -163,11 +152,9 @@ config-tools = { path = "../libs/config-tools" }
 vw-api-worktree = { path = "../libs/api-worktree" }
 app-lifecycle = { path = "../libs/app-lifecycle" }
 gateway-app-lifecycle = { path = "../libs/gateway-app-lifecycle" }
-gateway-app-auth = { path = "../libs/gateway-app-auth" }
 build-identity = { path = "../libs/build-identity" }
 vw-api-git = { path = "../libs/api-git" }
 runtime-time = { path = "../libs/runtime-time", features = ["named-time-zones"] }
-gateway-app-read = { path = "../libs/gateway-app-read" }
 config-voice = { path = "../libs/config-voice" }
 vw-api-file = { path = "../libs/api-file" }
 display-format = { path = "../libs/display-format" }
@@ -184,13 +171,10 @@ vw-api-session = { path = "../libs/api-session" }
 question-types = { path = "../libs/question-types" }
 provider-resolution = { path = "../libs/provider-resolution" }
 desktop-assets = { path = "../libs/desktop-assets" }
-gateway-project-profile = { path = "../libs/gateway-project-profile" }
 config-gateway = { path = "../libs/config-gateway" }
-config-memory = { path = "../libs/config-memory" }
 desktop-i18n = { path = "../libs/desktop-i18n" }
 desktop-update = { path = "../libs/desktop-update" }
 gateway-files = { path = "../libs/gateway-files" }
-config-runtime = { path = "../libs/config-runtime" }
 vw-api-acp-model = { path = "../libs/api-acp-model" }
 provider-config-reader = { path = "../libs/provider-config-reader" }
 gateway-project = { path = "../libs/gateway-project" }
@@ -202,7 +186,6 @@ provider-model-cache = { path = "../libs/provider-model-cache" }
 vw-api-tools = { path = "../libs/api-tools" }
 config-automation = { path = "../libs/config-automation" }
 gateway-config = { path = "../libs/gateway-config" }
-config-reliability = { path = "../libs/config-reliability" }
 gateway-chat-stream = { path = "../libs/gateway-chat-stream" }
 vw-api-app-identity = { path = "../libs/api-app-identity" }
 config-routing = { path = "../libs/config-routing" }
@@ -227,7 +210,7 @@ chrono = { version = "0.4", features = ["serde"] }
 directories = "6"
 hex = "0.4"
 iced = { version = "0.14", features = ["image", "svg", "advanced", "tokio", "highlighter", "markdown"] }
-iced-code-editor = { git = "https://github.com/doyouhaobaby/iced-code-editor.git", tag = "v0.7.2", features = ["lsp-process"] }
+iced-code-editor = { git = "https://github.com/doyouhaobaby/iced-code-editor.git", tag = "v0.7.3", features = ["lsp-process"] }
 iced_highlighter = "0.14"
 image = "0.25.9"
 include_dir = "0.7"
@@ -277,7 +260,6 @@ cpal = { version = "0.18.2", default-features = false }
 auto-launch = "0.6"
 tray-icon = { version = "0.26.1", default-features = false, features = ["ksni"] }
 git2 = { version = "0.21.0", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
-# Pin the shutdown fix: older builds panic when the terminal channel closes.
 iced_term = { path = "../../vendor/iced_term" }
 mime_guess = "2.0.5"
 open = "5"
@@ -338,7 +320,6 @@ tokio-tungstenite = "0.29"
 toml = "0.9"
 iced_runtime = "0.14"
 
-# 显式运行的原生窗口验收；不加入默认测试，避免无显示器 CI 弹窗。
 [[test]]
 name = "recovery-window"
 path = "src/recovery_window_main.rs"
@@ -357,23 +338,15 @@ path = "src/acp_options_window_main.rs"
 harness = false
 test = false
 
-# 显式资料弹窗交互验收，固定隔离 bootstrap，不连接用户网关。
 [[test]]
 name = "agent-profile-window"
 path = "src/agent_profile_window_main.rs"
 harness = false
 test = false
 
-# 显式运行原生 Dock / 托盘恢复验收，不随默认测试启动窗口。
 [[test]]
 name = "tray-window"
 path = "tests/tray_window.rs"
-harness = false
-test = false
-
-[[test]]
-name = "apps-catalog-window"
-path = "src/apps_catalog_window_main.rs"
 harness = false
 test = false
 
@@ -390,66 +363,47 @@ harness = false
 test = false
 
 [[test]]
-name = "apps-preferences-window"
-path = "src/apps_preferences_window_main.rs"
-harness = false
-test = false
-
-[[test]]
-name = "apps-launch-window"
-path = "src/apps_launch_window_main.rs"
-harness = false
-test = false
-
-[[test]]
 name = "cc04-provider-window"
 path = "src/cc04_provider_window_main.rs"
 harness = false
 test = false
 
-# Explicit companion native acceptance, excluded from default test runs.
 [[test]]
 name = "companion-window"
 path = "src/companion_window_main.rs"
 harness = false
 test = false
 
-# Explicit voice acceptance; never opens a window in default test runs.
 [[test]]
 name = "voice-window"
 path = "src/voice_window_main.rs"
 harness = false
 test = false
 
-# Explicit macOS main-run-loop probe; never requests permission or downloads assets.
 [[test]]
 name = "local-speech-system"
 path = "src/local_speech_system_main.rs"
 harness = false
 test = false
 
-# Explicit archive rendering acceptance with temporary data and loopback HTTP only.
 [[test]]
 name = "archived-chats-window"
 path = "src/archived_chats_window_main.rs"
 harness = false
 test = false
 
-# 显式日期时间选择器窗口验收，不执行启动任务或保存用户配置。
 [[test]]
 name = "cron-picker-window"
 path = "src/cron_picker_window_main.rs"
 harness = false
 test = false
 
-# Explicit native worktree acceptance, excluded from default tests.
 [[test]]
 name = "worktree-management-window"
 path = "tests/worktree_management_window.rs"
 harness = false
 test = false
 
-# Explicit native editor configuration acceptance with an isolated in-memory document.
 [[test]]
 name = "editor-config-window"
 path = "src/editor_config_acceptance_main.rs"

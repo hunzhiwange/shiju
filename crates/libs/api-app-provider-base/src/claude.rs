@@ -1,4 +1,3 @@
-//! Claude-only configuration. No client paths to configuration roots or login material.
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
@@ -64,7 +63,6 @@ pub enum ClaudeLiveResult {
     Failed,
     RecoveryRequired,
 }
-/// Directory writes survive a later live failure. A caller must inspect both outcomes.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClaudeResult {
@@ -92,8 +90,6 @@ pub struct ClaudeSync {
     pub activation: ClaudeActivation,
 }
 
-/// Only the fields editable by the Claude Code form. Stored credentials and account bindings
-/// are never present in this response.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ClaudeFormView {
@@ -120,7 +116,6 @@ pub struct ClaudeFormWrite {
     pub fields: super::basic::ProviderBasic,
     pub config: ClaudeFormConfig,
     pub model: Option<String>,
-    /// First selection on create, or reapply only if current on edit.
     pub apply: bool,
 }
 #[derive(Clone, Serialize, Deserialize)]

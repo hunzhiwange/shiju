@@ -85,7 +85,6 @@ fn crash_at(home: &Path, phase: &str) {
 }
 
 fn interrupt_transaction(home: &Path, phase: &str) {
-    // The parent owns deletion of the isolated entries, including after child exit.
     let keychain = keychain(home);
     let tx = transactions(home);
     let host = LoginHost::open(home).unwrap();

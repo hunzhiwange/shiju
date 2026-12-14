@@ -1,4 +1,3 @@
-//! Todo tools and state owned by tool-services.
 pub use tool_services::todo::*;
 
 pub fn read(ctx: &super::ToolRuntimeContext) -> Result<String, super::ToolCallError> {

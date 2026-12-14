@@ -1,6 +1,3 @@
-//! 验证代理技能列表、筛选、启停状态与操作消息。
-//! 未安装、禁用和搜索无结果状态用于确认操作按钮不会越权出现。
-
 use super::{discovery_order_text, skills_view as view};
 use crate::skills::skill_card_button_style;
 use crate::state::{SkillsCatalogItem, SkillsDirectoryScope};

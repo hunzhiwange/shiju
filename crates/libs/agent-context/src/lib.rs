@@ -1,5 +1,3 @@
-//! 线程本地上下文、延迟执行与同步辅助工具。
-
 pub mod context;
 pub mod defer;
 pub mod r#fn;

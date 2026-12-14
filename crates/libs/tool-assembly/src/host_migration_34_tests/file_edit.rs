@@ -1,12 +1,3 @@
-//! `file_edit` 工具测试。
-//!
-//! 覆盖以下关键行为：
-//! - 已有文件必须先 `file_read`
-//! - 文件在最近一次读取后发生变化时应拒绝继续编辑
-//! - 默认要求 `old_string` 唯一
-//! - `replace_all=true` 时允许多处替换
-//! - quote normalization + quote style preserve
-
 use super::*;
 use tool_types::Tool;
 

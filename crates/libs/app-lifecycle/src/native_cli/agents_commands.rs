@@ -60,8 +60,6 @@ pub(super) const RECIPES: &[Recipe] = &[
     npm(AppId::Sigit, "sigit", "@getsigit/sigit", 1, SIGIT),
 ];
 
-// GitHub's archive contains the stock executable used by the native CLI.
-// Its digest is independent of the separately published raw binary and the ACP build.
 const SIGIT_MACOS_ARM64: &[Archive] = &[
     Archive {
         version: "1.7.11",

@@ -1,4 +1,3 @@
-//! Read-only editor projection. No baseline, digest or credentials leave the executor.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Clone, Serialize, Deserialize)]
@@ -37,7 +36,6 @@ pub enum PreviewUnavailable {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct PreviewParseError {
-    /// Logical role, never an absolute host path or source excerpt.
     pub source: String,
     pub line: usize,
     pub column: usize,
@@ -58,8 +56,6 @@ pub struct PreviewChange {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ProviderPreview {
-    /// All string leaves are concealed, including unknown plugins, commands and credentials.
-    /// This display is never accepted as a three-way merge baseline.
     pub settings: Value,
     pub changes: Vec<PreviewChange>,
     pub inactive: Vec<Vec<String>>,
@@ -67,7 +63,6 @@ pub struct ProviderPreview {
     pub parse_error: Option<PreviewParseError>,
 }
 
-/// Read the redacted saved configuration when the native projection cannot be read.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SavedProviderPreviewRequest {

@@ -1,5 +1,3 @@
-//! Native MCP write dispatch on the authorized host.
-
 use std::path::Path;
 
 use {
@@ -30,8 +28,6 @@ pub enum NativeMcpEdit<'a> {
     Remove,
 }
 
-/// One adapter write. Only the catalog owner may select Update, Disable or
-/// Remove for an already managed entry.
 pub struct NativeMcpWrite<'a> {
     pub tenant: &'a TenantScope,
     pub app_id: AppId,
@@ -326,7 +322,6 @@ impl NativeMcpWrite<'_> {
                     Disable => Edit::Disable,
                     Remove => Edit::Remove,
                 };
-                // A deny entry is also managed and must be revoked on deletion.
                 let keeps_entry = !matches!(edit, Edit::Remove);
                 OmpMcp::new(&mut guard)
                     .map_err(write_failure)?

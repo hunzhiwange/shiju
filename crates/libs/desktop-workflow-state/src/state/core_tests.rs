@@ -510,7 +510,6 @@ fn apply_loaded_replace_loaded_and_select_app_manage_active_entries() {
     let first = loaded_workflow("First", Some(WorkflowViewport { x: 10.0, y: 20.0, zoom: 9.0 }));
     state.apply_loaded(first, (800.0, 600.0));
 
-    // 本例验证应用切换，固定夹具标识以免依赖毫秒时间戳是否碰撞。
     state.apps[0].id = "first-app".to_string();
     state.active_app_id = Some("first-app".to_string());
     let first_id = state.active_app_id.clone().expect("first app id");
@@ -612,7 +611,6 @@ fn editor_openers_panel_toggles_and_saved_identifiers_update_current_and_entry_s
 fn run_prompt_reopens_with_remembered_query_and_input_values() {
     let mut state = WorkflowState::default();
 
-    // 首次打开并加载参数结构（值为空）。
     state.open_saved_app_run_prompt("workflow-1".to_string());
     state.set_saved_app_run_query("first run".to_string());
     state.finish_saved_app_run_prompt_load(
@@ -622,7 +620,6 @@ fn run_prompt_reopens_with_remembered_query_and_input_values() {
     state.set_saved_app_run_input_value(0, "rust".to_string());
     state.set_saved_app_run_input_value(1, "3".to_string());
 
-    // 提交运行会缓存草稿。
     let prompt = state.saved_app_run_prompt.clone().expect("prompt present");
     state.remember_saved_app_run_draft(prompt);
     state.begin_saved_app_run(
@@ -632,7 +629,6 @@ fn run_prompt_reopens_with_remembered_query_and_input_values() {
     );
     state.close_saved_app_run_preview();
 
-    // 再次打开同一应用：query 立即回填，参数值在加载完成后按名称回填。
     state.open_saved_app_run_prompt("workflow-1".to_string());
     assert_eq!(state.saved_app_run_prompt.as_ref().unwrap().query, "first run");
     state.finish_saved_app_run_prompt_load(
@@ -689,7 +685,6 @@ fn run_detail_opens_node_and_output_and_closes() {
     state.close_saved_app_run_detail();
     assert!(state.saved_app_run_detail.is_none());
 
-    // 关闭运行预览时一并清掉详情弹窗。
     state.open_saved_app_run_output_detail();
     state.close_saved_app_run_preview();
     assert!(state.saved_app_run_detail.is_none());
@@ -724,7 +719,6 @@ fn run_detail_node_detail_ignores_out_of_range_index() {
 #[test]
 fn run_error_copy_returns_report_sets_flag_and_clears() {
     let mut state = WorkflowState::default();
-    // 没有运行预览时不返回报告，也不会标记已复制。
     assert!(state.copy_saved_app_run_error().is_none());
     assert!(!state.run_error_copied);
 
@@ -733,7 +727,6 @@ fn run_error_copy_returns_report_sets_flag_and_clears() {
         "hi".to_string(),
         Default::default(),
     ));
-    // 仅有运行中预览、尚无错误时也不返回报告。
     assert!(state.copy_saved_app_run_error().is_none());
 
     state.fail_saved_app_run(WorkflowRunErrorPreview {
@@ -767,7 +760,6 @@ fn run_error_copied_flag_resets_on_close_and_new_run() {
     state.copy_saved_app_run_error();
     assert!(state.run_error_copied);
 
-    // 重新发起运行会清掉旧的 ✓ 状态。
     assert!(state.begin_saved_app_run(
         "workflow-1".to_string(),
         "again".to_string(),

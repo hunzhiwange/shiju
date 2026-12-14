@@ -1,5 +1,3 @@
-//! Incremental projection state for one streaming assistant message.
-
 const MAX_MUTABLE_TAIL_BYTES: usize = 16 * 1024;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -190,7 +188,6 @@ fn stable_boundary(text: &str) -> usize {
     boundary
 }
 
-/// Whether a summary still needs animation at the supplied monotonic timestamp.
 pub fn has_active_explore_summary_animation(
     states: &std::collections::HashMap<u128, desktop_chat_tools::tools::explore_input::ExploreSummaryAnimationState>,
     now_ms: u64,

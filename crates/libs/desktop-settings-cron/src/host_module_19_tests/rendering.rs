@@ -1,4 +1,3 @@
-//! Real Iced layout, rendering and event regression for scheduled settings.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::*;
@@ -407,7 +406,6 @@ async fn ui_refresh_27_preserves_values_and_disabled_states() {
         );
     }
 
-    // A missing provider catalog leaves an empty picker inert.
     let size = Size::new(420, 120);
     let mut ui = scene(
         frame(domain::pick_field(Vec::new(), None, |value| {
@@ -792,7 +790,6 @@ fn help_menu_action(
     );
     let line_height = iced::advanced::text::LineHeight::default().to_absolute(12.0.into());
     let item_height = f32::from(line_height) + 10.0;
-    // The context menu flips above the pointer when it reaches the bottom of the window.
     let menu_height = 6.0 + 5.0 * item_height;
     let top = if body.y + menu_height > size.height as f32 {
         (body.y - menu_height).max(0.0)
@@ -877,7 +874,6 @@ fn assert_gap_10_help(
         mouse::Cursor::Unavailable,
     );
     assert!(idle != pinned, "{title}: the help card did not stay open");
-    // The card opens on the side with enough room for the 300px panel.
     let side = if icon.x < size.width as f32 / 2.0 { 29.0 } else { -29.0 };
     let body = Point::new(icon.x + side, icon.y + 5.0);
     let expected = if keys.1 == WORKDAY_EXAMPLE {
@@ -1413,7 +1409,6 @@ async fn cron_validity_popover_shows_consecutive_months_and_confirms_boundaries(
     assert!(draft.editor_picker.is_none());
 }
 
-/// Layout and input regression without screenshot capture or a native window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cron_template_acceptance_modal_sizes_and_cancel() {
     if !isolated("cron_template_acceptance_modal_sizes_and_cancel") {

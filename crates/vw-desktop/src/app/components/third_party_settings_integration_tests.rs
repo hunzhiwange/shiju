@@ -1,4 +1,3 @@
-//! Cross-page scenarios. Run in an isolated child so App startup cannot touch user data.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::*;
@@ -59,75 +58,34 @@ fn fixture() -> App {
 }
 
 #[test]
-fn authorization_login_stays_open_until_leaving_the_page() {
-    if !isolated("authorization_login_stays_open_until_leaving_the_page") {
-        return;
-    }
-    use crate::app::{
-        message::agent_apps_auth::{Event, update_at},
-        state::agent_apps_auth::{LoginPhase, LoginTarget},
-    };
-    use gateway_endpoint::GatewayEndpoint;
-
-    let mut app = fixture();
-    app.apps_catalog.third_party_page = ThirdPartyPage::Authorization;
-    assert!(matches!(
-        super::super::apps_usage_cards::input(&mut app).system_settings_tab,
-        desktop_usage::card_update::Tab::Auth
-    ));
-    let task = update_at(
-        &mut app,
-        Event::StartLogin(LoginTarget::CodexBrowser),
-        GatewayEndpoint::new("127.0.0.1", 1),
-    );
-    // Keep the task unpolled and exercise the same cleanup that follows a button message.
-    let _ = app.update(Message::None);
-    assert!(matches!(
-        app.agent_apps_auth.login.as_ref().map(|login| &login.phase),
-        Some(LoginPhase::Starting)
-    ));
-
-    app.apps_catalog.third_party_page = ThirdPartyPage::Agents;
-    let _ = app.update(Message::None);
-    assert!(app.agent_apps_auth.login.is_none());
-    drop(task);
-}
-
-#[test]
 fn third_party_task_08_scope_and_navigation() {
     if !isolated("third_party_task_08_scope_and_navigation") { return; }
     let mut app = fixture();
     let locale = app.general_settings.desktop_locale;
-    for id in [AppId::Codex, AppId::OpenClaw, AppId::Hermes] {
-        app.apps_catalog.expanded = Some(id);
+    for id in ["codex", "openclaw", "hermes"] {
+        app.apps_catalog.selected_acp = Some(id.into());
         for &(page, _) in ThirdPartyPage::ALL {
-            if matches!(page, ThirdPartyPage::Mcp | ThirdPartyPage::Skills) {
-                continue;
-            }
             let previous = app.apps_catalog.navigation_generation;
             let _ = navigate(&mut app, page);
             assert_eq!(app.apps_catalog.third_party_page, page);
-            assert_eq!(app.apps_catalog.expanded, Some(id));
+            assert_eq!(selected(&app), Some(id));
             assert_eq!(app.apps_catalog.host, "隔离主机");
             assert_ne!(previous, app.apps_catalog.navigation_generation);
             assert_eq!(app.general_settings.desktop_locale, locale);
         }
     }
-    app.apps_catalog.connection_open = true;
-    invalidate(&mut app);
-    assert!(!app.apps_catalog.connection_open);
-    let page = app.apps_catalog.third_party_page;
-    let _ = navigate(&mut app, ThirdPartyPage::Mcp);
-    assert_eq!(app.apps_catalog.third_party_page, page);
-    assert!(crate::app::components::system_settings_mcp::is_visible(&app));
-    let _ = navigate(&mut app, ThirdPartyPage::Skills);
-    assert_eq!(app.apps_catalog.third_party_page, page);
-    assert!(crate::app::components::system_settings_skills::is_visible(&app));
-    assert_eq!(app.navigation_tabs.screen, crate::app::Screen::ExpertHub);
-    assert!(!app.navigation_panels.show_system_settings);
-    assert_eq!(app.skills_settings.active_tab, crate::app::state::SkillsSettingsTab::Skills);
+    app.acp_settings.install_filter = desktop_settings_agents::acp_state::AcpInstallFilter::NotInstalled;
+    let _ = app.update(message(AppsCatalogMessage::ManageAcp("pi".into())));
+    assert_eq!(app.acp_settings.selected_agent.as_deref(), Some("pi"));
+    assert!(app.acp_settings.catalog_query.is_empty());
+    assert_eq!(app.acp_settings.install_filter, desktop_settings_agents::acp_state::AcpInstallFilter::All);
+    assert_eq!(
+        app.navigation_tabs.screen,
+        crate::app::Screen::AgentManagement(
+            desktop_ui_controls::settings_navigation::AgentManagementPage::Acp,
+        ),
+    );
     assert!(app.app_providers.scope.is_none());
-    assert!(app.agent_apps_auth.form.is_none());
 }
 
 #[test]
@@ -138,19 +96,14 @@ fn third_party_task_08_search_keeps_mcp_in_system_settings() {
     for &(page, _) in ThirdPartyPage::ALL {
         let matches: Vec<_> = entries.iter()
             .filter(|entry| entry.target == SystemSettingsSearchTarget::ThirdParty(page)).collect();
-        if matches!(page, ThirdPartyPage::Mcp | ThirdPartyPage::Skills) {
-            assert!(matches.is_empty());
-            continue;
-        }
         assert_eq!(matches.len(), 1, "{page:?}");
-        assert!(matches[0].matches("cc-switch"));
+        assert!(matches[0].matches("third-party agents"));
         assert_eq!(matches[0].target.page(), SystemTab::Apps);
     }
     assert!(entries.iter().any(|entry| matches!(entry.target, SystemSettingsSearchTarget::AgentMcp(_))));
     assert!(entries.iter().all(|entry| entry.label != "本地技能配置"));
 }
 
-/// Shapes and rasterizes dynamic Chinese text; this is not native-window acceptance.
 #[tokio::test(flavor = "multi_thread")]
 async fn third_party_task_08_pages_rasterize_in_both_themes() {
     if !isolated("third_party_task_08_pages_rasterize_in_both_themes") { return; }
@@ -165,15 +118,12 @@ async fn third_party_task_08_pages_rasterize_in_both_themes() {
     for theme in [Theme::Light, Theme::Dark] {
         for size in [Size::new(800_u32, 720_u32), Size::new(1280, 900)] {
             for &(page, _) in ThirdPartyPage::ALL {
-                if matches!(page, ThirdPartyPage::Mcp | ThirdPartyPage::Skills) {
-                    continue;
-                }
                 app.apps_catalog.third_party_page = page;
-                for selected in [None, Some(AppId::OpenClaw)] {
-                    app.apps_catalog.expanded = selected;
+                for selected in [None, Some("openclaw".to_string())] {
+                    app.apps_catalog.selected_acp = selected;
                     app.apps_catalog.error = Some("隔离场景：读取失败，请重试".into());
                     let mut ui = UserInterface::build(
-                        standalone(&app),
+                        view(&app),
                         Size::new(size.width as f32, size.height as f32),
                         Cache::new(), &mut renderer,
                     );
@@ -207,46 +157,4 @@ fn third_party_task_08_previous_context_response_cannot_replace_current_catalog(
     assert_eq!(app.apps_catalog.context.as_ref(), Some(&current));
     assert_eq!(app.apps_catalog.generation, generation);
     assert!(app.apps_catalog.loading);
-}
-
-#[test]
-fn third_party_task_08_previous_host_observation_is_ignored() {
-    if !isolated("third_party_task_08_previous_host_observation_is_ignored") { return; }
-    let mut app = fixture();
-    let context = crate::app::state::AgentAppsContext {
-        gateway: "http://isolated.invalid".into(),
-        tenant: vw_api_transport::TenantScope::new("p", "c").unwrap(),
-        project: None,
-    };
-    let state = &mut app.apps_catalog;
-    state.context = Some(context.clone());
-    state.loading = true;
-    let generation = state.generation;
-    let (accepted, error) = desktop_settings_apps::system_settings_apps::catalog_update::finish_observation(
-        desktop_settings_apps::system_settings_apps::catalog_update::ObservationInput {
-            context: &state.context, host: &state.host, generation,
-            loading: &mut state.loading, rows: &mut state.rows,
-        },
-        Some(&context), context.clone(), "旧主机".into(), generation, AppId::Codex,
-        Ok(AppReadResponse { installations: vec![], desktop: None }),
-    );
-    assert!(!accepted);
-    assert!(error.is_none());
-    assert!(state.loading);
-    assert_eq!(state.host, "隔离主机");
-    assert_eq!(state.rows.len(), 3);
-}
-
-#[test]
-fn third_party_skills_navigation_opens_local_skill_settings() {
-    if !isolated("third_party_skills_navigation_opens_local_skill_settings") { return; }
-    let mut app = fixture();
-    let _ = crate::app::message::view::update(&mut app, crate::app::message::ViewMessage::OpenThirdPartyAgents);
-    let page = app.apps_catalog.third_party_page;
-    let _ = crate::app::message::settings::apps_catalog::update(&mut app, AppsCatalogMessage::Navigate(ThirdPartyPage::Skills));
-    assert!(crate::app::components::system_settings_skills::is_visible(&app));
-    assert_eq!(app.navigation_tabs.screen, crate::app::Screen::ExpertHub);
-    assert!(!app.navigation_panels.show_system_settings);
-    assert_eq!(app.skills_settings.active_tab, crate::app::state::SkillsSettingsTab::Skills);
-    assert_eq!(app.apps_catalog.third_party_page, page);
 }

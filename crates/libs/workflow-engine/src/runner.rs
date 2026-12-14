@@ -1,5 +1,3 @@
-//! Workflow 图调度与节点执行。
-
 use super::code_runner::run_code_node;
 use workflow_core::conditions::{conditions_match, select_case_handle};
 use workflow_core::model::{
@@ -918,7 +916,6 @@ where
         if !contains_deepseek_dsml_markup(&text) && !has_tool_calls {
             break text;
         }
-        // Remove invalid streamed previews before retrying or returning a terminal error.
         if runtime.provider.supports_streaming() {
             on_event(WorkflowRunEvent::NodeDelta(WorkflowNodeDeltaEvent {
                 node_id: node.id.clone(),
@@ -934,7 +931,6 @@ where
                 "LLM 节点模型 {requested_model} 自动重试 2 次后仍返回 DSML 或工具调用，无法生成普通文本结果"
             ));
         }
-        // Keep the original task, but do not replay malformed tool payloads as history.
         retries += 1;
         retry_messages.push(ChatMessage::user(
             "上一轮错误地返回了 DSML 或工具调用。本节点没有工具执行能力。请重新完成原始任务，直接返回要求的文本或 JSON；不要调用工具、不要输出 DSML、不要解释重试过程。",
@@ -1081,11 +1077,6 @@ fn build_llm_messages(node: &WorkflowNode, pool: &VariablePool) -> Vec<ChatMessa
     messages
 }
 
-/// 构造用于渲染 LLM prompt 的变量池：在原池基础上注入 Dify 的 `context` 变量。
-///
-/// Dify 的 LLM 节点通过 `data.context.variable_selector` 间接引用上游（通常是
-/// knowledge-retrieval）节点的输出，并在 prompt 里以 `{{#context#}}` 展开。引擎此前
-/// 不解析该字段，导致 `{{#context#}}` 始终为空，知识库检索结果无法进入 prompt。
 fn llm_render_pool(node: &WorkflowNode, pool: &VariablePool) -> VariablePool {
     let Some(text) = llm_context_text(node, pool) else {
         return pool.clone();
@@ -1095,11 +1086,6 @@ fn llm_render_pool(node: &WorkflowNode, pool: &VariablePool) -> VariablePool {
     render_pool
 }
 
-/// 解析 LLM 节点的 `data.context`，返回拼接后的上下文纯文本。
-///
-/// 仅在 `enabled == true` 且 `variable_selector` 指向的值存在时返回 `Some`。检索结果为
-/// chunk 数组时，提取每个元素的 `content` 拼接为纯文本（与 Dify 行为一致），避免把带转义
-/// 的原始 JSON 灌给模型。
 fn llm_context_text(node: &WorkflowNode, pool: &VariablePool) -> Option<String> {
     let context = node.data.get("context")?;
     if !context.get("enabled").and_then(Value::as_bool).unwrap_or(false) {
@@ -1113,7 +1099,6 @@ fn llm_context_text(node: &WorkflowNode, pool: &VariablePool) -> Option<String> 
     Some(context_value_to_text(value))
 }
 
-/// 把 `context` 引用到的值转为纯文本：数组逐项提取 `content` 拼接，其余按值文本化。
 fn context_value_to_text(value: &Value) -> String {
     match value {
         Value::Array(items) => items
@@ -2634,17 +2619,12 @@ fn question_classifier_execution(
     }
 }
 
-/// 读取 knowledge-retrieval 检索参数：顶层字段优先，缺失时回落到 Dify 原生的
-/// `multiple_retrieval_config` 嵌套字段。
 fn knowledge_retrieval_field<'a>(data: &'a Value, field: &str) -> Option<&'a Value> {
     data.get(field)
         .filter(|value| !value.is_null())
         .or_else(|| data.get("multiple_retrieval_config").and_then(|config| config.get(field)))
 }
 
-/// Dify 的 knowledge-retrieval `query_variable_selector` 常形如
-/// `[<start_node_id>, "sys.query"]`，其末段是点号系统变量名而非节点局部变量。
-/// 当原选择器命中不到节点输出时，回落到系统变量选择器（如 `["sys", "query"]`）。
 fn system_variable_fallback_selector(selector: &[String]) -> Option<Vec<String>> {
     let last = selector.last()?;
     let (namespace, name) = last.split_once('.')?;

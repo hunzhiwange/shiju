@@ -1,5 +1,3 @@
-//! Gateway 静态路由到根级 `shiju` 命令族的覆盖分类。
-
 use vw_agent::gateway::GatewayRouteEntry;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -20,7 +18,6 @@ pub(super) fn classify_route(route: &GatewayRouteEntry) -> Option<RouteCoverage>
     if matches!(path, "/v1/doc" | "/v1/find/symbol") {
         return Some(RouteCoverage::Excluded("documented placeholder returns 501 Not Implemented"));
     }
-    // Keep unsupported routes explicit: new endpoints still require a coverage audit.
     let exclusion = match (route.method, path) {
         (
             "POST",
@@ -93,7 +90,6 @@ fn command_family(route: &GatewayRouteEntry) -> Option<&'static str> {
     }
     if path.starts_with("/v1/cron")
         || path.starts_with("/v1/integrations")
-        || path.starts_with("/v1/memory")
         || path == "/v1/doctor"
     {
         return Some("operations");

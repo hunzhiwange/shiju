@@ -1,4 +1,3 @@
-//! 模型标识、搜索及展示标签。
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 
 pub(crate) fn model_matches_query(

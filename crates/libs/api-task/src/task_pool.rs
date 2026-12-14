@@ -1,9 +1,6 @@
-//! 任务池状态、工作流与 worktree 契约。
-
 use serde::{Deserialize, Serialize};
 use vw_api_transport::{ProjectId, TaskId};
 
-/// 任务看板任务池状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskPoolStatus {
@@ -21,7 +18,6 @@ pub enum TaskPoolStatus {
 }
 
 impl TaskPoolStatus {
-    /// 返回内置任务池状态的稳定 key。
     pub fn status_key(self) -> &'static str {
         match self {
             TaskPoolStatus::Pool => "pool",
@@ -37,7 +33,6 @@ impl TaskPoolStatus {
         }
     }
 
-    /// 从内置状态 key 解析兼容枚举；自定义状态 key 返回 `None`。
     pub fn from_status_key(value: &str) -> Option<Self> {
         match value {
             "pool" => Some(TaskPoolStatus::Pool),
@@ -54,7 +49,6 @@ impl TaskPoolStatus {
         }
     }
 
-    /// 兼容旧开发流程的任务状态，同时保留自定义工作流的状态键。
     pub fn canonical_status_key<'a>(key: &'a str, workflow_id: Option<&str>) -> &'a str {
         if key == "code_review" && workflow_id.is_none_or(|id| id == "dev_lifecycle") {
             "code_complete"
@@ -64,7 +58,6 @@ impl TaskPoolStatus {
     }
 }
 
-// 生命周期与调度快照共享状态、分类及交接类型，避免双向转换丢失配置。
 pub use vw_api_task_lifecycle::{
     TaskLifecycleStatusCategoryDto as TaskPoolWorkflowStatusCategoryDto,
     TaskLifecycleStatusDto as TaskPoolWorkflowStatusDto,
@@ -118,7 +111,6 @@ impl From<vw_api_task_lifecycle::TaskLifecycleWorkflowDto> for TaskPoolWorkflowS
     }
 }
 
-/// 任务池 worktree 槽位状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskPoolWorktreeSlotStateDto {
@@ -129,17 +121,13 @@ pub enum TaskPoolWorktreeSlotStateDto {
     Dead,
 }
 
-/// 任务池工位快照。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeSlotDto {
-    /// 现有智能体定义及独立运行的投射，不创建员工账户。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_id: Option<String>,
-    /// 项目内从 1 开始的工位编号，使用字符串以兼容旧客户端。
     pub id: String,
-    /// 旧协议字段。逻辑工位没有独立目录或分支。
     pub path: String,
     pub branch: String,
     pub state: TaskPoolWorktreeSlotStateDto,
@@ -149,23 +137,19 @@ pub struct TaskPoolWorktreeSlotDto {
     pub taint_reason: Option<String>,
 }
 
-/// 任务池 worktree 合并目标锁快照。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeMergeLockDto {
     pub target_branch: String,
     pub task_id: TaskId,
-    /// 合并锁自获取以来的持有时长（毫秒）。
     #[serde(default)]
     pub age_ms: u64,
 }
 
-/// 读取任务池 worktree 快照请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeSnapshotRequest {
     pub project_id: ProjectId,
 }
 
-/// 任务池 worktree 快照响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeSnapshotResponse {
     pub project_id: ProjectId,
@@ -188,14 +172,12 @@ pub struct TaskPoolWorktreeSnapshotResponse {
     pub slots: Vec<TaskPoolWorktreeSlotDto>,
 }
 
-/// 任务池 worktree 维护请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeMaintenanceRequest {
     pub project_id: ProjectId,
     pub desired_capacity: u32,
 }
 
-/// 任务池 worktree 维护响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeMaintenanceResponse {
     #[serde(default)]
@@ -206,14 +188,12 @@ pub struct TaskPoolWorktreeMaintenanceResponse {
     pub snapshot: Option<TaskPoolWorktreeSnapshotResponse>,
 }
 
-/// 获取任务池 worktree 槽位请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeAcquireRequest {
     pub project_id: ProjectId,
     pub task_id: TaskId,
 }
 
-/// 获取任务池 worktree 槽位响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeAcquireResponse {
     #[serde(default)]
@@ -222,20 +202,17 @@ pub struct TaskPoolWorktreeAcquireResponse {
     pub slot: Option<TaskPoolWorktreeSlotDto>,
 }
 
-/// 释放任务池 worktree 租约请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeReleaseRequest {
     pub project_id: ProjectId,
     pub task_id: TaskId,
 }
 
-/// 释放任务池 worktree 租约响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeReleaseResponse {
     pub released: bool,
 }
 
-/// 回收任务池 worktree 租约请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeRecycleRequest {
     pub project_id: ProjectId,
@@ -244,26 +221,22 @@ pub struct TaskPoolWorktreeRecycleRequest {
     pub taint_reason: Option<String>,
 }
 
-/// 回收任务池 worktree 租约响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeRecycleResponse {
     pub recycled: bool,
 }
 
-/// 回收指定任务池 worktree 槽位请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeSlotRecycleRequest {
     pub project_id: ProjectId,
     pub slot_id: String,
 }
 
-/// 回收指定任务池 worktree 槽位响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeSlotRecycleResponse {
     pub recycled: bool,
 }
 
-/// 获取任务池 worktree 合并目标锁请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeMergeLockRequest {
     pub project_id: ProjectId,
@@ -271,7 +244,6 @@ pub struct TaskPoolWorktreeMergeLockRequest {
     pub target_branch: String,
 }
 
-/// 获取任务池 worktree 合并目标锁响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeMergeLockResponse {
     pub locked: bool,
@@ -279,7 +251,6 @@ pub struct TaskPoolWorktreeMergeLockResponse {
     pub holder_task_id: Option<TaskId>,
 }
 
-/// 释放任务池 worktree 合并目标锁请求。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeMergeUnlockRequest {
     pub project_id: ProjectId,
@@ -287,7 +258,6 @@ pub struct TaskPoolWorktreeMergeUnlockRequest {
     pub target_branch: String,
 }
 
-/// 释放任务池 worktree 合并目标锁响应。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskPoolWorktreeMergeUnlockResponse {
     pub released: bool,

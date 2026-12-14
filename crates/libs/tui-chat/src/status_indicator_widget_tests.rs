@@ -8,7 +8,6 @@ fn working_spinner_advances_and_wraps() {
 }
 
 #[test]
-// 同时固定宽屏详情与窄屏截断两种布局快照。
 fn status_indicator_keeps_working_and_narrow_layout() {
     let status =
         V3ChatStatus::running("Working", Some("reading copied components".to_string()));
@@ -38,7 +37,6 @@ fn status_indicator_renders_supplied_elapsed_seconds() {
     widget.render(area, &mut buffer);
 
     let rendered = format!("{buffer:?}");
-    // 7 秒经过 77 个 90ms 帧间隔，应显示第八帧。
     assert!(rendered.contains("• ⠧ Working"));
     assert!(rendered.contains("(7s"));
 }

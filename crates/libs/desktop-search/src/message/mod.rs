@@ -8,19 +8,10 @@ pub enum FileTarget {
 
 #[derive(Debug, Clone)]
 pub enum SearchMessage {
-    /// 消费模态卡片点击。
     Ignore,
-    /// 打开搜索面板
-    ///
-    /// 会清空上一次查询，让 Command+P 或顶部搜索按钮始终从空输入开始。
     Open,
-    /// 仅搜索文件，选中后在发起搜索的标签栏打开。
     OpenFiles(FileTarget),
 
-    /// 搜索输入框内容变更
-    ///
-    /// 当用户在搜索框中输入或修改文本时触发。
-    /// 输入内容不控制搜索遮罩层，清空查询时弹窗仍保持打开。
     InputChanged(String),
 
     Navigate {
@@ -28,27 +19,12 @@ pub enum SearchMessage {
     },
     SelectCurrent,
 
-    /// 切换搜索遮罩层的显示状态
-    ///
-    /// 用于手动控制搜索遮罩层的显示或隐藏。
     Toggle(bool),
 
-    /// 选择项目
-    ///
-    /// 当用户从搜索结果中选择一个项目时触发。
-    /// 会打开该项目并建立索引。
     SelectProject(String),
 
-    /// 选择文件
-    ///
-    /// 当用户从搜索结果中选择一个文件时触发。
-    /// 会打开文件标签页。
     SelectFile(String),
 
-    /// 选择会话
-    ///
-    /// 当用户从搜索结果中选择一个历史会话时触发。
-    /// 通过项目导航入口验证来源后再打开会话。
     SelectSession(String),
 }
 

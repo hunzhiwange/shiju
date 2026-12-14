@@ -1,4 +1,3 @@
-//! Mount IO binding for history-anchored skill persistence.
 use crate::skills::InvokedSkillRecord;
 use serde_json::Value;
 use super::compaction_checkpoint::scope_for_directory;

@@ -1,6 +1,3 @@
-// 覆盖权限规则的通配匹配、路径展开、配置解析与默认询问策略。
-
-// 后出现的匹配规则拥有更高优先级，无匹配或未知动作统一回到 Ask。
 use super::*;
 use serde_json::json;
 use std::sync::{LazyLock, Mutex};
@@ -54,7 +51,6 @@ fn from_config_parses_simple_and_pattern_rules() {
     assert!(!ruleset.iter().any(|r| r.permission == "bad"));
 }
 
-// 请求 helper 集中构造一次性与永久授权候选，便于覆盖回复状态机。
 fn request(patterns: Vec<&str>, always: Vec<&str>) -> Request {
     Request {
         id: String::new(),

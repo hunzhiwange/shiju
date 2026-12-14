@@ -1,5 +1,3 @@
-//! Personal Zhipu Coding Plan quota queries against the official regional endpoints.
-
 use std::time::Duration;
 
 use chrono::DateTime;
@@ -32,8 +30,6 @@ pub(super) const CN_ORIGIN: &str = "https://open.bigmodel.cn";
 pub(super) const PLAN_PATH: &str = "/api/monitor/usage/quota/limit";
 const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 
-/// Queries a personal plan using credentials resolved on the authorized execution host.
-/// Returns `None` only when the upstream explicitly reports that the account has no plan.
 pub async fn query_zhipu(
     provider: CodingPlanProvider,
     api_key: &str,
@@ -188,7 +184,6 @@ pub(super) fn parse_windows(data: Value) -> Result<Vec<UsageQuotaWindow>, UsageQ
         }
     }
 
-    // Legacy windows have no unit. A five-hour window at zero usage may have no reset time.
     unclassified.sort_by_key(|limit| limit.next_reset_time);
     let mut unclassified = unclassified.into_iter();
     let mut windows = Vec::new();
@@ -242,7 +237,6 @@ impl PlanResponse {
 }
 
 fn is_no_plan_message(message: &str) -> bool {
-    // Upstream reuses business code 500, so require a full known absence message.
     [
         "当前用户不存在coding plan",
         "The current user does not have a coding plan",

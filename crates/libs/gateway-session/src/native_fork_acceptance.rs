@@ -1,4 +1,3 @@
-//! Exercise turn forks through the desktop read endpoints and a real model transport.
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -363,7 +362,6 @@ async fn run_process(root: &Path, phase: &str, test: &str) {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("VW_MODEL_RECOVERY_TEST_ROOT", root)
             .env("VIBEWINDOW_TEST_ROOT", root)
-            // The test session store otherwise creates a different SQLite file per PID.
             .env("VW_ACP_MOUNT_RECOVERY_DB_ROOT", root)
             .env("VIBEWINDOW_CONFIG_DIR", root.join("config"))
             .env("VW_RECOVERY_WINDOW_HTTP", "1")

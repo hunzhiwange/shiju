@@ -1,7 +1,7 @@
-//! Provider、模型目录与连接服务的宿主组合及兼容入口。
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod connections;
+#[cfg(not(target_arch = "wasm32"))]
+mod embedding;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "model-connection-test-support"))]
 #[doc(hidden)]

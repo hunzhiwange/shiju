@@ -1,4 +1,3 @@
-//! 桌面消息与既有标题栏按钮的组合适配。
 pub use crate::git_panel::diff_view::header::wrap_diff_header;
 use crate::git_panel::ui::header_plain_glyph_button;
 use crate::git_panel::ui::square_icon_button_tiny;

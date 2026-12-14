@@ -1,4 +1,3 @@
-//! Model catalog wire contracts shared by the gateway, SDK and clients.
 use vw_api_chat_identity::ReasoningEffortDto;
 use vw_api_app_identity::catalog::AppId;
 use vw_api_transport::{
@@ -8,7 +7,6 @@ use vw_api_transport::{
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// Deployment identity used in the existing saved Codex catalog key.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelCatalogIdentity {
@@ -17,7 +15,6 @@ pub struct ModelCatalogIdentity {
     pub provider_id: String,
     pub endpoint: String,
 }
-/// Already prepared native rows; no template guessing or network enrichment on publication.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CodexNativeModel {
@@ -46,14 +43,11 @@ pub struct SavedCodexCatalog {
     pub models: Vec<CodexNativeModel>,
 }
 
-/// Exact identity of one model in a tenant's deployment.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ScopedModelCatalogIdentity {
-    /// The gateway must bind this to the authorized request scope.
     pub scope: TenantScope,
     pub deployment: ModelCatalogIdentity,
-    /// Provider request ID, including any namespace or case used by the provider.
     pub model_id: ModelId,
 }
 
@@ -66,7 +60,6 @@ pub enum ModelCapabilityState {
     Unsupported,
 }
 
-/// Values may come from different sources. Only contributing fields have provenance.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelMetadataDto {
@@ -90,7 +83,6 @@ pub struct ModelMetadataDto {
     pub provenance: BTreeMap<ModelMetadataField, ModelMetadataProvenance>,
 }
 
-/// USD per million tokens, for the same deployment.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelTokenCost {
@@ -168,7 +160,6 @@ pub struct ModelCatalogEditRequest {
     pub deployment: ModelCatalogIdentity,
     pub expected_revision: String,
     pub edits: Vec<ModelCatalogEdit>,
-    /// Allows a batch to remove the current default and replace or clear it atomically.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub default_change: Option<ModelCatalogDefaultChange>,
 }
@@ -183,7 +174,6 @@ pub struct ModelCatalogEditRequest {
 pub enum ModelCatalogEdit {
     Upsert {
         model_id: ModelId,
-        /// Omit to preserve the alias. A blank string clears it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         display_alias: Option<String>,
         metadata: Box<ModelMetadataDto>,
@@ -236,7 +226,6 @@ pub struct ModelCatalogFillPreviewResponse {
     pub models_dev_cache: Option<ModelCatalogCacheStatus>,
 }
 
-/// Freshness of the snapshot consulted by preview, independent of which fields it supplied.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelCatalogCacheStatus {
@@ -255,10 +244,8 @@ pub struct ModelCatalogFillCommitRequest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelDiscoveryRequest {
-    /// The provider ID references an existing host-owned provider and its saved credential.
     pub deployment: ModelCatalogIdentity,
     pub method: ModelDiscoveryMethod,
-    /// Optional existing account identity for host-authorized discovery.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub account_id: Option<String>,
 }
@@ -291,7 +278,6 @@ pub enum ModelDiscoveryState {
     Cancelled,
 }
 
-/// Public failure classifications contain no execution output or credentials.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ModelDiscoveryFailure {
@@ -301,7 +287,6 @@ pub enum ModelDiscoveryFailure {
     InvalidResponse,
 }
 
-/// A registered worktree or sandbox within the authenticated tenant's project.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelCatalogProject {
@@ -309,7 +294,6 @@ pub struct ModelCatalogProject {
     pub directory: String,
 }
 
-/// Public preset metadata. Native configuration and credential fields are kept private.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ModelCatalogPreset {

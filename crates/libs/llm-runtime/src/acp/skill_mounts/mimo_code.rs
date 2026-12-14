@@ -1,4 +1,3 @@
-//! Add the request-owned selection to MiMo's native scanner.
 use super::super::{
     Error, host::SkillLease, model_source::profile::AcpLaunchProfile, to_api_error,
 };

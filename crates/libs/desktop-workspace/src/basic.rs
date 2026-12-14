@@ -1,4 +1,3 @@
-//! Platform project pickers; desktop owns opening the selected resource.
 pub async fn pick_file() -> Option<String> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -59,7 +58,6 @@ pub fn search_panel_file_results(files: &[String], query: &str) -> Vec<String> {
     files.iter().filter(|path| path.to_ascii_lowercase().contains(query)).take(8).cloned().collect()
 }
 
-/// Reuse the cached projection until its query, project or file index changes.
 pub fn refresh_search_panel_file_results(
     files: &[String], query: &str, project: Option<&str>, revision: u64,
     cached_query: &str, cached_project: Option<&str>, cached_revision: u64,
@@ -75,7 +73,6 @@ pub struct InputState {
     pub project_path_input: String,
     pub file_url_input: String,
 }
-/// Local project input and attachment-list transitions; the host owns chat rendering.
 pub fn handle_input<P, H, U>(state: &mut InputState, files: &mut Vec<String>, message: &crate::project_message::message::ProjectMessage<P, H, U>) -> bool {
     use crate::project_message::message::ProjectMessage as M;
     match message {

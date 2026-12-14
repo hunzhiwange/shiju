@@ -1,9 +1,6 @@
-//! Copy feedback state; clipboard access remains an explicit host effect.
 use std::hash::{Hash, Hasher};
 pub struct Feedback {
-    /// 最近复制的代码哈希
     pub last_copied_code_hash: Option<u64>,
-    /// 最近复制时间
     pub last_copy_time: Option<web_time::SystemTime>,
 }
 impl Feedback {

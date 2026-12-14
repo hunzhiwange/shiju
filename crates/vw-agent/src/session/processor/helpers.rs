@@ -1,4 +1,3 @@
-//! Registry and input sanitization adapters for session-engine policies.
 use serde_json::Value;
 use std::collections::HashSet;
 use super::runner_host::AgentRunnerHost as AgentHelperHost;

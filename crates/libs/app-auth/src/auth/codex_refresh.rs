@@ -1,12 +1,13 @@
-//! Host-internal resolution of a scoped Codex access token.
 use super::{
-    codex_device::{CLIENT_ID, TOKEN_URL, oauth_client, send, token_subject, workspace_id},
     copilot::{read_json, utc_now, valid_token},
     credential_file::{AccountCredential, CredentialFileStore},
     credential_lease::{refresh_publication_error, refresh_publication_lease},
     flow::AuthAccountScope,
 };
 use crate::providers::{codex_login_material::parse_codex_jwt_claims, validate_identity};
+use app_auth_core::response::send;
+use app_auth_codex::identity::{token_subject, workspace_id};
+use std::time::Duration;
 use reqwest::{Client, Request, StatusCode};
 use serde::Deserialize;
 use serde_json::Value;
@@ -22,10 +23,43 @@ use {
     vw_api_transport::id::TenantScope,
 };
 
+const CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
+const USER_AGENT: &str = "cc-switch-codex-oauth";
+const TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
+
+fn oauth_client() -> Result<Client, AuthErrorCode> {
+    Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .timeout(Duration::from_secs(30))
+        .user_agent(USER_AGENT)
+        .build()
+        .map_err(|_| AuthErrorCode::ExecutionHostUnavailable)
+}
+
+pub fn managed_identity(auth: &Value) -> Result<String, AuthErrorCode> {
+    let tokens = &auth["tokens"];
+    let claims = tokens["id_token"]
+        .as_str()
+        .and_then(parse_codex_jwt_claims)
+        .ok_or(AuthErrorCode::ReauthRequired)?;
+    let subject = token_subject(&claims).ok_or(AuthErrorCode::ReauthRequired)?;
+    let workspace = tokens["account_id"]
+        .as_str()
+        .filter(|value| !value.trim().is_empty())
+        .ok_or(AuthErrorCode::ReauthRequired)?;
+    let access_claims = tokens["access_token"].as_str().and_then(parse_codex_jwt_claims);
+    if workspace_id(&claims).or_else(|| access_claims.as_ref().and_then(workspace_id))
+        != Some(workspace)
+        || access_claims.as_ref().and_then(workspace_id).is_some_and(|value| value != workspace)
+    {
+        return Err(AuthErrorCode::IdentityMismatch);
+    }
+    serde_json::to_string(&(workspace, subject)).map_err(|_| AuthErrorCode::ReauthRequired)
+}
+
 const REFRESH_BUFFER_MS: i64 = 60_000;
 const DEFAULT_LIFETIME_SECONDS: i64 = 3600;
 
-/// Share this adapter across requests on the execution host.
 pub struct CodexRefresh {
     client: Client,
     slots: Mutex<HashMap<AccountKey, RefreshSlot>>,
@@ -64,7 +98,6 @@ impl CodexRefresh {
         Ok(Self { client: oauth_client()?, slots: Mutex::default() })
     }
 
-    /// Resolve a managed account's access token for use on the authorized host.
     pub async fn access_token(
         &self,
         credentials: &CredentialFileStore,
@@ -189,8 +222,6 @@ impl CodexRefresh {
         Err(AuthErrorCode::UpstreamFailure)
     }
 }
-
-pub(crate) use app_auth_codex::rotation::should_adopt_cli_rotation;
 
 fn permanent_rejection(body: &Value) -> bool {
     let error = &body["error"];

@@ -17,11 +17,8 @@ pub enum QuotaTone {
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TierLine<'a> {
     pub window: &'a UsageQuotaWindow,
-    /// Rounded remaining percentage used to rank windows and assign their tone.
     pub remaining_percent: Option<f64>,
-    /// Percentage in the selected mode. Danger lines display an exhausted label in full.
     pub shown_percent: Option<f64>,
-    /// Missing utilization has no percentage or tone.
     pub tone: Option<QuotaTone>,
 }
 
@@ -31,7 +28,6 @@ impl TierLine<'_> {
     }
 }
 
-/// Project all windows from shortest to longest, preserving input order within a duration.
 pub fn tier_lines(windows: &[UsageQuotaWindow], display: QuotaDisplay) -> Vec<TierLine<'_>> {
     let mut lines: Vec<_> = windows
         .iter()
@@ -54,8 +50,6 @@ pub fn tier_lines(windows: &[UsageQuotaWindow], display: QuotaDisplay) -> Vec<Ti
     lines
 }
 
-/// Keep the shortest window on the first row. The second row fits up to two
-/// other windows, chosen by lowest remaining percentage and displayed in duration order.
 pub fn tier_card_rows(
     windows: &[UsageQuotaWindow],
     display: QuotaDisplay,

@@ -1,7 +1,3 @@
-//! Git diff 局部渲染辅助。
-//!
-//! 本模块负责 diff 行、行号、选区、上下文菜单和配色的局部组合。
-
 use iced::widget::{MouseArea, Row, Space, container};
 use iced::{Background, Border, Color, Element, Length};
 
@@ -13,7 +9,6 @@ pub fn is_dark_theme(theme: &iced::Theme) -> bool {
     theme.palette().background.r + theme.palette().background.g + theme.palette().background.b < 1.5
 }
 
-/// 根据主题与语义状态计算 blend color。
 pub fn blend_color(a: Color, b: Color, t: f32) -> Color {
     let t = t.clamp(0.0, 1.0);
     Color::from_rgba(
@@ -261,8 +256,6 @@ pub fn split_line_number_area(
     }
 }
 
-/// 分隔线需要填充行高，但不能把整个 diff 行的固有高度提升为 Fill。
-/// 滚动区域的高度无上界，必须让行按两侧内容测量，再由分隔线填充。
 pub fn diff_split_row<'a, Message: 'a>(
     children: impl IntoIterator<Item = Element<'a, Message>>,
 ) -> Element<'a, Message> {

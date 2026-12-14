@@ -1,6 +1,3 @@
-//! 测试 MiniMax XML 工具调用格式的提取、转义与错误容忍。
-//! 大小写、引号形式、空名称和正文回退分别验证供应商兼容语法。
-
 use super::*;
 
 #[test]
@@ -24,7 +21,7 @@ after"#;
 fn parses_single_quoted_attributes_json_parameters_and_body_fallbacks() {
     let response = r#"
 before <minimax:tool_call>
-<invoke name='memory_store'>
+<invoke name='cron_add'>
   <parameter name='content'>{"topic":"rust","ok":true}</parameter>
   <parameter name="empty">   </parameter>
 </invoke>
@@ -40,7 +37,7 @@ before <minimax:tool_call>
     assert!(text.contains("after"));
     assert!(!text.contains("minimax:tool_call"));
     assert_eq!(calls.len(), 4);
-    assert_eq!(calls[0].name, "memory_store");
+    assert_eq!(calls[0].name, "cron_add");
     assert_eq!(calls[0].arguments["content"], serde_json::json!({"topic": "rust", "ok": true}));
     assert_eq!(calls[1].arguments, serde_json::json!({"path": "/tmp/a.txt", "content": "hello"}));
     assert_eq!(calls[2].arguments, serde_json::json!({"value": [1, 2, 3]}));

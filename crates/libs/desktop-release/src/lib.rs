@@ -1,5 +1,3 @@
-//! Desktop release snapshots and verified installer downloads.
-
 mod desktop_release;
 
 pub use desktop_release::{

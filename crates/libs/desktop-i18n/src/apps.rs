@@ -1,4 +1,3 @@
-//! App navigation search keeps source labels and stable identifiers searchable.
 use super::I18n;
 use config_ui::DesktopLocale;
 
@@ -41,7 +40,6 @@ pub fn matches_navigation(i18n: I18n, source: &str, query: &str) -> bool {
             .any(|value| value.to_lowercase().contains(&query))
 }
 
-/// Refresh known built-in labels using the identifiers supplied by their domains.
 pub fn refresh_hub_titles<'a>(
     i18n: I18n,
     tabs: impl IntoIterator<Item = (&'a str, &'a mut String)>,

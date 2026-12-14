@@ -1,4 +1,3 @@
-//! Read-only Linux route, reachable only after independent per-target approval.
 use super::AcpLaunchProfile;
 use agent_client_protocol::McpServer;
 use std::{

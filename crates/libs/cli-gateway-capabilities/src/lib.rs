@@ -1,5 +1,3 @@
-//! Gateway 能力目录、集成、Hook 与诊断服务。
-
 pub mod capabilities;
 pub mod diagnostics;
 pub mod hooks;

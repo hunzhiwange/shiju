@@ -1,5 +1,3 @@
-//! Remove duplicate Open With registrations left by ShiJu packaging artifacts.
-
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -18,7 +16,6 @@ const LSREGISTER: &str = concat!(
 
 #[link(name = "CoreServices", kind = "framework")]
 unsafe extern "C" {
-    // The AppKit replacement is only available starting in macOS 12.
     #[link_name = "LSCopyApplicationURLsForBundleIdentifier"]
     fn copy_application_urls(id: *const c_void, error: *mut *const c_void) -> *mut c_void;
 }
@@ -45,8 +42,6 @@ fn prune() {
         return;
     }
 
-    // SAFETY: NSString and CFString are toll-free bridged. On success this Copy
-    // API transfers a retained CFArray of CFURLs, bridged to NSArray of NSURLs.
     let candidates = unsafe {
         let urls = copy_application_urls(Retained::as_ptr(&id).cast(), std::ptr::null_mut());
         Retained::<NSArray<NSURL>>::from_raw(urls.cast())
@@ -64,7 +59,6 @@ fn prune() {
         if path == installed || running_paths.contains(&path) || !is_packaging_copy(&path) {
             continue;
         }
-        // Skip aliases and symlinks so lsregister always receives the artifact itself.
         if path.canonicalize().ok().as_ref() != Some(&path) {
             continue;
         }

@@ -1,4 +1,3 @@
-//! 语音 HTTP 兼容门面。
 use super::GatewayClient;
 pub use gateway_voice::VoiceApiError;
 use gateway_voice::GatewayVoiceClient;

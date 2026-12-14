@@ -1,6 +1,3 @@
-//! 规范化聊天工具名称展示。
-//! 模块集中处理内部工具名到用户可见标签的映射。
-
 pub fn canonical_tool_name(tool_name: &str) -> &str {
     let trimmed = tool_name.trim();
     let normalized = trimmed.to_ascii_lowercase();
@@ -26,9 +23,6 @@ pub fn canonical_tool_name(tool_name: &str) -> &str {
     }
 }
 
-/// 执行 is_known_tool_name 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn is_known_tool_name(tool_name: &str) -> bool {
     let normalized = canonical_tool_name(tool_name).trim().to_ascii_lowercase();
 
@@ -94,9 +88,6 @@ pub fn is_known_tool_name(tool_name: &str) -> bool {
             | "cron_run"
             | "cron_update"
             | "cron_remove"
-            | "memory_store"
-            | "memory_recall"
-            | "memory_forget"
             | "git_operations"
             | "git_diff"
             | "get_errors"
@@ -109,9 +100,6 @@ pub fn is_known_tool_name(tool_name: &str) -> bool {
     )
 }
 
-/// 执行 is_compact_tool_call_trace 对应的模块功能。
-///
-/// 参数含义保持与函数签名一致；返回值用于调用方继续组合处理，错误由返回类型显式表达。
 pub fn is_compact_tool_call_trace(line: &str) -> bool {
     let trimmed = line.trim();
     let Some(rest) = trimmed.strip_prefix("tool") else {

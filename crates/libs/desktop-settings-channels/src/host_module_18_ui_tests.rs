@@ -221,7 +221,6 @@ async fn ui_refresh_17_layout_and_interaction() {
             mouse::Cursor::Unavailable,
         );
     }
-    // Reopening through the keyboard starts navigation at the current selection.
     assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::Escape)]).is_empty());
     assert!(send(&mut ui, &mut renderer, cursor, &[key(Named::Enter)]).is_empty());
     let messages =
@@ -438,7 +437,6 @@ async fn ui_refresh_17_preserves_project_binding_and_qr_actions() {
     }
     app.channels_settings.qr_flow.status = Some(ChannelQrStatusDto::Authorized);
     app.channels_settings.qr_flow.credentials_ready = true;
-    // Match the displayed size so tiny-skia does not round the offset in scaled image pixels.
     let pixels = (0..220)
         .flat_map(|y| {
             (0..220).flat_map(move |x| {

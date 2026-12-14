@@ -1,5 +1,3 @@
-//! 会话运行时的超时、中断与等待辅助函数。
-
 use std::future::Future;
 use std::time::Duration;
 

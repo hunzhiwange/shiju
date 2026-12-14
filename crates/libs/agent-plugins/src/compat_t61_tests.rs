@@ -3,7 +3,6 @@ use crate::{PluginDiscoveryOptions, discover_plugins, install_plugin_from_market
 use sha2::{Digest, Sha256};
 use std::{fs, path::Path};
 
-// Keep consuming the locked original archives, rather than copying their contents.
 fn fixture_root() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../vw-agent")
 }

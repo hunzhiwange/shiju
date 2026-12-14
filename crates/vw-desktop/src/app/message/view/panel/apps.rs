@@ -1,11 +1,13 @@
-//! Application navigation effects are assembled with their owning domains here.
 use super::ViewMessage;
 use crate::app::{App, Message};
 use desktop_navigation::panel::apps as domain;
 use iced::Task;
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let local = match message {
-        ViewMessage::OpenApps => domain::Message::OpenApps,
+        ViewMessage::OpenApps => {
+            use crate::app::resource_tabs::{self, Event};
+            return resource_tabs::update(app, Event::NewMain);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::OpenFileEditor => {
             use crate::app::message::preview;
@@ -66,13 +68,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 
 pub(super) fn refresh_third_party_agents(app: &mut App) -> Task<Message> {
     Task::batch([
-        crate::app::message::settings::update(
-            app,
-            crate::app::message::SettingsMessage::AppsCatalog(
-                crate::app::message::settings::AppsCatalogMessage::EnsureLoaded,
-            ),
-        ),
-        crate::app::components::third_party_settings::ensure_agent_providers(app),
+        crate::app::components::third_party_settings::refresh(app),
         crate::app::views::usage::center::update(
             app,
             desktop_usage::center::event::Event::TodayRefresh,

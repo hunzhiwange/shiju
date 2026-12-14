@@ -1,7 +1,5 @@
-//! Tool inventory normalization and session permission decisions.
 use desktop_settings_agents::state::merge_builtin_required_tools;
 #[derive(Debug, Clone, Default)]
-/// 表示 SessionToolInventory 相关的应用状态或派生数据。
 pub struct SessionToolInventory {
     pub base_tools: Vec<String>,
     pub restricts_tools: bool,
@@ -32,8 +30,7 @@ pub fn request_allowed_tools_from_inventory(
         return None;
     }
 
-    let allowed_tools = sorted_unique_tools(selector.filter_tools(&inventory.base_tools));
-    (!allowed_tools.is_empty()).then_some(allowed_tools)
+    Some(sorted_unique_tools(selector.filter_tools(&inventory.base_tools)))
 }
 
 pub fn new_session_full_access(restored: bool, last: Option<bool>, default: bool) -> bool {
@@ -90,15 +87,10 @@ pub fn allowed_tools_for_request(
             allowed_tools.push("AgentTool".to_string());
             allowed_tools.sort_unstable();
         }
-    } else if inventory.restricts_tools
-        && registered_tools.iter().any(|tool| tool.eq_ignore_ascii_case("AgentTool"))
-    {
-        allowed_tools = Some(vec!["AgentTool".to_string()]);
     }
     allowed_tools
 }
 
-/// Busy capability refreshes carry IDs; other reads keep the session locked.
 pub fn session_has_started(
     lifecycle: &crate::message::chat::request::RequestLifecycle,
     options: &crate::message::chat::acp_options::AcpOptionsState,
@@ -141,7 +133,6 @@ pub async fn load_full_access(
         .full_access
 }
 
-/// Merge project defaults into the empty draft without replacing entered task settings.
 pub fn apply_draft_preferences<R>(
     runtime: &mut super::agent::SessionRuntimeState<R>,
     model: String,
@@ -209,7 +200,6 @@ use desktop_settings_agents::{
 };
 use std::collections::HashMap;
 
-/// Captured defaults for one selected session. Existing session values remain authoritative.
 pub struct RuntimeDefaults {
     pub model: String,
     pub reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,

@@ -374,7 +374,6 @@ fn task_row<'a, M: Clone + From<TaskBoardMessage> + 'a>(
                 TaskBoardMessage::CreateTaskChild(task.id.clone()),
             )
         });
-        // The rename popup needs its anchor when the pointer leaves the task row.
         let rename = editor.filter(|_| show_actions || renaming).map(|editor| {
             editor(
                 task,

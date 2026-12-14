@@ -1,4 +1,3 @@
-//! The host owns family selection and price conversion; the desktop edits intent only.
 use crate::Identity;
 use vw_gateway_client::GatewayClient;
 type Message = Event;
@@ -47,7 +46,6 @@ impl State {
     pub fn close(&mut self) { self.open = false; self.picker = false; self.sequence = self.sequence.wrapping_add(1); self.busy = false; }
 }
 pub fn update_with_client(state: &mut State, current: Option<Identity>, client: Result<GatewayClient, String>, event: Event) -> Task<Message> {
-    // Every completion is bound to this opening and authenticated destination.
     let valid = |ticket, id: &Identity| state.open && state.sequence == ticket && state.scope.as_ref() == Some(id) && current.as_ref() == Some(id);
     match event {
         Event::SavedNotice => {},
@@ -79,7 +77,6 @@ pub fn update_with_client(state: &mut State, current: Option<Identity>, client: 
         Event::Polled(ticket, id, result) => {
             if !valid(ticket, &id) { return Task::none(); }
             state.busy = false;
-            // Polling never replaces the editable configuration.
             match result {
                 Ok((progress, result)) => {
                     let terminal = sync_finished(&progress);

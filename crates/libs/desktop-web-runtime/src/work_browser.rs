@@ -1,5 +1,3 @@
-//! 处理工作资源区停靠浏览器的导航、绘制与错误反馈。
-
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{button, column, container, row, stack, text, text_input};
@@ -102,7 +100,6 @@ pub fn external_browser_message(_address: &str) -> Option<Message> {
     None
 }
 
-/// New tabs accept explicit HTTP(S) URLs or unqualified web addresses, never search text.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn normalize_tab_address(address: &str) -> Option<String> {
     let address = address.trim().trim_matches(['`', '"', '\'']).trim();
@@ -257,7 +254,6 @@ pub enum Message {
     OpenUrlExternal(String),
     OpenDownloads,
 }
-/// Host geometry and cross-domain visibility projected into browser placement.
 pub struct Placement {
     pub project_screen: bool, pub work_mode: bool, pub browser_resource: bool,
     pub resources_visible: bool, pub system_settings_open: bool,

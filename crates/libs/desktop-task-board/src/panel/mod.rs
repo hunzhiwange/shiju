@@ -1,8 +1,3 @@
-//! 任务看板的新建弹窗、详情面板和日志视图。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
-
 use iced::widget::{
     Space, button, checkbox, column, container, row, scrollable, text, text_input,
 };
@@ -63,7 +58,6 @@ fn task_status_tag_colors(status: desktop_task_model::TaskStatus) -> (Color, Col
         desktop_task_model::TaskStatus::Archived => {
             (Color::from_rgb8(100, 116, 139), Color::from_rgb8(241, 245, 249))
         }
-        // 自定义状态暂用中性灰，待工作流迁移任务接管自定义列样式。
         desktop_task_model::TaskStatus::Custom(_) => {
             (Color::from_rgb8(107, 114, 128), Color::from_rgb8(243, 244, 246))
         }
@@ -247,7 +241,6 @@ fn build_task_panel_with_content<'a, M: Clone + 'a>(
         .style(panel_container_style)
         .width(560)
         .height(Length::Fill);
-    // Mark the whole sidebar surface as interactive so the stack shields the board.
     iced::widget::mouse_area(panel).interaction(iced::mouse::Interaction::Idle).into()
 }
 

@@ -1,4 +1,3 @@
-//! Native session tool hosts. Binding tokens are capabilities, never URL parameters.
 use futures_util::StreamExt;
 use reqwest::{Method, RequestBuilder, Response, header::HeaderValue};
 use vw_api_tools::{
@@ -14,7 +13,6 @@ use gateway_http::{
 use gateway_chat_stream::{GatewayStreamAttemptResult, parse_sse_frame, take_next_sse_event};
 
 impl GatewayHostToolsClient {
-    /// Establish a server-owned binding. Registration does not grant tool permissions.
     pub async fn register_dynamic_tool_host(
         &self,
         session_id: &str,
@@ -26,7 +24,6 @@ impl GatewayHostToolsClient {
         parse_json_response("POST", self.transport.endpoint(), &path, response).await
     }
 
-    /// Atomically replace the host catalog; the server remains the policy authority.
     pub async fn replace_dynamic_tools(
         &self,
         session_id: &str,
@@ -40,7 +37,6 @@ impl GatewayHostToolsClient {
         parse_json_response("PUT", self.transport.endpoint(), &path, response).await
     }
 
-    /// Submit once. A transport error has an unknown outcome: do not blindly retry it.
     pub async fn respond_dynamic_tool_call(
         &self,
         session_id: &str,
@@ -55,12 +51,6 @@ impl GatewayHostToolsClient {
         Ok(())
     }
 
-    /// Consume one SSE connection without reconnecting or replaying calls.
-    ///
-    /// Returning false, dropping this future, or a parse/transport error releases the
-    /// response connection; the server then expires the host and cancels pending calls.
-    /// EOF returns Incomplete, including EOF inside a frame. Re-register explicitly
-    /// after disconnect. The shared gateway stream timeout bounds this connection.
     pub async fn stream_dynamic_tool_calls(
         &self,
         session_id: &str,
@@ -84,7 +74,6 @@ impl GatewayHostToolsClient {
         let mut buffer = String::new();
         while let Some(chunk) = stream.next().await {
             pending.extend_from_slice(&chunk.map_err(|error| error.to_string())?);
-            // Preserve UTF-8 code points split across HTTP chunks.
             let valid = match std::str::from_utf8(&pending) {
                 Ok(_) => pending.len(),
                 Err(error) if error.error_len().is_none() => error.valid_up_to(),

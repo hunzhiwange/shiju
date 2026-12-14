@@ -225,7 +225,6 @@ async fn acp_onboarding_nova_missing_executable_fails() {
     client.close().await.unwrap();
 }
 
-// The official CLI and an already authorized, isolated HOME are supplied by the operator.
 #[tokio::test]
 #[ignore = "requires the fixed official Nova npm package and isolated local consent"]
 async fn acp_onboarding_nova_real_cli_permissions() {

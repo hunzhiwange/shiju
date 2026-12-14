@@ -1,4 +1,3 @@
-//! Read the local ledger using the authenticated tenant and optional query filters.
 use std::path::PathBuf;
 
 use axum::{Extension, Json, Router, extract::{Path, Query}, http::{HeaderMap, StatusCode}, routing::get};
@@ -16,7 +15,6 @@ struct Policy(Option<PathBuf>, crate::Host);
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct ReadQuery {
-    /// JSON keeps the shared tagged range and provider DTO intact in GET URLs.
     query: Option<String>,
     time_zone: Option<String>,
     interval: Option<series::UsageSeriesInterval>,
@@ -103,7 +101,6 @@ fn execute(policy: Policy, tenant: TenantScope, headers: HeaderMap, request: Rea
     kind: Read, id: Option<String>) -> Response {
     let scope = agent_usage::context::local_scope(tenant);
     let host = agent_usage::context::local_host().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    // Authorization precedes query decoding, resource lookup and database opening.
     (policy.1.authorize_read)(
         policy.0.as_deref(), &headers, &scope, &host)?;
     let query: UsageQuery = match request.query {
@@ -120,7 +117,6 @@ fn execute(policy: Policy, tenant: TenantScope, headers: HeaderMap, request: Rea
         return Err(StatusCode::BAD_REQUEST);
     }
     let database = (policy.1.database)().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-    // No migrations, scanning or backfill in a GET handler.
     let connection = rusqlite::Connection::open_with_flags(
         database.sqlite_path().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
@@ -146,7 +142,6 @@ fn execute(policy: Policy, tenant: TenantScope, headers: HeaderMap, request: Rea
         Read::Summary => json(summary::get_usage_summary(&connection, &scope, host, &range, filter).map_err(summary_error)?),
         Read::Apps => json(summary::get_usage_summary_by_app(&connection, &scope, host, &range, filter).map_err(summary_error)?),
         Read::Sessions => {
-            // Tuple keys cannot be JSON object keys; preserve both identity dimensions in rows.
             let rows = summary::get_session_usage_summary(&connection, &scope, host, &range, filter).map_err(summary_error)?;
             json(rows.into_iter().map(|((app, session), summary)| serde_json::json!({
                 "app": app, "native_session_id": session, "summary": summary,

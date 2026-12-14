@@ -1,4 +1,3 @@
-//! Outbound lifecycle invariants; real CLI acceptance is separate.
 use super::{ParsedAcpOptions, session};
 use serde_json::json;
 

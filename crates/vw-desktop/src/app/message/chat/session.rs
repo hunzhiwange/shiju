@@ -1,6 +1,3 @@
-//! 处理聊天会话相关应用消息。
-//! 本模块协调用户输入、会话缓存和网关持久化。
-
 use desktop_session::message::chat::request::MediaOperation;
 use desktop_session::message::chat::session::{
     normalize_delegate_agent,
@@ -243,9 +240,6 @@ fn reset_draft_locally(app: &mut App, session_id: String, msg_idx: usize) {
 }
 
 fn save_session_task(session: models::ChatSession, directory: Option<String>) -> Task<Message> {
-    // Stream updates and lifecycle events can enqueue snapshots at the same time.
-    // Route this path through the same per-session coordinator so an older
-    // snapshot cannot finish after a newer one and overwrite the history.
     stream::save_session_task(session, directory)
 }
 
@@ -541,7 +535,6 @@ fn generate_git_commit_message(
     task
 }
 
-/// 当前活动会话是否由 plan-run 创建。
 fn active_session_is_plan_run_child(app: &App) -> bool {
     desktop_session::message::chat::preferences::is_plan_run_child(
         app.session_state.active_session_id.as_deref(),
@@ -707,8 +700,6 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
             match item.media_model.as_ref().map(|pending| pending.selection.operation()) {
                 None => item.model = model,
                 Some(MediaOperation::VideoUnderstand | MediaOperation::AudioTranscribe) => {
-                    // Until history loads, the picker can be showing a project default.
-                    // Let the gateway keep the established session binding in that case.
                     item.model = if request_runtime.restore_model_from_history { None } else { model };
                 }
                 _ => {}
@@ -841,7 +832,6 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 clear_quick_message_handoff_for_request(app, request_id);
             }
             app.popover_visibility.send_mode = false;
-            // Keep the stream subscribed until the gateway reports the terminal turn.
             stream::stop_agent_stream(app, &session_id)
         }
 
@@ -1622,7 +1612,6 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
                 );
                 return Task::none();
             }
-            // 项目页面已打开时，元数据可能尚未返回；由网关解析真实身份后继续发送。
             let directory = project_path.clone();
             return Task::perform(
                 async move {
@@ -1646,7 +1635,6 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
             project_path,
             app.chat_view.chat.len(),
         );
-        // 切换到新会话前清空原草稿，避免导航回空白会话时恢复已经发送的输入。
         app.current_session_runtime_mut().input_editor = Default::default();
         app.session_state.input_editor = Default::default();
         app.session_state.input_text.clear();
@@ -1724,8 +1712,6 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
 
         if workflow_run && !employee_chat {
             let now = crate::app::time::now_ms();
-            // The plan endpoint stores execution sessions separately. Its chat
-            // projection goes through the desktop workflow writer.
             let save_draft_snapshot = is_draft
                 && app.get_session_runtime(&session_id).stream_save.seq_base == 0
                 && !app.chat_view.chat_message_ids.iter().any(Option::is_some);
@@ -1764,8 +1750,6 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
     save_tasks.push(Task::done(Message::Chat(ChatMessage::LoadInputPanelTodos)));
     if let Some(user_idx) = appended_user_idx {
         if user_idx == 0 {
-            // 首轮消息天然位于顶部。此时滚动容器刚从空会话视图挂载，
-            // 避免在首个有效视口回执前执行 snap_to 和布局测量。
             super::focus_chat_on_turn(app, user_idx);
         } else {
             save_tasks.push(super::scroll_chat_to_turn_top_task(app, user_idx));

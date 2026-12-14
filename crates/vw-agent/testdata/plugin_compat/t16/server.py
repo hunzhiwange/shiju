@@ -1,4 +1,3 @@
-# Test fixture authored for VibeWindow; project license applies.
 import json, os, sys
 for line in sys.stdin:
     message = json.loads(line)

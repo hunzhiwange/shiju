@@ -1,5 +1,3 @@
-//! 验证上下文预算、历史裁剪、摘要请求与技能上下文恢复。
-
 use super::*;
 use {model_types::ModelLimit, model_state::resolve_model_limit};
 use tool_types::ToolSpec;
@@ -33,7 +31,6 @@ fn codex_skills_transport_history_trim_preserves_directory_without_promoting_use
 }
 
 #[test]
-// 代理协议提醒属于不可裁剪系统约束，即使上下文超限也要保留。
 fn context_compaction_never_removes_agents_protocol_reminder() {
     let reminder = json!({
         "role": "user",
@@ -118,7 +115,6 @@ fn history_trim_handles_zero_budget_and_in_range_history() {
 }
 
 #[test]
-// 旧工具结果可清空大正文，但调用标识和角色字段必须保留以维持配对。
 fn stale_tool_results_clear_content_but_keep_protocol_fields() {
     let mut messages = vec![
         json!({
@@ -225,7 +221,6 @@ fn context_usage_prefers_positive_real_input_usage_and_estimates_missing_usage()
 }
 
 #[test]
-// 图片 Base64 体积不能按文本字符估算，否则会严重高估上下文用量。
 fn context_usage_does_not_count_base64_image_body_as_text_tokens() {
     let image_payload = "a".repeat(4 * 1024 * 1024);
     let mut messages = vec![json!({

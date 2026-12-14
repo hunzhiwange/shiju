@@ -1,5 +1,3 @@
-//! Read-only model presets scoped to a selected OpenCode or OpenClaw deployment.
-
 use super::preset_search::{PresetPlan, PresetRegion};
 use serde::Deserialize;
 use serde_json::Value;
@@ -22,9 +20,7 @@ pub struct OpenCodeOpenClawPreset {
     pub icon_color: Option<String>,
     #[serde(default)]
     pub is_custom_template: bool,
-    /// OpenCode's native adapter package, when declared.
     pub npm: Option<String>,
-    /// OpenClaw's native API protocol, when declared.
     pub api: Option<String>,
     pub base_url: Option<String>,
     pub models: Vec<OpenCodeOpenClawPresetModel>,
@@ -36,17 +32,13 @@ pub struct OpenCodeOpenClawPreset {
 pub struct OpenCodeOpenClawPresetModel {
     pub id: String,
     pub name: String,
-    /// Missing values are left unspecified by the selected preset.
     pub context_window: Option<u64>,
     pub max_output_tokens: Option<u64>,
     pub input_modalities: Option<Vec<String>>,
     pub output_modalities: Option<Vec<String>>,
     pub reasoning: Option<bool>,
-    /// Reviewed per-deployment prices, when declared by the OpenClaw preset.
     pub cost: Option<ModelTokenCost>,
-    /// Native OpenCode model options preserved as source data.
     pub options: Option<Value>,
-    /// Native OpenCode variant settings keyed by their source names.
     pub variants: Option<Value>,
     pub compat: Option<OpenClawPresetModelCompat>,
 }
@@ -84,7 +76,6 @@ pub struct OpenClawPresetAlias {
 }
 
 impl OpenCodeOpenClawPreset {
-    /// Look up an exact model ID at this selected preset's declared base URL.
     pub fn model_at_endpoint(
         &self,
         endpoint: &str,

@@ -1,7 +1,3 @@
-//! 按工作区隔离的指令解析缓存。
-//!
-//! 通过来源文件元数据判断缓存是否失效，避免复用已变化的指令集合。
-
 use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,7 +5,6 @@ use std::time::SystemTime;
 
 use super::{InstructionSource, Resolved};
 
-/// 指令本次被加载或复用的原因。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LoadReason {
     Initial,
@@ -19,7 +14,6 @@ pub enum LoadReason {
     Compaction,
 }
 
-/// 指令重新加载后发出的只读事件详情。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstructionsLoaded {
     pub workspace: String,
@@ -29,13 +23,10 @@ pub struct InstructionsLoaded {
     pub files: Vec<String>,
 }
 
-/// 指令加载观察者；回调失败仅记录诊断，不得改变解析结果。
 pub trait InstructionsLoadedHook {
-    /// 接收一次只读加载事件。
     fn instructions_loaded(&self, event: &InstructionsLoaded) -> Result<(), String>;
 }
 
-/// 以工作区、会话和入口文件为联合键的指令缓存。
 #[derive(Debug, Default)]
 pub struct InstructionCache {
     entries: HashMap<CacheKey, CacheEntry>,
@@ -63,7 +54,6 @@ struct FileState {
 }
 
 impl InstructionCache {
-    /// 解析入口文件；同工作区和会话的来源文件均未变化时复用缓存。
     pub fn load(
         &mut self,
         workspace: &Path,
@@ -74,9 +64,6 @@ impl InstructionCache {
         self.load_with_hook(workspace, session, filepath, loader, None)
     }
 
-    /// 解析入口文件，并在实际重载后尽力发出只读事件。
-    ///
-    /// 钩子错误只写入告警，绝不使已成功的指令解析失败。
     pub fn load_with_hook(
         &mut self,
         workspace: &Path,
@@ -124,12 +111,10 @@ impl InstructionCache {
         (resolved, reason)
     }
 
-    /// 在普通清理后把指定工作区和会话的全部缓存标记为过期。
     pub fn clear_session(&mut self, workspace: &Path, session: &str) {
         self.invalidate_session(workspace, session, LoadReason::Cleared);
     }
 
-    /// 在上下文压缩后把指定工作区和会话的全部缓存标记为过期。
     pub fn invalidate_for_compaction(&mut self, workspace: &Path, session: &str) {
         self.invalidate_session(workspace, session, LoadReason::Compaction);
     }

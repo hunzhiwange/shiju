@@ -1,4 +1,3 @@
-//! OMO and OMO Slim gateway requests.
 #[derive(Debug, Clone)]
 pub struct GatewayAggregationOmoClient {
     transport: gateway_http::GatewayTransport,

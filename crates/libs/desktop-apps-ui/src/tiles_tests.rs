@@ -1,6 +1,3 @@
-//! 应用中心磁贴测试，验证响应式列数、筛选匹配和内置操作布局。
-//! 极窄或退化尺寸至少保留一列，完整行与尾行都不得丢失书签磁贴。
-
 struct App { window_size: (f32, f32), apps_search_query: String, web_bookmarks: Vec<WebBookmark> }
 struct WebBookmark { title: String, url: String, width: Option<i32>, height: Option<i32> }
 fn test_app() -> App { App { window_size: (800.0, 700.0), apps_search_query: String::new(), web_bookmarks: vec![] } }

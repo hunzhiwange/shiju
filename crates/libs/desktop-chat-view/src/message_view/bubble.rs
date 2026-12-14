@@ -1,4 +1,3 @@
-//! Message bubble layout over borrowed session view data.
 use super::assistant_render::render_assistant_body;
 use super::contracts::*;
 use super::markdown_selection::SelectionMessage;

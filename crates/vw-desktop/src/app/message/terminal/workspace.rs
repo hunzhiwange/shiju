@@ -79,7 +79,6 @@ pub(crate) fn flush(app: &mut App) {
     app.cli_workbench.checkpoint_layout();
     app.terminal_ssh.checkpoint_layout();
     let endpoint = crate::app::config::gateway_client_endpoint();
-    // The default startup screen should not replace a saved surface before the catalog loads.
     if (app.navigation_tabs.screen != Screen::Home || app.workbench_projects.catalog().is_some())
         && let Some(storage) = crate::app::cli_workbench::workspace::storage_dir(&endpoint)
     {
@@ -124,8 +123,6 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             })
     };
     let remembered = storage.as_deref().and_then(read_project);
-    // An empty saved list means all tabs were closed. Never let a stale terminal
-    // checkpoint or the first recent project add a tab back to a saved layout.
     if app.desktop_preference_edited(
         &crate::app::config::preferences_scope(&endpoint),
         gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
@@ -137,7 +134,6 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             && app.navigation_tabs.open_project_paths().any(|open| open == path)
             && available(&path)
         {
-            // Select the restored tab in place. Opening a new project would dismiss "Apps".
             let (id, _) = desktop_workspace::projects::project_tab(&path);
             return crate::app::message::view::panel::tabs::update(
                 app,
@@ -164,7 +160,6 @@ pub(crate) fn reopen(app: &mut App) -> Task<Message> {
             Event::Open { backend: None, native_app: None },
         );
     }
-    // Older clients stored the active project with the local terminal workspace.
     if remembered.is_none() && endpoint.is_loopback() {
         let legacy = match surface {
             Some(StartupSurface::Terminal(project) | StartupSurface::ProjectTerminal(Some(project))) => {

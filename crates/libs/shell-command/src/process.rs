@@ -1,5 +1,3 @@
-//! 跨平台进程树终止。
-
 use std::process::Child;
 #[cfg(not(windows))]
 use std::time::Duration;
@@ -7,9 +5,6 @@ use std::time::Duration;
 #[cfg(not(windows))]
 const SIGKILL_TIMEOUT_MS: u64 = 200;
 
-/// 终止进程树
-///
-/// 递归终止指定进程及其所有子进程。这是一个跨平台的实现。
 pub fn kill_tree(proc: &mut Child, exited: Option<&dyn Fn() -> bool>) {
     let pid = proc.id();
     if pid == 0 || exited.is_some_and(|f| f()) {

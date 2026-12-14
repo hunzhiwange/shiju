@@ -1,4 +1,3 @@
-//! Shared renderer fixture for desktop combination tests.
 use iced::{Element, Event, Font, Rectangle, Renderer, Size, advanced::{clipboard, renderer::Headless, widget::operation::Operation}, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
 use crate::app::Message;

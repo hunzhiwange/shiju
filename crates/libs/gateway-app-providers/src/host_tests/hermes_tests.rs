@@ -12,7 +12,6 @@ use vw_api_transport::id::TenantScope;
 const SKEY: &str = "fixture-hermes-gateway-skey";
 const CHILD: &str = "SHIJU_HERMES_HOST_TEST_ROOT";
 
-// Gateway execution paths are initialized once per process.
 async fn isolated(test: &str) -> bool {
     if std::env::var_os(CHILD).is_some() {
         return false;
@@ -102,7 +101,6 @@ impl Fixture {
         Self { root, db, port, client, server }
     }
     fn client_for(port: u16, company: &str, skey: Option<&str>) -> GatewayAppProviderClient {
-        // Requests authenticate through the endpoint skey. The SDK's legacy token argument is unused.
         let endpoint = GatewayEndpoint::new("127.0.0.1", port)
             .with_tenant_scope(TenantScope::new("p", company).unwrap())
             .with_auth(GatewayAuth { skey: skey.map(str::to_owned) });

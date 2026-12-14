@@ -1,4 +1,3 @@
-//! Shared settings modal controls; only the explicit confirmation message activates a token.
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_control_with_hint, settings_error_banner, settings_field_label, settings_group_card,

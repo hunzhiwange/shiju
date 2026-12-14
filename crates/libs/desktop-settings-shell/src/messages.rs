@@ -1,4 +1,3 @@
-//! Aggregate settings events; the host supplies only its navigation and cross-domain envelopes.
 use crate::SystemTab;
 use config_security::{AutonomyLevel, ShellRedirectPolicy};
 use desktop_settings_agents::dialogue_flow_message::{
@@ -7,8 +6,6 @@ use desktop_settings_agents::dialogue_flow_message::{
 use desktop_settings_cron::state::{
     CronAddJobType, CronAddScheduleKind, CronEditorPickerAction, CronEditorTab, CronFrequency, CronListFilter, CronSettingsTab,
 };
-/// Embedding 路由设置页消息。
-pub use desktop_settings_providers::embedding_view_message::EmbeddingRoutesMessage;
 use desktop_settings_providers::provider_state::{
     CustomProviderModelFilter, CustomProviderTab, ModelCatalogEntry,
 };
@@ -24,61 +21,41 @@ use iced::widget::text_editor;
 
 pub use desktop_settings_security::security_message::{BashPolicyCheck, BashValidatorCheck};
 
-/// 模型路由设置页消息。
-pub use desktop_settings_providers::settings_message::ModelRoutesMessage;
 
-/// 存储设置页消息。
-pub use desktop_settings_memory::messages::StorageMessage;
 
-/// 模型配置内的子标签切换消息。
 pub use desktop_settings_providers::settings_message::ModelConfigTabMessage;
 
-/// 智能体配置内的子标签切换消息。
 pub use desktop_settings_agents::agents_update_message::AgentConfigTabMessage;
 
-/// 浏览器工具设置页消息。
 pub use desktop_settings_network::messages::BrowserMessage;
 
-/// 网页搜索工具设置页消息。
 pub use desktop_settings_network::messages::WebSearchMessage;
 
-/// 记忆系统设置页消息。
-pub use desktop_settings_memory::messages::MemoryMessage;
 
-/// HTTP 请求工具设置页消息。
 pub use desktop_settings_network::messages::HttpRequestMessage;
 
-/// 渠道设置页消息。
 pub use desktop_settings_channels::messages::ChannelsMessage;
 
-/// 本地网关设置页消息。
 pub use desktop_settings_network::messages::GatewayMessage;
 
-/// 网关客户端设置页消息。
 pub use desktop_settings_network::messages::GatewayClientMessage;
 
-/// ACP 设置页消息。
 pub use desktop_settings_agents::acp_update_message::AcpMessage;
 
-/// MCP 设置页消息。
 pub use desktop_settings_mcp::settings_message::McpMessage;
 
-/// 隧道设置页消息。
 pub use desktop_settings_network::messages::TunnelMessage;
 
 pub use desktop_settings_appearance::system_settings_themes::messages::{
     ThemeChromeField, ThemeColorPickerTarget, ThemePaletteField, ThemesMessage,
 };
 
-/// Agent 设置页消息。
 pub use desktop_settings_agents::message::AgentsMessage;
 
 pub use desktop_settings_appearance::quick_messages_update::QuickMessagesMessage;
 
-/// 系统设置页顶层消息。
 pub use desktop_settings_appearance::general_message::GeneralSettingsMessage;
 
-/// 系统设置页顶层消息。
 #[derive(Debug, Clone)]
 pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -87,8 +64,6 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     Voice(desktop_settings_voice::Event),
     ArchivedChats(desktop_settings_sessions::archived_chats::ArchivedChatsMessage),
     AppsCatalog(AppsCatalog),
-    #[cfg(not(target_arch = "wasm32"))]
-    AgentAppsAuth(desktop_provider_apps::auth::Event),
     AppProviders(AppProviders),
     AppProviderEffect(desktop_provider_apps::message::provider_update::Effect),
     AppProviderEdit(desktop_provider_apps::message::edit::EditMessage),
@@ -102,16 +77,10 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SystemHelpClose,
     ToggleSettingsSidebar,
     General(GeneralSettingsMessage),
-    EmbeddingRoutes(EmbeddingRoutesMessage),
     Hooks(HooksMessage),
-    Storage(StorageMessage),
-    ModelRoutes(ModelRoutesMessage),
-    QueryClassification(QueryClassificationMessage),
-    Runtime(RuntimeMessage),
     Browser(BrowserMessage),
     WebSearch(WebSearchMessage),
     HttpRequest(HttpRequestMessage),
-    Memory(MemoryMessage),
     Channels(ChannelsMessage),
     Multimodal(MultimodalMessage),
     Acp(AcpMessage),
@@ -411,26 +380,23 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SchedulerSave,
     SchedulerHelpOpen,
     SchedulerHelpClose,
-    ReliabilityProviderRetriesChanged(u32),
-    ReliabilityProviderBackoffMsChanged(u64),
-    ReliabilityChannelInitialBackoffSecsChanged(u64),
-    ReliabilityChannelMaxBackoffSecsChanged(u64),
-    ReliabilitySchedulerPollSecsChanged(u64),
-    ReliabilitySchedulerRetriesChanged(u32),
-    ReliabilitySave,
-    ReliabilityHelpOpen,
-    ReliabilityHelpClose,
     SecurityBashSecurityEnabledToggled(bool),
     SecurityBashPolicyCheckToggled(BashPolicyCheck, bool),
     SecurityBashValidatorCheckToggled(BashValidatorCheck, bool),
+    SecurityPolicyExpanded(bool),
+    SecurityValidatorsExpanded(bool),
     SecurityTabSelected(SecuritySettingsTab),
     SecurityListDraftChanged(SecurityListKind, String),
     SecurityListAdd(SecurityListKind),
     SecurityListRemoveRequested(SecurityListKind, usize),
     SecurityListRemoveConfirmed(SecurityListKind, usize),
     SecurityListRemoveCanceled,
-    SecuritySandboxEnabledChanged(String),
-    SecuritySandboxBackendChanged(String),
+    SecurityDockerImageChanged(String),
+    SecurityDockerReadOnlyChanged(bool),
+    SecurityDockerMountChanged(bool),
+    SecurityDockerMemoryLimitChanged(String),
+    SecurityDockerCpuLimitChanged(String),
+    SecuritySandboxEnabledChanged(bool),
     SecurityResourcesMaxMemoryMbChanged(u32),
     SecurityResourcesMaxCpuTimeSecondsChanged(u64),
     SecurityResourcesMaxSubprocessesChanged(u32),
@@ -439,18 +405,12 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SecurityAuditLogPathChanged(String),
     SecurityAuditMaxSizeMbChanged(u32),
     SecurityAuditSignEventsToggled(bool),
-    SecuritySyscallAnomalyEnabledToggled(bool),
-    SecuritySyscallAnomalyStrictModeToggled(bool),
-    SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(bool),
-    SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(u32),
-    SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(u32),
-    SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(u32),
-    SecuritySyscallAnomalyAlertCooldownSecsChanged(u64),
-    SecuritySyscallAnomalyLogPathChanged(String),
     SecuritySave,
     SecurityHelpOpen,
     SecurityHelpClose,
     AutonomyTabSelected(AutonomySettingsTab),
+    AutonomyToolQueryChanged(String),
+    AutonomyToolApprovalChanged(String, desktop_settings_security::app_init::state::ToolApproval),
     AutonomyLevelChanged(AutonomyLevel),
     AutonomyWorkspaceOnlyToggled(bool),
     AutonomyListDraftChanged(AutonomyListKind, String),
@@ -467,8 +427,6 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     AutonomyHelpOpen,
     AutonomyHelpClose,
     ObservabilityBackendChanged(String),
-    ObservabilityOtelEndpointChanged(String),
-    ObservabilityOtelServiceNameChanged(String),
     ObservabilityRuntimeTraceModeChanged(String),
     ObservabilityRuntimeTracePathChanged(String),
     ObservabilityRuntimeTraceMaxEntriesChanged(u32),
@@ -527,7 +485,7 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
 }
 
 pub use desktop_settings_runtime::messages::{
-    HooksMessage, MultimodalMessage, QueryClassificationMessage, RuntimeMessage,
+    HooksMessage, MultimodalMessage,
 };
 
 mod routes;

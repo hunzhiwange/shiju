@@ -21,7 +21,6 @@ pub(super) fn configure(
         ));
     }
 
-    // The ACP client supplies the validated view as shiju.skillMounts.
     view.validate()?;
     acp_agent_registry::verify_reviewed_agent_executable("nova", &config.command)
         .map_err(acp_option_error)

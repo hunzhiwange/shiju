@@ -1,4 +1,3 @@
-//! Public HTTP credentials through plugin discovery and the actual MCP HTTP transport.
 use crate::PluginDiscoveryOptions;
 use super::merge_enabled_plugin_mcp_servers;
 use mcp_client::server_summary;

@@ -1,4 +1,3 @@
-//! Host database composition for aggregation routes.
 use axum::{Extension, Router};
 use agent_database::GlobalDatabase;
 pub(super) fn router() -> Router {

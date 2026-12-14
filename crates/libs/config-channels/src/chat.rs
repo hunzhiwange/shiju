@@ -12,14 +12,12 @@ use config_channel_services::wechat::WeChatConfig;
 use config_channel_services::wecom::{WeComConfig, WeComWebhookConfig};
 use config_channel_services::other::{DingTalkConfig, DingTalkInstanceConfig, QQConfig};
 
-/// 默认的单条通道消息处理超时时间，单位为秒。
 pub fn default_channel_message_timeout_secs() -> u64 {
     300
 }
 
 pub const DEFAULT_CHANNEL_INSTANCE_ID: &str = "default";
 
-/// 已解析的通道实例 profile ref。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelInstanceProfile {
     pub channel_type: &'static str,
@@ -27,7 +25,6 @@ pub struct ChannelInstanceProfile {
     pub profile_ref: String,
 }
 
-/// 通道实例 profile ref 解析错误。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChannelInstanceProfileError {
     channel_type: &'static str,
@@ -90,7 +87,6 @@ impl fmt::Display for ChannelInstanceProfileError {
 
 impl std::error::Error for ChannelInstanceProfileError {}
 
-/// 每个通道实例使用的智能体与完整模型引用；空值继承现有默认选择。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
 pub struct ChannelExecutionConfig {
@@ -98,60 +94,39 @@ pub struct ChannelExecutionConfig {
     pub model: Option<config_agent_profile::AgentModelReference>,
 }
 
-/// 通道配置总表。
-///
-/// 该结构把所有可选消息通道集中到一个位置，调用方可以按需启用其中任意子通道。
-/// 某个字段为 `Some` 通常表示对应通道已配置并可初始化。
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 pub struct ChannelsConfig {
-    /// 解密失败的运行期渠道实例；不持久化，不改变原始密文。
     #[serde(skip)]
     pub unavailable_channels: BTreeSet<String>,
-    /// 是否启用 CLI 通道。
     pub cli: bool,
-    /// Webhook 通道配置。
     pub webhook: Option<WebhookConfig>,
-    /// 邮件通道配置，仅在非 WASM 平台可用。
     #[cfg(not(target_arch = "wasm32"))]
     pub email: Option<EmailConfig>,
-    /// Feishu 通道配置。
     pub feishu: Option<FeishuConfig>,
-    /// 命名 Feishu 通道实例配置。
     #[serde(default)]
     pub feishu_instances: Vec<FeishuInstanceConfig>,
-    /// DingTalk 通道配置。
     pub dingtalk: Option<DingTalkConfig>,
-    /// 命名 DingTalk 通道实例配置。
     #[serde(default)]
     pub dingtalk_instances: Vec<DingTalkInstanceConfig>,
-    /// QQ 通道配置。
     pub qq: Option<QQConfig>,
     #[serde(default)]
     pub qq_instances: Vec<config_channel_services::QQInstanceConfig>,
-    /// 企业微信 AI 机器人通道配置。
     pub wecom: Option<WeComConfig>,
     #[serde(default)]
     pub wecom_instances: Vec<config_channel_services::WeComInstanceConfig>,
-    /// 定时任务通知实例的显示名称，以实例 ID 为键。
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wecom_cron_display_names: BTreeMap<String, String>,
-    /// 仅用于结果投递，不注册接收监听器或项目绑定。
     #[serde(default)]
     pub wecom_webhook: Option<WeComWebhookConfig>,
-    /// 微信 iLink 机器人通道配置。
     pub wechat: Option<WeChatConfig>,
     #[serde(default)]
     pub wechat_instances: Vec<config_channel_services::WeChatInstanceConfig>,
-    /// 单条消息允许的处理超时，单位为秒。
     #[serde(default = "default_channel_message_timeout_secs")]
     pub message_timeout_secs: u64,
-    /// 实例稳定标识（channel_type:instance_id）到注册项目 ID 的默认绑定。
     #[serde(default)]
     pub instance_default_projects: BTreeMap<String, String>,
-    /// 实例稳定标识到任务执行配置的绑定。
     #[serde(default)]
     pub instance_execution: BTreeMap<String, ChannelExecutionConfig>,
-    /// 通道运行时可选的项目目录覆盖值。
     pub project_dir: Option<PathBuf>,
 }
 
@@ -184,7 +159,6 @@ impl Default for ChannelsConfig {
 }
 
 impl ChannelsConfig {
-    /// 创建可实例化的配置快照，保留源配置中的故障凭据供用户修复。
     pub fn available_channels(&self) -> Self {
         let mut next = self.clone();
         for profile in &self.unavailable_channels {
@@ -218,7 +192,6 @@ impl ChannelsConfig {
         next
     }
 
-    /// 校验后更新绑定；错误不会改变原配置。项目存在性与租户权限由运行时验证。
     pub fn set_instance_default_project(
         &mut self,
         key: &str,
@@ -229,7 +202,6 @@ impl ChannelsConfig {
         Ok(())
     }
 
-    /// 拒绝持久化配置中的未知实例、非法键与路径形式的项目值。
     pub fn validate_instance_default_projects(&self) -> Result<(), String> {
         for (key, project_id) in &self.instance_default_projects {
             self.validate_instance_default_project(key, project_id)?;
@@ -256,7 +228,6 @@ impl ChannelsConfig {
         Ok(())
     }
 
-    /// 拒绝不存在的实例与空白引用；可用性在所属项目的执行边界校验。
     pub fn validate_instance_execution(&self) -> Result<(), String> {
         if self.instance_execution.is_empty() {
             return Ok(());
@@ -279,7 +250,6 @@ impl ChannelsConfig {
         Ok(())
     }
 
-    /// 解析已配置的通道实例，并返回稳定 profile ref。
     pub fn resolve_channel_instance_profiles(
         &self,
     ) -> Result<Vec<ChannelInstanceProfile>, ChannelInstanceProfileError> {

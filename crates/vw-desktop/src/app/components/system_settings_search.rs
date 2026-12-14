@@ -1,5 +1,3 @@
-//! 为系统设置建立稳定的搜索条目、拼音匹配与页面跳转目标。
-
 use crate::app::App;
 use crate::app::components::system_settings::SystemTab;
 
@@ -11,19 +9,17 @@ pub type SystemSettingsSearchEntry =
         SystemSettingsSearchTarget,
     >;
 
-/// 按标签、关键词、上级路径的命中顺序显示可跳转的设置页。
 pub(super) fn search_results(app: &App, query: &str) -> Vec<SystemSettingsSearchEntry> {
     desktop_settings_shell::search::search_results(catalog(app), query)
 }
 
 pub(super) use desktop_settings_shell::search::navigation_label;
 
-/// 根据当前应用可到达的设置页面构建搜索目录。
 pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     use crate::app::components::{
         system_settings_agents, system_settings_autonomy, system_settings_channels,
         system_settings_gateway, system_settings_general,
-        system_settings_mcp, system_settings_memory, system_settings_models,
+        system_settings_mcp, system_settings_models,
         system_settings_network, system_settings_security,
     };
 
@@ -65,19 +61,14 @@ pub fn catalog(app: &App) -> Vec<SystemSettingsSearchEntry> {
     }));
     let channel_tabs = system_settings_channels::channel_tab_descriptors();
     extend_tabs!(channel_tabs, "智能体 / 通道", Channels);
-    extend_tabs!(system_settings_memory::MEMORY_TABS, "记忆配置", Memory);
-    extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "执行权限", Autonomy);
+    extend_tabs!(system_settings_autonomy::AUTONOMY_TABS, "安全配置", Autonomy);
     extend_tabs!(system_settings_security::SECURITY_TABS, "安全配置", Security);
-    extend_tabs!(system_settings_gateway::GATEWAY_TABS, "服务端网关", Gateway);
+    extend_tabs!(system_settings_gateway::GATEWAY_TABS, "网关配置", Gateway);
     extend_tabs!(system_settings_network::NETWORK_TABS, "网络配置", Network);
     extend_tabs!(system_settings_mcp::MCP_TABS, "智能体 / MCP", AgentMcp);
     for &(page, label) in desktop_ui_controls::settings_navigation::ThirdPartyPage::ALL {
-        use desktop_ui_controls::settings_navigation::ThirdPartyPage;
-        if matches!(page, ThirdPartyPage::Mcp | ThirdPartyPage::Skills) {
-            continue;
-        }
         entries.push(SystemSettingsSearchEntry::new(
-            label, Some("第三方智能体"), &["cc-switch", "third-party agents"],
+            label, Some("第三方智能体"), &["third-party agents"],
             SystemSettingsSearchTarget::ThirdParty(page),
         ));
     }

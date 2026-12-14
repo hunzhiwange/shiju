@@ -1,6 +1,3 @@
-//! 测试多种工具调用格式的识别优先级与兼容边界。
-//! 危险 Shell 形状和无效 URL 明确拒绝，已知别名才会规范化为标准工具名。
-
 use super::*;
 
 #[test]
@@ -261,9 +258,6 @@ fn canonicalizes_known_tool_aliases_and_preserves_unknown_names() {
     assert_eq!(canonicalize_tool_name("editfile"), "file_edit");
     assert_eq!(canonicalize_tool_name("writefile"), "file_write");
     assert_eq!(canonicalize_tool_name("list_files"), "file_list");
-    assert_eq!(canonicalize_tool_name("memrecall"), "memory_recall");
-    assert_eq!(canonicalize_tool_name("memstore"), "memory_store");
-    assert_eq!(canonicalize_tool_name("memforget"), "memory_forget");
     assert_eq!(canonicalize_tool_name("wget"), "http_request");
     assert_eq!(canonicalize_tool_name("BASH"), "shell");
     assert_eq!(canonicalize_tool_name("ReadFile"), "file_read");
@@ -335,8 +329,6 @@ fn default_param_matches_known_tool_families() {
     assert_eq!(default_param_for_tool("file_read"), "path");
     assert_eq!(default_param_for_tool("grep"), "pattern");
     assert_eq!(default_param_for_tool("codesearch"), "query");
-    assert_eq!(default_param_for_tool("memory_forget"), "query");
-    assert_eq!(default_param_for_tool("memory_store"), "content");
     assert_eq!(default_param_for_tool("WebSearch"), "query");
     assert_eq!(default_param_for_tool("BrowserOpen"), "url");
     assert_eq!(default_param_for_tool("unknown"), "input");
@@ -370,8 +362,8 @@ fn glm_shortened_body_parses_function_and_attribute_styles() {
 
 #[test]
 fn glm_shortened_body_parses_function_single_value_and_punctuated_attrs() {
-    let function = parse_glm_shortened_body("memory_recall(search for this)").unwrap();
-    assert_eq!(function.name, "memory_recall");
+    let function = parse_glm_shortened_body("codesearch(search for this)").unwrap();
+    assert_eq!(function.name, "codesearch");
     assert_eq!(function.arguments, serde_json::json!({"query": "search for this"}));
 
     let attrs = parse_glm_shortened_body(r#"custom_tool first="1"; second="2" />"#).unwrap();
@@ -429,8 +421,6 @@ fn glm_shortened_body_parses_single_value_for_shell_http_and_default_params() {
         serde_json::json!({"url": "https://api.example.com", "method": "GET"})
     );
 
-    let memory = parse_glm_shortened_body("memory_store>remember this").unwrap();
-    assert_eq!(memory.arguments, serde_json::json!({"content": "remember this"}));
 
     let unknown = parse_glm_shortened_body("custom_tool>raw").unwrap();
     assert_eq!(unknown.name, "custom_tool");

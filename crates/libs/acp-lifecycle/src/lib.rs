@@ -1,5 +1,3 @@
-//! Agent 生命周期快照与会话状态对齐。
-
 pub mod lifecycle;
 
 pub use lifecycle::{

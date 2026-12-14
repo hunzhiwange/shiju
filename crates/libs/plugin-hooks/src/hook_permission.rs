@@ -1,4 +1,3 @@
-//! Permission verdicts cannot rewrite arguments or grant persistent capabilities.
 use anyhow::{Result, ensure};
 use serde_json::Value;
 

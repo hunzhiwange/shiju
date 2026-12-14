@@ -1,5 +1,3 @@
-//! Preview and commit metadata for an authorized, saved catalog row.
-
 use super::{
     edits::{self, SavedCatalog},
     metadata::resolve_model_metadata,
@@ -20,8 +18,6 @@ use {
 };
 use provider_model_cache::ModelsSnapshot;
 
-/// Preview only the fields that would be filled. The caller must supply the
-/// authorized current deployment and its provider record, independently of the request.
 pub fn preview(
     tenant: &TenantScope,
     deployment: &ModelCatalogIdentity,
@@ -45,8 +41,6 @@ pub fn preview(
     })
 }
 
-/// Recompute against the saved row and conditionally replace its provider record.
-/// The write callback must compare against the exact record supplied in `stored`.
 pub fn commit(
     tenant: &TenantScope,
     deployment: &ModelCatalogIdentity,
@@ -61,8 +55,6 @@ pub fn commit(
     let next_revision =
         edits::revision(&("model-catalog-fill", &request.expected_revision, identity))?;
     if request.expected_revision != saved.revision {
-        // The digest identifies a retry of the last successful fill for this
-        // exact row. A later edit or a fill for another row invalidates it.
         if saved.revision == next_revision {
             return Ok(ModelCatalogWriteResponse { revision: saved.revision, changed: false });
         }
@@ -113,8 +105,6 @@ fn fill_missing(
 ) -> ModelMetadataDto {
     use ModelMetadataField::*;
 
-    // The stored row wins. Skip candidate limits that would conflict with its
-    // other limit, and skip modalities the saved catalog cannot represent.
     incoming.context_window = incoming.context_window.filter(|&context| {
         edits::valid_limit(context)
             && current.max_output_tokens.is_none_or(|output| output <= context)

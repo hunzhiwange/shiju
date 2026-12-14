@@ -87,7 +87,6 @@ async fn cc04_import_sdk_api_keeps_existing_catalog_and_native_files() {
         assert_eq!(serde_json::to_value(&result).unwrap(), json!({"imported":1}));
         let before = f.record(app, "default");
         assert!(!before.to_string().contains("fake-login-never-copy"));
-        // Invalid native files prove the startup skip occurs before reading them.
         write(f.root.path(), path, b"invalid-native");
         assert_eq!(
             gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(app, &f.request(ImportTrigger::Startup), TOKEN)
@@ -236,7 +235,6 @@ async fn cc04_import_existing_nondefault_official_card_blocks_startup() {
 async fn cc04_import_omp_uses_native_yaml_without_changing_defaults() {
     let f = Fixture::new().await;
     let bytes = b"providers:\n  relay:\n    apiKey: fake-key\n    models: []\ndefaults:\n  model: fixture\n";
-    // OMP's read owner resolves its own default directory, rather than a generic live snapshot.
     write(f.root.path(), ".omp/agent/models.yml", bytes);
     let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Omp, &f.request(ImportTrigger::Manual), TOKEN)
         .await

@@ -28,7 +28,6 @@ impl App {
         settings::apply_bootstrap_agent_config(self, config, gateway);
     }
 
-    /// 使用本机连接配置和默认值构造首屏，由启动任务在服务就绪后回填配置。
     pub fn new() -> (Self, Task<Message>) {
         let cfg = serde_json::json!({});
         let system_settings_cfg = config_ui::AppSystemSettingsConfig::default();
@@ -87,7 +86,6 @@ impl App {
 
         let cfg_web_bookmarks = load_web_bookmarks(&cfg);
 
-        // 初始化LSP（语言服务器协议）事件通道（仅非WASM平台）
         #[cfg(not(target_arch = "wasm32"))]
         let (lsp_event_sender, lsp_events) = {
             let (event_tx, event_rx) = std::sync::mpsc::channel();
@@ -131,7 +129,6 @@ impl App {
             work_browser: state::WorkBrowserState::default(),
             #[cfg(not(target_arch = "wasm32"))]
             work_browser_controller: crate::app::webview_runtime::WorkBrowserController::default(),
-            // Project rows come from the gateway. Keep the old local history on disk as a record.
             workspace_state: desktop_workspace::project_state::State::new(&cfg, Vec::new(), recent_meta, cfg_project_worktree_enabled),
             project_order: Default::default(),
 
@@ -247,14 +244,6 @@ impl App {
 
             provider_settings: super::state::ProviderSettingsState::default(),
             model_settings: super::state::ModelSettingsState::default(),
-            embedding_routes_settings: settings::build_embedding_routes_settings(
-                &full_agent_cfg,
-                &gateway_cfg_result,
-            ),
-            model_routes_settings: settings::build_model_routes_settings(&full_agent_cfg),
-            query_classification_settings: settings::build_query_classification_settings(
-                &full_agent_cfg,
-            ),
 
             cron_settings: settings::build_cron_settings(&full_agent_cfg),
 
@@ -262,7 +251,6 @@ impl App {
 
             hooks_settings: settings::build_hooks_settings(&full_agent_cfg),
 
-            runtime_settings: settings::build_runtime_settings(&full_agent_cfg),
 
             skills_settings: desktop_settings_skills::update::state::build_skills_settings(&full_agent_cfg.skills),
 
@@ -277,10 +265,6 @@ impl App {
             gateway_settings: settings::build_gateway_settings(&gateway_cfg_result),
 
             apps_catalog: super::state::AppsCatalogState::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            agent_apps_auth: crate::app::state::agent_apps_auth::State::with_browser_preference(
-                crate::app::message::agent_apps_auth::browser::load_preference(),
-            ),
             app_providers: Default::default(),
             gateway_client_settings:
                 desktop_settings_network::app_init::settings::build_gateway_client_settings(
@@ -295,11 +279,9 @@ impl App {
 
             cost_settings: super::state::CostSettingsState::default(),
 
-            memory_settings: settings::build_memory_settings(&full_agent_cfg),
 
             channels_settings,
 
-            reliability_settings: settings::build_reliability_settings(&full_agent_cfg),
 
             multimodal_settings: build_multimodal_settings(&full_agent_cfg),
 
@@ -311,7 +293,6 @@ impl App {
 
             observability_settings: settings::build_observability_settings(&full_agent_cfg),
 
-            storage_settings: settings::build_storage_settings(&full_agent_cfg),
 
             proxy_settings: settings::build_proxy_settings(&full_agent_cfg),
 
@@ -381,7 +362,6 @@ impl App {
 
         crate::app::theme_catalog::sync_active_theme_skin(&mut app);
 
-        // 对终端应用主题（仅非WASM平台）
         #[cfg(not(target_arch = "wasm32"))]
         {
             app.terminal.apply_app_theme(&app.appearance.app_theme);

@@ -1,4 +1,3 @@
-//! 工具循环主体；实时目录、租约与请求宿主能力按实际调用点绑定。
 use std::{sync::Arc, collections::HashSet, path::Path, io::Write as _};
 use std::{cell::RefCell, future::Future};
 use anyhow::Result;
@@ -33,7 +32,6 @@ tokio::task_local! {
     static CONFIRMED_TOOL_HISTORY: RefCell<ConfirmedToolHistory>;
 }
 
-/// Capture the original tool history written by one turn, even when it returns an error.
 pub async fn track_confirmed_tool_history<T>(
     session_id: String,
     turn: impl Future<Output = T>,
@@ -103,7 +101,6 @@ pub struct ToolRoundRequest<'a, C: ContextHost, T> {
 pub type LoopFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
 #[cfg(target_arch = "wasm32")]
 pub type LoopFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + 'a>>;
-/// 每项函数均对应一个已有真实动作，不持有副本状态或调度整轮业务。
 pub struct LoopServices<C: ContextHost, T> {
     pub wire: ProgressWire,
     pub non_cli_approval_context: fn() -> Option<NonCliApprovalContext>,
@@ -177,16 +174,7 @@ where
         (services.non_cli_approval_context)();
     let max_iterations = if max_iterations == 0 { DEFAULT_MAX_ITERATIONS } else { max_iterations };
     let initial_history_len = history.len();
-    let authorized_specs: Vec<ToolSpec> = tools_registry
-        .iter()
-        .filter(|tool| {
-            let tool_id = tool.spec().id;
-            !excluded_tools.iter().any(|excluded| excluded == &tool_id)
-        })
-        .map(|tool| tool.spec())
-        .collect();
     let turn_id = Uuid::new_v4().to_string();
-    // Nested loops on the same task have their own turn IDs.
     let query_session = CONFIRMED_TOOL_HISTORY
         .try_with(|history| {
             let mut history = history.borrow_mut();
@@ -273,8 +261,23 @@ where
         tool_use_context = Box::pin(skills.configure(tool_use_context)).await?;
     }
     let live_catalog = inherited.as_ref().and_then(|context| context.live_tool_catalog());
+    let query = history
+        .iter()
+        .rev()
+        .find(|message| message.role == "user")
+        .map_or("", |message| message.content.as_str());
+    let exposure = tool_assembly::exposure::TurnToolExposure::new(&tool_use_context, query);
+    let resolve_specs = |context: &ToolUseContext<C>, mut specs: Vec<ToolSpec>| {
+        specs.retain(|spec| {
+            !excluded_tools.contains(&spec.id) && context.delegated_tool_is_allowed(&spec.id)
+        });
+        let mut specs = exposure.apply(specs);
+        exposure.defer_coding_tools(&mut specs, context, context.security());
+        specs
+    };
+    let specs = resolve_specs(&tool_use_context, tools_registry.iter().map(|tool| tool.spec()).collect());
     let mut catalog_snapshot = None;
-    let mut discovery = Arc::new((services.new_discovery)(authorized_specs));
+    let mut discovery = Arc::new((services.new_discovery)(specs));
     tool_use_context = tool_use_context.with_tool_discovery(discovery.clone());
     let mut image_turn = prepare_legacy_image_turn(history, model, multimodal_config, (services.new_extractor)().as_ref()).await?;
     if let Some(ctx) = image_turn.as_mut() {
@@ -299,22 +302,17 @@ where
         }
         update_thinking_progress(&services.wire, on_delta.as_ref(), iteration).await;
 
-        // Capture specifications and executors together, before the model can wait.
         if let Some(catalog) = &live_catalog {
             if let Err(error) = (services.refresh_catalog)(tool_use_context.session(), &workspace_dir, catalog).await {
                 tracing::warn!("MCP catalog refresh remains pending: {error}");
             }
             let snapshot = catalog.snapshot();
             if catalog_snapshot.as_ref().is_none_or(|previous| !Arc::ptr_eq(previous, &snapshot)) {
-                let specs = snapshot.specs().into_iter().filter(|spec| {
-                    !excluded_tools.contains(&spec.id)
-                        && tool_use_context.delegated_tool_is_allowed(&spec.id)
-                }).collect();
+                let specs = resolve_specs(&tool_use_context, snapshot.specs());
                 discovery = Arc::new((services.rebase_discovery)(&discovery, specs));
                 catalog_snapshot = Some(snapshot);
             }
         }
-        // Search can change the next request, never another call in this round.
         let mut tool_specs = (services.exposed_specs)(&discovery);
         if skills.is_some() {
             tool_services::skill::prompt::use_catalog_tool_description(&mut tool_specs);
@@ -377,7 +375,6 @@ where
         };
         let round = (services.llm_round)(request).await?;
 
-        // A completed model step may emit output or start tool dispatch before history is updated.
         super::turn::block_turn_replay();
 
         if let Some(ctx) = image_turn.as_mut() {
@@ -459,8 +456,6 @@ where
                 continue;
             }
 
-            // A malformed payload is never a final answer, including when no tools
-            // are available or the last iteration leaves no room for recovery.
             if round.parse_issue_detected {
                 anyhow::bail!("Model emitted an unparseable tool call instead of a final response");
             }

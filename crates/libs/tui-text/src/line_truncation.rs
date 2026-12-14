@@ -1,5 +1,3 @@
-//! 按终端显示宽度截断带样式文本，并保持字素和样式边界完整。
-
 use ratatui::text::Line;
 use ratatui::text::Span;
 use unicode_segmentation::UnicodeSegmentation;
@@ -11,7 +9,6 @@ pub fn line_width(line: &Line<'_>) -> usize {
 }
 
 pub fn truncate_line_to_width(line: Line<'static>, max_width: usize) -> Line<'static> {
-    // 逐个 span 累计显示列；遇到溢出 span 时只在扩展字素边界切分。
     if max_width == 0 {
         return Line::from(Vec::<Span<'static>>::new());
     }
@@ -41,7 +38,7 @@ pub fn truncate_line_to_width(line: Line<'static>, max_width: usize) -> Line<'st
         let style = span.style;
         let text = span.content.as_ref();
         let mut end_idx = 0usize;
-        for (idx, grapheme) in text.grapheme_indices(/*is_extended*/ true) {
+        for (idx, grapheme) in text.grapheme_indices(true) {
             let grapheme_width = display_width(grapheme);
             if used + grapheme_width > max_width {
                 break;
@@ -60,16 +57,6 @@ pub fn truncate_line_to_width(line: Line<'static>, max_width: usize) -> Line<'st
     Line { style, alignment, spans: spans_out }
 }
 
-/// Truncate a styled line to `max_width` and append an ellipsis on overflow.
-/// 将带样式的行截断到 `max_width`，发生溢出时追加省略号。
-///
-/// 该函数面向短 UI 行：先预扫描宽度并在未溢出时原样返回，
-/// 只有溢出路径才调用 `truncate_line_to_width`。
-/// 若未来在循环或大段内容中使用，应重新评估这一路径的性能。
-/// Intended for short UI rows. This preserves a fast no-overflow path (width
-/// pre-scan + return original line unchanged) and uses `truncate_line_to_width`
-/// for the overflow case.
-/// Performance should be reevaluated if using this method in loops/over larger content in the future.
 pub fn truncate_line_with_ellipsis_if_overflow(
     line: Line<'static>,
     max_width: usize,
@@ -82,7 +69,6 @@ pub fn truncate_line_with_ellipsis_if_overflow(
         return line;
     }
 
-    // 为省略号预留一列，并沿用最后一个保留 span 的样式。
     let truncated = truncate_line_to_width(line, max_width.saturating_sub(1));
     let Line { style, alignment, mut spans } = truncated;
     let ellipsis_style = spans.last().map(|span| span.style).unwrap_or_default();

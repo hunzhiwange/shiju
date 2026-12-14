@@ -1,18 +1,9 @@
-//! 新 TUI 的输入状态模型。
-//!
-//! 本模块只定义 prompt 的内部状态，不直接处理按键或终端事件。当前先收口：
-//! - 输入值与 cursor
-//! - 历史记录游标
-//! - 忙碌期间的 queued commands
-//! - 一次提交请求的最小生命周期模型
-
 use super::editor::{EditorCommand, EditorState, PromptMotion, apply_editor_command, grapheme_count};
 use super::paste::PromptAttachment;
 use super::vim::VimMode;
 
 use super::session_mode::SessionExecutionSnapshot;
 
-/// 输入框当前所处的模式。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PromptMode {
     #[default]
@@ -26,7 +17,6 @@ pub enum PromptMode {
     Busy,
 }
 
-/// 输入框 cursor 状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PromptCursor {
     pub char_index: usize,
@@ -34,13 +24,11 @@ pub struct PromptCursor {
 }
 
 impl PromptCursor {
-    /// 把 cursor 放到给定文本末尾。
     pub(crate) fn at_end(value: &str) -> Self {
         Self { char_index: grapheme_count(value), preferred_column: None }
     }
 }
 
-/// 输入历史状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PromptHistoryState {
     pub entries: Vec<String>,
@@ -49,9 +37,6 @@ pub struct PromptHistoryState {
 }
 
 impl PromptHistoryState {
-    /// 追加一条新的历史输入。
-    ///
-    /// 空白输入不会写入；与最后一条完全相同的输入也会被去重，避免无意义重复。
     pub fn push(&mut self, entry: impl Into<String>) {
         let entry = entry.into();
         let normalized = entry.trim();
@@ -120,7 +105,6 @@ fn is_sensitive_history_entry(entry: &str) -> bool {
     .any(|marker| normalized.contains(marker))
 }
 
-/// 忙碌期间排队等待重放的命令类型。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum QueuedPromptCommandKind {
     #[default]
@@ -150,7 +134,6 @@ pub enum QueueDrainBoundary {
     Turn,
 }
 
-/// 忙碌期间缓存的一条待执行命令。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct QueuedPromptCommand {
     pub raw: String,
@@ -163,10 +146,6 @@ pub struct QueuedPromptCommand {
     pub execution: Box<SessionExecutionSnapshot>,
 }
 
-/// 一次 prompt 提交请求的内部模型。
-///
-/// 该结构刻意与当前 legacy processor request 的稳定交集保持一致，
-/// 让后续 cutover/shadow compare 能在不引入 transport 细节的前提下复用同一份提交语义。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptSubmission {
     pub stream_id: Option<u64>,
@@ -181,7 +160,6 @@ pub struct PromptSubmission {
 }
 
 impl PromptSubmission {
-    /// 构造一条新的提交记录。
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             stream_id: None,
@@ -196,44 +174,37 @@ impl PromptSubmission {
         }
     }
 
-    /// 绑定 stream ID。
     pub fn with_stream_id(mut self, stream_id: u64) -> Self {
         self.stream_id = Some(stream_id);
         self
     }
 
-    /// 绑定 session ID。
     pub fn with_session_id(mut self, session_id: impl Into<String>) -> Self {
         self.session_id = Some(session_id.into());
         self
     }
 
-    /// 绑定 root 目录。
     pub fn with_root(mut self, root: impl Into<String>) -> Self {
         self.root = Some(root.into());
         self
     }
 
-    /// 绑定模型名。
     pub fn with_model(mut self, model: impl Into<String>) -> Self {
         self.model = Some(model.into());
         self
     }
 
-    /// 绑定本次提交已经校验的附件快照。
     pub fn with_attachments(mut self, attachments: Vec<PromptAttachment>) -> Self {
         self.attachments = attachments;
         self
     }
 
-    /// 记录提交时使用的历史长度。
     pub fn with_history_len(mut self, history_len: usize) -> Self {
         self.history_len = history_len;
         self
     }
 }
 
-/// 一次提交的终态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum PromptSubmissionStatus {
     #[default]
@@ -253,7 +224,6 @@ pub enum PromptSubmissionStatus {
     },
 }
 
-/// Prompt 的顶层状态模型。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct PromptState {
     pub value: String,
@@ -274,13 +244,11 @@ pub struct PromptState {
 }
 
 impl PromptState {
-    /// 基于初始值创建 prompt 状态。
     pub fn new(value: impl Into<String>) -> Self {
         let value = value.into();
         Self { cursor: PromptCursor::at_end(&value), value, ..Self::default() }
     }
 
-    /// 覆盖当前输入值，并把 cursor 移到末尾。
     pub fn set_value(&mut self, value: impl Into<String>) {
         self.value = value.into();
         self.cursor = PromptCursor::at_end(&self.value);
@@ -315,7 +283,6 @@ impl PromptState {
         self.refresh_mode_from_value();
     }
 
-    /// 更新当前补全面板选中项。
     pub fn set_selected_suggestion_index(&mut self, selected_index: Option<usize>) {
         self.selected_suggestion_index = selected_index;
     }
@@ -342,12 +309,6 @@ impl PromptState {
         true
     }
 
-    /// 开始一次新的提交。
-    ///
-    /// 当前规则与 legacy CLI 行为保持一致：
-    /// - 将提交文本写入历史
-    /// - 清空当前输入框
-    /// - 切换到 busy 模式
     pub fn start_submission(&mut self, mut submission: PromptSubmission) {
         self.history.push(submission.text.clone());
         submission.status = PromptSubmissionStatus::Streaming;
@@ -358,7 +319,6 @@ impl PromptState {
         self.active_submission = Some(submission);
     }
 
-    /// 结束当前提交，并把终态沉淀为最近一次提交记录。
     pub fn finish_submission(&mut self, status: PromptSubmissionStatus) {
         if let Some(mut submission) = self.active_submission.take() {
             submission.status = status;
@@ -368,7 +328,6 @@ impl PromptState {
         self.mode = PromptMode::Compose;
     }
 
-    /// 将一条命令放入 busy 队列。
     pub fn queue_command(&mut self, command: QueuedPromptCommand) {
         let insert_at = self
             .queued_commands
@@ -378,7 +337,6 @@ impl PromptState {
         self.queued_commands.insert(insert_at, command);
     }
 
-    /// 当前 prompt 是否处于 busy 状态。
     pub fn is_busy(&self) -> bool {
         matches!(self.mode, PromptMode::Busy)
     }

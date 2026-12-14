@@ -1,8 +1,3 @@
-//! 会话消息与消息片段 API。
-//!
-//! 本模块提供桌面网关读取会话消息、读取单条消息、删除片段和更新片段的处理器。
-//! 所有操作都会先解析实例目录，再在对应实例上下文内访问 session 存储，避免跨项目误读。
-
 use axum::Json;
 use axum::extract::Path;
 use axum::extract::Query;

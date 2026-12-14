@@ -1,5 +1,3 @@
-//! 提供专家中心卡片、按钮与输入控件的主题样式。
-
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, white_label_button_background,
 };
@@ -11,7 +9,6 @@ fn is_dark(theme: &Theme) -> bool {
     background.r + background.g + background.b < 1.5
 }
 
-/// 生成兼顾明暗主题对比度的专家中心卡片样式。
 pub fn card_style(theme: &Theme) -> container::Style {
     let palette = theme.extended_palette();
     container::Style {
@@ -127,7 +124,6 @@ pub fn divider_style(theme: &Theme) -> container::Style {
     }
 }
 
-/// 根据页签选中和交互状态生成强调色按钮样式。
 pub fn selected_tab_style(
     theme: &Theme,
     status: button::Status,
@@ -163,7 +159,6 @@ pub fn selected_tab_style(
     }
 }
 
-/// 生成主要技能操作按钮样式。
 pub fn action_button_style(theme: &Theme, status: button::Status) -> button::Style {
     primary_action_btn_style(theme, status)
 }

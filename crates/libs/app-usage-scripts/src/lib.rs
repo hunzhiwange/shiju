@@ -1,5 +1,3 @@
-//! Usage script template selection, host-side preparation, and bounded execution.
-
 pub mod config;
 #[cfg(target_os = "macos")]
 pub mod extract;

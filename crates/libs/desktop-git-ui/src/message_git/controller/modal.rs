@@ -1,4 +1,3 @@
-//! 本领域完整消息分支；宿主只执行返回的跨域和系统效果。
 use super::Context;
 use super::Effect;
 use super::GitMessage;
@@ -21,17 +20,12 @@ fn open_copy_modal_with_text(app: &mut State, ctx: &Context, text: String) {
     );
 }
 
-/// update 处理当前模块对应的消息或状态转换。
-///
-/// 参数由调用方提供应用状态、用户输入或后台任务结果；返回值会交给上层消息循环继续处理。
-/// 失败会被转换为界面可展示的状态或消息，避免在处理链路中静默丢失。
 pub fn update(
     app: &mut State,
     ctx: &Context,
     effects: &mut Vec<Effect>,
     message: GitMessage,
 ) -> Task<GitMessage> {
-    // 所有界面事件在一个入口显式匹配，方便审计状态变更和异步任务边界。
     match message {
         GitMessage::OpenCustomDiffModal => {
             crate::message_git::modal::open_custom_diff_modal(
@@ -93,7 +87,6 @@ pub fn update(
             Task::none()
         }
         GitMessage::OpenChatTextDiff { title, file: _, before, after } => {
-            // 与 OpenCustomDiffResult 共用自定义 Diff 弹窗，避免在面板中再插一块独立消息框。
             dismiss(app, effects);
             app.chat_text_diff = None;
             crate::message_git::modal::open_custom_diff_result(

@@ -1,4 +1,3 @@
-//! Named host operations. All target access follows authenticated scope checks.
 use std::{collections::HashMap, path::PathBuf, sync::{Mutex, OnceLock}};
 use axum::{Extension, Json, Router, extract::Path, http::{HeaderMap, StatusCode}, routing::{get, post}};
 use serde::Deserialize;
@@ -92,7 +91,6 @@ async fn settings(Extension(p): Extension<Policy>, Extension(t): Extension<Tenan
 async fn save_settings(Extension(p): Extension<Policy>, Extension(t): Extension<TenantScope>, h: HeaderMap, Json(r): Json<SettingsUpdate>) -> Response {
     tokio::task::spawn_blocking(move || {
         let o = owner(&p,t,&h)?;
-        // Writing settings requires the explicit maintenance grant as well.
         (p.1.authorize_maintenance)(p.0.as_deref(),&h,&o.scope,&o.target_host)?;
         if !(p.1.apps)().iter().any(|app| *app == r.app) { return Err(StatusCode::BAD_REQUEST); }
         let db = (p.1.database)().map_err(unavailable)?;
@@ -222,8 +220,6 @@ fn execute(host_context: crate::Host, o: &ScanOwner, home: &std::path::Path, ins
             let settings = u::source_settings::load_source_settings(&c,&o.scope,&o.target_host,"codex")?;
             anyhow::ensure!(settings.settings.scan_enabled,"scan disabled");
             anyhow::ensure!(instances.iter().any(|i| i.provider == vw_api_external_session::SessionProvider::Codex),"Codex source not authorized");
-            // Rebuild replaces all native Codex rows for this host/scope. Reject
-            // partial instance authority before entering that destructive transaction.
             let scope_key = serde_json::to_string(&(&o.scope,&o.target_host))?;
             let mut statement = c.prepare("SELECT identity_key FROM usage_source_identities WHERE scope_key=?1")?;
             let identities = statement.query_map([scope_key],|r| r.get::<_,String>(0))?.collect::<Result<Vec<_>,_>>()?;

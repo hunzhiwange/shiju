@@ -1,5 +1,3 @@
-//! 颜色选择器属性模块，负责颜色解析、格式转换和拾色控件渲染。
-
 use iced::widget::{
     Image, Space, button, canvas, column, container, row, stack, svg, text, text_input,
 };
@@ -85,9 +83,6 @@ pub(super) fn color_with_hsla_channel_input(
     })
 }
 
-/// 渲染对应的设计界面片段。
-///
-/// 返回 Iced 元素；输入为空或不支持时由调用方保留现有界面兜底。
 pub fn render_mini_color_picker<'a, F, F2>(
     color: Color,
     format: ColorFormat,

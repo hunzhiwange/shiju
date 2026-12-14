@@ -1,4 +1,3 @@
-//! Native drops retain the event's source and the receiving directory snapshot.
 use crate::app::message::ProjectMessage;
 use crate::app::{App, Message};
 use iced::Task;
@@ -19,7 +18,6 @@ pub(super) fn submit(
     ) {
         return Task::none();
     }
-    // Each native callback owns its context and task; a pending move cannot discard it.
     desktop_workspace::operations::tasks::import(
         root,
         source,

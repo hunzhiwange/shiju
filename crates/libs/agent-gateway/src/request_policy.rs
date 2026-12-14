@@ -1,4 +1,3 @@
-//! Gateway timeout selection and skey authentication policy.
 use gateway_types::AppState;
 use axum::{
     body::Body,
@@ -10,11 +9,8 @@ use axum::{
 };
 use std::time::Duration;
 
-/// 第三方 webhook 请求允许的最大正文大小（32 MiB）。
 pub use gateway_types::MAX_BODY_SIZE;
-/// 普通请求的默认超时秒数，用于阻止慢速请求长期占用连接。
 pub const REQUEST_TIMEOUT_SECS: u64 = 30;
-/// 聊天、工作流和任务计划 SSE 请求允许的最长执行秒数。
 pub const WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS: u64 = 3_600;
 
 const ACP_INSTALLED_PATH: &str = "/v1/global/config/acp/installed";
@@ -26,10 +22,8 @@ const TASK_DRAFT_TIMEOUT_SECS: u64 = 120;
 pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Response {
     let path = req.uri().path();
     let timeout = if req.method() == Method::GET && path == ACP_INSTALLED_PATH {
-        // This read verifies installed artifact trees before returning availability.
         Duration::from_secs(ACP_INSTALLED_TIMEOUT_SECS)
     } else if req.method() == Method::PUT && is_acp_session_model_source_path(path) {
-        // Model selection prepares and attests an isolated launch before saving.
         Duration::from_secs(ACP_SESSION_MODEL_SOURCE_TIMEOUT_SECS)
     } else if req.method() == Method::POST && is_acp_install_path(path) {
         Duration::from_secs(ACP_INSTALL_TIMEOUT_SECS)
@@ -37,6 +31,8 @@ pub async fn request_timeout_middleware(req: Request<Body>, next: Next) -> Respo
         Duration::from_secs(610)
     } else if req.method() == Method::POST && is_task_draft_path(path) {
         Duration::from_secs(TASK_DRAFT_TIMEOUT_SECS)
+    } else if vw_api_transport::is_git_request(req.method().as_str(), path) {
+        Duration::from_secs(vw_api_transport::GIT_TIMEOUT_SECS)
     } else {
         request_timeout_for_path(path)
     };
@@ -63,7 +59,6 @@ fn is_acp_install_path(path: &str) -> bool {
         .is_some_and(|agent| !agent.is_empty() && !agent.contains('/'))
 }
 
-// Method-specific deadlines, including ACP installation, are selected in the middleware.
 pub fn request_timeout_for_path(path: &str) -> Duration {
     if is_long_running_sse_path(path) {
         Duration::from_secs(WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS)

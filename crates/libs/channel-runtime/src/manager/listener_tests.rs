@@ -1,5 +1,3 @@
-// 本文件验证渠道监听器监督、重启退避与健康状态记录。
-
 use super::*;
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -114,8 +112,6 @@ async fn supervised_listener_exits_after_listener_returns_when_receiver_is_close
     let handle = spawn_supervised_listener_with_health_interval(
         ConfiguredChannel::new("test", channel_dyn),
         tx,
-        0,
-        0,
         Duration::from_millis(0),
     );
 
@@ -130,14 +126,13 @@ async fn supervised_listener_default_entry_exits_when_receiver_is_closed() {
     let (tx, rx) = tokio::sync::mpsc::channel(1);
     drop(rx);
 
-    let handle = spawn_supervised_listener(ConfiguredChannel::new("test", channel_dyn), tx, 0, 0);
+    let handle = spawn_supervised_listener(ConfiguredChannel::new("test", channel_dyn), tx);
 
     handle.await.expect("listener task should finish");
     assert_eq!(channel.listens.load(Ordering::SeqCst), 1);
 }
 
 #[tokio::test(start_paused = true)]
-// 监听器意外正常退出也需重启，并清除上一轮错误状态。
 async fn supervised_listener_restarts_after_clean_exit_and_resets_error_on_next_loop() {
     let (channel, mut started_rx) = ScriptedChannel::new(
         "listener-clean-restart",
@@ -150,8 +145,6 @@ async fn supervised_listener_restarts_after_clean_exit_and_resets_error_on_next_
     let handle = spawn_supervised_listener_with_health_interval(
         ConfiguredChannel::new("test", channel_dyn),
         tx,
-        0,
-        0,
         Duration::from_millis(5),
     );
 
@@ -163,6 +156,9 @@ async fn supervised_listener_restarts_after_clean_exit_and_resets_error_on_next_
     assert_eq!(failed_health.last_error.as_deref(), Some("listener exited unexpectedly"));
     assert_eq!(failed_health.restart_count, 1);
 
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    assert!(started_rx.try_recv().is_err());
     tokio::time::advance(Duration::from_secs(1)).await;
     assert_eq!(started_rx.recv().await, Some(2));
     drop(rx);
@@ -189,8 +185,6 @@ async fn supervised_listener_records_errors_and_retries_with_minimum_backoff() {
     let handle = spawn_supervised_listener_with_health_interval(
         ConfiguredChannel::new("test", channel_dyn),
         tx,
-        0,
-        0,
         Duration::from_millis(5),
     );
 
@@ -202,6 +196,9 @@ async fn supervised_listener_records_errors_and_retries_with_minimum_backoff() {
     assert_eq!(failed_health.last_error.as_deref(), Some("boom"));
     assert_eq!(failed_health.restart_count, 1);
 
+    tokio::time::advance(Duration::from_secs(1)).await;
+    tokio::task::yield_now().await;
+    assert!(started_rx.try_recv().is_err());
     tokio::time::advance(Duration::from_secs(1)).await;
     assert_eq!(started_rx.recv().await, Some(2));
     drop(rx);
@@ -223,8 +220,6 @@ async fn supervised_listener_marks_health_while_listening() {
     let handle = spawn_supervised_listener_with_health_interval(
         ConfiguredChannel::new("test", channel_dyn),
         tx,
-        1,
-        2,
         Duration::from_millis(5),
     );
 

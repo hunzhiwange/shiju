@@ -1,5 +1,3 @@
-//! Alibaba Token Plan deployments and account-scoped model discovery.
-
 use std::collections::BTreeSet;
 
 use model_types::ApiInfo;

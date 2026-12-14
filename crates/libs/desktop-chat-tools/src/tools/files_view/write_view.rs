@@ -1,5 +1,3 @@
-//! write 工具的文件视图布局。
-
 use std::path::Path;
 
 use iced::widget::{column, container, text};

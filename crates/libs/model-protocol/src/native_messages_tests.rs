@@ -1,7 +1,6 @@
 #[test]
 fn cc_route_035_native_messages_expected_behavior() {
     let body = serde_json::json!({"model":"fixture","messages":[{"role":"assistant","content":[{"type":"thinking","thinking":"reason","signature":"fixture"}]}],"vendor_option":true});
-    // The existing session converter remains strict for native-only blocks.
     assert!(super::messages::to_chat(&body).is_err());
 }
 

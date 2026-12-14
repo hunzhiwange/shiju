@@ -1,4 +1,3 @@
-//! 独立 Web 安装弹窗，复用设置弹窗与主题控件。
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_TEXT_SIZE, primary_action_btn_style, rounded_action_btn_style,
     settings_close_button, settings_field_label, settings_modal_header,

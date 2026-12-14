@@ -1,6 +1,3 @@
-// 验证 PostgreSQL 知识检索的过滤、排序与结果数量边界。
-
-// 检索模式与数据集作用域先解析，非法 ID 不应触发任何数据库访问。
 use super::*;
 use agent_database::GlobalDatabase;
 
@@ -64,7 +61,7 @@ fn resolve_retrieval_scope_classifies_modes_and_rejects_missing_dataset() {
             .collect::<Vec<_>>(),
         vec![(full_text_id, 7), (hybrid_id, 13)]
     );
-    assert_eq!(scope.vector_dataset_ids, vec![vector_id, hybrid_id]);
+    assert_eq!(scope.vector_datasets[&None], vec![vector_id, hybrid_id]);
     assert_eq!(scope.rerank_dataset_ids, vec![vector_id]);
 
     let missing_id = "00000000-0000-4000-8000-000000000099".to_string();

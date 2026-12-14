@@ -1,4 +1,3 @@
-//! Inject desktop configuration access and retain provider model exports.
 pub use desktop_settings_providers::provider_models::*;
 pub(super) fn access() -> desktop_config::ConfigAccess {
     #[cfg(not(target_arch = "wasm32"))]

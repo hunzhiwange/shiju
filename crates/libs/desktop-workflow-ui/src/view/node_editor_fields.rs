@@ -1,5 +1,3 @@
-//! 节点编辑器共享字段，集中提供变量、列表、模型与重试配置的稳定编辑事件。
-
 use super::state::{
     WorkflowKeyValueDraft, WorkflowModelDraft, WorkflowNamedValueDraft, WorkflowNodeFieldEdit,
     WorkflowVariableSelectorDraft,

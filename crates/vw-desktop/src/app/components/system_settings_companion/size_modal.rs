@@ -1,4 +1,3 @@
-//! 伙伴尺寸弹窗的宿主状态投影。
 use crate::app::{App, Message, message::ViewMessage, state::TaskPetAvatarKind};
 use iced::Element;
 use desktop_settings_appearance::companion::size_modal as domain;

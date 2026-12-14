@@ -1,4 +1,3 @@
-//! 聊天排版的解析、窗口调度与轨迹状态。
 pub mod chunk_loader;
 pub mod message_view;
 pub mod trajectory;

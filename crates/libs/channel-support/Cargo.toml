@@ -19,12 +19,9 @@ session-port = { path = "../session-port" }
 sha2 = "0.11"
 hex = "0.4"
 agent-skills = { path = "../agent-skills" }
-agent-memory = { path = "../agent-memory" }
 agent-util = { path = "../agent-util" }
 agent-provider = { path = "../agent-provider" }
 runtime-time = { path = "../runtime-time", features = ["named-time-zones"] }
-config-routing = { path = "../config-routing" }
-model-selection = { path = "../model-selection" }
 channel-types = { path = "../channel-types" }
 agent-project = { path = "../agent-project" }
 vw-api-transport = { path = "../api-transport" }

@@ -1,5 +1,3 @@
-//! Render the expert hub forms and drive their existing messages.
-
 use std::convert::identity;
 
 use super::connectors::{self, with_binding_modal};

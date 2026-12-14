@@ -1,5 +1,3 @@
-// 覆盖全局配置、健康状态、事件流及租户隔离接口。
-
 use super::*;
 use agent_gateway::gateway_test_fixture::{state, use_temp_config_dir};
 use axum::body::Body;
@@ -62,46 +60,4 @@ async fn global_config_patch_stateful_concurrent_fields_preserve_both_values() {
     ).await;
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
-}
-
-
-#[tokio::test]
-async fn global_config_rejects_invalid_memory_switch_and_accepts_repair() {
-    use axum::{Extension, Json};
-    use serde_json::json;
-
-    let _env_lock = crate::test_support::global_async_env_lock().lock().await;
-    let temp = TempDir::new().unwrap();
-    let (_home, _config_dir, _workspace) = use_temp_config_dir(&temp);
-    let tenant = TenantScope::new("patch-test", "memory").unwrap();
-    let before = config::get_global_for_tenant(&tenant).await.unwrap();
-
-    for backend in ["postgres", "unsupported-backend"] {
-        let result = gateway_global::global_config_patch(
-            Extension(tenant.clone()),
-            Json(json!({
-                "memory": {"backend": backend},
-                "storage": {"provider": {"config": {"provider": ""}}}
-            })),
-        ).await;
-        assert!(result.is_err());
-    }
-    let unchanged = config::get_global_for_tenant(&tenant).await.unwrap();
-    assert_eq!(unchanged.memory.backend, before.memory.backend);
-    assert_eq!(unchanged.storage.provider.config, before.storage.provider.config);
-
-    config::update_global_for_tenant(
-        &tenant,
-        json!({"storage": {"provider": {"config": {"provider": "postgres"}}}}),
-    ).await.unwrap();
-    gateway_global::global_config_patch(
-        Extension(tenant.clone()),
-        Json(json!({
-            "memory": {"backend": "sqlite"},
-            "storage": {"provider": {"config": {"provider": ""}}}
-        })),
-    ).await.unwrap();
-    let repaired = config::get_global_for_tenant(&tenant).await.unwrap();
-    assert_eq!(repaired.memory.backend, "sqlite");
-    assert!(repaired.storage.provider.config.provider.is_empty());
 }

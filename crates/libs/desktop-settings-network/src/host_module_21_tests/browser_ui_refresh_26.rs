@@ -1,4 +1,3 @@
-//! Headless rendering and event regression for the network settings forms.
 #![cfg(not(target_arch = "wasm32"))]
 
 use super::{Message, NetworkFixture as App};
@@ -512,7 +511,6 @@ async fn ui_refresh_26_preserves_values_and_disabled_states() {
     ));
     drop(ui);
 
-    // Force local validation to fail, before any gateway task could be created.
     app.browser_settings.computer_use_timeout_ms_input = "0".into();
     super::update(&mut app, settings.clone());
     drop(());

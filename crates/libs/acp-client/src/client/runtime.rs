@@ -1,8 +1,3 @@
-//! ACP actor runtime 管理。
-//!
-//! 本模块负责按需创建、复用、重启和关闭承载 ACP 连接的 runtime。actor 主循环只
-//! 持有 `Option<ActorRuntime>` 并在命令到来时调用这里的窄方法。
-
 use super::*;
 
 impl AcpClient {
@@ -104,7 +99,6 @@ impl AcpClient {
                 let (input, output) = tokio::io::split(stream);
                 (ActorChild::Stakpak(lease), None, Box::pin(input), Box::pin(output))
             } else {
-                // A managed Stakpak request must never fall back to a plain Job.
                 if cfg!(windows) && self.agent_name == "stakpak"
                     && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE")
                 {

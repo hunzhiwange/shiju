@@ -1,8 +1,3 @@
-//! 标志混淆 validator。
-//!
-//! 阻断通过 ANSI-C 字符串、空引号拼接或相邻引号隐藏 `-` 的参数标志，避免危险标志
-//! 绕过 allowlist 或人工审阅。
-
 use super::{SecurityCategory, SecurityValidator, block, raw};
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

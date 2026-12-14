@@ -43,6 +43,7 @@ struct ProjectLayout {
     #[serde(default)]
     group_order: Vec<u64>,
     names: BTreeMap<u64, String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     hidden: BTreeSet<String>,
     tab_names: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -62,7 +63,6 @@ struct SavedTab {
 pub(in crate::app) fn storage_dir(endpoint: &GatewayEndpoint) -> Option<PathBuf> {
     let dirs = crate::app::project_dirs()?;
     let tenant = endpoint.tenant_scope();
-    // The key scopes view preferences without including authentication material.
     let scope = serde_json::json!([
         endpoint.normalized_host(),
         endpoint.port,
@@ -84,18 +84,30 @@ impl Store {
             Surface::Workbench => "workbench.json",
             Surface::Terminal => "terminal-ssh.json",
         };
-        Self::load(storage.join(file))
+        Self::load(storage.join(file), surface)
     }
 
-    pub(super) fn load(path: PathBuf) -> Self {
-        let saved = match read_json(&path) {
+    pub(super) fn load(path: PathBuf, surface: Surface) -> Self {
+        let mut saved = match read_json(&path) {
             Ok(saved) => saved.unwrap_or_default(),
             Err(error) => {
                 tracing::warn!(kind = ?error.kind(), "failed to read workbench layout");
                 Workspace::default()
             }
         };
-        Self { path: Some(path), saved, dirty: false }
+        let mut dirty = false;
+        if surface == Surface::Workbench {
+            // Older layouts kept closed tabs for reopening. Only exclude their IDs from discovery.
+            for (id, layout) in &mut saved.projects {
+                if !layout.hidden.is_empty() {
+                    layout.tab_names.retain(|key, _| !layout.hidden.contains(key));
+                    layout.tabs.retain(|key, _| !layout.hidden.contains(key));
+                    saved.dismissed_agents.entry(id.clone()).or_default().append(&mut layout.hidden);
+                    dirty = true;
+                }
+            }
+        }
+        Self { path: Some(path), saved, dirty }
     }
 
     pub(super) fn selected(&self) -> Option<&str> {
@@ -110,12 +122,10 @@ impl Store {
         self.saved.dismissed_agents.get(project).is_some_and(|agents| agents.contains(session))
     }
 
-    pub(super) fn dismiss_agent(&mut self, project: String, session: String) {
-        // Keep the dismissal effective while a failed layout write waits for the next checkpoint.
+    pub(super) fn dismiss_session(&mut self, project: String, session: String) {
         self.dirty |= self.saved.dismissed_agents.entry(project).or_default().insert(session);
     }
 
-    // Only agents opened in a project terminal belong to its layout.
     pub(super) fn tracks_session(&self, project_id: &str, project: &Project, session: &str) -> bool {
         project.tabs.contains_key(session)
             || self.saved.projects.get(project_id).is_some_and(|layout| layout.tabs.contains_key(session))
@@ -154,6 +164,22 @@ impl Store {
 }
 
 impl Workbench {
+    pub(super) fn finish_tab_close(&mut self, project_id: &str) {
+        // The embedded terminal can still detach a running session from its group.
+        let Some(project) = self.projects.get_mut(project_id) else { return };
+        if self.surface == Surface::Terminal {
+            project.discard_missing_detached_tabs();
+        } else {
+            project.tabs.retain(|id, tab| {
+                if tab.hidden {
+                    self.workspace.dismiss_session(project_id.to_owned(), id.clone());
+                }
+                !tab.hidden
+            });
+        }
+        self.checkpoint_layout();
+    }
+
     pub(in crate::app) fn checkpoint_layout(&mut self) {
         let Some(path) = &self.workspace.path else { return };
         let mut next = self.workspace.saved.clone();
@@ -224,7 +250,6 @@ impl ProjectLayout {
         if !self.groups.contains_key(&self.active) || self.groups.keys().any(|&id| id == u64::MAX) {
             return;
         }
-        // A saved pane stays in place while its gateway session is unavailable.
         let mut placed = HashSet::new();
         for layout in self.groups.values() {
             layout.collect_tabs(&mut placed);
@@ -235,7 +260,6 @@ impl ProjectLayout {
             }
             let saved = self.tabs.get(&id);
             let target = saved.map_or(CliWorkbenchTarget::Shell, |tab| tab.target.clone());
-            // A saved layout cannot authorize an employee conversation for the current account.
             if super::update::employee_target(&target) {
                 continue;
             }
@@ -336,7 +360,6 @@ impl Project {
         {
             return;
         }
-        // An old layout may have only a stable ID and a generic Shell placeholder.
         if tab.missing {
             tab.session.target.clone_from(&record.target);
             tab.session.directory.clone_from(&record.directory);

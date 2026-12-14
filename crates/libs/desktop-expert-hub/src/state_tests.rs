@@ -419,11 +419,9 @@ fn dataset_menu_toggles_per_card_and_resolves_dataset_by_id() {
     state.toggle_dataset_menu("first");
     assert_eq!(state.dataset_menu_open_id.as_deref(), Some("first"));
 
-    // 切到另一张卡片应改为打开后者。
     state.toggle_dataset_menu("second");
     assert_eq!(state.dataset_menu_open_id.as_deref(), Some("second"));
 
-    // 再次点击同一张卡片应关闭。
     state.toggle_dataset_menu("second");
     assert!(state.dataset_menu_open_id.is_none());
 

@@ -1,4 +1,3 @@
-//! Claims from trusted token material; this does not verify JWT signatures.
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::Value;
 
@@ -18,7 +17,6 @@ fn extract_codex_id_token_subject(id_token: &str) -> Option<String> {
         .map(str::to_string)
 }
 
-// Read claims from a token already obtained through a trusted channel.
 pub fn parse_codex_jwt_claims(token: &str) -> Option<Value> {
     let mut segments = token.split('.');
     let header = segments.next()?;

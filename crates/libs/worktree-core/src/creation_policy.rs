@@ -1,4 +1,3 @@
-//! Shared preflight for ordinary and fork checkout creation.
 use super::{
     Error,
     native::{run_git, worktree_root},
@@ -21,8 +20,6 @@ pub async fn prepare(
     if settings.fetch_before_create {
         fetch_upstream(primary).await?;
     }
-    // Resolve the selected root once, then require each checkout's real parent
-    // to remain this directory immediately before invoking Git.
     if tokio::fs::symlink_metadata(&root)
         .await
         .is_ok_and(|metadata| metadata.file_type().is_symlink())
@@ -78,15 +75,14 @@ async fn fetch_upstream(primary: &str) -> Result<(), Error> {
         .env("GIT_SSH_COMMAND", "ssh -oBatchMode=yes")
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
-    let output = tokio::time::timeout(std::time::Duration::from_secs(60), command.output())
-        .await
-        .map_err(|_| {
-            Error::Invalid(
-                "Creation fetch timed out after 60 seconds; check upstream connectivity".into(),
-            )
-        })??;
+    let timeout = std::time::Duration::from_secs(vw_api_transport::GIT_TIMEOUT_SECS);
+    let output = tokio::time::timeout(timeout, command.output()).await.map_err(|_| {
+        Error::Invalid(format!(
+            "Creation fetch timed out after {} seconds. Check upstream connectivity.",
+            timeout.as_secs()
+        ))
+    })??;
     if !output.status.success() {
-        // Git stderr may include credential-bearing remote URLs.
         return Err(Error::Invalid(
             "Creation fetch failed; check the configured upstream remote and credentials".into(),
         ));

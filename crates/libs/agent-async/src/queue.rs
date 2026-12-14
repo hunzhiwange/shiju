@@ -1,6 +1,3 @@
-//! 提供异步队列和有限并发工作执行辅助。
-//! 队列通过通知机制唤醒消费者，避免空队列时忙等。
-
 use std::collections::VecDeque;
 use std::future::Future;
 use std::sync::Arc;
@@ -11,7 +8,6 @@ struct Inner<T> {
     notify: Notify,
 }
 
-/// 通过通知唤醒消费者的共享异步队列。
 #[derive(Clone)]
 pub struct AsyncQueue<T> {
     inner: Arc<Inner<T>>,
@@ -48,7 +44,6 @@ impl<T> AsyncQueue<T> {
     }
 }
 
-/// 以指定并发数处理所有 items，并等待全部完成。
 pub async fn work<T, F, Fut>(concurrency: usize, items: Vec<T>, f: F)
 where
     T: Send + 'static,

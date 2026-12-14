@@ -1,5 +1,3 @@
-//! 入站 ACP 提示序列化及原生会话事件映射。
-
 use acp_server::server::{BackendEvent, BackendTermination, BackendToolStatus, PromptContent};
 use session_port::{PromptEvent, PromptTermination, ToolCallStatus, ToolEvent, ToolEventKind};
 use serde_json::{Value, json};

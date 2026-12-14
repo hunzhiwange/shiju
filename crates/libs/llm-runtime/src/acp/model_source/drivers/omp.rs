@@ -1,4 +1,3 @@
-//! Bind the fixed OMP release to a private model relay and host-owned file writes.
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use crate::acp::skill_mounts::omp::{POLICY_FILE, SANDBOX_ENV, SETTINGS_ENV, settings};
 use serde_json::json;
@@ -64,8 +63,6 @@ pub fn configure(
     std::fs::create_dir_all(&agent_dir)?;
     let history = prepare_session_history(profile, &agent_dir, &workspace)?;
     let model = &profile.model_alias;
-    // JSON is a subset of YAML. OMP adds the local provider prefix to the ACP
-    // option but sends the model id verbatim to the relay.
     let models = json!({
         "providers": { (PROVIDER): {
             "baseUrl": url.join("v1")?.as_str(),
@@ -136,15 +133,12 @@ pub(super) fn prepare_session_history(
         .as_deref()
         .unwrap_or(profile.directory())
         .canonicalize()?;
-    // Reject overlap before creating any persistent directories.
     let namespace = state_root.join(HISTORY_NAMESPACE);
     anyhow::ensure!(
         !namespace.starts_with(workspace) && !workspace.starts_with(&namespace),
         "OMP requires private session history outside the workspace"
     );
     let history = profile.private_state_directory(HISTORY_NAMESPACE)?.canonicalize()?;
-    // OMP resolves session/load and session/resume against the native sessions
-    // directory. Only that directory survives the request and its relay token.
     #[cfg(unix)]
     std::os::unix::fs::symlink(&history, agent_dir.join("sessions"))?;
     #[cfg(not(unix))]

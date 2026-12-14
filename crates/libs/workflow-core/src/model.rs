@@ -1,5 +1,3 @@
-//! Dify YAML 图结构解析。
-
 use serde_json::Value;
 use std::collections::BTreeMap;
 

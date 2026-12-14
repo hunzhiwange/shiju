@@ -1,4 +1,3 @@
-//! Authorized executable catalogs and immutable discovery snapshots.
 pub mod catalog;
 pub mod discovery;
 pub mod tool_search;

@@ -41,8 +41,6 @@ fn fixture() -> (PrivateTempDir, Configuration, HashMap<String, String>) {
 #[test]
 fn windows_junie_builds_fixed_official_java_launch_and_pins_private_files() {
     let (root, data, env) = fixture();
-    // Material validation is independent of real supplier installation; the
-    // public verifier additionally attests every pinned payload before spawn.
     let lease =
         verify_material(r"C:\pinned\junie\junie.exe", &["--acp=true".into()], &env).unwrap();
     assert_eq!(lease.command(), Path::new(r"C:\pinned\junie\runtime\bin\java.exe"));

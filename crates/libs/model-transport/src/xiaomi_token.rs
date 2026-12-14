@@ -1,4 +1,3 @@
-//! Official Xiaomi MiMo Token Plan deployments and credential format.
 pub struct Region {
     pub provider: &'static str,
     pub base: &'static str,

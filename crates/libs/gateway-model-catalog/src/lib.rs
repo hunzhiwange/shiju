@@ -1,5 +1,3 @@
-//! 授权模型目录读取、编辑与发现。
-
 pub use gateway_http::AgentAppsReadError;
 
 #[derive(Debug, Clone)]

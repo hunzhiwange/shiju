@@ -1,4 +1,3 @@
-//! 通道领域库的桌面消息适配。
 #[cfg(test)]
 pub(super) fn group_reply_mode_value(group_reply: &Option<GroupReplyConfig>) -> &'static str { desktop_settings_channels::common::group_reply_mode_value(group_reply) }
 #[cfg(test)]

@@ -1,4 +1,3 @@
-//! Canonical usage ledger and host maintenance endpoints.
 mod usage;
 mod read;
 mod scan;

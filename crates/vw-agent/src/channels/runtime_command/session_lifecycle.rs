@@ -1,4 +1,3 @@
-//! 当前聊天和项目的会话选择、恢复与归档；所有权校验先于绑定替换。
 use super::super::*;
 pub(crate) async fn handle_session_lifecycle_command(
     ctx: &ChannelRuntimeContext,

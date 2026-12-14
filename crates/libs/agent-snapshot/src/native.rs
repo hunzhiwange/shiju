@@ -1,11 +1,3 @@
-//! 快照模块的原生平台实现。
-//!
-//! 该文件承载非 WASM 平台的实际快照逻辑，包括：
-//! - 仓库初始化与清理
-//! - 当前工作树跟踪与补丁生成
-//! - 快照恢复与局部回退
-//! - 两类差异计算接口
-
 use super::common::{Error, LOGGER, PRUNE, Patch, extra, extra_from_output};
 use super::{DiffStatus, FileDiff};
 use agent_paths as global;
@@ -16,7 +8,6 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::Output;
 
-/// 清理过期的快照数据。
 pub fn cleanup(worktree: impl AsRef<Path>) -> Result<(), Error> {
     let worktree = worktree.as_ref();
 
@@ -43,7 +34,6 @@ pub fn cleanup(worktree: impl AsRef<Path>) -> Result<(), Error> {
     Ok(())
 }
 
-/// 跟踪当前工作目录状态。
 pub fn track(worktree: impl AsRef<Path>) -> Result<Option<String>, Error> {
     let worktree = worktree.as_ref();
 
@@ -76,7 +66,6 @@ pub fn track(worktree: impl AsRef<Path>) -> Result<Option<String>, Error> {
     Ok(Some(hash))
 }
 
-/// 获取快照与当前状态之间的文件补丁信息。
 pub fn patch(worktree: impl AsRef<Path>, hash: &str) -> Result<Patch, Error> {
     let worktree = worktree.as_ref();
 
@@ -126,7 +115,6 @@ pub fn patch(worktree: impl AsRef<Path>, hash: &str) -> Result<Patch, Error> {
     Ok(Patch { hash: hash.to_string(), files })
 }
 
-/// 恢复工作目录到指定快照状态。
 pub fn restore(worktree: impl AsRef<Path>, snapshot: &str) -> Result<(), Error> {
     let worktree = worktree.as_ref();
 
@@ -157,7 +145,6 @@ pub fn restore(worktree: impl AsRef<Path>, snapshot: &str) -> Result<(), Error> 
     Ok(())
 }
 
-/// 回退指定的文件补丁。
 pub fn revert(worktree: impl AsRef<Path>, patches: &[Patch]) -> Result<(), Error> {
     let worktree = worktree.as_ref();
 
@@ -220,7 +207,6 @@ pub fn revert(worktree: impl AsRef<Path>, patches: &[Patch]) -> Result<(), Error
     Ok(())
 }
 
-/// 获取快照与当前状态之间的差异。
 pub fn diff(worktree: impl AsRef<Path>, hash: &str) -> Result<String, Error> {
     let worktree = worktree.as_ref();
 
@@ -258,7 +244,6 @@ pub fn diff(worktree: impl AsRef<Path>, hash: &str) -> Result<String, Error> {
     Ok(String::from_utf8(out.stdout)?.trim().to_string())
 }
 
-/// 获取两个快照之间的完整差异信息。
 pub fn diff_full(worktree: impl AsRef<Path>, from: &str, to: &str) -> Result<Vec<FileDiff>, Error> {
     let worktree = worktree.as_ref();
 

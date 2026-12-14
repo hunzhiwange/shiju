@@ -1,5 +1,3 @@
-//! Bounded, single-page PDF rendering using local utilities, without a shell.
-
 #[cfg(not(target_arch = "wasm32"))]
 use anyhow::Context;
 
@@ -16,7 +14,6 @@ fn select_page(bytes: &[u8], page: u32) -> anyhow::Result<(Vec<u8>, usize)> {
         "Page {page} is out of range ({} pages)",
         pages.len()
     );
-    // sips only renders the first page. A single-page PDF also keeps all backends consistent.
     let removed: Vec<u32> = pages.keys().copied().filter(|number| *number != page).collect();
     document.delete_pages(&removed);
     document.prune_objects();
@@ -56,7 +53,6 @@ pub(super) async fn render_page(bytes: Vec<u8>, page: u32) -> anyhow::Result<Str
             .arg(directory.path().join("page"));
         command
     };
-    // Discard utility output: only validated image bytes enter the model context.
     command.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).kill_on_drop(true);
     let status = tokio::time::timeout(Duration::from_secs(30), command.status())
         .await

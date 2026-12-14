@@ -1,5 +1,3 @@
-//! `provider` 与 `control` 的路由、敏感输入和危险操作测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

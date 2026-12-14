@@ -1,5 +1,3 @@
-//! Provider 认证、plugin hooks 与 Gateway 实例控制命令。
-
 use std::io::{Read, Write};
 
 use anyhow::Result;
@@ -10,36 +8,27 @@ use cli_api_core::context::ApiContext;
 use cli_api_core::input::read_json_input;
 use cli_api_core::output;
 
-/// Provider 查询与连接操作。
 #[derive(Subcommand, Debug)]
 pub enum ProviderCommands {
-    /// 列出 Gateway 可见的 provider。
     List,
-    /// 列出稳定方法 ID 和可用方式。
     ConnectionMethods,
-    /// 列出当前用户的模型连接。
     Connections,
-    /// 按稳定方法 ID 建立模型连接。
     Connect {
         #[arg(value_parser = parse_required_value)]
         provider_id: String,
         #[arg(long, value_parser = parse_required_value)]
         method: String,
-        /// 方法专属 JSON，来源为文件、`-` stdin 或 `env:NAME`。
         #[arg(long, value_parser = parse_required_value)]
         input: Option<String>,
     },
-    /// 为当前目录选用连接。
     Select {
         #[arg(value_parser = parse_required_value)]
         connection_id: String,
     },
-    /// 断开模型连接。
     Disconnect {
         #[arg(value_parser = parse_required_value)]
         connection_id: String,
     },
-    /// 查看或取消授权流程。
     ConnectionFlow {
         #[command(subcommand)]
         command: ProviderConnectionFlowCommands,
@@ -48,14 +37,12 @@ pub enum ProviderCommands {
 
 #[derive(Subcommand, Debug)]
 pub enum ProviderConnectionFlowCommands {
-    /// 查询授权进度。
     Status {
         #[arg(value_parser = parse_required_value)]
         method_id: String,
         #[arg(value_parser = parse_required_value)]
         flow_id: String,
     },
-    /// 取消授权。
     Cancel {
         #[arg(value_parser = parse_required_value)]
         method_id: String,
@@ -64,93 +51,65 @@ pub enum ProviderConnectionFlowCommands {
     },
 }
 
-/// 认证、hooks 与实例控制操作。
 #[derive(Subcommand, Debug)]
 pub enum ControlCommands {
-    /// 管理 provider 认证材料。
     Auth {
-        /// 认证材料操作。
         #[command(subcommand)]
         command: AuthCommands,
     },
-    /// 管理 plugin hook 信任与审计。
     Hooks {
-        /// Hook 操作。
         #[command(subcommand)]
         command: HookCommands,
     },
-    /// 执行租户全局实例操作。
     Global {
-        /// 全局实例操作。
         #[command(subcommand)]
         command: GlobalControlCommands,
     },
-    /// 执行目录实例操作。
     Instance {
-        /// 目录实例操作。
         #[command(subcommand)]
         command: InstanceControlCommands,
     },
 }
 
-/// Provider 认证材料操作。
 #[derive(Subcommand, Debug)]
 pub enum AuthCommands {
-    /// 从安全输入来源保存认证材料。
     Set {
-        /// Provider 稳定标识。
         #[arg(value_parser = parse_required_value)]
         provider_id: String,
-        /// JSON 来源：文件、`-` stdin 或 `env:NAME`；不得直接传认证材料。
         #[arg(long, value_parser = parse_required_value)]
         input: String,
     },
-    /// 删除 provider 认证材料。
     Remove {
-        /// Provider 稳定标识。
         #[arg(value_parser = parse_required_value)]
         provider_id: String,
     },
 }
 
-/// Plugin hook 操作。
 #[derive(Subcommand, Debug)]
 pub enum HookCommands {
-    /// 列出已发现的 hooks。
     List,
-    /// 信任当前 hook hash。
     Trust {
-        /// Plugin 稳定标识。
         #[arg(long, value_parser = parse_required_value)]
         plugin_id: String,
-        /// 当前 hook 内容 hash。
         #[arg(long, value_parser = parse_required_value)]
         hook_hash: String,
     },
-    /// 撤销当前 hook hash 的信任。
     Revoke {
-        /// Plugin 稳定标识。
         #[arg(long, value_parser = parse_required_value)]
         plugin_id: String,
-        /// 当前 hook 内容 hash。
         #[arg(long, value_parser = parse_required_value)]
         hook_hash: String,
     },
-    /// 读取安全字段组成的 hook 命令审计。
     Audit,
 }
 
-/// 全局实例操作。
 #[derive(Subcommand, Debug)]
 pub enum GlobalControlCommands {
-    /// 释放当前租户的全部实例。
     Dispose,
 }
 
-/// 目录实例操作。
 #[derive(Subcommand, Debug)]
 pub enum InstanceControlCommands {
-    /// 释放当前目录对应的实例。
     Dispose,
 }
 

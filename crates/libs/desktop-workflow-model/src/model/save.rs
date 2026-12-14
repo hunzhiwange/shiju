@@ -1,7 +1,3 @@
-//! # Workflow 模型保存
-//!
-//! 该模块负责将当前工作流状态回填为可保存的 DSL 根结构与 YAML 文本。
-
 use super::*;
 
 pub(super) fn blank_workflow_root(app_meta: &WorkflowAppMeta) -> Value {

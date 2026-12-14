@@ -1,5 +1,3 @@
-//! 通过真实技能工具、包外安装状态和会话恢复验证限定调用。
-
 use agent_config::runtime::Config;
 use super::skills::{SkillListingSessionState, load_skills_full_with_config};
 use super::SkillTool;

@@ -1,4 +1,3 @@
-//! Shared provider and ACP engine icons for chat and settings.
 use desktop_assets::assets::{self, AcpLogo, Icon};
 use iced::widget::svg;
 use iced::{Length, Theme};
@@ -28,10 +27,6 @@ pub fn themed_svg_handle<'a>(handle: svg::Handle, size: f32) -> svg::Svg<'a> {
         .style(|theme: &Theme, _| svg::Style { color: Some(theme.palette().text) })
 }
 
-// 输入面板局部组件。
-//
-// 本模块负责输入区附件、文件搜索或图标展示相关的可复用逻辑。
-
 use iced::widget::image;
 use iced::{Color, Element};
 
@@ -48,7 +43,6 @@ pub fn is_dark_mode(theme: &Theme) -> bool {
 }
 
 pub fn default_acp_icon<'a, Message: 'a>(size: f32) -> Element<'a, Message> {
-    // 默认 ACP 后端与 slash 面板 ACP 分组一致，使用机器人图标，而非专家中心的连接器图标。
     svg::Svg::<'a, iced::Theme>::new(assets::get_icon(Icon::Robot))
         .width(Length::Fixed(size))
         .height(Length::Fixed(size))
@@ -105,7 +99,6 @@ pub fn acp_agent_icon<'a, Message: 'a>(agent: &str, size: f32) -> Element<'a, Me
     }
 }
 
-/// 归一化 acp agent icon name，让后续路径或文本比较保持确定性。
 pub fn normalize_acp_agent_icon_name(agent: &str) -> &str {
     match agent.trim().to_ascii_lowercase().as_str() {
         "agentclientprotocol-claude" | "claude" | "claude code" | "claude-code" | "claudecode" => {

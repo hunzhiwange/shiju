@@ -14,6 +14,7 @@ use iced::{Alignment, Element, Length, padding};
 mod paste;
 
 const FIELD_SPACING: f32 = 8.0;
+const CHIP_LINE_HEIGHT: text::LineHeight = text::LineHeight::Absolute(iced::Pixels(20.0));
 
 pub struct TagEditor<'a, 'values, Message> {
     i18n: I18n,
@@ -54,15 +55,17 @@ impl<'a, 'values, Message: Clone + 'a> TagEditor<'a, 'values, Message> {
         on_input: impl Fn(String) -> Message + 'a,
         on_remove: impl Fn(usize) -> Message,
     ) -> Element<'a, Message> {
-        // Keep the input at a fixed tree position while the optional sections change.
         let values: Element<'a, Message> = if self.values.is_empty() {
             Space::new().into()
         } else {
             let chips = row(self.values.iter().enumerate().map(|(index, value)| {
                 let chip = button(
                     row![
-                        text("×").size(15),
-                        text(value.clone()).size(13).wrapping(text::Wrapping::WordOrGlyph),
+                        text("×").size(15).line_height(CHIP_LINE_HEIGHT),
+                        text(value.clone())
+                            .size(13)
+                            .line_height(CHIP_LINE_HEIGHT)
+                            .wrapping(text::Wrapping::WordOrGlyph),
                     ]
                     .spacing(8)
                     .align_y(Alignment::Center),
@@ -107,25 +110,22 @@ impl<'a, 'values, Message: Clone + 'a> TagEditor<'a, 'values, Message> {
             input.into()
         };
         let mut controls = row![input].spacing(8).align_y(Alignment::Center);
+        let action_button = |label| {
+            button(text(label).size(13).height(Length::Fill).align_y(Vertical::Center))
+                .padding([0, 12])
+                .height(super::SETTINGS_CONTROL_HEIGHT)
+        };
         if self.suggestions_toggle.is_none() || add.is_some() {
-            let label = text(self.i18n.__("添加"))
-                .size(13)
-                .height(Length::Fill)
-                .align_y(Vertical::Center);
             controls = controls.push(
-                button(label)
+                action_button(self.i18n.__("添加"))
                     .on_press_maybe(add)
-                    .padding([8, 12])
-                    .height(38)
                     .style(primary_action_btn_style),
             );
         }
         if let Some((label, toggle)) = self.suggestions_toggle {
             controls = controls.push(
-                button(text(label).size(13))
+                action_button(label)
                     .on_press(toggle)
-                    .padding([8, 12])
-                    .height(38)
                     .style(rounded_action_btn_style),
             );
         }
@@ -238,7 +238,6 @@ pub fn settings_delimited_tag_editor<'a, Message: Clone + 'a>(
 }
 
 impl DelimitedTagEdit {
-    /// Updates the committed string only when an item is added or removed.
     pub fn apply(self, value: &mut String, draft: &mut String) -> bool {
         match self {
             Self::DraftChanged(next) => {

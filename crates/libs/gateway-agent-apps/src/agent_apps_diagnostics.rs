@@ -1,4 +1,3 @@
-//! Start diagnostics from authorized saved resources on their execution host.
 use {
     agent_app_services::auth_accounts::AuthAccountStore,
     app_provider_services::AppProviderStore,
@@ -52,7 +51,6 @@ pub fn router_with_policy(policy: Option<PathBuf>) -> Router {
         .layer(Extension(PolicyFile(policy)))
 }
 
-/// Read authorized editor candidates without resolving credentials or starting work.
 async fn endpoint_candidates(
     Extension(policy): Extension<PolicyFile>,
     Extension(tenant): Extension<TenantScope>,
@@ -189,7 +187,6 @@ async fn job_request(
     }
 }
 
-/// Existing diagnostics keep their original reports and request contract.
 async fn submit(
     Extension(policy): Extension<PolicyFile>,
     Extension(tenant): Extension<TenantScope>,
@@ -219,7 +216,6 @@ async fn submit(
             target_host_id: query.target_host_id,
             app_id: query.app_id,
         };
-        // Authenticate and authorize before resolving storage, credentials, or work.
         let (credential_root, principal) = crate::access::authorize_diagnostic_probe(
             policy.0.as_deref(),
             &headers,
@@ -339,7 +335,6 @@ async fn submit(
                         )
                         .map_err(job_status)
                     }
-                    // Both variants are handled before constructing credential services.
                     DiagnosticStartRequest::Mcp { .. } | DiagnosticStartRequest::Speed { .. } => {
                         Err(StatusCode::BAD_REQUEST)
                     }

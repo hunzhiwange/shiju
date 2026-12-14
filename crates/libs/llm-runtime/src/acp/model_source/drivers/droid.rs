@@ -1,4 +1,3 @@
-//! Factory Droid 1.9.0 native ACP with isolated Airgap/BYOK settings.
 use super::AcpLaunchProfile;
 use serde_json::json;
 use std::collections::HashMap;
@@ -33,8 +32,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     );
     acp_agent_registry::verify_reviewed_agent_executable("droid", &profile.config().command)
         .map_err(anyhow::Error::msg)?;
-    // Airgap disables Factory authentication, managed inference, updates and telemetry.
-    // Runtime settings take precedence over native user/project model settings.
     let model_id = "custom:Session-Selected-0";
     let settings = json!({
         "customModels": [{

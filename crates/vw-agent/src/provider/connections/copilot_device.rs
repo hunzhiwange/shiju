@@ -1,5 +1,3 @@
-//! Copilot device connections reuse the execution host's managed account store.
-
 use std::{
     collections::{BTreeMap, HashMap},
     sync::{Arc, LazyLock, Mutex},

@@ -1,5 +1,3 @@
-//! Node validation and document submission.
-
 use super::*;
 
 impl WorkflowState {

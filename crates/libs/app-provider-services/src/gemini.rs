@@ -1,4 +1,3 @@
-//! Gemini supplier rows in the existing provider namespace with compare-and-exchange saves.
 use super::*;
 use serde_json::{Value, json};
 use vw_api_app_provider_profiles::gemini::GeminiProfile;

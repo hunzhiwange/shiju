@@ -18,7 +18,7 @@ fn discovers_punctuated_web_url_columns() {
     assert_eq!(
         web_links_in_text("See (https://example.com/a)."),
         vec![TerminalHyperlink::web(
-            /*columns*/ 5..26,
+            5..26,
             "https://example.com/a".to_string(),
         )]
     );
@@ -34,7 +34,7 @@ fn hyperlink_columns_follow_a_long_prefix_without_wrapping() {
     assert_eq!(
         web_links_in_text(&text),
         vec![TerminalHyperlink::web(
-            /*columns*/ 65_537..65_537 + destination.len(),
+            65_537..65_537 + destination.len(),
             destination.to_string(),
         )]
     );
@@ -46,7 +46,7 @@ fn preserves_balanced_parentheses_in_bare_web_urls() {
     assert_eq!(
         web_links_in_text(&format!("See ({destination}).")),
         vec![TerminalHyperlink::web(
-            /*columns*/ 5..5 + usize::from(destination.cell_width()),
+            5..5 + usize::from(destination.cell_width()),
             destination.to_string(),
         )]
     );
@@ -58,7 +58,7 @@ fn decorates_a_contiguous_web_link_with_one_osc8_pair() {
     let line = HyperlinkLine {
         line: Line::from(destination),
         hyperlinks: vec![TerminalHyperlink::web(
-            /*columns*/ 0..usize::from(destination.cell_width()),
+            0..usize::from(destination.cell_width()),
             destination.to_string(),
         )],
     };
@@ -78,13 +78,13 @@ fn wrapping_maps_repeated_link_labels_by_source_position() {
     let mut source = HyperlinkLine::new(Line::from("here here"));
     source
         .hyperlinks
-        .push(TerminalHyperlink::web(/*columns*/ 5..9, "https://example.com".to_string()));
+        .push(TerminalHyperlink::web(5..9, "https://example.com".to_string()));
 
     let wrapped = remap_wrapped_line(&source, vec![Line::from("here here")]);
 
     assert_eq!(
         wrapped[0].hyperlinks,
-        vec![TerminalHyperlink::web(/*columns*/ 5..9, "https://example.com".to_string(),)]
+        vec![TerminalHyperlink::web(5..9, "https://example.com".to_string(),)]
     );
 }
 
@@ -116,14 +116,14 @@ fn wrapping_maps_multiple_links_across_indented_unicode_lines() {
             HyperlinkLine {
                 line: Line::from("  alpha 😀here"),
                 hyperlinks: vec![TerminalHyperlink::web(
-                    /*columns*/ 10..14,
+                    10..14,
                     "https://example.com/first".to_string(),
                 )],
             },
             HyperlinkLine {
                 line: Line::from("    middle there end"),
                 hyperlinks: vec![TerminalHyperlink::web(
-                    /*columns*/ 11..16,
+                    11..16,
                     "https://example.com/second".to_string(),
                 )],
             },
@@ -136,16 +136,16 @@ fn buffer_hyperlinks_follow_word_wrapping() {
     let destination = "https://example.com/path";
     let mut line = HyperlinkLine::new(Line::from(format!("See {destination} now")));
     line.hyperlinks.push(TerminalHyperlink::web(
-        /*columns*/ 4..4 + usize::from(destination.cell_width()),
+        4..4 + usize::from(destination.cell_width()),
         destination.to_string(),
     ));
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 18, /*height*/ 4);
+    let area = Rect::new(0, 0, 18, 4);
     let mut buf = Buffer::empty(area);
 
     Paragraph::new(Text::from(line.line.clone()))
         .wrap(Wrap { trim: false })
         .render(area, &mut buf);
-    mark_buffer_hyperlinks(&mut buf, area, &[line], /*scroll_rows*/ 0);
+    mark_buffer_hyperlinks(&mut buf, area, &[line], 0);
 
     let linked_text = area
         .positions()
@@ -171,18 +171,13 @@ fn buffer_hyperlinks_follow_scrolled_wrapped_rows() {
     trailing.push_span("trailing".into(), Some(trailing_destination));
     let lines = vec![hidden, visible, trailing];
 
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 8, /*height*/ 2);
-    // VibeWindow 适配：批次 5 先于复制的自定义终端/测试后端启用链接几何，
-    // 因而直接验证同一渲染缓冲区。
-    // VibeWindow adaptation: batch 5 activates hyperlink geometry before
-    // the copied custom terminal/test backend (batch 15), so validate the
-    // same rendered buffer directly.
+    let area = Rect::new(0, 0, 8, 2);
     let mut buf = Buffer::empty(area);
     Paragraph::new(Text::from(visible_lines_ref(&lines)))
         .wrap(Wrap { trim: false })
-        .scroll((/*vertical*/ 2, /*horizontal*/ 0))
+        .scroll((2, 0))
         .render(area, &mut buf);
-    mark_buffer_hyperlinks(&mut buf, area, &lines, /*scroll_rows*/ 2);
+    mark_buffer_hyperlinks(&mut buf, area, &lines, 2);
 
     let linked_text = area
         .positions()
@@ -201,14 +196,14 @@ fn buffer_hyperlinks_follow_wrapped_wide_glyphs() {
     let destination = "https://example.com/wide";
     let mut line = HyperlinkLine::new(Line::from("前文 "));
     line.push_span("漢字漢字".into(), Some(destination));
-    line.push_span(" 後文".into(), /*destination*/ None);
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 6, /*height*/ 4);
+    line.push_span(" 後文".into(), None);
+    let area = Rect::new(0, 0, 6, 4);
     let mut buf = Buffer::empty(area);
 
     Paragraph::new(Text::from(line.line.clone()))
         .wrap(Wrap { trim: false })
         .render(area, &mut buf);
-    mark_buffer_hyperlinks(&mut buf, area, &[line], /*scroll_rows*/ 0);
+    mark_buffer_hyperlinks(&mut buf, area, &[line], 0);
 
     let linked_text = area
         .positions()
@@ -225,14 +220,14 @@ fn buffer_hyperlinks_follow_wrapped_halfwidth_dakuten() {
     let destination = "https://example.com/dakuten";
     let mut line = HyperlinkLine::new(Line::from("ｶﾞ "));
     line.push_span("ﾊﾟlink".into(), Some(destination));
-    line.push_span(" tail".into(), /*destination*/ None);
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 5, /*height*/ 4);
+    line.push_span(" tail".into(), None);
+    let area = Rect::new(0, 0, 5, 4);
     let mut buf = Buffer::empty(area);
 
     Paragraph::new(Text::from(line.line.clone()))
         .wrap(Wrap { trim: false })
         .render(area, &mut buf);
-    mark_buffer_hyperlinks(&mut buf, area, &[line], /*scroll_rows*/ 0);
+    mark_buffer_hyperlinks(&mut buf, area, &[line], 0);
 
     let linked_text = area
         .positions()
@@ -249,17 +244,14 @@ fn forced_width_hyperlinks_render_wide_and_halfwidth_cells_snapshot() {
     let destination = "https://example.com/rendered";
     let mut line = HyperlinkLine::new(Line::from("prefix "));
     line.push_span("漢字 ｶﾞ".into(), Some(destination));
-    line.push_span(" tail".into(), /*destination*/ None);
+    line.push_span(" tail".into(), None);
 
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 14, /*height*/ 3);
-    // VibeWindow 适配：无需激活后续自定义终端批次即可覆盖复制的强制宽度逻辑。
-    // VibeWindow adaptation: exercise the copied forced-width logic
-    // without activating the later custom-terminal batch.
+    let area = Rect::new(0, 0, 14, 3);
     let mut buf = Buffer::empty(area);
     Paragraph::new(Text::from(line.line.clone()))
         .wrap(Wrap { trim: false })
         .render(area, &mut buf);
-    mark_buffer_hyperlinks(&mut buf, area, &[line], /*scroll_rows*/ 0);
+    mark_buffer_hyperlinks(&mut buf, area, &[line], 0);
     let visible = (0..area.height)
         .filter_map(|row| {
             let mut trailing_columns = 0usize;
@@ -290,13 +282,13 @@ fn buffer_hyperlinks_preserve_visible_cell_width_for_ratatui_diff() {
     let destination = "https://example.com/dakuten";
     let mut line = HyperlinkLine::new(Line::from("ｶﾞ tail"));
     line.hyperlinks
-        .push(TerminalHyperlink::web(/*columns*/ 0..2, destination.to_string()));
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 7, /*height*/ 1);
+        .push(TerminalHyperlink::web(0..2, destination.to_string()));
+    let area = Rect::new(0, 0, 7, 1);
     let previous = Buffer::with_lines(["       "]);
     let mut next = Buffer::empty(area);
 
     Paragraph::new(Text::from(line.line.clone())).render(area, &mut next);
-    mark_buffer_hyperlinks(&mut next, area, &[line], /*scroll_rows*/ 0);
+    mark_buffer_hyperlinks(&mut next, area, &[line], 0);
 
     assert_eq!(next[(0, 0)].cell_width(), 2);
     assert!(matches!(
@@ -321,12 +313,12 @@ fn buffer_hyperlinks_preserve_visible_cell_width_for_ratatui_diff() {
 #[test]
 fn matching_hyperlinks_preserve_visible_cell_width_for_ratatui_diff() {
     let destination = "https://example.com/dakuten";
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 7, /*height*/ 1);
+    let area = Rect::new(0, 0, 7, 1);
     let previous = Buffer::with_lines(["       "]);
     let mut next = Buffer::empty(area);
     next.set_string(
-        /*x*/ 0,
-        /*y*/ 0,
+        0,
+        0,
         "ｶﾞ tail",
         Style::default().add_modifier(Modifier::UNDERLINED),
     );
@@ -360,7 +352,7 @@ fn trusted_file_destination_receives_osc8_without_enabling_plain_file_links() {
     let file_url = Url::from_file_path(temp_dir.path().join("viewer.html"))
         .expect("test path should convert to file URL");
     let mut link = TerminalHyperlink::web(
-        /*columns*/ 0..4,
+        0..4,
         "https://codex.invalid/viewer".to_string(),
     );
     link.retarget_to_trusted_file(&file_url);

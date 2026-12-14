@@ -270,7 +270,6 @@ async fn model_or_prompt_version_invalidates_cache() {
     cache.analyze_or_load(&store, &scope, &image_id, "vision/reader", &extractor).await.unwrap();
     assert_eq!(extractor.call_count(), 1);
 
-    // 不同模型 => 不同缓存键，重新分析。
     let other = CountingAnalyzer::new(analysis_json("other-model", "other-summary"));
     let changed =
         cache.analyze_or_load(&store, &scope, &image_id, "vision/other", &other).await.unwrap();
@@ -278,11 +277,9 @@ async fn model_or_prompt_version_invalidates_cache() {
     assert_eq!(changed.model_ref, "vision/other");
     assert_eq!(changed.visible_text, "other-model");
 
-    // 同模型再次命中原缓存，不增加计数。
     cache.analyze_or_load(&store, &scope, &image_id, "vision/reader", &extractor).await.unwrap();
     assert_eq!(extractor.call_count(), 1);
 
-    // 提示词版本变化体现为不同文件名；直接写入旧版本文件不应被当前版本命中。
     let path = analysis_cache_path_for_tests(&store, &scope, &image_id, "vision/reader");
     let mut stale =
         serde_json::from_slice::<serde_json::Value>(&std::fs::read(&path).unwrap()).unwrap();

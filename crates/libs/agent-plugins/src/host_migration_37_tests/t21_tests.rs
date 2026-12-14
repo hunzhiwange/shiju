@@ -1,4 +1,3 @@
-//! Tool results through a real local JSON-RPC process, not an in-memory call substitute.
 use super::tools::{Tool, ToolCallResult, ToolSpec, mcp_tool::McpTool};
 use agent_client_protocol::{McpServer, McpServerHttp, McpServerSse, McpServerStdio};
 use serde_json::{Value, json};

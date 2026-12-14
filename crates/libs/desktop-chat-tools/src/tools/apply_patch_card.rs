@@ -1,4 +1,3 @@
-//! 补丁卡片控件、路径摘要与删除文件预览。
 use std::path::Path;
 use iced::widget::{button, container, row, svg, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};

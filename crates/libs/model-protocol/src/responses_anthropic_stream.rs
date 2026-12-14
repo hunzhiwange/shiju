@@ -1,4 +1,3 @@
-//! Anthropic content-block deltas feed the shared resident Responses lifecycle.
 use axum::{body::Body, http::StatusCode};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -107,7 +106,6 @@ impl Decoder {
                             block["signature"].as_str().unwrap_or_default().to_owned();
                         signature.push_str(d["signature"].as_str().ok_or(BAD)?);
                         block["signature"] = signature.into();
-                        // Signatures are provider replay credentials, not reasoning text.
                         return Ok(String::new());
                     }
                     ("tool_use", Some("input_json_delta")) => {

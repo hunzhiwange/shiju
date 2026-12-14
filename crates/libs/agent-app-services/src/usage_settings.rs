@@ -1,5 +1,3 @@
-//! Query settings persisted in the gateway database, scoped to the authorized execution target.
-
 use serde::{Deserialize, Serialize};
 use vw_agent_apps::{providers::validate_identity, usage::scripts::config::UsageTemplate};
 pub use vw_api_apps_usage::apps_usage::settings::UsageCredentialId;
@@ -16,7 +14,6 @@ use agent_database::GlobalDatabase;
 
 const NAMESPACE: &str = "agent_apps.usage_settings.v1";
 
-/// The caller supplies these identities after authorizing the project, host and resources.
 #[derive(Clone, Copy)]
 pub struct UsageSettingsScope<'a> {
     pub project: &'a ProjectScope,
@@ -53,14 +50,11 @@ pub struct UsageCredentialRefs {
     pub signing: Option<UsageSigningCredentialRefs>,
 }
 
-/// Stores only the template selection and references. Script source and
-/// resolved credentials are supplied separately on the execution host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct UsageSettings {
     pub template: UsageTemplate,
     pub enabled: bool,
-    /// Zero disables automatic refresh.
     pub refresh_interval_minutes: u16,
     #[serde(default)]
     pub display: UsageDisplay,
@@ -111,7 +105,6 @@ impl UsageSettingsStore {
             .transpose()
     }
 
-    /// Replace one complete, validated settings record atomically.
     pub fn save(
         &self,
         scope: UsageSettingsScope<'_>,
@@ -168,7 +161,6 @@ impl UsageSettingsScope<'_> {
         {
             validate_identity(id).map_err(|_| UsageSettingsError::InvalidScope)?;
         }
-        // Encode the tuple without delimiter collisions and distinguish absent accounts.
         serde_json::to_string(&(
             self.project.project_id(),
             self.principal,

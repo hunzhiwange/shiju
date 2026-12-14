@@ -1,9 +1,3 @@
-//! 会话队列所有者运行逻辑。
-//!
-//! 本模块负责把提示发送给已有队列所有者、在需要时启动所有者进程，
-//! 并在队列所有者内部串行处理会话任务。队列控制接口只暴露取消和会话
-//! 配置更新等明确能力，不支持的控制路径会返回显式错误。
-
 use std::io;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -110,19 +104,10 @@ fn normalize_queue_owner_ttl_inner(ttl_ms: Option<u64>) -> u64 {
     ttl_ms.unwrap_or(DEFAULT_QUEUE_OWNER_TTL_MS)
 }
 
-/// 规范化队列所有者的存活时间。
-///
-/// `ttl_ms` 为空时返回默认 TTL；传入 `0` 时保留为无限等待语义。
-/// 返回值直接用于所有者任务轮询和日志展示。
 pub fn normalize_queue_owner_ttl_ms(ttl_ms: Option<u64>) -> u64 {
     normalize_queue_owner_ttl_inner(ttl_ms)
 }
 
-/// 将提示发送到会话队列，必要时启动队列所有者。
-///
-/// 优先复用正在运行的所有者；如果不存在则派生所有者进程并重试提交。
-/// 当调用方要求等待完成且所有者启动失败但没有有效租约时，会安全回退到
-/// 直接执行路径。提交、启动或直接执行失败会返回 [`SessionRuntimeError`]。
 pub async fn send_session(
     options: SessionSendOptions<'_>,
 ) -> Result<SessionSendOutcome, SessionRuntimeError> {
@@ -208,11 +193,6 @@ pub async fn send_session(
     ))))
 }
 
-/// 绕过队列所有者，直接在当前进程执行提示。
-///
-/// 该路径复用 [`run_session_prompt`]，用于显式直接运行或队列启动失败后的
-/// 安全回退。返回会话发送结果；客户端和运行时错误会被保留为
-/// [`SessionRuntimeError`]。
 pub async fn send_session_direct(
     options: SessionSendOptions<'_>,
 ) -> Result<SessionSendResult, SessionRuntimeError> {
@@ -240,10 +220,6 @@ pub async fn send_session_direct(
     .await
 }
 
-/// 请求取消正在运行的会话提示。
-///
-/// 函数只与当前会话的运行中队列所有者通信；没有可取消任务时返回
-/// `cancelled = false`。IPC 或队列错误会转换为 [`SessionRuntimeError`]。
 pub async fn cancel_session_prompt(
     options: SessionCancelOptions,
 ) -> Result<SessionCancelResult, SessionRuntimeError> {
@@ -253,11 +229,6 @@ pub async fn cancel_session_prompt(
     Ok(SessionCancelResult { session_id: options.session_id, cancelled: cancelled == Some(true) })
 }
 
-/// 运行单个会话的队列所有者循环。
-///
-/// 启动时先获取默认队列租约，随后监听提交的任务并逐个执行。
-/// 心跳会刷新租约和队列深度，关闭时释放租约并停止 socket 服务。
-/// 无法获取租约表示已有所有者接管，函数会直接返回 `Ok(())`。
 pub async fn run_session_queue_owner(
     options: QueueOwnerRuntimeOptions,
 ) -> Result<(), SessionRuntimeError> {

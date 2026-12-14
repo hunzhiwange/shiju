@@ -1,12 +1,6 @@
-//! TUI 设置面板的已保存值、待提交值与子选择器状态。
-//!
-//! 面板始终分离 `original` 和 `pending`：预览只修改待提交值，取消时可完整回滚。
-//! 能力矩阵负责标记不可用项，界面不伪造 Gateway 尚未提供的持久化能力。
-
 use super::session_mode::{GoalMode, PermissionMode, ReasoningEffort, WorkflowMode};
 use super::vim::VimMode;
 
-/// 稳定标识一个设置行，用于选择、过滤与值渲染。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingKey {
     Model,
@@ -24,7 +18,6 @@ pub enum SettingKey {
     Vim,
 }
 
-/// 设置行的标签与不可用原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingRow {
     pub key: SettingKey,
@@ -32,7 +25,6 @@ pub struct SettingRow {
     pub unavailable_reason: Option<String>,
 }
 
-/// 一份可编辑的会话设置快照。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsValues {
     pub model: Option<String>,
@@ -68,25 +60,21 @@ impl Default for SettingsValues {
     }
 }
 
-/// 模型选择器的临时选中位置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsModelPicker {
     pub selected: usize,
 }
 
-/// 委托智能体选择器的临时选中位置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsDelegateAgentPicker {
     pub selected: usize,
 }
 
-/// ACP 后端选择器的临时选中位置。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsAcpBackendPicker {
     pub selected: usize,
 }
 
-/// 设置面板的行、过滤、原值、待提交值及可选能力。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsPanel {
     pub rows: Vec<SettingRow>,
@@ -103,7 +91,6 @@ pub struct SettingsPanel {
 }
 
 impl SettingsPanel {
-    /// 从已保存值创建面板；目标模式固定开启，不向用户提供伪关闭入口。
     pub fn new(mut values: SettingsValues) -> Self {
         values.goal_mode = GoalMode::Enabled;
         Self {
@@ -166,7 +153,6 @@ impl SettingsPanel {
         }
     }
 
-    /// 结合当前会话能力创建面板，对不支持的行附加明确原因。
     pub fn for_capabilities(
         values: SettingsValues,
         capabilities: &super::session_mode::SessionCapabilityMatrix,
@@ -213,7 +199,6 @@ impl SettingsPanel {
         panel
     }
 
-    /// 在存在可选模型时打开选择器，并对齐当前待提交值。
     pub fn open_model_picker(&mut self) -> bool {
         if self.model_options.is_empty() {
             return false;
@@ -228,7 +213,6 @@ impl SettingsPanel {
         true
     }
 
-    /// 将指定待提交值转为面板使用的简短标签。
     pub fn value_label(&self, key: SettingKey) -> String {
         match key {
             SettingKey::Model => self.pending.model.clone().unwrap_or_else(|| "自动".to_string()),
@@ -272,7 +256,6 @@ impl SettingsPanel {
         }
     }
 
-    /// 放弃所有未提交编辑，将待提交值恢复为打开面板时的快照。
     pub fn cancel(&mut self) {
         self.pending = self.original.clone();
     }

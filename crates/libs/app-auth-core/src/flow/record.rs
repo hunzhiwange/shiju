@@ -31,14 +31,11 @@ impl FlowRecord {
                 return Ok(());
             }
         }
-        // Another sweep or explicit cancellation can be stopping this flow.
-        // Do not wait for that work before processing other records.
         let mut cleanup = match self.cleanup.try_lock() {
             Ok(cleanup) => cleanup,
             Err(TryLockError::WouldBlock) => return Ok(()),
             Err(TryLockError::Poisoned(_)) => return Err(AuthErrorCode::ExecutionHostUnavailable),
         };
-        // No state lock while stopping a worker that might still return a result.
         if let Some(stop) = cleanup.as_mut() {
             stop()?;
         }

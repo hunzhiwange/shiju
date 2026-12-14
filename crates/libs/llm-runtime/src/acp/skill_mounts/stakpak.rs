@@ -1,4 +1,3 @@
-//! Publish the selected skills in the reviewed Stakpak runtime's private HOME.
 use super::super::{Error, host::SkillLease, model_source::profile::AcpLaunchProfile};
 
 pub(in crate::acp) fn publish(

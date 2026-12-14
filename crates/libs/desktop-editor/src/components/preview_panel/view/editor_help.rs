@@ -1,4 +1,3 @@
-//! Accurate help for the pinned editor; all text uses the normal UI font.
 use super::Message;
 use desktop_ui_controls::system_settings_common::settings_close_button;
 

@@ -1,6 +1,3 @@
-//! 验证工作流模板的选择器替换、Jinja 值渲染与缺失值回退。
-//! 畸形标记保持原文，合法但缺失的变量则按契约渲染为空文本。
-
 use super::{render_jinja_value_template, render_template, value_to_text};
 use crate::variables::VariablePool;
 use serde_json::{Value, json};

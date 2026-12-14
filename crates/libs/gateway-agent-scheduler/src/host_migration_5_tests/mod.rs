@@ -1,5 +1,3 @@
-//! Store-backed gateway migration fixtures; external execution ports fail closed.
-
 use anyhow::Result;
 use async_trait::async_trait;
 use axum::extract::{Extension, Query};

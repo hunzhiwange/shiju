@@ -1,4 +1,3 @@
-//! Shared request types for global MCP synchronization.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use vw_api_app_identity::AppId;

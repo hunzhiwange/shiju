@@ -1,4 +1,3 @@
-//! 原生工作流工具权限与结果处理。
 use crate::{check_allowed, WorkflowToolRequest, WorkflowToolResult};
 use serde_json::Value;
 use tool_types::ToolCallResult;
@@ -18,8 +17,6 @@ pub fn call_tool(host: &impl NativeToolHost, request: WorkflowToolRequest) -> Re
         check_allowed(&request.tool_name, host.allowed_tools())?;
         let args = serde_json::to_string(&request.inputs).map_err(|e| e.to_string())?;
         let result = host.execute(&request.tool_name, &args)?;
-        // Shell terminal snapshots remain protocol data even on failure.
-        // A workflow must still stop before downstream side effects.
         if !result.is_success() {
             return Err(result.error_text().unwrap_or_else(|| "workflow tool failed".into()));
         }

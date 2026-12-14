@@ -55,7 +55,6 @@ fn acp_platform_openclaw_contract() {
                 _ => json!([]),
             }
         );
-        // The probe only counts tool-bearing requests on /v1/chat/completions.
         assert_eq!(turn["model_requests"], calls.len() as u64 + 1);
     }
 }

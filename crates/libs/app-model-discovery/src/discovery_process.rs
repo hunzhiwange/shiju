@@ -1,5 +1,3 @@
-//! Fixed model-list subprocesses on the authorized macOS execution host.
-
 use std::{future::Future, process::Stdio, time::Duration};
 
 use tokio::{
@@ -36,7 +34,6 @@ struct ModelProcess(Child);
 impl ModelProcess {
     fn kill_group(&self) {
         if let Some(pid) = self.0.id() {
-            // SAFETY: the unreaped CLI owns the new group created by process_group(0).
             unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
         }
     }

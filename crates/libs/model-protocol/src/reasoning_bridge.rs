@@ -1,26 +1,8 @@
-//! Opaque reasoning transport helpers shared by the Messages ↔ Responses bridge.
-//!
-//! The Anthropic Messages protocol has no field for an OpenAI Responses
-//! `reasoning` item. To keep stateless tool loops lossless, the item is
-//! carried in a versioned thinking signature/redacted-thinking payload and
-//! restored when the client replays the assistant message.
-//!
-//! Only fields the Responses input schema accepts on a `reasoning` item are
-//! transported. Backends periodically grow output-only fields on reasoning
-//! items (the official Codex backend added `status` on 2026-10-03) and reject
-//! them as unknown parameters once replayed into `input`, so both the storing
-//! side and the restoring side keep the same whitelist. Restoring must stay
-//! whitelisted forever: envelopes written before this constraint sit in
-//! existing client histories and still carry the raw output fields.
-
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
 pub const OPENAI_REASONING_ITEM_PREFIX: &str = "ccswitch-openai-reasoning-v1:";
 
-/// The only fields safe to send back as a `reasoning` input item:
-/// `encrypted_content` is the stateless-replay payload, `id`/`summary` are
-/// accepted context, and everything else the backend emits is output-only.
 const REPLAYABLE_REASONING_FIELDS: &[&str] = &["type", "id", "summary", "encrypted_content"];
 
 fn sanitize_reasoning_item(item: &Value) -> Value {
@@ -33,7 +15,6 @@ fn sanitize_reasoning_item(item: &Value) -> Value {
     Value::Object(sanitized)
 }
 
-/// Return the input-safe state from a trusted, completed upstream reasoning item.
 pub fn replayable_openai_reasoning(item: &Value) -> Option<Value> {
     (item["type"] == "reasoning"
         && item["encrypted_content"].as_str().is_some_and(|value| !value.is_empty()))
@@ -85,10 +66,6 @@ pub fn anthropic_block_from_openai_reasoning_item(item: &Value) -> Option<Value>
         .is_some_and(|value| !value.is_empty());
 
     if has_encrypted_content {
-        // An encrypted-only item (no public summary) is carried as an empty
-        // thinking block, the same shape Anthropic returns for omitted
-        // thinking. Claude Code's VS Code extension cannot render
-        // `redacted_thinking`, and replay decodes both carriers identically.
         let envelope = encode_openai_reasoning_item(item)?;
         return Some(json!({
             "type": "thinking",
@@ -138,8 +115,6 @@ pub fn decode_anthropic_thinking_block(encrypted_content: &str) -> Option<Value>
     let encoded = encrypted_content.strip_prefix(ANTHROPIC_THINKING_ENCRYPTED_PREFIX)?;
     let bytes = URL_SAFE_NO_PAD.decode(encoded).ok()?;
     let block: Value = serde_json::from_slice(&bytes).ok()?;
-    // Reuse the encoder's validation so legacy/malformed bridge envelopes cannot
-    // replay an unsigned thinking block into an Anthropic tool turn.
     let fields: &[&str] = match block["type"].as_str() {
         Some("thinking") if block["thinking"].is_string() => &["type", "thinking", "signature"],
         Some("redacted_thinking") => &["type", "data"],

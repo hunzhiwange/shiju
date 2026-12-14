@@ -1,4 +1,3 @@
-//! Trusted ACP defaults, capability restrictions and automatic skill admission.
 use agent_config as config;
 use serde_json::Value;
 use acp_types::PermissionMode;
@@ -11,7 +10,6 @@ pub trait DefaultsHost {
     fn preferences() -> impl std::future::Future<Output = anyhow::Result<Value>> + Send;
 }
 
-/// Resolve trusted agent defaults at the gateway; raw request options never supply MCP credentials.
 pub async fn apply_agent_defaults<H: DefaultsHost, S>(
     cfg: &config::schema::Config,
     options: &Value,
@@ -75,8 +73,6 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
         }
         None => agent.defaults.full_access,
     };
-    // ACP has no portable per-tool/path permission policy. Only an unconditional deny
-    // can be represented without weakening the host policy; reject other fixed policies.
     if let AgentDefault::Fixed(permission) = &agent.defaults.permission {
         if permission != &serde_json::json!({"*":"deny"}) {
             return Err(acp_option_error(
@@ -86,13 +82,8 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
         parsed.permission_mode = Some(PermissionMode::DenyAll);
         parsed.full_access = false;
     }
-    // Host tool defaults also include local-only controls (question/doom-loop).
-    // Check configured live denials separately: an external ACP process cannot
-    // represent selective per-tool/path rules without weakening those boundaries.
     let preferences = H::preferences().await.map_err(to_api_error)?;
     use permission_runtime::next::{self, Action};
-    // The main profile's tool allowlist governs delegation. Interactive main
-    // sessions use the configured permission policy with either runtime.
     let profile_rules = if key == "main" {
         Vec::new()
     } else {
@@ -190,7 +181,6 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
             };
             if let (Some(key), acp_types::AcpMcpServer::Stdio(stdio)) = (policy_key, &mut selected) {
                 let policy = mcp_client::management_for_server(&mcp, server);
-                // The reviewed adapter enforces the host's resolved tool policy.
                 stdio.meta.get_or_insert_with(Default::default).insert(
                     key.into(),
                     serde_json::json!({"allow": policy.allowed_tools, "deny": policy.denied_tools}),

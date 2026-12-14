@@ -1,5 +1,3 @@
-// 验证 MCP 服务配置、传输字段与覆盖项的精确校验。
-
 use crate::configuration_update::{update, Message as McpMessage};
 use crate::state::{State, McpSettingsTab, McpNewServerState, McpNewServerTransport};
 use iced::widget::text_editor;

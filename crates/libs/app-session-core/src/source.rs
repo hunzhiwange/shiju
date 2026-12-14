@@ -1,6 +1,3 @@
-//! Server-owned locators. Construct the registry only after gateway authorization,
-//! using roots resolved from the selected application instance on the target host.
-//! Never deserialize this registry or populate it from client SessionMeta values.
 use std::collections::HashMap;
 use std::fs;
 use std::io;
@@ -8,8 +5,6 @@ use std::path::{Component, Path, PathBuf};
 use vw_api_external_session::{ExternalSessionIdentity, SessionMeta, SessionProvider, SessionSource};
 use vw_api_transport::ProjectScope;
 
-/// A verified location is deliberately not a wire type. Re-resolve it immediately
-/// before use; retaining it does not authorize a later filesystem mutation.
 #[derive(Debug, Clone)]
 pub struct ValidatedSource {
     identity: ExternalSessionIdentity,
@@ -30,9 +25,6 @@ impl ValidatedSource {
     }
 }
 
-/// One authorized project/host/application binding. Roots and discovered paths
-/// come from host-side adapters, never from a request's display sourcePath.
-/// The gateway must repeat authorization on every operation before resolving.
 pub struct SourceRegistry {
     scope: ProjectScope,
     target_host: String,
@@ -56,8 +48,6 @@ impl SourceRegistry {
         Ok(Self { scope, target_host, instance_id, provider, roots, sources: HashMap::new() })
     }
 
-    /// Register only a freshly scanned server record with its adapter-resolved
-    /// physical path. Display strings (including sqlite: URIs) are never parsed.
     pub fn register(&mut self, meta: &SessionMeta, path: PathBuf) -> io::Result<()> {
         self.check_identity(&meta.identity)?;
         self.validate_path(&meta.identity, &path)?;
@@ -71,8 +61,6 @@ impl SourceRegistry {
         Ok(())
     }
 
-    /// Exact equality binds native ID, source record, provider, tenant/project,
-    /// instance and host. Forged paths and IDs fail before filesystem access.
     pub fn resolve(&self, identity: &ExternalSessionIdentity) -> io::Result<ValidatedSource> {
         self.check_identity(identity)?;
         let (path, project_dir) = self.sources.get(identity).ok_or_else(forbidden)?;
@@ -104,8 +92,6 @@ impl SourceRegistry {
         };
         let relative = Path::new(source);
         check_relative(relative)?;
-        // Reject all symlinks, including links inside the allowed tree. This is
-        // stricter than canonical containment and protects subsequent write paths.
         reject_symlinks(path)?;
         let metadata = fs::metadata(path)?;
         let legacy_opencode = identity.provider == SessionProvider::Opencode

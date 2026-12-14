@@ -1,4 +1,3 @@
-//! Connection-owned wire response slots and trusted interaction identity.
 use anyhow::{Result, bail};
 use serde_json::Value;
 use rmcp::model::RequestId;
@@ -10,8 +9,6 @@ pub struct FormOwner {
     pub tenant: vw_api_transport::TenantScope,
 }
 
-/// A single response slot is sufficient: McpSessionConnections serializes each peer operation.
-/// The response id must match; unsolicited/overlapping responses fail closed, never cross-route.
 #[derive(Default)]
 pub struct RawResponse(
     Mutex<Option<(Value, Value)>>,

@@ -1,5 +1,3 @@
-//! SHIJU 应用平台与 IAM 接口的上游客户端。
-
 use std::fmt;
 use std::time::Duration;
 
@@ -28,14 +26,12 @@ const RUNTIME_SESSION_COOKIE_NAME: &str = "app_runtime_session";
 const RUNTIME_HOST: &str = "app.shiju.cloud";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// SHIJU 应用接口错误的稳定分类。
 pub enum ShijuAppErrorKind {
     InvalidInput,
     Upstream,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// SHIJU 应用接口的本地校验或上游错误。
 pub struct ShijuAppError {
     kind: ShijuAppErrorKind,
     message: &'static str,
@@ -50,7 +46,6 @@ impl ShijuAppError {
         Self { kind: ShijuAppErrorKind::Upstream, message }
     }
 
-    /// 返回调用方可用于映射响应的错误分类。
     pub fn kind(&self) -> ShijuAppErrorKind {
         self.kind
     }
@@ -65,7 +60,6 @@ impl fmt::Display for ShijuAppError {
 impl std::error::Error for ShijuAppError {}
 
 #[derive(Clone)]
-/// SHIJU 应用平台与 IAM 客户端。
 pub struct ShijuAppClient {
     http: reqwest::Client,
     app_base_url: Url,
@@ -74,7 +68,6 @@ pub struct ShijuAppClient {
 }
 
 impl ShijuAppClient {
-    /// 使用固定生产端点创建客户端。
     pub fn production() -> Result<Self, ShijuAppError> {
         Self::new(
             PRODUCTION_APP_BASE_URL,
@@ -84,7 +77,6 @@ impl ShijuAppClient {
     }
 
     #[cfg(any(test, feature = "test-support"))]
-    /// 使用显式应用与 IAM 基础地址创建客户端。
     pub fn with_base_urls(app_base_url: &str, iam_base_url: &str) -> Result<Self, ShijuAppError> {
         Self::new(app_base_url, iam_base_url, app_base_url)
     }
@@ -96,7 +88,6 @@ impl ShijuAppClient {
     ) -> Result<Self, ShijuAppError> {
         let http = reqwest::Client::builder()
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
-                // 自定义鉴权头可能在重定向时被保留，只允许原站点接收密钥。
                 if attempt
                     .previous()
                     .first()
@@ -117,12 +108,10 @@ impl ShijuAppClient {
         Ok(Self { http, app_base_url, iam_base_url, browser_session_endpoint })
     }
 
-    /// 读取当前凭证可见的应用目录。
     pub async fn catalog(&self, credential: &str) -> Result<ShijuAppCatalogDto, ShijuAppError> {
         self.get_json(CATALOG_PATH, credential).await
     }
 
-    /// 读取当前凭证已安装的应用。
     pub async fn installed(&self, credential: &str) -> Result<ShijuAppListDto, ShijuAppError> {
         self.get_json(APPS_PATH, credential).await
     }
@@ -272,7 +261,6 @@ impl ShijuAppClient {
         Ok(())
     }
 
-    /// 读取指定安装实例绑定的 API 密钥。
     pub async fn api_key_binding(
         &self,
         credential: &str,
@@ -283,7 +271,6 @@ impl ShijuAppClient {
         self.get_json(&path, credential).await
     }
 
-    /// 列出当前账户可用的 IAM API 密钥。
     pub async fn api_keys(&self, credential: &str) -> Result<ShijuIamApiKeyListDto, ShijuAppError> {
         let response = self.get_from(&self.iam_base_url, IAM_API_KEYS_PATH, credential).await?;
         let envelope = response
@@ -302,7 +289,6 @@ impl ShijuAppClient {
         Ok(ShijuIamApiKeyListDto { api_keys })
     }
 
-    /// 校验安装标识并保存 API 密钥绑定。
     pub async fn save_api_key_binding(
         &self,
         credential: &str,
@@ -348,9 +334,6 @@ impl ShijuAppClient {
         Ok(())
     }
 
-    /// 建立浏览器会话并返回已校验的应用运行地址。
-    ///
-    /// 返回地址必须使用 HTTPS、匹配固定运行主机且绑定请求的安装标识。
     pub async fn prepare_launch(
         &self,
         credential: &str,
@@ -368,7 +351,6 @@ impl ShijuAppClient {
             .ok_or_else(|| {
                 ShijuAppError::invalid_input("SHIJU application installation is not owned")
             })?;
-        // 平台已移除 runtimeStatus，Web 版以平台返回的 runtimeUrl 作为启动入口。
         let app = if app.runtime_url.trim().is_empty() {
             self.installation_detail(credential, installation_id).await.map_err(|_| {
                 ShijuAppError::upstream("SHIJU launch failed to load installation detail")

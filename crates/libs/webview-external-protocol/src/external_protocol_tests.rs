@@ -17,7 +17,6 @@ fn external_protocol_hands_off_confirmed_links() {
         ("shiju-test://callback/path?code=synthetic", "shiju-test", Some(12)),
     ] {
         assert!(requests.queue(external(url), popup));
-        // One target=_blank click can reach both native callbacks.
         assert!(!requests.queue(external(url), popup));
         let (target, parent, confirmation) = requests.take().unwrap();
         assert_eq!(parent, popup);

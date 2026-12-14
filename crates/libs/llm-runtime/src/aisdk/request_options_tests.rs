@@ -1,5 +1,3 @@
-//! 请求头、鉴权优先级与可选参数的库内测试。
-
 use std::collections::HashMap;
 
 use serde_json::{Value, json};
@@ -13,8 +11,6 @@ use tool_types as tools;
 
 use super::do_stream_request_aisdk;
 
-// These cases fail before stream execution; reaching host permissions or usage
-// accounting would invalidate the library-only boundary under test.
 struct UnreachableHost;
 
 impl super::super::host::Host for UnreachableHost {
@@ -185,7 +181,6 @@ fn assert_invalid_base_url(result: Result<(), Error>) {
 }
 
 #[tokio::test]
-// 自定义请求头在认证和网络分发前拒绝，防止绕过受控头部策略。
 async fn custom_headers_are_rejected_before_auth_or_dispatch() {
     let mut headers = HashMap::new();
     headers.insert("x-extra".to_string(), "1".to_string());
@@ -306,7 +301,6 @@ async fn provider_env_token_is_used_before_auth_info() {
 }
 
 #[tokio::test]
-// 空环境变量不应遮蔽后续有效认证来源。
 async fn provider_env_skips_missing_and_blank_values_before_later_token() {
     let blank_key = "VW_AGENT_AISDK_REQUEST_TEST_BLANK_TOKEN";
     let token_key = "VW_AGENT_AISDK_REQUEST_TEST_LATER_TOKEN";

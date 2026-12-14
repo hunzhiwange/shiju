@@ -1,4 +1,3 @@
-//! Raw session service assembly and typed HTTP forwarding.
 use session_info::Info;
 use session_port::{CreateSessionInput, SessionScope, SessionSnapshot, LifecycleError};
 use vw_api_transport::TenantScope;

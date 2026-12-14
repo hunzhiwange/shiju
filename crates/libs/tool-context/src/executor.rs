@@ -13,12 +13,9 @@ use std::time::{Duration, Instant};
 use std::fmt;
 use vw_api_tools::PermissionRequestDto;
 
-/// Claude Tools V2 运行时错误。
 #[derive(Debug, Clone, PartialEq)]
 pub enum ToolCallError {
-    /// 调用被权限或安全策略拒绝。
     Denied { message: String, permission_request: Option<Box<PermissionRequestDto>> },
-    /// 调用失败。
     Failed(String),
 }
 
@@ -61,42 +58,22 @@ impl fmt::Display for ToolCallError {
 
 impl std::error::Error for ToolCallError {}
 
-/// 已执行工具调用的结构化结果。
 #[derive(Debug, Clone)]
 pub struct ExecutedToolCall {
-    /// 规范化后的工具 ID。
     pub tool_name: String,
-    /// 最终执行所使用的输入。
     pub input: Value,
-    /// 工具的结构化返回值。
     pub result: ToolCallResult,
-    /// 工具执行耗时。
     pub duration: Duration,
 }
 
-/// 写回对话历史的工具结果条目。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolResultHistoryEntry {
-    /// 实际执行的工具名称。
     pub tool_name: String,
-    /// 原生 tool call id。
     pub tool_call_id: Option<String>,
-    /// 面向模型的文本输出。
     pub output: String,
 }
 
 
-/// 执行单个工具调用。
-///
-/// 该函数是 Claude Tools V2 运行时唯一合法的单工具执行入口，负责串联：
-///
-/// 1. 输入归一化与校验
-/// 2. 权限决策流水线
-/// 3. before-tool hook
-/// 4. 实际工具调用
-/// 5. after-tool hook
-/// 6. 模型结果映射与渲染提示补全
-/// 7. read_state 回写
 pub async fn execute_tool_from_registry<H: ContextHost>(
     tools: &[Box<dyn Tool>],
     requested_name: &str,
@@ -163,10 +140,6 @@ pub async fn execute_tool_from_registry<H: ContextHost>(
     })
 }
 
-/// 根据执行结果构造回填历史消息。
-///
-/// 当前 prompt-mode 仍使用 `[Tool results]` + `<tool_result>` 作为过渡协议，
-/// 但该细节只保留在工具运行时内部，loop 层只消费已经构造好的消息对象。
 pub fn build_tool_result_history_messages(
     native_tool_calls: &[ToolCall],
     results: &[ToolResultHistoryEntry],

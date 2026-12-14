@@ -1,5 +1,3 @@
-//! 验证子代理请求、技能策略、持久化执行与交接结果。
-
 use std::sync::Arc;
 use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 use std::{
@@ -44,7 +42,6 @@ impl Drop for EnvGuard {
     }
 }
 
-// 父会话夹具先持久化根消息，为子会话归属和历史加载提供真实基线。
 async fn create_parent<L: session_engine::session_lifecycle::LifecycleHost>(directory: String) -> session::Info {
     project::instance::provide(directory.clone(), None, move || {
         Box::pin(async move {
@@ -545,7 +542,6 @@ pub fn start_entry_server(
     }
 }
 
-/// Create the real persisted parent used by the AgentTool acceptance cases.
 pub async fn create_collaboration_parent<L: session_engine::session_lifecycle::LifecycleHost>(directory: String) -> session::Info {
     let path = directory.clone();
     project::instance::provide(directory, None, move || {

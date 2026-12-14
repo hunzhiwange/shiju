@@ -1,5 +1,3 @@
-//! Share native editing-key repeat without replacing a text editor's key bindings.
-
 use iced::advanced::text::highlighter::PlainText;
 use iced::widget::{TextEditor, text_editor};
 use text_editor::{Binding, KeyPress};
@@ -11,12 +9,10 @@ pub fn repeatable_text_editor<'a, Message: Clone + 'a>(
         .key_binding(repeatable_text_editor_binding(content, Binding::from_key_press))
 }
 
-/// Apply repeat around the caller's existing key binding, including its default fallback.
 pub fn repeatable_text_editor_binding<'a, Message: 'a>(
     content: &'a text_editor::Content,
     binding: impl Fn(KeyPress) -> Option<Binding<Message>> + 'a,
 ) -> impl Fn(KeyPress) -> Option<Binding<Message>> + 'a {
-    // Iced rebuilds its view between repeats. The borrowed editing buffer identifies the target.
     #[cfg(not(target_arch = "wasm32"))]
     let editor_id = std::ptr::from_ref(content).addr();
     #[cfg(target_arch = "wasm32")]
@@ -25,7 +21,6 @@ pub fn repeatable_text_editor_binding<'a, Message: 'a>(
     move |press| {
         #[cfg(target_arch = "wasm32")]
         {
-            // The browser owns held keys and edit events from virtual keyboards.
             binding(press)
         }
         #[cfg(not(target_arch = "wasm32"))]

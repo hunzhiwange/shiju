@@ -1,4 +1,3 @@
-//! Project cross-domain catalogs for the profile save boundary.
 use crate::app::App;
 use crate::app::state::DelegateAgentSettingsEntry;
 pub(crate) fn validation_error(app: &App, draft: &DelegateAgentSettingsEntry) -> Option<String> {

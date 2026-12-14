@@ -1,6 +1,3 @@
-//! 验证文件工具通用视图的标题优先级、元信息、回退文本与滚动限制。
-//! 运行、权限、错误和成功状态按明确优先级组合，空列表也必须保留必要反馈。
-
 use super::super::tool_permission::ToolPermissionState;
 use super::common_view::{
     build_common_tool_view, common_tool_context_menu_message, common_tool_fallback_text,
@@ -331,8 +328,6 @@ fn build_common_tool_view_handles_summary_from_json() {
 #[test]
 fn build_common_tool_view_handles_no_fallback_from_empty_output() {
     let app = test_app();
-    // total_items=0, output="" → fallback_body=None, show_list_view triggers via
-    // fallback_body.is_none() (not running, not total_items>0)
     let view_ctx = ctx(&app, "read", "completed", "");
     let list_column = iced::widget::column![];
 
@@ -342,7 +337,6 @@ fn build_common_tool_view_handles_no_fallback_from_empty_output() {
 #[test]
 fn build_common_tool_view_handles_estimated_height_cap() {
     let app = test_app();
-    // display_count=10 → estimated_height = 10*32+16 = 336 >= 220 → Fixed(220)
     let view_ctx = ctx(&app, "read", "completed", "items with results");
     let mut render_state = state(10, false);
     render_state.display_count = 10;

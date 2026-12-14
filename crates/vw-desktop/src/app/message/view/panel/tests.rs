@@ -1,5 +1,3 @@
-// 验证主面板消息向设置、标签、弹层和外部模块分派。
-
 use super::{ViewMessage, update};
 use crate::app::{App, Screen, message::view::MenuType};
 
@@ -42,9 +40,7 @@ fn app_message_routes_to_apps_update() {
 
     let _task = update(&mut app, ViewMessage::OpenApps);
 
-    assert_eq!(app.navigation_tabs.screen, Screen::Apps);
-    assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some("apps"));
-    assert!(app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == "apps"));
+    assert!(crate::app::resource_tabs::main_launcher_active(&app));
 }
 
 #[cfg(not(target_arch = "wasm32"))]

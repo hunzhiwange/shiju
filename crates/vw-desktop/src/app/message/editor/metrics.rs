@@ -1,5 +1,3 @@
-//! 延迟提交滑块预览，合并字号与行高的布局更新。
-
 use iced::Task;
 
 use super::{EditorSettingsPatch, persistence};

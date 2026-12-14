@@ -1,4 +1,3 @@
-//! Managed installation receipt creation.
 use std::{
     io::Write,
     path::{Path, PathBuf},
@@ -35,7 +34,6 @@ pub(super) fn home(prefix: &Path) -> Result<PathBuf, String> {
     }
     Ok(directory)
 }
-/// Called only after this executor's official install/update succeeds and passes probing.
 pub(super) fn record(prefix: &Path) -> Result<(), String> {
     let directory = home(prefix)?;
     let hash = digest(&prefix.join("bin/omp"))?;

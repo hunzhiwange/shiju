@@ -1,4 +1,3 @@
-//! Server-owned session binding persistence and admission.
 use anyhow::Result;
 use config_agent_profile::AgentRuntime;
 pub(crate) use session_engine::agent_binding::AgentBinding;
@@ -69,7 +68,6 @@ pub(crate) async fn load(session: &str) -> Result<Option<AgentBinding>> {
     load_scoped(&project, session).await
 }
 
-/// Reload from server storage at the execution boundary, never from request options.
 pub(crate) async fn apply_to_config(
     session: &str,
     config: &mut crate::config::Config,

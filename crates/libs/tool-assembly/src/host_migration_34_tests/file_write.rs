@@ -1,25 +1,3 @@
-//! # 文件写入工具测试模块
-//!
-//! 本模块提供 `FileWriteTool` 的单元测试和集成测试，覆盖以下场景：
-//!
-//! - **基础功能**：文件创建、内容写入、文件覆盖
-//! - **目录处理**：自动创建父目录
-//! - **安全边界**：路径遍历攻击防护、绝对路径阻止、符号链接转义防护
-//! - **权限控制**：只读模式阻止写入阻止写入
-//! - **参数验证**：缺失参数检测、空内容处理、路径别名支持
-//! - **特殊字符**：空字节注入防护
-//!
-//! ## 测试分类
-//!
-//! | 分类 | 测试用例 | 覆盖范围 |
-//! |------|----------|----------|
-//! | 功能验证 | `file_write_creates_file`, `file_write_overwrites_existing` | 正常写入流程 |
-//! | 目录处理 | `file_write_creates_parent_dirs` | 嵌套目录创建 |
-//! | 安全防护 | `file_write_blocks_path_traversal`, `file_write_blocks_absolute_path` | 路径安全检查 |
-//! | 符号链接 | `file_write_blocks_symlink_escape`, `file_write_blocks_symlink_target_file` | TOCTOU 防护 |
-//! | 权限控制 | `file_write_blocks_readonly_mode` | 策略执行 |
-//! | 参数验证 | `file_write_missing_path_param`, `file_write_missing_content_param` | 输入验证 |
-
 use super::*;
 use tool_types::Tool;
 use serde_json::json;
@@ -35,21 +13,6 @@ mod tests {
     use super::super::scope_tool_use_context;
     use vw_api_tools::ToolResultContentDto;
 
-    /// 创建用于测试的默认安全策略
-    ///
-    /// 构建一个带有 `Supervised`（受监督）自治级别的安全策略实例，
-    /// 用于大多数常规测试场景。
-    ///
-    /// # 参数
-    ///
-    /// - `workspace`: 工作空间目录路径，所有文件操作将限制在此目录内
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个 `Arc<SecurityPolicy>` 实例，包含：
-    /// - `autonomy`: 设置为 `AutonomyLevel::Supervised`
-    /// - `workspace_dir`: 设置为传入的 `workspace` 路径
-    /// - 其他字段：使用 `SecurityPolicy::default()` 的默认值
     fn test_security(workspace: std::path::PathBuf) -> Arc<SecurityPolicy> {
         Arc::new(SecurityPolicy {
             autonomy: AutonomyLevel::Supervised,
@@ -58,26 +21,6 @@ mod tests {
         })
     }
 
-    /// 创建带有自定义参数的测试安全策略
-    ///
-    /// 构建一个可自定义自治级别的安全策略实例，
-    /// 用于测试权限控制。
-    ///
-    /// # 参数
-    ///
-    /// - `workspace`: 工作空间目录路径
-    /// - `autonomy`: 自治级别（如 `ReadOnly`、`Supervised`、`Full`）
-    ///
-    /// # 返回值
-    ///
-    /// 返回一个 `Arc<SecurityPolicy>` 实例，包含指定的自治级别
-    ///
-    /// # 示例
-    ///
-    /// ```ignore
-    /// // 创建只读策略
-    /// let policy = test_security_with(dir, AutonomyLevel::ReadOnly);
-    /// ```
     fn test_security_with(
         workspace: std::path::PathBuf,
         autonomy: AutonomyLevel,
@@ -107,22 +50,12 @@ mod tests {
         );
     }
 
-    /// 测试工具名称返回值
-    ///
-    /// 验证 `FileWriteTool::name()` 方法返回正确的工具标识符 "file_write"。
     #[test]
     fn file_write_name() {
         let tool = FileWriteTool::new(test_security(std::env::temp_dir()));
         assert_eq!(tool.name(), "file_write");
     }
 
-    /// 测试参数模式包含必需字段
-    ///
-    /// 验证 `FileWriteTool::parameters_schema()` 返回的 JSON Schema 包含：
-    /// - `filePath` 属性：主要文件路径参数
-    /// - `path` 属性：路径别名参数（向后兼容）
-    /// - `content` 属性：文件内容参数
-    /// - `required` 数组：包含 "path" 和 "content"
     #[test]
     fn file_write_schema_has_path_and_content() {
         let tool = FileWriteTool::new(test_security(std::env::temp_dir()));
@@ -143,20 +76,6 @@ mod tests {
         assert!(description.contains("create a new file"));
     }
 
-    /// 测试文件创建功能
-    ///
-    /// 验证 `FileWriteTool` 能够：
-    /// 1. 在工作空间内创建新文件
-    /// 2. 写入指定内容
-    /// 3. 返回成功结果，包含 `<changes>` 标签
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 执行写入操作（`filePath: "out.txt"`, `content: "written!"`）
-    /// 3. 验证返回结果成功且包含预期输出
-    /// 4. 验证文件内容与写入内容一致
-    /// 5. 清理测试目录
     #[tokio::test]
     async fn file_write_creates_file() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write");
@@ -231,18 +150,6 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试自动创建父目录功能
-    ///
-    /// 验证 `FileWriteTool` 在写入嵌套路径文件时，能够自动创建
-    /// 所有不存在的父目录。
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 写入嵌套路径文件 `a/b/c/deep.txt`
-    /// 3. 验证操作成功
-    /// 4. 验证文件内容正确
-    /// 5. 清理测试目录
     #[tokio::test]
     async fn file_write_creates_parent_dirs() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write_nested");
@@ -254,28 +161,12 @@ mod tests {
             tool.execute(json!({"filePath": "a/b/c/deep.txt", "content": "deep"})).await.unwrap();
         assert!(result.success);
 
-        // 验证嵌套路径文件被正确创建
         let content = tokio::fs::read_to_string(dir.join("a/b/c/deep.txt")).await.unwrap();
         assert_eq!(content, "deep");
 
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试覆盖已存在文件功能
-    ///
-    /// 验证 `FileWriteTool` 能够：
-    /// 1. 检测文件已存在
-    /// 2. 正确覆盖文件内容
-    /// 3. 返回带有 "M"（Modified）标记的输出
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 预先创建包含 "old" 内容的文件
-    /// 3. 执行写入操作覆盖内容为 "new"
-    /// 4. 验证操作成功且输出包含修改标记
-    /// 5. 验证文件内容已被更新
-    /// 6. 清理测试目录
     #[tokio::test]
     async fn file_write_overwrites_existing() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write_overwrite");
@@ -379,18 +270,6 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试路径遍历攻击防护
-    ///
-    /// 验证 `FileWriteTool` 能够阻止试图通过 `../` 跳出工作空间的
-    /// 路径遍历攻击。
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 尝试写入路径 `../../etc/evil`（试图访问工作空间外）
-    /// 3. 验证操作失败
-    /// 4. 验证错误信息包含 "not allowed"
-    /// 5. 清理测试目录
     #[tokio::test]
     async fn file_write_blocks_path_traversal() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write_traversal");
@@ -400,23 +279,12 @@ mod tests {
         let tool = FileWriteTool::new(test_security(dir.clone()));
         let result =
             tool.execute(json!({"filePath": "../../etc/evil", "content": "bad"})).await.unwrap();
-        // 验证操作被阻止
         assert!(!result.success);
         assert!(result.error.as_ref().unwrap().contains("not allowed"));
 
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试绝对路径阻止
-    ///
-    /// 验证 `FileWriteTool` 能够阻止绝对路径写入尝试，
-    /// 确保所有文件操作都限制在工作空间内。
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 尝试写入绝对路径 `/etc/evil`
-    /// 2. 验证操作失败
-    /// 3. 验证错误信息包含 "not allowed"
     #[tokio::test]
     async fn file_write_blocks_absolute_path() {
         let tool = FileWriteTool::new(test_security(std::env::temp_dir()));
@@ -461,10 +329,6 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试缺失路径参数检测
-    ///
-    /// 验证 `FileWriteTool` 在缺少 `filePath` 或 `path` 参数时，
-    /// 返回错误而非执行操作。
     #[tokio::test]
     async fn file_write_missing_path_param() {
         let tool = FileWriteTool::new(test_security(std::env::temp_dir()));
@@ -488,10 +352,6 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试缺失内容参数检测
-    ///
-    /// 验证 `FileWriteTool` 在缺少 `content` 参数时，
-    /// 返回错误而非执行操作。
     #[tokio::test]
     async fn file_write_missing_content_param() {
         let tool = FileWriteTool::new(test_security(std::env::temp_dir()));
@@ -499,17 +359,6 @@ mod tests {
         assert!(result.is_err());
     }
 
-    /// 测试空内容写入功能
-    ///
-    /// 验证 `FileWriteTool` 能够处理空字符串内容的写入，
-    /// 创建空文件并返回带有 "A"（Added）标记的输出。
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 写入空内容到 `empty.txt`
-    /// 3. 验证操作成功且输出包含新增标记（A 表示 Added）
-    /// 4. 清理测试目录
     #[tokio::test]
     async fn file_write_empty_content() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write_empty");
@@ -525,35 +374,11 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试符号链接目录转义防护（仅 Unix）
-    ///
-    /// 验证 `FileWriteTool` 能够阻止通过工作空间内的符号链接
-    /// 目录访问工作空间外部的文件。
-    ///
-    /// 这是 TOCTOU（Time-of-Check-Time-of-Use）攻击防护的一部分。
-    ///
-    /// # 测试场景
-    ///
-    /// ```
-    /// /tmp/vibewindow_test_file_write_symlink_escape/
-    /// ├── workspace/          # 工作空间
-    /// │   └── escape_dir -> ../outside/  # 指向外部的符号链接
-    /// └── outside/            # 工作空间外的目录
-    /// ```
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建测试目录结构，包含符号链接
-    /// 2. 尝试通过符号链接写入文件 `escape_dir/hijack.txt`
-    /// 3. 验证操作失败且错误信息提及 "escapes workspace"
-    /// 4. 验证外部目录中未创建任何文件
-    /// 5. 清理测试目录
     #[cfg(unix)]
     #[tokio::test]
     async fn file_write_blocks_symlink_escape() {
         use std::os::unix::fs::symlink;
 
-        // 创建测试目录结构
         let root = std::env::temp_dir().join("vibewindow_test_file_write_symlink_escape");
         let workspace = root.join("workspace");
         let outside = root.join("outside");
@@ -562,7 +387,6 @@ mod tests {
         tokio::fs::create_dir_all(&workspace).await.unwrap();
         tokio::fs::create_dir_all(&outside).await.unwrap();
 
-        // 在工作空间内创建指向外部的符号链接
         symlink(&outside, workspace.join("escape_dir")).unwrap();
 
         let tool = FileWriteTool::new(test_security(workspace.clone()));
@@ -571,40 +395,23 @@ mod tests {
             .await
             .unwrap();
 
-        // 验证操作被阻止
         assert!(!result.success);
         assert!(result.error.as_deref().unwrap_or("").contains("escapes workspace"));
-        // 验证外部目录未被污染
         assert!(!outside.join("hijack.txt").exists());
 
         let _ = tokio::fs::remove_dir_all(&root).await;
     }
 
-    /// 测试只读模式阻止写入
-    ///
-    /// 验证当安全策略设置为 `AutonomyLevel::ReadOnly` 时，
-    /// `FileWriteTool` 阻止所有写入操作。
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 配置只读安全策略
-    /// 3. 尝试执行写入操作
-    /// 4. 验证操作失败且错误信息包含 "read-only"
-    /// 5. 验证文件未被创建
-    /// 6. 清理测试目录
     #[tokio::test]
     async fn file_write_blocks_readonly_mode() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write_readonly");
         let _ = tokio::fs::remove_dir_all(&dir).await;
         tokio::fs::create_dir_all(&dir).await.unwrap();
 
-        // 配置只读安全策略
         let tool = FileWriteTool::new(test_security_with(dir.clone(), AutonomyLevel::ReadOnly));
         let result =
             tool.execute(json!({"filePath": "out.txt", "content": "should-block"})).await.unwrap();
 
-        // 验证操作被只读策略阻止
         assert!(!result.success);
         assert!(result.error.as_deref().unwrap_or("").contains("read-only"));
         assert!(!dir.join("out.txt").exists());
@@ -612,43 +419,11 @@ mod tests {
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    // ═══════════════════════════════════════════════════════════════════════════
-    // §5.1 TOCTOU / 符号链接文件写入防护测试
-    // ═══════════════════════════════════════════════════════════════════════════
-
-    /// 测试符号链接目标文件写入防护（仅 Unix）
-    ///
-    /// 验证 `FileWriteTool` 能够阻止写入指向工作空间外部的符号链接文件，
-    /// 防止通过符号链接修改外部文件内容。
-    ///
-    /// 这是 TOCTOU 攻击防护的一部分，确保即使在工作空间内存在恶意符号链接，
-    /// 也无法通过工具修改外部文件。
-    ///
-    /// # 测试场景
-    ///
-    /// ```
-    /// /tmp/vibewindow_test_file_write_symlink_target/
-    /// ├── workspace/           # 工作空间
-    /// │   └── linked.txt -> ../outside/target.txt  # 指向外部文件的符号链接
-    /// └── outside/             # 工作空间外的目录
-    ///     └── target.txt       # 原始文件（内容："original"）
-    /// ```
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建测试目录结构
-    /// 2. 在工作空间外创建目标文件 `target.txt`
-    /// 3. 在工作空间内创建符号链接 `linked.txt` 指向目标文件
-    /// 4. 尝试通过符号链接路径写入内容
-    /// 5. 验证操作失败且错误信息提及 "symlink"
-    /// 6. 验证原始文件内容未被修改
-    /// 7. 清理测试目录
     #[cfg(unix)]
     #[tokio::test]
     async fn file_write_blocks_symlink_target_file() {
         use std::os::unix::fs::symlink;
 
-        // 创建测试目录结构
         let root = std::env::temp_dir().join("vibewindow_test_file_write_symlink_target");
         let workspace = root.join("workspace");
         let outside = root.join("outside");
@@ -657,7 +432,6 @@ mod tests {
         tokio::fs::create_dir_all(&workspace).await.unwrap();
         tokio::fs::create_dir_all(&outside).await.unwrap();
 
-        // 在工作空间外创建目标文件，并在工作空间内创建指向它的符号链接
         tokio::fs::write(outside.join("target.txt"), "original").await.unwrap();
         symlink(outside.join("target.txt"), workspace.join("linked.txt")).unwrap();
 
@@ -667,39 +441,18 @@ mod tests {
             .await
             .unwrap();
 
-        // 验证写入通过符号链接被阻止
         assert!(!result.success, "writing through symlink must be blocked");
         assert!(
             result.error.as_deref().unwrap_or("").contains("symlink"),
             "error should mention symlink"
         );
 
-        // 验证原始文件未被修改
         let content = tokio::fs::read_to_string(outside.join("target.txt")).await.unwrap();
         assert_eq!(content, "original", "original file must not be modified");
 
         let _ = tokio::fs::remove_dir_all(&root).await;
     }
 
-    /// 测试空字节注入防护
-    ///
-    /// 验证 `FileWriteTool` 能够阻止包含空字节（`\0`）的文件路径，
-    /// 防止通过空字节截断进行路径注入攻击。
-    ///
-    /// # 安全背景
-    ///
-    /// 空字节注入是一种常见的安全漏洞利用技术：
-    /// - 在 C 语言中，字符串以空字节结尾
-    /// - 攻击者可能利用 `file\u{0000}.txt` 这样的路径
-    /// - 如果后端使用 C 库，可能会将路径截断为 `file`
-    /// - 这可能导致意外的文件访问或覆盖
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 尝试写入包含空字节的路径 `file\u{0000}.txt`
-    /// 3. 验证操作被阻止
-    /// 4. 清理测试目录
     #[tokio::test]
     async fn file_write_blocks_null_byte_in_path() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write_null");
@@ -709,31 +462,11 @@ mod tests {
         let tool = FileWriteTool::new(test_security(dir.clone()));
         let result =
             tool.execute(json!({"filePath": "file\u{0000}.txt", "content": "bad"})).await.unwrap();
-        // 验证包含空字节的路径被阻止
         assert!(!result.success, "paths with null bytes must be blocked");
 
         let _ = tokio::fs::remove_dir_all(&dir).await;
     }
 
-    /// 测试路径别名参数支持
-    ///
-    /// 验证 `FileWriteTool` 能够接受 `path` 作为 `filePath` 的别名，
-    /// 提供向后兼容性。
-    ///
-    /// # 参数说明
-    ///
-    /// - `filePath`: 推荐使用的主要路径参数
-    /// - `path`: 为了向后兼容提供的别名参数
-    ///
-    /// 两者功能相同，工具应优先使用 `filePath`，但也要支持 `path`。
-    ///
-    /// # 测试步骤
-    ///
-    /// 1. 创建临时测试目录
-    /// 2. 使用 `path` 别名参数执行写入操作
-    /// 3. 验证操作成功
-    /// 4. 验证文件内容正确
-    /// 5. 清理测试目录
     #[tokio::test]
     async fn file_write_accepts_path_alias() {
         let dir = std::env::temp_dir().join("vibewindow_test_file_write_path_alias");
@@ -741,11 +474,9 @@ mod tests {
         tokio::fs::create_dir_all(&dir).await.unwrap();
 
         let tool = FileWriteTool::new(test_security(dir.clone()));
-        // 使用 path 别名而非 filePath
         let result = tool.execute(json!({"path": "out.txt", "content": "ok"})).await.unwrap();
         assert!(result.success);
 
-        // 验证文件被正确写入
         let content = tokio::fs::read_to_string(dir.join("out.txt")).await.unwrap();
         assert_eq!(content, "ok");
 

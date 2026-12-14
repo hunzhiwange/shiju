@@ -1,5 +1,3 @@
-//! Account authorization contracts shared by the Gateway and its clients.
-
 use vw_api_transport::TimestampMs;
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -40,7 +38,6 @@ pub enum AuthCredentialState {
     SignedOut,
 }
 
-/// Scoped account metadata projected from trusted records by the execution host.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthAccount {
@@ -59,23 +56,6 @@ pub struct AuthAccount {
     pub region: Option<AuthRegion>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthStatus {
-    pub service: AuthService,
-    pub default_account_id: Option<String>,
-    pub capabilities: AuthCapabilities,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthCapabilities {
-    pub login_methods: Vec<AuthLoginMethod>,
-    pub can_set_default: bool,
-    pub can_bind: bool,
-    pub can_revoke: bool,
-}
-
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthStartRequest {
@@ -89,7 +69,6 @@ pub struct AuthStartRequest {
 }
 
 impl AuthStartRequest {
-    /// Check the service and request shape before the host applies its domain and account policy.
     pub fn validate_for(&self, service: AuthService) -> Result<(), AuthErrorCode> {
         use AuthLoginMethod::{Browser, CopyLink, DeviceCode};
         use AuthService::{
@@ -124,7 +103,6 @@ impl fmt::Debug for AuthStartRequest {
     }
 }
 
-/// Random workflow reference generated independently of upstream OAuth values.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct AuthFlowId(pub String);
@@ -135,7 +113,6 @@ impl fmt::Debug for AuthFlowId {
     }
 }
 
-/// The challenge is sent only when starting a flow. The host validates the HTTPS URL.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AuthStartResponse {
@@ -163,7 +140,6 @@ impl fmt::Debug for AuthStartResponse {
     }
 }
 
-/// Polling returns a snapshot without the start challenge.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AuthFlow {
@@ -174,20 +150,6 @@ pub enum AuthFlow {
     Cancelled { flow_id: AuthFlowId, expires_at: TimestampMs },
 }
 
-/// Sensitive user input sent only to the original Claude flow.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AuthPasteRequest {
-    pub pasted: String,
-}
-
-impl fmt::Debug for AuthPasteRequest {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("AuthPasteRequest { pasted: [redacted] }")
-    }
-}
-
-/// A safe explanation prepared by the host, with no upstream error payload.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuthError {

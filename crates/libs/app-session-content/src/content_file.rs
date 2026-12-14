@@ -1,4 +1,3 @@
-//! Bounded lazy text reads from a server-validated session locator.
 use std::{fs::File, io::Read, path::{Component, Path, PathBuf}};
 use serde::{Serialize, Deserialize};
 use serde_json::Value;

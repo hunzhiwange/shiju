@@ -1,5 +1,3 @@
-//! Workflow 网关客户端。
-
 use futures_util::StreamExt;
 use serde::Serialize;
 use serde_json::Value;
@@ -20,7 +18,6 @@ const WORKFLOW_DEFAULT_STREAM_PATH: &str = "/v1/workflow/applications/chat-messa
 use crate::types::*;
 
 impl GatewayWorkflowClient {
-    /// 恢复暂停的 Workflow 运行。
     pub async fn workflow_resume(
         &self,
         body: &WorkflowResumeRequest,
@@ -28,17 +25,14 @@ impl GatewayWorkflowClient {
         self.transport.post_json("/v1/workflow/resume", &[], body).await
     }
 
-    /// 列出本地保存的 Dify Workflow。
     pub async fn workflow_applications_list(&self) -> Result<Vec<WorkflowRecordSummary>, String> {
         self.transport.get_json("/v1/workflow/applications", &[]).await
     }
 
-    /// 读取本地保存的 Dify Workflow。
     pub async fn workflow_application_get(&self, uuid: &str) -> Result<WorkflowRecord, String> {
         self.transport.get_json(&workflow_application_path(uuid)?, &[]).await
     }
 
-    /// 新增本地 Dify Workflow。
     pub async fn workflow_application_create(
         &self,
         body: &WorkflowRecordUpsertBody,
@@ -46,7 +40,6 @@ impl GatewayWorkflowClient {
         self.transport.post_json("/v1/workflow/applications", &[], body).await
     }
 
-    /// 更新本地 Dify Workflow。
     pub async fn workflow_application_update(
         &self,
         uuid: &str,
@@ -55,7 +48,6 @@ impl GatewayWorkflowClient {
         self.transport.put_json(&workflow_application_path(uuid)?, &[], body).await
     }
 
-    /// 删除本地 Dify Workflow。
     pub async fn workflow_application_delete(
         &self,
         uuid: &str,
@@ -63,7 +55,6 @@ impl GatewayWorkflowClient {
         self.transport.delete_json(&workflow_application_path(uuid)?, &[], &serde_json::json!({})).await
     }
 
-    /// 运行默认 Workflow 入口并按 SSE 顺序回调事件。
     pub async fn stream_default_workflow_application(
         &self,
         body: &GatewayWorkflowDefaultStreamRequest,
@@ -82,7 +73,6 @@ impl GatewayWorkflowClient {
         self.stream_workflow_request(WORKFLOW_DEFAULT_STREAM_PATH, body, on_event).await
     }
 
-    /// 运行本地 Workflow 应用并按 SSE 顺序回调事件。
     pub async fn stream_workflow_application(
         &self,
         uuid: &str,
@@ -137,7 +127,6 @@ impl GatewayWorkflowClient {
         Ok(())
     }
 
-    /// 运行本地 Workflow 应用并返回适合上层记录的安全摘要。
     pub async fn run_workflow_application(
         &self,
         uuid: &str,

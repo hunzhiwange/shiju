@@ -1,33 +1,22 @@
 use iced::widget::text_editor;
 #[derive(Debug, Clone)]
 pub struct GitDiffLineRange {
-    /// 文件路径
     pub file: String,
-    /// 起始行号
     pub start: usize,
-    /// 结束行号
     pub end: usize,
-    /// 是否为旧版本
     pub is_old: bool,
 }
 #[derive(Debug, Clone)]
 pub struct GitDiffContextMenuState {
-    /// 文件路径
     pub file: String,
-    /// 行号
     pub line: usize,
-    /// 是否为旧版本
     pub is_old: bool,
-    /// 菜单锚点 X 坐标
     pub x: f32,
-    /// 菜单锚点 Y 坐标
     pub y: f32,
 }
 #[derive(Debug, Clone)]
 pub struct GitDiffCommentDraft {
-    /// 评论的行范围
     pub range: GitDiffLineRange,
-    /// 评论编辑器内容
     pub editor: text_editor::Content,
 }
 #[derive(Debug, Clone)]
@@ -104,9 +93,6 @@ impl<'a> DiffRenderCtx<'a> {
     }
 }
 
-/// 差异标记列的宽度（像素）
-///
-/// 用于显示行状态标记（增加/删除/无变化）的列宽度
 pub const DIFF_MARKER_WIDTH: f32 = 8.0;
 pub const DIFF_LINE_NUMBER_WIDTH: f32 = 46.0;
 pub const DIFF_SPLIT_DIVIDER_WIDTH: f32 = 8.0;
@@ -119,7 +105,6 @@ pub enum DiffSplitPaneTone {
     Empty,
 }
 
-/// Borrowed inputs used only by diff row rendering. No application or effect access.
 pub struct DiffViewState<'a> {
     pub merge_view: bool,
     pub desktop_locale: config_ui::DesktopLocale,

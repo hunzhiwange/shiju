@@ -1,5 +1,3 @@
-// 覆盖集成目录、凭据更新、认证及修订冲突处理。
-
 use axum::response::Json as JsonResponse;
 use gateway_integrations::IntegrationCredentialsUpdateBody;
 type AppState = gateway_types::AppState<(), (), ()>;
@@ -42,7 +40,6 @@ pub async fn handle_api_integration_credentials_put(State(state): State<AppState
 
 use agent_config::runtime::Config;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
-use memory_types::memory::NoneMemory;
 use model_types::Provider;
 use gateway_pairing::pairing::PairingGuard;
 use axum::body::to_bytes;
@@ -81,7 +78,6 @@ impl Drop for HomeEnvGuard {
     }
 }
 
-// 修订号在凭据写入前校验，防止并发设置请求覆盖较新的集成配置。
 #[test]
 fn exported_handlers_are_available() {
     let _ = handle_api_integrations;
@@ -122,8 +118,6 @@ fn state_with(config: Config, require_pairing: bool, token: Option<&str>) -> App
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(require_pairing, &paired_tokens)),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -255,7 +249,6 @@ async fn integration_credentials_put_requires_auth_before_processing_body() {
     assert!(value.get("revision").is_none());
 }
 
-// 拒绝路径除状态码外还检查状态保持不变，防止错误响应掩盖已发生的副作用。
 #[tokio::test]
 async fn integration_credentials_put_rejects_stale_revision() {
     let temp = tempfile::tempdir().expect("tempdir");

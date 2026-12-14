@@ -1,4 +1,3 @@
-//! 桌面仅映射知识视图消息。
 use crate::views::workspace::{Message, ViewInput as WorkspaceInput};
 use crate::views::{ViewInput, knowledge};
 use iced::Element;

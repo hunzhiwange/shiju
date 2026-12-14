@@ -87,32 +87,6 @@ fn cc04_validation_preview_rejects_options_and_source_metadata_without_files() {
 }
 
 #[test]
-fn cc04_validation_launch_rejects_unimplemented_options_before_creating_files() {
-    use app_launch::{provider::prepare_provider_launch, request::LaunchMaterial};
-use vw_api_app_provider_base::AppProviderWrite;
-    let root = tempfile::tempdir().unwrap();
-    let program = root.path().join("fixture");
-    std::fs::write(&program, "#!/bin/sh\nexit 0\n").unwrap();
-    let mut profile:AppProviderWrite=serde_json::from_value(json!({"name":"fixture","protocol":"anthropic","apiKey":"fixture-key","baseUrl":"https://fixture.test","model":"fixture","requestOptions":{"requestHeaders":{"x-test":"fixture-secret"}}})).unwrap();
-    let material = || LaunchMaterial {
-        program: program.clone(),
-        cwd: root.path().into(),
-        args: vec![],
-        skip_permissions: false,
-    };
-    let result = prepare_provider_launch(AppId::Claude, &profile, material(), root.path());
-    assert!(
-        matches!(result,Err(ref error) if error=="provider request options require a native application adapter")
-    );
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
-    // Explicit clearing leaves the original no-options launch semantics usable.
-    profile.request_options = Some(serde_json::from_value(json!({"requestHeaders":{}})).unwrap());
-    let launch = prepare_provider_launch(AppId::Claude, &profile, material(), root.path()).unwrap();
-    drop(launch);
-    assert_eq!(std::fs::read_dir(root.path()).unwrap().count(), 1);
-}
-
-#[test]
 fn cc04_validation_previews_reject_native_endpoints_and_headers() {
     use vw_api_app_provider_edit::preview::ProviderPreviewRequest;
     for (app, settings) in [

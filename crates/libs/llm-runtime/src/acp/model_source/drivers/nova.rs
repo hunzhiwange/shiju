@@ -39,8 +39,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     }))?;
     let path = profile.directory().join("nova-model.json");
     let token = profile.binding.bearer_token();
-    // Nova's SDK uses x-api-key for bound Messages. A second Authorization
-    // header would be rejected by the relay's single-credential check.
     let auth_token = if profile.model_has_connection { "" } else { token };
     profile.overlay_environment(HashMap::from([
         ("SHIJU_NOVA_MODEL_CONFIG".into(), path.to_string_lossy().into_owned()),

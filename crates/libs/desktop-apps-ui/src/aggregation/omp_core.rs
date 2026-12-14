@@ -1,4 +1,3 @@
-//! OMP directory editor; native configuration remains owned by the gateway.
 use iced::widget::text_editor;
 #[cfg(not(target_arch = "wasm32"))]
 use gateway_aggregation_native::AggregationApiError;

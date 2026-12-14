@@ -1,5 +1,3 @@
-//! 会话事件的追加写入与读取遍历逻辑。
-
 use std::io;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};

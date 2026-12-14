@@ -1,5 +1,3 @@
-//! ACP 对端保管历史：活跃会话直接续聊，恢复失败不得换成空会话。
-
 #![cfg(unix)]
 
 use std::collections::HashMap;

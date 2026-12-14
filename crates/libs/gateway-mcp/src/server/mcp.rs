@@ -1,9 +1,3 @@
-//! MCP 检查接口，认证后枚举工作区服务器及其公开工具。
-//!
-//! 检查使用运行时工作区配置，连接或协议错误映射为请求错误而不泄露凭据。
-//!
-//! MCP inspection API handlers.
-
 use gateway_types::AppState;
 use super::host::McpHost;
 use axum::{
@@ -19,7 +13,6 @@ pub struct McpInspectQuery {
     pub directory: Option<String>,
 }
 
-/// 认证后检查已配置 MCP 服务器并列出连接成功服务器公开的工具。
 pub async fn handle_api_mcp_inspect<H: McpHost, S: Clone, C: Clone, K: Clone>(
     State(state): State<AppState<S, C, K>>,
     headers: HeaderMap,
@@ -53,7 +46,6 @@ pub struct AppToolCall {
     pub arguments: serde_json::Value,
 }
 
-/// This endpoint accepts only a previously issued session binding, never an MCP URL.
 pub async fn handle_api_mcp_app_call<H: McpHost, S: Clone, C: Clone, K: Clone>(
     State(state): State<AppState<S, C, K>>,
     headers: HeaderMap,

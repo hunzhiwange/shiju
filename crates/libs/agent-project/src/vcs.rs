@@ -1,11 +1,3 @@
-//! 项目 VCS 状态跟踪。
-//!
-//! 当前实现关注 Git 分支名：初始化时读取一次分支，并订阅文件 watcher 事件，在
-//! `.git/HEAD` 变化时重新读取并发布分支更新事件。
-//!
-//! 分支读取走 git2，不启动系统 Git。仍依赖 Git CLI 的范围外能力：
-//! `/v1/git/command`、普通 worktree fetch/submodule、skill clone/pull、snapshot 等。
-
 use agent_bus as bus;
 use agent_files::watcher as file_watcher;
 use agent_log as log;
@@ -23,18 +15,14 @@ static LOGGER: LazyLock<log::Logger> = LazyLock::new(|| {
 });
 
 pub mod event {
-    //! VCS 子系统发布的事件定义。
 
     use agent_bus as bus;
 
-    /// Git 分支发生变化时发布。
     pub const BRANCH_UPDATED: bus::Definition = bus::Definition { r#type: "vcs.branch.updated" };
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-/// 当前 VCS 摘要信息。
 pub struct Info {
-    /// 当前 Git 分支名；无法读取或处于非普通分支状态时为 `None`。
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
 }
@@ -43,13 +31,6 @@ fn current_branch(worktree: &str) -> Option<String> {
     git_repository::current_branch(Path::new(worktree))
 }
 
-/// 初始化工作树的 VCS 状态跟踪。
-///
-/// 函数会启动文件 watcher，读取当前分支，并在 HEAD 变化时发布分支更新事件。
-///
-/// # 返回值
-///
-/// 返回共享的 VCS 信息，调用方可读取最新分支缓存。
 pub async fn init(worktree: PathBuf) -> Arc<Mutex<Info>> {
     let wt = worktree.to_string_lossy().to_string();
     file_watcher::init(&worktree);
@@ -81,7 +62,6 @@ pub async fn init(worktree: PathBuf) -> Arc<Mutex<Info>> {
         if !file.ends_with("HEAD") {
             return;
         }
-        // HEAD 变化后异步重读分支，避免在 watcher 回调里阻塞事件处理。
         let wt2 = wt.clone();
         let info3 = info2.clone();
         tokio::spawn(async move {

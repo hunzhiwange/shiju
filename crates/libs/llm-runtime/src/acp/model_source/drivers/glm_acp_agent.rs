@@ -2,7 +2,6 @@ use super::AcpLaunchProfile;
 #[cfg(any(unix, windows))]
 use std::collections::HashMap;
 
-/// Match the managed GLM HTTP catalog and the host approval title.
 pub fn projected_mcp_tool_name(server: &str, tool: &str) -> anyhow::Result<String> {
     let valid = |name: &str| {
         name.bytes().any(|byte| byte.is_ascii_alphanumeric())
@@ -15,7 +14,6 @@ pub fn projected_mcp_tool_name(server: &str, tool: &str) -> anyhow::Result<Strin
     Ok(format!("mcp__{server}__{tool}"))
 }
 
-/// GLM Agent's explicit environment overrides are read without changing CLI defaults.
 #[cfg(any(unix, windows))]
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -48,7 +46,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             home.push(component);
             ensure_private_directory(&home)?;
         }
-        // GLM 1.17.1 resolves credentials under XDG_CONFIG_HOME/glm-acp-agent.
         #[cfg(windows)]
         ensure_private_directory(&home.join("glm-acp-agent"))?;
         home

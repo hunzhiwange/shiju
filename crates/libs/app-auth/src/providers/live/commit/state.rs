@@ -20,12 +20,10 @@ pub struct Contract {
 pub struct ModeState {
     pub contract: Option<Contract>,
 }
-/// Omitted values preserve the current provider state.
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct PendingTarget {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub omo: Option<OmoSelection>,
-    /// Set only by the executor after authorizing the physical project slot.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project_scope: Option<vw_api_transport::ProjectScope>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35,7 +33,6 @@ pub struct PendingTarget {
     pub pointer: Option<String>,
     pub mode: Option<ModeState>,
 }
-/// Scoped reference to the account whose login occupies the default Claude slot.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ClaudeManagedLogin {
@@ -44,7 +41,6 @@ pub struct ClaudeManagedLogin {
     pub host: String,
     pub account_id: String,
 }
-/// Reference only. Account credentials remain with the managed and native login owners.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct KimiBinding {
@@ -80,25 +76,13 @@ pub struct AppState {
     pub mode: Option<ModeState>,
     pub mode_tenant: Option<TenantScope>,
 }
-impl AppState {
-    pub fn uses_kimi_account(&self, tenant: &TenantScope, principal: &str, account: &str) -> bool {
-        self.mode_tenant.as_ref() == Some(tenant)
-            && self
-                .kimi_bindings
-                .values()
-                .any(|binding| binding.principal == principal && binding.account_id == account)
-    }
-}
-
 #[derive(Clone, Serialize, Deserialize)]
 pub struct PendingFile {
-    /// Index into the executor registration; legacy intents use the primary directory.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub directory: usize,
     pub name: Vec<u8>,
     pub staged: Vec<u8>,
     pub pre: Option<String>,
-    // Required field: a missing digest must never silently become a deletion.
     #[serde(deserialize_with = "Option::<String>::deserialize")]
     pub planned: Option<String>,
 }

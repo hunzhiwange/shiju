@@ -1,5 +1,3 @@
-//! Historical native search replay conversion; budget integration remains in host tests.
-
 use model_types as provider;
 use serde_json::json;
 

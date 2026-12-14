@@ -1,5 +1,3 @@
-//! Gateway 本地 skills/plugins 管理命令。
-
 use std::io::Write;
 
 use anyhow::{Context, Result};

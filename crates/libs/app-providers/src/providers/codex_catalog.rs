@@ -1,4 +1,3 @@
-//! Codex adapter composes route, catalog and login preparations into the sole pending owner.
 #[cfg(target_os = "macos")]
 pub mod form;
 
@@ -71,13 +70,11 @@ impl CodexFiles {
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(home)
             .map_err(|_| WriteError::InvalidResource)?;
-        // SAFETY: fixed child of the administrator-authorized retained HOME descriptor.
         if unsafe { libc::mkdirat(home.as_raw_fd(), c".codex".as_ptr(), 0o700) } != 0
             && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
         {
             return Err(WriteError::Io);
         }
-        // SAFETY: fixed no-follow child, fresh fd consumed exactly once below.
         let fd = unsafe {
             libc::openat(
                 home.as_raw_fd(),
@@ -91,7 +88,6 @@ impl CodexFiles {
         let dir = unsafe { std::fs::File::from_raw_fd(fd) };
         Ok(Self { guard: lock_directory(AppId::Codex, dir)? })
     }
-    /// Read-only validation under the physical lock, before saved catalog changes.
     pub fn preflight(&self, profile: &CodexProfile) -> Result<(), WriteError> {
         let config = self.guard.read(OsStr::new("config.toml"))?;
         let config = std::str::from_utf8(config.as_deref().unwrap_or_default())
@@ -112,7 +108,6 @@ impl CodexFiles {
         catalog: Option<&SavedCodexCatalog>,
         unchanged: impl Fn() -> bool,
     ) -> Result<(), WriteError> {
-        // Recovery changes state and must always force the caller to reload saved inputs.
         if tx.recover(&mut self.guard)?.is_some() {
             return Err(WriteError::Recovered);
         }
@@ -238,7 +233,6 @@ impl CodexFiles {
     }
 }
 
-/// Decode native routing/auth without copying login tokens into provider records.
 pub fn import(config: Option<&[u8]>, auth: Option<&[u8]>) -> Result<CodexProfile, WriteError> {
     super::import::reject_placeholders(config.unwrap_or_default())?;
     super::import::reject_placeholders(auth.unwrap_or_default())?;
@@ -280,7 +274,5 @@ pub fn import(config: Option<&[u8]>, auth: Option<&[u8]>) -> Result<CodexProfile
             return Err(WriteError::InvalidResource);
         }
     }
-    // This flag asks the existing login owner to retain native login at activation;
-    // it is not a saved login, auth binding, or claim that switching has occurred.
     Ok(CodexProfile { name: "default".into(), config: text.into(), api_key, preserve_login: true })
 }

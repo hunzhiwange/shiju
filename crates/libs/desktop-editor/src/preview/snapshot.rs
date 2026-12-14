@@ -1,4 +1,3 @@
-//! 创建只读预览标签，不读取或写入工作区文件。
 use super::PreviewTab;
 use crate::components::editor::Editor;
 use iced::{Font, widget};

@@ -14,7 +14,6 @@ fn run(args: &[&str], config: &Config) -> anyhow::Result<()> {
         args.command,
         config,
         &plugin_mcp::mcp_connection_sessions::close_plugin,
-        // These marketplace fixtures have no onboarding skill. Fail if that changes.
         &|_| panic!("marketplace fixtures must not request onboarding skills"),
     )
 }

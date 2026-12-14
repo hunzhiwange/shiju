@@ -1,5 +1,3 @@
-//! 验证轮次策略选择代理及无效配置的主代理回退。
-
 use super::*;
 
 #[test]
@@ -10,7 +8,6 @@ fn turn_policy_uses_selected_agent_and_positive_fallbacks() {
         agent_config::runtime_schema::DelegateAgentConfig {
             max_iterations: 23,
             max_history_messages: 64,
-            parallel_tools: true,
             ..Default::default()
         },
     );
@@ -20,6 +17,7 @@ fn turn_policy_uses_selected_agent_and_positive_fallbacks() {
             max_iterations: 7,
             max_history_messages: 31,
             max_parallel_subagents: 10,
+            parallel_tools: false,
             ..Default::default()
         },
     );
@@ -52,7 +50,6 @@ fn turn_policy_uses_selected_agent_and_positive_fallbacks() {
 }
 
 #[test]
-// 未知或空代理名回退主代理，避免使用未注册身份执行轮次。
 fn turn_policy_falls_back_to_main_for_unknown_or_blank_agent() {
     let mut config = agent_config::runtime_schema::Config::default();
     config.agents.insert(

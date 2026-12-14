@@ -1,9 +1,6 @@
-//! Saved preferences cannot reauthorize permissions revoked by the host.
 use super::*;
 
 impl AcpClient {
-    /// Resolve a restored permission value against the current host grant.
-    /// Other controls (model, thinking, planning) retain their saved values.
     pub fn restored_permission_value<'a>(&self, option: &str, value: &'a str) -> &'a str {
         if self.full_access && self.permission_mode == PermissionMode::ApproveAll && !self.managed_corust() {
             return value;
@@ -11,7 +8,6 @@ impl AcpClient {
         self.restricted_permission_value(option, value)
     }
 
-    /// Remove elevated values when capturing the baseline preceding full access.
     pub fn restricted_permission_value<'a>(&self, option: &str, value: &'a str) -> &'a str {
         use crate::access_policy::{
             claude, codebuddy, codex, goose, hermes, iflow, kimi, qoder, qwen,

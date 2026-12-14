@@ -1,4 +1,3 @@
-//! Shared authentication and diagnostics binding used by the host routes.
 use agent_config::runtime::Config;
 use agent_doctor as doctor;
 use axum::{Json, extract::State, http::{HeaderMap, StatusCode}, response::IntoResponse};

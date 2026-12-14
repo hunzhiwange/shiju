@@ -52,7 +52,6 @@ fn usage_replica_07_preferences_persist_and_limit() {
     preferences.toggle(TodayItem::Requests);
     preferences.write(&path).unwrap();
     assert!(Preferences::read(&path).unwrap().today.is_empty());
-    // A failed write must leave the previously saved file intact.
     assert!(preferences.write(&path.join("invalid.json")).is_err());
     assert_eq!(Preferences::read(&path).unwrap(), preferences);
     std::fs::remove_dir_all(directory).unwrap();

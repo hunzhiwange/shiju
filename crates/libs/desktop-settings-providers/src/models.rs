@@ -1,8 +1,6 @@
-//! 模型摘要、启用状态变更和配置补丁。
 use crate::state::{ModelSummary, ProviderModelsSummary};
 use serde_json::{Map, Value};
 use model_types::{self as provider_types, Info};
-/// 一项待持久化的模型启用状态变更。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelStatusChange {
     pub provider_id: String,
@@ -180,7 +178,6 @@ pub fn is_provider_connected(provider: &model_types::Info) -> bool {
 #[path = "models_tests.rs"]
 mod models_tests;
 
-/// 构建模型详情；调用方负责处理提供商或模型不存在的错误。
 pub(crate) fn model_detail(provider: &ProviderModelsSummary, model: &ModelSummary) -> crate::state::ModelDetailModalState {
     use crate::state::{ModelDetailModalState, ModelDetailRow};
     use desktop_i18n::settings_models::messages::Feedback;

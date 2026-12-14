@@ -1,5 +1,3 @@
-//! AIEOS 身份纯模型、规范化与系统提示转换。
-
 mod model;
 mod normalize;
 mod prompt;

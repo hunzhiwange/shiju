@@ -1,5 +1,3 @@
-//! 设置选择框：值由调用方拥有，控件管理焦点和悬浮菜单。
-
 #[cfg(test)]
 mod alignment_tests;
 mod label;
@@ -23,7 +21,6 @@ use iced::widget::{Space, button, container, row, text, tooltip};
 use iced::{Alignment, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vector};
 use std::rc::Rc;
 
-/// Keep project paths as values and use project names when they uniquely identify an option.
 pub fn settings_project_select<'a, 'name, Message: Clone + 'a>(
     paths: Vec<String>,
     selected: Option<String>,
@@ -39,7 +36,6 @@ pub fn settings_project_select<'a, 'name, Message: Clone + 'a>(
     })
 }
 
-/// 选项的相等性表示同一个值，显示标签不参与消息转换。
 pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString + 'static>(
     options: impl IntoIterator<Item = T>,
     selected: Option<T>,
@@ -109,7 +105,6 @@ pub struct SettingsSelect<'a, T, Message> {
 }
 
 impl<'a, T, Message> SettingsSelect<'a, T, Message> {
-    /// Add a close button to each option without selecting it first.
     pub fn on_option_close(mut self, close: impl Fn(&T) -> Message + 'a) -> Self
     where
         T: 'a,
@@ -119,7 +114,6 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self
     }
 
-    /// Format visible options without changing their stable values or selection events.
     pub fn format_labels(mut self, label: impl Fn(&T) -> String) -> Self {
         self.labels = self.options.iter().map(&label).collect();
         self.label = self.selected_value.as_ref().map(label);
@@ -127,7 +121,6 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self
     }
 
-    /// Customize the selected value shown on the trigger without changing menu labels.
     pub fn trigger_label(mut self, label: impl Into<String>) -> Self {
         self.label = Some(label.into());
         self.rebuild_trigger();
@@ -139,33 +132,28 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self
     }
 
-    /// Set the trigger height without changing the menu row size.
     pub fn height(mut self, height: f32) -> Self {
         self.trigger_height = Some(height);
         self.rebuild_trigger();
         self
     }
 
-    /// Use taller options and allow the menu to extend beyond its scroll area.
     pub fn roomy_menu(mut self, roomy: bool) -> Self {
         self.menu_layout = if roomy { menu::MenuLayout::ROOMY } else { menu::MenuLayout::STANDARD };
         self
     }
 
-    /// Use tight tab rows and position the menu within the window.
     pub fn compact_tab_menu(mut self) -> Self {
         self.menu_layout = menu::MenuLayout::COMPACT_TAB;
         self
     }
 
-    /// An icon and a compact, borderless trigger for inline toolbar filters.
     pub fn toolbar_icon(mut self, icon: Icon) -> Self {
         self.toolbar_icon = Some(icon);
         self.rebuild_trigger();
         self
     }
 
-    /// Use an icon-only trigger while preserving room for the menu's action labels.
     pub fn menu_icon(mut self, icon: Icon, menu_min_width: f32) -> Self {
         self.toolbar_icon = Some(icon);
         self.icon_only = true;
@@ -174,12 +162,10 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self
     }
 
-    /// Show a hint on the trigger only while the menu is closed.
     pub fn trigger_tooltip(mut self, label: &'a str, position: tooltip::Position) -> Self
     where
         Message: Clone + 'a,
     {
-        // Use the trigger's bounds for the hint without wrapping the menu overlay.
         self.trigger_tooltip = Some(
             tooltip(Space::new(), text(label).size(12), position)
                 .gap(6)
@@ -190,37 +176,31 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self
     }
 
-    /// Set the menu's minimum width independently of the trigger, subject to viewport space.
     pub fn menu_min_width(mut self, width: f32) -> Self {
         self.menu_min_width = Some(width);
         self
     }
 
-    /// Allow a right click on the trigger to open the menu.
     pub fn open_on_right_click(mut self) -> Self {
         self.open_on_right_click = true;
         self
     }
 
-    /// Align the menu's right edge with the trigger when viewport space permits.
     pub fn align_menu_right(mut self) -> Self {
         self.align_menu_right = true;
         self
     }
 
-    /// Show each option's full label when hovered.
     pub fn option_tooltips(mut self) -> Self {
         self.option_tooltips = OptionTooltips::Labels;
         self
     }
 
-    /// Show custom text when an option is hovered.
     pub fn format_option_tooltips(mut self, tooltip: impl Fn(&T) -> String) -> Self {
         self.option_tooltips = OptionTooltips::Custom(self.options.iter().map(tooltip).collect());
         self
     }
 
-    /// Only shown when no value is supplied. An unavailable saved value stays visible.
     pub fn placeholder(mut self, placeholder: impl Into<String>) -> Self {
         self.placeholder = placeholder.into();
         self.rebuild_trigger();
@@ -233,7 +213,6 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self
     }
 
-    /// Reloads options when opened. The menu stays open as results arrive for the same key.
     pub fn reload_on_open(mut self, key: String, message: Message) -> Self {
         self.on_open = Some((key, message));
         self
@@ -356,7 +335,6 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             || state.selected != self.selected
             || !self.enabled
         {
-            // An in-flight press or keyboard index must never select a newly supplied value.
             let keep_open = self.enabled && same_source && reload_key.is_some() && state.menu.open;
             state.menu = MenuState { open: keep_open, ..MenuState::default() };
             state.options = Rc::clone(&self.options);
@@ -417,7 +395,6 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
         if !state.menu.open
             && let Some(hint) = &mut self.trigger_tooltip
         {
-            // The hint and menu share the second child. Opening the menu resets it.
             let hint_tree = &mut tree.children[1];
             if hint_tree.tag != hint.as_widget().tag() {
                 *hint_tree = widget::Tree::new(hint.as_widget());
@@ -489,7 +466,6 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
                 keyboard_option: keyboard_start.or(self.selected),
                 scroll_to_option: true,
             };
-            // Discard an unfinished press and scroll offset from the previous menu.
             tree.children[1] = widget::Tree::empty();
             if let Some((_, message)) = &self.on_open {
                 shell.publish(message.clone());

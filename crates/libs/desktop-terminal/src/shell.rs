@@ -4,7 +4,6 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 桌面终端支持启动的交互式 Shell。
 pub enum Shell {
     Bash,
     Zsh,

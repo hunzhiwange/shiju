@@ -2,7 +2,6 @@ use super::AcpLaunchProfile;
 #[cfg(any(unix, windows))]
 use std::collections::HashMap;
 
-/// Grok Build's explicit environment overrides are read without changing CLI defaults.
 #[cfg(any(unix, windows))]
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -96,8 +95,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         api_backend = "chat_completions"
         supports_reasoning_effort = (profile.model_supports_reasoning)
     };
-    // Keep numbers native to TOML: serde_json's arbitrary_precision numbers
-    // serialize as private maps when sent directly to a different format.
     let document = toml::toml! {
         [model]
         shiju-session = (model.clone())
@@ -172,11 +169,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             "unsafe saved Grok relay"
         );
     }
-    // Grok writes UI defaults on startup. Republish only our generated settings
-    // on restore, retaining the session store and never accepting CLI-written permissions.
     if projection {
-        // Pass the reviewed template to the launcher. It publishes the current
-        // proxy port under the native state lock before starting Grok.
         let template = profile.write_config("grok-model.toml", contents.as_bytes())?;
         #[cfg(windows)]
         profile.write_config(

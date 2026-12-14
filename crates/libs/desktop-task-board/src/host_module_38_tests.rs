@@ -1,7 +1,3 @@
-//! 验证任务宠物的动画帧、窗口展开状态、控件和任务卡片。
-//!
-//! 动画帧与方向按周期边界取样，任务卡片覆盖运行、完成、悬停和回复状态。
-
 use super::{Fixture, task_item};
 use crate::pet_view::PetMessage as Message;
 fn window(input: &Fixture) -> iced::Element<'_, Message> {
@@ -126,7 +122,6 @@ async fn mini_companion_stack_has_bounded_depth() {
         let messages = mini_click(&app, iced::Point::new(70.0, 30.0)).await;
         assert!(messages.iter().any(|m| matches!(m, Message::TaskPetExpandReminders)));
         if count > 1 {
-            // The exposed rear layers do not respond to clicks.
             let messages = mini_click(&app, iced::Point::new(70.0, 74.0)).await;
             assert!(!messages.iter().any(|m| matches!(m, Message::TaskPetExpandReminders)));
         }

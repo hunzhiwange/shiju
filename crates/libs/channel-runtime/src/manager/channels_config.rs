@@ -1,5 +1,3 @@
-//! 从配置构造已启用的消息通道。
-
 use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use agent_config::runtime_schema::WeComConfig;
@@ -21,7 +19,6 @@ fn channel_instance_display_name(channel_name: &str, instance_id: &str) -> Strin
     }
 }
 
-/// The notification robot listens for pairing without starting the Agent dispatcher.
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn configured_cron_wecom(
     config: &Config,
@@ -55,7 +52,6 @@ pub(super) fn configured_cron_wecom(
     }).collect()
 }
 
-/// 构造凭据可用的监听通道；QQ Webhook 由网关处理。
 pub fn collect_configured_channels(
     config: &Config,
     tenant: vw_api_transport::id::TenantScope,
@@ -117,7 +113,6 @@ pub fn collect_configured_channels(
         }
     }
 
-    // 当未启用 channel-lark 特性但配置了 Feishu 时，记录警告
     #[cfg(not(feature = "channel-lark"))]
     if config.channels_config.feishu.is_some()
         || !config.channels_config.feishu_instances.is_empty()
@@ -129,17 +124,15 @@ pub fn collect_configured_channels(
         );
     }
 
-    // ==================== DingTalk 通道配置 ====================
-    // DingTalk 是阿里巴巴的企业协作平台
     #[cfg(not(target_arch = "wasm32"))]
     if channel_instance_profiles_valid {
         if let Some(ref dt) = config.channels_config.dingtalk {
             channels.push(ConfiguredChannel::new(
                 "DingTalk",
                 Arc::new(DingTalkChannel::new(
-                    dt.client_id.clone(),     // 钉钉应用 Client ID
-                    dt.client_secret.clone(), // 钉钉应用 Client Secret
-                    dt.allowed_users.clone(), // 允许的用户列表
+                    dt.client_id.clone(),
+                    dt.client_secret.clone(),
+                    dt.allowed_users.clone(),
                 )),
             ));
         }
@@ -240,6 +233,5 @@ pub fn collect_configured_channels(
     }
 
 
-    // 返回所有已配置的通道列表
     channels
 }

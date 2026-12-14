@@ -1,6 +1,3 @@
-//! 处理聊天输入区的局部消息。
-//! 本模块将编辑器操作、文件检索和工具细节限制在输入面板边界内。
-
 use super::shared::{
     close_input_context_menu, focus_input_editor, sync_global_input_editor_if_needed,
 };
@@ -74,7 +71,6 @@ pub(super) fn handle_open_message_context_menu(
     y: f32,
     text: String,
 ) -> Task<Message> {
-    // Preserve target publication before selection resolution.
     app.session_state.chat_context_menu.target = Some(target);
     app.session_state.chat_context_menu.position = Some((x, y));
     let text = selected_chat_text_for_target(app, target).unwrap_or(text);

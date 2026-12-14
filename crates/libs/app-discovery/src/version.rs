@@ -1,4 +1,3 @@
-//! Local execution-host version probes, never client command execution.
 use super::native_cli::parse_version;
 use std::{
     ffi::OsStr,
@@ -30,21 +29,15 @@ impl VersionProbe {
 struct ProbeChild(Child);
 impl Drop for ProbeChild {
     fn drop(&mut self) {
-        // SAFETY: this child owns the fresh process group created below.
         unsafe { libc::kill(-(self.0.id() as i32), libc::SIGKILL) };
         let _ = self.0.wait();
     }
 }
 
-/// Runs fixed `--version` on an authorized host's discovered absolute path.
-/// This is a blocking POSIX host operation; call outside an async runtime worker.
-/// Stderr is discarded, since diagnostic payloads can contain secrets.
-/// Windows and WSL execution must use their own authorized host adapters.
 pub fn probe_local_version(path: &Path, timeout: Duration) -> io::Result<VersionProbe> {
     probe_version(path, timeout, |_| {})
 }
 
-/// Use only the authenticated host's explicit probe environment.
 pub fn probe_host_version(
     path: &Path,
     timeout: Duration,
@@ -74,7 +67,6 @@ pub(super) fn probe_junie_version(
     let managed_shim =
         read.is_ok_and(|len| header[..len].windows(shim.len()).any(|part| part == shim));
     let executable = if managed_shim {
-        // The vendor shim applies pending updates even for --version.
         let current = home.canonicalize().ok().and_then(|home| {
             let data = home.join(".local/share/junie");
             let versions = data.join("versions").canonicalize().ok()?;
@@ -112,8 +104,6 @@ pub(super) fn probe_junie_version(
     })
 }
 
-/// Probe the executable supplied by the authenticated Employee ACP host resolver.
-/// Help is handled before config loading and does not need employee credentials.
 pub fn probe_employee_host_version(
     path: &Path,
     timeout: Duration,
@@ -129,8 +119,6 @@ pub fn probe_employee_host_version(
         |output| parse_version(output.trim().strip_prefix("shiju ")?),
         configure,
     )?;
-    // Earlier releases printed the CLI schema crate version in the banner.
-    // Their status command reports the product version but normally loads config.
     if version.version.as_deref() == Some("0.7.10") {
         let scratch = tempfile::tempdir()?;
         version = probe_output(
@@ -199,8 +187,6 @@ fn probe_output(
     probe_with_input(path, timeout, args, None, parse_output, configure)
 }
 
-/// Send exactly one ACP v1 initialization request. Never open a session or
-/// expose the user's environment, configuration directory or working tree.
 pub fn probe_acp_initialize(
     path: &Path,
     search_path: &OsStr,
@@ -265,14 +251,11 @@ fn probe_with_input(
         }
     };
     if let Some(input) = input {
-        // The fixed request fits in one empty POSIX pipe. Corust can cancel
-        // its response writer on EOF, so keep stdin open until the reply.
         if child.0.stdin.as_mut().expect("piped stdin").write_all(input).is_err() {
             return Ok(VersionProbe::failed(installed, Failure::InvalidVersionOutput));
         }
     }
     let mut stdout = child.0.stdout.take().expect("piped stdout");
-    // SAFETY: stdout owns this live descriptor; only O_NONBLOCK is added.
     let flags = unsafe { libc::fcntl(stdout.as_raw_fd(), libc::F_GETFL) };
     if flags < 0
         || unsafe { libc::fcntl(stdout.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0

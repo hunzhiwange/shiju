@@ -1,4 +1,3 @@
-//! Verified downloads for automatic updates through system installers.
 use anyhow::{Context, Result, bail};
 use desktop_release::{DesktopInstaller, DesktopRelease, InstallerKind};
 use sha2::{Digest, Sha256};
@@ -9,8 +8,6 @@ use std::sync::mpsc::Sender;
 use tokio::sync::watch;
 use update_types::UpdateProgress;
 
-/// Only the verified download path can produce this result. Fields stay private so
-/// callers cannot substitute an arbitrary path or digest before opening it.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct PreparedDesktopUpdate {
     path: PathBuf,
@@ -19,7 +16,6 @@ pub struct PreparedDesktopUpdate {
     version: String,
 }
 
-/// Restore the helper handoff only after rechecking the downloaded file.
 fn deserialize_handoff<'de, D>(
     deserializer: D,
 ) -> Result<PreparedDesktopUpdate, D::Error>
@@ -79,8 +75,6 @@ impl PreparedDesktopUpdate {
     }
 }
 
-/// Downloads the selected snapshot without launching a process. Successful files
-/// persist across application exit; failed attempts remove only their own files.
 pub async fn prepare_desktop_update(
     release: &DesktopRelease,
     progress_tx: Sender<UpdateProgress>,
@@ -125,7 +119,6 @@ pub(crate) async fn prepare_desktop_update_with_pause(
 }
 
 fn installer_cache_dir() -> Result<PathBuf> {
-    // Installer downloads use the ShiJu identity independently of legacy configuration paths.
     #[cfg(debug_assertions)]
     const APP_NAME: &str = "shiju-dev";
     #[cfg(not(debug_assertions))]
@@ -176,7 +169,6 @@ fn find_cached_installer(
     Ok(None)
 }
 
-/// Revalidate the download and start the independent automatic updater.
 pub fn open_desktop_installer(
     ready: &PreparedDesktopUpdate,
     locale: config_ui::DesktopLocale,
@@ -225,7 +217,6 @@ fn create_attempt(cache: &Path, version: &str) -> Result<tempfile::TempDir> {
 }
 
 fn version_directory(cache: &Path, version: &str, create: bool) -> Result<PathBuf> {
-    // Validate even this private boundary before using a version as a path component.
     let version = version.strip_prefix('v').unwrap_or(version);
     let parts: Vec<_> = version.split('.').collect();
     if parts.len() != 3
@@ -267,7 +258,6 @@ fn finish_download(
         version: version.trim_start_matches('v').to_owned(),
     };
     verify_ready(&ready)?;
-    // Retain successful downloads even if the subsequent system opener fails.
     let _ = attempt.keep();
     Ok(ready)
 }
@@ -303,7 +293,6 @@ pub(crate) fn verify_ready(ready: &PreparedDesktopUpdate) -> Result<()> {
     Ok(())
 }
 
-/// Reveal the local verified download without starting installation or exiting the app.
 pub fn reveal_desktop_installer(ready: &PreparedDesktopUpdate) -> Result<()> {
     verify_ready(ready)?;
     #[cfg(target_os = "macos")]
@@ -342,7 +331,6 @@ fn open_with(
     ) {
         bail!("此安装包格式不适用于当前系统。{}", ready.instructions());
     }
-    // The UI also uses Display on this error; retain the underlying launch failure there.
     opener(ready.path()).map_err(|error| anyhow::anyhow!("无法启动自动更新：{error:#}"))?;
     Ok(format!(
         "自动更新已准备就绪，正在退出应用；更新成功后将提示启动新版。{}",

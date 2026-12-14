@@ -5,17 +5,14 @@ pub enum AgentConfigTab {
     #[default]
     Agents,
     Channels,
-    Runtime,
     Acp,
     Mcp,
     Plugins,
-    Reliability,
     DialogueFlow,
     QuickMessages,
 }
 
 #[derive(Debug, Clone)]
-/// 表示 AgentsSettingsState 相关的应用状态或派生数据。
 pub struct AgentsSettingsState {
     pub catalog_filter: crate::catalog::CatalogFilter,
     pub catalog_query: String,
@@ -28,13 +25,11 @@ pub struct AgentsSettingsState {
     pub profile_saving: bool,
     pub profile_deleting: bool,
     pub loading: bool,
-    /// 只有从 Gateway 成功加载全局配置后，界面状态才可作为保存来源。
     pub config_ready: bool,
     pub catalog_cached: bool,
     pub catalog_preview: Option<Vec<DelegateAgentSettingsEntry>>,
     pub(crate) refresh_generation: u64,
     pub(crate) refresh_in_flight: bool,
-    /// 兼容旧刷新消息；智能体定义的读写始终使用租户全局端点。
     pub project_path: Option<String>,
     pub skill_directory: Option<String>,
     pub skill_catalog_generation: u64,
@@ -50,7 +45,6 @@ pub struct AgentsSettingsState {
     pub active_config_tab: AgentConfigTab,
     pub active_detail_tab: String,
     pub active_tools_list_tab: String,
-    /// 网关成功返回的完整工具目录；`None` 表示本轮结果不可用于清理。
     pub registered_tools: Option<Vec<String>>,
     pub available_tools: Vec<String>,
     pub save_error: Option<String>,

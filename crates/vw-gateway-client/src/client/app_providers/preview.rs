@@ -3,7 +3,6 @@ use super::GatewayClient;
 use vw_api_app_provider_edit::preview::*;
 use vw_api_app_identity::{AppId};
 impl GatewayClient {
-    /// Native transport only; token authorizes the selected execution host independently.
     pub async fn app_provider_preview(
         &self,
         app: AppId,

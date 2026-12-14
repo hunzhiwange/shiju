@@ -1,4 +1,3 @@
-//! 工作侧栏的桌面输入与跨域消息适配。
 use iced::{Element, Point};
 use crate::app::{App, Message};
 #[cfg(test)]
@@ -161,17 +160,14 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
  let render = |task: &domain::WorkTaskItem| {
  let mut row = super::super::components::session_row::row_input(app, &task.id, task.details.title(), task.details.updated);
  row.pinned = app.session_ui_projection.pinned.contains(&(task.details.project_id().to_owned(), task.id.clone()));
- let menu = (app.workspace_state.session_menu_id.as_ref() == Some(&task.id)).then(|| {
- let path = app.known_session_directory(&task.id).or_else(|| app.navigation_tabs.project_path.clone()).unwrap_or_default();
- let compacting = app.session_state.sessions.iter().chain(app.workspace_state.project_sessions.values().flatten()).find(|s| s.id == task.id).is_some_and(|s| s.time.compacting.is_some());
- (path, app.session_is_requesting(&task.id) || compacting, app.workspace_state.session_menu_anchor.unwrap_or(Point::ORIGIN))
- });
+ let menu_anchor = (app.workspace_state.session_menu_id.as_ref() == Some(&task.id))
+     .then(|| app.workspace_state.session_menu_anchor.unwrap_or(Point::ORIGIN));
  let project_icon = task.project_icon_path.as_deref().map(|path| {
      crate::app::components::system_settings_projects::project_avatar_for_path(
          app, &task.details.project, path, 14.0,
      )
  });
- domain::TaskPresentation { row, project_icon, menu }
+ domain::TaskPresentation { row, project_icon, menu_anchor }
  };
  domain::view(&input(app), &model, card, &render, map)
 }
@@ -201,9 +197,7 @@ pub(super) fn task_session_context_menu(
     content: Element<'static, Message>,
 ) -> Element<'static, Message> {
     let menu = (app.workspace_state.session_menu_id.as_ref() == Some(&id)).then(|| {
-        let path = app.known_session_directory(&id).or_else(|| app.navigation_tabs.project_path.clone()).unwrap_or_default();
-        let compacting = app.session_state.sessions.iter().chain(app.workspace_state.project_sessions.values().flatten()).find(|session| session.id == id).is_some_and(|session| session.time.compacting.is_some());
-        (build_session_menu(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), id.clone(), path, app.session_is_requesting(&id) || compacting), app.workspace_state.session_menu_anchor.unwrap_or(Point::ORIGIN))
+        (build_session_menu(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), id.clone()), app.workspace_state.session_menu_anchor.unwrap_or(Point::ORIGIN))
     });
     domain::session_context_menu(content, move |position| Message::Project(ProjectMessage::SessionRightClicked(id.clone(), position.x, position.y)), menu, Message::Project(ProjectMessage::SessionMenuClose))
 }

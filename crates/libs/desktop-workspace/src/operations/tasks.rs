@@ -1,4 +1,3 @@
-//! Frozen file-operation tasks. The host supplies only its authorized gateway executor.
 use crate::file_tree::outcome;
 use crate::interaction::{FileTreeClipboard, FileTreeClipboardMode};
 use crate::operations::{self, Operation};

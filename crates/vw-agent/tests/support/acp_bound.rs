@@ -378,9 +378,6 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
     ) {
         return stage.join("workspace");
     }
-    // Restricted Auggie rejects workspaces containing HOME or the staged runtime.
-    // Corust and Cortex also reject HOME. Keep Nova's consent and the staged
-    // Hermes runtime outside their fixture workspaces.
     if platform == "macos"
         && matches!(
             key,
@@ -395,7 +392,6 @@ fn fixture_workspace(stage: &Path, platform: &str, key: &str) -> PathBuf {
 
 fn fixture_layout(stage: &Path, platform: &str, key: &str) -> (PathBuf, PathBuf) {
     if matches!((platform, key), ("macos", "mimo-code" | "junie") | ("windows", "gemini")) {
-        // MiMo checks runtime overlap. Junie's launcher grants writes under workspace.
         return (stage.join("home"), stage.join("workspace"));
     }
     (stage.to_path_buf(), fixture_workspace(stage, platform, key))
@@ -546,7 +542,6 @@ async fn run_from(test: &str, platform: &str, key: &str, path: PathBuf) {
         let stage = directory.path().canonicalize().unwrap();
         let (home, workspace) = fixture_layout(&stage, platform, key);
         fs::create_dir_all(&home).unwrap();
-        // Copy executable material only. Never inherit the caller's config or accounts.
         if let Some(source) = &source {
             for part in ["bin", "config/acp-runtime"] {
                 let from = source.join(part);

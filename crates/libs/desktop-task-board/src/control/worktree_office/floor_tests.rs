@@ -1,4 +1,3 @@
-//! 工位分区的响应式布局测试。
 use desktop_task_executor::executor::state::{WorktreeSlotSnapshot, WorktreeState};
 use iced::{Length, Theme};
 

@@ -1,4 +1,3 @@
-//! Host tenant and database selection for cached managed runtime leases.
 use agent_client_protocol::McpServer;
 use vw_api_transport::TenantScope;
 use crate::global_database::GlobalDatabase;

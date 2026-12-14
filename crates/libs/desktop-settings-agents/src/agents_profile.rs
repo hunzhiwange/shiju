@@ -1,4 +1,3 @@
-//! 智能体资料草稿消息与保存事务。
 use super::*;
 use crate::defaults::ModelSourceStatus;
 
@@ -44,6 +43,9 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                 app.state.selected_agent = key;
                 app.state.active_detail_tab =
                     crate::state::AGENT_DETAIL_BASIC_TAB.to_string();
+                if draft.is_employee() {
+                    return refresh_model_source(app);
+                }
                 return Task::batch([
                     refresh_tools_task(app.access.clone(), app.client.clone()),
                     refresh_skill_catalog(app),
@@ -175,7 +177,6 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                 if draft.key != MAIN_AGENT_KEY && draft.icon.as_ref() != previous_icon {
                     patch["agents"][&draft.key]["icon"] = serde_json::json!(draft.icon);
                 }
-                // A single-agent edit must not remove unrelated legacy entries.
                 patch["agents"].as_object_mut().unwrap().remove("general");
             }
             app.state.profile_icon_picker = false;
@@ -202,7 +203,11 @@ pub(super) fn update(app: &mut Update<'_>, message: AgentsMessage) -> Task<Messa
                 return Task::none();
             };
             match message {
-                AgentsMessage::ProfileDefaultsChanged(value) => draft.defaults = value,
+                AgentsMessage::ProfileDefaultsChanged(value) => {
+                    if !draft.is_employee() {
+                        draft.defaults = value;
+                    }
+                }
                 AgentsMessage::ProfileModelChanged(value) => {
                     match &value {
                         config_agent_profile::AgentDefault::Fixed(model) => {

@@ -9,8 +9,6 @@ let linkId = 0;
 let pendingLink;
 let linkTimer;
 
-// The SDK still uses window.postMessage and checks event.source === parent.
-// Receiving through this port prevents host data reaching replacement documents.
 port.onmessage = ({data}) => {
     if (typeof data.ack === "number") {
         send({ack: data.ack});
@@ -70,8 +68,6 @@ function followExternalLink(event) {
 window.addEventListener("click", followExternalLink);
 window.addEventListener("auxclick", followExternalLink);
 
-// Sandboxed popups have no WindowProxy. A URL-only call can still request
-// browser navigation; a blank window or custom scheme cannot be replayed.
 window.open = (url) => {
     try {
         const target = typeof url === "string" && url.trim() ? new URL(url, document.baseURI) : null;

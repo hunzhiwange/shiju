@@ -1,4 +1,3 @@
-//! Run home selection in a child, without changing the test runner environment.
 #[test]
 fn model_protocol_021_config_store_uses_runtime_home() {
     const CHILD: &str = "SHIJU_PROTOCOL_CONFIG_HOME_CHILD";

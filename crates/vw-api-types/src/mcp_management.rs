@@ -1,5 +1,3 @@
-//! Compatibility exports for managed MCP contracts.
-
 pub use vw_api_mcp_management::{
     McpTransport,
     McpCredentialRef,

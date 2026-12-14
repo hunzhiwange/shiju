@@ -1,8 +1,3 @@
-//! 执行工具循环中的单轮 LLM 请求并解析模型输出。
-//!
-//! 本模块负责 provider 调用、可观测性事件、取消处理、原生/文本工具调用解析，
-//! 以及构造后续历史所需的助手消息内容。
-
 use crate::app::agent::multimodal::ocr::{ImageTextExtractor, SessionImageTextExtractor};
 use crate::app::agent::observability::Observer;
 use model_types::{ChatMessage, Provider};
@@ -22,17 +17,8 @@ use super::super::history::{
 #[path = "llm_round_tests.rs"]
 mod llm_round_tests;
 
-/// 单轮 LLM 响应的规范化结果。
-///
-/// 字段同时服务 UI 展示、工具执行、历史回放和诊断追踪，因此保留原始响应、
-/// 展示文本、解析后的工具调用和原生工具调用等不同视角。
 pub(super) type LlmRoundResult = agent_loop::core::llm_round::LlmRoundResult<ParsedToolCall>;
 
-/// 执行一次 LLM 请求并将响应转换为工具循环可消费的结构。
-///
-/// 参数包含 provider、对话历史、观测器、模型配置、工具声明和取消令牌。
-/// 返回值是标准化后的 `LlmRoundResult`；当 provider 不支持当前输入能力、
-/// 请求失败或取消令牌触发时返回错误。
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn run_llm_round(
     provider: &dyn Provider,

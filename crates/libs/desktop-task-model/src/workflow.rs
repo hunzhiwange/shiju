@@ -1,9 +1,3 @@
-//! 任务状态工作流元数据与注册层。
-//!
-//! 本模块在不改变持久化 `TaskStatus` 枚举的前提下，承载状态顺序、标签、key、
-//! 终态标记、自动执行候选分类与默认下一状态等元数据，并以注册式提供工作流定义。
-//! `TaskStatus` 的查询方法委托到默认工作流，保证 key、label、顺序与转移语义单点定义。
-
 #[path = "workflow/registry.rs"]
 pub(crate) mod registry;
 
@@ -29,40 +23,22 @@ pub use registry::{
 pub use vw_api_task::{
     TaskPoolWorkflowSnapshotDto, TaskPoolWorkflowStepDto, TaskPoolWorkflowStepHandoffDto,
 };
-/// 默认通用任务工作流 id；开发生命周期可显式选用。
 pub const DEFAULT_TASK_WORKFLOW_ID: &str = "generic_task";
 
-/// 状态的语义角色，表达引擎对该状态的行为约定，与具体枚举变体解耦。
-///
-/// 执行器、调度器、重试与超时逻辑后续将依赖角色而非具体 `TaskStatus` 变体，
-/// 使用户自定义状态能在绑定已知角色后获得确定的引擎语义；`Custom` 预留给
-/// 无引擎语义的纯展示状态，引擎不对其施加任何自动行为。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StatusRole {
-    /// 待规划的积压任务（任务池）。
     Backlog,
-    /// 等待进入执行的排队任务。
     Queued,
-    /// 正在准备执行计划。
     Planning,
-    /// 正在执行，占用并发执行槽位。
     Executing,
-    /// 执行失败，可重试。
     Failed,
-    /// 暂停，不参与自动调度。
     Paused,
-    /// 执行产物就绪，等待下一阶段。
     ReviewReady,
-    /// 审核中。
     Review,
-    /// 正在合并代码。
     Merging,
-    /// 已完成。
     Done,
-    /// 已归档（终态）。
     Archived,
-    /// 无引擎语义的纯展示自定义状态。
     Custom,
 }
 
@@ -79,81 +55,51 @@ impl StatusRole {
     }
 }
 
-/// 单个任务状态的元数据定义。
-///
-/// 描述状态在工作流中的稳定属性：持久化枚举、序列化 key、展示标签、是否终态、
-/// 是否参与自动执行候选分类、本地调度统计标记，以及默认线性流转的下一状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaskStatusDefinition {
-    /// 对应的持久化状态枚举。
     pub status: TaskStatus,
-    /// 状态的语义角色，引擎据此施加行为约定，与具体变体解耦。
     pub role: StatusRole,
-    /// 稳定的序列化 key。
     pub key: &'static str,
-    /// 面向用户的展示标签。
     pub label: &'static str,
-    /// 是否为终态（没有默认下一状态）。
     pub is_terminal: bool,
-    /// 是否参与自动执行候选分类。
     pub auto_execution_candidate: bool,
-    /// 是否占用并发执行槽位（计入“运行中”统计）。
     pub occupies_execution_slot: bool,
-    /// 是否为等待进入执行的排队任务（计入“池+待执行”容量统计）。
     pub is_scheduling_backlog: bool,
-    /// 默认线性流转的下一状态，终态或分支末端为 `None`。
     pub next: Option<TaskStatus>,
 }
 
-/// 任务工作流定义，承载有序的状态元数据集合。
 #[derive(Debug, Clone, Copy)]
 pub struct TaskWorkflowDefinition {
-    /// 工作流稳定 id。
     pub id: &'static str,
-    /// 工作流展示名称。
     pub label: &'static str,
-    /// 有序的状态定义集合，顺序与 `TaskStatus::all` 一致。
     pub statuses: &'static [TaskStatusDefinition],
 }
 
 impl TaskWorkflowDefinition {
-    /// 按状态枚举查找其元数据定义。
     pub fn status_definition(&self, status: TaskStatus) -> Option<&TaskStatusDefinition> {
         self.statuses.iter().find(|definition| definition.status == status)
     }
 
-    /// 返回给定状态的默认下一状态。
     pub fn next_status(&self, status: TaskStatus) -> Option<TaskStatus> {
         self.status_definition(status).and_then(|definition| definition.next)
     }
 
-    /// 返回给定状态在本工作流中的语义角色。
     pub fn status_role(&self, status: TaskStatus) -> Option<StatusRole> {
         self.status_definition(status).map(|definition| definition.role)
     }
 
-    /// 判断给定状态是否占用并发执行槽位，供本地调度运行中统计。
     pub fn occupies_execution_slot(&self, status: TaskStatus) -> bool {
         self.status_definition(status).is_some_and(|definition| definition.occupies_execution_slot)
     }
 
-    /// 判断给定状态是否为等待进入执行的排队任务，供本地调度容量统计。
     pub fn is_scheduling_backlog(&self, status: TaskStatus) -> bool {
         self.status_definition(status).is_some_and(|definition| definition.is_scheduling_backlog)
     }
 
-    /// 按语义角色推导给定状态是否占用并发执行槽位。
-    ///
-    /// 占槽角色为 `Executing` 与 `Planning`（拆分阶段已起进程占用并发）。
-    /// 引擎据角色而非具体变体判定，使绑定这些角色的自定义状态获得相同语义。
     pub fn role_occupies_execution_slot(&self, status: TaskStatus) -> bool {
         matches!(self.status_role(status), Some(StatusRole::Executing | StatusRole::Planning))
     }
 
-    /// 按语义角色推导给定状态是否为等待进入执行的调度积压。
-    ///
-    /// 积压角色为 `Backlog`、`Queued` 与 `Planning`（任务池、待执行、拆分中都计入
-    /// “池+待执行”容量）。引擎据角色判定，与具体变体解耦。
     pub fn role_is_scheduling_backlog(&self, status: TaskStatus) -> bool {
         matches!(
             self.status_role(status),
@@ -161,24 +107,15 @@ impl TaskWorkflowDefinition {
         )
     }
 
-    /// 按语义角色推导给定状态是否为失败重试候选。
-    ///
-    /// 重试角色为 `Failed`：仅失败态可被重新拉起执行。引擎据角色判定，
-    /// 使绑定 `Failed` 角色的自定义状态同样进入重试流程。
     pub fn role_is_retry_candidate(&self, status: TaskStatus) -> bool {
         matches!(self.status_role(status), Some(StatusRole::Failed))
     }
 
-    /// 按语义角色推导给定状态是否为运行超时监控对象。
-    ///
-    /// 超时角色为 `Executing`：仅执行中状态参与运行超时监控。引擎据角色判定，
-    /// 使绑定 `Executing` 角色的自定义状态同样受超时约束。
     pub fn role_is_timeout_monitored(&self, status: TaskStatus) -> bool {
         matches!(self.status_role(status), Some(StatusRole::Executing))
     }
 }
 
-/// 将桌面任务工作流快照转换为 gateway 调度 API DTO。
 pub fn task_workflow_snapshot_for_gateway(workflow: &TaskWorkflow) -> TaskPoolWorkflowSnapshotDto {
     registry::lifecycle_dto_from_task_workflow(workflow.clone(), false).into()
 }
@@ -196,31 +133,17 @@ pub fn task_workflow_from_snapshot(snapshot: &TaskPoolWorkflowSnapshotDto) -> Op
     .ok()
 }
 
-/// 状态转移意图，区分驱动状态变化的来源。
-///
-/// 手动拖拽 `ManualMove` 保留看板自由移动体验；其余自动意图被显式限制到工作流
-/// 定义的专属边上，避免后台调度把任务流转到非法状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TaskTransitionIntent {
-    /// 看板手动拖拽，允许任意跨列移动。
     ManualMove,
-    /// 自动提升：仅 `Pool -> Pending`。
     AutoPromote,
-    /// 开始执行：`Pending`/`Planning`/`Failed -> Running`。
     StartExecution,
-    /// 执行成功：`Running -> CodeComplete`。
     ExecutionSucceeded,
-    /// 执行失败：`Running -> Failed`。
     ExecutionFailed,
-    /// 进入合并阶段：`CodeComplete -> PrSubmitted`。
     EnterMerge,
-    /// 合并成功：`PrSubmitted -> Completed`。
     MergeSucceeded,
-    /// 合并失败：`PrSubmitted -> Failed`。
     MergeFailed,
-    /// 归档：`Completed -> Archived`。
     Archive,
-    /// 模拟执行步骤：沿默认线性边推进，用于测试与演示。
     Simulation,
 }
 
@@ -240,21 +163,13 @@ impl TaskTransitionIntent {
     }
 }
 
-/// 单条状态转移边定义，绑定来源状态、目标状态与触发意图。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TaskStatusTransition {
-    /// 来源状态。
     pub from: TaskStatus,
-    /// 目标状态。
     pub to: TaskStatus,
-    /// 允许该边的转移意图。
     pub intent: TaskTransitionIntent,
 }
 
-/// 默认工作流的显式自动转移边集合。
-///
-/// 手动 `ManualMove` 不在此表内，由状态机单独放行任意跨列移动；
-/// `Simulation` 不枚举具体边，运行时按默认线性 `next` 推进。
 const DEV_LIFECYCLE_TRANSITIONS: &[TaskStatusTransition] = &[
     TaskStatusTransition {
         from: TaskStatus::Pool,
@@ -308,16 +223,11 @@ const DEV_LIFECYCLE_TRANSITIONS: &[TaskStatusTransition] = &[
     },
 ];
 
-/// 状态机转移校验失败，携带足够定位非法流转的上下文。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskTransitionError {
-    /// 工作流 id，标明被违反的规则集合归属。
     pub workflow_id: String,
-    /// 来源状态。
     pub from: TaskStatus,
-    /// 目标状态。
     pub to: TaskStatus,
-    /// 触发意图。
     pub intent: TaskTransitionIntent,
 }
 
@@ -333,69 +243,24 @@ impl std::fmt::Display for TaskTransitionError {
 
 impl std::error::Error for TaskTransitionError {}
 
-/// 纯领域状态机：基于工作流定义校验状态转移意图，不接入存储、看板或调度。
-///
-/// ```
-/// use desktop_task_model::models::TaskStatus;
-/// use desktop_task_model::workflow::{TaskStateMachine, TaskTransitionIntent};
-///
-/// let machine = TaskStateMachine::default_lifecycle();
-///
-/// // 手动拖拽保留看板自由移动。
-/// assert!(machine.can_transition(
-///     TaskStatus::Pool,
-///     TaskStatus::Completed,
-///     TaskTransitionIntent::ManualMove,
-/// ));
-///
-/// // 自动提升只允许 Pool -> Pending。
-/// assert!(machine.can_transition(
-///     TaskStatus::Pool,
-///     TaskStatus::Pending,
-///     TaskTransitionIntent::AutoPromote,
-/// ));
-/// assert!(!machine.can_transition(
-///     TaskStatus::Pending,
-///     TaskTransitionIntent::AutoPromote,
-/// ));
-///
-/// // 非法自动转移返回携带上下文的错误。
-/// let err = machine
-///     .validate_transition(
-///         TaskStatus::Running,
-///         TaskStatus::Completed,
-///         TaskTransitionIntent::MergeSucceeded,
-///     )
-///     .unwrap_err();
-/// assert_eq!(err.from, TaskStatus::Running);
-/// assert_eq!(err.intent, TaskTransitionIntent::MergeSucceeded);
-/// ```
 #[derive(Debug, Clone)]
 pub struct TaskStateMachine {
     workflow: TaskWorkflow,
 }
 
 impl TaskStateMachine {
-    /// 用给定工作流定义构造状态机。
     pub fn new(workflow: impl Into<TaskWorkflow>) -> Self {
         Self { workflow: workflow.into() }
     }
 
-    /// 用默认工作流构造状态机。
     pub fn default_lifecycle() -> Self {
         Self::new(default_task_workflow())
     }
 
-    /// 返回底层工作流定义。
     pub fn workflow(&self) -> &TaskWorkflow {
         &self.workflow
     }
 
-    /// 判断给定意图下从 `from` 到 `to` 的转移是否允许。
-    ///
-    /// `ManualMove` 始终允许工作流内部任意两个已知状态间移动，保留看板自由移动；
-    /// `Simulation` 沿默认线性 `next` 推进；其余自动意图必须命中
-    /// 工作流的显式转移边。
     pub fn can_transition(
         &self,
         from: TaskStatus,
@@ -424,7 +289,6 @@ impl TaskStateMachine {
         }
     }
 
-    /// 校验转移，允许时返回 `Ok`，否则返回携带上下文的 `TaskTransitionError`。
     pub fn validate_transition(
         &self,
         from: TaskStatus,
@@ -438,10 +302,6 @@ impl TaskStateMachine {
         }
     }
 
-    /// 返回给定意图在 `from` 状态下的唯一目标状态。
-    ///
-    /// 对自动意图，从显式转移边解析唯一目标；对 `Simulation` 返回默认
-    /// 线性下一状态；`ManualMove` 没有确定目标，返回 `None`。
     pub fn next_for_intent(
         &self,
         from: TaskStatus,
@@ -460,12 +320,6 @@ impl TaskStateMachine {
         }
     }
 
-    /// 判断 `to` 是否为从 `from` 出发、沿工作流前进方向可达的真实状态变化。
-    ///
-    /// 不接受 `ManualMove` 的任意跨列移动，也不接受状态倒流。执行器结果可能在一次回调内
-    /// 连续推进多步（如 `Running -> CodeComplete -> PrSubmitted`），交接记录的首尾状态并非
-    /// 单步边，因此按默认线性 `next` 链做前向可达性判断：能从 `from` 顺序走到 `to` 即认可。
-    /// 用于在不知道具体来源意图时校验“该状态变化是否被状态机前向认可”，例如员工交接消息。
     pub fn is_known_transition(&self, from: TaskStatus, to: TaskStatus) -> bool {
         if from == to {
             return false;

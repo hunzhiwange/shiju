@@ -1,7 +1,3 @@
-//! 验证桌面设置、技能、插件、钩子及外部应用接口的传输契约。
-//!
-//! 覆盖租户请求头、项目路径规整、兼容包装器，以及无效或缺失字段的容错边界。
-
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 
@@ -677,7 +673,6 @@ async fn acp_install_consent_is_explicit_request_scoped_and_keeps_tenant_headers
     let accepted = server.take_request();
     assert_eq!(accepted.body, json!({"consent":choice}));
     assert_tenant_headers(&accepted, &scope);
-    // The same client must not cache the preceding choice for legacy callers.
     assert!(client.acp_install("poolside").await.is_err());
     let missing = server.take_request();
     assert_eq!(missing.body, json!({}));

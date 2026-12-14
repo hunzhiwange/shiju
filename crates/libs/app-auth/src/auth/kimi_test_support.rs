@@ -1,4 +1,3 @@
-//! Shared native Kimi fixture for authentication and usage unit tests.
 use super::{credential_file::{AccountCredential, CredentialFileStore, KimiCredential}, flow::AuthAccountScope, kimi_account::{KimiAccountTarget, KimiNativeTarget}};
 use crate::providers::live::commit::{ExecutionHostId, ProviderTransactions};
 use serde_json::{Value, json};

@@ -1,6 +1,3 @@
-// 验证文件通配搜索的匹配结果、排序、路径边界。
-// 临时目录场景同时覆盖符号链接逃逸和非法搜索根目录等安全失败分支。
-
 use super::*;
 type GlobSearchTool = super::GlobSearchTool<crate::host_migration_34_tests::Host>;
 use agent_security::{AutonomyLevel, SecurityPolicy};
@@ -16,7 +13,6 @@ fn test_security(workspace: PathBuf) -> Arc<SecurityPolicy> {
     })
 }
 
-// 允许用例单独控制自治级别和速率上限，而不放宽其它默认安全策略。
 fn test_security_with(
     workspace: PathBuf,
     autonomy: AutonomyLevel,
@@ -170,9 +166,7 @@ async fn glob_search_filters_symlink_escape() {
     std::fs::create_dir_all(&outside).unwrap();
     std::fs::write(outside.join("secret.txt"), "leaked").unwrap();
 
-    // Symlink inside workspace pointing outside
     symlink(outside.join("secret.txt"), workspace.join("escape.txt")).unwrap();
-    // Also add a legitimate file
     std::fs::write(workspace.join("legit.txt"), "ok").unwrap();
 
     let tool = GlobSearchTool::new(test_security(workspace.clone()));
@@ -216,7 +210,6 @@ async fn glob_search_results_sorted() {
 
     assert!(result.success);
     let lines: Vec<&str> = result.output.lines().collect();
-    // First 3 lines should be sorted by mtime descending, then path ascending.
     assert!(lines.len() >= 3);
     assert_eq!(lines[0], "b.txt");
     assert_eq!(lines[1], "a.txt");

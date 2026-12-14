@@ -1,5 +1,3 @@
-//! 目录切换完成后的会话提交与旧请求失效。
-
 use crate::app::{ActiveRunner, V3DisplayEvent, V3GatewayApp, push_runner_error};
 
 impl ActiveRunner {
@@ -32,10 +30,6 @@ impl ActiveRunner {
                 self.workspace_files_generation =
                     self.workspace_files_generation.wrapping_add(1);
                 self.hooks_generation = self.hooks_generation.wrapping_add(1);
-                self.memory_generation = self.memory_generation.wrapping_add(1);
-                self.memory_mutation_generation = None;
-                self.memory_snapshot_directory = None;
-                self.memory_snapshot_query = None;
                 self.hook_catalog_directory = None;
                 self.hook_catalog = None;
                 self.workflow_run = None;

@@ -1,13 +1,9 @@
-//! Native reference guard for catalog deletion; never removes native members.
 use std::path::Path;
 use vw_api_app_provider_edit::catalog::ProviderSelection;
 use vw_api_app_identity::{AppId};
 
 pub fn ensure_unreferenced(home: &Path, app: AppId, id: &str) -> Result<(), String> {
     super::validate_identity(id)?;
-    // Additive OpenCode/OpenClaw/Hermes/Pi/OMP/Mcode writes never create a unique direct pointer. Native
-    // membership still blocks catalog deletion; removing live is a separate action.
-    // Other applications without a complete observation remain fail-closed.
     match app {
         AppId::Kimi
         | AppId::OpenCode

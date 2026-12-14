@@ -1,4 +1,3 @@
-//! Independent releases for read-only, Unix MCP and Skill snapshot launches.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, linux_session_runtime as runtime};
 use serde::Deserialize;
@@ -456,7 +455,6 @@ fn verify_skill_snapshot_receipt(
 }
 
 fn verify_launch(_root: &Path, _command: &Path, _args: &[String]) -> Result<(), String> {
-    // Persistent and hand-written launch paths cannot bypass request staging.
     Err("siGit Linux requires a reviewed request-owned supervisor".into())
 }
 
@@ -486,8 +484,6 @@ fn install_contract(
     if discover_contract(&root, Some(contract.clone()))?.is_some() {
         return Ok(());
     }
-    // prepare_linux.py build writes here only when the operator selects this
-    // candidate cache as its explicit output. Only compiled review can admit it.
     let candidate: PathBuf = root.join("candidates").join(&contract.revision);
     verify_release_tree(&candidate, &contract, true)?;
     managed_runtime::publish_linux_runtime(&candidate, &root.join(&contract.revision))?;

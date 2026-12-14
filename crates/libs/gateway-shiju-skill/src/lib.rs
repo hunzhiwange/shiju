@@ -1,4 +1,3 @@
-//! 识矩私有技能查询与远程安装客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayShijuSkillClient {
     transport: gateway_http::GatewayTransport,

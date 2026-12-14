@@ -1,4 +1,3 @@
-//! Loopback-only HTTP boundary. All mutable data lives in a temporary directory.
 use super::fixture::fixture;
 use std::io::{Read, Write};
 use std::sync::{

@@ -1,4 +1,3 @@
-//! Assemble borrowed domain inputs and map cross-domain UI effects.
 use crate::app::{App, Message, message};
 use desktop_chat_view::message_view::{
     markdown_body::WorkspaceLinks,

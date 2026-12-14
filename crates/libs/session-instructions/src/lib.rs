@@ -1,4 +1,3 @@
-//! Instruction discovery, expansion and per-project loading state.
 use agent_util::filesystem;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -8,28 +7,22 @@ pub mod instruction_cache;
 pub mod instruction_include;
 pub mod instruction_rules;
 use agent_security::SecurityPolicy;
-/// 单个项目实例内的指令加载状态。
 #[derive(Debug, Default)]
 pub struct State {
     claims: Mutex<HashMap<String, HashSet<String>>>,
     cache: Mutex<instruction_cache::InstructionCache>,
 }
 
-/// 将路径规范化为可比较的字符串。
 pub fn normalize_str(p: impl AsRef<Path>) -> String {
     filesystem::normalize_path(p).to_string_lossy().to_string()
 }
 
 #[cfg(target_arch = "wasm32")]
-/// wasm 架构下的 URL 指令占位加载器。
 pub async fn fetch_url(_url: &str) -> String {
     String::new()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 在非 wasm 环境中读取远程 URL 指令内容。
-///
-/// 网络请求放入阻塞线程并设置短超时；失败时返回空字符串，避免指令加载阻塞主会话。
 pub async fn fetch_url(url: &str) -> String {
     let url = url.to_string();
     tokio::task::spawn_blocking(move || {
@@ -49,7 +42,6 @@ pub async fn fetch_url(url: &str) -> String {
     .unwrap_or_default()
 }
 
-/// 返回指定委托代理的身份工作区根目录。
 pub fn agent_workspace_root(agent_key: Option<&str>) -> Option<PathBuf> {
     let agent_key = agent_key.unwrap_or("main").trim();
     let suffix = if agent_key.is_empty() || agent_key == "main" {
@@ -70,9 +62,6 @@ pub fn agent_workspace_root(agent_key: Option<&str>) -> Option<PathBuf> {
     )
 }
 
-/// 在指定目录查找优先级最高的 AGENTS 指令文件。
-///
-/// 返回规范化路径；如果目录下没有支持的文件，返回 `None`。
 pub async fn find(dir: &str) -> Option<String> {
     instruction_discovery::directory_sources(Path::new(dir))
         .into_iter()
@@ -80,27 +69,18 @@ pub async fn find(dir: &str) -> Option<String> {
         .map(|source| normalize_str(source.filepath))
 }
 
-/// 已解析出的附加指令文件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Resolved {
-    /// 指令文件的规范化路径。
     pub filepath: String,
-    /// 带来源头的指令内容。
     pub content: String,
-    /// 展开后参与该指令的文件来源及父子关系。
     pub sources: Vec<InstructionSource>,
-    /// 未授权、缺失或循环包含等明确诊断。
     pub diagnostics: Vec<String>,
 }
 
-/// 展开后单个指令文本的来源和激活条件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstructionSource {
-    /// 规范化后的来源文件路径。
     pub filepath: String,
-    /// 包含该文件的父文件；根来源为 `None`。
     pub parent: Option<String>,
-    /// 激活该来源所需的路径条件。
     pub conditions: Vec<String>,
 }
 
@@ -138,7 +118,6 @@ mod instruction_cache_tests;
 #[path = "instruction_rules_tests.rs"]
 mod instruction_rules_tests;
 
-/// Resolve additional instructions using the host's project state and authorized policy.
 pub async fn resolve(
     state: &State,
     system: &HashSet<String>,
@@ -163,7 +142,6 @@ pub async fn resolve(
                 && !already.contains(&found)
                 && !state.is_claimed(message_id, &found).await
             {
-                // claim 必须在读取前完成，防止并发解析同一消息时重复注入相同指令。
                 state.claim(message_id, &found).await;
                 if source.kind == instruction_discovery::SourceKind::Rule {
                     let Some(rule) = instruction_rules::load_if_matches(

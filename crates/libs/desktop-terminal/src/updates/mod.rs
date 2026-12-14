@@ -1,4 +1,3 @@
-// Terminal-local updates. Effects are applied synchronously by the desktop shell.
 use iced::Task;
 use crate::message::TerminalMessage;
 type TerminalState = crate::TerminalState<crate::Shell>;
@@ -45,7 +44,6 @@ pub fn update(
         | TerminalMessage::CloseGroup(_)
         | TerminalMessage::CloseGroups(..) => {
             let fullscreen = terminal.is_fullscreen;
-            // Closing gateway-only groups must not launch a local terminal.
             let replace_local_terminal = !matches!(message, TerminalMessage::CloseGroups(..))
                 || !terminal.tabs.is_empty();
             let changed = match message {

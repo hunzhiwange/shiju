@@ -1,4 +1,3 @@
-//! 快捷消息只修改草稿或产生明确的跨域操作。
 use config_ui::{QuickMessageConfig, QuickMessageKind};
 use iced::widget::text_editor;
 
@@ -124,7 +123,6 @@ pub fn task_quick_action_draft(
     draft
 }
 
-/// 将推荐消息追加到草稿，返回更新后的完整内容。
 pub fn fill_recommendation(
     editor: &mut text_editor::Content,
     prompt: Option<&str>,

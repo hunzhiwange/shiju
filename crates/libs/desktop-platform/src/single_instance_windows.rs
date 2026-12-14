@@ -1,5 +1,3 @@
-//! The Windows shell launches the executable with dropped file paths as arguments.
-//! Publish each request atomically in the current user's LocalAppData directory.
 use super::MAX_REQUEST;
 use std::fs::{self, File, OpenOptions, TryLockError};
 use std::io::{self, Read, Write};

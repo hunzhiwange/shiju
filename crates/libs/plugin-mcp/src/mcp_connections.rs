@@ -1,4 +1,3 @@
-//! 会话拥有连接与取消权；旧协议连接始终私有，不借用其他会话的权限。
 use super::mcp_connection_settings::settings;
 use super::connection_host::{ConnectionHost, MountLease};
 use agent_client_protocol::McpServer;
@@ -47,7 +46,6 @@ impl State {
         if self.entries.get(name).is_some_and(|entry| {
             configuration_key(server).is_ok_and(|key| key == entry.configuration)
         }) {
-            // An already admitted operation owns its entry until it finishes.
             self.entries.remove(name);
         }
     }
@@ -60,8 +58,6 @@ pub struct McpSessionConnections {
     pub acp_mounts: Option<Arc<dyn MountLease>>,
 }
 
-// Discovery creates temporary synchronous bridge runtimes. Transport tasks must outlive them.
-// Request permissions and cancellation stay with their caller, never on this runtime.
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RUNTIME: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
     RUNTIME.get_or_init(|| {
@@ -382,7 +378,6 @@ impl McpSessionConnections {
                     }
                 },
             };
-            // Startup can wait on an external peer after the preflight revision check.
             #[cfg(not(target_arch = "wasm32"))]
             if !self.managed_selection_is_current(server)? {
                 entry.closed.cancel();

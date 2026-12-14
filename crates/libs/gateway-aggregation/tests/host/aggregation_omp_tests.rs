@@ -327,7 +327,6 @@ async fn aggregation_t49_unclaimed_slot_symlinks_and_unknown_fields_are_rejected
     std::fs::rename(&path, f.dir().join("original.yml")).unwrap();
     std::os::unix::fs::symlink(f.dir().join("original.yml"), path).unwrap();
     assert_ne!(f.read().await.0, StatusCode::OK);
-    // Restore and remove only this fixture's persisted binding to model a legacy slot.
     std::fs::remove_file(f.dir().join("models.yml")).unwrap();
     std::fs::rename(f.dir().join("original.yml"), f.dir().join("models.yml")).unwrap();
     let path = f.root.path().join("private/provider-live/aG9zdA/omp.state.json");

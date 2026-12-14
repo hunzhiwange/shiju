@@ -302,7 +302,6 @@ fn submit(product: &mut Product, id: Uuid, key: Option<&str>, payload: &Value) -
         c.turns.len() - 1
     };
     if text == "lost-response" && existing.is_none() {
-        // The turn committed, but the caller received no successful submission response.
         return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let turn = &c.turns[index];
@@ -592,13 +591,13 @@ async fn events(response: reqwest::Response) -> (String, Vec<Value>) {
     (session.expect("chat returned a ShiJu session ID"), events)
 }
 
-#[allow(dead_code)] // The model-connection target uses the extended fixture on macOS and Linux.
-#[allow(dead_code)] // The bound gateway target uses run_bound.
+#[allow(dead_code)]
+#[allow(dead_code)]
 pub async fn run(binary: &Path) -> usize {
     run_inner(binary, false).await
 }
 
-#[allow(dead_code)] // The CLI integration target also includes this shared fixture.
+#[allow(dead_code)]
 pub async fn run_bound(binary: &Path) -> usize {
     run_inner(binary, true).await
 }
@@ -688,8 +687,6 @@ async fn run_inner(binary: &Path, check_external_model: bool) -> usize {
     if check_external_model {
         external_model::assert_external_model_cleared(&chat, &gateway, &private).await;
     }
-    // Only the private employee has a record so far. Retain its path to simulate
-    // a process-keyed reference written by the previous implementation.
     let private_record = fs::read_dir(&root_path)
         .unwrap()
         .filter_map(|entry| fs::read_dir(entry.unwrap().path().join("acp/sessions")).ok())

@@ -224,7 +224,6 @@ pub(super) async fn preview(
         .map_err(|_| i18n.__("无法预览附件"))?;
     let address = listener.local_addr().map_err(|_| i18n.__("无法预览附件"))?;
     let path = format!("/{:032x}", rand::random::<u128>());
-    // The browser receives a short-lived local URL, never the gateway credentials.
     let router = axum::Router::new().route(
         &path,
         axum::routing::get(move || {

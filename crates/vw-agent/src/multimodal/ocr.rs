@@ -1,5 +1,3 @@
-//! 会话模型的图片分析适配器。
-
 pub use agent_multimodal::ocr::*;
 use agent_multimodal::analysis::{
     RawImageAnalysis, analysis_system_prompt, analysis_user_prompt_with_image,
@@ -10,13 +8,11 @@ use crate::app::agent::providers::session_llm::SessionLlmProvider;
 use model_types::Provider;
 use async_trait::async_trait;
 
-/// 使用当前会话 Gateway 和模型目录的生产 OCR 适配器。
 pub struct SessionImageTextExtractor {
     provider: SessionLlmProvider,
 }
 
 impl SessionImageTextExtractor {
-    /// 创建声明图片输入能力的会话模型适配器。
     pub fn new() -> Self {
         Self { provider: SessionLlmProvider::with_vision(true) }
     }

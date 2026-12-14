@@ -3,7 +3,6 @@ use vw_api_app_provider_base::AppProviderSummary;
 use vw_api_app_provider_base::update::AppProviderUpdate;
 use vw_api_app_identity::{AppId};
 impl GatewayAppProviderClient {
-    /// Partial catalog update without native activation.
     pub async fn app_provider_update(
         &self,
         app: AppId,
@@ -19,7 +18,6 @@ impl GatewayAppProviderClient {
             .map_err(|_| "application provider update transport failed")?;
         let status = response.status();
         if !status.is_success() {
-            // Never include a server's raw error body or the write-only request in diagnostics.
             return Err(format!("application provider update failed: {}", status.as_u16()));
         }
         response.json().await.map_err(|_| "invalid application provider update response".into())

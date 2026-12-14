@@ -16,7 +16,6 @@ fn request() -> V3UserInputRequest {
     )
 }
 
-// 验证 `request_user_input_emits_data_without_reply_side_effect` 场景的触发条件与预期结果。
 #[test]
 fn request_user_input_emits_data_without_reply_side_effect() {
     let mut overlay = RequestUserInputOverlay::new(request());
@@ -32,7 +31,6 @@ fn request_user_input_emits_data_without_reply_side_effect() {
     );
 }
 
-// 验证 `unanswered_confirmation_keeps_go_back_path` 场景的触发条件与预期结果。
 #[test]
 fn unanswered_confirmation_keeps_go_back_path() {
     let mut question = request();

@@ -7,10 +7,6 @@ fn update(state: &mut ProviderSettingsState, message: SettingsMessage) {
     let _ = crate::provider_update::update(state, Some(&mut ModelSettingsState::default()), endpoint.clone(), desktop_config::ConfigAccess::new(endpoint, None), false, message);
 }
 
-// 验证提供商顶层消息转发及连接状态清理。
-
-// 编译接线：引用父模块符号，确保测试片段仍由真实模块包含。
-// 该冒烟用例只承担接线职责，具体行为由同领域测试覆盖。
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();

@@ -133,7 +133,6 @@ fn expert_hub_entry_follows_open_project_action() {
 
 #[test]
 fn project_badge_button_builds_with_custom_color_only() {
-    // custom_color provided without custom_icon → use_custom_bg = true
     let element: Element<'_, Message> = project_badge_button(
         ProjectBadge {
             path: "/tmp/project-d".to_string(),

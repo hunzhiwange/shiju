@@ -1,4 +1,3 @@
-//! Pinned Linux Qwen installation for the native ACP route.
 use super::{
     CONTRACTS, LINUX_GNU, Stage, installed_runtime_exists,
     linux_profiles::{Profile, Reviewed},

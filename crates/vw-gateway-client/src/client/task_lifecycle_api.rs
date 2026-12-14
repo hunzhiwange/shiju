@@ -5,7 +5,6 @@ use vw_api_task_lifecycle::{
 use super::GatewayClient;
 
 impl GatewayClient {
-    /// 列出任务生命周期 workflow。
     pub async fn task_lifecycle_workflows_list(
         &self,
     ) -> Result<Vec<TaskLifecycleWorkflowDto>, String> {
@@ -14,7 +13,6 @@ impl GatewayClient {
             .await
     }
 
-    /// 读取任务生命周期 workflow。
     pub async fn task_lifecycle_workflows_get(
         &self,
         id: &str,
@@ -24,7 +22,6 @@ impl GatewayClient {
             .await
     }
 
-    /// 新增任务生命周期 workflow。
     pub async fn task_lifecycle_workflows_create(
         &self,
         body: &TaskLifecycleWorkflowUpsertBody,
@@ -34,7 +31,6 @@ impl GatewayClient {
             .await
     }
 
-    /// 更新任务生命周期 workflow。
     pub async fn task_lifecycle_workflows_update(
         &self,
         id: &str,
@@ -45,7 +41,6 @@ impl GatewayClient {
             .await
     }
 
-    /// 删除任务生命周期 workflow。
     pub async fn task_lifecycle_workflows_delete(
         &self,
         id: &str,
@@ -55,7 +50,6 @@ impl GatewayClient {
             .await
     }
 
-    /// 重置内置任务生命周期 workflow 为默认值。
     pub async fn task_lifecycle_workflows_reset(
         &self,
         id: &str,

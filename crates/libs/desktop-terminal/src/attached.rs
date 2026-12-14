@@ -1,4 +1,3 @@
-//! Cursor and renderer for a terminal whose process is owned by the gateway.
 use std::{
     path::PathBuf,
     sync::atomic::{AtomicU64, Ordering},
@@ -43,8 +42,6 @@ impl AttachedTerminal {
         self.cursor
     }
 
-    /// Apply a read only to the renderer that requested it. A gap resets both
-    /// the screen and parser, since an escape sequence may have been lost.
     pub fn apply_output(
         &mut self,
         requested: u64,

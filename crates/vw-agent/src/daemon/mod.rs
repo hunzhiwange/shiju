@@ -1,4 +1,3 @@
-//! Application composition for daemon services.
 use crate::config::Config;
 use anyhow::Result;
 use tokio_util::sync::CancellationToken;

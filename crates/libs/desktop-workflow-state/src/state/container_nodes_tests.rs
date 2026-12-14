@@ -1,5 +1,3 @@
-//! 迭代与循环容器的配置和未知字段无损往返测试。
-
 use super::*;
 use desktop_workflow_model::{load_document_from_value, serialize_workflow_yaml};
 

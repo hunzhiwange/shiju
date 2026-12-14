@@ -1,4 +1,3 @@
-//! One user-initiated insertion. Only the OS boundary is replaceable.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Snapshot {
     pub pid: i32,
@@ -107,7 +106,6 @@ pub fn capture_external() -> Result<Option<NativeTarget>, String> {
 }
 
 pub struct State {
-    // Err retains the external destination: an unsafe target must never fall back into a chat draft.
     pub target: Option<Result<NativeTarget, String>>,
     pub pending: Option<String>,
     pub onboarding: bool,

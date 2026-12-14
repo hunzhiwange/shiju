@@ -1,5 +1,3 @@
-//! 知识库工作台视图。
-
 use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::drop_area::DropArea;
 use desktop_ui_controls::overlays::PointBelowOverlay;
@@ -28,10 +26,9 @@ use iced::{
 };
 use std::fmt;
 use vw_api_knowledge::KnowledgeDocumentsBatchAction;
-use {vw_api_knowledge::KnowledgeChunkDto, vw_api_knowledge::KnowledgeChunkType, vw_api_knowledge::KnowledgeChunkingMode, vw_api_knowledge::KnowledgeDatasetDto, vw_api_knowledge::KnowledgeDocumentDto, vw_api_knowledge::KnowledgeDocumentStatus, vw_api_knowledge::KnowledgeEmbeddingPresetDto, vw_api_knowledge::KnowledgeEmbeddingStatusDto, vw_api_knowledge::KnowledgeEmbeddingTestResponse, vw_api_knowledge::KnowledgeIndexingMode, vw_api_knowledge::KnowledgeMatchType, vw_api_knowledge::KnowledgeRetrievalMode};
+use {vw_api_knowledge::KnowledgeChunkDto, vw_api_knowledge::KnowledgeChunkType, vw_api_knowledge::KnowledgeChunkingMode, vw_api_knowledge::KnowledgeDatasetDto, vw_api_knowledge::KnowledgeDocumentDto, vw_api_knowledge::KnowledgeDocumentStatus, vw_api_knowledge::KnowledgeEmbeddingStatusDto, vw_api_knowledge::KnowledgeEmbeddingTestResponse, vw_api_knowledge::KnowledgeIndexingMode, vw_api_knowledge::KnowledgeMatchType, vw_api_knowledge::KnowledgeRetrievalMode};
 
 
-/// 知识工作台实际使用的只读输入。
 #[derive(Clone, Copy)]
 pub struct ViewInput<'a> {
     pub knowledge: &'a crate::state::KnowledgeUiState,
@@ -45,7 +42,7 @@ pub enum ViewMessage { OpenUrlExternal(String) }
 #[derive(Debug, Clone)]
 pub enum Message {
     Knowledge(KnowledgeToolMessage),
-    OpenMemorySettings,
+    OpenMultimodalSettings,
     CopyCode(String),
     AppendToInput(String),
     View(ViewMessage),

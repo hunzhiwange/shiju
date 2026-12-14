@@ -1,6 +1,5 @@
     use super::ScrollState;
 
-    // 验证 `wrap_navigation_and_visibility` 场景的触发条件与预期结果。
     #[test]
     fn wrap_navigation_and_visibility() {
         let mut s = ScrollState::new();
@@ -26,7 +25,6 @@
         assert_eq!(s.scroll_top, 0);
     }
 
-    // 验证 `page_and_jump_navigation_clamps` 场景的触发条件与预期结果。
     #[test]
     fn page_and_jump_navigation_clamps() {
         let mut s = ScrollState::new();

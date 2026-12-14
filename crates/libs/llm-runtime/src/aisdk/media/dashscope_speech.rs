@@ -1,5 +1,3 @@
-//! CosyVoice HTTP speech synthesis using the inline audio in its SSE response.
-
 use base64::{Engine, engine::general_purpose::STANDARD};
 use reqwest::header::{ACCEPT, CONTENT_TYPE};
 use serde_json::{Value, json};

@@ -1,4 +1,3 @@
-//! 原生工作流命令绑定、执行与类型化生命周期。
 use crate::{WorkflowRunEvent, WorkflowRuntime, run_workflow_with_events};
 use serde::Deserialize;
 use serde_json::{Value, json};

@@ -1,4 +1,3 @@
-//! Real Gateway and ordinary relay regressions independent of the library test harness.
 #![cfg(not(target_arch = "wasm32"))]
 
 use vw_agent::provider::model_connection_test_support as suite;
@@ -130,7 +129,6 @@ async fn model_connection_vertex_adc_gateway_identity_permissions_and_protocols(
     suite::model_connection_vertex_adc_gateway_identity_permissions_and_protocols().await;
 }
 
-// These top-level test identifiers are used by libtest's --ignored --exact.
 #[path = "support/acp_bound.rs"]
 mod acp_bound;
 

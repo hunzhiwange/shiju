@@ -1,5 +1,3 @@
-//! Native usage settings for the selected application provider.
-
 use gateway_app_usage::{AppsUsageCredentialRefs, AppsUsageDisplay, AppsUsageReadError, AppsUsageSettings, AppsUsageSigningCredentialRefs, AppsUsageWriteError};
 use std::fmt;
 

@@ -1,11 +1,7 @@
-//! OpenClaw transcript deletion and agent-local sessions index cleanup.
 use crate::{cache::TranscriptCache, providers, source::SourceRegistry};
 use std::{fs, io::{self, Write}, path::{Path, PathBuf}};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// Requires explicit gateway authorization/confirmation. The caller holds its
-/// application lifecycle guard throughout; the activity callback uses trusted
-/// runtime state and fails closed. Index cleanup may precede a failed unlink.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -46,8 +42,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     if read_index(source.root(), &index_path)? != original { return Err(changed()); }
     cache.remove(identity).map_err(|_| io::Error::other("session cache unavailable"))?;
     if let Some(bytes) = replacement {
-        // Stage in the same directory and atomically replace: never truncate the
-        // shared index or follow an index symlink. Preserve native permissions.
         let permissions = fs::metadata(&index_path).map_err(storage)?.permissions();
         let mut staged = tempfile::NamedTempFile::new_in(index_path.parent().ok_or_else(forbidden)?)
             .map_err(storage)?;

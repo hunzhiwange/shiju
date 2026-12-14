@@ -1,5 +1,3 @@
-//! SSE 帧边界与事件解析。
-
 use crate::types::*;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -8,7 +6,6 @@ pub struct GatewaySseFrame {
     pub data: String,
 }
 
-/// 将网关返回的原始 JSON 事件映射为稳定的流式事件枚举。
 pub fn parse_stream_event(payload: serde_json::Value) -> GatewayChatStreamEvent {
     match payload.get("type").and_then(serde_json::Value::as_str).unwrap_or_default() {
         "chat.delta" => GatewayChatStreamEvent::Delta(
@@ -44,7 +41,6 @@ pub fn parse_stream_event(payload: serde_json::Value) -> GatewayChatStreamEvent 
     }
 }
 
-/// 从缓冲区中提取一个完整的 SSE 帧，保留未消费部分供后续继续解析。
 pub fn take_next_sse_event(buffer: &mut String) -> Option<String> {
     let (idx, sep_len) = sse_separator(buffer.as_bytes())?;
     let frame = buffer[..idx].to_string();
@@ -99,7 +95,6 @@ pub(crate) fn required_event_id(id: Option<u64>, resumable: bool) -> Result<u64,
     }
 }
 
-/// 返回事件对应的稳定日志名称，便于统计与调试。
 pub(crate) fn event_name(event: &GatewayChatStreamEvent) -> &'static str {
     match event {
         GatewayChatStreamEvent::Delta(_) => "chat.delta",

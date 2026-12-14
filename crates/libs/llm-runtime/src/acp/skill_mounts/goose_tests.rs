@@ -62,8 +62,6 @@ fn acp_skill_coexistence_goose_selects_only_the_reviewed_view() {
     .unwrap()
     .unwrap();
 
-    // Exercise receipt validation with bytes local to the test. The real
-    // native entry point is covered separately by the gateway probe.
     let entry = directory.path().join("goose");
     let artifact = b"goose fixture";
     std::fs::write(&entry, artifact).unwrap();

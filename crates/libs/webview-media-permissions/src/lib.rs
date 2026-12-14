@@ -1,5 +1,3 @@
-//! Native WebView media permission adapters.
-
 #![cfg(not(any(target_arch = "wasm32", coverage)))]
 
 #[cfg(all(unix, not(target_os = "macos")))]

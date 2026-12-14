@@ -1,5 +1,3 @@
-// 覆盖配置加载入口、默认路径与跨来源解析行为。
-
 #[cfg(not(target_arch = "wasm32"))]
 use super::load_from_path_without_env;
 use super::{
@@ -11,7 +9,6 @@ use serde_json::json;
 use std::path::{Path, PathBuf};
 use vw_api_transport::id::TenantScope;
 
-// 正常值、缺省值与非法输入成组验证，用于固定配置兼容边界和失败语义。
 #[test]
 fn plugin_name_strips_trailing_empty_version() {
     assert_eq!(plugin_name("registry@"), "registry");

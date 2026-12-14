@@ -1,7 +1,3 @@
-//! 任务存储模块的公共出口。
-//!
-//! 该文件只负责组织子模块并重新导出上层需要的存储 API，避免调用方依赖内部文件布局。
-
 mod artifacts;
 mod operations;
 mod paths;

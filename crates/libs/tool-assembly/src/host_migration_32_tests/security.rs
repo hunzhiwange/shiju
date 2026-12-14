@@ -1,7 +1,3 @@
-//! toolset 安全上下文测试。
-//!
-//! 验证 full-access 放开当前工具执行的完整安全策略。
-
 use crate::security::security_for_tool_context;
 use agent_config::runtime_schema::Config;
 use agent_security::ShellRedirectPolicy;
@@ -136,4 +132,156 @@ fn agcollab_delegated_security_intersects_parent_and_role() {
     assert_eq!(security.allowed_commands, vec!["git"]);
     assert!(security.forbidden_paths.contains(&"private".into()));
     assert!(!child.full_access_enabled());
+}
+
+fn coding_specs(
+    context: &ToolUseContext,
+    security: &agent_security::SecurityPolicy,
+    excluded: &str,
+) -> Vec<crate::ToolSpec> {
+    let mut specs =
+        ["file_read", "apply_patch", "tool_search", "glob", "grep", "file_edit", "file_write"]
+            .into_iter()
+            .map(|id| crate::ToolSpec::new(id, id, serde_json::json!({})))
+            .collect::<Vec<_>>();
+    specs
+        .push(crate::ToolSpec::new("bash", "shell", serde_json::json!({})).with_aliases(["shell"]));
+    specs.retain(|spec| spec.id != excluded);
+    let turn = crate::exposure::TurnToolExposure::new(context, "");
+    let mut authorized = turn.apply(specs);
+    turn.defer_coding_tools(&mut authorized, context, Some(security));
+    authorized
+}
+
+#[test]
+fn file_tools_stay_direct_without_permitted_path_and_content_search() {
+    use agent_security::{AutonomyLevel, SecurityPolicy};
+    let context = ToolUseContext::new("coding", None);
+    let direct = |specs: Vec<crate::ToolSpec>| {
+        for id in ["glob", "grep", "file_edit", "file_write"] {
+            assert!(specs.iter().any(|spec| spec.id == id && spec.exposure.is_direct()), "{id}");
+        }
+    };
+    for excluded in ["bash", "tool_search", "apply_patch", "file_read"] {
+        direct(coding_specs(&context, &SecurityPolicy::default(), excluded));
+    }
+    for commands in [vec![], vec!["git"], vec!["find"], vec!["grep"]] {
+        let policy = SecurityPolicy {
+            allowed_commands: commands.into_iter().map(String::from).collect(),
+            ..SecurityPolicy::default()
+        };
+        direct(coding_specs(&context, &policy, ""));
+    }
+    let readonly =
+        SecurityPolicy { autonomy: AutonomyLevel::ReadOnly, ..SecurityPolicy::default() };
+    direct(coding_specs(&context, &readonly, ""));
+    let coder = context.clone().with_agent_name("coder");
+    direct(coding_specs(&coder, &readonly, ""));
+    let reviewer = context.clone().with_agent_name("reviewer");
+    let review = coding_specs(&reviewer, &readonly, "");
+    for id in ["file_read", "glob", "grep"] {
+        assert!(review.iter().any(|spec| spec.id == id && spec.exposure.is_direct()), "{id}");
+    }
+    for id in ["bash", "apply_patch", "file_edit", "file_write"] {
+        assert!(review.iter().any(|spec| spec.id == id && spec.exposure.is_deferred()), "{id}");
+    }
+    direct(coding_specs(&context.as_task_reply(), &SecurityPolicy::default(), ""));
+}
+
+#[test]
+fn direct_batch_and_search_respect_readonly_delegation_and_native_denials() {
+    use crate::exposure::TurnToolExposure;
+    use crate::tool_search::ToolDiscoverySession;
+    use agent_defaults::{DefaultSelection, DefaultsContext};
+    use agent_security::{AutonomyLevel, SecurityPolicy};
+    use serde_json::json;
+
+    let first = |turn: TurnToolExposure| {
+        let specs = ["tool_search", "batch", "glob", "grep", "cron_list"]
+            .map(|id| crate::ToolSpec::new(id, id, json!({})));
+        let mut ids = ToolDiscoverySession::new(turn.apply(specs.to_vec()))
+            .exposed_specs()
+            .into_iter()
+            .map(|spec| spec.id)
+            .collect::<Vec<_>>();
+        ids.sort();
+        ids
+    };
+    let main = ToolUseContext::new("main", None);
+    assert_eq!(
+        first(TurnToolExposure::new(&main, "")),
+        ["batch", "glob", "grep", "tool_search"]
+    );
+    let readonly = SecurityPolicy { autonomy: AutonomyLevel::ReadOnly, ..Default::default() };
+    let read_tools = ["glob", "grep", "tool_search"];
+    assert_eq!(
+        first(TurnToolExposure::new(&main, "").with_session_security(Some(&readonly))),
+        read_tools
+    );
+    let review = main.clone().with_security(std::sync::Arc::new(readonly));
+    assert_eq!(first(TurnToolExposure::new(&review, "")), read_tools);
+    let child = main.clone().for_child(
+        "child".into(),
+        ["tool_search", "batch", "glob", "grep", "cron_list"].map(String::from).to_vec(),
+    );
+    assert_eq!(first(TurnToolExposure::new(&child, "")), read_tools);
+
+    let policy = agent_defaults::resolve(
+        &config_agent::builtin_agent_config("main").unwrap(),
+        &DefaultSelection {
+            permission: Some(json!({"*":"allow","tool_search":"deny","batch":"deny"})),
+            ..Default::default()
+        },
+        &DefaultSelection::default(),
+        &DefaultsContext {
+            permission_ceiling: permission_runtime::next::from_config(&json!({"*":"allow"})),
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let denied = main.with_native_permission(std::sync::Arc::new(policy));
+    assert_eq!(
+        first(TurnToolExposure::new(&denied, "")),
+        ["glob", "grep", "cron_list"]
+    );
+}
+
+#[test]
+fn shell_alias_approval_or_denial_keeps_all_file_tools_direct() {
+    use agent_defaults::{DefaultSelection, DefaultsContext};
+    use serde_json::json;
+    for action in ["ask", "deny"] {
+        let policy = agent_defaults::resolve(
+            &config_agent::builtin_agent_config("main").unwrap(),
+            &DefaultSelection {
+                permission: Some(json!({"*": "allow", "shell": action})),
+                ..Default::default()
+            },
+            &DefaultSelection::default(),
+            &DefaultsContext {
+                permission_ceiling: permission_runtime::next::from_config(&json!({"*": "allow"})),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let context =
+            ToolUseContext::new("coding", None).with_native_permission(std::sync::Arc::new(policy));
+        let specs = coding_specs(&context, &agent_security::SecurityPolicy::default(), "");
+        assert!(specs.iter().all(|spec| spec.exposure.is_direct()));
+    }
+}
+
+#[test]
+fn refresh_restores_file_tools_when_shell_disappears() {
+    use crate::tool_search::ToolDiscoverySession;
+    let context = ToolUseContext::new("coding", None);
+    let mut policy = agent_security::SecurityPolicy::default();
+    policy.autonomy = agent_security::AutonomyLevel::Full;
+    policy.allowed_commands = vec!["find".into(), "grep".into()];
+    let session = ToolDiscoverySession::new(coding_specs(&context, &policy, ""));
+    assert!(session.authorizes("grep"));
+    assert!(!session.exposed_specs().iter().any(|spec| spec.id == "grep"));
+    let refreshed = session.rebase(coding_specs(&context, &policy, "bash"));
+    assert!(!refreshed.authorizes("bash"));
+    assert!(refreshed.exposed_specs().iter().any(|spec| spec.id == "grep"));
 }

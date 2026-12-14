@@ -1,4 +1,3 @@
-//! Markdown 块解析与展示契约。
 use std::collections::BTreeMap;
 use iced::Padding;
 use desktop_chat_tools::tool_text_support::chat_text_font;
@@ -14,20 +13,13 @@ pub fn markdown_code_fence(line: &str) -> Option<(&str, &str)> {
     (fence.len() >= 3).then_some((fence, suffix))
 }
 
-/// Markdown 块类型。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MarkdownBlockKind {
-    /// 标题，携带级别（1-6）。
     Heading(u8),
-    /// 普通段落。
     Paragraph,
-    /// 无序列表项，携带缩进层级（0 起）。
     BulletItem(u8),
-    /// 有序列表项，携带序号文本（如 "1."）。
     OrderedItem(String),
-    /// 代码块，携带语言标注（可空）。
     CodeBlock(Option<String>),
-    /// 引用块。
     Quote,
     Rule,
     TaskItem {
@@ -38,7 +30,6 @@ pub enum MarkdownBlockKind {
     Table(MarkdownTable),
 }
 
-/// 单个 Markdown 块：类型 + 已清理为纯文本的内容。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MarkdownBlock {
     pub kind: MarkdownBlockKind,
@@ -117,15 +108,10 @@ pub fn markdown_visual_contract() -> MarkdownVisualContract {
     }
 }
 
-/// Markdown 块编辑器键：消息索引 + 文本块索引 + 块索引。
 pub fn markdown_block_key(msg_idx: usize, text_idx: usize, block_idx: usize) -> u128 {
     ((msg_idx as u128) << 64) | ((text_idx as u128) << 32) | (block_idx as u128)
 }
 
-/// 去除行内 Markdown 标记，仅保留可读纯文本。
-///
-/// 处理 `**粗**` / `*斜*` / `__粗__` / `_斜_` / `` `码` `` / `~~删~~` /
-/// `[文本](链接)` / 裸 `<url>`。不做嵌套语法解析，按常见写法线性清理。
 pub fn strip_inline_markdown(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let chars: Vec<char> = input.chars().collect();
@@ -134,7 +120,6 @@ pub fn strip_inline_markdown(input: &str) -> String {
     while i < chars.len() {
         let c = chars[i];
         match c {
-            // 行内代码：保留内容，去掉反引号。
             '`' => {
                 let mut ticks = 0;
                 while i < chars.len() && chars[i] == '`' {
@@ -157,13 +142,11 @@ pub fn strip_inline_markdown(input: &str) -> String {
                     }
                     i += 1;
                     if i >= chars.len() {
-                        // 未闭合，原样吐回内容（含起始反引号）。
                         out.push_str(&fence);
                         out.extend(&chars[start..]);
                     }
                 }
             }
-            // 强调标记：成对的 * 或 _，去掉标记保留内容。
             '*' | '_' => {
                 let run_start = i;
                 let mut marks = 0;
@@ -171,7 +154,6 @@ pub fn strip_inline_markdown(input: &str) -> String {
                     marks += 1;
                     i += 1;
                 }
-                // 两侧都是空白/边界视为独立符号（如乘号），原样保留。
                 let prev_is_space = run_start == 0 || chars[run_start - 1].is_whitespace();
                 let next_is_space = i >= chars.len() || chars[i].is_whitespace();
                 if marks > 3 || (prev_is_space && next_is_space) {
@@ -179,13 +161,10 @@ pub fn strip_inline_markdown(input: &str) -> String {
                         out.push(c);
                     }
                 }
-                // 否则丢弃标记（开标记与闭标记都会落入此分支被去掉）。
             }
-            // 删除线 ~~：去标记保留内容。
             '~' if i + 1 < chars.len() && chars[i + 1] == '~' => {
                 i += 2;
             }
-            // 链接 [文本](url)：保留文本。
             '[' => {
                 if let Some((label, consumed)) = parse_inline_link(&chars[i..]) {
                     out.push_str(&label);
@@ -195,7 +174,6 @@ pub fn strip_inline_markdown(input: &str) -> String {
                     i += 1;
                 }
             }
-            // 裸尖括号链接 <https://...>：保留 URL。
             '<' => {
                 if let Some((url, consumed)) = parse_autolink(&chars[i..]) {
                     out.push_str(&url);
@@ -215,7 +193,6 @@ pub fn strip_inline_markdown(input: &str) -> String {
     out
 }
 
-/// 解析 `[文本](链接)`，返回（文本, 消费字符数）。
 fn parse_inline_link(chars: &[char]) -> Option<(String, usize)> {
     debug_assert_eq!(chars.first(), Some(&'['));
     let close = chars.iter().position(|&c| c == ']')?;
@@ -227,7 +204,6 @@ fn parse_inline_link(chars: &[char]) -> Option<(String, usize)> {
     Some((strip_inline_markdown(&label), paren_close + 1))
 }
 
-/// 解析 `<https://...>` 自动链接，返回（URL, 消费字符数）。
 fn parse_autolink(chars: &[char]) -> Option<(String, usize)> {
     debug_assert_eq!(chars.first(), Some(&'<'));
     let close = chars.iter().position(|&c| c == '>')?;
@@ -239,9 +215,6 @@ fn parse_autolink(chars: &[char]) -> Option<(String, usize)> {
     }
 }
 
-/// 把一段正文解析为 Markdown 块列表。
-///
-/// 识别常见块级语法和 GFM 表格。
 pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
     let mut blocks: Vec<MarkdownBlock> = Vec::new();
     let mut paragraph: Vec<String> = Vec::new();
@@ -293,7 +266,6 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
             continue;
         }
 
-        // 围栏代码块。闭合围栏须使用相同符号且至少与开头一样长。
         if let Some((fence, info)) = markdown_code_fence(line) {
             flush_paragraph(&mut blocks, &mut paragraph);
             let language = info.split_whitespace().next().map(str::to_owned);
@@ -315,7 +287,6 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
             continue;
         }
 
-        // 空行：结束当前段落。
         if trimmed.is_empty() {
             flush_paragraph(&mut blocks, &mut paragraph);
             i += 1;
@@ -343,7 +314,6 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
             continue;
         }
 
-        // ATX 标题。
         if let Some((level, rest)) = parse_atx_heading(trimmed) {
             flush_paragraph(&mut blocks, &mut paragraph);
             blocks.push(from_text(MarkdownBlockKind::Heading(level), rest));
@@ -351,7 +321,6 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
             continue;
         }
 
-        // 引用块。
         if let Some(rest) = trimmed.strip_prefix("> ").or_else(|| trimmed.strip_prefix(">")) {
             flush_paragraph(&mut blocks, &mut paragraph);
             let mut quote_lines = vec![rest];
@@ -400,7 +369,6 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
             continue;
         }
 
-        // 连续出现的裸包管理器命令共享一个代码块。
         if is_package_command(line) {
             flush_paragraph(&mut blocks, &mut paragraph);
             let start = i;
@@ -419,7 +387,6 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
             continue;
         }
 
-        // 普通文本，累积为段落。
         paragraph.push(line.to_string());
         i += 1;
     }
@@ -516,7 +483,6 @@ pub fn markdown_block_font(block: &MarkdownBlock) -> iced::Font {
     }
 }
 
-/// 将 Markdown 块转换为连续可选文本，块间留空行，相邻列表项保持紧凑。
 pub fn markdown_editor_text(blocks: &[MarkdownBlock]) -> String {
     let mut output = String::new();
     for (index, block) in blocks.iter().enumerate() {

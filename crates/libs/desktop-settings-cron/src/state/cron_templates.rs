@@ -1,4 +1,3 @@
-//! 常用任务目录。除新闻外提示词为产品拟定文案；Cron 预设均使用 UTC。
 use super::{CronAddScheduleKind, CronFrequency, CronJobDraft};
 use chrono::{DateTime, LocalResult, TimeZone};
 use iced::widget::text_editor;
@@ -20,7 +19,6 @@ pub enum CronTemplateId {
 }
 #[derive(Debug, Clone, Copy)]
 pub enum CronTemplateSchedule {
-    /// UTC Cron 表达式。
     Cron(&'static str),
     TomorrowAt {
         hour: u32,
@@ -121,7 +119,6 @@ pub const CRON_TEMPLATES: &[CronTemplate] = &[
     },
 ];
 impl CronTemplate {
-    /// 注入带时区的当前时间，拒绝不存在或歧义的本地时间。
     pub fn draft<Tz: TimeZone>(&self, now: DateTime<Tz>) -> Result<CronJobDraft, String> {
         let mut draft = CronJobDraft {
             name: self.title.into(),

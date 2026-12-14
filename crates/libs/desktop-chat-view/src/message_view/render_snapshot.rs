@@ -1,4 +1,3 @@
-//! Borrowed message rendering inputs; tool and attachment ports retain their domain owners.
 use super::{markdown::MarkdownBlock, markdown_body::WorkspaceLinks};
 use crate::render_cache::ChatRenderCacheEntry;
 use desktop_chat_tools::{

@@ -1,5 +1,3 @@
-//! Host-side xAI OAuth protocol boundaries.
-
 use app_auth_core::response::{read_json_limited, send};
 use reqwest::{Client, Request, Url};
 use serde::Deserialize;
@@ -16,7 +14,6 @@ pub const MAX_RESPONSE_BYTES: usize = 64 * 1024;
 pub struct Discovery {
     issuer: String,
     token_endpoint: String,
-    pub device_authorization_endpoint: String,
 }
 
 impl Discovery {
@@ -49,7 +46,7 @@ pub async fn discover(
     Ok(discovery)
 }
 
-pub fn trusted_url(value: &str, allowed_hosts: &[&str]) -> Result<Url, AuthErrorCode> {
+fn trusted_url(value: &str, allowed_hosts: &[&str]) -> Result<Url, AuthErrorCode> {
     let url = Url::parse(value).map_err(|_| AuthErrorCode::UpstreamFailure)?;
     if url.scheme() != "https"
         || !url.host_str().is_some_and(|host| allowed_hosts.contains(&host))

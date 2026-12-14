@@ -1,7 +1,3 @@
-//! 验证可观测性设置在不同后端、追踪模式和输入边界下的视图结构。
-//!
-//! 夹具组合默认值、极值、空输入与未知值，并同时检查控件结构和回调消息。
-
 use super::*;
 
 use iced::widget::{container, text};
@@ -36,16 +32,12 @@ fn source_declares_symbol(name: &str) -> bool {
     needles.iter().any(|needle| SOURCE.contains(needle))
 }
 
-// 视图主体：覆盖日志后端与追踪模式的组合。
-
 #[test]
 fn view_builds_backend_trace_and_error_states() {
     let mut app = test_app();
     keep_element(view(inputs(&app)));
 
-    app.observability_settings.backend = "otel".to_string();
-    app.observability_settings.otel_endpoint_input = "http://collector:4318".to_string();
-    app.observability_settings.otel_service_name_input = "vw-test".to_string();
+    app.observability_settings.backend = "prometheus".to_string();
     app.observability_settings.runtime_trace_mode = "rolling".to_string();
     app.observability_settings.runtime_trace_path_input = "state/runtime-trace.jsonl".to_string();
     app.observability_settings.runtime_trace_max_entries = 100_000;
@@ -69,7 +61,7 @@ fn view_with_log_backend_none_trace_and_min_max_entries() {
 
 #[test]
 fn view_with_all_backend_variants() {
-    for backend in ["none", "log", "prometheus", "otel"] {
+    for backend in ["none", "log", "prometheus"] {
         let app = Fixture {
             observability_settings: ObservabilitySettingsState {
                 backend: backend.to_string(),
@@ -113,9 +105,7 @@ fn view_with_max_entries_at_boundaries() {
 fn view_with_empty_inputs() {
     let app = Fixture {
         observability_settings: ObservabilitySettingsState {
-            backend: "otel".to_string(),
-            otel_endpoint_input: String::new(),
-            otel_service_name_input: String::new(),
+            backend: "prometheus".to_string(),
             runtime_trace_path_input: String::new(),
             ..Default::default()
         },
@@ -136,8 +126,6 @@ fn view_with_save_error() {
     keep_element(view(inputs(&app)));
 }
 
-// 浮层：分别验证无弹窗、编辑弹窗和帮助弹窗。
-
 #[test]
 fn overlays_return_base_dialog_or_help_modal() {
     let mut app = test_app();
@@ -151,7 +139,7 @@ fn overlays_return_base_dialog_or_help_modal() {
 fn overlays_with_help_modal_no_save_error() {
     let mut app = test_app();
     app.observability_settings.show_help_modal = true;
-    app.observability_settings.backend = "otel".to_string();
+    app.observability_settings.backend = "prometheus".to_string();
     keep_element(view_overlays(inputs(&app), text("base").into()));
 }
 
@@ -166,8 +154,6 @@ fn overlays_preserve_base_dimensions_when_help_modal_is_closed() {
     assert_eq!(element.as_widget().size().width, Length::Fixed(413.0));
     assert_eq!(element.as_widget().size().height, Length::Fixed(217.0));
 }
-
-// 元检查：防止计划要求覆盖的私有符号在重构时静默消失。
 
 #[test]
 fn system_settings_observability_tests_keeps_planned_coverage_targets() {

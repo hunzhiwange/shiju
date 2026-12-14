@@ -1,4 +1,3 @@
-//! Cross-domain startup assembly; domain states own their local transformations.
 use crate::app::App;
 use iced_code_editor::theme;
 

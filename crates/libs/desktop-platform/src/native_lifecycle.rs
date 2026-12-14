@@ -1,5 +1,3 @@
-//! 原生资源只在 UI 线程创建、保存和销毁；启动项操作由后台任务调用。
-
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -105,7 +103,6 @@ impl ChatMenu {
     }
 }
 
-/// Update existing native items without creating a tray when the preference is disabled.
 pub fn refresh_tray_locale(locale: config_ui::DesktopLocale) {
     TRAY.with(|slot| {
         if let Some(tray) = slot.borrow().as_ref() {
@@ -124,7 +121,6 @@ pub fn refresh_tray_locale(locale: config_ui::DesktopLocale) {
     });
 }
 
-/// Uses only the application snapshot; no disk or SDK request runs on the UI thread.
 pub fn refresh_tray_state(
     locale: config_ui::DesktopLocale,
     shutting_down: bool,
@@ -153,7 +149,6 @@ pub fn refresh_tray_chats(snapshot: impl FnOnce() -> (Vec<TrayChat>, Vec<TrayCha
         let Some(tray) = slot.as_mut() else {
             return;
         };
-        // Menu polling is more frequent than the session snapshot needs to be rebuilt.
         if tray.shutting_down
             || tray
                 .last_chat_refresh
@@ -168,7 +163,6 @@ pub fn refresh_tray_chats(snapshot: impl FnOnce() -> (Vec<TrayChat>, Vec<TrayCha
     });
 }
 
-/// Reflect only the SDK-backed snapshot; plain items do not toggle optimistically.
 pub fn refresh_tray_providers(signature: String, enabled: bool, generation: u64, rows: Option<Vec<(String, String)>>) {
     TRAY.with(|slot| {
         let mut slot = slot.borrow_mut();
@@ -212,13 +206,11 @@ fn legacy_launcher() -> Result<AutoLaunch, String> {
     let mut builder = AutoLaunchBuilder::new();
     builder.set_app_name(if cfg!(debug_assertions) { "ShiJu-dev" } else { "ShiJu" });
     builder.set_app_path(path);
-    // 只注册当前用户，不尝试机器级注册或提升权限。
     #[cfg(windows)]
     builder.set_windows_enable_mode(auto_launch::WindowsEnableMode::CurrentUser);
     builder.build().map_err(|err| err.to_string())
 }
 
-// macOS 主应用登录项必须由当前 .app 自身注册，不能指向另一个已安装版本。
 #[cfg(target_os = "macos")]
 fn macos_app_bundle(executable: &std::path::Path) -> Option<&std::path::Path> {
     let macos = executable.parent()?;
@@ -257,7 +249,6 @@ pub fn launch_at_login_enabled() -> bool {
 pub fn read_launch_at_login() -> Result<bool, String> {
     #[cfg(target_os = "macos")]
     if macos_app_bundle(&std::env::current_exe().map_err(|err| err.to_string())?).is_none() {
-        // 保留旧项的可关闭入口，避免升级后遗留开发目录的启动代理。
         return legacy_launcher()?.is_enabled().map_err(|err| err.to_string());
     }
     launcher()?.is_enabled().map_err(|err| err.to_string())
@@ -272,7 +263,6 @@ pub fn set_launch_at_login(enabled: bool) -> Result<bool, String> {
         }
     }
     let launcher = launcher()?;
-    // 已处于目标状态时不重复注册，避免系统拒绝重复操作。
     if launcher.is_enabled().map_err(|err| err.to_string())? != enabled {
         if enabled { launcher.enable() } else { launcher.disable() }
             .map_err(|err| err.to_string())?;
@@ -351,7 +341,6 @@ pub fn ensure_tray(locale: config_ui::DesktopLocale) -> Result<(), String> {
         if slot.is_some() {
             return Ok(());
         }
-        // 测试工作线程没有原生事件循环，禁止在其上调用 AppKit。
         #[cfg(all(test, target_os = "macos"))]
         if unsafe { libc::pthread_main_np() } == 0 {
             return Err("托盘需要原生 UI 主线程".into());
@@ -400,8 +389,6 @@ pub fn ensure_tray(locale: config_ui::DesktopLocale) -> Result<(), String> {
             _icon: TrayIconBuilder::new()
                 .with_tooltip("ShiJu")
                 .with_menu(Box::new(menu))
-                // Keep the panel as a native menu: AppKit anchors it to the status
-                // item on its screen and owns edge fitting and dismissal (Esc/outside click).
                 .with_menu_on_left_click(true)
                 .with_icon(icon)
                 .build()
@@ -435,7 +422,6 @@ pub fn remove_tray() {
 pub fn poll_tray() -> Vec<TrayEvent> {
     MenuEvent::receiver()
         .try_iter()
-        // Bound work per tick even if native menu events keep arriving.
         .take(32)
         .filter_map(|event| match event.id.as_ref() {
             SHOW_ID => Some(TrayEvent::Show),

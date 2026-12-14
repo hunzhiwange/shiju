@@ -1,13 +1,3 @@
-//! 项目管理模块
-//!
-//! 本模块提供项目的完整生命周期管理，包括：
-//! - 项目信息存储与检索（基于 Git worktree 或本地目录）
-//! - 版本控制系统（VCS）检测与集成
-//! - 项目图标自动发现
-//! - 沙箱目录管理
-//! - 项目实例上下文管理
-//! - 项目状态管理
-
 #[cfg(test)]
 use storage_types as storage;
 use agent_log as log;
@@ -34,7 +24,6 @@ pub mod state;
 pub mod store;
 pub mod vcs;
 
-/// 模块专用日志记录器
 static LOGGER: LazyLock<log::Logger> = LazyLock::new(|| {
     let mut tags = Map::new();
     tags.insert("service".to_string(), Value::String("project".to_string()));
@@ -45,10 +34,8 @@ static LOGGER: LazyLock<log::Logger> = LazyLock::new(|| {
 static RUNTIME_STORE: LazyLock<Mutex<Option<store::ProjectStore>>> =
     LazyLock::new(|| Mutex::new(None));
 
-/// 装箱的 Future 类型别名
 pub type BoxFuture<T> = Pin<Box<dyn Future<Output = T> + Send + 'static>>;
 
-/// 项目相关事件定义模块
 pub mod event {
     use agent_bus as bus;
 

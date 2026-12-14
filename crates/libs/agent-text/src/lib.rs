@@ -1,5 +1,3 @@
-//! 颜色、快捷键、token 估算与通配符匹配工具。
-
 pub mod color;
 pub mod keybind;
 pub mod token;

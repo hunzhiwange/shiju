@@ -24,7 +24,6 @@ use crate::{
 
 pub struct TaskTreeCreateNode {
     pub task: NewAgentTask,
-    /// Index of an earlier node. The root may use an existing parent in its details.
     pub parent_index: Option<usize>,
     pub details: AgentSchedulerTaskBoardCreateDetailsDto,
 }
@@ -87,7 +86,6 @@ impl TaskTreeReceiptKey {
 }
 
 impl AgentSchedulerStore {
-    /// Check the receipt before validating the current workflow, which can change after creation.
     pub fn replay_task_tree(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -105,7 +103,6 @@ impl AgentSchedulerStore {
         })
     }
 
-    /// Persist tasks, relation logs, creation events and the receipt as a single unit.
     pub fn create_task_tree(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),

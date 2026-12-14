@@ -1,4 +1,3 @@
-//! Native Agent tools for the current project's task board.
 use anyhow::{Context, Result, ensure};
 use async_trait::async_trait;
 use serde::Deserialize;

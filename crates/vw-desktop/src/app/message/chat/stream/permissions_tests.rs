@@ -1,8 +1,3 @@
-// 宿主契约：核对权限消息分支到弹窗字段、ACP 重建及持久化任务的接线。
-//! 验证流式权限请求的目录选择、自动批准分组和选中状态同步。
-//!
-//! 权限夹具交叉组合活动会话、目录和全访问状态，避免请求被错误自动批准到其他会话。
-
 #![allow(unused_must_use)]
 #[test]
 fn permissions_tests_module_is_wired() {
@@ -70,7 +65,6 @@ fn current_full_access_session_id_requires_active_enabled_runtime() {
 }
 
 #[test]
-// 全访问自动批准严格限制在活动且已启用的会话，其他会话请求必须继续排队。
 fn handle_permission_list_loaded_auto_approves_only_active_full_access_session() {
     let (mut app, _task) = crate::app::App::new();
     app.session_state.active_session_id = Some("active".to_string());
@@ -107,7 +101,6 @@ fn handle_toggle_full_access_permission_enables_and_removes_active_session_reque
 }
 
 #[test]
-// 切换全访问除了更新界面状态，还需标记 ACP 运行时重建以应用新的权限边界。
 fn handle_toggle_full_access_permission_marks_acp_runtime_for_rebuild() {
     let (mut app, _task) = crate::app::App::new();
     app.session_state.active_session_id = Some("active".to_string());

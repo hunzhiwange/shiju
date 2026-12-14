@@ -1,5 +1,3 @@
-//! 会话网关请求；端点由桌面壳显式传入。
-
 use std::collections::HashSet;
 
 use gateway_desktop_settings::DesktopPluginCatalogEntryDto;
@@ -283,7 +281,6 @@ async fn gateway_session_message_delta_with_client(
 }
 
 fn session_ui_content_snapshot(session: &ChatSession) -> ChatSession {
-    // calls 与 steps 由会话运行时独立持久化；UI 快照只携带消息和元数据。
     let mut snapshot = session.clone();
     snapshot.calls.clear();
     snapshot.steps.clear();

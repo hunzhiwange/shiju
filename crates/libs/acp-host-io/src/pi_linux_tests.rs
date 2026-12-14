@@ -84,8 +84,6 @@ fn pi_linux_runtime_rejects_wrong_target_even_with_matching_manifest_digest() {
     assert!(stage_runtime(&root, stage.path(), &digest).is_err());
 }
 
-// Kept ignored until an authorized native GNU host runs the offline sandbox.
-// The fixture substitutes only the remote model endpoint, not Pi or ACP.
 #[tokio::test]
 #[ignore = "requires native GNU Linux, bwrap and SHIJU_PI_LINUX_CANDIDATE_ROOT"]
 async fn pi_linux_candidate_native_two_turns_and_cleanup() {
@@ -166,7 +164,6 @@ async fn pi_linux_candidate_native_two_turns_and_cleanup() {
                     stream.get_mut().write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n: held\n\n").await.unwrap();
                     started.take().unwrap().send(()).unwrap();
                     let mut remaining = Vec::new();
-                    // Killing the candidate must close the active host TCP stream.
                     stream.read_to_end(&mut remaining).await.unwrap();
                     break;
                 }
@@ -188,7 +185,6 @@ async fn pi_linux_candidate_native_two_turns_and_cleanup() {
         let private_root = candidate._directory.path().to_path_buf();
         let mut stdin = candidate.process().take_stdin().unwrap();
         let mut stdout = BufReader::new(candidate.process().take_stdout().unwrap());
-        // Drain diagnostics without retaining potentially sensitive supplier text.
         let mut stderr = candidate.process().take_stderr().unwrap();
         let diagnostics = tokio::spawn(async move {
             tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await.unwrap();

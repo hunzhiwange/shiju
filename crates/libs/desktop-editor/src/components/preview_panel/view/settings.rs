@@ -17,7 +17,7 @@ pub fn build_settings_overlay<'a, Message: Clone + 'static>(
     );
 
     let footer = container(
-        button(text(i18n.__("完成")).size(14))
+        button(container(text(i18n.__("完成")).size(14)).center_y(Length::Fill))
             .on_press(close_message.clone())
             .padding([8, 18])
             .height(38)

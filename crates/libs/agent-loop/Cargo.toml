@@ -40,7 +40,6 @@ session-engine = { path = "../session-engine" }
 tool-context = { path = "../tool-context" }
 vw-api-transport = { path = "../api-transport" }
 
-agent-memory = { path = "../agent-memory" }
 agent-skills = { path = "../agent-skills" }
 agent-util = { path = "../agent-util" }
 tool-assembly = { path = "../tool-assembly" }
@@ -55,7 +54,6 @@ agent-config = { path = "../agent-config" }
 observer-types = { path = "../observer-types" }
 config-agent = { path = "../config-agent" }
 config-agent-profile = { path = "../config-agent-profile" }
-model-selection = { path = "../model-selection" }
 model-types = { path = "../model-types" }
 model-protocol = { path = "../model-protocol" }
 json-extract = { path = "../json-extract" }

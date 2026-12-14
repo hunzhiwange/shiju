@@ -1,4 +1,3 @@
-//! Qwen permissions exercise the shared ACP JSON-RPC connection and prompt barrier.
 use super::*;
 
 #[tokio::test]
@@ -70,7 +69,6 @@ pub(super) fn options(mode: &str) -> Vec<acp::SessionConfigOption> {
 fn prepare_qwen(fixture: &mut RuntimeFixture) {
     fixture.client.agent_name = "qwen".into();
     let mut state = fixture.client.actor_state.lock();
-    // The external process/identity boundary is replaced by this fixture only.
     state.qwen_runtime_verified = true;
     state.session_capabilities = Some(crate::SessionCapabilities {
         session_id: "session".into(),
@@ -524,8 +522,6 @@ async fn windows_qwen_native_source_grant_and_revoke_keep_the_account_and_sessio
     let agent = TestAgent::default();
     agent.state.lock().qwen_controls = true;
     with_fixture(agent.clone(), async |fixture| {
-        // Replace the external full-tree/handshake boundary only; controls use
-        // the real ACP JSON-RPC connection and existing grant/readback barrier.
         prepare_qwen(fixture);
         fixture.client.config.command = r"C:\private\qwen-code\node\node.exe".into();
         fixture.client.config.args = vec![

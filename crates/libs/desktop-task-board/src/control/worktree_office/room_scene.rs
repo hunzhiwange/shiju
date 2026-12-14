@@ -2,7 +2,7 @@ use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_task_executor::executor::state::{WorktreeSlotSnapshot, WorktreeState};
 use desktop_task_model::{TASK_AGENT_MAIN, Task};
-use desktop_ui_controls::employee_desk::{DeskColors, employee_desk};
+use desktop_ui_controls::employee_desk::{DeskColors, task_board_desk};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
@@ -58,12 +58,10 @@ pub(super) fn build_worktree_card<'a>(
         column![SingleLineLabel::new(name, 15.0).font(HEADING_FONT), muted_line(identity, 12.0)]
             .spacing(3);
     let working = slot.state == WorktreeState::Busy;
-    let scene = container(employee_desk(
+    let scene = container(task_board_desk(
         agent_key.unwrap_or(slot.id.as_str()),
-        agent_key == Some(TASK_AGENT_MAIN),
         116.0,
         working,
-        false,
         move |theme| {
             let palette = theme.extended_palette();
             DeskColors {

@@ -1,4 +1,3 @@
-//! 通道会话映射与 processor 集成；映射绑定完整消息作用域。
 use super::*;
 
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -13,7 +12,6 @@ pub(crate) async fn clear_sender_session_id(
     Ok(())
 }
 
-/// 会话创建失败返回错误，不缓存伪造的会话 ID。
 pub(crate) async fn resolve_or_create_sender_session_id(snapshot: &ChannelMessageSnapshot, msg: &traits::ChannelMessage, route: Option<ChannelRouteSelection>) -> Result<String> {
     crate::session::ui_store::with_tenant_scope(snapshot.scope.chat.tenant.clone(), channel_support::session::resolve_or_create_sender_session_id(&ChannelSessionHost, snapshot, msg, route)).await
 }
@@ -31,13 +29,10 @@ pub(crate) async fn owned_channel_sessions(snapshot: &ChannelMessageSnapshot) ->
     channel_support::session::owned_channel_sessions(&ChannelSessionHost, snapshot).await
 }
 
-/// 会话与所有权均写入成功后才替换当前映射。
 pub(crate) async fn create_channel_session(snapshot: &ChannelMessageSnapshot, route: Option<ChannelRouteSelection>) -> Result<String> {
     channel_support::session::create_channel_session(&ChannelSessionHost, snapshot, route).await
 }
 
-/// 收集会话处理器的完整输出，并通过 `delta_tx` 可选地转发增量。
-/// 同步处理器在阻塞线程中运行，事件通过无界通道异步接收；处理失败返回错误。
 pub(crate) async fn run_session_processor_for_channel(
     req: crate::app::agent::session::processor::Request,
     delta_tx: Option<tokio::sync::mpsc::Sender<String>>,
@@ -76,8 +71,6 @@ pub(crate) async fn collect_channel_response(
         session_port::PromptEvent,
     >();
 
-    // 阻塞线程不会继承 task-local 项目上下文；按请求目录和租户重新绑定，
-    // 否则项目专属模型在下一条聊天中会退回全局目录查询。
     let tenant = crate::session::ui_store::current_tenant_scope();
     let instance_context = if let Some(directory) = req.root.as_deref() {
         let (project, worktree) =
@@ -119,7 +112,6 @@ pub(crate) async fn collect_channel_response(
     ).await
 }
 
-/// 转换通道历史，过滤未知角色，并将 `think_timing` 初始化为空。
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use channel_support::session_events::to_session_history;
 

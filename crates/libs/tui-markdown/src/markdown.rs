@@ -1,30 +1,3 @@
-//! Markdown 到 Ratatui 的渲染入口。
-//!
-//! `append_markdown` 服务于已预处理的计划与历史内容；`append_markdown_agent` 则先解包特定表格围栏。
-//! 代理常把表格包进 `md` 或 `markdown` 代码围栏，若不解包就会被误渲染为等宽代码。
-//! 解包器会缓存完整围栏正文，只在语言匹配且存在表头/分隔行对时处理，未闭合围栏安全退化为代码。
-//! 本模块还负责把规范化后的增量块偏移映射回原始源码，无法安全映射时保持该块可变。
-//! Markdown-to-ratatui rendering entry points.
-//!
-//! This module provides the public API surface that the rest of the TUI uses
-//! to turn markdown source into `Vec<Line<'static>>`.  Two variants exist:
-//!
-//! - [`append_markdown`] -- general-purpose, used for plan blocks and history
-//!   cells that already hold pre-processed markdown (no fence unwrapping).
-//! - [`append_markdown_agent`] -- for agent responses.  Runs
-//!   [`unwrap_markdown_fences`] first so that `` ```md ``/`` ```markdown ``
-//!   fences containing tables are stripped and `pulldown-cmark` sees raw
-//!   table syntax instead of fenced code.
-//!
-//! ## Why fence unwrapping exists
-//!
-//! LLM agents frequently wrap tables in `` ```markdown `` fences, treating
-//! them as code.  Without unwrapping, `pulldown-cmark` parses those lines
-//! as a fenced code block and renders them as monospace code rather than a
-//! structured table.  The unwrapper is intentionally conservative: it
-//! buffers the entire fence body before deciding, only unwraps fences whose
-//! info string is `md` or `markdown` AND whose body contains a
-//! header+delimiter pair, and degrades gracefully on unclosed fences.
 use pulldown_cmark::{Event, Tag, TagEnd};
 use std::ops::Range;
 use ratatui::text::Line;
@@ -34,13 +7,6 @@ use std::path::Path;
 use crate::table_detect;
 use tui_render::terminal_hyperlinks::HyperlinkLine;
 
-/// 把 Markdown 源码渲染为带样式 Ratatui 行并追加到 `lines`。
-///
-/// 已知会话工作目录的调用者应传入它，使流式与非流式渲染在进程目录不同的情况下仍展示相同相对路径。
-/// Render markdown source to styled ratatui lines and append them to `lines`.
-///
-/// Callers that already know the session working directory should pass it here so streamed and
-/// non-streamed rendering show the same relative path text even if the process cwd differs.
 pub fn append_markdown(
     markdown_source: &str,
     width: Option<usize>,
@@ -55,16 +21,6 @@ pub fn append_markdown(
     tui_render::line_utils::push_owned_lines(&rendered.lines, lines);
 }
 
-/// 把助手消息渲染为带样式 Ratatui 行。
-///
-/// 渲染前先调用 `unwrap_markdown_fences`，让 `md` 围栏中的表格按原生表格而非代码块呈现。
-/// Rust、shell 等非 Markdown 围栏保持原样。
-/// Render an agent message to styled ratatui lines.
-///
-/// Before rendering, the source is passed through [`unwrap_markdown_fences`] so that tables
-/// wrapped in `` ```md `` fences are rendered as native tables rather than code blocks.
-/// Non-markdown fences (e.g. `rust`, `sh`) are left
-/// intact.
 pub fn append_markdown_agent(
     markdown_source: &str,
     width: Option<usize>,
@@ -74,7 +30,7 @@ pub fn append_markdown_agent(
     let rendered = crate::markdown_render::render_markdown_text_with_width_and_cwd(
         &normalized,
         width,
-        /*cwd*/ None,
+        None,
     );
     tui_render::line_utils::push_owned_lines(&rendered.lines, lines);
 }
@@ -89,9 +45,6 @@ pub fn render_markdown_agent_with_links_and_cwd(
     crate::markdown_render::render_markdown_lines_with_width_and_cwd(&normalized, width, cwd)
 }
 
-/// 保留复制版渲染器的无上下文行为，不激活后续批次的协议驱动可视化物化器。
-/// Preserve the copied renderer's no-context behavior without activating the
-/// protocol-backed visualization materializer from batch 6.
 fn rewrite_inline_visualizations_without_context(markdown: &str) -> Cow<'_, str> {
     const DIRECTIVE_PREFIX: &str = "::codex-inline-vis{";
     const CONTENT_REFERENCE_PREFIX: &str = "\u{e200}visualize\u{e202}";
@@ -144,15 +97,6 @@ fn rewrite_inline_visualizations_without_context(markdown: &str) -> Cow<'_, str>
     Cow::Owned(rewritten)
 }
 
-/// 渲染助手消息，并收集增量渲染所需的块元数据。
-///
-/// Markdown 表格围栏解包后，块偏移会映射回原始源码；若规范化边界无法表示为原始源码后缀，
-/// 则丢弃该边界，使转换后的块继续保持可变。
-/// Render an agent message and collect the block metadata needed for incremental rendering.
-///
-/// Block offsets are mapped back to `markdown_source` after Markdown table fences are unwrapped.
-/// If a normalized boundary cannot be expressed as a raw-source suffix, it is discarded so the
-/// transformed block remains mutable.
 pub fn render_streaming_markdown_agent_with_links_and_cwd(
     markdown_source: &str,
     width: Option<usize>,
@@ -165,11 +109,6 @@ pub fn render_streaming_markdown_agent_with_links_and_cwd(
         cwd,
     );
     if normalized != markdown_source {
-        // 围栏解包会移除起止行；仍是原始源码后缀的规范化尾部必然从这些移除行之后开始，
-        // 因而可以安全映射回原始偏移，否则继续保持转换块可变。
-        // Fence unwrapping removes opening/closing lines. A normalized tail that is still a raw
-        // suffix necessarily begins after those removed lines, so its boundary can safely be
-        // mapped back to the raw source; otherwise leave the transformed block mutable.
         rendered.last_top_level_block_start = rendered
             .last_top_level_block_start
             .and_then(|boundary| markdown_source.strip_suffix(&normalized[boundary..]))
@@ -178,24 +117,7 @@ pub fn render_streaming_markdown_agent_with_links_and_cwd(
     rendered
 }
 
-/// 去除包含表格的 `md` 或 `markdown` 围栏，并把正文作为裸 Markdown 发出供原生表格解析。
-///
-/// 其他语言围栏保持不变；没有表头与分隔行对的 Markdown 围栏也继续按代码块渲染。
-/// 解包有意保持保守：先缓存完整正文再决定，输入结束时未闭合的围栏会连同起始行重新发出。
-/// Strip `` ```md ``/`` ```markdown `` fences that contain tables, emitting their content as bare
-/// markdown so `pulldown-cmark` parses the tables natively.
-///
-/// Fences whose info string is not `md` or `markdown` are passed through unchanged.  Markdown
-/// fences that do *not* contain a table (detected by checking for a header row + delimiter row)
-/// are also passed through so that non-table markdown inside a fence still renders as a code
-/// block.
-///
-/// The fence unwrapping is intentionally conservative: it buffers the entire fence body before
-/// deciding, and an unclosed fence at end-of-input is re-emitted with its opening line so partial
-/// streams degrade to code display.
 fn unwrap_markdown_fences<'a>(markdown_source: &'a str) -> Cow<'a, str> {
-    // 零复制快速路径：绝大多数消息根本不包含围栏。
-    // Zero-copy fast path: most messages contain no fences at all.
     if !markdown_source.contains("```") && !markdown_source.contains("~~~") {
         return Cow::Borrowed(markdown_source);
     }
@@ -207,10 +129,6 @@ fn unwrap_markdown_fences<'a>(markdown_source: &'a str) -> Cow<'a, str> {
         is_blockquoted: bool,
     }
 
-    // 去掉尾随换行及最多三个前导空格；四个及以上前导空格按 CommonMark 属于缩进代码行。
-    // Strip a trailing newline and up to 3 leading spaces, returning the
-    // trimmed slice.  Returns `None` when the line has 4+ leading spaces
-    // (which makes it an indented code line per CommonMark).
     fn strip_line_indent(line: &str) -> Option<&str> {
         let without_newline = line.strip_suffix('\n').unwrap_or(line);
         let mut byte_idx = 0usize;
@@ -234,9 +152,6 @@ fn unwrap_markdown_fences<'a>(markdown_source: &'a str) -> Cow<'a, str> {
         Some(&without_newline[byte_idx..])
     }
 
-    // 解析起始围栏行，返回围栏元数据以及信息串是否表示 Markdown 正文。
-    // Parse an opening fence line, returning the fence metadata and whether
-    // the fence info string indicates markdown content.
     fn parse_open_fence(line: &str) -> Option<(Fence, bool)> {
         let trimmed = strip_line_indent(line)?;
         let is_blockquoted = trimmed.trim_start().starts_with('>');
@@ -309,8 +224,6 @@ fn unwrap_markdown_fences<'a>(markdown_source: &'a str) -> Cow<'a, str> {
         content_ranges: Vec<Range<usize>>,
     }
 
-    // 装箱大型变体，使 `ActiveFence` 保持接近指针大小。
-    // Box the large variant to keep ActiveFence small (~pointer-sized).
     enum ActiveFence {
         Passthrough(Fence),
         MarkdownCandidate(Box<MarkdownCandidateData>),

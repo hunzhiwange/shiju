@@ -1,10 +1,3 @@
-//! 宿主契约：Append/Insert 消息将局部文本投影至活动 runtime 与兼容编辑器，
-//! 并关闭预览菜单或接线 Editor Copy/clipboard Task；路径规则在 desktop_split_23_tests。
-
-//! 验证聊天上下文路径显示、文本追加和预览编辑状态同步。
-//!
-//! 预览夹具区分项目内外路径和活动会话，文本追加不得覆盖旧编辑器的独立状态。
-
 #![allow(unused_must_use)]
 
 use super::ChatMessage;

@@ -1,5 +1,3 @@
-//! 应用自更新：发布源查询、下载与二进制替换。
-
 #[cfg(not(target_arch = "wasm32"))]
 mod binary;
 mod update;

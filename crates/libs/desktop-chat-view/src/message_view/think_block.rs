@@ -1,5 +1,3 @@
-//! 思考块视图组件。
-
 use iced::widget::svg::{self};
 use iced::widget::{Space, column, container, mouse_area, row, stack, text, text_editor};
 use iced::{Alignment, Border, Color, Element, Length, Theme};
@@ -151,7 +149,6 @@ pub fn think_block_view_with_streaming<'a>(
         default_expanded,
     ));
 
-    // 浮层只覆盖预留行，手动展开的正文仍按实际高度布局。
     let head: Element<'_, Message> = if is_streaming_msg && !state.show_reasoning_summary {
         stack![thinking_placeholder(), head].into()
     } else {

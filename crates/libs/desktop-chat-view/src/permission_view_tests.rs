@@ -1,6 +1,3 @@
-//! 验证聊天面板权限视图。
-//! 测试确保权限请求、拒绝和错误状态都能以明确 UI 呈现。
-
 use desktop_chat_tools::tools::tool_parse::tool_call_id_from_raw;
 use desktop_chat_tools::tools::tool_permission::{
     pending_permission_badge_label, pending_permission_request_badge_label,

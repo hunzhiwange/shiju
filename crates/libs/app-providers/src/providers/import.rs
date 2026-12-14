@@ -1,4 +1,3 @@
-//! Dispatch policy is separate from application-specific native decoding.
 use vw_api_app_provider_edit::import::ImportTrigger;
 use vw_api_app_identity::{AppId};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -16,8 +15,6 @@ pub fn strategy(
     if app == ClaudeDesktop {
         return Err("use compatible providers from Claude");
     }
-    // Dsh merges multiple profiles and resolves credential references. A generic
-    // settings snapshot cannot faithfully represent this native operation.
     if app == Dsh {
         return Err("Dsh native profile import is unsupported");
     }
@@ -29,7 +26,6 @@ pub fn strategy(
             ImportStrategy::Default
         });
     }
-    // Manual Grok import may restore its official entry even beside custom rows.
     if app == GrokBuild {
         return Ok(ImportStrategy::Default);
     }
@@ -41,7 +37,6 @@ pub fn strategy(
         ImportStrategy::Default
     })
 }
-/// Placeholder credentials must never become permanent catalog credentials.
 pub fn reject_placeholders(
     bytes: &[u8],
 ) -> Result<(), super::live::WriteError> {
@@ -69,8 +64,6 @@ pub enum NativeImport {
     Mcode(vw_api_app_provider_terminal::mcode::McodeProfile),
     Kimi(vw_api_app_provider_terminal::kimi::KimiProfile),
 }
-/// All file paths are fixed or resolved by the existing bounded application reader.
-/// No write guards, native locks, directories, login changes or processes are created.
 #[cfg(target_os = "macos")]
 pub fn read(
     home: &std::path::Path,

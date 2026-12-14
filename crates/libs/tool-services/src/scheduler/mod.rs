@@ -1,39 +1,25 @@
 use tool_types::Tool;
 use serde_json::Value;
 
-/// 等待调度的工具调用。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PendingToolCall {
-    /// 工具名称。
     pub name: String,
-    /// 工具参数。
     pub arguments: Value,
-    /// provider 原生工具调用 ID。
     pub tool_call_id: Option<String>,
 }
 
-/// 批次执行模式。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScheduledToolBatchMode {
-    /// 同批调用可并发执行。
     Parallel,
-    /// 同批调用必须顺序执行。
     Sequential,
 }
 
-/// 调度后的执行批次。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ScheduledToolBatch {
-    /// 当前批次的执行模式。
     pub mode: ScheduledToolBatchMode,
-    /// 当前批次内的调用。
     pub calls: Vec<PendingToolCall>,
 }
 
-/// 根据工具元数据切分执行批次。
-///
-/// 当前阶段允许“只读且并发安全”的调用，以及写入隔离子会话的 AgentTool
-/// 进入并发批次；其他写操作、非并发安全工具或未知工具都回退为顺序批次。
 pub fn schedule_tool_calls(
     tool_calls: &[PendingToolCall],
     tools_registry: &[Box<dyn Tool>],

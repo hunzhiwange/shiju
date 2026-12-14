@@ -5,7 +5,6 @@ pub fn overlay_icon_button_style(theme: &Theme, status: button::Status) -> butto
     let palette = theme.extended_palette();
     let primary = palette.primary.base.color;
     let bg = match status {
-        // button 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         button::Status::Hovered => {
             Some(Background::Color(Color::from_rgba(primary.r, primary.g, primary.b, 0.12)))
         }
@@ -15,27 +14,20 @@ pub fn overlay_icon_button_style(theme: &Theme, status: button::Status) -> butto
         _ => None,
     };
     let border_color = match status {
-        // button 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         button::Status::Hovered => Color::from_rgba(primary.r, primary.g, primary.b, 0.28),
-        // button 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         button::Status::Pressed => Color::from_rgba(primary.r, primary.g, primary.b, 0.36),
         _ => Color::TRANSPARENT,
     };
 
     button::Style {
-        // background 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         background: bg,
-        // text_color 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         text_color: theme.palette().text,
-        // border 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         border: Border { width: 1.0, color: border_color, radius: 6.0.into() },
-        // shadow 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         shadow: iced::Shadow::default(),
         ..Default::default()
     }
 }
 
-/// 构建或定位 fullscreen button overlay，用于把浮层稳定附着到目标控件。
 pub fn preview_control_tooltip<'a, Message: Clone + 'static>(
     content: Element<'a, Message>,
     label: &'a str,

@@ -1,4 +1,3 @@
-//! Real native host entry bindings; shared scenarios keep the full assertions.
 use agent_loop::host_contract_29::runner;
 
 #[tokio::test]

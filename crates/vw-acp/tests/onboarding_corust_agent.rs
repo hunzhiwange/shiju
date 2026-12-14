@@ -63,8 +63,6 @@ async fn windows_corust_agent_stock_lpac_initialize() {
     );
     let mut child =
         spawn_isolated_stdio(entry, &[]).expect("launch reviewed Corust in the offline LPAC");
-    // Drain diagnostics without retaining potentially sensitive native payloads.
-    // An undrained pipe could otherwise stall the native process before its reply.
     let mut stderr = child.take_stderr().unwrap();
     let drain = tokio::spawn(async move {
         tokio::io::copy(&mut stderr, &mut tokio::io::sink()).await

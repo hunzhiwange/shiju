@@ -1,12 +1,8 @@
-// 验证网关启动时的路由注册、可选能力开关与路由摘要。
-
-// 路由摘要既要反映已启用能力，也不能暴露被配置关闭的可选入口。
 use super::*;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
 use std::time::Duration;
 use agent_gateway::route_catalog::gateway_route_summary;
 
-use crate::app::agent::memory::NoneMemory;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::body::Body;
@@ -14,7 +10,6 @@ use axum::http::{Request, StatusCode};
 use std::sync::Arc;
 use tower::util::ServiceExt;
 
-// 启动路由测试只需可构造的 provider，所有响应均在进入模型前完成。
 struct StaticProvider;
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -31,15 +26,12 @@ impl Provider for StaticProvider {
     }
 }
 
-// 状态 fixture 关闭外部依赖，只保留路由装配所需的最小共享组件。
 fn state() -> AppState {
     AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -53,25 +45,6 @@ fn state() -> AppState {
         session_query_engines: Default::default(),
         hook_runtime: None,
         channels: Default::default(),
-    }
-}
-
-#[tokio::test]
-async fn gateway_disables_a_broken_memory_backend_without_changing_settings() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut config = Config {
-        workspace_dir: temp.path().into(),
-        ..Config::default()
-    };
-    config.memory.hygiene_enabled = false;
-    for backend in ["postgres", "unsupported-backend"] {
-        config.memory.backend = backend.into();
-
-        let memory = initialize_gateway_memory(&config).await;
-
-        assert_eq!(memory.name(), "none");
-        assert_eq!(config.memory.backend, backend);
-        assert!(config.storage.provider.config.db_url.is_none());
     }
 }
 
@@ -133,8 +106,6 @@ fn gateway_route_summary_lists_tenant_policy_and_client_api_entries() {
         "/v1/integrations/settings",
         "/v1/integrations/{id}/credentials",
         "/v1/doctor",
-        "/v1/memory",
-        "/v1/memory/{key}",
         "/v1/cli-tools",
         "/v1/api-health",
         "/v1/dashboard/config",
@@ -335,7 +306,6 @@ async fn dynamic_tools_gateway_bootstrap_mounts_authenticated_host_routes() {
     assert_eq!(app.oneshot(unauthenticated).await.unwrap().status(), StatusCode::UNAUTHORIZED);
 }
 
-// Reuse the production authenticated route assembly for cross-module acceptance.
 pub(crate) fn dynamic_tools_acceptance_router() -> Router {
     let mut state = state();
     state.pairing = Arc::new(PairingGuard::new(true, &["dynamic-acceptance-skey".into()]));
@@ -346,8 +316,8 @@ pub(crate) fn dynamic_tools_acceptance_router() -> Router {
 async fn cc_apps_production_gateway_routes_preserve_authorization() {
     let initial = state();
     let app = client_router(initial.clone(), Router::new(), Router::new()).with_state(initial);
-    for resource in ["catalog", "installations", "launch-identities"] {
-        let uri = format!("/v1/agent-apps/{resource}?targetHostId=task46&appId=claude");
+    for resource in ["native-cli/claude", "native-cli/codex"] {
+        let uri = format!("/v1/agent-apps/{resource}?targetHostId=task46");
         let request = Request::builder()
             .uri(&uri)
             .header("X-Platform-ID", "task46")
@@ -370,7 +340,7 @@ async fn cc_apps_production_gateway_routes_preserve_authorization() {
     protected.pairing = Arc::new(PairingGuard::new(true, &["task46-test-key".into()]));
     let app = client_router(protected.clone(), Router::new(), Router::new()).with_state(protected);
     let request = Request::builder()
-        .uri("/v1/agent-apps/catalog?targetHostId=task46")
+        .uri("/v1/agent-apps/native-cli/claude?targetHostId=task46")
         .header("X-Platform-ID", "task46")
         .header("X-Company-ID", "task46")
         .body(Body::empty())

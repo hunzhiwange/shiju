@@ -1,5 +1,3 @@
-//! Merge process-local active runs with persisted history for this workspace.
-
 use crate::{CRON_HISTORY_LIMIT, active_runs, list_history, list_jobs};
 use agent_config::runtime::Config;
 use serde::Serialize;
@@ -26,7 +24,6 @@ pub struct HistoryEntry {
 }
 
 pub fn snapshot(config: &Config) -> anyhow::Result<HistorySnapshot> {
-    // Capture active runs first so a run that finishes during the query appears only once.
     let active = active_runs::snapshot(config);
     let mut history = list_history(config)?;
     let jobs: HashSet<_> = list_jobs(config)?.into_iter().map(|job| job.id).collect();

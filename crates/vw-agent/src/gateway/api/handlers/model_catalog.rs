@@ -1,4 +1,3 @@
-//! Host authorization composition for the model catalog routes.
 use axum::Router;
 use std::path::PathBuf;
 

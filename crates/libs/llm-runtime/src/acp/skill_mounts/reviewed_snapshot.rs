@@ -1,4 +1,3 @@
-//! Handoff for reviewed Linux adapters that read selected Skill snapshots.
 use super::MountedSkills;
 use super::super::host::SkillLease;
 use model_transport::RelayBinding;
@@ -13,7 +12,6 @@ use std::{
 
 const SANDBOX_ROOT: &str = "/run/shiju/skills";
 
-/// Owns the captured tree, directory descriptor, and live selected-skill lease.
 pub struct ReviewedSkillSnapshot {
     lease: MountedSkills,
     launch: Arc<RelayBinding>,
@@ -24,7 +22,6 @@ pub struct ReviewedSkillSnapshot {
 }
 
 impl MountedSkills {
-    /// Capture the active selection for an already reviewed adapter launch.
     pub fn snapshot_for_reviewed_launch(
         &self,
         launch: Arc<RelayBinding>,
@@ -86,7 +83,6 @@ impl ReviewedSkillSnapshot {
         Ok(())
     }
 
-    /// Source for the supervisor's read-only bind mount.
     pub fn mount_source(&self) -> anyhow::Result<&Path> {
         self.validate()?;
         Ok(&self.path)
@@ -97,8 +93,6 @@ impl ReviewedSkillSnapshot {
         Ok(self.selected.iter().map(|name| Path::new(SANDBOX_ROOT).join(name)).collect())
     }
 
-    /// Translate one callback path. The supervisor still owns prompt authentication,
-    /// approval, descriptor-relative open, and revalidation before returning data.
     pub fn resolve_read(&self, requested: &Path) -> anyhow::Result<(&File, PathBuf)> {
         let relative = requested.strip_prefix(SANDBOX_ROOT)?;
         let mut parts = relative.components();

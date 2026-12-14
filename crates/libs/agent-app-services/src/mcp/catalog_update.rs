@@ -1,5 +1,3 @@
-//! Revision-checked metadata edits and private connection replacement.
-
 use vw_api_mcp_management::{
     McpCatalogRecord, McpCatalogScope, McpConnectionDefinition, McpFailureCode, McpRecordRef,
     McpTransport,
@@ -12,8 +10,6 @@ use super::{
 };
 
 impl McpCatalogStore {
-    /// Update the connection in the caller-authorized scope, preserving display metadata.
-    /// Omitted or masked credential entries are kept when the transport uses the same config field.
     pub fn update_connection(
         &self,
         authorized_scope: &McpCatalogScope,
@@ -97,7 +93,6 @@ impl McpCatalogStore {
             McpPublicSummaryEdit::Keep => {}
             McpPublicSummaryEdit::Clear => record.public_summary = None,
             McpPublicSummaryEdit::Set(value) => {
-                // Deliberate public text only. Never derive it from the private connection.
                 if value.is_empty()
                     || value.len() > 512
                     || value.trim() != value
@@ -105,7 +100,6 @@ impl McpCatalogStore {
                 {
                     return Err(McpFailureCode::InvalidDefinition);
                 }
-                // Address displays follow the same public-link policy as metadata.
                 if !matches!(&connection, McpConnectionDefinition::Stdio { .. }) {
                     let check = vw_agent_apps::mcp::catalog::McpCatalogDraft {
                         id: key.clone(),

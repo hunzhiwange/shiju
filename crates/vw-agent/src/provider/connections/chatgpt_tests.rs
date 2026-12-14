@@ -718,8 +718,6 @@ pub(super) mod local {
             assert!(chatgpt::catalog_account(&tenant, directory, &reference).is_err());
             assert_eq!(upstream.calls.lock().unwrap().as_slice(), ["refresh", "revoke"]);
 
-            // Widen the ACL on synthetic, already revoked material and verify the
-            // production file opener rejects it even for the current OS user.
             let result = std::process::Command::new("icacls.exe")
                 .arg(std::fs::canonicalize(&material).unwrap())
                 .args(["/grant", "*S-1-1-0:(R)"])
@@ -768,7 +766,6 @@ pub(super) mod local {
             usage: Default::default(),
         };
         enqueue_test_llm_stream(vec![StreamEvent::ToolCalls(calls), done()]);
-        // All children and the parent can consume the same scripted final response in any order.
         for _ in 0..5 {
             enqueue_test_llm_stream(vec![StreamEvent::Delta("fixture handoff".into()), done()]);
         }
@@ -1202,7 +1199,6 @@ pub(super) mod local {
         (gateway, connection, server, scope)
     }
 
-    // Synthetic RSA key used only to sign the local OAuth fixture.
     const MODULUS: &str = "z6GI_z7lrHy3mgCu3ZswB3xEDvhUUlZDSw9alJD9DB-4dN9VhaRQybqNAInmDrNAUp-eAIUo74OsxPHooTYR1BN7xnU3uRurvVJIecuSRtHw8ugq-ZYuBC5EGyNg2hyH21UMRU8gdAM4Bcn4SjHFzMlupmskVBOobjfB8nvu06P14Ux_26kNudl_Zs8NsfB96KYkXKAKQVeddvZRsr2rfNTNNEGQSLBL8KdQCqSRQkbo7xoXnIa1Jud-prWvqaFKx6B5k6mZFrWFBHbJNLI9Y79C6yQoFaM60lmkVjvedRqOLcnfNGLmeIHHlOHBD2A0aamWJp1YSbsHXmmM74tIhw";
     const PRIVATE_KEY: &str = concat!(
         "MIIEvgIBADANBgkqhkiG9w0BAQEFAASCBKgwggSkAgEAAoIBAQDPoYj_PuWsfLeaAK7dmzAHfEQO-FRSVkNLD1qUkP0MH7h0",

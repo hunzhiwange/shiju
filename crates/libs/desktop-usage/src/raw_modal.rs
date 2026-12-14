@@ -1,7 +1,3 @@
-//! 用量步骤原始记录弹窗。
-//!
-//! 展示完整的原始 LLM 载荷，并提供一键复制。
-
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button, settings_modal_card,
     settings_modal_overlay, settings_muted_text_style,
@@ -23,9 +19,6 @@ fn vertical_scrollbar() -> iced::widget::scrollable::Direction {
     )
 }
 
-/// 构建使用量步骤原始记录弹窗。
-///
-/// 当 `app.usage_step_raw_modal` 为空时返回 `None`。
 pub fn view<'a>(app: &ViewInput<'a>) -> Option<Element<'a, Message>> {
     let modal = app.usage_step_raw_modal?;
     let close_message = Message::UsageStepRawClose;

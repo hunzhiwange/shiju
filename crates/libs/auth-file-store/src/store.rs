@@ -5,7 +5,6 @@ use serde_json::Value;
 
 use auth_types::Info;
 
-/// 解析鉴权文件路径，优先兼容旧目录，其次使用当前数据目录。
 pub fn resolve_filepath(home: &Path, data: &Path) -> PathBuf {
     let legacy = config_runtime_paths::home_config_dir(home).join("auth.json");
     if legacy.exists() {
@@ -20,7 +19,6 @@ pub fn resolve_filepath(home: &Path, data: &Path) -> PathBuf {
     legacy
 }
 
-/// 从指定文件读取全部提供商鉴权信息。
 pub fn all_from(path: &Path) -> HashMap<String, Info> {
     let Ok(content) = std::fs::read_to_string(path) else {
         return HashMap::new();
@@ -43,19 +41,16 @@ pub fn all_from(path: &Path) -> HashMap<String, Info> {
     out
 }
 
-/// 读取单个提供商的鉴权信息。
 pub fn get_from(path: &Path, provider_id: &str) -> Option<Info> {
     all_from(path).get(provider_id).cloned()
 }
 
-/// 写入或覆盖单个提供商的鉴权信息。
 pub fn set_to(path: &Path, key: &str, info: &Info) -> Result<(), std::io::Error> {
     let mut data = all_from(path);
     data.insert(key.to_string(), info.clone());
     write_auth_file(path, &data)
 }
 
-/// 删除单个提供商的鉴权信息。
 pub fn remove_from(path: &Path, key: &str) -> Result<(), std::io::Error> {
     let mut data = all_from(path);
     data.remove(key);

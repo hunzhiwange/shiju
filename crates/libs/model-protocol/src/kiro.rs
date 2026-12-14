@@ -1,4 +1,3 @@
-//! Minimal fixed-version Kiro control plane. Model traffic uses the existing Responses boundary.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
@@ -9,16 +8,12 @@ pub fn control(target: &str, body: &Value, model: &str) -> Result<Value, StatusC
             "defaultModel":{"modelId":model}
         })),
         "KiroRuntimeService.GetFeatureConfiguration" => {
-            // This wire key and value were verified against the bundled 3.0.0 engine.
-            // Select its native Responses implementation; do not emulate model inference.
             use sha2::Digest;
             let key = hex::encode(sha2::Sha256::digest(
                 b"kiro-feature-config-key-salt-3e9b1d7acreate_response_api",
             ));
             Ok(json!({"configuration":{key:"create_response"}}))
         }
-        // There is no Kiro account or hosted tool service in a session-model binding.
-        // Empty optional account metadata conveys no vendor entitlements or policy grants.
         "KiroControlPlaneBearerService.GetProfile"
         | "KiroControlPlaneBearerService.GetEffectiveEnterpriseManagementResourceWithToken" => {
             Ok(json!({}))
@@ -42,7 +37,6 @@ pub fn responses(body: &mut Value) -> Result<(), StatusCode> {
     }) {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
-    // Routing attribution is not model input and contains transient Kiro session IDs.
     object.remove("origin");
     object.remove("metadata");
     Ok(())

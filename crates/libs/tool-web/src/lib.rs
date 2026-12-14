@@ -1,5 +1,3 @@
-//! HTTP 请求、代码检索与网页抓取工具。
-
 pub mod codesearch;
 pub mod http_headers;
 pub mod http_request;

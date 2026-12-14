@@ -1,4 +1,3 @@
-# VibeWindow-authored fixture. MIT, matching the repository license.
 import json,pathlib,sys,time
 origin=sys.argv[1]
 log=pathlib.Path(sys.argv[2])

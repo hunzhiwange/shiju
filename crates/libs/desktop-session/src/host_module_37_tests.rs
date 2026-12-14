@@ -1,4 +1,3 @@
-//! Chat routing and stream bridging use the production domain entry points.
 use crate::agent_stream_events::StreamMessage;
 use crate::message::chat::events::ChatMessage;
 use crate::message::chat::routing::Route;

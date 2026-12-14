@@ -1,5 +1,3 @@
-//! Authorized session content reads, transcript caching and reader projections.
-
 pub use app_session_core::source;
 
 pub mod cache;

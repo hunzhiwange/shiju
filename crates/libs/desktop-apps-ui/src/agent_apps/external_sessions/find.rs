@@ -1,4 +1,3 @@
-//! Search the loaded, visible projection without changing host turn identities.
 use super::{Event as ParentEvent, details, message, reader};
 use desktop_ui_controls::system_settings_common::*;
 use super::Event as Message;
@@ -68,7 +67,6 @@ fn searchable(reader: &reader::State, block: &SessionBlock, filter: Filter) -> S
         }
     }
 }
-/// Convert case-insensitive matches back to byte ranges in the displayed text.
 pub(super) fn match_ranges(value: &str, query: &str) -> Vec<std::ops::Range<usize>> {
     if query.is_empty() {
         return Vec::new();

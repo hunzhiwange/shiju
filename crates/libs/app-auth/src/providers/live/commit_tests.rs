@@ -154,7 +154,6 @@ fn cc04_commit_interruption_retains_durable_intent_and_staging() {
             assert_eq!(fs::read(staged).unwrap(), b"new");
             assert!(transactions.state(AppId::Codex).unwrap().pointer.is_none());
         }
-        // Recovery completes the old tenant's intent before accepting new work.
         assert_eq!(
             transactions.commit(&tenant, &mut guard, &changes, target()),
             Err(super::write_guard::WriteError::Recovered)

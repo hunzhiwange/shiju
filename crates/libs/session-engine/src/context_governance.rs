@@ -1,7 +1,4 @@
-//! Desktop Chat 发送模型前的确定性上下文治理。
-
 use model_types::ModelLimit;
-// Invoked skill replay restoration belongs to session-engine.
 use tool_types::ToolSpec;
 use crate::session_memory::{Role, Session};
 use serde_json::Value;
@@ -9,14 +6,8 @@ use serde_json::Value;
 pub const RECENT_TOOL_RESULTS_TO_KEEP: usize = 8;
 pub const STALE_TOOL_RESULT_PLACEHOLDER: &str =
     "[Earlier tool result cleared to preserve conversation context]";
-// Compaction threshold constants are owned by crate::compaction_budget.
-
-// Stable invoked skill source key belongs to session-engine.
 
 const ESTIMATED_CHARS_PER_TOKEN: u64 = 4;
-// Image data is encoded as a transport payload, not as text tokens. Counting
-// the whole base64 body here can reject an otherwise valid vision request
-// before the provider gets a chance to apply its image-token accounting.
 const ESTIMATED_IMAGE_TOKENS: u64 = 4_096;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContextCompactionResult {
@@ -25,8 +16,6 @@ pub struct ContextCompactionResult {
     pub needs_internal_compaction: bool,
 }
 
-/// Pure sizing result consumed by the runtime compaction service.  This module intentionally
-/// does not decide which conversation records may be discarded.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ContextCompactionDecision {
     pub input_tokens: u64,
@@ -37,7 +26,6 @@ pub use crate::compaction_budget::{effective_input_window, should_compact};
 #[cfg(test)]
 pub use crate::compaction_budget::summary_output_budget;
 
-/// Bound a prepared primary request by both its input limit and combined window.
 pub fn provider_input_window(limit: &ModelLimit) -> u64 {
     if limit.context > 0 {
         effective_input_window(limit).min(limit.context.saturating_sub(limit.output))
@@ -85,8 +73,6 @@ fn compact_image_payload_for_estimation(value: &Value) -> (Value, usize) {
         }
     }
 
-    // Keep the original message untouched; this value exists only for the
-    // deterministic size estimate.
     let mut estimated = value.clone();
     if let Some(object) = estimated.as_object_mut() {
         object.insert("content".to_string(), Value::String(estimated_content));
@@ -108,8 +94,6 @@ fn estimate_context_tokens(messages: &[Value], system: &[String], tools: &[ToolS
         .iter()
         .fold(0_u64, |total, prompt| total.saturating_add(estimate_bytes_as_tokens(prompt.len())));
     let tool_tokens = tools.iter().fold(0_u64, |total, tool| {
-        // ToolSpec also stores a compatibility mirror of its schema. Only
-        // the provider-facing definition contributes to the model request.
         total.saturating_add(estimate_value_tokens(&serde_json::json!({
             "type": "function",
             "name": tool.id,
@@ -122,7 +106,6 @@ fn estimate_context_tokens(messages: &[Value], system: &[String], tools: &[ToolS
     message_tokens.saturating_add(system_tokens).saturating_add(tool_tokens)
 }
 
-/// 以实际 input usage 为下限，缺失或非正 usage 时回退到保守估算。
 pub fn context_usage_tokens(
     messages: &[Value],
     system: &[String],
@@ -136,7 +119,6 @@ pub fn context_usage_tokens(
         .map_or(estimated, |observed| observed.max(estimated))
 }
 
-/// Estimate whether a request must be compacted without mutating its protocol history.
 pub fn context_governance_decision(
     messages: &[Value],
     system: &[String],
@@ -156,9 +138,6 @@ pub fn context_governance_decision(
 #[cfg(test)]
 pub use crate::invoked_skill_context::restore_invoked_skill_context;
 
-/// 在下一次 LLM 请求前计算是否必须调用内部压缩服务。
-///
-/// 历史替换属于 `session::compaction`：这里绝不能用确定性裁剪替代模型摘要。
 pub fn compact_context_for_next_request(
     messages: &mut [Value],
     system: &[String],
@@ -175,7 +154,6 @@ pub fn compact_context_for_next_request(
     })
 }
 
-/// 裁剪旧的非系统历史消息，保留系统消息和最近的对话。
 pub fn trim_session_history(session: &mut Session, max_non_system_messages: usize) -> usize {
     let non_system_count = session
         .messages
@@ -201,7 +179,6 @@ pub fn trim_session_history(session: &mut Session, max_non_system_messages: usiz
     removed
 }
 
-/// 清理较旧的结构化工具结果内容，但保留协议配对字段和最近结果。
 pub fn clear_stale_tool_results(messages: &mut [Value], keep_recent: usize) -> usize {
     let tool_result_count = messages
         .iter()

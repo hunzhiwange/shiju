@@ -1,14 +1,3 @@
-//! 终端面板组件模块
-//!
-//! 该模块提供终端界面的完整视图渲染功能，包括：
-//! - 多标签页管理（添加、切换、关闭）
-//! - 标签页右键上下文菜单（重命名、关闭及批量关闭）
-//! - 终端内容显示区域与选区右键菜单
-//! - 标签页重命名模态对话框
-//!
-//! 该模块是 VibeWindow 应用的终端 UI 层核心组件，
-//! 负责将终端状态转换为 Iced 框架的可渲染元素。
-
 use std::rc::Rc;
 
 use iced::widget::{Space, button, canvas, column, container, hover, row, svg, text, text_input};
@@ -229,21 +218,14 @@ fn pane_view<'a, M: Clone + 'a>(
         on_message.clone(),
     );
 
-    // ==================== 获取当前激活的标签页 ====================
-
-    // 优先查找指定 ID 的标签页，否则使用第一个标签页
     let active_tab = active_terminal_tab_index(active_id, tabs.iter().map(|tab| tab.id))
         .and_then(|index| tabs.get(index).copied());
 
-    // ==================== 构建终端内容区域 ====================
-
     let out: Element<'_, Message> = if let Some(_tab) = active_tab {
-        // 非 WASM 平台：渲染真实的终端视图
         #[cfg(not(target_arch = "wasm32"))]
         {
             content_menu::terminal_surface(app, _tab, chat_actions)
         }
-        // WASM 平台：显示不支持提示
         #[cfg(target_arch = "wasm32")]
         {
             container(text(desktop_i18n::I18n::new(app.desktop_locale).__("Web 不支持终端")))
@@ -253,7 +235,6 @@ fn pane_view<'a, M: Clone + 'a>(
                 .into()
         }
     } else {
-        // 无标签页时显示空白内容
         container(text("").font(Font::DEFAULT))
             .padding([10, 12])
             .width(Length::Fill)
@@ -369,7 +350,6 @@ fn terminal_tab<'a>(
     let close_btn_size = 18.0;
     let close_slot_width = 26.0;
 
-    // 仅标题参与窗格拖动，关闭按钮保留独立的点击区域。
     let label = container(
         row![SingleLineLabel::new(title, 13.0).centered()]
             .extend(indicator)
@@ -399,7 +379,6 @@ fn terminal_tab<'a>(
     };
 
     let close_slot = container(close_btn).center_x(close_slot_width).center_y(Length::Fill);
-    // Keep the title and its drag region fixed when the hover layer appears.
     let (slot, hover_close): (Element<'a, Message>, _) = if active {
         (close_slot.into(), None)
     } else {
@@ -437,7 +416,6 @@ fn terminal_tab<'a>(
     } else {
         tab_item.into()
     };
-    // The full header is a drop target, but only the label can start a drag.
     #[cfg(not(target_arch = "wasm32"))]
     let tab = container(tab).id(tab_header_id(tab_id)).center_y(TAB_HEADER_HEIGHT).into();
     tab
@@ -545,7 +523,6 @@ pub use content_menu::surface as terminal_content;
 #[cfg(not(target_arch = "wasm32"))]
 pub use split_menu::split_control;
 
-/// 渲染终端窗格以及覆盖整个面板的重命名模态框。
 pub fn view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
     with_rename_overlay(app, panes_view(app), |message| message)
 }

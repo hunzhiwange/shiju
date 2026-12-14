@@ -1,5 +1,3 @@
-//! 真实宿主插件进程的 Stop/Interrupt 接线验收。
-
 use super::*;
 use model_types::ProviderCapabilities;
 use async_trait::async_trait;

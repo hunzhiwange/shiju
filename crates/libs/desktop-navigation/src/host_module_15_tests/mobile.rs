@@ -69,7 +69,6 @@ fn mobile_layout_keyboard_height_changes_preserve_selection() {
 
 #[test]
 fn mobile_layout_uses_scaled_logical_width_without_scaling_again() {
-    // A 1170 physical pixel viewport at scale 3 arrives from Iced as 390 logical pixels.
     let state = MobileLayoutState::new(1170.0 / 3.0, 2532.0 / 3.0);
     assert_eq!(state.mode(), LayoutMode::Mobile);
 }

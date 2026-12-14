@@ -1,4 +1,3 @@
-//! Bridge compact companion controls to the ordinary chat and voice workflows.
 use super::ViewMessage;
 use crate::app::{App, Message};
 use desktop_task_board::pet_view::VoiceOrbAction;
@@ -163,8 +162,6 @@ fn submit(app: &mut App) -> Task<Message> {
         };
         app.navigation_panels.focus_chat();
         let draft = crate::app::message::project::open_session_draft(app, project, directory);
-        // The compact composer sends just its own text, even if the old
-        // composer parked attachments or a draft before this window opened.
         let editor = iced::widget::text_editor::Content::with_text(&input);
         let runtime = app.current_session_runtime_mut();
         runtime.input_editor = editor.clone();

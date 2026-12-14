@@ -1,5 +1,3 @@
-//! 工作流菜单视图测试模块，覆盖菜单入口的元素构建与节点类型过滤分支。
-
 use super::*;
 use iced::Size;
 use serde_yaml::Value;

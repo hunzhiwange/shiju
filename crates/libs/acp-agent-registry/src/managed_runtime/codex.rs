@@ -1,5 +1,3 @@
-//! Linux-only verification for the pinned Codex bridge and its engine.
-
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -72,8 +70,6 @@ fn launcher() -> Result<String, String> {
         .targets
         .get(&format!("{}-unknown-linux-gnu", std::env::consts::ARCH))
         .ok_or("Missing reviewed Codex Linux target")?;
-    // The upstream bridge honors CODEX_PATH in CLI-local mode. Pin it only
-    // for the owned launcher so explicit external CLI configurations stay intact.
     Ok(format!(
         "#!/bin/sh\nset -eu\nbase=${{0%/*}}\nunset NODE_OPTIONS NODE_PATH\nexport CODEX_PATH=\"$base/node_modules/{}/{}/bin/codex\"\nexec node \"$base/node_modules/{BRIDGE}\" \"$@\"\n",
         target.package, target.vendor,
@@ -159,8 +155,6 @@ async fn install(log: &mut crate::install::InstallLog) -> Result<(), String> {
     publish_linux_runtime(&runtime, &runtime_root.join(REVISION))
 }
 
-/// Match the installer and Node wrapper on native architecture. Only Linux GNU
-/// x64 and ARM64 satisfy the reviewed artifact contract.
 pub(super) fn verify(directory: &Path) -> Result<PathBuf, String> {
     let (target, machine) = match std::env::consts::ARCH {
         "x86_64" => ("x86_64-unknown-linux-gnu", 62),

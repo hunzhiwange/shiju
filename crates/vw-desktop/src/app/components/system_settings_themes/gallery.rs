@@ -1,4 +1,3 @@
-//! Theme gallery host adapter.
 pub use desktop_settings_appearance::system_settings_themes::gallery::*;
 use crate::app::{App, Message};
 pub fn view(app: &App) -> iced::Element<'_, Message> { desktop_settings_appearance::system_settings_themes::gallery::view(&super::inputs(app)) }

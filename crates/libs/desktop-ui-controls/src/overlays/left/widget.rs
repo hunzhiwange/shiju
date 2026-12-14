@@ -92,7 +92,6 @@ where
         )
     }
 
-    /// 构建或定位 overlay，用于把浮层稳定附着到目标控件。
     fn overlay<'b>(
         &'b mut self,
         tree: &'b mut widget::Tree,
@@ -117,7 +116,6 @@ where
                 target_bounds: layout.bounds(),
                 viewport: *viewport,
                 gap: self.gap,
-                // snap 开关让浮层在靠近窗口边缘时仍保持可见。
                 snap_within_viewport: self.snap_within_viewport,
                 overlay: &mut self.overlay,
                 tree: children.next().unwrap(),

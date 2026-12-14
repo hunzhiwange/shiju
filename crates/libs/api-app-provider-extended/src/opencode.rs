@@ -1,4 +1,3 @@
-//! OpenCode member operations; execution paths and process commands are never accepted.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -70,7 +69,6 @@ concealed!(OpenCodeProfile, OpenCodeWrite);
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct OpenCodeFormConfig {
     pub format: OpenCodeFormat,
-    /// Editable provider node. Protected values are represented by a keep marker.
     pub declaration: String,
     pub has_saved_key: bool,
     pub revision: String,

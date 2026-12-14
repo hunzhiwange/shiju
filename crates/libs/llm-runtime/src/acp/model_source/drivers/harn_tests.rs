@@ -33,7 +33,6 @@ fn acp_macos_harn_intel_keeps_both_model_sources_gated() {
 }
 
 fn profile() -> AcpLaunchProfile {
-    // GLM is currently the only adapter allowed to allocate a Windows launch directory.
     let private_directory_fixture = if cfg!(windows) { "glm-acp-agent" } else { "" };
     AcpLaunchProfile::new_for_agent(
         private_directory_fixture,

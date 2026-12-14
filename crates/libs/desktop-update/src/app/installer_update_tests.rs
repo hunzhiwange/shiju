@@ -125,7 +125,6 @@ fn installer_update_linux_authorization_failure_retains_verified_retry() {
     .unwrap();
     assert!(message.contains("自动更新已准备就绪"));
     assert!(message.contains("正在退出"));
-    // Recheck the package before handing it to the independent updater.
     std::fs::write(ready.path(), b"tampered").unwrap();
     assert!(open_with(&ready, "linux", |_| panic!("must not open")).is_err());
 }

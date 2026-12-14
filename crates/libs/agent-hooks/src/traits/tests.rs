@@ -1,47 +1,15 @@
-//! 钩子 trait 单元测试模块
-//!
-//! 本模块包含对 `HookHandler` trait 及相关功能的单元测试，验证钩子系统的核心行为：
-//! - 钩子结果状态判断（取消/继续）
-//! - 默认优先级机制
-//! - 默认钩子行为（透传）
-//!
-//! ## 测试覆盖
-//!
-//! - `hook_result_is_cancel`: 测试 `HookResult::is_cancel()` 方法的正确性
-//! - `hook_result_clone_preserves_variant_payloads`: 验证克隆保留继续值和取消原因
-//! - `default_priority_is_zero`: 验证未覆盖 `priority()` 时的默认值为 0
-//! - `default_modifying_hooks_pass_through_all_inputs`: 验证默认修改钩子透传各类输入
-//! - `default_modifying_hooks_preserve_structured_payloads`: 验证结构化输入逐字段透传
-//! - `wasm_hook_handler_bounds_accept_non_send_non_sync_types`: 验证 WASM 边界约束
-
 use super::*;
 
 #[allow(dead_code)]
 mod cases {
     use super::*;
 
-    /// 测试钩子结构体
-    ///
-    /// 用于单元测试的简单钩子实现，包含可配置的名称和优先级。
-    /// 实现了 `HookHandler` trait 以便在测试中验证钩子行为。
     struct TestHook {
-        /// 钩子名称标识符
         name: String,
-        /// 钩子执行优先级（数值越小优先级越高）
         priority: i32,
     }
 
     impl TestHook {
-        /// 创建新的测试钩子实例
-        ///
-        /// # 参数
-        ///
-        /// - `name`: 钩子名称
-        /// - `priority`: 钩子优先级
-        ///
-        /// # 返回值
-        ///
-        /// 返回配置好的 `TestHook` 实例
         fn new(name: &str, priority: i32) -> Self {
             Self { name: name.to_string(), priority }
         }
@@ -50,34 +18,24 @@ mod cases {
     #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
     #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
     impl HookHandler for TestHook {
-        /// 返回钩子名称
         fn name(&self) -> &str {
             &self.name
         }
 
-        /// 返回钩子优先级
         fn priority(&self) -> i32 {
             self.priority
         }
     }
 
-    /// 测试 `HookResult::is_cancel()` 方法的行为
-    ///
-    /// 验证：
-    /// - `HookResult::Continue` 变体的 `is_cancel()` 应返回 `false`
-    /// - `HookResult::Cancel` 变体的 `is_cancel()` 应返回 `true`
     #[test]
     fn hook_result_is_cancel() {
-        // Continue 变体不应被判定为取消
         let ok: HookResult<String> = HookResult::Continue("hi".into());
         assert!(!ok.is_cancel());
 
-        // Cancel 变体应被判定为取消
         let cancel: HookResult<String> = HookResult::Cancel("blocked".into());
         assert!(cancel.is_cancel());
     }
 
-    /// 验证 `HookResult` 克隆后保留原变体及其完整载荷。
     #[test]
     fn hook_result_clone_preserves_variant_payloads() {
         let continued = HookResult::Continue(vec!["first".to_string(), "第二项".to_string()]);
@@ -98,13 +56,8 @@ mod cases {
         }
     }
 
-    /// 测试默认优先级为零
-    ///
-    /// 验证：当 `HookHandler` trait 实现未覆盖 `priority()` 方法时，
-    /// 默认实现应返回 0。
     #[test]
     fn default_priority_is_zero() {
-        /// 最小化钩子结构体（仅实现必需的 name 方法）
         struct MinimalHook;
 
         #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -115,7 +68,6 @@ mod cases {
             }
         }
 
-        // 未覆盖 priority() 时应返回默认值 0
         assert_eq!(MinimalHook.priority(), 0);
     }
 
@@ -139,9 +91,6 @@ mod cases {
         }
     }
 
-    /// 测试默认空钩子是 no-op。
-    ///
-    /// 所有 void hook 默认实现都应可被安全调用，不产生 panic 或额外约束。
     #[tokio::test]
     async fn default_void_hooks_are_noops() {
         let hook = TestHook::new("test", 0);
@@ -166,10 +115,6 @@ mod cases {
         assert_eq!(hook.name(), "test");
     }
 
-    /// 测试默认修改钩子透传行为
-    ///
-    /// 验证：当 `HookHandler` 未覆盖修改型钩子方法时，
-    /// 默认实现应透传输入（不修改、不取消）。
     #[tokio::test]
     async fn default_modifying_hooks_pass_through_all_inputs() {
         let hook = TestHook::new("test", 0);
@@ -203,7 +148,6 @@ mod cases {
         );
     }
 
-    /// 验证默认修改型钩子不会丢失结构化载荷中的字段、顺序或边界值。
     #[tokio::test]
     async fn default_modifying_hooks_preserve_structured_payloads() {
         let hook = TestHook::new("test", 0);
@@ -250,7 +194,6 @@ mod cases {
         assert_eq!(passed_message.thread_ts.as_deref(), Some("thread-id"));
     }
 
-    /// WASM 平台的边界 trait 不应额外要求 `Send + Sync`。
     #[cfg(target_arch = "wasm32")]
     #[test]
     fn wasm_hook_handler_bounds_accept_non_send_non_sync_types() {

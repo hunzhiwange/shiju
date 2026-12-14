@@ -1,5 +1,3 @@
-//! 验证应用提示状态与缓存重试动作到共享控件的接线。
-
 use super::toast::{cache_sync_retry_message, view};
 use crate::app::message::SkillHubMessage;
 use crate::app::skill_hub::SkillCacheSyncState;

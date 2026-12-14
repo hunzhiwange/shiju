@@ -1,5 +1,3 @@
-//! Host-authorized HTTP for usage scripts.
-
 use std::{collections::BTreeMap, fmt, net::IpAddr, time::Duration};
 
 use reqwest::{Client, Method, Request, StatusCode, Url, header::HeaderName, redirect::Policy};
@@ -46,10 +44,6 @@ struct RequestConfig {
 }
 
 impl PreparedUsageScript<'_> {
-    /// Execute the script's request against an exact origin granted by the
-    /// execution host for this query and its credentials. The caller supplies
-    /// grants from trusted policy, independent of the script and its parameters.
-    /// The response stays on the host for the script's extraction stage.
     pub async fn send_request(
         &self,
         timeout_secs: u64,
@@ -133,7 +127,6 @@ fn build_http_request(
         .map_err(|_| InvalidRequest)?;
     for (name, value) in config.headers {
         let name: HeaderName = name.parse().map_err(|_| InvalidRequest)?;
-        // The client must control the destination and frame the request body.
         if matches!(
             name.as_str(),
             "host"

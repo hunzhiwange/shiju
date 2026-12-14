@@ -150,7 +150,6 @@ fn windows_openclaw_state_reuses_history_across_model_generations() {
 fn windows_openclaw_state_rejects_inherited_acl_without_repairing_or_creating_children() {
     let root = private_state_root();
     let namespace = root.path().join("acp-openclaw-state");
-    // Ordinary creation inherits ACEs; the private boundary requires a protected DACL.
     std::fs::create_dir(&namespace).unwrap();
     let marker = namespace.join("marker");
     std::fs::write(&marker, b"unchanged").unwrap();

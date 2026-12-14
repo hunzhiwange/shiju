@@ -1,5 +1,3 @@
-//! 规划提示词约束测试。
-
 #[test]
 fn build_planning_prompt_requires_fixed_plan_dir_and_tool_writes() {
     crate::test_host::install();

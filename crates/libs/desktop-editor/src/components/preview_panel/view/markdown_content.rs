@@ -18,6 +18,7 @@ pub fn render_preview<'a, Message: SelectionMessage + 'a>(
         document,
         source,
         markdown::Settings::with_text_size(14, theme),
+        iced::widget::text::LineHeight::default(),
         i18n,
         |_| None,
         on_link,
@@ -29,8 +30,6 @@ pub fn render_preview<'a, Message: SelectionMessage + 'a>(
         .spacing(7)
 }
 
-/// The editor's scrollbars store their offsets in Iced's widget tree.
-/// Keep both trees while only laying out and interacting with the active view.
 pub struct MarkdownContent<'a, Message> {
     view: Element<'a, Message>,
     slot: usize,

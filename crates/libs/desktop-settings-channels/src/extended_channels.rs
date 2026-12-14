@@ -1,5 +1,3 @@
-//! 系统设置中渠道配置页面的分组界面与配置项渲染。
-
 use desktop_i18n::settings_extensions::text as tr;
 use crate::{ViewState, messages::Message};
 use iced::Element;

@@ -4,7 +4,6 @@ use std::{collections::HashMap, path::Path};
 
 pub const MANAGED_MCP_TOKEN_ENV: &str = "SIGIT_MANAGED_MCP_TOKEN";
 
-/// siGit Code's explicit environment overrides are read without changing CLI defaults.
 #[cfg(any(unix, windows))]
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(

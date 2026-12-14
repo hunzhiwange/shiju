@@ -1,7 +1,3 @@
-//! Config 工具行为测试。
-//!
-//! 覆盖完整快照读取、单项配置读写和结构化 call 结果。
-
 use super::{
     Args, ConfigResponse, ConfigTool, SettingKind, SettingSpec, coerce_bool, coerce_integer,
     coerce_number, coerce_string, format_setting_value, normalize_setting_value, read_nested_value,
@@ -23,7 +19,6 @@ async fn test_config() -> (TempDir, Arc<Config>) {
         config_path: tmp.path().join("vibewindow.json"),
         ..Config::default()
     };
-    // 每个测试使用独立配置文件，避免设置写入影响其他用例。
     std::fs::create_dir_all(&config.workspace_dir).expect("workspace should create");
     config.save().await.expect("config file should write");
     (tmp, Arc::new(config))

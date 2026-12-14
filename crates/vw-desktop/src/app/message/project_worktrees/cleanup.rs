@@ -1,4 +1,3 @@
-//! Desktop mapping for workspace lifecycle effects.
 use crate::app::{App, Message};
 pub use desktop_settings_workspace::messages::CleanupMessage;
 use iced::Task;

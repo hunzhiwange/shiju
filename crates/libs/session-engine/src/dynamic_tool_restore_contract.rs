@@ -1,4 +1,3 @@
-//! Capability-restoration assertions shared with the actual host ClientTool adapter.
 use crate::runtime::{SessionScope, dynamic_calls::{ClientToolHost, DynamicCallOwner}};
 use session_store::dynamic_tool_store::PersistentToolPolicy;
 use tool_assembly::catalog::ToolCatalog;

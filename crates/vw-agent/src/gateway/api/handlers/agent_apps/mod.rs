@@ -1,17 +1,12 @@
-//! Application gateway route composition and native startup binding.
 use axum::Router;
 
 pub(crate) fn router() -> Router {
     let router = Router::new()
-        .merge(read::router())
         .merge(super::external_sessions::router())
-        .merge(super::project_profiles::router())
         .merge(super::aggregation_omo::router())
         .merge(gateway_mcp::server::global_sync::router())
         .merge(gateway_mcp::server::project_mcp::router())
         .merge(lifecycle::router())
-        .merge(preferences::router())
-        .merge(launch::router())
         .merge(usage_read::router_with_policy(
             std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(std::path::PathBuf::from),
         ))
@@ -20,33 +15,15 @@ pub(crate) fn router() -> Router {
     let router = {
         let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(std::path::PathBuf::from);
         router
-            .merge(hermes_dashboard::router())
-            .merge(hermes_memory::router())
-            .merge(openclaw_settings::router())
-            .merge(workspace_memory::router())
-            .merge(workspace_directory::router())
             .merge(apps_usage_refresh::router_with_policy(policy.clone()))
             .merge(apps_usage_script::router_with_policy(policy))
     };
     router
 }
 
-// Icon request handling is owned by gateway-agent-apps::icons.
-
-mod read;
-#[cfg(all(test, unix))]
-mod read_tests;
-
 mod access;
-// Account termination authorization is owned by gateway-agent-apps.
-
-// Authorization handler host resolution lives in gateway-agent-apps.
 
 pub(super) mod lifecycle;
-
-mod preferences;
-
-mod launch;
 
 #[cfg(all(test, unix))]
 mod local_access_tests;
@@ -83,29 +60,6 @@ mod apps_usage_script;
 #[cfg(target_os = "macos")]
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use access::{authorize_aggregation_read, authorize_aggregation_write, authorize_pi_directory};
-
-
-#[cfg(target_os = "macos")]
-#[path = "../hermes_dashboard.rs"]
-mod hermes_dashboard;
-
-#[cfg(target_os = "macos")]
-#[path = "../hermes_memory.rs"]
-mod hermes_memory;
-
-#[cfg(target_os = "macos")]
-#[path = "../workspace_memory.rs"]
-mod workspace_memory;
-
-#[cfg(target_os = "macos")]
-#[path = "../openclaw_settings.rs"]
-mod openclaw_settings;
-
-#[cfg(target_os = "macos")]
-#[path = "../workspace_directory.rs"]
-mod workspace_directory;
-
-pub(super) use access::{authorize_project_profiles, authorize_project_profiles_maintenance};
 
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use access::{authorize_external_history, authorize_external_history_delete};

@@ -1,5 +1,3 @@
-//! Compatibility exports for application state composition.
-
 #[cfg(test)]
 pub use desktop_navigation::components::notification::Notification;
 pub use desktop_ui_controls::toast::ToastKind;

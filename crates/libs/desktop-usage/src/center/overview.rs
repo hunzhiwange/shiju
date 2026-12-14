@@ -1,4 +1,3 @@
-//! Query changes are atomic and always invalidate pagination.
 use desktop_assets::assets::{Icon, get_icon, get_provider_icon};
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_HEIGHT, SettingsSelectLabel, rounded_action_btn_style,
@@ -76,7 +75,6 @@ pub fn apply(query: &mut UsageQuery, change: Change) {
     }
     query.cursor = None;
 }
-/// Supplied by scoped provider/model queries; never derive options from a paginated log page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ScopeOption {
     pub label: String,

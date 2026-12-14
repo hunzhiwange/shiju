@@ -1,4 +1,3 @@
-//! 项目生命周期和文件查找由组合层提供。
 use std::{future::Future, path::PathBuf, pin::Pin, sync::{Arc, OnceLock}};
 use crate::State;
 
@@ -13,7 +12,6 @@ pub trait FormatHost: Send + Sync + 'static {
 
 static HOST: OnceLock<Arc<dyn FormatHost>> = OnceLock::new();
 
-/// 由组合入口安装一次，后续调用保留原宿主。
 pub fn install(host: Arc<dyn FormatHost>) {
     let _ = HOST.set(host);
 }

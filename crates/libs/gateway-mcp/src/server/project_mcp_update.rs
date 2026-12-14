@@ -1,5 +1,3 @@
-//! Update only the desired MCP definition using the caller's expected revision.
-
 use axum::{
     Extension, Json,
     extract::{Path, rejection::JsonRejection},
@@ -42,7 +40,6 @@ pub(super) async fn update_catalog_record(
             None => return Err(access_error(StatusCode::BAD_REQUEST)),
         };
         let expected = McpRecordRef { id: McpRecordId(id), revision: request.expected_revision };
-        // Saving the desired definition makes no claim about native distribution or connectivity.
         let result = if let Some(action) = request.linux_stdio_selection {
             let McpCatalogScope::Project { scope: project } = &scope else {
                 return Err(access_error(StatusCode::FORBIDDEN));

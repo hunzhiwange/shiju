@@ -1,4 +1,3 @@
-//! Open an already-authorized local directory.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn open_local_directory(path: &str) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
@@ -27,7 +26,6 @@ pub fn open_local_directory(path: &str) -> std::io::Result<()> {
 }
 
 pub fn subscription(term: &iced_term::Terminal) -> iced::Subscription<crate::message::TerminalMessage> {
-    // Tab numbers restart for each project; subscriptions must follow the PTY instance.
     term.subscription()
         .with(term.widget_id().clone())
         .map(|(widget, event)| crate::message::TerminalMessage::PtyEvent(widget, event))

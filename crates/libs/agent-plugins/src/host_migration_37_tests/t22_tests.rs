@@ -1,7 +1,3 @@
-//! Host integration contracts for MCP resource/prompt provenance and admission.
-//! Keep the real plugin discovery, ConnectionHost, and subprocess/HTTP fixtures here;
-//! local protocol validators belong to plugin-mcp, not a replacement test host.
-
 use plugin_mcp::mcp_connections::McpSessionConnections;
 use crate::PluginDiscoveryOptions;
 use super::tools::{Tool, mcp_resource::McpResourceTool};

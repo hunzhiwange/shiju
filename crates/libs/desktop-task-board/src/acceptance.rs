@@ -1,4 +1,3 @@
-//! Native companion rendering data.
 pub fn items(count: usize) -> Vec<crate::pet_state::TaskPetItem> {
     (0..count)
         .map(|index| crate::pet_state::TaskPetItem {

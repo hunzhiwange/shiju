@@ -1,4 +1,3 @@
-//! 新增与编辑共用的固定标题、滚动正文和保存页脚。
 use super::*;
 use crate::message::SettingsMessage as S;
 use crate::state::CronEditorTab;

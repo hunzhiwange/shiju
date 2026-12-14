@@ -1,17 +1,11 @@
-//! 后台 shell 与智能体任务的列表视图模型。
-//!
-//! 这里保留用于渲染和选中的快照，不直接启动、停止或轮询后台任务。
-
 const MAX_TASK_DETAIL_RENDER_CHARS: usize = 18_000;
 
-/// 后台任务的执行载体。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundTaskKind {
     Shell,
     Agent,
 }
 
-/// 后台任务在面板中显示的生命周期状态。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BackgroundTaskStatus {
     Queued,
@@ -21,7 +15,6 @@ pub enum BackgroundTaskStatus {
     Cancelled,
 }
 
-/// Scheduler 快照保留的 canonical 状态；控制能力只能由此状态显式推导。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CanonicalTaskStatus {
     Draft,
@@ -42,7 +35,6 @@ pub enum CanonicalTaskStatus {
 }
 
 impl CanonicalTaskStatus {
-    /// 按 canonical 状态机显式限制 TUI 可发送的任务控制。
     pub fn allows(self, action: TaskControlAction) -> bool {
         match action {
             TaskControlAction::Start => matches!(self, Self::Draft | Self::Queued),
@@ -76,7 +68,6 @@ impl CanonicalTaskStatus {
     }
 }
 
-/// TUI 首批允许的 Scheduler 任务控制动作。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TaskControlAction {
     Start,
@@ -115,7 +106,6 @@ impl TaskControlAction {
     }
 }
 
-/// 一条后台任务的可显示快照，包含已收集日志和停止能力。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackgroundTask {
     pub id: String,
@@ -128,7 +118,6 @@ pub struct BackgroundTask {
     pub log: Vec<String>,
 }
 
-/// 后台任务面板的列表、选中项与加载状态。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct BackgroundTaskPanel {
     pub tasks: Vec<BackgroundTask>,
@@ -138,7 +127,6 @@ pub struct BackgroundTaskPanel {
 }
 
 impl BackgroundTaskPanel {
-    /// 替换列表时尽量按任务 ID 保留选中项，并结束加载状态。
     pub fn replace(&mut self, tasks: Vec<BackgroundTask>) {
         let selected_id = self.tasks.get(self.selected).map(|task| task.id.clone());
         self.tasks = tasks;
@@ -150,7 +138,6 @@ impl BackgroundTaskPanel {
     }
 }
 
-/// 当前项目任务在 canonical 任务图中的受限节点摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskGraphNodeSummary {
     pub status: String,
@@ -159,7 +146,6 @@ pub struct TaskGraphNodeSummary {
     pub blocking_task_ids: Vec<String>,
 }
 
-/// 可进入 transcript 的单条 Scheduler 日志摘要。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskLogSummary {
     pub seq_no: i64,
@@ -168,7 +154,6 @@ pub struct TaskLogSummary {
     pub message: String,
 }
 
-/// 只保留元数据的 Scheduler 产物摘要，不携带 payload 或文件内容。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskArtifactSummary {
     pub run_id: Option<String>,
@@ -178,7 +163,6 @@ pub struct TaskArtifactSummary {
     pub created_at_ms: i64,
 }
 
-/// 三个来源相互隔离的 Scheduler 任务详情视图。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskDetailView {
     pub task_id: String,

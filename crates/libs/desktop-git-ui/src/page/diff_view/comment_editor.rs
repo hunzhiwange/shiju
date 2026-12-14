@@ -1,4 +1,3 @@
-//! 评论草稿的桌面适配。
 use crate::page::Message;
 use crate::page::ViewContext;
 pub(crate) fn diff_comment_editor<'a>(app: &ViewContext<'a>) -> Option<iced::Element<'a, Message>> {

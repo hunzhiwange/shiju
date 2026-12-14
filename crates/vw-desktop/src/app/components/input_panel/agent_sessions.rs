@@ -1,4 +1,3 @@
-//! 运行中的子会话投影缓存。
 use crate::app::App;
 use crate::app::session::AgentChildSession;
 use desktop_chat_input::input_panel::agent_sessions as shared;

@@ -1,4 +1,3 @@
-//! Full lifecycle assertions exercised with the actual host ports by thin host tests.
 use crate::session_host::SessionHost;
 use crate::session_ops::*;
 use crate::shared::{UiSessionCreateBody, UiSessionListQuery};
@@ -47,7 +46,6 @@ async fn create_session_in<H: SessionHost>(directory: &FsPath, title: &str) -> s
         .0
 }
 
-// 错误用例固定失败发生在持久化之前，避免跨会话或跨作用域修改已有数据。
 pub async fn gateway_first_response_create_without_title_reserves_an_unpublished_session<H: SessionHost>(_state: H::State) {
     let _guard = SESSION_OPS_TEST_LOCK.lock().await;
     ensure_test_home();

@@ -1,5 +1,3 @@
-//! Import explicitly selected local sources into the native skills catalog.
-
 use std::fs;
 use std::path::Path;
 
@@ -20,7 +18,6 @@ pub fn import_skill_folder(
     import_directory(source, name, skills_root, security, &|_| true)
 }
 
-/// Install a local skill on another agent without distributing environment files.
 pub fn distribute_skill_folder(
     source: &Path,
     skills_root: &Path,
@@ -37,7 +34,6 @@ pub fn distribute_skill_folder(
     })
 }
 
-/// Report per-skill failures so that successful imports remain visible after a partial import.
 pub fn import_skill_zip(
     source: &Path,
     skills_root: &Path,
@@ -97,7 +93,6 @@ fn import_directory(
     let target = skills_root.join(name);
     ensure_target_absent(&target)?;
 
-    // Discovery walks the skills root recursively, so stage beside it.
     let parent = skills_root.parent().context("无效的目标技能目录")?;
     let staging = tempfile::Builder::new().prefix(".skill-import-").tempdir_in(parent)?;
     let skill = staging.path().join(name);

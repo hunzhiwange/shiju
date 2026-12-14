@@ -1,8 +1,5 @@
-//! 验证自治等级、预算、身份格式与显式权限限制。
-
 use std::str::FromStr;
 
-// 自治级别接受历史拼写，但未知值必须显式失败；身份格式保持兼容默认。
 #[test]
 fn parses_autonomy_levels_and_identity_defaults() {
     assert_eq!(super::AutonomyLevel::from_str("readonly").unwrap(), super::AutonomyLevel::ReadOnly);
@@ -21,7 +18,6 @@ fn parses_autonomy_levels_and_identity_defaults() {
     assert!(identity.aieos_path.is_none());
 }
 
-// 默认预算与自动批准列表属于运行策略契约，反序列化空对象应与 Default 一致。
 #[test]
 fn autonomy_defaults_allow_full_access() {
     let defaulted = super::AutonomyConfig::default();
@@ -42,7 +38,6 @@ fn autonomy_defaults_allow_full_access() {
     assert_eq!(round_tripped.shell_redirect_policy, super::ShellRedirectPolicy::Allow);
 }
 
-// 所有限制项均允许用户独立收紧，不能因其它字段缺省而恢复宽松值。
 #[test]
 fn autonomy_explicit_restrictive_values_remain_supported() {
     let autonomy: super::AutonomyConfig = serde_json::from_str(

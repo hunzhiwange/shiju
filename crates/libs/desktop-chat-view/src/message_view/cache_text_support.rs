@@ -1,39 +1,24 @@
-//! 聊天面板通用辅助函数。
-//!
-//! 本模块提供状态、路径、文本、主题、时间或菜单相关的小型工具，供聊天面板视图复用。
-
 use once_cell::sync::Lazy;
 
-/// 重新导出 use std::collections::HashMap，让上层模块通过稳定路径访问。
 use std::collections::HashMap;
-/// 重新导出 use std::hash::{Hash, Hasher}，让上层模块通过稳定路径访问。
 use std::hash::{Hash, Hasher};
-/// 重新导出 use std::sync::Mutex，让上层模块通过稳定路径访问。
 use std::sync::Mutex;
 
-/// 重新导出 use desktop_chat_tools::tool_names::{is_compact_tool_call_trace, is_known_tool_name}，让上层模块通过稳定路径访问。
 use desktop_chat_tools::tool_names::{is_compact_tool_call_trace, is_known_tool_name};
 
-/// 处理 truncate chars 对应的局部职责。
 pub use crate::presentation::truncate_chars;
 
-/// 将文本压缩为单行摘要，并按字符数截断。
 pub use desktop_chat_tools::card_style::single_line_preview;
 
-/// 处理 truncate lines middle 对应的局部职责。
 pub use desktop_chat_tools::text_layout::truncate_lines_middle;
 
-/// 拆出 Markdown 围栏及其后缀，供正文清理和代码块解析使用。
-/// 归一化 display text，让后续路径或文本比较保持确定性。
 pub use crate::message_view::text_normalize::normalize_display_text;
 
-/// 处理 fold fullwidth ascii 对应的局部职责。
 fn fold_fullwidth_ascii(input: &str) -> String {
     input
         .chars()
         .map(|ch| {
             if ('\u{FF01}'..='\u{FF5E}').contains(&ch) {
-                // char 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
                 char::from_u32((ch as u32).saturating_sub(0xFEE0)).unwrap_or(ch)
             } else if ch == '\u{3000}' {
                 ' '
@@ -44,7 +29,6 @@ fn fold_fullwidth_ascii(input: &str) -> String {
         .collect::<String>()
 }
 
-/// 处理 is tool trace hint line 对应的局部职责。
 fn is_tool_trace_hint_line(line: &str) -> bool {
     let folded = fold_fullwidth_ascii(line);
     let t_lower = folded.trim().to_ascii_lowercase();
@@ -55,11 +39,9 @@ fn is_tool_trace_hint_line(line: &str) -> bool {
         || is_compact_tool_call_trace(&t_lower)
 }
 
-/// 处理 strip internal tool trace 对应的局部职责。
 pub fn strip_internal_tool_trace(s: &str) -> String {
     static STRIPPED_TOOL_TRACE_CACHE: Lazy<Mutex<HashMap<u64, String>>> =
         Lazy::new(|| Mutex::new(HashMap::new()));
-    /// STRIPPED_TOOL_TRACE_CACHE_LIMIT 是当前模块共享的固定参数。
     const STRIPPED_TOOL_TRACE_CACHE_LIMIT: usize = 512;
 
     if s.is_empty()
@@ -94,7 +76,6 @@ pub fn strip_internal_tool_trace(s: &str) -> String {
         return cached.clone();
     }
 
-    /// 处理 looks like tool leak line 对应的局部职责。
     fn looks_like_tool_leak_line(t_lower: &str) -> bool {
         t_lower.starts_with("tool ")
             || is_known_tool_name(t_lower)

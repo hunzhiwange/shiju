@@ -1,4 +1,3 @@
-//! Shared rendering assertions for settings help and direct host callers.
 use config_ui::DesktopLocale;
 use desktop_i18n::I18n;
 use iced::advanced::clipboard;

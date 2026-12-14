@@ -1,4 +1,3 @@
-//! A right-pane subscription to the normal chat event stream.
 use desktop_session::message::chat::{
     processing_timing::complete_tail_assistant_processing,
     stream::{stream_events, stream_events::DeltaEffect, tail::StreamTailState},

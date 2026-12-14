@@ -1,5 +1,3 @@
-//! ACP 文本、JSON 与静默输出格式化及读类工具输出抑制。
-
 pub mod output;
 pub mod output_json_formatter;
 pub mod read_output_suppression;

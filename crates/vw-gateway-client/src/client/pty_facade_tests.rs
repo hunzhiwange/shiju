@@ -1,4 +1,3 @@
-//! PTY 门面的类型与错误转发契约。
 use super::{GatewayClient, PtyCreateRequest, PtyInfoDto, PtyUpdateRequest};
 
 #[tokio::test]

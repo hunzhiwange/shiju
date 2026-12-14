@@ -1,5 +1,3 @@
-//! Resolve ordinary model relay credentials on the gateway execution host.
-
 use super::{
     API_KEY_METHOD_ID, ApiError, ConnectionCredential, StatusCode, environment_key,
     on_storage_thread, unsupported,
@@ -7,7 +5,6 @@ use super::{
 #[cfg(target_os = "macos")]
 use super::{MANAGED_ACCOUNT_METHOD_ID, managed_codex};
 
-/// Resolve a pay-as-you-go key for native media on the same Model Studio deployment.
 pub(crate) async fn dashscope_media_key(model: &model_types::Model) -> Option<String> {
     use llm_runtime::aisdk::media::{deployment_url, is_dashscope_compatible};
 
@@ -15,6 +12,10 @@ pub(crate) async fn dashscope_media_key(model: &model_types::Model) -> Option<St
     if !is_dashscope_compatible(&model.provider_id, &base) {
         return None;
     }
+    bound_api_key(model).await
+}
+
+pub(crate) async fn bound_api_key(model: &model_types::Model) -> Option<String> {
     let binding = model.connection()?.clone();
     let provider = model.provider_id.clone();
     let api = model.api.clone();
@@ -67,8 +68,6 @@ pub(crate) async fn dashscope_media_key(model: &model_types::Model) -> Option<St
     .ok()
 }
 
-/// Open only the exact selection projected into the model catalog. A switch,
-/// logout, or credential rotation invalidates an already running tool loop.
 pub(crate) async fn credential(
     binding: &model_transport::ConnectionRelayIdentity,
     directory: String,
@@ -259,7 +258,6 @@ pub(crate) async fn credential(
                     &registry, principal, account_id, false,
                 )?)
             }
-            // Native client grants remain owned by the official ACP/local path.
             _ => return Err(unsupported()),
         };
         Ok(match credential {
@@ -296,34 +294,36 @@ pub(crate) async fn credential(
         RelayCredential::Key(key) if provider == super::tencent_coding::PROVIDER => {
             BoundCredential::tencent_coding(key)
         }
-        RelayCredential::Key(key) if let Some(base) = super::alibaba_token::base(&provider) => {
-            if !super::alibaba_token::accepts_key(&provider, &key) {
+        RelayCredential::Key(key) => {
+            if let Some(base) = super::alibaba_token::base(&provider) {
+                if !super::alibaba_token::accepts_key(&provider, &key) {
+                    return Err(StatusCode::UNAUTHORIZED);
+                }
+                return BoundCredential::alibaba_token(key, base);
+            }
+            if !super::alibaba_coding::accepts_key(&provider, &key) {
                 return Err(StatusCode::UNAUTHORIZED);
             }
-            BoundCredential::alibaba_token(key, base)
+            if let Some(base) = super::alibaba_coding::base(&provider) {
+                return BoundCredential::alibaba_coding(key, base);
+            }
+            if provider == super::volcengine_coding::PROVIDER {
+                return BoundCredential::volcengine_coding(key);
+            }
+            if !super::tencent_token::accepts_key(&provider, &key) {
+                return Err(StatusCode::UNAUTHORIZED);
+            }
+            if let Some(base) = super::tencent_token::base(&provider) {
+                return BoundCredential::tencent_token(key, base);
+            }
+            if let Some(endpoint) = super::stepfun_plan::target(&provider) {
+                return BoundCredential::stepfun_plan(key, &endpoint);
+            }
+            match super::minimax_token::base(&provider) {
+                Some(base) => BoundCredential::minimax_token(key, base),
+                None => BoundCredential::api_key(key),
+            }
         }
-        RelayCredential::Key(key) if !super::alibaba_coding::accepts_key(&provider, &key) => {
-            Err(StatusCode::UNAUTHORIZED)
-        }
-        RelayCredential::Key(key) if let Some(base) = super::alibaba_coding::base(&provider) => {
-            BoundCredential::alibaba_coding(key, base)
-        }
-        RelayCredential::Key(key) if provider == super::volcengine_coding::PROVIDER => {
-            BoundCredential::volcengine_coding(key)
-        }
-        RelayCredential::Key(key) if !super::tencent_token::accepts_key(&provider, &key) => {
-            Err(StatusCode::UNAUTHORIZED)
-        }
-        RelayCredential::Key(key) if let Some(base) = super::tencent_token::base(&provider) => {
-            BoundCredential::tencent_token(key, base)
-        }
-        RelayCredential::Key(key) if let Some(endpoint) = super::stepfun_plan::target(&provider) => {
-            BoundCredential::stepfun_plan(key, &endpoint)
-        }
-        RelayCredential::Key(key) => match super::minimax_token::base(&provider) {
-            Some(base) => BoundCredential::minimax_token(key, base),
-            None => BoundCredential::api_key(key),
-        },
         RelayCredential::BedrockKey { key, base } => BoundCredential::bedrock_key(key, base),
         RelayCredential::KimiCode { key, base } => {
             BoundCredential::kimi_code(key, base, &crate::installation::user_agent())

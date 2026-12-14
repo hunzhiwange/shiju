@@ -1,4 +1,3 @@
-//! Host-local edits of standard OMO's section in an existing unified document.
 use app_auth::providers::{
     live::{
         commit::ProviderTransactions,
@@ -36,7 +35,6 @@ pub struct OmoSnapshot {
 }
 
 pub enum OmoChange<'a> {
-    /// The authorized caller projects these fields from a saved provider.
     Apply(&'a Map<String, Value>),
     Disable,
 }
@@ -51,7 +49,6 @@ impl From<WriteError> for OmoWriteError {
     }
 }
 
-/// Capture the exact selected file from the authorized host's home.
 pub fn snapshot(home: &Path) -> Result<OmoSnapshot, OmoWriteError> {
     let directory = directory(home)?;
     let identity = directory_identity(&directory)?;
@@ -73,8 +70,6 @@ pub fn snapshot(home: &Path) -> Result<OmoSnapshot, OmoWriteError> {
     Err(OmoWriteError::UnsupportedTarget)
 }
 
-/// Run only on the authorized execution host. The caller checks scope and
-/// supplies a recheck of the saved provider and other inputs to the revision.
 pub fn write(
     home: &Path,
     transactions: &ProviderTransactions,
@@ -123,8 +118,6 @@ fn write_impl(
         return Err(OmoWriteError::RevisionConflict);
     }
 
-    // OpenCode also journals writes in its native config directory. That owner
-    // must recover its own resource before a unified OMO edit can proceed.
     if transactions.pending(AppId::OpenCode)?.is_some_and(|pending| {
         (pending.directory_device, pending.directory_inode) != expected.directory
             || &pending.tenant != tenant

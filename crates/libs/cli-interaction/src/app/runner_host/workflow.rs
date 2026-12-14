@@ -1,5 +1,3 @@
-//! 工作流恢复结果的归并与会话持久化。
-
 use crate::app::{ActiveRunner, V3GatewayApp, push_runner_error};
 
 impl ActiveRunner {

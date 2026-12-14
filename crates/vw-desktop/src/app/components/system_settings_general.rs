@@ -1,4 +1,3 @@
-//! 常规设置的宿主投影、跨页组合和消息映射。
 use crate::app::{App, Message, Shell, TerminalTheme, message};
 use desktop_settings_appearance::general as domain;
 pub(super) use domain::GENERAL_TABS;

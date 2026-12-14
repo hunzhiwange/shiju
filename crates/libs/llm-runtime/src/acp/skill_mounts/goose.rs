@@ -1,4 +1,3 @@
-//! Goose's reviewed native scanner appends the request-owned skill view.
 use agent_config::schema::AcpAgentConfig;
 
 #[cfg(not(windows))]
@@ -18,8 +17,6 @@ pub(super) fn configure(
         view.0.validate().map_err(super::super::to_api_error)?;
         acp_agent_registry::verify_reviewed_agent_executable("goose", &config.command)
             .map_err(super::super::to_api_error)?;
-        // The registry also recognizes stock or legacy artifacts. Require the
-        // platform's coexistence receipt before passing any session data.
         let receipt = std::path::Path::new(&config.command)
             .canonicalize()
             .map_err(super::super::to_api_error)?
@@ -43,7 +40,6 @@ pub(super) fn configure(
         }
         view.0.root().to_string_lossy().into_owned()
     } else {
-        // Mask inherited session roots while leaving native discovery on.
         String::new()
     };
     config.env.insert(ROOT_ENV.into(), root);

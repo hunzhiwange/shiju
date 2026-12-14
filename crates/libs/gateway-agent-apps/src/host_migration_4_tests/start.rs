@@ -207,7 +207,6 @@ async fn check_start(root: &std::path::Path) -> anyhow::Result<()> {
         assert_eq!(count.load(Ordering::SeqCst), expected_count);
     }
     let before_capacity = count.load(Ordering::SeqCst);
-    // Saturate the same production registry; queued work must not bypass host capacity.
     let owner = DiagnosticJobOwner {
         scope: vw_api_app_diagnostics::DiagnosticScope {
             project: vw_api_transport::ProjectScope::new(

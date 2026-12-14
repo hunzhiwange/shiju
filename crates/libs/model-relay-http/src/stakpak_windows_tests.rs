@@ -66,7 +66,6 @@ async fn windows_stakpak_model_private_extension_rejects_overrides_and_revocatio
     ] {
         assert!(relay.request(params).await.is_err());
     }
-    // Production usage collection is mandatory even for in-memory stdio.
     assert_eq!(relay.request(json!({"op":"open","request":{"model":"provider/model","stream":true,"messages":[]}})).await.unwrap_err(), StatusCode::SERVICE_UNAVAILABLE);
     binding.revoke();
     assert_eq!(relay.request(json!({"op":"cancel"})).await.unwrap_err(), StatusCode::UNAUTHORIZED);

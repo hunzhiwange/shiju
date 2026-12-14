@@ -56,22 +56,15 @@ hex = "0.4"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-acp-agent-registry = { path = "../acp-agent-registry" }
-acp-host-io = { path = "../acp-host-io" }
 config-runtime-paths = { path = "../config-runtime-paths" }
-tokio = { version = "1", features = ["process", "io-util"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-libc = "0.2"
 config-runtime-paths = { path = "../config-runtime-paths" }
-rusqlite.workspace = true
 
 [dev-dependencies]
 gateway-app-read = { path = "../gateway-app-read" }
-serde_yaml.workspace = true
 gateway-http = { path = "../gateway-http" }
 gateway-app-lifecycle = { path = "../gateway-app-lifecycle" }
-gateway-app-settings = { path = "../gateway-app-settings" }
 gateway-endpoint = { path = "../gateway-endpoint" }
 gateway-app-providers = { path = "../gateway-app-providers" }
 agent-database = { path = "../agent-database", features = ["test-support"] }
@@ -82,20 +75,10 @@ tower = { version = "0.5", features = ["util"] }
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "test-util"] }
 
 [target.'cfg(target_os = "macos")'.dev-dependencies]
-reqwest_012 = { package = "reqwest", version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots"] }
-rmcp = { version = "0.8.0", default-features = false, features = ["client"] }
-agent-client-protocol = { version = "0.10.4", features = ["unstable_session_usage", "unstable_session_resume"] }
 gateway-app-diagnostics = { path = "../gateway-app-diagnostics" }
-libc = "0.2"
-mcp-client = { path = "../mcp-client" }
-plugin-mcp = { path = "../plugin-mcp" }
-tool-mcp = { path = "../tool-mcp" }
 tokio-util = { version = "0.7", features = ["rt"] }
-vw-api-tools = { path = "../api-tools" }
 
 agent-gateway = { path = "../agent-gateway", features = ["test-support"] }
-gateway-app-auth = { path = "../gateway-app-auth" }
-zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 gateway-app-usage = { path = "../gateway-app-usage" }
 vw-gateway-client = { path = "../../vw-gateway-client" }
 rustls = { version = "0.23.37", default-features = false, features = ["ring", "logging", "std", "tls12"] }

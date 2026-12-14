@@ -1,5 +1,3 @@
-//! 管理任务生命周期工作流的列表、编辑、校验与保存界面。
-
 use std::collections::HashSet;
 use std::fmt;
 
@@ -32,11 +30,9 @@ use vw_api_task_lifecycle::{
 pub const WORKFLOW_PAGE_PADDING: [u16; 2] = [18, 24];
 const WORKFLOW_SCROLL_RIGHT_GUTTER: f32 = 7.0;
 
-/// 网关生命周期列表请求的统一结果类型。
 pub type LifecycleWorkflowListResult = std::result::Result<Vec<TaskLifecycleWorkflowDto>, String>;
 
 #[derive(Debug, Clone)]
-/// 工作流管理器的加载、选择、编辑和确认消息。
 pub enum WorkflowManagerMessage {
     RefreshLifecycles,
     ConfigureHandoffAgent(HandoffTarget),
@@ -90,6 +86,7 @@ pub enum WorkflowManagerMessage {
         from_project_preview: bool,
     },
     ShowAllDraftStatuses,
+    SelectDraftStep(usize),
     StartNew,
     StartEditSelected,
     DeleteSelected,
@@ -131,7 +128,6 @@ pub enum WorkflowManagerMessage {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-/// 工作流管理器的生命周期定义与状态库页签。
 pub enum WorkflowManagerTab {
     #[default]
     LifecycleDefinition,
@@ -145,7 +141,6 @@ struct WorkflowListItem {
 }
 
 #[derive(Debug, Clone)]
-/// 工作流列表、编辑草稿、反馈与待执行副作用的聚合状态。
 pub struct WorkflowManagerState {
     workflows: Vec<WorkflowListItem>,
     selected_workflow_id: Option<String>,
@@ -185,7 +180,6 @@ impl Default for WorkflowManagerState {
 }
 
 impl WorkflowManagerState {
-    /// 从当前注册表快照构建管理状态。
     pub fn from_registry(registry: &TaskWorkflowRegistry) -> Self {
         Self::from_workflows(registry.all_workflows(), true)
     }
@@ -420,12 +414,30 @@ struct WorkflowDraft {
     label: String,
     statuses: Vec<WorkflowDraftStatus>,
     focused_status: Option<usize>,
+    selected_step: usize,
     show_advanced: bool,
     initial_status_key: String,
     identities: Vec<HandoffIdentity>,
 }
 
 impl WorkflowDraft {
+    fn active_status(&self) -> usize {
+        self.focused_status.unwrap_or(self.selected_step)
+    }
+
+    fn add_step(&mut self, status: WorkflowDraftStatus) {
+        // Keep workflow steps before the catalog-only statuses, as in from_workflow.
+        let index = self.statuses.iter().position(|s| !s.in_workflow).unwrap_or(self.statuses.len());
+        self.statuses.insert(index, status);
+        self.selected_step = index;
+        self.focused_status = None;
+    }
+
+    fn can_move_step(&self, index: usize, target: usize) -> bool {
+        self.statuses.get(index).is_some_and(|s| s.in_workflow)
+            && self.statuses.get(target).is_some_and(|s| s.in_workflow)
+    }
+
     fn empty() -> Self {
         Self {
             original_id: None,
@@ -434,6 +446,7 @@ impl WorkflowDraft {
             label: String::new(),
             statuses: Vec::new(),
             focused_status: None,
+            selected_step: 0,
             show_advanced: false,
             initial_status_key: String::new(),
             identities: Vec::new(),
@@ -465,6 +478,7 @@ impl WorkflowDraft {
             label: workflow.label,
             statuses,
             focused_status: None,
+            selected_step: 0,
             show_advanced: false,
             initial_status_key: workflow.initial_status_key,
             identities: Vec::new(),
@@ -473,7 +487,6 @@ impl WorkflowDraft {
 }
 
 #[derive(Debug, Clone)]
-/// 编辑器中的状态分类及步骤交接草稿。
 pub struct WorkflowDraftStatus {
     key: String,
     label: String,
@@ -485,7 +498,6 @@ pub struct WorkflowDraftStatus {
 }
 
 impl WorkflowDraftStatus {
-    /// 创建启用的步骤草稿，默认保留负责人。
     pub fn new(key: &str, label: &str, role: StatusRole) -> Self {
         Self {
             key: key.to_string(),
@@ -525,7 +537,6 @@ impl WorkflowDraftStatus {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 工作流保存、删除或重置后的用户反馈。
 pub struct WorkflowManagerFeedback {
     kind: WorkflowManagerFeedbackKind,
     message: String,
@@ -592,7 +603,6 @@ pub enum WorkflowManagerEffect {
     },
 }
 
-/// 纯化更新管理器状态并记录待执行副作用；返回值表示注册表是否改变。
 pub fn update(
     state: &mut WorkflowManagerState,
     registry: &mut TaskWorkflowRegistry,
@@ -704,10 +714,12 @@ pub fn update(
             if state.draft.is_none()
                 && let Some(item) =
                     state.workflows.iter().find(|item| item.definition.id == workflow_id)
-                && let Some(index) =
-                    item.definition.statuses.iter().position(|status| status.key == status_key)
             {
                 let mut draft = WorkflowDraft::from_workflow(item.definition.clone());
+                let Some(index) = draft.statuses.iter().position(|status| status.key == status_key)
+                else {
+                    return false;
+                };
                 draft.focused_status = Some(index);
                 draft.from_project_preview = from_project_preview;
                 if !from_project_preview {
@@ -723,7 +735,20 @@ pub fn update(
         }
         WorkflowManagerMessage::ShowAllDraftStatuses => {
             if let Some(draft) = &mut state.draft {
-                draft.focused_status = None;
+                if let Some(index) = draft.focused_status.take()
+                    && draft.statuses[index].in_workflow
+                {
+                    draft.selected_step = index;
+                }
+            }
+            false
+        }
+        WorkflowManagerMessage::SelectDraftStep(index) => {
+            if let Some(draft) = &mut state.draft
+                && draft.focused_status.is_none()
+                && draft.statuses.get(index).is_some_and(|status| status.in_workflow)
+            {
+                draft.selected_step = index;
             }
             false
         }
@@ -785,16 +810,14 @@ pub fn update(
         }
         WorkflowManagerMessage::AddBlankStatus => {
             if let Some(draft) = &mut state.draft {
-                draft.statuses.push(WorkflowDraftStatus::blank());
-                draft.focused_status = None;
+                draft.add_step(WorkflowDraftStatus::blank());
                 draft.show_advanced = true;
             }
             false
         }
         WorkflowManagerMessage::AddDraftStatus(status) => {
             if let Some(draft) = &mut state.draft {
-                draft.statuses.push(status);
-                draft.focused_status = None;
+                draft.add_step(status);
             }
             false
         }
@@ -804,18 +827,20 @@ pub fn update(
         WorkflowManagerMessage::MoveDraftStatusUp(index) => {
             if let Some(draft) = &mut state.draft
                 && index > 0
-                && index < draft.statuses.len()
+                && draft.can_move_step(index, index - 1)
             {
                 draft.statuses.swap(index - 1, index);
+                draft.selected_step = index - 1;
                 draft.focused_status = None;
             }
             false
         }
         WorkflowManagerMessage::MoveDraftStatusDown(index) => {
             if let Some(draft) = &mut state.draft
-                && index + 1 < draft.statuses.len()
+                && draft.can_move_step(index, index + 1)
             {
                 draft.statuses.swap(index, index + 1);
+                draft.selected_step = index + 1;
                 draft.focused_status = None;
             }
             false
@@ -1034,6 +1059,8 @@ fn confirm_pending_action(state: &mut WorkflowManagerState) -> bool {
                 return false;
             };
             draft.statuses.remove(remove_index);
+            let last_step = draft.statuses.iter().rposition(|s| s.in_workflow).unwrap_or(0);
+            draft.selected_step = remove_index.min(last_step);
             draft.focused_status = None;
             state.feedback = None;
         }
@@ -1374,7 +1401,6 @@ fn apply_lifecycle_workflow_cache(
     Ok(())
 }
 
-/// Events emitted by the lifecycle manager and its selectable help widgets.
 #[derive(Debug, Clone)]
 pub enum Message {
     WorkflowManager(WorkflowManagerMessage),

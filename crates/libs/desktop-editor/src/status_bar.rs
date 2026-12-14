@@ -1,4 +1,3 @@
-//! LSP progress presentation for the active preview tab.
 use iced::{Element, Theme};
 fn is_dark_theme(theme: &Theme) -> bool {
     let palette = theme.palette();
@@ -11,11 +10,9 @@ pub fn lsp_content<'a, M: 'a>(
     lsp_progress: &std::collections::HashMap<String, std::collections::HashMap<String, crate::preview::LspProgress>>,
     spinner_frame: usize, desktop_locale: config_ui::DesktopLocale, status: Option<String>,
 ) -> Element<'a, M> {
-    // 获取当前激活的预览标签页
     let active_tab = active_preview_path
         .and_then(|path| preview_tabs.iter().find(|t| t.path == path));
 
-    // 构建 LSP 状态显示内容
     let lsp_content: Element<'_, M> = if let Some(tab) = active_tab {
         if let Some(key) = tab.lsp_server_key {
             if let Some(progress_map) = lsp_progress.get(key) {

@@ -170,9 +170,6 @@ fn main_view_builds_saving_state_with_expanded_model_togglers() {
 fn main_view_search_matches_provider_name() {
     let mut app = test_app();
     app.model_settings.providers = vec![provider_summary(), provider_anthropic_summary()];
-    // "open" matches provider name "OpenAI" but not its id "openai"? Actually id is "openai" too.
-    // Use "anth" which matches "Anthropic" name but not id "anthropic"? Actually id is "anthropic" too.
-    // Use "AI" suffix: matches name "OpenAI" and "Anthropic" (through name, not ID)
     app.model_settings.query = "AI".to_string();
     keep_element(main_view(&app));
 }
@@ -180,8 +177,6 @@ fn main_view_search_matches_provider_name() {
 #[test]
 fn main_view_search_matches_model_id() {
     let mut app = test_app();
-    // "claude-sonnet" matches nothing in provider_summary().
-    // Add anthropic provider; "claude-sonnet" matches model id "claude-sonnet-4-6"
     app.model_settings.providers = vec![provider_anthropic_summary()];
     app.model_settings.query = "claude-sonnet".to_string();
     keep_element(main_view(&app));
@@ -190,7 +185,6 @@ fn main_view_search_matches_model_id() {
 #[test]
 fn main_view_search_matches_model_name() {
     let mut app = test_app();
-    // "Haiku" matches model name "Claude Haiku 4.5" (but not model id "claude-haiku-4-5")
     app.model_settings.providers = vec![provider_anthropic_summary()];
     app.model_settings.query = "Haiku".to_string();
     keep_element(main_view(&app));

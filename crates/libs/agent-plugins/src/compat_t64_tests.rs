@@ -1,4 +1,3 @@
-//! Local installation contracts for packages with Unicode and spaced paths.
 use crate::{PluginDiscoveryOptions, install_plugin_from_marketplace};
 use sha2::{Digest, Sha256};
 use std::{fs, path::{Path, PathBuf}};
@@ -28,7 +27,6 @@ fn digest(root: &Path) -> Vec<(String, String)> {
 fn package(root: &Path) -> PathBuf {
     let source = root.join("插件 original package");
     fs::create_dir_all(&source).unwrap();
-    // Keep the exact repository-authored package used by host MCP acceptance.
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../vw-agent/testdata/plugin_compat/t61/package");
     for name in ["plugin.json", "mcp.json", "server.py"] {

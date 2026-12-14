@@ -1,4 +1,3 @@
-//! 桌面只负责知识工作台的状态注入与跨域消息映射。
 use crate::app::{App, Message};
 use desktop_expert_hub::views::knowledge_workspace::{self as workspace, ViewInput};
 pub fn view(app: &App) -> iced::Element<'_, Message> {
@@ -9,7 +8,13 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
         last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
     }).map(|message| match message {
         workspace::Message::Knowledge(value) => Message::Knowledge(value),
-        workspace::Message::OpenMemorySettings => Message::View(crate::app::message::ViewMessage::OpenSystemSettingsTab(crate::app::components::system_settings::SystemTab::Memory)),
+        workspace::Message::OpenMultimodalSettings => Message::View(
+            crate::app::message::ViewMessage::OpenSystemSettingsTarget(
+                crate::app::components::system_settings_search::SystemSettingsSearchTarget::Models(
+                    crate::app::state::ModelConfigTab::Multimodal,
+                ),
+            ),
+        ),
         workspace::Message::CopyCode(value) => Message::CopyCode(value),
         workspace::Message::AppendToInput(value) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::Append(value)),
         workspace::Message::View(workspace::ViewMessage::OpenUrlExternal(url)) => Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url)),

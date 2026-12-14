@@ -1,5 +1,3 @@
-//! 保存账号操作、资料编辑与密码编辑的界面状态。
-
 use desktop_account::{
     AccountPasswordDraft, AccountProfileDraft, AccountRepository, LoginChallenge, ManualSkeyInput,
     StoredAccount,
@@ -7,7 +5,6 @@ use desktop_account::{
 use web_time::Instant;
 
 #[derive(Debug, Clone)]
-/// 当前账号登录或持久化操作的互斥阶段。
 pub enum AccountOperation {
     Idle,
     Validating,
@@ -32,7 +29,6 @@ impl AccountOperation {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-/// 账号资料编辑器从关闭到加载、编辑、保存和失败的状态。
 pub enum AccountProfileEditorState {
     #[default]
     Closed,
@@ -63,7 +59,6 @@ impl AccountProfileEditorState {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-/// 密码编辑器状态；敏感草稿始终由脱敏类型持有。
 pub enum AccountPasswordEditorState {
     #[default]
     Closed,
@@ -104,7 +99,6 @@ pub enum MonthlyQuotaState {
 }
 
 #[derive(Debug, Clone)]
-/// 账号仓储、弹窗和独立请求代次的界面状态。
 pub struct AccountState {
     repository: AccountRepository,
     pub menu_open: bool,
@@ -183,14 +177,12 @@ impl AccountState {
         self.repository = repository;
     }
 
-    /// 开始账号操作并递增代次，返回值用于校验异步结果是否仍有效。
     pub fn begin(&mut self, operation: AccountOperation) -> u64 {
         self.generation = self.generation.wrapping_add(1);
         self.operation = operation;
         self.generation
     }
 
-    /// 判断结果是否属于当前账号操作代次。
     pub fn is_current(&self, generation: u64) -> bool {
         self.generation == generation
     }
@@ -204,7 +196,6 @@ impl AccountState {
         self.operation = AccountOperation::Idle;
     }
 
-    /// 更新资料编辑器并使上一轮资料请求失效。
     pub fn begin_profile_editor(&mut self, state: AccountProfileEditorState) -> u64 {
         self.profile_generation = self.profile_generation.wrapping_add(1);
         self.profile_editor = state;
@@ -220,7 +211,6 @@ impl AccountState {
         self.profile_editor = AccountProfileEditorState::Closed;
     }
 
-    /// 更新密码编辑器并使上一轮密码请求失效。
     pub fn begin_password_editor(&mut self, state: AccountPasswordEditorState) -> u64 {
         self.password_generation = self.password_generation.wrapping_add(1);
         self.password_editor = state;

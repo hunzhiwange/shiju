@@ -1,4 +1,3 @@
-//! Kimi 2.5.0 discovers extra roots through its private session-model TOML.
 use agent_config::schema::AcpAgentConfig;
 use sha2::{Digest, Sha256};
 use std::{fs::File, io::Read, path::Path};

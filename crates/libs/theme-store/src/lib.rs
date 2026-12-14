@@ -1,5 +1,3 @@
-//! 主题图片资源、本地 JSON 磁盘存储与主题包导入导出。
-
 mod assets;
 mod pack;
 mod store;

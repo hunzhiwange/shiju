@@ -1,4 +1,3 @@
-//! Computer control UI assembly.
 use crate::app::{App, Message};
 use crate::app::state::ControlIdentity;
 use crate::app::message::settings::computer_control::message;

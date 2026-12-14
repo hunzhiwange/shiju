@@ -1,4 +1,3 @@
-//! Bounded 24 kHz mono PCM16 playback. The callback never waits for the producer.
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use parking_lot::Mutex;
 use std::{collections::VecDeque, sync::Arc};
@@ -66,8 +65,6 @@ impl Output {
             self.phase = 0;
             return;
         }
-        // Hold the short buffer guard through rendering: stop waits for any in-flight
-        // callback before invalidating this generation. No old callback can refill it.
         for frame in data.chunks_exact_mut(self.channels) {
             if self.current.is_none() {
                 self.current = buffer.samples.pop_front();
@@ -87,7 +84,6 @@ impl Output {
         }
     }
 }
-/// Each instance owns a generation; stopping permanently invalidates its callback and queue.
 pub struct Playback<S = cpal::Stream> {
     output: Output,
     stream: Option<S>,
@@ -109,7 +105,6 @@ impl Playback {
     }
 }
 impl<S> Playback<S> {
-    /// Accept only contract PCM s16le, 24 kHz, mono. A packet is at most 200 ms.
     pub fn push_pcm(&mut self, bytes: &[u8]) -> Result<()> {
         let mut b = self.output.buffer.lock();
         if !b.active {
@@ -144,7 +139,6 @@ impl<S> Playback<S> {
         let b = self.output.buffer.lock();
         b.played < b.submitted
     }
-    /// Poll on the owning thread to release a failed native stream.
     pub fn error(&mut self) -> Option<PlaybackError> {
         let error = self.output.buffer.lock().error;
         if error.is_some() {

@@ -1,4 +1,3 @@
-//! Gemini text/function boundary. All history is request-local; no tool is executed here.
 use super::validation::object_keys;
 use axum::{body::Body, http::StatusCode, response::Response};
 use serde_json::{Value, json};
@@ -25,8 +24,6 @@ pub fn chat_thinking_level(
     Ok(level)
 }
 
-/// Only an explicit integer zero with no requested thoughts means disabled.
-/// Unknown fields, automatic budgets and signatures retain their native boundary.
 pub fn thinking_disabled(body: &Value) -> bool {
     let Some(config) = body.pointer("/generationConfig/thinkingConfig").and_then(Value::as_object)
     else {
@@ -51,7 +48,6 @@ fn schema(v: &Value) -> Result<Value, StatusCode> {
         }
         *t = name.into();
     }
-    // Gemini nullable schemas cannot be silently treated as non-nullable JSON Schema.
     if obj.contains_key("nullable") || obj.contains_key("propertyOrdering") {
         return Err(UNSUPPORTED);
     }
@@ -70,11 +66,6 @@ fn schema(v: &Value) -> Result<Value, StatusCode> {
     }
     Ok(v)
 }
-/// Convert text and unsigned function history before sending an upstream request.
-/// A supplied call ID must round-trip exactly. Legacy calls without IDs can be
-/// paired by name only when the pending call is unique. Ambiguous history and
-/// unsupported parts such as media or thought signatures return 422. Unknown
-/// or mismatched IDs and incomplete tool history return 400.
 pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
     object_keys(
         body,
@@ -101,7 +92,6 @@ pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
     }
     let contents =
         body["contents"].as_array().filter(|v| !v.is_empty()).ok_or(StatusCode::BAD_REQUEST)?;
-    // Reserve wire IDs across the whole history before assigning IDs to legacy calls.
     let explicit_ids: BTreeSet<_> = contents
         .iter()
         .filter_map(|content| content["parts"].as_array())
@@ -125,8 +115,6 @@ pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
         for part in content["parts"].as_array().ok_or(StatusCode::BAD_REQUEST)? {
             if let Some(t) = part.get("text") {
                 object_keys(part, &["text"])?;
-                // The Chat turn places assistant text before calls and follow-up
-                // user text after results. Reject parts that would change order.
                 if !calls.is_empty() || (awaiting_results && !pending.is_empty()) {
                     return Err(UNSUPPORTED);
                 }
@@ -193,8 +181,6 @@ pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
                 return Err(UNSUPPORTED);
             }
             messages.extend(results);
-            // Gemini may append a follow-up user prompt after all tool results.
-            // Chat needs a separate user message to retain that exact order.
             if !text.is_empty() {
                 messages.push(json!({"role":"user","content":text}));
             }
@@ -342,8 +328,6 @@ pub fn from_chat(body: &Value, model: &str) -> Result<Value, StatusCode> {
     if let Some(calls) = message.get("tool_calls") {
         for (index, call) in calls.as_array().ok_or(StatusCode::BAD_GATEWAY)?.iter().enumerate() {
             object_keys(call, &["id", "type", "function", "index"])?;
-            // Some compatible providers retain the stream position in full replies.
-            // Accept it only when it agrees with the materialized call order.
             if call.get("index").is_some_and(|value| value.as_u64() != Some(index as u64)) {
                 return Err(StatusCode::BAD_GATEWAY);
             }
@@ -419,7 +403,6 @@ pub fn native(
 ) -> Result<Value, StatusCode> {
     let mut body = body.clone();
     let obj = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
-    // Cache names carry upstream tenant state; there is no authorized reference mapping here.
     if obj.contains_key("cachedContent") || obj.contains_key("continuationToken") {
         return Err(UNSUPPORTED);
     }
@@ -447,7 +430,6 @@ pub fn native(
             if part.get("text").is_some() && !model.capabilities.input.text {
                 return Err(UNSUPPORTED);
             }
-            // Uploaded Files names are upstream state, just like cachedContent. No tenant mapping.
             if part.get("fileData").is_some() {
                 return Err(UNSUPPORTED);
             }
@@ -485,7 +467,6 @@ pub fn output(mut value: Value, model: &str) -> Result<Value, StatusCode> {
         return Err(StatusCode::BAD_GATEWAY);
     }
     value["modelVersion"] = model.into();
-    // Response IDs are not accepted as input; do not reveal reusable upstream reference names.
     value.as_object_mut().ok_or(StatusCode::BAD_GATEWAY)?.remove("responseId");
     Ok(value)
 }

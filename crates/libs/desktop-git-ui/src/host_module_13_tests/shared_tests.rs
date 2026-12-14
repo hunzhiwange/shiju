@@ -1,6 +1,3 @@
-// 验证 Git 上下文路径解析、瞬态界面清理与差异加载任务。
-// 测试夹具围绕目标分支构造可控状态；跨模块行为由对应集成测试负责。
-
 use crate::git_panel::diff_view::GitDiffLineRange;
 use crate::message_git::controller;
 use crate::message_git::messages::GitMessage;
@@ -24,9 +21,6 @@ async fn collect_task_messages(task: iced::Task<Message>) -> Vec<Message> {
     Vec::new()
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
-// 宿主契约：核对 Fixture 字段投影及 git_context_path_for_app 的消息/任务接线。
 #[test]
 fn git_context_path_prefers_trimmed_worktree_and_falls_back_to_project() {
     let (mut app, _task) = Fixture::new();
@@ -40,7 +34,6 @@ fn git_context_path_prefers_trimmed_worktree_and_falls_back_to_project() {
     assert_eq!(app.view().context_path, Some("/project/root".to_string()));
 }
 
-// 宿主契约：核对 Fixture 字段投影及 git_context_path_for_app 的消息/任务接线。
 #[test]
 fn git_context_path_returns_none_without_any_context() {
     let (mut app, _task) = Fixture::new();
@@ -52,7 +45,6 @@ fn git_context_path_returns_none_without_any_context() {
     assert_eq!(app.view().context_path, None);
 }
 
-// 宿主契约：核对 Fixture 字段投影及 git_context_path_for_app 的消息/任务接线。
 #[test]
 fn git_context_path_uses_trimmed_active_session_directory() {
     let (mut app, _task) = Fixture::new();
@@ -77,7 +69,6 @@ fn git_context_path_uses_trimmed_active_session_directory() {
     assert_eq!(app.view().context_path.as_deref(), Some("/session/root"));
 }
 
-// 宿主契约：核对 Fixture 字段投影及 dismiss_preview_transient_ui 的消息/任务接线。
 #[test]
 fn dismiss_preview_transient_ui_clears_git_file_menu() {
     let (mut app, _task) = Fixture::new();
@@ -116,7 +107,6 @@ async fn refresh_git_panel_data_task_emits_all_refresh_messages() {
     );
 }
 
-// 宿主契约：核对 Fixture 字段投影及 take_diff_content_task 的消息/任务接线。
 #[test]
 fn take_diff_content_task_rejects_loaded_loading_and_missing_repo_states() {
     let (mut app, _task) = Fixture::new();
@@ -138,7 +128,6 @@ fn take_diff_content_task_rejects_loaded_loading_and_missing_repo_states() {
     ));
 }
 
-// 宿主契约：核对 Fixture 字段投影及 load_missing_diff_contents 的消息/任务接线。
 #[test]
 fn load_missing_diff_contents_without_repo_does_not_mark_files_loading() {
     let (mut app, _task) = Fixture::new();
@@ -155,7 +144,6 @@ fn load_missing_diff_contents_without_repo_does_not_mark_files_loading() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-// 宿主契约：核对 Fixture 字段投影及 git_repo_path_for_app 的消息/任务接线。
 #[test]
 fn git_repo_path_rejects_explicit_non_repository_worktree() {
     let (mut app, _task) = Fixture::new();
@@ -165,7 +153,6 @@ fn git_repo_path_rejects_explicit_non_repository_worktree() {
     assert_eq!(app.view().repo_path, None);
 }
 
-// 宿主契约：核对 Fixture 字段投影及 refresh_git_panel_data_after_repo_mutation_task 的消息/任务接线。
 #[test]
 fn refresh_after_repo_mutation_clears_stale_loading_guards() {
     let (mut app, _task) = Fixture::new();
@@ -185,10 +172,6 @@ fn refresh_after_repo_mutation_clears_stale_loading_guards() {
     assert!(app.git.git_diff_contents_loading.is_empty());
 }
 
-// 数据边界：覆盖规范化、默认值以及相关状态字段的既定规则。
-// 这里固定可观察结果，避免依赖处理过程中的临时实现细节。
-
-// 宿主契约：核对 Fixture 字段投影及 selected_lines_from_range 的消息/任务接线。
 #[test]
 fn selected_lines_from_range_returns_empty_without_diff_content() {
     let (app, _task) = Fixture::new();

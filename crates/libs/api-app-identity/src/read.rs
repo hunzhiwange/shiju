@@ -1,4 +1,3 @@
-//! Read diagnostics from an explicitly authorized execution host.
 use super::AppInstallation;
 use serde::{Deserialize, Serialize};
 
@@ -6,7 +5,6 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase")]
 pub struct AppReadResponse {
     pub installations: Vec<AppInstallation>,
-    /// Desktop presence is not a CLI version or proof that the app can launch.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub desktop: Option<AppDesktopObservation>,
 }

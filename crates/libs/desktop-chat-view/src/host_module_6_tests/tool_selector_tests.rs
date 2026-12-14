@@ -1,6 +1,3 @@
-//! 验证工具选择器的查询匹配、作用域标签、尺寸限制与主题对比度。
-//! 搜索 fixture 混合空白、大小写和多个字段，确保命中规则宽松但预览尺寸受控。
-
 use super::selector_fixture::SelectorFixture as App;
 use super::selector_fixture::session_tool_selector_popover;
 use desktop_chat_tools::state::{SessionToolGroup, SessionToolSelectorTab};
@@ -103,7 +100,7 @@ fn selector_popover_renders_tools_tab_with_empty_filtered_and_grouped_tools() {
         "read".to_string(),
         "read".to_string(),
         "web_search".to_string(),
-        "memory_store".to_string(),
+        "cron_add".to_string(),
         "custom_action".to_string(),
         "   ".to_string(),
     ];
@@ -241,23 +238,22 @@ async fn render_selector_icons(theme: Theme, click: bool) {
         );
         entry.enabled = true;
         entry.label = "中文长标题用于检查窄窗口图文布局与选中标记".into();
-        entry.allowed_tools = vec!["memory_store".into()];
+        entry.allowed_tools = vec!["cron_add".into()];
         entry
     })
     .collect();
-    app.agents_settings.available_tools = vec!["memory_store".into()];
+    app.agents_settings.available_tools = vec!["cron_add".into()];
     app.skills_settings.catalog =
         vec![skill("review", "中文长标题用于检查技能图标", "说明", "global", None, true, true)];
-    app.current_session_runtime_mut().tool_selector.toggle_manual_tool("memory_store");
+    app.current_session_runtime_mut().tool_selector.toggle_manual_tool("cron_add");
     app.current_session_runtime_mut().tool_selector.toggle_manual_skill("review");
     for (tab, expected) in [
         (SessionToolSelectorTab::Agent, 3),
         (SessionToolSelectorTab::Tools, 1),
         (SessionToolSelectorTab::Skills, 1),
     ] {
-        // Selecting an agent resets context; seed each tab independently.
-        if !app.current_session_runtime().tool_selector.is_manual_tool_selected("memory_store") {
-            app.current_session_runtime_mut().tool_selector.toggle_manual_tool("memory_store");
+        if !app.current_session_runtime().tool_selector.is_manual_tool_selected("cron_add") {
+            app.current_session_runtime_mut().tool_selector.toggle_manual_tool("cron_add");
         }
         if !app.current_session_runtime().tool_selector.is_manual_skill_selected("review") {
             app.current_session_runtime_mut().tool_selector.toggle_manual_skill("review");
@@ -268,7 +264,7 @@ async fn render_selector_icons(theme: Theme, click: bool) {
             .select_skill_directory_scope(SkillsDirectoryScope::All);
         app.current_session_runtime_mut().tool_selector.set_query(
             match tab {
-                SessionToolSelectorTab::Tools => "memory_store",
+                SessionToolSelectorTab::Tools => "cron_add",
                 SessionToolSelectorTab::Skills => "review",
                 SessionToolSelectorTab::Agent => "中文",
             }
@@ -351,7 +347,7 @@ async fn render_selector_icons(theme: Theme, click: bool) {
             match tab {
                 SessionToolSelectorTab::Agent => assert!(runtime.agent.is_none()),
                 SessionToolSelectorTab::Tools => {
-                    assert!(!runtime.tool_selector.is_manual_tool_selected("memory_store"));
+                    assert!(!runtime.tool_selector.is_manual_tool_selected("cron_add"));
                 }
                 SessionToolSelectorTab::Skills => {
                     assert!(!runtime.tool_selector.is_manual_skill_selected("review"));

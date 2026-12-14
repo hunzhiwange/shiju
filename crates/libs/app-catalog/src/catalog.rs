@@ -1,4 +1,3 @@
-//! Fixed source catalog. Support describes this native domain, not upstream promises.
 use vw_api_app_identity::{AppCatalogEntry, AppId, AppRuntimeKind};
 
 pub fn app_id_key(id: AppId) -> String {
@@ -60,7 +59,6 @@ pub fn catalog() -> Vec<CatalogApp> {
     .collect()
 }
 
-/// Operations owned by application management; none is an execution permit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Operation {
     Discover,
@@ -137,6 +135,4 @@ impl CatalogApp {
     }
 }
 
-/// References only: routing/proxy, MCP and skills remain with their mother domains.
-/// Catalog registration grants no capabilities in those domains.
 pub const RELATED_DOMAINS: [&str; 3] = ["mother-8:proxy", "mother-11:mcp", "mother-12:skills"];

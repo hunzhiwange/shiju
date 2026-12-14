@@ -1,12 +1,8 @@
-//! 验证会话摘要输入、文件差异聚合与压缩提示生成行为。
-//! 摘要既可来自消息内差异，也可来自持久化补丁统计；不完整快照必须回退而非虚构数据。
-
 use super::*;
 use agent_project::instance;
 use crate::message;
 use std::fs;
 
-// 消息夹具显式携带摘要与补丁部件，用于区分两条差异聚合来源。
 fn user_message_with_summary(
     id: &str,
     diffs: Vec<snapshot::FileDiff>,
@@ -401,7 +397,6 @@ fn merge_file_diff_preserves_existing_fields_and_appends_new_files() {
     assert_eq!(diffs[1].file, "src/lib.rs");
 }
 
-// Git 的带引号路径可能含八进制转义；异常字节应保留可诊断文本而不是导致摘要失败。
 #[test]
 fn unquote_git_path_decodes_octal_common_escapes_and_leaves_plain_text() {
     assert_eq!(unquote_git_path(r#""caf\303\251.txt""#), "café.txt");
@@ -450,7 +445,6 @@ fn extra_handles_empty_input_and_last_duplicate_value_wins() {
     assert_eq!(duplicate.get("key").and_then(Value::as_i64), Some(2));
 }
 
-// 无完整快照对时回退到消息摘要，避免把缺失基线误解释为零差异。
 #[test]
 fn compute_diff_uses_message_summary_and_patch_fallback_without_snapshots() {
     let messages = vec![user_message_with_summary(
@@ -600,12 +594,10 @@ async fn diff_recomputes_stale_empty_cache_from_session_messages() {
     assert_eq!(read_diffs[0].file, "demo/111.md");
 }
 
-// 端到端验证：工具创建未跟踪文件后，diff() 应回退到实时计算并返回 Added 状态。
 #[tokio::test]
 async fn diff_fallback_includes_untracked_file_as_added() {
     use agent_snapshot as snapshot;
 
-    // 临时 git 仓库需要系统 git 可用
     let _env_guard = {
         let previous = std::env::var_os("VIBEWINDOW_TEST_PREFER_SYSTEM_GIT");
         unsafe { std::env::set_var("VIBEWINDOW_TEST_PREFER_SYSTEM_GIT", "1") };
@@ -626,7 +618,6 @@ async fn diff_fallback_includes_untracked_file_as_added() {
     let dir = tempfile::tempdir().expect("temp dir");
     let worktree = dir.path();
 
-    // 初始化临时 git 仓库
     shell_command::git_std_command()
         .current_dir(worktree)
         .args(["init"])
@@ -654,23 +645,17 @@ async fn diff_fallback_includes_untracked_file_as_added() {
         .output()
         .expect("git commit");
 
-    // 创建基线快照
     let baseline = snapshot::track(worktree).expect("track").expect("baseline hash");
 
-    // 模拟工具创建未跟踪文件
     fs::write(worktree.join("untracked.txt"), "new content\n").expect("write untracked");
 
-    // 创建结束快照（包含未跟踪文件）
     let after = snapshot::track(worktree).expect("track").expect("after hash");
 
-    // part 存储按 message ID 索引，不能与其他测试或历史运行共享固定 ID。
     let session_id = format!("diff-fallback-{}", uuid::Uuid::new_v4());
     let message_id = format!("msg_{}", uuid::Uuid::new_v4());
 
-    // 在 instance 上下文中执行，确保 worktree_path() 返回正确路径
     instance::provide(worktree, None, move || {
         Box::pin(async move {
-            // 构造包含快照对的消息
             let user_msg = message::WithParts {
                 info: message::Info::User(Box::new(message::UserInfo {
                     id: message_id.clone(),
@@ -715,17 +700,13 @@ async fn diff_fallback_includes_untracked_file_as_added() {
                 ],
             };
 
-            // 持久化消息及部件
             message::update_message(&user_msg.info).await.expect("persist message");
             for part in &user_msg.parts {
                 message::update_part(part).await.expect("persist part");
             }
 
-            // 故意不写入 session_diff 缓存，模拟缓存漏刷场景
-            // 调用 diff() 应回退到 compute_diff_inner 并包含未跟踪文件
             let diffs = diff(DiffInput { session_id: session_id.clone(), message_id: None }).await;
 
-            // 验证未跟踪文件被识别为 Added
             let untracked_diff = diffs
                 .iter()
                 .find(|d| d.file == "untracked.txt")

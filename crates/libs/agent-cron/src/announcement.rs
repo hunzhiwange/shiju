@@ -1,4 +1,3 @@
-//! 定时结果的通道路由与发送；企微认证连接通过宿主端口提供。
 use agent_config::runtime::Config;
 use anyhow::Result;
 #[cfg(not(target_arch = "wasm32"))]
@@ -24,31 +23,24 @@ pub async fn deliver_announcement(
             "channel credentials unavailable; repair channel configuration before delivery"
         );
     }
-    // 根据通道类型路由到对应的实现
     match channel.as_str() {
         "qq" => {
-            // 获取 QQ 配置
             let qq = config
                 .channels_config
                 .qq
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("qq channel not configured"))?;
-            // 创建 QQ 通道实例
             let channel =
                 QQChannel::new(qq.app_id.clone(), qq.app_secret.clone(), qq.allowed_users.clone());
-            // 发送消息
             channel.send(&SendMessage::new(output, target)).await?;
         }
         "email" => {
-            // 获取邮件配置
             let email = config
                 .channels_config
                 .email
                 .as_ref()
                 .ok_or_else(|| anyhow::anyhow!("email channel not configured"))?;
-            // 创建邮件通道实例
             let channel = EmailChannel::new(email.clone());
-            // 发送邮件
             channel.send(&SendMessage::new(output, target)).await?;
         }
         other => anyhow::bail!("unsupported delivery channel: {other}"),

@@ -1,5 +1,3 @@
-//! 将会话转录与草稿组装成终端行，并保留思考块的交互元数据。
-
 use cli_terminal::theme::TEXT_MUTED;
 use super::{
     ThinkBlockMeta, TranscriptEntry, TranscriptRole, assistant_segments_to_lines_with_meta,
@@ -13,10 +11,6 @@ fn assistant_think_id_salt(visible_entry_idx: usize) -> u64 {
     u64::try_from(visible_entry_idx).unwrap_or(u64::MAX)
 }
 
-/// 渲染可见转录项；进度和错误由其他组件处理。
-///
-/// 返回的元数据与显示行一一对应，非思考块行对应 `None`。
-/// `think_detail_overrides` 覆盖思考块的默认展开状态，草稿以弱化样式附在末尾。
 pub fn transcript_to_lines<'a>(
     transcript: &'a [TranscriptEntry],
     expand_tool_blocks: bool,

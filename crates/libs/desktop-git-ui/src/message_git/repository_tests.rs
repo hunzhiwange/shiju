@@ -104,12 +104,82 @@ fn history_hash_copy_targets_the_clicked_commit_and_renews_its_feedback() {
 #[test]
 fn remote_animation_advances_only_while_syncing() {
     let mut state = RepositoryState::default();
-    update(&mut state, GitMessage::RemoteAnimationTick);
+    assert!(!super::advance_remote_animation(&mut state));
     assert_eq!(state.remote_animation_frame, 0);
     state.remote_busy = true;
-    update(&mut state, GitMessage::RemoteAnimationTick);
+    assert!(super::advance_remote_animation(&mut state));
     assert_eq!(state.remote_animation_frame, 1);
     state.remote_busy = false;
-    update(&mut state, GitMessage::RemoteAnimationTick);
+    assert!(!super::advance_remote_animation(&mut state));
     assert_eq!(state.remote_animation_frame, 1);
+}
+
+#[test]
+fn unchanged_remote_operations_keep_history_and_skip_worktree_refresh() {
+    use vw_api_git::{GitHistoryCommitDto, GitRemoteAction, GitTrackingStatus};
+
+    let mut state = RepositoryState::default();
+    state.repo_path = Some("repo".into());
+    state.snapshot.branch = Some("main".into());
+    state.snapshot.commits.push(GitHistoryCommitDto {
+        sha: "head".into(),
+        summary: "summary".into(),
+        author: "author".into(),
+        time: 0,
+    });
+    state.selected = Some("head".into());
+    state.detail = Some(HistoryDetail { message: "message".into(), files: vec![] });
+
+    for action in [GitRemoteAction::Push, GitRemoteAction::Fetch, GitRemoteAction::Pull] {
+        let mut effects = vec![];
+        state.remote_busy = true;
+        state.snapshot.ahead_behind = Some((1, 0));
+        let task = domain_update(
+            &mut state,
+            &mut None,
+            Some("repo".into()),
+            false,
+            Err("unused gateway".into()),
+            &mut effects,
+            GitMessage::RemoteFinished {
+                path: "repo".into(),
+                action,
+                result: Ok(Some(GitTrackingStatus {
+                    branch: "main".into(),
+                    head_sha: "head".into(),
+                    ahead_behind: (0, 0),
+                })),
+            },
+        );
+        assert!(iced_runtime::task::into_stream(task).is_none());
+        assert!(matches!(effects.as_slice(), [Effect::Toast { success: true, .. }]));
+        assert!(!state.remote_busy);
+        assert!(state.snapshot.upstream);
+        assert_eq!(state.snapshot.ahead_behind, Some((0, 0)));
+        assert!(state.detail.is_some());
+    }
+    update(&mut state, GitMessage::SelectHistoryCommit("head".into()));
+    assert!(state.detail.is_some());
+}
+
+#[test]
+fn pull_refreshes_files_only_for_the_current_checkout() {
+    for (current, refresh) in [("repo", true), ("other", false)] {
+        let mut state = RepositoryState::default();
+        let mut effects = vec![];
+        let _ = domain_update(
+            &mut state,
+            &mut None,
+            Some(current.into()),
+            false,
+            Err("unused gateway".into()),
+            &mut effects,
+            GitMessage::RemoteFinished {
+                path: "repo".into(),
+                action: vw_api_git::GitRemoteAction::Pull,
+                result: Ok(None),
+            },
+        );
+        assert_eq!(effects.iter().any(|e| matches!(e, Effect::RefreshAfterMutation)), refresh);
+    }
 }

@@ -1,5 +1,3 @@
-//! Bounded extraction from a local video attachment using the configured FFmpeg executable.
-
 use std::{path::Path, process::Stdio, time::Duration};
 
 use tokio::{io::AsyncReadExt, process::Command};
@@ -72,7 +70,6 @@ pub(super) async fn extract(
             Ok(bytes)
                 if bytes.len() >= 44 && bytes.starts_with(b"RIFF") && &bytes[8..12] == b"WAVE" =>
             {
-                // A WAV written to a pipe contains sentinel lengths.
                 Some(MediaFile { mime: "audio/wav".into(), bytes: finalize_wav(bytes)? })
             }
             Err(Code::UnsupportedMedia) => None,
@@ -92,7 +89,6 @@ pub(super) async fn extract_transcription_audio(
     executable: &Path,
     source: &Path,
 ) -> Result<MediaFile, Code> {
-    // Cap the full recording and reject overflow rather than returning a partial transcript.
     const MAX_MP3_BYTES: usize = 2_410_000;
     let work = run(
         executable,
@@ -114,7 +110,6 @@ pub(super) async fn extract_macos_transcription_audio(
     source: &Path,
     extension: &str,
 ) -> Result<MediaFile, Code> {
-    // Leave room for base64 encoding within the DashScope request limit.
     const MAX_FLAC_BYTES: u64 = 7_400_000;
     let work = async {
         let scratch = blocking(|| tempfile::tempdir().map_err(|_| Code::Unavailable)).await?;
@@ -153,8 +148,6 @@ pub(super) async fn extract_macos_transcription_audio(
 
 #[cfg(target_os = "macos")]
 fn macos_audio_command(program: &str, source: &Path, scratch: &Path) -> Result<Command, Code> {
-    // QuickTime containers can reference other files. Grant the converter read access to the
-    // selected file, its own intermediate output, and the system resources needed to start.
     const PROFILE: &str = r#"
         (version 1)
         (allow default)
@@ -198,7 +191,6 @@ async fn run_macos_audio_command(
     use std::os::unix::process::ExitStatusExt as _;
 
     let limit = libc::rlimit { rlim_cur: max_bytes + 1, rlim_max: max_bytes + 1 };
-    // Apply the file-size limit in the child before it opens the output file.
     unsafe {
         command.pre_exec(move || {
             if libc::setrlimit(libc::RLIMIT_FSIZE, &limit) == -1 {

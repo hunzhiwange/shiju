@@ -1,5 +1,3 @@
-//! 变量赋值、变量聚合与列表操作节点的可视化面板。
-
 use super::*;
 use desktop_ui_controls::system_settings_common::{settings_group_card, settings_toggle};
 use iced::widget::{button, column, row};

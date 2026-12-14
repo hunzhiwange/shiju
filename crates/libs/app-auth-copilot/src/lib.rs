@@ -1,5 +1,3 @@
-//! Copilot authority and account-bound endpoint rules.
-
 #![cfg(not(target_arch = "wasm32"))]
 
 use reqwest::Url;

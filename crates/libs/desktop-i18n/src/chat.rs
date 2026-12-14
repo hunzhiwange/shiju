@@ -1,4 +1,3 @@
-//! Chat labels are rendered from semantic values with the caller's locale.
 use super::I18n;
 use runtime_time::zones::{NamedTimeZone, UTC};
 
@@ -23,7 +22,6 @@ pub fn relative_time(i18n: I18n, bucket: (u8, u64)) -> String {
     i18n.format(source, &[bucket.1.into()]).expect("valid relative time template")
 }
 
-/// Map stable trajectory field identifiers at the desktop display boundary.
 pub fn trajectory_label(i18n: I18n, label: &str) -> String {
     let source = match label {
         "SYSTEM" => "系统",
@@ -92,7 +90,6 @@ pub fn trajectory_label(i18n: I18n, label: &str) -> String {
     i18n.__(source).to_string()
 }
 
-/// Cached exploration facts, independent of the language in which they are displayed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ExploreCounts {
     pub reads: usize,
@@ -123,7 +120,6 @@ impl ExploreCounts {
     }
 }
 
-/// Message metadata retains its model and timestamp instead of a rendered fallback.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum MessageMeta {
     Model { model: String, time_ms: Option<u64> },

@@ -18,6 +18,8 @@ fn map(message: Local) -> Message { match message {
         Local::AutonomyListRemoveRequested(a, b) => Message::Settings(SettingsMessage::AutonomyListRemoveRequested(a, b)),
         Local::AutonomyRequireApprovalForMediumRiskToggled(a) => Message::Settings(SettingsMessage::AutonomyRequireApprovalForMediumRiskToggled(a)),
         Local::AutonomyShellRedirectPolicyChanged(a) => Message::Settings(SettingsMessage::AutonomyShellRedirectPolicyChanged(a)),
+        Local::AutonomyToolQueryChanged(query) => Message::Settings(SettingsMessage::AutonomyToolQueryChanged(query)),
+        Local::AutonomyToolApprovalChanged(tool, approval) => Message::Settings(SettingsMessage::AutonomyToolApprovalChanged(tool, approval)),
         Local::AutonomyTabSelected(a) => Message::Settings(SettingsMessage::AutonomyTabSelected(a)),
         Local::AutonomyWorkspaceOnlyToggled(a) => Message::Settings(SettingsMessage::AutonomyWorkspaceOnlyToggled(a)),
 Local::None => Message::None, Local::CopyCode(value) => Message::CopyCode(value), Local::OpenUrlExternal(value) => Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value)), Local::AppendText(value) => Message::Chat(crate::app::message::ChatMessage::AppendText(value)),
@@ -49,7 +51,22 @@ fn inputs(app: &App) -> View<'_> {
         },
     }
 }
-pub fn view(app: &App) -> Element<'_, Message> { desktop_settings_agents::system_settings_autonomy::view(&inputs(app)).map(map) }
+pub(super) fn tab_buttons(app: &App) -> impl Iterator<Item = Element<'_, Message>> {
+    desktop_settings_agents::system_settings_autonomy::tab_buttons(
+        &inputs(app),
+        app.navigation_panels.security_autonomy_active,
+    )
+    .into_iter()
+    .map(|button| button.map(map))
+}
+
+pub(super) fn command_settings(app: &App) -> Element<'_, Message> {
+    desktop_settings_agents::system_settings_autonomy::command_settings(&inputs(app)).map(map)
+}
+
+pub(super) fn content(app: &App) -> impl Iterator<Item = Element<'_, Message>> {
+    desktop_settings_agents::system_settings_autonomy::content(&inputs(app)).into_iter().map(|row| row.map(map))
+}
 pub(crate) use desktop_settings_agents::system_settings_autonomy::AUTONOMY_TABS;
 pub fn view_overlays<'a>(app: &'a App, dialog: Element<'a, Message>) -> Element<'a, Message> { desktop_settings_agents::system_settings_autonomy::view_overlays(&inputs(app), dialog, map) }
 #[cfg(test)]

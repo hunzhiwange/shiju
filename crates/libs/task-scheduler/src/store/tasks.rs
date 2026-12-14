@@ -1,5 +1,3 @@
-//! 实现 SQLite 任务与看板数据的创建、读取、筛选和受状态机约束的更新。
-
 use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, bail};
@@ -73,7 +71,6 @@ pub(super) fn assign_task_number(task: &mut NewAgentTask, id: TaskId) {
 }
 
 #[derive(Debug, Clone, Default)]
-/// 任务列表查询条件；所有已设置条件按“且”组合。
 pub struct AgentTaskFilter {
     pub task_id: Option<TaskId>,
     pub status: Option<AgentTaskStatus>,
@@ -81,7 +78,6 @@ pub struct AgentTaskFilter {
 }
 
 #[derive(Debug, Clone, PartialEq)]
-/// 看板任务一次更新中允许变更的状态、标题和元数据。
 pub struct AgentTaskBoardUpdate {
     pub title: Option<String>,
     pub status: Option<AgentTaskStatus>,
@@ -96,17 +92,14 @@ pub(crate) struct AgentTaskBoardEdit {
 }
 
 impl AgentTaskFilter {
-    /// 创建仅匹配指定任务的筛选器。
     pub fn for_task(task_id: TaskId) -> Self {
         Self { task_id: Some(task_id), ..Self::default() }
     }
 
-    /// 创建仅匹配指定状态的筛选器。
     pub fn for_status(status: AgentTaskStatus) -> Self {
         Self { status: Some(status), ..Self::default() }
     }
 
-    /// 创建仅匹配指定工作节点归属的筛选器。
     pub fn for_worker(assigned_to: AssigneeId) -> Self {
         Self { assigned_to: Some(assigned_to), ..Self::default() }
     }
@@ -121,7 +114,6 @@ pub enum WorkflowSelectionError {
 }
 
 impl AgentSchedulerStore {
-    /// 将租户预设固定为项目快照，保留注册表后续编辑前的已生效定义。
     pub async fn select_task_board_workflow(
         &self,
         context: &crate::domain::AgentSchedulerContext,
@@ -160,7 +152,6 @@ impl AgentSchedulerStore {
         self.replace_task_board_workflow_checked(context, expected, workflow, WorkflowChange::Preset)
     }
 
-    /// Save an entry rule without applying it to tasks that are already in the step.
     pub fn replace_task_board_workflow_handoff(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -226,7 +217,6 @@ impl AgentSchedulerStore {
     }
 
 
-    /// 在当前作用域内创建任务。
     pub fn create_task(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -456,7 +446,6 @@ impl AgentSchedulerStore {
         Ok(tasks)
     }
 
-    /// A late result can finish its run but cannot overwrite a newer step entry.
     pub(crate) fn update_task_for_run(
         &self, context: &(impl AgentSchedulerStorageContext + ?Sized), task_id: &TaskId,
         run_id: &crate::domain::RunId, status: Option<AgentTaskStatus>,
@@ -599,7 +588,6 @@ impl AgentSchedulerStore {
         Ok(Some(AgentTaskBoardEdit { before: current, after: updated, logged_changes }))
     }
 
-    /// 按状态机约束转换任务状态；非法边不会写入数据库。
     pub fn transition_task_status(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -640,7 +628,6 @@ impl AgentSchedulerStore {
         Ok(Some(updated))
     }
 
-    /// 在同一事务中转换状态并替换元数据，避免看板投影与状态分离。
     pub fn transition_task_status_with_metadata(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -689,7 +676,6 @@ impl AgentSchedulerStore {
         Ok(Some(updated))
     }
 
-    /// 同时更新周期任务最近执行时间和下一计划时间。
     pub fn update_recurring_task_execution(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -1273,8 +1259,6 @@ pub(super) fn workflow_task_updates<'a>(
             && task.kind == AgentTaskKind::Finite
             && matches!(new_handoff, Some(TaskPoolWorkflowStepHandoffDto::Agent { .. }))
         {
-            // Old non-agent stages can contain legacy queued tasks. Keep their board stage
-            // while preventing the new entry rule from making them eligible to dispatch.
             if task.metadata.is_object() || task.metadata.is_null() {
                 let mut metadata = task.metadata.as_object().cloned().unwrap_or_default();
                 metadata.insert("task_board.status_key".into(), json!(key));

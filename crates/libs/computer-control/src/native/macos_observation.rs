@@ -1,6 +1,3 @@
-//! Public macOS APIs only. AppKit objects stay inside an autorelease pool;
-//! CF Create/Copy objects use RAII. No AX value is read from a foreign PID.
-
 use super::*;
 use std::{
     ffi::{CStr, c_char, c_void},
@@ -97,7 +94,6 @@ impl Owned {
 }
 impl Drop for Owned {
     fn drop(&mut self) {
-        // SAFETY: Owned is constructed only for nonnull Create/Copy references.
         unsafe {
             CFRelease(self.0);
         }
@@ -106,30 +102,25 @@ impl Drop for Owned {
 struct Pool(*mut c_void);
 impl Pool {
     fn new() -> Self {
-        // SAFETY: Balanced per-call autorelease scope, never crossing await/thread.
         Self(unsafe { objc_autoreleasePoolPush() })
     }
 }
 impl Drop for Pool {
     fn drop(&mut self) {
-        // SAFETY: The pool is dropped on the same thread that created it.
         unsafe {
             objc_autoreleasePoolPop(self.0);
         }
     }
 }
 fn key(name: &CStr) -> Owned {
-    // SAFETY: Static terminated UTF-8 key, default allocator.
     Owned(unsafe { CFStringCreateWithCString(ptr::null(), name.as_ptr(), 0x08000100) })
 }
-// All objc calls use only known framework selectors and exact method ABIs.
 unsafe fn message(object: Object, selector: &CStr) -> Object {
     let send: unsafe extern "C" fn(Object, Object) -> Object =
         unsafe { std::mem::transmute(objc_msgSend as *const ()) };
     unsafe { send(object, sel_registerName(selector.as_ptr())) }
 }
 fn string(value: Object) -> Option<String> {
-    // SAFETY: Callers supply live CF objects. Type checked before string operations.
     unsafe {
         if value.is_null()
             || CFGetTypeID(value) != CFStringGetTypeID()
@@ -145,7 +136,6 @@ fn string(value: Object) -> Option<String> {
     }
 }
 fn dictionary(dict: Object, name: Object) -> Object {
-    // SAFETY: Type checked before dictionary operations; borrowed result never escapes owner.
     unsafe {
         if dict.is_null() || CFGetTypeID(dict) != CFDictionaryGetTypeID() {
             return ptr::null();
@@ -154,7 +144,6 @@ fn dictionary(dict: Object, name: Object) -> Object {
     }
 }
 fn integer(value: Object) -> Option<i64> {
-    // SAFETY: Live object, checked CFNumber type, correctly sized SInt64 output.
     unsafe {
         if value.is_null() || CFGetTypeID(value) != CFNumberGetTypeID() {
             return None;
@@ -176,7 +165,6 @@ fn attribute(
     array: bool,
 ) -> Result<Option<Owned>, NativeObservationError> {
     let mut value = ptr::null();
-    // SAFETY: Live AX element, static name; Copy returns an owned CF reference.
     let status = unsafe {
         if array {
             let name = key(name);
@@ -192,7 +180,7 @@ fn attribute(
     };
     match status {
         0 if !value.is_null() => Ok(Some(Owned(value))),
-        -25205 | -25212 => Ok(None), // unsupported attribute / no value
+        -25205 | -25212 => Ok(None),
         _ => Err(ax_error(status)),
     }
 }
@@ -207,8 +195,6 @@ pub(super) fn array_read_limit(
         _ => Err(ax_error(status)),
     }
 }
-// A broken optional child collection is partial data, not an invented empty list.
-// Authorization and target failures remain fatal and are checked again on delivery.
 pub(super) fn children_read_failure(
     error: NativeObservationError,
 ) -> Result<bool, NativeObservationError> {
@@ -221,7 +207,6 @@ fn ax_text(element: Object, name: &CStr) -> Result<Option<String>, NativeObserva
     Ok(attribute(element, name, false)?.and_then(|value| string(value.0)))
 }
 fn children(array: Object, limit: usize) -> Vec<Object> {
-    // SAFETY: CFArray type checked; borrowed elements remain within array lifetime.
     unsafe {
         if array.is_null() || CFGetTypeID(array) != CFArrayGetTypeID() {
             return Vec::new();
@@ -250,7 +235,6 @@ struct PressTarget {
 
 fn can_press(element: Object) -> bool {
     let mut actions = ptr::null();
-    // SAFETY: The caller verified ownership of this live AX element.
     if unsafe { AXUIElementCopyActionNames(element, &mut actions) } != 0 {
         return false;
     }
@@ -267,7 +251,6 @@ fn tree(element: Object, depth: usize, scan: &mut TreeScan) -> Result<serde_json
     let index = (TREE_NODE_LIMIT - scan.remaining) as u32;
     scan.remaining -= 1;
     let mut actual = 0;
-    // SAFETY: Verify AX type and process ownership before reading any attributes.
     unsafe {
         if element.is_null()
             || CFGetTypeID(element) != AXUIElementGetTypeID()
@@ -283,8 +266,6 @@ fn tree(element: Object, depth: usize, scan: &mut TreeScan) -> Result<serde_json
     });
     let (role, subrole) = match roles {
         Ok((Some(role), subrole)) => (role, subrole),
-        // Some controls fail the role or subrole query. Without both queries we
-        // cannot classify secure fields, so omit the node's data and descendants.
         Ok((None, _)) | Err(NativeObservationError::Control(ControlErrorCode::BackendFailure)) => {
             return Ok(serde_json::json!({"truncated":true,"redacted":true}));
         }
@@ -307,8 +288,6 @@ fn tree(element: Object, depth: usize, scan: &mut TreeScan) -> Result<serde_json
             result["identifier"] = identifier.into();
         }
         if scan.requested_index == Some(index) {
-            // SAFETY: The child array owns this live element. Retain it for the
-            // duration of the synchronous click, beyond the array's lifetime.
             scan.selected = Some(Owned::new(unsafe { CFRetain(element) })?);
         }
     }
@@ -336,7 +315,6 @@ fn read_tree(
     pid: u32,
     requested_index: Option<u32>,
 ) -> Result<(serde_json::Value, Option<PressTarget>), NativeObservationError> {
-    // SAFETY: The caller confirmed the process identity before looking up its AX root.
     let root = Owned::new(unsafe { AXUIElementCreateApplication(pid as i32) })?;
     unsafe { AXUIElementSetMessagingTimeout(root.0, 0.2); }
     let mut scan = TreeScan {
@@ -352,13 +330,10 @@ fn read_tree(
     if let Some(array) = attribute(root.0, c"AXWindows", true)? {
         let mut windows = children(array.0, 32);
         let focused_index = windows.iter().position(|&window| {
-            // SAFETY: The window and focus references live through this traversal.
             !window.is_null()
                 && focused.as_ref().is_some_and(|focused| unsafe { CFEqual(focused.0, window) != 0 })
         });
         if let Some(index) = focused_index {
-            // Assign action indices before scanning unrelated windows so they stay
-            // stable when those windows are added, reordered or removed.
             windows[..=index].rotate_right(1);
         }
         if requested_index.is_some() {
@@ -388,8 +363,6 @@ impl MacOsObservation {
             return Err(ControlErrorCode::TargetChanged.into());
         }
         let _pool = Pool::new();
-        // SAFETY: proc_pidinfo fills the SDK-defined BSD info; exact returned size
-        // and effective UID are checked. AppKit objects are retained by this pool.
         unsafe {
             let mut bsd: libc::proc_bsdinfo = std::mem::zeroed();
             let size = std::mem::size_of_val(&bsd) as i32;
@@ -425,10 +398,7 @@ impl MacOsObservation {
         }
     }
     fn windows(pid: u32) -> Result<Vec<WindowGeometry>, NativeObservationError> {
-        // SAFETY: Create/Copy ownership and field types checked by helpers. Options
-        // are OnScreenOnly | ExcludeDesktopElements; no foreign titles are read.
         let list = Owned::new(unsafe { CGWindowListCopyWindowInfo(1 | 16, 0) })?;
-        // SAFETY: Framework-owned immutable CFString keys have process lifetime.
         let (owner, layer, sharing, number, bounds_key) = unsafe {
             (
                 kCGWindowOwnerPID,
@@ -451,7 +421,6 @@ impl MacOsObservation {
                 .ok_or(NativeObservationError::Control(ControlErrorCode::BackendFailure))?;
             let bounds = dictionary(dict, bounds_key);
             let mut r = Rect::default();
-            // SAFETY: Bounds must be a dictionary; the output is a repr(C) CGRect.
             if bounds.is_null()
                 || unsafe {
                     CFGetTypeID(bounds) != CFDictionaryGetTypeID()
@@ -474,9 +443,6 @@ impl ObservationPlatform for MacOsObservation {
         &self,
         permission: NativePermission,
     ) -> Result<(), NativeObservationError> {
-        // SAFETY: Explicit trusted UI action only. Framework constants and typed
-        // callbacks live for the process; the owned options dictionary is released.
-        // AX's prompt is asynchronous; callers requery instead of assuming success.
         unsafe {
             match permission {
                 NativePermission::Accessibility => {
@@ -501,7 +467,6 @@ impl ObservationPlatform for MacOsObservation {
     }
 
     fn permissions(&self) -> NativePermissions {
-        // SAFETY: Nonprompting public queries. These results apply to this process only.
         unsafe {
             NativePermissions {
                 accessibility: AXIsProcessTrusted(),
@@ -514,7 +479,6 @@ impl ObservationPlatform for MacOsObservation {
     }
     fn applications(&self) -> Result<Vec<ApplicationInstance>, NativeObservationError> {
         let _pool = Pool::new();
-        // SAFETY: Known NSWorkspace/NSArray selectors, typed objc_msgSend ABIs.
         unsafe {
             let workspace = message(objc_getClass(c"NSWorkspace".as_ptr()), c"sharedWorkspace");
             let apps = message(workspace, c"runningApplications");
@@ -568,14 +532,11 @@ impl ObservationPlatform for MacOsObservation {
         let target = selected
             .ok_or(NativeObservationError::Control(ControlErrorCode::InvalidRequest))?;
         let focused = attribute(target.application.0, c"AXFocusedWindow", false)?;
-        // SAFETY: Both owned AX window references are live through the comparison.
         if !focused.is_some_and(|window| unsafe { CFEqual(window.0, target.window.0) != 0 }) {
             return Err(ControlErrorCode::TargetChanged.into());
         }
         let action = key(c"AXPress");
         check()?;
-        // SAFETY: The retained element was verified against the target PID in
-        // this traversal. The guard rechecks the process instance and policy.
         match unsafe { AXUIElementPerformAction(target.element.0, action.0) } {
             0 => Ok(()),
             -25206 => Err(ControlErrorCode::Unsupported.into()),
@@ -598,9 +559,6 @@ impl ObservationPlatform for MacOsObservation {
         let fail = || NativeObservationError::Control(ControlErrorCode::BackendFailure);
         let dir = tempfile::tempdir().map_err(|_| fail())?;
         let path = dir.path().join("window.png");
-        // This public macOS utility captures one window backing store, excluding
-        // attached windows (-a), shadows (-o), and other apps. Never fall back to
-        // desktop/rectangle capture. No shell, clipboard, cursor or UI interaction.
         let status = tokio::time::timeout(
             Duration::from_secs(5),
             tokio::process::Command::new("/usr/sbin/screencapture")

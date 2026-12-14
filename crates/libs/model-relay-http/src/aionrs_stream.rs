@@ -1,4 +1,3 @@
-//! Preserve reasoning as reasoning when the native client receives Chat SSE.
 use axum::body::{Body, Bytes};
 use futures_util::StreamExt;
 use model_protocol::{responses_chat_stream, sse_framing::Lines};

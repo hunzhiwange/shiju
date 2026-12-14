@@ -1,5 +1,3 @@
-//! 任务池控制、工作树租约与计划执行 SSE 领域客户端。
-
 #[derive(Debug, Clone)]
 pub struct GatewayTaskPoolClient {
     transport: gateway_http::GatewayTransport,

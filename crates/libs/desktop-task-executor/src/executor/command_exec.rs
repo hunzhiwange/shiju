@@ -1,5 +1,3 @@
-//! 实现任务执行器的命令调度、进程输出和辅助处理。
-
 use super::backend_output::{
     emit_claude_line, emit_opencode_line, extract_claude_terminal_error,
     extract_opencode_terminal_error,

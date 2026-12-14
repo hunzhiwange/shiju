@@ -1,7 +1,3 @@
-//
-// 所有字段都是「宽松」类型：类型不符时当作缺省而不是让整行解析失败；
-// 字符串尽量借用行缓冲区，图片 base64 等大字段不复制。
-
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct RawRecord<'a> {
@@ -27,7 +23,6 @@ struct RawRecord<'a> {
     thinking_duration_ms: Option<Value>,
     #[serde(default)]
     hook_errors: Option<Value>,
-    /// system 记录的正文（compact_boundary / local_command）
     #[serde(default, borrow)]
     content: LStr<'a>,
     #[serde(default, borrow)]
@@ -52,7 +47,6 @@ struct RawMessage<'a> {
     content: RawContent<'a>,
 }
 
-/// `message.content[]` 与 `tool_result.content[]` 的元素（字段取并集）
 #[derive(Deserialize)]
 struct RawItem<'a> {
     #[serde(rename = "type", default, borrow)]
@@ -89,7 +83,6 @@ struct RawSource<'a> {
     data: LStr<'a>,
 }
 
-/// 顶层 `toolUseResult`：只取回填需要的字段（stdout、file、originalFile 等大字段跳过）。
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ToolUseResult {
@@ -109,7 +102,6 @@ struct ToolUseResult {
     structured_patch: Option<PatchCounts>,
 }
 
-/// 宽松的借用字符串：非字符串值当作 `None`。
 #[derive(Default)]
 struct LStr<'a>(Option<Cow<'a, str>>);
 
@@ -119,7 +111,6 @@ impl LStr<'_> {
     }
 }
 
-/// 只接受对象的宽松包装：其他类型当作 `None`。
 struct Lenient<T>(Option<T>);
 
 impl<T> Default for Lenient<T> {
@@ -128,7 +119,6 @@ impl<T> Default for Lenient<T> {
     }
 }
 
-/// 字符串或块数组（`message.content` / `tool_result.content`）
 #[derive(Default)]
 enum RawContent<'a> {
     #[default]
@@ -137,14 +127,12 @@ enum RawContent<'a> {
     Items(Vec<Lenient<RawItem<'a>>>),
 }
 
-/// `structuredPatch` 里以 `+` / `-` 开头的行数
 #[derive(Clone, Copy, Default)]
 struct PatchCounts {
     added: u32,
     removed: u32,
 }
 
-/// 非预期类型的值整段跳过，返回 `$value`。
 macro_rules! skip_other_values {
     ($value:expr) => {
         fn visit_bool<E: de::Error>(self, _: bool) -> Result<Self::Value, E> {
@@ -168,7 +156,6 @@ macro_rules! skip_other_values {
     };
 }
 
-/// 字符串值整段跳过，返回 `$value`。
 macro_rules! skip_str_values {
     ($value:expr) => {
         fn visit_str<E: de::Error>(self, _: &str) -> Result<Self::Value, E> {
@@ -177,7 +164,6 @@ macro_rules! skip_str_values {
     };
 }
 
-/// 数组 / 对象整段跳过，返回 `$value`。
 macro_rules! skip_seq_values {
     ($value:expr) => {
         fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
@@ -273,7 +259,6 @@ impl<'de: 'a, 'a> Deserialize<'de> for RawContent<'a> {
 
 impl<'de> Deserialize<'de> for PatchCounts {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        /// hunk 对象：只看 `lines`
         struct Hunk;
         impl<'de> Visitor<'de> for Hunk {
             type Value = PatchCounts;
@@ -296,7 +281,6 @@ impl<'de> Deserialize<'de> for PatchCounts {
             skip_seq_values!(PatchCounts::default());
         }
 
-        /// `lines` 数组：按首字符计数
         struct Lines;
         impl<'de> de::DeserializeSeed<'de> for Lines {
             type Value = PatchCounts;
@@ -325,7 +309,6 @@ impl<'de> Deserialize<'de> for PatchCounts {
             skip_map_values!(PatchCounts::default());
         }
 
-        /// 外层 hunk 数组：累加
         struct Hunks;
         impl<'de> Visitor<'de> for Hunks {
             type Value = PatchCounts;

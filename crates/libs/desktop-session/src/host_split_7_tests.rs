@@ -1,4 +1,3 @@
-//! 压缩状态内容投影；会话选择、请求生命周期及存储由宿主验证。
 use crate::message::chat::stream::stream_events::{settle_compaction, upsert_compaction_status};
 use crate::test_messages::message;
 use session_ui_types::ChatRole;
@@ -25,7 +24,6 @@ fn compaction_status_started_then_completed_updates_one_message() {
 
 #[test]
 fn compaction_error_and_cancel_settle_active_and_background_status() {
-    // 前后台都向同一个领域入口提供消息切片；路由矩阵仍留在宿主。
     for content in ["会话压缩已取消", "会话压缩失败"] {
         let mut chat = vec![message(ChatRole::System, STARTED)];
         let mut pending = Some(0);

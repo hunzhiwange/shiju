@@ -1,4 +1,3 @@
-//! Native Gemini URI controls for the authorized resident route.
 use axum::http::{StatusCode, Uri};
 
 pub struct Request {
@@ -35,8 +34,6 @@ impl Request {
         target: &reqwest::Url,
         model: &str,
     ) -> Result<reqwest::Url, StatusCode> {
-        // Retain the trusted provider origin/version; the URI only selects a
-        // model and one of two generation actions, never a destination.
         super::endpoint_urls::gemini_url(
             &model_types::ApiInfo {
                 protocols: None,
@@ -49,7 +46,6 @@ impl Request {
     }
 }
 
-/// Shared pure Schema policy, scoped to the authorized resident data plane.
 pub fn prepare(body: &serde_json::Value) -> Result<serde_json::Value, StatusCode> {
     crate::gemini_schema::prepare_native_request(body)
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)

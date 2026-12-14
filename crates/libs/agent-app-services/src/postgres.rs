@@ -1,4 +1,3 @@
-//! Tenant icon mutations under a PostgreSQL row lock, including first writes.
 use super::store::{ICON_KEY, ICON_NAMESPACE, IconLibraryStore, parse_icons};
 use {
     vw_api_app_identity::AgentAppsErrorCode,
@@ -24,8 +23,6 @@ impl IconLibraryStore {
                 &ICON_NAMESPACE,
                 &ICON_KEY,
             ];
-            // Locking a missing row is insufficient: insert first so contenders
-            // wait for the same full tenant key even in an empty library.
             let inserted = transaction.execute(
                 "INSERT INTO gateway_settings (platform_id,company_id,namespace,config_key,payload_json,updated_at_ms) VALUES ($1,$2,$3,$4,'[]',0) ON CONFLICT (platform_id,company_id,namespace,config_key) DO NOTHING", key,
             )?;
@@ -46,7 +43,6 @@ impl IconLibraryStore {
                     &[key[0],key[1],key[2],key[3],&payload,&updated_at],
                 )?;
             } else if inserted != 0 {
-                // Preserve SQLite's no-op behavior: do not persist a placeholder.
                 transaction.rollback()?;
                 return Ok(value);
             }

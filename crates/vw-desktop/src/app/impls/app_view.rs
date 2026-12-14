@@ -1,5 +1,3 @@
-//! 主窗口布局与按叠加顺序装配的设置、通知、错误及模态浮层。
-
 use iced::Element;
 
 use super::components;
@@ -48,7 +46,6 @@ impl App {
         }
     }
 
-    /// 构建当前页面，并在基础布局上依次叠加设置、通知、错误与模态浮层。
     pub fn view(&self) -> Element<'_, Message> {
         let wallpaper = self.appearance
             .active_theme_skin
@@ -71,7 +68,6 @@ impl App {
         if self.appearance.active_custom_theme_id.as_deref() == Some(desktop_theme::SHIJU_THEME_ID)
             && !theme.extended_palette().is_dark
         {
-            // 识矩导航用深色底与浅色字，沿用桌面顶栏与标签的交互样式。
             let palette = theme.palette();
             let navigation_theme = iced::Theme::custom(
                 "ShiJu Navigation",
@@ -95,7 +91,6 @@ impl App {
                 None => views::project::view(self),
             },
             Screen::Preview => components::preview_panel::view(self),
-            Screen::Apps => views::apps::view(self),
             #[cfg(not(target_arch = "wasm32"))]
             Screen::CliWorkbench => {
                 match self.main_window_id {
@@ -109,7 +104,7 @@ impl App {
             Screen::Knowledge => views::knowledge::view(self),
             Screen::WorkflowTool => crate::apps::workflow::view(self),
             Screen::WorkflowManager => views::workflow_manager::view(self),
-            Screen::ThirdPartyAgents => components::third_party_settings::standalone(self),
+            Screen::ThirdPartyAgents => components::third_party_settings::view(self),
             Screen::Projects => views::project::with_session_sidebar(
                 self,
                 components::system_settings_projects::page(self),
@@ -185,7 +180,14 @@ impl App {
                 self,
                 iced::widget::container(settings_content).height(iced::Length::Fill).into(),
             );
-            let settings = iced::widget::column![top, settings_content];
+            let settings = iced::widget::column![top];
+            #[cfg(not(target_arch = "wasm32"))]
+            let settings = if components::system_settings::task_settings::on_board(self) {
+                settings.push(tab_bar)
+            } else {
+                settings
+            };
+            let settings = settings.push(settings_content);
             #[cfg(not(target_arch = "wasm32"))]
             let settings = settings.push(status_bar);
             settings
@@ -204,14 +206,13 @@ impl App {
                 .into()
         };
 
-        // Keep bright wallpapers out of the dark desktop tools' gutters and chrome.
         let solid_background = wallpaper.is_some()
             && !mobile_shell
             && (desktop_tab_active
                 || self.navigation_panels.show_system_settings
                 || matches!(
                     self.navigation_tabs.screen,
-                    Screen::Preview | Screen::Apps | Screen::Usage
+                    Screen::Preview | Screen::Usage
                 ));
         let main_view = iced::widget::container(main_view)
             .width(iced::Length::Fill)
@@ -350,6 +351,7 @@ impl App {
         let root_content = views::task_board::with_new_project_dialog(self, root_content);
         let root_content =
             components::system_settings_skills::with_plugin_install(self, root_content);
+        let root_content = components::system_settings_gateway_client::with_manager(self, root_content);
         let root_content = app_view_modals::with_question_modal(self, root_content);
         let root_content = app_view_modals::with_permission_modal(self, root_content);
         let root_content = components::search_panel::with_overlay(self, root_content);
@@ -367,9 +369,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = crate::app::chat_image_preview::with_preview(self, root_content);
 
-        // 保留固定的 toast 宿主，避免提示显隐改变根树结构并重置页面滚动、焦点等状态。
         let root_content: Element<'_, Message> = {
-            // 询问弹窗已预留自己的反馈区，避免浮层遮住固定操作按钮。
             #[cfg(not(target_arch = "wasm32"))]
             let toast_in_preview = crate::app::shiju_apps::preview::shows_download_toast(self);
             #[cfg(target_arch = "wasm32")]
@@ -382,7 +382,6 @@ impl App {
             } else {
                 components::toast::view(self)
             };
-            // Leave the creation panel's fixed actions below the toast.
             let toast_bottom = if self.navigation_tabs.screen == Screen::TaskBoard
                 && !self.navigation_panels.show_system_settings
                 && self.task_board.task_board_create_modal_open

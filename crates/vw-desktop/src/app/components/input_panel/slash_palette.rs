@@ -1,4 +1,3 @@
-//! Desktop slash palette projection and event mapping.
 use crate::app::{App, Message, message};
 use desktop_chat_input::input_panel::slash_palette::{self, Message as Event};
 pub fn slash_palette_overlay(app: &App) -> iced::Element<'_, Message> {

@@ -1,5 +1,3 @@
-//! Real discovery entry-point checks for manifest formats, priority and rejected-package isolation.
-
 use crate::{PluginDiscoveryOptions, discover_plugins, install_plugin_from_marketplace};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -264,7 +262,6 @@ fn codex_plugin_compat_t07_rejects_symlinks_without_following_them() {
     assert_eq!(found.enabled.len(), 1);
     assert_eq!(found.diagnostics.len(), 2);
     assert!(found.diagnostics.iter().all(|d| d.message.contains("symlink")));
-    // A dangling disabled-marker link must never be interpreted as an enabled package.
     symlink(temp.path().join("absent"), source.join("native-plugin.disabled")).unwrap();
     let found = discover_plugins(&PluginDiscoveryOptions::new(
         workspace,

@@ -1,7 +1,3 @@
-//! 验证应用订阅根据平台、窗口和运行状态正确组合事件源。
-//!
-//! 订阅测试组合窗口、主题、文件监听和后台服务状态，确认只注册当前环境需要的事件源。
-
 use std::sync::Arc;
 
 use super::*;
@@ -112,7 +108,6 @@ fn requesting_sessions_animate_on_conversation_screen_and_stop_when_idle() {
     let mut background = SessionRuntimeState::new();
     background.request_lifecycle.is_requesting = true;
     app.session_state.session_runtime_states.insert("background".to_string(), background);
-    // The session list still displays the background request's running indicator.
     assert!(needs_activity_animation_tick(&app, false));
     app.navigation_tabs.screen = Screen::TaskBoard;
     assert!(!needs_activity_animation_tick(&app, false));

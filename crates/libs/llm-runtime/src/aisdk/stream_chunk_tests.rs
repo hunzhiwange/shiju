@@ -1,5 +1,3 @@
-//! 验证 AI SDK 流事件、用量、结束原因与错误传播。
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -31,7 +29,6 @@ use super::{aisdk_stream_chunk_error, normalize_tool_call_id};
 pub(super) mod support;
 use support::*;
 
-// These fixtures exercise SDK mapping, not application authorization or usage storage.
 struct StreamHost;
 impl super::super::host::Host for StreamHost {
     fn begin_usage(&self, _: &str, _: &str) -> Option<agent_usage::native::NativeRequest> {
@@ -386,7 +383,6 @@ async fn stream_sends_deltas_tool_calls_usage_and_clamped_request_options() {
 }
 
 #[tokio::test]
-// 结束帧仅补发此前未流出的内容，避免正文或推理重复。
 async fn done_content_emits_when_no_prior_delta_and_ignores_other_done_content() {
     let (model, _) = FakeModel::with_items(vec![Ok(vec![
         done(AiContent::Text("final text".to_string()), None),

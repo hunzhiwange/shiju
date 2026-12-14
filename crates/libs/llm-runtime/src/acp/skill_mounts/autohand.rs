@@ -1,4 +1,3 @@
-//! AutoHand's patched ACP runtime receives a private, validated skill snapshot.
 use super::super::{
     Error, host::SkillLease, model_source::profile::AcpLaunchProfile, to_api_error,
 };

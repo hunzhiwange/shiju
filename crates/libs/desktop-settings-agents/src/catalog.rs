@@ -216,7 +216,7 @@ fn detail<'a>(input: Input<'a>, entry: &'a DelegateAgentSettingsEntry) -> Elemen
     .align_y(Alignment::Center)
     .wrap();
     let mut body = column![header, metadata].spacing(10);
-    let employee = entry.key == crate::acp::EMPLOYEE_ACP_PROFILE;
+    let employee = entry.is_employee();
     let status = match &entry.runtime {
         AgentRuntime::Native => label("原生运行引擎").to_string(),
         AgentRuntime::Acp { backend } => input

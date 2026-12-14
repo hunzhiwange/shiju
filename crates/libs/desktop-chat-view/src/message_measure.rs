@@ -1,5 +1,3 @@
-//! 在 Iced 布局阶段采集聊天消息的位置与高度，供视口定位使用。
-
 use desktop_session::timeline_identity::ChatEntryTarget;
 use iced::advanced::widget::Operation;
 use iced::advanced::{Clipboard, Layout, Shell, Widget, layout, mouse, overlay, renderer, widget};
@@ -7,13 +5,9 @@ use iced::{Element, Event, Length, Rectangle, Size, Vector};
 use std::any::Any;
 
 #[derive(Debug, Clone, PartialEq)]
-/// 单条可见聊天消息在滚动内容坐标系中的测量结果。
 pub struct ChatMessageMeasurement {
-    /// 消息在当前聊天列表中的索引。
     pub message_idx: usize,
-    /// 消息边界的纵向起点。
     pub y: f32,
-    /// 消息布局后的实际高度。
     pub height: f32,
     pub target: Option<ChatEntryTarget>,
 }
@@ -24,7 +18,6 @@ struct MeasuredChatMessageState {
     target: Option<ChatEntryTarget>,
 }
 
-/// 包装聊天消息并向 Iced 操作树暴露其布局边界。
 pub struct MeasuredChatMessage<'a, Message, Theme, Renderer> {
     message_idx: usize,
     content: Element<'a, Message, Theme, Renderer>,
@@ -32,7 +25,6 @@ pub struct MeasuredChatMessage<'a, Message, Theme, Renderer> {
 }
 
 impl<'a, Message, Theme, Renderer> MeasuredChatMessage<'a, Message, Theme, Renderer> {
-    /// 使用列表索引标记内容，渲染行为仍完全委托给内部元素。
     pub fn new(
         message_idx: usize,
         content: impl Into<Element<'a, Message, Theme, Renderer>>,
@@ -141,9 +133,6 @@ where
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
-        // Session switches can briefly retain an invalid scroll translation.
-        // cosmic-text converts glyph coordinates to i32 subpixel bins, so very large
-        // finite values are just as unsafe as NaN and infinity.
         if !rectangle_has_safe_text_coordinates(layout.bounds())
             || !rectangle_has_safe_text_coordinates(*viewport)
         {
@@ -212,7 +201,6 @@ fn rectangle_has_safe_text_coordinates(bounds: Rectangle) -> bool {
 }
 
 #[derive(Debug, Default)]
-/// 收集视口内消息测量结果的 Iced 自定义操作。
 pub struct CollectVisibleChatMessageMeasurements {
     measurements: Vec<ChatMessageMeasurement>,
 }
@@ -241,7 +229,6 @@ impl Operation<Vec<ChatMessageMeasurement>> for CollectVisibleChatMessageMeasure
     }
 }
 
-/// 创建一次性的可见消息测量操作。
 pub fn collect_visible_chat_message_measurements() -> CollectVisibleChatMessageMeasurements {
     CollectVisibleChatMessageMeasurements::default()
 }

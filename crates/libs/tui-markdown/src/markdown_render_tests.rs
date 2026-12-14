@@ -1,6 +1,3 @@
-// 覆盖 Markdown 到终端富文本的结构、换行、链接、代码块与表格渲染契约。
-// 测试按语法族分组，快照守住组合布局，结构断言用于定位具体边界行为。
-
 use pretty_assertions::assert_eq;
 use ratatui::style::Modifier;
 use ratatui::style::Stylize;
@@ -16,9 +13,6 @@ use crate::markdown_render::render_markdown_text;
 use crate::markdown_render::render_markdown_text_with_width;
 use crate::markdown_render::render_markdown_text_with_width_and_cwd;
 
-// VibeWindow adaptation: keep using the copied Codex snapshot files after the
-// crate rename instead of accepting duplicate `vw_tui__*` snapshots.
-// VibeWindow 适配：crate 改名后继续复用复制来的 Codex 快照，避免接受重复的 `vw_tui__*` 快照。
 macro_rules! assert_upstream_snapshot {
     ($name:literal, $value:expr) => {{
         let mut settings = insta::Settings::clone_current();
@@ -46,12 +40,10 @@ macro_rules! assert_upstream_debug_snapshot {
 }
 
 fn render_markdown_text_for_cwd(input: &str, cwd: &Path) -> Text<'static> {
-    // 用固定宽度与显式工作目录渲染，供本地文件链接场景共享。
-    render_markdown_text_with_width_and_cwd(input, /*width*/ None, Some(cwd))
+    render_markdown_text_with_width_and_cwd(input, None, Some(cwd))
 }
 
 fn plain_lines(text: &Text<'_>) -> Vec<String> {
-    // 去除样式只保留行内容，让结构测试不受主题配色变化影响。
     text.lines
         .iter()
         .map(|line| {
@@ -64,14 +56,13 @@ fn plain_lines(text: &Text<'_>) -> Vec<String> {
 }
 
 #[test]
-// 裸链接、表格链接和合并文本事件共同验证实体解码与波浪号不会截断目标地址。
 fn bare_url_with_tilde_keeps_complete_hyperlink() {
     let destination =
         "https://www.cs.tufts.edu/~nr/cs257/archive/olin-shivers/dissertation.pdf";
     let lines = render_markdown_lines_with_width_and_cwd(
         destination,
-        /*width*/ Some(80),
-        /*cwd*/ None,
+        Some(80),
+        None,
     );
     let rendered = lines
         .iter()
@@ -101,8 +92,8 @@ fn table_url_with_tilde_keeps_complete_hyperlink() {
     let markdown = format!("| URL |\n| --- |\n| {destination} |\n");
     let lines = render_markdown_lines_with_width_and_cwd(
         &markdown,
-        /*width*/ Some(32),
-        /*cwd*/ None,
+        Some(32),
+        None,
     );
     let destinations = lines
         .iter()
@@ -120,8 +111,8 @@ fn merged_text_events_preserve_entity_decoding() {
     let destination = "https://example.com/a&b~c";
     let lines = render_markdown_lines_with_width_and_cwd(
         source,
-        /*width*/ Some(80),
-        /*cwd*/ None,
+        Some(80),
+        None,
     );
     let rendered = lines
         .iter()
@@ -151,7 +142,6 @@ fn merged_text_events_preserve_entity_decoding() {
 }
 
 #[test]
-// 基础块级语法组覆盖空输入、段落软换行、多段落与各级标题的稳定行结构。
 fn empty() {
     assert_eq!(render_markdown_text(""), Text::default());
 }
@@ -201,7 +191,6 @@ fn headings() {
 }
 
 #[test]
-// 引用语法组覆盖懒续行、嵌套、列表组合以及块级子元素的前缀和空行规则。
 fn blockquote_single() {
     let text = render_markdown_text("> Blockquote");
     let expected = Text::from(Line::from_iter(["> ", "Blockquote"]).green());
@@ -210,8 +199,6 @@ fn blockquote_single() {
 
 #[test]
 fn blockquote_soft_break() {
-    // Soft break via lazy continuation should render as a new line in blockquotes.
-    // 懒续行形成的软换行在引用块中应渲染为新行。
     let text = render_markdown_text("> This is a blockquote\nwith a soft break\n");
     let lines: Vec<String> = text
         .lines
@@ -318,8 +305,6 @@ fn list_item_with_inline_blockquote_on_same_line() {
     let text = render_markdown_text(md);
     let mut lines = text.lines.iter();
     let first = lines.next().expect("one line");
-    // Expect content to include the ordered marker, a space, "> ", and the text
-    // 内容应包含有序标记、空格、引用前缀以及正文。
     let s: String = first.spans.iter().map(|sp| sp.content.clone()).collect();
     assert_eq!(s, "1. > quoted");
 }
@@ -352,9 +337,6 @@ fn blockquote_surrounded_by_blank_lines() {
 
 #[test]
 fn blockquote_in_ordered_list_on_next_line() {
-    // Blockquote begins on a new line within an ordered list item; it should
-    // render inline on the same marker line.
-    // 引用块虽在有序列表项内另起源码行，仍应与列表标记渲染在同一行。
     let md = "1.\n   > quoted\n";
     let text = render_markdown_text(md);
     let lines: Vec<String> = text
@@ -372,9 +354,6 @@ fn blockquote_in_ordered_list_on_next_line() {
 
 #[test]
 fn blockquote_in_unordered_list_on_next_line() {
-    // Blockquote begins on a new line within an unordered list item; it should
-    // render inline on the same marker line.
-    // 引用块虽在无序列表项内另起源码行，仍应与列表标记渲染在同一行。
     let md = "-\n  > quoted\n";
     let text = render_markdown_text(md);
     let lines: Vec<String> = text
@@ -392,8 +371,6 @@ fn blockquote_in_unordered_list_on_next_line() {
 
 #[test]
 fn blockquote_two_paragraphs_inside_ordered_list_has_blank_line() {
-    // Two blockquote paragraphs inside a list item should be separated by a blank line.
-    // 列表项中的两段引用内容之间应保留一个空行。
     let md = "1.\n   > para 1\n   >\n   > para 2\n";
     let text = render_markdown_text(md);
     let lines: Vec<String> = text
@@ -489,8 +466,6 @@ fn list_item_text_blockquote_text() {
 fn blockquote_with_heading_and_paragraph() {
     let md = "> # Heading\n> paragraph text\n";
     let text = render_markdown_text(md);
-    // Validate on content shape; styling is handled elsewhere
-    // 此处只验证内容形状，样式继承由其他用例负责。
     let lines: Vec<String> = text
         .lines
         .iter()
@@ -565,15 +540,6 @@ fn blockquote_with_multiline_code_block() {
 
 #[test]
 fn nested_blockquote_with_inline_and_fenced_code() {
-    /*
-    let md = \"> Nested quote with code:\n\
-    > > Inner quote and `inline code`\n\
-    > >\n\
-    > > ```\n\
-    > > # fenced code inside a quote\n\
-    > > echo \"hello from a quote\"\n\
-    > > ```\n";
-    */
     let md = r#"> Nested quote with code:
 > > Inner quote and `inline code`
 > >
@@ -607,7 +573,6 @@ fn nested_blockquote_with_inline_and_fenced_code() {
 }
 
 #[test]
-// 列表语法组覆盖有序起始值、松紧列表、混合嵌套与连续段落的缩进和间距。
 fn list_unordered_single() {
     let text = render_markdown_text("- List item 1\n");
     let expected = Text::from_iter([Line::from_iter(["- ", "List item 1"])]);
@@ -755,7 +720,6 @@ fn ordered_item_with_indented_continuation_is_tight() {
 }
 
 #[test]
-// 行内语法组验证代码、强调、删除线与链接组合不会破坏相邻文本。
 fn inline_code() {
     let text = render_markdown_text("Example of `Inline code`");
     let expected = Line::from_iter(["Example of ".into(), "Inline code".cyan()]).into();
@@ -809,7 +773,6 @@ fn link() {
 }
 
 #[test]
-// 本地文件链接组区分标签和目标路径，并覆盖行号、锚点、范围及工作目录相对化。
 fn load_location_suffix_regexes() {
     let _colon = &*COLON_LOCATION_SUFFIX_RE;
     let _hash = &*HASH_LOCATION_SUFFIX_RE;
@@ -926,7 +889,6 @@ fn file_link_appends_hash_range_when_label_lacks_it() {
 }
 
 #[test]
-// 多行标签和连续列表链接用于防止路径片段脱离原行或触发索引越界。
 fn multiline_file_link_label_after_styled_prefix_does_not_panic() {
     let text = render_markdown_text_for_cwd(
         "**bold** plain [foo\nbar](file:///Users/example/code/codex/codex-rs/tui/src/markdown_render.rs#L74C3)",
@@ -1063,7 +1025,6 @@ fn consecutive_unordered_list_local_file_links_do_not_detach_paths() {
 }
 
 #[test]
-// 代码块组覆盖已知与未知语言、围栏嵌套、列表缩进以及语法高亮降级。
 fn code_block_known_lang_has_syntax_colors() {
     let text = render_markdown_text("```rust\nfn main() {}\n```\n");
     let content: Vec<String> = text
@@ -1076,8 +1037,6 @@ fn code_block_known_lang_has_syntax_colors() {
                 .collect::<String>()
         })
         .collect();
-    // Content should be preserved; ignore trailing empty line from highlighting.
-    // 内容必须保留；语法高亮产生的末尾空行不参与此处比较。
     let content: Vec<&str> = content
         .iter()
         .map(std::string::String::as_str)
@@ -1085,8 +1044,6 @@ fn code_block_known_lang_has_syntax_colors() {
         .collect();
     assert_eq!(content, vec!["fn main() {}"]);
 
-    // At least one span should have non-default style (syntax highlighting).
-    // 至少一个文本片段应使用非默认样式，以证明高亮确实生效。
     let has_colored_span = text
         .lines
         .iter()
@@ -1115,8 +1072,6 @@ fn code_block_unknown_lang_plain() {
         .collect();
     assert_eq!(content, vec!["hello world"]);
 
-    // No syntax coloring for unknown language — all spans have default style.
-    // 未知语言不应着色，所有文本片段都保持默认样式。
     let has_colored_span = text
         .lines
         .iter()
@@ -1209,9 +1164,6 @@ Here is a code block that shows another fenced block:
                 .collect::<String>()
         })
         .collect();
-    // Filter empty trailing lines for stability; the code block may or may
-    // not emit a trailing blank depending on the highlighting path.
-    // 为保持断言稳定，过滤末尾空行；不同高亮路径可能选择是否输出该空行。
     let trimmed: Vec<&str> = {
         let mut v: Vec<&str> = lines.iter().map(std::string::String::as_str).collect();
         while v.last() == Some(&"") {
@@ -1234,7 +1186,6 @@ Here is a code block that shows another fenced block:
 }
 
 #[test]
-// 列表中的代码块组守住兄弟项之间的空行，同时避免简单列表被过度拉开。
 fn code_block_inside_unordered_list_item_is_indented() {
     let md = "- Item\n\n  ```\n  code line\n  ```\n";
     let text = render_markdown_text(md);
@@ -1326,7 +1277,6 @@ fn list_item_after_simple_item_stays_compact() {
 }
 
 #[test]
-// 复杂快照组合列表、链接、普通段落与换行，用于捕获跨语法边界的布局回归。
 fn multiline_finding_items_are_separated_snapshot() {
     let md = r#"**Findings**
 
@@ -1352,7 +1302,7 @@ fn multiline_finding_items_are_separated_snapshot() {
 #[test]
 fn wrapped_list_item_is_separated_from_next_sibling() {
     let md = "1. This item wraps onto another visible rendered line\n2. Next item\n";
-    let text = render_markdown_text_with_width(md, Some(/*width*/ 24));
+    let text = render_markdown_text_with_width(md, Some(24));
     assert_eq!(
         plain_lines(&text),
         vec![
@@ -1368,7 +1318,7 @@ fn wrapped_list_item_is_separated_from_next_sibling() {
 #[test]
 fn mixed_url_markdown_wraps_prose_without_splitting_words_snapshot() {
     let md = "This paragraph keeps **strikethrough** intact near a [link](https://example.com/path) while enough surrounding prose forces wrapping.";
-    let text = render_markdown_text_with_width(md, Some(/*width*/ 48));
+    let text = render_markdown_text_with_width(md, Some(48));
     assert_upstream_snapshot!(
         "mixed_url_markdown_wraps_prose_without_splitting_words_snapshot",
         plain_lines(&text).join("\n")
@@ -1430,8 +1380,6 @@ URL with parentheses: [link](https://example.com/path_(with)_parens).
 "#;
 
     let text = render_markdown_text(md);
-    // Convert to plain text lines for snapshot (ignore styles)
-    // 快照转换为纯文本行，只观察布局而忽略样式。
     let rendered = text
         .lines
         .iter()
@@ -1491,7 +1439,6 @@ fn nested_five_levels_mixed_lists() {
 }
 
 #[test]
-// HTML 组要求行内和块级标签按原文展示，并服从所在列表的续行缩进。
 fn html_inline_is_verbatim() {
     let md = "Hello <span>world</span>!";
     let text = render_markdown_text(md);
@@ -1535,7 +1482,6 @@ fn html_continuation_paragraph_in_unordered_item_indented() {
 }
 
 #[test]
-// 延续段落组验证有序、无序和嵌套列表都保持所属层级的缩进。
 fn unordered_item_continuation_paragraph_is_indented() {
     let md = "- Intro\n\n  Continuation paragraph line 1\n  Continuation paragraph line 2\n";
     let text = render_markdown_text(md);
@@ -1589,8 +1535,6 @@ fn nested_item_continuation_paragraph_is_indented() {
 
 #[test]
 fn code_block_preserves_trailing_blank_lines() {
-    // A fenced code block with an intentional trailing blank line must keep it.
-    // 围栏代码中有意保留的末尾空行不能在渲染时丢失。
     let md = "```rust\nfn main() {}\n\n```\n";
     let text = render_markdown_text(md);
     let content: Vec<String> = text
@@ -1603,15 +1547,10 @@ fn code_block_preserves_trailing_blank_lines() {
                 .collect::<String>()
         })
         .collect();
-    // Should have: "fn main() {}" then "" (the blank line).
-    // Filter only to content lines (skip leading/trailing empty from rendering).
-    // 内容应先是代码行再是空行；比较时跳过渲染器额外产生的边缘空行。
     assert!(
         content.iter().any(|c| c == "fn main() {}"),
         "expected code line, got {content:?}"
     );
-    // The trailing blank line inside the fence should be preserved.
-    // 围栏内部的末尾空行应继续存在。
     let code_start = content.iter().position(|c| c == "fn main() {}").unwrap();
     assert!(
         content.len() > code_start + 1,
@@ -1624,7 +1563,6 @@ fn code_block_preserves_trailing_blank_lines() {
 }
 
 #[test]
-// 表格组覆盖主题表头、对齐、单元格换行和引用块前缀。
 fn table_renders_app_style_rows_with_themed_bold_header() {
     let md = "| A | B |\n|---|---|\n| 1 | 2 |\n";
     let text = render_markdown_text(md);
@@ -1720,7 +1658,6 @@ fn table_separates_logical_rows_after_wrapped_content() {
 }
 
 #[test]
-// 窄宽度表格组验证网格与键值记录之间的自适应回退不会丢失富文本值。
 fn table_wraps_file_paths_before_collapsing_narrative_columns_snapshot() {
     let md = r#"| Unit | Files | Adds | Removes | What It Adds |
 |---|---:|---:|---:|---|
@@ -1729,7 +1666,7 @@ fn table_wraps_file_paths_before_collapsing_narrative_columns_snapshot() {
 "#;
     let text = render_markdown_text_with_width_and_cwd(
         md,
-        Some(/*width*/ 120),
+        Some(120),
         Some(Path::new("/Users/example/code/codex")),
     );
 
@@ -1747,7 +1684,7 @@ fn table_renders_stacked_key_value_records_when_path_column_becomes_too_narrow_s
 | [2026-05-14 renderer testing](/Users/felipe.coury/.codex/sessions/2026/05/14/rollout-2026-05-14T12-57-18-019e2734-e500-7011-8278-975c94d06000.jsonl) | Explicit "markdown tables for testing" session with several successive assistant samples | 16 |
 | [2026-05-14 five-table test](/Users/felipe.coury/.codex/sessions/2026/05/14/rollout-2026-05-14T12-27-57-019e271a-064c-78c3-a5cd-a6f20a0c1ad5.jsonl) | Explicit request for five tables containing emojis, code, italics, and varied cell content | 10 |
 "#;
-    let text = render_markdown_text_with_width(md, Some(/*width*/ 42));
+    let text = render_markdown_text_with_width(md, Some(42));
 
     assert_upstream_snapshot!(
         "table_renders_stacked_key_value_records_when_path_column_becomes_too_narrow_snapshot",
@@ -1765,7 +1702,7 @@ fn table_renders_records_when_multiple_prose_columns_are_starved_snapshot() {
 | [#23740: raw ANSI/control sequences in Windows Terminal](https://github.com/openai/codex/issues/23740) | `+1` 7, human comments 7 | Medium | Highest activity; established Windows rendering regression family. |
 | [#24527: typing lag increases with session length](https://github.com/openai/codex/issues/24527) | `+1` 0, substantive comments 0 | Medium | New TUI-visible performance report; needs profiling before implementation. |
 "#;
-    let text = render_markdown_text_with_width(md, Some(/*width*/ 76));
+    let text = render_markdown_text_with_width(md, Some(76));
 
     assert_upstream_snapshot!(
         "table_renders_records_when_multiple_prose_columns_are_starved_snapshot",
@@ -1781,7 +1718,7 @@ fn table_keeps_grid_when_only_one_compact_record_fragments_snapshot() {
 | verylongidentifier | 2025-02-02 | Ready |
 | final | 2025-03-03 | Done |
 "#;
-    let text = render_markdown_text_with_width(md, Some(/*width*/ 40));
+    let text = render_markdown_text_with_width(md, Some(40));
 
     assert_upstream_snapshot!(
         "table_keeps_grid_when_only_one_compact_record_fragments_snapshot",
@@ -1797,7 +1734,7 @@ fn table_renders_key_value_records_when_compact_fragmentation_is_systemic_snapsh
 | secondlongid | Another readable explanatory sentence for this row. |
 | short | A final readable explanatory sentence for this row. |
 "#;
-    let text = render_markdown_text_with_width(md, Some(/*width*/ 17));
+    let text = render_markdown_text_with_width(md, Some(17));
 
     assert_upstream_snapshot!(
         "table_renders_key_value_records_when_compact_fragmentation_is_systemic_snapshot",
@@ -1813,8 +1750,8 @@ fn table_renders_halfwidth_sound_marks_at_constrained_width_snapshot() {
 | ﾊﾟｶﾞtail | Second ﾊﾟ row with an escaped \| pipe. |
 | short | Final ｶﾞﾊﾟ row. |
 "#;
-    let grid = render_markdown_text_with_width(md, Some(/*width*/ 23));
-    let records = render_markdown_text_with_width(md, Some(/*width*/ 17));
+    let grid = render_markdown_text_with_width(md, Some(23));
+    let records = render_markdown_text_with_width(md, Some(17));
 
     assert_upstream_snapshot!(
         "table_renders_halfwidth_sound_marks_at_constrained_width_snapshot",
@@ -1856,7 +1793,7 @@ fn escaped_pipes_render_in_table_cells() {
 #[test]
 fn table_falls_back_to_key_value_records_if_grid_cannot_fit() {
     let md = "| c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9 | c10 |\n|---|---|---|---|---|---|---|---|---|---|\n| 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |\n";
-    let text = crate::markdown_render::render_markdown_text_with_width(md, Some(/*width*/ 20));
+    let text = crate::markdown_render::render_markdown_text_with_width(md, Some(20));
     let lines: Vec<String> = text
         .lines
         .iter()
@@ -1875,7 +1812,7 @@ fn table_falls_back_to_key_value_records_if_grid_cannot_fit() {
 #[test]
 fn table_key_value_fallback_preserves_rich_values_and_themed_labels() {
     let md = "| Key | Content | Extra | More |\n|---|---|---|---|\n| item | [link](https://example.com) | **bold** | `code` |\n";
-    let text = crate::markdown_render::render_markdown_text_with_width(md, Some(/*width*/ 16));
+    let text = crate::markdown_render::render_markdown_text_with_width(md, Some(16));
     let lines = plain_lines(&text);
 
     assert!(lines.iter().any(|line| line.contains("Key")));

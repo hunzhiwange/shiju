@@ -1,13 +1,10 @@
-// 本文件验证会话提供者和模型的展示、切换、持久化与历史清理。
-
 use super::super::*;
 use super::session_commands::{
     handle_clear_session, handle_new_session, handle_set_model, handle_set_provider,
     handle_show_model, handle_task_mode, with_test_provider_init_error,
 };
 use crate::app::agent::approval::ApprovalManager;
-use crate::app::agent::config::{AutonomyConfig, ReliabilityConfig};
-use crate::app::agent::memory::NoneMemory;
+use crate::app::agent::config::AutonomyConfig;
 use crate::app::agent::observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use crate::app::agent::providers::ProviderRuntimeOptions;
@@ -53,28 +50,22 @@ fn context(
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::new(StaticProvider),
         default_provider: Arc::new(default_provider.to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::<Box<dyn Tool>>::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new(default_model.to_string()),
         temperature: 0.2,
-        auto_save_memory: false,
         max_iterations: 4,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::<String, Vec<ChatMessage>>::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(ReliabilityConfig::default()),
         provider_runtime_options: ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
-        query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -115,7 +106,6 @@ async fn handle_set_model_rejects_blank_model_without_mutating_route() {
 }
 
 #[tokio::test]
-// 模型切换同步持久化路由并清空旧历史，避免上下文串用。
 async fn handle_set_model_trims_backticks_persists_route_and_clears_history() {
     let temp = tempfile::tempdir().expect("temp dir");
     let ctx = context(temp.path(), "catalog", "default-model");
@@ -482,7 +472,6 @@ pub(crate) async fn channel_session_lifecycle_resume_reloads_persisted_state() {
         "persisted old history"
     );
     assert_eq!(get_route_selection(&ctx, &key), route("default-provider", "default-model", false));
-    // 模拟重启后映射和路由均丢失，持久化所有权仍提供候选。
     sender_session_store().lock().unwrap().remove(&ctx.message_snapshot.as_ref().unwrap().scope);
     ctx.route_overrides.lock().unwrap().clear();
     let list = lifecycle_call(&ctx, &msg, "/resume").await;
@@ -736,7 +725,6 @@ pub(crate) async fn channel_session_lifecycle_invalid_saved_model_preserves_curr
     save_channel_session_route(snapshot, &old, &route("missing-provider", "missing-model", false))
         .await
         .unwrap();
-    // 移除当前映射，避免离开旧会话时写回其当前合法设置。
     sender_session_store().lock().unwrap().remove(&snapshot.scope);
     lifecycle_call(&ctx, &msg, "/new").await;
     let current = lifecycle_id(&ctx);

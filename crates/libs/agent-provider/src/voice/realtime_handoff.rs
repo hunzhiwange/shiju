@@ -1,4 +1,3 @@
-//! Strict assembly of the sole public work tool. Arguments alone never start work.
 use super::realtime::{id, voice_id};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -174,7 +173,7 @@ impl HandoffItems {
                 for item in items {
                     self.release(&item, generation)?;
                 }
-                Ok(false) // normal response lifecycle still consumes this event
+                Ok(false)
             }
             _ => Ok(false),
         }

@@ -103,7 +103,6 @@ fn desktop_gettext_navigation_catalog_copy() {
         "技能来源链接无效",
         "技能链接预览",
         "拒绝链接",
-        "授权中心",
         "搜索设置",
         "文件管理器",
         "无法关闭到托盘：%s",

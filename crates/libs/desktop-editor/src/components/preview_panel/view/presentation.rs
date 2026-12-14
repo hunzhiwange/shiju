@@ -1,9 +1,6 @@
 #[cfg(not(target_arch = "wasm32"))]
 use iced::{Color, Theme};
 use std::path::Path;
-/// BadgeTone 描述 mod 模块支持的离散状态。
-///
-/// 新增变体时需要同步检查显式分支，避免未知状态被静默吞掉。
 #[cfg(not(target_arch = "wasm32"))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum BadgeTone {
@@ -13,50 +10,39 @@ pub(super) enum BadgeTone {
     Neutral,
 }
 
-/// 根据主题与语义状态计算 active preview lsp badge dot color。
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn active_preview_lsp_badge_dot_color(theme: &Theme, tone: BadgeTone) -> Color {
     let palette = theme.extended_palette();
     match tone {
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Ready => palette.success.base.color,
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Working => palette.warning.base.color,
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Error => palette.danger.base.color,
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Neutral => palette.background.strong.color,
     }
 }
 
-/// 根据主题与语义状态计算 active preview lsp badge colors。
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn active_preview_lsp_badge_colors(
     theme: &Theme,
-    // tone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     tone: BadgeTone,
 ) -> (Color, Color, Color) {
     let palette = theme.extended_palette();
     match tone {
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Ready => (
             palette.success.base.color.scale_alpha(0.12),
             palette.success.base.color,
             palette.success.base.color.scale_alpha(0.32),
         ),
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Working => (
             palette.warning.base.color.scale_alpha(0.12),
             palette.warning.base.color,
             palette.warning.base.color.scale_alpha(0.32),
         ),
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Error => (
             palette.danger.base.color.scale_alpha(0.10),
             palette.danger.base.color,
             palette.danger.base.color.scale_alpha(0.26),
         ),
-        // BadgeTone 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
         BadgeTone::Neutral => (
             palette.background.weak.color,
             palette.background.weak.text,
@@ -65,10 +51,8 @@ pub(super) fn active_preview_lsp_badge_colors(
     }
 }
 
-/// 处理 preview breadcrumb segments 对应的局部职责。
 pub(super) fn preview_breadcrumb_segments(
     active_path: &Path,
-    // project_path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     project_path: Option<&str>,
 ) -> Vec<String> {
     if let Some(relative) = project_relative_segments(active_path, project_path) {
@@ -78,10 +62,8 @@ pub(super) fn preview_breadcrumb_segments(
     vec![active_path.to_string_lossy().to_string()]
 }
 
-/// 处理 project relative segments 对应的局部职责。
 fn project_relative_segments(
     active_path: &Path,
-    // project_path 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     project_path: Option<&str>,
 ) -> Option<Vec<String>> {
     let project_path = Path::new(project_path?);
@@ -93,7 +75,6 @@ fn project_relative_segments(
     })
 }
 
-/// 生成 segments from root，用于界面中显示更短的相对信息。
 fn relative_segments_from_root(active_path: &Path, project_root: &Path) -> Option<Vec<String>> {
     let relative = active_path.strip_prefix(project_root).ok()?;
     let segments = relative
@@ -105,13 +86,10 @@ fn relative_segments_from_root(active_path: &Path, project_root: &Path) -> Optio
     if segments.is_empty() { None } else { Some(segments) }
 }
 
-/// 处理 active preview lsp badge state 对应的局部职责。
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn active_preview_lsp_badge_state(
     lsp_server_key: Option<&'static str>,
-    // has_progress 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     has_progress: bool,
-    // has_language 保存该结构在渲染、解析或测试断言中需要直接访问的数据。
     has_language: bool,
 ) -> (&'static str, BadgeTone) {
     if lsp_server_key.is_some() {

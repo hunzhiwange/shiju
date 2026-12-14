@@ -3,13 +3,10 @@ use serde_json::json;
 use std::{collections::HashMap, path::Path};
 use model_reasoning::{ReasoningFormat, reasoning_levels, reasoning_profile};
 
-/// OpenCode 1.19.5 merges inline configuration after project and home agents.
-/// Isolate both XDG state and its dedicated home lookup; never change the tool HOME.
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     validate_launch_arguments(&profile.config().args)?;
     #[cfg(windows)]
     validate_windows_environment(&profile.config().env)?;
-    // OpenCode substitutes environment/file references before parsing inline JSON.
     anyhow::ensure!(
         !profile.model_alias.is_empty() && !profile.model_alias.contains(['{', '}', '\0']),
         "OpenCode requires a literal selected model"
@@ -73,9 +70,7 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             .into_iter()
             .map(|name| (name.into(), json!({"model": model})))
             .collect();
-    // OpenCode filters image parts using the configured input modalities.
     let input_modalities = profile.model_input_modalities();
-    // The relay authenticates the catalog key and substitutes the upstream API ID.
     let mut model_config = json!({
         "name": "Session model", "id": profile.model_alias,
         "limit": {"context": profile.model_context_limit.max(1), "output": profile.model_output_limit.max(1)},
@@ -85,7 +80,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         "modalities": {"input": input_modalities},
     });
     if npm == "@ai-sdk/openai-compatible" {
-        // A reasoning boolean would otherwise make OpenCode infer Chat variants.
         model_config["reasoning_options"] = json!([]);
         let provider = &profile.binding.identity().provider;
         if profile.model_supports_reasoning
@@ -96,7 +90,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
             let levels =
                 reasoning_levels(&api.id, &api.adapter, provider, &api.url, Some(declared));
             if !levels.is_empty() {
-                // The native ACP selects the first variant unless "default" exists.
                 let mut variants = serde_json::Map::from_iter([("default".into(), json!({}))]);
                 variants.extend(levels.into_iter().map(|level| {
                     let settings = json!({"reasoningEffort": level});
@@ -149,8 +142,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     env.insert("no_proxy".into(), "127.0.0.1,localhost".into());
     #[cfg(windows)]
     {
-        // The file contains only the environment reference, never the request
-        // bearer. Profile teardown revokes that bearer before deleting the file.
         let file = profile.write_config("opencode.json", &serde_json::to_vec(&config)?)?;
         env.insert(
             "OPENCODE_CONFIG".into(),
@@ -163,8 +154,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
 }
 
 fn validate_launch_arguments(args: &[String]) -> anyhow::Result<()> {
-    // Match the fixed Windows install contract. Never accept a caller-selected
-    // listener address, port or mDNS override for the internal ACP HTTP server.
     #[cfg(windows)]
     let expected = &["acp", "--hostname", "127.0.0.1", "--port", "0", "--no-mdns"][..];
     #[cfg(not(windows))]
@@ -176,8 +165,6 @@ fn validate_launch_arguments(args: &[String]) -> anyhow::Result<()> {
 fn private_directory(path: &Path) -> anyhow::Result<()> {
     #[cfg(windows)]
     {
-        // Reuse the host's protected DACL, owner and reparse-point checks. An
-        // existing permissive directory must be rejected without repairing it.
         super::super::windows_private_dir::create_or_verify(path)
     }
     #[cfg(unix)]
@@ -202,8 +189,6 @@ fn private_directory(path: &Path) -> anyhow::Result<()> {
     anyhow::bail!("OpenCode private state ACL verification unavailable")
 }
 
-/// System policy wins over inline JSON. Refuse it rather than bypassing policy or
-/// allowing its model/account to silently replace the session-owned provider.
 #[cfg(unix)]
 pub(super) fn reject_managed_configuration(name: &str, override_key: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
@@ -217,7 +202,6 @@ pub(super) fn reject_managed_configuration(name: &str, override_key: &str) -> an
     };
     let mut paths = vec![directory.join(format!("{name}.json")), directory.join(format!("{name}.jsonc"))];
     if cfg!(target_os = "macos") {
-        // Match Node's OS account lookup, not a spoofable USER environment value.
         let mut account: libc::passwd = unsafe { std::mem::zeroed() };
         let mut found = std::ptr::null_mut();
         let mut buffer = vec![0u8; 65536];
@@ -249,8 +233,6 @@ pub(super) fn reject_managed_configuration(name: &str, override_key: &str) -> an
 pub(in crate::acp::model_source) fn validate_windows_environment(
     env: &HashMap<String, String>,
 ) -> anyhow::Result<()> {
-    // ProgramData redirects machine policy in the supplier. Other loader/env
-    // overrides can also escape a private profile; accept only our request tag.
     anyhow::ensure!(
         env.keys().all(|key| key == super::super::profile::REFERENCE_ENV),
         "Windows OpenCode requires a gateway-owned launch environment"
@@ -271,8 +253,6 @@ pub(in crate::acp::model_source) fn reject_managed_configuration(
         std::env::var_os(override_key).is_none_or(|value| value.is_empty()),
         "OpenCode inherited managed configuration override is unsupported"
     );
-    // Match the fixed supplier's path resolution, including its empty-value
-    // fallback. Never redirect policy to an empty request-owned directory.
     let root = std::env::var_os("ProgramData")
         .filter(|value| !value.is_empty())
         .map(std::path::PathBuf::from)
@@ -295,7 +275,6 @@ fn reject_windows_policy_at(root: &Path, name: &str) -> anyhow::Result<()> {
             for suffix in ["json", "jsonc"] {
                 match std::fs::symlink_metadata(directory.join(format!("{name}.{suffix}"))) {
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                    // Any existing object, including a dangling link, is policy.
                     Ok(_) => {
                         anyhow::bail!("OpenCode system-managed configuration cannot be isolated")
                     }

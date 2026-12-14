@@ -1,4 +1,3 @@
-//! Tenant icon library API.
 use crate::agent_apps_error::AgentAppsApiError;
 use agent_app_services::store::IconLibraryStore;
 use agent_database::GlobalDatabase;

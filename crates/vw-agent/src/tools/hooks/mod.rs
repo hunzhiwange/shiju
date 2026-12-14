@@ -1,4 +1,3 @@
-//! Shared tool hook coordination with the concrete host hook registry.
 #[cfg(test)]
 use crate::hooks::{HookResult, HookRunner};
 #[cfg(test)]

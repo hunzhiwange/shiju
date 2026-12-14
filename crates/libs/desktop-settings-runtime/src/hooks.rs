@@ -1,7 +1,7 @@
 use crate::state::HooksSettingsState;
 use crate::messages::HooksMessage;
 pub enum Effect {
- None, CatalogRefresh, AuditRefresh, OpenLogDirectory,
+ None, CatalogRefresh, AuditRefresh, OpenLogDirectory, OpenWorkingDirectory(String),
  Trust { plugin_id: String, hook_hash: String }, Revoke { plugin_id: String, hook_hash: String },
  Save { enabled: bool, command_logger: bool, plugins_enabled: bool },
  Error { source: &'static str, error: String }, MutationSucceeded { source: &'static str },
@@ -48,6 +48,11 @@ pub fn update(state: &mut HooksSettingsState, message: HooksMessage) -> Effect {
             state.audit_loading = false;
             state.audit_error = Some(error.clone());
             return Effect::Error { source: "读取 hook 审计失败：%s", error };
+        }
+        HooksMessage::OpenWorkingDirectory(path) => return Effect::OpenWorkingDirectory(path),
+        HooksMessage::WorkingDirectoryOpenFinished(Ok(())) => return Effect::None,
+        HooksMessage::WorkingDirectoryOpenFinished(Err(error)) => {
+            return Effect::Error { source: "无法打开工作目录：%s", error };
         }
         HooksMessage::OpenLogDirectory => return Effect::OpenLogDirectory,
         HooksMessage::LogDirectoryOpenFinished(Ok(())) => return Effect::None,

@@ -1,5 +1,3 @@
-//! Test-only composition: real scoped catalog, project storage and usage ledger.
-//! Actual application task-scope wiring is covered by the retained host server tests.
 use super::{RelayBinding, RelayIdentity, generation::GenerationProtocol};
 use crate::{RelayBackend, RelayRequest};
 use axum::{http::StatusCode, response::{IntoResponse, Response}};

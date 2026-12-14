@@ -1,4 +1,3 @@
-//! Host CLI forwarding boundary.
 use super::*;
 
 #[cfg(not(target_arch = "wasm32"))]

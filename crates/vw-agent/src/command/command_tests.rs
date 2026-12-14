@@ -1,4 +1,3 @@
-// 项目上下文、技能发现与缓存集成测试保留在宿主。
 use super::command::{ExecutedEvent, Source, r#default, event, get, list, publish_executed};
 use crate::app::agent::{bus, project::instance};
 use std::sync::{Arc, Mutex};

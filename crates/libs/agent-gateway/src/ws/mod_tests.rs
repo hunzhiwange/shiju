@@ -1,10 +1,6 @@
-// 覆盖网关 WebSocket 的握手鉴权、消息处理与连接清理。
-
-// 私有事件解析对缺失可选字段使用稳定默认值，升级失败则返回明确错误。
 use super::*;
 
 use crate::app::agent::config::Config;
-use crate::app::agent::memory::NoneMemory;
 use model_types::{ChatRequest, ChatResponse, Provider, ToolCall};
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::tools::{Tool, ToolResult};
@@ -21,7 +17,6 @@ use vw_api_tools::{ToolResultContentDto, ToolResultDto};
 
 struct StaticProvider;
 
-// 队列 provider 驱动一次工具调用再返回文本，验证 WebSocket 复用完整工具循环。
 struct ToolCallingProvider {
     responses: Mutex<VecDeque<ChatResponse>>,
 }
@@ -62,7 +57,6 @@ impl Provider for ToolCallingProvider {
     }
 }
 
-// 探针工具只记录钩子是否到达，不执行真实外部动作。
 struct HookProbeTool;
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -129,8 +123,6 @@ fn authenticated_state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(true, &["paired-token".to_string()])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(super::super::GatewayRateLimiter::new(100, 100, 100)),

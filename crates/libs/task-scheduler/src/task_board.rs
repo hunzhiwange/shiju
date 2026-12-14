@@ -1,5 +1,3 @@
-//! 在原生任务模型与调度存储之间建立看板读写桥梁，并执行用户命令与状态投影。
-
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value, json};
 use vw_api_chat_identity::ReasoningEffortDto;
@@ -43,7 +41,6 @@ pub struct WorkflowStepExecution {
     pub handoff: TaskPoolWorkflowStepHandoffDto,
 }
 
-/// The execution settings belong to the recorded entry, even after the project handoff is edited.
 pub fn workflow_step_execution(task: &StoredAgentTask) -> Result<Option<WorkflowStepExecution>> {
     let Some(value) = task.metadata.get(WORKFLOW_STEP_EXECUTION_KEY) else {
         return Ok(None);
@@ -66,7 +63,6 @@ pub fn has_workflow_entry(task: &StoredAgentTask) -> bool {
             || task.metadata.get("task_board.legacy_updated_at_ms").is_some())
 }
 
-/// Strip internal fields before accepting scoped task metadata or projecting it back to callers.
 pub fn clear_workflow_step_metadata(metadata: &mut Map<String, Value>) {
     for key in [
         WORKFLOW_STEP_EXECUTION_KEY,
@@ -87,7 +83,6 @@ pub fn clear_task_execution_routing(metadata: &mut Map<String, Value>) {
     }
 }
 
-/// A run that handed off its own step can finish the reply while holding its workspace claim.
 pub(crate) fn task_was_moved_by_run(task: &StoredAgentTask, run_id: &crate::domain::RunId) -> bool {
     let marker = &task.metadata[WORKFLOW_MOVED_BY_RUN_KEY];
     marker["run_id"].as_str() == Some(run_id.as_str())
@@ -96,7 +91,6 @@ pub(crate) fn task_was_moved_by_run(task: &StoredAgentTask, run_id: &crate::doma
         && !metadata_bool(&task.metadata, "task_board.archived")
 }
 
-/// 将原生任务映射为调度任务，分配项目任务编号并持久化。
 pub fn create_native_task(
     store: &AgentSchedulerStore,
     context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -163,7 +157,6 @@ pub fn create_native_task(
     load_native_task(store, context, &task_id)?.context("created native task disappeared")
 }
 
-/// 从调度存储恢复原生任务；不存在时返回 `Ok(None)`。
 pub fn load_native_task(
     store: &AgentSchedulerStore,
     context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -175,7 +168,6 @@ pub fn load_native_task(
         .transpose()
 }
 
-/// 列出当前作用域内可投影为原生任务的记录。
 pub fn list_native_tasks(
     store: &AgentSchedulerStore,
     context: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -309,12 +301,10 @@ fn metadata_bool(metadata: &Value, key: &str) -> bool {
     metadata.get(key).and_then(Value::as_bool).unwrap_or_default()
 }
 
-/// 执行看板移动、归档、人员分派和阶段动作的应用服务。
 pub struct AgentTaskBoardService<'a> {
     store: &'a AgentSchedulerStore,
 }
 
-/// 看板写入后的任务快照及同步追加的审计事件。
 pub struct AgentTaskBoardWriteOutcome {
     pub task: StoredAgentTask,
     pub event: StoredAgentEvent,
@@ -325,7 +315,6 @@ pub enum TaskBoardDetailUpdate {
     Details(AgentSchedulerTaskBoardDetailUpdate),
 }
 
-/// 一批旧任务导入后的成功记录与拒绝原因。
 pub struct AgentTaskBoardLegacyImportOutcome {
     pub imported: u32,
     pub skipped: u32,
@@ -338,7 +327,6 @@ impl<'a> AgentTaskBoardService<'a> {
         Self { store }
     }
 
-    /// 按工作流状态键移动任务，并在同一事务语义下记录状态事件。
     pub fn move_task(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -394,7 +382,6 @@ impl<'a> AgentTaskBoardService<'a> {
         )?))
     }
 
-    /// Only the current running step can choose its configured completion/return target.
     pub fn move_running_task(
         &self, context: &(impl AgentSchedulerStorageContext + ?Sized), task_id: &TaskId,
         run_id: &crate::domain::RunId, return_to_previous: bool, now: TimestampMs,
@@ -449,7 +436,6 @@ impl<'a> AgentTaskBoardService<'a> {
             AgentEventKind::HumanIntervened, Some(from), Some(to), Some("current run moved workflow step"), now)?.task)
     }
 
-    /// 应用受限元数据补丁，不允许借此绕过专用状态转换入口。
     pub fn update_metadata(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -688,7 +674,6 @@ impl<'a> AgentTaskBoardService<'a> {
         )?))
     }
 
-    /// 将任务移动到归档状态以实现可恢复的软删除。
     pub fn soft_delete_task(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -737,7 +722,6 @@ impl<'a> AgentTaskBoardService<'a> {
         )?))
     }
 
-    /// 取消归档，并兼容旧版归档或软删除的数据。
     pub fn restore_task(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -805,7 +789,6 @@ impl<'a> AgentTaskBoardService<'a> {
         )?))
     }
 
-    /// 批量导入旧任务；单项失败会记录原因而不丢弃其它成功项。
     pub fn import_legacy_tasks(
         &self,
         project_path: &(impl AgentSchedulerStorageContext + ?Sized),
@@ -1155,7 +1138,6 @@ pub fn task_is_archived(task: &StoredAgentTask) -> bool {
     task.status == AgentTaskStatus::Archived || metadata_bool(&task.metadata, "task_board.archived")
 }
 
-/// 旧版归档命令曾覆盖任务状态，已有记录仍可显示并恢复原工作流步骤。
 pub fn legacy_archive_workflow_status(task: &StoredAgentTask) -> Option<(AgentTaskStatus, String)> {
     if task.status != AgentTaskStatus::Archived {
         return None;

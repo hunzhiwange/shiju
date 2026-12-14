@@ -1,5 +1,3 @@
-//! Read-only model defaults and deployment hints for the two Claude applications.
-
 use super::preset_search::{PresetPlan, PresetRegion};
 use serde::Deserialize;
 use vw_api_app_provider_edit::universal::ClaudeModels;
@@ -20,7 +18,6 @@ pub struct ClaudePresetProvider {
     #[serde(default)]
     pub hidden: bool,
     pub oauth_provider: Option<String>,
-    /// Source address or template. A consumer must resolve and validate it before use.
     pub base_url: Option<String>,
     #[serde(default)]
     pub endpoint_candidates: Vec<String>,
@@ -40,7 +37,6 @@ pub enum ClaudePresetCategory {
     Local,
 }
 
-/// Upstream API format from the preset. It does not imply native runtime support.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ClaudePresetApiFormat {

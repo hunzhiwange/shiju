@@ -1,6 +1,3 @@
-//! 测试运行指令的合并顺序、空值处理与边界标记。
-//! 工具协议和 Shell 策略分别覆盖排序、去重、截断与只读模式提示。
-
 use super::*;
 use tool_types::ToolSpec;
 use async_trait::async_trait;
@@ -52,6 +49,30 @@ fn tool_spec(id: &str) -> ToolSpec {
         requires_user_interaction: false,
         strict: true,
     }
+}
+
+#[test]
+fn static_instructions_leave_conditional_schemas_to_the_round() {
+    let mut specs = [
+        "file_read",
+        "apply_patch",
+        "bash",
+        "tool_search",
+        "glob",
+        "grep",
+        "file_edit",
+        "file_write",
+    ]
+    .map(tool_spec);
+    let initial = build_tool_instructions_from_specs(&specs);
+    for id in ["glob", "grep", "file_edit", "file_write"] {
+        assert!(!initial.contains(&format!("**{id}**")));
+    }
+    assert!(initial.contains("**tool_search**"));
+    specs[2].exposure = vw_api_tools::ToolExposure::Hidden;
+    let fallback = build_tool_instructions_from_specs(&specs);
+    assert!(fallback.contains("**glob**"));
+    assert!(fallback.contains("**file_edit**"));
 }
 
 #[test]

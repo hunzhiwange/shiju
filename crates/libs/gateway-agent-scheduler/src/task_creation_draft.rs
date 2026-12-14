@@ -87,7 +87,6 @@ pub(crate) async fn generate(
                 }
                 None => return Err(ApiError::bad_request("ACP model source is unavailable")),
             }
-            // ACP clients and model selection state must be unique to the preview.
             Some(format!("task-draft-{}", Uuid::new_v4()).into())
         }
     };
@@ -131,7 +130,6 @@ pub(crate) async fn generate(
         ..Default::default()
     };
     let cancellation = CancellationToken::new();
-    // Dropping the HTTP request cancels the owned model turn.
     let _cancel_on_drop = cancellation.clone().drop_guard();
     let output = runtime.complete(context, chat, cancellation).await?;
     let mut draft = parse_output(&output, request.use_plan_skill)?;
@@ -185,7 +183,6 @@ fn parse_output(
     if output.len() > MAX_TASK_CREATION_DRAFT_OUTPUT_BYTES {
         return Err(invalid_output());
     }
-    // Some models wrap their JSON answer in a Markdown code block.
     let output = output.trim();
     let object = match output.split_once('\n') {
         Some((fence, body))

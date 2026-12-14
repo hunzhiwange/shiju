@@ -1,5 +1,3 @@
-//! 终端重绘与历史插入、超链接输出的既有断言。
-
 use super::tests::CaptureBackend;
 use super::*;
 use pretty_assertions::assert_eq;
@@ -11,7 +9,7 @@ use ratatui::widgets::{Paragraph, Widget, Wrap};
 #[test]
 fn ordinary_redraws_with_known_size_do_not_query_backend_size() {
     let mut terminal =
-        Terminal::with_options(CaptureBackend::new(/*width*/ 80, /*height*/ 24))
+        Terminal::with_options(CaptureBackend::new(80, 24))
             .expect("terminal");
     let screen_size = terminal.last_known_screen_size;
 
@@ -20,7 +18,7 @@ fn ordinary_redraws_with_known_size_do_not_query_backend_size() {
     }
 
     terminal.set_viewport_area(Rect::new(
-        /*x*/ 0, /*y*/ 23, /*width*/ 80, /*height*/ 1,
+        0, 23, 80, 1,
     ));
     crate::insert_history::insert_history_lines(&mut terminal, vec![Line::from("history")])
         .expect("insert history");
@@ -32,7 +30,7 @@ fn ordinary_redraws_with_known_size_do_not_query_backend_size() {
 fn terminal_draw_coalesces_wrapped_hyperlink_output() {
     let auth_url = format!(
         "https://auth.openai.com/oauth/authorize?response_type=code&state={}",
-        "x".repeat(/*n*/ 400)
+        "x".repeat(400)
     );
     let width = 44;
     let height = 20;

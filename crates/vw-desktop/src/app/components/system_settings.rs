@@ -1,7 +1,3 @@
-//! 系统设置外壳、分类导航和当前设置页的分派。
-//!
-//! 分类列表和搜索结果共用跳转目标，具体配置及浮层状态由各设置页维护。
-
 use crate::app::components::system_settings_common::{
     settings_close_button, settings_error_banner,
 };
@@ -60,14 +56,9 @@ pub(super) fn system_tab_matches_query(tab: SystemTab, query: &str) -> bool {
         SystemTab::Channels => {
             descriptors_match(&super::system_settings_channels::channel_tab_descriptors(), &needle)
         }
-        SystemTab::Memory => {
-            descriptors_match(super::system_settings_memory::MEMORY_TABS, &needle)
-        }
-        SystemTab::Autonomy => {
-            descriptors_match(super::system_settings_autonomy::AUTONOMY_TABS, &needle)
-        }
         SystemTab::Security => {
             descriptors_match(super::system_settings_security::SECURITY_TABS, &needle)
+                || descriptors_match(super::system_settings_autonomy::AUTONOMY_TABS, &needle)
         }
         SystemTab::Gateway => {
             descriptors_match(super::system_settings_gateway::GATEWAY_TABS, &needle)
@@ -88,35 +79,16 @@ pub(super) fn system_tab_matches_query(tab: SystemTab, query: &str) -> bool {
 }
 
 pub(super) fn active_tab_help_modal_open(app: &App, active_tab: SystemTab) -> bool {
-    let help_tab = active_settings_help_tab(app, active_tab);
     crate::app::components::system_settings_help::help_open_for_tab(
         app.navigation_panels.system_settings_help_tab,
-        help_tab,
+        active_tab,
     ) || match active_tab {
-        SystemTab::Agents => match app.agents_settings.active_config_tab {
-            crate::app::state::AgentConfigTab::Reliability => {
-                app.reliability_settings.show_help_modal
-            }
-            _ => false,
-        },
-        SystemTab::Autonomy => app.autonomy_settings.show_help_modal,
+        SystemTab::Security if app.navigation_panels.security_autonomy_active => app.autonomy_settings.show_help_modal,
         SystemTab::Security => app.security_settings.show_help_modal,
-        SystemTab::GatewayClient => app.gateway_client_settings.show_help_modal,
         SystemTab::Gateway => app.gateway_settings.show_help_modal,
         SystemTab::Observability => app.observability_settings.show_help_modal,
         SystemTab::Proxy => app.proxy_settings.show_help_modal,
         _ => false,
-    }
-}
-
-fn active_settings_help_tab(app: &App, active_tab: SystemTab) -> SystemTab {
-    if active_tab != SystemTab::Agents {
-        return active_tab;
-    }
-
-    match app.agents_settings.active_config_tab {
-        crate::app::state::AgentConfigTab::Runtime => SystemTab::Runtime,
-        _ => active_tab,
     }
 }
 
@@ -126,26 +98,10 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         SystemTab::Models => {
             crate::app::components::system_settings_models::active_tab_save_error(app)
         }
-        SystemTab::Agents => match app.agents_settings.active_config_tab {
-            crate::app::state::AgentConfigTab::Runtime => {
-                app.runtime_settings.save_error.as_deref()
-            }
-            crate::app::state::AgentConfigTab::Reliability => {
-                app.reliability_settings.save_error.as_deref()
-            }
-            _ => None,
-        },
+        SystemTab::Agents => None,
         SystemTab::Channels => app.channels_settings.save_error.as_deref(),
-        SystemTab::Memory => match app.memory_settings.active_tab {
-            crate::app::state::MemorySettingsTab::Storage => {
-                app.storage_settings.save_error.as_deref()
-            }
-            _ => app.memory_settings.save_error.as_deref(),
-        },
-        SystemTab::Runtime => app.runtime_settings.save_error.as_deref(),
-        SystemTab::Autonomy => app.autonomy_settings.save_error.as_deref(),
+        SystemTab::Security if app.navigation_panels.security_autonomy_active => app.autonomy_settings.save_error.as_deref(),
         SystemTab::Security => app.security_settings.save_error.as_deref(),
-        SystemTab::GatewayClient => app.gateway_client_settings.save_error.as_deref(),
         SystemTab::Gateway => app.gateway_settings.save_error.as_deref(),
         SystemTab::Observability => app.observability_settings.save_error.as_deref(),
         SystemTab::Proxy => app.proxy_settings.save_error.as_deref(),
@@ -156,8 +112,6 @@ pub(super) fn active_tab_save_error(app: &App, active_tab: SystemTab) -> Option<
         SystemTab::Browser => app.browser_settings.save_error.as_deref(),
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::ComputerControl => None,
-        #[cfg(not(target_arch = "wasm32"))]
-        SystemTab::Auth => None,
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::Voice => None,
         SystemTab::Apps
@@ -187,8 +141,6 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::Voice => super::system_settings_voice::view(app),
         SystemTab::Apps => super::third_party_settings::view(app),
-        #[cfg(not(target_arch = "wasm32"))]
-        SystemTab::Auth => super::system_settings_auth::view(app),
         SystemTab::General => crate::app::components::system_settings_general::view(app),
         SystemTab::Themes => crate::app::components::system_settings_themes::view(app),
         SystemTab::Editor => crate::app::components::system_settings_editor::view(app),
@@ -203,13 +155,7 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
         SystemTab::Models => crate::app::components::system_settings_models::view(app),
         SystemTab::Agents => crate::app::components::system_settings_agents::view(app),
         SystemTab::Channels => crate::app::components::system_settings_channels::view(app),
-        SystemTab::Memory => crate::app::components::system_settings_memory::view(app),
-        SystemTab::Runtime => crate::app::components::system_settings_runtime::view(app),
-        SystemTab::Autonomy => crate::app::components::system_settings_autonomy::view(app),
         SystemTab::Security => crate::app::components::system_settings_security::view(app),
-        SystemTab::GatewayClient => {
-            crate::app::components::system_settings_gateway_client::view(app)
-        }
         SystemTab::Gateway => crate::app::components::system_settings_gateway::view(app),
         SystemTab::Observability => {
             crate::app::components::system_settings_observability::view(app)
@@ -228,22 +174,11 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
     {
         let localized = match active_tab {
             SystemTab::Providers => app.provider_settings.save_error.as_ref(),
-            SystemTab::GatewayClient => app.gateway_client_settings.save_error.as_ref(),
             SystemTab::Gateway => app.gateway_settings.save_error.as_ref(),
             _ => None,
         }
         .map(|error| error.display(app.general_settings.desktop_locale))
-        .unwrap_or_else(|| {
-            if active_tab == SystemTab::Runtime
-                || (active_tab == SystemTab::Agents
-                    && app.agents_settings.active_config_tab
-                        == crate::app::state::AgentConfigTab::Runtime)
-            {
-                crate::app::i18n::settings_runtime::validation_error(app.general_settings.desktop_locale, err)
-            } else {
-                err.to_owned()
-            }
-        });
+        .unwrap_or_else(|| err.to_owned());
         content_column = content_column.push(settings_error_banner(localized));
     }
     let content_column = content_column.push(content);
@@ -253,10 +188,7 @@ fn settings_content(app: &App, active_tab: SystemTab) -> Element<'_, Message> {
     );
     #[cfg(not(target_arch = "wasm32"))]
     let owns_scroll = owns_scroll
-        || matches!(active_tab, SystemTab::Auth | SystemTab::ComputerControl)
-        || (active_tab == SystemTab::Apps
-            && app.apps_catalog.third_party_page
-                == desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization);
+        || active_tab == SystemTab::ComputerControl;
     let owns_scroll = owns_scroll || active_tab_help_modal_open(app, active_tab);
     desktop_settings_shell::content_page(content_column, false, owns_scroll)
 }
@@ -265,39 +197,27 @@ fn settings_shell(
     app: &App,
     width: f32,
     active_tab: SystemTab,
-    help_tab: SystemTab,
 ) -> Element<'_, Message> {
-    let help = if is_network_tab(active_tab)
-        || (active_tab == SystemTab::Agents && help_tab == SystemTab::Runtime)
-    {
+    let help = if is_network_tab(active_tab) {
         None
     } else {
-        system_settings_help::help_button(app.general_settings.desktop_locale, help_tab)
+        system_settings_help::help_button(app.general_settings.desktop_locale, active_tab)
     };
-    #[cfg(not(target_arch = "wasm32"))]
-    let projects_toggle = task_settings::contains_tab(active_tab)
-        .then(|| task_settings::sidebar::toggle_button(app));
-    if app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile {
-        #[cfg(not(target_arch = "wasm32"))]
-        let help = if let Some(toggle) = projects_toggle {
-            Some(row![toggle].extend(help).spacing(6).align_y(Alignment::Center).into())
-        } else {
-            help
-        };
+    let mobile = app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;
+    if task_settings::contains_tab(active_tab) {
+        return task_settings::shell(app, active_tab, width, mobile, help);
+    }
+    if mobile {
         return desktop_settings_shell::mobile_shell(
             desktop_i18n::I18n::new(app.general_settings.desktop_locale),
             settings_content(app, active_tab),
             help,
             Message::View(message::ViewMessage::MobileBack),
-            (active_tab == SystemTab::GatewayClient).then_some(Message::GatewayHealthTick),
+            None,
         );
     }
     let close_message = Message::View(message::ViewMessage::ToggleSystemSettings);
     let mut actions = row![].spacing(6).align_y(Alignment::Center);
-    #[cfg(not(target_arch = "wasm32"))]
-    if let Some(toggle) = projects_toggle {
-        actions = actions.push(toggle);
-    }
     if let Some(help) = help {
         actions = actions.push(help);
     }
@@ -313,7 +233,6 @@ fn settings_shell(
     )
 }
 
-/// 渲染全屏设置、分类导航及当前分类的浮层。
 pub fn view(app: &App) -> Element<'_, Message> {
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     if !app.navigation_panels.show_system_settings {
@@ -321,8 +240,18 @@ pub fn view(app: &App) -> Element<'_, Message> {
     }
 
     let active_tab = app.navigation_panels.system_settings_tab;
-    let help_tab = active_settings_help_tab(app, active_tab);
-    let shell = responsive(move |size| settings_shell(app, size.width, active_tab, help_tab));
+    let shell = responsive(move |size| settings_shell(app, size.width, active_tab));
+    let shell: Element<'_, Message> = shell.into();
+    #[cfg(not(target_arch = "wasm32"))]
+    let shell = if task_settings::on_board(app) {
+        let rail = crate::app::views::task_board::navigation::view(
+            app,
+            !app.task_settings_sidebar.collapsed,
+        );
+        row![rail, shell].height(Length::Fill).width(Length::Fill).into()
+    } else {
+        shell
+    };
     let modal_content =
         container(shell).width(Length::Fill).height(Length::Fill).style(|theme: &Theme| {
             container::Style {
@@ -338,8 +267,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let editing_theme = themes_active && app.themes_settings.mode == ThemesSettingsMode::Edit;
     let select_focus_available = app.navigation_panels.system_settings_help_tab.is_none()
         && (active_tab == SystemTab::Editor
-            || (active_tab == SystemTab::Autonomy && !app.autonomy_settings.show_help_modal)
-            || (active_tab == SystemTab::Security && !app.security_settings.show_help_modal)
+            || (active_tab == SystemTab::Security && !active_tab_help_modal_open(app, active_tab))
             || (active_tab == SystemTab::Observability
                 && !app.observability_settings.show_help_modal)
             || (active_tab == SystemTab::General
@@ -384,53 +312,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
             crate::app::state::AgentConfigTab::Acp => {
                 super::system_settings_acp::cli::overlay(app, dialog)
             }
-            crate::app::state::AgentConfigTab::Reliability => {
-                crate::app::components::system_settings_reliability::view_overlays(app, dialog)
-            }
             _ => dialog,
         };
     }
 
-    if app.navigation_panels.system_settings_tab == SystemTab::Autonomy {
-        dialog = crate::app::components::system_settings_autonomy::view_overlays(app, dialog);
-    }
-
     if app.navigation_panels.system_settings_tab == SystemTab::Security {
         dialog = crate::app::components::system_settings_security::view_overlays(app, dialog);
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    if active_tab == SystemTab::Auth || (active_tab == SystemTab::Apps && app.apps_catalog.third_party_page == desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization) {
-        dialog = super::system_settings_auth::overlay(desktop_i18n::I18n::new(app.general_settings.desktop_locale), &app.agent_apps_auth, dialog);
-    }
-
-    if app.navigation_panels.system_settings_tab == SystemTab::Apps {
-        dialog = super::system_settings_apps::view_overlays(
-            app,
-            crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-            &app.appearance.app_theme,
-            dialog,
-        );
-        let provider_help = super::app_providers::list::Help::new(
-            crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
-            &app.appearance.app_theme,
-        );
-        #[cfg(not(target_arch = "wasm32"))]
-        let provider_help = provider_help.with_usage(app);
-        dialog = super::app_providers::list::overlay(i18n, &app.app_providers, provider_help, dialog);
-        if crate::app::message::agent_apps_diagnostics::model::can_show(app) {
-            dialog = super::agent_apps_diagnostics::model_panel::overlay(i18n,
-                &app.apps_catalog.model_diagnostics,
-                dialog,
-            );
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            dialog = super::apps_usage_settings::overlay(app, dialog);
-        }
-    }
-    if app.navigation_panels.system_settings_tab == SystemTab::GatewayClient {
-        dialog = crate::app::components::system_settings_gateway_client::view_overlays(app, dialog);
     }
 
     if app.navigation_panels.system_settings_tab == SystemTab::Gateway {
@@ -479,7 +366,7 @@ pub fn view(app: &App) -> Element<'_, Message> {
     dialog = crate::app::components::system_settings_help::with_help_modal(
         app,
         dialog,
-        help_tab,
+        active_tab,
         app.navigation_panels.system_settings_help_tab,
     );
 

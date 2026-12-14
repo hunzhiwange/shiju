@@ -1,6 +1,5 @@
 use crate::state::*;
 use crate::help::*;
-// 系统设置中 multimodal 配置页面的界面拼装与交互消息转换。
 
 use config_tools::MAX_MULTIMODAL_IMAGES;
 use desktop_ui_controls::number_input::NumberInput;
@@ -255,6 +254,32 @@ fn media_model_defaults(app: View<'_>) -> Element<'_, Message> {
         }
         rows = rows.push(settings_flexible_row(i18n.__(label), "", MODEL_PICKER_WIDTH, control));
     }
+
+    let off = i18n.__("关闭");
+    let mut models = vec![off.to_owned()];
+    let available = state.embedding_models.as_ref().and_then(|result| result.as_ref().ok());
+    if let Some(ids) = available {
+        models.extend(ids.iter().cloned());
+    }
+    let selected = if state.embedding_model.is_empty() { off.to_owned() } else { state.embedding_model.clone() };
+    let missing = !models.contains(&selected);
+    let mut control = column![
+        settings_select(models, Some(selected), move |value| {
+            let model = if value == off { String::new() } else { value };
+            Message::Settings(SettingsMessage::Multimodal(MultimodalMessage::EmbeddingModelChanged(model)))
+        })
+        .width(Length::Fill)
+        .menu_min_width(MODEL_PICKER_WIDTH)
+        .align_menu_right()
+        .option_tooltips()
+        .disabled(state.saving_media_model || state.embedding_models.is_none())
+    ].spacing(6);
+    if state.embedding_models.is_some() && (missing || available.is_none_or(Vec::is_empty)) {
+        control = control.push(text(i18n.__("暂无可用的向量模型，请检查模型连接。")).size(11).style(settings_muted_text_style));
+    }
+    rows = rows.push(settings_divider()).push(settings_flexible_row(
+        i18n.__("向量模型"), i18n.__("用于知识库的语义检索。"), MODEL_PICKER_WIDTH, control,
+    ));
 
     let mut content = column![
         settings_group_heading_with_help(

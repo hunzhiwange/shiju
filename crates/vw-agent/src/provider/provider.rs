@@ -1,4 +1,3 @@
-//! Provider composition adapter; domain state and algorithms live in agent-provider.
 #[cfg(test)]
 use crate::config;
 #[cfg(test)]
@@ -7,6 +6,8 @@ pub use agent_provider::provider::*;
 #[cfg(test)]
 use serde_json::Value;
 pub(crate) fn ensure_host() {
+    #[cfg(not(target_arch = "wasm32"))]
+    super::embedding::install();
     install_host_with_connections(
         Host {
             current_tenant_scope: crate::session::ui_store::current_tenant_scope,

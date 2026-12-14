@@ -1,6 +1,3 @@
-//! topbar / 原生菜单共享的菜单动作 ID。
-
-/// 菜单项稳定 ID，供 topbar 与 macOS 原生菜单共用。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NativeMenuAction {
     FileNewSession,

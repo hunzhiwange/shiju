@@ -1,12 +1,5 @@
-//! Agent 应用组合入口。
-//!
-//! 组装启动、运行时服务和宿主依赖，并保留公共兼容路径。
-//! 业务类型、状态及执行算法由 `crates/libs` 中的领域库持有。
-//! CLI 命令契约统一重导出自 `agent-cli-types`。
-
 #![warn(clippy::all, clippy::pedantic)]
 #![allow(
-    // 保留历史 lint 豁免，便于分批收敛。
     clippy::all,
     clippy::pedantic,
     clippy::assigning_clones,
@@ -69,7 +62,6 @@ pub mod acp;
 pub mod agent;
 pub mod agent_apps;
 
-// 应用兼容层（为拆分期保留旧路径）
 pub(crate) mod app;
 
 pub use agent_approval as approval;
@@ -104,7 +96,6 @@ pub mod gateway;
 
 pub use goal_engine as goals;
 
-// 全局路径（与独立库共用进程级缓存）
 pub use agent_paths as global;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -122,15 +113,11 @@ pub use agent_installation as installation;
 
 pub use agent_integrations as integrations;
 
-pub use agent_memory as memory;
-
 #[cfg(not(target_arch = "wasm32"))]
 pub mod knowledge;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod mcp;
-
-pub(crate) mod migration;
 
 pub(crate) mod multimodal;
 
@@ -140,10 +127,8 @@ pub use ::patch::patch as patch;
 
 pub mod permission;
 
-// 插件包清单解析与静态审计
 pub mod plugins;
 
-// 基于 git2 的只读仓库发现
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod git_repository;
 
@@ -152,7 +137,6 @@ mod package_boundaries;
 
 pub mod project;
 
-// Provider 抽象兼容层
 #[cfg(not(target_arch = "wasm32"))]
 pub mod model_relay;
 pub mod provider;
@@ -175,7 +159,6 @@ pub mod security;
 
 pub use agent_service as service;
 
-/// SHIJU upstream integrations.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod shiju;
 
@@ -197,7 +180,6 @@ pub use ::task_worktree_pool;
 
 pub mod task_lifecycle;
 
-// 聊天工作流执行（tasks.json 调度）
 pub mod task_plan_run;
 
 pub use agent_util::test_capabilities as test_capabilities;
@@ -233,12 +215,11 @@ pub mod util;
 
 pub mod worktree;
 
-// Dify Workflow 执行
 #[cfg(not(target_arch = "wasm32"))]
 pub mod workflow;
 
 pub use agent_cli_types::{
-    ChannelCommands, CronCommands, IntegrationCommands, MemoryCommands, MigrateCommands,
+    ChannelCommands, CronCommands, IntegrationCommands,
     PluginCommands, ServiceCommands, SkillCommands,
 };
 pub use config::Config;
@@ -247,8 +228,6 @@ pub use health::initialize_runtime_build_id;
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
-
-// 调度策略测试归 task-scheduler::policy_tests。
 
 pub use app_provider_services as app_providers;
 

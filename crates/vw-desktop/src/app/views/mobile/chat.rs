@@ -1,4 +1,3 @@
-//! 复用当前会话的消息与草稿；仅改变布局，不持有聊天业务状态。
 use crate::app::{App, Message, components::{chat_panel, input_panel}};
 use iced::{Element, Length, Padding};
 use iced::widget::{column, container};

@@ -15,7 +15,6 @@ fn terminal_env() -> HashMap<String, String> {
             .into_iter()
             .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()));
         if !has_locale {
-            // GUI launches may have no locale, leaving zsh in byte-oriented C mode.
             let locale = if cfg!(target_os = "macos") {
                 "en_US.UTF-8"
             } else {

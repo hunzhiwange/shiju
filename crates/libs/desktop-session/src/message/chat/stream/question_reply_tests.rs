@@ -1,4 +1,3 @@
-//! 原宿主问题回复断言：局部弹窗夹具直接调用生产转换。
 #[derive(Default)]
 struct Fixture {
     question_modal_request_id: Option<String>,
@@ -115,7 +114,6 @@ fn submit_with_request_id_but_missing_request_preserves_pending_id() {
 }
 
 #[test]
-// 提交时仅合并允许自定义答案的题目，随后一次性清理弹窗状态。
 fn submit_clears_modal_and_combines_allowed_custom_answers() {
     let mut app = Fixture::default();
     handle_question_list_loaded(

@@ -1,4 +1,3 @@
-//! Load public artwork without forwarding account credentials.
 use iced::Task;
 
 use super::{Input, ShijuAppsMessage};

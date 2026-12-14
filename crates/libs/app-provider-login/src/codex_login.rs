@@ -1,5 +1,3 @@
-//! Internal executor login preparation for the Codex supplier transaction (task 30).
-//! No public auth-switch endpoint, discovery, OAuth or independent account store.
 pub use super::codex_login_policy::AuthTarget;
 pub use super::codex_login_policy::STASH_FILENAME;
 use super::codex_login_policy::{AuthInput, LoginStash, plan};
@@ -10,7 +8,6 @@ use app_config_write::{
 use serde_json::Value;
 use std::ffi::OsStr;
 
-/// Facts come from the existing authorized local owner, never an HTTP payload.
 pub struct LoginInput<'a> {
     pub target: AuthTarget<'a>,
     pub leaving_official: Option<&'a Value>,
@@ -18,8 +15,6 @@ pub struct LoginInput<'a> {
     pub third_party_keys: &'a [String],
     pub live_is_managed: bool,
 }
-/// Contains secrets; intentionally no Serialize or payload-bearing Debug.
-/// Append `changes()` to config/catalog changes in the ONE ProviderTransactions commit.
 pub struct PreparedLogin {
     auth: WholeFile,
     stash: WholeFile,
@@ -46,9 +41,6 @@ impl PreparedLogin {
         ]
     }
 }
-/// Caller must authorize the host, lock its fixed .codex directory and recover
-/// outstanding intent BEFORE preparing. Only file credential storage is supported.
-/// Any recovery/conflict requires fresh preparation. Does not publish anything.
 pub fn prepare(guard: &AppWriteGuard, input: LoginInput<'_>) -> Result<PreparedLogin, WriteError> {
     if guard.app() != vw_api_app_identity::AppId::Codex {
         return Err(WriteError::InvalidResource);

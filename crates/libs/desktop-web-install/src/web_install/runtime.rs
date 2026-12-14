@@ -1,4 +1,3 @@
-//! 管理从 Web 包启动的 Node 静态服务；仅允许回环地址和自动分配端口。
 use anyhow::Result;
 use super::copy::{self, ProductContext as _};
 use std::io::{BufRead, BufReader, Read};
@@ -37,7 +36,7 @@ fn node_command(node: &Path) -> Command {
     {
         use std::os::windows::process::CommandExt;
         let mut command = command;
-        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+        command.creation_flags(0x08000000);
         command
     }
     #[cfg(not(windows))]
@@ -156,7 +155,6 @@ impl Runtime {
         let mut process = RunningWeb { child, url: String::new() };
         let stdout = process.child.stdout.take().product_context("无法读取 Web 服务启动信息")?;
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        // 等待就绪期间不持锁，退出应用仍可立即终止子进程。
         {
             let mut inner = self.inner.lock().map_err(|_| copy::error(desktop_i18n::format::Message::new("Web 服务状态锁异常", vec![])))?;
             if inner.closed {

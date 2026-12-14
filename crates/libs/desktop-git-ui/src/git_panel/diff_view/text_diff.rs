@@ -15,32 +15,6 @@ use super::{
     split_line_number_area, wrap_diff_row_with_context_menu,
 };
 
-/// 创建自定义文本差异对比视图
-///
-/// 该函数生成一个完整的差异对比 UI 组件，用于显示两个文本版本之间的差异。
-/// 根据应用设置，可以选择合并视图或分离视图两种显示模式。
-///
-/// # 参数
-///
-/// * `state` - 差异视图设置、悬停和范围选择的只读投影
-/// * `render_ctx` - 暂存和逐行选择的只读投影
-/// * `title` - 差异对比的标题，通常为文件名或描述性标题
-/// * `file` - 可选的文件路径，用于确定语法高亮语言
-/// * `old_content` - 旧版本文本内容（修改前）
-/// * `new_content` - 新版本文本内容（修改后）
-/// * `close_control` - 由调用者提供的关闭按钮
-/// * `effective_theme` - 代码高亮的主题（浅色/深色）
-/// * `bg_default` - 默认背景颜色（用于未更改的行）
-/// * `add_line_bg` - 增加行的背景颜色
-/// * `add_word_bg` - 增加行中字符级高亮的背景颜色
-/// * `del_line_bg` - 删除行的背景颜色
-/// * `del_word_bg` - 删除行中字符级高亮的背景颜色
-///
-/// # 返回值
-///
-/// 返回一个 `Element`，包含完整的差异对比视图，包括：
-/// - 头部：显示标题、插入/删除统计信息和关闭按钮
-/// - 内容：逐行显示差异，带有行号、差异标记和交互功能
 pub fn view_custom_text_diff(
     state: &DiffViewState<'_>,
     render_ctx: &DiffRenderCtx<'_>,

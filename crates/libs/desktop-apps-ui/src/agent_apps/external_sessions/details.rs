@@ -1,4 +1,3 @@
-//! Presentation of host-projected blocks. References are read only through the SDK.
 use gateway_external_session::AgentAppsReadError;
 use std::collections::{BTreeMap, BTreeSet};
 use super::{Event as ParentEvent, find, images, message, reader};
@@ -39,7 +38,6 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
             }
         }
         Event::More(reference) => {
-            // Accept only references in visible, non-redacted transcript blocks.
             if !reader
                 .messages
                 .iter()
@@ -218,7 +216,6 @@ pub(super) fn steps<'a>(i18n: desktop_i18n::I18n, reader: &'a reader::State, tur
     let mut has_rows = false;
     let mut has_steps = false;
 
-    // Preserve the host order. Final replies are rendered separately under the timeline.
     for (m, message) in reader.messages.iter().enumerate()
         .skip(turn.first_message_index)
         .take(turn.last_message_index.saturating_sub(turn.first_message_index).saturating_add(1))
@@ -284,7 +281,6 @@ pub(super) fn steps<'a>(i18n: desktop_i18n::I18n, reader: &'a reader::State, tur
         .on_press_maybe((!changes_only).then(|| event(Event::Process)));
     let mut process = column![summary].spacing(5);
     if has_rows {
-        // The rule fills the timeline's height without making the transcript row fill vertically.
         process = process.push(container(row![
             iced::widget::rule::vertical(1),
             timeline,
@@ -445,7 +441,6 @@ fn nested_output(content: Element<'_, Message>) -> Element<'_, Message> {
     ].spacing(7).into()
 }
 
-/// Only already-authorized, loaded text participates in local find.
 pub(super) fn loaded_text<'a>(
     reader: &'a reader::State,
     reference: Option<&ContentRef>,
@@ -462,7 +457,6 @@ pub(super) fn loaded_text<'a>(
 pub struct State {
     pub expanded: BTreeSet<(usize, usize)>,
     pub process_open: bool,
-    // An explicit choice overrides the default expansion for a search hit.
     inputs: BTreeMap<(usize, usize), bool>,
     pub pages: Vec<Page>,
 }

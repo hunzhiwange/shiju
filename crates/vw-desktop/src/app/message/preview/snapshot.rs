@@ -1,4 +1,3 @@
-//! 复用普通预览编辑器打开只读内容，标签身份与工作区文件分离。
 use super::{PreviewMessage, tab};
 use crate::app::{App, Message, Screen};
 use iced::Task;

@@ -1,6 +1,3 @@
-//! 应用中心弹窗测试，覆盖书签新增编辑、激活优先级和提交条件。
-//! 选择索引失效时仍需安全构建界面，且 Cookie 示例必须展示必要字段契约。
-
 use crate::app::message::ViewMessage;
 use crate::app::{App, Message};
 use iced::advanced::renderer::{Headless, Style};
@@ -129,7 +126,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
         return;
     }
 
-    let mut app = new_app();
+    let mut app = super::super::apps_tests::launcher_app();
     app.web_navigation.show_web_links_menu = true;
     app.web_navigation.web_bookmark_title_input = "Fixture bookmark".into();
     app.web_navigation.web_bookmark_url_input = "https://example.invalid/fixture".into();
@@ -138,7 +135,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
         app.appearance.app_theme = mode.1.clone();
         app.web_navigation.editing_web_bookmark = None;
         let add = verify_help(
-            super::super::view(&app),
+            super::super::apps_tests::launcher_view(&app),
             "bookmark-add-help",
             mode,
             &[("新增网址书签", "保存一个可在应用中心快速打开的网页入口。")],
@@ -150,7 +147,7 @@ async fn help_rollout_04_bookmarks_render_contextual_help() {
 
         app.web_navigation.editing_web_bookmark = Some(0);
         let edit = verify_help(
-            super::super::view(&app),
+            super::super::apps_tests::launcher_view(&app),
             "bookmark-edit-help",
             mode,
             &[
@@ -196,7 +193,7 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
         Renderer::new(Font::with_name("Noto Sans CJK SC"), 14.0.into(), Some("tiny-skia"))
             .await
             .unwrap();
-    let mut app = new_app();
+    let mut app = super::super::apps_tests::launcher_app();
     app.web_navigation.show_web_links_menu = true;
     const DRAFT: &str = "fixture-cookie-secret";
     app.web_navigation.edit_web_bookmark_cookie_configs_editor =
@@ -221,7 +218,7 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                 let viewport = Size::new(size.width as f32, size.height as f32);
                 app.web_navigation.editing_web_bookmark = None;
                 let mut add = UserInterface::build(
-                    super::super::view(&app),
+                    super::super::apps_tests::launcher_view(&app),
                     viewport,
                     Cache::new(),
                     &mut renderer,
@@ -237,7 +234,7 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
 
                 app.web_navigation.editing_web_bookmark = Some(0);
                 let mut edit = UserInterface::build(
-                    super::super::view(&app),
+                    super::super::apps_tests::launcher_view(&app),
                     viewport,
                     Cache::new(),
                     &mut renderer,
@@ -310,8 +307,6 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                 let pinned = render(&mut edit, &mut renderer, away);
                 assert!(pinned != idle, "Cookie help must stay pinned when the pointer leaves");
 
-                // The card is 300 px wide when space permits, and opens on the roomier side
-                // when neither side has that much room.
                 let left = trigger.x - 11.0 - 4.0;
                 let right = trigger.x + 11.0 + 4.0;
                 let space_right = viewport.width - right;
@@ -346,8 +341,6 @@ async fn settings_help_gap_18_cookie_example_pins_and_copies_static_text() {
                     click(&mut edit, &mut renderer, copy, mouse::Button::Left).as_slice(),
                     [Message::CopyCode(value)] if value == &help && !value.contains(DRAFT)
                 ));
-                // Continue past the last line so wrapping in each locale cannot
-                // move the end of the example below the drag endpoint.
                 let end = Point::new(start.x + 65.0, viewport.height - 1.0);
                 for (point, event) in [
                     (start, mouse::Event::ButtonPressed(mouse::Button::Left)),

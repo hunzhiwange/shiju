@@ -1,5 +1,3 @@
-// 本文件验证 Lark 渠道构造、旧版飞书配置兼容与基础收发状态。
-
 use super::*;
 use agent_config::runtime::{
     LarkReceiveMode, ProxyConfig, ProxyScope,
@@ -47,7 +45,6 @@ async fn lark_channel_new_preserves_constructor_fields_and_defaults() {
 }
 
 #[tokio::test]
-// 健康检查优先复用有效缓存，避免探活触发外部鉴权。
 async fn lark_channel_health_check_uses_cached_valid_token() {
     let ch = make_mod_channel();
     cache_token(&ch, "cached-token", Instant::now() + Duration::from_secs(60)).await;

@@ -1,4 +1,3 @@
-//! Test adapters for real provider views and reducers; no desktop App fixture.
 pub use config_ui::DesktopLocale;
 pub use desktop_i18n::I18n;
 use desktop_provider_apps as domain;
@@ -181,7 +180,7 @@ pub mod edit {
         desktop_ui_controls::system_settings_common::settings_modal_overlay(
             Some(base),
             Message::Settings(SettingsMessage::AppProviderEdit(EditMessage::Cancel)),
-            domain::components::edit::card(form, help.provider(), false, crate::agent_apps_diagnostics::endpoint_state::editable(form)).map(map_provider),
+            domain::components::edit::card(form, help.provider(), crate::agent_apps_diagnostics::endpoint_state::editable(form)).map(map_provider),
         )
     }
 }
@@ -242,7 +241,6 @@ pub mod list {
             vec![],
             iced::widget::text(help.i18n.__("供应商")).into(),
             domain::components::list::Page {
-                can_launch: false,
                 tools: vec![],
                 search: None,
             },

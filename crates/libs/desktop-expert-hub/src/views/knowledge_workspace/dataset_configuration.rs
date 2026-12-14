@@ -93,26 +93,26 @@ pub(super) fn build_embedding_model_section(app: ViewInput<'_>) -> Element<'_, M
     };
     let test_enabled = !app.knowledge.testing_embedding && !app.knowledge.loading_embedding_status;
 
-    let summary = row![
-        embedding_summary_item("Provider", embedding_status_provider_label(i18n, status)),
-        embedding_summary_item(
-            desktop_i18n::I18n::new(app.desktop_locale).__("模型"),
-            embedding_status_model_label(i18n, status)
-        ),
-        embedding_summary_item(
-            desktop_i18n::I18n::new(app.desktop_locale).__("维度"),
-            embedding_status_dimensions_label(i18n, status)
-        ),
-        embedding_summary_item(
-            desktop_i18n::I18n::new(app.desktop_locale).__("路由"),
-            embedding_status_route_label(i18n, status)
-        ),
-    ]
-    .spacing(8)
-    .width(Length::Fill);
+    let summary: Element<'_, Message> = if matches!(&app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Model(_)) {
+        iced::widget::Space::new().into()
+    } else {
+        row![
+            embedding_summary_item("Provider", embedding_status_provider_label(i18n, status)),
+            embedding_summary_item(
+                desktop_i18n::I18n::new(app.desktop_locale).__("模型"),
+                embedding_status_model_label(i18n, status)
+            ),
+            embedding_summary_item(
+                desktop_i18n::I18n::new(app.desktop_locale).__("维度"),
+                embedding_status_dimensions_label(i18n, status)
+            ),
+        ]
+        .spacing(8)
+        .width(Length::Fill).into()
+    };
 
     let mut content = column![
-        section_help(app, "嵌入模型", "跟随全局配置，或锁定当前已生效模型。"),
+        section_help(app, "向量模型", "跟随多模态默认设置，或为此知识库选择向量模型。"),
         build_embedding_model_picker(app),
         summary,
         row![
@@ -152,12 +152,12 @@ pub(super) fn build_embedding_model_section(app: ViewInput<'_>) -> Element<'_, M
             button(
                 row![
                     primary_action_icon(Icon::Gear, 13.0),
-                    text(desktop_i18n::I18n::new(app.desktop_locale).__("记忆配置")).size(12)
+                    text(desktop_i18n::I18n::new(app.desktop_locale).__("多模态")).size(12)
                 ]
                 .spacing(6)
                 .align_y(Alignment::Center)
             )
-            .on_press(Message::OpenMemorySettings)
+            .on_press(Message::OpenMultimodalSettings)
             .padding([8, 10])
             .style(primary_action_btn_style),
         ]
@@ -247,14 +247,11 @@ pub(super) fn build_dataset_param_section(app: ViewInput<'_>) -> Element<'_, Mes
         content.push(compact_input_row("Top K", &app.knowledge.dataset_top_k_input, |value| {
             Message::Knowledge(KnowledgeToolMessage::DatasetTopKChanged(value))
         }));
-    content = content.push(
-        checkbox(app.knowledge.dataset_score_threshold_enabled)
-            .label(desktop_i18n::I18n::new(app.desktop_locale).__("Score 阈值"))
-            .on_toggle(|value| {
-                Message::Knowledge(KnowledgeToolMessage::DatasetScoreThresholdEnabledChanged(value))
-            })
-            .style(settings_checkbox_style),
-    );
+    content = content.push(param_checkbox_row(
+        I18n::new(app.desktop_locale).__("Score 阈值"),
+        app.knowledge.dataset_score_threshold_enabled,
+        Some(KnowledgeToolMessage::DatasetScoreThresholdEnabledChanged),
+    ));
     content = content.push(compact_input_row(
         desktop_i18n::I18n::new(app.desktop_locale).__("阈值"),
         &app.knowledge.dataset_score_threshold_input,
@@ -283,18 +280,30 @@ pub(super) fn build_rerank_toggle(app: ViewInput<'_>) -> Element<'_, Message> {
     } else {
         desktop_i18n::I18n::new(app.desktop_locale).__("Rerank 模型（未配置）")
     };
-    let toggle = checkbox(app.knowledge.dataset_rerank_enabled && rerank_available)
-        .label(desktop_i18n::I18n::new(app.desktop_locale).__(label))
-        .style(settings_checkbox_style);
-    if rerank_available {
-        toggle
-            .on_toggle(|value| {
-                Message::Knowledge(KnowledgeToolMessage::DatasetRerankEnabledChanged(value))
-            })
-            .into()
-    } else {
-        toggle.into()
+    param_checkbox_row(
+        label,
+        app.knowledge.dataset_rerank_enabled && rerank_available,
+        rerank_available.then_some(KnowledgeToolMessage::DatasetRerankEnabledChanged),
+    )
+}
+
+fn param_checkbox_row(
+    label: &str,
+    checked: bool,
+    on_toggle: Option<fn(bool) -> KnowledgeToolMessage>,
+) -> Element<'_, Message> {
+    let mut caption = mouse_area(text(label).size(12).style(settings_muted_text_style));
+    let mut toggle = checkbox(checked).style(settings_checkbox_style);
+    if let Some(change) = on_toggle {
+        caption = caption
+            .on_press(Message::Knowledge(change(!checked)))
+            .interaction(iced::mouse::Interaction::Pointer);
+        toggle = toggle.on_toggle(move |value| Message::Knowledge(change(value)));
     }
+    row![container(caption).width(Length::Fill), toggle]
+        .spacing(8)
+        .align_y(Alignment::Center)
+        .into()
 }
 
 pub(super) fn section_header<'a>(title: &'a str, description: &'a str) -> Element<'a, Message> {

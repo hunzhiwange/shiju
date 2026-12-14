@@ -1,4 +1,3 @@
-//! 任务线程与工作树租约的执行生命周期。
 use super::{Sender, TaskLogStream};
 use desktop_task_model::Task;
 pub async fn execute_task_async(

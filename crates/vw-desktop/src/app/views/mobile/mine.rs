@@ -1,4 +1,3 @@
-//! ShiJu 账号页复用真实账户仓库与登录操作。
 use crate::app::{App, Message};
 use iced::widget::{column, container, row, scrollable, svg, text};
 use iced::{Element, Length};
@@ -58,8 +57,14 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let actions =
         desktop_account_ui::view::inline_menu(&app.account, app.general_settings.desktop_locale)
             .map(crate::app::components::account_status::map);
+    let gateways = iced::widget::button(text(i18n.__("管理客户端网关")))
+        .padding([10, 12])
+        .style(crate::app::components::system_settings_common::rounded_action_btn_style)
+        .on_press(Message::Settings(crate::app::message::SettingsMessage::GatewayClient(
+            desktop_settings_network::messages::GatewayClientMessage::OpenManager,
+        )));
     scrollable(
-        container(column![identity, actions].spacing(16).width(Length::Fill))
+        container(column![identity, actions, gateways].spacing(16).width(Length::Fill))
             .padding([8, 7])
             .width(Length::Fill),
     )

@@ -1,5 +1,3 @@
-//! 保留桌面 Git 消息适配契约；标题栏局部行为见 desktop-git-ui。
-
 use crate::message_git::messages as message;
 use crate::page::Message;
 

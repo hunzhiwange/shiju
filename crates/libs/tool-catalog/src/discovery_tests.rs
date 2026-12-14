@@ -295,3 +295,86 @@ fn dynamic_tools_search_depth_cutoff_still_consumes_node_budget() {
     assert!(!terms.contains_key("cutoff"));
     assert!(!terms.contains_key("field4999"));
 }
+
+fn deferred_builtin(id: &str) -> ToolSpec {
+    let mut tool = spec(id, "English only");
+    tool.exposure = vw_api_tools::ToolExposure::Deferred;
+    tool
+}
+
+#[test]
+fn chinese_queries_and_stable_id_lists_load_only_requested_schemas() {
+    let catalog = ToolDiscoveryCatalog::new(vec![
+        deferred_builtin("glob"),
+        deferred_builtin("grep"),
+        deferred_builtin("file_edit").with_aliases(["edit"]),
+        deferred_builtin("file_write"),
+        deferred_builtin("read_task_board"),
+        deferred_builtin("manage_task_board"),
+        deferred_builtin("screenshot"),
+        deferred_builtin("create_thread"),
+        deferred_builtin("WebSearch"),
+        deferred_builtin("WebFetch"),
+        deferred_builtin("BrowserOpen"),
+        deferred_builtin("computer_control"),
+        deferred_builtin("media_submit"),
+        deferred_builtin("cron_add"),
+        deferred_builtin("cron_list"),
+        deferred_builtin("bash_cancel"),
+    ]);
+    for (query, id) in [
+        ("联网搜索", "WebSearch"),
+        ("读取网页", "WebFetch"),
+        ("打开链接", "BrowserOpen"),
+        ("操作电脑", "computer_control"),
+        ("生成图片", "media_submit"),
+        ("创建定时任务", "cron_add"),
+        ("查看定时任务", "cron_list"),
+        ("取消命令", "bash_cancel"),
+        ("查找文件", "glob"),
+        ("搜索代码", "grep"),
+        ("修改文件", "file_edit"),
+        ("查看任务板", "read_task_board"),
+        ("截屏", "screenshot"),
+        ("创建线程", "create_thread"),
+        ("FILE_EDIT", "file_edit"),
+    ] {
+        assert_eq!(ids(&catalog.search(query, None).unwrap()), [id], "{query}");
+    }
+    assert_eq!(
+        ids(&catalog.search("edit, file_edit，写入文件、grep", None).unwrap()),
+        ["file_edit", "file_write", "grep"]
+    );
+    assert_eq!(ids(&catalog.search("grep, glob", Some(1)).unwrap()), ["grep"]);
+}
+
+#[test]
+fn builtin_search_terms_stay_with_authorized_deferred_builtins() {
+    let mut client = deferred_builtin("screenshot");
+    client.source = vw_api_tools::ToolSource::Client;
+    let mut hidden = deferred_builtin("file_edit");
+    hidden.exposure = vw_api_tools::ToolExposure::Hidden;
+    let catalog =
+        ToolDiscoveryCatalog::new(vec![client, hidden, spec("file_write", "English only")]);
+    for query in ["截图", "编辑文件", "写入文件"] {
+        assert!(catalog.search(query, None).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn live_refresh_only_falls_back_to_still_authorized_tools() {
+    use crate::tool_search::{TOOL_SEARCH_ID, ToolDiscoverySession};
+
+    let search = spec(TOOL_SEARCH_ID, "Search");
+    let edit = deferred_builtin("file_edit");
+    let write = deferred_builtin("file_write");
+    let live = ToolDiscoverySession::new(vec![search.clone(), edit.clone(), write]);
+    assert_eq!(ids(&live.exposed_specs()), [TOOL_SEARCH_ID]);
+    live.search(json!({"query": "写入文件"})).unwrap();
+    let restricted = live.rebase(vec![edit.clone()]);
+    assert_eq!(ids(&restricted.exposed_specs()), ["file_edit"]);
+    assert!(restricted.search(json!({"query": "修改文件"})).is_err());
+    let restored = restricted.rebase(vec![search, edit]);
+    assert_eq!(ids(&restored.exposed_specs()), [TOOL_SEARCH_ID]);
+    assert!(!restored.authorizes("file_write"));
+}

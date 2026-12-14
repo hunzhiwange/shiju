@@ -1,4 +1,3 @@
-// CORS 与显式凭据认证的库内边界测试。
 use super::*;
 use axum::{Router, body::Body, http::StatusCode, middleware, routing::get};
 use tower::util::ServiceExt;
@@ -9,7 +8,6 @@ fn auth_value(username: &str, password: &str) -> String {
     format!("Basic {encoded}")
 }
 
-// 最小认证路由只返回固定结果，使状态码变化能够归因于中间件本身。
 fn auth_test_router(password: Option<&'static str>, username: &'static str) -> Router {
     Router::new()
         .route(

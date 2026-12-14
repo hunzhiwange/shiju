@@ -1,5 +1,3 @@
-//! 会话待办服务，负责更新、读取并广播单个会话的待办列表。
-
 use agent_bus as bus;
 use agent_project::instance;
 use agent_storage as storage;
@@ -9,15 +7,12 @@ use std::fmt;
 use vw_api_session::session::GatewaySessionTodoItem as Info;
 use vw_api_todo::todo::{TodoPriority, TodoStatus};
 
-/// 声明 event 子模块，保持当前领域的职责拆分清晰。
 pub mod event {
     use agent_bus as bus;
 
-    /// UPDATED 定义当前模块共享的常量值。
     pub const UPDATED: bus::Definition = bus::Definition { r#type: "todo.updated" };
 }
 
-/// Error 枚举描述当前模块中一组明确的状态或分类。
 #[derive(Debug)]
 pub enum Error {
     Storage(storage::Error),
@@ -55,13 +50,10 @@ impl From<anyhow::Error> for Error {
     }
 }
 
-/// UpdateInput 结构体保存当前模块对外暴露的数据。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UpdateInput {
-    /// session_id 字段由调用方显式提供或读取，避免隐藏默认行为。
     #[serde(rename = "sessionID")]
     pub session_id: String,
-    /// todos 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub todos: Vec<Info>,
 }
 
@@ -117,11 +109,9 @@ fn map_tool_todos_to_gateway(todos: Vec<tool_services::todo::Todo>) -> Vec<Info>
         .collect()
 }
 
-/// 执行 update 操作，并返回调用方需要的结果。
 pub async fn update(input: UpdateInput) -> Result<(), Error> {
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // 与 TodoWrite 工具保持同一存储键：原始 session id + 当前项目 scope。
         let tool_todos = input
             .todos
             .iter()
@@ -148,7 +138,6 @@ pub async fn update(input: UpdateInput) -> Result<(), Error> {
     Ok(())
 }
 
-/// 执行 get 操作，并返回调用方需要的结果。
 pub async fn get(session_id: &str) -> Vec<Info> {
     #[cfg(not(target_arch = "wasm32"))]
     {

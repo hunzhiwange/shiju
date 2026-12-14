@@ -1,4 +1,3 @@
-//! Concurrent authenticated configuration contract over a real host listener.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 use std::time::Duration;

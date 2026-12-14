@@ -20,8 +20,6 @@ fn acp_linux_goose_install_does_not_advertise_managed_models() {
 
 #[test]
 fn acp_linux_goose_explicit_launch_cannot_bypass_managed_model_gate() {
-    // Neither the pinned CLI-local entry nor a candidate path is a reviewed
-    // session-model host. Supplying the model-lock flag cannot grant that role.
     for arch in ["x86_64", "aarch64"] {
         for command in [
             "goose".to_owned(),

@@ -1,4 +1,3 @@
-//! Ordered, cooperative bulk deletion through the native capability dispatcher.
 use std::{collections::HashMap, io};
 use vw_api_external_session::{
     DeleteSessionOutcome, DeleteSessionRequest, DeleteSessionResult, ExternalSessionError,
@@ -7,15 +6,6 @@ use vw_api_external_session::{
 
 use super::{cache::TranscriptCache, delete, source::SourceRegistry};
 
-/// Call on the execution host after authorization and explicit confirmation.
-/// `registry_for` supplies server-owned bindings, never client-provided roots.
-/// The caller retains the application lifecycle guard used by single deletion;
-/// `is_active` must query trusted host state and fail closed.
-///
-/// Each distinct complete identity is attempted at most once, including failed
-/// attempts. Duplicates reuse that outcome without touching storage again.
-/// Cancellation is latched between items: an in-flight native deletion finishes,
-/// while every remaining input gets a cancelled outcome in its original slot.
 pub fn delete_sessions<'a, R, A, C>(
     requests: &[DeleteSessionRequest],
     mut registry_for: R,
@@ -55,9 +45,6 @@ where
 
 fn deletion_error(kind: io::ErrorKind, correlation_id: &str) -> DeleteSessionResult {
     use ExternalSessionErrorCode as Code;
-    // Never expose adapter errors, native paths, SQL or nested error payloads.
-    // NotFound alone does not prove the session was already absent: an adapter
-    // dependency may be missing, so preserve it as a failure rather than success.
     let (code, message) = match kind {
         io::ErrorKind::InvalidInput => (Code::InvalidInput, "invalid session deletion request"),
         io::ErrorKind::NotFound => (Code::NotFound, "session or required source not found"),

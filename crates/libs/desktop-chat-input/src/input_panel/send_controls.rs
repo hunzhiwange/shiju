@@ -1,14 +1,3 @@
-//! 发送控制组件模块
-//!
-//! 本模块提供输入面板底部的发送控制相关UI组件，包括：
-//! - 任务池按钮：将输入内容添加到任务池
-//! - 发送按钮：发送消息或任务
-//! - 取消按钮：取消正在执行的任务
-//! - 底部工具栏：整合所有控制按钮的容器
-//!
-//! 这些组件支持不同的交互状态（启用/禁用、排队模式等），
-//! 并提供视觉反馈（悬停、按下状态）和工具提示。
-
 use iced::widget::svg;
 use iced::widget::tooltip::Position;
 use iced::widget::{Space, button, container, row, text, tooltip};
@@ -244,29 +233,6 @@ pub fn send_behavior_popover<'a>(
     container(list).style(popover_style).padding(8).width(Length::Fixed(320.0)).into()
 }
 
-/// 创建任务池按钮
-///
-/// 该按钮用于将用户输入的内容添加到任务池中。按钮的可用性和行为
-/// 取决于当前是否启用了任务模式以及是否有输入内容。
-///
-/// # 参数
-///
-/// * `enabled` - 按钮是否启用（基于是否有输入内容）
-/// * `task_mode_enabled` - 是否启用了任务模式
-/// * `input_text` - 用户输入的文本内容
-/// * `task_mode_priority` - 任务模式的优先级设置
-/// * `task_mode_model` - 任务模式的大模型标识符
-///
-/// # 返回值
-///
-/// 返回一个包含工具提示的任务池按钮元素
-///
-/// # 行为说明
-///
-/// - 当任务模式禁用时，按钮不可点击，提示用户"请开启任务模式"
-/// - 当任务模式启用但无输入时，按钮不可点击，提示用户"请先输入任务"
-/// - 当任务模式启用且有输入时，按钮可点击，显示"加入任务池"
-/// - 点击后会根据任务模式是否启用，发送不同的消息（带选项或不带选项）
 pub fn pool_button(
     i18n: desktop_i18n::I18n,
     enabled: bool,
@@ -286,7 +252,6 @@ pub fn pool_button(
         })
         .into();
 
-    // 创建按钮，设置容器尺寸和对齐方式
     let pool_btn = button(
         container(pool_icon)
             .width(Length::Fixed(SECONDARY_BUTTON_SIZE))
@@ -297,10 +262,8 @@ pub fn pool_button(
     .padding(0)
     .style(move |theme: &Theme, status| round_icon_button_style(theme, status, enabled));
 
-    // 根据启用状态和任务模式设置按钮的点击行为
     let pool_btn = if enabled {
         if task_mode_enabled {
-            // 任务模式启用：发送带选项的添加任务消息
             pool_btn.on_press(Message::AddTaskFromInputWithOptions {
                 content: input_text,
                 priority: task_mode_priority,
@@ -308,15 +271,12 @@ pub fn pool_button(
                 reasoning_effort: task_mode_reasoning_effort,
             })
         } else {
-            // 任务模式未启用：发送简单的添加任务消息
             pool_btn.on_press(Message::AddTaskFromInput(input_text))
         }
     } else {
-        // 未启用时不添加点击事件
         pool_btn
     };
 
-    // 根据当前状态设置工具提示文本
     let pool_tip_label = if !task_mode_enabled {
         "请开启任务模式"
     } else if enabled {
@@ -325,7 +285,6 @@ pub fn pool_button(
         "请先输入任务"
     };
 
-    // 创建工具提示容器
     let pool_tip = container(
         text(i18n.__(pool_tip_label))
             .size(12)
@@ -334,7 +293,6 @@ pub fn pool_button(
     .style(tooltip_dark_style)
     .padding([6, 8]);
 
-    // 返回带工具提示的按钮
     tooltip(pool_btn, pool_tip, Position::Top).into()
 }
 
@@ -438,7 +396,6 @@ fn permission_trigger<'a, M: Clone + 'a>(
         .into()
 }
 
-/// 打开权限选择时只展示状态。切换由明确选择另一项触发。
 pub fn permission_mode<'a, M: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     enabled: bool,
@@ -588,26 +545,6 @@ pub fn workflow_toggle<M: Clone + 'static>(
     .into()
 }
 
-/// 创建发送按钮
-///
-/// 该按钮用于发送消息或队列任务。按钮的外观和行为会根据
-/// 当前状态动态调整，支持普通发送和队列发送两种模式。
-///
-/// # 参数
-///
-/// * `enabled` - 主按钮是否启用（基于是否有输入内容）
-/// * `can_send` - 是否可以发送（基于当前应用状态）
-/// * `is_requesting` - 当前会话是否正在请求中
-///
-/// # 返回值
-///
-/// 返回一个包含工具提示的发送按钮元素
-///
-/// # 行为说明
-///
-/// - 空闲无内容时显示语音聊天入口，有内容时显示发送图标
-/// - 请求态在右侧提供模式切换入口，并允许通过弹出菜单切换发送行为
-/// - 仅在 `can_send` 为 true 时才可点击主按钮
 pub fn send_button<'a>(
     i18n: desktop_i18n::I18n,
     behavior: ChatSendBehavior,
@@ -734,36 +671,15 @@ pub fn composer_action_button<'a, M: Clone + 'a>(
     .into()
 }
 
-/// 创建取消按钮
-///
-/// 该按钮用于取消正在执行的任务。按钮包含一个白色方形图标，
-/// 并带有呼吸动画效果，通过参数控制动画帧。
-///
-/// # 参数
-///
-/// * `submit_anim` - 提交动画帧计数器，用于控制内部方形的大小动画
-///
-/// # 返回值
-///
-/// 返回一个包含工具提示的取消按钮元素
-///
-/// # 动画说明
-///
-/// 按钮内部的方形图标会根据 `submit_anim` 参数产生呼吸效果：
-/// - 动画帧除以2后取模3，循环显示三种不同尺寸（10.0、11.0、12.0）
-/// - 这种设计提供了视觉反馈，表明任务正在执行中
 pub fn cancel_button(i18n: desktop_i18n::I18n, submit_anim: u8) -> Element<'static, Message> {
-    // 计算动画帧：减慢动画速度
     let stop_anim = submit_anim / 2;
 
-    // 根据动画帧计算方形尺寸，产生呼吸效果
     let stop_size = match stop_anim % 3 {
         0 => 8.0,
         1 => 9.0,
         _ => 10.0,
     };
 
-    // 创建白色方形图标
     let stop_square =
         container(Space::new().width(Length::Fixed(stop_size)).height(Length::Fixed(stop_size)))
             .style(|theme: &Theme| iced::widget::container::Style {
@@ -772,7 +688,6 @@ pub fn cancel_button(i18n: desktop_i18n::I18n, submit_anim: u8) -> Element<'stat
                 ..Default::default()
             });
 
-    // 创建按钮，设置容器尺寸和对齐
     let cancel_btn = button(
         container(stop_square)
             .width(Length::Fixed(MAIN_SEND_BUTTON_SIZE))
@@ -784,7 +699,6 @@ pub fn cancel_button(i18n: desktop_i18n::I18n, submit_anim: u8) -> Element<'stat
     .style(|theme: &Theme, status| prominent_action_style(theme, status, true))
     .on_press(Message::CancelPressed);
 
-    // 创建工具提示容器
     let cancel_tip = container(
         text(i18n.__("停止任务"))
             .size(12)
@@ -793,11 +707,9 @@ pub fn cancel_button(i18n: desktop_i18n::I18n, submit_anim: u8) -> Element<'stat
     .style(tooltip_dark_style)
     .padding([6, 8]);
 
-    // 返回带工具提示的按钮
     tooltip(cancel_btn, cancel_tip, Position::Top).into()
 }
 
-/// 右侧操作保持单行，左侧工具在剩余宽度内排布。
 pub(crate) fn bottom_bar<'a, Message: Clone + 'a>(
     agent_tab_btn: Option<Element<'a, Message>>,
     tools_tab_btn: Option<Element<'a, Message>>,
@@ -823,7 +735,6 @@ pub(crate) fn bottom_bar<'a, Message: Clone + 'a>(
     )
 }
 
-/// 只接受当前会话目录与项目目录，不借用宿主状态。
 pub fn has_permission_context(session_directory: Option<&str>, project_directory: Option<&str>) -> bool {
     session_directory.is_some_and(|directory| !directory.trim().is_empty())
         || project_directory.is_some_and(|directory| !directory.trim().is_empty())

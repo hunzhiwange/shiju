@@ -1,6 +1,3 @@
-//! 维护聊天消息高度索引。
-//! 索引用于将滚动位置映射到消息范围，避免长列表中反复扫描全部项。
-
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ChatHeightWindow {
     pub render_start_idx: usize,
@@ -24,13 +21,10 @@ impl ChatHeightWindow {
     }
 }
 
-/// CHAT_MESSAGE_GAP 是该模块对外使用的常量值。
 pub const CHAT_MESSAGE_GAP: f32 = 18.0;
 pub(crate) const CHAT_LIST_VERTICAL_PADDING: f32 = 20.0;
-/// CHAT_VIRTUALIZATION_OVERSCAN_PX 是该模块对外使用的常量值。
 pub const CHAT_VIRTUALIZATION_OVERSCAN_PX: f32 = 900.0;
 
-/// ChatHeightIndex 表示该模块对外暴露的结构化状态。
 #[derive(Debug, Clone, Default)]
 pub struct ChatHeightIndex {
     heights: Vec<f32>,
@@ -279,7 +273,7 @@ impl ChatHeightIndex {
 }
 
 fn least_significant_bit(value: usize) -> usize {
-    value.isolate_lowest_one()
+    value & value.wrapping_neg()
 }
 
 fn highest_power_of_two_at_most(value: usize) -> usize {

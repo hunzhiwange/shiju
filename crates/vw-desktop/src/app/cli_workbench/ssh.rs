@@ -1,4 +1,3 @@
-//! Desktop state for the gateway's SSH connection manager.
 use std::collections::BTreeSet;
 
 use iced::{Task, window};

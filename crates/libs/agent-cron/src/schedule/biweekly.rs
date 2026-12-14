@@ -1,5 +1,3 @@
-//! 双周使用当地日期差保持锚点相位，不按 ISO 周号或固定毫秒间隔计算。
-
 use anyhow::{Context, Result};
 use chrono::{DateTime, Datelike, Duration, LocalResult, NaiveDate, TimeZone, Utc};
 use runtime_time::zones::NamedTimeZone as Tz;
@@ -27,7 +25,6 @@ pub(super) fn next_run(
         let days_since_anchor = date.signed_duration_since(anchor_monday).num_days();
         if days_since_anchor % 14 < 7 && weekdays.contains(&date.weekday().number_from_monday()) {
             let local = date.and_hms_opt(hour, minute, 0).context("Invalid biweekly local time")?;
-            // 缺失的当地时间跳过；歧义时间的两个绝对时刻都参与严格后继选择。
             let candidate = match timezone.from_local_datetime(&local) {
                 LocalResult::None => None,
                 LocalResult::Single(value) => {

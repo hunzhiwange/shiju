@@ -1,4 +1,3 @@
-//! Scoped provider work on the existing host operation executor.
 use super::{
     editor_merge::{self, Editor},
     *,

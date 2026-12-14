@@ -1,4 +1,3 @@
-//! 宿主能力边界；消息编排不通过回调移交宿主。
 use std::{sync::Arc, collections::HashMap, future::Future, pin::Pin};
 use anyhow::Result;
 use channel_support::{runtime_state::ChannelRuntimeContext, scope::ChannelMessageSnapshot, routing::ChannelRouteSelection, session_events::ChannelProcessorResponse};
@@ -11,14 +10,12 @@ pub type ScopedFuture<'a> = Pin<Box<dyn Future<Output=()> + Send + 'a>>;
 #[cfg(target_arch="wasm32")]
 pub type ScopedFuture<'a> = Pin<Box<dyn Future<Output=()> + 'a>>;
 
-/// 通道当前回合提交给现有会话处理器的强类型输入。
 pub struct ChannelExecutionInput {
     pub stream: u64,
     pub session: String,
     pub query: String,
     pub directory: std::path::PathBuf,
     pub model: String,
-    pub reliability: agent_config::runtime_schema::ReliabilityConfig,
     pub options: serde_json::Value,
     pub approval: Arc<agent_approval::ApprovalManager>,
     pub channel_name: String,
@@ -37,7 +34,6 @@ pub trait ChannelHost: crate::command_host::CommandHost + Send + Sync {
 
     async fn in_tenant_scope(&self, snapshot: &ChannelMessageSnapshot, operation: ScopedFuture<'_>);
     async fn in_scope(&self, snapshot: &ChannelMessageSnapshot, operation: ScopedFuture<'_>);
-    // 命令业务由运行库直接执行；这里只保留会话原始操作。
     async fn session_id(&self, snapshot: &ChannelMessageSnapshot, msg: &ChannelMessage, route: Option<ChannelRouteSelection>) -> Result<String>;
     async fn collect_response(&self, input: ChannelExecutionInput, delta: Option<tokio::sync::mpsc::Sender<String>>) -> Result<ChannelProcessorResponse>;
     fn reap_shell(&self, snapshot: &ChannelMessageSnapshot, session: &str) -> Result<()>;

@@ -1,4 +1,3 @@
-//! 应用额度读取、刷新操作与脚本设置客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayAppUsageClient {
     transport: gateway_http::GatewayTransport,

@@ -1,5 +1,3 @@
-//! Project host search targets into the settings navigation.
-
 use crate::app::components::system_settings_search::{
     SystemSettingsSearchEntry, SystemSettingsSearchTarget, navigation_label, search_results,
 };
@@ -70,8 +68,8 @@ fn search_target_is_active(app: &App, target: SystemSettingsSearchTarget) -> boo
             models: app.model_settings.active_tab,
             agents: app.agents_settings.active_config_tab,
             channels: app.channels_settings.active_tab,
-            memory: app.memory_settings.active_tab,
-            autonomy: app.autonomy_settings.active_tab,
+            autonomy: app.navigation_panels.security_autonomy_active
+                .then_some(app.autonomy_settings.active_tab),
             security: app.security_settings.active_tab,
             gateway: app.gateway_settings.active_tab,
             mcp: app.mcp_settings.active_tab,

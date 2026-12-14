@@ -1,17 +1,3 @@
-//! 验证 AI SDK 错误链到结构化助手错误的分类、重试性与日志字段。
-//!
-//! 任务03归属审计（供任务133复核）：旧宿主前缀
-//! `vw_agent::session::llm::aisdk::error::error_tests` 对应当前
-//! `llm_runtime::aisdk::error::error_tests`，函数名保持不变。
-//! 当前共15个普通测试，无共享fixture、外部资源或环境锁；由父模块的
-//! `cfg(test)` 注册，并继承库根 `aisdk` 的非wasm条件。
-//! 宿主仅重导出生产模块，不重复注册此测试文件。
-//!
-//! TODO(任务133): 日志用例只断言字段保留、缺省与序列化；生产日志字段函数
-//! 原样复制消息、响应体和metadata，不能将这些断言当作脱敏覆盖证据。
-//! 本轮仅静态审计，未执行Cargo或测试；后续需运行整个
-//! `aisdk::error::error_tests` 测试族，静态15项不代表有效运行数。
-
 use aisdk::Error as AiError;
 use reqwest::StatusCode;
 use serde_json::Value;
@@ -75,7 +61,6 @@ fn api_error_preserves_status_retryability_body_and_metadata() {
 }
 
 #[test]
-// 无显式提示时以 HTTP 类别推断重试性，服务端错误与请求错误分开处理。
 fn api_error_marks_server_errors_retryable_and_client_errors_not_retryable() {
     let server = assistant_error_from_aisdk(
         "openai",
@@ -143,7 +128,6 @@ fn api_error_client_status_prevents_transport_text_from_enabling_retry() {
 }
 
 #[test]
-// 响应体解码失败需沿详细信息和错误源链查找暂时性网络原因。
 fn transport_retryability_checks_details_raw_error_and_source_chain() {
     assert!(is_retryable_transport_error("ERROR DECODING RESPONSE BODY", "request failed", None,));
     assert!(is_retryable_transport_error("request failed", "EOF while parsing a value", None,));

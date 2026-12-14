@@ -1,4 +1,3 @@
-//! AppKit bridge for URL opens, document opens, and application reopens.
 use std::cell::Cell;
 use std::ffi::{c_char, c_void};
 use std::sync::Once;
@@ -25,7 +24,6 @@ unsafe extern "C" fn receive_url(
     _reply: *mut AnyObject,
 ) {
     if event.is_null() { return; }
-    // SAFETY: AppKit supplies an NSAppleEventDescriptor; '----' is keyDirectObject.
     unsafe {
         let descriptor: *mut AnyObject = msg_send![event, paramDescriptorForKeyword: 0x2d2d2d2du32];
         if descriptor.is_null() { return; }
@@ -67,14 +65,10 @@ unsafe extern "C" fn receive_reopen(
     Bool::YES
 }
 
-/// Coalesces repeated Dock and Finder reopen events until the UI polls them.
-/// Must be called on the GUI main thread.
 pub fn take_reopen_request() -> bool {
     REOPEN_REQUESTED.replace(false)
 }
 
-/// Must be called on the GUI main thread before entering the event loop.
-/// The registered target intentionally lives until process exit.
 pub fn install_url_handler() {
     static INSTALL: Once = Once::new();
     INSTALL.call_once(|| unsafe {
@@ -97,7 +91,6 @@ pub fn install_url_handler() {
     });
 }
 
-/// Called after Winit sets the application delegate and before AppKit opens startup documents.
 pub fn install_application_delegate_handlers() {
     let main_thread = objc2::MainThreadMarker::new().expect("AppKit requires the main thread");
     let app = NSApplication::sharedApplication(main_thread);
@@ -106,7 +99,6 @@ pub fn install_application_delegate_handlers() {
         return;
     };
     let delegate: &AnyObject = (*delegate).as_ref();
-    // SAFETY: The callback matches AppKit's application:openFiles: selector and ABI.
     let installed = unsafe {
         class_addMethod(
             std::ptr::from_ref(delegate.class()).cast_mut(),
@@ -119,9 +111,7 @@ pub fn install_application_delegate_handlers() {
         tracing::warn!("AppKit delegate already implements application:openFiles:");
     }
 
-    // AppKit's BOOL encodes as a boolean on Apple Silicon and a signed char on Intel.
     let reopen_encoding = if cfg!(target_arch = "aarch64") { c"B@:@B" } else { c"c@:@c" };
-    // SAFETY: The callback matches AppKit's reopen selector and uses the native BOOL ABI.
     let installed = unsafe {
         class_addMethod(
             std::ptr::from_ref(delegate.class()).cast_mut(),

@@ -25,7 +25,7 @@ impl CaptureBackend {
             output: Vec::new(),
             size: Size { width, height },
             cursor: Position { x: 0, y: 0 },
-            size_call_count: std::cell::Cell::new(/*value*/ 0),
+            size_call_count: std::cell::Cell::new(0),
         }
     }
 
@@ -85,7 +85,7 @@ impl Backend for CaptureBackend {
     }
 
     fn size(&self) -> io::Result<Size> {
-        self.size_call_count.set(self.size_call_count.get().saturating_add(/*rhs*/ 1));
+        self.size_call_count.set(self.size_call_count.get().saturating_add(1));
         Ok(self.size)
     }
 
@@ -102,14 +102,11 @@ impl Backend for CaptureBackend {
 fn invalidate_viewport_repaints_default_style_spaces_over_stale_terminal_cells() {
     let width = 32;
     let height = 2;
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, width, height);
+    let area = Rect::new(0, 0, width, height);
     let mut terminal =
         Terminal::with_options(VT100Backend::new(width, height)).expect("terminal");
     terminal.set_viewport_area(area);
 
-    // 历史插入直接写终端，会留下差异缓冲中不存在的单元；内部默认样式空格仍必须覆盖这些旧内容。
-    // History insertion writes directly to the terminal, leaving cells that are absent from
-    // the diff buffers. Interior default-style spaces must still overwrite those stale cells.
     write!(terminal.backend_mut(), "probe-08tcleantwords stale\r\nprobe-09xcleanxwords stale")
         .expect("prefill terminal");
     assert!(terminal.backend().vt100().screen().contents().contains("probe-08tcleantwords"));
@@ -135,13 +132,13 @@ fn invalidate_viewport_repaints_default_style_spaces_over_stale_terminal_cells()
 #[test]
 fn resize_draw_applies_event_dimensions_without_querying_backend_size() {
     let mut terminal =
-        Terminal::with_options(CaptureBackend::new(/*width*/ 12, /*height*/ 4))
+        Terminal::with_options(CaptureBackend::new(12, 4))
             .expect("terminal");
     let mut snapshots = Vec::new();
 
     for width in [12, 8] {
-        let size = Size::new(width, /*height*/ 4);
-        let area = Rect::new(/*x*/ 0, /*y*/ 0, size.width, size.height);
+        let size = Size::new(width, 4);
+        let area = Rect::new(0, 0, size.width, size.height);
         terminal.set_viewport_area(area);
         terminal
             .draw_with_size(size, |frame| {
@@ -165,7 +162,7 @@ fn resize_draw_applies_event_dimensions_without_querying_backend_size() {
     }
 
     assert_eq!(terminal.backend().size_call_count.get(), 1);
-    assert_eq!(terminal.last_known_screen_size, Size::new(/*width*/ 8, /*height*/ 4));
+    assert_eq!(terminal.last_known_screen_size, Size::new(8, 4));
     assert_snapshot!(snapshots.join("\n\n"), @r"
     alpha beta
 
@@ -176,7 +173,7 @@ fn resize_draw_applies_event_dimensions_without_querying_backend_size() {
 
 #[test]
 fn diff_buffers_only_updates_changed_cells_when_row_tails_are_unchanged() {
-    let area = Rect::new(/*x*/ 0, /*y*/ 0, /*width*/ 10, /*height*/ 2);
+    let area = Rect::new(0, 0, 10, 2);
     let mut previous = Buffer::empty(area);
     previous.set_string(0, 0, "-", Style::default());
     previous.set_string(0, 1, "中", Style::default());
@@ -299,7 +296,7 @@ fn diff_buffers_clears_styled_trailing_cell_replaced_by_forced_width_cell() {
 fn terminal_draw_applies_requested_cursor_style() {
     let mut output = Vec::new();
     let mut terminal =
-        Terminal::with_options(CaptureBackend::new(/*width*/ 2, /*height*/ 1))
+        Terminal::with_options(CaptureBackend::new(2, 1))
             .expect("terminal");
     terminal.set_viewport_area(Rect::new(0, 0, 2, 1));
 
@@ -324,7 +321,7 @@ fn terminal_draw_applies_requested_cursor_style() {
 fn reset_cursor_style_emits_default_user_shape() {
     let mut output = Vec::new();
     let mut terminal =
-        Terminal::with_options(CaptureBackend::new(/*width*/ 2, /*height*/ 1))
+        Terminal::with_options(CaptureBackend::new(2, 1))
             .expect("terminal");
 
     terminal.reset_cursor_style().expect("reset cursor style");

@@ -115,7 +115,6 @@ async fn cc04_grok_sdk_api_switch_edit_and_reapply_use_written_record() {
     assert!(text.contains("model = 'user'"));
     assert!(text.contains("[mcp_servers.fixture]"));
     assert_eq!(f.state()["pointer"]["id"], "one");
-    // Save a renamed catalog without applying; reapply must still retire the committed table.
     let mut draft = edit.clone();
     draft.activation = GrokActivation::CatalogOnly;
     if let GrokConfig::ThirdParty { toml } = &mut draft.profile.config {

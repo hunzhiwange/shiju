@@ -1,4 +1,3 @@
-//! Native SSE to Chat deltas; no successful terminal is emitted before validated EOF.
 use super::protocol_bridge::{responses_item, responses_text, responses_visible_items};
 use super::responses_history::InlineChatHistory;
 use axum::{
@@ -466,7 +465,6 @@ impl Decoder {
     }
 }
 
-/// Preserve HTTP errors at the transport boundary; this adapter sees successful bodies only.
 pub async fn response(
     response: reqwest::Response,
     target: P,
@@ -488,7 +486,6 @@ pub async fn response_with_history(
     response_with_replay(response, target, model, streaming, cancel, history.map(Replay::Responses)).await
 }
 
-/// Only the session relay owns the credentials and receipts for this conversion.
 pub async fn gemini_chat_response(
     response: reqwest::Response,
     model: String,
@@ -509,7 +506,6 @@ fn gemini_chat_result(
         native.as_object_mut().ok_or(BAD)?.insert("modelVersion".into(), model.into());
     }
     if let Some(parts) = native.pointer_mut("/candidates/0/content/parts").and_then(Value::as_array_mut) {
-        // Output token usage includes these parts even when the visible response omits them.
         parts.retain(|part| part["thought"] != true || part.get("functionCall").is_some());
     }
     if let Some(usage) = native.get_mut("usageMetadata").and_then(Value::as_object_mut) {
@@ -519,7 +515,6 @@ fn gemini_chat_result(
     super::protocol_bridge::response(P::Gemini, &native)
 }
 
-/// Commit trusted Auggie replay state only after verified upstream EOF.
 pub async fn auggie_subscription_response(
     response: reqwest::Response,
     model: String,
@@ -611,7 +606,6 @@ async fn response_with_replay(
         .map_err(|_| BAD)?;
     Ok(reqwest::Response::from(result))
 }
-/// Adapt a streamed Responses reply to a Chat client expecting JSON.
 pub async fn responses_json_from_stream(
     response: reqwest::Response,
     model: String,

@@ -1,5 +1,3 @@
-//! 桌面 UI 配置读写入口，负责同步读取和更新持久化的偏好字段。
-
 use anyhow::{Context, Result};
 use serde_json::Value;
 use vw_api_transport::id::{DEFAULT_USER_ID, TenantScope};
@@ -22,7 +20,6 @@ fn config_key(tenant: &TenantScope) -> &str {
     if user_id == DEFAULT_USER_ID { UI_CONFIG_KEY } else { user_id }
 }
 
-/// 执行 load_app_config 操作，并返回调用方需要的结果。
 pub fn load_app_config(tenant: &TenantScope) -> Value {
     load_app_config_from_store_result(runtime_settings_store(), tenant)
 }
@@ -31,7 +28,6 @@ pub fn load_app_config_result(tenant: &TenantScope) -> Result<Value> {
     load_app_config_from_store(&runtime_settings_store()?, tenant)
 }
 
-/// 执行 set_config_field 操作，并返回调用方需要的结果。
 pub fn set_config_field(tenant: &TenantScope, key: &str, value: Value) {
     set_config_field_with_store_result(runtime_settings_store(), tenant, key, value);
 }
@@ -91,7 +87,6 @@ fn set_config_field_in_store(
     store.upsert(tenant, config_namespace(tenant), config_key(tenant), &payload)
 }
 
-/// Reserved UI config field: session IDs map to non-secret model identities.
 fn validate_acp_session_models(value: &Value) -> Result<()> {
     let selections: std::collections::HashMap<
         vw_api_transport::SessionId,

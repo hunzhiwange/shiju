@@ -1,5 +1,3 @@
-//! 活动提示期间复用同一协议连接发送会话控制，不阻塞提示和取消。
-
 use super::*;
 
 pub(super) type PromptControlFuture<'a> = Pin<Box<dyn std::future::Future<Output = ()> + 'a>>;

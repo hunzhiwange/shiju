@@ -1,4 +1,3 @@
-//! Host composition for the Git capability.
 pub type EnterWorktreeTool = tool_git::EnterWorktreeTool<super::context::AgentContextHost>;
 
 #[cfg(test)]

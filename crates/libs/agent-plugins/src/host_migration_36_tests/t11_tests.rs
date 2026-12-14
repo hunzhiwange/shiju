@@ -1,5 +1,3 @@
-//! Command migration is verified through discovery and the actual skill tool.
-
 use agent_config::runtime::Config;
 use super::skills::{SkillLoadMode, load_skills_full_with_config};
 use super::SkillTool;

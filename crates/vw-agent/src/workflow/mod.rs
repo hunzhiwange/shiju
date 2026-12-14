@@ -1,7 +1,3 @@
-//! Dify Workflow 后端执行模块。
-//!
-//! 当前实现面向桌面端已能编辑/加载的 Dify YAML，提供最小可用的本地执行闭环。
-
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod native;
 mod runner;
@@ -15,8 +11,6 @@ pub use runner::{
     WorkflowRuntime, WorkflowToolProvider, WorkflowToolRequest, WorkflowToolResult,
     resume_workflow, run_workflow, run_workflow_with_events,
 };
-
-// 运行器集成测试随实现归 workflow-engine。
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod store;

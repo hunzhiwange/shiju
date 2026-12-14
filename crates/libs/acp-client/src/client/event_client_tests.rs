@@ -1,7 +1,3 @@
-//! 验证协议事件转发、会话变更、权限请求与回调触发行为。
-//!
-//! 协议连接、回调和通道 fixture 用于隔离验证客户端边界，不替代生产实现。
-
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
@@ -179,7 +175,6 @@ fn unique_temp_dir(name: &str) -> PathBuf {
     path
 }
 
-// 下列行为用例覆盖有效响应、无效状态以及协议或通道失败路径。
 #[tokio::test]
 async fn session_notification_forwards_text_delta() {
     let (event_tx, mut event_rx) = mpsc::unbounded_channel();
@@ -1321,7 +1316,6 @@ async fn acp_desktop_approval_policy_only_current_full_grant_allows_external_wri
 #[cfg(unix)]
 #[tokio::test]
 async fn acp_desktop_approval_backend_matrix() {
-    // Review coverage when the production registry changes, including native-only backends.
     let built_in = crate::built_in_agent_specs();
     assert_eq!(
         built_in.keys().map(String::as_str).collect::<Vec<_>>(),
@@ -1398,7 +1392,6 @@ async fn acp_desktop_approval_backend_matrix() {
         let note = root.path().canonicalize().unwrap().join("note.txt");
         let marker = outside.path().canonicalize().unwrap().join("terminal.txt");
         for full_access in [false, true, false] {
-            // An approval preference alone must never act as a desktop full-access grant.
             let client = super::AcpClient::new(backend, config.clone())
                 .with_desktop_workspace(Some(root.path().canonicalize().unwrap()))
                 .with_full_access(full_access)

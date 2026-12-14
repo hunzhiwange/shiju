@@ -1,4 +1,3 @@
-//! Headless layout, screenshots and message regressions for observability and hooks.
 #![cfg(not(target_arch = "wasm32"))]
 
 use iced::{Length, widget::container};
@@ -255,7 +254,6 @@ fn wheel(ui: &mut Ui<'_>, renderer: &mut Renderer, point: Point) -> Vec<Message>
     )
 }
 
-const ENDPOINT: &str = "https://telemetry.invalid/otlp";
 const TRACE_PATH: &str =
     "/fixture/追蹤資料/abcdefghijklmnopqrstuvwxyz/abcdefghijklmnopqrstuvwxyz/trace.jsonl";
 const COMMAND: &str = "/fixture/插件/abcdefghijklmnopqrstuvwxyz/abcdefghijklmnopqrstuvwxyz/review";
@@ -278,8 +276,6 @@ async fn ui_refresh_28_layout_and_interaction() {
     app.general_settings.desktop_locale = DesktopLocale::English;
     let state = &mut app.observability_settings;
     state.backend = "log".into();
-    state.otel_endpoint_input = ENDPOINT.into();
-    state.otel_service_name_input = "fixture-service".into();
     state.runtime_trace_mode = "rolling".into();
     state.runtime_trace_path_input = TRACE_PATH.into();
     state.runtime_trace_max_entries = 25_000;
@@ -294,15 +290,14 @@ async fn ui_refresh_28_layout_and_interaction() {
         mouse::Cursor::Unavailable,
     );
     let positions = geometry(&mut ui, &renderer);
-    let endpoint = positions.input(ENDPOINT);
-    assert_fits(endpoint, size);
-    assert_fits(positions.input(TRACE_PATH), size);
+    let trace_path = positions.input(TRACE_PATH);
+    assert_fits(trace_path, size);
     assert_fits(positions.label("25000"), size);
-    assert!(click(&mut ui, &mut renderer, endpoint.center()).is_empty());
+    assert!(click(&mut ui, &mut renderer, trace_path.center()).is_empty());
     assert!(key_at(&mut ui, &mut renderer, Named::End).is_empty());
     assert!(matches!(key_at(&mut ui, &mut renderer, Named::Backspace).as_slice(),
-        [Message::Settings(SettingsMessage::ObservabilityOtelEndpointChanged(value))]
-        if value == "https://telemetry.invalid/otl"));
+        [Message::Settings(SettingsMessage::ObservabilityRuntimeTracePathChanged(value))]
+        if value == TRACE_PATH.strip_suffix('l').unwrap()));
     let mut selectors = positions
         .focusables
         .iter()
@@ -311,14 +306,6 @@ async fn ui_refresh_28_layout_and_interaction() {
     let backend = selectors.next().expect("the backend selector must be keyboard focusable");
     assert_fits(backend, size);
     assert!((backend.center_y() - positions.label("Backend").center_y()).abs() < 0.5);
-    let endpoint_label = positions.label("OTEL endpoint");
-    let endpoint_hint = positions.label("Inactive in the current mode.");
-    assert!(endpoint_hint.y >= endpoint.y + endpoint.height);
-    assert!(
-        (endpoint_label.center_y() - (endpoint.y + endpoint_hint.y + endpoint_hint.height) / 2.0)
-            .abs()
-            < 0.5
-    );
     assert!(click(&mut ui, &mut renderer, backend.center()).is_empty());
     let menu = geometry(&mut ui, &renderer).scroll.unwrap().0;
     assert_fits(menu, size);
@@ -376,7 +363,6 @@ async fn ui_refresh_28_layout_and_interaction() {
     let size = Size::new(960, 840);
     let mut ui = scene(system_settings::view(&app), &mut renderer, size);
     assert_fits(geometry(&mut ui, &renderer).label(FAILURE), size);
-    // The first Tab focuses the settings search, the second focuses the backend.
     for _ in 0..2 {
         let mut focus =
             scope(Id::from(system_settings::SELECT_FOCUS_SCOPE), focusable::focus_next::<()>());

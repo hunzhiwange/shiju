@@ -80,8 +80,6 @@ async fn run_channel_health_checks_counts_channel_states() {
 
 #[tokio::test]
 async fn doctor_channels_treats_webhook_only_config_as_no_realtime_channels() {
-    // Webhook 不是实时运行通道，因此即使配置了 webhook，
-    // 没有其它通道与初始化失败时仍应作为无运行时通道的 no-op 返回。
     let mut config = Config::default();
     config.channels_config.webhook = Some(WebhookConfig { port: 8787, secret: None });
 

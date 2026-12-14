@@ -15,7 +15,6 @@ fn help<'a>(
 ) -> iced::Element<'a, Message> {
     iced::widget::text(description).into()
 }
-// MCP fixture 只填充展示与状态匹配所需字段，连接行为不在 UI 单测中模拟。
 fn inspected_server(name: &str, status: McpConnectionStatusDto) -> McpServerInspectDto {
     McpServerInspectDto {
         name: name.to_string(),

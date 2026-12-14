@@ -1,7 +1,5 @@
-//! Shared legacy channel reply fixture; not a production dispatch path.
 use gateway_types::AppState;
 use channel_types::{Channel, ChannelMessage, SendMessage};
-use memory_types::memory::MemoryCategory;
 use tool_types::Tool;
 use crate::chat::{log_channel_message, sanitize_gateway_response};
 use std::{future::Future, pin::Pin};
@@ -12,7 +10,7 @@ pub async fn process_channel_messages_with_chat<E, S, H, C, K>(
     channel_name: &str,
     channel: &C,
     messages: &[ChannelMessage],
-    memory_key: K,
+    message_key: K,
     llm_error_label: &str,
     include_thread: bool,
     run_chat: GatewayChatRunner<E, S, H>,
@@ -23,11 +21,7 @@ pub async fn process_channel_messages_with_chat<E, S, H, C, K>(
     for msg in messages {
         log_channel_message(channel_name, &msg.sender, &msg.content);
 
-        let key = memory_key(msg);
-        if state.auto_save {
-            let _ = state.mem.store(&key, &msg.content, MemoryCategory::Conversation, None).await;
-        }
-
+        let key = message_key(msg);
         match run_chat(state, &msg.content, &key).await {
             Ok(response) => {
                 send_successful_channel_reply(
@@ -100,7 +94,6 @@ impl Channel for RecordingChannel {
     }
 }
 
-// 构造统一渠道消息，便于比较成功回复和错误降级是否保留线程上下文。
 pub fn channel_message() -> ChannelMessage {
     ChannelMessage {
         instance_id: "default".to_string(),

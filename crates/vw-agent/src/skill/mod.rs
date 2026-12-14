@@ -1,7 +1,3 @@
-//! 技能领域的兼容入口，组合当前项目技能缓存。
-//!
-//! 外部来源仍须经过域名信任策略、安全审计和运行时权限限制。
-
 pub use skill_core::audit as audit;
 
 #[cfg(any(test, target_arch = "wasm32"))]

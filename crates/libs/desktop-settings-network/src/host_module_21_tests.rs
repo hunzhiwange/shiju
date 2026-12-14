@@ -1,4 +1,3 @@
-//! Network page regressions using only domain-owned state and renderers.
 #![cfg(not(target_arch = "wasm32"))]
 use crate::Message;
 use crate::Message as SettingsMessage;
@@ -170,7 +169,6 @@ mod network {
 fn settings_content(app: &NetworkFixture, tab: SystemTab) -> Element<'_, Message> {
     match tab {
         SystemTab::Gateway => gateway::view(app),
-        SystemTab::GatewayClient => gateway_client::view(app),
         _ => network::view(app),
     }
 }

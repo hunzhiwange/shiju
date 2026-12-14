@@ -6,7 +6,6 @@ license = "MIT"
 
 [dependencies]
 vw-api-app-diagnostics = { path = "../api-app-diagnostics" }
-gateway-app-settings = { path = "../gateway-app-settings" }
 gateway-http = { path = "../gateway-http" }
 vw-api-transport = { path = "../api-transport" }
 serde_json = "1"

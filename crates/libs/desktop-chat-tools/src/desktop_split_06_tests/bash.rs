@@ -1,6 +1,3 @@
-//! 验证命令工具视图的载荷解析、别名支持、单行预览与异常回退。
-//! JSON、纯文本、空输入及缺失命令字段共同约束标题降级与截断行为。
-
 use super::card;
 use crate::card_input::Message;
 use crate::tools::bash_view::tool_bash_view;
@@ -27,7 +24,6 @@ fn bash_view_rejects_malformed_or_non_bash_payloads() {
 #[test]
 fn bash_view_rejects_unknown_tool_name_after_normalization() {
     let app = app();
-    // "context" is not a recognized shell alias after normalization.
     assert!(tool_bash_view(&card(&app), 0, 0, "tool context\n{\"input\":\"ls\"}").is_none());
 }
 
@@ -79,7 +75,6 @@ fn bash_view_json_command_missing_command_field() {
 #[test]
 fn bash_view_accepts_canonical_name_variants() {
     let app = app();
-    // canonical_tool_name normalizes "shell" → "bash", "Shell" → "bash"
     assert!(tool_bash_view(&card(&app), 0, 0, "tool shell\n{\"input\":\"ls\"}").is_some());
     assert!(tool_bash_view(&card(&app), 0, 0, "tool execute\n{\"input\":\"ls\"}").is_some());
     assert!(tool_bash_view(&card(&app), 0, 0, "tool terminal\n{\"input\":\"ls\"}").is_some());

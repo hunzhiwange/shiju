@@ -1,5 +1,3 @@
-//! 在独立子进程中触发原生异常，验证记录后仍由系统终止进程。
-
 use super::*;
 
 #[link(name = "kernel32")]
@@ -12,7 +10,6 @@ unsafe extern "system" {
 fn native_exception_is_recorded_without_swallowing_it() {
     const CHILD_DIRECTORY: &str = "VW_NATIVE_CRASH_TEST_DIRECTORY";
     if let Some(directory) = std::env::var_os(CHILD_DIRECTORY) {
-        // SAFETY: 仅对测试子进程关闭系统错误对话框，然后抛出不可继续的测试异常。
         unsafe { SetErrorMode(3) };
         install(Path::new(&directory)).expect("install native diagnostics");
         unsafe { RaiseException(0xc000_001d, 1, 0, std::ptr::null()) };

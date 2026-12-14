@@ -1,28 +1,15 @@
-//! Custom terminals are privileged execution-host settings, never request templates.
 use app_launch::{request::LaunchMaterial, terminal_session::TerminalSession};
 use std::{
     path::PathBuf,
     process::{Command, Stdio},
 };
 
-/// Non-wire capability created only after authorizing the execution host's
-/// terminal settings. Ordinary launch/resume authorization does not grant the
-/// right to change these settings. Do not construct this from request fields,
-/// display commands, user preferences or imported session metadata.
-///
-/// Templates are argv arrays, not shell text. `{command}` must be one whole
-/// argument and expands to the private PTY attachment program followed by its
-/// arguments. `{cwd}` expands to the attachment directory as one argument.
-/// Quoted, embedded and unknown placeholders are rejected, never interpolated.
 pub struct AuthorizedCustomTerminal {
     program: PathBuf,
     arguments: Vec<String>,
 }
 
 impl AuthorizedCustomTerminal {
-    /// The caller must load these values from separately authorized host
-    /// settings under the same target-host guard used for resume execution.
-    /// No API for accepting or persisting templates is provided here.
     pub fn from_authorized_host_settings(
         program: PathBuf,
         arguments: Vec<String>,
@@ -96,8 +83,6 @@ impl AuthorizedCustomTerminal {
     }
 }
 
-/// Execute under the host authorization guard with a command from a freshly rebuilt plan.
-/// There is deliberately no string command or per-request template parameter.
 pub fn launch_command(
     mut command: Command,
     terminal: &AuthorizedCustomTerminal,

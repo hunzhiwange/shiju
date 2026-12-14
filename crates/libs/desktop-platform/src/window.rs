@@ -1,5 +1,3 @@
-//! 原生窗口恢复；调用由 Iced UI 线程调度。
-
 use iced::advanced::graphics::futures::MaybeSend;
 use iced::{Task, window};
 
@@ -26,7 +24,6 @@ pub fn restore_native_frame(handle: &dyn window::Window) -> Result<(), &'static 
     let RawWindowHandle::AppKit(raw) = raw.as_raw() else {
         return Err("主窗口不是 AppKit 窗口");
     };
-    // SAFETY: Iced 在 UI 线程回调期间持有窗口，AppKit 句柄指向有效 NSView。
     let view = unsafe { raw.ns_view.cast::<NSView>().as_ref() };
     let native = view.window().ok_or("原生视图尚未关联窗口")?;
     let name = NSString::from_str(if cfg!(debug_assertions) {
@@ -34,7 +31,6 @@ pub fn restore_native_frame(handle: &dyn window::Window) -> Result<(), &'static 
     } else {
         "ShiJu.main-window"
     });
-    // 先读取旧值，再启用自动保存，避免初始窗口覆盖已保存的 frame。
     native.setFrameUsingName_force(&name, true);
     let frame = native.frame();
     let screens = NSScreen::screens(mtm);

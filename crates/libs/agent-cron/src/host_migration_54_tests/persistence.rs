@@ -1,10 +1,5 @@
 use super::*;
 
-/// 测试一次性 Shell 任务失败后被禁用
-///
-/// 验证 Shell 类型一次性任务失败时的处理：
-/// - 与 Agent 类型一致，失败后禁用而非删除
-/// - 保留任务记录以便排障
 #[tokio::test]
 async fn persist_job_result_failure_disables_one_shot_shell_job() {
     let tmp = TempDir::new().unwrap();
@@ -22,18 +17,11 @@ async fn persist_job_result_failure_disables_one_shot_shell_job() {
     assert_eq!(updated.last_status.as_deref(), Some("error"));
 }
 
-/// 测试 At 调度类型且 delete_after_run=false 时不会被删除
-///
-/// 验证 Schedule::At 与 delete_after_run 的独立性：
-/// - At 调度类型本身不会自动设置 delete_after_run
-/// - 只有显式设置 delete_after_run=true 才会在成功后删除
-/// - 允许创建定期执行但不自动删除的 At 类型任务
 #[tokio::test]
 async fn persist_job_result_at_schedule_without_delete_after_run_is_not_deleted() {
     let tmp = TempDir::new().unwrap();
     let config = test_config(&tmp).await;
     let at = Utc::now() + ChronoDuration::minutes(10);
-    // 创建 At 类型任务，但 delete_after_run 为 false
     let job = cron::add_agent_job(
         &config,
         Some("at-no-autodelete".into()),
@@ -52,7 +40,6 @@ async fn persist_job_result_at_schedule_without_delete_after_run_is_not_deleted(
     let success = persist_job_result(&config, &job, true, "ok", started, finished).await;
     assert!(success);
 
-    // 任务仍然存在且保持启用
     let updated = cron::get_job(&config, &job.id).unwrap();
     assert!(updated.enabled);
     assert_eq!(updated.last_status.as_deref(), Some("ok"));
@@ -183,7 +170,6 @@ async fn wb_schedule_window_queued_expiration_never_starts_shell() {
     std::fs::remove_file(&marker).unwrap();
     let mut queued = job.clone();
     queued.ends_at = Some(Utc::now() - ChronoDuration::seconds(1));
-    // Persist the new window while retaining the old queued snapshot.
     cron::update_job(
         &config,
         &job.id,

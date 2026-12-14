@@ -98,8 +98,6 @@ fn poll(state: &mut ModelState, access: &Access<'_>, notice: &mut Option<Notice>
         },
         message,
     );
-    // A requested remote cancellation must finish even if its panel closes.
-    // Only read-only polling belongs to the panel's abortable subscription.
     if cancel {
         return task;
     }
@@ -185,7 +183,6 @@ pub fn update(state: &mut ModelState, access: &Access<'_>, notice: &mut Option<N
             }) {
                 return Task::none();
             }
-            // Keep live job IDs for re-entry. Reject capacity rather than orphaning a probe.
             if state.runs.len() >= 20 {
                 return notify_error(notice, "本次会话诊断记录已满，请重新打开应用后继续");
             }
@@ -223,7 +220,6 @@ pub fn update(state: &mut ModelState, access: &Access<'_>, notice: &mut Option<N
                     return notify_error(notice, error(()));
                 }
             }
-            // Closing the panel stops polling, but preserves the accepted identity for re-entry.
             return poll(state, access, notice, index, false);
         }
         Event::Cancel(index) => {

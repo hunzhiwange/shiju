@@ -20,7 +20,6 @@ fn solid_png() -> Vec<u8> {
 
 fn put_image(store: &ImageAssetStore, scope: &ImageAssetScope) -> ImageAssetId {
     let original = solid_png();
-    // 小图保留原字节作为模型输入即可。
     store.put(scope, &original, "image/png", &original, "image/png").unwrap()
 }
 
@@ -131,7 +130,6 @@ fn requested_image_is_attached_to_next_step_once() {
     assert!(content.contains(data_uri));
     assert!(!content.contains("[VW_IMAGE:"));
 
-    // 成功后恢复文本。
     content = ctx.rewrite_user_content_preserving_refs_public(&content);
     assert!(!content.contains("data:image"));
     assert!(content.contains("[VW_IMAGE:"));
@@ -139,7 +137,6 @@ fn requested_image_is_attached_to_next_step_once() {
 
 #[test]
 fn successful_reload_returns_to_text_context() {
-    // 由 requested_image_is_attached_to_next_step_once 覆盖恢复路径；此处验证队列清除语义。
     let context = ToolUseContext::new("session", None);
     let id = ImageAssetId::from_hex("cd".repeat(32)).unwrap();
     context.set_image_asset_scope(&ImageAssetScope::new("proj").unwrap());

@@ -1,5 +1,3 @@
-//! 多模态与能力快捷菜单及媒体模型选择。
-
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage;

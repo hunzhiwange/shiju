@@ -1,4 +1,3 @@
-//! Bounded, typed sprintf subset. Arguments are data, never templates.
 use super::I18n;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -156,13 +155,11 @@ impl I18n {
         format_translation(source, self.__(source), arguments)
     }
 
-    /// Renders display text, using the literal source if the call has invalid arguments.
     pub fn sprintf(&self, source: &str, arguments: &[Argument]) -> String {
         self.format(source, arguments).unwrap_or_else(|_| source.to_owned())
     }
 }
 
-/// Strictly checks a translation without applying the runtime source fallback.
 pub fn validate_translation(source: &str, translation: &str) -> Result<()> {
     let (_, original) = parse(source)?;
     translation_parts(&original, translation).map(|_| ())

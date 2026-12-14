@@ -1,5 +1,3 @@
-//! 验证供应商装配、模型限制与目录服务的宿主契约。
-
 use crate::provider::*;
 use agent_config::runtime as config;
 use std::{collections::HashMap, sync::Arc};
@@ -74,7 +72,6 @@ async fn agent_provider_without_models_is_kept_for_settings_and_dropped_at_runti
 #[test]
 fn agent_provider_state_includes_remote_models() {
     let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    // env::all 使用启动快照，测试必须显式注入，避免依赖其他用例的初始化顺序。
     agent_env::provide_with(
         HashMap::from([("AGENT_REMOTE_MODELS_KEY".into(), "agent-secret".into())]),
         || {
@@ -315,7 +312,6 @@ async fn agent_custom_provider_reasoning_inherits_catalog_for_shiju_and_token_pl
     .expect("save config");
     let state = load_state_impl(false).await;
     assert!(state.providers["shiju"].models["deepseek-v4.1-flash"].capabilities.reasoning);
-    // 使用当前随包目录中的同提供商模型，严格验证覆盖配置保留各自的推理选项。
     for (id, expected) in [
         (
             "deepseek-v4.1-flash",

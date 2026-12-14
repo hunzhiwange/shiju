@@ -27,8 +27,6 @@ const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Rec
 
 pub(super) const RECIPES: &[Recipe] = &[
     Recipe {
-        // Intel macOS needs sysctl on the probe PATH. Linux x64's npm build
-        // exceeded the status probe deadline in the available test host.
         platforms: &[
             HostPlatform::MacosArm64,
             HostPlatform::LinuxArm64,
@@ -40,7 +38,6 @@ pub(super) const RECIPES: &[Recipe] = &[
     npm(AppId::Qwen, "qwen", "@qwen-code/qwen-code"),
     npm(AppId::CodeBuddy, "codebuddy", "@tencent-ai/codebuddy-code"),
     Recipe {
-        // Linux x64's CLI exceeded the status probe deadline in acceptance.
         platforms: &[
             HostPlatform::MacosArm64,
             HostPlatform::MacosX64,
@@ -154,9 +151,6 @@ fn trae_command(prefix: &Path, updating: bool) -> Result<ManagedCommand, String>
     })
 }
 
-// The official script installs a CLI and its matching sidecar. Run it in a fresh
-// generation so download, cancellation and vendor installation failures leave the
-// existing entry intact. Open the current entry only for the version readback.
 const TRAE_INSTALL: &str = r#"
 set -eu
 umask 077
@@ -173,8 +167,6 @@ case "$(/usr/bin/uname -s)" in
         field() { printf '%s' "$manifest" | /usr/bin/plutil -extract "$1" raw -o - -; }
         checksum() { /usr/bin/shasum -a 256 "$1"; }
         publish_update() { /bin/mv -h "$1" "$2"; }
-        # The vendor selects the physical host's build under Rosetta. Run its
-        # Python and other system helpers on that same architecture.
         if [ "$(/usr/sbin/sysctl -n sysctl.proc_translated 2>/dev/null || true)" = 1 ]; then
             install_release() { /usr/bin/arch -arm64 /bin/sh "$@"; }
         fi

@@ -1,4 +1,3 @@
-//! One catalog projection dispatcher. No host access or native activation.
 use super::{universal, update, validate_profile};
 use serde_json::{Value, json};
 use vw_api_app_provider_base::AppProviderWrite;
@@ -8,8 +7,6 @@ pub use app_provider_core::universal_sync::{child_id, validate_request};
 
 pub(crate) use app_provider_validation::projected_endpoint;
 
-/// Only generated children of this parent can be replaced. Preserve application-owned
-/// metadata, order, unknown configuration keys and nested env/auth entries.
 pub fn project(
     id: &str,
     parent: &Value,
@@ -48,7 +45,6 @@ pub fn project(
         return Err(InvalidProfile);
     }
     let (protocol, base_url) = projected_endpoint(app, &config.base_url)?;
-    // These defaults are frozen source conversion behavior, not model discovery.
     let model = match app {
         AppId::Claude => {
             let models = config.models.claude.as_ref();

@@ -1,4 +1,3 @@
-//! Agy domain SDK; launch selection uses the existing agent-apps terminal endpoint.
 use gateway_app_read::AgentAppsReadError as Error;
 use super::GatewayAppProviderClient;
 use vw_api_app_provider_profiles::agy::*;

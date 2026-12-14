@@ -1,8 +1,3 @@
-//! 工具调用调度器测试。
-//!
-//! 这些用例验证只读且并发安全的工具会被并行分批，而未知或写入型工具保持串行，
-//! 避免调度器扩大未声明的并发能力。
-
 use super::*;
 use tool_types::ToolResult;
 use async_trait::async_trait;

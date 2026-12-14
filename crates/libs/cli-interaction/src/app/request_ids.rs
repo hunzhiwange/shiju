@@ -1,5 +1,3 @@
-//! 运行请求标识生成。
-
 use super::{
     AtomicU64,
     Ordering,

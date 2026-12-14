@@ -1,5 +1,3 @@
-//! 企业微信 AI 机器人 WebSocket 通道。
-
 mod outbound;
 mod cron_binding;
 pub mod runtime;
@@ -54,7 +52,6 @@ impl WeComChannel {
         Self { endpoint, ..Self::new(bot_id, secret) }
     }
 
-    /// Send Markdown to an explicitly specified userid or chatid on the authenticated connection.
     pub async fn send_proactive(&self, recipient: &str, content: &str) -> anyhow::Result<()> {
         if recipient.trim().is_empty() || content.trim().is_empty() {
             return Err(delivery_error(DeliveryFailureKind::NotSent));

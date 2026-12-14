@@ -1,4 +1,3 @@
-//! 基于匹配路径和编辑器引用构建原生 LSP 叠加层。
 #![cfg(not(target_arch = "wasm32"))]
 use iced::widget::{Space, container};
 use iced::{Element, Length, Theme};

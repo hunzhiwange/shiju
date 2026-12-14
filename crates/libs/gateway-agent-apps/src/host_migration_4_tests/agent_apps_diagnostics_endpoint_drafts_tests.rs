@@ -1,4 +1,3 @@
-//! Controlled HTTP evidence: editor candidates are bound to the authorized diagnostic host.
 use axum::Router;
 use agent_database::GlobalDatabase;
 use app_provider_services::AppProviderStore;

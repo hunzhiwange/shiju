@@ -1,4 +1,3 @@
-//! 云端资料的数字分页、账号边界与可重试正文状态。
 use super::LoadState;
 use desktop_account::SecretSkey;
 use gateway_shiju_knowledge::{
@@ -41,7 +40,6 @@ impl<T> KnowledgePage<T> {
         self.status = LoadState::Loading { generation: request.generation };
         self.pending = Some(request);
     }
-    /// 返回 true 时只允许补发一次最后有效页。
     fn finish(
         &mut self,
         request: &KnowledgeRequest,

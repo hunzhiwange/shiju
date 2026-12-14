@@ -1,8 +1,3 @@
-//! 退出当前绑定 worktree 的工具实现。
-//!
-//! 默认路径会先检查 Git 工作树是否干净，再移除 worktree 并清理会话绑定。
-//! `force` 模式用于用户明确接受丢弃隔离工作区未提交改动的场景。
-
 use crate::GitToolHost;
 use tool_context::context::current_tool_use_context;
 use tool_types::{
@@ -20,17 +15,10 @@ struct Args {
     force: bool,
 }
 
-/// 移除并解绑当前会话 worktree 的工具。
-///
-/// 工具会调用 Git 读取 porcelain 状态；非强制模式下发现未提交改动时返回结构化
-/// 阻断结果，避免静默删除用户可能需要保留的变更。
 #[derive(Clone)]
 pub struct ExitWorktreeTool<H: GitToolHost>(std::marker::PhantomData<H>);
 
 impl<H: GitToolHost> ExitWorktreeTool<H> {
-    /// 创建退出 worktree 工具。
-    ///
-    /// 返回无状态工具实例；上下文绑定、Git 状态和移除错误在调用阶段处理。
     pub fn new() -> Self {
         Self(std::marker::PhantomData)
     }
@@ -118,7 +106,6 @@ impl<H: GitToolHost> Tool for ExitWorktreeTool<H> {
             });
         }
 
-        // 只有底层 worktree 移除成功后才清理上下文绑定，避免会话指向丢失但目录仍在。
         #[cfg(not(target_arch = "wasm32"))]
         H::initialize_worktree_host();
         worktree_core::remove(worktree_core::RemoveInput {

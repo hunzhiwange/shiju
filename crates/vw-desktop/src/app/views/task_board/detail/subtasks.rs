@@ -245,7 +245,6 @@ pub(super) fn view<'a>(
                     .padding(8)
                     .style(tooltip_dark_style);
                 let badges = subtask_badges(app, i18n, task, blocked_phase, progress);
-                // Leave room for the title even when many metadata fields are visible.
                 row![title, container(badges).max_width(size.width * 0.6).clip(true)]
                     .spacing(5)
                     .align_y(Alignment::Center)

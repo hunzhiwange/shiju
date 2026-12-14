@@ -1,5 +1,3 @@
-//! Application usage parsing and ledger import.
-
 pub mod agy;
 mod agy_native;
 pub mod claude;

@@ -1,5 +1,3 @@
-//! 桌面账号装配：领域实现来自 desktop-account，配置目录由桌面决定。
-
 #[cfg(target_arch = "wasm32")]
 pub(crate) use desktop_account::account::browser;
 

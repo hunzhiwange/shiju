@@ -1,5 +1,3 @@
-//! 网关聊天事件、SSE 解析与网络订阅。
-
 mod types;
 mod normalize;
 mod sse;

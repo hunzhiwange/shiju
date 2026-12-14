@@ -1,5 +1,3 @@
-// 验证 Git 差异高亮、行选择与范围选择的状态转换。
-
 use super::{GitMessage, update};
 use crate::app::{App, Message};
 use iced_runtime::Action;

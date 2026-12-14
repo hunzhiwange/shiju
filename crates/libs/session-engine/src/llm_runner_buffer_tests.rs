@@ -1,4 +1,3 @@
-//! Buffering and provider-event collection belong to the library runner.
 use crate::llm_runner as runner;
 use crate::message::AssistantError;
 use session_port::ui_types as models;
@@ -240,8 +239,7 @@ fn collect_stream_flushes_text_by_character_threshold() {
     ]);
 
     let step = result.expect("long text should produce a valid step");
-    assert_eq!(step.text.len(), 1028); // 1024 + 4
-    // First flush at 1024 chars, remaining "tail" flushed at end
+    assert_eq!(step.text.len(), 1028);
     assert_eq!(deltas.len(), 2);
     assert_eq!(deltas[0].len(), 1024);
     assert_eq!(deltas[1], "tail");
@@ -258,7 +256,6 @@ fn collect_stream_flushes_reasoning_by_character_threshold() {
     ]);
 
     assert_eq!(result.unwrap_err(), "模型未返回内容");
-    // Mid-stream flush includes the <think> prefix
     assert_eq!(deltas.len(), 2);
     assert_eq!(deltas[0], format!("<think>{}", "r".repeat(1024)));
     assert_eq!(deltas[1], "</think>\n\n");
@@ -305,7 +302,6 @@ fn collect_stream_flushes_pending_text_and_reasoning_on_error() {
     ]);
 
     assert!(result.is_err());
-    // pending reasoning flushed (as <think> block), then </think>, then pending text
     assert_eq!(deltas, vec!["<think>think ", "</think>\n\n", "speak "]);
 }
 

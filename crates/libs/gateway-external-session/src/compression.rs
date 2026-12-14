@@ -1,4 +1,3 @@
-//! Authorized native Codex compression settings and stored-byte queries.
 use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::*;
 

@@ -1,4 +1,3 @@
-//! Restricted launches for the reviewed Auggie session-model runtime.
 use super::*;
 use std::path::PathBuf;
 
@@ -129,10 +128,6 @@ mod linux {
             Ok(&self.relay_socket)
         }
 
-        /// The session owner stages the approved workspace and skills, private
-        /// state and config, and the registry-reviewed Node/package/library tree
-        /// under `launch/linux`. The installation contract must attest all
-        /// executable inputs together; discovery and derivation revalidate that contract.
         pub(in crate::client) fn linux_command(
             &self,
             executable: &str,
@@ -270,8 +265,6 @@ mod linux {
                 config: Some(&config),
                 package: Some(&package),
                 libraries: Some(&libraries),
-                // One mounted socket carries both routes. The request profile
-                // owns and revokes the host listener.
                 model_socket: Some(relay),
                 threads_only: true,
                 ..RestrictedStdioPaths::new(&workspace)

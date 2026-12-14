@@ -1,5 +1,3 @@
-//! CLI 控制命令先按目录与 Agent 定位名称，再保留显式 ID 的原有解析语义。
-
 use acp_types::SessionRecord;
 use acp_storage::{
     FindSessionByDirectoryWalkOptions, SessionRepositoryError,

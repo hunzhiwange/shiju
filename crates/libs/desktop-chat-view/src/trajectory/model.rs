@@ -1,5 +1,3 @@
-//! 轨迹领域模型。
-
 use std::collections::{HashMap, HashSet};
 
 use iced::widget::text_editor;
@@ -8,7 +6,6 @@ pub use super::tab::TrajectoryDetailsTab;
 
 
 
-/// 指标是否由当前持久化数据明确提供。
 #[derive(Debug, Clone, Copy, PartialEq)]
 #[derive(Default)]
 pub enum MetricAvailability<T> {
@@ -18,7 +15,6 @@ pub enum MetricAvailability<T> {
 }
 
 
-/// 轨迹记录的封闭类别集合。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrajectoryRecordKind {
     System,
@@ -41,14 +37,12 @@ impl TrajectoryRecordKind {
     }
 }
 
-/// 详情检查器可由上层应用直接处理的交互。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TrajectoryDetailsAction {
     SelectTab(TrajectoryDetailsTab),
     Close,
 }
 
-/// 时间线块宽度的瞬时计算模式。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum TrajectoryDurationMode {
     Timed,
@@ -56,7 +50,6 @@ pub enum TrajectoryDurationMode {
     Equal,
 }
 
-/// 当前会话的轨迹控制状态；这些字段不持久化到会话。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TrajectoryControlsState {
     duration_mode: TrajectoryDurationMode,
@@ -149,7 +142,6 @@ impl TrajectoryControlsState {
     }
 }
 
-/// 详情选择和标签状态；关闭时始终清除记录选择。
 #[derive(Debug, Clone)]
 pub struct TrajectoryDetailsState {
     selected_record_id: Option<String>,
@@ -320,7 +312,6 @@ impl TrajectoryDetailsState {
     }
 }
 
-/// 投影使用的非负 token 汇总。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct TrajectoryUsage {
     pub input_tokens: u64,
@@ -347,7 +338,6 @@ impl TrajectoryUsage {
     }
 }
 
-/// 只暴露真实记录的时间指标；工具记录的总耗时与工具耗时来自同一持久化生命周期。
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TrajectoryMetrics {
     pub duration_ms: MetricAvailability<u64>,
@@ -357,7 +347,6 @@ pub struct TrajectoryMetrics {
     pub throughput_tokens_per_second: MetricAvailability<f64>,
 }
 
-/// 一条记录在详情检查器中需要的完整来源数据。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrajectoryToolDefinition {
     pub id: String,
@@ -365,7 +354,6 @@ pub struct TrajectoryToolDefinition {
     pub input_schema: Value,
 }
 
-/// 一条记录在详情检查器中需要的完整来源数据。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrajectoryRecordDetail {
     pub input: Option<String>,
@@ -383,7 +371,6 @@ pub struct TrajectoryRecordDetail {
     pub raw_fragments: Vec<Value>,
 }
 
-/// 可稳定选择和搜索的单条轨迹记录。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrajectoryRecord {
     pub id: String,
@@ -400,7 +387,6 @@ pub struct TrajectoryRecord {
 }
 
 impl TrajectoryRecord {
-    /// 在可见摘要与详情文本中执行大小写不敏感搜索。
     pub fn matches_query(&self, query: &str) -> bool {
         let query = query.trim().to_lowercase();
         if query.is_empty() {
@@ -436,7 +422,6 @@ impl TrajectoryRecord {
     }
 }
 
-/// 一个模型 step 的投影分组。
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrajectoryStep {
     pub index: u32,
@@ -448,7 +433,6 @@ pub struct TrajectoryStep {
     pub duration_ms: MetricAvailability<u64>,
 }
 
-/// 一个用户轮次的稳定记录与 step 分组。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrajectoryTurn {
     pub index: u32,
@@ -457,7 +441,6 @@ pub struct TrajectoryTurn {
     pub record_ids: Vec<String>,
 }
 
-/// 整个轨迹的汇总数据。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrajectorySummary {
     pub total_steps: usize,
@@ -472,7 +455,6 @@ pub struct TrajectorySummary {
     pub elapsed_ms: MetricAvailability<u64>,
 }
 
-/// 当前会话状态的完整只读轨迹投影。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TrajectoryProjection {
     pub records: Vec<TrajectoryRecord>,

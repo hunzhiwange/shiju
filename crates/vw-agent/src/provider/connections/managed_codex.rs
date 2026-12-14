@@ -1,5 +1,3 @@
-//! Account-scoped Codex OAuth catalog and inference credentials.
-
 use super::{
     ApiError, AuthAccountScope, AuthAccountStore, AuthErrorCode, AuthService, ConnectionCredential,
     MANAGED_ACCOUNT_METHOD_ID, Registry, chatgpt, managed_access_error, on_storage_thread,
@@ -14,7 +12,6 @@ use vw_agent_apps::auth::{codex_refresh::CodexRefresh, credential_file::AccountC
 use vw_api_transport::TenantScope;
 
 pub(in crate::provider) const API_BASE: &str = "https://chatgpt.com/backend-api/codex";
-// Codex release used by the managed client and the catalog's client_version query.
 pub(in crate::provider) const CLIENT_VERSION: &str = "0.171.0";
 
 pub(in crate::provider) struct Account {
@@ -173,7 +170,6 @@ fn model_ids(bytes: &[u8]) -> Result<BTreeSet<String>, serde_json::Error> {
     }
 
     let catalog: Catalog = serde_json::from_slice(bytes)?;
-    // `supported_in_api` applies to API-key clients. This endpoint uses Codex OAuth.
     Ok(catalog
         .models
         .into_iter()

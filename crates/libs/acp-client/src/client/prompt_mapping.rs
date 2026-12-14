@@ -1,8 +1,5 @@
-//! ACP prompt 响应字段映射。
-
 use super::*;
 
-/// 将 ACP 结束原因映射为 VibeWindow 内部提示词结束原因。
 pub(super) fn acp_finish_reason(reason: acp::StopReason) -> String {
     match reason {
         acp::StopReason::MaxTokens => "length".to_string(),
@@ -13,7 +10,6 @@ pub(super) fn acp_finish_reason(reason: acp::StopReason) -> String {
     }
 }
 
-/// 将 ACP 用量结构映射为内部用量结构。
 pub(super) fn map_usage(usage: &acp::Usage) -> PromptUsage {
     PromptUsage {
         input_tokens: usage.input_tokens as i64,

@@ -1,4 +1,3 @@
-//! Codex discovery. All roots and environment values belong to the authorized execution host.
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom};
@@ -14,8 +13,6 @@ const TITLE_MAX_CHARS: usize = 80;
 pub(super) const VSCODE_CONTEXT_PREFIX: &str = "# Context from my IDE setup:";
 const CODEX_REQUEST_MARKER: &str = "my request for codex";
 
-/// No provider bucket filter: switching a model provider does not hide history.
-/// The caller must authorize config_dir and any resolved sqlite_home before calling.
 pub fn scan_sessions(config_dir: &Path, config_text: &str, execution_home: &Path,
     execution_sqlite_home: Option<&str>, identity: &ExternalSessionIdentity) -> io::Result<Vec<SessionMeta>> {
     if identity.provider != SessionProvider::Codex {
@@ -34,7 +31,6 @@ pub fn scan_sessions(config_dir: &Path, config_text: &str, execution_home: &Path
         let lines = read_session_lines(&file)?;
         let relative = file.strip_prefix(config_dir).map_err(io::Error::other)?;
         if let Some(meta) = parse_session_lines(&file, lines, &titles, identity, relative) {
-            // Active tree wins over a duplicated archived thread; stable traversal.
             if let Some(existing) = sessions.iter_mut().find(|m| m.identity.session_id == meta.identity.session_id) {
                 let old_archive = matches!(&existing.identity.source, SessionSource::File { relative_path } if relative_path.starts_with("archived_sessions/"));
                 if old_archive && relative.starts_with("sessions") { *existing = meta; }
@@ -100,15 +96,12 @@ fn path_basename(path: &str) -> Option<&str> { Path::new(path).file_name()?.to_s
 struct SessionLines {
     head: Vec<String>,
     tail: Vec<String>,
-    /// 结尾没读到时间时的兜底（毫秒）
     fallback_last_active: Option<i64>,
 }
 
 const HEAD_LINES: usize = 10;
 const TAIL_LINES: usize = 30;
 
-/// 压缩文件没法跳到结尾，整份解压又太慢（几十 GB 的会话目录每次打开都要等），
-/// 所以只解压开头；最后活跃时间用文件 mtime（Codex 压缩时保留了它），不出预览。
 fn read_session_lines(path: &Path) -> std::io::Result<SessionLines> {
     if !rollout::is_compressed(path) {
         let (head, tail) = read_head_tail_lines(path, HEAD_LINES, TAIL_LINES)?;
@@ -152,7 +145,6 @@ fn parse_session_lines(
     let mut created_at: Option<i64> = None;
     let mut first_user_message: Option<String> = None;
 
-    // Extract metadata and first user message from head lines
     for line in &head {
         let value: Value = match serde_json::from_str(line) {
             Ok(parsed) => parsed,
@@ -183,7 +175,6 @@ fn parse_session_lines(
                 created_at.get_or_insert(ts);
             }
         }
-        // Extract first user message as title candidate
         if first_user_message.is_none()
             && value.get("type").and_then(Value::as_str) == Some("response_item")
             && let Some(payload) = value.get("payload")
@@ -204,7 +195,6 @@ fn parse_session_lines(
         }
     }
 
-    // Extract last_active_at and summary from tail lines (reverse order)
     let mut last_active_at: Option<i64> = None;
     let mut summary: Option<String> = None;
 
@@ -289,11 +279,6 @@ pub(super) fn extract_codex_prompt_from_ide_context(text: &str) -> Option<String
     let normalized = text.replace("\r\n", "\n");
     let lines = normalized.lines().collect::<Vec<_>>();
 
-    // VS Code injects the real prompt as the LAST "## My request for Codex:"
-    // section, so keep the final matching heading. Earlier matches can be
-    // headings that live inside the active selection / open file content.
-    // Trade-off: if the request body itself repeats the heading, the title
-    // truncates to its trailing part (rare; covered by tests below).
     let mut prompt: Option<String> = None;
     for (index, line) in lines.iter().enumerate() {
         let Some(inline_prompt) = codex_request_heading_payload(line) else {
@@ -357,7 +342,6 @@ pub fn read_head_tail_lines(
     let file = File::open(path)?;
     let file_len = file.metadata()?.len();
 
-    // For small files, read all lines once and split
     if file_len < 16_384 {
         let reader = BufReader::new(file);
         let all: Vec<String> = reader.lines().map_while(Result::ok).collect();
@@ -367,18 +351,15 @@ pub fn read_head_tail_lines(
         return Ok((head, tail));
     }
 
-    // Read head lines from the beginning
     let reader = BufReader::new(file);
     let head: Vec<String> = reader.lines().take(head_n).map_while(Result::ok).collect();
 
-    // Seek to last ~16 KB for tail lines
     let seek_pos = file_len.saturating_sub(16_384);
     let mut file2 = File::open(path)?;
     file2.seek(SeekFrom::Start(seek_pos))?;
     let tail_reader = BufReader::new(file2);
     let all_tail: Vec<String> = tail_reader.lines().map_while(Result::ok).collect();
 
-    // Skip first partial line if we seeked into the middle of a line
     let skip_first = if seek_pos > 0 { 1 } else { 0 };
     let usable: Vec<String> = all_tail.into_iter().skip(skip_first).collect();
     let skip = usable.len().saturating_sub(tail_n);
@@ -388,7 +369,6 @@ pub fn read_head_tail_lines(
 }
 
 pub fn parse_timestamp_to_ms(value: &Value) -> Option<i64> {
-    // Integer: milliseconds (>1e12) or seconds
     if let Some(n) = value.as_i64() {
         return Some(if n > 1_000_000_000_000 { n } else { n.checked_mul(1000)? });
     }
@@ -396,7 +376,6 @@ pub fn parse_timestamp_to_ms(value: &Value) -> Option<i64> {
         let n = n as i64;
         return Some(if n > 1_000_000_000_000 { n } else { n.checked_mul(1000)? });
     }
-    // RFC3339 string
     let raw = value.as_str()?;
     DateTime::parse_from_rfc3339(raw)
         .ok()
@@ -404,10 +383,8 @@ pub fn parse_timestamp_to_ms(value: &Value) -> Option<i64> {
 }
 
 
-/// Read an already-authorized rollout, including compressed siblings.
 pub use super::codex_messages::load_messages;
 
-/// Re-read one host-authorized rollout before destructive operations.
 pub fn scan_session_file(
     path: &Path,
     identity: &ExternalSessionIdentity,

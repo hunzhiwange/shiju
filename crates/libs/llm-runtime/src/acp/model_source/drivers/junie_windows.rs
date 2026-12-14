@@ -1,4 +1,3 @@
-//! Official custom-model configuration; no changes to the supplier's JAR.
 use super::AcpLaunchProfile;
 use std::{collections::HashMap, path::Path};
 
@@ -13,8 +12,6 @@ pub(super) fn configure(
             && profile.config().env.contains_key(super::super::super::profile::REFERENCE_ENV),
         "Junie requires its reviewed ACP arguments and host-owned environment"
     );
-    // Installation identity is distinct from public model-source admission.
-    // The gateway and actual spawn still enforce the source gate separately.
     acp_agent_registry::verify_windows_acp_installation(
         "junie",
         &profile.config().command,
@@ -65,8 +62,6 @@ fn stage(profile: &mut AcpLaunchProfile, endpoint: &str, workspace: &Path) -> an
     let source = profile.write_config("shiju.json", &model)?;
     let destination = models.join("shiju.json");
     anyhow::ensure!(!destination.try_exists()?, "Junie model profile already exists");
-    // Both directories are private and the target must be new. Never overwrite
-    // existing profiles, including leftovers from a failed preparation.
     std::fs::hard_link(&source, &destination)?;
     std::fs::remove_file(&source)?;
     let content = serde_json::to_vec(&serde_json::json!({

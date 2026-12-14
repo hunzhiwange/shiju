@@ -1,4 +1,3 @@
-//! Uses the real session producer and approval manager; replaces only paid LLM output.
 use super::voice_handoff::*;
 use crate::session::{llm::StreamEvent, processor, session};
 use serde_json::json;
@@ -102,7 +101,6 @@ async fn voice_task_12_existing_session_desktop_approval_rejection_prevents_writ
     let workspace = tempfile::tempdir().unwrap();
     let binding =
         binding(workspace.path().canonicalize().unwrap().to_string_lossy().into_owned()).await;
-    // Exercise handoff from an existing conversation, with persisted history/model binding.
     let session = binding.chat_session.as_ref().to_owned();
     answer("会话已准备好");
     super::session::stream::collect_gateway_chat_stream(

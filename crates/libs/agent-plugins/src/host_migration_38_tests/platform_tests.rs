@@ -1,4 +1,3 @@
-//! Actual host command selection, without pretending to execute another platform.
 #[tokio::test]
 async fn codex_plugin_compat_t64_executes_host_hook_command() {
     use super::plugins::{CodexHooksManifest, PluginHookTrustStore, hook_handler::codex_handlers};

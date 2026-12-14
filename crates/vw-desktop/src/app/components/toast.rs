@@ -1,4 +1,3 @@
-//! 应用提示的状态投影与重试消息映射。
 use crate::app::{App, Message};
 use iced::Element;
 use desktop_ui_controls::toast as shared;

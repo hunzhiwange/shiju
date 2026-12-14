@@ -1,9 +1,3 @@
-//! 验证队列 owner 在会话控制请求上的回合状态机行为。
-//!
-//! 队列 owner 既要服务当前活跃 prompt，也要在缺少活跃控制器时走 fallback 通道。
-//! 这些测试固定取消延迟、模式/模型切换路由和关闭期拒绝策略，避免跨进程控制
-//! 在生命周期边界上产生竞态或悄然吞掉请求。
-
 use std::sync::{Arc, Mutex};
 
 use vw_acp::{
@@ -11,7 +5,6 @@ use vw_acp::{
     QueueOwnerTurnController, QueueOwnerTurnControllerOptions, QueueOwnerTurnState,
 };
 
-/// 记录测试控制器收到的控制请求。
 #[derive(Default)]
 struct ActiveControllerState {
     has_active_prompt: bool,
@@ -20,19 +13,16 @@ struct ActiveControllerState {
     model_calls: Vec<String>,
 }
 
-/// 用于模拟真实活跃会话控制器的轻量测试实现。
 #[derive(Clone)]
 struct TestActiveController {
     state: Arc<Mutex<ActiveControllerState>>,
 }
 
 impl QueueOwnerActiveSessionController for TestActiveController {
-    /// 返回当前 prompt 是否已经进入可取消状态。
     fn has_active_prompt(&self) -> bool {
         self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).has_active_prompt
     }
 
-    /// 记录取消请求并返回成功，便于断言延迟取消只触发一次。
     fn request_cancel_active_prompt(&self) -> QueueControlFuture<bool> {
         let state = self.state.clone();
         Box::pin(async move {
@@ -42,7 +32,6 @@ impl QueueOwnerActiveSessionController for TestActiveController {
         })
     }
 
-    /// 记录模式切换请求，模拟活跃会话内的直接控制路径。
     fn set_session_mode(&self, mode_id: String) -> QueueControlFuture<()> {
         let state = self.state.clone();
         Box::pin(async move {
@@ -51,7 +40,6 @@ impl QueueOwnerActiveSessionController for TestActiveController {
         })
     }
 
-    /// 记录模型切换请求，模拟活跃会话内的直接控制路径。
     fn set_session_model(&self, model_id: String) -> QueueControlFuture<()> {
         let state = self.state.clone();
         Box::pin(async move {
@@ -64,7 +52,6 @@ impl QueueOwnerActiveSessionController for TestActiveController {
         })
     }
 
-    /// 当前测试不覆盖配置项控制；如果被调用说明路由走错了分支。
     fn set_session_config_option(
         &self,
         _config_id: String,
@@ -74,7 +61,6 @@ impl QueueOwnerActiveSessionController for TestActiveController {
     }
 }
 
-/// 创建带可观测 hook 的 turn controller，用于区分 timeout 包装和 fallback 路径。
 fn create_controller(
     timeouts: Arc<Mutex<Vec<Option<u64>>>>,
     fallback_mode_calls: Arc<Mutex<Vec<String>>>,
@@ -115,7 +101,6 @@ fn create_controller(
     })
 }
 
-/// prompt 尚未活跃时收到取消请求，应先挂起并在活跃后再实际转发。
 #[tokio::test]
 async fn queue_owner_turn_controller_defers_cancel_until_prompt_is_active() {
     let timeouts = Arc::new(Mutex::new(Vec::new()));
@@ -145,7 +130,6 @@ async fn queue_owner_turn_controller_defers_cancel_until_prompt_is_active() {
     );
 }
 
-/// 有活跃控制器时优先直接控制；清除后才走 fallback，避免控制请求丢失。
 #[tokio::test]
 async fn queue_owner_turn_controller_prefers_active_controller_and_falls_back_when_missing() {
     let timeouts = Arc::new(Mutex::new(Vec::new()));
@@ -199,7 +183,6 @@ async fn queue_owner_turn_controller_prefers_active_controller_and_falls_back_wh
     );
 }
 
-/// 关闭流程开始后必须拒绝新的控制请求，让调用端知道应稍后重试或重建连接。
 #[tokio::test]
 async fn queue_owner_turn_controller_rejects_control_requests_while_closing() {
     let timeouts = Arc::new(Mutex::new(Vec::new()));

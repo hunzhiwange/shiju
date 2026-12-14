@@ -172,7 +172,6 @@ async fn cli_workbench_native_drafts_are_scoped_and_manual() {
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(session.id, id);
     }
-    // The fixture has no PTY. Collaboration can create a draft independently of I/O.
     let core = router::<()>().layer(Extension(LocalWorkbenchGateway::default()));
     let local = core.clone().layer(Extension(tenant));
     let foreign = core.layer(Extension(TenantScope::new("native-fixture", "other").unwrap()));

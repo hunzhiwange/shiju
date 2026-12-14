@@ -9,16 +9,13 @@ use tui_render::terminal_hyperlinks::plain_hyperlink_lines;
 
 #[test]
 fn vt100_blockquote_line_emits_green_fg() {
-    // 设置小型离屏终端。
     let width: u16 = 40;
     let height: u16 = 10;
     let backend = VT100Backend::new(width, height);
     let mut term = crate::custom_terminal::Terminal::with_options(backend).expect("terminal");
-    // 将视口放到最后一行，使历史插入向上滚动。
     let viewport = Rect::new(0, height - 1, width, 1);
     term.set_viewport_area(viewport);
 
-    // 构造块引用样行：应用行级绿色和 `> ` 前缀。
     let mut line: Line<'static> = Line::from(vec!["> ".into(), "Hello world".into()]);
     line = line.style(Color::Green);
     insert_history_lines(&mut term, vec![line]).expect("Failed to insert history lines in test");
@@ -40,26 +37,21 @@ fn vt100_blockquote_line_emits_green_fg() {
 
 #[test]
 fn vt100_blockquote_wrap_preserves_color_on_all_wrapped_lines() {
-    // 使用窄视口和长块引用强制换行。
     let width: u16 = 20;
     let height: u16 = 8;
     let backend = VT100Backend::new(width, height);
     let mut term = crate::custom_terminal::Terminal::with_options(backend).expect("terminal");
-    // 视口位于最后一行，使历史直接出现在其上方。
     let viewport = Rect::new(0, height - 1, width, 1);
     term.set_viewport_area(viewport);
 
-    // 创建带明显前缀且足以换行的长块引用。
     let mut line: Line<'static> =
         Line::from(vec!["> ".into(), "This is a long quoted line that should wrap".into()]);
     line = line.style(Color::Green);
 
     insert_history_lines(&mut term, vec![line]).expect("Failed to insert history lines in test");
 
-    // 解析并检查最终屏幕缓冲区。
     let screen = term.backend().vt100().screen();
 
-    // 收集非空行，它们应对应生成的换行结果。
     let mut non_empty_rows: Vec<u16> = Vec::new();
     for row in 0..height {
         let mut any = false;
@@ -78,13 +70,11 @@ fn vt100_blockquote_wrap_preserves_color_on_all_wrapped_lines() {
         }
     }
 
-    // 换行后应至少产生两行。
     assert!(
         non_empty_rows.len() >= 2,
         "expected wrapped output to span >=2 rows, got {non_empty_rows:?}",
     );
 
-    // 每个非空行的所有非空格单元都应使用非默认前景色。
     for row in non_empty_rows {
         for col in 0..width {
             if let Some(cell) = screen.cell(row, col) {
@@ -110,7 +100,6 @@ fn vt100_colored_prefix_then_plain_text_resets_color() {
     let viewport = Rect::new(0, height - 1, width, 1);
     term.set_viewport_area(viewport);
 
-    // 首个 span 着色，其余保持普通样式。
     let line: Line<'static> = Line::from(vec![
         Span::styled("1. ", ratatui::style::Style::default().fg(Color::LightBlue)),
         Span::raw("Hello world"),
@@ -120,7 +109,6 @@ fn vt100_colored_prefix_then_plain_text_resets_color() {
 
     let screen = term.backend().vt100().screen();
 
-    // 找到首个非空行，验证前三个单元着色，后续单元恢复默认。
     'rows: for row in 0..height {
         let mut has_text = false;
         for col in 0..width {
@@ -136,7 +124,6 @@ fn vt100_colored_prefix_then_plain_text_resets_color() {
             continue;
         }
 
-        // 期望 `1. Hello world` 从第零列开始。
         for col in 0..3 {
             let cell = screen.cell(row, col).unwrap();
             assert!(
@@ -160,7 +147,6 @@ fn vt100_colored_prefix_then_plain_text_resets_color() {
 
 #[test]
 fn vt100_deep_nested_mixed_list_third_level_marker_is_colored() {
-    // 构造五层 Markdown：有序、无序、有序、无序、无序。
     let md = "1. First\n   - Second level\n     1. Third level (ordered)\n        - Fourth level (bullet)\n          - Fifth level to test indent consistency\n";
     let text = render_markdown_text(md);
     let lines: Vec<Line<'static>> = text.lines.clone();
@@ -176,16 +162,14 @@ fn vt100_deep_nested_mixed_list_third_level_marker_is_colored() {
 
     let screen = term.backend().vt100().screen();
 
-    // 将屏幕行重建为字符串以定位第三级内容。
     let rows: Vec<String> = screen.rows(0, width).collect();
 
     let needle = "1. Third level (ordered)";
     let row_idx = rows.iter().position(|r| r.contains(needle)).unwrap_or_else(|| {
         panic!("expected to find row containing {needle:?}, have rows: {rows:?}")
     });
-    let col_start = rows[row_idx].find(needle).unwrap() as u16; // column where '1' starts
+    let col_start = rows[row_idx].find(needle).unwrap() as u16;
 
-    // 验证第三级数字标记 `1.` 着色，而其后空格之后的正文恢复默认色。
     for c in [col_start, col_start + 1] {
         let cell = screen.cell(row_idx as u16, c).unwrap();
         assert!(
@@ -194,7 +178,7 @@ fn vt100_deep_nested_mixed_list_third_level_marker_is_colored() {
             cell.fgcolor()
         );
     }
-    let content_col = col_start + 3; // skip '1', '.', and the space
+    let content_col = col_start + 3;
     if let Some(cell) = screen.cell(row_idx as u16, content_col) {
         assert_eq!(
             cell.fgcolor(),
@@ -267,10 +251,10 @@ fn vt100_user_message_url_wrap_preserves_gutter_and_background() {
     let backend = VT100Backend::new(width, height);
     let mut term = crate::custom_terminal::Terminal::with_options(backend).expect("terminal");
     term.set_viewport_area(Rect::new(
-        /*x*/ 0,
-        /*y*/ height - 1,
-        /*width*/ width,
-        /*height*/ 1,
+        0,
+        height - 1,
+        width,
+        1,
     ));
 
     let url = "https://example.test/forwarded/threads/10930?page=1&queue=customer_support_unprocessed&forwardedScope=all";
@@ -291,7 +275,7 @@ fn vt100_user_message_url_wrap_preserves_gutter_and_background() {
     .expect("insert wrapped user message");
 
     let screen = term.backend().vt100().screen();
-    let rows = screen.rows(/*start*/ 0, width).collect::<Vec<_>>();
+    let rows = screen.rows(0, width).collect::<Vec<_>>();
     let message_rows =
         rows.iter().enumerate().filter(|(_, row)| !row.trim().is_empty()).collect::<Vec<_>>();
 
@@ -312,7 +296,7 @@ fn vt100_user_message_url_wrap_preserves_gutter_and_background() {
     );
     for (row, row_text) in message_rows {
         assert_ne!(
-            screen.cell(row as u16, /*col*/ 0).unwrap().bgcolor(),
+            screen.cell(row as u16, 0).unwrap().bgcolor(),
             vt100::Color::Default,
             "wrapped user-message gutter lost its background on row {row}"
         );
@@ -360,7 +344,7 @@ fn vt100_prefixed_mixed_url_line_preserves_prefix_on_wrapped_rows() {
     let backend = VT100Backend::new(width, height);
     let mut term = crate::custom_terminal::Terminal::with_options(backend).expect("terminal");
     let viewport =
-        Rect::new(/*x*/ 0, /*y*/ height - 1, /*width*/ width, /*height*/ 1);
+        Rect::new(0, height - 1, width, 1);
     term.set_viewport_area(viewport);
 
     let line: Line<'static> = Line::from(vec![
@@ -389,7 +373,7 @@ fn vt100_prefixed_non_url_line_preserves_prefix_on_wrapped_rows() {
     let backend = VT100Backend::new(width, height);
     let mut term = crate::custom_terminal::Terminal::with_options(backend).expect("terminal");
     let viewport =
-        Rect::new(/*x*/ 0, /*y*/ height - 1, /*width*/ width, /*height*/ 1);
+        Rect::new(0, height - 1, width, 1);
     term.set_viewport_area(viewport);
 
     let line = Line::from(
@@ -438,7 +422,7 @@ fn vt100_zellij_raw_insert_keeps_soft_wrapped_tail_above_viewport() {
     let backend = VT100Backend::new(width, height);
     let mut term = crate::custom_terminal::Terminal::with_options(backend).expect("terminal");
     let viewport =
-        Rect::new(/*x*/ 0, /*y*/ height - 2, /*width*/ width, /*height*/ 2);
+        Rect::new(0, height - 2, width, 2);
     term.set_viewport_area(viewport);
 
     let line = Line::from("raw-start-aaaaaaaaaaaaaaaaaaaaaaaa-tail-must-remain");
@@ -474,7 +458,7 @@ fn vt100_zellij_raw_replay_keeps_overflowing_soft_wrapped_tail_above_viewport() 
     let backend = VT100Backend::new(width, height);
     let mut term = crate::custom_terminal::Terminal::with_options(backend).expect("terminal");
     term.set_viewport_area(Rect::new(
-        /*x*/ 0, /*y*/ 0, /*width*/ width, /*height*/ 2,
+        0, 0, width, 2,
     ));
 
     let line = Line::from(format!("raw-start-{}tail-must-remain", "a".repeat(130)));

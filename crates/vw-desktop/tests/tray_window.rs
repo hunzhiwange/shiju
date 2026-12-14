@@ -1,5 +1,3 @@
-//! 显式 macOS 原生窗口验收：真实释放、系统重新打开、托盘菜单动作和窗口可见性。
-//! cargo test -p vw-desktop --test tray-window --no-run，随后将可执行文件放入 .app 启动。
 #[path = "../src/app/mod.rs"]
 mod app;
 #[path = "../src/apps/mod.rs"]
@@ -81,7 +79,6 @@ mod macos {
                     assert!(self.app.main_window_id.is_none());
                     assert!(!app.windows().iter().any(|window| window.isVisible()));
                     self.step = 2;
-                    // Ask Launch Services to reopen this running bundle, as with a Dock click.
                     Task::future(async {
                         let executable = std::env::current_exe().expect("test executable path");
                         let bundle = executable
@@ -116,9 +113,7 @@ mod macos {
                 3 => {
                     assert!(self.app.main_window_id.is_none());
                     assert!(!app.windows().iter().any(|window| window.isVisible()));
-                    // 真正执行 NSMenuItem 的 action，经过 muda 事件队列，不直接伪造恢复消息。
                     let raw = self.menu.as_ref().unwrap().ns_menu().cast::<NSMenu>();
-                    // SAFETY: Menu 持有 NSMenu，且本回调运行在 UI 主线程。
                     unsafe {
                         (&*raw).performActionForItemAtIndex(0);
                     }

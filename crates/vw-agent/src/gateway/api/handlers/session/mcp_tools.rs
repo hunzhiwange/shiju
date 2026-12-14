@@ -75,8 +75,6 @@ async fn discover(
     crate::tools::scope_tool_use_context(Arc::new(context), async {
         let config =
             crate::tools::mcp_common::load_resolved_runtime_mcp_config_from(workspace).await?;
-        // Use the session's credential scope with an independent pool so a preview
-        // cannot refresh or retire connections in an active model turn.
         let connections = Arc::new(crate::plugins::McpSessionConnections::for_form_owner(
             crate::plugins::compat::mcp_connections::catalog_host(),
             mcp_client::FormOwner { session, tenant },

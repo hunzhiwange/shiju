@@ -1,4 +1,3 @@
-//! Explicit catalog projection; native application activation is not implied.
 use vw_api_app_identity::AppId;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]

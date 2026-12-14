@@ -1,4 +1,3 @@
-//! Application gateway composition exports. Shared authorization owns no handlers.
 #![cfg(not(target_arch = "wasm32"))]
 pub use app_access_service::{access, UsageSigningCredentialRefs, MAX_PROBES_PER_JOB};
 
@@ -10,11 +9,7 @@ mod agent_apps_error_tests;
 
 pub mod icons;
 pub mod host_context;
-pub mod read;
-pub mod preferences;
 pub mod launch;
-mod launch_identities;
-mod launch_sessions;
 
 pub mod lifecycle;
 pub mod usage_read;
@@ -41,21 +36,8 @@ mod apps_usage_refresh_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod apps_usage_script_tests;
 
-mod auth_access;
-mod agent_apps_auth_binding;
-mod agent_apps_auth_cancel;
-mod agent_apps_auth_default;
-mod agent_apps_auth_logout;
-mod agent_apps_auth_poll;
-pub mod agent_apps_auth_read;
-mod agent_apps_auth_remove;
-pub mod agent_apps_auth_start;
-
 #[cfg(all(test, target_os = "macos"))]
 mod host_migration_4_tests;
-
-#[cfg(all(test, target_os = "macos"))]
-mod host_migration_3_tests;
 
 #[cfg(all(test, unix))]
 mod host_migration_2_tests;

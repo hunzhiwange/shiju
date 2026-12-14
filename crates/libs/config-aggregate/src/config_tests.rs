@@ -1,7 +1,3 @@
-//! 验证顶层配置的默认值、兼容字段、模型查找及敏感信息脱敏契约。
-//! 用例区分持久化兼容、运行时解析优先级和调试输出三类外部接口。
-
-// 空配置必须形成可启动的最小提供方集合，并将所有可选子系统保持为空。
 #[test]
 fn config_defaults_promote_shiju_as_primary_provider() {
     let config = super::Config::default();
@@ -34,7 +30,6 @@ fn config_defaults_promote_shiju_as_primary_provider() {
     );
     assert!(config.model_providers.is_empty());
     assert!(config.agents.is_empty());
-    assert!(config.model_routes.is_empty());
     assert!(config.embedding_routes.is_empty());
     assert!(config.acp.is_empty());
     assert!(config.mcp_servers.is_empty());
@@ -45,7 +40,6 @@ fn config_defaults_promote_shiju_as_primary_provider() {
     assert!(config.model_support_vision.is_none());
 }
 
-// 已移除的代理段既不能重新序列化，也不能在读取旧文件时绕回当前模型。
 #[test]
 fn config_serialization_omits_removed_agent_section() {
     let serialized = serde_json::to_value(super::Config::default()).expect("serialize config");
@@ -90,10 +84,8 @@ fn global_database_path_uses_shared_database_directory() {
     );
 }
 
-// 推理级别接受受控别名，提供方专属设置始终优先于运行时兼容字段。
 #[test]
 fn reasoning_level_normalization_accepts_known_values() {
-    // All valid values
     assert_eq!(
         super::Config::normalize_reasoning_level_override(Some("minimal"), "test"),
         Some("minimal".to_string())
@@ -115,7 +107,6 @@ fn reasoning_level_normalization_accepts_known_values() {
         Some("xhigh".to_string())
     );
 
-    // Case insensitivity
     assert_eq!(
         super::Config::normalize_reasoning_level_override(Some("X-High"), "test"),
         Some("xhigh".to_string())
@@ -129,7 +120,6 @@ fn reasoning_level_normalization_accepts_known_values() {
         Some("minimal".to_string())
     );
 
-    // Hyphen and underscore normalization
     assert_eq!(
         super::Config::normalize_reasoning_level_override(Some("x-high"), "test"),
         Some("xhigh".to_string())
@@ -139,80 +129,49 @@ fn reasoning_level_normalization_accepts_known_values() {
         Some("xhigh".to_string())
     );
 
-    // None and empty
     assert_eq!(super::Config::normalize_reasoning_level_override(None, "test"), None);
     assert_eq!(super::Config::normalize_reasoning_level_override(Some(""), "test"), None);
     assert_eq!(super::Config::normalize_reasoning_level_override(Some("  "), "test"), None);
 
-    // Invalid values
     assert_eq!(super::Config::normalize_reasoning_level_override(Some("invalid"), "test"), None);
     assert_eq!(super::Config::normalize_reasoning_level_override(Some("veryhigh"), "test"), None);
 }
 
 #[test]
-fn provider_reasoning_level_takes_precedence_over_runtime_alias() {
+fn provider_reasoning_level_uses_provider_configuration() {
     let mut config = super::Config::default();
-
-    // provider set, runtime also set → provider wins
-    config.provider.reasoning_level = Some("medium".into());
-    config.runtime.reasoning_level = Some("high".into());
-    assert_eq!(config.effective_provider_reasoning_level(), Some("medium".to_string()));
-
-    // provider cleared, runtime set → runtime used as fallback
-    config.provider.reasoning_level = None;
-    assert_eq!(config.effective_provider_reasoning_level(), Some("high".to_string()));
-
-    // both set to the same value
-    config.provider.reasoning_level = Some("high".into());
-    config.runtime.reasoning_level = Some("high".into());
-    assert_eq!(config.effective_provider_reasoning_level(), Some("high".to_string()));
-
-    // both None → None
-    config.provider.reasoning_level = None;
-    config.runtime.reasoning_level = None;
     assert_eq!(config.effective_provider_reasoning_level(), None);
-
-    // provider set, runtime None → provider wins
-    config.provider.reasoning_level = Some("low".into());
-    config.runtime.reasoning_level = None;
-    assert_eq!(config.effective_provider_reasoning_level(), Some("low".to_string()));
+    config.provider.reasoning_level = Some("X-High".into());
+    assert_eq!(config.effective_provider_reasoning_level().as_deref(), Some("xhigh"));
 }
 
-// 模型提供方名称按不区分大小写查找，但返回的仍是原始配置条目。
 #[test]
 fn lookup_model_provider_profile_finds_by_case_insensitive_name() {
     let mut config = super::Config::default();
     let profile = super::ModelProviderConfig::default();
     config.model_providers.insert("GPT-4".to_string(), profile.clone());
 
-    // Exact match
     let result = config.lookup_model_provider_profile("GPT-4");
     assert!(result.is_some());
     assert_eq!(result.unwrap().0, "GPT-4");
 
-    // Case-insensitive match
     let result = config.lookup_model_provider_profile("gpt-4");
     assert!(result.is_some());
     assert_eq!(result.unwrap().0, "GPT-4");
 
-    // Mixed case
     let result = config.lookup_model_provider_profile("Gpt-4");
     assert!(result.is_some());
     assert_eq!(result.unwrap().0, "GPT-4");
 
-    // No match → None
     let result = config.lookup_model_provider_profile("nonexistent");
     assert!(result.is_none());
 
-    // Empty needle → None
     let result = config.lookup_model_provider_profile("");
     assert!(result.is_none());
 
-    // Whitespace needle → None (trimmed to empty)
     let result = config.lookup_model_provider_profile("  ");
     assert!(result.is_none());
 
-    // Multiple providers, match correct one
     config.model_providers.insert("Claude".to_string(), profile);
     let result = config.lookup_model_provider_profile("claude");
     assert!(result.is_some());
@@ -227,13 +186,11 @@ fn acp_agent_config_default_is_empty() {
     assert!(cfg.env.is_empty());
 }
 
-// 调试输出只展示结构与标识，密钥、令牌及提供方原始载荷不得泄漏。
 #[test]
 fn config_debug_impl_redacts_sensitive_sections() {
     let config = super::Config::default();
     let debug_str = format!("{:?}", config);
 
-    // Verify key fields appear in output
     assert!(debug_str.contains("workspace_dir"));
     assert!(debug_str.contains("config_path"));
     assert!(debug_str.contains("default_provider"));
@@ -271,27 +228,6 @@ fn config_debug_impl_shows_channel_count() {
 }
 
 #[test]
-fn config_debug_impl_shows_model_route_counts() {
-    let mut config = super::Config::default();
-    config.model_routes.push(super::ModelRouteConfig {
-        hint: "reasoning".into(),
-        provider: "openrouter".into(),
-        model: "claude-opus".into(),
-        max_tokens: None,
-        api_key: None,
-    });
-    config.model_routes.push(super::ModelRouteConfig {
-        hint: "fast".into(),
-        provider: "groq".into(),
-        model: "llama".into(),
-        max_tokens: None,
-        api_key: None,
-    });
-    let debug_str = format!("{:?}", config);
-    assert!(debug_str.contains("model_routes_count: 2"));
-}
-
-#[test]
 fn config_debug_impl_shows_embedding_route_counts() {
     let mut config = super::Config::default();
     config.embedding_routes.push(super::EmbeddingRouteConfig {
@@ -313,7 +249,6 @@ fn config_debug_impl_shows_acp_count() {
     assert!(debug_str.contains("acp_count: 1"));
 }
 
-// MCP 的历史外部字段名继续保留，以兼容现有网关与配置文件。
 #[test]
 fn config_serializes_mcp_servers_as_acp_field_name() {
     let config = super::Config {
@@ -356,7 +291,6 @@ fn config_debug_impl_shows_api_key_and_url_configured_flags() {
         ..Default::default()
     };
     let debug_str = format!("{:?}", config);
-    // The Debug impl shows whether they're configured, not the values
     assert!(debug_str.contains("api_key_configured: true"));
     assert!(debug_str.contains("api_url_configured: true"));
 
@@ -379,7 +313,6 @@ fn config_debug_impl_shows_providers_count() {
     assert!(debug_str.contains("providers_count: 1"));
 }
 
-// 顶层默认配置保持插件候选范围为空。
 #[test]
 fn config_defaults_leave_plugins_empty() {
     let default_config = super::Config::default();

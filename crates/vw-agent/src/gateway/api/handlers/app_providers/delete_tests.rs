@@ -24,7 +24,6 @@ fn setup(root: &Path) -> (Router, GlobalDatabase) {
     let settings = GatewaySettingsStore::new(db.clone()).unwrap();
     for app in ["kimi", "opencode", "claude"] {
         for id in ["used", "unused"] {
-            // These catalog records may precede provider-session profile support.
             settings
                 .upsert(
                     &tenant("a"),

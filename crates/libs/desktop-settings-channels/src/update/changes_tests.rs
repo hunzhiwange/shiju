@@ -1,7 +1,5 @@
 #![allow(unused_imports, dead_code)]
 
-// 验证频道及动态实例字段变更对配置状态的映射。
-
 use super::*;
 use super::super::changes::{apply_bool_change, apply_number_change, apply_receive_mode_change};
 use crate::state::ChannelsSettingsState as App;

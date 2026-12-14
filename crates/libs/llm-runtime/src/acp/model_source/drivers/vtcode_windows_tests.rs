@@ -4,7 +4,6 @@ use model_transport::RelayIdentity;
 
 #[test]
 fn windows_vtcode_driver_rejects_before_writing_launch_state() {
-    // Exercise the driver directly with an existing DACL-backed profile.
     let mut profile = AcpLaunchProfile::new_for_agent(
         "glm-acp-agent",
         &AcpAgentConfig {

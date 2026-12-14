@@ -1,6 +1,3 @@
-// 覆盖网关运行时的监听地址、关闭信号与启动失败处理。
-
-// 端口测试优先使用临时监听器制造占用场景，不依赖固定外部服务。
 use gateway_types::ServeOptions;
 use crate::runtime::bind_prefer;
 use self::ports::*;

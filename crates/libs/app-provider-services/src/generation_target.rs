@@ -1,5 +1,3 @@
-//! Saved generation target parsing shared by routing and diagnostics.
-//! Callers authorize tenant, execution host, application and provider before reading credentials.
 use model_protocols::ModelProtocol as GenerationProtocol;
 use serde_json::Value;
 use vw_agent_apps::providers;
@@ -23,7 +21,6 @@ pub struct SavedProfile {
 }
 
 impl SavedProfile {
-    /// Caller authorizes this saved provider and execution host before resolving secrets.
     pub fn read_for_host(
         app: AppId,
         _host: &str,
@@ -45,7 +42,8 @@ impl SavedProfile {
             return Err(unsupported);
         }
         let (endpoint, model, credential, default, messages_bearer) = match app {
-            AppId::Claude if let Some(native) = row.get("claude") => {
+            AppId::Claude if row.get("claude").is_some() => {
+                let native = row.get("claude").ok_or(unsupported)?;
                 let profile: ClaudeProfile =
                     serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
                 let ClaudeConfig::ThirdParty { base_url, api_key, api_key_header } = profile.config
@@ -55,8 +53,6 @@ impl SavedProfile {
                 (base_url, profile.model, api_key, GenerationProtocol::Messages, !api_key_header)
             }
             AppId::ClaudeDesktop => {
-                // The Desktop mapping owner treats this as a managed identity.
-                // A static saved token cannot stand in for its account proof.
                 if row.pointer("/meta/providerType").is_some() {
                     return Err(unsupported);
                 }
@@ -70,7 +66,8 @@ impl SavedProfile {
                 };
                 (endpoint, None, credential, GenerationProtocol::Messages, bearer)
             }
-            AppId::Gemini if let Some(native) = row.get("gemini") => {
+            AppId::Gemini if row.get("gemini").is_some() => {
+                let native = row.get("gemini").ok_or(unsupported)?;
                 let profile: GeminiProfile =
                     serde_json::from_value(native.clone()).map_err(|_| unsupported)?;
                 let GeminiConfig::ThirdParty { base_url, api_key } = profile.config else {

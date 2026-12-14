@@ -1,4 +1,3 @@
-//! Desktop installer snapshots. No binary replacement and no implicit source fallback.
 #[cfg(not(target_arch = "wasm32"))]
 use update_types::{DEFAULT_RELEASE_API, UpdateProgress, current_version};
 use anyhow::{Context, Result, bail};
@@ -15,7 +14,6 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 const SHIJU_ROOT: &str = "https://www.shiju.cloud/agents/shiju-agent";
-/// Public ShiJu release resource, also used as a fixed proxy reachability target.
 pub const SHIJU_MANIFEST: &str = "https://www.shiju.cloud/agents/shiju-agent/latest/manifest.json";
 const GITHUB_ROOT: &str = "https://github.com/hunzhiwange/shiju/releases";
 
@@ -46,7 +44,6 @@ pub struct DesktopInstaller {
     pub sha256: String,
 }
 
-/// The exact release checked by the UI. Downloading never fetches latest again.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopRelease {
     pub source: UpdateSource,
@@ -55,7 +52,6 @@ pub struct DesktopRelease {
 }
 
 impl DesktopRelease {
-    /// Compare stable versions numerically, rejecting malformed versions on either side.
     pub fn is_newer_than(&self, installed: &str) -> Result<bool> {
         Ok(version_tuple(&self.version)? > version_tuple(installed)?)
     }
@@ -199,8 +195,6 @@ fn parse_desktop_release(
             {
                 bail!("Unsupported or invalid desktop manifest");
             }
-            // Inspect only the routing fields before decoding supported installers.
-            // Future package formats and targets must not break older clients.
             let specs = installer_specs(&version);
             let mut assets = Vec::new();
             for value in raw.assets {
@@ -263,7 +257,6 @@ fn parse_desktop_release(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn http_client(timeout: Duration) -> Result<reqwest::Client> {
-    // No authorization headers: neither metadata nor redirected downloads receive credentials.
     Ok(reqwest::Client::builder()
         .user_agent(format!("vibewindow/{}", current_version()))
         .connect_timeout(Duration::from_secs(15))
@@ -284,7 +277,6 @@ fn http_client(timeout: Duration) -> Result<reqwest::Client> {
         .build()?)
 }
 
-/// Fetch the explicitly selected source; ignores CLI update environment overrides.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn fetch_desktop_release(source: UpdateSource) -> Result<DesktopRelease> {
     let endpoint = match source {
@@ -311,8 +303,6 @@ async fn fetch_desktop_release_at(
     parse_desktop_release(source, serde_json::from_slice(&body)?)
 }
 
-/// Download into an existing destination directory and atomically publish the verified name.
-/// Existing files are never overwritten. Failure/cancellation drops the temporary file.
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn download_desktop_installer<F>(
     release: &DesktopRelease,

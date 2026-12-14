@@ -1,7 +1,3 @@
-//! 验证安全设置的沙箱策略、后端选项、输入边界和帮助浮层。
-//!
-//! 已知与未知沙箱值均进入夹具，确认未知配置安全回退而非静默放宽策略。
-
 use super::*;
 use crate::security_state::{SecurityListKind, SecuritySettingsTab};
 use crate::security_message::Message;
@@ -41,106 +37,9 @@ fn source_declares_symbol(name: &str) -> bool {
 }
 
 #[test]
-fn labeled_option_displays_label_not_value() {
-    let option = LabeledOption { value: "landlock", label: "Landlock" };
-
-    assert_eq!(option.to_string(), "Landlock");
-}
-
-#[test]
-fn sandbox_enabled_options_are_stable_and_user_facing() {
-    let options = sandbox_enabled_options(config_ui::DesktopLocale::SimplifiedChinese);
-    let values: Vec<_> = options.iter().map(|option| option.value).collect();
-    let labels: Vec<_> = options.iter().map(|option| option.label).collect();
-
-    assert_eq!(values, ["auto", "true", "false"]);
-    assert_eq!(labels, ["自动检测", "强制启用", "强制禁用"]);
-}
-
-#[test]
-fn sandbox_backend_options_follow_enabled_policy() {
-    let disabled_options =
-        sandbox_backend_options(config_ui::DesktopLocale::SimplifiedChinese, "false");
-    let disabled_values: Vec<_> = disabled_options.iter().map(|option| option.value).collect();
-    let disabled_labels: Vec<_> = disabled_options.iter().map(|option| option.label).collect();
-    let forced_values: Vec<_> =
-        sandbox_backend_options(config_ui::DesktopLocale::SimplifiedChinese, "true")
-            .iter()
-            .map(|option| option.value)
-            .collect();
-    let auto_values: Vec<_> =
-        sandbox_backend_options(config_ui::DesktopLocale::SimplifiedChinese, "auto")
-            .iter()
-            .map(|option| option.value)
-            .collect();
-
-    assert_eq!(disabled_values, ["none"]);
-    assert_eq!(disabled_labels, ["禁止沙箱"]);
-    assert_eq!(forced_values, ["auto", "landlock", "firejail", "bubblewrap", "docker"]);
-    assert_eq!(auto_values, ["auto", "landlock", "firejail", "bubblewrap", "docker", "none"]);
-}
-
-#[test]
-fn sandbox_backend_options_treat_unknown_enabled_values_as_auto_policy() {
-    let expected = ["auto", "landlock", "firejail", "bubblewrap", "docker", "none"];
-
-    for enabled in ["", "TRUE", " false", "unsupported"] {
-        let values: Vec<_> =
-            sandbox_backend_options(config_ui::DesktopLocale::SimplifiedChinese, enabled)
-                .iter()
-                .map(|option| option.value)
-                .collect();
-        assert_eq!(values, expected, "enabled={enabled:?}");
-    }
-}
-
-#[test]
-fn sandbox_backend_description_covers_known_and_fallback_backends() {
-    assert!(
-        sandbox_backend_description(
-            config_ui::DesktopLocale::SimplifiedChinese,
-            "landlock"
-        )
-        .contains("Landlock")
-    );
-    assert!(
-        sandbox_backend_description(
-            config_ui::DesktopLocale::SimplifiedChinese,
-            "firejail"
-        )
-        .contains("Firejail")
-    );
-    assert!(
-        sandbox_backend_description(
-            config_ui::DesktopLocale::SimplifiedChinese,
-            "bubblewrap"
-        )
-        .contains("Bubblewrap")
-    );
-    assert!(
-        sandbox_backend_description(
-            config_ui::DesktopLocale::SimplifiedChinese,
-            "docker"
-        )
-        .contains("Docker")
-    );
-    assert!(
-        sandbox_backend_description(config_ui::DesktopLocale::SimplifiedChinese, "none")
-            .contains("不使用任何沙箱")
-    );
-    assert!(
-        sandbox_backend_description(
-            config_ui::DesktopLocale::SimplifiedChinese,
-            "unknown"
-        )
-        .contains("自动选择")
-    );
-}
-
-#[test]
 fn common_rows_accept_security_controls() {
     let app = test_app();
-    let field: Element<'_, Message> = field_row("沙箱启用", "选择策略。", text("auto"));
+    let field: Element<'_, Message> = field_row("Docker", "", text("开启"));
     let input: Element<'_, Message> = text_row(
         &app.inputs(),
         "审计日志路径",
@@ -168,25 +67,16 @@ fn common_rows_accept_security_controls() {
 }
 
 #[test]
-fn view_builds_default_disabled_firejail_and_threshold_states() {
+fn view_builds_default_disabled_docker_and_threshold_states() {
     let mut app = test_app();
     keep_element(view(&app.inputs()));
 
-    app.security_settings.sandbox_enabled_input = "false".to_string();
-    app.security_settings.sandbox_backend_input = "none".to_string();
+    app.security_settings.sandbox_enabled = false;
     app.security_settings.resources_memory_monitoring = false;
     app.security_settings.audit_enabled = false;
-    app.security_settings.syscall_anomaly_enabled = false;
-    app.security_settings.syscall_anomaly_strict_mode = true;
     keep_element(view(&app.inputs()));
 
-    app.security_settings.sandbox_enabled_input = "true".to_string();
-    app.security_settings.sandbox_backend_input = "firejail".to_string();
-    app.security_settings.sandbox_firejail_args = vec![
-        "--private".to_string(),
-        "--net=none".to_string(),
-        "--read-only=/workspace".to_string(),
-    ];
+    app.security_settings.sandbox_enabled = true;
     app.security_settings.resources_max_memory_mb = 65_536;
     app.security_settings.resources_max_cpu_time_seconds = 3600;
     app.security_settings.resources_max_subprocesses = 10_000;
@@ -195,24 +85,16 @@ fn view_builds_default_disabled_firejail_and_threshold_states() {
     app.security_settings.audit_sign_events = true;
         vec!["example.com".to_string(), "api.internal".to_string()];
         vec!["payments".to_string(), "admin".to_string()];
-    app.security_settings.syscall_anomaly_alert_on_unknown_syscall = false;
-    app.security_settings.syscall_anomaly_max_denied_events_per_minute = 10_000;
-    app.security_settings.syscall_anomaly_max_total_events_per_minute = 100_000;
-    app.security_settings.syscall_anomaly_max_alerts_per_minute = 10_000;
-    app.security_settings.syscall_anomaly_alert_cooldown_secs = 3600;
-    app.security_settings.syscall_anomaly_log_path = "logs/syscall-anomalies.log".to_string();
-    app.security_settings.syscall_anomaly_baseline_syscalls =
-        vec!["read".to_string(), "write".to_string(), "openat".to_string()];
     keep_element(view(&app.inputs()));
 }
 
 #[test]
 fn security_save_error_banner_follows_tabs() {
     let mut app = test_app();
-    assert_eq!(view(&app.inputs()).as_widget().children().len(), 2);
+    assert_eq!(view(&app.inputs()).as_widget().children().len(), 3);
 
     app.security_settings.save_error = Some("security save failed".to_string());
-    assert_eq!(view(&app.inputs()).as_widget().children().len(), 3);
+    assert_eq!(view(&app.inputs()).as_widget().children().len(), 4);
 }
 
 #[test]
@@ -223,7 +105,6 @@ fn view_builds_each_security_tab_and_unicode_list_items() {
         SecuritySettingsTab::Bash,
         SecuritySettingsTab::SandboxAndResources,
         SecuritySettingsTab::Audit,
-        SecuritySettingsTab::Syscall,
     ] {
         app.security_settings.active_tab = tab;
         keep_element(view(&app.inputs()));
@@ -239,25 +120,16 @@ fn list_editor_builds_bounded_scrolling_saved_items() {
     let app = test_app();
     keep_element(list_editor(
         &app.inputs(),
-        SecurityListKind::SyscallAnomalyBaselineSyscalls,
-        "系统调用基线",
+        SecurityListKind::DockerWorkspaceRoots,
+        "允许的工作区根目录",
         "说明",
-        "例如 openat",
+        "例如 /workspace",
         &items,
         "",
         None,
     ));
 
     assert!(include_str!("security_controls.rs").contains("TagEditor::new"));
-}
-
-#[test]
-fn view_builds_when_sandbox_selection_values_are_unknown() {
-    let mut app = test_app();
-    app.security_settings.sandbox_enabled_input = "unsupported".to_string();
-    app.security_settings.sandbox_backend_input = "unsupported".to_string();
-
-    keep_element(view(&app.inputs()));
 }
 
 #[test]
@@ -277,9 +149,6 @@ fn system_settings_security_tests_keep_planned_coverage_targets() {
         "list_editor",
         "bool_row",
         "slider_row",
-        "sandbox_enabled_options",
-        "sandbox_backend_options",
-        "sandbox_backend_description",
         "view",
         "view_overlays",
     ] {
@@ -290,24 +159,17 @@ fn system_settings_security_tests_keep_planned_coverage_targets() {
 #[test]
 fn desktop_gettext_settings_visible_copy() {
     use config_ui::DesktopLocale::{English, SimplifiedChinese, TraditionalChinese};
-    for (locale, heading, policy) in [
-        (SimplifiedChinese, "命令安全", "强制启用"),
-        (English, "Command security", "Force enable"),
-        (TraditionalChinese, "命令安全", "強制啟用"),
+    for (locale, heading) in [
+        (SimplifiedChinese, "命令安全"),
+        (English, "Command security"),
+        (TraditionalChinese, "命令安全"),
     ] {
         let mut fixture = test_app();
         fixture.desktop_locale = locale;
         fixture.security_settings.active_tab = SecuritySettingsTab::SandboxAndResources;
-        fixture.security_settings.sandbox_enabled_input = "true".into();
-        fixture.security_settings.sandbox_backend_input = "firejail".into();
-        fixture.security_settings.sandbox_firejail_args = vec!["--net=none".into()];
+        fixture.security_settings.sandbox_enabled = true;
         assert_eq!(security_tab_label(locale, SecuritySettingsTab::Bash), heading);
-        assert_eq!(sandbox_enabled_options(locale)[1].label, policy);
-        assert_eq!(sandbox_enabled_options(locale)[1].value, "true");
-        assert_eq!(sandbox_backend_options(locale, "false")[0].value, "none");
         keep_element(view(&fixture.inputs()));
-        assert_eq!(fixture.security_settings.sandbox_backend_input, "firejail");
-        assert_eq!(fixture.security_settings.sandbox_firejail_args, ["--net=none"]);
         let diagnostic = "HTTP 503 / 私有/%n/%s";
         let source = format!("电脑操控请求失败：{diagnostic}。请刷新后重试。");
         let message = desktop_i18n::settings::message(desktop_i18n::I18n::new(locale), &source);

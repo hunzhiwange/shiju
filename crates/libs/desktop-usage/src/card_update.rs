@@ -1,16 +1,11 @@
-//! Usage card authorization, request scheduling and linked cache transitions.
 use crate::apps_usage_cards::{Event, QueryContext, Scope, Target, read};
-use desktop_settings_account::types::Scope as AuthScope;
+use crate::Identity;
 use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
-use std::collections::HashSet;
-use vw_api_app_auth::AuthCredentialState;
-use vw_api_app_identity::AppId;
 use vw_gateway_client::GatewayClient;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Tab {
     Apps,
-    Auth,
     Other,
 }
 pub struct Providers<'a> {
@@ -27,7 +22,6 @@ pub struct Catalog<'a> {
 pub struct Input<'a> {
     pub project_id: &'a Option<String>,
     pub project_path: &'a Option<String>,
-    pub agent_apps_auth: &'a mut desktop_provider_apps::auth::state::State<Cards>,
     pub app_providers: Providers<'a>,
     pub apps_catalog: Catalog<'a>,
     pub show_system_settings: bool,
@@ -72,7 +66,6 @@ impl Cards {
 pub struct ScopeInput<'a> {
     pub project_id: &'a Option<String>,
     pub project_path: &'a Option<String>,
-    pub agent_apps_auth: &'a desktop_provider_apps::auth::state::State<Cards>,
     pub app_providers: ProviderScope<'a>,
     pub apps_catalog: Catalog<'a>,
 }
@@ -80,12 +73,11 @@ pub struct ProviderScope<'a> {
     pub scope: &'a Option<desktop_provider_apps::Scope>,
     pub generation: u64,
 }
-pub fn scope(app: &Input<'_>, endpoint: &GatewayEndpoint, account: bool) -> Option<Scope> {
+pub fn scope(app: &Input<'_>, endpoint: &GatewayEndpoint) -> Option<Scope> {
     resolve_scope(
         &ScopeInput {
             project_id: app.project_id,
             project_path: app.project_path,
-            agent_apps_auth: app.agent_apps_auth,
             app_providers: ProviderScope {
                 scope: app.app_providers.scope,
                 generation: app.app_providers.generation,
@@ -97,76 +89,22 @@ pub fn scope(app: &Input<'_>, endpoint: &GatewayEndpoint, account: bool) -> Opti
             },
         },
         endpoint,
-        account,
     )
 }
 pub fn resolve_scope(
     app: &ScopeInput<'_>,
     endpoint: &GatewayEndpoint,
-    account: bool,
 ) -> Option<Scope> {
-    let endpoint = AuthScope::from(endpoint);
+    let endpoint = Identity::from(endpoint);
     let project = vw_api_transport::local_settings_project(app.project_id.as_deref()).into();
     let host = "desktop-local".to_owned();
     Some(Scope {
         endpoint,
         project,
         host,
-        provider_generation: if account { 0 } else { app.app_providers.generation },
-        catalog_generation: if account { 0 } else { app.apps_catalog.generation },
-        auth_generation: app.agent_apps_auth.rows_generation(),
+        provider_generation: app.app_providers.generation,
+        catalog_generation: app.apps_catalog.generation,
     })
-}
-
-fn linked_scope(
-    app: &Input<'_>,
-    endpoint: &GatewayEndpoint,
-    current: &Scope,
-    account: bool,
-) -> Option<Scope> {
-    let connection = app.agent_apps_auth.connection.as_ref()?;
-    if !endpoint.is_loopback()
-        || !connection.valid()
-        || connection.token.trim() != app.apps_catalog.token.trim()
-    {
-        return None;
-    }
-    scope(app, endpoint, !account).filter(|other| current.same_context(other))
-}
-
-/// Reopening the provider list resolves current bindings before displaying linked results.
-pub fn read_linked_providers(app: &mut Input<'_>, app_id: AppId) -> Task<Event> {
-    if !app.show_system_settings || app.system_settings_tab != Tab::Apps {
-        return Task::none();
-    }
-    let endpoint = app.endpoint.clone();
-    let Some(scope) = scope(app, &endpoint, false) else { return Task::none() };
-    let auth_cards = &app.agent_apps_auth.usage;
-    if linked_scope(app, &endpoint, &scope, false).as_ref() != auth_cards.scope.as_ref()
-        || auth_cards.scope.is_none()
-    {
-        return Task::none();
-    }
-    let providers: HashSet<_> = auth_cards
-        .entries
-        .values()
-        .filter_map(|entry| entry.result.as_ref())
-        .filter_map(|result| result.as_ref().ok())
-        .flatten()
-        .filter(|item| !item.provider().is_empty() && item.selection.app_id == app_id && item.snapshot.is_ok())
-        .map(|item| item.provider().to_owned())
-        .collect();
-    let cards = &app.app_providers.usage;
-    let mut reads = Vec::new();
-    for id in providers {
-        let target = Target::Provider(app_id, id);
-        if cards.scope.as_ref() != Some(&scope) || !cards.entries.contains_key(&target) {
-            reads.push(target);
-        }
-    }
-    Task::batch(
-        reads.into_iter().map(|target| update_at(app, Event::Read(target), endpoint.clone())),
-    )
 }
 
 pub fn update(app: &mut Input<'_>, event: Event) -> Task<Event> {
@@ -180,75 +118,33 @@ fn update_at(app: &mut Input<'_>, event: Event, endpoint: GatewayEndpoint) -> Ta
         | Event::ToggleDetails(target, _)
         | Event::Finished(target, ..) => target,
     };
-    let is_account = matches!(target, Target::Account(..));
-    let expected_tab = if is_account { Tab::Auth } else { Tab::Apps };
     let completed = matches!(event, Event::Finished(..));
-    if !completed && (!app.show_system_settings || app.system_settings_tab != expected_tab) {
+    if !completed && (!app.show_system_settings || app.system_settings_tab != Tab::Apps) {
         return Task::none();
     }
-    let Some(scope) = scope(app, &endpoint, is_account) else {
+    let Some(scope) = scope(app, &endpoint) else {
         return if matches!(event, Event::Read(_) | Event::Refresh(..)) {
             app.show_error_toast("网关不可用，请刷新后重试")
         } else {
             Task::none()
         };
     };
-    let linked = linked_scope(app, &endpoint, &scope, is_account);
-    let other: &Cards =
-        if is_account { &*app.app_providers.usage } else { &app.agent_apps_auth.usage };
-    let linked_busy = linked.as_ref().is_some_and(|scope| other.refreshing(scope));
-    let auth = &mut app.agent_apps_auth;
-    let connection = auth.connection.as_ref().filter(|connection| {
-        endpoint.is_loopback()
-            && auth.scope.as_ref() == Some(&scope.endpoint)
-            && connection.valid()
-            && connection.host.trim() == scope.host
-    });
-    let (cards, token) = match target {
-        Target::Provider(app_id, id) => {
-            if app.app_providers.scope.as_ref().is_none_or(|scope| scope.app != *app_id)
-                || !app.app_providers.snapshot.as_ref().is_some_and(|snapshot| {
-                    snapshot.catalog.rows.iter().any(|row| row.provider.id == *id)
-                })
-            {
-                return Task::none();
-            }
-            (&mut *app.app_providers.usage, app.apps_catalog.token.trim())
-        }
-        Target::Account(service, id) => {
-            if !auth.rows.as_ref().is_some_and(|rows| {
-                rows.iter().any(|row| {
-                    row.service == *service
-                        && row.accounts.as_ref().is_ok_and(|accounts| {
-                            accounts.iter().any(|account| {
-                                account.account_id == *id
-                                    && account.credential_state == AuthCredentialState::Ready
-                            })
-                        })
-                })
-            }) {
-                return Task::none();
-            }
-            let Some(connection) = connection else { return Task::none() };
-            (&mut auth.usage, connection.token.trim())
-        }
-    };
+    let Target::Provider(app_id, id) = target;
+    if app.app_providers.scope.as_ref().is_none_or(|scope| scope.app != *app_id)
+        || !app.app_providers.snapshot.as_ref().is_some_and(|snapshot| {
+            snapshot.catalog.rows.iter().any(|row| row.provider.id == *id)
+        })
+    {
+        return Task::none();
+    }
+    let cards = &mut *app.app_providers.usage;
+    let token = app.apps_catalog.token.trim();
     let (target, refresh) = match event {
         Event::Read(target) => (target, None),
         Event::Refresh(target, provider) => (target, Some(provider)),
         Event::Finished(target, expected, ticket, result) => {
             if scope == expected && cards.scope.as_ref() == Some(&scope) {
-                let refresh = cards.entries.get(&target).and_then(|entry| entry.refreshing.clone());
-                if cards.finish(&target, ticket, result)
-                    && let (Some(provider), Some(linked)) = (refresh, linked)
-                    && let Some(Ok(items)) = &cards.entries[&target].result
-                    && let Some(item) = items.iter().find(|item| item.provider() == provider)
-                {
-                    let item = item.clone();
-                    let other =
-                        if is_account { &mut *app.app_providers.usage } else { &mut auth.usage };
-                    other.apply_updates(&linked, std::slice::from_ref(&item));
-                }
+                cards.finish(&target, ticket, result);
             }
             return Task::none();
         }
@@ -258,7 +154,7 @@ fn update_at(app: &mut Input<'_>, event: Event, endpoint: GatewayEndpoint) -> Ta
         }
     };
 
-    if cards.refreshing(&scope) || linked_busy {
+    if cards.refreshing(&scope) {
         return Task::none();
     }
     let Ok(client) = GatewayClient::new(endpoint) else {
@@ -273,17 +169,10 @@ fn update_at(app: &mut Input<'_>, event: Event, endpoint: GatewayEndpoint) -> Ta
         project: scope.project.clone(),
         host: scope.host.clone(),
         token: token.into(),
-        connection: connection.filter(|connection| connection.token.trim() == token).cloned(),
     };
     let requested = target.clone();
     Task::perform(
         async move { read(&client, &context, &requested, refresh.as_deref()).await },
         move |result| Event::Finished(target.clone(), scope.clone(), ticket, result),
     )
-}
-
-impl desktop_provider_apps::auth::state::Usage for Cards {
-    fn clear(&mut self) {
-        self.clear();
-    }
 }

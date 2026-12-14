@@ -1,7 +1,3 @@
-//! 统一的 agent 调用工具。
-//!
-//! `AgentTool` 先预留子会话，再按 run 或 launch 的契约执行委派任务。
-
 use tool_types::{Tool, ToolCallResult, ToolRenderHint, ToolResult, ToolSpec};
 use config_agent::{DelegateAgentConfig, MAX_PARALLEL_SUBAGENTS};
 use tool_context::context::current_tool_use_context;
@@ -16,7 +12,6 @@ use tokio::sync::{OwnedSemaphorePermit, oneshot};
 use tokio_util::sync::CancellationToken;
 use tokio::sync::Semaphore;
 
-/// AgentTool 创建持久化子会话后发布的定位信息。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AgentToolChildSessionCreated {
     pub parent_session_id: String,
@@ -81,7 +76,6 @@ impl<C: ChildCoordinator> Drop for ChildExecutionGuard<C> {
     }
 }
 
-/// 统一 agent 工具的运行时状态。
 pub struct AgentTool<H: AgentHost> {
     agents: Arc<HashMap<String, DelegateAgentConfig>>,
     parent_session_id: Option<String>,
@@ -93,7 +87,6 @@ pub struct AgentTool<H: AgentHost> {
 }
 
 impl<H: AgentHost> AgentTool<H> {
-    /// 原协调器句柄，供跨包集成验证读取。
     #[doc(hidden)]
     pub fn coordinator(&self) -> &H::Coordinator { &self.coordinator }
 
@@ -125,13 +118,6 @@ impl<H: AgentHost> AgentTool<H> {
         Self::inherited_model_ref()
     }
 
-    /// 创建新的 `AgentTool`。
-    ///
-    /// # 参数
-    ///
-    /// - `agents`: 可调用 agent 配置表。
-    /// - `parent_session_id`: 当前父会话 ID，launch 时必须存在。
-    /// - `workspace_dir`: 子会话运行工作区。
     pub fn new(
         agents: HashMap<String, DelegateAgentConfig>,
         parent_session_id: Option<String>,
@@ -148,7 +134,6 @@ impl<H: AgentHost> AgentTool<H> {
         }
     }
 
-    /// 设置同一 AgentTool 实例可同时运行的子智能体数量。
     #[doc(hidden)]
     pub fn with_max_parallel_subagents(mut self, max_parallel: usize) -> Self {
         self.parallelism =

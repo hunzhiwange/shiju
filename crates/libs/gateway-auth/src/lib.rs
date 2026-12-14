@@ -1,5 +1,3 @@
-//! Compatibility routes for existing gateway API-key clients.
-
 #![cfg(not(target_arch = "wasm32"))]
 
 use axum::{

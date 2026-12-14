@@ -1,8 +1,3 @@
-//! 文件读取工具
-//!
-//! 读取文件内容并返回 Claude Tools V2 风格的结构化结果。
-//! 支持文本分页、图片预览、PDF 按页提取、notebook 单元预览，以及重复读取去重。
-
 use tool_context::context::current_read_state_for_path;
 use super::external_directory;
 use tool_types::{Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult};
@@ -16,19 +11,14 @@ use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// 文件最大允许大小（字节）
 const MAX_FILE_SIZE_BYTES: u64 = 10 * 1024 * 1024;
 
-/// 默认读取行数限制
 const DEFAULT_LIMIT: usize = 2000;
 
-/// 单行最大字符数，超过此长度的行将被截断
 const MAX_LINE_LENGTH: usize = 2000;
 
-/// 单次读取的最大字节数限制（50KB）
 const MAX_BYTES: usize = 50 * 1024;
 
-/// 允许内联到模型结果中的原始图片最大字节数。
 const MAX_INLINE_IMAGE_BYTES: usize = 24 * 1024;
 
 #[derive(Debug, Clone)]
@@ -259,18 +249,14 @@ impl ReadResponse {
     }
 }
 
-/// 文件读取工具
 pub struct FileReadTool<H> {
     host: std::marker::PhantomData<H>,
-    /// 安全策略引用，用于路径验证
     security: Arc<SecurityPolicy>,
 
-    /// 当前会话标识符，用于记录文件访问时间线
     session_id: Option<String>,
 }
 
 impl<H> FileReadTool<H> {
-    /// 创建新的文件读取工具实例
     pub fn new(security: Arc<SecurityPolicy>) -> Self {
         Self { host: std::marker::PhantomData, security, session_id: None }
     }

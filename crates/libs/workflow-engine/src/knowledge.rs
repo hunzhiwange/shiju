@@ -1,4 +1,3 @@
-//! 工作流知识检索适配；存储由知识库领域提供。
 use agent_knowledge::store::SqliteKnowledgeStore;
 use crate::{WorkflowKnowledgeChunk, WorkflowKnowledgeProvider, WorkflowKnowledgeRequest};
 use vw_api_knowledge::KnowledgeRetrieveRequest;

@@ -1,4 +1,3 @@
-//! Cross-domain contracts for attachment assembly and clipboard routing.
 use super::*;
 use crate::app::models::ChatRenderCacheEntry;
 fn keep_message_view(view: Element<'_, Message>) {

@@ -1,4 +1,3 @@
-//! A gateway-owned MCP endpoint for the current ACP workflow turn.
 use std::{
     net::Ipv4Addr,
     sync::{Arc, Mutex},

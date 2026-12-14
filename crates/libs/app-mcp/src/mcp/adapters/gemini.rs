@@ -1,5 +1,3 @@
-//! Gemini settings projection on an authorized execution host.
-
 use crate::{
     mcp::{
         native_file::{JsonServerEdit, JsonServerPatch, NativeFile},
@@ -50,18 +48,14 @@ impl From<WriteError> for GeminiMcpError {
 }
 
 pub enum GeminiMcpEdit<'a> {
-    /// Publish a new binding. An existing same-name service conflicts.
     Insert(&'a McpConnectionDefinition),
-    /// Change a service whose ownership the executor has verified.
     Update(&'a McpConnectionDefinition),
-    /// Disable or delete a service whose ownership the executor has verified.
     Remove,
 }
 
 pub struct GeminiMcp<'a>(NativeFile<'a>);
 
 impl<'a> GeminiMcp<'a> {
-    /// The guard must cover the authorized installation's Gemini settings directory.
     pub fn new(guard: &'a mut AppWriteGuard) -> Result<Self, WriteError> {
         if guard.app() != AppId::Gemini {
             return Err(WriteError::InvalidResource);
@@ -69,8 +63,6 @@ impl<'a> GeminiMcp<'a> {
         Ok(Self(NativeFile::new(guard, OsStr::new("settings.json"))))
     }
 
-    /// Return host-private import candidates. Env, headers and URLs may contain secrets.
-    /// Validate catalog credential policy before persisting or exposing any candidate.
     pub fn read(
         &self,
     ) -> Result<BTreeMap<String, Result<McpConnectionDefinition, GeminiMcpError>>, WriteError> {
@@ -87,8 +79,6 @@ impl<'a> GeminiMcp<'a> {
         }
     }
 
-    /// The executor supplies the host-private definition with credential references
-    /// resolved into literal env/header values. Recheck ownership and revision in preflight.
     pub fn apply(
         self,
         transactions: &ProviderTransactions,

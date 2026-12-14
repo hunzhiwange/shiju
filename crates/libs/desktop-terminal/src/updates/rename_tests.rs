@@ -3,7 +3,6 @@ impl TestApp { fn new() -> (Self, ()) { (Self { terminal: Default::default() }, 
 fn update(app: &mut TestApp, message: super::TerminalMessage) -> iced::Task<super::TerminalMessage> {
     super::update(&mut app.terminal, config_ui::DesktopLocale::default(), message)
 }
-// 验证终端标签重命名草稿、缺失标签与菜单清理行为。
 
 use super::TerminalState;
 

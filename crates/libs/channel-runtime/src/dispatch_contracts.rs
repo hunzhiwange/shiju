@@ -1,4 +1,3 @@
-//! 调度断言注入真实宿主，保留并发与取消时序。
 use crate::dispatch_test_support::{RecordingChannel, context, message};
 use crate::manager::dispatch::run_message_dispatch_loop;
 use channel_support::runtime_state::ChannelRuntimeContext;
@@ -77,8 +76,6 @@ pub async fn run_message_dispatch_loop_keeps_distinct_qq_chats_independent(host:
 }
 
 pub async fn run_message_dispatch_loop_stops_when_semaphore_closed_before_receive(host: &'static dyn crate::host::ChannelHost) {
-    // max_in_flight_messages 为 0 时信号量无许可，acquire 会等待；
-    // 这里验证关闭接收端后循环优雅退出且不发送任何消息。
     let tmp = tempfile::tempdir().unwrap();
     let channel = Arc::new(RecordingChannel::new("qq"));
     let channel_dyn: Arc<dyn Channel> = channel.clone();

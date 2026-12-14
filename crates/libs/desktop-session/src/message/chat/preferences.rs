@@ -1,4 +1,3 @@
-//! 会话模型和智能体切换的局部状态转换。
 use crate::session::agent::SessionRuntimeState;
 pub fn select_agent<R>(
     runtime: &mut SessionRuntimeState<R>,

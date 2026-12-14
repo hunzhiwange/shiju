@@ -1,9 +1,3 @@
-//! 内容寻址图片资产存储。
-//!
-//! 首次进入的图片按范围与完整 SHA-256 持久化到 `global.paths().data` 下的稳定目录，
-//! 同时保存原图与压缩后的模型输入。路径只由受控范围编码和内容哈希构造，禁止用户相对路径片段。
-//! 写入采用临时目录 + 同步关闭 + 原子重命名；元数据不含源路径、Base64、OCR 或视觉摘要。
-
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -13,7 +7,6 @@ use std::io::{Cursor, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-/// 资产元数据序列化版本。
 pub const IMAGE_ASSET_METADATA_VERSION: u32 = 1;
 
 const ASSETS_DIR_NAME: &str = "multimodal";
@@ -22,20 +15,17 @@ const METADATA_FILE: &str = "metadata.json";
 const ORIGINAL_FILE: &str = "original.bin";
 const MODEL_INPUT_FILE: &str = "model_input.bin";
 
-/// 由原图完整 SHA-256 确定的稳定图片标识。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct ImageAssetId(String);
 
 impl ImageAssetId {
-    /// 从已校验的完整 SHA-256 十六进制字符串构造。
     pub fn from_hex(hex: impl Into<String>) -> Result<Self> {
         let hex = hex.into();
         validate_sha256_hex(&hex)?;
         Ok(Self(hex))
     }
 
-    /// 返回完整 SHA-256 十六进制字符串。
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -47,14 +37,12 @@ impl std::fmt::Display for ImageAssetId {
     }
 }
 
-/// 资产隔离范围：优先 `app_session_scope`，缺失时使用 session 标识。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImageAssetScope {
     key: String,
 }
 
 impl ImageAssetScope {
-    /// 由显式范围键构造；空白键会被拒绝。
     pub fn new(key: impl Into<String>) -> Result<Self> {
         let key = key.into();
         let trimmed = key.trim();
@@ -64,7 +52,6 @@ impl ImageAssetScope {
         Ok(Self { key: trimmed.to_string() })
     }
 
-    /// 范围优先取 `app_session_scope`，否则回退到 session 标识。
     pub fn from_request_context(app_session_scope: Option<&str>, session_id: &str) -> Result<Self> {
         if let Some(scope) = app_session_scope.map(str::trim).filter(|value| !value.is_empty()) {
             return Self::new(scope);
@@ -72,79 +59,55 @@ impl ImageAssetScope {
         Self::new(session_id)
     }
 
-    /// 逻辑范围键（项目或会话标识），不直接用于磁盘路径。
     pub fn key(&self) -> &str {
         &self.key
     }
 
-    /// 受控路径片段：范围键的 SHA-256，避免路径分隔符或用户片段进入目录名。
     pub fn path_segment(&self) -> String {
         hex::encode(Sha256::digest(self.key.as_bytes()))
     }
 }
 
-/// 资产磁盘变体。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ImageAssetVariant {
-    /// 源大小校验后的原始字节。
     Original,
-    /// 前置压缩管线产出的模型输入字节。
     ModelInput,
 }
 
-/// 持久化元数据：仅含版本、MIME、尺寸、字节数、时间戳与会话引用。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ImageAssetMetadata {
-    /// 元数据格式版本。
     pub version: u32,
-    /// 内容寻址 ID（原图完整 SHA-256）。
     pub image_id: ImageAssetId,
-    /// 原图 MIME。
     pub original_mime: String,
-    /// 模型输入 MIME（可能与原图不同）。
     pub model_input_mime: String,
-    /// 原图字节数。
     pub original_byte_len: usize,
-    /// 模型输入字节数。
     pub model_input_byte_len: usize,
-    /// 原图像素宽（无法解析时为 `None`）。
     pub width: Option<u32>,
-    /// 原图像素高（无法解析时为 `None`）。
     pub height: Option<u32>,
-    /// 创建时间（Unix 毫秒）。
     pub created_at_ms: u64,
-    /// 最近访问时间（Unix 毫秒）。
     pub last_accessed_at_ms: u64,
-    /// 引用该资产的会话 ID 集合（生命周期任务使用）。
     #[serde(default)]
     pub session_refs: BTreeSet<String>,
 }
 
-/// 范围隔离的内容寻址图片资产存储。
 #[derive(Debug, Clone)]
 pub struct ImageAssetStore {
     root: PathBuf,
 }
 
 impl ImageAssetStore {
-    /// 在给定 data 根目录下创建存储（测试可注入临时目录）。
     pub fn new(data_root: impl Into<PathBuf>) -> Self {
         Self { root: data_root.into().join(ASSETS_DIR_NAME).join(IMAGES_DIR_NAME) }
     }
 
-    /// 使用进程全局持久 `data` 目录；不使用可版本清理的 cache。
     pub fn from_global_paths() -> Self {
         Self::new(agent_paths::paths().data.clone())
     }
 
-    /// 存储根目录（`{data}/multimodal/image_assets`）。
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// 写入或复用范围内资产，返回稳定 `image_id`。
-    ///
-    /// `original_bytes` 必须已通过源大小与 MIME 校验；`model_input_*` 复用前置压缩结果。
     pub fn put(
         &self,
         scope: &ImageAssetScope,
@@ -197,7 +160,6 @@ impl ImageAssetStore {
         Ok(image_id)
     }
 
-    /// 读取范围内资产元数据；跨范围或不存在时返回明确错误。
     pub fn get_metadata(
         &self,
         scope: &ImageAssetScope,
@@ -209,7 +171,6 @@ impl ImageAssetStore {
         Ok(metadata)
     }
 
-    /// 读取原图或模型输入变体字节。
     pub fn read_variant(
         &self,
         scope: &ImageAssetScope,
@@ -226,12 +187,10 @@ impl ImageAssetStore {
         })
     }
 
-    /// 判断范围内是否已发布该资产。
     pub fn is_published(&self, scope: &ImageAssetScope, image_id: &ImageAssetId) -> bool {
         self.asset_dir(scope, image_id).join(METADATA_FILE).is_file()
     }
 
-    /// 已发布资产目录（分析缓存等派生文件写入此处的子目录）。
     pub fn asset_directory(
         &self,
         scope: &ImageAssetScope,
@@ -240,7 +199,6 @@ impl ImageAssetStore {
         self.require_published_dir(scope, image_id)
     }
 
-    /// 删除资产目录下的全部分析缓存文件（生命周期回收使用）。
     pub fn remove_analysis_caches(
         &self,
         scope: &ImageAssetScope,
@@ -258,7 +216,6 @@ impl ImageAssetStore {
         Ok(())
     }
 
-    /// 幂等登记 session → image 引用。
     pub fn register_session_ref(
         &self,
         scope: &ImageAssetScope,
@@ -278,7 +235,6 @@ impl ImageAssetStore {
         Ok(())
     }
 
-    /// 释放某会话在范围内的全部图片引用；最后一个引用删除资产与分析缓存。
     pub fn release_session_refs(&self, scope: &ImageAssetScope, session_id: &str) -> Result<()> {
         let session_id = session_id.trim();
         if session_id.is_empty() {
@@ -305,7 +261,6 @@ impl ImageAssetStore {
         Ok(())
     }
 
-    /// 判断资产是否仍被至少一个会话引用。
     pub fn has_session_refs(
         &self,
         scope: &ImageAssetScope,
@@ -371,7 +326,6 @@ impl ImageAssetStore {
 
             let final_dir = self.asset_dir(scope, image_id);
             if final_dir.join(METADATA_FILE).is_file() {
-                // 并发写入已完成：校验后丢弃 staging。
                 let existing = self.read_metadata_file(&final_dir)?;
                 self.validate_existing_metadata(
                     &existing,
@@ -385,7 +339,6 @@ impl ImageAssetStore {
             }
 
             if final_dir.exists() {
-                // 可见半成品目录：不允许当作已发布资产。
                 let _ = fs::remove_dir_all(&final_dir);
             }
 

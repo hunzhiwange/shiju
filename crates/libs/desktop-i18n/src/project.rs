@@ -1,11 +1,9 @@
-//! Project search feedback is rendered from semantic state with an explicit locale.
 use super::{I18n, input::Feedback};
 
 pub fn search_error(i18n: I18n, raw: &str, feedback: Option<&Feedback>) -> String {
     feedback.map(|message| message.render(i18n, raw)).unwrap_or_else(|| raw.to_owned())
 }
 
-/// Local filesystem diagnostics retain their template separately from OS/user values.
 #[derive(Debug, Clone)]
 pub struct ProjectFeedback {
     pub source: &'static str,

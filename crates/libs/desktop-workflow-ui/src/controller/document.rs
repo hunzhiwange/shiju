@@ -1,5 +1,3 @@
-//! 工作流文档消息处理，负责文档导入、预览和内容同步。
-
 use super::*;
 
 pub(crate) fn handle(app: &mut Context<'_>, message: WorkflowMessage) -> Option<Task<Output>> {

@@ -1,5 +1,3 @@
-//! 汇总项目会话消息处理子模块，并提供会话消息分发入口。
-
 use crate::app::message::project::ProjectMessage;
 use crate::app::{App, Message};
 

@@ -1,4 +1,3 @@
-//! 本领域完整消息分支；宿主只执行返回的跨域和系统效果。
 use super::Context;
 use super::Effect;
 use super::GitMessage;
@@ -14,7 +13,6 @@ pub fn update(
     effects: &mut Vec<Effect>,
     message: GitMessage,
 ) -> Task<GitMessage> {
-    // 所有界面事件在一个入口显式匹配，方便审计状态变更和异步任务边界。
     match message {
         GitMessage::ToggleDiffHighlight(enabled) => {
             app.show_git_diff_highlight = enabled;

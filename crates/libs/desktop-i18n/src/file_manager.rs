@@ -1,5 +1,3 @@
-//! Shared menu label keys for the client's native file manager.
-
 pub fn open_directory_label() -> Option<&'static str> {
     if cfg!(target_arch = "wasm32") {
         return None;

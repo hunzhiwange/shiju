@@ -1,4 +1,3 @@
-//! Native ACP rendering data.
 use vw_api_acp_model::acp_session::*;
 fn fixture_status() -> AcpAccessStatus {
     AcpAccessStatus {

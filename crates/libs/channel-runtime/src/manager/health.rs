@@ -1,10 +1,5 @@
-//! 已配置通道的健康检查、超时分类与汇总输出。
-//!
-//! 汇总运行期探测结果。
-
 use super::*;
 
-/// 将探测结果归一为健康、不健康或超时状态。
 pub fn classify_health_result(
     result: &std::result::Result<bool, tokio::time::error::Elapsed>,
 ) -> ChannelHealthState {
@@ -15,7 +10,6 @@ pub fn classify_health_result(
     }
 }
 
-/// 一轮通道检查的分类计数。
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ChannelDoctorSummary {
     pub healthy: u32,
@@ -23,7 +17,6 @@ pub struct ChannelDoctorSummary {
     pub timeout: u32,
 }
 
-/// 收集当前配置的通道并执行健康检查。
 pub async fn doctor_channels(config: Config, tenant: vw_api_transport::id::TenantScope) -> Result<()> {
     let channels = collect_configured_channels(&config, tenant, "health check");
     run_channel_health_checks(
@@ -35,7 +28,6 @@ pub async fn doctor_channels(config: Config, tenant: vw_api_transport::id::Tenan
     Ok(())
 }
 
-/// 并发探测指定通道，在 `health_timeout` 后将未完成项记为超时。
 pub async fn run_channel_health_checks(
     channels: Vec<ConfiguredChannel>,
     has_webhook: bool,

@@ -1,5 +1,3 @@
-//! Windows 原生异常的最小诊断记录；不修改异常处理结果或尝试继续执行。
-
 use std::ffi::c_void;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
@@ -50,9 +48,7 @@ pub fn install(directory: &Path) -> std::io::Result<()> {
     if LOG.set(file).is_err() {
         return Ok(());
     }
-    // 为主线程栈溢出后的异常记录保留少量栈空间。
     let mut reserved_stack = 64 * 1024;
-    // SAFETY: 系统在当前线程保存保证大小；处理器在进程退出前始终有效。
     unsafe {
         SetThreadStackGuarantee(&mut reserved_stack);
         if AddVectoredExceptionHandler(1, record_exception).is_null() {
@@ -63,7 +59,6 @@ pub fn install(directory: &Path) -> std::io::Result<()> {
 }
 
 unsafe extern "system" fn record_exception(pointers: *const ExceptionPointers) -> i32 {
-    // SAFETY: Windows 在异常分发期间提供有效指针；同时防止空指针和递归故障。
     let Some(pointers) = (unsafe { pointers.as_ref() }) else { return 0 };
     let Some(record) = (unsafe { pointers.record.as_ref() }) else { return 0 };
     if !matches!(
@@ -78,7 +73,6 @@ unsafe extern "system" fn record_exception(pointers: *const ExceptionPointers) -
         record_address(&mut file, "fault", record.address);
         if record.code != 0xc000_00fd {
             let mut frames = [std::ptr::null_mut(); 32];
-            // SAFETY: 输出缓冲区可容纳指定数量的调用地址。
             let count = unsafe {
                 RtlCaptureStackBackTrace(
                     0,
@@ -94,21 +88,17 @@ unsafe extern "system" fn record_exception(pointers: *const ExceptionPointers) -
         let _ = file.flush();
     }
     RECORDING.store(false, Ordering::Release);
-    // EXCEPTION_CONTINUE_SEARCH：保留 Windows 和现有运行时的异常处理行为。
     0
 }
 
 fn record_address(file: &mut &File, label: &str, address: *const c_void) {
     let mut module = std::ptr::null_mut();
-    // FROM_ADDRESS | UNCHANGED_REFCOUNT：仅查找所属模块，不改变加载引用计数。
-    // SAFETY: FROM_ADDRESS 将参数解释为地址而非字符串；输出指针有效。
     let found = unsafe { GetModuleHandleExW(0x0000_0006, address.cast(), &mut module) };
     if found == 0 {
         let _ = writeln!(file, "{label}: {address:p} (unknown module)");
         return;
     }
     let mut path = [0_u16; 1024];
-    // SAFETY: module 来自系统查询；路径缓冲区与长度一致。
     let length = unsafe { GetModuleFileNameW(module, path.as_mut_ptr(), path.len() as u32) };
     let path = String::from_utf16_lossy(&path[..(length as usize).min(path.len())]);
     let offset = (address as usize).wrapping_sub(module as usize);

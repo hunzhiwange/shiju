@@ -66,7 +66,6 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for BlurInput<'_, Message>
     ) {
         let input = &mut tree.children[0];
         self.input.as_widget_mut().operate(input, layout, renderer, operation);
-        // Operations have no shell. Remember focus until update can report its loss.
         tree.state.downcast_mut::<FocusState>().focused |= is_focused(input);
     }
 

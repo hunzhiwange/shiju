@@ -1,4 +1,3 @@
-//! Stakpak's Windows session runner and the legacy framing comparison fixture.
 #[cfg(test)]
 use serde_json::{Value, json};
 #[cfg(test)]
@@ -40,10 +39,6 @@ async fn frame(
     }
 }
 
-/// Multiplex one child-owned model request alongside ordinary ACP traffic.
-/// `model` must own the bound StakpakStdioRelay; map its status to a fixed error.
-/// The caller owns the LPAC process and must cancel it when this future returns.
-/// Cancelling the future drops in-flight model work, including response guards.
 #[cfg(test)]
 pub async fn dispatch<HI, HO, CI, CO, F, R>(
     host_input: HI,
@@ -76,8 +71,6 @@ where
             let mut child = BufReader::new(child_output);
             let mut host_buffer = Vec::new();
             let mut child_buffer = Vec::new();
-            // A boxed future stays local to the launch: no detached request survives
-            // a cancelled prompt or a closed stdio pipe.
             let mut work: Option<
                 std::pin::Pin<Box<dyn Future<Output = Result<Value, ()>> + Send + '_>>,
             > = None;
@@ -99,7 +92,6 @@ where
                             }
                             model(json!({"op":"cancel"})).await.map_err(|_| io::Error::other("model cancellation failed"))?;
                         }
-                        // This method belongs exclusively to the child->host lane.
                         if parsed.get("method").and_then(Value::as_str) == Some(METHOD) {
                             return Err(io::Error::other("model extension in wrong direction"));
                         }
@@ -150,7 +142,6 @@ where
         tokio::pin!(writer, route);
         tokio::select! { result = &mut writer => result, result = &mut route => result }
     };
-    // Also closes an idle stream when either ACP side disconnects.
     let _ = model(json!({"op":"cancel"})).await;
     outcome
 }

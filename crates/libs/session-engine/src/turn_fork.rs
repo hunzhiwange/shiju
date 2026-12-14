@@ -1,5 +1,3 @@
-//! Prepare a fork from a consistent snapshot of native messages.
-
 use std::collections::HashMap;
 use std::fmt::Write;
 #[cfg(not(target_arch = "wasm32"))]
@@ -40,8 +38,6 @@ pub async fn load_fork_history(
     }
     let _history = message::lock_history(&info.id).await;
     let mut messages = message::fork_snapshot(&info.id).await?;
-    // Streams preallocate the assistant ID first. Order by user turn, then
-    // by message ID within that turn, with the user always before its response.
     let users = messages
         .iter()
         .filter_map(|msg| match &msg.info {
@@ -109,7 +105,6 @@ fn project_message(msg: &message::WithParts, include_tools: bool) -> ChatMessage
             message::Part::Text(text)
                 if text.ignored != Some(true) && text.synthetic != Some(true) =>
             {
-                // Older gateways copied the serialized provider failure into an answer part.
                 if let message::Info::Assistant(info) = &msg.info
                     && info.finish.as_deref() == Some("error")
                     && let Some(message::AssistantError::Unknown { message }) = &info.error
@@ -153,7 +148,6 @@ fn model_history(messages: &[message::WithParts]) -> Vec<Value> {
                         "id":tool.call_id, "type":"function",
                         "function":{"name":tool.tool, "arguments":Value::Object(input.clone()).to_string()},
                     }]}));
-                    // Stored tool results can include UI-only details such as absolute file links.
                     let output = if matches!(&tool.state, message::ToolState::Completed(_)) {
                         compact_tool_output(&tool.tool, output)
                     } else {
@@ -237,7 +231,6 @@ impl<H: LifecycleHost> TurnFork<H> {
                 )
             })?;
 
-        // A boundary without a completed response may be part of an unfinished write.
         if !assistants.get(boundary).is_some_and(|children| is_complete(children)) {
             return Err(
                 anyhow::anyhow!("turn {boundary} has no persisted completed response").into()
@@ -417,7 +410,6 @@ async fn persist_history_and_session<H: LifecycleHost>(
         )
     })
     .await??;
-    // Publishing the session row last keeps partially copied history out of session listings.
     crate::session_lifecycle::persist_info(target).await
 }
 

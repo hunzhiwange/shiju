@@ -22,7 +22,6 @@ tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 gateway-types = { path = "../gateway-types" }
 agent-config = { path = "../agent-config" }
-agent-memory = { path = "../agent-memory" }
 agent-knowledge = { path = "../agent-knowledge" }
 agent-database = { path = "../agent-database" }
 agent-paths = { path = "../agent-paths" }

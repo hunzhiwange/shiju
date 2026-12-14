@@ -1,4 +1,3 @@
-//! LSP 领域调用与桌面通知、打开文件任务映射。
 #![cfg(not(target_arch = "wasm32"))]
 use crate::app::{App, Message, PreviewTab};
 use super::{PreviewMessage, tab::{active_document, document_slots, documents}};
@@ -59,16 +58,13 @@ pub(crate) fn focus_hover_overlay() -> Task<Message> { domain::focus_hover_overl
 #[cfg(test)]
 pub(crate) fn completion_scroll_task(selected: usize) -> Task<Message> { domain::completion_scroll_task(selected) }
 pub(crate) fn tick(app: &mut App) -> Task<Message> {
-    // 更新加载动画的帧计数器（用于显示旋转动画）
     app.spinner_frame = app.spinner_frame.wrapping_add(1);
 
     if app.preview_state.lsp_disabled {
         return Task::none();
     }
 
-    // 处理悬停提示的定时器逻辑（延迟显示和自动隐藏）
     process_lsp_hover_timers(app);
 
-    // 处理所有待处理的 LSP 事件并返回产生的任务
     drain_lsp_events(app)
 }

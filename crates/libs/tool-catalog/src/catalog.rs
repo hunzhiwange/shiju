@@ -1,5 +1,3 @@
-//! Versioned executable catalogs. Metadata registration never grants authorization.
-
 use super::{
     ExecutedToolCall, Tool, ToolCallError, ToolCallResult, ToolRenderHint, ToolResult, ToolSpec,
 };
@@ -7,7 +5,6 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
-/// A specification and its executor are retained together for the entire request.
 #[derive(Default)]
 pub struct ToolCatalogSnapshot {
     version: u64,
@@ -27,7 +24,6 @@ impl std::fmt::Debug for ToolCatalogSnapshot {
 }
 
 impl ToolCatalogSnapshot {
-    /// Initial runtime-owned tools retain the existing session authorization boundary.
     pub fn from_runtime_tools(tools: Vec<Arc<dyn Tool>>) -> Self {
         let specs: Vec<_> = tools.iter().map(|tool| tool.spec()).collect();
         let authorized = specs.iter().map(|spec| spec.id.clone()).collect();
@@ -38,7 +34,6 @@ impl ToolCatalogSnapshot {
         self.version
     }
 
-    /// Only specifications explicitly authorized for this version are exposed.
     pub fn specs(&self) -> Vec<ToolSpec> {
         self.specs.iter().filter(|spec| self.authorizes(&spec.id)).cloned().collect()
     }
@@ -51,7 +46,6 @@ impl ToolCatalogSnapshot {
         &self.tools
     }
 
-    /// Resolve a stable ID at the request boundary, never at a later catalog version.
     pub fn bind(self: &Arc<Self>, id: &str) -> anyhow::Result<CatalogToolCall> {
         if !self.authorizes(id) {
             anyhow::bail!("tool is not authorized in this catalog version: {id}");
@@ -60,14 +54,12 @@ impl ToolCatalogSnapshot {
     }
 }
 
-/// The live pointer changes only after every registration and grant has been validated.
 #[derive(Default)]
 pub struct ToolCatalog {
     current: RwLock<Arc<ToolCatalogSnapshot>>,
 }
 
 impl ToolCatalog {
-    /// Resume the persisted version without restoring any saved authorization or executor.
     pub fn restored(
         version: u64,
         tools: Vec<Arc<dyn Tool>>,
@@ -107,7 +99,6 @@ impl ToolCatalog {
         self.replace_inner(Some(expected), tools, authorized, |_| Ok(()))
     }
 
-    /// Hold the publication lock across persistence; failure leaves the old snapshot intact.
     pub fn replace_persisted(
         &self,
         tools: Vec<Arc<dyn Tool>>,
@@ -152,7 +143,6 @@ impl ToolCatalog {
                     .validate()
                     .map_err(anyhow::Error::msg)?;
             }
-            // Aliases participate in execution lookup and cannot shadow another ID.
             for name in std::iter::once(&spec.id).chain(spec.aliases.iter()) {
                 if name.trim().is_empty() || !names.insert(name.clone()) {
                     anyhow::bail!("duplicate or empty tool execution name");
@@ -187,7 +177,6 @@ impl ToolCatalog {
     }
 }
 
-/// A pending call cannot be paired with a different version, even from another session.
 pub struct CatalogToolCall {
     snapshot: Arc<ToolCatalogSnapshot>,
     id: String,

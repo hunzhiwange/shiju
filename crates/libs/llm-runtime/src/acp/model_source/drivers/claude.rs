@@ -59,8 +59,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     );
     let model = profile.model_alias.clone();
     let mut env = HashMap::from([
-        // The reviewed SDKs filter provider/model settings overrides while preserving
-        // project permissions and instructions when the host owns the provider.
         ("CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST".into(), "1".into()),
         ("ANTHROPIC_BASE_URL".into(), endpoint.trim_end_matches('/').into()),
         ("ANTHROPIC_AUTH_TOKEN".into(), profile.binding.bearer_token().into()),
@@ -77,8 +75,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         ("DISABLE_AUTOUPDATER".into(), "1".into()),
     ]);
     if !native_messages {
-        // Claude emits native context edits with adaptive thinking. The relay
-        // can convert thinking and tool turns without that Messages extension.
         env.insert("CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS".into(), "1".into());
     }
     env.insert(
@@ -93,8 +89,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         model_protocol::messages_thinking::supports(api, &profile.binding.identity().provider)
     });
     if !profile.model_supports_reasoning || !native_messages && !converted_thinking {
-        // SDK 0.2.96 honors zero by omitting adaptive thinking/context edits.
-        // Enable thinking only for native or explicitly expressible converted models.
         env.insert("MAX_THINKING_TOKENS".into(), "0".into());
     }
     for key in [
@@ -107,8 +101,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     ] {
         env.insert(key.into(), model.clone());
     }
-    // Enterprise policy remains authoritative. Refuse routing overrides instead of
-    // silently sending the session to an enterprise account/backend.
     #[cfg(target_os = "linux")]
     validate_linux_managed_settings(std::path::Path::new("/etc/claude-code"))?;
     #[cfg(target_os = "macos")]
@@ -159,7 +151,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
         "VW_ACP_CLAUDE_NATIVE_MESSAGES".into(),
         if native_messages { "1" } else { "0" }.into(),
     );
-    // Validate all explicit overrides before publishing private launch material.
     profile.overlay_environment(env)?;
     profile.write_config("settings.json", &settings)?;
     Ok(())

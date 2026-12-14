@@ -1,4 +1,3 @@
-//! Local LSP state behavior, independent of desktop App and message mapping.
 #![cfg(not(target_arch = "wasm32"))]
 use crate::preview::lsp as domain;
 use crate::preview::{LspHoverPending, LspProgress, PreviewTab};

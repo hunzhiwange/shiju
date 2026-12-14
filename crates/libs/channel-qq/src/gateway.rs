@@ -68,7 +68,6 @@ fn parse_gateway_text(text: &str, sequence: &mut i64) -> GatewayEvent {
 }
 
 impl QQChannel {
-    /// 启动 WebSocket 监听循环。
     #[allow(clippy::too_many_lines)]
     pub(super) async fn listen_gateway(
         &self,

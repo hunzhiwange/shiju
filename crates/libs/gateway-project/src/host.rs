@@ -1,4 +1,3 @@
-//! Host actions retained at the application composition boundary.
 use agent_project as project;
 use gateway_types::ApiError;
 use std::path::PathBuf;

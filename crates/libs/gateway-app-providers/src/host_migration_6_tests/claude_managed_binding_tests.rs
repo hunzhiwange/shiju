@@ -1,6 +1,6 @@
 use super::*;
 use agent_app_services::auth_accounts::{AuthAccountMetadata, AuthAccountScope, AuthAccountStore};
-use app_provider_services::{AppProviderStore, ClaudeBindingHost, NativeAccountRemoval};
+use app_provider_services::AppProviderStore;
 use vw_agent_apps::auth::credential_file::CredentialFileStore;
 use {
     vw_api_transport::TimestampMs,
@@ -17,8 +17,14 @@ fn scope(tenant: &TenantScope) -> AuthAccountScope<'_> {
     }
 }
 
-fn host<'a>(f: &'a Fixture, root: &'a Path) -> ClaudeBindingHost<'a> {
-    ClaudeBindingHost { home: f.root.path(), private_root: root }
+fn seed_binding(f: &Fixture, scope: AuthAccountScope<'_>, provider: &str, id: &str) {
+    let mut row: Value = serde_json::from_str(&f.record(provider).unwrap()).unwrap();
+    row["managedClaudeLogin"] = json!({
+        "tenant": scope.tenant, "host": scope.host, "principal": scope.principal, "account_id": id
+    });
+    GatewaySettingsStore::new(f.db.clone()).unwrap()
+        .upsert(scope.tenant, "app_providers.records", &format!("\"claude\":{provider}"), &row.to_string())
+        .unwrap();
 }
 
 fn register_managed(f: &Fixture, root: &Path, scope: AuthAccountScope<'_>, k: &Keychain, id: &str) {
@@ -67,7 +73,7 @@ fn immutable(path: &Path, enabled: bool) {
 }
 
 #[tokio::test]
-async fn provider_claude_managed_binding_retains_catalog_and_live_references_under_lease() {
+async fn provider_claude_managed_binding_checks_owner_and_recovers_live_switch() {
     let keychain = Arc::new(Keychain::default());
     let f = Fixture::new_with_keychain(Some(keychain.clone())).await;
     let root = f.root.path().join("private");
@@ -75,44 +81,15 @@ async fn provider_claude_managed_binding_retains_catalog_and_live_references_und
     let owner = scope(&tenant);
     let foreign = AuthAccountScope { principal: "other", ..owner };
     let store = AppProviderStore::new(f.db.clone()).unwrap();
-    let remove = || {
-        store.remove_auth_account(
-            owner,
-            &root,
-            "same",
-            Some(NativeAccountRemoval::Claude { home: f.root.path() }),
-        )
-    };
     register_managed(&f, &root, owner, &keychain, "same");
     register_managed(&f, &root, foreign, &keychain, "same");
     save_card(&f, "bound").await;
     save_card(&f, "unbound").await;
 
     assert_eq!(store.claude_account_binding(owner, "bound"), Ok(None));
-    assert_eq!(
-        store.bind_claude_account(owner, host(&f, &root), "bound", None, Some("same")),
-        Ok(())
-    );
+    seed_binding(&f, owner, "bound", "same");
     assert_eq!(store.claude_account_binding(owner, "bound"), Ok(Some("same".into())));
     assert_eq!(store.claude_account_binding(foreign, "bound"), Err(AuthErrorCode::Forbidden));
-    assert_eq!(remove(), Err(AuthErrorCode::AccountInUse));
-    assert_eq!(
-        store.with_claude_provider_unreferenced(owner, host(&f, &root), "same", |_| Ok(())),
-        Err(AuthErrorCode::AccountInUse)
-    );
-    assert_eq!(
-        store.with_claude_provider_unreferenced(foreign, host(&f, &root), "same", |lease| {
-            assert!(matches!(lease.read(), Ok(AccountCredential::ClaudeDirectory(_))));
-            let other =
-                CredentialFileStore::new(&root).unwrap().for_owner(foreign.principal).unwrap();
-            assert!(
-                other.lease(foreign.tenant, foreign.host, AppId::Claude, "same", false).is_err()
-            );
-            Ok(())
-        }),
-        Ok(())
-    );
-
     assert_eq!(
         gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).claude_provider_switch("bound", &f.target(), TOKEN).await.unwrap().live,
         ClaudeLiveResult::Failed
@@ -134,28 +111,15 @@ async fn provider_claude_managed_binding_retains_catalog_and_live_references_und
     assert_eq!(keychain.read(None).unwrap(), Some(secret("same")));
     assert_eq!(f.state()["claude_managed_login"]["principal"], "claude");
     assert_eq!(
-        store.bind_claude_account(owner, host(&f, &root), "bound", Some("same"), None),
-        Err(AuthErrorCode::Conflict)
-    );
-
-    assert_eq!(
         gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).claude_provider_switch("unbound", &f.target(), TOKEN).await.unwrap().live,
         ClaudeLiveResult::Applied
     );
-    store.bind_claude_account(owner, host(&f, &root), "bound", Some("same"), None).unwrap();
-    assert_eq!(store.claude_account_binding(owner, "bound"), Ok(None));
-    assert_eq!(remove(), Err(AuthErrorCode::AccountInUse));
-    assert_eq!(
-        store.with_claude_provider_unreferenced(owner, host(&f, &root), "same", |_| Ok(())),
-        Err(AuthErrorCode::AccountInUse)
-    );
-
     register_managed(&f, &root, owner, &keychain, "next");
     let mut next =
         f.request(ClaudeConfig::Official { account: None }, ClaudeActivation::CatalogOnly);
     next.claude.model = Some("fixture-next-model".into());
     gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).claude_provider_create("next", &next, TOKEN).await.unwrap();
-    store.bind_claude_account(owner, host(&f, &root), "next", None, Some("next")).unwrap();
+    seed_binding(&f, owner, "next", "next");
     let state_path = root.join("provider-live/aG9zdA/claude.state.json");
     immutable(&state_path, true);
     let failed = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).claude_provider_switch("next", &f.target(), TOKEN).await;
@@ -175,14 +139,10 @@ async fn provider_claude_managed_binding_retains_catalog_and_live_references_und
     drop(login);
     assert_eq!(f.state()["claude_managed_login"]["account_id"], "next");
     assert_eq!(keychain.read(None).unwrap(), Some(secret("next")));
-    assert_eq!(
-        store.with_claude_provider_unreferenced(owner, host(&f, &root), "same", |_| Ok(())),
-        Ok(())
-    );
 }
 
 #[tokio::test]
-async fn provider_claude_managed_binding_rejects_legacy_and_unknown_live_identity() {
+async fn provider_claude_managed_binding_rejects_unknown_live_identity() {
     let keychain = Arc::new(Keychain::default());
     let f = Fixture::new_with_keychain(Some(keychain.clone())).await;
     let root = f.root.path().join("private");
@@ -191,16 +151,10 @@ async fn provider_claude_managed_binding_rejects_legacy_and_unknown_live_identit
     register(&f, &keychain);
     let store = AppProviderStore::new(f.db.clone()).unwrap();
     save_card(&f, "candidate").await;
-    let raw = f.record("candidate").unwrap();
     let bytes = std::fs::read(f.file()).unwrap();
-    assert_eq!(
-        store.bind_claude_account(scope, host(&f, &root), "candidate", None, Some("existing")),
-        Err(AuthErrorCode::NotFound)
-    );
-    assert_eq!(f.record("candidate").unwrap(), raw);
     allow_native_checkout(&f);
     register_managed(&f, &root, scope, &keychain, "existing");
-    store.bind_claude_account(scope, host(&f, &root), "candidate", None, Some("existing")).unwrap();
+    seed_binding(&f, scope, "candidate", "existing");
     assert_eq!(
         gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).claude_provider_switch("candidate", &f.target(), TOKEN).await.unwrap().live,
         ClaudeLiveResult::Failed

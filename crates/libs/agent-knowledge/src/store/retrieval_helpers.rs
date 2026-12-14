@@ -1,4 +1,3 @@
-//! 共用的候选融合、重排与相邻分块文本合并。
 use super::{MAX_CANDIDATES, MIN_OVERLAP_CHARS, DEFAULT_CONTEXT_SEARCH_SPAN};
 use serde_json::Value;
 use vw_api_knowledge::KnowledgeChunkDto;

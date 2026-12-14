@@ -1,4 +1,3 @@
-//! Tenant defaults for the applications that support native official login.
 use super::*;
 use app_settings_store::settings_store::GatewaySetting;
 #[cfg(target_os = "macos")]
@@ -16,7 +15,6 @@ use vw_api_app_provider_profiles::{
 const INITIALIZED: &str = "app_providers.official_presets";
 
 impl AppProviderStore {
-    /// Provision defaults once per tenant, including tenants with existing provider records.
     pub fn ensure_official_preset(&self, tenant: &TenantScope, app: AppId) -> Result<(), String> {
         let Some((id, profile_key, name, website)) = preset(app) else {
             return Ok(());

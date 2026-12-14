@@ -1,8 +1,3 @@
-//! 聊天区域布局模块
-//!
-//! 本模块负责构建项目视图中的聊天界面区域，包括聊天面板、待办事项和输入面板的布局。
-//! 该模块是项目视图布局系统的核心组成部分，为用户提供交互式聊天体验。
-
 use iced::border::Border;
 use iced::widget::{Space, column, container};
 use iced::{Background, Element, Length, Padding, Theme};
@@ -35,34 +30,6 @@ pub fn conversation_layout<'a, Message: 'a>(
     content.into()
 }
 
-/// 构建聊天区域的完整布局
-///
-/// 该函数创建聊天界面区域的完整视图，包含聊天消息面板、待办事项浮动栏、
-/// 待办面板和输入面板。布局采用垂直排列，聊天区域占据主要空间，
-/// 输入面板根据内容自适应高度。
-///
-/// # 返回值
-///
-/// 返回一个 `Element<Message>`，代表完整的聊天区域视图，可直接嵌入到更大的布局中
-///
-/// # 布局结构
-///
-/// ```text
-/// ┌─────────────────────────────────┐
-/// │  聊天视图区域 (chat_view)        │
-/// │  包含聊天消息面板                │
-/// │  待办浮动栏 (底部对齐)           │
-/// ├─────────────────────────────────┤
-/// │  待办面板 (todo_panel)           │
-/// ├─────────────────────────────────┤
-/// │  输入面板 (input_panel)          │
-/// └─────────────────────────────────┘
-/// ```
-///
-/// # 样式特性
-///
-/// - 背景色使用主题的背景色
-/// - 四角使用统一的圆角，避免聊天区左上角出现直角接缝
 pub fn chat_area<'a, Message: 'a>(
     chat: Element<'a, Message>, input: Element<'a, Message>, work_mode: bool, chrome: ChromeStyleOverrides,
     empty: bool,
@@ -74,7 +41,6 @@ pub fn chat_area<'a, Message: 'a>(
 
     let chat_area = conversation_layout(chat, Some(input), chat_content_pad, 16.0, empty);
 
-    // 应用样式并返回最终布局
     container(chat_area)
         .width(Length::Fill)
         .height(Length::Fill)

@@ -1,4 +1,3 @@
-//! 自主代理任务调度、持久化、派发与恢复。
 #![cfg(not(target_arch = "wasm32"))]
 
 pub use task_scheduler_core::{domain, events, state_machine};
@@ -16,7 +15,6 @@ pub mod task_board;
 mod task_board_tests;
 #[cfg(test)]
 mod lifecycle_bridge_tests;
-// Task-graph tests are registered by task-scheduler-core.
 
 #[cfg(test)]
 #[path = "store/schema_tests.rs"]

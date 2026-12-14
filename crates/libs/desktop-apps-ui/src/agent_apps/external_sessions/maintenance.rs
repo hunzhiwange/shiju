@@ -1,4 +1,3 @@
-//! Host-owned history settings and maintenance; no history files are read by desktop.
 use vw_api_task::TaskStatus;
 use gateway_external_session::AgentAppsReadError;
 use super::{message, Scope};
@@ -53,7 +52,6 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
         }
         Event::Open(target) => {
             if maintenance.busy() || state.busy || state.deletion.busy() || state.resume.busy { return Task::none(); }
-            // Only catalog-issued Codex identities may select the maintenance instance.
             if !current(&scope, &target) || !state.page.as_ref().is_some_and(|page| page.sessions.iter().any(|s|
                 s.identity.provider == SessionProvider::Codex && s.identity.instance_id == target.instance_id
                     && s.identity.scope == target.scope && s.identity.target_host == target.target_host)) { return Task::none(); }
@@ -120,7 +118,6 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
                 return notify_error(notice, "请先保存历史设置，再启动维护");
             }
             maintenance.pending = true;
-            // A transport failure may hide an accepted operation. Never enable blind resubmission.
             maintenance.uncertain = true;
             maintenance.progress = None;
             return Task::perform(async move {

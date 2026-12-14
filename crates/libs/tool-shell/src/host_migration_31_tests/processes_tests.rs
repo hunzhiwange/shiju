@@ -125,7 +125,6 @@ fn shell_process_spawn_failure_preserves_io_error_and_capacity() {
         host.snapshot(&owner, &result.process_id).unwrap().state == ShellProcessState::Exited
     });
     assert_eq!(host.snapshot(&owner, &result.process_id).unwrap().exit_code, Some(3));
-    // Advance only the retention timestamp after observing a real process exit.
     host.expire_for_test(&result.process_id);
     assert!(host.snapshot(&owner, &result.process_id).is_err());
     let next = caller.block_on(host.start(owner, command("exit 0".into()))).unwrap();
@@ -147,10 +146,8 @@ fn shell_process_shutdown_reaps_real_child() {
         std::fs::read_to_string(&pid_path).is_ok_and(|pid| pid.trim().parse::<i32>().is_ok())
     });
     let pid: i32 = std::fs::read_to_string(pid_path).unwrap().trim().parse().unwrap();
-    // SAFETY: signal 0 probes existence without changing the process.
     assert_eq!(unsafe { libc::kill(pid, 0) }, 0);
     host.shutdown().unwrap();
-    // wait() has reaped the direct child before shutdown returns.
     assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
     assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
     eprintln!("shutdown: OS confirms direct child reaped (ESRCH)");

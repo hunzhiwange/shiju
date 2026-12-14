@@ -1,4 +1,3 @@
-//! Append the validated request-owned view to Kilocode’s native scanner.
 use agent_config::schema::AcpAgentConfig;
 
 const ROOT_ENV: &str = "SHIJU_KILO_SKILL_ROOT";
@@ -18,7 +17,6 @@ pub(super) fn configure(
             .map_err(super::super::to_api_error)?;
         view.0.root().to_string_lossy().into_owned()
     } else {
-        // The reviewed scanner still discovers native skills with an empty selection.
         String::new()
     };
     config.env.insert(ROOT_ENV.into(), root);

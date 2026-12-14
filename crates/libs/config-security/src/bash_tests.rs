@@ -1,6 +1,3 @@
-//! 验证 Bash 安全检查的兼容默认值与独立开关。
-
-// 引号内换行的阻断是选择启用的兼容策略，避免旧配置升级后突然拒绝命令。
 #[test]
 fn quoted_shell_newline_blocking_is_opt_in_when_deserializing() {
     let defaulted: super::BashSecurityConfig = serde_json::from_str("{}").unwrap();

@@ -1,11 +1,9 @@
-//! Persistence for the managed MCP catalog.
-
 pub use agent_app_services::mcp::{credentials, McpCatalogStore, McpRevocation, StoredCatalogRecord};
 #[cfg(not(target_arch = "wasm32"))]
 pub use agent_app_services::mcp::McpExecutionConnection;
 #[cfg(target_os = "macos")]
 pub use agent_app_services::mcp::{
-    binding, profile_slot, McpBindingTarget,
+    binding, McpBindingTarget,
 };
 
 #[cfg(not(target_arch = "wasm32"))]

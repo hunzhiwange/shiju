@@ -1,4 +1,3 @@
-//! Authorized Pi membership and read-only native import.
 use super::*;
 use axum::{
     http::HeaderMap,
@@ -196,7 +195,6 @@ fn execute(
         host,
         !matches!(op, Operation::State(_) | Operation::FormRead(_)),
     )?;
-    // Legacy native entry points cannot bypass a persisted project binding.
     let _read_guard =
         if matches!(op, Operation::State(_) | Operation::FormRead(_) | Operation::Import(_)) {
             Some(
@@ -428,7 +426,6 @@ fn form_error(error: vw_agent_apps::providers::live::write_guard::WriteError) ->
     }
 }
 
-/// Scoped aggregation is supplied by the application composition.
 pub trait PiScope: Send + Sync {
     fn invalid_request(&self) -> Response;
     fn read(&self, policy: Option<PathBuf>, tenant: TenantScope, headers: HeaderMap,

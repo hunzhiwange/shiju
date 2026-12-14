@@ -26,7 +26,6 @@ pub(super) fn open_detailed_task(
         return Task::none();
     };
 
-    // Keep the aggregate list populated while the new active project refreshes.
     let mut snapshots = std::mem::take(&mut board.work_project_snapshots);
     let selected = snapshots.remove(index);
     if let Some(directory) = app.navigation_tabs.project_path.clone() {

@@ -1,4 +1,3 @@
-//! Request-local mapping between Responses tools and Chat function names.
 use super::{UNSUPPORTED, arguments, string};
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -29,7 +28,6 @@ fn chat_name(name: &str, namespace: Option<&str>) -> String {
         return name.into();
     };
     let digest = Sha256::digest(serde_json::to_vec(&(namespace, name)).expect("string tuple"));
-    // Hash the complete names since MCP namespaces can exceed Chat's 64-byte limit.
     let prefix: String = name
         .chars()
         .filter(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))

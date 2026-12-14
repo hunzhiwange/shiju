@@ -1,4 +1,3 @@
-//! Opt-in local dictation archive. Directory entries are the recoverable index.
 use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
@@ -14,8 +13,6 @@ pub struct Entry {
     pub bytes: u64,
     pub modified: SystemTime,
 }
-/// Holding the directory descriptor prevents replacement/symlink races. flock serializes
-/// cooperating application instances, including crash recovery of abandoned temporary files.
 pub struct Store {
     _directory: File,
 }
@@ -26,8 +23,6 @@ impl Store {
             fd::AsRawFd,
             unix::fs::{DirBuilderExt, OpenOptionsExt},
         };
-        // The parent is the existing project_dirs application directory. Never traverse a
-        // supplied archive symlink; all subsequent IO is relative to the held descriptor.
         if !root.exists() {
             std::fs::create_dir_all(root.parent().ok_or("录音目录无效。")?).map_err(io_error)?;
             match std::fs::DirBuilder::new().mode(0o700).create(root) {
@@ -41,7 +36,6 @@ impl Store {
             .custom_flags(libc::O_NOFOLLOW | libc::O_DIRECTORY)
             .open(root)
             .map_err(io_error)?;
-        // SAFETY: the descriptor is live and owned for the lifetime of Store.
         if unsafe { libc::flock(directory.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
             return Err("本机录音正在由另一窗口使用，请稍后重试。".into());
         }
@@ -147,18 +141,15 @@ impl Store {
             | libc::O_NOFOLLOW
             | libc::O_NONBLOCK
             | if create { libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL } else { libc::O_RDONLY };
-        // SAFETY: live directory FD and NUL-terminated child name; no borrowed FDs escape.
         let fd = unsafe { libc::openat(self._directory.as_raw_fd(), name.as_ptr(), flags, 0o600) };
         if fd < 0 {
             return Err(io_error(std::io::Error::last_os_error()));
         }
-        // SAFETY: openat returned a newly owned descriptor.
         Ok(unsafe { File::from_raw_fd(fd) })
     }
     #[cfg(unix)]
     fn names(&self) -> Result<Vec<String>, String> {
         use std::os::fd::AsRawFd;
-        // SAFETY: open a distinct directory description so enumeration does not share offset.
         let fd = unsafe {
             libc::openat(
                 self._directory.as_raw_fd(),
@@ -169,7 +160,6 @@ impl Store {
         if fd < 0 {
             return Err(io_error(std::io::Error::last_os_error()));
         }
-        // SAFETY: fdopendir takes ownership on success; close on failure.
         let dir = unsafe { libc::fdopendir(fd) };
         if dir.is_null() {
             unsafe { libc::close(fd) };
@@ -177,7 +167,6 @@ impl Store {
         }
         let mut names = Vec::new();
         loop {
-            // SAFETY: errno is thread-local; clear it to distinguish EOF from IO failure.
             #[cfg(target_os = "macos")]
             unsafe {
                 *libc::__error() = 0;
@@ -186,14 +175,12 @@ impl Store {
             unsafe {
                 *libc::__errno_location() = 0;
             }
-            // SAFETY: dir is live, used on this thread only; name is copied before next call.
             let entry = unsafe { libc::readdir(dir) };
             if entry.is_null() {
                 #[cfg(any(target_os = "macos", target_os = "linux"))]
                 {
                     let error = std::io::Error::last_os_error();
                     if error.raw_os_error() != Some(0) {
-                        // SAFETY: dir is still owned here; this error path returns immediately.
                         unsafe {
                             libc::closedir(dir);
                         }
@@ -209,7 +196,6 @@ impl Store {
                 names.push(name);
             }
         }
-        // SAFETY: close the owned DIR and its descriptor exactly once.
         unsafe { libc::closedir(dir) };
         Ok(names)
     }
@@ -217,7 +203,6 @@ impl Store {
     fn remove(&self, name: &str) -> Result<(), String> {
         use std::os::fd::AsRawFd;
         let name = std::ffi::CString::new(name).map_err(|_| "录音标识无效。")?;
-        // SAFETY: unlinkat removes only the named child, never follows a symlink.
         if unsafe { libc::unlinkat(self._directory.as_raw_fd(), name.as_ptr(), 0) } == 0 {
             return Ok(());
         }
@@ -229,8 +214,6 @@ impl Store {
         use std::os::fd::AsRawFd;
         let from = std::ffi::CString::new(temporary).map_err(|_| "录音标识无效。")?;
         let to = std::ffi::CString::new(id).map_err(|_| "录音标识无效。")?;
-        // SAFETY: both paths are single generated names inside the same owned directory.
-        // linkat atomically publishes the completed file and refuses to replace any entry.
         if unsafe {
             libc::linkat(
                 self._directory.as_raw_fd(),
@@ -263,7 +246,6 @@ impl Store {
         Err("当前平台不支持本机留存。".into())
     }
 }
-// Strictly accept the WAV shape produced by Capture::Recording, without parsing arbitrary codecs.
 pub fn pcm(wav: &[u8]) -> Result<&[u8], String> {
     if wav.len() < 46
         || wav.len() as u64 > MAX_AUDIO

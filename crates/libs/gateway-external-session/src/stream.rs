@@ -4,7 +4,6 @@ use crate::AgentAppsReadError;
 #[cfg(not(target_arch = "wasm32"))]
 use vw_api_external_session::{SessionStreamFrame, SessionStreamRequest, TranscriptChunk};
 
-/// Dropping this reader closes the HTTP body and cancels the host read.
 #[cfg(not(target_arch = "wasm32"))]
 pub struct ExternalSessionStream {
     response: reqwest::Response,
@@ -17,7 +16,6 @@ pub struct ExternalSessionStream {
 }
 #[cfg(not(target_arch = "wasm32"))]
 impl ExternalSessionStream {
-    /// Validate framing and contiguous message offsets before exposing a chunk.
     pub async fn next_chunk(&mut self) -> Result<Option<TranscriptChunk>, AgentAppsReadError> {
         if self.terminal {
             return Ok(None);
@@ -107,7 +105,6 @@ impl GatewayExternalSessionClient {
             terminal: false,
         })
     }
-    /// Resolves after host parsing has exited; dropping the reader also cancels.
     #[cfg(not(target_arch = "wasm32"))]
     pub async fn cancel_external_session_stream(
         &self,

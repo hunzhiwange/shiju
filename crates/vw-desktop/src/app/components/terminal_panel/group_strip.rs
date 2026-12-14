@@ -61,7 +61,6 @@ struct State {
 impl State {
     fn is_double_click(&mut self, layout: Layout<'_>, target: Target, point: Point) -> bool {
         let last = self.previous.take().and_then(|(old, click)| {
-            // A title or status change can shift the close button between clicks.
             if let Target::Close(index, id) = target
                 && old == Target::Title(index, id)
                 && close_bounds(layout.child(index)).contains(click.position())
@@ -126,7 +125,6 @@ fn destination(
     {
         return None;
     }
-    // The slot changes when the pointer crosses the midpoint of a neighbouring group.
     Some(
         layout
             .children()
@@ -224,7 +222,6 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
                 if let Some(drag) = &mut state.drag {
                     drag.moving |= (position.x - drag.origin.x).abs() >= DRAG_THRESHOLD;
                     if drag.moving {
-                        // Keep the right-click area's window coordinates current during a drag.
                         cursor = mouse::Cursor::Unavailable;
                         shell.request_redraw();
                         shell.capture_event();
@@ -240,7 +237,6 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
                     {
                         shell.publish((self.on_move)(drag.id, self.groups[to].0));
                     }
-                    // Release the pressed button without activating the dragged group.
                     cursor = mouse::Cursor::Unavailable;
                     shell.request_redraw();
                 } else if let Some(target) = pressed
@@ -249,7 +245,6 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
                 {
                     create = state.is_double_click(layout, target, point);
                     if create {
-                        // Reset the pressed button without selecting the old group again.
                         cursor = mouse::Cursor::Unavailable;
                     }
                 } else {
@@ -321,7 +316,6 @@ impl<F: Fn(u64, u64) -> Message> Widget<Message, Theme, Renderer> for GroupStrip
         let palette = theme.extended_palette();
         let accent = palette.primary.base.color;
         renderer.with_layer(clip, |renderer| {
-            // Draw the same tab widgets in their preview positions, keeping hit testing stable.
             let draw_range = |renderer: &mut Renderer, range: std::ops::Range<usize>, dx| {
                 if range.is_empty() {
                     return;

@@ -294,7 +294,6 @@ fn diff_content_refuses_absent_or_deleted_worktree_content() {
     assert_eq!(load_diff_content_for_repo_path(path, &meta), (String::new(), String::new()));
 }
 #[cfg(not(target_arch = "wasm32"))]
-// 以下辅助函数只操作临时仓库，用最少提交步骤制造索引和工作区差异。
 fn commit_file(repo: &git2::Repository, path: &str, message: &str) {
     stage_path(repo, path);
     let tree_oid = repo.index().expect("index").write_tree().expect("write tree");

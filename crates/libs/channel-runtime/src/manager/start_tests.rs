@@ -1,5 +1,3 @@
-// 本文件验证渠道启动前的提供者初始化、工具装配与公开入口连线。
-
 use super::*;
 use crate::app::agent::tools::ToolResult;
 use std::path::PathBuf;
@@ -82,7 +80,6 @@ fn provider_runtime_options_preserve_config_fields() {
     config.api_url = Some("https://api.example.test/v1".to_string());
     config.config_path = PathBuf::from("/tmp/vw-start-test/config/vibewindow.json");
     config.secrets.encrypt = false;
-    config.runtime.reasoning_enabled = Some(true);
     config.provider_api = Some(config_provider::ProviderApiMode::OpenAiResponses);
     config.model_support_vision = Some(true);
 
@@ -93,7 +90,6 @@ fn provider_runtime_options_preserve_config_fields() {
     assert_eq!(options.configured_provider_ids, vec!["custom-openai-endpoint"]);
     assert_eq!(options.vibewindow_dir.as_deref(), Some(expected_vibewindow_dir.as_path()));
     assert!(!options.secrets_encrypt);
-    assert_eq!(options.reasoning_enabled, Some(true));
     assert_eq!(
         options.custom_provider_api_mode,
         Some(config_provider::CompatibleApiMode::OpenAiResponses)
@@ -138,26 +134,6 @@ fn channel_tool_descriptions_include_browser_open_when_not_disabled() {
 
     assert!(names.contains(&"BrowserOpen"));
     assert!(names.contains(&"Browser"));
-}
-
-#[test]
-fn listener_backoff_uses_runtime_defaults() {
-    let mut config = Config::default();
-    config.reliability.channel_initial_backoff_secs = 0;
-    config.reliability.channel_max_backoff_secs = 0;
-
-    assert_eq!(
-        channel_listener_backoff_secs(&config),
-        (DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS, DEFAULT_CHANNEL_MAX_BACKOFF_SECS)
-    );
-
-    config.reliability.channel_initial_backoff_secs = DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS + 7;
-    config.reliability.channel_max_backoff_secs = DEFAULT_CHANNEL_MAX_BACKOFF_SECS + 9;
-
-    assert_eq!(
-        channel_listener_backoff_secs(&config),
-        (DEFAULT_CHANNEL_INITIAL_BACKOFF_SECS + 7, DEFAULT_CHANNEL_MAX_BACKOFF_SECS + 9)
-    );
 }
 
 #[test]

@@ -1,5 +1,3 @@
-//! Shell 环境探测与进程级缓存。
-
 use once_cell::sync::Lazy;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -130,10 +128,6 @@ pub(crate) fn push_unique_path(paths: &mut Vec<PathBuf>, candidate: PathBuf) {
     push_known_path(paths, candidate);
 }
 
-/// 在不做存在性探测的前提下去重追加目录。
-///
-/// 用于已知稳定的兜底目录：即便目录暂时不可探测，也应保留在 PATH 中，缺失的目录
-/// 对查找无害，而漏掉关键目录会破坏 shebang 脚本的命令解析。
 pub(crate) fn push_known_path(paths: &mut Vec<PathBuf>, candidate: PathBuf) {
     if paths.iter().any(|existing| existing == &candidate) {
         return;
@@ -229,12 +223,6 @@ pub(crate) fn infer_path_from_shell_profiles(home: &Path) -> Option<String> {
     touched.then_some(path_value)
 }
 
-/// 缓存补全后的 PATH。
-///
-/// 补全 PATH 依赖进程环境与 shell profile，这些在守护进程生命周期内保持稳定。
-/// 缓存可以避免在每次子进程启动时重复执行 profile 解析与目录探测；后者在高并发
-/// 启动场景下会产生大量 `is_dir` 系统调用，瞬时失败会把 `/opt/homebrew/bin` 这类
-/// 关键目录从子进程 PATH 中漏掉，进而导致 `npx` 等 shebang 脚本解析 `node` 失败。
 static EFFECTIVE_PATH: Lazy<Option<OsString>> = Lazy::new(build_effective_path);
 
 pub(crate) fn build_effective_path() -> Option<OsString> {
@@ -260,7 +248,6 @@ pub(crate) fn build_effective_path() -> Option<OsString> {
                     ".local/bin",
                     ".cargo/bin",
                     ".bun/bin",
-                    // rustcodegraph: install.sh symlink target dirs + bundle layouts
                     ".rustcodegraph/bin",
                     ".rustcodegraph/current/bin",
                 ] {
@@ -277,8 +264,6 @@ pub(crate) fn build_effective_path() -> Option<OsString> {
         }
     }
 
-    // 常见系统目录是稳定的兜底项；即便某次探测瞬时失败也必须保留，否则会把
-    // homebrew 等关键目录从子进程 PATH 中漏掉。这里不做 `is_dir` 过滤。
     for dir in COMMON_COMMAND_DIRS {
         push_known_path(&mut paths, PathBuf::from(dir));
     }
@@ -290,10 +275,6 @@ pub(crate) fn build_effective_path() -> Option<OsString> {
     std::env::join_paths(paths).ok()
 }
 
-/// 返回缓存的补全 PATH。
-///
-/// 测试构建下跳过缓存，便于用例通过修改进程环境验证 PATH 构建逻辑；生产构建则使用
-/// 进程级缓存，消除并发子进程启动时重复探测目录带来的瞬时竞态与开销。
 #[cfg(not(test))]
 pub(crate) fn cached_effective_path() -> Option<&'static OsString> {
     EFFECTIVE_PATH.as_ref()
@@ -305,10 +286,6 @@ pub(crate) fn cached_effective_path() -> Option<OsString> {
     build_effective_path()
 }
 
-/// 返回补全后的 PATH 环境变量。
-///
-/// 该值会合并当前进程 PATH、常见系统目录，以及从用户 `.zshrc` / `.bashrc`
-/// / `.profile` 中可安全推断出的 PATH 追加配置。
 pub fn effective_path_env() -> Option<String> {
     cached_effective_path().map(|value| value.to_string_lossy().to_string())
 }
@@ -349,7 +326,6 @@ pub(crate) fn infer_env_var_from_shell_profiles(_home: &Path, _env_name: &str) -
     None
 }
 
-/// 从当前进程环境或用户 shell 配置文件中读取环境变量。
 pub fn shell_profile_env_var(env_name: &str) -> Option<String> {
     std::env::var(env_name).ok().filter(|value| !value.trim().is_empty()).or_else(|| {
         let home = user_home_dir()?;
@@ -391,10 +367,6 @@ fn is_executable_file(path: &Path) -> bool {
     path.is_file()
 }
 
-/// 使用补全后的 PATH 解析可执行文件路径。
-///
-/// 当 `program` 是绝对路径或相对路径时，直接检查文件；当 `program`
-/// 是裸命令名时，会在补全后的 PATH 中查找。
 pub fn resolve_executable(program: &str) -> Option<PathBuf> {
     let program = program.trim();
     if program.is_empty() {
@@ -430,9 +402,6 @@ pub(crate) fn common_executable(program: &str) -> Option<PathBuf> {
     which_in_path_value(program, &common_path)
 }
 
-/// 获取备用 Shell 路径
-///
-/// 当环境变量 `SHELL` 不可用或不合适时，根据操作系统选择默认 Shell。
 pub(crate) fn fallback() -> String {
     #[cfg(windows)]
     {
@@ -467,15 +436,9 @@ pub(crate) fn fallback() -> String {
     }
 }
 
-/// 首选 Shell 路径
-///
-/// 基于环境变量 `SHELL` 或系统默认值确定的 Shell 路径。
 pub static PREFERRED: Lazy<String> =
     Lazy::new(|| std::env::var("SHELL").unwrap_or_else(|_| fallback()));
 
-/// 可接受的 Shell 路径
-///
-/// 与 `PREFERRED` 类似，但会过滤掉黑名单中的 Shell。
 pub static ACCEPTABLE: Lazy<String> = Lazy::new(|| {
     if let Ok(s) = std::env::var("SHELL")
         && let Some(base) = basename(&s)

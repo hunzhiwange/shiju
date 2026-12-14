@@ -1,5 +1,3 @@
-// 覆盖环境变量覆盖配置时的优先级、规范化及无效值处理。
-
 use crate::runtime_schema::{
     Config,
     config_env::apply_env_overrides,
@@ -28,10 +26,6 @@ const CONFIG_ENV_KEYS: &[&str] = &[
     "HOST",
     "VIBEWINDOW_ALLOW_PUBLIC_BIND",
     "VIBEWINDOW_TEMPERATURE",
-    "VIBEWINDOW_REASONING_ENABLED",
-    "REASONING_ENABLED",
-    "VIBEWINDOW_REASONING_LEVEL",
-    "REASONING_LEVEL",
     "VIBEWINDOW_MODEL_SUPPORT_VISION",
     "MODEL_SUPPORT_VISION",
     "VIBEWINDOW_WEB_SEARCH_ENABLED",
@@ -44,9 +38,6 @@ const CONFIG_ENV_KEYS: &[&str] = &[
     "WEB_SEARCH_MAX_RESULTS",
     "VIBEWINDOW_WEB_SEARCH_TIMEOUT_SECS",
     "WEB_SEARCH_TIMEOUT_SECS",
-    "VIBEWINDOW_STORAGE_PROVIDER",
-    "VIBEWINDOW_STORAGE_DB_URL",
-    "VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS",
     "VIBEWINDOW_PROXY_ENABLED",
     "VIBEWINDOW_HTTP_PROXY",
     "HTTP_PROXY",
@@ -120,7 +111,6 @@ impl Drop for ConfigEnvGuard {
     }
 }
 
-// 这些用例会修改进程级环境变量，因此通过共享锁与守卫避免并发污染并恢复原值。
 #[test]
 fn apply_env_overrides_has_stable_in_place_signature() {
     let apply: fn(&mut Config) = apply_env_overrides;
@@ -144,8 +134,6 @@ fn apply_env_overrides_prefers_vibewindow_names_over_generic_fallbacks() {
         ("PORT", "29090"),
         ("VIBEWINDOW_GATEWAY_HOST", "127.0.0.2"),
         ("HOST", "127.0.0.3"),
-        ("VIBEWINDOW_REASONING_ENABLED", "yes"),
-        ("REASONING_ENABLED", "no"),
         ("VIBEWINDOW_MODEL_SUPPORT_VISION", "off"),
         ("MODEL_SUPPORT_VISION", "on"),
         ("VIBEWINDOW_WEB_SEARCH_ENABLED", "0"),
@@ -170,7 +158,6 @@ fn apply_env_overrides_prefers_vibewindow_names_over_generic_fallbacks() {
     assert_eq!(config.default_model.as_deref(), Some("prefixed-model"));
     assert_eq!(config.gateway.port, 19090);
     assert_eq!(config.gateway.host, "127.0.0.2");
-    assert_eq!(config.runtime.reasoning_enabled, Some(true));
     assert_eq!(config.model_support_vision, Some(false));
     assert!(!config.web_search.enabled);
     assert_eq!(config.web_search.provider, "brave");
@@ -188,7 +175,6 @@ fn apply_env_overrides_uses_generic_fallback_values() {
         ("MODEL", "generic-model"),
         ("PORT", "29090"),
         ("HOST", "127.0.0.4"),
-        ("REASONING_ENABLED", "false"),
         ("MODEL_SUPPORT_VISION", "true"),
         ("WEB_SEARCH_ENABLED", "true"),
         ("WEB_SEARCH_PROVIDER", "serper"),
@@ -207,7 +193,6 @@ fn apply_env_overrides_uses_generic_fallback_values() {
     assert_eq!(config.default_model.as_deref(), Some("generic-model"));
     assert_eq!(config.gateway.port, 29090);
     assert_eq!(config.gateway.host, "127.0.0.4");
-    assert_eq!(config.runtime.reasoning_enabled, Some(false));
     assert_eq!(config.model_support_vision, Some(true));
     assert!(config.web_search.enabled);
     assert_eq!(config.web_search.provider, "serper");
@@ -241,14 +226,11 @@ fn legacy_provider_replaces_builtin_shiju_default() {
 }
 
 #[test]
-fn valid_workspace_skills_and_storage_values_are_normalized() {
+fn valid_workspace_and_skills_values_are_normalized() {
     let env = ConfigEnvGuard::new();
     for (key, value) in [
         ("VIBEWINDOW_WORKSPACE", "/tmp/vibewindow-config-env"),
         ("VIBEWINDOW_SKILLS_PROMPT_MODE", " FULL "),
-        ("VIBEWINDOW_STORAGE_PROVIDER", " postgres "),
-        ("VIBEWINDOW_STORAGE_DB_URL", " postgres://db.example/vw "),
-        ("VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS", "9"),
     ] {
         env.set(key, value);
     }
@@ -258,9 +240,6 @@ fn valid_workspace_skills_and_storage_values_are_normalized() {
 
     assert_eq!(config.workspace_dir, Path::new("/tmp/vibewindow-config-env").join("workspace"));
     assert_eq!(config.skills.prompt_injection_mode, SkillsPromptInjectionMode::Full);
-    assert_eq!(config.storage.provider.config.provider, "postgres");
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some("postgres://db.example/vw"));
-    assert_eq!(config.storage.provider.config.connect_timeout_secs, Some(9));
 }
 
 #[test]
@@ -268,7 +247,6 @@ fn boolean_overrides_preserve_multi_alias_flags_but_disable_strict_flags() {
     let env = ConfigEnvGuard::new();
     for (key, value) in [
         ("VIBEWINDOW_ALLOW_PUBLIC_BIND", "yes"),
-        ("VIBEWINDOW_REASONING_ENABLED", "not-a-bool"),
         ("VIBEWINDOW_MODEL_SUPPORT_VISION", "not-a-bool"),
         ("VIBEWINDOW_WEB_SEARCH_ENABLED", "yes"),
     ] {
@@ -277,18 +255,15 @@ fn boolean_overrides_preserve_multi_alias_flags_but_disable_strict_flags() {
 
     let mut config = Config::default();
     config.gateway.allow_public_bind = true;
-    config.runtime.reasoning_enabled = Some(true);
     config.model_support_vision = Some(true);
     config.web_search.enabled = true;
     apply_env_overrides(&mut config);
 
     assert!(!config.gateway.allow_public_bind);
-    assert_eq!(config.runtime.reasoning_enabled, Some(true));
     assert_eq!(config.model_support_vision, Some(true));
     assert!(!config.web_search.enabled);
 }
 
-// 错误路径还要确认原配置或存储保持不变，防止校验失败后留下部分更新。
 #[test]
 fn blank_and_invalid_values_leave_structured_configuration_unchanged() {
     let env = ConfigEnvGuard::new();
@@ -301,16 +276,11 @@ fn blank_and_invalid_values_leave_structured_configuration_unchanged() {
         ("VIBEWINDOW_GATEWAY_PORT", "70000"),
         ("VIBEWINDOW_GATEWAY_HOST", ""),
         ("VIBEWINDOW_TEMPERATURE", "2.01"),
-        ("VIBEWINDOW_REASONING_ENABLED", "unknown"),
-        ("VIBEWINDOW_REASONING_LEVEL", "urgent"),
         ("VIBEWINDOW_MODEL_SUPPORT_VISION", "unknown"),
         ("VIBEWINDOW_WEB_SEARCH_PROVIDER", "  "),
         ("VIBEWINDOW_BRAVE_API_KEY", "  "),
         ("VIBEWINDOW_WEB_SEARCH_MAX_RESULTS", "0"),
         ("VIBEWINDOW_WEB_SEARCH_TIMEOUT_SECS", "0"),
-        ("VIBEWINDOW_STORAGE_PROVIDER", "  "),
-        ("VIBEWINDOW_STORAGE_DB_URL", "  "),
-        ("VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS", "0"),
     ] {
         env.set(key, value);
     }
@@ -324,16 +294,11 @@ fn blank_and_invalid_values_leave_structured_configuration_unchanged() {
     config.gateway.port = 1234;
     config.gateway.host = "configured-host".to_string();
     config.default_temperature = 1.25;
-    config.runtime.reasoning_enabled = Some(false);
-    config.runtime.reasoning_level = Some("low".to_string());
     config.model_support_vision = Some(false);
     config.web_search.provider = "configured-search".to_string();
     config.web_search.brave_api_key = Some("configured-brave-key".to_string());
     config.web_search.max_results = 6;
     config.web_search.timeout_secs = 8;
-    config.storage.provider.config.provider = "sqlite".to_string();
-    config.storage.provider.config.db_url = Some("sqlite://configured".to_string());
-    config.storage.provider.config.connect_timeout_secs = Some(5);
     apply_env_overrides(&mut config);
 
     assert_eq!(config.api_key.as_deref(), Some("configured-key"));
@@ -344,16 +309,11 @@ fn blank_and_invalid_values_leave_structured_configuration_unchanged() {
     assert_eq!(config.gateway.port, 1234);
     assert_eq!(config.gateway.host, "configured-host");
     assert_eq!(config.default_temperature, 1.25);
-    assert_eq!(config.runtime.reasoning_enabled, Some(false));
-    assert_eq!(config.runtime.reasoning_level.as_deref(), Some("low"));
     assert_eq!(config.model_support_vision, Some(false));
     assert_eq!(config.web_search.provider, "configured-search");
     assert_eq!(config.web_search.brave_api_key.as_deref(), Some("configured-brave-key"));
     assert_eq!(config.web_search.max_results, 6);
     assert_eq!(config.web_search.timeout_secs, 8);
-    assert_eq!(config.storage.provider.config.provider, "sqlite");
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some("sqlite://configured"));
-    assert_eq!(config.storage.provider.config.connect_timeout_secs, Some(5));
 }
 
 #[test]
@@ -364,7 +324,6 @@ fn numeric_overrides_accept_inclusive_boundaries() {
         ("VIBEWINDOW_TEMPERATURE", "0"),
         ("VIBEWINDOW_WEB_SEARCH_MAX_RESULTS", "1"),
         ("VIBEWINDOW_WEB_SEARCH_TIMEOUT_SECS", "1"),
-        ("VIBEWINDOW_STORAGE_CONNECT_TIMEOUT_SECS", "1"),
     ] {
         env.set(key, value);
     }
@@ -375,7 +334,6 @@ fn numeric_overrides_accept_inclusive_boundaries() {
     assert_eq!(lower.default_temperature, 0.0);
     assert_eq!(lower.web_search.max_results, 1);
     assert_eq!(lower.web_search.timeout_secs, 1);
-    assert_eq!(lower.storage.provider.config.connect_timeout_secs, Some(1));
 
     for (key, value) in [
         ("VIBEWINDOW_GATEWAY_PORT", "65535"),
@@ -390,23 +348,6 @@ fn numeric_overrides_accept_inclusive_boundaries() {
     assert_eq!(upper.gateway.port, u16::MAX);
     assert_eq!(upper.default_temperature, 2.0);
     assert_eq!(upper.web_search.max_results, 10);
-}
-
-#[test]
-fn reasoning_level_alias_prefers_prefixed_value_and_normalizes_fallback() {
-    let env = ConfigEnvGuard::new();
-    env.set("VIBEWINDOW_REASONING_LEVEL", "X_HIGH");
-    env.set("REASONING_LEVEL", "low");
-
-    let mut prefixed = Config::default();
-    apply_env_overrides(&mut prefixed);
-    assert_eq!(prefixed.runtime.reasoning_level.as_deref(), Some("xhigh"));
-
-    env.remove("VIBEWINDOW_REASONING_LEVEL");
-    env.set("REASONING_LEVEL", "ME-DIUM");
-    let mut fallback = Config::default();
-    apply_env_overrides(&mut fallback);
-    assert_eq!(fallback.runtime.reasoning_level.as_deref(), Some("medium"));
 }
 
 #[test]

@@ -1,4 +1,3 @@
-//! 验证连接器账号隔离、取消、必填变量与密码处理。
 use super::connectors::*;
 use desktop_account::{AccountOrigin, AccountRepository, SecretSkey, VerifiedAccount};
 use desktop_skill_hub::skill_hub::{ExpertHubState, LoadState, connectors::{ConnectorForm, ConnectorWork}};

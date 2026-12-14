@@ -1,21 +1,3 @@
-//! Git 面板模块
-//!
-//! 本模块提供 Git 仓库变更查看和管理的图形界面组件。主要功能包括：
-//! - 显示 Git 仓库中的变更文件列表及其 diff 视图
-//! - 支持文件过滤（按状态、已暂存/未暂存、搜索关键词）
-//! - 自定义文本对比功能
-//! - 代码复制和编辑模态框
-//! - 行内评论功能
-//!
-//! 模块结构：
-//! - `diff_view`: 变更差异视图渲染
-//! - `filter_options`: 过滤选项 UI
-//! - `header`: 面板头部
-//! - `left_panel`: 底部提交表单
-//! - `ops`: Git 操作工具函数
-//! - `ui`: UI 组件
-//! - `utils`: 工具函数（颜色、文件状态等）
-
 use crate::DiffTheme;
 use crate::message_git::messages as message;
 use crate::page::help::with_settings_help_modal;
@@ -95,42 +77,10 @@ pub(crate) fn load_diff_content_for_repo_path(
     (String::new(), String::new())
 }
 
-/// 获取指定仓库路径下的所有变更文件路径
-///
-/// # 参数
-///
-/// * `repo_path` - Git 仓库的根目录路径
-///
-/// # 返回值
-///
-/// 返回变更文件的相对路径列表
-///
-/// # 示例
-///
-/// ```ignore
-/// let files = changed_files_in_repo("/path/to/repo");
-/// // 返回: vec!["src/main.rs", "docs/readme.md"]
-/// ```
 pub fn changed_files_in_repo(repo_path: &str) -> Vec<String> {
     ops::get_changed_file_paths(repo_path)
 }
 
-/// 获取当前应用项目中的所有变更文件路径
-///
-/// # 参数
-///
-/// * `app` - 应用状态引用
-///
-/// # 返回值
-///
-/// 返回变更文件的相对路径列表。如果未设置项目路径，返回空列表。
-///
-/// # 示例
-///
-/// ```ignore
-/// let files = changed_files(&app);
-/// // 根据项目路径获取变更文件列表
-/// ```
 pub fn changed_files(app: &ViewContext) -> Vec<String> {
     let Some(path) = app.project_path.as_deref() else {
         return vec![];
@@ -178,7 +128,6 @@ pub fn embedded_custom_text_diff_view<'a>(
     )
 }
 
-/// 将桌面字段借用为本域视图输入。
 fn view_input<'a>(app: &ViewContext<'a>) -> domain::ViewInput<'a> {
     domain::ViewInput {
         git_diff_contents: &app.git.git_diff_contents,
@@ -226,7 +175,6 @@ pub fn view_with_project_picker<'a, E: Clone + 'static>(
     view_layout(app, Some(picker), false, map).1
 }
 
-/// Returns the workbench action buttons and the repository content for separate placement.
 pub fn workbench_view<'a>(
     app: &ViewContext<'a>,
 ) -> (Option<Element<'a, Message>>, Element<'a, Message>) {

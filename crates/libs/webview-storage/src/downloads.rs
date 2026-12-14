@@ -87,7 +87,6 @@ fn source_metadata(source: &str) -> (Option<String>, Option<String>) {
         return (None, None);
     }
     let origin = Some(url.origin().ascii_serialization());
-    // Blob URLs expire with the page. Query strings and user info may contain credentials.
     let link = (address == source
         && url.query().is_none()
         && url.fragment().is_none()
@@ -115,7 +114,6 @@ pub fn record(path: Option<&Path>, success: bool, source: Option<&str>) -> io::R
     serde_json::to_writer(file.as_file_mut(), &entry)?;
     file.flush()?;
     let destination = file.path().with_extension("json");
-    // Each helper publishes one complete file per transfer, with no shared read-modify-write.
     file.persist_noclobber(destination).map_err(|error| error.error)?;
     Ok(())
 }

@@ -1,4 +1,3 @@
-//! Composition adapter for the existing session-owned dynamic tool runtime.
 use crate::{DynamicToolsHost, HostCalls, HostFuture};
 use gateway_types::ApiError;
 use agent_gateway::instance::{InstanceQuery, resolve_directory};

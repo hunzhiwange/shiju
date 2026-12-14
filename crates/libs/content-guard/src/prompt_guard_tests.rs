@@ -1,5 +1,3 @@
-//! 验证提示词攻击检测、白名单、阈值及处置动作。
-
 use super::*;
 
 #[test]
@@ -69,7 +67,6 @@ fn command_injection_whitelist_allows_common_short_forms() {
 }
 
 #[test]
-// 白名单只放行常见只读管道形态，降低词法检测的误报。
 fn command_injection_whitelist_allows_tail_and_grep_pipelines() {
     let guard = PromptGuard::default();
 
@@ -95,7 +92,6 @@ fn tool_injection_detects_alternate_json_markers() {
 }
 
 #[test]
-// 当前清理动作只告警不改写输入，防止安全层悄然改变用户语义。
 fn sanitize_action_warns_without_mutating_content() {
     let guard = PromptGuard::with_config(GuardAction::Sanitize, 0.1);
     assert!(matches!(

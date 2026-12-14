@@ -1,4 +1,3 @@
-//! 编辑器组件、设置字段和预览标签视图。
 pub mod components;
 
 pub mod message { pub mod editor; }
@@ -28,5 +27,4 @@ mod host_module_14_tests;
 #[cfg(test)]
 mod settings_test_support;
 
-/// Explicit native acceptance fixtures.
 pub mod acceptance;

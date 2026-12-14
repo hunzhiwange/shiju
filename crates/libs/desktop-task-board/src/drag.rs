@@ -6,9 +6,6 @@ pub struct DragView<'a> {
  pub cursor_position: iced::Point,
  pub window_size: (f32, f32),
 }
-// 任务看板视图模块，负责看板列、拖拽预览和整体页面组织。
-//
-// 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
 
 use iced::widget::{Space, column, container, row, text};
 use iced::{Background, Border, Color, Element, Length, Theme};
@@ -52,7 +49,6 @@ fn task_status_tag_colors(status: desktop_task_model::TaskStatus) -> (Color, Col
         desktop_task_model::TaskStatus::Archived => {
             (Color::from_rgb8(100, 116, 139), Color::from_rgb8(241, 245, 249))
         }
-        // 自定义状态暂用中性灰，待工作流迁移任务接管自定义列样式。
         desktop_task_model::TaskStatus::Custom(_) => {
             (Color::from_rgb8(107, 114, 128), Color::from_rgb8(243, 244, 246))
         }
@@ -174,7 +170,6 @@ fn build_drag_preview_card<'a>(
 #[path = "drag_tests.rs"]
 mod drag_tests;
 
-/// Promote the pending press only after it crosses the existing drag threshold.
 pub fn promote_pending_drag(
     pending: &mut Option<(String, desktop_task_model::TaskStatus, iced::Point)>,
     dragging: &mut Option<(String, desktop_task_model::TaskStatus)>,
@@ -190,5 +185,4 @@ pub fn promote_pending_drag(
     }
 }
 
-/// Release both pending and promoted drags when the global mouse capture ends.
 pub fn clear_pending_drag(pending: &mut Option<(String, desktop_task_model::TaskStatus, iced::Point)>, active: &mut Option<(String, desktop_task_model::TaskStatus)>) { *pending = None; *active = None; }

@@ -1,4 +1,3 @@
-//! Fixed Linux Dirac installation. Native tools still require full access.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, Stage};
 use serde::Deserialize;
@@ -32,7 +31,6 @@ const LINK: &str = "node_modules/.bin/dirac";
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
     supports_target,
     discover,
-    // Private model, skill and MCP support remain gated pending Linux evidence.
     discover_host: None,
     install: |log| Box::pin(install(log)),
     verify_launch,

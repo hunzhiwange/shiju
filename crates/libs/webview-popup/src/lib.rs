@@ -25,7 +25,6 @@ mod platform;
 mod platform;
 
 struct Popup {
-    // Drop the WebView while its native host is still alive.
     webview: WebView,
     _host: platform::Host,
 }
@@ -111,7 +110,6 @@ impl PopupWindows {
                     Navigation::Blocked => return NewWindowResponse::Deny,
                 }
                 windows.open(features).unwrap_or_else(|_| {
-                    // Native errors can include request data. Keep URLs and credentials out of logs.
                     append_log(&windows.log_path, "WebView could not create a popup window.");
                     NewWindowResponse::Deny
                 })
@@ -126,8 +124,6 @@ impl PopupWindows {
             let _ = proxy.send_event(UserEvent::PopupClosed(id));
         };
 
-        // The browser still owns the navigation. Creating this view with a URL
-        // would race the pending request and discard its method and body.
         let builder = self.with_handler(
             WebViewBuilder::new().with_clipboard(true).with_accept_first_mouse(true),
             Some(id),
@@ -161,7 +157,6 @@ impl PopupWindows {
         target: ExternalTarget,
         confirmation: webview_external_protocol::Confirmation,
     ) {
-        // On Windows the dialog pumps messages. Never hold a borrow across it.
         let parent = self
             .windows
             .borrow()
@@ -173,7 +168,6 @@ impl PopupWindows {
     }
 
     pub fn close(&self, id: u64) {
-        // The native callbacks only enqueue close events. Drop outside the map borrow.
         let closed = self.windows.borrow_mut().remove(&id);
         drop(closed);
     }

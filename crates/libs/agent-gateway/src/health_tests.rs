@@ -1,11 +1,7 @@
-// 验证健康检查与指标端点的访问限制、内容类型和运行时快照。
-
-// 公网客户端与回环地址分开构造，用于确认指标端点不会因关闭配对而放宽。
 use super::*;
 type AppState = gateway_types::AppState<(), (), ()>;
 use agent_config::runtime::Config;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
-use memory_types::memory::NoneMemory;
 use model_types::Provider;
 use gateway_pairing::pairing::PairingGuard;
 use axum::body::to_bytes;
@@ -39,8 +35,6 @@ fn state_with_pairing(pairing: PairingGuard) -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(pairing),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),

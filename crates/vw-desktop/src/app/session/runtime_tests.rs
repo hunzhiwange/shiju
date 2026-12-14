@@ -1,7 +1,3 @@
-// 宿主契约：全局偏好/配置回写及真实 chat::update 的 ACP 回执隔离；纯运行态测试归 desktop-session::host_module_1_tests::runtime_tests。
-//! 会话运行时测试，覆盖工具清单归一化、代理限制交集和请求能力选择。
-//! 空限制、静态回退与内置工具锁定均应维持默认拒绝的安全边界。
-
 use super::*;
 use crate::app::state::{AcpHistoryReplayMode, SessionRuntimeState};
 
@@ -83,7 +79,6 @@ fn historical_session_restores_persisted_reasoning_effort_without_affecting_mode
     );
     assert_eq!(app.get_session_runtime("new").reasoning_effort, None);
 
-    // 模拟退出后从序列化配置重新进入历史会话。
     let saved = serde_json::json!({"session_reasoning_efforts": app.session_state.session_reasoning_efforts});
     app.session_state.session_runtime_states.clear();
     app.session_state.session_reasoning_efforts =

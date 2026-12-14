@@ -162,7 +162,6 @@ async fn markdown_delivery_wechat_fixture(
             assert!(request.starts_with("POST /ilink/bot/sendmessage "));
             let (_, body) = request.split_once("\r\n\r\n").unwrap();
             captured.lock().unwrap().push(serde_json::from_str(body).unwrap());
-            // An inbound update during delivery must not change this reply's context.
             contexts.write().await.insert("fixture-user".into(), "updated-context".into());
             if let Some(body) = responses.next().unwrap_or(Some("{\"ret\":0}".into())) {
                 if body == "__stall__" {

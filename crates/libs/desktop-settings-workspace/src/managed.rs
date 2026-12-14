@@ -1,4 +1,3 @@
-//! Managed checkout browsing effects; all operations keep the gateway scope.
 use crate::{messages::{ManagedMessage, WorktreeSettingsMessage}, state::*};
 use crate::lifecycle::Effect;
 use iced::Task;

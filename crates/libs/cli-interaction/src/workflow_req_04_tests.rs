@@ -104,7 +104,6 @@ fn workflow_req_04_picker_leaves_canonical_state_unchanged() {
     let before = app.state.clone();
     app.open_session_message_picker("session_reset", "选择回退消息").unwrap();
     assert_eq!(app.state, before);
-    // Closing the widget's selection layer does not dispatch a session mutation.
 }
 
 #[test]

@@ -20,7 +20,6 @@ pub(crate) fn task_workflow_from_lifecycle_dto(
     workflow: &TaskLifecycleWorkflowDto,
 ) -> Result<TaskWorkflow> {
     workflow.validate().map_err(|err| anyhow!("生命周期工作流 {} 无效: {err}", workflow.id))?;
-    // 展示模型保留分类，运行状态和结果分支不从步骤配置推导。
     let statuses = workflow
         .statuses
         .iter()
@@ -90,7 +89,6 @@ fn built_in_task_lifecycle_workflows() -> Vec<TaskLifecycleWorkflowDto> {
         .collect()
 }
 
-/// 运行时工作流注册表。默认总是包含内置工作流，自定义预设来自网关生命周期 cache。
 #[derive(Debug, Clone, Default)]
 pub struct TaskWorkflowRegistry {
     custom_workflows: Vec<OwnedTaskWorkflow>,

@@ -1,4 +1,3 @@
-//! Host-owned credential files; never discovers or adopts ambient CLI logins.
 use super::{credential_lease::CredentialLease, flow::AuthAccountScope};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
@@ -16,8 +15,6 @@ use {
 mod host;
 #[cfg(unix)]
 use host::open_root;
-#[cfg(target_os = "macos")]
-pub(super) use host::remove_account_directory;
 #[cfg(unix)]
 pub(super) use host::{
     PrivateDirectory, ScopedCredentialPath, check_private, child_name, credential_bytes,
@@ -40,7 +37,6 @@ use material::UNSUPPORTED;
 #[cfg(windows)]
 pub(super) use material::{INVALID_MATERIAL, MAX_BYTES};
 
-/// Root is supplied by the authorized execution host, never a client path.
 pub struct CredentialFileStore {
     root: PathBuf,
     #[cfg(unix)]
@@ -56,8 +52,6 @@ impl CredentialFileStore {
         if !root.is_absolute() || root.components().any(|part| part == Component::ParentDir) {
             return Err("unsafe official credential path".into());
         }
-        // Resolve trusted system aliases above the root, e.g. macOS /var.
-        // Leave the final component unresolved so the no-follow open checks it.
         let root: PathBuf = root.components().collect();
         let parent = root.parent().ok_or("unsafe official credential path")?;
         let name = root.file_name().ok_or("unsafe official credential path")?;
@@ -85,8 +79,6 @@ impl CredentialFileStore {
         Ok(Self { root: root.into(), chatgpt_root: std::sync::Arc::new(guard), owner: None })
     }
 
-    /// Select a managed scope after the caller verifies the principal's authority.
-    /// Launch-only credentials live separately and are never consulted by this view.
     pub fn for_owner(&self, principal: &str) -> Result<Self, String> {
         if principal.trim().is_empty() || principal.chars().any(char::is_control) {
             return Err("invalid official account owner".into());
@@ -112,7 +104,6 @@ impl CredentialFileStore {
         let service = match app {
             AppId::Claude => "claude",
             AppId::Codex => "codex",
-            AppId::Gemini => "gemini_oauth",
             AppId::Agy => {
                 return Err(
                     "agy official accounts require an isolated OS keychain execution host".into()
@@ -153,7 +144,6 @@ impl CredentialFileStore {
         ScopedCredentialPath::new(self.root.clone(), self.anchor.clone(), path)
     }
 
-    /// Import only after caller authorization. Never infer ownership from host files.
     pub fn save(
         &self,
         tenant: &TenantScope,
@@ -166,7 +156,6 @@ impl CredentialFileStore {
         self.lease(tenant, host, app, id, true)?.save(credential)
     }
 
-    /// Validate identity and a directory's opaque ownership before metadata/filesystem writes.
     pub fn validate_material_scope(
         &self,
         tenant: &TenantScope,
@@ -185,7 +174,6 @@ impl CredentialFileStore {
         Ok(())
     }
 
-    /// Hold an OS advisory lock through materialization, process exit and rotation writeback.
     pub fn lease(
         &self,
         tenant: &TenantScope,
@@ -214,7 +202,6 @@ impl CredentialFileStore {
         }
     }
 
-    /// Copilot has a managed authorization service without a launch application.
     pub fn lease_copilot(
         &self,
         scope: AuthAccountScope<'_>,
@@ -238,7 +225,6 @@ impl CredentialFileStore {
         }
     }
 
-    /// Lease xAI OAuth credentials in the authenticated execution-host scope.
     pub fn lease_xai(
         &self,
         scope: AuthAccountScope<'_>,
@@ -262,7 +248,6 @@ impl CredentialFileStore {
         }
     }
 
-    /// Lease Kimi OAuth credentials in the authenticated execution-host scope.
     pub fn lease_kimi(
         &self,
         scope: AuthAccountScope<'_>,
@@ -286,7 +271,6 @@ impl CredentialFileStore {
         }
     }
 
-    /// Lease ChatGPT credentials in the authenticated execution-host scope.
     pub fn lease_chatgpt(
         &self,
         scope: AuthAccountScope<'_>,
@@ -314,7 +298,6 @@ impl CredentialFileStore {
         }
     }
 
-    /// Allocate a new, owner-scoped Claude directory. Never adopts an arbitrary host path.
     pub fn register_claude_directory(
         &self,
         tenant: &TenantScope,
@@ -324,37 +307,6 @@ impl CredentialFileStore {
         self.lease(tenant, host, AppId::Claude, id, true)?.register_claude_directory()
     }
 
-    /// Remove a newly allocated Claude login directory before its account is published.
-    /// The caller must have confirmed that this ID has no published metadata.
-    #[cfg(target_os = "macos")]
-    pub fn discard_unpublished_claude(
-        &self,
-        scope: AuthAccountScope<'_>,
-        id: &str,
-        keychain: &dyn super::claude_keychain::ClaudeKeychain,
-    ) -> Result<(), vw_api_app_auth::AuthErrorCode> {
-        use crate::providers::claude_login::LoginMaterial;
-        use sha2::{Digest, Sha256};
-        use vw_api_app_auth::{AuthErrorCode, AuthService};
-        scope.validate()?;
-        if scope.service != AuthService::ClaudeOfficial {
-            return Err(AuthErrorCode::Unsupported);
-        }
-        let storage = |_| AuthErrorCode::StorageUnavailable;
-        let owner = self.for_owner(scope.principal).map_err(storage)?;
-        let lease =
-            owner.lease(scope.tenant, scope.host, AppId::Claude, id, false).map_err(storage)?;
-        let AccountCredential::ClaudeDirectory(directory) = lease.read().map_err(storage)? else {
-            return Err(AuthErrorCode::StorageUnavailable);
-        };
-        let material = LoginMaterial::from_account(directory.path(), keychain)
-            .map_err(|_| AuthErrorCode::StorageUnavailable)?;
-        let identity = material.identity().map_err(|_| AuthErrorCode::IdentityMismatch)?;
-        let hash = identity.map_or([0; 32], |identity| Sha256::digest(identity.as_bytes()).into());
-        lease.remove_claude(keychain, hash)
-    }
-
-    /// Read only a host-private generation for a scoped Codex usage cache lookup.
     #[cfg(target_os = "macos")]
     pub fn codex_usage_version(
         &self,
@@ -364,7 +316,6 @@ impl CredentialFileStore {
         self.codex_usage_file(scope, id, |_, _, _, version| Ok(version))
     }
 
-    /// Load the exact credential bundle associated with the generation used by a query.
     #[cfg(target_os = "macos")]
     pub fn codex_usage_snapshot(
         &self,
@@ -426,7 +377,6 @@ impl CredentialFileStore {
         project(&directory, &location.path, bytes, generation.finalize().into()).map(Some)
     }
 
-    /// Observe managed material without acquiring a write lease or adopting a native login.
     pub fn read_managed_account(
         &self,
         scope: AuthAccountScope<'_>,
@@ -490,24 +440,9 @@ fn validate_account_location(host: &str, id: &str) -> Result<(), String> {
 }
 
 fn scope_component(value: &str) -> String {
-    // Lowercase hexadecimal remains injective for the digest on case-insensitive APFS.
     Sha256::digest(value.as_bytes()).iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 pub(super) fn managed_config_path(path: &Path) -> PathBuf {
     path.with_extension("claude-config")
-}
-
-// Read the rotated auth file produced inside our private process directory.
-pub(crate) fn read_credential(path: &Path, app: AppId) -> Result<AccountCredential, String> {
-    #[cfg(unix)]
-    {
-        let parent = path.parent().ok_or("unsafe official credential path")?;
-        read_from(&PrivateDirectory::open(parent)?, path, CredentialKind::App(app))
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = (path, app);
-        Err(UNSUPPORTED.into())
-    }
 }

@@ -1,11 +1,3 @@
-//! 文件局部编辑工具。
-//!
-//! `file_edit` 只负责对已存在文本文件执行基于字符串的精确替换：
-//! - 调用前必须先在当前工具上下文中执行过 `file_read`
-//! - 如果最近一次 `file_read` 之后文件内容发生变化，则拒绝继续编辑
-//! - 默认要求 `old_string` 唯一；仅当 `replace_all=true` 时才允许多处替换
-//! - 返回结构化 patch，并在 quote 风格不一致时尽量保留现有文件的写法
-
 pub mod types;
 pub mod utils;
 
@@ -30,7 +22,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use vw_api_tools::ToolResultContentDto;
 
-/// `file_edit` 工具。
 pub struct FileEditTool<H: FileToolHost> {
     host: std::marker::PhantomData<H>,
     security: Arc<SecurityPolicy>,

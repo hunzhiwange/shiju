@@ -1,4 +1,3 @@
-//! Fixtures authored for deferred validation; these tests have not been run.
 use rusqlite::Connection;
 use {
     app_usage_store::cursors::{UsageCursorKey, initialize_usage_cursors},
@@ -15,7 +14,6 @@ use {
 
 #[test]
 fn usage17_mcode_committed_projection_uses_native_cost_once() {
-    // Canonicalize to avoid macOS /var -> /private/var symlink rejection.
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().canonicalize().unwrap();
     std::fs::create_dir_all(root.join("v2/sqlite")).unwrap();
@@ -40,7 +38,7 @@ fn usage17_mcode_committed_projection_uses_native_cost_once() {
     let key = UsageCursorKey { target_host: "host".into(), app: "mcode".into(),
         instance_id: "instance".into(), file_identity: "database".into() };
     let result = scan_mcode_database(&mut ledger, &scope, &key, &root, |model| {
-        assert_eq!(model, "vendor/history"); // Native zero never consults pricing.
+        assert_eq!(model, "vendor/history");
         Ok(None)
     }).unwrap();
     assert_eq!(result.imported, 2);

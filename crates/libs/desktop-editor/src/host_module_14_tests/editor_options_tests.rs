@@ -1,5 +1,4 @@
 use super::fixture::update;
-// 验证领域选项消息、活动实例选择与中文真实绘制路径。
 use super::fixture::Fixture;
 use crate::components::editor::Editor;
 use crate::message::editor::EditorOption;

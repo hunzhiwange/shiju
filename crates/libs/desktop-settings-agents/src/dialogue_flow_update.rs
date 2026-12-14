@@ -29,13 +29,9 @@ pub struct Update<'a> {
  pub patches: Vec<serde_json::Map<String, serde_json::Value>>,
 }
 
-/// 读取 `<project_path>/config.json` 的 `permission`，返回美化 JSON。
-/// 无项目路径、文件或字段时返回 `{}`；WASM 同样返回 `{}`。
-/// 读取、解析及序列化失败通过 `DialogueFlowPermissionLoaded` 返回。
 pub fn dialogue_flow_permission_text_task(project_path: Option<String>) -> Task<Message> {
     Task::perform(
         async move {
-            // WASM32 平台不支持文件系统操作，直接返回空对象
             #[cfg(target_arch = "wasm32")]
             {
                 let _ = project_path;
@@ -53,7 +49,6 @@ pub fn dialogue_flow_permission_text_task(project_path: Option<String>) -> Task<
                         .map_err(|e| e.to_string())?;
                 let content = match read_res {
                     Ok(s) => s,
-                    // 文件不存在时返回空对象（而不是错误）
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         return Ok("{}".to_string());
                     }
@@ -72,13 +67,9 @@ pub fn dialogue_flow_permission_text_task(project_path: Option<String>) -> Task<
 
 
 
-/// 移除项目 `config.json` 的 `permission` 并写回；非对象根替换为 `{}`。
-/// 无项目路径或文件时返回 `{}`，不创建文件；WASM 不执行读写。
-/// 结果与读写、解析错误通过 `DialogueFlowPermissionLoaded` 返回。
 pub fn dialogue_flow_permission_reset_task(project_path: Option<String>) -> Task<Message> {
     Task::perform(
         async move {
-            // WASM32 平台不支持文件系统操作，直接返回空对象
             #[cfg(target_arch = "wasm32")]
             {
                 let _ = project_path;
@@ -100,7 +91,6 @@ pub fn dialogue_flow_permission_reset_task(project_path: Option<String>) -> Task
                 let mut root = match read_res {
                     Ok(s) => serde_json::from_str::<Value>(&s)
                         .map_err(|e: serde_json::Error| e.to_string())?,
-                    // 文件不存在时返回空对象（而不是错误）
                     Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                         return Ok("{}".to_string());
                     }
@@ -110,7 +100,6 @@ pub fn dialogue_flow_permission_reset_task(project_path: Option<String>) -> Task
                 if let Some(obj) = root.as_object_mut() {
                     obj.remove("permission");
                 } else {
-                    // 如果根不是对象（理论上不应该发生），则替换为空对象
                     root = Value::Object(Map::new());
                 }
 
@@ -196,7 +185,6 @@ fn dialogue_flow_load_is_current(app: &Update<'_>, scope: PreferencesScope, revi
         && scope == preferences_scope(&app.endpoint)
 }
 
-/// 更新权限编辑器与对话流偏好；切换显示选项后立即保存。
 pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
     match message {
         SettingsMessage::DialogueFlowPermissionRefresh => Task::batch(vec![
@@ -204,7 +192,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             dialogue_flow_ui_settings_load_task(app),
         ]),
         SettingsMessage::DialogueFlowPermissionLoaded(res) => {
-            // 如果加载失败，将错误消息作为文本内容显示
             let text = res.unwrap_or_else(|e| format!("读取失败: {e}"));
             *app.dialogue_flow_permission_editor =
                 iced::widget::text_editor::Content::with_text(&text);

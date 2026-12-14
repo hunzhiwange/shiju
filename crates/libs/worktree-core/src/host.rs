@@ -1,4 +1,3 @@
-//! Narrow host actions. No session engine or process implementation is owned here.
 use crate::Error;
 use std::{collections::{HashMap, HashSet}, future::Future, sync::{Arc, OnceLock}};
 use vw_api_transport::{ProjectScope, TenantScope};
@@ -7,11 +6,9 @@ pub struct ProtectionSnapshot {
     pub sessions: Vec<session_info::Info>,
     pub foreign_directories: Vec<String>,
     pub pinned: HashMap<String, HashSet<String>>,
-    /// Sessions whose existing runtime status is Busy or Retry.
     pub busy: HashSet<String>,
 }
 
-/// The guard's destructor must terminate descendants, including on cancellation.
 pub trait ProcessGuard: Send {}
 pub type ScopedFuture<'a> = std::pin::Pin<Box<dyn Future<Output = Result<(), Error>> + Send + 'a>>;
 

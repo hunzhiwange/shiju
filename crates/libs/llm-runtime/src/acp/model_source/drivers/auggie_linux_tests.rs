@@ -71,8 +71,6 @@ fn acp_linux_auggie_verified_config_retains_arguments_environment_and_endpoint_c
     let mut public = configuration_profile(base.clone());
     assert!(super::configure(&mut public, "http://127.0.0.1:12345/").is_err());
     assert!(!public.directory().join("model.json").exists());
-    // Even the internal already-verified path must derive through the registry's
-    // current reviewed source contract; it cannot stage this arbitrary command.
     let mut internal = configuration_profile(base);
     assert!(super::configure_linux_verified(&mut internal, "http://127.0.0.1:12345/", "/workspace").is_err());
     assert!(!internal.directory().join("linux/package/node").exists());
@@ -89,7 +87,6 @@ fn acp_linux_auggie_managed_model_requires_the_complete_reviewed_installation() 
         Capability::Unsupported { source: Source::SessionModel, reason: Reason::UnsupportedCli }
     };
     assert!(capabilities.contains(&expected));
-    // A same-name PATH command never substitutes for either installed/derived entry.
     let error = model_source::verify_session_model_launch("auggie", "auggie", &["--acp".into()])
         .unwrap_err();
     assert!(error.to_string().contains("reviewed") || error.to_string().contains("installed"));

@@ -1,5 +1,3 @@
-//! Descriptor-relative writes for the trusted desktop workspace.
-
 #[cfg(not(windows))]
 use std::io;
 use std::path::{Component, Path};
@@ -7,7 +5,6 @@ use std::path::{Component, Path};
 pub(super) fn ordinary_path(relative: &Path) -> bool {
     relative.file_name().is_some()
         && relative.components().all(|component| match component {
-            // Hidden entries include repository metadata, agent settings and secrets.
             Component::Normal(name) => name.to_str().is_some_and(|name| !name.starts_with('.')),
             _ => false,
         })
@@ -32,8 +29,6 @@ pub(super) fn write(root: &Path, relative: &Path, content: &[u8]) -> io::Result<
         directory = open_directory(&directory, component.as_os_str(), true)?;
     }
     let name = relative.file_name().expect("validated workspace file has a name");
-    // Open without truncation. Inspect and write the same inode, even if the name
-    // is replaced after open. Nonblocking open prevents a FIFO from hanging the actor.
     let mut file = open_at(&directory, name, libc::O_WRONLY | libc::O_CREAT | libc::O_NONBLOCK)?;
     let metadata = file.metadata()?;
     if !metadata.is_file() || metadata.nlink() != 1 {
@@ -58,7 +53,6 @@ fn open_directory(
     match open_at(parent, name, flags) {
         Err(error) if create && error.kind() == io::ErrorKind::NotFound => {
             let name_c = name_c_string(name)?;
-            // SAFETY: The descriptor and C string remain live during this call.
             let result = unsafe { libc::mkdirat(parent.as_raw_fd(), name_c.as_ptr(), 0o777) };
             if result < 0 {
                 let error = io::Error::last_os_error();
@@ -81,8 +75,6 @@ fn open_at(
     use std::os::fd::{AsRawFd, FromRawFd};
 
     let name = name_c_string(name)?;
-    // SAFETY: The descriptor and C string remain live. A successful result is
-    // a new descriptor owned by this function and transferred to File.
     let fd = unsafe {
         libc::openat(
             parent.as_raw_fd(),

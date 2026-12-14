@@ -1,5 +1,3 @@
-// 覆盖提供商目录与路由契约。
-
 use super::*;
 use axum::body::Body;
 use axum::extract::Query;

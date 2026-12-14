@@ -41,8 +41,6 @@ fn windows_vtcode_installation_does_not_advertise_either_model_source() {
     }
 }
 
-// A synthetic Python peer can exercise the protocol on Unix. The Windows
-// built-in slot rejects it at the reviewed executable and model-source gates.
 #[cfg(not(windows))]
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};

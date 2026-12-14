@@ -1,4 +1,3 @@
-//! Native-backed mount selection and lease contract assertions.
 use crate::{protocol::{VibeWindowBackend, Host}, mcp::SessionToolset};
 use agent_skills::{session_sources::SessionSkillSources, Skill};
 use acp_server::server::{BackendMountRequest, SessionBackend};
@@ -175,7 +174,6 @@ pub async fn acp_server_skill_overlay_and_real_mcp_execute_in_one_prepared_sessi
     use serde_json::json;
     let project = tempfile::tempdir().unwrap();
     let source = source();
-    // A real stdio MCP server: tools/call reads the attachment from disk.
     let script = project.path().join("attachment_server.py");
     std::fs::write(&script, r#"
 import json, sys

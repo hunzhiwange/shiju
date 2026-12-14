@@ -4,7 +4,6 @@ use vw_api_external_session::{
 };
 
 impl GatewayExternalSessionClient {
-    /// Authorized history maintenance; cancellation acknowledges a request, not worker termination.
     pub async fn external_history_maintenance_submit(
         &self,
         request: &HistoryMaintenanceRequest,
@@ -37,7 +36,6 @@ impl GatewayExternalSessionClient {
             serde_json::from_slice(&bytes).map_err(|e| AgentAppsReadError::Decode(e.to_string()))
         }
     }
-    /// Authorized history maintenance; cancellation acknowledges a request, not worker termination.
     pub async fn external_history_maintenance_query(
         &self,
         request: &HistoryMaintenanceQuery,
@@ -73,7 +71,6 @@ impl GatewayExternalSessionClient {
             serde_json::from_slice(&bytes).map_err(|e| AgentAppsReadError::Decode(e.to_string()))
         }
     }
-    /// Authorized history maintenance; cancellation acknowledges a request, not worker termination.
     pub async fn external_history_maintenance_cancel(
         &self,
         request: &HistoryMaintenanceQuery,

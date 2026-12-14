@@ -1,5 +1,3 @@
-//! Follow gateway refresh operations and read their authoritative snapshots.
-
 use std::time::Duration;
 
 use {
@@ -118,7 +116,6 @@ async fn wait_operation(
             status = match gateway_app_usage::GatewayAppUsageClient::new(client.transport().clone()).apps_usage_operation_events(host, id, token).await {
                 Ok(status) => status,
                 Err(AppsUsageWriteError::Transport) => {
-                    // Recover the same operation after an event connection drops.
                     tokio::time::sleep(Duration::from_secs(1)).await;
                     read_status(client, host, id, token).await?
                 }
@@ -130,7 +127,6 @@ async fn wait_operation(
     .map_err(|_| Failure::RefreshFailed)?
 }
 
-// Only transport failures are retried, within the operation wait's deadline.
 async fn read_status(
     client: &GatewayClient,
     host: &str,

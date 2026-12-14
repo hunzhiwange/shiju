@@ -1,4 +1,3 @@
-//! Host scope injection and session projection for fork execution state.
 use anyhow::Result;
 pub(crate) use session_engine::fork_execution::ForkExecution;
 fn scope() -> (std::path::PathBuf, vw_api_transport::TenantScope) {
@@ -25,7 +24,6 @@ pub(crate) async fn is_selectable(project: &str, session: &str) -> Result<bool> 
     session_engine::fork_execution::is_selectable(home, tenant, project, session).await
 }
 
-/// Ignore any serialized projection and reload the authoritative server setting.
 pub(crate) async fn project(info: &mut super::session::Info) -> Result<()> {
     let (home, tenant) = scope();
     session_engine::fork_execution::project(home, tenant, info).await

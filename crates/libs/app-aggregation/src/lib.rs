@@ -1,5 +1,3 @@
-//! Shared native provider configuration.
-
 pub use app_aggregation_catalog::{model_ids, omo_read};
 
 pub const CATALOG_FILENAME: &str = "shiju-model-catalog.json";

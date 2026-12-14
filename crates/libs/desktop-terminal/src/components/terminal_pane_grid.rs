@@ -76,7 +76,6 @@ pub(super) fn shared<'a, M: Clone + 'a>(
         let grid = &panes.grid;
         let mut spacing = PANE_SPACING;
         let mut regions = grid.layout().pane_regions(spacing, 0.0, size);
-        // Iced can produce negative leaf bounds if there is less room than the gaps.
         if regions.values().any(|region| region.width < 0.0 || region.height < 0.0) {
             spacing = 0.0;
             regions = grid.layout().pane_regions(spacing, 0.0, size);
@@ -113,8 +112,6 @@ pub(super) fn shared<'a, M: Clone + 'a>(
     .into()
 }
 
-// Iced fills PaneGrid's pane order in diff, not state. Seed it before the first
-// layout so a focus operation on a newly shown grid survives the next diff.
 struct TerminalGrid<'a, M> {
     grid: PaneGrid<'a, M>,
     panes: &'a TerminalPanes,
@@ -149,7 +146,6 @@ impl<M: Clone> TerminalGrid<'_, M> {
         let position = cursor.position_over(bounds)?;
         let offset = Vector::new(bounds.x, bounds.y);
         let local = position - offset;
-        // The header overlaps both the pane and grid edge zones. Never split there.
         if let Some((&pane, _)) = self.regions.iter().find(|(_, region)| {
             region.contains(local) && local.y < region.y + super::TAB_HEADER_HEIGHT
         }) {
@@ -350,7 +346,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for TerminalGrid<'_, M> {
                     });
                 }
             }
-            // Preserve the focused terminal when pressing a divider or a tab title.
             if drag.is_none() {
                 *title_click = None;
             }
@@ -375,7 +370,6 @@ impl<M: Clone> Widget<M, Theme, Renderer> for TerminalGrid<'_, M> {
                 if let Some((message, _)) = self.target(grid, pressed, layout, cursor, renderer) {
                     shell.publish((self.on_message)(message));
                 }
-                // Clear the tab button's pressed state without activating the tab.
                 cursor = mouse::Cursor::Unavailable;
                 shell.request_redraw();
             } else if let Some(position) = cursor.position_over(layout.bounds())

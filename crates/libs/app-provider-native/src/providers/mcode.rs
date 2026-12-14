@@ -1,4 +1,3 @@
-//! MiniMax Code custom-provider edits; shared transactions own publication.
 use super::live::write_guard::WriteError;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, ffi::OsStr, path::Path};
@@ -118,7 +117,6 @@ pub fn declarations(pre: Option<&[u8]>) -> Result<BTreeMap<String, McodeProfile>
 pub fn state(pre: Option<&[u8]>) -> Result<McodeState, WriteError> {
     Ok(McodeState { members: declarations(pre)?.into_keys().collect() })
 }
-/// Accept exactly custom_provider.<id>; credentials never leave the execution service.
 pub fn parse_editor(id: &str, yaml: &str) -> Result<Value, WriteError> {
     super::validate_identity(id).map_err(|_| WriteError::InvalidResource)?;
     let doc = document(Some(yaml.as_bytes()))?;
@@ -233,7 +231,6 @@ fn components(home: &Path) -> Result<Vec<String>, WriteError> {
         std::env::var_os("MAVIS_DATA_DIR").as_deref(),
     )
 }
-/// Read only the configured Mcode directory beneath the authorized execution HOME.
 pub fn read(home: &Path) -> Result<Option<Vec<u8>>, WriteError> {
     let parts = components(home)?;
     let mut components: Vec<&str> = parts.iter().map(String::as_str).collect();
@@ -261,13 +258,11 @@ impl McodeFiles {
         for component in components(home)? {
             let name =
                 std::ffi::CString::new(component).map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: fixed single child of the retained authorized directory.
             if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
-            // SAFETY: fixed child; no symlinks; returned fd consumed once.
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),
@@ -338,12 +333,9 @@ impl McodeFiles {
     }
 }
 
-/// Includes native account nodes, which must never be shadowed by a catalog create.
 pub fn key_exists(pre: Option<&[u8]>, id: &str) -> Result<bool, WriteError> {
     Ok(document(pre)?.get("custom_provider").and_then(|m| m.get(id)).is_some())
 }
-/// Cooperate with Mcode's proper-lockfile directory. Existing locks require native recovery.
-/// Keep its mtime alive while the shared transaction and any recovery use this directory.
 struct NativeLock {
     directory: std::fs::File,
     inode: u64,
@@ -358,12 +350,10 @@ impl NativeLock {
             unix::fs::MetadataExt,
         };
         let directory = directory.try_clone().map_err(|_| WriteError::Io)?;
-        // SAFETY: fixed single child of the retained authorized directory.
         if unsafe { libc::mkdirat(directory.as_raw_fd(), c"config.yaml.lock".as_ptr(), 0o700) } != 0
         {
             return Err(WriteError::Conflict);
         }
-        // SAFETY: fixed child created above; no symlinks; descriptor consumed exactly once.
         let fd = unsafe {
             libc::openat(
                 directory.as_raw_fd(),
@@ -403,7 +393,6 @@ impl NativeLock {
     fn is_current(&self) -> bool {
         use std::os::fd::AsRawFd;
         let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
-        // SAFETY: valid output buffer, retained directory and literal child name.
         if unsafe {
             libc::fstatat(
                 self.directory.as_raw_fd(),
@@ -429,7 +418,6 @@ impl Drop for NativeLock {
             let _ = worker.join();
         }
         if self.is_current() {
-            // SAFETY: only remove the empty lock directory whose identity we still own.
             unsafe {
                 libc::unlinkat(
                     self.directory.as_raw_fd(),

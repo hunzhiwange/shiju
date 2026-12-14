@@ -129,6 +129,8 @@ pub(super) fn build_embedding_model_picker(app: ViewInput<'_>) -> Element<'_, Me
         Message::Knowledge(KnowledgeToolMessage::DatasetEmbeddingSelectionChanged(option.selection))
     })
     .width(Length::Fill)
+    .disabled(app.knowledge.testing_embedding || app.knowledge.loading_embedding_presets)
+    .option_tooltips()
     .into()
 }
 
@@ -136,47 +138,24 @@ pub(super) fn dataset_embedding_options(app: ViewInput<'_>) -> Vec<DatasetEmbedd
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let mut options = vec![DatasetEmbeddingOption {
         selection: KnowledgeDatasetEmbeddingSelection::FollowGlobal,
-        label: desktop_i18n::I18n::new(app.desktop_locale)
-            .__("跟随全局配置（推荐）")
+        label: i18n.__("跟随全局配置（推荐）")
             .to_string(),
     }];
-    let Some(status) = app.knowledge.embedding_status.as_ref() else {
-        return options;
-    };
-    let model = status.model.trim();
-    if model.is_empty() || !status.vector_available {
-        return options;
+    for model in &app.knowledge.embedding_presets {
+        if let Some(label) = model.id.strip_prefix("catalog:") {
+            options.push(DatasetEmbeddingOption {
+                selection: KnowledgeDatasetEmbeddingSelection::Model(model.id.clone()),
+                label: label.to_owned(),
+            });
+        }
     }
-    let current_label = app
-        .knowledge
-        .embedding_presets
-        .iter()
-        .find(|preset| preset.provider_id == status.provider_id && preset.model == status.model)
-        .map(|preset| {
-            embedding_preset_label(desktop_i18n::I18n::new(app.desktop_locale), preset)
-        })
-        .unwrap_or_else(|| {
-            desktop_i18n::I18n::new(app.desktop_locale)
-                .format(
-                    "%s · %s / %s维",
-                    &[
-                        (embedding_status_provider_label(i18n, Some(status))).to_string().into(),
-                        (model).to_string().into(),
-                        (status.dimensions).to_string().into(),
-                    ],
-                )
-                .expect("valid display template")
-        });
-    options.push(DatasetEmbeddingOption {
-        selection: KnowledgeDatasetEmbeddingSelection::LockCurrent,
-        label: desktop_i18n::I18n::new(app.desktop_locale)
-            .format("锁定当前 · %s", &[(current_label).to_string().into()])
-            .expect("valid display template"),
-    });
     options
 }
 
 pub(super) fn embedding_vector_available(app: ViewInput<'_>) -> bool {
+    if matches!(&app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Model(_)) {
+        return true;
+    }
     app.knowledge
         .embedding_status
         .as_ref()
@@ -186,6 +165,9 @@ pub(super) fn embedding_vector_available(app: ViewInput<'_>) -> bool {
 }
 
 pub(super) fn embedding_hybrid_available(app: ViewInput<'_>) -> bool {
+    if matches!(&app.knowledge.dataset_embedding_selection, KnowledgeDatasetEmbeddingSelection::Model(_)) {
+        return true;
+    }
     app.knowledge
         .embedding_status
         .as_ref()
@@ -228,50 +210,6 @@ pub(super) fn embedding_status_dimensions_label(
         .unwrap_or_else(|| i18n.__("检测中").to_string())
 }
 
-pub(super) fn embedding_status_route_label(
-    i18n: desktop_i18n::I18n,
-    status: Option<&KnowledgeEmbeddingStatusDto>,
-) -> String {
-    status
-        .and_then(|status| status.route_hint.as_deref())
-        .map(str::trim)
-        .filter(|hint| !hint.is_empty())
-        .unwrap_or(i18n.__("默认"))
-        .to_string()
-}
-
-pub(super) fn embedding_preset_label(
-    i18n: desktop_i18n::I18n,
-    preset: &KnowledgeEmbeddingPresetDto,
-) -> String {
-    let provider = preset.provider_id.to_ascii_lowercase();
-    let label = preset.label.to_ascii_lowercase();
-    let family = if preset.id.starts_with("alibaba")
-        || provider.contains("alibaba")
-        || label.contains("dashscope")
-    {
-        i18n.__("阿里百炼/DashScope")
-    } else if preset.id.contains("doubao")
-        || preset.id.contains("volcengine")
-        || provider.contains("volces")
-        || label.contains("doubao")
-        || label.contains("volcengine")
-    {
-        i18n.__("豆包/火山方舟")
-    } else {
-        preset.label.trim()
-    };
-    i18n.format(
-        "%s · %s / %s维",
-        &[
-            (family).to_string().into(),
-            (preset.model.trim()).to_string().into(),
-            (preset.dimensions).to_string().into(),
-        ],
-    )
-    .expect("valid display template")
-}
-
 pub(super) fn embedding_test_result_label(
     i18n: desktop_i18n::I18n,
     result: Option<&KnowledgeEmbeddingTestResponse>,
@@ -300,7 +238,10 @@ pub(super) fn embedding_test_result_label(
     }
 }
 
-pub(super) fn dataset_embedding_model_label(app: ViewInput<'_>, _dataset: &KnowledgeDatasetDto) -> String {
+pub(super) fn dataset_embedding_model_label(app: ViewInput<'_>, dataset: &KnowledgeDatasetDto) -> String {
+    if let Some(id) = dataset.embedding_model.as_deref().filter(|id| !id.is_empty()) {
+        return id.strip_prefix("catalog:").unwrap_or(id).to_owned();
+    }
     app.knowledge
         .embedding_status
         .as_ref()
@@ -313,7 +254,7 @@ pub(super) fn dataset_embedding_model_label(app: ViewInput<'_>, _dataset: &Knowl
                 .expect("valid display template")
         })
         .unwrap_or_else(|| {
-            desktop_i18n::I18n::new(app.desktop_locale).__("跟随记忆配置/嵌入路由").to_string()
+            desktop_i18n::I18n::new(app.desktop_locale).__("跟随全局配置（推荐）").to_string()
         })
 }
 

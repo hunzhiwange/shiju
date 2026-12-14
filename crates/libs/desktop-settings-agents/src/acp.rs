@@ -1,4 +1,6 @@
 pub use acp_agent_registry::agent_registry::built_in_agent_display_name;
+pub use app_catalog::acp_projection::native_cli_app_id;
+
 pub use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_PROFILE};
 use config_aggregate::AcpAgentConfig;
 use config_ui::DesktopLocale;
@@ -90,15 +92,24 @@ pub fn command_line(config: &AcpAgentConfig) -> String {
         .join(" ")
 }
 
+fn catalog_order(key: &str) -> (usize, &str) {
+    let rank = ACP_ORDER.iter().position(|candidate| *candidate == key).unwrap_or(ACP_ORDER.len());
+    (rank, key)
+}
+
+pub fn third_party_agents(state: &AcpSettingsState) -> Vec<&str> {
+    let mut names: Vec<&str> = acp_agent_registry::agent_registry::built_in_agent_labels()
+        .map(|(key, _)| key)
+        .collect();
+    names.extend(state.catalog.keys().map(String::as_str));
+    names.sort_unstable_by_key(|key| catalog_order(*key));
+    names.dedup();
+    names
+}
+
 pub fn ordered_agents(catalog: &std::collections::BTreeMap<String, AcpAgentConfig>) -> Vec<String> {
     let mut names = catalog.keys().cloned().collect::<Vec<_>>();
-    names.sort_by(|left, right| {
-        let left_rank =
-            ACP_ORDER.iter().position(|candidate| candidate == left).unwrap_or(ACP_ORDER.len());
-        let right_rank =
-            ACP_ORDER.iter().position(|candidate| candidate == right).unwrap_or(ACP_ORDER.len());
-        (left_rank, left.as_str()).cmp(&(right_rank, right.as_str()))
-    });
+    names.sort_by(|left, right| catalog_order(left).cmp(&catalog_order(right)));
     names
 }
 
@@ -108,11 +119,7 @@ pub(crate) fn filtered_agents(state: &AcpSettingsState, locale: DesktopLocale) -
     let english = I18n::new(DesktopLocale::English);
     let mut agents = ordered_agents(&state.catalog);
     agents.retain(|agent| {
-        let installed = if agent == EMPLOYEE_ACP_BACKEND {
-            Some(true)
-        } else {
-            state.installed.get(agent).copied()
-        };
+        let installed = state.installation(agent);
         let matches_filter = match state.install_filter {
             AcpInstallFilter::All => true,
             AcpInstallFilter::Installed => installed == Some(true),

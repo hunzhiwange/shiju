@@ -27,8 +27,6 @@ struct Model<'a> {
     capabilities: Vec<&'static str>,
 }
 
-/// Kimi Code 2.5.0 reads a single config beneath KIMI_CODE_HOME, including in ACP.
-/// Keep history across relay rotations, but persist only an environment key name.
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
     anyhow::ensure!(
         profile.config().args == ["acp"],
@@ -105,7 +103,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     if profile.model_supports_reasoning {
         capabilities.push("thinking");
     }
-    // Serialize the limits directly so they remain scalar integers in TOML.
     let settings = Settings {
         default_model: "session-selected",
         telemetry: false,

@@ -1,4 +1,3 @@
-// HTTP 请求默认允许公网域名，显式白名单和其他覆盖项必须独立生效。
 #[test]
 fn http_request_config_defaults_and_overrides_deserialize() {
     let config = super::HttpRequestConfig::default();
@@ -35,7 +34,6 @@ fn http_request_config_defaults_and_overrides_deserialize() {
     assert!(disabled.allowed_domains.is_empty());
 }
 
-// 历史默认用户代理可升级到当前值，用户自定义字符串则必须保留。
 #[test]
 fn user_agent_resolution_upgrades_legacy_default_and_preserves_override() {
     assert_eq!(super::resolve_user_agent(""), super::DEFAULT_USER_AGENT);
@@ -43,7 +41,6 @@ fn user_agent_resolution_upgrades_legacy_default_and_preserves_override() {
     assert_eq!(super::resolve_user_agent(" CustomAgent/2.0 "), "CustomAgent/2.0");
 }
 
-// `Default` 与字段级反序列化默认刻意不同，此用例防止二者被误合并。
 #[test]
 fn web_fetch_config_default_impl_differs_from_field_level_deserialize_defaults() {
     let config = super::WebFetchConfig::default();
@@ -89,7 +86,6 @@ fn web_fetch_config_default_impl_differs_from_field_level_deserialize_defaults()
     assert_eq!(custom.user_agent, "Crawler/9.9");
 }
 
-// 搜索配置锁定提供方、结果上限与网络参数的缺省和覆盖行为。
 #[test]
 fn web_search_config_defaults_and_overrides_deserialize() {
     let config = super::WebSearchConfig::default();

@@ -1,4 +1,3 @@
-//! 原生工作台视图，沿用桌面主题、分栏和选择控件。
 use super::{Event, Workbench, files, git_busy, message};
 use crate::app::components::workbench_sidebar::{
     matches_project, project_avatar, project_avatar_row, project_header, project_query, sidebar_note,
@@ -434,7 +433,6 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
         };
         if markdown_mode.is_some() { MarkdownContent::editing(source) } else { source }
     };
-    // 普通 Column 会检查子控件类型，避免加载提示与滚动区共用状态。
     panel(column![tabs, title, body].spacing(8), FILE_PREVIEW_PADDING)
 }
 

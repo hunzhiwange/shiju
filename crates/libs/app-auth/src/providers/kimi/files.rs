@@ -31,13 +31,11 @@ impl KimiFiles {
         for component in components(home)? {
             let name =
                 std::ffi::CString::new(component).map_err(|_| WriteError::InvalidResource)?;
-            // SAFETY: fixed single child of the retained authorized directory.
             if unsafe { libc::mkdirat(dir.as_raw_fd(), name.as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
-            // SAFETY: fixed child; no symlinks; returned fd consumed once.
             let fd = unsafe {
                 libc::openat(
                     dir.as_raw_fd(),
@@ -64,21 +62,6 @@ impl KimiFiles {
         name: &str,
         pre: Option<&[u8]>,
         next: Vec<u8>,
-        unchanged: impl Fn() -> bool,
-    ) -> Result<(), WriteError> {
-        self.apply_with_binding(tx, tenant, expected, name, pre, next, None, unchanged)
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub(crate) fn apply_with_binding(
-        &mut self,
-        tx: &super::super::live::commit::ProviderTransactions,
-        tenant: &vw_api_transport::TenantScope,
-        expected: &super::super::live::commit::AppState,
-        name: &str,
-        pre: Option<&[u8]>,
-        next: Vec<u8>,
-        binding: Option<super::super::live::commit::KimiBinding>,
         unchanged: impl Fn() -> bool,
     ) -> Result<(), WriteError> {
         use super::super::live::{
@@ -111,7 +94,6 @@ impl KimiFiles {
             &[FileChange { name: OsStr::new(name), privacy: FilePrivacy::Private, patch: &patch }],
             PendingTarget {
                 pointer: None,
-                kimi_binding: binding,
                 mode: Some(ModeState {
                     contract: None,
                 }),

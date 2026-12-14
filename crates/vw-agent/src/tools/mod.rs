@@ -1,8 +1,3 @@
-//! 代理工具的宿主类型组合与注册入口。
-//!
-//! 安全策略通过 [`SecurityPolicy`](crate::app::agent::security::SecurityPolicy) 在构造时注入，
-//! 用于控制工具的访问权限和执行边界。
-
 mod agent_hosts;
 pub mod agent_tool;
 #[cfg(not(target_arch = "wasm32"))]
@@ -48,8 +43,6 @@ pub mod file_read;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod file_write;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod git_operations;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod glob;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod glob_search;
@@ -58,8 +51,6 @@ pub mod grep;
 mod hooks;
 pub mod http_request;
 pub mod image_asset_read;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod ls;
 pub mod mcp_common;
 pub mod mcp_inspect;
 pub(crate) mod mcp_resource;
@@ -67,7 +58,6 @@ pub mod mcp_status;
 pub mod mcp_tool;
 #[cfg(not(target_arch = "wasm32"))]
 mod media;
-pub use tool_memory::{memory_forget, memory_recall, memory_store};
 #[cfg(not(target_arch = "wasm32"))]
 pub mod pdf_read;
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
@@ -133,8 +123,6 @@ pub use file_read::FileReadTool;
 #[cfg(not(target_arch = "wasm32"))]
 pub use file_write::FileWriteTool;
 #[cfg(not(target_arch = "wasm32"))]
-pub use git_operations::GitOperationsTool;
-#[cfg(not(target_arch = "wasm32"))]
 pub use glob::GlobTool;
 #[cfg(not(target_arch = "wasm32"))]
 pub use glob_search::GlobSearchTool;
@@ -142,12 +130,7 @@ pub use glob_search::GlobSearchTool;
 pub use grep::GrepTool;
 pub use http_request::HttpRequestTool;
 pub use image_asset_read::ImageAssetReadTool;
-#[cfg(not(target_arch = "wasm32"))]
-pub use ls::LsTool;
 pub use mcp_status::McpStatusTool;
-pub use memory_forget::MemoryForgetTool;
-pub use memory_recall::MemoryRecallTool;
-pub use memory_store::MemoryStoreTool;
 #[cfg(not(target_arch = "wasm32"))]
 pub use pdf_read::PdfReadTool;
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
@@ -232,7 +215,6 @@ pub use tool_assembly::ids::*;
 #[cfg(test)]
 use crate::app::agent::config::DelegateAgentConfig;
 #[cfg(test)]
-use crate::app::agent::memory::Memory;
 #[cfg(test)]
 use runtime_types::RuntimeAdapter;
 #[cfg(test)]
@@ -272,7 +254,6 @@ pub(crate) use toolset::mcp_connections_for_context;
 
 pub(crate) use toolset::execution_tools_for_context;
 
-// Typed adapters for the shared service tools; state stays with its original host.
 impl tool_services::BatchHost for context::AgentContextHost {
     fn boxed_registry_from_arcs(
         tools: Vec<std::sync::Arc<dyn traits::Tool>>,
@@ -299,5 +280,3 @@ impl tool_files::FileToolHost for context::AgentContextHost {
         crate::skill::dirs().await
     }
 }
-
-// ClientConnection is implemented beside ClientToolHost in session-engine.

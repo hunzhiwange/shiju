@@ -1,4 +1,3 @@
-//! Read-only views of the existing ACP domain; registration is not availability.
 use super::catalog::{CatalogApp, catalog};
 use acp_agent_registry::{
     AgentCommandSpec, EMPLOYEE_ACP_BACKEND, agent_registry::built_in_agent_labels,
@@ -6,19 +5,14 @@ use acp_agent_registry::{
 use std::collections::BTreeMap;
 use vw_api_app_identity::{AppId, AppRuntimeKind};
 
-/// Preserve all structured ACP registrations, including agents outside the native catalog.
-/// Commands may be local fallbacks; use the review APIs before claiming reviewed support.
 pub fn acp_registry() -> BTreeMap<String, AgentCommandSpec> {
     acp_agent_registry::built_in_agent_specs()
 }
 
-/// Preserve legacy keys without interpreting them as additional applications.
 pub fn legacy_registry() -> BTreeMap<String, String> {
     acp_agent_registry::built_in_agent_registry()
 }
 
-/// Resolve an exact built-in key to its managed product identity. Alias and
-/// custom registration resolution remain the ACP registry's responsibility.
 pub fn native_cli_app_id(agent: &str) -> Option<AppId> {
     use AppId::*;
 
@@ -70,7 +64,6 @@ pub fn native_cli_app_id(agent: &str) -> Option<AppId> {
     })
 }
 
-/// Project every classified ACP product while preserving ordinary catalog entries.
 pub fn catalog_with_acp() -> Vec<CatalogApp> {
     let mut apps = catalog();
     for (agent, label) in built_in_agent_labels() {
@@ -80,8 +73,6 @@ pub fn catalog_with_acp() -> Vec<CatalogApp> {
         if let Some(app) = apps.iter_mut().find(|app| app.metadata.id == id) {
             app.metadata.runtime_kinds.push(AppRuntimeKind::AcpAdapter);
         } else {
-            // Leave executable names to product-specific discovery. ACP launch
-            // commands can identify adapters, package runners or gateway workers.
             let (name, cli) = match id {
                 AppId::ShiJu => ("ShiJu CLI", Some("shiju")),
                 _ => (label, None),
@@ -100,14 +91,11 @@ fn require_registered(agent: &str) -> Result<(), String> {
     }
 }
 
-/// Keep missing artifacts, checksum/version failures and absent review contracts distinct.
-/// `Ok(None)` means no review contract, never that an adapter is installed or approved.
 pub fn reviewed_command(agent: &str) -> Result<Option<(String, Vec<String>)>, String> {
     require_registered(agent)?;
     acp_agent_registry::reviewed_agent_command(agent)
 }
 
-/// Delegate executable checks to the owner of the pinned review contracts.
 pub fn verify_reviewed_executable(agent: &str, command: &str) -> Result<(), String> {
     require_registered(agent)?;
     acp_agent_registry::verify_reviewed_agent_executable(agent, command)

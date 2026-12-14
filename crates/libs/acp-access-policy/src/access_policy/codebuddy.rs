@@ -1,5 +1,3 @@
-//! CodeBuddy 2.179.3 publishes `mode=default/bypassPermissions` in ACP.
-//! Keep `fullAccess` (which also skips dangerous-command checks) out of automatic grants.
 use agent_client_protocol::{SessionConfigKind, SessionConfigOption};
 
 pub const FULL_MODE: &str = "bypassPermissions";
@@ -37,7 +35,6 @@ pub fn restricted_mode(mode: &str) -> bool {
     matches!(mode, "default" | "dontAsk" | "plan")
 }
 
-/// CodeBuddy publishes question/plan tool identity in vendor metadata, not ToolKind.
 pub fn is_workflow_request(
     request: &agent_client_protocol::RequestPermissionRequest,
 ) -> bool {

@@ -1,4 +1,3 @@
-//! Voice-only configuration and isolated preview. Never returns provider credentials.
 use crate::host::VoiceHost;
 use super::voice::{failure, fallback_id, realtime_identity};
 use agent_provider::voice::realtime::RealtimeSession;
@@ -27,7 +26,6 @@ pub async fn save(
     let result = async {
         let (_, current) = realtime_identity(&tenant, &headers).await?;
         validate_patch(&current, &patch)?;
-        // Existing gateway update serializes, recursively merges, validates and persists per tenant.
         agent_config::runtime::update_global_for_tenant(
             &tenant,
             serde_json::json!({"app_ui":{"voice":patch}}),
@@ -59,7 +57,6 @@ pub fn validate_patch(current: &VoiceConfig, patch: &serde_json::Value) -> Resul
 pub struct PreviewRequest {
     voice: VoiceName,
 }
-/// Four bounded previews per router. Dropping the body drops the upstream socket.
 pub async fn preview<H: VoiceHost>(
     Extension(tenant): Extension<TenantScope>,
     Extension(capacity): Extension<Arc<Semaphore>>,
@@ -91,8 +88,6 @@ pub async fn preview<H: VoiceHost>(
                 if finished {
                     return Ok(None);
                 }
-                // Connection setup belongs to the response body so disconnect/cancel also
-                // drops an in-flight handshake, rather than leaving a detached handler.
                 let mut session = match session {
                     Some(session) => session,
                     None => tokio::time::timeout_at(

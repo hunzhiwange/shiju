@@ -1,5 +1,3 @@
-//! Read-only Gemini and Grok Build model defaults and deployment hints.
-
 use super::preset_search::{PresetPlan, PresetRegion};
 use serde::Deserialize;
 use vw_api_app_provider_base::ProviderProtocol;
@@ -26,15 +24,12 @@ pub struct GeminiGrokPreset {
     pub icon: Option<String>,
     pub icon_color: Option<String>,
     pub official_provider_id: Option<String>,
-    /// Source identifier used to recognize Google's OAuth preset.
     pub official_auth_key: Option<String>,
-    /// Official accounts have no custom deployment protocol, URL or model.
     pub protocol: Option<ProviderProtocol>,
     pub base_url: Option<String>,
     pub model: Option<String>,
     #[serde(default)]
     pub endpoint_candidates: Vec<String>,
-    /// Explicit Gemini API key auth override from the source preset.
     #[serde(default)]
     pub bearer_api_key: bool,
 }

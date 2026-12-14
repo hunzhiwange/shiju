@@ -1,4 +1,3 @@
-//! 聊天增量后的局部状态计算，不持有桌面应用。
 pub const STREAM_AUTOSCROLL_THROTTLE_MS: u64 = 120;
 pub const AUTOSCROLL_HOLD_MS: u64 = 280;
 

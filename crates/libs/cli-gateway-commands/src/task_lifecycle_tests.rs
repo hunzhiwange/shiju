@@ -1,5 +1,3 @@
-//! `task-lifecycle` 六个 workflow 路由测试。
-
 use std::sync::mpsc::TryRecvError;
 
 use serde_json::{Value, json};

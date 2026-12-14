@@ -1,4 +1,3 @@
-//! Native/Iced event interpretation; the shell maps the resulting cross-domain actions.
 #[derive(Debug, Clone)]
 pub enum Message {
     PointerMoved(f32, f32),

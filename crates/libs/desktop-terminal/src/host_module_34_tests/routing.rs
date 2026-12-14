@@ -1,5 +1,3 @@
-// 验证终端顶层消息向标签、重命名和事件模块路由。
-
 use super::support::{Routing, update};
 use crate::message::TerminalMessage;
 
@@ -33,8 +31,6 @@ fn rename_cancel_routes_to_rename_and_closes_context_menu_for_unknown_tab() {
     assert_eq!(app.terminal.tab_context_menu_pos, None);
 }
 
-// 消息与任务边界：确认输入消息产生预期状态或返回任务。
-// 场景外状态必须保持不变，避免无关消息触发隐藏副作用。
 #[test]
 fn drag_started_routes_to_event_and_captures_drag_origin() {
     let mut app = test_app();
@@ -51,8 +47,6 @@ fn drag_started_routes_to_event_and_captures_drag_origin() {
     assert_eq!(app.terminal.drag_start_height, 320.0);
 }
 
-// 消息与任务边界：确认输入消息产生预期状态或返回任务。
-// 场景外状态必须保持不变，避免无关消息触发隐藏副作用。
 #[test]
 fn tab_context_close_routes_to_tabs_and_clears_menu_coordinates() {
     let mut app = test_app();

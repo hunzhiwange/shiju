@@ -48,26 +48,26 @@ impl Layout {
     }
 }
 
-pub(in crate::app::components::system_settings) fn toggle_button(
-    app: &App,
-) -> Element<'_, Message> {
+pub(super) fn header_control<'a>(app: &'a App) -> Option<Element<'a, Message>> {
     let collapsed = app.task_settings_sidebar.collapsed;
     let (icon, label) = if collapsed {
         (Icon::LayoutSidebarReverse, "展开侧边栏")
     } else {
         (Icon::LayoutSidebar, "收起侧边栏")
     };
-    let toggle = icon_btn(
-        icon,
-        I18n::new(app.general_settings.desktop_locale).__(label),
-        Some(Message::WorkbenchProjects(Event::ToggleTaskSettingsSidebar)),
-    );
+    let toggle: Option<Element<'a, Message>> = (!super::on_board(app)).then(|| {
+        icon_btn(
+            icon,
+            I18n::new(app.general_settings.desktop_locale).__(label),
+            Some(Message::WorkbenchProjects(Event::ToggleTaskSettingsSidebar)),
+        )
+    });
     if collapsed && let Some(path) = project_path(app) {
         let name = project_name(app, path);
         let name_label =
             container(SingleLineLabel::new(name.to_owned(), 13.0).shrink()).max_width(140);
         let current = project_tooltip(name_label, name, path, tooltip::Position::Bottom);
-        return row![toggle, current].spacing(6).align_y(Alignment::Center).into();
+        return Some(row(toggle).push(current).spacing(6).align_y(Alignment::Center).into());
     }
     toggle
 }

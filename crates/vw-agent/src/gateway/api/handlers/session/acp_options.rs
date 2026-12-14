@@ -1,4 +1,3 @@
-//! ACP host composition and typed route forwarding.
 use vw_api_acp_model::{acp_session::{AcpSessionOptions, AcpSessionSelection}, acp_model_source::{AcpModelSourceUpdate, AcpSessionModelSelection}};
 use session_engine::agent_binding::AgentBinding;
 use axum::{Json, extract::{Path, Query}, http::HeaderMap};

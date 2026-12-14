@@ -1,4 +1,3 @@
-//! Partial catalog update. Missing fields are preserved; explicit null is invalid.
 use super::{ProviderProtocol, create::ProviderSecretWrite};
 use serde::{Deserialize, Deserializer, Serialize};
 fn present<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
@@ -18,8 +17,6 @@ pub struct AppProviderUpdate {
     pub name: Option<String>,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]
     pub protocol: Option<ProviderProtocol>,
-    /// Missing means Keep. Replace rejects redaction markers ([redacted], <redacted>,
-    /// and strings of '*' or '•'); Clear is rejected while the credential is required.
     #[serde(default = "keep")]
     pub api_key: ProviderSecretWrite,
     #[serde(default, deserialize_with = "present", skip_serializing_if = "Option::is_none")]

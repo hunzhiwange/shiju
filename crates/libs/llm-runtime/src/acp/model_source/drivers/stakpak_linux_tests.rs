@@ -53,7 +53,6 @@ fn acp_linux_stakpak_refuses_relay_credentials_for_explicit_overlay() {
 
 #[test]
 fn acp_linux_stakpak_refuses_relay_credentials_for_stock_cli() {
-    // A verified CLI-local install does not supply managed process isolation.
     assert_relay_credentials_rejected(
         "/fixture/acp-runtime/stakpak-0.3.88-linux-cli-local/stakpak",
     );

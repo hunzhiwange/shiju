@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use desktop_session::session_gateway::{
     gateway_plugin_delete_async, gateway_plugin_set_enabled_async, gateway_plugins_async,
     gateway_skill_create_async, gateway_skill_delete_async, gateway_skill_detail_async,

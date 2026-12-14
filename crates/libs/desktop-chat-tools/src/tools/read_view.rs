@@ -1,18 +1,3 @@
-//! 文件读取工具视图组件
-//!
-//! 本模块提供用于渲染文件读取工具调用结果的 UI 组件。支持三种工具类型：
-//! - `read`：标准文件读取
-//! - `file_read`：文件读取别名
-//! - `pdf_read`：PDF 文件读取
-//!
-//! # 功能特性
-//!
-//! - 解析工具调用的 JSON 输入参数（文件路径、偏移量、读取限制）
-//! - 渲染紧凑型和详细型两种视图样式
-//! - 支持相对路径和绝对路径的解析
-//! - 显示文件名、读取范围等关键信息
-//! - 点击按钮可触发文件预览功能
-
 use iced::widget::{Space, button, container, mouse_area, row, text};
 use iced::{Alignment, Element, Length, Theme};
 

@@ -86,7 +86,6 @@ fn media_catalog_keeps_same_named_hosted_and_direct_bindings() {
     assert_eq!((routes[0].binding, routes[0].endpoint_id), (HOSTED, "router-speech"));
     assert_eq!((routes[1].binding, routes[1].endpoint_id), (DIRECT, "vendor-speech"));
 
-    // A grant attached to the other deployment cannot authorize the hosted model.
     let mixed = MediaDeployment { grants: &[direct_grant], ..hosted };
     let routes = project_media_catalog(&catalog, &[mixed, direct], TextToSpeech);
     assert_eq!(routes.len(), 1);

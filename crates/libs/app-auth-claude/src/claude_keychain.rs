@@ -1,4 +1,3 @@
-//! The only replaceable OS boundary. Secrets never enter arguments, errors or logs.
 use app_auth_core::keychain::KeychainEntry;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -16,7 +15,6 @@ fn service(directory: Option<&Path>) -> Result<String, KeychainError> {
     match directory {
         None => Ok("Claude Code-credentials".into()),
         Some(path) => {
-            // The CLI hashes NFC text. Reject unreviewed encodings instead of addressing a wrong item.
             let text = path.to_str().filter(|p| p.is_ascii()).ok_or(KeychainError)?;
             Ok(format!(
                 "Claude Code-credentials-{}",

@@ -1,4 +1,3 @@
-//! Install the pinned supplier executable for Cortex's native account flow.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;
@@ -19,7 +18,6 @@ const MANIFEST: &str =
 pub(super) const PROFILE: Profile = Profile::Reviewed(&Reviewed {
     supports_target,
     discover,
-    // The separate Provider composition has no reviewed Linux sandbox.
     discover_host: None,
     install: |log| Box::pin(install(log)),
     verify_launch,

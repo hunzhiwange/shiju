@@ -1,5 +1,3 @@
-//! 处理应用视图级别的主题或布局消息。
-
 use super::ViewMessage;
 use crate::app::{App, FocusArea, Message};
 use iced::Task;
@@ -293,7 +291,6 @@ fn update_mobile(app: &mut App, message: desktop_navigation::mobile_layout::Mess
  }
 }
 
-/// 仅由原生主窗口的显式布局切换调用，浏览器保持宿主视口尺寸。
 #[cfg(not(target_arch = "wasm32"))]
 fn layout_window_size(app: &mut App, preference: crate::app::state::LayoutPreference) -> Option<(f32, f32)> {
     use crate::app::state::LayoutPreference;

@@ -1,5 +1,3 @@
-//! 远程 Gateway API CLI 的共享边界。
-
 pub mod cli_workbench;
 
 use std::io::{Read, Write};
@@ -34,7 +32,6 @@ use cli_api_workspace::workspace::{self, WorkspaceCommands};
 
 use cli_api_system::system::{self, SystemCommands};
 
-/// 一次根级 Gateway API 命令调用的完整参数。
 #[derive(Debug)]
 pub struct ApiArgs {
     options: ApiOptions,
@@ -47,132 +44,90 @@ impl ApiArgs {
     }
 }
 
-/// API 领域命令注册表。
 #[derive(Subcommand, Debug)]
 enum ApiCommands {
-    /// 读取或受控更新 Gateway 配置。
     Config {
-        /// 配置读取与更新操作。
         #[command(subcommand)]
         command: ConfigCommands,
     },
-    /// 查询 Gateway 可见的 provider。
     Provider {
-        /// Provider 操作。
         #[command(subcommand)]
         command: ProviderCommands,
     },
-    /// 管理认证、plugin hooks 与 Gateway 实例。
     Control {
-        /// 受控副作用操作。
         #[command(subcommand)]
         command: ControlCommands,
     },
-    /// 管理 Cron、集成、记忆与诊断接口。
     Operations {
-        /// 远程运维操作。
         #[command(subcommand)]
         command: OperationsCommands,
     },
-    /// 处理权限、问题与 PTY 交互。
     Interactive {
-        /// 远程交互操作。
         #[command(subcommand)]
         command: InteractiveCommands,
     },
-    /// 管理远程项目与 worktree 生命周期。
     Project {
-        /// 项目与 worktree 操作。
         #[command(subcommand)]
         command: ProjectCommands,
     },
-    /// 执行推理并消费 Gateway 实时协议。
     Realtime {
-        /// 推理、SSE、stop 与 WebSocket 操作。
         #[command(subcommand)]
         command: RealtimeCommands,
     },
-    /// 管理知识库资源、索引与检索。
     Knowledge {
-        /// 知识库操作。
         #[command(subcommand)]
         command: KnowledgeCommands,
     },
-    /// 运维 Task Pool worktree 池。
     TaskPool {
-        /// Task Pool 操作。
         #[command(subcommand)]
         command: TaskPoolCommands,
     },
-    /// 管理任务生命周期 Workflow 定义与状态。
     TaskLifecycle {
-        /// 任务生命周期操作。
         #[command(subcommand)]
         command: TaskLifecycleCommands,
     },
-    /// 管理 Agent Scheduler 项目任务、Worker、Team 与运维队列。
     Scheduler {
-        /// Scheduler 项目操作。
         #[command(subcommand)]
         command: SchedulerCommands,
     },
-    /// 管理 Session 核心资源与生命周期。
     Session {
-        /// Session 核心操作。
         #[command(subcommand)]
         command: SessionCommands,
     },
-    /// 管理 Session 消息内容、UI 快照与状态。
     SessionContent {
-        /// Session 内容与 UI 操作。
         #[command(subcommand)]
         command: SessionContentCommands,
     },
-    /// 访问 SHIJU 账号与应用接口。
     ShijuApps {
-        /// SHIJU 账号与应用操作。
         #[command(subcommand)]
         command: ShijuAppsCommands,
     },
-    /// 发现 SHIJU 与统一市场技能。
     SkillMarket {
-        /// 技能市场操作。
         #[command(subcommand)]
         command: SkillMarketCommands,
     },
-    /// 管理 Gateway 本地 skills 与 plugins。
     Extensions {
-        /// 扩展管理操作。
         #[command(subcommand)]
         command: ExtensionCommands,
     },
-    /// 访问远程 Gateway 主机的 desktop 专用接口。
     Desktop {
-        /// Desktop 偏好、技能与宿主动作。
         #[command(subcommand)]
         command: DesktopCommands,
     },
-    /// 管理 Workflow 应用、恢复运行与聊天流。
     Workflow {
-        /// Workflow 应用操作。
         #[command(subcommand)]
         command: WorkflowCommands,
     },
-    /// 搜索、读取并受控修改远程工作区。
     Workspace {
-        /// 文件、搜索与 Git 操作。
         #[command(subcommand)]
         command: WorkspaceCommands,
     },
-    /// 查询 Gateway 系统状态与发现信息。
     System {
-        /// 系统状态与发现操作。
         #[command(subcommand)]
         command: SystemCommands,
     },
 }
 
-/// 将 API 命令族直接注册到 CLI 根级，同时给每个命令族附加共享参数。
 #[derive(Debug)]
 pub struct RootApiCommands(ApiArgs);
 
@@ -231,7 +186,6 @@ fn augment_api_subcommands(command: Command, for_update: bool) -> Command {
     command.subcommands(subcommands)
 }
 
-/// 根级 `config` 中的远程 Gateway 配置子命令。
 #[derive(Debug)]
 pub struct RootConfigCommands(config::ConfigCommands);
 
@@ -297,7 +251,6 @@ impl ApiCommands {
     }
 }
 
-/// 执行远程 Gateway API 命令。
 pub async fn run(args: ApiArgs) -> Result<()> {
     let mut stdin = std::io::stdin().lock();
     let mut stdout = std::io::stdout().lock();

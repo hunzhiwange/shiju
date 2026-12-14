@@ -1,4 +1,3 @@
-//! Full fixed Windows runtime identity; Node alone never proves Qwen controls.
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -19,8 +18,6 @@ const NODE_ENTRY: &str = if cfg!(target_arch = "aarch64") {
     "qwen-code/node/node.exe"
 };
 
-// Native-account mode uses the supplier route without the managed suffix.
-// Both tree hashes pin every runtime byte, including Node and native helpers.
 const NATIVE_FINGERPRINT: &str = if cfg!(target_arch = "aarch64") {
     "c19ddfa7fadbca13862a2cec76973d696d31e12383aff1850b1b7e1161c706d8"
 } else {

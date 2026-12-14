@@ -1,5 +1,3 @@
-//! 工作流节点可视化视图模块，根据节点类型分派到对应的配置面板渲染函数。
-
 use super::node_editor_fields::{
     build_model_fields, build_named_value_list, build_variable_selector_field,
 };

@@ -1,7 +1,3 @@
-//! 验证会话事件日志的安全文件名与主目录路径。
-//!
-//! 临时主目录用于隔离事件路径。
-
 use super::*;
 use crate::queue_paths::{TEST_HOME_ENV_LOCK, default_home_dir};
 use std::ffi::OsString;
@@ -35,7 +31,6 @@ impl Drop for EnvVarGuard {
     }
 }
 
-// 下列行为用例覆盖安全文件名与平台主目录路径。
 #[test]
 fn safe_session_id_percent_encodes_path_separators_and_spaces() {
     assert_eq!(safe_session_id("abc-_.!~*'()"), "abc-_.!~*'()");

@@ -1,5 +1,3 @@
-//! 会话与状态卡共享的边框几何。
-
 use ratatui::prelude::*;
 use tui_text::line_truncation::line_width;
 

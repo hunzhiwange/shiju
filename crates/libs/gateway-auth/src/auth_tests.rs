@@ -1,5 +1,3 @@
-//! Legacy API-key routes forward writes and removals to the scoped provider host.
-
 use super::*;
 use axum::{
     Extension,

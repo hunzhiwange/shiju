@@ -1,4 +1,3 @@
-//! Prepared history acceptance policy. Runtime rendering and permission effects stay with their owners.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistorySource {
     UiStore,

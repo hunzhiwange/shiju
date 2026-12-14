@@ -386,7 +386,6 @@ fn local_day_start(date: NaiveDate) -> Option<TimestampMs> {
 
 fn first_local_time(date: NaiveDate) -> Option<DateTime<Local>> {
     let midnight = date.and_hms_opt(0, 0, 0)?;
-    // Some time zones skip midnight during an offset change.
     (0..=1440).find_map(|minutes| {
         let time = midnight.checked_add_signed(TimeDelta::minutes(minutes))?;
         Local.from_local_datetime(&time).earliest()

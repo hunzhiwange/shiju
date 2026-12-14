@@ -1,4 +1,3 @@
-//! Cross-host native-history integration retained with its runtime owner.
 use super::SessionLlmProvider;
 use model_types::ChatMessage;
 

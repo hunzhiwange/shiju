@@ -1,4 +1,3 @@
-//! Host-mediated downloads for the MCP Apps draft extension.
 use base64::Engine;
 use reqwest::{Url, header::LOCATION};
 use serde_json::Value;
@@ -140,7 +139,6 @@ fn suggested_name(uri: &str) -> String {
     if name.is_empty() || name.len() > 240 {
         return "download".to_owned();
     }
-    // Device names remain reserved on Windows even with an extension.
     let stem = name.split('.').next().unwrap_or("").trim_end().to_ascii_uppercase();
     if matches!(stem.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$")
         || stem.strip_prefix("COM").or_else(|| stem.strip_prefix("LPT")).is_some_and(|suffix| {
@@ -185,8 +183,6 @@ impl Destination {
         if !active() {
             return Err("Download session is no longer active");
         }
-        // Save panels confirm replacement. For an initially absent file, guard
-        // against a destination appearing while the download is in progress.
         if self.replace { temp.persist(self.path) } else { temp.persist_noclobber(self.path) }
             .map_err(|_| WRITE_ERROR)?;
         Ok(())
@@ -227,7 +223,6 @@ fn redirect_target(url: &Url, location: &str) -> DownloadResult<Url> {
     if location.len() > 8192 || invalid_url_characters(location) {
         return Err(INVALID);
     }
-    // Validate a raw authority before the URL parser can normalize away empty userinfo.
     if let Some(authority) = location.strip_prefix("//") {
         https_url(&format!("https://{authority}"))?;
     } else if Url::parse(location).is_ok() {
@@ -268,7 +263,6 @@ fn is_public_ip(ip: IpAddr) -> bool {
         }
         IpAddr::V6(ip) => {
             let [first, second, ..] = ip.segments();
-            // Allow global unicast, excluding special-purpose and transition prefixes.
             first & 0xe000 == 0x2000
                 && !matches!((first, second), (0x2001, 0..=0x01ff | 0x0db8) | (0x2002 | 0x3fff, _))
         }
@@ -284,8 +278,6 @@ async fn fetch(mut url: Url) -> DownloadResult<Vec<u8>> {
             .map_err(|_| "Download DNS lookup failed")?
             .collect();
         validate_addresses(&addresses)?;
-        // Pin the verified addresses for this hop and use an independent,
-        // credential-free client with no automatic redirect or proxy.
         let client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())

@@ -1,5 +1,3 @@
-//! 启动及网关任务池的 SQLite 持久化；与旧 JSON 存储保持独立语义。
-
 #[cfg(not(target_arch = "wasm32"))]
 use std::fs::{File, OpenOptions};
 use std::io;
@@ -17,24 +15,14 @@ use rusqlite::{Connection, OptionalExtension, Transaction, params};
 #[cfg(not(target_arch = "wasm32"))]
 const GATEWAY_TASK_LOG_DETAIL_LIMIT: usize = 2000;
 
-/// 轻量任务描述。
-///
-/// 字段保持公开以兼容既有构造与测试代码，调用方可以直接检查任务
-/// 标识、模型和提示词。
 #[derive(Debug, Clone)]
 pub struct Task {
-    /// 任务唯一标识。
     pub id: String,
-    /// 任务优先级。
     pub priority: u32,
-    /// 执行任务时使用的模型标识。
     pub model: String,
     pub reasoning_effort: Option<ReasoningEffortDto>,
-    /// 委托代理配置 key。
     pub agent: Option<String>,
-    /// ACP 智能体 key。
     pub acp_agent: Option<String>,
-    /// 用户或系统提供的任务提示词。
     pub prompt: String,
 }
 
@@ -50,15 +38,6 @@ pub struct GatewayTaskExecutionRecord {
 }
 
 impl Task {
-    /// 创建一个启动占位任务。
-    ///
-    /// # 参数
-    ///
-    /// - `_priority`: 历史接口保留的优先级参数，当前兼容实现不使用。
-    ///
-    /// # 返回值
-    ///
-    /// 返回带有稳定占位 id 和空提示词的任务。
     pub fn new(_priority: u32) -> Self {
         Self {
             id: "bootstrap-task".to_string(),
@@ -76,21 +55,6 @@ fn trimmed_optional(value: Option<String>) -> Option<String> {
     value.map(|value| value.trim().to_string()).filter(|value| !value.is_empty())
 }
 
-/// 创建任务并返回该任务。
-///
-/// # 参数
-///
-/// - `_project_path`: 历史接口保留的项目路径，当前兼容实现不使用。
-/// - `task`: 要创建的任务对象。
-///
-/// # 返回值
-///
-/// 成功时原样返回 `task`。
-///
-/// # 错误处理
-///
-/// 当前实现不会主动产生 I/O 错误，返回 `std::io::Result` 是为了保持
-/// 调用方签名兼容。
 #[cfg(target_arch = "wasm32")]
 pub fn create_task(_project_path: &str, task: Task) -> std::io::Result<Task> {
     Ok(task)

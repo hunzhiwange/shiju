@@ -1,4 +1,3 @@
-//! Native completed-recording API; service credentials never enter the desktop.
 use super::GatewayVoiceClient;
 use gateway_http::apply_request_context;
 use futures_util::StreamExt;
@@ -24,8 +23,6 @@ impl std::fmt::Display for VoiceApiError {
 }
 impl std::error::Error for VoiceApiError {}
 
-// An abandoned upload/request explicitly cancels at the gateway. Hyper cannot
-// reliably signal a peer disconnect to an Axum handler after the body was read.
 struct CancelOnDrop {
     request: Option<reqwest::RequestBuilder>,
 }
@@ -41,7 +38,6 @@ impl Drop for CancelOnDrop {
     }
 }
 impl GatewayVoiceClient {
-    /// Patch only the authenticated tenant's non-secret voice fields.
     pub async fn voice_settings_patch(&self, patch: &serde_json::Value) -> Result<(), String> {
         if !self.transport.endpoint().is_loopback() {
             return Err("当前语音传输仅支持本机网关。".into());
@@ -61,7 +57,6 @@ impl GatewayVoiceClient {
             Err("语音设置未保存，请检查网关配置。".into())
         }
     }
-    /// Fresh no-tool preview. Dropping the stream closes its gateway request.
     pub async fn voice_preview(
         &self,
         voice: &impl serde::Serialize,
@@ -94,7 +89,6 @@ impl GatewayVoiceClient {
             .map(|v| v.map(|v| v.to_vec()).map_err(|_| VoiceApiError::Transport))
             .boxed())
     }
-    /// Fetch the authenticated tenant's non-secret voice configuration only.
     pub async fn voice_config<T: serde::de::DeserializeOwned>(&self) -> Result<T, VoiceApiError> {
         if !self.transport.endpoint().is_loopback() {
             return Err(VoiceApiError::Service(VoiceErrorCode::UnsupportedCapability));
@@ -121,8 +115,6 @@ impl GatewayVoiceClient {
         serde_json::from_slice(&bytes).map_err(|_| VoiceApiError::InvalidResponse)
     }
 
-    /// Transcribe WAV bytes and correlate the final result to the original draft.
-    /// Dropping this future requests cancellation; callers must still reject stale generations.
     pub async fn voice_transcribe(
         &self,
         metadata: &TranscriptionRequest,
@@ -136,8 +128,6 @@ impl GatewayVoiceClient {
         if audio.is_empty() {
             return Err(VoiceApiError::Service(VoiceErrorCode::InvalidRequest));
         }
-        // The shared endpoint currently supports HTTP only. Remote voice must
-        // wait for TLS support in that transport instead of exposing recordings.
         if !self.transport.endpoint().is_loopback() {
             return Err(VoiceApiError::Service(VoiceErrorCode::UnsupportedCapability));
         }
@@ -205,13 +195,10 @@ impl GatewayVoiceClient {
         }
         Ok(result)
     }
-    /// Idempotently cancel only a request owned by this authenticated endpoint.
     pub async fn voice_cancel_transcription(
         &self,
         request_id: &vw_api_voice::VoiceId,
     ) -> Result<(), VoiceApiError> {
-        // The shared endpoint currently supports HTTP only. Remote voice must
-        // wait for TLS support in that transport instead of exposing recordings.
         if !self.transport.endpoint().is_loopback() {
             return Err(VoiceApiError::Service(VoiceErrorCode::UnsupportedCapability));
         }

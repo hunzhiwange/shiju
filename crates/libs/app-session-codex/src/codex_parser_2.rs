@@ -1,4 +1,3 @@
-//! Codex rollout state transitions, migrated from the pinned source.
 use super::*;
 
 impl RolloutParser {
@@ -10,7 +9,6 @@ impl RolloutParser {
         span: JsonlSpan,
     ) {
         let mut blocks = Vec::new();
-        // (注入文本, 在行内的 JSON Pointer)
         let mut injected: Vec<(String, String)> = Vec::new();
         let mut pending_text: Vec<String> = Vec::new();
         let flush_text = |pending: &mut Vec<String>, blocks: &mut Vec<SessionBlock>| {
@@ -68,7 +66,6 @@ impl RolloutParser {
         flush_text(&mut pending_text, &mut blocks);
 
         if !injected.is_empty() {
-            // 每段注入文本单独成块，超长的（AGENTS.md 之类）只放预览 + 引用
             let injected_blocks = injected
                 .into_iter()
                 .map(|(text, pointer)| large_text_block(text, || Some(span.content_ref(pointer))))
@@ -168,8 +165,6 @@ impl RolloutParser {
         let result = ResultSpec::empty(id.clone(), status);
         self.push_assistant(ts, Some(id), vec![call.into_block(), result.into_block()]);
     }
-
-    // ─── 工具调用 ────────────────────────────────────────────────────
 
     pub(super) fn register_call(
         &mut self,
@@ -332,7 +327,6 @@ impl RolloutParser {
                 (CallFlavor::Exec, script.cmds)
             }
             "apply_patch" => {
-                // 先按补丁文本统计；匹配到 FileChange 时再用其 unified_diff 替换
                 let diff = diff_summary(
                     parse_apply_patch(input),
                     Some(span.content_ref("/payload/input")),
@@ -385,7 +379,5 @@ impl RolloutParser {
         };
         self.register_call(ts, owned(&p.id), call_id, block, CallFlavor::Shell, cmds);
     }
-
-    // ─── 结构化项 ────────────────────────────────────────────────────
 
 }

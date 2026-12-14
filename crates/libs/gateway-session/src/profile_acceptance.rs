@@ -1,4 +1,3 @@
-//! 通过真实网关流入口验证配置落盘、身份固化和能力撤销。
 use gateway_instance::host::InstanceQuery;
 use super::profile_acceptance_host::ProfileAcceptanceHost;
 use axum::{Json, body::to_bytes, extract::Query, http::HeaderMap, response::IntoResponse};
@@ -84,7 +83,6 @@ fn run_profile_acceptance<H: ProfileAcceptanceHost>() {
         }
     }
     let _http = HttpMode(std::env::var_os("VW_RECOVERY_WINDOW_HTTP"));
-    // Reuse the existing test-only real transport switch and restore it on panic.
     unsafe {
         std::env::set_var("VW_RECOVERY_WINDOW_HTTP", "1");
     }
@@ -126,7 +124,6 @@ fn run_profile_acceptance<H: ProfileAcceptanceHost>() {
         }}}))).unwrap();
         assert_completed_turn::<H>(&runtime, workspace.path(), &session);
     }
-    // A fresh process cannot reuse an in-memory binding or config cache.
     let child = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "gateway::api::handlers::session::agent_profile_acceptance_tests::agent_profile_acceptance_runs_selected_profile_end_to_end", "--nocapture"])
         .env("SHIJU_ACCEPTANCE_RESTART_WORKSPACE", workspace.path())

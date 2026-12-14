@@ -1,4 +1,3 @@
-# VibeWindow-authored fixture, project MIT license. No external service or private data.
 import json
 import pathlib
 import sys

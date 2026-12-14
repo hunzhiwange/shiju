@@ -40,7 +40,6 @@ fn windows_stakpak_install_and_launch_capabilities_are_independent() {
     }
 }
 
-// Synthetic peers exercise the protocol outside the Windows built-in launch gate.
 #[cfg(not(windows))]
 async fn run_peer(deny: bool) {
     use vw_acp::{AcpAgentConfig, AcpClient, PromptRequest, SessionStrategy};

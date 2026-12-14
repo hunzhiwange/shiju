@@ -1,4 +1,3 @@
-//! Stdio transport for the scheduler's private loopback MCP service.
 use std::net::{Ipv4Addr, SocketAddrV4};
 
 use acp_client::{WORKFLOW_MCP_TOKEN_ENV, WORKFLOW_MCP_URL_ENV};

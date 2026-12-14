@@ -1,4 +1,3 @@
-//! Fixed source recipe; publication and request-owned copies use the registry's factory.
 use super::{Profile, Reviewed};
 use crate::managed_runtime::{self, LinuxSourceRecipe};
 use serde::Deserialize;
@@ -248,8 +247,6 @@ fn packaged_bridge() -> Result<(PathBuf, String), String> {
 
 fn packaged_bridge_for(executable: &Path) -> Result<(PathBuf, String), String> {
     let path = executable.with_file_name("aionrs-acp");
-    // Validate the companion on every operation and use that same measurement.
-    // A symlink must not change the companion trust boundary.
     let digest = hash_file(&path, true)?;
     Ok((path, digest))
 }

@@ -1,5 +1,3 @@
-//! 工作区浏览器运行时的测试，覆盖子进程生命周期、导航协议和窗口边界。
-//! 临时控制器验证启动失败、关闭及离开浏览器表面时不会发送错误命令。
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

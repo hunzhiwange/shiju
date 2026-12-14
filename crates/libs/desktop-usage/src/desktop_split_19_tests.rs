@@ -1,4 +1,3 @@
-//! 从宿主用量投影拆出的局部聚合行为，保留原断言。
 use crate::data::UsageData;
 use session_ui_types::{ChatMessage, ChatRole, ChatSessionStep, TokenUsage};
 #[derive(Default)]

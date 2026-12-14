@@ -1,4 +1,3 @@
-//! Compression is native host configuration, guarded by explicit maintenance authority.
 use super::catalog::Policy;
 use axum::{Extension, Json, http::{HeaderMap, StatusCode}};
 use {
@@ -43,7 +42,6 @@ async fn run(
     {
         use vw_agent_apps::apps::lifecycle::coordinator::ToolLifecycleCoordinator;
         use vw_api_app_identity::AppId;
-        // Reject unauthorized requests before attempting to reserve the host.
         super::maintenance::host::authorize(&policy, &headers, &target)?;
         ToolLifecycleCoordinator.run(vec![AppId::Codex], move || {
             Ok(execute(&policy, &headers, &target, enabled))
@@ -70,7 +68,6 @@ fn execute(
     let authorize = || super::maintenance::host::authorize(policy, headers, target);
     let binding = authorize()?;
     let (_, home, root, private) = &binding;
-    // CodexCompression owns the non-reentrant AppWriteGuard. Never lock it here.
     let mut compression = CodexCompression::open(home, root).map_err(failure)?;
     let validate = || {
         if authorize().map_err(|_| WriteError::Conflict)? != binding {

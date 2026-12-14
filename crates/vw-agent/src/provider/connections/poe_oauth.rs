@@ -1,5 +1,3 @@
-//! Poe's authorization-code exchange yields an account-scoped API key.
-
 use super::{
     ApiError, ConnectionCredential, FlowOperation, HostFuture, Method, Registry, StatusCode,
     invalid_input, on_storage_thread, unavailable, unsupported,

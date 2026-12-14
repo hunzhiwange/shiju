@@ -38,7 +38,6 @@ fn native_cli_agents_vendor_mimo() {
     assert!(preview(Fixture::request(app, "0.1.17", None), &fixture.env, &fixture.write).is_ok());
     assert!(preview(Fixture::request(app, "0.1.16", None), &fixture.env, &fixture.write).is_err());
 
-    // The native name and a plausible version do not establish archive ownership.
     executable(&fixture.write.prefix.join("bin/mimo"), "#!/bin/sh\necho 0.1.17\n");
     assert!(fixture.status(app).managed_installation.is_none());
     assert!(!fixture.status(app).can_install);
@@ -71,7 +70,6 @@ optional=$package/node_modules/@kilocode/cli-darwin-arm64
 mkdir -p "$prefix/bin" "$package/bin" "$optional/bin"
 printf '{"name":"@kilocode/cli","version":"%s","bin":{"kilo":"bin/kilo","kilocode":"bin/kilo"}}\n' "$version" > "$package/package.json"
 printf '#!/bin/sh\necho %s\n' "$version" > "$optional/bin/kilo"
-# npm uses a regular launcher and two links to it.
 printf '#!/bin/sh\nexec "$(dirname "$0")/../lib/node_modules/@kilocode/cli/node_modules/@kilocode/cli-darwin-arm64/bin/kilo"\n' > "$package/bin/kilo"
 chmod 700 "$package/bin/kilo" "$optional/bin/kilo"
 ln -s ../lib/node_modules/@kilocode/cli/bin/kilo "$prefix/bin/kilo"
@@ -137,7 +135,6 @@ fn vibe_update(installation_id: AppInstallationId) -> AppActionPreviewRequest {
 
 #[test]
 fn native_cli_agents_vendor_vibe() {
-    // Scope the fake uv to this test in a child. Other tests retain the host PATH.
     let marker = "SHIJU_VENDOR_VIBE_FIXTURE";
     if std::env::var_os(marker).is_none() {
         let tools = tempfile::tempdir().unwrap();
@@ -319,8 +316,6 @@ fn official_native_cli_agents_vendor_vibe() {
     let latest_id = latest.assert_version(AppId::Vibe, &current);
     assert!(latest.apply(vibe_update(latest_id)).is_err());
 
-    // Prepare an older official PyPI wheel with uv, then run the normal update
-    // action. The independent cold install above uses the regular recipe.
     let older = official_npm_fixture();
     let recipe = native_cli::registered(AppId::Vibe, HostPlatform::current().unwrap()).unwrap();
     let Channel::Official(official) = &recipe.channel else {

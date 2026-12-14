@@ -1,4 +1,3 @@
-//! 模型目录加载和状态配置持久化。网关端点由桌面壳注入。
 use gateway_endpoint::GatewayEndpoint;
 use desktop_i18n::settings_models::messages::Feedback;
 use crate::models::{ModelMessage, ModelStatusChange, ModelsLoaded, summarize_models, model_status_patch, provider_model_status_reset_patch};

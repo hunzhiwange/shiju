@@ -1,4 +1,3 @@
-//! Audited package reads bridge to the MCP credential implementation.
 use crate::load_plugin_manifest;
 use agent_client_protocol::McpServerHttp;
 use anyhow::Result;

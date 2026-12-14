@@ -1,4 +1,3 @@
-//! Linux model-only KiloCode supervisor. No host workspace or TCP network.
 use super::{AcpError, KilocodeSandbox};
 use acp_host_io::isolated_stdio::{
     PrivateStdioRelay, RestrictedStdioPaths, prepare_restricted_stdio,

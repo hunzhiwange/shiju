@@ -1,5 +1,3 @@
-//! Official Antigravity quota for an explicit managed account or the native CLI login.
-
 use std::{collections::BTreeMap, future::Future, io, process::Stdio, time::Duration};
 
 use chrono::DateTime;
@@ -49,9 +47,6 @@ const CLI_OUTPUT_LIMIT: usize = 256 * 1024;
 
 type QueryFailure = (UsageCredentialState, UsageQueryErrorCode, &'static str);
 
-/// Query one managed account from the authorized account scope. For a provider,
-/// the caller resolves its saved binding first. No native slot is accessed.
-/// The caller authorizes Google egress and may supply the discovered CLI version.
 pub async fn query_agy_account(
     scope: AuthAccountScope<'_>,
     account_id: &str,
@@ -76,8 +71,6 @@ pub async fn query_agy_account(
     .await
 }
 
-/// Query the host's current CLI login. Slot ownership must come from host policy.
-/// Keep the native slot locked during the query so managed checkout cannot switch it.
 pub async fn query_agy_cli(
     scope: AuthAccountScope<'_>,
     exclusive_owner: Option<AuthAccountScope<'_>>,
@@ -263,7 +256,6 @@ struct CliChild(Child);
 impl Drop for CliChild {
     fn drop(&mut self) {
         if let Some(pid) = self.0.id() {
-            // SAFETY: this child owns the process group created by process_group(0).
             unsafe { libc::kill(-(pid as i32), libc::SIGKILL) };
         }
     }

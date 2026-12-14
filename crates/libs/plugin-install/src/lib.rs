@@ -1,5 +1,3 @@
-//! Plugin installation compatibility and lifecycle primitives.
-
 pub mod identity;
 pub mod host_files;
 pub mod marketplace;

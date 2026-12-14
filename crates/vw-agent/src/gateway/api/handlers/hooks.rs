@@ -1,4 +1,3 @@
-//! Host composition for hook routes and native runtime operations.
 pub(crate) fn router() -> axum::Router<crate::gateway::AppState> {
     gateway_hooks::router()
 }
@@ -15,7 +14,6 @@ impl gateway_hooks::HookRuntime for crate::hooks::HookRuntime {
     }
 }
 
-// Integration fixtures retain the real host runtime, including native cleanup.
 #[cfg(test)]
 mod hooks_tests {
     include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../libs/gateway-hooks/src/hooks_tests.rs"));

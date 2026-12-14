@@ -1,11 +1,7 @@
-//! 历史裁剪的摘要、最小阈值和已压缩工具停止边界。
-
 use crate::{compaction::prune, message};
 use serde_json::Map;
 use std::collections::HashMap;
 
-// 路径和存储均有进程级缓存：子进程在首次访问之前设置临时根目录。
-// 不修改并行测试所在进程的环境，也不替换被测存储或裁剪算法。
 fn run_in_temporary_storage(test: &str) -> bool {
     const CHILD_TEST: &str = "SHIJU_HOST_SPLIT_8_CHILD_TEST";
     if std::env::var(CHILD_TEST).as_deref() == Ok(test) {

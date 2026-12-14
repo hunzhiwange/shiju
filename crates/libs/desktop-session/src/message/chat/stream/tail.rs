@@ -211,7 +211,6 @@ fn trailing_chars(value: &str, max_chars: usize) -> &str {
 }
 
 impl StreamTailState {
-    /// Complete one background preparation and schedule the latest tail if it changed meanwhile.
     pub fn finish_session_open_ui(&mut self, generation: u64, active: bool) -> Option<(usize, u64)> {
         self.finish_ui_preparation(generation);
         if self.ui_generation() == generation || !active { None }

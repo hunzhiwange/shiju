@@ -13,7 +13,6 @@ fn desktop_gettext_area_14_feedback_catalog_covers_message_paths() {
         include_str!("../../../../vw-desktop/src/app/message/skill_hub.rs"),
         include_str!("../../../../vw-desktop/src/app/message/skill_hub/connectors.rs"),
         include_str!("../../../../vw-desktop/src/app/message/skill_hub/public.rs"),
-        // Feedback now originates in the extracted domain modules as well as the desktop bridge.
         include_str!("../../../desktop-apps-ui/src/shiju_apps.rs"),
         include_str!("../../../desktop-expert-hub/src/message/connectors.rs"),
         include_str!("../../../desktop-expert-hub/src/message/public.rs"),

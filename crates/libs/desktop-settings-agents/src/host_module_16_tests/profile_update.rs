@@ -116,12 +116,10 @@ fn agent_config_cancel_discards_parameters_and_profile_together() {
     app.agents_settings.config_ready = true;
     let original = app.agents_settings.entries[0].clone();
     dispatch(&mut app, AgentsMessage::ProfileOpen(original.key.clone()));
-    dispatch(&mut app, AgentsMessage::TemperatureChanged(original.key.clone(), 1.5));
     dispatch(&mut app, AgentsMessage::MaxIterationsChanged(original.key.clone(), 123));
     dispatch(&mut app, AgentsMessage::ProfileNameChanged("修改名称".into()));
     assert_eq!(app.agents_settings.profile_modal.as_ref().unwrap().max_iterations, 123);
     dispatch(&mut app, AgentsMessage::ProfileCancel);
-    assert_eq!(app.agents_settings.entries[0].temperature, original.temperature);
     assert_eq!(app.agents_settings.entries[0].max_iterations, original.max_iterations);
     assert_eq!(app.agents_settings.entries[0].label, original.label);
     assert!(!app.agents_settings.dirty);
@@ -152,13 +150,13 @@ fn agent_config_cleanup_basic_combines_profile_and_runtime() {
     dispatch(&mut app, AgentsMessage::ProfileOpen("main".into()));
     assert_eq!(app.agents_settings.active_detail_tab, crate::state::AGENT_DETAIL_BASIC_TAB);
     dispatch(&mut app, AgentsMessage::ProfileNameChanged("合并配置".into()));
-    dispatch(&mut app, AgentsMessage::TemperatureChanged("main".into(), 1.3));
+    dispatch(&mut app, AgentsMessage::MaxIterationsChanged("main".into(), 123));
     dispatch(&mut app, AgentsMessage::ProfileSave);
     assert!(app.agents_settings.profile_saving);
     dispatch(&mut app, AgentsMessage::ProfileSaved(Ok(())));
     let entry = app.agents_settings.entries.iter().find(|e| e.key == "main").unwrap();
     assert_eq!(entry.label, "合并配置");
-    assert_eq!(entry.temperature, 1.3);
+    assert_eq!(entry.max_iterations, 123);
 }
 
 #[test]
@@ -315,12 +313,35 @@ fn agent_runtime_creation_reloaded_profiles_follow_runtime_policy() {
 }
 
 #[test]
+fn employee_profile_rejects_external_tabs_and_access_changes() {
+    use crate::state::{AGENT_DETAIL_BASIC_TAB, AGENT_DETAIL_MCP_TAB, AGENT_DETAIL_SKILLS_TAB};
+    let mut app = ProfileFixture::default();
+    app.agents_settings.config_ready = true;
+    let key = crate::acp::EMPLOYEE_ACP_PROFILE;
+    let mut entry = crate::state::DelegateAgentSettingsEntry::from_config(key, None);
+    entry.runtime = config_agent_profile::AgentRuntime::Acp {
+        backend: crate::acp::EMPLOYEE_ACP_BACKEND.into(),
+    };
+    app.agents_settings.entries.push(entry);
+    dispatch(&mut app, AgentsMessage::ProfileOpen(key.into()));
+    for tab in [AGENT_DETAIL_MCP_TAB, AGENT_DETAIL_SKILLS_TAB] {
+        dispatch(&mut app, AgentsMessage::DetailTabSelected(tab.into()));
+        assert_eq!(app.agents_settings.active_detail_tab, AGENT_DETAIL_BASIC_TAB);
+    }
+    let mut defaults = config_agent_profile::AgentDefaults::default();
+    defaults.full_access = true;
+    dispatch(&mut app, AgentsMessage::ProfileDefaultsChanged(defaults));
+    let draft = app.agents_settings.profile_modal.as_ref().unwrap();
+    assert!(!draft.defaults.full_access);
+    assert_eq!(draft.defaults.skills, config_agent_profile::AgentDefault::Fixed(vec![]));
+    assert_eq!(draft.defaults.mcp, config_agent_profile::AgentDefault::Fixed(vec![]));
+}
+
+#[test]
 fn agent_runtime_visibility_switch_closes_and_rejects_tools_tab_without_clearing_values() {
     use crate::state::{AGENT_DETAIL_BASIC_TAB, AGENT_DETAIL_TOOLS_TAB};
     let mut app = runtime_creation_draft();
     let draft = app.agents_settings.profile_modal.as_mut().unwrap();
-    draft.api_key_input = "retained-override".into();
-    draft.temperature = 1.23;
     draft.allowed_tools = vec!["shell".into()];
     draft.max_iterations = 123;
     draft.max_depth = 7;
@@ -347,8 +368,6 @@ fn agent_runtime_visibility_switch_closes_and_rejects_tools_tab_without_clearing
     assert_eq!(saved.max_iterations, original.max_iterations);
     assert_eq!(saved.max_depth, original.max_depth);
     assert_eq!(saved.max_parallel_subagents, original.max_parallel_subagents);
-    assert_eq!(saved.api_key_input, original.api_key_input);
-    assert_eq!(saved.temperature, original.temperature);
     assert_eq!(saved.defaults.permission, original.defaults.permission);
     assert_eq!(saved.parallel_tools, original.parallel_tools);
     assert_eq!(saved.max_history_messages, original.max_history_messages);

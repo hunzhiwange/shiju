@@ -1,4 +1,3 @@
-//! Resident-only V2 summary turns. Credentials and cancellation stay with dispatch.
 use axum::{body::{Body, Bytes}, http::StatusCode};
 use futures_util::StreamExt;
 use serde_json::{Value, json};
@@ -117,7 +116,6 @@ impl Decoder {
     }
 }
 
-/// Dropping this body drops the upstream; the existing request token cancels a pending read.
 pub fn response_body(body: Body, cancel: CancellationToken) -> Body {
     Body::from_stream(futures_util::stream::unfold(
         (body.into_data_stream(), Decoder::default(), cancel),

@@ -1,5 +1,3 @@
-//! `.vibewindow/rules` 的路径条件解析。
-
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
@@ -25,14 +23,12 @@ struct Frontmatter {
     paths: Option<Paths>,
 }
 
-/// 已激活规则的正文和原始路径条件。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveRule {
     pub content: String,
     pub conditions: Vec<String>,
 }
 
-/// 仅在目标文件符合规则 frontmatter 的 `paths` glob 时读取规则正文。
 pub fn load_if_matches(rule: &Path, workspace: &Path, target: &Path) -> Option<ActiveRule> {
     let content = std::fs::read_to_string(rule).ok()?;
     let (frontmatter, body) = split_frontmatter(&content);

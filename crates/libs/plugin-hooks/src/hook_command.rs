@@ -1,4 +1,3 @@
-//! Plugin hook protocol implementation.
 use anyhow::{Result, bail};
 use crate::host::HookHost;
 use tool_context::context::{current_tool_use_context};
@@ -17,7 +16,6 @@ pub fn interpret(code: Option<i32>, stdout: &[u8]) -> Result<serde_json::Value> 
         return Ok(serde_json::Value::Null);
     }
     let Ok(value) = serde_json::from_slice::<serde_json::Value>(stdout) else {
-        // Plain stdout is permitted by the command protocol.
         return Ok(serde_json::Value::Null);
     };
     if value.get("continue").and_then(serde_json::Value::as_bool) == Some(false) {

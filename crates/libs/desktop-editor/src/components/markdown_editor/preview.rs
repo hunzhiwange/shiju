@@ -65,19 +65,26 @@ fn image_urls(source: &str) -> Vec<String> {
         .collect()
 }
 
-/// 渲染已解析的 Markdown。宿主提供已加载的图片，并决定如何打开链接。
 pub fn preview<'a>(
     document: &'a PreviewDocument,
     settings: impl Into<markdown::Settings>,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
 ) -> Element<'a, markdown::Uri> {
-    preview_content(&document.items, document.markers.as_ref(), settings, image_handle, None)
+    preview_content(
+        &document.items,
+        document.markers.as_ref(),
+        settings,
+        LineHeight::default(),
+        image_handle,
+        None,
+    )
 }
 
 pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
     document: &'a PreviewDocument,
     source: impl Into<Cow<'a, str>>,
     settings: impl Into<markdown::Settings>,
+    paragraph_height: LineHeight,
     i18n: I18n,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
@@ -87,6 +94,7 @@ pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
         &document.items,
         document.markers.as_ref(),
         settings,
+        paragraph_height,
         image_handle,
         Some(selection.clone()),
     )
@@ -94,7 +102,6 @@ pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
     read_only_area(body, selection, source, i18n, None)
 }
 
-/// 为宿主已解析的 Markdown 添加只读选区，使用原文作为整段复制的内容。
 pub fn selectable_markdown<'a, Message: SelectionMessage + 'a>(
     items: &'a [markdown::Item],
     source: &'a str,
@@ -103,8 +110,15 @@ pub fn selectable_markdown<'a, Message: SelectionMessage + 'a>(
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
 ) -> Element<'a, Message> {
     let selection = Selection::default();
-    let body =
-        preview_content(items, None, settings, |_| None, Some(selection.clone())).map(on_link);
+    let body = preview_content(
+        items,
+        None,
+        settings,
+        LineHeight::default(),
+        |_| None,
+        Some(selection.clone()),
+    )
+    .map(on_link);
     read_only_area(body, selection, source, i18n, None)
 }
 
@@ -112,13 +126,20 @@ fn preview_content<'a>(
     items: &'a [markdown::Item],
     markers: Option<&'a InlineMarkers>,
     settings: impl Into<markdown::Settings>,
+    paragraph_height: LineHeight,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
     selection: Option<Selection>,
 ) -> Element<'a, markdown::Uri> {
     markdown::view_with(
         items,
         preview_settings(settings),
-        &PreviewViewer { markers, image_handle, selection, next_section: Cell::new(0) },
+        &PreviewViewer {
+            markers,
+            paragraph_height,
+            image_handle,
+            selection,
+            next_section: Cell::new(0),
+        },
     )
 }
 
@@ -158,6 +179,7 @@ fn render_spans<'a>(
 
 struct PreviewViewer<'a, ResolveImage> {
     markers: Option<&'a InlineMarkers>,
+    paragraph_height: LineHeight,
     image_handle: ResolveImage,
     selection: Option<Selection>,
     next_section: Cell<usize>,
@@ -199,6 +221,7 @@ impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
             let number: Option<Element<'a, markdown::Uri>> = numbering.map(|(first, width)| {
                 text(format!("{}.", first.saturating_add(index as u64)))
                     .size(size)
+                    .line_height(self.paragraph_height)
                     .width(width)
                     .wrapping(Wrapping::None)
                     .align_x(Horizontal::Right)
@@ -208,10 +231,14 @@ impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
                 container(checkbox(is_checked).size(size).style(move |theme, _status| {
                     settings_checkbox_style(theme, checkbox::Status::Active { is_checked })
                 }))
-                .center_y(text::LineHeight::default().to_absolute(size))
+                .center_y(self.paragraph_height.to_absolute(size))
                 .into()
             });
-            let marker = marker.or_else(|| start.is_none().then(|| text("•").size(size).into()));
+            let marker = marker.or_else(|| {
+                start
+                    .is_none()
+                    .then(|| text("•").size(size).line_height(self.paragraph_height).into())
+            });
             row(number.into_iter().chain(marker))
                 .push(markdown::view_with(items, item_settings, self))
                 .spacing(settings.spacing)
@@ -235,7 +262,11 @@ where
         settings: markdown::Settings,
         body: &markdown::Text,
     ) -> Element<'a, markdown::Uri> {
-        self.text(body, settings.style).view(settings.text_size, self.next_fragment())
+        self.text(body, settings.style).view(
+            settings.text_size,
+            self.paragraph_height,
+            self.next_fragment(),
+        )
     }
 
     fn heading(
@@ -254,9 +285,13 @@ where
             markdown::HeadingLevel::H6 => settings.h6_size,
         };
         let top = if index > 0 { settings.text_size / 2.0 } else { Pixels::ZERO };
-        container(self.text(body, settings.style).view(size, self.next_fragment()))
-            .padding(iced::padding::top(top))
-            .into()
+        container(self.text(body, settings.style).view(
+            size,
+            LineHeight::default(),
+            self.next_fragment(),
+        ))
+        .padding(iced::padding::top(top))
+        .into()
     }
 
     fn unordered_list(
@@ -309,7 +344,7 @@ where
                 span.color = Some(settings.style.link_color);
             }
         }
-        container(label.view(settings.text_size, self.next_fragment()))
+        container(label.view(settings.text_size, LineHeight::default(), self.next_fragment()))
             .padding(settings.spacing.0)
             .class(<Theme as markdown::Catalog>::code_block())
             .into()
@@ -333,7 +368,6 @@ where
                 }
                 spans.extend(line.spans(settings.style).iter().cloned());
             }
-            // 保留高亮色和字重，避免高亮器自带的等宽字体影响中文渲染。
             for span in &mut spans {
                 if let Some(span_font) = &mut span.font {
                     span_font.family = font.family;

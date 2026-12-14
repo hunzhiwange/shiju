@@ -1,4 +1,3 @@
-/// A stable identity for a persisted or locally active chat entry.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ChatEntryKey {
     PersistedId(String),
@@ -6,7 +5,6 @@ pub enum ChatEntryKey {
     Active { generation: u64, local_item_id: u64 },
 }
 
-/// Monotonically increasing content revision for one stable entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ChatEntryRevision(u64);
 

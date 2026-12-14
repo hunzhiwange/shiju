@@ -1,5 +1,3 @@
-//! 会话事件日志文件、分段文件与锁路径管理。
-
 use std::path::{Path, PathBuf};
 
 use crate::queue_paths::default_home_dir;

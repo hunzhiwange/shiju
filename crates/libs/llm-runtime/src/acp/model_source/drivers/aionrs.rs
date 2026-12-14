@@ -1,4 +1,3 @@
-//! Bind the installed fixed-version aionrs bridge to the selected request model.
 use super::{super::profile::REFERENCE_ENV, AcpLaunchProfile};
 use std::{collections::HashMap, path::Path};
 

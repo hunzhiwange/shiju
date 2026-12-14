@@ -1,5 +1,3 @@
-//! 通过真实插件发现与技能加载入口验证多根、拒绝和来源隔离。
-
 use agent_config::runtime::Config;
 use std::fs;
 use std::path::{Path, PathBuf};

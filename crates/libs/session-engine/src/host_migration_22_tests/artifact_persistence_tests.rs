@@ -1,5 +1,3 @@
-//! 验证处理器消息与原始 AI 调用工件的构造和持久化守卫。
-
 use agent_project as project;
 use model_types::ToolCall;
 use super::artifacts_tests::{Request, request};
@@ -139,7 +137,6 @@ fn step_and_final_ai_call_payloads_persist_to_scoped_session() {
 }
 
 #[test]
-// 持久化前压缩重复上下文，降低工件体积但保留调用语义。
 fn ai_call_payloads_compact_repeated_context_before_persisting() {
     let session_id = unique_id("compact-context");
     let scope = unique_id("scope");

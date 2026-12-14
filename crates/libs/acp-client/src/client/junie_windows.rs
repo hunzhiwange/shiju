@@ -1,4 +1,3 @@
-//! Full-access-only native Junie launch. Safe mode never falls back to the host.
 use super::*;
 
 pub(super) fn validate(client: &AcpClient) -> Result<(), AcpError> {
@@ -62,8 +61,6 @@ fn native_command(
         .map(PathBuf::from)
         .filter(|path| path.is_absolute())
         .ok_or_else(|| AcpError::Initialize("Missing Windows system directory".into()))?;
-    // No inherited Java agents, vendor keys, proxy settings or discovery roots.
-    // Java properties, rather than HOME alone, control the bundled VM's home.
     let mut command = tokio::process::Command::new(executable);
     command
         .args(arguments)

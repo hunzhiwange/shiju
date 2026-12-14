@@ -1,4 +1,3 @@
-//! 桌面注入安装视图所需的项目路径并映射消息。
 use crate::views::install_guide::{self, InstallInput};
 use crate::views::workspace::{Message, ViewInput as WorkspaceInput};
 use iced::Element;

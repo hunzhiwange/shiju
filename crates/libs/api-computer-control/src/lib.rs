@@ -1,8 +1,3 @@
-//! Shared computer-control wire contracts; these reports never grant execution authority.
-//!
-//! Hosts must recheck session ownership, target identity, focus and permission version
-//! immediately before execution. An enabled setting is not evidence of readiness.
-
 use serde::{Deserialize, Serialize};
 
 macro_rules! control_id {
@@ -32,12 +27,10 @@ pub struct ComputerControlStatus {
 #[serde(deny_unknown_fields)]
 pub struct ControlFeatureStatus {
     pub enabled: bool,
-    /// Host-probed summary, never inferred solely from `enabled` by consumers.
     pub readiness: ControlReadiness,
     pub system_authorization: SystemAuthorization,
     pub connection: ControlConnection,
     pub backend: ControlBackend,
-    /// Actual capabilities advertised by the connected backend, not requested features.
     pub capabilities: Vec<ControlCapability>,
 }
 
@@ -89,7 +82,6 @@ pub enum ControlCapability {
 #[serde(deny_unknown_fields)]
 pub struct LockedUseStatus {
     pub status: ControlFeatureStatus,
-    /// Independent mechanism probe; a setting or unlocked execution cannot satisfy it.
     pub probe: LockedUseProbe,
 }
 
@@ -101,7 +93,6 @@ pub enum LockedUseProbe {
     Unsupported,
 }
 
-/// Stable backend identity for native applications.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ComputerControlTarget {
@@ -118,7 +109,6 @@ pub struct ComputerControlRequest {
     pub action: ComputerControlAction,
 }
 
-/// Closed command vocabulary: no shell or script payload.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ComputerControlAction {
@@ -131,10 +121,8 @@ pub enum ComputerControlAction {
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum NativeInput {
     Activate,
-    /// Press an enabled accessibility control from the latest observation.
     ClickElement { observation_id: String, element_index: u32 },
     Click { x: i32, y: i32, button: MouseButton },
-    /// Screenshot-pixel path, 2..=128 points; duration is bounded to 1..=5000 ms.
     Drag { path: Vec<(i32, i32)>, button: MouseButton, duration_ms: u32 },
     Scroll { delta_x: i32, delta_y: i32 },
     Press { key: String, modifiers: Vec<KeyModifier> },
@@ -181,7 +169,6 @@ pub enum ControlOutput {
     Observation { text: String, screenshots: Vec<ScreenshotReference> },
 }
 
-/// Sanitized failures: raw backend errors, credentials and request bodies do not belong here.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlErrorCode {
@@ -207,9 +194,6 @@ pub enum ScreenshotMimeType {
     Jpeg,
 }
 
-/// Opaque host-managed media reference, resolvable to image content for the model.
-/// The media resolver must check session ownership and actual bytes before delivery;
-/// this DTO bounds declared size. It is neither a local path nor a bearer credential.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "ScreenshotReferenceWire")]
 pub struct ScreenshotReference {
@@ -278,7 +262,6 @@ impl TryFrom<ScreenshotReferenceWire> for ScreenshotReference {
     }
 }
 
-/// Desktop management only. These operations are never exposed as model tools.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ControlSetting { NativeApps, LockedUse }
@@ -326,7 +309,6 @@ pub struct NativePermissionReport {
     pub screen_recording: bool,
 }
 
-/// Read-only probe of the bundled execution App, never the gateway process.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct NativeServiceReport {

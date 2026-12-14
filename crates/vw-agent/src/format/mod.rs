@@ -1,5 +1,3 @@
-//! 格式化领域组合入口。
-
 mod host;
 pub use agent_format::{FormatterStatus, State};
 

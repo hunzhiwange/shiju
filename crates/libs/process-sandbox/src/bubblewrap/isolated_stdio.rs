@@ -1,5 +1,3 @@
-//! Bubblewrap policy for a single reviewed GNU ELF communicating over stdio.
-
 use std::collections::HashSet;
 use std::ffi::{CString, OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
@@ -54,17 +52,10 @@ const LIB_DIRS: &[&str] = &[
     "/usr/lib",
 ];
 
-/// Prepare a fail-closed command for an absolute, caller-selected native ELF.
-/// The caller owns the executable's provenance. The sandbox receives a read-only
-/// copy of the entry and individual system runtime files. It gets no host paths,
-/// environment overlay or file descriptors beyond the three private stdio pipes.
 pub fn isolated_stdio_command(executable: &Path, args: &[OsString]) -> io::Result<Command> {
     stdio_command(executable, args, None, None, None, false)
 }
 
-/// Add exactly one request-owned Unix stream listener and an empty read-only
-/// workspace. Keep the host listener alive for this request and authorize its
-/// protocol on the host. The socket's path must be inside a private directory.
 pub fn isolated_unix_relay_command(
     executable: &Path,
     args: &[OsString],
@@ -73,9 +64,6 @@ pub fn isolated_unix_relay_command(
     stdio_command(executable, args, Some(open_relay_socket(relay_socket)?), None, None, false)
 }
 
-/// Add only the caller's request-owned VT Code TOML at the fixed sandbox path.
-/// Pass the sandbox path if the entry needs a config argument. Keep credentials
-/// in the private file and the host relay, never in the provided arguments.
 pub fn isolated_unix_relay_with_model_config_command(
     executable: &Path,
     args: &[OsString],
@@ -93,9 +81,6 @@ pub fn isolated_unix_relay_with_model_config_command(
     )
 }
 
-/// Prepare the caller-reviewed VT Code entry with its fixed ACP arguments,
-/// empty read-only workspace, one private read-only TOML and one Unix relay.
-/// The entry must lock further exec in trusted startup before serving ACP.
 pub fn isolated_vtcode_command(
     executable: &Path,
     relay_socket: &Path,
@@ -112,8 +97,6 @@ pub fn isolated_vtcode_command(
     )
 }
 
-/// Write permission within the staged workspace. A subdirectory must be an
-/// existing normalized relative path. Changes stay in the staging directory.
 #[derive(Clone, Copy, Debug, Default)]
 pub enum RestrictedWorkspaceWrite<'a> {
     #[default]
@@ -122,16 +105,6 @@ pub enum RestrictedWorkspaceWrite<'a> {
     Subdirectory(&'a Path),
 }
 
-/// Roots prepared and owned by the caller's request/session. Stage only the
-/// approved data, excluding sensitive workspace metadata and local configs.
-/// Keep each tree exclusively owned throughout the child's lifetime. In
-/// particular, do not edit, replace, mount into, or run another writer against
-/// these inputs while the sandbox holds them. Apply any approved worktree
-/// writeback separately through the host's permission boundary.
-///
-/// State is mounted as HOME. Skills, config, package and dynamic libraries are
-/// read-only. The caller reviews the entry, package and libraries, keeps
-/// secrets in config files, and owns relay authentication and revocation.
 #[derive(Clone, Copy, Debug)]
 pub struct RestrictedStdioPaths<'a> {
     pub workspace: &'a Path,
@@ -143,12 +116,7 @@ pub struct RestrictedStdioPaths<'a> {
     pub libraries: Option<&'a Path>,
     pub model_socket: Option<&'a Path>,
     pub mcp_socket: Option<&'a Path>,
-    /// Allow new threads and deny new processes. The entry must be a native
-    /// ELF using the target's system loader or no interpreter. Its reviewed
-    /// startup code must call [`lock_restricted_stdio_exec`] to deny re-exec.
     pub threads_only: bool,
-    /// Mount procfs for the new PID namespace (never the host procfs). Needed
-    /// by standalone Bun to locate its own read-only embedded executable.
     pub private_proc: bool,
 }
 
@@ -170,8 +138,6 @@ impl<'a> RestrictedStdioPaths<'a> {
     }
 }
 
-/// Prepare a native entry with explicit request-owned views and pathname Unix
-/// stream relay endpoints. AF_INET and the host network are unavailable.
 pub fn restricted_stdio_command(
     executable: &Path,
     args: &[OsString],
@@ -410,8 +376,6 @@ fn stdio_command(
                 .arg(&mount.destination);
         }
     }
-    // Bind individual system files only. Extra package libraries and interpreters
-    // must not be taken from the host search path or from the host's environment.
     if trusted_library(Path::new(LOADER)) {
         command.args(["--ro-bind", LOADER, LOADER]);
     }
@@ -432,13 +396,9 @@ fn stdio_command(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    // CLOEXEC preserves Rust's exec-error pipe until exec, then prevents leaking any
-    // inherited descriptor into Bubblewrap except the explicit policy inputs.
     let parent = std::process::id() as libc::pid_t;
     unsafe {
         command.pre_exec(move || {
-            // Put setup in its own group before Bubblewrap can fork. The host
-            // can cancel it even before the namespace's parent-death hook.
             if libc::setsid() < 0
                 || libc::prctl(
                     libc::PR_SET_PDEATHSIG,
@@ -454,8 +414,6 @@ fn stdio_command(
                 return Err(io::Error::from_raw_os_error(libc::ECHILD));
             }
             if restricted.is_some() {
-                // Keep runtime-created files in staged trees private across
-                // subsequent launches, regardless of the gateway's umask.
                 libc::umask(0o077);
             }
             let inputs = [
@@ -524,7 +482,6 @@ fn open_restricted_socket(path: &Path) -> io::Result<File> {
 }
 
 fn open_relay_socket_in_directory(directory: &File, name: &OsStr) -> io::Result<File> {
-    // Pin the socket inode without connecting.
     let socket = open_child_path(directory, name, 0)?;
     let metadata = socket.metadata()?;
     if !metadata.file_type().is_socket() {
@@ -572,11 +529,6 @@ fn open_model_config(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
-/// Open a normalized absolute 0700 directory owned by the effective user.
-///
-/// Walk the path one component at a time without following links and reject
-/// untrusted ancestors. The returned close-on-exec `O_PATH` descriptor pins the
-/// directory for relative operations.
 pub fn open_private_stdio_directory(path: &Path) -> io::Result<File> {
     if !path.is_absolute()
         || path == Path::new("/")
@@ -587,8 +539,6 @@ pub fn open_private_stdio_directory(path: &Path) -> io::Result<File> {
     let uid = unsafe { libc::geteuid() };
     let mut directory =
         OpenOptions::new().read(true).custom_flags(libc::O_PATH | libc::O_DIRECTORY).open("/")?;
-    // Inspect the same directory inodes used for the next lookup. Trusted sticky
-    // ancestors such as /tmp may contain the private request directory.
     for part in path.components().skip(1) {
         let Component::Normal(name) = part else {
             return Err(invalid_restricted_path("invalid private directory path"));
@@ -646,8 +596,6 @@ fn verify_staged_tree(
         };
         let child = open_tree_entry(directory, Path::new(&child?.file_name()), 0)?;
         let metadata = child.metadata()?;
-        // A pathname Unix socket anywhere in a mounted tree could contact a
-        // host service even with an independent network namespace.
         if metadata.uid() != uid
             || metadata.mode() & 0o6022 != 0
             || !(metadata.is_dir() || (metadata.is_file() && metadata.nlink() == 1))
@@ -738,8 +686,6 @@ fn requires_system_loader(entry: &mut (impl Read + Seek), len: u64) -> io::Resul
     }
     let offset = u64::from_le_bytes(header[32..40].try_into().unwrap());
     let count = u16::from_le_bytes([header[56], header[57]]);
-    // Linux limits the program header table to 64 KiB. Reject extended header
-    // counts and truncated or overflowing tables before traversing any entries.
     let bytes = u64::from(count) * PROGRAM_HEADER_SIZE as u64;
     if !(1..=65_536).contains(&bytes) || offset.checked_add(bytes).is_none_or(|end| end > len) {
         return Err(invalid());
@@ -775,7 +721,6 @@ const BPF_EQUAL: u16 = (libc::BPF_JMP | libc::BPF_JEQ | libc::BPF_K) as u16;
 const BPF_RETURN: u16 = (libc::BPF_RET | libc::BPF_K) as u16;
 
 fn emit_native_seccomp_abi(mut emit: impl FnMut(u16, u8, u8, u32)) {
-    // Linux audit ABI identifiers for the two supported little-endian 64-bit targets.
     #[cfg(target_arch = "x86_64")]
     const AUDIT_ARCH: u32 = 0xc000_003e;
     #[cfg(target_arch = "aarch64")]
@@ -787,23 +732,11 @@ fn emit_native_seccomp_abi(mut emit: impl FnMut(u16, u8, u8, u32)) {
     emit(BPF_LOAD_WORD, 0, 0, 0);
     #[cfg(target_arch = "x86_64")]
     {
-        // x32 has the same audit ABI with bit 30 set on system calls.
         emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 0, 1, 1 << 30);
         emit(BPF_RETURN, 0, 0, libc::SECCOMP_RET_KILL_PROCESS);
     }
 }
 
-/// Permanently deny `execve` and `execveat` across the current thread group.
-///
-/// Call in the reviewed native entry after Bubblewrap's first exec, before
-/// consuming request inputs, loading unreviewed code, or announcing protocol
-/// readiness. Abort startup if this returns an error. A trusted Rust entry
-/// can call directly. A trusted Node launcher must use a reviewed native
-/// binding before importing any supplier modules. Audit the initial loader,
-/// its libraries and initializers together with the entry and binding.
-///
-/// Existing filters remain in force. This runs within the child and does not
-/// attest startup to the host or verify the inherited filter's provenance.
 pub fn lock_restricted_stdio_exec() -> io::Result<()> {
     for (option, expected) in [
         (libc::PR_GET_NO_NEW_PRIVS, 1),
@@ -844,7 +777,6 @@ pub fn lock_restricted_stdio_exec() -> io::Result<()> {
     match result {
         0 => Ok(()),
         -1 => Err(io::Error::last_os_error()),
-        // A positive TID means the kernel did not synchronize the filters.
         _ => Err(io::Error::other("could not synchronize the restricted exec lock")),
     }
 }
@@ -852,8 +784,6 @@ pub fn lock_restricted_stdio_exec() -> io::Result<()> {
 fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
     let (load, equal, ret) = (BPF_LOAD_WORD, BPF_EQUAL, BPF_RETURN);
     let deny = libc::SECCOMP_RET_ERRNO | libc::EPERM as u32;
-    // Classic BPF instructions use native byte order. seccomp_data starts
-    // with the 32-bit syscall number followed by its 32-bit audit ABI.
     let mut bytes = Vec::new();
     let mut emit = |code: u16, jt: u8, jf: u8, k: u32| {
         bytes.extend(code.to_ne_bytes());
@@ -862,8 +792,6 @@ fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
     };
     emit_native_seccomp_abi(&mut emit);
     if threads_only {
-        // clone3 passes its flags behind a pointer which classic seccomp
-        // cannot inspect. ENOSYS makes libc fall back to legacy clone.
         emit(equal, 0, 1, libc::SYS_clone3 as u32);
         emit(ret, 0, 0, libc::SECCOMP_RET_ERRNO | libc::ENOSYS as u32);
         #[cfg(target_arch = "x86_64")]
@@ -871,19 +799,16 @@ fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
             emit(equal, 0, 1, syscall as u32);
             emit(ret, 0, 0, deny);
         }
-        // The flags are the first argument on both supported ABIs.
         emit(equal, 0, 4, libc::SYS_clone as u32);
         emit(load, 0, 0, 16);
         emit((libc::BPF_JMP | libc::BPF_JSET | libc::BPF_K) as u16, 1, 0, libc::CLONE_THREAD as u32);
         emit(ret, 0, 0, deny);
         emit(ret, 0, 0, libc::SECCOMP_RET_ALLOW);
-        // Tokio signals use an unnamed local stream pair even for an offline
-        // entry. This cannot open a pathname or a network socket.
         emit(equal, 0, 11, libc::SYS_socketpair as u32);
-        emit(load, 0, 0, 16); // domain
+        emit(load, 0, 0, 16);
         emit(equal, 1, 0, libc::AF_UNIX as u32);
         emit(ret, 0, 0, deny);
-        emit(load, 0, 0, 24); // type
+        emit(load, 0, 0, 24);
         emit(
             (libc::BPF_ALU | libc::BPF_AND | libc::BPF_K) as u16,
             0,
@@ -892,14 +817,12 @@ fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
         );
         emit(equal, 1, 0, libc::SOCK_STREAM as u32);
         emit(ret, 0, 0, deny);
-        emit(load, 0, 0, 32); // protocol
+        emit(load, 0, 0, 32);
         emit(equal, 0, 1, 0);
         emit(ret, 0, 0, libc::SECCOMP_RET_ALLOW);
         emit(ret, 0, 0, deny);
     }
     if unix_relay {
-        // seccomp_data.args starts at byte 16. For this ABI the low 32 bits
-        // of each int argument contain the value received by socket().
         emit(equal, 0, 8, libc::SYS_socket as u32);
         emit(load, 0, 0, 16);
         emit(equal, 1, 0, libc::AF_UNIX as u32);
@@ -922,7 +845,6 @@ fn stdio_filter(unix_relay: bool, threads_only: bool) -> io::Result<File> {
         libc::SYS_listen,
         libc::SYS_accept,
         libc::SYS_accept4,
-        // The relay is a byte stream. Prevent ancillary descriptor transfers.
         libc::SYS_sendmsg,
         libc::SYS_recvmsg,
         libc::SYS_sendmmsg,

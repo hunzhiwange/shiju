@@ -1,4 +1,3 @@
-//! Management composes the existing registry, protection and deletion preflight.
 use super::{Error, cleanup, deletion_preflight, environment, registry};
 use config_worktree::WorktreeSettings;
 use std::path::Path;
@@ -267,8 +266,6 @@ pub async fn proposal(
     })
 }
 
-/// Automatic removal must still be an unchanged retention candidate under the same
-/// lock used for preflight and removal.
 pub(super) async fn delete_automatic(
     scope: &ProjectScope,
     primary: &Path,

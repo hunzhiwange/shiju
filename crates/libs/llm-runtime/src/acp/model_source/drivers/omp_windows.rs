@@ -1,4 +1,3 @@
-//! Bind ordinary ACP scheduling to the reviewed, offline Windows model pipe.
 use super::super::super::profile::{AcpLaunchProfile, REFERENCE_ENV};
 use std::sync::Arc;
 
@@ -42,7 +41,6 @@ async fn run(
     revoked: tokio::sync::oneshot::Receiver<()>,
 ) -> std::io::Result<()> {
     let result = async {
-        // Repeat identity validation at the last point before LPAC.
         let executable = acp_agent_registry::verify_windows_acp_launch(
             "omp",
             &config.command,
@@ -78,7 +76,6 @@ async fn run(
         outcome
     }
     .await;
-    // Completion and startup failure both retire this prompt's binding.
     binding.revoke();
     result
 }
@@ -103,8 +100,6 @@ fn validate(profile: &AcpLaunchProfile) -> anyhow::Result<()> {
             && profile.managed_mcp.is_none(),
         "Invalid Windows Omp model-only launch"
     );
-    // Official stock binaries on both architectures remain rejected by production
-    // contracts. Only a pinned, reviewed session-model artifact may reach LPAC.
     acp_agent_registry::verify_windows_acp_launch(
         "omp",
         &profile.config().command,

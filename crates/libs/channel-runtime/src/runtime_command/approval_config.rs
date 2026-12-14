@@ -1,8 +1,3 @@
-//! 非 CLI 工具授权状态的配置读写与摘要输出。
-//!
-//! 本模块只处理授权状态如何映射到运行时配置和用户可读摘要，不直接决定某次
-//! 工具调用是否放行。WASM 目标没有本地配置文件写入能力，因此对应路径显式返回不可用。
-
 use super::*;
 use super::approval_target_label;
 
@@ -20,10 +15,8 @@ fn parse_runtime_config(contents: &str, config_path: &Path) -> Result<Config> {
     Ok(parsed)
 }
 
-/// 只更新读取来源中的审批列表，不能把项目配置写入默认租户数据库。
 #[cfg(not(target_arch = "wasm32"))]
 async fn save_approval_lists(contents: &str, path: &Path, config: &Config) -> Result<()> {
-    // 保留未识别字段和已有密文，避免序列化整个 Config 时加入默认值。
     let mut payload: serde_json::Value = if contents.trim_start().starts_with('{') {
         serde_json::from_str(contents)?
     } else {
@@ -37,13 +30,6 @@ async fn save_approval_lists(contents: &str, path: &Path, config: &Config) -> Re
         .with_context(|| format!("Failed to save {}", path.display()))
 }
 
-/// 在 WASM 目标上跳过非 CLI 授权持久化。
-///
-/// 参数被保留以保持跨目标签名一致。
-///
-/// 返回值：始终返回 `Ok(None)`，表示没有可写配置路径。
-///
-/// 错误处理：WASM 分支不会触发文件系统错误。
 #[cfg(target_arch = "wasm32")]
 pub async fn persist_non_cli_approval_to_config(
     _ctx: &ChannelRuntimeContext,
@@ -52,15 +38,6 @@ pub async fn persist_non_cli_approval_to_config(
     Ok(None)
 }
 
-/// 将非 CLI 工具授权持久化到运行时配置。
-///
-/// 参数：
-/// - `ctx`：提供运行时配置路径和当前策略。
-/// - `tool_name`：要加入 `autonomy.auto_approve` 的工具名。
-///
-/// 返回值：写入或确认的配置路径；无配置路径时返回 `Ok(None)`。
-///
-/// 错误处理：读取、解析或保存配置失败时返回错误；未发生变更时不写文件。
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn persist_non_cli_approval_to_config(
     ctx: &ChannelRuntimeContext,
@@ -81,7 +58,6 @@ pub async fn persist_non_cli_approval_to_config(
         changed = true;
     }
 
-    // auto_approve 与 always_ask 互斥，持久化批准时必须移除显式询问项。
     let before_always_ask = parsed.autonomy.always_ask.len();
     parsed.autonomy.always_ask.retain(|entry| entry != tool_name);
     if parsed.autonomy.always_ask.len() != before_always_ask {
@@ -95,13 +71,6 @@ pub async fn persist_non_cli_approval_to_config(
     Ok(Some(config_path))
 }
 
-/// 在 WASM 目标上跳过非 CLI 授权撤销的持久化。
-///
-/// 参数被保留以保持跨目标签名一致。
-///
-/// 返回值：始终返回 `Ok(None)`，表示没有可写配置路径。
-///
-/// 错误处理：WASM 分支不会触发文件系统错误。
 #[cfg(target_arch = "wasm32")]
 pub async fn remove_non_cli_approval_from_config(
     _ctx: &ChannelRuntimeContext,
@@ -110,15 +79,6 @@ pub async fn remove_non_cli_approval_from_config(
     Ok(None)
 }
 
-/// 从运行时配置中移除非 CLI 工具授权。
-///
-/// 参数：
-/// - `ctx`：提供运行时配置路径。
-/// - `tool_name`：要从 `autonomy.auto_approve` 移除的工具名。
-///
-/// 返回值：存在配置路径时返回路径和是否实际移除。
-///
-/// 错误处理：读取、解析或保存配置失败时返回错误；未找到条目时不写文件。
 #[cfg(not(target_arch = "wasm32"))]
 pub async fn remove_non_cli_approval_from_config(
     ctx: &ChannelRuntimeContext,
@@ -144,17 +104,6 @@ pub async fn remove_non_cli_approval_from_config(
     Ok(Some((config_path, removed)))
 }
 
-/// 汇总当前非 CLI 授权状态。
-///
-/// 参数：
-/// - `ctx`：通道运行时上下文。
-/// - `sender`：当前请求发送者，用于筛选待审批请求。
-/// - `channel`：当前通道名，用于筛选待审批请求。
-/// - `reply_target`：当前会话/聊天目标，用于筛选待审批请求。
-///
-/// 返回值：面向用户的多行状态摘要。
-///
-/// 错误处理：读取或解析持久化配置失败时返回错误，由调用方转换为回复。
 pub async fn describe_non_cli_approvals(
     ctx: &ChannelRuntimeContext,
     sender: &str,
@@ -164,7 +113,6 @@ pub async fn describe_non_cli_approvals(
     let mut response = String::new();
     response.push_str("Supervised non-CLI tool approvals:\n");
 
-    // 同时展示运行时有效状态和持久化配置，便于排查热加载或内存授权差异。
     let mut runtime_auto =
         ctx.approval_manager.auto_approve_tools().into_iter().collect::<Vec<_>>();
     runtime_auto.sort();
@@ -234,7 +182,6 @@ pub async fn describe_non_cli_approvals(
         return Ok(response);
     };
 
-    // 只在原生目标读取磁盘配置，WASM 明确报告不可用而不是伪造状态。
     #[cfg(not(target_arch = "wasm32"))]
     {
         let contents = tokio::fs::read_to_string(&config_path)

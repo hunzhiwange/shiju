@@ -1,4 +1,3 @@
-//! Real HTTP credential reissue contract; the caller supplies the native relay server.
 use crate::acp::model_source::profile::AcpLaunchProfile;
 pub async fn http_reissue<F, Fut>(id: model_transport::RelayIdentity, start: F)
 where

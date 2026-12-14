@@ -1,4 +1,3 @@
-//! 生产 DTO 必须保留步骤规则且拒绝旧角色配置。
 use crate::*;
 use serde_json::json;
 

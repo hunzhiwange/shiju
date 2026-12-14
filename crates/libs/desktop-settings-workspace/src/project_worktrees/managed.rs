@@ -1,4 +1,3 @@
-//! Git worktree rows and their project-scoped actions.
 use super::{Event, Message};
 use crate::messages::ManagedMessage;
 use crate::state::{ManagedWorktreesState, WorktreeSettingsState};

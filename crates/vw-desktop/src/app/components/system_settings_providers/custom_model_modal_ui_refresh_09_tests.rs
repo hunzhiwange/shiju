@@ -1,4 +1,3 @@
-// 宿主契约：系统设置页与双层弹窗装配、selectable 帮助菜单和 providers::update 草稿/校验反馈；纯布局测试迁至 desktop_split_11_tests::custom_model。
 use super::super::custom_provider;
 use super::view_overlays;
 use crate::app::message::SettingsMessage;
@@ -198,7 +197,6 @@ impl Scene<'_> {
             .is_empty()
         );
 
-        // Help cards open on the side with enough space, up to 300px wide.
         let right = icon.x + icon.width + 4.0;
         let left_space = icon.x - 4.0;
         let right_space = self.size.width as f32 - right;
@@ -542,7 +540,6 @@ async fn help_rollout_02_dismisses_menu_before_card_and_keeps_modal_actions() {
     );
     assert!(pinned != idle);
 
-    // Without a selection the search payload is the localized explanation.
     assert!(mouse_event(&mut scene, &mut renderer, start, right).is_empty());
     let line_height = iced::advanced::text::LineHeight::default().to_absolute(12.0.into());
     let row_height = f32::from(line_height) + 10.0;
@@ -714,7 +711,6 @@ fn apply(app: &mut App, messages: Vec<Message>) {
     assert_eq!(messages.len(), 1, "expected one settings message");
     for message in messages {
         let Message::Settings(message) = message else { panic!("expected a settings message") };
-        // Only the synchronous draft updates are needed for the fixture.
         let _ = crate::app::message::settings::providers::update(app, message);
     }
 }
@@ -724,7 +720,6 @@ fn narrow<'a>(app: &'a App, renderer: &mut Renderer) -> Scene<'a> {
 }
 
 fn modal(path: &[usize]) -> Vec<usize> {
-    // Stack, active layer, centering container, inset, card, contents.
     [&[1, 1, 0, 0, 0][..], path].concat()
 }
 
@@ -860,10 +855,8 @@ async fn settings_tabs_editors_appearance_model() {
                 assert_eq!(draft.active_tab, tab);
                 assert_eq!(draft.display_name, name);
             }
-            // The capabilities tab still needs a scrollbar at this height.
             let message = scene.click(view(app), capabilities);
             apply(app, vec![Message::Settings(message)]);
-            // Inspect only the active card, then exercise cancel in the provider stack.
             scene.check_modal_scroll(active(app), title, save);
             let message = scene.click(active(app), cancel);
             assert!(matches!(message, SettingsMessage::CustomProviderModelClose));

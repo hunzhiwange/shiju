@@ -1,4 +1,3 @@
-//! Restart the production backend in independent processes with isolated storage.
 use crate::protocol::{VibeWindowBackend, Host};
 use crate::mcp::SessionToolset;
 use agent_skills::{session_sources::SessionSkillSources, invoked::InvokedSkillRecord};
@@ -11,7 +10,6 @@ use acp_types::{
 };
 
 
-/// Only the real skill executor and native checkpoint/context ports are injected.
 #[async_trait::async_trait]
 pub trait RecoveryPorts {
     type Host: Host<Tools = SessionToolset, Skills = SessionSkillSources> + Default;
@@ -133,7 +131,6 @@ pub async fn recovery_process_worker<D: RecoveryPorts>() {
         .await
         .unwrap();
         host.save_mounts(&scope, &id, &prepared).await.unwrap();
-        // Simulate process death at the disk commit point, with old memory still bound.
         assert_eq!(backend.mounted_runtime(&id).0.mounts().len(), 1);
         std::process::exit(0);
     }

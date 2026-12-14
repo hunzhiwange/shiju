@@ -1,5 +1,3 @@
-//! 工作空间文件树中的文件和工具图标。
-
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::icons::{file_icon_svg, icon_svg};
 use iced::widget::svg::Svg;

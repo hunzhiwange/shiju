@@ -10,12 +10,10 @@ pub fn is_builtin_mcp_server_id(name: &str) -> bool {
     )
 }
 
-/// Agent 基础闭环必需的主工具；权限策略仍可拒绝具体操作。
 pub const BUILTIN_REQUIRED_TOOL_IDS: &[&str] = &[
     "file_read",
     "file_write",
     "file_edit",
-    "ls",
     "glob",
     "grep",
     "apply_patch",
@@ -26,13 +24,13 @@ pub const BUILTIN_REQUIRED_TOOL_IDS: &[&str] = &[
     "AskUserQuestion",
     "TodoRead",
     "TodoWrite",
+    "tool_search",
+    "batch",
 ];
 
-/// 新智能体的初始工具选择；定时任务默认关闭，已保存的可选选择不得自动补回。
 pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "file_read",
     "file_write",
-    "ls",
     "glob",
     "grep",
     "apply_patch",
@@ -49,7 +47,6 @@ pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "list_threads",
     "read_thread",
     "send_message_to_thread",
-    "handoff_thread",
     "read_task_board",
     "manage_task_board",
     "move_workflow_step",
@@ -58,9 +55,6 @@ pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "set_thread_archived",
     "wait_threads",
     "skill",
-    "memory_forget",
-    "memory_recall",
-    "memory_store",
     "batch",
     "AskUserQuestion",
     "Browser",
@@ -84,18 +78,17 @@ pub const DEFAULT_ENABLED_TOOL_IDS: &[&str] = &[
     "mcp_status",
 ];
 
-/// 同一必需能力的兼容入口，不计为新增主工具。
 const BUILTIN_REQUIRED_TOOL_ALIASES: &[&str] =
     &["read", "write", "edit", "shell", "question", "todoread", "todowrite"];
 
-/// 判断工具是否为必需能力或其兼容入口。
 pub fn is_builtin_required_tool_id(tool_id: &str) -> bool {
     BUILTIN_REQUIRED_TOOL_IDS.contains(&tool_id) || BUILTIN_REQUIRED_TOOL_ALIASES.contains(&tool_id)
 }
 
-/// 判断工具 ID 是否为 MCP 动态工具（形如 `mcp__{server}__{tool}`）。
-///
-/// 要求以 `mcp__` 为前缀，且 `__` 分隔后至少两段非空（server 与 tool）。
+pub fn is_required_in_restricted_request(tool_id: &str) -> bool {
+    !matches!(tool_id, "tool_search" | "batch") && is_builtin_required_tool_id(tool_id)
+}
+
 pub fn is_mcp_dynamic_tool_id(tool_id: &str) -> bool {
     let Some(rest) = tool_id.strip_prefix("mcp__") else {
         return false;

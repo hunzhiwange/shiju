@@ -1,14 +1,10 @@
-// 本文件验证消息提供者路由、模型分类、覆盖缓存与回退选择。
-
 use crate::routing::*;
 use crate::runtime_state::ChannelRuntimeContext;
 use crate::config::runtime_defaults_snapshot;
 use agent_approval::ApprovalManager;
 use agent_config::runtime_schema::{
-    AutonomyConfig, ClassificationRule, ModelRouteConfig, QueryClassificationConfig,
-    ReliabilityConfig,
+    AutonomyConfig,
 };
-use agent_memory::NoneMemory;
 use agent_observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use agent_providers::ProviderRuntimeOptions;
@@ -50,33 +46,26 @@ pub(super) fn context(workspace_dir: &Path) -> ChannelRuntimeContext {
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::new(StaticProvider),
         default_provider: Arc::new("default-provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::<Box<dyn Tool>>::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("default-model".to_string()),
         temperature: 0.2,
-        auto_save_memory: false,
         max_iterations: 4,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::<String, Vec<ChatMessage>>::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(ReliabilityConfig::default()),
         provider_runtime_options: ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
         multimodal: agent_config::runtime_schema::MultimodalConfig::default(),
         hooks: None,
-        query_classification: QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
 
-// The host and configuration caches are process-global; keep catalog tests isolated.
 #[cfg(not(target_arch = "wasm32"))]
 async fn provider_catalog_fixture(test: &str) -> bool {
     const CHILD: &str = "SHIJU_CHANNEL_ROUTING_TEST_CHILD";
@@ -130,7 +119,6 @@ async fn provider_catalog_fixture(test: &str) -> bool {
         current_tenant_scope: tenant,
         read_catalogs: |config| {
             Box::pin(async move {
-                // These providers use explicit models, with no native deployment binding.
                 agent_provider::model_catalog::read_with(&config, |_| {
                     Err(agent_config::runtime::Error::Invalid(
                         "routing fixture has no native model catalog binding".into(),
@@ -217,7 +205,6 @@ fn route_selection_defaults_to_runtime_defaults_and_removes_default_override() {
 }
 
 #[test]
-// 路由覆盖锁中毒时回退默认选择，不能阻断全部渠道。
 fn route_selection_recovers_from_poisoned_override_lock() {
     let temp = tempfile::tempdir().unwrap();
     let ctx = context(temp.path());
@@ -240,66 +227,6 @@ fn route_selection_recovers_from_poisoned_override_lock() {
     set_route_selection(&ctx.route_overrides, default_route_selection(runtime_defaults_snapshot(&ctx)), "sender", default_route.clone());
     assert_eq!(get_route_selection(&ctx, "sender"), default_route);
     assert!(!ctx.route_overrides.lock().unwrap_or_else(|e| e.into_inner()).contains_key("sender"));
-}
-
-#[test]
-fn classify_message_route_returns_matching_model_route() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut ctx = context(temp.path());
-    ctx.query_classification = QueryClassificationConfig {
-        enabled: true,
-        rules: vec![ClassificationRule {
-            hint: "code".to_string(),
-            keywords: vec!["rust".to_string()],
-            priority: 5,
-            ..Default::default()
-        }],
-    };
-    ctx.model_routes = vec![ModelRouteConfig {
-        hint: "code".to_string(),
-        provider: "code-provider".to_string(),
-        model: "code-model".to_string(),
-        max_tokens: None,
-        api_key: None,
-    }];
-
-    assert_eq!(
-        classify_message_route(&ctx.query_classification, &ctx.model_routes, "Please write Rust code"),
-        Some(route("code-provider", "code-model", false))
-    );
-    assert_eq!(classify_message_route(&ctx.query_classification, &ctx.model_routes, "hello"), None);
-}
-
-#[test]
-fn classify_message_route_returns_none_when_hint_has_no_model_route() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut ctx = context(temp.path());
-    ctx.query_classification = QueryClassificationConfig {
-        enabled: true,
-        rules: vec![ClassificationRule {
-            hint: "missing".to_string(),
-            keywords: vec!["route-me".to_string()],
-            ..Default::default()
-        }],
-    };
-
-    assert_eq!(classify_message_route(&ctx.query_classification, &ctx.model_routes, "route-me"), None);
-}
-
-#[test]
-fn classify_message_route_returns_none_when_classification_is_disabled() {
-    let temp = tempfile::tempdir().unwrap();
-    let mut ctx = context(temp.path());
-    ctx.model_routes = vec![ModelRouteConfig {
-        hint: "code".to_string(),
-        provider: "code-provider".to_string(),
-        model: "code-model".to_string(),
-        max_tokens: None,
-        api_key: None,
-    }];
-
-    assert!(!ctx.query_classification.enabled);
-    assert_eq!(classify_message_route(&ctx.query_classification, &ctx.model_routes, "Please write Rust code"), None);
 }
 
 #[test]

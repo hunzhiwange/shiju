@@ -282,7 +282,6 @@ impl Program<Edit> for EditorCanvas<'_> {
             .gesture
             .as_ref()
             .filter(|_| same_view && state.revision_at_press == self.editor.current.id);
-        // New strokes render above the existing layers without changing their texture.
         let (layer_edit, drawing) = match gesture {
             Some(Gesture::Move { .. } | Gesture::Erase { .. }) => (gesture, None),
             Some(Gesture::Pen { .. } | Gesture::Shape { .. }) => (None, gesture),
@@ -542,8 +541,6 @@ fn rasterize_overlay(
         .intersection(&viewport.image)?
         .intersection(&viewport.area)?;
 
-    // Rasterize the visible annotations at display resolution. The base image uses
-    // its own texture and never needs to be recomposited during a pointer gesture.
     let ratio = (2400.0 / area.width.max(area.height)).min(1.0);
     let width = (area.width * ratio).ceil() as u32;
     let height = (area.height * ratio).ceil() as u32;

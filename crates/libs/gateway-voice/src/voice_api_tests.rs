@@ -119,8 +119,6 @@ async fn voice_task_06_client_drop_notifies_gateway_cancellation() {
             loop {
                 match listener.accept() {
                     Ok((socket, _)) => {
-                        // Accepted sockets may inherit the listener's nonblocking mode.
-                        // The fixture reads synchronously with a bounded timeout.
                         socket.set_nonblocking(false).unwrap();
                         return socket;
                     }

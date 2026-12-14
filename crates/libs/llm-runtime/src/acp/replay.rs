@@ -1,19 +1,8 @@
-//! ACP 新会话历史重放提示词构造工具。
-//!
-//! ACP 代理会话可能与 VibeWindow 本地会话生命周期不同步。本模块负责在需要创建
-//! 新 ACP 会话时，把本地 OpenAI 风格消息转换成可读的恢复上下文，并根据用户配置选择
-//! 丢弃、完整、摘要或最近历史策略。
-
 use serde_json::Value;
 use std::collections::HashSet;
 
 use super::options::AcpReplayStrategy;
 
-/// 为一次 ACP 请求构造最终 prompt。
-///
-/// `force_new_session` 为 `true` 时会按重放策略拼接本地历史；否则会把瞬态协议消息与
-/// 最新用户请求合并为 ACP 可接受的单条 prompt。
-/// 返回值可能为空，调用方需要把空 prompt 作为请求错误处理。
 pub fn build_request_prompt(
     chat_messages: &Value,
     force_new_session: bool,
@@ -27,7 +16,6 @@ pub fn build_request_prompt(
     }
 }
 
-/// Select the latest source user message before ACP context or history projection.
 pub(super) fn employee_text(messages: &Value) -> Result<String, crate::Error> {
     let invalid = || super::acp_option_error("Employee ACP requires a non-empty text message");
     let message = messages
@@ -58,11 +46,6 @@ pub(super) fn employee_text(messages: &Value) -> Result<String, crate::Error> {
     Ok(text)
 }
 
-/// 构造当前 ACP 会话的单条 prompt。
-///
-/// AGENTS.md 和 skill 协议以瞬态 meta 消息存在于本地消息列表中。
-/// ACP 请求将这些消息合并到文本内容块；这里显式收集、
-/// 去重并放在当前用户请求之前。没有协议消息时保留原有的纯用户文本格式。
 fn build_current_prompt(chat_messages: &Value) -> String {
     let Some(items) = chat_messages.as_array() else {
         return extract_prompt(chat_messages);
@@ -132,9 +115,6 @@ fn extract_prompt(chat_messages: &Value) -> String {
     String::new()
 }
 
-/// 将 OpenAI 风格的 content 字段压平成纯文本。
-///
-/// 支持字符串和文本块数组；无法识别的内容返回空字符串，以免把结构化附件误拼进 prompt。
 fn content_to_text(content: &Value) -> String {
     if let Some(text) = content.as_str() {
         return text.trim().to_string();
@@ -154,18 +134,12 @@ fn content_to_text(content: &Value) -> String {
     out.trim().to_string()
 }
 
-/// Transient protocol messages are combined in the text block and need an
-/// explicit serialization boundary. They are not ordinary conversation turns
-/// and must not be replayed once per historical request.
 fn is_protocol_meta_message(role: &str, content: &str) -> bool {
     (role == "user" || role == "system")
         && content.starts_with("<system-reminder>")
         && content.ends_with("</system-reminder>")
 }
 
-/// 生成单行预览文本。
-///
-/// 按字符截断而不是按字节截断，避免破坏 UTF-8；用于摘要策略中的人工可读 digest。
 fn preview_line(text: &str, max_chars: usize) -> String {
     let compact = text.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut out = compact.chars().take(max_chars).collect::<String>();
@@ -175,12 +149,10 @@ fn preview_line(text: &str, max_chars: usize) -> String {
     out
 }
 
-/// 将若干摘要行渲染为 markdown bullet 列表。
 fn render_bullets(lines: &[String]) -> String {
     lines.iter().map(|line| format!("- {line}")).collect::<Vec<_>>().join("\n")
 }
 
-/// 渲染最近若干轮对话的紧凑 digest。
 fn render_turn_digest(messages: &[(String, String)], limit: usize) -> String {
     messages
         .iter()
@@ -198,10 +170,6 @@ fn render_turn_digest(messages: &[(String, String)], limit: usize) -> String {
         .join("\n")
 }
 
-/// 从合并后的模型选项中解析 ACP 历史重放策略。
-///
-/// 未配置或未知值都会回退到 `Discard`，因为这是最保守的默认行为：不会意外扩大
-/// 发送给外部 ACP 代理的历史上下文。
 pub fn parse_replay_strategy(options: &Value) -> AcpReplayStrategy {
     match options
         .get("acp_history_strategy")
@@ -219,9 +187,6 @@ pub fn parse_replay_strategy(options: &Value) -> AcpReplayStrategy {
     }
 }
 
-/// 解析 recent 策略的历史轮数。
-///
-/// 返回值会限制在 1 到 20 之间，避免配置错误导致 prompt 过大。
 pub fn parse_recent_count(options: &Value) -> usize {
     options
         .get("acp_history_recent_count")
@@ -230,10 +195,6 @@ pub fn parse_recent_count(options: &Value) -> usize {
         .unwrap_or(3)
 }
 
-/// 构造新 ACP 会话的历史恢复 prompt。
-///
-/// `chat_messages` 应为 OpenAI 风格消息数组；当输入不是数组或没有当前用户请求时，
-/// 会回退为最新用户消息提取。函数只做本地字符串构造，不执行 IO，也不返回错误。
 pub fn build_replay_prompt(
     chat_messages: &Value,
     strategy: AcpReplayStrategy,
@@ -251,7 +212,6 @@ pub fn build_replay_prompt(
         let role = item.get("role").and_then(Value::as_str).unwrap_or_default();
         let mut content = content_to_text(&item.get("content").cloned().unwrap_or(Value::Null));
         if strategy == AcpReplayStrategy::Full {
-            // Historical calls are context only, never executable ACP tool requests.
             if role == "assistant"
                 && let Some(calls) = item.get("tool_calls").and_then(Value::as_array)
                 && !calls.is_empty()
@@ -296,7 +256,6 @@ pub fn build_replay_prompt(
         return extract_prompt(chat_messages);
     };
     let latest_user = &non_system_messages[current_index].1;
-    // Exclude both the current user and any trailing partial assistant output.
     let older_messages = non_system_messages[..current_index].to_vec();
 
     let mut sections = Vec::new();
@@ -346,8 +305,6 @@ pub fn build_replay_prompt(
         }
         AcpReplayStrategy::Summary => {
             if !older_messages.is_empty() {
-                // 摘要策略故意使用本地确定性摘录，而不是再次调用模型摘要。
-                // 这样新建会话恢复路径不会引入额外网络请求或不可预测输出。
                 let system_constraints = system_messages
                     .iter()
                     .take(4)

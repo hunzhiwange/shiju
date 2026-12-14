@@ -1,6 +1,3 @@
-//! 将桌面代理请求转换为网关流式消息。
-//! 本模块隔离传输事件解析，让应用状态只接收明确的局部流消息。
-
 use crate::message::chat::request::AgentRequest;
 use super::agent_stream_events::StreamMessage;
 
@@ -52,8 +49,6 @@ async fn gateway_stream_retry_sleep(duration: std::time::Duration) {
     }
 }
 
-/// 使用宿主提供的配置入口创建会话事件流。
-/// 返回值表达处理结果；失败通过错误值、日志或任务消息显式传递。
 pub fn agent_stream(req: &AgentRequest, config: desktop_config::ConfigAccess, endpoint: gateway_endpoint::GatewayEndpoint) -> AgentBoxStream<StreamMessage> {
     gateway_agent_stream(req.clone(), config, endpoint, None)
 }
@@ -272,15 +267,10 @@ async fn stream_workflow_chat_messages(
     Ok(())
 }
 
-/// 决定本轮是否进入 `task_plan_run`。
-///
-/// 门控只认工作流开关：单独开启目标不会进入严格 plan-run。
-/// 网关 plan-run 固定目标模式，不再区分 Goal/Workflow 参数。
 pub fn task_plan_run_active(workflow_mode_enabled: bool, resume_history_only: bool) -> bool {
     workflow_mode_enabled && !resume_history_only
 }
 
-/// 无工作流时，目标模式开启便由独立评估器决定是否续轮。
 fn lightweight_goal_active(workflow_mode_enabled: bool, resume_history_only: bool) -> bool {
     !workflow_mode_enabled && !resume_history_only
 }
@@ -290,8 +280,6 @@ fn lightweight_goal_enabled_for_request(req: &AgentRequest) -> bool {
         && lightweight_goal_active(req.workflow_mode_enabled, req.resume_history_only)
 }
 
-/// 按工作流门控构造 plan-run 请求；未进入 plan-run 时返回 `Ok(None)`。
-/// 缺项目根目录错误仅在工作流已开启（即会进入 plan-run）时触发。
 fn build_task_plan_run_request(
     req: &AgentRequest,
 ) -> Result<Option<vw_api_task::TaskPlanRunRequest>, String> {
@@ -409,7 +397,6 @@ fn gateway_request_options(
         options.insert("desktop_resume_history_only".to_string(), json!(true));
     }
     if lightweight_goal_enabled_for_request(req) {
-        // 目标模式由会话处理器依据 Todo 状态决定是否续轮。
         options.insert("goal_mode".to_string(), json!(true));
     }
     if !req.resume_history_only && !req.query.trim().is_empty() {
@@ -488,7 +475,6 @@ fn gateway_agent_stream(
                     options["employee_target"] = json!(target);
                 }
             }
-            // 仅工作流开启才进入 task_plan_run；目标模式由网关固定开启。
             let workflow_mode_active =
                 task_plan_run_active(req.workflow_mode_enabled, req.resume_history_only);
             let plan_run_body = match build_task_plan_run_request(&req) {
@@ -526,7 +512,6 @@ fn gateway_agent_stream(
             let mut plan_run_cancelled = false;
             let mut attempt = 0_u64;
             let mut plan_run_delta_buffer = PlanRunDeltaBuffer::default();
-            // 即使普通聊天也会经过这里；浏览器不支持 std::time::Instant。
             let plan_run_delta_clock = web_time::Instant::now();
 
             info!(

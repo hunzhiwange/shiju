@@ -1,4 +1,3 @@
-//! Resolve the selected theme identity before the host applies cross-domain effects.
 use iced::Theme;
 use crate::{
     ActiveThemeSkin, clear_active_theme_skin, find_custom_theme_id, sync_active_theme_skin,
@@ -16,7 +15,6 @@ pub fn sync_active_custom_theme_id(
         return;
     }
     *id = theme_store_from_home().and_then(|store| {
-        // The picker supplies a palette and name. The existing ID may belong to the previous theme.
         let matching_id = id.take().filter(|id| {
             store
                 .load(id)

@@ -1,4 +1,3 @@
-//! 首页宿主字段及跨域导航消息适配。
 mod common;
 
 pub(in crate::app) use common::{parse_hex_color, project_avatar};

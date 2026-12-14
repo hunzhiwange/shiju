@@ -1,8 +1,6 @@
-//! Explicit create-only input; live activation belongs to application adapters.
 use super::ProviderProtocol;
 use serde::{Deserialize, Serialize};
 
-/// Secret intent is explicit. A new required credential accepts Replace only.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProviderSecretWrite {
@@ -30,6 +28,5 @@ pub struct AppProviderCreate {
         skip_serializing_if = "Option::is_none"
     )]
     pub request_options: Option<crate::validation::ProviderRequestOptions>,
-    /// Required, with no default. Only false is supported by this create-only operation.
     pub add_to_live: bool,
 }

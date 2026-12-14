@@ -1,5 +1,3 @@
-//! ACP 会话记录、索引、事件日志与对话模型存储。
-
 #![allow(clippy::result_large_err)]
 
 use acp_types::*;

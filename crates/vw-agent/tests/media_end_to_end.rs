@@ -947,7 +947,6 @@ async fn edit_image_in_chat(
 #[tokio::test]
 async fn media_end_to_end_routes_providers_and_recovers_session_jobs() {
     let Some(root) = std::env::var_os(CHILD_ROOT) else {
-        // The linked gateway caches path and configuration state at process scope.
         let root = tempfile::tempdir().unwrap();
         let root_path = root.path().canonicalize().unwrap();
         let mut child = tokio::process::Command::new(std::env::current_exe().unwrap());

@@ -1,8 +1,5 @@
 use serde::{Deserialize, Serialize};
 
-/// 文件变更状态枚举
-///
-/// 表示文件在版本控制系统中的状态变化。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
@@ -11,9 +8,6 @@ pub enum Status {
     Modified,
 }
 
-/// 文件变更信息
-///
-/// 描述单个文件的变更详情，包括路径、新增行数、删除行数和变更状态。
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Info {
     pub path: String,
@@ -22,7 +16,6 @@ pub struct Info {
     pub status: Status,
 }
 
-/// 文件系统节点类型
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum NodeType {
@@ -30,7 +23,6 @@ pub enum NodeType {
     Directory,
 }
 
-/// 文件系统节点信息
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Node {
     pub name: String,
@@ -40,7 +32,6 @@ pub struct Node {
     pub ignored: bool,
 }
 
-/// 文件内容类型
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ContentType {
@@ -48,7 +39,6 @@ pub enum ContentType {
     Binary,
 }
 
-/// 文件内容结构
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Content {
     pub r#type: ContentType,
@@ -61,7 +51,6 @@ pub struct Content {
     pub mime_type: Option<String>,
 }
 
-/// 文件操作错误类型
 #[derive(Debug)]
 pub enum Error {
     AccessDenied(String),
@@ -91,7 +80,6 @@ impl From<std::io::Error> for Error {
     }
 }
 
-/// 文件搜索输入参数
 #[derive(Debug, Clone)]
 pub struct SearchInput {
     pub query: String,

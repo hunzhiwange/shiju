@@ -64,8 +64,6 @@ pub(crate) async fn connect_provider(
     client.connect_provider(directory, &request).await.map_err(connection_error)
 }
 
-// Connection operations may include private authorization material. Use bounded,
-// localized feedback instead of passing transport bodies into the UI.
 pub(crate) fn connection_error(error: String) -> Feedback {
     let key = if error.starts_with("gateway request failed: ") {
         "网关拒绝了连接操作"
@@ -75,7 +73,6 @@ pub(crate) fn connection_error(error: String) -> Feedback {
     Feedback::owned(key, vec![])
 }
 
-/// Load editable configuration and the redacted provider catalog through the gateway.
 pub async fn load_custom_provider_draft(
     endpoint: GatewayEndpoint,
     config: ConfigAccess,
@@ -130,7 +127,6 @@ pub async fn save_custom_provider(
     let use_key =
         !crate::provider_state::is_shiju_official_provider_id(&provider_id) && !key.is_empty();
 
-    // The gateway registers the connection method from the committed provider configuration.
     config.patch_full_agent_config_async(patch).await.map_err(Feedback::gateway)?;
     if use_key {
         let methods = load_connection_methods(client.clone(), provider_id.clone(), directory).await?;

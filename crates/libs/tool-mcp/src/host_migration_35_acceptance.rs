@@ -1,5 +1,3 @@
-//! MCP protocol acceptance exercised with the caller's real transport/configuration host.
-
 use crate::mcp_tool::{McpTool, discover_mcp_tool_specs};
 use crate::McpToolHost;
 use tool_types::{Tool, ToolSpec};
@@ -27,7 +25,6 @@ fn dynamic_spec() -> ToolSpec {
     .with_strict(true)
 }
 
-// fixture 服务用于验证真实 stdio 握手；其它结果转换测试使用内存处理器保持聚焦。
 fn write_mcp_fixture_server(dir: &std::path::Path) -> std::path::PathBuf {
     let script = dir.join("fixture_mcp_server.py");
     std::fs::write(

@@ -1,4 +1,3 @@
-//! AionRS mounts share the installed source-built runtime and current host review.
 use super::{LinuxMcpLaunch, LinuxMounts};
 
 pub(super) fn mounts() -> LinuxMounts {

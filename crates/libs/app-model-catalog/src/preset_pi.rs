@@ -1,5 +1,3 @@
-//! Offline Pi provider presets and their reviewed base capabilities.
-
 use super::{
     pi_thinking::{self, FORCE_ADAPTIVE_THINKING, PiThinkingLevelMap, ResolvedPiThinkingProfile},
     preset_search::{PresetPlan, PresetRegion},
@@ -44,7 +42,6 @@ impl PiPresetConfig {
         }
     }
 
-    /// The native model ID is scoped to the preset's exact endpoint and wire protocol.
     pub fn model_at_deployment(
         &self,
         endpoint: &str,
@@ -99,7 +96,6 @@ pub struct PiPresetModel {
 }
 
 impl PiPresetModel {
-    /// Copy the reviewed mapping so callers can edit their own draft.
     pub fn thinking_level_map(&self) -> Option<PiThinkingLevelMap> {
         self.thinking_level_map.clone()
     }
@@ -115,7 +111,6 @@ impl PiPresetModel {
         if !self.capabilities.reasoning {
             return;
         }
-        // Local profiles belong to this preset's deployment and take precedence.
         let resolved = match reference.preset_thinking_profile_id {
             Some(profile_id) => Some(ResolvedPiThinkingProfile {
                 map: pi_thinking::profile_map(&profile_id),

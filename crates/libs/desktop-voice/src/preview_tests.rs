@@ -81,7 +81,6 @@ fn voice_task_13_local_preview_drop_cancels_without_blocking_main_loop() {
             while !cancel.is_cancelled() {
                 std::thread::sleep(Duration::from_millis(1));
             }
-            // Native synthesis needs the main loop; dropping must not join this work.
             std::thread::sleep(Duration::from_millis(100));
             finished.send(()).unwrap();
             Ok(())

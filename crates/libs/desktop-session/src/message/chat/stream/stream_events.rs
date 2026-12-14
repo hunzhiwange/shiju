@@ -1,4 +1,3 @@
-//! 流消息投影、工具块合并与终止标识处理。
 use super::{save::StreamSaveState, tail::StreamTailState};
 use crate::message::chat::request::{ChatSendBehavior, QueueItem};
 use crate::session::agent::SessionRuntimeState;
@@ -195,7 +194,6 @@ pub(crate) fn continuation_label_from_history(history: &[models::ChatMessage]) -
         .unwrap_or_default()
 }
 
-/// 保证缓冲文本后的工具块从独立行开始；队列调度仍由调用方负责。
 pub fn prepare_buffered_tool_line(pending: &mut String) {
     if !pending.is_empty() && !pending.ends_with('\n') {
         pending.push('\n');
@@ -450,7 +448,6 @@ pub fn append_system_notice(
     index
 }
 
-/// Settle the visible failed turn and return the first row to mark dirty.
 pub fn settle_failed_turn_messages(
     chat: &mut Vec<models::ChatMessage>,
     ids: &mut Vec<Option<String>>,
@@ -463,7 +460,6 @@ pub fn settle_failed_turn_messages(
     if let Some((assistant_id, user_id)) = persisted_turn_ids
         && let Some(index) = chat.iter().rposition(|message| message.role == models::ChatRole::Assistant)
     {
-        // Resolve the provisional rows while they still contain the original streamed text.
         apply_stream_done_message_ids(chat, ids, Some(assistant_id.clone()), Some(user_id.clone()));
         save.confirm_terminal_ids(generation, chat, ids, Some(&user_id), Some(&assistant_id));
 
@@ -490,7 +486,6 @@ pub fn instruction_read_tool_blocks(paths: Vec<String>) -> Vec<String> {
         .collect()
 }
 
-/// Buffer ownership and flush transitions belong to the session, independent of UI scheduling.
 pub fn queue_runtime_delta<R>(
     runtime: &mut SessionRuntimeState<R>,
     active: bool,
@@ -545,7 +540,6 @@ pub fn finish_runtime<R>(runtime: &mut SessionRuntimeState<R>, unseen_success: b
     runtime.has_unseen_success = unseen_success;
     runtime.request_lifecycle.active_agent_request = None;
 }
-/// A stale error may clear an orphaned busy flag, but cannot finish a newer request.
 pub fn settle_unmatched_error<R>(runtime: &mut SessionRuntimeState<R>) -> bool {
     if runtime.request_lifecycle.active_agent_request.is_some() {
         return false;
@@ -618,7 +612,6 @@ pub fn bind_terminal_turn(
     }
 }
 
-/// Terminal settlement inputs are local to one session; host effects run only after settlement.
 pub struct TerminalRequest {
     pub has_pending_queue: bool,
     pub request_started_ms: u64,

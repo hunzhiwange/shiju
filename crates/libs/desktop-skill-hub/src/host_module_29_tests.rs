@@ -1,4 +1,3 @@
-//! 原消息层的领域状态断言；桌面导航和反馈组合测试留在宿主。
 use super::*;
 use crate::skill_hub::*;
 use desktop_account::{
@@ -713,7 +712,7 @@ fn direct_install_preserves_selected_targets_and_ignores_stale_results() {
 
     assert_eq!(app.expert_hub.install_guide.selected_install_selections(), selections);
     assert_eq!(app.expert_hub.install_guide.installed_selection_count(), 2);
-    assert_eq!(task.units(), 1); // 登录信息同步任务；成功提示由 Effect 承载。
+    assert_eq!(task.units(), 1);
     assert!(matches!(
         app.effects.as_slice(),
         [Effect::Feedback(ToastKind::Success, _, _)]

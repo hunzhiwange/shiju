@@ -1,20 +1,11 @@
-//! 只读命令允许表，定义可在只读路径中安全执行的命令、子命令和标志。
-
-/// CommandAllowlistEntry 结构体保存当前模块对外暴露的数据。
 pub struct CommandAllowlistEntry {
-    /// command 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub command: &'static str,
-    /// subcommands 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub subcommands: Option<&'static [&'static str]>,
-    /// safe_flags 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub safe_flags: &'static [&'static str],
-    /// unsafe_flags 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub unsafe_flags: &'static [&'static str],
-    /// allow_any_flag 字段由调用方显式提供或读取，避免隐藏默认行为。
     pub allow_any_flag: bool,
 }
 
-/// COMMAND_ALLOWLIST 提供当前模块共享的静态数据。
 pub static COMMAND_ALLOWLIST: &[CommandAllowlistEntry] = &[
     CommandAllowlistEntry {
         command: "git",
@@ -411,12 +402,10 @@ pub static COMMAND_ALLOWLIST: &[CommandAllowlistEntry] = &[
     },
 ];
 
-/// 执行 find_allowlist_entry 操作，并返回调用方需要的结果。
 pub fn find_allowlist_entry(command: &str) -> Option<&'static CommandAllowlistEntry> {
     COMMAND_ALLOWLIST.iter().find(|entry| entry.command == command)
 }
 
-/// 执行 matched_subcommand_len 操作，并返回调用方需要的结果。
 pub fn matched_subcommand_len(entry: &CommandAllowlistEntry, args: &[String]) -> Option<usize> {
     let subcommands = entry.subcommands?;
     subcommands

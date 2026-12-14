@@ -1,5 +1,3 @@
-//! 待办更新步骤的领域测试。
-
 use model_types as llm;
 use session_port::ui_types as models;
 use tool_types::todo_ids::{TODO_WRITE_TOOL_ALIAS, TODO_WRITE_TOOL_ID};
@@ -149,7 +147,6 @@ fn apply_todo_update_step_preserves_empty_todowrite_result() {
 }
 
 #[test]
-// 同一步多个待办写入按模型给出的顺序执行并记录结果。
 fn apply_todo_update_step_executes_multiple_todowrites_in_order() {
     let mut usage = models::TokenUsage::default();
     let mut llm_messages = Vec::new();

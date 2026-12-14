@@ -1,9 +1,4 @@
-//! Session runner implementation; instantiated with the concrete IO host.
 use super::*;
-
-pub fn request_provider_retry_policy<H: RunnerHost>(req: &Request<H>) -> (u32, u64) {
-    (req.reliability.provider_retries, req.reliability.provider_backoff_ms)
-}
 
 pub fn request_full_access_enabled(options: &Value) -> bool {
     options.get("full_access").and_then(Value::as_bool).unwrap_or(false)
@@ -99,7 +94,6 @@ pub fn resolve_request_model<H: RunnerHost>(
         )?
         .is_some()
     {
-        // Pass the admitted revision to the worker. Its relay rechecks the catalog.
         let _ = llm_runtime::prompt::TURN_CONNECTION_MODELS.try_with(|models| {
             models
                 .lock()

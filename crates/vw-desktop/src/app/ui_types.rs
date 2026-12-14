@@ -1,12 +1,7 @@
-//! 应用界面共享类型定义。
-//!
-//! 该模块集中放置跨视图复用的轻量 UI 数据结构，避免各个视图重复定义同一类展示状态。
-
 use crate::app::message;
 
 pub use desktop_navigation::ui_types::{FocusArea, TodoPanelPlacement, ClipboardShortcutKind, SettingsTab, Screen};
 
-/// 公开的 Message 枚举，描述该模块支持的一组离散状态或事件。
 #[derive(Debug, Clone)]
 pub enum Message {
     #[cfg(not(target_arch = "wasm32"))]

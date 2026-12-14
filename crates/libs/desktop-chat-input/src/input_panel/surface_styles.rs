@@ -1,8 +1,3 @@
-//! 输入面板样式定义模块
-//!
-//! 本模块提供输入面板组件的各种视觉样式函数，用于定义按钮、容器、编辑器等 UI 元素的外观。
-//! 所有样式函数均基于 iced 框架的主题系统，支持响应式主题切换和状态变化。
-
 use iced::widget::{button, container, text_editor};
 use iced::{Background, Border, Color, Theme};
 
@@ -22,12 +17,8 @@ pub use super::quick_styles::*;
 
 pub use desktop_ui_controls::tooltip::tooltip_dark_style;
 
-/// 无描边的图标按钮，悬停与按下时显示底色。
 pub use super::styles::square_icon_button_style;
 
-/// 生成无边框圆形图标按钮样式
-///
-/// 提供与发送按钮一致的圆形轮廓，但保持中性背景，不使用描边。
 pub use desktop_chat_view::header_style::round_icon_button_style;
 
 pub use super::styles::selector_label_font;
@@ -52,26 +43,8 @@ pub fn composer_selector_button_style(
 
 pub use super::styles::selectable_list_button_style;
 
-/// 模型、技能和快捷操作共用的不透明弹出菜单表面。
 pub use super::styles::popover_style;
 
-/// 生成输入卡片容器样式
-///
-/// 返回输入面板卡片的样式，支持文件拖拽悬停状态的视觉反馈。
-/// 拖拽悬停时显示主题色边框和淡色背景。
-///
-/// # 参数
-///
-/// * `theme` - iced 主题引用，用于获取调色板颜色
-/// * `drop_hovered` - 是否处于文件拖拽悬停状态
-/// * `chrome` - 可选的活动主题控件皮肤覆盖
-///
-/// # 返回值
-///
-/// 返回配置好的 `container::Style` 实例：
-/// - 普通状态：无背景，强背景色边框
-/// - 拖拽悬停状态：主色边框，主色淡背景（8% 透明度）
-/// - 14px 圆角，无阴影
 pub fn input_card_style(
     theme: &Theme,
     drop_hovered: bool,
@@ -252,26 +225,6 @@ pub(super) fn manual_context_card_button_style(
     style
 }
 
-/// 生成文本编辑器样式
-///
-/// 返回主输入编辑器的样式配置，支持请求中状态的视觉反馈。
-/// 根据主题亮度自动调整占位符文字颜色。
-///
-/// # 参数
-///
-/// * `theme` - iced 主题引用，用于获取调色板颜色
-/// * `status` - 编辑器焦点状态
-/// * `requesting` - 是否正在发送请求，影响文字颜色
-/// * `chrome` - 可选的活动主题控件皮肤覆盖
-///
-/// # 返回值
-///
-/// 返回配置好的 `text_editor::Style` 实例：
-/// - 聚焦时在输入区内部显示主题色反馈
-/// - 普通状态：主题文字颜色
-/// - 请求中状态：次要色文字颜色
-/// - 选中文本：主色背景（30% 透明度）
-/// - 占位符：根据主题亮度自动调整（深色主题 60% 透明度，浅色主题 80% 透明度）
 pub fn editor_style(
     theme: &Theme,
     status: text_editor::Status,
@@ -312,7 +265,6 @@ pub fn editor_style(
     }
 }
 
-/// 聊天编辑区沿用外层卡片的轮廓，聚焦时通过光标呈现输入状态。
 pub fn chat_editor_style(
     theme: &Theme,
     requesting: bool,

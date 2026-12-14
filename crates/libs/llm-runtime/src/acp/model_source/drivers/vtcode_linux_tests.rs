@@ -117,7 +117,6 @@ fn acp_linux_vtcode_rejects_session_model_but_preserves_cli_local() {
         AcpModelSource as Source, AcpModelSourceRejectionReason as Reason,
     };
 
-    // Stock CLI installation must not publish the unreviewed managed candidate.
     assert!(super::super::linux_driver("vtcode").is_none());
     let capabilities = super::super::capabilities("vtcode");
     assert_eq!(

@@ -1,4 +1,3 @@
-//! Test-only production Gateway, ACP and provider relay acceptance.
 use super::{Gateway, UpstreamStreamGuard};
 use axum::{
     Json, Router,
@@ -118,7 +117,6 @@ impl Request {
 #[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct ChatToolResult {
-    // Some native adapters assign their own IDs when replaying the model's tool call.
     call_id: Option<String>,
     name: String,
     contains: String,
@@ -544,7 +542,6 @@ async fn chat_result(
         [event] if event["type"] == "chat.done" => {
             (event["finish_reason"] == "cancelled") == cancelled
         }
-        // Gateway prompt termination reports a user cancellation as a terminal error.
         [event] if cancelled => event["error"] == "cancelled",
         _ => false,
     };

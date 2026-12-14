@@ -1,4 +1,3 @@
-//! A concurrent fork must not extend a released owner's credential lease.
 use super::credential_file::{AccountCredential, CredentialFileStore};
 use std::{
     io::{Read, Write},
@@ -32,7 +31,6 @@ fn cc_apps_credential_lease_release_does_not_wait_for_unrelated_exec() {
     let process = std::thread::spawn(move || {
         let fd = child.as_raw_fd();
         let mut command = std::process::Command::new("/usr/bin/true");
-        // SAFETY: only async-signal-safe read/write occur before exec, and fd remains live.
         unsafe {
             command.pre_exec(move || {
                 let ready = b'R';
@@ -54,7 +52,6 @@ fn cc_apps_credential_lease_release_does_not_wait_for_unrelated_exec() {
     assert_eq!(ready, *b"R");
     drop(lease);
     let next = store.lease(&tenant, "host", AppId::Claude, "selected", false);
-    // Release the child before asserting, including when running the red implementation.
     parent.write_all(b"G").unwrap();
     assert!(process.join().unwrap().unwrap().success());
     assert!(

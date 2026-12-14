@@ -1,4 +1,3 @@
-//! Package discovery and real MCP transports without application state.
 use agent_client_protocol::{McpServer, McpServerHttp, McpServerStdio};
 use anyhow::Result;
 use std::{future::Future, path::{Path, PathBuf}, pin::Pin, sync::Arc};
@@ -19,8 +18,6 @@ fn merge_enabled_plugin_mcp_servers(servers: &mut Vec<McpServer>, options: &crat
     })
 }
 
-// Exercise the actual audited directory/header readers and actual protocol client.
-// These tests have no model turn, app selection, or session registry privileges.
 struct Client;
 impl mcp_client::client::ClientHost for Client {
     fn runtime_stdio_cwd(&self, server: &McpServerStdio) -> Result<Option<PathBuf>> {
@@ -52,8 +49,6 @@ async fn with_server_peer<T>(server: &McpServer,
 mod t27_flow_tests;
 mod t28_owner_tests;
 
-// Explicit no-turn transport owner. Session registry, app mounts and dynamic tool
-// discovery are deliberately unavailable; their acceptance stays in vw-agent.
 struct Connections;
 pub(crate) fn connection_host() -> Arc<dyn plugin_mcp::connection_host::ConnectionHost> { Arc::new(Connections) }
 impl plugin_mcp::connection_host::ConnectionHost for Connections {

@@ -1,5 +1,3 @@
-//! Kimi Code MCP configuration under the authorized app directory.
-
 use crate::{
     mcp::{
         native_file::{JsonServerEdit, JsonServerPatch, NativeFile},
@@ -39,15 +37,11 @@ impl From<WriteError> for KimiMcpError {
 }
 
 pub enum Edit<'a> {
-    /// Publish a new binding. An existing same-name service conflicts.
     Insert(&'a McpConnectionDefinition),
-    /// Replace the connection of a binding whose ownership the executor verified.
     Update(&'a McpConnectionDefinition),
-    /// Disable or delete a verified binding. An absent entry is already revoked.
     Remove,
 }
 
-/// Host-private import candidate. The definition may contain credentials.
 pub struct ImportedServer {
     pub connection: McpConnectionDefinition,
     pub enabled: bool,
@@ -60,8 +54,6 @@ fn native_file(guard: &mut AppWriteGuard) -> Result<NativeFile<'_>, WriteError> 
     Ok(NativeFile::new(guard, OsStr::new("mcp.json")))
 }
 
-/// Return per-entry import results for the authorized Kimi configuration.
-/// Candidates must pass catalog credential policy before storage or exposure.
 pub fn read(
     guard: &mut AppWriteGuard,
 ) -> Result<BTreeMap<String, Result<ImportedServer, KimiMcpError>>, WriteError> {
@@ -83,8 +75,6 @@ pub fn read(
     }
 }
 
-/// Publish through the same directory lock and transaction as provider writes.
-/// The executor supplies resolved credentials and rechecks ownership and revision in preflight.
 pub fn apply(
     guard: &mut AppWriteGuard,
     tx: &ProviderTransactions,
@@ -117,7 +107,6 @@ pub fn apply(
 }
 
 fn validate_json(bytes: &[u8]) -> Result<(), WriteError> {
-    // Kimi requires strict JSON. The shared JSON/JSONC editor also checks duplicate keys.
     serde_json::from_slice::<Map<String, Value>>(bytes)
         .map(|_| ())
         .map_err(|_| WriteError::InvalidResource)

@@ -1,5 +1,3 @@
-//! 便携 MCP 声明经真实文件、发现和运行准入入口验证。
-
 use crate::PluginDiscoveryOptions;
 use super::merge_enabled_plugin_mcp_servers;
 use agent_client_protocol::McpServer;

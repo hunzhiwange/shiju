@@ -64,7 +64,6 @@ async fn session_entry_recommendations_click_select_and_close() {
             .unwrap();
     let bounds = Size::new(260.0, 400.0);
     let viewport = Rectangle::with_size(bounds);
-    // Exercise the real trigger twice: open, then close.
     for open in [true, false, true] {
         let mut element =
             domain::recommendations_menu(app.input(), &domain::recommended_indices(app.input()));
@@ -97,7 +96,6 @@ async fn session_entry_recommendations_click_select_and_close() {
         app.update(message);
         assert_eq!(app.popovers.recommended_prompt, open);
     }
-    // Place the trigger at the bottom, as in the chat input strip.
     let mut element =
         domain::recommendations_menu(app.input(), &domain::recommended_indices(app.input()));
     let mut tree = Tree::new(element.as_widget());

@@ -1,5 +1,3 @@
-//! 当前原生工具声明、命名空间与协议身份转换。
-
 use serde_json::json;
 
 #[test]

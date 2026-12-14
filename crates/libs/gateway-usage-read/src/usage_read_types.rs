@@ -1,4 +1,3 @@
-//! Wire responses for the gateway usage ledger read API.
 use serde::{Deserialize, Serialize};
 use vw_api_usage::*;
 
@@ -6,7 +5,6 @@ use vw_api_usage::*;
 pub struct UsageLogDetail {
     pub record: UsageRecord,
     pub status_code: Option<u16>,
-    /// Fixed public message from the failure enum; no upstream body is returned.
     pub error_message: Option<String>,
 }
 
@@ -14,18 +12,14 @@ pub struct UsageLogDetail {
 pub struct UsageSourceDistribution {
     pub app: String,
     pub kind: UsageSourceKind,
-    /// Canonical requests associated with this source, not identity/event count.
     pub counts: UsageRequestCounts,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UsageLogResult {
     pub page: UsagePage<UsageLogDetail>,
-    /// Counts and distribution cover all matched records before pagination.
     pub counts: UsageRequestCounts,
-    /// Multi-source canonical records may appear in more than one group.
     pub sources: Vec<UsageSourceDistribution>,
-    /// Distinct codes under the other filters. Older gateways omit this field.
     #[serde(default)]
     pub status_codes: Option<Vec<u16>>,
 }
@@ -38,11 +32,8 @@ pub struct UsageSummary {
     pub cancelled_requests: u64,
     pub unknown_status_requests: u64,
     pub known_cost_usd: String,
-    /// Groups keep input/reasoning semantics and missing-counter shapes separate.
-    /// Never sum cache creation's 1h subset or included reasoning a second time.
     pub token_groups: Vec<UsageTokens>,
     pub requests_without_tokens: u64,
-    /// UTC day boundary, including history whose details have been pruned.
     pub first_usage_date: Option<UsageUnixSeconds>,
 }
 
@@ -54,8 +45,6 @@ pub struct MetricSamples {
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct PerformanceStats {
-    /// Replica sample rules: successful relay TTFT median, native estimated TTFT
-    /// median, and weighted generation speed. Legacy means remain independent.
     #[serde(default)]
     pub first_token_median_ms: Option<f64>,
     #[serde(default)]
@@ -92,10 +81,8 @@ pub struct GroupStats {
     pub failed: u64,
     pub cancelled: u64,
     pub unknown_status: u64,
-    /// Missing-status requests are excluded from the success-rate denominator.
     pub success_rate: Option<f64>,
     pub tokens: Vec<TokenStats>,
-    /// Unknown costs are counted in counts, never represented as a zero amount.
     pub costs: Vec<CostStats>,
     pub measured: PerformanceStats,
     pub estimated: PerformanceStats,
@@ -113,7 +100,6 @@ pub struct ProviderStats {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ModelStats {
-    /// Pricing model, falling back to response then request model; None is unknown.
     pub model: Option<String>,
     pub stats: GroupStats,
 }
@@ -127,12 +113,9 @@ pub enum UsageSeriesInterval {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct UsageSeriesBucket {
-    /// Hour labels include the UTC offset to distinguish repeated wall-clock hours.
     pub label: String,
-    /// Bounds are clipped to the requested half-open range, including partial days.
     pub start_unix_seconds: UsageUnixSeconds,
     pub end_unix_seconds: UsageUnixSeconds,
-    /// Unknown costs remain counted separately from the known USD subtotal.
     pub summary: UsageSummary,
 }
 
@@ -150,7 +133,6 @@ pub struct UsageSessionSummary {
     pub summary: UsageSummary,
 }
 
-/// Normalized counters. None means unavailable or ambiguous, never a fabricated zero.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct UsageTokenTotals {
     pub fresh_input: Option<u64>,
@@ -177,7 +159,6 @@ impl UsageTokenTotals {
             output: sum(|t| t.output),
             cache_read: sum(|t| t.cache_read),
             cache_creation: sum(|t| t.cache_creation),
-            // Included reasoning and the 1h creation subset must never be counted twice.
             real_tokens: sum(|t| {
                 let input = match t.input_semantics {
                     UsageInputSemantics::Fresh => t.input?.checked_add(t.cache_read?)?
@@ -209,7 +190,6 @@ impl UsageSummary {
         UsageTokenTotals::from_groups(&self.token_groups)
     }
 
-    /// Replica uses all matched requests as the denominator, including unknown statuses.
     pub fn replica_success_rate(&self) -> f64 {
         if self.counts.total_requests == 0 { 0.0 }
         else { self.succeeded_requests as f64 / self.counts.total_requests as f64 }

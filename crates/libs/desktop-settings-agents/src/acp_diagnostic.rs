@@ -1,7 +1,5 @@
 use crate::message::Event;
 
-// ACP 卡片与配置弹窗共用的连接测试状态。
-
 use iced::widget::{column, container, row, text};
 use iced::{Alignment, Color, Element, Length, Theme};
 

@@ -24,7 +24,6 @@ async fn tree_gutter_draws_ancestor_lines_with_subtree_bounds() {
             }
             let sp6 = scene.icon("sp6").1;
             let video = scene.label("原始视频.mov");
-            // The guide is centered below its parent's icon, across the full child row.
             let line = lines
                 .iter()
                 .find(|(quad, _)| {
@@ -168,7 +167,7 @@ async fn tree_gutter_clips_deep_rows_and_skips_empty_subtrees() {
         let child = scene.label("原始视频.mov");
         let lines =
             scene.quads.iter().filter(|(quad, _)| quad.bounds.width == 1.0).collect::<Vec<_>>();
-        assert_eq!(lines.len(), 16); // depths 1 + 2 + 3 + 4 + 5, plus the empty directory's root guide.
+        assert_eq!(lines.len(), 16);
         assert_eq!(
             lines
                 .iter()
@@ -233,7 +232,6 @@ async fn tree_gutter_remains_visible_on_selected_and_hovered_rows() {
                 } else {
                     mouse::Cursor::Unavailable
                 };
-                // Iced 在重绘事件中更新悬浮样式，与真实窗口事件顺序一致。
                 scene.ui.update(
                     &[
                         Event::Mouse(mouse::Event::CursorMoved { position: guide }),
@@ -273,7 +271,6 @@ async fn tree_gutter_remains_visible_on_selected_and_hovered_rows() {
                     && *color == expected));
                 let pixels =
                     renderer.screenshot(Size::new(640, 700), 1.0, theme.palette().background);
-                // Compare the rasterized guide with nearby background, away from icons and text.
                 let pixel = |x: usize| &pixels[(guide.y as usize * 640 + x) * 4..][..3];
                 assert_ne!(pixel(guide.x.floor() as usize), pixel(guide.x.floor() as usize + 3));
                 if let Some(directory) = std::env::var_os("SHIJU_TREE_GUTTER_EVIDENCE") {

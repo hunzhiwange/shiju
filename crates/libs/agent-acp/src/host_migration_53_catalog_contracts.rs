@@ -135,7 +135,6 @@ for line in sys.stdin:
     assert_eq!(deleted.catalog[0].failure, Some(McpFailureCode::NotFound));
     let second = backend.create_session(workspace.clone()).await.unwrap();
     assert!(P::read_catalog_mounts(&project, &second.id).await.unwrap().catalog.is_empty());
-    // A native session with no ACP commit has no mount snapshot.
     let native =
         P::Host::default().create_session(session_port::CreateSessionInput {
             scope: session_port::SessionScope::new(tenant, workspace.clone()).unwrap(),

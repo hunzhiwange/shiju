@@ -1,5 +1,3 @@
-//! 更新定时任务的显式字段，检查当前会话的执行权限。
-
 use super::{
     failure,
     options::{job_properties, parse_options},

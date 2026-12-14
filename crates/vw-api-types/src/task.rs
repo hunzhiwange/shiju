@@ -1,5 +1,3 @@
-//! 后台任务与任务池契约的兼容重导出。
-
 pub use vw_api_task::{
     CancelTaskResponse, CommandTaskSpecDto, CreateTaskRequest, CreateTaskResponse, GetTaskResponse,
     ListTasksRequest, ListTasksResponse, TaskCompletedEvent, TaskDto, TaskErrorEvent, TaskEvent,

@@ -2,8 +2,6 @@ use super::*;
 use std::collections::HashMap;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
-// This fixture exercises SDK serialization against a loopback server only.
-// It does not test application authorization or create a usage ledger.
 struct LoopbackHost;
 
 impl super::super::host::Host for LoopbackHost {
@@ -148,7 +146,6 @@ async fn reasoning_selection_reaches_real_sdk_http_body_for_every_supported_leve
                 false,
             )
             .unwrap();
-            // The local server deliberately rejects after recording the exact wire payload.
             let result = dispatch_stream_request(
                 &LoopbackHost,
                 provider,

@@ -1,16 +1,10 @@
-//! 识矩私有技能网关传输契约。
-//!
-//! 统一描述市场、系统和维护中技能，并兼容历史 README 及可空集合的响应形状。
-
 use serde::{Deserialize, Deserializer, Serialize};
 
-/// Selects one immutable SHIJU skill version for a remote installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillInstallRequest {
     pub version_id: u64,
 }
 
-/// Query for the cursor-based SHIJU private marketplace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillSearchQuery {
     pub query: Option<String>,
@@ -22,7 +16,6 @@ pub struct ShijuSkillSearchQuery {
     pub distribution_source: Option<ShijuSkillSource>,
 }
 
-/// Distribution channel used by Skill Hub for search and installation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ShijuSkillSource {
@@ -39,7 +32,6 @@ impl ShijuSkillSource {
     }
 }
 
-/// Query for system skills visible to the active SHIJU account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSystemSkillQuery {
     pub page: u32,
@@ -48,7 +40,6 @@ pub struct ShijuSystemSkillQuery {
     pub tag_id: Option<u64>,
 }
 
-/// Query for skills maintained by the active SHIJU account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuMaintainedSkillQuery {
     pub page: u32,
@@ -60,7 +51,6 @@ pub struct ShijuMaintainedSkillQuery {
     pub statuses: Vec<String>,
 }
 
-/// One SHIJU skill tag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillTagDto {
     pub id: u64,
@@ -69,14 +59,12 @@ pub struct ShijuSkillTagDto {
     pub sort_order: i64,
 }
 
-/// Complete SHIJU tag catalog returned by platform and tenant tag endpoints.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillTagCatalogDto {
     #[serde(default)]
     pub items: Vec<ShijuSkillTagDto>,
 }
 
-/// SHIJU private-market skill summary.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShijuMarketplaceSkillDto {
     pub id: u64,
@@ -131,7 +119,6 @@ pub struct ShijuMarketplaceSkillDto {
     pub company_tags: Vec<ShijuSkillTagDto>,
 }
 
-/// Cursor page returned by the SHIJU private marketplace.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShijuSkillCursorPageDto {
     #[serde(default, deserialize_with = "deserialize_vec_or_default")]
@@ -164,7 +151,6 @@ where
     Option::<Vec<T>>::deserialize(deserializer).map(Option::unwrap_or_default)
 }
 
-/// Skill installed in the active SHIJU account.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuInstalledSkillDto {
     pub skill_id: u64,
@@ -187,21 +173,18 @@ pub struct ShijuInstalledSkillDto {
     pub force_upgrade_required: bool,
 }
 
-/// Tenant visibility scope returned with system and company skill rows.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillVisibilityScopeDto {
     pub department_ids: Option<Vec<String>>,
     pub user_ids: Option<Vec<String>>,
 }
 
-/// Effective tenant visibility returned by SHIJU.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillVisibilityDto {
     pub effective_mode: String,
     pub scope_row: Option<ShijuSkillVisibilityScopeDto>,
 }
 
-/// SHIJU system skill summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSystemSkillDto {
     pub id: u64,
@@ -213,7 +196,6 @@ pub struct ShijuSystemSkillDto {
     pub tenant_visibility: Option<ShijuSkillVisibilityDto>,
 }
 
-/// SHIJU company or maintained skill summary.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuTenantSkillDto {
     pub id: u64,
@@ -233,7 +215,6 @@ pub struct ShijuTenantSkillDto {
     pub tenant_visibility: Option<ShijuSkillVisibilityDto>,
 }
 
-/// Numbered page returned by SHIJU tenant catalogs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShijuSkillPageDto<T> {
     pub items: Vec<T>,
@@ -242,7 +223,6 @@ pub struct ShijuSkillPageDto<T> {
     pub total: u64,
 }
 
-/// Download metadata for the current SHIJU skill version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillVersionContentDto {
     #[serde(default, deserialize_with = "deserialize_string_or_default")]
@@ -255,7 +235,6 @@ pub struct ShijuSkillVersionContentDto {
     pub version: String,
 }
 
-/// Full SHIJU skill detail.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ShijuSkillDetailDto {
     pub id: u64,
@@ -292,7 +271,6 @@ pub struct ShijuSkillDetailDto {
     pub marketplace: ShijuSkillMarketplaceDetailDto,
 }
 
-/// Additional detail fields returned by the marketplace endpoint.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillMarketplaceDetailDto {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -323,7 +301,6 @@ pub struct ShijuSkillMarketplaceDetailDto {
     pub icon_url: Option<String>,
 }
 
-/// README content for one SHIJU private skill.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ShijuSkillReadmeDto {
     pub markdown: Option<String>,
@@ -372,7 +349,6 @@ fn legacy_readme_markdown(content: String) -> Option<String> {
     }
 }
 
-/// SHIJU scan result attached to a published skill version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillScanResultDto {
     pub status: String,
@@ -382,7 +358,6 @@ pub struct ShijuSkillScanResultDto {
     pub frontmatter_name_valid: bool,
 }
 
-/// One SHIJU skill version.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ShijuSkillVersionDto {
     pub id: u64,

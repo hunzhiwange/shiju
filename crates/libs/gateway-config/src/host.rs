@@ -1,4 +1,3 @@
-//! Host actions used by the configuration routes; policies remain with their owners.
 use std::{collections::HashMap, future::Future, pin::Pin};
 use agent_config::runtime::Config;
 use axum::{Json, http::{HeaderMap, StatusCode}};

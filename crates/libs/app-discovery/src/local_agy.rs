@@ -1,5 +1,3 @@
-//! Provenance for agy installed by the authorized local lifecycle executor.
-//! A manual binary or a changed artifact never acquires ownership from its path alone.
 use sha2::{Digest, Sha256};
 use std::{
     io::Read,
@@ -24,7 +22,6 @@ pub fn private_directory(prefix: &Path) -> Result<PathBuf, String> {
 pub fn private(path: &Path, directory: bool) -> bool {
     use std::os::unix::fs::MetadataExt;
     std::fs::symlink_metadata(path).is_ok_and(|m| {
-        // SAFETY: geteuid has no arguments or side effects.
         m.uid() == unsafe { libc::geteuid() }
             && m.mode() & 0o077 == 0
             && if directory { m.is_dir() } else { m.is_file() }
@@ -63,7 +60,6 @@ pub fn digest(binary: &Path) -> Result<String, String> {
     }
     Ok(hash.finalize().iter().map(|byte| format!("{byte:02x}")).collect())
 }
-/// Shared by read discovery and the existing native removal verifier.
 pub fn owns(binary: &Path) -> bool {
     let Some(prefix) = binary.parent().and_then(Path::parent) else {
         return false;

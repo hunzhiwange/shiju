@@ -1,14 +1,9 @@
-//! 工作流快照、结果分支与可持久化状态定义。
 use crate::models::TaskStatus;
 use crate::workflow::{StatusRole, TaskStatusDefinition, TaskWorkflowDefinition};
 use anyhow::Result;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashSet;
 
-/// 状态完成后的分支结果 key。
-///
-/// 内置结果 key 为 `succeed` 与 `failed`，其余业务结果（如 `manual_review`、
-/// `platform_rejected`）可由用户自定义。
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct StatusOutcome {
     key: String,
@@ -91,7 +86,6 @@ impl<'de> Deserialize<'de> for StatusOutcome {
     }
 }
 
-/// 单个状态在某个结果下的目标状态。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnedStatusTransition {
     pub outcome: StatusOutcome,
@@ -111,7 +105,6 @@ impl OwnedStatusTransition {
     }
 }
 
-/// Owned 状态定义，用于用户自定义工作流的运行时注册与 JSON 持久化。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnedStatusDefinition {
     pub status: TaskStatus,
@@ -203,7 +196,6 @@ impl From<&TaskStatusDefinition> for OwnedStatusDefinition {
     }
 }
 
-/// Owned 工作流定义，用于用户预设。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OwnedTaskWorkflow {
     pub id: String,
@@ -213,7 +205,6 @@ pub struct OwnedTaskWorkflow {
     pub steps: Vec<vw_api_task_lifecycle::TaskLifecycleStepDto>,
 }
 
-/// 工作流查询快照。内置与用户预设都会转换为该结构，供状态机和 UI 一致读取。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskWorkflow {
     pub id: String,
@@ -244,7 +235,6 @@ impl TaskWorkflow {
         self.selectable_statuses_in(&self.steps)
     }
 
-    /// 后续可选状态按工作流步骤顺序排列。未配置当前状态时没有可推断的后续步骤。
     pub fn selectable_statuses_after(
         &self,
         current: TaskStatus,

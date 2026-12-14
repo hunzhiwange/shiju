@@ -1,4 +1,3 @@
-//! Pure configuration patches; callers own authorization, files and transactions.
 pub mod patch_dotenv;
 #[cfg(test)]
 mod patch_dotenv_tests;

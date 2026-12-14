@@ -8,7 +8,6 @@ license = "MIT"
 doctest = false
 
 [features]
-# 桌面组合测试需要与本库共用同线程的主题根目录覆盖。
 test-support = []
 
 [dependencies]

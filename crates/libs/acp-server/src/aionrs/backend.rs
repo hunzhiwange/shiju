@@ -37,8 +37,6 @@ pub(super) fn workspace_tool(workspace: &Path, name: &str, args: &serde_json::Va
     {
         return false;
     }
-    // New files can have missing parent components. A dangling symlink is a present
-    // entry and must still resolve successfully before the call is approved.
     for existing in target.ancestors() {
         match existing.symlink_metadata() {
             Ok(_) => return existing.canonicalize().is_ok_and(|path| path.starts_with(workspace)),
@@ -131,8 +129,6 @@ fn verify_projected_skills(
         .map(|mount| {
             let projected = root.join(&mount.name);
             let expected = std::fs::read_link(&projected).map_err(|_| invalid())?;
-            // The wire selection only verifies the host projection. Neither its
-            // path nor its name can add an entry to the engine's scanner.
             if expected == workspace
                 || !expected.starts_with(workspace)
                 || projected.canonicalize().ok().as_ref() != Some(&expected)
@@ -335,7 +331,6 @@ impl SessionBackend for AionrsBackend {
                         _ = cancel.changed() => {
                             for call in pending.keys() { process.send(json!({"type":"tool_deny","call_id":call,"reason":"Cancelled"})).await?; }
                             process.send(json!({"type":"stop"})).await?;
-                            // Retire the process: no old turn can ever enter a later prompt.
                             process.kill().await;
                             let _ = events.send(BackendEvent::Terminal(BackendTermination::Cancelled));
                             return Ok::<(), BackendError>(());
@@ -366,8 +361,6 @@ impl SessionBackend for AionrsBackend {
                             if process.mcp.as_ref().is_some_and(|broker| !broker.filesystem_healthy()) {
                                 return Err(failure("retired filesystem snapshot after host filesystem operation"));
                             }
-                            // The upstream output sink emits connection-level tool notices with
-                            // an empty turn ID. Discard them before validating data-bearing events.
                             if frame.kind == "info" && frame.msg_id.as_deref() == Some("") {
                                 continue;
                             }

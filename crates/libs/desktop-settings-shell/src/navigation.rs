@@ -167,8 +167,6 @@ fn tab_icon(tab: SystemTab) -> Icon {
         SystemTab::Apps => Icon::Grid1x2,
         #[cfg(not(target_arch = "wasm32"))]
         SystemTab::ComputerControl => Icon::Sliders,
-        #[cfg(not(target_arch = "wasm32"))]
-        SystemTab::Auth => Icon::ShieldLock,
         SystemTab::TaskWorkflow => Icon::GitBranch,
         SystemTab::TaskLabels => Icon::Capsule,
         SystemTab::TaskReleases => Icon::Box,
@@ -180,14 +178,10 @@ fn tab_icon(tab: SystemTab) -> Icon {
         SystemTab::Models => Icon::Hexagon,
         SystemTab::Agents => Icon::Robot,
         SystemTab::Channels => Icon::ChatTextFill,
-        SystemTab::Memory => Icon::Journals,
-        SystemTab::GatewayClient => Icon::Link,
         SystemTab::Gateway => Icon::HddNetwork,
         SystemTab::WebSearch | SystemTab::HttpRequest | SystemTab::Browser => Icon::Globe,
         SystemTab::Proxy | SystemTab::Tunnel => Icon::Link45Deg,
-        SystemTab::Runtime => Icon::Terminal,
         SystemTab::Security => Icon::ShieldLock,
-        SystemTab::Autonomy => Icon::Sliders,
         SystemTab::Hooks => Icon::GitBranch,
         SystemTab::Observability => Icon::Speedometer2,
     }

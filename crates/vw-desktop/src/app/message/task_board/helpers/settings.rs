@@ -1,5 +1,3 @@
-//! 提供任务看板消息处理过程中复用的局部辅助逻辑。
-
 use super::*;
 
 pub(crate) fn save_settings(app: &mut crate::app::App) {

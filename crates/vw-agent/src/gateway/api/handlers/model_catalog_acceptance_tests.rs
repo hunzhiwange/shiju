@@ -1,4 +1,3 @@
-//! Cross the SDK, SQLite, resolver and execution boundaries on macOS.
 use gateway_model_catalog::GatewayModelCatalogClient;
 
 use std::{
@@ -41,7 +40,6 @@ const MODEL: &str = "Vendor/Exact[1m]";
 const ALIAS: &str = "部署展示名";
 const WAIT: Duration = Duration::from_secs(10);
 
-// Global configuration, the database, and the models.dev cache share process state.
 async fn isolated(test: &str) -> bool {
     if std::env::var_os(CHILD).is_some() {
         return false;

@@ -1,6 +1,5 @@
 use super::*;
 
-// 验证 `local_history_recalls_unicode_drafts_without_duplicate_submissions` 场景的触发条件与预期结果。
 #[test]
 fn local_history_recalls_unicode_drafts_without_duplicate_submissions() {
     let mut history = ChatComposerHistory::new();
@@ -13,7 +12,6 @@ fn local_history_recalls_unicode_drafts_without_duplicate_submissions() {
     assert_eq!(history.navigate_down(), Some(HistoryEntry::new("当前草稿")));
 }
 
-// 验证 `reverse_search_walks_local_history_and_reports_boundaries` 场景的触发条件与预期结果。
 #[test]
 fn reverse_search_walks_local_history_and_reports_boundaries() {
     let mut history = ChatComposerHistory::new();

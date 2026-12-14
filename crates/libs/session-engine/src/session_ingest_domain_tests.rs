@@ -3,7 +3,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static NEXT_SESSION: AtomicU64 = AtomicU64::new(0);
 
-// 每个用例使用独立会话键，避免全局会话状态让去重断言相互污染。
 fn unique_session(prefix: &str) -> String {
     format!("{prefix}-{}-{}", std::process::id(), NEXT_SESSION.fetch_add(1, Ordering::Relaxed))
 }

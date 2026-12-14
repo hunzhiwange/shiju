@@ -1,4 +1,3 @@
-//! Audited plugin paths and hook declaration loading.
 pub mod audit;
 pub mod hooks;
 pub use plugin_types::{PluginHookSource, PluginPath};

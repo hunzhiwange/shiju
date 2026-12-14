@@ -1,32 +1,3 @@
-//! # 配置管理模块
-//!
-//! 本模块负责 Agent 运行时配置的加载、合并、更新和持久化。
-//!
-//! ## 主要功能
-//!
-//! - **配置加载与初始化**：从文件系统加载配置，若不存在则创建默认配置
-//! - **配置合并**：支持 JSON 格式的增量更新与深度合并
-//! - **Provider 管理**：全局 Provider 的添加、删除和更新
-//! - **插件去重**：基于名称的插件列表去重逻辑
-//!
-//! ## 子模块
-//!
-//! - `schema`：配置数据结构定义（Config 等）
-//! - `traits`：配置相关 trait 定义
-//!
-//! ## 使用示例
-//!
-//! ```rust
-//! use app::agent::config;
-//!
-//! // 获取当前配置
-//! let config = config::get().await;
-//!
-//! // 更新配置
-//! let patch = json!({"model": "gpt-4"});
-//! config::update(patch).await?;
-//! ```
-
 #[cfg(not(target_arch = "wasm32"))]
 use secret_store::gateway_skey_store::GatewaySkeyReplacement;
 #[cfg(not(target_arch = "wasm32"))]
@@ -124,9 +95,6 @@ fn take_gateway_skeys_from_patch(
     Ok(Some(skeys))
 }
 
-/// 配置模块专用日志记录器
-///
-/// 使用 `service: "config"` 标签，便于在日志中识别配置相关操作
 static LOGGER: LazyLock<log::Logger> = LazyLock::new(|| {
     log::create(Some({
         let mut m = Map::new();
@@ -135,20 +103,12 @@ static LOGGER: LazyLock<log::Logger> = LazyLock::new(|| {
     }))
 });
 
-/// 配置操作错误类型
-///
-/// 封装配置加载、解析、存储过程中可能出现的各类错误
 #[derive(Debug)]
 pub enum Error {
-    /// I/O 错误：文件读取、写入、权限等问题
     Io(std::io::Error),
-    /// JSON 解析/序列化错误
     Json(serde_json::Error),
-    /// YAML 解析/序列化错误
     Yaml(serde_yaml::Error),
-    /// 存储层错误
     Storage(storage::Error),
-    /// 配置验证失败或格式无效
     Invalid(String),
 }
 
@@ -190,136 +150,50 @@ impl From<storage::Error> for Error {
     }
 }
 
-/// 配置状态容器
-///
-/// 保存运行时配置快照及相关元数据
 #[derive(Debug, Clone, Default)]
 pub struct State {
-    /// 配置内容的 JSON 表示
     pub config: Value,
-    /// 配置文件搜索路径列表
     pub directories: Vec<String>,
 }
 
-/// 插件列表去重
-///
-/// 基于插件名称去除重复项，保留最后一次出现的配置
-///
-/// # 参数
-///
-/// - `plugins`: 插件规格字符串列表（可能包含版本号或路径）
-///
-/// # 返回
-///
-/// 去重后的插件列表，保持原有顺序（最后出现的优先）
-///
-/// # 示例
-///
-/// ```ignore
-/// let plugins = vec![
-///     "foo@1.0".to_string(),
-///     "bar@2.0".to_string(),
-///     "foo@3.0".to_string(), // 重复，将保留此版本
-/// ];
-/// let deduped = deduplicate_plugins(plugins);
-/// // 结果: ["bar@2.0", "foo@3.0"]
-/// ```
 #[cfg(test)]
 fn deduplicate_plugins(plugins: Vec<String>) -> Vec<String> {
     let mut seen = HashSet::<String>::new();
     let mut out = Vec::new();
-    // 逆序遍历，使最后出现的配置优先
     for spec in plugins.into_iter().rev() {
         let name = plugin_name(&spec);
-        // 只有首次出现的名称会被保留
         if seen.insert(name) {
             out.push(spec);
         }
     }
-    // 恢复原有顺序
     out.reverse();
     out
 }
 
-/// 从插件规格字符串中提取插件名称
-///
-/// 支持多种格式：
-/// - `file:///path/to/plugin.wasm` → 提取文件名（不含扩展名）
-/// - `package@version` → 提取包名
-/// - `package` → 直接返回
-///
-/// # 参数
-///
-/// - `spec`: 插件规格字符串
-///
-/// # 返回
-///
-/// 插件名称字符串
-///
-/// # 示例
-///
-/// ```ignore
-/// assert_eq!(plugin_name("foo@1.0"), "foo");
-/// assert_eq!(plugin_name("file:///plugins/my-plugin.wasm"), "my-plugin");
-/// assert_eq!(plugin_name("simple"), "simple");
-/// ```
 #[cfg(test)]
 fn plugin_name(spec: &str) -> String {
-    // 处理文件路径格式：file:///path/to/plugin.wasm
     if let Some(rest) = spec.strip_prefix("file://") {
         let p = rest.trim_start_matches('/');
         let path = Path::new("/").join(p);
-        // 提取文件名（去除扩展名）
         return path.file_stem().and_then(|s| s.to_str()).unwrap_or(spec).to_string();
     }
-    // 处理版本化格式：package@version
     let last_at = spec.rfind('@');
     if let Some(i) = last_at
         && i > 0 {
-            // 返回 @ 符号之前的部分
             return spec[..i].to_string();
         }
-    // 无特殊格式，直接返回原字符串
     spec.to_string()
 }
 
-/// 深度合并两个 JSON 值
-///
-/// 将 `patch` 中的内容合并到 `target` 中，支持：
-/// - 对象的递归合并
-/// - null 值表示删除字段
-/// - 非对象值的直接覆盖
-///
-/// # 参数
-///
-/// - `target`: 目标 JSON 值（将被修改）
-/// - `patch`: 补丁 JSON 值
-///
-/// # 合并规则
-///
-/// 1. 如果两者都是对象，递归合并每个字段
-/// 2. 如果 patch 值为 null，删除 target 中对应的字段
-/// 3. 其他情况，用 patch 值覆盖 target 值
-///
-/// # 示例
-///
-/// ```ignore
-/// let mut target = json!({"a": 1, "b": {"c": 2}});
-/// let patch = json!({"b": {"d": 3}, "e": 4});
-/// merge_json_value(&mut target, patch);
-/// // target = {"a": 1, "b": {"c": 2, "d": 3}, "e": 4}
-/// ```
 fn merge_json_value(target: &mut Value, patch: Value) {
     match (target, patch) {
         (Value::Object(target_obj), Value::Object(patch_obj)) => {
             for (key, patch_value) in patch_obj {
-                // null 值表示删除字段
                 if patch_value.is_null() {
                     target_obj.remove(&key);
                     continue;
                 }
 
-                // 如果字段已存在，递归合并；否则直接插入
                 if let Some(current) = target_obj.get_mut(&key) {
                     merge_json_value(current, patch_value);
                 } else {
@@ -327,27 +201,12 @@ fn merge_json_value(target: &mut Value, patch: Value) {
                 }
             }
         }
-        // 非对象类型：直接覆盖
         (target_value, patch_value) => {
             *target_value = patch_value;
         }
     }
 }
 
-/// 获取当前配置
-///
-/// 尝试加载配置，如果失败则返回默认配置并记录错误日志
-///
-/// # 返回
-///
-/// 当前配置实例（加载失败时为默认配置）
-///
-/// # 示例
-///
-/// ```ignore
-/// let config = config::get().await;
-/// println!("Current model: {}", config.model);
-/// ```
 pub async fn get() -> Config {
     match get_global_for_tenant(&TenantScope::default()).await {
         Ok(config) => config,
@@ -381,7 +240,6 @@ pub async fn get_global_for_tenant_without_env(
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 
-/// 加载指定租户基础配置与项目数据库覆盖合并后的有效配置。
 pub async fn get_project_for_tenant(
     tenant: &TenantScope,
     project_root: &Path,
@@ -391,7 +249,6 @@ pub async fn get_project_for_tenant(
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 
-/// 加载本地租户基础配置与项目数据库覆盖合并后的有效配置。
 pub async fn get_project(project_root: &Path) -> Result<Config, Error> {
     get_project_for_tenant(&TenantScope::default(), project_root).await
 }
@@ -533,32 +390,8 @@ pub fn load_from_path_without_env_blocking(
     }
 }
 
-/// 删除全局 Provider 配置
-///
-/// 从全局配置中移除指定的 Provider，并保存更新后的配置
-///
-/// # 参数
-///
-/// - `provider_id`: Provider 标识符（不能为空）
-///
-/// # 返回
-///
-/// - `Ok(())`: 删除成功
-/// - `Err(Error)`: 删除失败（provider_id 为空、配置加载失败或保存失败）
-///
-/// # 错误
-///
-/// - `Error::Invalid`: provider_id 为空字符串
-/// - `Error::Invalid`: 配置加载或保存失败
-///
-/// # 示例
-///
-/// ```ignore
-/// config::remove_global_provider("openai").await?;
-/// ```
 pub async fn remove_global_provider(provider_id: &str) -> Result<(), Error> {
     let provider_id = provider_id.trim();
-    // 验证 provider_id 不为空
     if provider_id.is_empty() {
         return Err(Error::Invalid("provider_id must not be empty".to_string()));
     }
@@ -573,56 +406,7 @@ tokio::task_local! {
     pub static GLOBAL_CONFIG_PATCH_READ_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
 }
 
-/// 更新全局配置（增量合并）
-///
-/// 将补丁配置深度合并到当前配置中，验证后保存
-///
-/// # 参数
-///
-/// - `patch`: JSON 对象形式的配置补丁
-///
-/// # 返回
-///
-/// - `Ok(())`: 更新成功
-/// - `Err(Error)`: 更新失败
-///
-/// # 错误
-///
-/// - `Error::Invalid`: patch 不是 JSON 对象
-/// - `Error::Json`: JSON 序列化/反序列化失败
-/// - `Error::Invalid`: 配置验证失败或保存失败
-///
-/// # 合并规则
-///
-/// 使用 `merge_json_value` 进行深度合并：
-/// - 对象递归合并
-/// - null 值删除对应字段
-/// - 其他值直接覆盖
-///
-/// # 保留字段
-///
-/// `workspace_dir` 和 `config_path` 字段不会被 patch 覆盖
-///
-/// # 示例
-///
-/// ```ignore
-/// let patch = json!({
-///     "model": "gpt-4",
-///     "temperature": 0.7
-/// });
-/// config::update_global(patch).await?;
-/// ```
-pub async fn update_global_for_tenant(tenant: &TenantScope, patch: Value) -> Result<(), Error> {
-    update_global_for_tenant_checked(tenant, patch, async |_, _| Ok(())).await
-}
-
-/// Validate each merged candidate against the same snapshot used for the compare-and-swap.
-pub async fn update_global_for_tenant_checked(
-    tenant: &TenantScope,
-    mut patch: Value,
-    check: impl AsyncFn(&Config, &Config) -> Result<(), Error>,
-) -> Result<(), Error> {
-    // 验证 patch 必须是对象
+pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) -> Result<(), Error> {
     if !patch.is_object() {
         return Err(Error::Invalid("config patch must be a JSON object".to_string()));
     }
@@ -656,7 +440,6 @@ pub async fn update_global_for_tenant_checked(
             let (mut current, expected) = snapshot;
             current.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
             let next = merge_global_config_patch(&current, patch.clone())?;
-            check(&current, &next).await?;
             let payload = schema::encode_config_for_storage(&next)
                 .map_err(|error| Error::Invalid(error.to_string()))?;
             let store = source.store.clone();
@@ -688,7 +471,6 @@ pub async fn update_global_for_tenant_checked(
     {
         let current = get_global_for_tenant(tenant).await?;
         let mut next = merge_global_config_patch(&current, patch)?;
-        check(&current, &next).await?;
         if let Some(skeys) = gateway_skeys {
             replace_gateway_skeys_for_tenant(tenant, &skeys).await?;
             next.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
@@ -701,7 +483,6 @@ pub async fn update_global_for_tenant_checked(
 }
 
 fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Config, Error> {
-    // Apply the append to the latest snapshot on every compare-and-swap attempt.
     if let Some(server) = patch.as_object_mut().and_then(|patch| patch.remove("mcpServerToAdd")) {
         let name = server.get("name").and_then(Value::as_str).map(str::trim)
             .filter(|name| !name.is_empty())
@@ -717,7 +498,6 @@ fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Confi
         }
         patch["mcpServers"] = Value::Array(servers);
     }
-    // Compare the previous entry on every retry so an installer cannot overwrite a concurrent edit.
     if let Some(change) = patch.as_object_mut().and_then(|patch| patch.remove("mcpServerToReplace")) {
         let previous = &change["previous"];
         let replacement = &change["replacement"];
@@ -741,15 +521,11 @@ fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Confi
     }
     schema::seed_agent_profile_patch(current, &mut patch)
         .map_err(|error| Error::Invalid(error.to_string()))?;
-    // 将配置转换为 JSON 值
     let mut merged = serde_json::to_value(current).map_err(Error::Json)?;
-    // 深度合并补丁
     merge_json_value(&mut merged, patch);
 
-    // 反序列化回 Config 结构
     let mut next = serde_json::from_value::<Config>(merged).map_err(Error::Json)?;
     schema::restore_masked_channel_credentials(&mut next.channels_config, &current.channels_config);
-    // Prune cleared names and deleted instances in the same tenant config update.
     let channels = &mut next.channels_config;
     let instances = &channels.wecom_instances;
     channels.wecom_cron_display_names.retain(|id, name| {
@@ -758,14 +534,12 @@ fn merge_global_config_patch(current: &Config, mut patch: Value) -> Result<Confi
             && instances.iter().any(|instance| &instance.id == id)
     });
     validate_config_update(current, &next)?;
-    // 保留路径字段（不被 patch 覆盖）
     next.workspace_dir = current.workspace_dir.clone();
     next.config_path = current.config_path.clone();
     validate_config(&next).map_err(|e| Error::Invalid(e.to_string()))?;
     Ok(next)
 }
 
-/// Preserve the IDs of installed built-in MCP servers across config updates.
 pub fn validate_config_update(current: &Config, next: &Config) -> Result<(), Error> {
     crate::schema::config_validate::validate_builtin_mcp_servers_retained(
         &current.mcp_servers,
@@ -778,7 +552,6 @@ pub async fn update_global(patch: Value) -> Result<(), Error> {
     update_global_for_tenant(&TenantScope::default(), patch).await
 }
 
-/// 将补丁写入指定租户的项目配置数据库记录。
 pub async fn update_project_for_tenant(
     tenant: &TenantScope,
     project_root: &Path,
@@ -794,12 +567,10 @@ pub async fn update_project_for_tenant(
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 
-/// 将补丁写入本地租户的项目配置数据库记录。
 pub async fn update_project(project_root: &Path, patch: Value) -> Result<Config, Error> {
     update_project_for_tenant(&TenantScope::default(), project_root, patch).await
 }
 
-/// 仅把两个项目配置快照之间的差异写入项目配置数据库。
 pub async fn update_project_from_configs(
     project_root: &Path,
     before: &Config,
@@ -810,52 +581,14 @@ pub async fn update_project_from_configs(
         .map_err(|error| Error::Invalid(error.to_string()))
 }
 
-/// 更新配置（update_global 的别名）
-///
-/// # 参数
-///
-/// - `patch`: JSON 对象形式的配置补丁
-///
-/// # 返回
-///
-/// - `Ok(())`: 更新成功
-/// - `Err(Error)`: 更新失败
-///
-/// # 示例
-///
-/// ```ignore
-/// config::update(json!({"model": "claude-3"})).await?;
-/// ```
 pub async fn update(patch: Value) -> Result<(), Error> {
     update_global(patch).await
 }
 
-/// 获取全局配置（get 的别名）
-///
-/// # 返回
-///
-/// 当前配置实例
-///
-/// # 示例
-///
-/// ```ignore
-/// let config = config::get_global().await;
-/// ```
 pub async fn get_global() -> Config {
     get().await
 }
 
-/// 获取配置文件搜索目录列表
-///
-/// 当前为占位实现，返回空列表
-///
-/// # 返回
-///
-/// 配置文件搜索路径列表（当前为空）
-///
-/// # 未来规划
-///
-/// 将返回按优先级排序的配置目录列表，用于多级配置合并
 pub async fn directories() -> Vec<String> {
     Vec::new()
 }

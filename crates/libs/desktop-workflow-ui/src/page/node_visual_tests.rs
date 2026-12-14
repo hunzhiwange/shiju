@@ -1,5 +1,3 @@
-//! 工作流节点可视化分派测试，覆盖各节点类型草稿到视图段落的构建行为。
-
 use super::*;
 use iced::{Point, widget::text_editor};
 

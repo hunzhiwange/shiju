@@ -1,17 +1,9 @@
-//! ACP 代理兼容超时和诊断文案。
-
 use super::*;
 
-/// 解析 Gemini ACP 初始化超时时间。
-///
-/// 环境变量缺失、非数字或小于等于零时使用默认值。
 pub(super) fn resolve_gemini_acp_startup_timeout() -> Duration {
     resolve_timeout_from_env("VWACP_GEMINI_ACP_STARTUP_TIMEOUT_MS", 15_000)
 }
 
-/// 解析 Claude ACP 会话创建超时时间。
-///
-/// 环境变量缺失、非数字或小于等于零时使用默认值。
 pub(super) fn resolve_claude_acp_session_create_timeout() -> Duration {
     resolve_timeout_from_env("VWACP_CLAUDE_ACP_SESSION_CREATE_TIMEOUT_MS", 60_000)
 }
@@ -25,9 +17,6 @@ fn resolve_timeout_from_env(key: &str, default_ms: u64) -> Duration {
     Duration::from_millis(timeout_ms)
 }
 
-/// 构造 Gemini ACP 初始化超时的诊断信息。
-///
-/// 如果没有检测到 API key，会在返回文案中提示非交互认证缺失。
 pub(super) fn build_gemini_acp_startup_timeout_message(command: &str) -> String {
     let mut parts = vec![
         "Gemini CLI ACP startup timed out before initialize completed.".to_string(),
@@ -48,7 +37,6 @@ pub(super) fn build_gemini_acp_startup_timeout_message(command: &str) -> String 
     parts.join(" ")
 }
 
-/// 构造 Claude ACP 会话创建超时的诊断信息。
 pub(super) fn build_claude_acp_session_create_timeout_message() -> String {
     [
         "Claude ACP session creation timed out before session/new completed.",

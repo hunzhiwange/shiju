@@ -1,4 +1,3 @@
-//! Host contracts for profile capability and provider catalog validation.
 use crate::app::state::DelegateAgentSettingsEntry;
 use crate::app::message::settings::{AgentsMessage, SettingsMessage};
 use config_agent::AgentDefinitionConfig;

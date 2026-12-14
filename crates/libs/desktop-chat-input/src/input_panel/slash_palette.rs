@@ -1,7 +1,3 @@
-//! Slash 快捷选择面板 overlay。
-//!
-//! Cursor 风格分组列表：Skills / Tools / MCP / Models / ACP，支持 Show more 与键盘高亮。
-
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::svg;
 use iced::widget::{Space, button, column, container, row, scrollable, text};
@@ -58,7 +54,6 @@ fn highlighted_slash_query(query: &str) -> String {
     format!("/{}", query.trim())
 }
 
-/// 构建 Slash 分组 overlay。
 pub fn slash_palette_overlay(i18n: desktop_i18n::I18n, sections: &[SlashPaletteSection], query: &str, selected_index: usize, scroll_id: iced::widget::Id) -> Element<'static, Message> {
     let highlighted_query = highlighted_slash_query(query);
 

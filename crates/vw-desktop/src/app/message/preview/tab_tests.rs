@@ -1,5 +1,3 @@
-// 验证预览标签切换、网关目标解析及相关异步任务。
-
 use super::*;
 use crate::app::message::preview;
 use crate::app::state::ToastKind;

@@ -1,4 +1,3 @@
-//! Compatibility exports for computer-control wire contracts.
 pub use vw_api_computer_control::{
     ControlSessionId,
     ControlRequestId,

@@ -1,5 +1,4 @@
 use vw_api_app_identity::{AppId, AppInstallation, AppInstallationSource, AppRuntimeKind};
-// Observation-based display: an unreadable host is never labeled uninstalled.
 use super::catalog::CatalogRow;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,12 +30,6 @@ pub fn presence(app: &CatalogRow) -> Presence {
     } else {
         Presence::Unverified
     }
-}
-
-pub fn matches_query(app: &CatalogRow, query: &str) -> bool {
-    let query = query.trim().to_lowercase();
-    app.entry.name.to_lowercase().contains(&query)
-        || app.entry.cli_command.as_ref().is_some_and(|c| c.to_lowercase().contains(&query))
 }
 
 pub fn preferred(app: &CatalogRow) -> Option<&AppInstallation> {

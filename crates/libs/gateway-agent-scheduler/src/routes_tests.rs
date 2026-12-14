@@ -1,5 +1,3 @@
-//! 路由契约测试；宿主执行、存储与中间件集成测试保留在 vw-agent。
-
 use super::*;
 use agent_project as project;
 use axum::{Json, extract::{Extension, Path as AxumPath}};

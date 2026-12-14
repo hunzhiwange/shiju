@@ -1,14 +1,3 @@
-//! 文件操作路由模块
-//!
-//! # 路由端点
-//!
-//! - `GET /find` - 在文件中搜索文本内容
-//! - `GET /find/file` - 按文件名搜索文件
-//! - `GET /find/symbol` - 符号搜索（未实现）
-//! - `GET /file` - 列出目录内容
-//! - `GET /file/content` - 读取文件内容
-//! - `GET /file/status` - 获取 Git 状态
-/// File routes use the host snapshot bootstrap inside the project instance scope.
 struct FileHost;
 
 impl gateway_file::Host for FileHost {
@@ -27,7 +16,6 @@ where
         .route_layer(axum::middleware::from_fn(crate::gateway::user_scope::session_user))
 }
 
-// Production middleware coverage belongs to the composed gateway host.
 #[cfg(test)]
 #[path = "file_drag_integration_tests.rs"]
 mod file_drag_integration_tests;

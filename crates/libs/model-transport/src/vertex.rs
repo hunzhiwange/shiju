@@ -1,5 +1,3 @@
-//! Fixed Google Vertex destinations used by the gateway's bound ADC connections.
-
 use axum::http::StatusCode;
 use model_protocols::{
     ModelProtocol, ProtocolAuthentication, ProtocolEndpoint, ProtocolModelScope,

@@ -1,5 +1,3 @@
-//! 聊天面板：装配消息列表、标题、滚动控制和空会话视图。
-
 pub mod chunk_loader;
 pub mod empty;
 mod global_status;
@@ -85,7 +83,6 @@ pub(crate) fn phase(app: &App) -> desktop_chat_view::panel::PanelPhase {
     )
 }
 
-/// Assemble session snapshots and cross-domain view ports for the conversation.
 pub fn view(app: &App) -> Element<'_, Message> {
     use desktop_chat_view::panel::PanelPhase;
     match phase(app) {

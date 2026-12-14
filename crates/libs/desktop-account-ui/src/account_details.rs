@@ -1,5 +1,3 @@
-//! 独立展示当前登录账户的公司与个人基础信息。
-
 use crate::message::AccountMessage as Message;
 use crate::message::AccountMessage;
 use crate::state::AccountState;
@@ -394,7 +392,6 @@ pub fn details<'a>(
 #[path = "account_details_tests.rs"]
 mod account_details_tests;
 
-/// 将账户详情叠加在调用者内容上，并映射领域消息。
 pub fn with_account_details<'a, M: Clone + 'a>(
     account: &'a AccountState,
     locale: DesktopLocale,

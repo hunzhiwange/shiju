@@ -1,4 +1,3 @@
-//! Resolve native package formats without executing distribution-provided shell code.
 use super::InstallerKind;
 use anyhow::{Context, Result, bail};
 

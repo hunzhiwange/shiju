@@ -1,5 +1,3 @@
-//! 会话连接与加载流程的单元测试。
-
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};

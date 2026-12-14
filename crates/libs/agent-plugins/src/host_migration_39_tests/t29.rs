@@ -52,7 +52,6 @@ async fn codex_plugin_compat_t29_public_chess_resource() {
                 let metadata =
                     client.service().raw_responses.tool_metadata("get-daily-puzzle").unwrap();
                 let mut app = association("chess", "get-daily-puzzle", Some(&metadata))?.unwrap();
-                // The same tool also declares a private template; select the public ext-apps URI.
                 assert!(app["resource_uri"].as_str().unwrap().contains("/ext-apps/"));
                 let mut result = client
                     .peer()

@@ -1,4 +1,3 @@
-//! 从当前会话领域消息提取复制内容，不读取渲染缓冲。
 use cli_interaction_model::{UiMessage, UiTurnTerminal};
 use cli_interaction_state::TuiState;
 use pulldown_cmark::{Event, Parser, Tag, TagEnd};
@@ -27,7 +26,6 @@ pub(crate) fn answer_text(state: &TuiState, code_block: Option<usize>) -> Result
     }
 }
 
-/// Markdown 解析器处理围栏、缩进、列表内代码块；代码内容保持 Unicode 和相对缩进。
 fn code_blocks(markdown: &str) -> Vec<String> {
     let mut blocks = Vec::new();
     let mut current = None;

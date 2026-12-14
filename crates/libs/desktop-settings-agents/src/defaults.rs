@@ -1,7 +1,6 @@
 use crate::help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help};
 pub fn patch(defaults: &AgentDefaults) -> serde_json::Value {
     let mut value = serde_json::to_value(defaults).expect("typed defaults serialize");
-    // Merge Patch must remove a previous fixed payload when selecting inheritance.
     for key in ["model", "permission", "skills", "mcp"] {
         let field = &mut value[key];
         if field["mode"] == "inherit" {
@@ -56,7 +55,6 @@ pub fn validate(
 
 use crate::message::{Event, AgentsMessage};
 use crate::state::*;
-// 默认配置草稿、候选与保存校验；实际权限上限仍由网关执行。
 use desktop_ui_controls::system_settings_common::*;
 use desktop_i18n::{I18n, settings_extensions::text as tr};
 use iced::{
@@ -238,6 +236,9 @@ pub fn view<'a>(
     } else {
         settings_responsive_row(model_label, "", model_control)
     };
+    if draft.is_employee() {
+        return settings_group_card(column![model]).padding([14, 0]).into();
+    }
     let permission = settings_responsive_row(label("权限"), "", move || {
         checkbox(defaults.full_access)
             .label(label("完全访问权限"))
@@ -269,7 +270,6 @@ pub fn view<'a>(
     .into()
 }
 
-/// Borrowed projections keep provider and skill ownership in their existing domains.
 pub fn catalogs<'a>(
     model_source_available: bool,
     models: impl IntoIterator<Item = (&'a str, &'a str, bool, bool)>,
@@ -308,7 +308,6 @@ pub enum ModelSourceStatus {
     Failed,
 }
 
-/// Project the agent catalogs into validation and form inputs.
 pub fn catalog_input<'a>(
     state: &crate::agents_state::AgentsSettingsState,
     locale: DesktopLocale,

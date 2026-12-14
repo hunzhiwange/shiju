@@ -1,4 +1,3 @@
-//! Mini task cards and their bounded collapsed stack.
 use crate::pet_state::{
     TASK_PET_CARD_HEIGHT as PET_CARD_HEIGHT, TASK_PET_CARD_REPLY_HEIGHT as PET_CARD_REPLY_HEIGHT,
     TASK_PET_CARD_SPACING as PET_CARD_SPACING, TASK_PET_LIST_HEIGHT as PET_LIST_HEIGHT,
@@ -36,7 +35,6 @@ pub(super) const TASK_STATUS_ICON_SIZE: f32 = 18.0;
 pub(super) const TASK_TITLE_SIZE: u32 = 15;
 pub(super) const TASK_DETAIL_SIZE: u32 = 13;
 
-/// Rear layers are paint-only containers; only the front card owns event handlers.
 pub(super) fn collapsed_stack<'a>(app: PetView<'a>) -> Element<'a, Message> {
     let Some(front) = app.task_pet_items.first() else {
         return Space::new().height(0).into();

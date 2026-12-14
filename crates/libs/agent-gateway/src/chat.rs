@@ -1,13 +1,3 @@
-//! 网关聊天模块
-//!
-//! 本模块提供了用于 Webhook 端点和通道处理器的聊天功能实现。
-//! 根据使用场景的不同，提供了两种不同级别的聊天接口：
-//!
-//! - **简单聊天** (`run_gateway_chat_simple`)：不使用工具的基础聊天，用于向后兼容和测试场景
-//! - **完整聊天** (`run_gateway_chat_with_tools`)：支持工具调用的完整聊天，用于 Webhook、Linq、Nextcloud Talk 等通道处理器
-//!
-//! 模块还提供了响应净化和消息日志记录等辅助功能，确保网关通信的安全性和可观测性。
-
 use agent_multimodal as multimodal;
 use agent_multimodal::ocr::ImageTextExtractor;
 use model_types::{ChatMessage, ProviderCapabilityError, ToolCall, ToolCallKind};
@@ -147,39 +137,6 @@ pub async fn fork_session_query_engine<H: GatewayChatHost>(
     Ok(())
 }
 
-/// 运行简单的网关聊天（不使用工具）
-///
-/// 该函数提供了一个基础的聊天接口，适用于 Webhook 端点的向后兼容场景和测试用途。
-/// 它不启用任何工具调用功能，仅执行纯文本对话交互。
-///
-/// # 功能说明
-///
-/// - 构建工作空间感知的系统提示词，保持与通道行为的一致性
-/// - 准备多模态配置支持的消息格式
-/// - 调用底层 Provider 进行对话生成
-///
-/// # 参数
-///
-/// - `state`：应用状态的共享引用，包含配置、Provider、模型等运行时信息
-/// - `message`：用户输入的聊天消息内容
-///
-/// # 返回值
-///
-/// 返回 `anyhow::Result<String>`：
-/// - `Ok(String)`：模型生成的回复文本
-/// - `Err(anyhow::Error)`：在消息准备或调用过程中发生的错误
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// use gateway_types::state::AppState;
-///
-/// async fn handle_webhook(state: &AppState<H>) -> anyhow::Result<String> {
-///     let user_message = "你好，请介绍一下你自己";
-///     let response = run_gateway_chat_simple(state, user_message).await?;
-///     Ok(response)
-/// }
-/// ```
 pub async fn run_gateway_chat_simple<H: GatewayChatHost>(state: &AppState<H>, message: &str) -> anyhow::Result<String> {
     let extractor = H::extractor();
     run_gateway_chat_simple_with_extractor::<H>(state, message, &extractor).await
@@ -190,23 +147,18 @@ pub async fn run_gateway_chat_simple_with_extractor<H: GatewayChatHost>(
     message: &str,
     extractor: &dyn ImageTextExtractor,
 ) -> anyhow::Result<String> {
-    // 构造用户消息列表
     let user_messages = vec![ChatMessage::user(message)];
 
-    // 构建系统提示词
-    // 通过注入工作空间感知的系统上下文，保持 webhook/gateway 提示词与通道行为一致
     let (system_prompt, protocol_messages) = {
         let config_guard = state.config.lock();
         H::simple_prompt(&config_guard, &state.model)?
     };
 
-    // 协议元消息只在本次 provider 请求中存在；简单网关禁用 Skill Tool，因此仅注入 AGENTS。
     let mut messages = Vec::with_capacity(protocol_messages.len() + 1 + user_messages.len());
     messages.extend(protocol_messages);
     messages.push(ChatMessage::system(system_prompt));
     messages.extend(user_messages);
 
-    // 获取多模态配置并准备消息格式
     let multimodal_config = state.config.lock().multimodal.clone();
     let image_marker_count = multimodal::count_image_markers(&messages);
     let prepared = if image_marker_count == 0 {
@@ -226,45 +178,9 @@ pub async fn run_gateway_chat_simple_with_extractor<H: GatewayChatHost>(
         .into());
     };
 
-    // 调用 Provider 执行对话生成
     state.provider.chat_with_history(&prepared.messages, &state.model, state.temperature).await
 }
 
-/// 运行带工具的完整网关聊天
-///
-/// 该函数提供了功能完整的聊天接口，支持工具调用能力。
-/// 主要用于通道处理器（如 Webhook、Linq、Nextcloud Talk）的消息处理。
-///
-/// # 功能说明
-///
-/// - 委托给核心 Agent 处理器 `process_message` 进行完整的消息处理流程
-/// - 支持会话级别的上下文管理和工具调用
-/// - 集成完整的配置、工具、技能和记忆系统
-///
-/// # 参数
-///
-/// - `state`：应用状态的共享引用，包含配置、Provider、模型等运行时信息
-/// - `message`：用户输入的聊天消息内容
-/// - `session_id`：会话标识符，用于维持对话上下文和会话状态管理
-///
-/// # 返回值
-///
-/// 返回 `anyhow::Result<String>`：
-/// - `Ok(String)`：模型生成的回复文本（可能包含工具调用结果）
-/// - `Err(anyhow::Error)`：在消息处理过程中发生的错误
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// use gateway_types::state::AppState;
-///
-/// async fn handle_webhook_message(state: &AppState<H>) -> anyhow::Result<String> {
-///     let user_message = "请帮我查询今天的天气";
-///     let session_id = "user_123_session";
-///     let response = run_gateway_chat_with_tools(state, user_message, session_id).await?;
-///     Ok(response)
-/// }
-/// ```
 pub async fn run_gateway_chat_with_tools<H: GatewayChatHost>(
     state: &AppState<H>,
     message: &str,
@@ -301,42 +217,12 @@ pub async fn run_gateway_chat_with_tools<H: GatewayChatHost>(
     response
 }
 
-/// 净化网关响应内容
-///
-/// 该函数对生成的响应内容进行安全净化处理，移除或转义可能存在的恶意内容、
-/// 工具调用残留或其他不安全元素。如果净化后内容为空但原始内容非空，
-/// 则返回友好的错误提示消息。
-///
-/// # 参数
-///
-/// - `response`：待净化的原始响应字符串
-/// - `tools`：可用工具列表，用于识别和处理工具调用相关内容
-///
-/// # 返回值
-///
-/// 返回 `String`：
-/// - 净化后的安全响应内容
-/// - 如果净化导致内容丢失，则返回友好的错误提示消息
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// use tool_types::Tool;
-///
-/// fn process_response(response: &str, tools: &[Box<dyn Tool>]) -> String {
-///     let safe_response = sanitize_gateway_response(response, tools);
-///     safe_response
-/// }
-/// ```
 pub fn sanitize_gateway_response(response: &str, tools: &[Box<dyn Tool>]) -> String {
-    // 调用通道响应净化函数进行内容清理
     let sanitized = channel_support::format::sanitize_visible_channel_response(&session_engine::child_agent::run::visible_answer_from_execution_output(response), tools);
     let sanitized = truncate_with_ellipsis(&sanitized, 16_000);
     let sanitized =
         sanitized.strip_suffix("...").map_or(sanitized.clone(), |prefix| format!("{prefix}…"));
-    // 检查净化结果：如果净化后为空但原始内容非空，说明发生了内容丢失
     if sanitized.is_empty() && !response.trim().is_empty() {
-        // 返回友好的错误提示，避免返回空响应
         "I encountered malformed tool-call output and could not produce a safe reply. Please try again."
             .to_string()
     } else {
@@ -344,34 +230,7 @@ pub fn sanitize_gateway_response(response: &str, tools: &[Box<dyn Tool>]) -> Str
     }
 }
 
-/// 记录通道消息日志
-///
-/// 该函数用于记录来自不同通道的消息，便于调试和监控。
-/// 消息内容会被截断以避免日志过长，同时保留足够的信息用于追踪。
-///
-/// # 参数
-///
-/// - `channel`：通道名称（如 "Webhook"、"QQ"）
-/// - `sender`：消息发送者标识（用户名、用户ID等）
-/// - `content`：消息内容（将被截断至50字符以避免日志过长）
-///
-/// # 日志级别
-///
-/// 使用 `INFO` 级别记录，确保在正常运行时可见
-///
-/// # 示例
-///
-/// ```rust,no_run
-/// fn log_incoming_message() {
-///     let channel = "Webhook";
-///     let sender = "user_123";
-///     let content = "这是一条很长的测试消息内容，但只会显示前50个字符...";
-///     log_channel_message(channel, sender, content);
-///     // 日志输出：INFO Webhook message from user_123: 这是一条很长的测试消息内容，但只会显示前50个...
-/// }
-/// ```
 pub fn log_channel_message(channel: &str, sender: &str, content: &str) {
-    // 使用 tracing::info! 记录消息日志，内容截断至50字符避免日志过长
     tracing::info!("{} message from {}: {}", channel, sender, truncate_with_ellipsis(content, 50));
 }
 

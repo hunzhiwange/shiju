@@ -1,4 +1,3 @@
-//! Internal styles helpers.
 use super::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -102,8 +101,6 @@ pub fn workflow_run_preview_output_empty_style(
 ) -> iced::widget::container::Style {
     let palette = theme.extended_palette();
     let is_dark = is_dark_theme(theme);
-    // The empty state stays lighter than a populated report: a dashed-feel low-contrast
-    // surface so "no output" reads as placeholder rather than real content.
     iced::widget::container::Style {
         background: Some(Background::Color(
             palette.background.weak.color.scale_alpha(if is_dark { 0.32 } else { 0.20 }),
@@ -124,9 +121,6 @@ pub(super) fn workflow_run_preview_error_heading_style(theme: &Theme) -> iced::w
 pub fn workflow_run_preview_error_style(theme: &Theme) -> iced::widget::container::Style {
     let palette = theme.extended_palette();
     let is_dark = is_dark_theme(theme);
-    // Keep the body text on the base palette text so the multi-line debug report stays
-    // legible against a translucent danger tint in both themes; the danger accent is
-    // reserved for the heading and border so the surface still reads as an error panel.
     iced::widget::container::Style {
         text_color: Some(theme.palette().text),
         background: Some(Background::Color(palette.danger.weak.color.scale_alpha(if is_dark {
@@ -156,13 +150,11 @@ pub fn workflow_run_preview_chip_style(
             color: color.scale_alpha(if is_dark { 0.48 } else { 0.28 }),
             radius: 4.0.into(),
         },
-        // Keep chip text fully opaque so muted-accent kinds stay readable on dark backgrounds.
         text_color: Some(opaque_color(color)),
         ..Default::default()
     }
 }
 
-/// Drops a color's translucency so it renders at full strength as chip/label text.
 pub(super) fn opaque_color(color: Color) -> Color {
     Color { a: 1.0, ..color }
 }

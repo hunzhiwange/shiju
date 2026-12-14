@@ -1,4 +1,3 @@
-//! Compatibility forwards for usage ledger queries.
 use super::GatewayClient;
 use gateway_usage_read::*;
 use vw_api_usage::*;

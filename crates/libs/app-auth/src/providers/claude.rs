@@ -1,4 +1,3 @@
-//! Claude adapter: one field projection, guarded native file and shared pending transaction.
 use super::{
     live::{WriteError, patch_json::JsonPatch},
     projection::fields,
@@ -21,12 +20,10 @@ fn valid(value: &str, max: usize) -> Result<(), WriteError> {
     }
     Ok(())
 }
-/// Legacy records are readable for catalog management but cannot be activated.
 pub fn is_retired_profile(row: &Value) -> bool {
     row.pointer("/claude/config/kind").and_then(Value::as_str) == Some("bedrock")
 }
 
-/// Explicit config variants do not pass through legacy required-key validation.
 pub fn settings(profile: &ClaudeProfile) -> Result<Value, WriteError> {
     valid(&profile.name, 128)?;
     let mut env = serde_json::Map::new();
@@ -68,7 +65,6 @@ pub fn settings(profile: &ClaudeProfile) -> Result<Value, WriteError> {
     Ok(json!({"env":env}))
 }
 
-/// Only owned fields change; global values and their spelling remain intact.
 pub fn patch(
     pre: Option<&[u8]>,
     previous: Option<&Value>,
@@ -76,8 +72,6 @@ pub fn patch(
 ) -> Result<Vec<u8>, WriteError> {
     patch_with_residue(pre, previous, target, true)
 }
-/// Pure managed-field projection for an authorized executor composing the original
-/// publication transaction. This function does no I/O.
 pub fn patch_with_residue(
     pre: Option<&[u8]>,
     previous: Option<&Value>,
@@ -121,8 +115,6 @@ pub fn patch_with_residue(
     patch.apply(pre).map_err(|_| WriteError::InvalidResource)
 }
 
-/// Import owned fields from the authorized native file, never return secrets on wire.
-/// Unsupported auth/helper/selector shapes fail rather than silently losing fields.
 pub fn import(name: &str, bytes: &[u8]) -> Result<ClaudeProfile, WriteError> {
     let value =
         super::live::patch_json::object_value(bytes).map_err(|_| WriteError::InvalidResource)?;
@@ -154,7 +146,6 @@ pub fn import(name: &str, bytes: &[u8]) -> Result<ClaudeProfile, WriteError> {
     };
     let profile = ClaudeProfile { name: name.into(), config, model: string("ANTHROPIC_MODEL") };
     let owned = settings(&profile)?;
-    // Secrets not represented by the type must not be silently discarded or reused.
     if !value.is_object()
         || value.get("env").is_some_and(|v| !v.is_object())
         || value.as_object().is_some_and(|m| m.keys().any(|k| fields::claude_floor_top(k)))
@@ -195,14 +186,12 @@ impl ClaudeFile {
             .open(home)
             .map_err(|_| WriteError::InvalidResource)?;
         if create {
-            // SAFETY: trusted HOME descriptor, fixed direct child; no client path.
             if unsafe { libc::mkdirat(home.as_raw_fd(), c".claude".as_ptr(), 0o700) } != 0
                 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
             {
                 return Err(WriteError::Io);
             }
         }
-        // SAFETY: retained HOME descriptor and fixed direct child, result uniquely owned.
         let fd = unsafe {
             libc::openat(
                 home.as_raw_fd(),
@@ -232,7 +221,7 @@ impl ClaudeFile {
         };
         Ok(Self { guard, name, bytes })
     }
-    #[allow(clippy::too_many_arguments)] // One guarded file operation with its immutable transaction inputs.
+    #[allow(clippy::too_many_arguments)]
     pub fn apply(
         &mut self,
         tx: &super::live::commit::ProviderTransactions,

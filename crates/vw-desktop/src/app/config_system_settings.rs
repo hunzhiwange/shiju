@@ -1,6 +1,3 @@
-//! 读写桌面系统设置并维护网关客户端启动缓存。
-//! 本模块负责配置归一化；系统设置通过 Gateway 读写，启动阶段仅单独缓存 Gateway 连接信息。
-
 use crate::app::i18n::settings_models::messages::Feedback;
 use crate::app::message::SettingsMessage;
 use crate::app::{App, Message};
@@ -37,7 +34,6 @@ impl App {
         let (endpoint, task) = self.desktop_preferences_persistence.enqueue_gateway_client_snapshot(config);
         #[cfg(not(target_arch = "wasm32"))]
         {
-            self.agent_apps_auth.select_endpoint(&endpoint);
             crate::app::workbench_projects::bind_endpoint(self, &endpoint);
         }
         (endpoint, task.map(super::desktop::preferences_message))
@@ -105,7 +101,6 @@ pub fn load_gateway_client_config() -> GatewayClientSystemSettingsConfig {
     load_gateway_client_bootstrap_config()
 }
 
-/// 先持久化本机连接，返回该次保存的快照供远端任务使用。
 pub fn update_gateway_client_config(
     update: impl FnOnce(&mut GatewayClientSystemSettingsConfig),
 ) -> Result<GatewayClientSystemSettingsConfig, String> {
@@ -150,13 +145,12 @@ pub fn load_system_settings_config() -> AppSystemSettingsConfig {
 #[path = "config_system_settings_tests.rs"]
 pub(in crate::app) mod config_system_settings_tests;
 
-/// 仅自定义窗口测试目标使用；端点必须是无生产凭据的本机临时服务。
 #[cfg(test)]
 static WINDOW_TEST_BOOTSTRAP: std::sync::OnceLock<GatewayClientSystemSettingsConfig> =
     std::sync::OnceLock::new();
 
 #[cfg(test)]
-#[allow(dead_code)] // 由独立的 recovery-window 测试目标调用。
+#[allow(dead_code)]
 pub(crate) fn install_window_test_bootstrap(port: u16) {
     assert_ne!(port, 0);
     let mut config = GatewayClientSystemSettingsConfig::default();

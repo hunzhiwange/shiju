@@ -12,7 +12,6 @@ use super::*;
 use crate::model_relay::{RelayServer, managed_model_backend};
 
 const ENGINE: &str = "@openai/codex-darwin-arm64/vendor/aarch64-apple-darwin/bin/codex";
-// The native binary from @openai/codex@0.175.0-darwin-arm64.
 const ENGINE_SHA256: &str = "6cfdeff82cf52e5495ccb87d4a319c212f8e1f547c80eb085fba5845598a28b8";
 
 fn installed_runtime() -> Result<(String, PathBuf), WorkbenchError> {
@@ -57,7 +56,6 @@ pub(in super::super::super) async fn supported_targets(
     let tenant = scope.tenant_scope().clone();
     let launch_tenant = tenant.clone();
     let directory = tokio::task::spawn_blocking(move || {
-        // Host authorization and the cwd check are independent of the model.
         let target = CliWorkbenchTarget::ManagedCodex { model: String::new() };
         let mut directories: Vec<_> = directories.into_iter().collect();
         directories.sort_unstable();
@@ -260,7 +258,6 @@ pub(super) fn recovery_command(
         return Err(codex_launch_error(StatusCode::FAILED_DEPENDENCY));
     }
     let expected = reference.map(|(id, _)| id);
-    // This runs the same tenant/host authorization as each ordinary managed launch.
     let mut command = gateway_agent_apps::launch::workbench_managed_codex_command(
         scope.tenant_scope(),
         target,
@@ -307,12 +304,10 @@ fn history_home(
         .and_then(|reference| reference.strip_prefix("vw-session-model:"))
         .filter(|value| value.len() == 64 && value.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .ok_or_else(|| anyhow::anyhow!("invalid Codex history reference"))?;
-    // The tenant DTO omits the gateway-authenticated user from serialization.
     let user = profile.binding.identity().tenant.user_id().as_ref();
     let key = hex::encode(Sha256::digest(serde_json::to_vec(&(reference, user, connection_id))?));
     let history = state.canonicalize()?.join("workbench-managed-codex").join(key);
     codex::ensure_private_history(profile, &history)?;
-    // Codex opens its own config and databases inside this directory.
     for entry in std::fs::read_dir(&history)? {
         anyhow::ensure!(!entry?.file_type()?.is_symlink(), "redirected Codex history entry");
     }

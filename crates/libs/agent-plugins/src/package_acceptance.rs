@@ -1,5 +1,3 @@
-//! Package lifecycle contracts driven by real application execution ports.
-//! These functions are host-invoked acceptance drivers, not standalone domain tests.
 pub mod skill;
 pub mod platform;
 use std::{path::Path, fs};

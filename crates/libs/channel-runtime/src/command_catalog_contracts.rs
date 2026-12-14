@@ -1,4 +1,3 @@
-//! Catalog assertions with real host dispatch and shared route/session storage.
 use channel_support::{runtime_state::ChannelRuntimeContext, routing::get_route_selection, session::sender_session_store};
 use channel_types as traits;
 use model_types::ChatMessage;

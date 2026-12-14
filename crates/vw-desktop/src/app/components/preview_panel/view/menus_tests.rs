@@ -1,7 +1,3 @@
-// 保留宿主契约：目标/位置缺失和活动标签匹配投影，以及关闭导航后批量分发项目/预览消息；纯菜单构建已迁至 desktop-editor。
-//! 验证预览菜单测试模块的装配入口。
-//! 菜单状态组合由主视图测试覆盖，此处用于防止条件测试模块被遗漏。
-
 #[test]
 fn menus_tests_are_wired() {
     assert!(module_path!().contains("menus_tests"));

@@ -1,4 +1,3 @@
-//! Host inventory adapter for skill commands.
 pub fn handle_command(
     command: crate::skill::SkillCommands,
     config: &crate::config::Config,

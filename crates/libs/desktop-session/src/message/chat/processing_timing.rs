@@ -1,9 +1,6 @@
-//! 维护尾部助手消息的处理耗时与模型调用耗时记录。
-
 use session_ui_types::{ChatMessage, ChatRole};
 use session_ui_types::ProcessingTiming;
 
-/// 仅为尚未计时的尾部助手消息启动处理计时。
 pub fn start_tail_assistant_processing(
     messages: &mut [ChatMessage],
     started_ms: u64,
@@ -24,7 +21,6 @@ pub fn start_tail_assistant_processing(
     true
 }
 
-/// 完成尾部助手消息计时；重复完成或消息不匹配时不修改状态。
 pub fn complete_tail_assistant_processing(
     messages: &mut [ChatMessage],
     completed_ms: u64,
@@ -50,15 +46,11 @@ pub fn complete_tail_assistant_processing(
     true
 }
 
-/// 暂停运行时计时器时截取的累计耗时。
 pub struct ProcessingElapsed {
-    /// 整体处理阶段累计毫秒数。
     pub processing_ms: u64,
-    /// 模型调用阶段累计毫秒数。
     pub llm_ms: u64,
 }
 
-/// 使用同一时间点暂停两个计时器，避免分别采样造成耗时偏差。
 pub fn pause_runtime_processing_timers(
     processing_timer: &mut runtime_time::ActiveTimer,
     llm_timer: &mut runtime_time::ActiveTimer,

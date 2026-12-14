@@ -1,5 +1,3 @@
-//! Account-scoped, read-only workflow list.
-
 use std::{collections::HashSet, fmt, sync::Arc};
 
 use iced::Task;

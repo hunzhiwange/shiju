@@ -1,5 +1,3 @@
-//! 会话恢复与切换操作。
-
 use super::{
     normalize_optional_str_ref,
     ChatSession,
@@ -27,7 +25,6 @@ use super::{
 use super::startup::{load_resumed_state, resumed_state};
 
 impl V3GatewayApp {
-    /// 将当前视图状态转换为会话快照并同步保存。
     pub(crate) fn persist_session_snapshot(&mut self) -> Result<(), String> {
         if self.pending_first_response || self.state.session.session_id.is_none() {
             return Ok(());
@@ -45,7 +42,6 @@ impl V3GatewayApp {
         Ok(())
     }
 
-    /// 恢复当前目录下最近的非归档会话。
     pub(crate) fn resume_latest_session(&mut self) -> Result<(), String> {
         let candidates = self.runtime.session_resume_candidates_blocking()?;
         let session_id = candidates
@@ -55,7 +51,6 @@ impl V3GatewayApp {
         self.resume_session(session_id.as_str())
     }
 
-    /// 在完整快照加载成功后一次性切换状态、界面与 runtime seed。
     pub(crate) fn resume_session(&mut self, session_id: &str) -> Result<(), String> {
         let mut state = load_resumed_state(&self.runtime, session_id)?;
         state.session.scope.clone_from(&self.state.session.scope);
@@ -63,7 +58,6 @@ impl V3GatewayApp {
         Ok(())
     }
 
-    /// 切换到空白草稿，保留当前目录和会话设置。
     pub(crate) fn create_new_session(&mut self) -> Result<(), String> {
         self.commit_initial_session_state(initial_tui_state(&self.runtime));
         if self.state.session_options.acp_backend.is_some() {
@@ -88,7 +82,6 @@ impl V3GatewayApp {
         Ok(())
     }
 
-    /// 重命名成功后重新加载当前会话的 Gateway canonical snapshot。
     pub(crate) fn rename_session(&mut self, title: &str) -> Result<(), String> {
         self.runtime.session_rename_blocking(title)?;
         self.refresh_current_session_snapshot()?;
@@ -98,7 +91,6 @@ impl V3GatewayApp {
         Ok(())
     }
 
-    /// 使用 Gateway 返回的新会话 ID 加载分叉快照并一次性重绑活动会话。
     pub(crate) fn fork_session(&mut self, message_id: Option<&str>) -> Result<(), String> {
         let message_id = message_id
             .map(|message_id| self.require_persisted_message_id(message_id))
@@ -365,7 +357,6 @@ impl V3GatewayApp {
         self.interaction_refresh_requested = true;
     }
 
-    /// 目标目录全部快照准备完成后，一次性替换活动 runtime、状态与界面。
     pub(crate) fn commit_directory_switch(&mut self, bootstrap: DirectorySwitchBootstrap) {
         let DirectorySwitchBootstrap { runtime, mut state } = bootstrap;
         let model = state.session_options.model.take();
@@ -389,7 +380,6 @@ impl V3GatewayApp {
     }
 }
 
-/// 按当前快照的消息身份匹配正文，不使用渲染行位置推断对应关系。
 fn session_message_items(state: &TuiState) -> Vec<V3SelectionItem> {
     use super::{UiMessage, UiMessageId};
     let messages = state.messages.iter()
@@ -431,7 +421,6 @@ fn session_message_items(state: &TuiState) -> Vec<V3SelectionItem> {
 mod workflow_req_04_tests;
 
 impl super::ActiveRunner {
-    /// 每次打开使用独立 surface，关闭后的旧响应不能重新打开列表。
     pub(super) fn open_session_picker(&mut self, app: &mut V3GatewayApp) {
         if self.hook_mutation.is_some()
             || self.session_bootstrap_in_flight

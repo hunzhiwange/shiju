@@ -1,4 +1,3 @@
-//! Session instruction loading is owned by session-engine.
 pub use session_engine::instruction::*;
 #[cfg(test)]
 use session_instructions::fetch_url;

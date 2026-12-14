@@ -25,7 +25,6 @@ model-types = { path = "../model-types" }
 agent-loop = { path = "../agent-loop" }
 
 agent-approval = { path = "../agent-approval" }
-agent-memory = { path = "../agent-memory" }
 agent-observability = { path = "../agent-observability" }
 tool-types = { path = "../tool-types" }
 agent-hooks = { path = "../agent-hooks" }

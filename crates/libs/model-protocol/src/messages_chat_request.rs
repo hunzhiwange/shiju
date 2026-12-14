@@ -1,9 +1,7 @@
-//! Resident source adaptations; the session relay keeps its strict contract.
 use axum::http::StatusCode;
 use serde_json::{Value, json};
 
 pub fn to_chat(body: &Value) -> Result<Value, StatusCode> {
-    // Validate the original blocks before normalizing source annotations.
     let mut normalized = body.clone();
     let media = super::tool_media::messages(&mut normalized);
     if let Some(choice) = body.get("tool_choice").and_then(Value::as_str) {

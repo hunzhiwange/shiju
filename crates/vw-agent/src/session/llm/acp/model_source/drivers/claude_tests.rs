@@ -1,6 +1,3 @@
-
-
-
 #[tokio::test]
 async fn acp_model_source_claude_disabled_model_and_missing_credentials_do_not_fallback() {
     let _lock = crate::test_support::global_async_env_lock().lock().await;
@@ -22,7 +19,6 @@ async fn acp_model_source_claude_disabled_model_and_missing_credentials_do_not_f
     }
     let tenant = crate::session::ui_store::current_tenant_scope();
     let (project, _) = crate::project::from_directory(&tenant, root.path()).await.unwrap();
-    // This unique provider has no local account and names an absent credential.
     let missing = format!("VW_CLAUDE_ABSENT_{}", uuid::Uuid::new_v4().simple());
     crate::config::update_project_for_tenant(&tenant, root.path(), serde_json::json!({
         "providers": {"claude-negative-test": {

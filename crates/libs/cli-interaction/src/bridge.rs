@@ -1,8 +1,3 @@
-//! Gateway 事件管线与活动 UI 契约之间的显式适配器。
-//!
-//! 本模块是两套事件语汇的唯一转换边界：先用 Gateway 事件更新 `TuiState`，
-//! 再投影为产品中立的 `V3Event`。未支持的附件或失配审批会显式失败。
-
 use self::projection::{v3_terminal_event, tool_payload_text};
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers};
 use vw_api_tools::{ToolResultContentDto, ToolResultDto};
@@ -30,7 +25,6 @@ use cli_gateway_transport::stream_adapter::adapt_gateway_stream_event;
 use cli_interaction_state::selectors::select_status_summary;
 use cli_interaction_state::{TuiAction, TuiState, apply_runtime_event, reduce_tui_state};
 
-/// 为产品中立事件语汇分配 turn ID，并跟踪工具输出增量的有状态适配器。
 #[derive(Debug, Default)]
 pub(crate) struct GatewayV3Bridge {
     next_turn: u64,
@@ -41,7 +35,6 @@ pub(crate) struct GatewayV3Bridge {
 }
 
 impl GatewayV3Bridge {
-    /// 将本地运行时状态投影为只读的欢迎页、会话与状态契约。
     pub(crate) fn session_display_data(
         runtime: &GatewayUiRuntime,
         state: &TuiState,
@@ -103,7 +96,6 @@ impl GatewayV3Bridge {
         }
     }
 
-    /// 运行 Gateway 适配与状态管线，再仅投影本次产生的 UI 增量。
     pub(crate) fn adapt_gateway_event(
         &mut self,
         state: &mut TuiState,
@@ -117,7 +109,6 @@ impl GatewayV3Bridge {
         self.adapt_runtime_event_inner(state, runtime_event, tool_event)
     }
 
-    /// 将已标准化的 plan-run 事件送入同一 reducer 与活动 transcript 生命周期。
     pub(crate) fn adapt_runtime_event(
         &mut self,
         state: &mut TuiState,
@@ -156,7 +147,6 @@ impl GatewayV3Bridge {
 
         if let Some(terminal) = terminal {
             events.push(v3_terminal_event(turn_id, terminal));
-            // turn 终态后必须清空工具跟踪，避免下一 turn 复用 call ID 时混入旧输出。
             self.active_turn_id = None;
             self.tool_started_ms.clear();
             self.tool_output.clear();
@@ -164,12 +154,10 @@ impl GatewayV3Bridge {
         events
     }
 
-    /// 取出一次由当前会话 task 事件触发的交互刷新请求。
     pub(crate) fn take_interaction_refresh_requested(&mut self) -> bool {
         std::mem::take(&mut self.interaction_refresh_requested)
     }
 
-    /// 将 UI 操作路由为控制器命令、对话框结果或提交快照。
     pub(crate) fn controller_command(
         &mut self,
         state: &mut TuiState,
@@ -238,7 +226,6 @@ impl GatewayV3Bridge {
         }
     }
 
-    /// 仅对提交命令委托共享构造器生成 Gateway 请求。
     pub(crate) fn request_for_command(
         state: &TuiState,
         command: &TuiControllerCommand,

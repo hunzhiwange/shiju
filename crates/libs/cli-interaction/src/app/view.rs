@@ -1,5 +1,3 @@
-//! 会话视图与消息投影。
-
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use super::{
     ChatWidget,
@@ -111,7 +109,6 @@ pub(super) fn permission_mode_id(mode: PermissionMode) -> &'static str {
     }
 }
 
-/// 作为 CLI 交互入口启动 Gateway、初始化会话并运行终端循环。
 pub(super) fn replay_session_history(widget: &mut ChatWidget, state: &TuiState) {
     let displayable =
         state.messages.iter().filter(|message| !matches!(message, UiMessage::Step(_))).count();

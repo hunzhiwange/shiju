@@ -1,7 +1,3 @@
-//! # Workflow 标识生成
-//!
-//! 该模块生成应用、节点、变量、分支、条件和连线等运行时 ID，并做句柄规范化。
-
 use super::*;
 
 pub fn fitted_viewport(

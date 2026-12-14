@@ -1,4 +1,3 @@
-//! General settings editor state shared by the settings view and startup backfill.
 use desktop_ui_controls::settings_navigation::GeneralSettingsTab;
 use iced::widget::text_editor;
 pub struct State {
@@ -8,19 +7,14 @@ pub struct State {
     pub chat_timezone: String,
     pub task_completion_notification: bool,
     pub task_completion_notification_saving: bool,
-    /// 常规配置页内标签
     pub general_settings_tab: GeneralSettingsTab,
-    /// 设置侧边栏是否折叠
     pub settings_sidebar_collapsed: bool,
-    /// 系统设置分类搜索词
     pub system_settings_query: String,
-    /// 对话流权限编辑器内容
     pub dialogue_flow_permission_editor: text_editor::Content,
     pub dialogue_flow_show_reasoning_summary: bool,
     pub dialogue_flow_expand_shell_tool_section: bool,
     pub dialogue_flow_expand_edit_tool_section: bool,
     pub quick_messages: Vec<config_ui::QuickMessageConfig>,
-    /// 对话流设置保存消息
     pub dialogue_flow_settings_save_message: Option<String>,
     pub dialogue_flow_settings_translation: Option<desktop_i18n::format::Message>,
 }

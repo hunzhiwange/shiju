@@ -1,8 +1,5 @@
-//! Guarded whole-file replacement for executor-owned configuration patches.
 use super::{stage::digest, write_guard::WriteError};
 
-/// Rejects replacement when the planning snapshot no longer matches. Capture
-/// before staging; pass `apply` through the existing FileChange patch boundary.
 pub struct Guarded {
     pub expected_pre: Option<String>,
     pub bytes: Vec<u8>,

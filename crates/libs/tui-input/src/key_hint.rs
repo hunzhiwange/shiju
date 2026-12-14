@@ -1,23 +1,3 @@
-//! TUI 的按键绑定原语、输入匹配和快捷键提示渲染。
-//!
-//! `KeyBinding` 处理终端对大写字母和原始 C0 控制字符上报不一致的问题；列表和选择器
-//! 应通过这些辅助函数匹配导航，`is_plain_text_key_event` 则统一区分可搜索文本输入与命令。
-//! Key binding primitives and input matching for the TUI.
-//!
-//! This module provides `KeyBinding`, the runtime representation of a single
-//! keybinding (key code + modifier set), along with matching logic that handles
-//! cross-terminal inconsistencies in how shifted letters and raw C0 control
-//! characters are reported.
-//!
-//! List and picker code should match navigation through these helpers instead
-//! of comparing `KeyEvent` values directly. The matcher owns compatibility for
-//! terminals that report control chords as C0 characters, while
-//! `is_plain_text_key_event` gives searchable pickers a shared boundary between
-//! text input and navigation commands.
-//!
-//! It also supplies rendering helpers that convert bindings into styled
-//! `ratatui::text::Span` values for UI hint display.
-
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -34,25 +14,12 @@ const ALT_PREFIX: &str = "alt + ";
 const CTRL_PREFIX: &str = "ctrl + ";
 const SHIFT_PREFIX: &str = "shift + ";
 
-/// 可触发 TUI 动作的一个具体按键；匹配兼容无 SHIFT 的大写字母和原始 C0 Ctrl 字符，
-/// 但不负责多键和弦或部分匹配，这类状态由调用方持有。
-/// One concrete key event that can trigger a TUI action.
-///
-/// Matching via `is_press` handles exact equality plus compatibility fallbacks
-/// for terminals that report uppercase letters without SHIFT and Ctrl keys as
-/// raw C0 control characters. This means a binding defined as `shift-a` will
-/// match either `Shift+a` or plain `A`, and `ctrl-j` will match raw LF.
-///
-/// This does not model multi-key chords or partial matches; callers that need
-/// sequences must keep that state outside this type.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct KeyBinding {
     key: KeyCode,
     modifiers: KeyModifiers,
 }
 
-/// 由单键或双键和弦组成的用户可见快捷键。
-/// A user-visible shortcut made from one key or a two-key chord.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum ShortcutHint {
     Single(KeyBinding),
@@ -123,7 +90,6 @@ pub(crate) fn normalize_key_parts(
     key: KeyCode,
     mut modifiers: KeyModifiers,
 ) -> (KeyCode, KeyModifiers) {
-    // 统一 C0 控制字符与大写字母表示，使终端差异不影响键位匹配。
     let KeyCode::Char(ch) = key else {
         return (key, modifiers);
     };
@@ -149,16 +115,7 @@ fn c0_control_char_to_ctrl_char(ch: char) -> Option<char> {
     }
 }
 
-/// 单个动作键位集合的匹配辅助；切片元素是等价候选，不按顺序决定分发优先级，
-/// 顺序只供 `primary_binding` 选择界面主提示。
-/// Matching helpers for one action's keybinding set.
-///
-/// Implementations are expected to treat the slice as alternatives for one
-/// action. They should not interpret order as priority for dispatch; order is
-/// reserved for UI hint selection via `primary_binding`.
 pub trait KeyBindingListExt {
-    /// 集合中任一绑定匹配 `event` 时为真。
-    /// True when any binding in this set matches `event`.
     fn is_pressed(&self, event: KeyEvent) -> bool;
 }
 
@@ -168,16 +125,6 @@ impl KeyBindingListExt for [KeyBinding] {
     }
 }
 
-/// 判断事件是否应作为字面文本输入；可搜索选择器借此避免把普通 `j`、`k` 抢作导航，
-/// 同时仍允许 `Ctrl+J` 等组合键移动。必须在键位规范化前调用以保留区别。
-/// Returns whether an event should be treated as literal text input.
-///
-/// Searchable pickers use this to avoid stealing plain printable characters for
-/// navigation when the same character might be a valid query. For example, a
-/// list may bind `j` and `k` for movement, but a searchable list must let
-/// plain `j` update the query while still allowing `Ctrl+J` to move. Calling
-/// this after normalizing keybindings would blur that distinction and cause
-/// printable search input to disappear.
 pub fn is_plain_text_key_event(event: KeyEvent) -> bool {
     matches!(
         event,

@@ -1,5 +1,3 @@
-// 验证模型摘要对提供商连接状态、能力与排序的映射。
-
 use super::*;
 use crate::app::App;
 use crate::app::state::{ModelSummary, ProviderModelsSummary};
@@ -10,7 +8,6 @@ fn app() -> App {
     App::new().0
 }
 
-// Only model identity and availability are required by the session preference boundary.
 fn provider_summary() -> ProviderModelsSummary {
     ProviderModelsSummary { id: "openai".into(), name: "OpenAI".into(), models: vec![ModelSummary {
         id: "gpt-5".into(), name: "GPT-5".into(), enabled: true, toolcall: true, attachment: true,

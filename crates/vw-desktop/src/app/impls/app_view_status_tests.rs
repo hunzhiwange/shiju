@@ -1,7 +1,3 @@
-//! 验证状态栏主题识别、预览上下文和语言服务器进度状态。
-//!
-//! 预览标签与服务器进度映射分别构造，缺失路径或服务键时必须显示安全默认状态。
-
 #[test]
 fn app_view_status_tests_module_is_wired() {
     assert!(module_path!().ends_with("app_view_status_tests"));
@@ -43,7 +39,6 @@ fn status_bar_builds_ready_when_no_preview_tab_is_active() {
     let (mut app, _) = crate::app::App::new();
     std::hint::black_box(super::status_bar(&app));
 
-    // 尚未激活预览标签时故意忽略全局状态，避免显示与当前页面无关的进度。
     app.preview_state.lsp_status = Some("LSP: starting".to_string());
     std::hint::black_box(super::status_bar(&app));
 }
@@ -267,7 +262,7 @@ fn project_terminal_docks_and_toggles_without_changing_the_active_page() {
     let (mut app, _) = crate::app::App::new();
     app.terminal.set_visible(false);
 
-    for screen in [Screen::Apps, Screen::GitWorkbench] {
+    for screen in [Screen::Projects, Screen::GitWorkbench] {
         app.navigation_tabs.screen = screen;
         let tabs = app.navigation_tabs.open_tabs.len();
         let active_tab = app.navigation_tabs.active_tab_id.clone();
@@ -315,8 +310,8 @@ fn project_terminal_returns_to_current_chat_and_only_highlights_its_terminal() {
     assert_eq!(app.terminal_project_path(), Some(other_path));
     assert!(!project_switcher::project_terminal_active(&app));
 
-    let _ = app.update(Message::View(ViewMessage::OpenApps));
-    assert_eq!(app.navigation_tabs.screen, Screen::Apps);
+    let _ = app.update(Message::View(ViewMessage::OpenProjects));
+    assert_eq!(app.navigation_tabs.screen, Screen::Projects);
     assert!(!project_switcher::project_terminal_active(&app));
     let open = project_switcher::terminal_entry_message(&app);
     let _ = app.update(open);

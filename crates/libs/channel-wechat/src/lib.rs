@@ -1,5 +1,3 @@
-//! 微信 iLink Bot HTTP/JSON 通道。
-
 use channel_support::markdown_chunk::split_markdown;
 use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKind};
 use channel_types::{Channel, ChannelMessage, SendMessage};
@@ -57,7 +55,6 @@ impl WeChatChannel {
     }
 
     async fn post(&self, path: &str, body: Value) -> anyhow::Result<Value> {
-        // getupdates 是长轮询，给服务端等待及响应传输预留独立预算。
         let request =
             self.client.post(self.endpoint(path)).timeout(std::time::Duration::from_secs(60));
         let response = with_json_headers(request, Some(&self.bot_token))
@@ -160,8 +157,6 @@ impl Channel for WeChatChannel {
         if message.recipient.trim().is_empty() || self.bot_token.trim().is_empty() {
             return Err(failure(0, DeliveryFailureKind::NotSent).into());
         }
-        // Keep every client_id and the session context stable for this call. These IDs
-        // do not imply server-side idempotency, so a POST is never retried.
         let mut requests = Vec::with_capacity(total_parts);
         for chunk in chunks {
             let body = json!({
@@ -194,7 +189,6 @@ impl Channel for WeChatChannel {
             .map_err(|_| failure(0, DeliveryFailureKind::NotSent))?;
             requests.push(request);
         }
-        // All payloads have been checked before the first network operation.
         for (index, request) in requests.into_iter().enumerate() {
             let response = self
                 .client

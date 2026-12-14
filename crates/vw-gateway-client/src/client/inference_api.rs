@@ -1,5 +1,3 @@
-//! 推理与事件订阅兼容门面。
-
 pub use gateway_inference::*;
 use super::GatewayClient;
 use serde_json::Value;

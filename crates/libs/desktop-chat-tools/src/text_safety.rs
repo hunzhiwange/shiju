@@ -1,4 +1,3 @@
-//! 只读编辑器的输入边界；保持原有字节数和行字符数限制。
 use iced::widget::text_editor;
 pub fn is_safe_for_text_editor(content: &str) -> bool {
     if content.len() > 20_000 { return false; }

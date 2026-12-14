@@ -1,4 +1,3 @@
-//! One-use, authenticated desktop voice channels. No credentials in URLs or media logs.
 use crate::host::VoiceHost;
 use super::voice::{failure, fallback_id, realtime_identity};
 use super::voice_handoff::{Binding, Handoffs, Update};
@@ -201,7 +200,6 @@ async fn upgrade<H: VoiceHost>(
         let conn = connection(&headers)?;
         let id: VoiceId = id.try_into().map_err(|_| VoiceErrorCode::InvalidRequest)?;
         let reservation = channels.take(&id, &tenant, principal, &conn)?;
-        // Re-read policy and session ownership before consuming the one-use upgrade.
         if !current.realtime_enabled || current != reservation.config {
             return Err(VoiceErrorCode::Forbidden);
         }
@@ -223,8 +221,6 @@ async fn upgrade<H: VoiceHost>(
             .on_upgrade(move |socket| {
                 H::with_tenant_scope(tenant, async move {
                     let _permit = reservation._permit;
-                    // Establish upstream concurrently with reading peer closure; an abandoned
-                    // upgrade must not leave a credential resolution/connect future running.
                     let mut socket = socket;
                     let connect = tokio::time::timeout(
                         Duration::from_secs(20),
@@ -276,8 +272,6 @@ async fn upgrade<H: VoiceHost>(
     }
 }
 
-// The reader checks wire ordering before separating priority controls from media.
-// Priority controls may overtake media; the generation check discards retired audio.
 async fn read_peer(
     mut reader: futures_util::stream::SplitStream<WebSocket>,
     id: VoiceId,
@@ -388,7 +382,6 @@ pub(crate) async fn bridge<H: VoiceHost>(
         seq: VoiceCounter::FIRST,
         event: VoiceEvent::SessionReady { format: AudioFormat::default(), voice },
     };
-    // All outbound frames are resequenced here, including the ready acknowledgement.
     let mut seq = VoiceCounter::FIRST;
     let ready = bounded_frame(ready, &frame_budget, &sample_budget).expect("empty queue");
     let _ = output.try_send(ready);
@@ -404,8 +397,6 @@ pub(crate) async fn bridge<H: VoiceHost>(
                 let Some(frame) = frame else { break; };
                 if matches!(frame.event, VoiceEvent::SessionStop {}) { break; }
                 if frame.generation < upstream.generation() { continue; }
-                // Muting does not advance the adapter generation. Invalidate media
-                // captured before either mute transition so unmute cannot replay it.
                 if matches!(frame.event, VoiceEvent::InputMute { .. }) { input_floor = frame.seq.get(); }
                 match tokio::select! { biased; _ = closed.cancelled() => break, result = upstream.input(frame.generation, frame.event) => result } {
                     Ok(frame) => {
@@ -476,7 +467,6 @@ pub(crate) async fn bridge<H: VoiceHost>(
         }
         let mut invalid = false;
         let calls = upstream.take_handoffs();
-        // Reject an ambiguous multi-tool response before admitting its first side effect.
         if calls.len() > 1 {
             break;
         }
@@ -497,8 +487,6 @@ pub(crate) async fn bridge<H: VoiceHost>(
         if invalid {
             break;
         }
-        // The same frame/sample permits cover pending batches, queued output and
-        // the writer's in-flight send: at most 50 frames and one second of PCM.
         let mut overflow = false;
         for frame in frames {
             match bounded_frame(frame, &frame_budget, &sample_budget) {

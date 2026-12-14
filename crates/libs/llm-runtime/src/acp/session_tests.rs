@@ -80,7 +80,6 @@ fn session_state_options_keeps_model_or_turns_without_tools() {
 }
 
 #[test]
-// 显式空工具集与未提供工具状态语义不同，序列化时必须保留。
 fn session_state_options_keeps_explicit_empty_tool_state() {
     let state = session_state_options(Some(&AcpSessionOptions {
         model: None,

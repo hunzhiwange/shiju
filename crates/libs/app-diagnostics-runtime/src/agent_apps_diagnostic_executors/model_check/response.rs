@@ -1,5 +1,3 @@
-//! Fixed request and bounded public evidence for a model connectivity probe.
-
 use serde_json::{Value, json};
 use {
     vw_api_app_diagnostics::DiagnosticFailureCode,
@@ -111,7 +109,6 @@ pub(super) fn public_protocol(protocol: GenerationProtocol) -> DiagnosticModelPr
     }
 }
 
-/// Use the same converters as the relay, restricted to the fixed text probe.
 pub(super) fn request(
     source: GenerationProtocol,
     target: GenerationProtocol,

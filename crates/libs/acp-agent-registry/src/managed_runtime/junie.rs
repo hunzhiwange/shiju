@@ -1,4 +1,3 @@
-//! Verified original Junie Linux distribution for native accounts and models.
 use super::{Stage, publish_linux_runtime, root};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -161,8 +160,6 @@ fn verify(root: &Path, manifest: &Manifest) -> Result<(), String> {
         return Err("Missing fixed Junie Linux entry".into());
     }
 
-    // The fixed archive identity covers the launcher, JRE, application and all
-    // other regular files. A filename, execution bit and payload form each entry.
     let mut tree = Sha256::new();
     let mut buffer = [0; 64 * 1024];
     for (name, mode) in files {

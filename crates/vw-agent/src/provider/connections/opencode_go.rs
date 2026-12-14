@@ -1,4 +1,3 @@
-//! OpenCode Go catalog and endpoint selection on the gateway.
 use std::collections::BTreeMap;
 
 use agent_provider::model_catalog::{AuthorizedModels, ConnectionModel};
@@ -35,8 +34,6 @@ pub(in crate::provider) async fn discover(provider: &Provider) -> Option<Authori
         model_transport::provider_transport::use_loopback_opencode_go(&mut url);
         url
     };
-    // The Go endpoint publishes its model list without credentials. Workspace
-    // entitlement and allowance are enforced by Go on the inference request.
     let published = provider_model_discovery::discover_catalog_models(&[url], &Default::default())
         .await
         .ok()?;

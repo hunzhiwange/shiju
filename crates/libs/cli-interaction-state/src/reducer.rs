@@ -1,10 +1,3 @@
-//! TUI 的 reducer/action 系统。
-//!
-//! 当前 reducer 只负责“状态怎么变”，不负责事件从哪里来：
-//! - controller/runtime 后续只需要把输入归一为 `TuiAction`
-//! - renderer 只读取 `TuiState` 与 selectors，不直接修改内部字段
-//! - prompt 提交生命周期、assistant turn 终态、overlay 栈、question/todo 镜像都在这里收口
-
 use std::path::PathBuf;
 
 use session_ui_types::ChatSession;
@@ -23,7 +16,6 @@ use cli_interaction_model::{
     UiUserMessage,
 };
 
-/// assistant turn 终态更新时附带的补充元数据。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiTerminalUpdate {
     pub(crate) terminal: UiTurnTerminal,
@@ -32,7 +24,6 @@ pub struct TuiTerminalUpdate {
     pub(crate) parent_message_id: Option<String>,
 }
 
-/// tool 调用消息的状态更新输入。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiToolCallUpdate {
     pub(crate) tool_name: String,
@@ -43,14 +34,12 @@ pub struct TuiToolCallUpdate {
     pub(crate) result: Option<TuiToolResultUpdate>,
 }
 
-/// tool 结果消息的最小载荷。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TuiToolResultUpdate {
     pub(crate) content: String,
     pub(crate) is_error: bool,
 }
 
-/// TUI 状态层统一消费的动作枚举。
 #[derive(Debug, Clone)]
 pub enum TuiAction {
     ReplaceFromSnapshot {
@@ -110,12 +99,10 @@ pub enum TuiAction {
     AssistantTerminalUpdated(TuiTerminalUpdate),
 }
 
-/// 原地更新一份 `TuiState`。
 pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
     match action {
         TuiAction::ReplaceFromSnapshot { snapshot, scope, path } => {
-            let mut project = state.project.clone();
-            project.memory_evidence = None;
+            let project = state.project.clone();
             let session_options = state.session_options.clone();
             let session_capabilities = state.session_capabilities.clone();
             let model_catalog = state.model_catalog.clone();
@@ -139,7 +126,6 @@ pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
         }
         TuiAction::ProjectWorkspaceRootSet(workspace_root) => {
             if state.project.workspace_root != workspace_root {
-                state.project.memory_evidence = None;
             }
             state.project.workspace_root = workspace_root;
         }
@@ -228,17 +214,12 @@ pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
             if matches!(overlay, UiOverlay::Confirm(_)) {
                 state.overlays.stack.retain(|current| !matches!(current, UiOverlay::Confirm(_)));
             }
-            update_memory_evidence_from_overlay(state, Some(&overlay));
             state.overlays.push(overlay);
         }
         TuiAction::OverlayPopped => {
-            let active_overlay = state.overlays.active().cloned();
-            update_memory_evidence_from_overlay(state, active_overlay.as_ref());
             state.overlays.pop();
         }
         TuiAction::OverlayCleared => {
-            let active_overlay = state.overlays.active().cloned();
-            update_memory_evidence_from_overlay(state, active_overlay.as_ref());
             state.overlays.clear();
         }
         TuiAction::SearchQuerySet(query) => {
@@ -308,12 +289,6 @@ pub fn reduce_tui_state(state: &mut TuiState, action: TuiAction) {
             apply_assistant_terminal_update(state, update);
             refresh_search_overlays(state);
         }
-    }
-}
-
-fn update_memory_evidence_from_overlay(state: &mut TuiState, overlay: Option<&UiOverlay>) {
-    if let Some(UiOverlay::Memory(memory)) = overlay {
-        state.project.memory_evidence = memory.entries.get(memory.selected_index).cloned();
     }
 }
 

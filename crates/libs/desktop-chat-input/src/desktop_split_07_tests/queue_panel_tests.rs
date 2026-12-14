@@ -1,6 +1,3 @@
-//! 验证队列面板的任务分组、状态展示、操作消息与空态渲染。
-//! 队列 fixture 固定发送行为和历史策略，便于单独验证顺序与移动可用性。
-
 use crate::input_panel::queue_panel::{QueuePreview, queue_panel};
 use iced::Length;
 fn queue_item(query: &str, created_ms: u64) -> QueuePreview {

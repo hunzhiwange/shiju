@@ -1,4 +1,3 @@
-//! MCP 服务组合：协议处理由 agent-mcp 提供，宿主保留工具工厂接线。
 pub struct AgentToolServer;
 impl AgentToolServer {
     pub fn new(context: tools::ToolRuntimeContext) -> agent_mcp::AgentToolServer { agent_mcp::AgentToolServer::new(NativeRuntime(context)) }

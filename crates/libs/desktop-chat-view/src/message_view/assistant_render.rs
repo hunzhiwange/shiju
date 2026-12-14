@@ -1,8 +1,3 @@
-//! 助手消息主体渲染。
-//!
-//! 该模块负责把已经解析好的助手消息块拼装为最终 UI，包含思考块、工具卡、
-//! 特殊文本与探索摘要的组织顺序。
-
 use std::collections::HashMap;
 
 use iced::Element;
@@ -226,7 +221,6 @@ where
                         );
                         facts.show_think = visible && app.dialogue_flow_show_reasoning_summary;
                         if visible && reserve_thinking {
-                            // 只浮显最后一个运行中的提示，不打断命令和探索分组。
                             floating_think = Some((think_idx, content, *open));
                         }
                         think_idx += 1;
@@ -405,7 +399,6 @@ where
         }
     }
 
-    // 整轮流式回复共用一个固定位置，包括还没收到思考块的纯文本阶段。
     if let Some((think_idx, content, open)) = floating_think {
         body = body.push(render_think(think_idx, content, open));
     } else if reserve_thinking {

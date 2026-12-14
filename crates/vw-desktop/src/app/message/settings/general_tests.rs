@@ -1,5 +1,3 @@
-// 验证通用设置标签、主题画廊与时区持久化状态。
-
 use super::*;
 use crate::app::message::{GeneralSettingsMessage, SettingsMessage};
 
@@ -203,8 +201,6 @@ async fn desktop_language_switch_refreshes_visible_labels_and_preserves_source_f
     use desktop_i18n::I18n;
 
     let (mut app, startup) = App::new();
-    // Drop effect tasks: no bootstrap/config write is polled, and no native window,
-    // tray, browser child or MCP panel is created by this fixture.
     drop(startup);
     let pet_window = iced::window::Id::unique();
     app.task_pet_window_id = Some(pet_window);
@@ -269,7 +265,6 @@ async fn desktop_language_switch_refreshes_visible_labels_and_preserves_source_f
             "状态变更: 待执行 → 执行中",
         ),
     ] {
-        // Use the host settings entry, rather than calling refresh helpers directly.
         let save = super::super::update(
             &mut app,
             SettingsMessage::General(GeneralSettingsMessage::LocaleSelected(locale)),

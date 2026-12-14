@@ -1,15 +1,8 @@
-//! Capability-based deletion; source paths never select arbitrary operations.
 use std::io;
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
 use crate::{cache::TranscriptCache, source::SourceRegistry};
 
-/// Delete only through the original application's supported implementation.
-/// Gateway authorization and explicit confirmation must precede this call. The
-/// caller holds its application lifecycle guard throughout; `is_active` queries
-/// trusted host state and must fail closed when activity cannot be determined.
-/// Unknown providers and absent sources cannot construct the wire identity;
-/// empty or unregistered locators fail before any deletion or activity query.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -19,8 +12,6 @@ pub fn delete_session<F>(
 where
     F: FnMut(&ExternalSessionIdentity) -> io::Result<bool>,
 {
-    // Reject unsupported capabilities before touching the native store. Do not
-    // inspect client-provided SessionMeta capabilities to authorize deletion.
     match identity.provider {
         SessionProvider::Mcode => return Err(unsupported("delete this session in MCode")),
         SessionProvider::Dsh => return Err(unsupported("delete this session in DeepSeek Harness")),

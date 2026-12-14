@@ -1,4 +1,3 @@
-//! 首页视图与局部导航消息。
 pub mod common;
 pub mod header;
 pub mod recent;

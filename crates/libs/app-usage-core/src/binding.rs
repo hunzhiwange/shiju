@@ -1,5 +1,3 @@
-//! Resolve a provider's usage credential within its authorized execution scope.
-
 use app_auth_core::flow::AuthAccountScope;
 use app_provider_validation::validate_identity;
 use vw_api_app_auth::AuthErrorCode;
@@ -10,7 +8,6 @@ use vw_api_app_identity::{AppId};
 pub enum UnboundUsageAccount {
     ExplicitOnly,
     ManagedDefault,
-    /// Slot ownership comes from the execution host's policy.
     NativeLogin {
         is_owner: bool,
     },
@@ -20,9 +17,7 @@ pub enum UnboundUsageAccount {
 pub struct UsageAccountSelection<'a> {
     pub app: AppId,
     pub account_id: Option<&'a str>,
-    /// Read from the authorized provider record for the selected service.
     pub bound_account_id: Option<&'a str>,
-    /// Chosen by the adapter for this provider, independently of request options.
     pub unbound: UnboundUsageAccount,
 }
 
@@ -32,8 +27,6 @@ pub enum UsageAccount {
     NativeLogin,
 }
 
-/// Host-internal locator. The query adapter acquires the selected credential
-/// through the corresponding host service for the lifetime of its query.
 pub struct UsageCredentialRef<'a> {
     scope: AuthAccountScope<'a>,
     account: UsageAccount,
@@ -49,9 +42,6 @@ impl<'a> UsageCredentialRef<'a> {
     }
 }
 
-/// Resolve a provider query after the caller has authorized the project, provider
-/// and credential use on a reachable host. The lookup functions use the supplied
-/// tenant, principal, host and service to read the existing account store.
 pub fn resolve_usage_credential<'a>(
     requested: AuthAccountScope<'_>,
     authorized_host: AuthAccountScope<'a>,

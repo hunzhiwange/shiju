@@ -1,4 +1,3 @@
-//! Plugin examples must use the real closed protocol vocabulary.
 use serde_json::Value;
 use vw_api_computer_control::{ComputerControlAction, ComputerControlTarget};
 

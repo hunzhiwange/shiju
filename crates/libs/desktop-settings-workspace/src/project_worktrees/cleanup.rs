@@ -1,4 +1,3 @@
-//! Cleanup suggestions and the shared deletion dialog.
 use super::Event;
 use super::Message;
 use crate::messages::{CleanupMessage, ManagedMessage};

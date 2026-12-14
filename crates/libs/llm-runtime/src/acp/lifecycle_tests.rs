@@ -22,7 +22,6 @@ fn acp_model_source_session_controls_failed_commit_preserves_recovery_anchor() {
         record_id: "previous-anchor".into(),
     };
     store.commit(&previous).unwrap();
-    // A failed replacement has no authority to publish a new selection.
     let failed =
         Store { store: store.store.clone(), tenant: store.tenant.clone(), key: String::new() };
     let mut replacement = previous.clone();

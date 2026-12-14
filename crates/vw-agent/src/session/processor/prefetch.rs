@@ -1,4 +1,3 @@
-//! Typed prefetch tool and agent lookup composition.
 use std::{collections::HashSet, path::{Path, PathBuf}};
 use crate::tools::ToolRuntimeContext;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]

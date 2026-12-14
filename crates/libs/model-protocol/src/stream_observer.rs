@@ -1,7 +1,3 @@
-//! Bounded observation of upstream SSE before any client model mapping.
-//!
-//! Conversion and diagnostics share this protocol validation. Observation never
-//! retains model output, tool arguments, credentials or request-local references.
 use std::collections::{BTreeMap, BTreeSet};
 
 use axum::body::Body;
@@ -73,7 +69,6 @@ impl StreamObserver {
         self.model.as_deref()
     }
 
-    /// Incomplete frames are bounded and carried across network chunk boundaries.
     pub fn push(&mut self, bytes: &[u8]) -> Result<StreamUpdate> {
         let mut update = StreamUpdate::default();
         for line in self.pending.push(bytes, MAX_FRAME)? {
@@ -111,7 +106,6 @@ impl StreamObserver {
         Ok(update)
     }
 
-    /// EOF is never completion by itself, including a partially received frame.
     pub fn finish(&self) -> Result<()> {
         if self.completed
             && self.pending.is_empty()
@@ -179,7 +173,6 @@ impl StreamObserver {
         }
         self.model(&value["model"])?;
         let choices = value["choices"].as_array().ok_or(InvalidStream::Malformed)?;
-        // Usage may follow a finish_reason, before the mandatory [DONE].
         let mut text = false;
         for choice in choices {
             let index = choice["index"]
@@ -426,8 +419,6 @@ fn field<'a>(line: &'a str, name: &str) -> Option<&'a str> {
     (key == name).then(|| value.strip_prefix(' ').unwrap_or(value))
 }
 
-/// Validate source bytes before passing them to the client or a converter.
-/// Dropping this body or cancelling it drops the upstream transport immediately.
 pub fn validated_body(
     body: Body,
     protocol: GenerationProtocol,
@@ -442,8 +433,6 @@ pub fn validated_body(
             let next = tokio::select! { biased; () = cancel.cancelled() => return None, next = stream.next() => next };
             let (chunk, done) = match next {
                 Some(Ok(bytes)) => {
-                    // Stop at the protocol terminal delimiter even when a transport
-                    // read also contains bytes belonging to a later event.
                     let mut end = 0;
                     let mut result = Ok(false);
                     for line in bytes.split_inclusive(|byte| *byte == b'\n') {

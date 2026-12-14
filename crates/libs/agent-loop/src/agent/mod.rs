@@ -1,4 +1,3 @@
-//! Agent状态、构建与单轮运行；宿主只组装真实工厂与执行能力。
 pub mod builder;
 pub mod core;
 mod turn;

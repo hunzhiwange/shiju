@@ -1,4 +1,3 @@
-//! Trusted command hook acceptance, owned by the handler implementation.
 pub(crate) mod host;
 mod tools {
  pub type ToolUseContext = tool_context::context::ToolUseContext<super::host::Host>;

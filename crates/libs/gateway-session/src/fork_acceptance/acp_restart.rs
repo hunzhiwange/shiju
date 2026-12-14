@@ -1,4 +1,3 @@
-//! Only the external ACP peer is replaced; forks and prompts use production handlers.
 use super::*;
 use crate::acp_host::AcpHost;
 use axum::{Json, extract::Query, http::HeaderMap};
@@ -41,7 +40,6 @@ async fn send<T: StreamHost>(
 ) -> String {
     let mut options = json!({"acp_model_source":"cli_local", "acp_history_strategy":strategy,
         "acp_close_client_after_request":true, "full_access":false});
-    // Desktop reopening may request rebuilding; the server must preserve the fork anchor.
     if force_new {
         options["acp_force_new_session"] = json!(true);
     }

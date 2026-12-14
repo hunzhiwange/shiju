@@ -2,7 +2,6 @@ use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::{SessionImageRequest, SessionImageResponse};
 
 impl GatewayExternalSessionClient {
-    /// Read authorized bitmap bytes on the selected host, without local filesystem fallback.
     pub async fn external_session_image(
         &self,
         request: &SessionImageRequest,

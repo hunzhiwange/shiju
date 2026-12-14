@@ -1,4 +1,3 @@
-//! Markdown export accepts only a host-discovered session and optional reader turn.
 use axum::{Extension, Json, http::{HeaderMap, StatusCode}};
 use vw_agent_apps::sessions::markdown::{MarkdownOptions, export_session_markdown};
 use {
@@ -38,7 +37,6 @@ fn execute(
 }
 
 fn export_failure(error: String) -> Failure {
-    // Keep reader diagnostics, paths and source contents private.
     let (status, code) = match error.as_str() {
         "轮次不存在" => (StatusCode::BAD_REQUEST, ExternalSessionErrorCode::InvalidInput),
         "Markdown超过32MiB" | "内容超过32MiB" =>

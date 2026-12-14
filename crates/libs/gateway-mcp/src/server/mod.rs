@@ -1,4 +1,3 @@
-//! Gateway MCP runtime, global synchronization and project registration.
 mod authorization;
 use authorization as agent_apps;
 pub mod host;

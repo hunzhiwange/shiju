@@ -1,5 +1,3 @@
-//! 历史展示、转录、执行单元、动态指示及只读状态卡。
-
 #[allow(dead_code)]
 pub mod exec_cell;
 #[allow(dead_code)]

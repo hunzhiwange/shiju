@@ -1,5 +1,3 @@
-//! read、glob、grep 等通用文件视图布局。
-
 use iced::widget::{Space, button, container, mouse_area, scrollable, text, text_input};
 use iced::{Background, Border, Color, Element, Length, Padding, Theme};
 

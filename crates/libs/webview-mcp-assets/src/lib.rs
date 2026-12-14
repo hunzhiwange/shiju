@@ -1,7 +1,5 @@
-//! MCP Apps wrapper page and document bridge resources.
 use webview_mcp_policy::MAX_MESSAGE_BYTES;
 
-/// Bridge injected into the application document by the native host.
 pub const DOCUMENT_SCRIPT: &str = include_str!("mcp_app_document.js");
 
 pub fn render_wrapper(i18n: desktop_i18n::I18n, host_nonce: &str, document_nonce: &str, form_enabled: bool) -> String {
@@ -32,7 +30,6 @@ html, body, iframe {{ margin: 0; width: 100%; height: 100%; border: 0; }}
     )
 }
 
-/// Only host-owned labels enter this trusted wrapper script.
 pub fn locale_copy(i18n: desktop_i18n::I18n) -> String {
     serde_json::json!({
         "popupBlocked": i18n.__("MCP 应用无法打开此弹窗，请使用外部链接。"),

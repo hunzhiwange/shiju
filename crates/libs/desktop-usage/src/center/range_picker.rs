@@ -1,4 +1,3 @@
-//! Local calendar drafts. Only a returned range commits a query; callers refresh on Some.
 use chrono::{DateTime, Datelike, Duration, Local, Months, NaiveDate, NaiveDateTime, TimeZone};
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::{icons::icon_svg, overlays::BelowOverlay, system_settings_common::*};
@@ -42,7 +41,6 @@ impl Preset {
             Self::All => "全部",
         }
     }
-    /// Calendar subtraction precedes timezone resolution, preserving DST boundaries.
     pub fn resolve<T: TimeZone>(self, now: DateTime<T>) -> Result<UsageRange, String> {
         if self == Self::All {
             return Ok(UsageRange::All);
@@ -78,7 +76,6 @@ fn local_day_start(zone: &impl TimeZone, date: NaiveDate) -> Result<i64, String>
     let midnight = date.and_hms_opt(0, 0, 0).unwrap();
     zone.from_local_datetime(&midnight)
         .earliest()
-        // Some zones skip midnight. Find that date's first valid local minute.
         .or_else(|| {
             (1..1440).find_map(|minute| {
                 zone.from_local_datetime(&(midnight + Duration::minutes(minute))).earliest()
@@ -163,7 +160,6 @@ pub fn custom<T: TimeZone>(
     })
 }
 impl State {
-    /// Refresh callers resolve the remembered preset again so midnight never freezes bounds.
     pub fn refresh_range(&self, current: &UsageRange) -> Result<UsageRange, String> {
         self.preset.map_or_else(|| Ok(current.clone()), |preset| preset.resolve(Local::now()))
     }

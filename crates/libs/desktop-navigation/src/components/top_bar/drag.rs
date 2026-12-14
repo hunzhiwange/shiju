@@ -1,5 +1,3 @@
-//! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
-
 use super::Message;
 use iced::widget::{Space, container, mouse_area};
 use iced::{Element, Length};

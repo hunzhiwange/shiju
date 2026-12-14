@@ -199,7 +199,6 @@ async fn aggregation_t55_bearer_context_and_redirect_do_not_replay_writes() {
         assert!(request.body.get("token").is_none());
     }
     server.join();
-    // A closed local listener produces a transport error, never a successful empty state.
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     drop(listener);

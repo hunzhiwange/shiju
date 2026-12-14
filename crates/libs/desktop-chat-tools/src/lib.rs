@@ -1,4 +1,3 @@
-//! 聊天工具元数据、选择器、只读文本与高级卡片。
 pub mod tool_names;
 pub mod tools;
 pub mod path;

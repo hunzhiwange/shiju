@@ -1,5 +1,3 @@
-//! Restricted, outbound-only group robot Markdown sender.
-
 use channel_support::markdown_chunk::split_markdown;
 use channel_support::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKind};
 use channel_support::outbound_format::format_wecom_markdown_tables;
@@ -9,7 +7,6 @@ use std::time::Duration;
 const BODY_BYTES: usize = 3000;
 const RESPONSE_BYTES: usize = 16 * 1024;
 
-/// One default group robot endpoint. Deliberately does not expose credentials through Debug.
 pub struct WeComWebhook {
     endpoint: reqwest::Url,
     client: reqwest::Client,
@@ -32,7 +29,6 @@ fn failure(
 }
 
 impl WeComWebhook {
-    /// Accept only the official HTTPS send endpoint with one nonempty key.
     pub fn new(url: &str) -> anyhow::Result<Self> {
         let invalid = || failure(0, 1, DeliveryFailureKind::NotSent, "URL 校验失败");
         let endpoint = reqwest::Url::parse(url).map_err(|_| invalid())?;
@@ -78,14 +74,12 @@ impl WeComWebhook {
         Self { endpoint, client, timeout }
     }
 
-    /// Send sequentially, stop at the first unconfirmed part, and never retry automatically.
     pub async fn send(&self, content: &str) -> anyhow::Result<()> {
         let preflight = || failure(0, 1, DeliveryFailureKind::NotSent, "正文预检失败");
         if content.trim().is_empty() {
             return Err(failure(0, 1, DeliveryFailureKind::NotSent, "正文为空"));
         }
         let normalized = format_wecom_markdown_tables(content);
-        // Reserve enough ASCII bytes for two usize indices and the part marker.
         let reserve = 2 * usize::MAX.to_string().len() + 6;
         let chunks = split_markdown(&normalized, BODY_BYTES - reserve).map_err(|_| preflight())?;
         let total = chunks.len();
@@ -124,7 +118,6 @@ impl WeComWebhook {
                 })?;
             let status = response.status();
             if !status.is_success() {
-                // Non-success HTTP cannot establish the platform's delivery outcome.
                 return Err(error(
                     DeliveryFailureKind::Unknown,
                     &format!("HTTP {}", status.as_u16()),

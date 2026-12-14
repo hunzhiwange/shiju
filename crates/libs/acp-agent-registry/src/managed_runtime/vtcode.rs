@@ -1,4 +1,3 @@
-//! Verify the fixed Linux VT Code executable for ordinary CLI discovery.
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use std::{
@@ -48,8 +47,6 @@ pub(super) fn cli_local_command(root: &Path) -> Result<Option<(String, Vec<Strin
     if !metadata.is_file() || metadata.permissions().mode() & 0o111 == 0 {
         return Err("VT Code Linux CLI must be a regular executable".into());
     }
-    // Verify the opened file. Discovery must not follow a substituted symlink
-    // or block on a FIFO in a damaged installation.
     let mut native = fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)

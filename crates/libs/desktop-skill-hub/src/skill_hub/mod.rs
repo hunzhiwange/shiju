@@ -1,4 +1,3 @@
-//! 技能中心客户端、传输模型、连接器与缓存同步。
 pub mod models;
 pub mod cache_sync;
 pub mod client;

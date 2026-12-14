@@ -73,7 +73,6 @@ async fn shiju_model_failures_retry_after_ten_seconds_and_ignore_superseded_atte
     .expect("both failures must schedule a retry");
     assert!(started.elapsed() >= Duration::from_secs(10));
 
-    // 新一轮同步后，两个失败阶段的延迟消息都不能重新配置旧账号。
     app.account.begin_model_sync();
     for action in [token_message, config_message] {
         let Some(iced_runtime::Action::Output(message)) = action else {

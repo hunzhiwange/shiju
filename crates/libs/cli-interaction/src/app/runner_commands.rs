@@ -1,5 +1,3 @@
-//! 运行器命令分发。
-
 use super::{
     ActiveRunner,
     ActiveStreamKind,
@@ -214,15 +212,7 @@ impl ActiveRunner {
                     RunnerControl::Continue
                 }
                 CommandRoute::ChangeDirectory { path } => {
-                    if self.memory_mutation_generation.is_some() {
-                        push_runner_error(
-                            app,
-                            "cannot switch directories during a memory mutation",
-                        );
-                        RunnerControl::Continue
-                    } else {
                         self.start_directory_switch(app, path)
-                    }
                 }
                 CommandRoute::Exit => RunnerControl::Quit,
                 CommandRoute::OpenSessionPicker => {
@@ -332,22 +322,6 @@ impl ActiveRunner {
                 }
                 CommandRoute::ApplySubagentMode(enabled) => {
                     app.apply_subagent_mode(enabled);
-                    RunnerControl::Continue
-                }
-                CommandRoute::QueryMemory { query } => {
-                    if self.memory_mutation_generation.is_some() {
-                        push_runner_error(app, "a memory mutation is already in progress");
-                    } else {
-                        self.start_memory_search(app, query);
-                    }
-                    RunnerControl::Continue
-                }
-                CommandRoute::ConfirmMemoryStore { key, content } => {
-                    self.open_memory_store_confirmation(app, key.as_str(), content);
-                    RunnerControl::Continue
-                }
-                CommandRoute::ConfirmMemoryDelete { key } => {
-                    self.open_memory_delete_confirmation(app, key.as_str());
                     RunnerControl::Continue
                 }
                 CommandRoute::OpenIntegrations(kind) => {

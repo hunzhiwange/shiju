@@ -3,17 +3,6 @@ use crate::presentation::{bold_font, is_dark_theme};
 use iced::widget::{column, container, text};
 use iced::{Background, Border, Element, Length, Theme};
 
-/// 从错误消息中提取 URL
-///
-/// 从包含错误信息的文本中提取 HTTP/HTTPS URL。
-/// 用于在显示 API 错误时提供可点击的接口地址。
-///
-/// # 参数
-/// - `message`: 可能包含 URL 的错误消息
-///
-/// # 返回值
-/// - `Some(url)`: 找到 URL 时返回完整的 URL 字符串
-/// - `None`: 未找到 URL
 pub fn extract_url_from_error_message(message: &str) -> Option<String> {
     let start = ["https://", "http://"].iter().filter_map(|prefix| message.find(prefix)).min()?;
 
@@ -32,7 +21,6 @@ pub fn extract_url_from_error_message(message: &str) -> Option<String> {
     if url.is_empty() { None } else { Some(url.to_string()) }
 }
 
-/// 已校验的 API 错误；无效载荷在宿主查询编辑器之前拒绝。
 pub struct AssistantApiError {
     message: String,
     retryable: Option<bool>,
@@ -55,7 +43,6 @@ pub fn parse_assistant_api_error(content: &str) -> Option<AssistantApiError> {
     Some(AssistantApiError { message, retryable })
 }
 
-/// 组合领域错误详情与宿主提供的可选择编辑器。
 pub fn assistant_api_error_view<'a, M: 'a>(
     i18n: desktop_i18n::I18n,
     editor: Option<Element<'a, M>>,

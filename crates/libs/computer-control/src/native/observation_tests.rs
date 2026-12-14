@@ -162,8 +162,6 @@ async fn cc_control_05_revocation_and_lock_reject_subsequent_observation() {
     assert!(o.observe(false).await.is_ok());
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     o.locked.store(true, Ordering::SeqCst);
-    // macOS supports locked observation, but this fixture has no locked-use grant.
-    // Other platforms reject locked observation before checking that grant.
     let locked_error = if cfg!(target_os = "macos") {
         ControlErrorCode::PermissionDenied
     } else {

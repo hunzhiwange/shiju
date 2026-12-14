@@ -1,9 +1,7 @@
-//! Host-private binding and credential version for managed Codex quota.
-
 use std::path::Path;
 
 use vw_agent_apps::{
-    auth::{codex_device::managed_identity, credential_file::CredentialFileStore},
+    auth::{codex_refresh::managed_identity, credential_file::CredentialFileStore},
     usage::{binding::UsageAccount, cache::UsageCacheKey},
 };
 use vw_api_apps_usage::apps_usage::UsageQueryKind;

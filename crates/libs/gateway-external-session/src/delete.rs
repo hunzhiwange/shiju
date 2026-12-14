@@ -2,7 +2,6 @@ use crate::{AgentAppsReadError, GatewayExternalSessionClient};
 use vw_api_external_session::{DeleteSessionOutcome, DeleteSessionRequest};
 
 impl GatewayExternalSessionClient {
-    /// Delete an explicitly selected session with independent deletion authority.
     pub async fn external_session_delete(
         &self,
         request: &DeleteSessionRequest,
@@ -35,7 +34,6 @@ impl GatewayExternalSessionClient {
             serde_json::from_slice(&bytes).map_err(|e| AgentAppsReadError::Decode(e.to_string()))
         }
     }
-    /// Delete selected sessions and preserve their ordered individual outcomes.
     pub async fn external_sessions_delete(
         &self,
         request: &[DeleteSessionRequest],

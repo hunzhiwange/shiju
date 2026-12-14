@@ -1,4 +1,3 @@
-//! 真实连接端口由宿主薄验收注入，断言归 ACP 所有。
 use std::sync::Arc;
 use agent_client_protocol::{EnvVariable, McpServer, McpServerStdio};
 use plugin_mcp::{connection_host::ConnectionHost, mcp_connections::McpSessionConnections};

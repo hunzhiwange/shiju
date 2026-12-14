@@ -1,4 +1,3 @@
-//! Shared wire assertions for the lib test and the production-library integration target.
 use serde_json::{Value, json};
 
 fn request() -> Value {

@@ -1,10 +1,3 @@
-//! Prompt 执行流程中的连接、权限与恢复控制。
-//!
-//! 本模块承载发送 prompt 前后的主要编排逻辑，是会话运行时的核心执行器之一。
-//! 它负责准备连接、装配控制器、处理权限、执行 prompt 并消费返回消息。
-//!
-//! 同时这里还承担会话恢复、模型切换、模式切换和配置更新等直接控制操作。
-
 use std::collections::HashMap;
 use std::future::Future;
 use std::path::PathBuf;
@@ -442,7 +435,6 @@ fn requested_config_id(
             option.id.0.as_ref() == config_id && is_reasoning_config(option)
         })
     {
-        // The selected model determines the choices, so use the live session's options.
         return Ok(config_id.to_owned());
     }
     resolve_config_value(advertised, config_id, value).map_err(AcpError::SetSessionConfigOption)
@@ -511,7 +503,6 @@ pub async fn set_session_config_option(
     .await?;
 
     if let Some(response) = owner_response {
-        // An idle owner may have already updated the record through the direct path.
         record = resolve_session_record(&record.vwacp_record_id).await?;
         save_config_selection(&mut record, &options.config_id, &options.value, &response)?;
         write_session_record(&record).await?;
@@ -653,7 +644,7 @@ where
                 Ok(WithConnectedSessionResult {
                     value,
                     record: record_guard.clone(),
-                    resumed: true, // run_prompt will try to resume
+                    resumed: true,
                     load_error: None,
                 })
             }

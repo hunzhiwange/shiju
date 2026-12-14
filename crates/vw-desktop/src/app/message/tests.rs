@@ -1,5 +1,3 @@
-// 验证消息延时任务与阻塞任务包装器的成功和失败语义。
-
 use std::time::Duration;
 
 use iced_runtime::Action;

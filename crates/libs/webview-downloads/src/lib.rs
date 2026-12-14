@@ -1,5 +1,3 @@
-//! Native browser downloads and history shared by all browser helper processes.
-
 #![cfg(not(any(target_arch = "wasm32", coverage)))]
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -95,7 +93,6 @@ impl Drop for Destination {
 
 #[cfg(target_os = "macos")]
 pub fn with_downloads(builder: wry::WebViewBuilder<'_>) -> wry::WebViewBuilder<'_> {
-    // Keep Wry's download navigation policy. The installed WKDownload delegate owns the transfer.
     builder.with_download_started_handler(|_, _| true)
 }
 
@@ -105,7 +102,6 @@ pub fn with_downloads<'a>(
     downloads: &Downloads,
 ) -> wry::WebViewBuilder<'a> {
     let downloads = downloads.clone();
-    // WebView2 keeps its native Downloads UI when no custom start handler is installed.
     builder.with_download_completed_handler(move |uri, path, success| {
         downloads.finish(path.as_deref(), success, Some(&uri));
     })

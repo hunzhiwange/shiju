@@ -39,8 +39,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str, workspace: &str
     let [acp, stdio, tool_filters @ ..] = config.args.as_slice() else {
         anyhow::bail!("Copilot managed launch requires verified ACP arguments");
     };
-    // Accept only the native availability filter with literal tool names. It does
-    // not grant approvals, and a launch without filters keeps Copilot's defaults.
     anyhow::ensure!(
         matches!(program, Some("copilot" | "copilot.cmd" | "copilot.exe"))
             && acp == "--acp"
@@ -117,7 +115,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str, workspace: &str
     {
         let mut levels =
             reasoning_levels(&api.id, &api.adapter, provider, &api.url, Some(declared));
-        // Copilot 1.0.105 omits the Chat field for "none", leaving the upstream default.
         levels.retain(|level| level != "none");
         if !levels.is_empty() {
             native_model["capabilities"]["supports"]["reasoning_effort"] = json!(levels);
@@ -142,7 +139,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str, workspace: &str
     Ok(())
 }
 
-// Project scope comes from the host launch, never from the settings document.
 fn project_skill_settings(workspace: &std::path::Path) -> anyhow::Result<ProjectSkillSettings> {
     use std::io::Read;
     let workspace = workspace.canonicalize()?;
@@ -182,8 +178,6 @@ fn open_project_skill_settings(workspace: &std::path::Path) -> anyhow::Result<st
         (c"copilot", libc::O_DIRECTORY),
         (c"settings.json", libc::O_NONBLOCK),
     ] {
-        // Keep each parent open until its child is resolved. No component can
-        // be redirected through a symlink while the settings are opened.
         let fd = unsafe {
             libc::openat(file.as_raw_fd(), name.as_ptr(),
                 libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC | flags)
@@ -191,7 +185,6 @@ fn open_project_skill_settings(workspace: &std::path::Path) -> anyhow::Result<st
         if fd < 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        // SAFETY: openat returned a new owned descriptor.
         file = unsafe { File::from_raw_fd(fd) };
     }
     let metadata = file.metadata()?;
@@ -257,7 +250,6 @@ fn check_skill_tree(root: &std::path::Path) -> anyhow::Result<()> {
 #[path = "copilot_skill_tests.rs"]
 mod skill_tests;
 
-// Persist only native history. Provider credentials remain in the leased profile.
 pub fn preserve_history(profile: &AcpLaunchProfile) -> anyhow::Result<()> {
     #[cfg(not(unix))]
     anyhow::bail!("Copilot history ACL verification unavailable on this platform");

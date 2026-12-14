@@ -1,4 +1,3 @@
-//! Fixed Windows releases. Only digest-verified vendor bytes reach extraction.
 use super::*;
 use flate2::read::GzDecoder;
 use std::io::Write;
@@ -22,7 +21,6 @@ fn candidates(app: AppId) -> impl Iterator<Item = &'static Asset> {
     RELEASES.iter().filter(move |a| a.app == app && a.arch == platform())
 }
 pub(super) fn versions(app: AppId) -> Vec<&'static str> {
-    // Only the ordinary CLI wheel is eligible. The ARM64 ZIP is an ACP server.
     if app == AppId::Vibe && platform() == HostPlatform::WindowsX64 {
         return vec!["3.2.2", "3.2.1"];
     }
@@ -134,8 +132,6 @@ pub(super) fn install(
     let file = private_file(&path)?;
     let mut budget = 2u64 * 1024 * 1024 * 1024;
     if asset.app == AppId::Kiro {
-        // Reuse the signed MSI reader only. No ACP installation, entry arguments
-        // or registry writes. The extracted original belongs to this stage.
         drop(file);
         let python = write.tool("python")?;
         let mut cmd = process::isolated(&python, stage, &[])?;

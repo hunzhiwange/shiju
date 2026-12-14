@@ -1,4 +1,3 @@
-//! Workflow editing drafts, identifiers, and validation.
 use desktop_workflow_model::*;
 use iced::{Point, Vector, widget::text_editor};
 use serde_yaml::{Mapping, Value};

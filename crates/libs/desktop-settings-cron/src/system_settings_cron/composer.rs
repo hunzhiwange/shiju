@@ -1,4 +1,3 @@
-//! 定时任务的提示词编辑器及独立于当前会话的执行选项。
 use super::*;
 use crate::message::SettingsMessage as S;
 use crate::state::{CronEditorPicker as Picker, CronEditorPickerAction as Action, CronJobDraft};

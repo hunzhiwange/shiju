@@ -1,4 +1,3 @@
-//! OpenCode SQLite history. The authorized host supplies the data root, never a wire source path.
 use std::{collections::{HashMap, HashSet}, fs, path::{Path, PathBuf}, time::Duration};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
@@ -25,7 +24,6 @@ fn is_v2(conn: &Connection) -> bool {
     sqlite_table_exists(conn, "session_v2") && sqlite_table_exists(conn, "session_message")
 }
 
-/// Database rows take precedence over file rows within this bound application instance.
 pub fn scan_sessions(data_root: &Path, identity: &ExternalSessionIdentity) -> Result<Vec<SessionMeta>, String> {
     if identity.provider != SessionProvider::Opencode { return Err("Expected OpenCode identity".into()); }
     let mut files = super::opencode::scan_sessions(&data_root.join("storage"), identity)
@@ -93,7 +91,6 @@ fn sqlite_table_exists(conn: &Connection, table: &str) -> bool {
     .unwrap_or(false)
 }
 
-/// Read the V1→V2 migration marker timestamp (`migration.v1-v2`) from the `kv` table.
 fn get_v2_migration_marker_ts(conn: &Connection) -> Option<i64> {
     if !sqlite_table_exists(conn, "kv") {
         return None;
@@ -214,7 +211,6 @@ fn load_messages_sqlite_v2(
             continue;
         }
 
-        // user 优先取 `text`；其余取 `content[]`（结构同 v1 parts），最后退回 `text`
         let text_part = |text: &str| {
             (
                 PartLocator::Sqlite {

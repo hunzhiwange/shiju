@@ -1,4 +1,3 @@
-//! 应用目录、安装观察和自定义图标的网关客户端。
 pub use gateway_http::AgentAppsReadError;
 
 #[derive(Debug, Clone)]

@@ -26,8 +26,6 @@ fn loaded_project_info_keeps_project_path_info_and_branch() {
     assert!(format!("{loaded:?}").contains("LoadedProjectInfo"));
 }
 
-// 行为契约：使用代表性场景固定该分支的可观察结果。
-// 断言聚焦输入、状态与返回任务，不复述内部控制流程。
 #[test]
 fn project_message_variants_are_cloneable_and_debuggable() {
     let message = ProjectMessage::<(), (), ()>::ProjectLoadMoreSessions("/tmp/project".to_string());
@@ -36,8 +34,6 @@ fn project_message_variants_are_cloneable_and_debuggable() {
     assert!(format!("{cloned:?}").contains("ProjectLoadMoreSessions"));
 }
 
-// 行为契约：使用代表性场景固定该分支的可观察结果。
-// 断言聚焦输入、状态与返回任务，不复述内部控制流程。
 #[test]
 fn file_tree_action_variants_are_cloneable_and_debuggable() {
     let actions = [

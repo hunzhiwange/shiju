@@ -1,4 +1,3 @@
-//! Application-provider validation/projection owner. No model-provider or host credential fallback.
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_provider_base::ProviderProtocol;
 use vw_api_app_identity::{AppId};

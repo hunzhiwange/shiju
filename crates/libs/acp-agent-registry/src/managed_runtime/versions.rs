@@ -1,5 +1,3 @@
-//! Read-only metadata for the gateway's installation target.
-
 #[derive(Debug)]
 pub struct AcpPinnedBuild {
     pub version: String,
@@ -15,7 +13,6 @@ pub enum BuiltinAcpVersion {
     Unavailable,
 }
 
-/// Check the pinned Codex build without resolving a global CLI or an npm fallback.
 pub fn codex_pinned_installation_present() -> bool {
     #[cfg(target_os = "linux")]
     let reviewed = super::discover_linux_builtin_command("codex");
@@ -24,7 +21,6 @@ pub fn codex_pinned_installation_present() -> bool {
     reviewed.is_ok_and(|entry| entry.is_some())
 }
 
-/// Describe the install route, without running a CLI or inspecting user commands.
 pub fn builtin_acp_version(agent: &str) -> Option<BuiltinAcpVersion> {
     use BuiltinAcpVersion::*;
 
@@ -134,8 +130,6 @@ fn linux_profile_build(agent: &str) -> Option<AcpPinnedBuild> {
         };
     }
 
-    // Linux recipes can pin a different version from the shared Darwin contract.
-    // Read the same checked-in inputs used by each installer.
     let manifest = match agent {
         "autohand" => manifest!("autohand/linux-artifact.json"),
         "codebuddy" => manifest!("codebuddy/linux-artifacts.json"),

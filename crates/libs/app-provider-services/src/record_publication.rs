@@ -1,4 +1,3 @@
-//! Provider record reservation lives in the existing provider namespace.
 use super::{GatewaySettingsStore, NAMESPACE};
 use app_settings_store::settings_store::GatewaySetting;
 use anyhow::Result;

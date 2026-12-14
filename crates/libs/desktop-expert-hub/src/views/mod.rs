@@ -1,4 +1,3 @@
-//! 专家中心的局部视图与消息。
 pub mod connectors;
 pub mod detail;
 pub mod experts;
@@ -14,7 +13,6 @@ pub enum Message {
     CopyCode(String),
     None,
 }
-/// 视图只借用专家中心状态、语言和主题。
 pub struct ViewInput<'a> {
     pub expert_hub: &'a ExpertHubState,
     pub desktop_locale: config_ui::DesktopLocale,

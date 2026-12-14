@@ -1,5 +1,3 @@
-//! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
-
 use super::widgets::{
     icon_svg, icon_svg_style, icon_toggle_button_opt, menu_container, menu_item_icon_btn,
 };

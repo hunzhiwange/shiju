@@ -1,5 +1,3 @@
-//! 桌面应用顶部栏的按钮、菜单与窗口交互控件。
-
 use desktop_assets::assets::{self, Icon};
 use desktop_ui_controls::system_settings_common::white_label_button_background;
 use super::Message;
@@ -16,14 +14,12 @@ pub fn icon_svg(icon: Icon) -> Svg<'static> {
     Svg::new(assets::get_icon(icon)).width(Length::Fixed(14.0)).height(Length::Fixed(14.0))
 }
 
-/// 根据按钮可用状态生成工具栏图标样式。
 pub fn icon_svg_style(theme: &Theme, enabled: bool) -> svg::Style {
     let alpha = if enabled { 1.0 } else { 0.35 };
 
     svg::Style { color: Some(theme.palette().text.scale_alpha(alpha)) }
 }
 
-/// 根据交互状态生成工具栏图标按钮样式。
 pub fn icon_toggle_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -54,7 +50,6 @@ pub fn icon_toggle_button_style(
     }
 }
 
-/// 生成工具栏图标提示框样式。
 pub fn icon_tooltip_style(theme: &Theme) -> iced::widget::container::Style {
     let background = theme.extended_palette().background;
     iced::widget::container::Style {
@@ -108,7 +103,6 @@ pub fn icon_toggle_button_opt<'a, M: Clone + 'static>(
     Tooltip::new(btn, tip_content, position).gap(10).into()
 }
 
-/// 根据菜单选中态和交互状态生成顶部菜单按钮样式。
 pub fn menu_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -133,7 +127,6 @@ pub fn menu_button_style(
     }
 }
 
-/// 根据弹层状态生成代码/工作模式按钮样式。
 pub fn workspace_mode_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -159,7 +152,6 @@ pub fn workspace_mode_button_style(
     }
 }
 
-/// 生成顶部菜单浮层样式。
 pub fn menu_container_style(theme: &Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         text_color: Some(theme.palette().text),
@@ -185,7 +177,6 @@ pub fn menu_container<'a, M: Clone + 'static>(content: Element<'a, M>) -> Elemen
     container(content).padding(4).width(Length::Fixed(220.0)).style(menu_container_style).into()
 }
 
-/// 根据可用状态和交互状态生成菜单项按钮样式。
 pub fn menu_item_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -238,7 +229,6 @@ pub fn menu_item_btn_with_action<'a, M: Clone + 'static>(
     }
 }
 
-/// 生成菜单分隔线样式。
 pub fn menu_separator_style(theme: &Theme) -> iced::widget::container::Style {
     iced::widget::container::Style {
         background: Some(iced::Background::Color(
@@ -301,7 +291,6 @@ pub fn menu_item_icon_btn<'a>(icon: Element<'a, Message>, label: &'a str, shortc
  menu_item_icon_btn_with_action(icon, label, shortcut, msg, |msg| Message::MenuAction(Box::new(msg)))
 }
 
-/// Menu trigger shared by the desktop adapter and navigation menus.
 pub fn menu_btn_with_actions<'a, M: Clone + 'static>(
     label: &'a str,
     is_active: bool,

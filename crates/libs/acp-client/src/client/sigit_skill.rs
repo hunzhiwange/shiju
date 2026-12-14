@@ -1,4 +1,3 @@
-//! Approval and descriptor-relative reads for a reviewed siGit Skill snapshot.
 use super::{AcpEventClient, ActivePromptControl, PermissionMode, acp};
 use std::{
     ffi::CString,
@@ -19,8 +18,6 @@ pub(crate) const CAPABILITY: &str = "shiju.sigit.skillSnapshot.v1";
 const ROOT: &str = "/run/shiju/skills";
 const LIMIT: usize = 64 * 1024;
 
-/// Live, request-owned snapshot. Implementations must revalidate the selected
-/// session and grant on every call and return a descriptor for the mounted tree.
 pub trait SigitSkillSnapshot: Send + Sync {
     fn mount_source(&self) -> io::Result<&Path>;
     fn selected_sandbox_directories(&self) -> io::Result<Vec<PathBuf>>;

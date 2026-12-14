@@ -1,4 +1,3 @@
-//! Desktop selection of active session metadata.
 pub use desktop_usage::data::UsageData;
 pub fn from_app(app: &crate::app::App) -> UsageData {
     let info = app.session_state.active_session_id.as_ref().and_then(|id| app.session_state.sessions.iter().find(|s| &s.id == id))

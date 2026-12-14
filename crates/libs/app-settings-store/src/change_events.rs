@@ -1,4 +1,3 @@
-//! Post-commit hints shared by both transports. No payloads or credentials cross this boundary.
 use std::{
     cell::RefCell,
     collections::BTreeMap,
@@ -23,7 +22,6 @@ pub enum SyncDomain {
     ProxyConfig,
 }
 
-/// Explicit allowlist: usage, host state and model_pricing never become sync hints.
 pub fn domain_for_source(source: &str) -> Option<SyncDomain> {
     use SyncDomain::*;
     Some(match source {
@@ -32,8 +30,8 @@ pub fn domain_for_source(source: &str) -> Option<SyncDomain> {
         "mcp_servers" | "agent_apps.mcp.catalog.v1" => McpServers,
         s if s.starts_with("agent_apps.mcp.catalog.v1.project.") => McpServers,
         "skills" => Skills,
-        "profiles" | "project_profiles" => Profiles,
-        "settings" | "agent_apps_user" => Settings,
+        "profiles" => Profiles,
+        "settings" => Settings,
         "proxy_config" => ProxyConfig,
         _ => return None,
     })
@@ -44,8 +42,6 @@ fn channels() -> &'static Mutex<BTreeMap<TenantKey, watch::Sender<u64>>> {
     CHANNELS.get_or_init(Default::default)
 }
 
-/// Subscribe before reading the initial snapshot. Watch coalesces changes without
-/// losing the dirty state when consumers are slow. Each transport subscribes separately.
 pub fn subscribe(tenant: &TenantScope) -> watch::Receiver<u64> {
     let mut channels = channels().lock().unwrap_or_else(|e| e.into_inner());
     channels.entry(key(tenant)).or_insert_with(|| watch::channel(0).0).subscribe()
@@ -55,8 +51,6 @@ thread_local! {
     static SUPPRESSION: RefCell<BTreeMap<TenantKey, usize>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-/// Synchronous owner publication only: never carry thread-local suppression over
-/// an await. Nesting and unwinding restore precisely this tenant's prior state.
 pub fn without_echo<T>(tenant: &TenantScope, publish: impl FnOnce() -> T) -> T {
     struct Guard(TenantKey);
     impl Drop for Guard {
@@ -78,9 +72,6 @@ pub fn without_echo<T>(tenant: &TenantScope, publish: impl FnOnce() -> T) -> T {
     publish()
 }
 
-/// Domain owners call only after successful commit, never from SQL update hooks
-/// or rollback paths. A hint triggers a fresh authorized snapshot, not an upload
-/// of the original setting (which may include device-only fields).
 pub fn committed(tenant: &TenantScope, source: &str) {
     if domain_for_source(source).is_none() {
         return;

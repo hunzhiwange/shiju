@@ -1,4 +1,3 @@
-//! Synchronize a saved global server to native app configuration on an authorized host.
 use crate::global_sync::{Options, SyncItem, SyncRequest};
 use axum::{
     Extension, Json, Router,
@@ -171,7 +170,6 @@ async fn sync(
                     .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?,
             };
             let store = GatewaySettingsStore::new(database.clone()).map_err(unavailable)?;
-            // Recognize ownership from an earlier release without copying its definitions.
             let previous = McpCatalogStore::new(database)
                 .and_then(|store| store.legacy_native_owners(&scope, &name, &host.host_id))
                 .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;

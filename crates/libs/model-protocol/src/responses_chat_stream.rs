@@ -1,4 +1,3 @@
-//! Resident-only Chat stream differences; framing and lifecycle stay in the shared decoder.
 use super::responses::ChatTools;
 use axum::http::StatusCode;
 use serde_json::{Value, json};
@@ -62,7 +61,6 @@ impl State {
                 continue;
             }
             let item_id = format!("{response_id}_stream_fc_{index}");
-            // Custom tool inputs are encoded JSON: expose them only after full decoding.
             let block = json!({"id":id,"name":name,"input":{}});
             let item = tools.output(&block, call, item_id.clone(), "in_progress");
             let Ok(mut item) = item else { continue };

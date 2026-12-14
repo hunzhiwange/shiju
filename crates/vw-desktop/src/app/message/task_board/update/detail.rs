@@ -1528,7 +1528,6 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 draft.comment_id = None;
                 draft.delivery = delivery;
             }
-            // The preference records whether to reply. Restart still belongs to this turn.
             return app.remember_task_comment_delivery(mode.is_none());
         }
         Event::PostComment(target)

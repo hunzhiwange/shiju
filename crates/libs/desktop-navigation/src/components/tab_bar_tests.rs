@@ -1,7 +1,3 @@
-//! 验证标签栏筛选、关闭交互、标题截断和主题样式边界。
-//!
-//! 标签夹具覆盖内部页过滤、悬停关闭层与 Unicode 截断，避免索引和显示错位。
-
 use super::*;
 use super::strip::visible_tab_count;
 
@@ -74,7 +70,7 @@ fn row_bounds(app: &State<'_>, renderer: &Renderer, width: f32) -> Vec<Rectangle
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn view_filters_internal_tabs_and_keeps_add_button_when_apps_is_open() {
+async fn view_filters_internal_tabs_and_keeps_add_button_when_projects_is_open() {
     let renderer = <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
         .await
         .unwrap();
@@ -88,7 +84,7 @@ async fn view_filters_internal_tabs_and_keeps_add_button_when_apps_is_open() {
     assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 3);
 
     tabs.retain(|tab| tab.id != "project");
-    tabs.push(tab("apps", "Apps", Screen::Apps));
+    tabs.push(tab("projects", "Projects", Screen::Projects));
     let app = State { open_tabs: &tabs, ..test_app() };
     assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 3);
 }
@@ -119,10 +115,9 @@ async fn overflow_keeps_the_last_selected_tab_clickable_beside_home() {
     let active = Some("c".to_owned());
     let app = State { open_tabs: &tabs, active_tab_id: &active, ..test_app() };
     let wide = row_bounds(&app, &renderer, 800.0);
-    // Include the bar padding, three gaps and both controls.
     let width = wide[0].width + wide[3].width + 8.0 + 9.0 + 28.0 + 30.0;
     let narrow = row_bounds(&app, &renderer, width);
-    assert_eq!(narrow.len(), 4); // Home, selected, add, overflow
+    assert_eq!(narrow.len(), 4);
     let mut ui =
         UserInterface::build(view(&app), Size::new(width, 400.0), Cache::new(), &mut renderer);
     let mut messages = Vec::new();
@@ -154,7 +149,7 @@ async fn overflow_opens_at_the_end_and_selects_or_closes_hidden_tabs() {
     let app = State { open_tabs: &tabs, active_tab_id: &active, ..test_app() };
     let bounds = Size::new(170.0, 400.0);
     let narrow = row_bounds(&app, &renderer, bounds.width);
-    assert_eq!(narrow.len(), 3); // Home, add, overflow
+    assert_eq!(narrow.len(), 3);
     assert_eq!(narrow[1].width, 28.0);
     assert_eq!(narrow[2].size(), narrow[1].size());
     assert!(narrow[2].x > narrow[1].x + narrow[1].width);
@@ -498,11 +493,37 @@ async fn overflow_button_only_paints_on_hover_even_when_active_tab_is_hidden() {
             );
             ui.draw(&mut renderer, &theme, &Default::default(), cursor);
             let pixels = renderer.screenshot(Size::new(120, 100), 1.0, Color::TRANSPARENT);
-            // Compare the padding beside the chevron with the empty tab bar below its top edge.
             let x = trigger.x as usize + 4;
             let row = trigger.center_y() as usize * 120;
             let pixels = pixels.as_chunks::<4>().0;
             assert_eq!(pixels[row + x] != pixels[2 * 120 + x], hovered);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn add_tab_button_draws_both_strokes_in_both_themes() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let app = test_app();
+    let size = Size::new(200, 80);
+    let bounds = Size::new(size.width as f32, size.height as f32);
+    let controls = row_bounds(&app, &renderer, bounds.width);
+    let center = controls.last().unwrap().center();
+    let (x, y) = (center.x as usize, center.y as usize);
+
+    for theme in [Theme::Dark, Theme::Light] {
+        let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
+        ui.draw(&mut renderer, &theme, &Default::default(), mouse::Cursor::Unavailable);
+        let pixels = renderer.screenshot(size, 1.0, Color::TRANSPARENT);
+        let pixels = pixels.as_chunks::<4>().0;
+        let pixel = |x, y| pixels[y * size.width as usize + x];
+        let foreground = pixel(x, y);
+        assert_ne!(foreground, pixel(x + 2, y + 2));
+        assert_ne!(foreground, pixel(x + 5, y));
+        assert_ne!(foreground, pixel(x, y + 5));
+        for (x, y) in [(x - 2, y), (x + 2, y), (x, y - 2), (x, y + 2)] {
+            assert_eq!(pixel(x, y), foreground, "Missing stroke at ({x}, {y}) in {theme:?}");
         }
     }
 }

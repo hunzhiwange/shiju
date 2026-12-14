@@ -1,4 +1,3 @@
-//! Layout ownership smoke coverage; real scroll and window contracts stay in the host.
 use super::*;
 use iced::widget::Space;
 

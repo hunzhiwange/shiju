@@ -1,3 +1,4 @@
+use crate::app::components::system_settings::task_settings;
 use crate::app::components::system_settings_common::{icon_svg, settings_divider};
 use crate::app::i18n::I18n;
 use crate::app::message::{ProjectMessage, TaskBoardMessage, ViewMessage};
@@ -13,27 +14,52 @@ const RAIL_WIDTH: f32 = 70.0;
 const DIVIDER_WIDTH: f32 = 1.0;
 pub(super) const WIDTH: f32 = RAIL_WIDTH + DIVIDER_WIDTH;
 
-pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
+pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let board = &app.task_board;
+    let configuring = task_settings::active_tab(app).is_some();
+    let navigate = |message| {
+        if configuring {
+            Message::Batch(vec![Message::View(ViewMessage::ToggleSystemSettings), message])
+        } else {
+            message
+        }
+    };
     let detail_project = (board.task_board_viewing_logs.is_some()
         && board.work_log.is_none()
         && !board.task_board_worktree_pixel_office
         && !board.detail.project.is_empty())
         .then_some(board.detail.project.as_str());
-    let project = detail_project.or_else(|| super::project::selected_project_path(app));
+    let project = if configuring {
+        task_settings::project_path(app)
+    } else {
+        detail_project.or_else(|| super::project::selected_project_path(app))
+    };
     let create_task = project.map(|path| TaskBoardMessage::CreateTaskInProject(path.to_owned()));
     let create_task = create_task.or_else(|| {
         (app.navigation_tabs.project_path.is_some() || !app.workspace_state.recent_projects.is_empty())
             .then_some(TaskBoardMessage::CreateTask)
     });
-    let create = entry(Icon::Plus, i18n.__("新建"), create_task.map(Message::TaskBoard), false, true);
+    let create = entry(
+        Icon::Plus,
+        i18n.__("新建"),
+        create_task.map(Message::TaskBoard).map(navigate),
+        false,
+        true,
+    );
+    let toggle = TaskBoardMessage::SetWorkSidebarVisible(!sidebar_visible).into();
+    #[cfg(not(target_arch = "wasm32"))]
+    let toggle = if configuring {
+        Message::WorkbenchProjects(crate::app::workbench_projects::Event::ToggleTaskSettingsSidebar)
+    } else {
+        toggle
+    };
     let rail = column![
         create,
         entry(
             Icon::Search,
             i18n.__("搜索"),
-            Some(TaskBoardMessage::SearchWorkTasks(Some(String::new())).into()),
+            Some(navigate(TaskBoardMessage::SearchWorkTasks(Some(String::new())).into())),
             false,
             false,
         ),
@@ -41,7 +67,9 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
         entry(
             Icon::Clipboard,
             i18n.__("工作"),
-            Some(if app.task_board.task_board_worktree_pixel_office {
+            Some(if configuring {
+                Message::View(ViewMessage::ToggleSystemSettings)
+            } else if app.task_board.task_board_worktree_pixel_office {
                 TaskBoardMessage::ToggleWorktreePixelOffice(false).into()
             } else if app.task_board.work_log.is_some() {
                 TaskBoardMessage::WorkLog(desktop_task_board::work_log::Event::Close).into()
@@ -50,22 +78,31 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             } else {
                 TaskBoardMessage::CloseTaskLogs.into()
             }),
-            true,
+            !configuring,
             false,
         ),
-        entry(Icon::ChatTextFill, i18n.__("聊天"), Some(open_chat(app)), false, false,),
+        entry(Icon::ChatTextFill, i18n.__("聊天"), Some(navigate(open_chat(app))), false, false,),
         entry(
             Icon::Clock,
             i18n.__("自动化"),
-            Some(Message::View(ViewMessage::OpenCron)),
+            Some(navigate(Message::View(ViewMessage::OpenCron))),
             false,
             false,
         ),
         entry(
             Icon::Robot,
             i18n.__("团队"),
-            Some(Message::View(ViewMessage::OpenAgentManagement(None))),
+            Some(navigate(Message::View(ViewMessage::OpenAgentManagement(None)))),
             false,
+            false,
+        ),
+        entry(
+            Icon::Gear,
+            i18n.__("配置"),
+            (!configuring).then_some(Message::View(ViewMessage::OpenSystemSettingsTab(
+                desktop_settings_shell::SystemTab::TaskWorkflow,
+            ))),
+            configuring,
             false,
         ),
         scheduler_status(
@@ -74,7 +111,7 @@ pub(super) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Message> {
             board.scheduler_dispatch_request.is_some(),
         ),
         Space::new().height(Length::Fill),
-        sidebar_toggle(i18n, sidebar_visible),
+        sidebar_toggle(i18n, sidebar_visible, toggle),
     ]
     .spacing(4)
     .width(Length::Fill)
@@ -127,11 +164,11 @@ fn scheduler_status(i18n: I18n, enabled: Option<bool>, pending: bool) -> Element
     container(toggle).center_x(Length::Fill).into()
 }
 
-fn sidebar_toggle(i18n: I18n, visible: bool) -> Element<'static, Message> {
+fn sidebar_toggle(i18n: I18n, visible: bool, toggle: Message) -> Element<'static, Message> {
     let control = button(icon_svg(Icon::LayoutSidebar, 17.0).style(super::style::muted_icon))
         .padding(8)
         .style(move |theme, status| super::style::toolbar_icon_button(theme, status, visible))
-        .on_press(TaskBoardMessage::SetWorkSidebarVisible(!visible).into());
+        .on_press(toggle);
     let label = i18n.__(if visible { "收起侧边栏" } else { "展开侧边栏" });
     let toggle = tooltip(control, text(label).size(12), tooltip::Position::Right)
         .gap(6)

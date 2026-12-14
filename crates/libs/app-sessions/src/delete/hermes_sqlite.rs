@@ -1,12 +1,8 @@
-//! Transactional Hermes state.db deletion on the authorized execution host.
 use std::{io, time::Duration};
 use rusqlite::{Connection, OpenFlags, TransactionBehavior};
 use crate::{cache::{source_fingerprint, TranscriptCache}, source::SourceRegistry};
 use vw_api_external_session::{ExternalSessionIdentity, SessionProvider, SessionSource};
 
-/// Requires delete authorization, confirmation and a caller-held application
-/// lifecycle guard. Activity is queried from trusted host runtime state.
-/// Message and session deletion either commit together or roll back together.
 pub fn delete_session<F>(
     registry: &SourceRegistry,
     identity: &ExternalSessionIdentity,
@@ -24,7 +20,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     if is_active(identity)? { return Err(active()); }
     let fingerprint = source_fingerprint(&source)?;
     if is_active(identity)? { return Err(active()); }
-    // The activity callback can reenter host state; repeat validation afterwards.
     let current = registry.resolve(identity)?;
     if current.path() != source.path() || current.root() != source.root()
         || source_fingerprint(&current)? != fingerprint
@@ -41,7 +36,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
             Err(error) => return Err(error),
         }
     }
-    // Never create a missing database or silently disable foreign key enforcement.
     let mut conn = Connection::open_with_flags(current.path(), OpenFlags::SQLITE_OPEN_READ_WRITE)
         .map_err(storage)?;
     conn.busy_timeout(Duration::from_secs(2)).map_err(storage)?;
@@ -51,8 +45,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
     let exists: bool = tx.query_row("SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
         [id], |row| row.get(0)).map_err(storage)?;
     if !exists { return Err(io::Error::new(io::ErrorKind::NotFound, "Hermes session not found")); }
-    // Self-referencing foreign keys can CASCADE or SET NULL in another session.
-    // Refuse such deletion, including when the dependent session is inactive.
     let mut stmt = tx.prepare("SELECT \"from\", \"to\" FROM pragma_foreign_key_list('sessions') WHERE \"table\"='sessions'")
         .map_err(storage)?;
     let references = stmt.query_map([], |row| Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?)))
@@ -62,8 +54,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
         if target.as_deref().is_some_and(|target| target != "id") {
             return Err(io::Error::new(io::ErrorKind::Unsupported, "unsupported Hermes session relationship"));
         }
-        // Identifiers are schema-owned; quote embedded quotes rather than treating
-        // a database column name as executable SQL.
         let column = column.replace('"', "\"\"");
         let dependent: bool = tx.query_row(
             &format!("SELECT EXISTS(SELECT 1 FROM sessions WHERE \"{column}\"=?1 AND id<>?1)"),
@@ -73,8 +63,6 @@ where F: FnMut(&ExternalSessionIdentity) -> io::Result<bool> {
         }
     }
     cache.remove(identity).map_err(|_| io::Error::other("session cache unavailable"))?;
-    // Missing or incompatible message schemas fail explicitly. No ignored child
-    // errors, recursive filesystem removal, or fallback to JSONL deletion.
     tx.execute("DELETE FROM messages WHERE session_id=?1", [id]).map_err(storage)?;
     let deleted = tx.execute("DELETE FROM sessions WHERE id=?1", [id]).map_err(storage)?;
     if deleted != 1 { return Err(io::Error::other("Hermes session deletion did not affect exactly one session")); }

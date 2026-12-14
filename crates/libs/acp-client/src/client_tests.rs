@@ -1,8 +1,3 @@
-//! ACP 客户端进程生命周期测试。
-//!
-//! 这些测试覆盖 actor 进程复用、空闲关闭、异常退出重启和进程组清理等边界。
-//! Unix 测试使用临时 Python mock ACP 代理，避免依赖外部真实代理。
-
 use super::*;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -337,9 +332,6 @@ async fn actor_close_allows_wrapper_to_cleanup_detached_child() {
 }
 
 #[cfg(unix)]
-/// Unix 专用的 mock ACP 代理测试夹具。
-///
-/// 夹具负责创建临时工作目录、代理脚本和 PID 日志，并在 `Drop` 中清理文件。
 struct MockAcpAgentFixture {
     cwd: PathBuf,
     script_path: PathBuf,
@@ -409,8 +401,6 @@ impl Drop for MockAcpAgentFixture {
 
 #[cfg(unix)]
 fn mock_acp_agent_script() -> &'static str {
-    // 脚本尽量保持自包含，测试可以验证真实子进程和进程组行为，而不是只模拟
-    // Rust 内部状态。
     r#"import json
 import os
 import signal
@@ -562,8 +552,6 @@ fn process_exists(pid: i32) -> bool {
     if result == 0 {
         return true;
     }
-    // ESRCH 表示内核找不到该 PID；其它错误更像权限或瞬态状态，因此保守地
-    // 视为进程仍存在，避免测试误判清理成功。
     !matches!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH))
 }
 

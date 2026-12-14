@@ -1,4 +1,3 @@
-//! 命令使用的会话与任务原始操作；权限与状态转换由运行库负责。
 use std::{future::Future, pin::Pin};
 use anyhow::Result;
 use channel_support::{scope::ChannelMessageSnapshot, routing::ChannelRouteSelection};

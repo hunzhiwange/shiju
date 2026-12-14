@@ -1,8 +1,3 @@
-//! 原生工具调用模式测试。
-//!
-//! 本模块验证 native tool 模式下的历史记录形状、工具调用 id 保留，
-//! 以及系统提示中不会混入 XML fallback 协议。
-
 use super::*;
 
 #[tokio::test]
@@ -20,8 +15,6 @@ async fn run_tool_call_loop_native_mode_preserves_fallback_tool_call_ids() {
     let mut history = vec![ChatMessage::system("test-system"), ChatMessage::user("run tool calls")];
     let observer = NoopObserver;
 
-    // 这里的 provider 以文本形式返回 JSON 工具调用；native 模式需要兼容
-    // 这种 fallback 解析结果，并保留上游传入的 tool_call_id 供后续关联。
     let result = run_tool_call_loop(
         &provider,
         &mut history,
@@ -64,8 +57,6 @@ async fn run_tool_call_loop_native_mode_preserves_fallback_tool_call_ids() {
 fn native_tools_system_prompt_contains_zero_xml() {
     use crate::channels::build_system_prompt_with_mode;
 
-    // 原生工具调用由 provider API 承载，系统提示只保留任务与工具摘要，
-    // 避免 XML 协议和 native schema 同时出现造成模型行为混乱。
     let tool_summaries: Vec<(&str, &str)> =
         vec![("bash", "Execute shell commands"), ("file_read", "Read files")];
 

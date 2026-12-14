@@ -6,7 +6,6 @@ fn normalize_identity_format(raw: Option<&str>) -> String {
     "openclaw".to_string()
 }
 
-/// 将 `main` 代理的显式配置覆盖到桌面端默认模型与工具选择。
 pub fn apply_main_agent_overrides(config: &mut Config) {
     let Some(main) = config.agents.get("main") else {
         return;
@@ -22,9 +21,6 @@ pub fn apply_main_agent_overrides(config: &mut Config) {
         config.default_model = Some(format!("{provider}/{model}"));
     }
 
-    if let Some(temperature) = main.temperature {
-        config.default_temperature = temperature;
-    }
 
     if main.identity_format.is_some() {
         config.identity = IdentityConfig {
@@ -35,7 +31,6 @@ pub fn apply_main_agent_overrides(config: &mut Config) {
     }
 }
 
-/// 在桌面配置 JSON 中创建缺失的对象层级并写入叶节点。
 pub fn set_config_value_at_path(
     root: &mut serde_json::Value,
     path: &[&str],
@@ -102,9 +97,6 @@ pub fn run_gateway_call<T: Send>(
 }
 
 #[cfg(target_arch = "wasm32")]
-/// WASM keeps this shim only for legacy synchronous load sites and returns
-/// `Default` immediately; synchronous save flows now run through
-/// `spawn_gateway_task` and the async gateway APIs.
 pub fn run_gateway_call<T: Default>(
     _future: impl std::future::Future<Output = Result<T, String>>,
 ) -> Result<T, String> {

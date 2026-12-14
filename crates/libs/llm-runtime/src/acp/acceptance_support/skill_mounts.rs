@@ -1,4 +1,3 @@
-//! Skill-only real CLI entries. No mock ACP backend is allowed here.
 use super::AcceptanceHost;
 use serde_json::{Value, json};
 
@@ -108,7 +107,6 @@ async fn request<H: AcceptanceHost>(input: &Value, session: &str, mode: &str, cl
     let (result, ()) = match result {
         Ok(result) => result,
         Err(error) => {
-            // This explicitly filtered real-CLI test owns the cache in its process.
             let clients: Vec<_> =
                 crate::acp::cache::ACP_CLIENT_CACHE.lock().drain().map(|(_, client)| client).collect();
             for client in clients {
@@ -232,7 +230,6 @@ pub async fn run<H: AcceptanceHost>(input: Value, agent: &str) {
         checkpoint(&flow);
         flow["cancel"] = json!(request::<H>(&input, &session, "cancel", false).await);
         checkpoint(&flow);
-        // First retire the actual CLI, then require recovery by the next request.
         assert!(request::<H>(&input, &session, "present", true).await);
         flow["restart"] = json!(request::<H>(&input, &session, "present", true).await);
         checkpoint(&flow);
@@ -271,7 +268,6 @@ pub async fn run<H: AcceptanceHost>(input: Value, agent: &str) {
     }
 }
 
-/// Assert initial prompt secrecy using the real host default-resolution port.
 pub async fn initial_prompt_contains_no_body<H: crate::acp::host::Host>(root: &std::path::Path) {
     let skill = root.join("skills/acceptance");
     std::fs::create_dir_all(&skill).unwrap();

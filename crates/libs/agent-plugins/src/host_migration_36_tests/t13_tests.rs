@@ -1,5 +1,3 @@
-//! 安装只展示引导，实际调用仍走普通技能工具与来源隔离。
-
 use agent_config::runtime::Config;
 use crate::{
     PluginInstallResult, install_plugin_from_marketplace, install_plugin_from_source,

@@ -1,4 +1,3 @@
-//! 强类型时间草稿；时区换算及下一次执行由网关负责。
 use chrono::{DateTime, Datelike, FixedOffset, Months, NaiveDate, NaiveTime, Timelike};
 use gateway_cron::{CronJobDto, CronPreviewRequest};
 
@@ -17,7 +16,6 @@ pub enum CronScheduleRule {
         date: NaiveDate,
         time: NaiveTime,
     },
-    /// 保留既有绝对时间，避免在桌面重复实现 DST 转换。
     AbsoluteAt(String),
     Every {
         amount: u64,
@@ -39,7 +37,6 @@ pub enum CronScheduleRule {
         days: Vec<u32>,
         time: NaiveTime,
     },
-    /// 2 月 29 日只在闰年触发；每月 29—31 日在短月跳过。
     Yearly {
         month: u32,
         day: u32,
@@ -51,12 +48,9 @@ pub enum CronScheduleRule {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CronScheduleDraft {
     pub rule: CronScheduleRule,
-    /// 系统配置提供的 IANA 名称，由网关校验并解析。
     pub timezone: String,
-    /// None 保留原值，Some(None) 清除，Some(Some(date)) 设置包含当日的日期边界。
     pub start_date: Option<Option<NaiveDate>>,
     pub end_date: Option<Option<NaiveDate>>,
-    /// 编辑回读的原始 UTC 边界，日期补丁未改动时用于准确预览。
     pub starts_at: Option<DateTime<FixedOffset>>,
     pub ends_at: Option<DateTime<FixedOffset>>,
 }
@@ -234,7 +228,6 @@ impl CronScheduleDraft {
             }
         }
         if matches!(self.rule, CronScheduleRule::At { .. }) {
-            // 切换到本地单次规则时清除旧的周期有效期，避免隐藏窗口阻断新时间。
             r.start_date = Some(None);
             r.end_date = Some(None);
             r.starts_at = None;
@@ -311,7 +304,6 @@ impl CronScheduleDraft {
     }
 
     pub fn from_job(job: &CronJobDto) -> Result<Self, String> {
-        // 兼容旧 DTO 缺失 kind 及既有 legacy 回读路径，不把未知新规则伪装成 Cron。
         let kind = match job.schedule_kind.trim().to_ascii_lowercase().as_str() {
             "" | "legacy" if job.every_ms.is_some() => "every".to_string(),
             "" | "legacy" if job.at.as_ref().is_some_and(|at| !at.trim().is_empty()) => {

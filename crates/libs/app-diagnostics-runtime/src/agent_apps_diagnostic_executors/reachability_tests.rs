@@ -78,7 +78,6 @@ async fn diagnostic_reachability_uses_header_only_probe() {
                 )
                 .await
                 .unwrap();
-            // Keep each response body pending until every header-only probe finishes.
             sockets.push(socket);
         }
         pending::<()>().await;
@@ -211,7 +210,6 @@ async fn diagnostic_reachability_uses_header_only_probe() {
     let handshake = tokio::spawn(async move {
         let (mut socket, _) = tls.accept().await.unwrap();
         assert_eq!(socket.read_u8().await.unwrap(), 22);
-        // A fatal handshake_failure TLS alert.
         socket.write_all(&[21, 3, 3, 0, 2, 2, 40]).await.unwrap();
     });
     assert_failure(&client, endpoint, DiagnosticFailureCode::Transport).await;

@@ -1,4 +1,3 @@
-//! Invoke the production CLI over stdio, with real filesystem and MCP transports.
 pub fn acp_server_mount_acceptance_production_stdio_tools_update_and_restart(root: &std::path::Path) {
     let target = std::env::var_os("CARGO_TARGET_DIR")
         .expect("acceptance requires an absolute shared-slot CARGO_TARGET_DIR");

@@ -1,5 +1,3 @@
-//! Exercise interrupted HTTP responses through the real SDK and retry boundary.
-
 use super::super::recovery_test_support::RecoveryConfig;
 use super::stream_tests::test_input;
 use super::*;
@@ -116,7 +114,6 @@ async fn interrupted_response(interruption: Interruption) {
                 "delta":{"content":if first {"partial"} else {"recovered"}},"finish_reason":null}]});
             let body = format!("data: {chunk}\n\n");
             if first {
-                // Advertise more bytes than are sent, reproducing reqwest's body decode error.
                 write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len() + 100).unwrap();
                 if matches!(interruption, Interruption::AfterOutput) {
                     socket.write_all(body.as_bytes()).unwrap();

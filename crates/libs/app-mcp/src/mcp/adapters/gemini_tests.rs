@@ -112,7 +112,6 @@ fn cc_mcp_t13_lifecycle_preserves_unmanaged_settings() {
     assert!(after_insert.contains(r#""theme" : "dark""#));
     assert!(after_insert.contains(r#""unmanaged" : {"command":"keep"}"#));
 
-    // Add Gemini-only options to the managed entry and verify a transport change retains them.
     let mut settings = fixture.settings();
     settings["mcpServers"]["managed"]["timeout"] = json!(75000);
     fs::write(fixture.live.path().join("settings.json"), serde_json::to_vec(&settings).unwrap())
@@ -126,9 +125,9 @@ fn cc_mcp_t13_lifecycle_preserves_unmanaged_settings() {
     fixture.assert_import(&sse);
     assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
 
-    fixture.apply(GeminiMcpEdit::Remove).unwrap(); // Disable.
+    fixture.apply(GeminiMcpEdit::Remove).unwrap();
     let disabled = fixture.bytes();
-    fixture.apply(GeminiMcpEdit::Remove).unwrap(); // Delete while disabled.
+    fixture.apply(GeminiMcpEdit::Remove).unwrap();
     assert_eq!(fixture.bytes(), disabled);
     assert_eq!(
         fixture.settings(),

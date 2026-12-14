@@ -1,4 +1,3 @@
-//! Security settings assembly; implementation belongs to desktop-settings-security.
 use crate::app::{App, Message};
 use crate::app::message::SettingsMessage;
 use desktop_settings_security::{SecurityView, security_message::Message as Local};
@@ -9,14 +8,20 @@ fn map(message: Local) -> Message {
         Local::SecurityBashSecurityEnabledToggled(a) => Message::Settings(SettingsMessage::SecurityBashSecurityEnabledToggled(a)),
         Local::SecurityBashPolicyCheckToggled(a, b) => Message::Settings(SettingsMessage::SecurityBashPolicyCheckToggled(a, b)),
         Local::SecurityBashValidatorCheckToggled(a, b) => Message::Settings(SettingsMessage::SecurityBashValidatorCheckToggled(a, b)),
+        Local::SecurityPolicyExpanded(expanded) => Message::Settings(SettingsMessage::SecurityPolicyExpanded(expanded)),
+        Local::SecurityValidatorsExpanded(expanded) => Message::Settings(SettingsMessage::SecurityValidatorsExpanded(expanded)),
         Local::SecurityTabSelected(a) => Message::Settings(SettingsMessage::SecurityTabSelected(a)),
         Local::SecurityListDraftChanged(a, b) => Message::Settings(SettingsMessage::SecurityListDraftChanged(a, b)),
         Local::SecurityListAdd(a) => Message::Settings(SettingsMessage::SecurityListAdd(a)),
         Local::SecurityListRemoveRequested(a, b) => Message::Settings(SettingsMessage::SecurityListRemoveRequested(a, b)),
         Local::SecurityListRemoveConfirmed(a, b) => Message::Settings(SettingsMessage::SecurityListRemoveConfirmed(a, b)),
         Local::SecurityListRemoveCanceled => Message::Settings(SettingsMessage::SecurityListRemoveCanceled),
+        Local::DockerImageChanged(v) => Message::Settings(SettingsMessage::SecurityDockerImageChanged(v)),
+        Local::DockerReadOnlyChanged(v) => Message::Settings(SettingsMessage::SecurityDockerReadOnlyChanged(v)),
+        Local::DockerMountChanged(v) => Message::Settings(SettingsMessage::SecurityDockerMountChanged(v)),
+        Local::DockerMemoryLimitChanged(v) => Message::Settings(SettingsMessage::SecurityDockerMemoryLimitChanged(v)),
+        Local::DockerCpuLimitChanged(v) => Message::Settings(SettingsMessage::SecurityDockerCpuLimitChanged(v)),
         Local::SecuritySandboxEnabledChanged(a) => Message::Settings(SettingsMessage::SecuritySandboxEnabledChanged(a)),
-        Local::SecuritySandboxBackendChanged(a) => Message::Settings(SettingsMessage::SecuritySandboxBackendChanged(a)),
         Local::SecurityResourcesMaxMemoryMbChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxMemoryMbChanged(a)),
         Local::SecurityResourcesMaxCpuTimeSecondsChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxCpuTimeSecondsChanged(a)),
         Local::SecurityResourcesMaxSubprocessesChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxSubprocessesChanged(a)),
@@ -25,14 +30,6 @@ fn map(message: Local) -> Message {
         Local::SecurityAuditLogPathChanged(a) => Message::Settings(SettingsMessage::SecurityAuditLogPathChanged(a)),
         Local::SecurityAuditMaxSizeMbChanged(a) => Message::Settings(SettingsMessage::SecurityAuditMaxSizeMbChanged(a)),
         Local::SecurityAuditSignEventsToggled(a) => Message::Settings(SettingsMessage::SecurityAuditSignEventsToggled(a)),
-        Local::SecuritySyscallAnomalyEnabledToggled(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyEnabledToggled(a)),
-        Local::SecuritySyscallAnomalyStrictModeToggled(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyStrictModeToggled(a)),
-        Local::SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyAlertOnUnknownSyscallToggled(a)),
-        Local::SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyMaxDeniedEventsPerMinuteChanged(a)),
-        Local::SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyMaxTotalEventsPerMinuteChanged(a)),
-        Local::SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyMaxAlertsPerMinuteChanged(a)),
-        Local::SecuritySyscallAnomalyAlertCooldownSecsChanged(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyAlertCooldownSecsChanged(a)),
-        Local::SecuritySyscallAnomalyLogPathChanged(a) => Message::Settings(SettingsMessage::SecuritySyscallAnomalyLogPathChanged(a)),
         Local::SecuritySave => Message::Settings(SettingsMessage::SecuritySave),
         Local::SecurityHelpOpen => Message::Settings(SettingsMessage::SecurityHelpOpen),
         Local::SecurityHelpClose => Message::Settings(SettingsMessage::SecurityHelpClose),
@@ -41,13 +38,44 @@ fn map(message: Local) -> Message {
     }
 }
 fn inputs(app: &App) -> SecurityView<'_> {
-    SecurityView { security_settings: &app.security_settings, desktop_locale: app.general_settings.desktop_locale,
+    SecurityView {
+        security_settings: &app.security_settings, desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme, last_copied_code_hash: app.clipboard_state.last_copied_code_hash,
         help_text: |title, body, color, i18n| crate::app::components::chat_panel::message_view::selectable_titled_text(title, body, color, i18n).map(|message| match message { Message::CopyCode(value) => Local::CopyCode(value), Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value)) => Local::OpenUrlExternal(value), Message::Chat(crate::app::message::ChatMessage::AppendText(value)) => Local::AppendText(value), _ => Local::None }),
     }
 }
-pub fn view(app: &App) -> Element<'_, Message> { desktop_settings_security::system_settings_security::view(&inputs(app)).map(map) }
+pub fn view(app: &App) -> Element<'_, Message> {
+    use super::system_settings_autonomy as autonomy;
+    use super::system_settings_common::settings_tab_row;
+    use desktop_settings_security::system_settings_security as security;
+
+    let permissions = app.navigation_panels.security_autonomy_active;
+    let input = inputs(app);
+    let security_tabs = security::tab_buttons(&input, !permissions)
+        .into_iter()
+        .map(|button| button.map(map));
+    let tabs = settings_tab_row(autonomy::tab_buttons(app).chain(security_tabs)).wrap();
+    let page = iced::widget::column![tabs].spacing(16).width(iced::Length::Fill);
+    if permissions {
+        page.extend(autonomy::content(app)).into()
+    } else {
+        let mut page = page.extend(security::content(&input).into_iter().map(|row| row.map(map)));
+        if app.security_settings.active_tab == desktop_settings_security::security_state::SecuritySettingsTab::Bash {
+            if let Some(error) = app.autonomy_settings.save_error.as_deref() {
+                let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+                page = page.push(super::system_settings_common::settings_error_banner(i18n.__(error)));
+            }
+            page = page.push(autonomy::command_settings(app))
+                .push(security::advanced_checks(&input).map(map));
+        }
+        page.into()
+    }
+}
+
 pub fn view_overlays<'a>(app: &'a App, dialog: Element<'a, Message>) -> Element<'a, Message> {
+    if app.navigation_panels.security_autonomy_active {
+        return super::system_settings_autonomy::view_overlays(app, dialog);
+    }
     desktop_settings_security::system_settings_security::host_overlays(&inputs(app), dialog, map)
 }
 

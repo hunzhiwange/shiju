@@ -1,6 +1,3 @@
-//! 验证代理设置共享控件、标签与状态样式的构建契约。
-//! 帮助文本、禁用状态和明暗主题用例共同约束共享组件的一致性。
-
 use super::shared::{
     agent_sidebar_button_style, detail_tab_button, editor_style, entry_kind_label, is_dark_theme,
     section_card,
@@ -30,8 +27,6 @@ fn entry(key: &str, kind: AgentSettingsEntryKind) -> DelegateAgentSettingsEntry 
         model: String::new(),
         force_model_selection: false,
         system_prompt_editor: text_editor::Content::new(),
-        api_key_input: String::new(),
-        temperature: 0.7,
         max_history_messages: 100,
         parallel_tools: false,
         max_depth: 1,

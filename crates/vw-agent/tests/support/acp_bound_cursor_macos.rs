@@ -17,7 +17,6 @@ pub(super) fn prepare(fixture: &[u8], workspace: &Path) -> io::Result<Vec<u8>> {
     let probe = skill.join("probe.txt");
     fs::write(&probe, "CURSOR_BOUND_TOOL_RESULT\n")?;
 
-    // Chat encodes function arguments as a JSON string inside the outer SSE frame.
     let path = probe.to_str().ok_or_else(|| io::Error::other("fixture path is not UTF-8"))?;
     let arguments = serde_json::json!({ "path": path }).to_string();
     let encoded = serde_json::to_string(&arguments).map_err(io::Error::other)?;

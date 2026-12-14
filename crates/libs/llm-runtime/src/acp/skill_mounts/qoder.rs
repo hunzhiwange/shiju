@@ -1,4 +1,3 @@
-//! Publish the selected view at Qoder's request-private user skill directory.
 use super::super::host::SkillLease;
 use std::path::Path;
 

@@ -1,6 +1,3 @@
-//! 验证待办面板的数据选择、排序、完成计数与折叠展示边界。
-//! 会话匹配、数字和文本编号混排以及活动请求回退共同约束数据来源优先级。
-
 use super::todo_panel::{
     compute_todo_data, read_todos_for_panel,
 };
@@ -48,7 +45,6 @@ fn agent_request(query: &str) -> std::sync::Arc<AgentRequest> {
     })
 }
 
-// 宿主保留：宿主会话标识、活动请求查找与待办位置枚举契约。
 #[test]
 fn todo_panel_placement_labels_match_ui_options() {
     assert_eq!(TodoPanelPlacement::ChatTopRight.label(), "右上角");
@@ -67,7 +63,6 @@ fn todo_panel_placement_labels_match_ui_options() {
 
 
 
-// 宿主保留：宿主会话标识、活动请求查找与待办位置枚举契约。
 #[test]
 fn compute_todo_data_ignores_runtime_when_there_is_no_active_session() {
     let mut app = test_app();
@@ -78,7 +73,6 @@ fn compute_todo_data_ignores_runtime_when_there_is_no_active_session() {
     assert_eq!(data.running_task, "无执行中任务");
 }
 
-// 宿主保留：宿主会话标识、活动请求查找与待办位置枚举契约。
 #[test]
 fn read_todos_for_panel_returns_empty_when_session_does_not_match() {
     let mut app = test_app();
@@ -92,7 +86,6 @@ fn read_todos_for_panel_returns_empty_when_session_does_not_match() {
     assert_eq!(error, None);
 }
 
-// 宿主保留：宿主会话标识、活动请求查找与待办位置枚举契约。
 #[test]
 fn read_todos_for_panel_sorts_numeric_ids_before_text_ids() {
     let mut app = test_app();
@@ -114,7 +107,6 @@ fn read_todos_for_panel_sorts_numeric_ids_before_text_ids() {
     );
 }
 
-// 宿主保留：宿主会话标识、活动请求查找与待办位置枚举契约。
 #[test]
 fn read_todos_for_panel_reads_global_todos_when_both_sessions_are_absent() {
     let mut app = test_app();
@@ -129,7 +121,6 @@ fn read_todos_for_panel_reads_global_todos_when_both_sessions_are_absent() {
     );
 }
 
-// 宿主保留：宿主会话标识、活动请求查找与待办位置枚举契约。
 #[test]
 fn read_todos_for_panel_preserves_input_order_for_equal_numeric_ids() {
     let mut app = test_app();

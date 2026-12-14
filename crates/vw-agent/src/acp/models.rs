@@ -1,5 +1,3 @@
-//! 租户和项目目录上下文由宿主绑定。
-
 use agent_client_protocol::SessionModelState;
 use acp_server::server::BackendError;
 use crate::provider::provider;

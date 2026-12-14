@@ -1,5 +1,3 @@
-// 验证自主模式配置解析、字段更新与风险选项处理。
-
 use super::*;
 
 use desktop_settings_security::app_init::state::{AutonomyListKind, AutonomySettingsTab};
@@ -180,13 +178,13 @@ fn update_save_clears_error() {
 }
 
 #[test]
-fn update_switches_tab_without_persisting() {
+fn update_reselects_permissions_without_persisting() {
     let mut app = app();
     app.save_error = Some("keep".to_string());
 
-    apply(&mut app, crate::autonomy_message::Message::AutonomyTabSelected(AutonomySettingsTab::ToolsAndPaths));
+    apply(&mut app, crate::autonomy_message::Message::AutonomyTabSelected(AutonomySettingsTab::Permissions));
 
-    assert_eq!(app.active_tab, AutonomySettingsTab::ToolsAndPaths);
+    assert_eq!(app.active_tab, AutonomySettingsTab::Permissions);
     assert_eq!(app.save_error.as_deref(), Some("keep"));
 }
 
@@ -202,4 +200,24 @@ fn update_ignores_non_autonomy_messages() {
     assert_eq!(app.workspace_only, before.workspace_only);
     assert_eq!(app.save_error, before.save_error);
     assert_eq!(app.show_help_modal, before.show_help_modal);
+}
+
+#[test]
+fn tool_approval_preserves_overlapping_rules_until_edited() {
+    use crate::autonomy_message::Message::{AutonomyToolApprovalChanged, AutonomyToolQueryChanged};
+    use desktop_settings_security::app_init::state::ToolApproval;
+    let mut state = app();
+    state.auto_approve = vec!["read".into(), "x".into()];
+    state.always_ask = vec!["x".into(), "write".into()];
+    assert!(!update(&mut state, AutonomyToolQueryChanged("x".into())));
+    assert_eq!(state.tool_approval("x"), ToolApproval::AlwaysAsk);
+    let change = |approval| AutonomyToolApprovalChanged("x".into(), approval);
+    assert!(!update(&mut state, change(ToolApproval::AlwaysAsk)));
+    assert_eq!(state.auto_approve, ["read", "x"]);
+    assert!(update(&mut state, change(ToolApproval::AutoApprove)));
+    assert_eq!(state.always_ask, ["write"]);
+    assert_eq!(state.auto_approve, ["read", "x"]);
+    assert!(update(&mut state, change(ToolApproval::Default)));
+    assert_eq!(state.auto_approve, ["read"]);
+    assert_eq!(state.always_ask, ["write"]);
 }

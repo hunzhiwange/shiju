@@ -1,7 +1,3 @@
-//! 聊天面板通用辅助函数。
-//!
-//! 本模块提供状态、路径、文本、主题、时间或菜单相关的小型工具，供聊天面板视图复用。
-
 use web_time::{Duration as WebDuration, SystemTime as WebSystemTime};
 
 pub fn get_session_title<'a>(active_session_id: Option<&str>, sessions: impl Iterator<Item = &'a session_info::Info>, i18n: desktop_i18n::I18n, render_title: impl Fn(&str, &str) -> String) -> String {

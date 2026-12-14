@@ -1,6 +1,3 @@
-//! 验证依赖宿主环境与项目指令读取的系统提示契约。
-//! 检查项目指令读取和真实宿主环境的提示渲染。
-
 #[test]
 fn environment_wraps_missing_model_with_explicit_root() {
     let entries = super::environment(None, Some("  prompt-test-root  "));
@@ -36,7 +33,6 @@ fn system_prompt_records_project_agents_path() {
 }
 
 #[test]
-// 初始请求读取显式工作区指令族。
 fn system_prompt_initial_request_reads_explicit_workspace_agents_family() {
     let project = tempfile::tempdir().expect("project workspace");
     std::fs::create_dir_all(project.path().join(".vibewindow"))
@@ -69,7 +65,6 @@ fn agents_context_base_system_excludes_instruction_content() {
 
     let prompt = super::system_with_metadata(None, project.path().to_str());
 
-    // 宿主只验证真实工作区读取；系统消息分离由领域测试覆盖。
     assert_eq!(prompt.instruction_context().len(), 1);
     assert!(prompt.instruction_context()[0].content.contains("agents instruction content"));
 }

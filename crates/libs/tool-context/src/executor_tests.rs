@@ -1,7 +1,3 @@
-//! 工具执行器历史消息构造的测试。
-//!
-//! 当前覆盖原生 tool message ID 存在时，历史输出应保留为 tool 角色消息。
-
 use super::*;
 use serde_json::json;
 

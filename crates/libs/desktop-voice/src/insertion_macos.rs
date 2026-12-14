@@ -1,4 +1,3 @@
-//! macOS AX selected-text replacement; never synthesizes keys or touches the pasteboard.
 use super::insertion::{Backend, Snapshot, Target};
 use super::permissions::{Permission, PermissionBackend, PermissionStatus, SystemPermissions};
 use objc2::{
@@ -50,7 +49,6 @@ impl Owned {
     }
     fn string(value: &str) -> Result<Self, String> {
         let units: Vec<u16> = value.encode_utf16().collect();
-        // SAFETY: CF copies the valid UTF-16 buffer. +1 is released by Owned.
         Self::new(unsafe {
             CFStringCreateWithCharacters(ptr::null(), units.as_ptr(), units.len() as isize)
         })
@@ -58,7 +56,6 @@ impl Owned {
     fn attribute(&self, name: &str) -> Result<Self, String> {
         let attribute = Self::string(name)?;
         let mut value = ptr::null();
-        // SAFETY: self/attribute are live CF objects; copy returns a retained object.
         let code = unsafe { AXUIElementCopyAttributeValue(self.0, attribute.0, &mut value) };
         if code != 0 {
             return Err(format!("无法核验目标属性 {name}（系统错误 {code}）。"));
@@ -68,8 +65,6 @@ impl Owned {
     fn subrole(&self) -> Result<String, String> {
         let name = Self::string("AXSubrole")?;
         let mut value = ptr::null();
-        // AXSubrole is optional for ordinary text controls (SDK AXAttributeConstants).
-        // Only documented unsupported/no-value codes mean absence; all other failures close.
         match unsafe { AXUIElementCopyAttributeValue(self.0, name.0, &mut value) } {
             0 => Self::new(value)?.text(),
             -25205 | -25212 => Ok(String::new()),
@@ -77,7 +72,6 @@ impl Owned {
         }
     }
     fn text(&self) -> Result<String, String> {
-        // SAFETY: Check the runtime type before calling CFString functions.
         unsafe {
             if CFGetTypeID(self.0) != CFStringGetTypeID() {
                 return Err("目标文本类型无效。".into());
@@ -93,7 +87,6 @@ impl Owned {
     }
     fn element(&self, name: &str) -> Result<Self, String> {
         let value = self.attribute(name)?;
-        // SAFETY: CF type queries are valid on any live CF object.
         if unsafe { CFGetTypeID(value.0) != AXUIElementGetTypeID() } {
             return Err("目标辅助功能元素类型无效。".into());
         }
@@ -102,7 +95,6 @@ impl Owned {
     fn settable(&self, name: &str) -> Result<bool, String> {
         let name = Self::string(name)?;
         let mut yes = 0;
-        // SAFETY: The out pointer and both AX/CF objects live for the call.
         if unsafe { AXUIElementIsAttributeSettable(self.0, name.0, &mut yes) } != 0 {
             return Err("无法验证目标是否允许选择区写入。".into());
         }
@@ -116,8 +108,6 @@ impl Drop for Owned {
         }
     }
 }
-// AX references are CF objects, used synchronously by the UI lifecycle, without callbacks.
-// App can move between executor setup and event handling; ownership remains exclusive.
 unsafe impl Send for Owned {}
 unsafe impl Sync for Owned {}
 
@@ -128,7 +118,6 @@ pub struct NativeBackend {
     pid: i32,
 }
 fn frontmost_pid() -> Result<i32, String> {
-    // SAFETY: AppKit is linked by the desktop; checked class and nil receiver are handled.
     unsafe {
         let class = AnyClass::get(c"NSWorkspace").ok_or("无法读取前台应用。")?;
         let workspace: *mut AnyObject = msg_send![class, sharedWorkspace];
@@ -145,7 +134,6 @@ pub fn capture() -> Result<Option<Target<NativeBackend>>, String> {
         return Ok(None);
     }
     authorized()?;
-    // SAFETY: Create returns +1; no user data is read before authorization/secure-input checks.
     let application = Owned::new(unsafe { AXUIElementCreateApplication(pid) })?;
     unsafe {
         AXUIElementSetMessagingTimeout(application.0, 0.25);
@@ -159,7 +147,6 @@ fn authorized() -> Result<(), String> {
     if SystemPermissions.query(Permission::Accessibility) != PermissionStatus::Granted {
         return Err("请在跨应用听写试用中检查辅助功能授权。".into());
     }
-    // SAFETY: This is a non-prompting system query.
     if unsafe { IsSecureEventInputEnabled() } {
         return Err("安全输入已开启，拒绝跨应用听写。".into());
     }
@@ -175,7 +162,6 @@ impl Backend for NativeBackend {
         let window = app.element("AXFocusedWindow")?;
         let element = app.element("AXFocusedUIElement")?;
         let mut pid = 0;
-        // SAFETY: All references are retained and type-checked AX elements.
         if unsafe {
             AXUIElementGetPid(element.0, &mut pid) != 0
                 || pid != self.pid
@@ -197,7 +183,6 @@ impl Backend for NativeBackend {
         } {
             return Err("目标已禁用。".into());
         }
-        // Query write capability before reading normal text. Never query a password value.
         let editable = element.settable("AXSelectedText")?;
         let range = element.attribute("AXSelectedTextRange")?;
         let mut selection = Range::default();
@@ -222,8 +207,6 @@ impl Backend for NativeBackend {
         authorized()?;
         let attribute = Owned::string("AXSelectedText")?;
         let value = Owned::string(text)?;
-        // SAFETY: Only the retained, revalidated selected-text attribute is written.
-        // No focus manipulation, AXValue overwrite, Enter, clipboard or paste fallback.
         if unsafe { AXUIElementSetAttributeValue(self.element.0, attribute.0, value.0) } != 0 {
             return Err("目标拒绝选择区写入，请显式复制结果。".into());
         }

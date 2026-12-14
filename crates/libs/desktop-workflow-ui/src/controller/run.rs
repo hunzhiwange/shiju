@@ -1,8 +1,5 @@
-//! 处理已保存工作流应用的参数加载、草稿编辑与运行提交消息。
-
 use super::*;
 
-/// 消费已保存应用运行消息；不属于本模块的消息返回 `None`。
 pub(crate) fn handle(app: &mut Context<'_>, message: WorkflowMessage) -> Option<Task<Output>> {
     if crate::message::run::handle(app.workflow_state, app.window_size, message.clone()) {
         return Some(Task::none());

@@ -1,5 +1,3 @@
-//! Gateway 文件搜索与只读工作区文件服务。
-
 pub mod file_search;
 pub mod workspace_files;
 

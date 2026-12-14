@@ -111,7 +111,6 @@ fn interface_field_row<'a, S, Message: Clone + 'static>(
         .into()
 }
 
-/// Render the active general tab using explicit borrowed settings and a host subpage.
 pub fn view<'a, S: Clone + Copy + PartialEq + std::fmt::Display + 'static, Message: Clone + 'static>(app: &View<'a, S>, event: fn(Action<S>) -> Message, help: HelpRenderer<Message>, subpage: Element<'a, Message>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let locales = ["简体中文", "繁體中文", "English"];

@@ -1,5 +1,3 @@
-//! Skill-local agent metadata never creates delegated agents or grants tools.
-
 use agent_skills::{
     SkillAgentDependency, SkillAgentInterface, SkillAgentMetadata, SkillAgentPolicy,
 };
@@ -29,7 +27,6 @@ pub fn load_metadata(
                 return loaded;
             }
         };
-    // Check every component before even probing the optional file, including broken symlinks.
     if !safe_components(plugin_root, path.strip_prefix(plugin_root).unwrap()) {
         loaded.diagnostics.push("ignoring unsafe agent metadata path".into());
         return loaded;
@@ -58,7 +55,6 @@ pub fn load_metadata(
     let raw: RawMetadata = match serde_yaml::from_str(&contents) {
         Ok(raw) => raw,
         Err(_) => {
-            // YAML errors may quote file contents; report no untrusted payload.
             loaded.diagnostics.push("ignoring malformed optional agent metadata".into());
             return loaded;
         }
@@ -158,7 +154,6 @@ fn resolve_asset(plugin_root: &Path, skill_dir: &Path, raw: Option<PathBuf>) -> 
                 }
             }
             Component::Normal(part) => {
-                // A Windows drive is not accepted as a POSIX resource name either.
                 if part.to_str()?.contains(':') {
                     return None;
                 }

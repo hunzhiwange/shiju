@@ -1,4 +1,3 @@
-//! Full router/authentication tests; the bridge-only harness intentionally excludes these.
 use super::router;
 use axum::http::StatusCode;
 use vw_api_transport::TenantScope;

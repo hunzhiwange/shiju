@@ -1,5 +1,3 @@
-//! Workspace-scoped OpenCode Console service account keys.
-
 use std::collections::BTreeMap;
 
 use agent_provider::model_catalog::{AuthorizedModels, ConnectionModel};
@@ -95,7 +93,6 @@ pub(in crate::provider) async fn discover(key: &str) -> Option<AuthorizedModels>
     headers.insert(header::AUTHORIZATION, authorization);
     headers.insert(header::ACCEPT, header::HeaderValue::from_static("application/json"));
     headers.insert(header::USER_AGENT, crate::installation::user_agent().parse().ok()?);
-    // The key selects its workspace. Only use that workspace's pay-as-you-go models.
     let mut catalog: BTreeMap<String, CatalogProvider> =
         provider_model_discovery::discover_catalog_document(&url, &headers).await.ok()?;
     let overrides: BTreeMap<_, _> = catalog

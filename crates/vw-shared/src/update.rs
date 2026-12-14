@@ -1,5 +1,3 @@
-//! 应用自更新与桌面安装包的历史兼容入口。
-
 pub use app_self_update::*;
 
 pub use ::desktop_release;

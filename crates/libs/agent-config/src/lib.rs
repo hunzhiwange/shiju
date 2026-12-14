@@ -1,5 +1,3 @@
-//! 配置迁移与运行时配置路径。
-
 pub mod runtime_home;
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

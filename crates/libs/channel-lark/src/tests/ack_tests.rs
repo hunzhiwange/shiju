@@ -1,8 +1,3 @@
-//! Lark/飞书回执反应测试。
-//!
-//! 本模块验证消息 reaction URL、语言环境识别和随机回执表情池选择，
-//! 确保不同平台与用户语言下的轻量确认反馈一致。
-
 use super::*;
 
 #[test]
@@ -25,7 +20,6 @@ fn lark_reaction_url_matches_region() {
         draft_update_interval_ms: 3_000,
         max_draft_edits: 20,
     };
-    // Lark 与飞书共享大部分协议，但 OpenAPI 域名不同；这里锁定区域映射。
     let ch_feishu = LarkChannel::from_feishu_config(&feishu_cfg);
     assert_eq!(
         ch_feishu.message_reaction_url("om_test_message_id"),
@@ -45,7 +39,6 @@ fn lark_reaction_locale_explicit_language_tags() {
 
 #[test]
 fn lark_reaction_locale_prefers_explicit_payload_locale() {
-    // 明确 locale 来自平台 payload，优先级高于文本脚本推断。
     let payload = serde_json::json!({
         "sender": {
             "locale": "ja-JP"
@@ -59,7 +52,6 @@ fn lark_reaction_locale_prefers_explicit_payload_locale() {
 
 #[test]
 fn lark_reaction_locale_unsupported_payload_falls_back_to_text_script() {
-    // 平台 locale 不支持时退回到文本字符集推断，避免直接落到英文。
     let payload = serde_json::json!({
         "sender": {
             "locale": "fr-FR"
@@ -84,7 +76,6 @@ fn lark_reaction_locale_defaults_to_english_for_unsupported_text() {
 
 #[test]
 fn random_lark_ack_reaction_respects_detected_locale_pool() {
-    // 随机性只允许发生在对应语言池内部，保证用户看到本地化的回执。
     let payload = serde_json::json!({
         "sender": {
             "locale": "zh-CN"

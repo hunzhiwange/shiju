@@ -1,11 +1,8 @@
-//! Client-sourced tools use the ordinary permission, approval and hook executor.
-
 use tool_types::{Tool, ToolCallResult, ToolResult, ToolSpec};
 use tool_context::{context::current_tool_use_context, host::ContextHost};
 use std::path::Path;
 use vw_api_transport::TenantScope;
 
-/// Authenticated connection; its original owner and pending calls remain host-owned.
 pub trait ClientConnection: tool_context::host::HostValue + 'static {
     fn owner_tenant(&self) -> &TenantScope;
     fn owner_session(&self) -> &str;
@@ -39,7 +36,6 @@ impl<H: ContextHost, C: ClientConnection> ClientTool<H, C> {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl<H: ContextHost, C: ClientConnection> Tool for ClientTool<H, C> {
     fn name(&self) -> &str {
-        // Tool dispatch uses the registration ID.
         let ToolSpec { id, .. } = &self.spec;
         id
     }
@@ -72,8 +68,6 @@ impl<H: ContextHost, C: ClientConnection> Tool for ClientTool<H, C> {
             .filter(|id| !id.trim().is_empty())
             .ok_or_else(|| anyhow::anyhow!("client tool requires a turn ID"))?;
         let response = self.host.request(&self.spec, args, turn_id.into()).await?;
-        // The shared result DTO represents media as typed JSON blocks. Preserve the
-        // original tagged content in model_result as well, without flattening URLs.
         let model_result = serde_json::to_value(&response.content)?;
         let content_blocks = response
             .content

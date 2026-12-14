@@ -25,7 +25,6 @@ fn evaluate_defaults_to_ask_without_matching_rule() {
 }
 
 #[test]
-// 解析只接受对象规则，未知动作按 Ask 收敛，避免配置错误变成静默允许。
 fn from_config_rejects_non_objects_and_defaults_unknown_actions_to_ask() {
     assert!(from_config(&json!(null)).is_empty());
     assert!(from_config(&json!(["allow"])).is_empty());

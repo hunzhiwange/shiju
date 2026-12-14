@@ -1,8 +1,3 @@
-//! CLI/TUI 共享调色板。
-//!
-//! 这里集中定义终端界面使用的显式 RGB 颜色，避免依赖终端主题里的 ANSI 灰色，
-//! 导致在暗色终端下出现低对比度文本。
-
 use ratatui::style::Color;
 
 pub(crate) const SCANLINE_DARK: Color = Color::Rgb(7, 16, 25);

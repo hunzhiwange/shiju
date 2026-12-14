@@ -1,12 +1,8 @@
-// 覆盖工作流 API 的路由、请求转换、运行时调用与流式响应边界。
-
-// 测试同时覆盖阻塞与 SSE 两种响应模式，以及缺失输入时的短路失败。
 use super::server_test_source::*;
 use super::{GatewayWorkflowToolProvider, workflow_runtime, workflow_tool_call_error_text, workflow_tool_runtime_context, workflow_request_root};
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::state::AppState;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use crate::app::agent::memory::NoneMemory;
 use crate::app::agent::observability::NoopObserver;
 use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
@@ -35,7 +31,6 @@ use vw_api_workflow::{
     WorkflowRecordUpsertBody, WorkflowRunRequest, WorkflowRunResponse, WorkflowRunStatus,
 };
 
-// 固定 provider 让处理器测试只观察请求编排，不引入真实模型或网络差异。
 struct StaticProvider;
 
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
@@ -526,8 +521,6 @@ fn test_state() -> AppState {
         provider: Arc::new(StaticProvider),
         model: "test-model".to_string(),
         temperature: 0.25,
-        mem: Arc::new(NoneMemory::new()),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -616,7 +609,6 @@ workflow:
         workflow_api_request(app.clone(), &path, body.clone(), "other-company", true).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, response) = workflow_api_request(app, &path, body, &company, true).await;
-    // 清理仅本测试创建的数据，即使后面的断言失败也不留下样例记录。
     let _ = workflow_application_delete(
         Extension(TenantScope::new("workflow-api", &company).unwrap()),
         Path(uuid.to_string()),

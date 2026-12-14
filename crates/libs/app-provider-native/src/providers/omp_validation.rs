@@ -1,4 +1,3 @@
-//! OMP replacement-node validation adapted from the pinned source schema.
 use super::WriteError;
 use serde_json::Value;
 const APIS: &[&str] = &[
@@ -16,7 +15,6 @@ const APIS: &[&str] = &[
     "typesafe",
 ];
 
-/// Runner APIs a single model may also name (omp's `RUNNER_API_KINDS`, minus web search).
 const MODEL_ONLY_APIS: &[&str] = &[
     "openai-images",
     "openrouter-images",
@@ -67,8 +65,6 @@ fn check_common(node: &Value, apis: &[&[&str]]) -> Result<(), WriteError> {
     Ok(())
 }
 
-/// Enumerated `compat` fields, as omp v18.12's models.yml schema lists them. A Pi value
-/// such as `thinkingFormat: deepseek` would make omp drop every custom provider.
 const COMPAT_ENUMS: &[(&str, &[&str])] = &[
     ("maxTokensField", &["max_completion_tokens", "max_tokens"]),
     ("reasoningContentField", &["reasoning_content", "reasoning", "reasoning_text"]),
@@ -105,13 +101,11 @@ fn check_compat(compat: &Value) -> Result<(), WriteError> {
         if !map.is_object() {
             return Err(invalid_provider());
         }
-        // omp declares these six levels and keeps any other key as is.
         check_type(map, &["minimal", "low", "medium", "high", "xhigh", "max"], Value::is_string)?;
     }
     Ok(())
 }
 
-/// `discovery.type` values omp v18.12 accepts.
 const DISCOVERY_TYPES: &[&str] = &[
     "ollama",
     "llama.cpp",
@@ -122,7 +116,6 @@ const DISCOVERY_TYPES: &[&str] = &[
     "apple-foundation-models",
 ];
 
-/// Validate the one node CC Switch writes. Other providers in the file are never judged.
 pub(crate) fn validate_provider(id: &str, node: &Value) -> Result<(), WriteError> {
     if id.trim().is_empty() {
         return Err(invalid_provider());
@@ -135,7 +128,6 @@ pub(crate) fn validate_provider(id: &str, node: &Value) -> Result<(), WriteError
         Some(v) => v.as_array().ok_or_else(invalid_provider)?.as_slice(),
     };
     if models.is_empty() {
-        // An override-only node must still override something (omp's own rule).
         let overrides = [
             "baseUrl",
             "headers",
@@ -187,7 +179,6 @@ pub(crate) fn validate_provider(id: &str, node: &Value) -> Result<(), WriteError
             return Err(invalid_provider());
         }
     }
-    // Proxy discovery supplies its API at runtime, as in omp's native validator.
     if let Some(discovery) = node.get("discovery") {
         let kind = discovery.get("type").and_then(Value::as_str);
         if !kind.is_some_and(|kind| DISCOVERY_TYPES.contains(&kind))

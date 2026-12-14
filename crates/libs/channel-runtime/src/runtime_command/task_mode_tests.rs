@@ -1,10 +1,7 @@
-// 本文件验证发送者级任务模式切换及消息消费条件。
-
 use super::super::*;
 use super::task_mode::{handle_task_mode_message_if_needed, set_sender_task_mode};
 use crate::app::agent::approval::ApprovalManager;
-use crate::app::agent::config::{AutonomyConfig, ReliabilityConfig};
-use crate::app::agent::memory::NoneMemory;
+use crate::app::agent::config::AutonomyConfig;
 use crate::app::agent::observability::NoopObserver;
 use model_types::{ChatMessage, Provider};
 use crate::app::agent::providers::ProviderRuntimeOptions;
@@ -86,28 +83,22 @@ fn context(workspace_dir: &Path) -> ChannelRuntimeContext {
         channels_by_name: Arc::new(HashMap::new()),
         provider: Arc::new(StaticProvider),
         default_provider: Arc::new("default-provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::<Box<dyn Tool>>::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("default-model".to_string()),
         temperature: 0.2,
-        auto_save_memory: false,
         max_iterations: 4,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::<String, Vec<ChatMessage>>::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(ReliabilityConfig::default()),
         provider_runtime_options: ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(workspace_dir)),
         message_timeout_secs: 30,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks: None,
-        query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -126,7 +117,6 @@ fn message(content: &str) -> traits::ChannelMessage {
 }
 
 #[test]
-// 任务模式是发送者级状态，切换时不改写提供者或模型。
 fn set_sender_task_mode_toggles_only_task_mode_flag() {
     let temp = tempfile::tempdir().expect("temp dir");
     let ctx = context(temp.path());

@@ -1,5 +1,3 @@
-//! 会话模式与模型偏好的读取和写回逻辑。
-
 use std::collections::BTreeMap;
 
 use agent_client_protocol::{
@@ -167,7 +165,6 @@ pub fn is_reasoning_config(option: &SessionConfigOption) -> bool {
     }
     match option.category.as_ref() {
         Some(SessionConfigOptionCategory::ThoughtLevel) => true,
-        // Claude Code ACP 0.31.0 uses the vendor category `effort`.
         Some(SessionConfigOptionCategory::Other(category)) => {
             category == "effort" && is_reasoning_config_id(id)
         }

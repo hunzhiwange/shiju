@@ -7,7 +7,6 @@ use webkit2gtk::{
 };
 use wry::WebViewExtUnix;
 
-// WebKitGTK 4.1 provides this since 2.34, but webkit2gtk 2.0.2 omits the binding.
 unsafe extern "C" {
     fn webkit_user_media_permission_is_for_display_device(
         request: *mut webkit2gtk::ffi::WebKitUserMediaPermissionRequest,
@@ -25,7 +24,6 @@ pub fn install( locale: std::rc::Rc<std::cell::Cell<desktop_i18n::I18n>>, webvie
         let Some(media) = request.downcast_ref::<UserMediaPermissionRequest>() else {
             return false;
         };
-        // A display request may also include audio. Leave it to WebKit's default policy.
         if unsafe { webkit_user_media_permission_is_for_display_device(media.to_glib_none().0) }
             != 0
         {
@@ -54,8 +52,6 @@ pub fn install( locale: std::rc::Rc<std::cell::Cell<desktop_i18n::I18n>>, webvie
             i18n.__("媒体设备访问"),
         );
         dialog.set_title(i18n.__("媒体设备访问"));
-        // GTK exposes the top-level URI only. WebKit enforces secure contexts,
-        // frame delegation and request lifetime in the engine.
         dialog.set_secondary_text(Some(&i18n.sprintf("允许 %s 或其授权的内嵌网页使用%s？", &[format!("{}", origin).into(), format!("{}", device).into()])));
         dialog.add_button(i18n.__("拒绝"), ResponseType::Cancel);
         dialog.add_button(i18n.__("允许"), ResponseType::Accept);
@@ -70,7 +66,6 @@ pub fn install( locale: std::rc::Rc<std::cell::Cell<desktop_i18n::I18n>>, webvie
             } else {
                 request.deny();
             }
-            // The response completes this one-shot dialog on the GTK main thread.
             unsafe { dialog.destroy() };
         });
         dialog.show_all();

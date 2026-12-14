@@ -1,7 +1,3 @@
-//! # Workflow 画布工具
-//!
-//! 该模块提供画布渲染与导出所需的几何、文本、颜色和 SVG 导出辅助函数。
-
 use super::*;
 use serde_yaml::Value;
 #[cfg(not(target_arch = "wasm32"))]

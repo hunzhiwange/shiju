@@ -1,5 +1,3 @@
-//! Test-only counters for chat hot-path workload baselines.
-
 use std::cell::Cell;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

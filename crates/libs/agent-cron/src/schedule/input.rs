@@ -1,4 +1,3 @@
-//! 网关和工具共用的时间输入与预览。
 use crate::Schedule;
 use chrono::{DateTime, NaiveDate, NaiveDateTime, TimeZone, Utc};
 use runtime_time::zones::NamedTimeZone as Tz;

@@ -1,6 +1,5 @@
 #[cfg(test)]
 use crate::app::state::ArchivedChatsState;
-// Archived metadata browsing events.
 
 use super::SettingsMessage;
 

@@ -1,4 +1,3 @@
-//! 为识矩技能详情提供专家状态、主题和剪贴板反馈。
 use super::{Message, ViewInput as WorkspaceInput};
 use crate::views::{self, ViewInput};
 use iced::Element;

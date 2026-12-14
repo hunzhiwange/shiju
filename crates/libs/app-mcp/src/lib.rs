@@ -1,4 +1,3 @@
-//! Native MCP configuration adapters and host dispatch.
 pub mod mcp;
 pub use mcp::*;
 

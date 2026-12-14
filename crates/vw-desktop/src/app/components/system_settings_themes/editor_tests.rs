@@ -1,6 +1,3 @@
-//! 宿主契约：主题弹窗中的真实事件经 App.update 更新草稿，取消清理草稿。
-//! 局部标签按钮、各页及颜色选择器构建见领域库 desktop_split_16_tests。
-
 use desktop_settings_appearance::system_settings_themes::editor::editor_tab_labels;
 use crate::app::state::ThemeEditorTab;
 use crate::app::{App, Message};

@@ -1,8 +1,3 @@
-//! User-local IPC boundary. Only trusted host code may issue tickets or mutate policy.
-//! The launcher passes a connected Unix stream (no TCP listener) and delivers the
-//! one-use ticket out of band. A client cannot select its OS user or grant permissions.
-//! Backends must recheck platform focus/identity and honor cancellation before effects.
-
 use super::policy::ComputerControlPolicy;
 use super::native::locked_session::{self, LockState};
 use gateway_pairing::pairing::constant_time_eq;
@@ -30,7 +25,6 @@ const MAX_FRAME: usize = 1024 * 1024;
 const IO_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_LIFETIME: Duration = Duration::from_secs(300);
 
-/// Deliberately has no Debug implementation: credentials must never enter logs.
 pub struct SessionTicket {
     pub session_id: ControlSessionId,
     pub credential: String,
@@ -68,14 +62,12 @@ pub struct ControlHost {
     local_user: String,
     uid: u32,
     policy: Arc<RwLock<ComputerControlPolicy>>,
-    /// Set by trusted platform lock observation, never from a wire request.
     locked: Arc<AtomicBool>,
     sessions: Mutex<HashMap<ControlSessionId, Session>>,
 }
 
 impl ControlHost {
     pub fn new(policy: Arc<RwLock<ComputerControlPolicy>>, locked: Arc<AtomicBool>) -> Self {
-        // SAFETY: geteuid has no preconditions and returns the current OS identity.
         let uid = unsafe { libc::geteuid() };
         Self {
             #[cfg(any(test, feature = "test-support"))]
@@ -88,7 +80,6 @@ impl ControlHost {
         }
     }
 
-    /// Instance-local lock evidence for protocol tests, independent of the desktop.
     #[cfg(any(test, feature = "test-support"))]
     pub fn new_with_lock_state(
         policy: Arc<RwLock<ComputerControlPolicy>>,
@@ -99,8 +90,6 @@ impl ControlHost {
         host
     }
 
-    /// Unknown evidence is treated as locked for authorization. Dispatch permits
-    /// only the target-directed AX command subset.
     fn refresh_lock(&self) -> LockState {
         #[cfg(any(test, feature = "test-support"))]
         let state = self.test_lock_state.unwrap_or_else(locked_session::lock_state);
@@ -111,8 +100,6 @@ impl ControlHost {
         state
     }
 
-    /// Called by the trusted local controller after selecting a concrete target.
-    /// Tickets are memory-only, bounded-lived, and cannot authorize another target.
     pub fn issue(
         &self,
         target: ComputerControlTarget,
@@ -125,7 +112,7 @@ impl ControlHost {
         let policy = self.policy.read();
         let version = policy.version();
         policy.authorize(&self.local_user, &target, self.locked.load(Ordering::SeqCst), version)?;
-        drop(policy); // Never hold policy and session locks in opposite orders.
+        drop(policy);
         let mut secret = [0u8; 32];
         getrandom::fill(&mut secret).map_err(|_| ControlErrorCode::BackendFailure)?;
         let credential = hex::encode(secret);
@@ -147,7 +134,6 @@ impl ControlHost {
         Ok(SessionTicket { session_id, credential, permission_version: version })
     }
 
-    /// Trusted stop entry point. A stopped session cannot be resumed with its ticket.
     pub fn stop(&self, id: &ControlSessionId) {
         if let Some(session) = self.sessions.lock().remove(id) {
             session.cancelled.cancel();
@@ -244,9 +230,6 @@ impl ControlHost {
         )
     }
 
-    /// One in-flight action per connection. While waiting, only an authenticated
-    /// Stop may arrive; pipelining fails closed. Dropping/aborting serve drops the
-    /// execution future and cancels the token, so backends must not detach effects.
     pub async fn serve<F, Fut>(&self, mut stream: UnixStream, execute: F) -> std::io::Result<()>
     where
         F: Fn(ComputerControlRequest, CancellationToken) -> Fut,
@@ -343,7 +326,6 @@ impl ControlHost {
                 .await?;
                 break;
             }
-            // Authorization above is synchronous and immediately precedes dispatch.
             let in_flight = request.clone();
             let guard = async {
                 loop {
@@ -425,7 +407,6 @@ impl Drop for ReaderGuard {
     }
 }
 
-/// Length-delimited JSON; cap allocation before decoding and never log payloads.
 pub async fn read_frame<R: AsyncRead + Unpin, T: DeserializeOwned>(
     reader: &mut R,
 ) -> std::io::Result<T> {

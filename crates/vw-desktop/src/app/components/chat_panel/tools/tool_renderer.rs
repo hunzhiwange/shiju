@@ -1,4 +1,3 @@
-//! Desktop cross-domain ports for the shared tool renderer.
 use crate::app::{App, Message};
 pub(crate) fn render_shared_tool_view<'a>(
     app: &'a App,

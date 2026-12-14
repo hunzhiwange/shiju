@@ -1,10 +1,3 @@
-//! 会话记录仓库的查找、读写与关闭操作。
-//!
-//! 本模块定义面向会话记录目录的仓库式操作接口，负责从工作区或显式路径中定位
-//! 会话记录，并在读写时处理路径归一化、关闭标记与历史截断等细节。
-//!
-//! 它是持久化子系统与上层业务之间最常用的交互层。
-
 use std::env;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -409,7 +402,6 @@ pub async fn close_session(id: &str) -> SessionRepositoryResult<SessionRecord> {
     finish_closing_session(record, now).await
 }
 
-/// Close a record whose request already retired its worker. A recorded PID may have been reused.
 pub async fn retire_inactive_session(record: SessionRecord) -> SessionRepositoryResult<SessionRecord> {
     finish_closing_session(record, iso_now()).await
 }

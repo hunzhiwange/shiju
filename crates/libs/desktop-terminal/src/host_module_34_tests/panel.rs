@@ -1,7 +1,3 @@
-//! 验证终端面板的标签管理、尺寸计算、显示状态和交互控件。
-//!
-//! 终端夹具构造不同可见性与标签数量，用于校验尺寸、选中项和关闭边界。
-
 use super::support::{Routing, dispatch, view};
 use crate::{Shell, TerminalTheme};
 type TerminalState = crate::TerminalState<Shell>;
@@ -23,8 +19,6 @@ fn blank_terminal(is_visible: bool) -> TerminalState {
         200.0,
     )
 }
-
-// Keep real host updates for pane drag, docking and terminal selection contracts.
 
 #[cfg(not(target_arch = "wasm32"))]
 struct DragPanel {
@@ -181,14 +175,12 @@ async fn terminal_drag_onto_a_header_swaps_only_the_two_tabs_even_at_the_grid_ed
         tab.title = tab.id.to_string();
     }
 
-    // At 92 px per tab, this lands in the last tab's close slot and the grid's top edge.
     let title = panel.tab_title(pane);
     panel.drag(title, Point::new(263.0, 12.0));
     assert_eq!(panel.app.terminal.panes.grid.len(), 1);
     assert_eq!(panel.app.terminal.panes.tabs_containing(first), [last, middle, first]);
     assert_eq!(panel.app.terminal.active_id, Some(first));
 
-    // Returning to the pressed tab or releasing in the empty strip must not create a split.
     panel.drag(title, Point::new(12.0, 14.0));
     panel.drag(title, Point::new(500.0, 14.0));
     assert_eq!(panel.app.terminal.panes.grid.len(), 1);
@@ -234,7 +226,6 @@ async fn terminal_context_menu_moves_one_slot_in_each_direction() {
     assert!(panel.app.terminal.add_terminal(None));
     let third = panel.app.terminal.active_id.unwrap();
 
-    // Move right and move left are the third and second rows, following Rename.
     for (x, offset, expected) in [
         (40.0, 83.0, [second, first, third]),
         (135.0, 53.0, [first, second, third]),
@@ -302,7 +293,6 @@ async fn terminal_drag_moves_only_the_pressed_tab_without_capturing_terminal_sel
     panel.drag(title, Point::new(799.0, 250.0));
     assert_eq!(panel.bounds(moved), edge);
 
-    // Clicking the title still activates the tab. Dragging inside the terminal selects text.
     panel.drag(title, title);
     assert_eq!(panel.app.terminal.panes.focused, moved);
     assert_eq!(panel.bounds(moved), edge);

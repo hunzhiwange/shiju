@@ -1,9 +1,3 @@
-//! 项目管理相关的 HTTP 路由模块
-//!
-//! 项目解析与 Git 元数据（分支、是否有未提交变更）走 git2，不启动系统 Git。
-//! 仍依赖 Git CLI 的范围外能力：`/v1/git/command`、普通 worktree fetch/submodule、
-//! skill clone/pull、snapshot 等。
-
 use axum::Json;
 use axum::Router;
 use axum::extract::{Extension, Path, Query};
@@ -43,6 +37,7 @@ where
     Router::new()
         .route("/projects", get(project_list_v1))
         .route("/projects/resolve", post(project_resolve_v1))
+        .route("/git/resolve", post(git_resolve_v1))
         .route("/projects/register-work-project", post(project_register_work_project_v1))
         .route("/projects/resolve-workspace", post(project_resolve_workspace_v1))
         .route("/projects/{project_id}", get(project_get_v1).patch(project_update_v1))
@@ -363,6 +358,36 @@ pub async fn project_resolve_v1(
     resolved_project(info, host).await
 }
 
+async fn git_resolve_v1(
+    Extension(host): Extension<ProjectHost>,
+    Extension(tenant): Extension<TenantScope>,
+    Json(body): Json<ResolveProjectRequest>,
+) -> Result<Json<vw_api_git::GitRepositoryContext>, ApiError> {
+    let directory = body.directory.clone();
+    let info = resolve_project(&tenant, body, None).await?;
+    git_checkout_context(host, &info, &directory).await.map(Json)
+}
+
+pub(crate) async fn git_checkout_context(
+    host: ProjectHost,
+    info: &project::Info,
+    directory: &str,
+) -> Result<vw_api_git::GitRepositoryContext, ApiError> {
+    let normalize = |path: &str| path.replace('\\', "/").trim_end_matches('/').to_owned();
+    let requested = normalize(directory);
+    let worktree_id = if requested == normalize(&project_context_directory(info)?) {
+        None
+    } else {
+        let matched = worktree_list_for_project(info, host)
+            .await?
+            .into_iter()
+            .find(|path| normalize(path) == requested)
+            .ok_or_else(|| ApiError::not_found("worktree not found"))?;
+        Some(vw_api_transport::WorktreeId(worktree_id_from_directory(&matched)))
+    };
+    Ok(vw_api_git::GitRepositoryContext { project_id: info.id.as_str().into(), worktree_id })
+}
+
 async fn project_register_work_project_v1(
     Extension(host): Extension<ProjectHost>,
     Extension(tenant): Extension<TenantScope>,
@@ -417,8 +442,6 @@ async fn resolve_project(
         && matches!(info.vcs, Some(project::Vcs::Git))
         && normalize_path(&info.worktree) != normalize_path(&body.directory)
     {
-        // Older discovery stored the parent of the Git directory as the project
-        // root for submodules, and put the actual checkout in sandboxes.
         let directory = body.directory.clone();
         let worktree = info.worktree.clone();
         let stale_root = tokio::task::spawn_blocking(move || {

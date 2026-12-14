@@ -1,4 +1,3 @@
-//! Credential-free registry downloads. Archives stay separate from installed state.
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::Deserialize;
@@ -10,8 +9,6 @@ const MAX_ARCHIVE: usize = 50 * 1024 * 1024;
 
 pub use plugin_types::NpmPluginArchive;
 
-/// Resolve an exact version or registry tag and verify its SHA-512/SHA-256 SRI.
-/// Redirects, private destinations and ambient credentials/proxies are rejected.
 pub async fn fetch_npm_plugin(
     package: &str,
     version: Option<&str>,
@@ -74,7 +71,6 @@ fn exact_version(version: &str) -> bool {
 }
 fn endpoint(raw: &str, fixture: bool) -> Result<Url> {
     let url = Url::parse(raw).context("invalid npm endpoint")?;
-    // This escape hatch is only compiled into unit tests and only permits loopback.
     if cfg!(test)
         && fixture
         && url.scheme() == "http"
@@ -117,7 +113,6 @@ async fn download(url: Url, limit: usize, fixture: bool) -> Result<Vec<u8>> {
     Ok(bytes)
 }
 fn verify(bytes: &[u8], integrity: &str) -> Result<()> {
-    // SRI's strongest recognized algorithm wins, preventing weaker-hash downgrade.
     for algorithm in ["sha512", "sha256"] {
         let candidates: Vec<_> = integrity
             .split_whitespace()

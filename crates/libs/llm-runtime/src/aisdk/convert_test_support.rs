@@ -1,5 +1,3 @@
-//! Shared model fixture for request conversion tests.
-
 use model_types as provider;
 use serde_json::json;
 

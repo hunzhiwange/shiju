@@ -1,7 +1,3 @@
-//! 验证应用消息分派及关键更新分支的状态转换。
-//!
-//! 消息样例覆盖同步状态变更与异步任务输出，重点保护分派顺序和无关字段不变。
-
 use super::*;
 use crate::app::state::{ExternalOpenApp, RuntimePlatform};
 use serde_json::json;
@@ -53,7 +49,6 @@ fn startup_agent_config_reload_rehydrates_gateway_backed_settings() {
     let mut config = config_aggregate::Config::default();
     config.cron.max_run_history = 91;
     config.gateway.port = 19_321;
-    config.memory.backend = "markdown".to_string();
     config.channels_config.cli = true;
     config.proxy.enabled = true;
     config.acp.insert("claude".to_string(), config_aggregate::AcpAgentConfig::default());
@@ -62,7 +57,6 @@ fn startup_agent_config_reload_rehydrates_gateway_backed_settings() {
 
     assert_eq!(app.cron_settings.max_run_history, 91);
     assert_eq!(app.gateway_settings.port, 19_321);
-    assert_eq!(app.memory_settings.backend, "markdown");
     assert!(app.channels_settings.cli);
     assert!(app.proxy_settings.enabled);
     assert_eq!(app.session_state.acp_agents, ["claude"]);

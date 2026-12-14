@@ -1,5 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
-
 use crate::app::components::system_settings::{
     SETTINGS_CONTENT_SCROLL, SETTINGS_NAVIGATION_SCROLL, SystemTab, reveal_field,
 };
@@ -12,7 +10,7 @@ use iced::Task;
 use super::messages::{
     AcpMessage, AgentConfigTabMessage, AgentsMessage, BrowserMessage, ChannelsMessage,
     GatewayMessage, GeneralSettingsMessage, HooksMessage, HttpRequestMessage, McpMessage,
-    MemoryMessage, ModelConfigTabMessage, ModelRoutesMessage, RuntimeMessage, SettingsMessage,
+    ModelConfigTabMessage, SettingsMessage,
     WebSearchMessage,
 };
 use super::models::models_refresh_task;
@@ -97,10 +95,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::TabSelected(tab) => {
             crate::app::components::third_party_settings::invalidate(app);
             app.apps_catalog.external_sessions.cancel_reader();
-            app.apps_catalog.daily_memory.invalidate();
-            app.apps_catalog.hermes_memory.invalidate();
-            app.apps_catalog.project_profiles.invalidate();
-            app.apps_catalog.drag = Default::default();
             app.navigation_panels.settings_tab = tab;
             app.navigation_panels.system_settings_help_tab = None;
             Task::none()
@@ -113,17 +107,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         }
         SettingsMessage::SystemTabSelected(tab) => {
             crate::app::components::third_party_settings::invalidate(app);
-            #[cfg(not(target_arch = "wasm32"))]
-            if tab == SystemTab::Auth {
-                let open = crate::app::message::view::update(app, crate::app::message::ViewMessage::OpenThirdPartyAgents);
-                return Task::batch([open, crate::app::components::third_party_settings::navigate(app,
-                    desktop_ui_controls::settings_navigation::ThirdPartyPage::Authorization)]);
-            }
             app.apps_catalog.external_sessions.cancel_reader();
-            app.apps_catalog.daily_memory.invalidate();
-            app.apps_catalog.hermes_memory.invalidate();
-            app.apps_catalog.project_profiles.invalidate();
-            app.apps_catalog.drag = Default::default();
             app.navigation_panels.system_settings_tab = match tab {
                 SystemTab::Editor => {
                     app.general_settings.general_settings_tab = crate::app::state::GeneralSettingsTab::Editor;
@@ -133,38 +117,22 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app.general_settings.general_settings_tab = crate::app::state::GeneralSettingsTab::Themes;
                     SystemTab::General
                 }
-                SystemTab::Runtime => {
-                    app.agents_settings.active_config_tab =
-                        crate::app::state::AgentConfigTab::Runtime;
-                    SystemTab::Agents
-                }
                 _ => tab,
             };
             app.navigation_panels.system_settings_help_tab = None;
             #[cfg(not(target_arch = "wasm32"))]
             {
-                app.agent_apps_auth.form = None;
                 if tab == SystemTab::ComputerControl {
                     return super::computer_control::update(app, super::computer_control::Event::Refresh);
                 }
-                if tab == SystemTab::Auth {
-                    return super::super::agent_apps_auth::update(
-                        app,
-                        super::super::agent_apps_auth::Event::Refresh,
-                    );
-                }
             }
-            if matches!(tab, SystemTab::TaskWorkflow | SystemTab::TaskLabels | SystemTab::TaskReleases | SystemTab::TaskModules
-                | SystemTab::TaskProperties | SystemTab::TaskQuickActions)
-            {
+            if SystemTab::TASK_TABS.contains(&tab) {
                 crate::app::components::system_settings::task_settings::load(app, tab)
             } else if tab == SystemTab::ArchivedChats {
                 super::archived_chats::update(
                     app,
                     super::archived_chats::ArchivedChatsMessage::Refresh,
                 )
-            } else if tab == SystemTab::Apps {
-                super::apps_catalog::update(app, super::AppsCatalogMessage::EnsureLoaded)
             } else if tab == SystemTab::Themes {
                 app.themes_settings.error = None;
                 Task::done(Message::Settings(SettingsMessage::Themes(
@@ -176,9 +144,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 app.model_settings.active_tab = crate::app::state::ModelConfigTab::Models;
                 app.model_settings.save_error = None;
                 models_refresh_task(app)
-            } else if tab == SystemTab::Runtime {
-                app.runtime_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::Runtime(RuntimeMessage::Refresh)))
             } else if tab == SystemTab::Hooks {
                 Task::batch([
                     Task::done(Message::Settings(SettingsMessage::Hooks(
@@ -206,9 +171,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 Task::done(Message::Settings(SettingsMessage::HttpRequest(
                     HttpRequestMessage::Refresh,
                 )))
-            } else if tab == SystemTab::Memory {
-                app.memory_settings.save_error = None;
-                Task::done(Message::Settings(SettingsMessage::Memory(MemoryMessage::Refresh)))
             } else if tab == SystemTab::Gateway {
                 app.gateway_settings.save_error = None;
                 Task::done(Message::Settings(SettingsMessage::Gateway(GatewayMessage::Refresh)))
@@ -270,10 +232,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app,
                     SettingsMessage::AgentConfigTab(AgentConfigTabMessage::Selected(tab)),
                 ),
-                SystemSettingsSearchTarget::Memory(tab) => super::memory::update(
-                    app,
-                    SettingsMessage::Memory(MemoryMessage::TabSelected(tab)),
-                ),
                 SystemSettingsSearchTarget::Autonomy(tab) => {
                     super::autonomy::update(app, SettingsMessage::AutonomyTabSelected(tab))
                 }
@@ -308,10 +266,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     app.model_settings.save_error = None;
                     models_refresh_task(app)
                 }
-                crate::app::state::ModelConfigTab::ModelRoutes
-                | crate::app::state::ModelConfigTab::QueryClassification => Task::done(
-                    Message::Settings(SettingsMessage::ModelRoutes(ModelRoutesMessage::Refresh)),
-                ),
                 crate::app::state::ModelConfigTab::Multimodal => {
                     app.multimodal_settings.save_error = None;
                     app.model_settings.save_error = None;
@@ -340,11 +294,6 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
             app.agents_settings.active_config_tab = tab;
             app.navigation_panels.system_settings_help_tab = None;
             match tab {
-                crate::app::state::AgentConfigTab::Runtime => {
-                    app.runtime_settings.save_error = None;
-                    Task::done(Message::Settings(SettingsMessage::Runtime(RuntimeMessage::Refresh)))
-                }
-                crate::app::state::AgentConfigTab::Reliability => Task::none(),
                 crate::app::state::AgentConfigTab::DialogueFlow => {
                     Task::done(Message::Settings(SettingsMessage::DialogueFlowPermissionRefresh))
                 }

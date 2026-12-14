@@ -1,4 +1,3 @@
-//! Responses text/function boundary. References are opaque and scoped to the owning relay.
 use model_relay_state::RelayIdentity;
 use super::messages::object_keys;
 use model_relay_state::{ReferenceScope, References};
@@ -15,10 +14,8 @@ pub use codex_chat::{codex_chat_effort, configure_codex_chat};
 
 const UNSUPPORTED: StatusCode = StatusCode::UNPROCESSABLE_ENTITY;
 
-/// Canonicalize strict function schemas for the ChatGPT plan endpoint.
 pub fn normalize_strict_function_schema(schema: &mut Value) {
     super::moonshot_schema::visit_schema_objects(schema, &mut |node| {
-        // Defaults are annotations. The tool implementation still applies them.
         node.remove("default");
         if node.get("type").is_some_and(|kind| kind == "object")
             && node.get("additionalProperties").is_some_and(|value| value == false)
@@ -90,7 +87,6 @@ fn chat_content(value: &Value, role: &str, codex: bool) -> Result<Value, StatusC
     Ok(content(value, role)?.into())
 }
 
-/// Check an effort level against the selected Responses model's catalog metadata.
 pub fn supports_effort(model: &model_types::Model, effort: &str) -> bool {
     let api = &model.api;
     model.capabilities.reasoning
@@ -105,7 +101,6 @@ pub fn supports_effort(model: &model_types::Model, effort: &str) -> bool {
         .any(|level| level == effort)
 }
 
-/// Validate an ordinary Responses reasoning request before reusing Chat controls.
 pub fn chat_effort(
     body: &mut Value,
     model: &model_types::Model,
@@ -249,7 +244,6 @@ pub fn to_chat(body: &Value, codex: bool) -> Result<(Value, ChatTools), StatusCo
                     messages.extend(codex_chat::replay_compaction(item)?);
                 }
                 Some("reasoning") => {
-                    // Only plain reasoning produced by Chat can be replayed to Chat.
                     object_keys(
                         item,
                         &["type", "id", "summary", "status", "content", "encrypted_content"],
@@ -267,7 +261,6 @@ pub fn to_chat(body: &Value, codex: bool) -> Result<(Value, ChatTools), StatusCo
                     }
                     if let Some(last) = messages.last_mut().filter(|m| m["role"] == "assistant") {
                         if let Some(Value::String(previous)) = last.get_mut("reasoning_content") {
-                            // The Responses stream can split reasoning around the assistant text.
                             previous.push_str(&reasoning);
                         } else {
                             last["reasoning_content"] = reasoning.into();
@@ -337,7 +330,6 @@ pub fn from_chat(
     tools: &ChatTools,
     codex: bool,
 ) -> Result<Value, StatusCode> {
-    // Preserve the strict Chat validator for all other response fields.
     let mut normalized;
     let mut reasoning = None;
     let body = if let Some(value) = body["choices"][0]["message"].get("reasoning_content")
@@ -370,7 +362,6 @@ pub fn from_chat(
                 if !call_ids.insert(string(block, "id")?) {
                     return Err(StatusCode::BAD_GATEWAY);
                 }
-                // Keep the original JSON argument string, including formatting and number precision.
                 let call=body["choices"][0]["message"]["tool_calls"].as_array().and_then(|calls|calls.iter().find(|call|call["id"]==block["id"])).ok_or(StatusCode::BAD_GATEWAY)?;
                 tools.output(block, call, format!("{id}_fc_{index}"), status)?
             },
@@ -406,8 +397,6 @@ pub fn is_native(model: &model_types::Model) -> bool {
             && reqwest::Url::parse(&model.api.url)
                 .is_ok_and(|url| url.path().trim_end_matches('/').ends_with("/responses"))
 }
-// IDs on fully materialized inputs are client bookkeeping, not server-side lookups.
-// Opaque reasoning, citations, hosted items and item_reference still require ownership.
 fn is_inline_message_content(value: &Value, role: &str) -> bool {
     if value.is_string() {
         return true;
@@ -483,7 +472,6 @@ pub fn native(
     prepare_native(model, identity, bytes, references, false)
 }
 
-/// The authorized OpenAI endpoint can verify complete encrypted reasoning inline.
 pub fn native_openai_stateless(
     model: &model_types::Model,
     identity: &RelayIdentity,
@@ -543,7 +531,6 @@ fn prepare_native(
     {
         return Err(StatusCode::BAD_REQUEST);
     }
-    // Conversation/item references provide alternate upstream state lookup paths, so reject them.
     if body.get("conversation").is_some_and(|v| !v.is_null())
         || body.get("background").is_some_and(|v| v != false)
     {
@@ -596,7 +583,6 @@ fn prepare_native(
                 }
                 None if !item["role"].is_string() => return Err(UNSUPPORTED),
                 Some("reasoning") if !model.capabilities.reasoning => return Err(UNSUPPORTED),
-                // Inline encrypted reasoning already has its own content schema.
                 Some("reasoning") if inline_reasoning => continue,
                 Some(
                     "function_call"
@@ -671,7 +657,6 @@ pub fn native_output(
     body["model"] = identity.model.clone().into();
     Ok(body)
 }
-/// Upstream bad requests with a public, fixed Responses error message.
 #[derive(Clone, Copy)]
 pub enum UpstreamBadRequest {
     ModelNotFound,

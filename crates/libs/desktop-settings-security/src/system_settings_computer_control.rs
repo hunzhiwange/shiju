@@ -1,4 +1,3 @@
-//! Server-reported native control capabilities and explicit authorization management.
 use desktop_i18n::I18n;
 use crate::computer_control_state::{
     ComputerControlSettingsState, ControlIdentity, NativeInstallPathCopy,

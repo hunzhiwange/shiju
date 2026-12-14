@@ -1,4 +1,3 @@
-//! 识矩连接器兼容门面。
 use super::{GatewayClient, ShijuCredential};
 pub use gateway_shiju_connector::*;
 

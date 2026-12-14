@@ -1,4 +1,3 @@
-//! A single per-application snippet row in the existing tenant settings store.
 use super::*;
 use vw_agent_apps::providers::snippets;
 use vw_api_app_provider_edit::snippets::ConfigSnippet;

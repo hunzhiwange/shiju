@@ -1,6 +1,5 @@
 use super::*;
 
-// 测试相对路径被允许
 #[test]
 fn relative_paths_allowed() {
     let p = default_policy();
@@ -9,7 +8,6 @@ fn relative_paths_allowed() {
     assert!(p.is_path_allowed("deep/nested/dir/file.txt"));
 }
 
-// 测试路径穿越攻击被阻止
 #[test]
 fn path_traversal_blocked() {
     let p = default_policy();
@@ -19,7 +17,6 @@ fn path_traversal_blocked() {
     assert!(!p.is_path_allowed(".."));
 }
 
-// 测试 workspace_only 模式下绝对路径被阻止
 #[test]
 fn absolute_paths_blocked_when_workspace_only() {
     let p = default_policy();
@@ -28,7 +25,6 @@ fn absolute_paths_blocked_when_workspace_only() {
     assert!(!p.is_path_allowed("/tmp/file.txt"));
 }
 
-// 测试 workspace_only 模式下工作区内绝对路径被允许
 #[test]
 fn absolute_workspace_path_allowed_when_workspace_only() {
     let workspace = std::env::temp_dir().join("vibewindow_test_absolute_workspace_path");
@@ -54,7 +50,6 @@ fn absolute_workspace_path_allowed_when_workspace_only() {
     let _ = std::fs::remove_dir_all(&workspace);
 }
 
-// 测试 workspace_only 模式下 allowed_roots 内绝对路径被允许
 #[test]
 fn absolute_allowed_root_path_allowed_when_workspace_only() {
     let root = std::env::temp_dir().join("vibewindow_test_absolute_allowed_root");
@@ -83,7 +78,6 @@ fn absolute_allowed_root_path_allowed_when_workspace_only() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// 测试非 workspace_only 模式下绝对路径被允许
 #[test]
 fn absolute_paths_allowed_when_not_workspace_only() {
     let p = SecurityPolicy {
@@ -94,7 +88,6 @@ fn absolute_paths_allowed_when_not_workspace_only() {
     assert!(p.is_path_allowed("/tmp/file.txt"));
 }
 
-// 测试禁止路径被阻止
 #[test]
 fn forbidden_paths_blocked() {
     let p = SecurityPolicy { workspace_only: false, ..SecurityPolicy::default() };
@@ -104,14 +97,12 @@ fn forbidden_paths_blocked() {
     assert!(!p.is_path_allowed("~/.gnupg/pubring.kbx"));
 }
 
-// 测试空路径被允许
 #[test]
 fn empty_path_allowed() {
     let p = default_policy();
     assert!(p.is_path_allowed(""));
 }
 
-// 测试工作区内的点文件被允许
 #[test]
 fn dotfile_in_workspace_allowed() {
     let p = default_policy();
@@ -119,14 +110,12 @@ fn dotfile_in_workspace_allowed() {
     assert!(p.is_path_allowed(".env"));
 }
 
-// 测试编码点号的路径穿越被阻止
 #[test]
 fn path_traversal_encoded_dots() {
     let p = default_policy();
     assert!(!p.is_path_allowed("foo/..%2f..%2fetc/passwd"));
 }
 
-// 测试文件名中的双点号处理
 #[test]
 fn path_traversal_double_dot_in_filename() {
     let p = default_policy();
@@ -135,21 +124,18 @@ fn path_traversal_double_dot_in_filename() {
     assert!(!p.is_path_allowed("foo/../etc/passwd"));
 }
 
-// 测试包含空字节的路径被阻止
 #[test]
 fn path_with_null_byte_blocked() {
     let p = default_policy();
     assert!(!p.is_path_allowed("file\0.txt"));
 }
 
-// 测试符号链接风格的绝对路径被阻止
 #[test]
 fn path_symlink_style_absolute() {
     let p = default_policy();
     assert!(!p.is_path_allowed("/proc/self/root/etc/passwd"));
 }
 
-// 测试主目录波浪号路径（如 .ssh）被阻止
 #[test]
 fn path_home_tilde_ssh() {
     let p = SecurityPolicy { workspace_only: false, ..SecurityPolicy::default() };
@@ -159,14 +145,12 @@ fn path_home_tilde_ssh() {
     assert!(!p.is_path_allowed("~nobody"));
 }
 
-// 测试 /var/run 路径被阻止
 #[test]
 fn path_var_run_blocked() {
     let p = SecurityPolicy { workspace_only: false, ..SecurityPolicy::default() };
     assert!(!p.is_path_allowed("/var/run/docker.sock"));
 }
 
-// 测试完全自治模式仍遵守禁止路径
 #[test]
 fn full_autonomy_still_respects_forbidden_paths() {
     let p = SecurityPolicy {
@@ -178,7 +162,6 @@ fn full_autonomy_still_respects_forbidden_paths() {
     assert!(!p.is_path_allowed("/root/.bashrc"));
 }
 
-// 测试 workspace_only=false 时允许解析的工作区外路径
 #[test]
 fn workspace_only_false_allows_resolved_outside_workspace() {
     let workspace = std::env::temp_dir().join("vibewindow_test_ws_only_false");
@@ -213,7 +196,6 @@ fn workspace_only_false_allows_resolved_outside_workspace() {
     let _ = std::fs::remove_dir_all(&workspace);
 }
 
-// 测试 workspace_only=true 时阻止解析的工作区外路径
 #[test]
 fn workspace_only_true_blocks_resolved_outside_workspace() {
     let workspace = std::env::temp_dir().join("vibewindow_test_ws_only_true");
@@ -241,7 +223,6 @@ fn workspace_only_true_blocks_resolved_outside_workspace() {
     let _ = std::fs::remove_dir_all(&workspace);
 }
 
-// 测试根路径被阻止
 #[test]
 fn checklist_root_path_blocked() {
     let p = default_policy();
@@ -249,7 +230,6 @@ fn checklist_root_path_blocked() {
     assert!(!p.is_path_allowed("/anything"));
 }
 
-// 测试所有系统目录被阻止
 #[test]
 fn checklist_all_system_dirs_blocked() {
     let p = SecurityPolicy { workspace_only: false, ..SecurityPolicy::default() };
@@ -265,7 +245,6 @@ fn checklist_all_system_dirs_blocked() {
     }
 }
 
-// 测试敏感点文件被阻止
 #[test]
 fn checklist_sensitive_dotfiles_blocked() {
     let p = SecurityPolicy { workspace_only: false, ..SecurityPolicy::default() };
@@ -275,7 +254,6 @@ fn checklist_sensitive_dotfiles_blocked() {
     }
 }
 
-// 测试空字节注入被阻止
 #[test]
 fn checklist_null_byte_injection_blocked() {
     let p = default_policy();
@@ -284,7 +262,6 @@ fn checklist_null_byte_injection_blocked() {
     assert!(!p.is_path_allowed("file\0"));
 }
 
-// 测试 workspace_only 阻止所有绝对路径
 #[test]
 fn checklist_workspace_only_blocks_all_absolute() {
     let p = SecurityPolicy { workspace_only: true, ..SecurityPolicy::default() };
@@ -292,7 +269,6 @@ fn checklist_workspace_only_blocks_all_absolute() {
     assert!(p.is_path_allowed("relative/path.txt"));
 }
 
-// 测试解析路径必须在工作区内
 #[test]
 fn checklist_resolved_path_must_be_in_workspace() {
     let p = SecurityPolicy {
@@ -305,14 +281,12 @@ fn checklist_resolved_path_must_be_in_workspace() {
     assert!(!p.is_resolved_path_allowed(std::path::Path::new("/")));
 }
 
-// 测试默认策略是 workspace_only
 #[test]
 fn checklist_default_policy_is_workspace_only() {
     let p = SecurityPolicy::default();
     assert!(p.workspace_only, "Default policy must be workspace_only=true");
 }
 
-// 测试默认禁止路径列表的完整性
 #[test]
 fn checklist_default_forbidden_paths_comprehensive() {
     let p = SecurityPolicy::default();
@@ -330,7 +304,6 @@ fn checklist_default_forbidden_paths_comprehensive() {
     }
 }
 
-// 测试解析路径阻止工作区外的路径
 #[test]
 fn resolved_path_blocks_outside_workspace() {
     let workspace = std::env::temp_dir().join("vibewindow_test_resolved_path");
@@ -352,7 +325,6 @@ fn resolved_path_blocks_outside_workspace() {
     let _ = std::fs::remove_dir_all(&workspace);
 }
 
-// 测试解析路径阻止根目录逃逸
 #[test]
 fn resolved_path_blocks_root_escape() {
     let policy = SecurityPolicy {
@@ -370,7 +342,6 @@ fn resolved_path_blocks_root_escape() {
     );
 }
 
-// 测试解析路径阻止符号链接逃逸
 #[cfg(unix)]
 #[test]
 fn resolved_path_blocks_symlink_escape() {
@@ -398,7 +369,6 @@ fn resolved_path_blocks_symlink_escape() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// 测试 allowed_roots 允许工作区外的路径
 #[cfg(unix)]
 #[test]
 fn allowed_roots_permits_paths_outside_workspace() {
@@ -449,14 +419,12 @@ fn allowed_roots_permits_paths_outside_workspace() {
     let _ = std::fs::remove_dir_all(&root);
 }
 
-// 测试 is_path_allowed 阻止空字节
 #[test]
 fn is_path_allowed_blocks_null_bytes() {
     let policy = default_policy();
     assert!(!policy.is_path_allowed("file\0.txt"), "paths with null bytes must be blocked");
 }
 
-// 测试 is_path_allowed 阻止 URL 编码的路径穿越
 #[test]
 fn is_path_allowed_blocks_url_encoded_traversal() {
     let policy = default_policy();
@@ -470,7 +438,6 @@ fn is_path_allowed_blocks_url_encoded_traversal() {
     );
 }
 
-// 空的规范化允许根不能匹配所有路径；`.` 仍应允许当前目录。
 #[test]
 fn empty_normalized_allowed_roots_do_not_allow_external_paths() {
     for root in [".", "", "src/.."] {

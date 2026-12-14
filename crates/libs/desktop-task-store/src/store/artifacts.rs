@@ -1,5 +1,3 @@
-//! 生成任务执行产物，并按平台边界写入日志目录。
-
 #[cfg(any(target_arch = "wasm32", test))]
 use std::fmt::Write as _;
 use std::io;
@@ -35,7 +33,6 @@ fn execution_result_content(task: &Task, result: &Result<String, String>) -> Str
     content
 }
 
-/// 将任务执行结果写入日志；原生端迁移后返回明确的不支持错误。
 pub fn write_task_execution_result_log(
     project_path: &str,
     task: &Task,
@@ -56,7 +53,6 @@ pub fn write_task_execution_result_log(
     }
 }
 
-/// 将执行结果保存为调用方指定的产物文件。
 pub fn save_task_execution_result_artifact(
     project_path: &str,
     task: &Task,

@@ -1,4 +1,3 @@
-//! Desktop project navigation and shared presentation adapters.
 use crate::app::{App, Message, Screen, project_order};
 use crate::app::message::{SettingsMessage, ProjectMessage};
 use crate::app::views::home::{project_avatar, parse_hex_color};
@@ -60,7 +59,6 @@ pub(crate) fn workspace_project_style<M: Clone + 'static>(
             false,
         );
         if projects.is_empty() {
-            // 工作台加载前，按项目 ID 还原其默认顺序。
             let mut catalog: Vec<_> = app
                 .workbench_projects
                 .catalog()

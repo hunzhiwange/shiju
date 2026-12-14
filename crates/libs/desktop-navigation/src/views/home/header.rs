@@ -1,7 +1,3 @@
-//! 首页视图模块，负责项目入口、最近项目和常用工具入口的界面组合。
-//!
-//! 本模块只负责视图组合与样式适配，不持有业务状态，也不扩大外部能力边界。
-
 use iced::widget::svg;
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{button, container, row, scrollable, text};

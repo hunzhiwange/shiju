@@ -1,5 +1,3 @@
-//! Versioned, checksum-verified RustCodeGraph installation on the gateway host.
-
 use acp_agent_registry::{InstallDownload, InstallLog};
 use config_tools::RUSTCODEGRAPH_MCP_SERVER_ID as NAME;
 use sha2::{Digest, Sha256};

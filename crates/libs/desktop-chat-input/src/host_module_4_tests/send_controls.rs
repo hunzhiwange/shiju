@@ -64,7 +64,6 @@ pub(crate) async fn click_control<'a, M: Clone + 'a>(mut element: Element<'a, M>
 #[tokio::test]
 async fn voice_ui_primary_empty_opens_chat() {
     let app = Fixture::default();
-    // 同一编辑器依次输入空白、中文，再删除到空；与 view 一样读取 Content。
     for value in ["", "  \n", "中文", ""] {
         let editor: iced::widget::text_editor::Content =
             iced::widget::text_editor::Content::with_text(value);

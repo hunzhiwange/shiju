@@ -44,6 +44,21 @@ fn system_settings_toggle_clears_help_and_flips_visibility() {
 }
 
 #[test]
+fn reopening_system_settings_after_task_configuration_returns_to_general() {
+    use desktop_ui_controls::settings_navigation::SystemTab;
+
+    let mut app = PanelFixture::default();
+    for tab in SystemTab::TASK_TABS {
+        assert!(!SystemTab::all().any(|item| item == tab));
+        app.navigation_panels.system_settings_tab = tab;
+        app.navigation_panels.show_system_settings = true;
+        let _ = update(&mut app, domain::Message::ToggleSystemSettings);
+        let _ = update(&mut app, domain::Message::ToggleSystemSettings);
+        assert_eq!(app.navigation_panels.system_settings_tab, SystemTab::General);
+    }
+}
+
+#[test]
 fn opening_system_settings_tab_closes_transient_popovers() {
     use crate::components::top_bar::menus::MenuType;
     use crate::panel::settings::Message as ViewMessage;
@@ -51,7 +66,7 @@ fn opening_system_settings_tab_closes_transient_popovers() {
 
     let mut app = PanelFixture::default();
     app.navigation_panels.show_system_settings = false;
-    app.navigation_panels.system_settings_help_tab = Some(SystemTab::Memory);
+    app.navigation_panels.system_settings_help_tab = Some(SystemTab::Security);
     app.navigation_panels.active_menu = Some(MenuType::Help);
     app.popover_visibility.model = true;
     app.popover_visibility.mode = true;

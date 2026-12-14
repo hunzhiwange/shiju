@@ -1,5 +1,3 @@
-// 验证任务输出的元数据拆分与提示文本处理。
-
 #[test]
 fn split_output_without_metadata_trims_and_preserves_body_lines() {
     let parsed = super::split_output_and_git_metadata("  first line  \nsecond line\n");

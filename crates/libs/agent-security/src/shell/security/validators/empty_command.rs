@@ -1,8 +1,3 @@
-//! 空命令与明显未闭合命令 validator。
-//!
-//! 空输入通常表示调用方构造错误；未闭合引号或括号可能让后续文本进入同一条 shell
-//! 命令，因此统一按注入风险阻断。
-
 use super::{SecurityCategory, SecurityValidator, block, looks_unbalanced_shell, raw};
 use crate::shell::ast::ParsedCommand;
 

@@ -117,7 +117,6 @@ fn cc_base_icon_postgres_atomic_drop_and_business_error_remove_placeholder() -> 
         )?
         .get(0);
     assert_eq!(count, 0);
-    // The pooled connection must be usable after transaction drop.
     store.add_icon(&tenant, "图标", IMAGES[0], "id", 1).unwrap();
     assert_eq!(store.read_icons(&tenant)?.len(), 1);
     Ok(())

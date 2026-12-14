@@ -1,5 +1,3 @@
-//! 聊天与通用 JSON SSE 网络订阅。
-
 use tracing::{debug, error, info};
 use gateway_endpoint::GatewayEndpoint;
 use crate::types::*;
@@ -24,7 +22,6 @@ pub(crate) fn stream_http_failure_message(status: impl std::fmt::Display, body: 
     }
 }
 
-/// 订阅固定 Gateway JSON SSE 路径，按 wire 顺序回调事件。
 pub async fn stream_json_sse(
     endpoint: &GatewayEndpoint,
     path: &str,
@@ -79,18 +76,6 @@ pub async fn stream_json_sse(
     Ok(GatewayStreamAttemptResult::Incomplete)
 }
 
-/// 连接网关聊天流接口，并按收到的 SSE 事件顺序回调消费者。
-///
-/// # 参数
-///
-/// - `endpoint`: 目标网关地址与认证信息
-/// - `directory`: 可选目录上下文，会透传给网关
-/// - `body`: 聊天流请求体
-/// - `on_event`: 事件消费回调，返回 `false` 表示提前停止
-///
-/// # 行为说明
-///
-/// 该函数会持续读取 SSE 数据块，并在解析出完整帧后逐个回调调用方。
 pub async fn stream_chat(
     endpoint: &GatewayEndpoint,
     directory: Option<&str>,
@@ -100,7 +85,6 @@ pub async fn stream_chat(
     stream_chat_inner(endpoint, directory, body, None, on_event).await
 }
 
-/// 执行一次支持请求复用与游标恢复的聊天流订阅。
 pub async fn stream_chat_resumable(
     endpoint: &GatewayEndpoint,
     directory: Option<&str>,
@@ -111,7 +95,6 @@ pub async fn stream_chat_resumable(
     stream_chat_resumable_with_headers(endpoint, directory, body, resume, Default::default(), on_event).await
 }
 
-/// Send request-scoped headers to a direct native loopback gateway.
 pub async fn stream_chat_resumable_with_headers(
     endpoint: &GatewayEndpoint,
     directory: Option<&str>,
@@ -124,9 +107,6 @@ pub async fn stream_chat_resumable_with_headers(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 连接网关聊天流接口，并在连续无响应超过 `idle_timeout` 时返回超时错误。
-///
-/// 该超时只约束两次网关响应之间的空窗，不限制整次任务的总执行时长。
 pub async fn stream_chat_with_idle_timeout(
     endpoint: &GatewayEndpoint,
     directory: Option<&str>,
@@ -324,9 +304,6 @@ async fn stream_chat_attempt(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 以阻塞方式连接聊天流接口，适用于非异步调用场景。
-///
-/// 除了 I/O 模式不同，事件解析与终止条件都与异步版本保持一致。
 pub fn stream_chat_blocking(
     endpoint: &GatewayEndpoint,
     directory: Option<&str>,
@@ -451,7 +428,6 @@ pub fn stream_chat_blocking(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-/// 以阻塞方式连接聊天流接口，并在连续无响应超过 `idle_timeout` 时返回超时错误。
 pub fn stream_chat_blocking_with_idle_timeout(
     endpoint: &GatewayEndpoint,
     directory: Option<&str>,

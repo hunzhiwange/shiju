@@ -1,5 +1,3 @@
-//! 验证内置 OpenCode 的平台启动合约。
-
 #[cfg(not(windows))]
 use std::{
     fs,
@@ -7,7 +5,6 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
-/// 临时修改环境变量并在 drop 时恢复，避免测试污染同进程中的后续用例。
 #[cfg(not(windows))]
 struct EnvGuard {
     key: &'static str,
@@ -16,7 +13,6 @@ struct EnvGuard {
 
 #[cfg(not(windows))]
 impl EnvGuard {
-    /// 设置指定环境变量并记录原值。
     fn set_os(key: &'static str, value: &std::ffi::OsStr) -> Self {
         let original = std::env::var_os(key);
         unsafe { std::env::set_var(key, value) };
@@ -26,7 +22,6 @@ impl EnvGuard {
 
 #[cfg(not(windows))]
 impl Drop for EnvGuard {
-    /// 恢复环境变量到测试进入前的状态。
     fn drop(&mut self) {
         match &self.original {
             Some(value) => unsafe { std::env::set_var(self.key, value) },
@@ -35,7 +30,6 @@ impl Drop for EnvGuard {
     }
 }
 
-/// 生成唯一临时目录，用于放置测试专用的 opencode 可执行文件。
 #[cfg(not(windows))]
 fn unique_temp_dir() -> PathBuf {
     let nanos = SystemTime::now()
@@ -45,7 +39,6 @@ fn unique_temp_dir() -> PathBuf {
     std::env::temp_dir().join(format!("vw-acp-opencode-{nanos}-{}", std::process::id()))
 }
 
-/// 写入一个可执行文件；Unix 上额外设置执行位以匹配真实二进制发现条件。
 #[cfg(not(windows))]
 fn write_file(path: &Path, contents: &str) {
     fs::create_dir_all(path.parent().expect("temp file parent should exist"))
@@ -55,14 +48,12 @@ fn write_file(path: &Path, contents: &str) {
     {
         use std::os::unix::fs::PermissionsExt;
 
-        // 环境变量可能指向真实可执行文件，测试文件也需要执行位才能覆盖该路径。
         let mut perms = fs::metadata(path).expect("temp file metadata should exist").permissions();
         perms.set_mode(0o755);
         fs::set_permissions(path, perms).expect("temp file permissions should be updated");
     }
 }
 
-/// 验证 `OPENCODE_BIN` 指向的路径会成为内置 opencode agent 的命令。
 #[cfg(not(windows))]
 #[test]
 fn built_in_opencode_prefers_configured_binary_env() {

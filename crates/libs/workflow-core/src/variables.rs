@@ -1,5 +1,3 @@
-//! Workflow 变量池。
-
 use serde_json::Value;
 use std::collections::BTreeMap;
 

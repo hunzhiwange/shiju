@@ -1,5 +1,3 @@
-// 验证频道默认配置、接收模式解析与群组回复设置。
-
 use super::*;
 use config_channel_types::{GroupReplyConfig, GroupReplyMode};
 use config_channel_services::{LarkReceiveMode, QQReceiveMode};

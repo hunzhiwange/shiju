@@ -1,4 +1,3 @@
-//! Resident search citations; offsets are Unicode scalar indices, never UTF-8 bytes.
 use serde_json::{Value, json};
 use std::collections::HashSet;
 #[path = "search_citations_markdown.rs"]

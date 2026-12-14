@@ -1,6 +1,3 @@
-//! 验证依赖应用 Host 类型的动态 MCP 工具构造及调用结果转换。
-//! 同时覆盖文本、结构化及非文本内容，确保服务端失败信息保留调用上下文。
-
 use super::mcp_tool::McpTool;
 use super::{Tool, ToolSpec};
 use rmcp::model::{

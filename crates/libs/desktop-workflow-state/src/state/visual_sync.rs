@@ -1,7 +1,3 @@
-//! # Workflow 可视化同步
-//!
-//! 该模块将节点原始 YAML 解析成可视化编辑草稿，并将可视化草稿同步回 YAML。
-
 use super::*;
 
 mod data_nodes;

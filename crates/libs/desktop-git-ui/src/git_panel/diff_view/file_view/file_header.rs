@@ -125,7 +125,6 @@ impl Widget<Message, Theme, Renderer> for FileHeader {
         if !bounds.intersects(viewport) {
             return;
         }
-        // Use the current cursor at draw time so scrolling also updates the highlight.
         let hovered = cursor.is_over(bounds) && cursor.is_over(*viewport);
         container::draw_background(
             renderer,

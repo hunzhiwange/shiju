@@ -1,5 +1,3 @@
-// 验证频道启停、动态实例编号分配与默认配置创建。
-
 use super::*;
 use crate::state::ChannelsSettingsState as App;
 use config_channel_services::QQReceiveMode;

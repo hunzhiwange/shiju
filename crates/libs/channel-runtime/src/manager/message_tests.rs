@@ -1,10 +1,7 @@
-// 本文件覆盖渠道管理器处理消息时的钩子、草稿、反应与输入状态。
-
 use super::*;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::AutonomyConfig;
 use crate::app::agent::hooks::{HookHandler, HookResult};
-use crate::app::agent::memory::NoneMemory;
 use crate::app::agent::observability::NoopObserver;
 use model_types::Provider;
 use std::collections::HashMap;
@@ -70,7 +67,6 @@ impl RecordingChannel {
         }
     }
 
-    // 记录型渠道保留发送顺序，用于核对草稿、回复和反应协作。
     async fn sent_contents(&self) -> Vec<String> {
         self.sent.lock().await.clone()
     }
@@ -164,28 +160,22 @@ fn context(
         channels_by_name: Arc::new(channels_by_name),
         provider: Arc::clone(&provider),
         default_provider: Arc::new("provider".to_string()),
-        memory: Arc::new(NoneMemory::new()),
         tools_registry: Arc::new(Vec::new()),
         observer: Arc::new(NoopObserver),
         system_prompt: Arc::new("system".to_string()),
         model: Arc::new("model".to_string()),
         temperature: 0.0,
-        auto_save_memory: false,
         max_iterations: 1,
-        min_relevance_score: 0.0,
         conversation_histories: Arc::new(Mutex::new(HashMap::new())),
         provider_cache: Arc::new(Mutex::new(HashMap::new())),
         route_overrides: Arc::new(Mutex::new(HashMap::new())),
         api_key: None,
         api_url: None,
-        reliability: Arc::new(crate::app::agent::config::ReliabilityConfig::default()),
         provider_runtime_options: crate::app::agent::providers::ProviderRuntimeOptions::default(),
         workspace_dir: Arc::new(PathBuf::from(".")),
         message_timeout_secs: 30,
         multimodal: crate::app::agent::config::MultimodalConfig::default(),
         hooks,
-        query_classification: crate::app::agent::config::QueryClassificationConfig::default(),
-        model_routes: Vec::new(),
         approval_manager: Arc::new(ApprovalManager::from_config(&AutonomyConfig::default())),
     }
 }
@@ -356,6 +346,5 @@ async fn finish_feedback_tasks_cancels_typing_task() {
     assert_eq!(channel.typing_stopped(), 1);
 }
 
-// 独立文件保留真实 manager 入站路径，仅替换平台发送边界。
 #[path = "command_flow_tests.rs"]
 mod command_flow_tests;

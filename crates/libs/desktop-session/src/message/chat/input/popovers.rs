@@ -1,4 +1,3 @@
-//! 输入区互斥菜单和新会话推荐场景。
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]

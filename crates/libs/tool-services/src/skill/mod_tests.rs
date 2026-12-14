@@ -1,6 +1,3 @@
-//! 验证技能工具的显式引用识别、可见性过滤、路径定位与提示序列化。
-//! 测试区分用户授权、运行时临时选择和代理委派，防止技能能力被静默扩大。
-
 use super::{
     SkillTool, block_on, explicitly_referenced_skill_names, filter_delegate_skills,
     skill_file_id, skill_is_explicitly_requested, skill_request_is_explicit,
@@ -65,7 +62,6 @@ async fn full_access_continuation_loads_skills_after_missing_skill_without_resel
         workspace.path().to_path_buf(),
         config,
     );
-    // 复现历史中选过技能、当前仅发送“继续”的路径；完全访问不依赖再次点名。
     let context = Arc::new(
         ToolUseContext::new("continuation-skill-test", None)
             .with_full_access_enabled(true)
@@ -249,7 +245,6 @@ fn skill(name: &str, location: Option<PathBuf>, prompts: Vec<&str>) -> Skill {
     }
 }
 
-// 基础 fixture 默认保持可调用，权限差异由各用例显式覆盖。
 #[test]
 fn schema_requires_skill_string() {
     let schema = SkillTool::schema();

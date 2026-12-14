@@ -1,4 +1,3 @@
-//! Desktop composition of the voice settings page and recordings domain.
 use crate::app::i18n::I18n;
 use crate::app::message::{SettingsMessage, settings::voice::Event};
 use crate::app::{App, Message};

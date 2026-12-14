@@ -1,5 +1,3 @@
-//! The seated employee portraits and desk used by the employee boards.
-
 use std::f32::consts::TAU;
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -24,8 +22,31 @@ pub fn employee_desk<'a, Message: 'a>(
     animate: bool,
     colors: impl Fn(&Theme) -> DeskColors + 'a,
 ) -> Element<'a, Message> {
-    let picture =
-        image(office_avatar(identity, manager)).width(height * 0.75).height(height * 0.75);
+    let portraits = if manager { &*SEATED_MANAGERS } else { &*SEATED_WORKERS };
+    desk_scene(office_avatar(identity, portraits), height, working, animate, colors)
+}
+
+pub fn task_board_desk<'a, Message: 'a>(
+    identity: &str,
+    height: f32,
+    working: bool,
+    colors: impl Fn(&Theme) -> DeskColors + 'a,
+) -> Element<'a, Message> {
+    let portrait = match identity.parse::<usize>() {
+        Ok(seat) => BOARD_PORTRAITS[seat % BOARD_PORTRAITS.len()].clone(),
+        Err(_) => office_avatar(identity, &*BOARD_PORTRAITS),
+    };
+    desk_scene(portrait, height, working, false, colors)
+}
+
+fn desk_scene<'a, Message: 'a>(
+    portrait: Handle,
+    height: f32,
+    working: bool,
+    animate: bool,
+    colors: impl Fn(&Theme) -> DeskColors + 'a,
+) -> Element<'a, Message> {
+    let picture = image(portrait).width(height * 0.75).height(height * 0.75);
     stack![
         container(container(picture).padding(iced::Padding::ZERO.top(6)))
             .center_x(Length::Fill)
@@ -54,12 +75,35 @@ static SEATED_WORKERS: LazyLock<[Handle; 3]> = LazyLock::new(|| {
     [seated!("staff-teal"), seated!("staff-cream"), seated!("staff-slate")].map(Handle::from_bytes)
 });
 
-fn office_avatar(identity: &str, manager: bool) -> Handle {
+static BOARD_PORTRAITS: LazyLock<[Handle; 12]> = LazyLock::new(|| {
+    macro_rules! portrait {
+        ($name:literal) => {
+            include_bytes!(concat!("../../../../assets/task-board/portraits/", $name, ".webp"))
+                .as_slice()
+        };
+    }
+    [
+        portrait!("cloud"),
+        portrait!("apricot"),
+        portrait!("bamboo"),
+        portrait!("magnolia"),
+        portrait!("tiger"),
+        portrait!("butterfly"),
+        portrait!("brocade"),
+        portrait!("peony"),
+        portrait!("crane"),
+        portrait!("coral"),
+        portrait!("vermillion"),
+        portrait!("plum"),
+    ]
+    .map(Handle::from_bytes)
+});
+
+fn office_avatar(identity: &str, portraits: &[Handle]) -> Handle {
     let seed = identity
         .trim()
         .chars()
         .fold(0_u32, |seed, ch| seed.wrapping_mul(31).wrapping_add(u32::from(ch)));
-    let portraits = if manager { &*SEATED_MANAGERS } else { &*SEATED_WORKERS };
     portraits[seed as usize % portraits.len()].clone()
 }
 

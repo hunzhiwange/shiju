@@ -71,7 +71,6 @@ fn filepath_uses_global_paths_and_legacy_auth_location() {
     assert!(path.ends_with(home_auth) || path.ends_with("auth.json"));
 }
 
-/// 在当前进程解析出的鉴权文件路径上写入内容并在结束后恢复，避免污染本机文件。
 struct AuthFileGuard {
     _env: EnvGuard,
     path: PathBuf,
@@ -80,7 +79,6 @@ struct AuthFileGuard {
 
 impl AuthFileGuard {
     fn write(contents: &str) -> Self {
-        // `EnvGuard` 持有进程级 env 锁，保证读写 `filepath()` 期间无并发干扰。
         let home = unique_dir("records-home");
         let env = EnvGuard::set_test_home(&home);
         let path = super::filepath();
@@ -116,7 +114,6 @@ fn get_and_all_read_auth_records_from_resolved_file() {
         .to_string(),
     );
 
-    // `bad` 缺少 key 字段，反序列化失败被过滤，因此只剩一条记录。
     assert_api_key(super::get("openai"), "openai-key");
     assert!(super::get("missing").is_none());
     let all = super::all();

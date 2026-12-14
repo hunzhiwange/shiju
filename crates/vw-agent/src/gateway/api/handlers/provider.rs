@@ -1,4 +1,3 @@
-//! Provider routes with the existing tenant/project context adapter.
 use axum::{Router, http::HeaderMap};
 use gateway_provider::{
     ConnectionAction, ConnectionContext, ConnectionHost, ConnectionReply, HostFuture,

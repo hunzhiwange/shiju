@@ -1,4 +1,3 @@
-//! Only real host route assembly remains here; provider behavior lives in its crate.
 #[tokio::test]
 async fn app_provider_host_route_requires_basic_auth() {
     use axum::{Router, body::Body, http::{Request, StatusCode}, middleware};
@@ -10,7 +9,6 @@ async fn app_provider_host_route_requires_basic_auth() {
             crate::gateway::middleware::basic_auth_middleware_with_credentials(req, next, Some("secret"), "test").await
         }));
     for (auth, expected) in [("Basic YmFkOmJhZA==", StatusCode::UNAUTHORIZED), ("Basic dGVzdDpzZWNyZXQ=", StatusCode::BAD_REQUEST)] {
-        // Missing tenant is rejected before provider storage is consulted.
         let response = app.clone().oneshot(Request::get("/v1/app-providers/claude/selected")
             .header("authorization", auth).body(Body::empty()).unwrap()).await.unwrap();
         assert_eq!(response.status(), expected);

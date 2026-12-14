@@ -82,15 +82,12 @@ fn task_status_keys_labels_and_next_states_cover_all_variants() {
     assert_eq!(super::TaskStatus::Failed.next(), Some(super::TaskStatus::Pending));
     assert_eq!(super::TaskStatus::Paused.next(), None);
     assert_eq!(super::TaskStatus::Archived.next(), None);
-    // 未知非空 key 现落 Custom（支持自定义状态）；仅空字符串无法表达状态返回 None。
     assert_eq!(super::TaskStatus::parse_key("bogus"), Some(super::TaskStatus::Custom("bogus")));
     assert_eq!(super::TaskStatus::parse_key(""), None);
 }
 
 #[test]
 fn builtin_status_serialization_is_unchanged() {
-    // 内置变体的 serde 线格式必须与历史派生实现逐字节一致（PascalCase 变体名），
-    // 否则旧 JSON 任务存档会读不回来。同时校验 to_string_key/parse_key 的稳定 key 不变。
     let cases = [
         (super::TaskStatus::Pool, "\"Pool\"", "pool"),
         (super::TaskStatus::Pending, "\"Pending\"", "pending"),
@@ -120,7 +117,6 @@ fn builtin_status_serialization_is_unchanged() {
         super::TaskStatus::CodeComplete
     );
 
-    // 旧 SQLite/日志列以 snake_case key 持久化，PascalCase 变体名也曾被接受，二者都要继续解析。
     assert_eq!(super::TaskStatus::parse_key("Pool"), Some(super::TaskStatus::Pool));
     assert_eq!(
         super::TaskStatus::parse_key("code_complete"),
@@ -130,17 +126,14 @@ fn builtin_status_serialization_is_unchanged() {
 
 #[test]
 fn unknown_status_key_round_trips_as_custom() {
-    // 未知 key 经 parse_key 落 Custom 且原始 key 无损保留。
     let custom = super::TaskStatus::parse_key("qa_signoff").expect("unknown key 必须落 Custom");
     assert_ne!(custom, super::TaskStatus::Pool, "Custom 不能塌缩成内置变体");
     assert_eq!(custom.to_string_key(), "qa_signoff", "Custom 必须保留原始 key");
     assert!(!custom.label().is_empty(), "Custom 至少回退到自身 key 作为标签");
 
-    // 相同 key 的两次解析必须相等（interner 去重，可比较）。
     let again = super::TaskStatus::parse_key("qa_signoff").expect("再次解析同一 key");
     assert_eq!(custom, again, "相同自定义 key 解析结果必须相等");
 
-    // serde 往返稳定：Custom 序列化为其原始 key 字符串，再反序列化回相同 Custom。
     let json = serde_json::to_string(&custom).expect("serialize custom status");
     assert_eq!(json, "\"qa_signoff\"", "Custom 的 serde 线格式为原始 key 字符串");
     let decoded: super::TaskStatus =
@@ -148,7 +141,6 @@ fn unknown_status_key_round_trips_as_custom() {
     assert_eq!(decoded, custom, "Custom serde 往返必须无损");
     assert_eq!(decoded.to_string_key(), "qa_signoff");
 
-    // 不在内置集合内，all() 不应包含自定义状态。
     assert!(!super::TaskStatus::all().contains(&custom));
 }
 
@@ -176,7 +168,6 @@ fn task_lifecycle_preserves_and_sets_execution_fields() {
     let failed_duration = task.last_execution_duration_ms;
     assert!(task.logs.iter().any(|log| log.message == "失败原因: boom"));
 
-    // 通用工作流先将失败任务重新排队，再开始下一次执行。
     assert!(task.start_execution("retry before requeue".into()).is_err());
     assert_eq!(task.status, super::TaskStatus::Failed);
     assert_eq!(task.retry_count, 1);
@@ -204,7 +195,6 @@ fn apply_task_transition_rejects_illegal_edge_and_keeps_status() {
     task.set_status(super::TaskStatus::Running);
     let log_count_before = task.logs.len();
 
-    // 通用工作流 Running 的成功边只到 Completed，不能直接归档。
     let error = task
         .apply_task_transition(super::TaskStatus::Archived, TaskTransitionIntent::MergeSucceeded)
         .expect_err("illegal edge must be rejected");
@@ -220,7 +210,6 @@ fn apply_task_transition_rejects_illegal_edge_and_keeps_status() {
 #[test]
 fn start_execution_model_rejects_invalid_source_status() {
     let mut task = super::Task::new(1);
-    // 默认 Pool 不是 StartExecution 的合法来源（须先提升到 Pending）。
     assert_eq!(task.status, super::TaskStatus::Pool);
     let error = task
         .start_execution("启动".into())
@@ -232,7 +221,6 @@ fn start_execution_model_rejects_invalid_source_status() {
     assert_eq!(task.retry_count, 0);
     assert!(task.logs.iter().any(|log| log.message.contains("拒绝开始执行")));
 
-    // Completed 同样非法。
     task.set_status(super::TaskStatus::Completed);
     assert!(task.start_execution("再启动".into()).is_err());
     assert_eq!(task.status, super::TaskStatus::Completed);
@@ -323,13 +311,11 @@ fn task_board_settings_new_and_default_keep_exact_runtime_defaults() {
 
 #[test]
 fn task_board_settings_sanitizes_workflow_id() {
-    // 新建配置默认使用 dev_lifecycle。
     assert_eq!(
         super::TaskBoardSettings::new().workflow_id,
         crate::DEFAULT_TASK_WORKFLOW_ID
     );
 
-    // 未知 workflow id 被 sanitize 回默认值。
     let settings = super::TaskBoardSettings {
         workflow_id: "does_not_exist".to_string(),
         ..super::TaskBoardSettings::new()
@@ -337,7 +323,6 @@ fn task_board_settings_sanitizes_workflow_id() {
     .sanitized();
     assert_eq!(settings.workflow_id, crate::DEFAULT_TASK_WORKFLOW_ID);
 
-    // 旧配置缺字段时反序列化落默认值。
     let legacy: super::TaskBoardSettings = serde_json::from_str(
         "{\"auto_execute\":true,\"max_concurrent\":3,\"default_priority\":999,\"auto_promote_pool_tasks\":true,\"auto_promote_delay_seconds\":30,\"agent_scheduler_dispatch_mode\":\"auto\"}",
     )

@@ -1,5 +1,3 @@
-//! Metadata and catalog contracts using the caller's real host services.
-//! These are integration assertions, not simulated admission or standalone unit tests.
 use crate::{command_list, agent_list, skill_list, AgentListQuery};
 use crate::host::{MiscHost, InstanceQuery};
 use axum::{Json, extract::{Extension, Query}, http::HeaderMap};
@@ -131,7 +129,6 @@ pub async fn agent_profile_api_catalog_includes_disabled_only_when_requested<H: 
         .await
         .unwrap();
         assert_eq!(agents.iter().any(|agent| agent.key == "acp-snow"), include_disabled);
-        assert!(agents.iter().all(|agent| agent.definition.api_key.is_none()));
         assert!(!serde_json::to_string(&agents).unwrap().contains("profile-secret"));
     }
 }

@@ -1,5 +1,3 @@
-//! 会话管理协议的兼容重导出。
-
 pub use vw_api_session::session::{
     ArchivedChatDeleteResponse,
     SessionStatus,

@@ -1,6 +1,3 @@
-//! 构建桌面端编译期资源。
-//! 构建脚本集中处理资源生成，避免运行时重复发现静态文件。
-
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -45,7 +42,6 @@ fn rc_quoted_path(path: &Path) -> String {
 }
 
 fn try_compile_windows_resource(compiler: &str, rc_path: &Path, res_path: &Path) -> bool {
-    // llvm-rc interprets absolute /Users paths as its /U option on Unix.
     let Ok(output) = Command::new(compiler)
         .current_dir(rc_path.parent().expect("resource directory"))
         .arg("/nologo")
@@ -79,8 +75,6 @@ fn embed_windows_icon(manifest_dir: &Path, out_dir: &Path) {
     let res_path = out_dir.join("vibewindow-icon.res");
 
     write_png_ico(&icon_png, &icon_ico);
-    // RT_MANIFEST (24), CREATEPROCESS_MANIFEST_RESOURCE_ID (1): the copied
-    // update helper must start without requiring elevation before its handshake.
     fs::write(
         &rc_path,
         format!(
@@ -98,7 +92,6 @@ fn embed_windows_icon(manifest_dir: &Path, out_dir: &Path) {
         }
     }
 
-    // Homebrew keeps LLVM off PATH because it is keg-only.
     if cfg!(target_os = "macos")
         && let Ok(output) = Command::new("brew").args(["--prefix", "llvm"]).output()
         && output.status.success()
@@ -123,8 +116,6 @@ fn main() {
         return;
     }
 
-    // cargo-dist sets RUSTFLAGS for the static CRT, overriding .cargo/config.toml.
-    // Reserve 8 MiB for the desktop startup path, which exceeds the default 1 MiB.
     println!("cargo:rustc-link-arg-bin=shi-ju=/STACK:8388608");
 
     let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));

@@ -1,7 +1,3 @@
-//! 验证网关配置的地址解析、默认值和环境覆盖规则。
-//!
-//! 地址样例覆盖主机、端口、协议和环境来源，非法输入必须走明确回退。
-
 use config_ui::{GatewayClientServerConfig, GatewayClientSystemSettingsConfig};
 use serde_json::json;
 use std::io::{Read, Write};

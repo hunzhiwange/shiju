@@ -1,8 +1,3 @@
-//! LLM 会话适配层的行为回归测试。
-//!
-//! 这些测试覆盖 ACP 配置解析、历史重放、会话命名和消息提取等边界。测试只构造本地数据，
-//! 不启动真实 ACP 代理，便于快速验证请求前后的纯函数行为。
-
 use super::acp::{
     AcpReplayStrategy, ParsedAcpOptions, acp_session_name, build_acp_command_line,
     build_replay_prompt, extract_delta_from_acp_message, extract_reasoning_delta_from_acp_message,
@@ -17,7 +12,6 @@ use crate::app::agent::config;
 use crate::app::agent::provider::provider;
 
 fn test_model(api_id: &str) -> provider::Model {
-    // 使用完整模型 JSON fixture，确保解析路径和真实配置结构保持一致。
     serde_json::from_value(json!({
         "id": api_id,
         "providerID": "test-provider",

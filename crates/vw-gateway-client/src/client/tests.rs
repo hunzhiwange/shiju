@@ -11,7 +11,6 @@ use std::thread::JoinHandle;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
-/// 最小 SSE 测试服务器，返回一次固定的 `text/event-stream` 响应。
 #[cfg(not(target_arch = "wasm32"))]
 struct StreamServer {
     addr: SocketAddr,

@@ -1,5 +1,3 @@
-//! 会话 UI 存储适配层，负责把桌面会话、快照、原始模型调用和归档状态落盘。
-
 use agent_project as project;
 use session_info as agent_session;
 #[cfg(not(target_arch = "wasm32"))]
@@ -7,7 +5,6 @@ use crate::store::{FirstResponseCommit, SessionMessageDeltaResult, SessionStore}
 use crate::ui_config::{
     load_app_config, load_app_config_result, set_config_field, set_config_field_result,
 };
-/// 当前公开项是模块对外契约的一部分。
 pub use session_ui_types::{
     ChatMessage, ChatRole, ChatSession, ChatSessionMeta, ChatSessionStep, SessionMessageDelta,
     SessionMessagePage, SessionMessageRecord, SessionTodoItem, ThinkTiming, TokenUsage, ToolTiming,
@@ -52,7 +49,6 @@ fn pinned_threads_scope(tenant: &TenantScope, project_id: &str) -> String {
     serde_json::json!([tenant.user_id(), scope]).to_string()
 }
 
-/// Load persisted pin state for one tenant and project.
 pub fn load_pinned_threads(
     tenant: &TenantScope,
     project_id: &str,
@@ -62,7 +58,6 @@ pub fn load_pinned_threads(
         .map_err(Into::into)
 }
 
-/// Persist a pin change for one tenant and project.
 pub fn set_thread_pinned(
     tenant: &TenantScope,
     project_id: &str,
@@ -81,7 +76,6 @@ pub fn set_thread_pinned(
     Ok(load_pinned_threads(tenant, project_id)?.contains(thread_id))
 }
 
-/// 将可见任务最新轮次状态保存在租户与项目作用域内。
 pub fn save_visible_task_state(
     tenant: &TenantScope,
     project_id: &str,
@@ -99,7 +93,6 @@ pub fn save_visible_task_state(
     Ok(())
 }
 
-/// 读取项目内的持久化轮次；旧记录没有状态时由调用方按中断处理。
 pub fn load_visible_task_states(
     tenant: &TenantScope,
     project_id: &str,
@@ -129,7 +122,6 @@ tokio::task_local! {
     static SESSION_TENANT_SCOPE: TenantScope;
 }
 
-/// 在显式租户作用域中执行异步会话操作。
 pub async fn with_tenant_scope<T>(
     tenant: TenantScope,
     future: impl std::future::Future<Output = T>,
@@ -137,12 +129,10 @@ pub async fn with_tenant_scope<T>(
     SESSION_TENANT_SCOPE.scope(tenant, future).await
 }
 
-/// Carry trusted tenant identity across a synchronous processor thread boundary.
 pub fn with_tenant_scope_sync<T>(tenant: TenantScope, operation: impl FnOnce() -> T) -> T {
     SESSION_TENANT_SCOPE.sync_scope(tenant, operation)
 }
 
-/// Metering must never invent a default tenant when execution context is absent.
 pub fn explicit_tenant_scope() -> Option<TenantScope> {
     SESSION_TENANT_SCOPE.try_with(Clone::clone).ok()
 }
@@ -216,12 +206,10 @@ fn session_scope() -> Option<String> {
     SESSION_SCOPE.lock().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
-/// 执行 current_session_scope 操作，并返回调用方需要的结果。
 pub fn current_session_scope() -> Option<String> {
     session_scope()
 }
 
-/// 执行 set_session_scope 操作，并返回调用方需要的结果。
 pub fn set_session_scope(path: Option<&str>) {
     let tenant = current_tenant_scope();
     if tenant.user_id().as_ref() != vw_api_transport::DEFAULT_USER_ID {
@@ -463,7 +451,6 @@ fn backfill_scope_project_metadata(session_data_dir: &Path, project_storage_dir:
     }
 }
 
-/// 执行 session_file_path 操作，并返回调用方需要的结果。
 pub fn session_file_path(id: &str) -> Option<PathBuf> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -490,7 +477,6 @@ pub fn session_file_path(id: &str) -> Option<PathBuf> {
     }
 }
 
-/// 执行 session_step_snapshot_file_path 操作，并返回调用方需要的结果。
 pub fn session_step_snapshot_file_path(
     session_id: &str,
     step_index: u32,
@@ -505,7 +491,6 @@ pub fn session_step_snapshot_file_path(
     )
 }
 
-/// 执行 session_step_llm_raw_file_path 操作，并返回调用方需要的结果。
 pub fn session_step_llm_raw_file_path(session_id: &str, step_index: u32) -> Option<PathBuf> {
     path::session_step_llm_raw_file_path(
         data_dir(),
@@ -515,7 +500,6 @@ pub fn session_step_llm_raw_file_path(session_id: &str, step_index: u32) -> Opti
     )
 }
 
-/// 执行 session_step_llm_raw_file_path_scoped 操作，并返回调用方需要的结果。
 pub fn session_step_llm_raw_file_path_scoped(
     session_id: &str,
     step_index: u32,
@@ -524,7 +508,6 @@ pub fn session_step_llm_raw_file_path_scoped(
     path::session_step_llm_raw_file_path_scoped(data_dir(), session_id, step_index, scope)
 }
 
-/// 执行 load_llm_raw_step_scoped 操作，并返回调用方需要的结果。
 pub fn load_llm_raw_step_scoped(
     session_id: &str,
     step_index: u32,
@@ -549,7 +532,6 @@ pub fn load_llm_raw_step_scoped(
     ui_store::load_llm_raw_step(data_dir(), session_id, step_index, scope)
 }
 
-/// 按显式租户和项目 scope 读取单个步骤的原始 LLM 载荷。
 pub fn load_llm_raw_step_scoped_for_tenant(
     tenant: &TenantScope,
     session_id: &str,
@@ -597,7 +579,6 @@ pub fn load_llm_raw_turn_step_scoped_for_tenant(
     }
 }
 
-/// 按显式租户和项目 scope 列出会话已有的原始 LLM step 索引。
 pub fn load_llm_raw_step_indices_scoped_for_tenant(
     tenant: &TenantScope,
     session_id: &str,
@@ -620,7 +601,6 @@ pub fn load_llm_raw_step_indices_scoped_for_tenant(
     }
 }
 
-/// 执行 save_session_step_snapshot 操作，并返回调用方需要的结果。
 pub fn save_session_step_snapshot(
     session: &ChatSession,
     step_index: u32,
@@ -635,7 +615,6 @@ pub fn save_session_step_snapshot(
     )
 }
 
-/// 持久化原始 LLM 步骤，并保留 scope、存储初始化与数据库写入错误。
 pub fn try_persist_llm_raw_step(
     session_id: &str,
     step_index: u32,
@@ -660,7 +639,6 @@ pub fn try_persist_llm_raw_step(
         .ok_or_else(|| anyhow::anyhow!("persist LLM raw step failed"))
 }
 
-/// 执行 persist_llm_raw_step 操作，并返回调用方需要的结果。
 pub fn persist_llm_raw_step(
     session_id: &str,
     step_index: u32,
@@ -670,12 +648,10 @@ pub fn persist_llm_raw_step(
     try_persist_llm_raw_step(session_id, step_index, payload, scope).ok()
 }
 
-/// 执行 resolve_session_scope_id 操作，并返回调用方需要的结果。
 pub fn resolve_session_scope_id(path: Option<&str>, project_id: Option<&str>) -> Option<String> {
     resolve_session_scope_id_for_tenant(&current_tenant_scope(), path, project_id)
 }
 
-/// 按显式租户解析目录对应的项目 scope。
 pub fn resolve_session_scope_id_for_tenant(
     tenant: &TenantScope,
     path: Option<&str>,
@@ -719,12 +695,10 @@ pub fn resolve_session_scope_id_for_tenant(
     }
 }
 
-/// 执行 load_session_todos 操作，并返回调用方需要的结果。
 pub fn load_session_todos(session_id: &str) -> Vec<SessionTodoItem> {
     load_session_todos_scoped(session_id, session_scope().as_deref())
 }
 
-/// 执行 load_session_todos_scoped 操作，并返回调用方需要的结果。
 pub fn load_session_todos_scoped(session_id: &str, scope: Option<&str>) -> Vec<SessionTodoItem> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -743,12 +717,10 @@ pub fn load_session_todos_scoped(session_id: &str, scope: Option<&str>) -> Vec<S
     }
 }
 
-/// 执行 save_session_todos 操作，并返回调用方需要的结果。
 pub fn save_session_todos(session_id: &str, todos: &[SessionTodoItem]) -> Option<PathBuf> {
     save_session_todos_scoped(session_id, todos, session_scope().as_deref())
 }
 
-/// 执行 save_session_todos_scoped 操作，并返回调用方需要的结果。
 pub fn save_session_todos_scoped(
     session_id: &str,
     todos: &[SessionTodoItem],
@@ -773,12 +745,10 @@ pub fn save_session_todos_scoped(
     }
 }
 
-/// 执行 load_sessions_scoped 操作，并返回调用方需要的结果。
 pub fn load_sessions_scoped(scope: Option<&str>) -> Vec<ChatSessionMeta> {
     load_sessions_scoped_for_tenant(&current_tenant_scope(), scope)
 }
 
-/// 按显式租户列出项目会话。
 pub fn load_sessions_scoped_for_tenant(
     tenant: &TenantScope,
     scope: Option<&str>,
@@ -795,17 +765,14 @@ pub fn load_sessions_scoped_for_tenant(
     }
 }
 
-/// 执行 load_sessions 操作，并返回调用方需要的结果。
 pub fn load_sessions() -> Vec<ChatSessionMeta> {
     load_sessions_scoped(session_scope().as_deref())
 }
 
-/// 执行 load_archived_session_ids_scoped 操作，并返回调用方需要的结果。
 pub fn load_archived_session_ids_scoped(scope: Option<&str>) -> HashSet<String> {
     load_archived_session_ids_scoped_for_tenant(&current_tenant_scope(), scope)
 }
 
-/// 按显式租户读取项目归档集合。
 pub fn load_archived_session_ids_scoped_for_tenant(
     tenant: &TenantScope,
     scope: Option<&str>,
@@ -824,22 +791,18 @@ pub fn load_archived_session_ids_scoped_for_tenant(
         .unwrap_or_default()
 }
 
-/// 执行 load_archived_session_ids 操作，并返回调用方需要的结果。
 pub fn load_archived_session_ids() -> HashSet<String> {
     load_archived_session_ids_scoped(session_scope().as_deref())
 }
 
-/// 执行 save_archived_session_ids 操作，并返回调用方需要的结果。
 pub fn save_archived_session_ids(ids: &HashSet<String>) {
     save_archived_session_ids_scoped(ids, session_scope().as_deref());
 }
 
-/// 执行 save_archived_session_ids_scoped 操作，并返回调用方需要的结果。
 pub fn save_archived_session_ids_scoped(ids: &HashSet<String>, scope: Option<&str>) {
     save_archived_session_ids_scoped_for_tenant(&current_tenant_scope(), ids, scope);
 }
 
-/// 按显式租户保存项目归档集合。
 pub fn save_archived_session_ids_scoped_for_tenant(
     tenant: &TenantScope,
     ids: &HashSet<String>,
@@ -856,7 +819,6 @@ pub fn save_archived_session_ids_scoped_for_tenant(
     set_config_field(tenant, &key, arr);
 }
 
-/// 执行 save_sessions_scoped 操作，并返回调用方需要的结果。
 pub fn save_sessions_scoped(sessions: &[ChatSessionMeta], scope: Option<&str>) {
     ensure_scope_project_metadata(scope);
     #[cfg(not(target_arch = "wasm32"))]
@@ -875,17 +837,14 @@ pub fn save_sessions_scoped(sessions: &[ChatSessionMeta], scope: Option<&str>) {
     }
 }
 
-/// 执行 save_sessions 操作，并返回调用方需要的结果。
 pub fn save_sessions(sessions: &[ChatSessionMeta]) {
     save_sessions_scoped(sessions, session_scope().as_deref())
 }
 
-/// 执行 load_session_scoped 操作，并返回调用方需要的结果。
 pub fn load_session_scoped(id: &str, scope: Option<&str>) -> Option<ChatSession> {
     load_session_scoped_for_tenant(&current_tenant_scope(), id, scope)
 }
 
-/// 按显式租户读取项目会话。
 pub fn load_session_scoped_for_tenant(
     tenant: &TenantScope,
     id: &str,
@@ -905,7 +864,6 @@ pub fn load_session_scoped_for_tenant(
     }
 }
 
-/// 按显式租户读取项目会话，并保留存储初始化与查询错误。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_session_scoped_for_tenant_fallible(
     tenant: &TenantScope,
@@ -945,7 +903,6 @@ pub fn load_session_ui_meta_scoped_for_tenant(
     )
 }
 
-/// 按稳定序号读取固定大小的会话消息页；`before_seq_no` 为排他上界。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_session_message_page_scoped_for_tenant(
     tenant: &TenantScope,
@@ -964,7 +921,6 @@ pub fn load_session_message_page_scoped_for_tenant(
     )
 }
 
-/// 原子应用会话消息增量，完整快照替换仍由现有保存接口显式承担。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn apply_session_message_delta_scoped_for_tenant(
     tenant: &TenantScope,
@@ -979,17 +935,14 @@ pub fn apply_session_message_delta_scoped_for_tenant(
     )
 }
 
-/// 执行 load_session 操作，并返回调用方需要的结果。
 pub fn load_session(id: &str) -> Option<ChatSession> {
     load_session_scoped(id, session_scope().as_deref())
 }
 
-/// 执行 load_session_any 操作，并返回调用方需要的结果。
 pub fn load_session_any(id: &str) -> Option<ChatSession> {
     load_session_any_for_tenant(&current_tenant_scope(), id)
 }
 
-/// 按显式租户跨项目读取会话。
 pub fn load_session_any_for_tenant(tenant: &TenantScope, id: &str) -> Option<ChatSession> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -1005,7 +958,6 @@ pub fn load_session_any_for_tenant(tenant: &TenantScope, id: &str) -> Option<Cha
     }
 }
 
-/// 执行 load_agent_session_scoped 操作，并返回调用方需要的结果。
 pub fn load_agent_session_scoped(
     session_id: &str,
     scope: Option<&str>,
@@ -1013,7 +965,6 @@ pub fn load_agent_session_scoped(
     load_agent_session_scoped_for_tenant(&current_tenant_scope(), session_id, scope)
 }
 
-/// 按显式租户读取项目 agent 会话。
 pub fn load_agent_session_scoped_for_tenant(
     tenant: &TenantScope,
     session_id: &str,
@@ -1033,12 +984,10 @@ pub fn load_agent_session_scoped_for_tenant(
     }
 }
 
-/// 执行 load_agent_sessions_scoped 操作，并返回调用方需要的结果。
 pub fn load_agent_sessions_scoped(scope: Option<&str>) -> Vec<agent_session::Info> {
     load_agent_sessions_scoped_for_tenant(&current_tenant_scope(), scope)
 }
 
-/// 按显式租户列出项目 agent 会话。
 pub fn load_agent_sessions_scoped_for_tenant(
     tenant: &TenantScope,
     scope: Option<&str>,
@@ -1060,7 +1009,6 @@ pub fn load_agent_sessions_scoped_for_tenant(
     }
 }
 
-/// Authoritative list reads must distinguish a storage failure from an empty project.
 pub fn load_agent_sessions_strict(
     tenant: &TenantScope,
     project_id: &str,
@@ -1094,7 +1042,6 @@ pub fn load_agent_sessions_all_strict(
     }
 }
 
-/// 执行 load_agent_sessions_all 操作，并返回调用方需要的结果。
 pub fn load_agent_sessions_all() -> Vec<agent_session::Info> {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -1135,7 +1082,6 @@ pub fn load_agent_session_strict(
     }
 }
 
-/// Unlike the display list, preserve pending sessions and duplicate IDs across projects.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn load_worktree_protection_sessions(
     tenant: &TenantScope,
@@ -1193,12 +1139,10 @@ pub fn delete_agent_session_strict(
     }
 }
 
-/// 执行 load_agent_session_any 操作，并返回调用方需要的结果。
 pub fn load_agent_session_any(session_id: &str) -> Option<agent_session::Info> {
     load_agent_session_any_for_tenant(&current_tenant_scope(), session_id)
 }
 
-/// 按显式租户跨项目读取 agent 会话。
 pub fn load_agent_session_any_for_tenant(
     tenant: &TenantScope,
     session_id: &str,
@@ -1217,7 +1161,6 @@ pub fn load_agent_session_any_for_tenant(
     }
 }
 
-/// Read session metadata without treating a database failure as a missing session.
 pub fn load_agent_session_any_for_tenant_fallible(
     tenant: &TenantScope,
     session_id: &str,
@@ -1232,12 +1175,10 @@ pub fn load_agent_session_any_for_tenant_fallible(
     }
 }
 
-/// 执行 session_preview_meta 操作，并返回调用方需要的结果。
 pub fn session_preview_meta(id: &str) -> Option<ChatSessionMeta> {
     session_preview_meta_for_tenant(&current_tenant_scope(), id)
 }
 
-/// 按显式租户读取会话预览。
 pub fn session_preview_meta_for_tenant(tenant: &TenantScope, id: &str) -> Option<ChatSessionMeta> {
     let scope = session_scope();
     #[cfg(not(target_arch = "wasm32"))]
@@ -1257,7 +1198,6 @@ pub fn session_preview_meta_for_tenant(tenant: &TenantScope, id: &str) -> Option
     }
 }
 
-/// Reserve the caller's stable session ID in its validated project.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn reserve_pending_session(
     tenant: &TenantScope,
@@ -1270,7 +1210,6 @@ pub fn reserve_pending_session(
     })
 }
 
-/// Check whether the runtime published this session's first response.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn has_committed_first_response(
     tenant: &TenantScope,
@@ -1285,7 +1224,6 @@ pub fn has_committed_first_response(
     )
 }
 
-/// Publish the first successful turn after native history is durable.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn commit_first_response(
     tenant: &TenantScope,
@@ -1315,7 +1253,6 @@ pub fn set_first_response_title(
     )
 }
 
-/// Call after stopping in-flight work for an explicitly abandoned reservation.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn discard_pending_session(
     tenant: &TenantScope,
@@ -1395,12 +1332,10 @@ pub fn update_agent_session(
     }
 }
 
-/// 执行 save_session 操作，并返回调用方需要的结果。
 pub fn save_session(session: &ChatSession) -> Option<PathBuf> {
     save_session_scoped(session, session_scope().as_deref())
 }
 
-/// 执行 save_agent_session_scoped 操作，并返回调用方需要的结果。
 pub fn save_agent_session_scoped(
     info: &agent_session::Info,
     scope: Option<&str>,
@@ -1408,7 +1343,6 @@ pub fn save_agent_session_scoped(
     save_agent_session_scoped_for_tenant(&current_tenant_scope(), info, scope)
 }
 
-/// 按显式租户保存 agent 会话。
 pub fn save_agent_session_scoped_for_tenant(
     tenant: &TenantScope,
     info: &agent_session::Info,
@@ -1431,12 +1365,10 @@ pub fn save_agent_session_scoped_for_tenant(
     }
 }
 
-/// 执行 save_session_scoped 操作，并返回调用方需要的结果。
 pub fn save_session_scoped(session: &ChatSession, scope: Option<&str>) -> Option<PathBuf> {
     save_session_scoped_for_tenant(&current_tenant_scope(), session, scope)
 }
 
-/// 按显式租户保存项目会话。
 pub fn save_session_scoped_for_tenant(
     tenant: &TenantScope,
     session: &ChatSession,
@@ -1457,7 +1389,6 @@ pub fn save_session_scoped_for_tenant(
     }
 }
 
-/// 按显式租户原子替换已读取的历史，拒绝覆盖并发更新。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn replace_session_ui_history_scoped_for_tenant(
     tenant: &TenantScope,
@@ -1470,7 +1401,6 @@ pub fn replace_session_ui_history_scoped_for_tenant(
     })
 }
 
-/// 按显式租户保存 UI 会话，并将持久化失败返回给调用方。
 pub fn save_session_ui_scoped_for_tenant(
     tenant: &TenantScope,
     session: &ChatSession,
@@ -1498,7 +1428,6 @@ pub fn save_session_ui_scoped_for_tenant(
     }
 }
 
-/// 按显式租户保存 UI 可编辑字段，保留会话运行时写入的 calls 与 steps。
 pub fn save_session_ui_content_scoped_for_tenant(
     tenant: &TenantScope,
     session: &ChatSession,
@@ -1525,7 +1454,6 @@ pub fn save_session_ui_content_scoped_for_tenant(
     }
 }
 
-/// 按显式租户原子提交 UI 快照与 Gateway 已声明的原始 LLM 工件。
 #[cfg(not(target_arch = "wasm32"))]
 pub fn commit_session_ui_snapshot_scoped_for_tenant(
     tenant: &TenantScope,
@@ -1551,7 +1479,6 @@ pub fn commit_session_ui_snapshot_scoped_for_tenant(
     )
 }
 
-/// 按显式租户保存 UI 快照，但保留独立持久化的原始调用记录。
 pub fn save_session_ui_snapshot_scoped_for_tenant(
     tenant: &TenantScope,
     session: &ChatSession,
@@ -1572,17 +1499,14 @@ pub fn save_session_ui_snapshot_scoped_for_tenant(
     }
 }
 
-/// 执行 delete_session 操作，并返回调用方需要的结果。
 pub fn delete_session(id: &str) {
     delete_session_scoped(id, session_scope().as_deref());
 }
 
-/// 执行 delete_agent_session_scoped 操作，并返回调用方需要的结果。
 pub fn delete_agent_session_scoped(id: &str, scope: Option<&str>) {
     delete_agent_session_scoped_for_tenant(&current_tenant_scope(), id, scope);
 }
 
-/// 按显式租户删除 agent 会话。
 pub fn delete_agent_session_scoped_for_tenant(tenant: &TenantScope, id: &str, scope: Option<&str>) {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -1599,7 +1523,6 @@ pub fn delete_agent_session_scoped_for_tenant(tenant: &TenantScope, id: &str, sc
     }
 }
 
-/// 执行 delete_session_scoped 操作，并返回调用方需要的结果。
 pub fn delete_session_scoped(id: &str, scope: Option<&str>) {
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -1637,12 +1560,10 @@ fn release_image_assets_for_deleted_session(session_id: &str, scope: Option<&str
     }
 }
 
-/// 执行 append_session_call 操作，并返回调用方需要的结果。
 pub fn append_session_call(session: &str, payload: &serde_json::Value) -> Option<PathBuf> {
     persist_call_diagnostic(session, 0, payload, session_scope().as_deref())
 }
 
-/// 执行 persist_ai_call_payload 操作，并返回调用方需要的结果。
 pub fn persist_ai_call_payload(
     session: &str,
     stream: u64,
@@ -1684,7 +1605,6 @@ fn persist_call_diagnostic(
     }
 }
 
-/// 执行 save_session_snapshot 操作，并返回调用方需要的结果。
 pub fn save_session_snapshot(session: &ChatSession) -> Option<PathBuf> {
     save_session(session)
 }
@@ -1692,7 +1612,6 @@ pub fn save_session_snapshot(session: &ChatSession) -> Option<PathBuf> {
 #[path = "ui_store_tests.rs"]
 mod ui_store_tests;
 
-/// Fallible access for lifecycle-owned dynamic tool persistence operations.
 #[cfg(not(target_arch = "wasm32"))]
 pub fn with_dynamic_tool_store<T>(
     project_id: &str,

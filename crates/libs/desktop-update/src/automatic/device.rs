@@ -5,7 +5,6 @@ use std::time::{Duration, Instant};
 
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 fn command(program: &str, args: &[&str]) -> Option<String> {
-    // Keep native probes bounded even when a system service stops responding.
     let mut output = tempfile::tempfile().ok()?;
     let mut child = Command::new(program)
         .args(args)

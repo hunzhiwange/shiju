@@ -1,4 +1,3 @@
-//! Full-size image decoding and persistence for the native chat image preview.
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use gateway_endpoint::GatewayEndpoint;
 use iced::futures::TryStreamExt;
@@ -128,8 +127,6 @@ fn add_part(hash: &mut Sha256, part: &str) {
     hash.update(part.as_bytes());
 }
 
-/// Sent images keep a private per-account, per-session edit. Message text and
-/// source files can be shared with other turns or live outside app ownership.
 pub(crate) fn edited_path(source: &Source, endpoint: &GatewayEndpoint) -> Option<PathBuf> {
     let mut hash = Sha256::new();
     let tenant = endpoint.tenant_scope();

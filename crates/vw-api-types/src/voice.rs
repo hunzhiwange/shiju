@@ -1,4 +1,3 @@
-//! Compatibility exports for the voice protocol.
 pub use vw_api_voice::{
     AudioEncoding, AudioFormat, AudioPayload, CloseOutcome, CloseReason, GenerationReason,
     HandoffStatus, MAX_AUDIO_BYTES, MAX_AUDIO_SAMPLES, MAX_FRAME_BYTES, MAX_METADATA_BYTES,

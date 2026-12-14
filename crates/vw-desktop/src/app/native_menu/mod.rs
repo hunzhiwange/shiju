@@ -1,7 +1,3 @@
-//! 桌面端原生菜单（macOS 系统菜单栏）。
-//!
-//! topbar 内嵌菜单保持不变；本模块额外安装与之同源的原生菜单。
-
 #[cfg(target_os = "macos")]
 mod actions;
 

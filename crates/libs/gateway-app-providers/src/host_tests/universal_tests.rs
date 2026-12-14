@@ -24,7 +24,6 @@ async fn cc04_universal_sdk_api_sqlite_crud_and_isolation() {
     let other = TenantScope::new("p", "b").unwrap();
     let platform = TenantScope::new("q", "a").unwrap();
     let store = AppProviderStore::new(db.clone()).unwrap();
-    // Seed other scopes directly, so red evidence reaches the actual SDK business assertion.
     let seed = serde_json::json!({"config":request().config,"apiKey":"other-secret"}).to_string();
     for scope in [&other, &platform] {
         settings.upsert(scope, "app_providers.universal", "shared", &seed).unwrap();

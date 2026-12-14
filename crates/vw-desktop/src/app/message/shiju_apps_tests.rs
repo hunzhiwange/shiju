@@ -1,5 +1,3 @@
-// 验证 Shiju 应用加载、账号结果过滤与绑定后启动流程。
-
 use crate::app::account::{
     AccountIdentity, AccountOrigin, AccountRepository, SecretSkey, VerifiedAccount,
 };

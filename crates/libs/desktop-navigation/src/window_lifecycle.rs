@@ -27,15 +27,11 @@ pub fn mark_window_closed(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-/// 关闭请求中需要分别处理的主窗口与任务宠物窗口。
 pub struct CloseRequestedWindows {
-    /// 发起关闭的主窗口；若请求来自宠物窗口则为空。
     pub main_window_id: Option<iced::window::Id>,
-    /// 发起关闭的任务宠物窗口；关闭它不会退出主应用。
     pub task_pet_window_id: Option<iced::window::Id>,
 }
 
-/// 将窗口关闭请求分类为退出应用或仅关闭任务宠物。
 pub fn close_requested_windows(
     main_window_id: Option<iced::window::Id>,
     task_pet_window_id: Option<iced::window::Id>,
@@ -55,7 +51,6 @@ pub fn close_requested_windows(
     CloseRequestedWindows { main_window_id: None, task_pet_window_id: None }
 }
 
-/// 原子式标记关闭流程；已开始关闭时返回 `false` 防止重复清理。
 pub fn begin_shutdown(shutdown_requested: &mut bool) -> bool {
     if *shutdown_requested {
         return false;
@@ -64,7 +59,6 @@ pub fn begin_shutdown(shutdown_requested: &mut bool) -> bool {
     true
 }
 
-/// Normalize the main-window geometry and return the one-shot startup correction.
 pub fn resize_main_window(
     main: Option<iced::window::Id>,
     window: iced::window::Id,
@@ -91,19 +85,16 @@ pub fn resize_main_window(
     None
 }
 
-/// Finish the native layout-settling interval.
 pub fn settle_fullscreen_layout(settling: &mut bool) {
     *settling = false;
 }
 
-/// Localized title shared by the native window adapters.
 pub fn title(screen: crate::ui_types::Screen, locale: config_ui::DesktopLocale) -> String {
     use crate::ui_types::Screen;
     match screen {
         Screen::Home => desktop_i18n::I18n::new(locale).__("识矩 - 项目").to_string(),
         Screen::Project => desktop_i18n::I18n::new(locale).__("识矩 - 项目").to_string(),
         Screen::Preview => desktop_i18n::I18n::new(locale).__("识矩 - 预览").to_string(),
-        Screen::Apps => desktop_i18n::I18n::new(locale).__("识矩 - 应用").to_string(),
         #[cfg(not(target_arch = "wasm32"))]
         Screen::CliWorkbench => format!("{} - {}", desktop_i18n::I18n::new(locale).__("识矩"), desktop_i18n::I18n::new(locale).__("我的工作台")),
         #[cfg(not(target_arch = "wasm32"))]

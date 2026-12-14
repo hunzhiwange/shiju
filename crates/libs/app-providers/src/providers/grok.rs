@@ -1,4 +1,3 @@
-//! Fixed Grok model-table adapter using the shared native projection and transaction owner.
 use super::live::WriteError;
 use serde_json::{Value, json};
 use toml_edit::{DocumentMut, Item};
@@ -31,7 +30,6 @@ pub fn settings(profile: &GrokProfile) -> Result<Value, WriteError> {
     .map_err(|_| WriteError::InvalidResource)?;
     Ok(row)
 }
-/// Only the selected supplier table and managed model selectors are projected.
 pub fn patch(
     pre: Option<&[u8]>,
     profile: &GrokProfile,
@@ -44,8 +42,6 @@ pub fn patch(
         return Err(WriteError::InvalidResource);
     }
     let live = text.parse::<DocumentMut>().map_err(|_| WriteError::InvalidResource)?;
-    // The projection consumes an owner row; reconstruct only its recorded table name,
-    // never the mutable provider row or the user's current models.default.
     let previous = written.filter(|s| !s.is_empty()).map(|name| {
         let mut doc = DocumentMut::new();
         let mut tables = toml_edit::Table::new();
@@ -100,13 +96,11 @@ impl GrokFiles {
             .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
             .open(home)
             .map_err(|_| WriteError::InvalidResource)?;
-        // SAFETY: fixed child of the administrator-authorized retained HOME descriptor.
         if unsafe { libc::mkdirat(home.as_raw_fd(), c".grok".as_ptr(), 0o700) } != 0
             && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
         {
             return Err(WriteError::Io);
         }
-        // SAFETY: fixed no-follow child, fresh fd consumed exactly once below.
         let fd = unsafe {
             libc::openat(
                 home.as_raw_fd(),
@@ -197,8 +191,6 @@ impl GrokFiles {
     }
 }
 
-/// Import only native provider configuration; MCP is not part of a supplier profile.
-/// Official login can be requested manually, but must not be recreated on startup.
 pub fn import(bytes: &[u8], startup: bool) -> Result<Option<GrokProfile>, WriteError> {
     super::import::reject_placeholders(bytes)?;
     let text = std::str::from_utf8(bytes).map_err(|_| WriteError::InvalidResource)?;

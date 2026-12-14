@@ -16,8 +16,6 @@ pub struct Editor {
 
 use crate::Scope;
 use vw_api_app_provider_edit::presentation::AppProviderPresentation;
-/// Provider-owned lifecycle data with concrete cross-domain slots supplied by the host.
-/// The host clears its usage-card UI before beginning a new list request.
 #[derive(Clone, Debug)]
 pub struct ListState<Leave, Pi, Diagnostics, Omp, Omo, Usage> {
     pub leave: Leave,
@@ -145,7 +143,6 @@ impl<L, P, D, O, M, U> ListState<L, P, D, O, M, U> {
         token: &str,
         event: CatalogEvent,
         clear_usage: &mut bool,
-        read_usage: &mut bool,
         error: &mut Option<String>,
     ) -> iced::Task<CatalogEvent>
     where
@@ -184,11 +181,7 @@ impl<L, P, D, O, M, U> ListState<L, P, D, O, M, U> {
                     return Task::none();
                 }
                 if self.finish(&scope, generation, result) {
-                    if let Some(text) = self.error.clone() {
-                        *error = Some(text);
-                    } else {
-                        *read_usage = true;
-                    }
+                    *error = self.error.clone();
                 }
             }
         }

@@ -1,5 +1,3 @@
-//! 内置预设主题：`include_dir` 嵌入与「目录缺失才种子」写入用户 themes_root。
-
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,23 +8,18 @@ static BUNDLED_PRESETS: Dir<'_> = include_dir!("$CARGO_MANIFEST_DIR/assets/prese
 
 pub const SHIJU_THEME_ID: &str = "shiju";
 
-/// ensure 结果：本次新写入与因已存在而跳过的预设 id。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct EnsurePresetsReport {
-    /// 本次从嵌入资源写出的预设 id。
     pub seeded: Vec<String>,
-    /// 因 `theme.json` 已存在而跳过的预设 id。
     pub skipped: Vec<String>,
 }
 
-/// 嵌入预设目录名列表（按 id 排序）。
 pub fn list_bundled_preset_ids() -> Vec<String> {
     let mut ids: Vec<String> = BUNDLED_PRESETS.dirs().filter_map(|dir| dir_id(dir)).collect();
     ids.sort();
     ids
 }
 
-/// 是否为仓库内置嵌入预设 id。
 pub fn is_bundled_preset_id(id: &str) -> bool {
     let id = id.trim();
     if id.is_empty() {
@@ -35,7 +28,6 @@ pub fn is_bundled_preset_id(id: &str) -> bool {
     BUNDLED_PRESETS.get_dir(id).is_some()
 }
 
-/// 将缺失的内置预设写入 `themes_root`；已有 `theme.json` 的目录跳过，不覆盖用户编辑。
 pub fn ensure_bundled_presets(themes_root: impl AsRef<Path>) -> Result<EnsurePresetsReport> {
     let themes_root = themes_root.as_ref();
     fs::create_dir_all(themes_root)
@@ -69,7 +61,6 @@ pub fn ensure_bundled_presets(themes_root: impl AsRef<Path>) -> Result<EnsurePre
     Ok(report)
 }
 
-/// 检查本地预设的嵌入文件是否有缺失或字节差异。
 pub fn bundled_preset_is_modified(themes_root: impl AsRef<Path>, id: &str) -> Result<bool> {
     let id = id.trim();
     let Some(embedded) = BUNDLED_PRESETS.get_dir(id) else {
@@ -79,7 +70,6 @@ pub fn bundled_preset_is_modified(themes_root: impl AsRef<Path>, id: &str) -> Re
     embedded_dir_is_modified(embedded, themes_root.as_ref())
 }
 
-/// 删除本地预设目录并从嵌入资源重新写出默认内容。
 pub fn restore_bundled_preset(themes_root: impl AsRef<Path>, id: &str) -> Result<()> {
     let themes_root = themes_root.as_ref();
     let id = id.trim();

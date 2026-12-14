@@ -254,7 +254,6 @@ async fn cleanup_session(session_id: &str) {
 }
 
 #[tokio::test]
-// 自动压缩预留摘要输出预算，不占用模型的全部最大输出容量。
 async fn overflow_reserves_summary_output_space() {
     let model = model_with_limits(100_000, None, 50_000);
 
@@ -303,7 +302,6 @@ fn compaction_text_keeps_all_messages_and_multibyte_tail() {
 }
 
 #[test]
-// 恢复时先加载代理指令再重放当前技能正文，保持原始上下文优先级。
 fn compaction_restore_reloads_agents_before_replaying_current_invoked_skill_body() {
     let temp = tempfile::tempdir().expect("temporary skills root");
     let skill_dir = temp.path().join("skills/compaction-skill");
@@ -470,7 +468,6 @@ async fn prune_marks_only_old_unprotected_outputs_after_thresholds() {
 }
 
 #[tokio::test]
-// 未完成工具调用仍参与协议配对，不能作为旧输出提前裁剪。
 async fn prune_skips_unfinished_tool_states() {
     if run_in_temporary_storage("prune_skips_unfinished_tool_states") { return; }
     let _storage_lock = COMPACTION_STORAGE_LOCK.lock().await;
@@ -517,7 +514,6 @@ async fn native_tool_search_history_compaction_keeps_call_output_pair() {
     assert!(restored[0]["content"].as_str().unwrap().contains("summary"));
 }
 
-// External hook delivery is injected; checkpoint/history writes remain real.
 struct CheckpointFixture;
 impl CheckpointHost for CheckpointFixture {
     fn checkpoint_tenant() -> vw_api_transport::TenantScope { session_store::ui_store::current_tenant_scope() }
@@ -578,7 +574,6 @@ async fn internal_compaction_replaces_covered_history_with_a_model_summary() {
 }
 
 #[tokio::test]
-// 摘要失败或为空时保留原历史，避免压缩操作造成不可逆信息丢失。
 async fn internal_compaction_keeps_history_when_summary_is_blank_or_fails() {
     if run_in_temporary_storage("internal_compaction_keeps_history_when_summary_is_blank_or_fails") { return; }
     let _storage_lock = COMPACTION_STORAGE_LOCK.lock().await;

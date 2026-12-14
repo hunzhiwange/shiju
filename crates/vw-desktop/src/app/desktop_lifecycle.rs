@@ -1,5 +1,3 @@
-//! 本机启动项、关闭偏好与原生托盘。系统级行为不随网关配置同步到其它设备。
-
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 

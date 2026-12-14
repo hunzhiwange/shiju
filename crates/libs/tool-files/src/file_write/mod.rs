@@ -1,12 +1,3 @@
-//! 文件整写工具。
-//!
-//! `file_write` 负责两类操作：
-//! - 创建新文件
-//! - 整体覆盖已有文件
-//!
-//! 对于已有文件，调用前必须先在当前工具上下文中执行过 `file_read`；如果文件在最
-//! 近一次读取之后发生变化，则当前写入会被拒绝。局部替换应优先使用 `edit`。
-
 use tool_context::context::note_current_read_state;
 use super::external_directory;
 use super::file_edit::types::{FileDescriptor, StructuredPatch};

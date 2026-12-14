@@ -1,5 +1,3 @@
-//! Read-only dispatch for native MCP configuration on the authorized host.
-
 use std::{collections::BTreeMap, path::Path};
 
 use {vw_api_transport::TenantScope, vw_api_app_identity::AppId, vw_api_mcp_management::McpAppTarget, vw_api_mcp_management::McpConnectionDefinition, vw_api_mcp_management::McpFailureCode};
@@ -17,15 +15,12 @@ use crate::{
     },
 };
 
-/// Trusted executor input. The caller resolves and authorizes the installation
-/// and supplies its host home or an independently authorized Claude account.
 #[derive(Clone, Copy)]
 pub enum NativeMcpSource<'a> {
     HostHome(&'a Path),
     ClaudeAccount(&'a CredentialLease),
 }
 
-/// Host-private definition. Apply catalog credential policy before persistence.
 pub struct NativeMcpCandidate {
     pub connection: McpConnectionDefinition,
     pub enabled: bool,
@@ -33,7 +28,6 @@ pub struct NativeMcpCandidate {
 
 pub type NativeMcpCandidates = BTreeMap<String, Result<NativeMcpCandidate, McpFailureCode>>;
 
-/// Read with the selected adapter. Paths and raw native errors stay on the host.
 pub fn read(
     tenant: &TenantScope,
     target: &McpAppTarget,

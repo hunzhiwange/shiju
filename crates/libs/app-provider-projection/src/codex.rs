@@ -1,4 +1,3 @@
-//! Pure native Codex TOML projection. No files, login policy or transaction publication.
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -9,8 +8,6 @@ pub enum ProjectionError {
     Unsupported,
 }
 
-/// Contains credentials. Only executor-side login/config transaction owners may consume it.
-/// Deliberately has no Serialize implementation.
 pub struct NativeProjection(String);
 impl NativeProjection {
     pub fn config(&self) -> &str {
@@ -23,8 +20,6 @@ impl std::fmt::Debug for NativeProjection {
     }
 }
 
-/// `login_on_disk` is supplied by the login owner after planning; this function does not
-/// decide whether login material should be preserved. The result is never a client response.
 pub fn project(
     live: &str,
     settings: &Value,
@@ -40,7 +35,6 @@ pub fn project_owned(
     login_on_disk: bool,
     exclusive: Option<&serde_json::Map<String, Value>>,
 ) -> Result<NativeProjection, ProjectionError> {
-    // Unlike editor drafts, native inputs must have the actual config/auth shape.
     let config =
         settings.get("config").and_then(Value::as_str).ok_or(ProjectionError::InvalidConfig)?;
     let auth =
@@ -55,7 +49,6 @@ pub fn project_owned(
     let result =
         super::projection::codex_native(live, settings, previous, login_on_disk, exclusive)
             .map_err(map_error)?;
-    // Also cover an embedded table/top-level token selected by the same routing owner.
     if let Some(key) = result
         .get("model_provider")
         .and_then(toml_edit::Item::as_str)

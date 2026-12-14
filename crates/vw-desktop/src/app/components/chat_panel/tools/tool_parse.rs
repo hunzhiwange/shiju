@@ -1,4 +1,3 @@
-//! 工具解析兼容入口。
 pub use desktop_chat_tools::tools::tool_parse::{
     ExploreToolKind,
     tool_name_from_raw,

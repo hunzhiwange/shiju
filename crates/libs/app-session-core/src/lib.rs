@@ -1,5 +1,3 @@
-//! Shared external session parsing primitives.
-
 mod block_preview;
 pub mod blocks;
 pub mod codex_state;

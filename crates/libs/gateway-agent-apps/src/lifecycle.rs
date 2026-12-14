@@ -1,4 +1,3 @@
-//! Fixed lifecycle endpoints; opaque IDs never confer scope or host authority.
 #[cfg(any(unix, windows))]
 use super::access;
 use axum::{
@@ -321,7 +320,6 @@ fn environment(
         LocalReadEnvironment {
             host_id: host.id,
             home: host.home,
-            // Lifecycle discovery is restricted to the managed installation prefix.
             search_paths: vec![write.prefix.join("bin")],
             applications: host.applications,
         },
@@ -414,7 +412,6 @@ async fn submit(
     if p.created.elapsed() >= Duration::from_secs(300) || p.write != write {
         return Err(StatusCode::CONFLICT);
     }
-    // Bound retained operations; terminal handles are reclaimed before admission.
     if store.operations.len() >= 1024 {
         store.operations.retain(|_, r| r.operation.snapshot().phase != Phase::Terminal);
     }
@@ -427,7 +424,6 @@ async fn submit(
     let t = tenant.clone();
     let h = target.target_host_id.clone();
     let app = p.plan.request.app_id;
-    // Reauthorize after queueing as well, so revoked/changed grants cannot start writes.
     if action == AppLifecycleAction::Uninstall {
         #[cfg(windows)]
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
@@ -589,7 +585,6 @@ async fn events(
     if op.snapshot().phase != Phase::Terminal {
         let _ = tokio::time::timeout(Duration::from_secs(25), receiver.changed()).await;
     }
-    // Long polling resumes from current durable-in-process state, never restarts writes.
     let entry = resolve_operation(
         &state,
         tenant,

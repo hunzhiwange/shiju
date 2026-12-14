@@ -41,8 +41,6 @@ fn paste_request_and_empty_clipboard_result_preserve_editor_content() {
     assert_eq!(app.content(), "keep");
 }
 
-// 失败与边界：覆盖非法、缺失、过期或冲突场景的既定处理规则。
-// 重点确认现有状态与错误反馈不会被意外的部分更新污染。
 #[test]
 fn search_dialog_actions_preserve_editor_content() {
     let mut app = Editor::new("find me", "text");

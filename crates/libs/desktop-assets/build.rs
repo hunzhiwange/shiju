@@ -1,4 +1,3 @@
-//! 生成命名图标目录。
 use serde_json::json;
 use std::collections::BTreeSet;
 use std::{env, fs};
@@ -131,7 +130,6 @@ fn main() {
 
     let generated_rs = format!(
         "pub static NAMED_ICON_CATALOG_JSON: &str = include_str!(concat!(env!(\"OUT_DIR\"), \"/named_icon_index/catalog.json\"));\n\
-/// NAMED_ICON_FAMILY_JSONS 是该模块对外使用的常量值。
 pub static NAMED_ICON_FAMILY_JSONS: &[(&str, &str)] = &[\n{}\n];\n",
         family_include_rows.join("\n")
     );

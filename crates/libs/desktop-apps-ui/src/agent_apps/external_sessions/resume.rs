@@ -1,4 +1,3 @@
-//! Terminal choices are sent to the host; desktop never constructs native commands.
 use gateway_external_session::AgentAppsReadError;
 use super::{message, Scope};
 use desktop_ui_controls::system_settings_common::*;
@@ -41,7 +40,6 @@ pub(super) fn reader_control<'a>(i18n: desktop_i18n::I18n, session: &'a SessionM
     ].spacing(3).align_y(iced::Alignment::Center).into()
 }
 
-/// Compact actions remain separate from the body read target.
 pub fn quick_controls(i18n: desktop_i18n::I18n, session: &SessionMeta, enabled: bool) -> Element<'_, Message> {
     use iced::widget::{tooltip, tooltip::Position};
     row![

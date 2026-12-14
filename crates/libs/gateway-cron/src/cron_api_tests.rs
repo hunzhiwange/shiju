@@ -1,7 +1,3 @@
-//! 验证定时任务的查询、运行记录、探测和变更请求。
-//!
-//! 用例明确区分可触发旧路由回退的兼容错误与必须原样上抛的其他网关错误。
-
 use serde_json::json;
 
 use crate::test_support;
@@ -414,7 +410,6 @@ async fn wb_schedule_api_capability_probe_rejects_legacy_before_updates() {
     let request = super::CronAddRequest { timezone: Some("UTC".into()), ..add_request() };
     let error = server.client().cron_job_add(&request).await.unwrap_err();
     let sent = server.take_request();
-    // The old update parser requires absolute at, so this probe fails before touching a job.
     assert_eq!(sent.body["schedule_kind"], "at");
     assert!(sent.body.get("at").is_none());
     assert_eq!(sent.body["local_at"], "9999-01-01T00:00");
@@ -530,7 +525,7 @@ async fn wb_schedule_acceptance_transport_preserves_configuration_through_edit()
     let preview_sent = server.take_request();
     assert_eq!(preview_sent.path, "/v1/cron/preview");
     assert_eq!(preview_sent.body["ends_at"], fields["ends_at"]);
-    server.take_request(); // Capability probe before create.
+    server.take_request();
     let created_sent = server.take_request();
     assert_eq!(created_sent.path, "/v1/cron");
     for key in [
@@ -545,8 +540,8 @@ async fn wb_schedule_acceptance_transport_preserves_configuration_through_edit()
     ] {
         assert_eq!(created_sent.body[key], saved[key], "{key}");
     }
-    server.take_request(); // Read.
-    server.take_request(); // Capability probe before edit.
+    server.take_request();
+    server.take_request();
     let edit_sent = server.take_request();
     assert_eq!(edit_sent.method, "PATCH");
     assert_eq!(edit_sent.path, "/v1/cron/acceptance");

@@ -1,11 +1,8 @@
-//! 旧版 MCP 文档归一化。声明保留与运行准入分离，未实现的设置明确拒绝。
-
 use agent_client_protocol::{EnvVariable, McpServer, McpServerHttp, McpServerStdio};
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 use std::path::PathBuf;
 
-// 不派生 Debug：声明可能包含环境值或公开服务的鉴权配置。
 pub enum PluginMcpDeclaration {
     Acp(McpServer),
     Legacy { name: String, config: Map<String, Value> },
@@ -24,7 +21,6 @@ pub struct PluginMcpParseOutcome {
 }
 
 impl PluginMcpParseOutcome {
-    /// 保留宿主现有严格准入：诊断单项错误后，不能部分应用失败的配置。
     pub fn into_runtime_servers(self, source: &str) -> Result<Vec<McpServer>> {
         let mut servers = Vec::new();
         let mut errors = self.errors;
@@ -110,7 +106,6 @@ fn normalize_server(name: &str, value: Value) -> Result<Map<String, Value>> {
     if let Some(kind) = config.remove("type") {
         let kind = kind.as_str().context("type must be a string")?;
         if !matches!(kind, "http" | "streamable_http" | "streamable-http" | "stdio") {
-            // 参考实现不以 type 决定传输；不要把未知标签或 SSE 警告当成能力。
             tracing::warn!(
                 server = name,
                 "legacy MCP transport label ignored; transport follows command/url"
@@ -187,7 +182,6 @@ fn string_map<'a>(value: &'a Value, field: &str) -> Result<&'a Map<String, Value
 }
 
 fn runtime_server(name: &str, config: &Map<String, Value>) -> Result<McpServer> {
-    // 后续运行目录、鉴权和生命周期任务接入这些设置之前，不能静默丢弃它们。
     for (field, value) in config {
         if !value.is_null()
             && !matches!(field.as_str(), "command" | "args" | "env" | "url" | "enabled")
@@ -228,7 +222,6 @@ fn runtime_server(name: &str, config: &Map<String, Value>) -> Result<McpServer> 
             .unwrap_or_default();
         Ok(McpServer::Stdio(McpServerStdio::new(name, PathBuf::from(command)).args(args).env(env)))
     } else {
-        // 静态 HTTP 头在公开鉴权任务中接入，避免在声明层伪造权限支持。
         Ok(McpServer::Http(McpServerHttp::new(name, required_string(config, "url")?)))
     }
 }

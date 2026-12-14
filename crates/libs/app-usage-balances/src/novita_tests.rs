@@ -103,7 +103,6 @@ async fn usage_balances_novita_distinguishes_transport_and_upstream_status() {
     use UsageQueryErrorCode::*;
 
     let client = client_builder().no_proxy().build().unwrap();
-    // A syntactically incomplete body with the promised length missing is a read failure.
     let (origin, server) = serve("200 OK", 64, "{").await;
     assert_eq!(query_at(&client, &origin, KEY).await, Err(Transport));
     server.await.unwrap();

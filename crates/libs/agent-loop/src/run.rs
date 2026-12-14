@@ -1,10 +1,8 @@
-//! 单次代理运行的配置覆盖、观测与输出编排。
 use agent_config::runtime::Config;
 use observer_types::{Observer, ObserverEvent};
 use anyhow::Result;
 use std::time::Instant;
 
-/// 已构造代理的窄运行接口；构造工厂由宿主按原 Config 签名注入。
 #[cfg_attr(target_arch = "wasm32", async_trait::async_trait(?Send))]
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait RunAgent {

@@ -1,4 +1,3 @@
-//! Frozen snippet owner: sanitize on every boundary, never write native files.
 use serde_json::Value;
 use vw_api_app_provider_edit::snippets::ConfigSnippet;
 use vw_api_app_identity::{AppId};
@@ -136,8 +135,6 @@ fn encode(app: AppId, mut value: Value) -> Result<ConfigSnippet, String> {
     Ok(ConfigSnippet { content: if content.trim().is_empty() { None } else { Some(content) } })
 }
 
-/// Credential patterns from frozen ProviderService::is_sensitive_config_key.
-/// Descend into objects/arrays too, so nested plugin credentials cannot become shared secrets.
 fn scrub(value: &mut Value, depth: usize) -> Result<(), String> {
     if depth > 64 {
         return Err("invalid snippet".into());

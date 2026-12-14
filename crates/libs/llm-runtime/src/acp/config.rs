@@ -1,8 +1,3 @@
-//! ACP 会话配置解析。
-//!
-//! 本模块把模型选项、用户覆盖项和内置 ACP agent 规格合并为可启动的 ACP 命令与
-//! 会话选项。解析逻辑保持显式，便于在不同 agent 的兼容配置键之间做可审计映射。
-
 use serde_json::Value;
 use acp_types::{AcpSessionOptions, AuthPolicy, NonInteractivePermissionPolicy, PermissionMode};
 use acp_agent_registry::{DEFAULT_AGENT_NAME, resolve_agent_spec_with_overrides};
@@ -16,11 +11,6 @@ use crate::Error;
 use super::options::ParsedAcpOptions;
 use super::acp_option_error;
 
-/// 规范化 ACP agent 配置。
-///
-/// `acp_agent_name` 是用户或模型选择的 agent 名称，`acp_cfg` 是配置层命令。返回值
-/// 可能是原配置，也可能把历史 Claude Code ACP 包重写为当前兼容组件，同时保留用户
-/// 配置的环境变量。
 pub fn normalize_acp_agent_config(
     acp_agent_name: &str,
     acp_cfg: &config::schema::AcpAgentConfig,
@@ -45,16 +35,11 @@ pub fn normalize_acp_agent_config(
         "rewriting legacy Claude Code ACP package to claude-agent-acp compatibility component"
     );
 
-    // 只重写已知的历史包名，避免把用户自定义命令误认为需要兼容迁移。
     let mut normalized = to_schema_acp_config(spec);
     normalized.env = acp_cfg.env.clone();
     normalized
 }
 
-/// 构造用于展示或日志的 ACP 命令行。
-///
-/// `acp_cfg` 提供命令和参数。返回值会过滤空参数并用空格连接；它不是 shell 转义器，
-/// 不应用作安全执行边界。
 pub fn build_acp_command_line(acp_cfg: &config::schema::AcpAgentConfig) -> String {
     std::iter::once(acp_cfg.command.trim())
         .chain(
@@ -69,7 +54,6 @@ pub fn build_acp_command_line(acp_cfg: &config::schema::AcpAgentConfig) -> Strin
         .join(" ")
 }
 
-/// 将配置中的 ACP 覆盖项转换为 `vw_acp` 规格表。
 fn acp_override_specs(
     cfg: &config::schema::Config,
 ) -> std::collections::HashMap<String, acp_agent_registry::AgentCommandSpec> {
@@ -89,16 +73,10 @@ fn acp_override_specs(
         .collect()
 }
 
-/// 将 `vw_acp` agent 规格转换为配置 schema 类型。
 fn to_schema_acp_config(spec: acp_agent_registry::AgentCommandSpec) -> config::schema::AcpAgentConfig {
     config::schema::AcpAgentConfig { command: spec.command, args: spec.args, env: spec.env }
 }
 
-/// 查找当前模型应使用的 ACP 命令配置。
-///
-/// `cfg` 提供用户覆盖项，`model` 提供模型默认偏好，`merged_options` 可通过
-/// `acp_agent` 显式指定 agent。返回匹配到的 agent 名称和配置；没有任何可用规格时
-/// 返回 `None`。
 pub fn lookup_acp_command(
     cfg: &config::schema::Config,
     model: &provider::Model,
@@ -112,7 +90,6 @@ pub fn lookup_acp_command(
         .filter(|s| !s.is_empty());
 
     if let Some(preferred) = explicit_preferred {
-        // 显式选项优先级最高，方便单次会话覆盖模型默认 agent。
         return resolve_agent_spec_with_overrides(preferred, Some(&overrides))
             .map(|spec| (preferred.to_string(), to_schema_acp_config(spec)));
     }
@@ -127,10 +104,6 @@ pub fn lookup_acp_command(
         .map(|spec| (DEFAULT_AGENT_NAME.to_string(), to_schema_acp_config(spec)))
 }
 
-/// 解析字符串形式的枚举选项。
-///
-/// `merged_options` 是合并后的模型选项，`key` 是选项名。缺失返回 `Ok(None)`；类型
-/// 非字符串或枚举值非法时返回 ACP 选项错误。
 fn parse_enum_option<T>(merged_options: &Value, key: &str) -> Result<Option<T>, Error>
 where
     T: serde::de::DeserializeOwned,
@@ -146,9 +119,6 @@ where
         .map_err(|_| acp_option_error(format!("invalid {key}: {value}")))
 }
 
-/// 解析非空字符串选项。
-///
-/// 缺失或空白字符串返回 `None`，非字符串返回错误。
 fn parse_string_option(merged_options: &Value, key: &str) -> Result<Option<String>, Error> {
     let Some(value) = merged_options.get(key) else {
         return Ok(None);
@@ -160,9 +130,6 @@ fn parse_string_option(merged_options: &Value, key: &str) -> Result<Option<Strin
     Ok((!trimmed.is_empty()).then(|| trimmed.to_string()))
 }
 
-/// 解析布尔选项。
-///
-/// 缺失时返回 `false`，非布尔值返回错误。
 fn parse_bool_option(merged_options: &Value, key: &str) -> Result<bool, Error> {
     let Some(value) = merged_options.get(key) else {
         return Ok(false);
@@ -170,9 +137,6 @@ fn parse_bool_option(merged_options: &Value, key: &str) -> Result<bool, Error> {
     value.as_bool().ok_or_else(|| acp_option_error(format!("{key} must be a boolean")))
 }
 
-/// 解析字符串数组选项。
-///
-/// 空数组或全部为空白字符串时返回 `None`；数组中出现非字符串元素会返回错误。
 fn parse_string_array_option(
     merged_options: &Value,
     key: &str,
@@ -198,9 +162,6 @@ fn parse_string_array_option(
     Ok((!parsed.is_empty()).then_some(parsed))
 }
 
-/// 解析 i64 整数选项。
-///
-/// 支持 JSON signed/unsigned integer。超出 i64 范围或非整数值会返回错误。
 fn parse_i64_option(merged_options: &Value, key: &str) -> Result<Option<i64>, Error> {
     let Some(value) = merged_options.get(key) else {
         return Ok(None);
@@ -216,10 +177,6 @@ fn parse_i64_option(merged_options: &Value, key: &str) -> Result<Option<i64>, Er
     Err(acp_option_error(format!("{key} must be an integer")))
 }
 
-/// 将 ACP session config 值转换为字符串。
-///
-/// `value` 可以是字符串、数字、布尔或 null；null 和空字符串表示不传该配置。对象或
-/// 数组会返回错误，避免把结构化数据静默序列化成 agent 不理解的格式。
 fn config_option_value(value: &Value, key: &str) -> Result<Option<String>, Error> {
     if value.is_null() {
         return Ok(None);
@@ -243,11 +200,6 @@ fn config_option_value(value: &Value, key: &str) -> Result<Option<String>, Error
     Err(acp_option_error(format!("{key} must be a string, number, bool, or null")))
 }
 
-/// 解析 ACP 会话选项。
-///
-/// `merged_options` 是模型、provider 和调用侧合并后的选项；`acp_agent_name` 与
-/// `acp_cfg` 用于兼容不同 agent 的配置键。返回 `ParsedAcpOptions`，其中包含权限、
-/// 认证、会话模型、工具 allowlist、最大轮次以及兼容化后的 session config。
 pub fn parse_acp_options<S>(
     merged_options: &Value,
     acp_agent_name: &str,
@@ -313,8 +265,6 @@ pub fn parse_acp_options<S>(
         if session_config_options.iter().any(|(id, _)| is_reasoning_config_id(id)) {
             continue;
         }
-        // 隐式键只在显式 session config 未提供同一兼容键时补入，避免覆盖用户更精确
-        // 的 agent 级配置。
         if let Some(value) = config_option_value(value, implicit_key)? {
             session_config_options.push((config_id, value));
         }

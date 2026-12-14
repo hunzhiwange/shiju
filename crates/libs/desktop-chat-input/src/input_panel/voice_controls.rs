@@ -1,4 +1,3 @@
-//! Dictation controls use the same theme-aware button style as the composer toolbar.
 use super::surface_styles::{
     BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE, round_icon_button_style,
     square_icon_button_style, tooltip_dark_style,
@@ -65,7 +64,6 @@ pub fn dictation_tooltip(i18n: I18n, label: &str) -> String {
     i18n.__(label).to_owned()
 }
 
-/// Recording replaces the editor; all completion controls share the existing Finish event.
 pub fn recording_bar(i18n: I18n, input: Input, waveform: Element<'static, Event>) -> Element<'static, Event> {
     fn control(
         symbol: &'static str,
@@ -107,7 +105,6 @@ pub fn recording_bar(i18n: I18n, input: Input, waveform: Element<'static, Event>
         .into()
 }
 
-/// Resolve semantic recording state on every draw so an active recording follows locale changes.
 pub fn recording_labels(i18n: I18n, input: Input) -> (Option<&'static str>, &'static str) {
     let status = if input.phase == Phase::Transcribing {
         Some(i18n.__("正在转写…"))

@@ -1,4 +1,3 @@
-//! 三列连接器卡片与统一配置弹窗；授权等待只属于对应卡片。
 use super::list::cards;
 use super::styles;
 use super::ViewInput;
@@ -10,7 +9,6 @@ use desktop_skill_hub::skill_hub::{
     ExpertHubSection, LoadState,
     connectors::{ConnectorForm, ConnectorWork, ConnectorsTab},
 };
-/// 宿主提供原有可选择帮助文本及其选择/复制消息。
 pub type HelpRenderer<M> = for<'a> fn(&'a str, std::borrow::Cow<'a, str>, Option<iced::Color>, I18n) -> Element<'a, M>;
 fn help_label<'a, M: Clone + 'static>(render: HelpRenderer<M>, i18n: I18n, theme: &Theme, title: &'a str, label: iced::widget::Text<'a>, description: impl Into<std::borrow::Cow<'a, str>>) -> iced::widget::Row<'a, M> {
     desktop_ui_controls::system_settings_common::help::settings_hover_help_label(label, render(title, description.into(), Some(theme.palette().text), i18n))
@@ -148,7 +146,6 @@ fn list_body<'a, M: Clone + 'static, T>(
         LoadState::Loaded(items) => render(items),
     }
 }
-// 始终三列；末行补空位，内容两侧留出 4px 滚动条及间距。
 pub fn card_grid<'a, M: Clone + 'static>(
     app: &ViewInput<'a>,
     connectors: &'a [ShijuConnector],

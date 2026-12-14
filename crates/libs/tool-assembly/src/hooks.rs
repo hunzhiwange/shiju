@@ -1,10 +1,8 @@
-//! Execution hook requirements and model admission shared by host entry points.
 use std::sync::Arc;
 use anyhow::{Result, bail};
 use agent_config::runtime_schema::Config;
 use agent_hooks::HookRunner;
 
-/// Preserve process-pinned requirements when preparing an execution snapshot.
 pub fn execution_config(config: &Config) -> Result<Config> {
     let mut config = config.clone();
     let mut required = config.hooks.required.clone();
@@ -22,7 +20,6 @@ pub fn execution_config(config: &Config) -> Result<Config> {
     Ok(config)
 }
 
-/// Admit a model request without allowing admission hooks to rewrite its payload.
 pub async fn authorize_model_request(runner: Option<Arc<HookRunner>>, model: &str) -> Result<()> {
     if let Some(runner) = runner {
         match runner.run_before_llm_call(Vec::new(), model.to_owned()).await {

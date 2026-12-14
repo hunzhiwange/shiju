@@ -1,7 +1,3 @@
-//! 知识检索结果的排序融合辅助逻辑。
-//!
-//! 将全文与向量检索候选按来源去重，并用确定性的分数规则合并排序。
-
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use vw_api_knowledge::KnowledgeMatchType;
@@ -26,8 +22,6 @@ pub struct RetrievedCandidate {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FusedCandidate {
     pub id: String,
-    /// Finite score. Single-source scores are clamped to [0, 1]; RRF scores are
-    /// in [0, (vector_weight + keyword_weight) / (rrf_k + 1)].
     pub score: f32,
     pub match_type: KnowledgeMatchType,
 }
@@ -45,9 +39,6 @@ struct RrfAccumulator {
     keyword_rank: Option<usize>,
 }
 
-/// 对单一来源的候选按标识去重，保留每个标识的最高有效分数。
-///
-/// 非有限分数会被归零，输出顺序由分数、标识共同确定，避免数据库返回顺序影响结果。
 pub fn deduplicate_by_score(
     results: &[RetrievedCandidate],
     limit: usize,
@@ -88,9 +79,6 @@ pub fn deduplicate_by_score(
     fused
 }
 
-/// 使用倒数排名融合全文与向量候选，并标记每个结果实际命中的来源组合。
-///
-/// 权重或 `rrf_k` 非法时使用稳定默认值，保证融合分数始终有限且可排序。
 pub fn fuse_with_rrf(
     vector: &[RetrievedCandidate],
     keyword: &[RetrievedCandidate],

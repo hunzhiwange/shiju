@@ -1,5 +1,3 @@
-//! 配置查看与初始化命令的处理逻辑。
-
 use std::io::{self, Write};
 
 use serde::Serialize;

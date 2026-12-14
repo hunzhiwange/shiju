@@ -20,7 +20,6 @@ pub fn tab_label(i18n: I18n, id: &str, raw: &str) -> String {
     i18n.__(source).to_owned()
 }
 
-/// Keep service and user titles raw unless they match retained generated feedback.
 pub fn session_title(
     i18n: I18n,
     raw: &str,

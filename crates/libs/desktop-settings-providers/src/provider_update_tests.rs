@@ -1,5 +1,3 @@
-// 验证提供商刷新、远端同步阶段与过期结果处理。
-
 use super::*;
 
 use crate::provider_message::ProvidersLoaded;

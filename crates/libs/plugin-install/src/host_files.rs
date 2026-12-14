@@ -1,4 +1,3 @@
-//! Preserve the Codex freeform patch payload while using host file authorization.
 use serde_json::{Value, json};
 
 pub fn patch_input(input: Value) -> Value {

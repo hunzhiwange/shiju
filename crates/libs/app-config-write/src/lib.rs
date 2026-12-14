@@ -1,11 +1,6 @@
-//! Executor-owned configuration staging and descriptor-relative writes.
-
-/// Fixed errors deliberately exclude credentials, input bytes and host paths.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteError {
-    /// A prior transaction was recovered; reload state before retrying.
     Recovered,
-    /// Concurrent edits exhausted replanning or invalidated a guarded snapshot.
     Conflict,
     InvalidResource,
     Io,

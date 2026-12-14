@@ -1,5 +1,3 @@
-//! 顶部菜单栏组件。
-
 mod controls;
 mod drag;
 mod external;
@@ -12,7 +10,6 @@ mod workspace_mode;
 use crate::app::{App, Message};
 use iced::Element;
 
-/// 顶部菜单栏的高度（像素）
 pub use desktop_navigation::components::top_bar::TOP_BAR_HEIGHT;
 
 pub(crate) fn height(_app: &App) -> f32 {

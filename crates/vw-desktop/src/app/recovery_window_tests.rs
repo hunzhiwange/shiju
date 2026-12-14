@@ -1,4 +1,3 @@
-//! 显式主线程窗口验收入口：实际订阅、消息分发、聊天控件和窗口截图。
 use crate::app::{
     AgentRequest, App, Message as AppMessage, message::chat::ChatMessage, models,
     state::AcpHistoryReplayMode,

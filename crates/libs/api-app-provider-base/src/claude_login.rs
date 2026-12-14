@@ -1,4 +1,3 @@
-//! Opaque selection of an already registered account on the authorized execution host.
 use serde::{Deserialize, Serialize};
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

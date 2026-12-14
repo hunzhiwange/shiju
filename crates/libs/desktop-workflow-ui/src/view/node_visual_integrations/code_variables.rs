@@ -1,4 +1,3 @@
-//! Internal code variables helpers.
 use super::*;
 use iced::widget::column;
 

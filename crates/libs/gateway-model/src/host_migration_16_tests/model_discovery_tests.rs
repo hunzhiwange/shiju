@@ -116,8 +116,6 @@ impl Fixture {
                     async move {
                         assert_eq!(headers["authorization"], format!("Bearer {SECRET}"));
                         reached.notify_one();
-                        // The upstream attempts to deliver a result even when the
-                        // cancelled client has already closed its connection.
                         tokio::spawn(async move {
                             if block {
                                 release.notified().await;
@@ -445,7 +443,6 @@ while :; do /bin/sleep 1; done
     let created = f.start().await;
     let pid = wait_for_pid(&f.root.path().join("started")).await;
     assert_eq!(f.cancel(&created.task_id).await.state, ModelDiscoveryState::Cancelled);
-    // SAFETY: signal zero probes the fixture's recorded PID without sending a signal.
     assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
     assert_eq!(std::io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
 }

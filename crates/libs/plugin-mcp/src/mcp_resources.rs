@@ -1,4 +1,3 @@
-//! Resource/prompt protocol operations using the session-owned connection lifecycle.
 use mcp_client::{RunningMcpPeer, find_server_by_name, management_for_server, management_timeout, server_name};
 use tool_types::ToolCallResult;
 use serde::Deserialize;

@@ -1,4 +1,3 @@
-//! Import compatible Claude Code providers into the Claude Desktop catalog.
 use super::*;
 use serde_json::Value;
 use vw_agent_apps::providers::claude_desktop_import;

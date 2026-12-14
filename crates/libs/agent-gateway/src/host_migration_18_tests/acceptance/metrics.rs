@@ -1,8 +1,3 @@
-//! Gateway metrics 端点的访问控制与输出格式测试。
-//!
-//! 这些测试直接调用健康检查处理器，覆盖 Prometheus 未启用时的提示、启用后
-//! 的指标渲染，以及 pairing/公网访问约束，防止 metrics 暴露面被意外放宽。
-
 use super::health::PROMETHEUS_CONTENT_TYPE;
 use super::*;
 use axum::body::to_bytes;
@@ -12,14 +7,11 @@ use reqwest::header::{self, HeaderMap};
 
 #[tokio::test]
 async fn metrics_endpoint_returns_hint_when_prometheus_is_disabled() {
-    // 使用 NoopObserver 时仍返回 Prometheus 文本类型，客户端无需为禁用状态换解析器。
     let state = AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider: Arc::new(MockProvider::default()),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(MockMemory),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -73,8 +65,6 @@ async fn metrics_endpoint_renders_prometheus_output() {
         provider: Arc::new(MockProvider::default()),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(MockMemory),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -106,14 +96,11 @@ async fn metrics_endpoint_renders_prometheus_output() {
 
 #[tokio::test]
 async fn metrics_endpoint_rejects_public_clients_when_pairing_is_disabled() {
-    // metrics 可能泄露运行状态；未启用 pairing 时只允许本地回环访问。
     let state = AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider: Arc::new(MockProvider::default()),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(MockMemory),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(false, &[])),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -146,14 +133,11 @@ async fn metrics_endpoint_rejects_public_clients_when_pairing_is_disabled() {
 #[tokio::test]
 async fn metrics_endpoint_requires_bearer_token_when_pairing_is_enabled() {
     let paired_token = "zc_test_token".to_string();
-    // pairing 开启后，即使是本地访问也必须带已配对 token。
     let state = AppState {
         config: Arc::new(Mutex::new(Config::default())),
         provider: Arc::new(MockProvider::default()),
         model: "test-model".into(),
         temperature: 0.0,
-        mem: Arc::new(MockMemory),
-        auto_save: false,
         pairing: Arc::new(PairingGuard::new(true, std::slice::from_ref(&paired_token))),
         trust_forwarded_headers: false,
         rate_limiter: Arc::new(GatewayRateLimiter::new(100, 100, 100)),
@@ -178,7 +162,6 @@ async fn metrics_endpoint_requires_bearer_token_when_pairing_is_enabled() {
     .into_response();
     assert_eq!(unauthorized.status(), StatusCode::UNAUTHORIZED);
 
-    // 只验证 Bearer token 通过路径，不把 token 打印到失败信息里。
     let mut headers = HeaderMap::new();
     headers.insert(
         header::AUTHORIZATION,

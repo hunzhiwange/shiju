@@ -1,5 +1,3 @@
-//! Session 核心生命周期命令。
-
 use std::io::{Read, Write};
 
 use anyhow::{Context, Result};
@@ -18,78 +16,64 @@ use cli_api_core::output;
 
 #[derive(Subcommand, Debug)]
 pub enum SessionCommands {
-    /// 列出会话。
     List,
-    /// 读取会话运行状态表。
     Status,
-    /// 创建会话。
     Create {
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 读取会话详情。
     Detail {
         #[arg(value_parser = required)]
         session_id: String,
     },
-    /// 更新会话。
     Update {
         #[arg(value_parser = required)]
         session_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 删除会话。
     Delete {
         #[arg(value_parser = required)]
         session_id: String,
     },
-    /// 读取直接子会话。
     Children {
         #[arg(value_parser = required)]
         session_id: String,
     },
-    /// 读取会话待办。
     TodoGet {
         #[arg(value_parser = required)]
         session_id: String,
     },
-    /// 覆盖会话待办。
     TodoPut {
         #[arg(value_parser = required)]
         session_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 分叉会话。
     Fork {
         #[arg(value_parser = required)]
         session_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 重置会话。
     Reset {
         #[arg(value_parser = required)]
         session_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 读取会话差异。
     Diff {
         #[arg(value_parser = required)]
         session_id: String,
         #[arg(long, value_parser = required)]
         message_id: Option<String>,
     },
-    /// 触发会话摘要。
     Summarize {
         #[arg(value_parser = required)]
         session_id: String,
         #[arg(long, value_parser = required)]
         input: String,
     },
-    /// 生成会话标题。
     Title {
         #[arg(value_parser = required)]
         session_id: String,

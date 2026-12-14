@@ -1,4 +1,3 @@
-//! Read-only endpoint candidates for one authorized provider.
 use app_model_catalog::preset_catalog::{claude_preset, codex_preset, gemini_grok_preset};
 use app_provider_validation::{endpoints, validation};
 use serde_json::Value;
@@ -17,12 +16,6 @@ pub struct EndpointCandidate {
     pub sources: Vec<DiagnosticEndpointSource>,
 }
 
-/// The caller resolves the authorized provider, its pending form URLs and the
-/// selected preset in the same scope. Candidates confer no network access.
-/// Before probing, the host must authorize the exact target and use its shared
-/// transport with redirects disabled.
-///
-/// First occurrence wins ordering: draft, saved config, preset, address book.
 pub fn collect(
     app: AppId,
     draft_urls: &[String],
@@ -70,14 +63,12 @@ pub fn collect(
     if let Some(name) = preset_name.filter(|name| *name != "custom") {
         let (base, alternatives) = preset_endpoints(app, name)?;
         for url in base.into_iter().chain(alternatives.iter().map(String::as_str)) {
-            // A deployment template requires values from the authorized provider form.
             if !url.contains("${") {
                 add_base(url, Preset)?;
             }
         }
     }
     for endpoint in custom {
-        // The address book already normalizes base URLs and preserves full request paths.
         validate(&endpoint.url)?;
         add(&mut candidates, &endpoint.url, Custom);
     }
@@ -87,7 +78,6 @@ pub fn collect(
 fn validate(url: &str) -> Result<(), String> {
     validation::endpoint(url)?;
     let authority = url.split_once("://").map(|(_, rest)| rest.split('/').next().unwrap_or(""));
-    // The URL parser drops empty userinfo and accepts an extra slash before the host.
     if authority.is_none_or(|value| value.is_empty() || value.contains('@')) {
         return Err("invalid application provider endpoint".into());
     }

@@ -1,9 +1,8 @@
 use super::{
-    AppSystemSettingsConfig, AppUiConfig, DEFAULT_TIMEZONE, ModelRoute, PreviewAutoSaveMode,
+    AppSystemSettingsConfig, AppUiConfig, DEFAULT_TIMEZONE, PreviewAutoSaveMode,
     QuickMessageConfig, QuickMessageGroup, QuickMessageKind, default_timezone,
 };
 
-// 系统设置默认值必须与桌面端实际启动配置一致，而非依赖组件库默认。
 #[test]
 fn app_system_settings_default_matches_desktop_contract() {
     let settings = AppSystemSettingsConfig::default();
@@ -38,7 +37,6 @@ fn app_system_settings_default_matches_desktop_contract() {
     assert_eq!(saved.app_theme, "Light");
 }
 
-// 时区既要提供稳定默认，也只接受有效 IANA 标识，选项列表不得重复。
 #[test]
 fn app_system_settings_timezone_defaults_to_shanghai() {
     let defaults = AppSystemSettingsConfig::default();
@@ -69,7 +67,6 @@ fn app_system_settings_timezone_accepts_iana_and_rejects_invalid_values() {
     assert!(error.to_string().contains("invalid IANA timezone"));
 }
 
-// 缺失快捷消息触发内置默认，显式空列表则表示用户主动清空，两者不可合并。
 #[test]
 fn quick_messages_default_missing_and_empty_values_have_distinct_semantics() {
     let expected_texts = [
@@ -177,7 +174,6 @@ fn quick_messages_default_missing_and_empty_values_have_distinct_semantics() {
     );
 }
 
-// 嵌套 UI 配置从空对象读取时，应与各子配置的 serde 默认保持一致。
 #[test]
 fn serde_defaults_fill_nested_ui_config() {
     let config: AppUiConfig = serde_json::from_value(serde_json::json!({})).unwrap();
@@ -192,12 +188,6 @@ fn serde_defaults_fill_nested_ui_config() {
             }]
         },
         "preview_auto_save": "afterDelay",
-        "model_routes": [{
-            "pattern": "code/*",
-            "provider": "openai",
-            "model": "gpt-5.4",
-            "priority": 9
-        }]
     }))
     .unwrap();
 
@@ -209,15 +199,6 @@ fn serde_defaults_fill_nested_ui_config() {
     assert_eq!(settings.gateway_client.port, config_gateway::DEFAULT_GATEWAY_PORT);
     assert_eq!(settings.preview_auto_save, PreviewAutoSaveMode::AfterDelay);
     assert!(!settings.dialogue_flow_show_reasoning_summary);
-    assert_eq!(
-        settings.model_routes,
-        vec![ModelRoute {
-            pattern: "code/*".to_string(),
-            provider: "openai".to_string(),
-            model: "gpt-5.4".to_string(),
-            priority: 9,
-        }]
-    );
 }
 
 #[test]

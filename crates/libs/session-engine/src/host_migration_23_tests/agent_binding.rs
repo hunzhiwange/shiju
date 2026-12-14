@@ -1,6 +1,16 @@
 use crate::agent_binding::AgentBinding;
 use config_agent::AgentDefinitionConfig;
 use config_agent_profile::{AgentDefault,AgentDefaults};
+
+#[test]
+fn legacy_agent_binding_ignores_temperature_without_rewriting_it() {
+    let binding = AgentBinding::from_definition("main".into(), &AgentDefinitionConfig::default());
+    let mut legacy = serde_json::to_value(binding).unwrap();
+    legacy["temperature"] = serde_json::json!(0.2);
+    let restored: AgentBinding = serde_json::from_value(legacy).unwrap();
+    assert!(serde_json::to_value(restored).unwrap().get("temperature").is_none());
+}
+
 #[tokio::test]
 async fn agent_session_identity_storage_round_trip_is_scoped_and_secret_free() {
     let home = tempfile::tempdir().unwrap();
@@ -8,7 +18,6 @@ async fn agent_session_identity_storage_round_trip_is_scoped_and_secret_free() {
     session_store::ui_store::with_tenant_scope(tenant, async {
         let project = format!("project-{}", uuid::Uuid::new_v4());
         let definition = AgentDefinitionConfig {
-            api_key: Some("SECRET_SENTINEL".into()),
             options: std::collections::HashMap::from([(
                 "token".into(),
                 serde_json::json!("SECRET_SENTINEL"),
@@ -50,4 +59,38 @@ async fn agent_config_cleanup_full_access_session_state_preserves_explicit_false
     assert!(crate::binding_store::resolve_full_access_scoped(home.path().to_path_buf(), session_store::ui_store::current_tenant_scope(), &project, "other", None, true).await.unwrap());
     assert!(!crate::binding_store::resolve_full_access_scoped(home.path().to_path_buf(), session_store::ui_store::current_tenant_scope(), &project, "off", None, false).await.unwrap());
     assert!(!crate::binding_store::resolve_full_access_scoped(home.path().to_path_buf(), session_store::ui_store::current_tenant_scope(), "other-project", "new", None, false).await.unwrap());
+}
+
+#[tokio::test]
+async fn employee_binding_ignores_legacy_extensions_and_full_access() {
+    use crate::binding_store::{SessionSettings, confirmed_full_access, resolve_full_access_scoped};
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().to_path_buf();
+    let tenant = session_store::ui_store::current_tenant_scope();
+    let definition = AgentDefinitionConfig {
+        runtime: config_agent_profile::AgentRuntime::Acp { backend: "employee-acp".into() },
+        defaults: AgentDefaults {
+            full_access: true,
+            skills: AgentDefault::Fixed(vec!["legacy".into()]),
+            mcp: AgentDefault::Fixed(vec!["external".into()]),
+            ..Default::default()
+        },
+        allowed_tools: vec!["mcp__external__read".into()],
+        allowed_skills: vec!["legacy".into()],
+        ..Default::default()
+    };
+    let binding = AgentBinding::from_definition("acp-employee-acp".into(), &definition);
+    SessionSettings { binding: Some(binding), full_access: Some(true) }
+        .save(path.clone(), tenant.clone(), "project", "employee").await.unwrap();
+    let settings = SessionSettings::load(path.clone(), tenant.clone(), "project", "employee")
+        .await.unwrap();
+    assert_eq!(settings.full_access, Some(false));
+    let binding = settings.binding.unwrap();
+    assert!(!binding.defaults.full_access);
+    assert!(binding.allowed_tools.is_empty() && binding.allowed_skills.is_empty());
+    assert_eq!(binding.defaults.skills, AgentDefault::Fixed(vec![]));
+    assert_eq!(binding.defaults.mcp, AgentDefault::Fixed(vec![]));
+    assert!(!confirmed_full_access(path.clone(), tenant.clone(), "project", "employee").await.unwrap());
+    assert!(!resolve_full_access_scoped(path, tenant, "project", "employee", Some(true), true)
+        .await.unwrap());
 }

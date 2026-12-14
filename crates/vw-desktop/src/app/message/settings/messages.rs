@@ -1,10 +1,9 @@
-//! Host specialization of the domain settings envelope.
 pub use desktop_settings_shell::messages::{
     AcpMessage, AgentConfigTabMessage, AgentsMessage,
     BrowserMessage, ChannelsMessage, GatewayClientMessage, GatewayMessage,
-    GeneralSettingsMessage, HooksMessage, HttpRequestMessage, McpMessage, MemoryMessage,
-    ModelConfigTabMessage, ModelRoutesMessage, MultimodalMessage, QueryClassificationMessage,
-    QuickMessagesMessage, RuntimeMessage, ThemesMessage, WebSearchMessage,
+    GeneralSettingsMessage, HooksMessage, HttpRequestMessage, McpMessage,
+    ModelConfigTabMessage, MultimodalMessage,
+    QuickMessagesMessage, ThemesMessage, WebSearchMessage,
 };
 pub type SettingsMessage = desktop_settings_shell::messages::SettingsMessage<
     crate::app::SettingsTab,
@@ -12,8 +11,3 @@ pub type SettingsMessage = desktop_settings_shell::messages::SettingsMessage<
     super::AppsCatalogMessage,
     crate::app::message::app_providers::list::ListMessage,
 >;
-
-#[cfg(test)]
-pub use desktop_settings_shell::messages::EmbeddingRoutesMessage;
-#[cfg(test)]
-pub use desktop_settings_shell::messages::StorageMessage;

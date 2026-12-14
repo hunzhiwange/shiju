@@ -1,5 +1,3 @@
-//! 验证系统消息构造、工具结果补全与供应商消息规范化。
-
 use super::super::types::{AgentInfo, StreamInput};
 use super::*;
 
@@ -87,7 +85,6 @@ pub(super) fn test_input(model: provider::Model) -> StreamInput {
             name: "build".to_string(),
             mode: "build".to_string(),
             prompt: Some("agent prompt".to_string()),
-            temperature: None,
             top_p: None,
             options: HashMap::new(),
             permission: Default::default(),

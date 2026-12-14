@@ -1,5 +1,3 @@
-//! Read the authorized execution host's Antigravity runtime catalog.
-
 use std::{collections::BTreeSet, fs, future::Future, io::Read, path::Path};
 
 use vw_api_app_provider_profiles::agy::AgyProfile;
@@ -15,15 +13,11 @@ use app_config_paths as paths;
 
 const SETTINGS_LIMIT: usize = 1024 * 1024;
 
-/// The caller authorizes this host and resolves any selected tenant provider to its saved profile.
-/// Without a saved key, the CLI uses the execution host's own login state.
-/// Returned names are the values used in native Antigravity settings.
 pub async fn discover(
     host: &LocalReadEnvironment,
     saved_profile: Option<&AgyProfile>,
     cancelled: impl Future<Output = ()>,
 ) -> Result<Vec<String>, &'static str> {
-    // Keep the directory alive until the process has exited, including on cancellation.
     let mut scratch = None;
     let output = discovery_process::output(cancelled, || {
         if let Some(profile) = saved_profile {

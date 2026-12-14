@@ -1,4 +1,3 @@
-//! Dynamic-tool behavior contracts driven by the actual HTTP and executor fixture.
 use crate::runtime::{SessionScope, dynamic_hosts::{SessionHost, HostTools}};
 use gateway_http::GatewayTransport;
 use tool_types::ToolSpec;
@@ -188,7 +187,6 @@ pub async fn dynamic_tools_acceptance_replacement_cancellation_and_revocation<F:
     let call = execute(&f, &binding, "release").await;
     let request = next_call(&mut receive).await;
     assert_eq!(request.tool_id.as_ref(), "release");
-    // Old pending execution remains answerable while the next request sees the replacement.
     f.replace(&binding, "deployment", true).await.unwrap();
     assert!(entry(&f, &binding).catalog.snapshot().bind("release").is_err());
     gateway_host_tools::GatewayHostToolsClient::new(f.transport())

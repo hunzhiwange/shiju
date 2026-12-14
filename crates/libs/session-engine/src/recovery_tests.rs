@@ -1,5 +1,15 @@
 use super::*;
 
+#[test]
+fn model_retry_defaults_allow_three_retries_with_exponential_backoff() {
+    let budget = RetryBudget::default();
+    assert_eq!(budget.max_attempts, 4);
+    assert_eq!(
+        [0, 1, 2].map(|i| provider_retry_backoff_ms(budget.backoff_ms, i)),
+        [500, 1_000, 2_000],
+    );
+}
+
 fn connection_error() -> String {
     serde_json::to_string(&AssistantError::APIError {
         message: "connection refused".into(),

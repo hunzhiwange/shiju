@@ -1,4 +1,3 @@
-//! Legacy finalization contract retained with its real domain coordinator.
 use crate::child_agent::coordinator::{ChildAgentCoordinator, ChildAgentTaskSnapshot, ChildAgentTaskState};
 use crate::session_memory::{Session, Role};
 use crate::processor_events::StreamEvent;
@@ -158,7 +157,6 @@ fn agent_tool_finalization_emits_terminal_payloads_before_done() {
 }
 
 #[test]
-// 事件接收端关闭不等于取消后台子代理，生命周期由协调器继续管理。
 fn agent_tool_finalization_keeps_background_child_running_when_event_sink_closes() {
     let coordinator = crate::child_agent::coordinator::ChildAgentCoordinator::new(8);
     let cancellation = coordinator

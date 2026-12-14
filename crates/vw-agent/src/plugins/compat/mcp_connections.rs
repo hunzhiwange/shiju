@@ -1,4 +1,3 @@
-//! Host actions for the plugin-owned connection lifecycle.
 pub use plugin_mcp::mcp_connections::*;
 use plugin_mcp::connection_host::{ConnectionHost, HostFuture, MountLease};
 use agent_client_protocol::{McpServer, McpServerHttp, McpServerStdio};

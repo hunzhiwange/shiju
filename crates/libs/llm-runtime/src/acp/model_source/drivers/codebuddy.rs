@@ -1,18 +1,13 @@
-//! CodeBuddy 2.179.3 uses a base URL, while models.json uses a complete Chat URL.
 use std::collections::HashMap;
 
 use super::AcpLaunchProfile;
 
 pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
-    // Model/settings/resume flags can select a native route or reuse its session anchor.
     anyhow::ensure!(
         profile.config().args == ["--acp"],
         "ACP codebuddy custom launch arguments has not been verified"
     );
     if !profile.model_supports_temperature {
-        // The pinned client's Chat SDK can supply sampling options even when
-        // the subscription deployment owns sampling. Only that bound relay
-        // strips those options before forwarding the request.
         anyhow::ensure!(
             profile.model_has_connection
                 && super::launch_route("codebuddy", profile)
@@ -34,8 +29,6 @@ pub fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Resu
     );
     let directory = profile.directory().to_string_lossy().into_owned();
     let model = profile.model_alias.clone();
-    // File URLs take precedence over BASE_URL upstream. Disable their provider,
-    // then disable settings layers (including their env and apiKeyHelper values).
     let mut env = HashMap::from([
         ("CODEBUDDY_CONFIG_DIR".into(), directory.clone()),
         ("WORKBUDDY_CONFIG_DIR".into(), directory),

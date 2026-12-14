@@ -1,4 +1,3 @@
-//! AppleScript receives only a private PTY attachment, never CLI credentials.
 use app_launch::{request::LaunchMaterial, terminal_session::TerminalSession};
 use std::{
     path::{Path, PathBuf},
@@ -11,9 +10,6 @@ pub enum AppleTerminal {
     Iterm2,
 }
 
-/// Invoke on the authorized target host with a command from a freshly rebuilt resume plan,
-/// retaining the caller's authorization guard until this function returns.
-/// AGY credentials must already be installed in the host command only.
 pub fn launch_command(
     mut command: Command,
     terminal: AppleTerminal,
@@ -71,8 +67,6 @@ fn launch_attachment(
     home: &Path,
     material: &LaunchMaterial,
 ) -> Result<(), String> {
-    // TerminalSession owns this generated material and keeps its script alive
-    // through attachment. No request-supplied shell or command enters this path.
     let mut attach = format!(
         "cd {} && exec {}",
         shell_quote(text(&material.cwd)?),

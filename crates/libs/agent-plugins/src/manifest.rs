@@ -1,5 +1,3 @@
-//! 原生、便携与旧版生态插件清单的解析与字段校验。
-
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 use std::fs;
@@ -10,10 +8,6 @@ use plugin_types::{
     PluginAuthor, PluginHookSource, PluginInterface, PluginManifest, PluginMcpServers, PluginPath,
 };
 
-/// Load and statically audit a native, portable or legacy local plugin manifest.
-/// 从插件根目录读取、解析并规范化插件清单。
-///
-/// 显式组件路径均完成静态审计；便携格式保留尚不存在的固定约定路径供运行时检查。
 pub fn load_plugin_manifest(plugin_root: &Path) -> Result<PluginManifest> {
     let canonical_root = canonical_plugin_root(plugin_root)?;
     if let Some(manifest) =

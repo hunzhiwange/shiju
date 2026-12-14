@@ -1,5 +1,3 @@
-//! 工作流图模型、条件求值、变量池与模板渲染。
-
 pub mod conditions;
 pub mod model;
 pub mod template;

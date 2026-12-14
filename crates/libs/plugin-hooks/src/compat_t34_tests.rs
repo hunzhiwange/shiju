@@ -1,4 +1,3 @@
-//! Exit protocol parsing follows the implementation without a host runtime.
 #[test]
 fn codex_plugin_compat_t34_rejects_invalid_input() {
     use crate::hook_command::interpret;
@@ -20,7 +19,6 @@ fn codex_plugin_compat_t34_preserves_isolation() {
     let error = interpret(Some(0), secret).unwrap_err().to_string();
     assert!(!error.contains("private fixture"));
     assert!(interpret(Some(0), b"{}").is_ok());
-    // A nonblocking failure must not apply control effects from its stdout.
     assert!(interpret(Some(7), secret).is_ok());
     assert_eq!(secret, br#"{"continue":false,"stopReason":"private fixture"}"#);
 }

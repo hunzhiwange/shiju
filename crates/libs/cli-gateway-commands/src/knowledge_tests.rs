@@ -1,5 +1,3 @@
-//! `knowledge` 资源与检索路由测试。
-
 use std::io::{Cursor, Read, Write};
 use std::net::TcpListener;
 use std::sync::mpsc::{self, TryRecvError};

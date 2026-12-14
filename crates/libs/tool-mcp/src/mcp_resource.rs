@@ -1,4 +1,3 @@
-//! Session-bound MCP resource and prompt operations. Returned prompts remain untrusted data.
 use crate::McpToolHost;
 use tool_types::{Tool, ToolCallResult, ToolResult, ToolSpec};
 use async_trait::async_trait;

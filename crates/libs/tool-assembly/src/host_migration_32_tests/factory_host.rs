@@ -1,4 +1,3 @@
-//! Explicit construction port: records selected tool IDs; never executes a fake tool.
 use super::host::Host;
 use crate::{Tool, ToolResult, factory::*, runtime::*, discovery::ToolDiscoveryCatalog};
 use std::{sync::Arc, path::{Path, PathBuf}, collections::HashMap};
@@ -36,8 +35,6 @@ FileWriteTool => "file_write",
 #[cfg(not(target_arch = "wasm32"))]
 ApplyPatchTool => "apply_patch",
 #[cfg(not(target_arch = "wasm32"))]
-LsTool => "ls",
-#[cfg(not(target_arch = "wasm32"))]
 GlobTool => "glob",
 #[cfg(not(target_arch = "wasm32"))]
 GrepTool => "grep",
@@ -49,27 +46,16 @@ CronRemoveTool => "cron_remove",
 CronUpdateTool => "cron_update",
 CronRunTool => "cron_run",
 CronRunsTool => "cron_runs",
-MemoryStoreTool => "memory_store",
-MemoryRecallTool => "memory_recall",
-MemoryForgetTool => "memory_forget",
 ScheduleTool => "schedule",
 MoveWorkflowStepTool => "move_workflow_step",
 #[cfg(not(target_arch = "wasm32"))]
 TaskBoardReadTool => "read_task_board",
 #[cfg(not(target_arch = "wasm32"))]
 TaskBoardWriteTool => "manage_task_board",
-#[cfg(not(target_arch = "wasm32"))]
-ShellToolWithSyscallDetector => "bash",
 #[cfg(all(not(target_arch = "wasm32"), target_os = "windows"))]
 PowerShellTool => "power_shell",
 #[cfg(not(target_arch = "wasm32"))]
-GitOperationsTool => "git_operations",
-#[cfg(not(target_arch = "wasm32"))]
 FileReadToolWithSession => "file_read",
-#[cfg(not(target_arch = "wasm32"))]
-EnterWorktreeTool => "enter_worktree",
-#[cfg(not(target_arch = "wasm32"))]
-ExitWorktreeTool => "exit_worktree",
 #[cfg(not(target_arch = "wasm32"))]
 BrowserOpenTool => "browser_open",
 #[cfg(not(target_arch = "wasm32"))]
@@ -94,7 +80,6 @@ TodoWriteToolScoped => "todo_write",
 QuestionTool => "AskUserQuestion",
 CreateThreadTool => "create_thread",
 ForkThreadTool => "fork_thread",
-HandoffThreadTool => "handoff_thread",
 ListThreadsTool => "list_threads",
 ReadThreadTool => "read_thread",
 WaitThreadsTool => "wait_threads",

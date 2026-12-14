@@ -1,4 +1,3 @@
-//! Catalog deletion requires an independently authorized execution host read.
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

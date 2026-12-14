@@ -1,4 +1,3 @@
-//! 对话流设置的桌面消息和持久化队列适配。
 use crate::app::{App, Message};
 use crate::app::config::{gateway_client_endpoint, SystemSettingsSection};
 use super::messages::SettingsMessage;

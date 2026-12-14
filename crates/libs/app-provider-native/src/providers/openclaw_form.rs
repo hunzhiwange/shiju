@@ -1,4 +1,3 @@
-//! Public editor projection for a single OpenClaw provider declaration.
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -194,7 +193,6 @@ fn restore(value: &mut Value, before: Option<&Value>, path: &[&str]) -> Result<b
             }
         }
         Value::Array(models) if path == ["models"] => {
-            // Match saved opaque model fields by ID, even when rows have been reordered.
             let previous = before
                 .and_then(Value::as_array)
                 .into_iter()

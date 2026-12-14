@@ -3,17 +3,10 @@ async fn deliver_announcement(config: &Config, channel: &str, target: &str, outp
     crate::announcement::deliver_announcement(&TestHost, config, channel, target, output).await
 }
 
-/// 测试投递失败在非尽力模式下标记任务错误
-///
-/// 验证 DeliveryConfig.best_effort=false 的行为：
-/// - 任务本身成功但投递失败时，整体标记为失败
-/// - 任务保持启用状态以便重试
-/// - 运行记录中状态为 "error"
 #[tokio::test]
 async fn wb_schedule_feedback_persist_job_result_delivery_failure_non_best_effort_marks_error() {
     let tmp = TempDir::new().unwrap();
     let config = test_config(&tmp).await;
-    // 创建带有投递配置的任务，best_effort 为 false
     let job = cron::add_agent_job(
         &config,
         Some("announce-job".into()),
@@ -33,7 +26,6 @@ async fn wb_schedule_feedback_persist_job_result_delivery_failure_non_best_effor
     let started = Utc::now();
     let finished = started + ChronoDuration::milliseconds(10);
 
-    // QQ 未配置且关闭了 best_effort，投递失败会使任务失败。
     let success = persist_job_result(&config, &job, true, "ok", started, finished).await;
     assert!(!success);
 
@@ -47,17 +39,10 @@ async fn wb_schedule_feedback_persist_job_result_delivery_failure_non_best_effor
     assert!(runs[0].output.as_deref().unwrap().contains("qq channel not configured"));
 }
 
-/// 测试投递失败在尽力模式下保持成功
-///
-/// 验证 DeliveryConfig.best_effort=true 的行为：
-/// - 任务本身成功时，投递失败不影响整体结果
-/// - 任务状态保持为成功
-/// - 适用于非关键通知场景
 #[tokio::test]
 async fn wb_schedule_feedback_persist_job_result_delivery_failure_best_effort_keeps_success() {
     let tmp = TempDir::new().unwrap();
     let config = test_config(&tmp).await;
-    // 创建带有投递配置的任务，best_effort 为 true
     let job = cron::add_agent_job(
         &config,
         Some("announce-job-best-effort".into()),
@@ -90,22 +75,14 @@ async fn wb_schedule_feedback_persist_job_result_delivery_failure_best_effort_ke
     assert!(runs[0].output.as_deref().unwrap().contains("qq channel not configured"));
 }
 
-/// 测试 deliver_if_configured 处理无配置和无效通道
-///
-/// 验证投递函数的健壮性：
-/// - 无投递配置时返回 Ok
-/// - 无效通道时返回错误
-/// - 错误消息清晰指明原因
 #[tokio::test]
 async fn deliver_if_configured_handles_none_and_invalid_channel() {
     let tmp = TempDir::new().unwrap();
     let config = test_config(&tmp).await;
     let mut job = test_job("echo ok");
 
-    // 无投递配置时应该成功
     assert!(deliver_if_configured(&config, &job, "x").await.is_ok());
 
-    // 配置无效通道时应该失败
     job.delivery = DeliveryConfig {
         mode: "announce".into(),
         channel: Some("invalid".into()),

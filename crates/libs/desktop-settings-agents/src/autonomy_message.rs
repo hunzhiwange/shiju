@@ -6,6 +6,8 @@ pub enum Message {
     AutonomySuggestedItemAdded(desktop_settings_security::app_init::state::AutonomyListKind, String),
     AutonomyHelpClose,
     AutonomyHelpOpen,
+    AutonomyToolQueryChanged(String),
+    AutonomyToolApprovalChanged(String, desktop_settings_security::app_init::state::ToolApproval),
     AutonomyLevelChanged(AutonomyLevel),
     AutonomyListAdd(desktop_settings_security::app_init::state::AutonomyListKind),
     AutonomyListDraftChanged(desktop_settings_security::app_init::state::AutonomyListKind, String),

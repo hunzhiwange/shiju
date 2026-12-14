@@ -1,5 +1,3 @@
-//! Official Grok billing for the authorized CLI slot or a managed xAI account.
-
 mod grpc;
 
 use std::{io::Read, path::Path};
@@ -25,8 +23,6 @@ const MAX_NATIVE_FILE_BYTES: u64 = 256 * 1024;
 const WEB_ORIGIN: &str = "https://grok.com";
 const PROXY_ORIGIN: &str = "https://cli-chat-proxy.grok.com";
 
-/// Subscription and prepaid balance remain distinct. Endpoint errors are available
-/// even if the other endpoint supplied usable billing data.
 #[derive(Debug)]
 pub struct GrokQuota {
     pub subscription: UsageQueryResult,
@@ -39,8 +35,6 @@ pub(super) struct BillingOrigins<'a> {
     pub web: &'a str,
 }
 
-/// The caller must authorize the resolved account and access to the fixed Grok
-/// billing hosts. Native queries additionally require the authorized host HOME.
 pub async fn query_grok(
     credential: &UsageCredentialRef<'_>,
     home: &Path,

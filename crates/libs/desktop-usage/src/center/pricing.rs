@@ -1,4 +1,3 @@
-//! Host-owned prices: mutations are acknowledged before refreshing the ledger.
 use crate::Identity;
 use super::Outcome;
 

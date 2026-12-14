@@ -288,14 +288,12 @@ fn stream_payload_for_non_done_event_handles_step_start_post_tool_round_and_done
     assert!(done.is_none());
 }
 
-// 请求选项按显式参数、代理默认值和后端能力合并，显式选择始终拥有最高优先级。
 #[test]
 fn merge_gateway_request_options_forwards_allowed_tools_to_acp() {
     let options = merge_gateway_request_options(
         None,
         None,
         Some(vec!["file_read".to_string()]),
-        None,
         None,
         None,
         Some("codex".to_string()),
@@ -317,7 +315,6 @@ fn delegated_gateway_options_preserve_tool_registration_and_pass_skill_policy() 
             None,
             Some("reviewer".to_string()),
             Some(vec!["file_read".to_string()]),
-            None,
             None,
             None,
             Some("codex".to_string()),
@@ -350,7 +347,6 @@ fn merge_gateway_request_options_preserves_explicit_options_over_agent_defaults(
         Some("agent-a".to_string()),
         Some(vec![" shell ".to_string()]),
         Some("agent system".to_string()),
-        Some(0.1),
         Some(0.2),
         Some("codex".to_string()),
         Some(vec!["file_read".to_string()]),
@@ -387,7 +383,6 @@ fn merge_gateway_request_options_replaces_non_object_options_with_object() {
         None,
         None,
         Some("system".to_string()),
-        Some(0.3),
         Some(0.7),
         None,
         None,
@@ -395,7 +390,7 @@ fn merge_gateway_request_options_replaces_non_object_options_with_object() {
     );
 
     assert_eq!(options.get("chat_system_prompt").and_then(Value::as_str), Some("system"));
-    assert_eq!(options.get("temperature").and_then(Value::as_f64), Some(0.3));
+    assert!(options.get("temperature").is_none());
     assert_eq!(options.get("top_p").and_then(Value::as_f64), Some(0.7));
 }
 
@@ -409,7 +404,6 @@ fn chat_reasoning_effort_reaches_acp_and_model_options() {
         (ReasoningEffortDto::Max, "max"),
     ] {
         let acp_options = merge_gateway_request_options(
-            None,
             None,
             None,
             None,
@@ -429,14 +423,12 @@ fn chat_reasoning_effort_reaches_acp_and_model_options() {
             None,
             None,
             None,
-            None,
             Some(effort),
         );
         assert_eq!(non_acp_options.get("reasoning_effort").and_then(Value::as_str), Some(expected));
     }
 
     let default_options = merge_gateway_request_options(
-        None,
         None,
         None,
         None,

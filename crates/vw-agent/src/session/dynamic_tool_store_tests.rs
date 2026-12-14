@@ -1,4 +1,3 @@
-//! Verify the domain restoration contract with the real host ClientTool specialization.
 use anyhow::Result;
 use std::sync::Arc;
 use agent_database::GlobalDatabase;

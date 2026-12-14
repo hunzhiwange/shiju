@@ -1,4 +1,3 @@
-//! Local archive replay owns the native output on one cancellable thread.
 use super::{
     playback::{Playback, PlaybackError},
 

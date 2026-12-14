@@ -1,4 +1,3 @@
-//! Host authorization adapter for the single session-engine coordinator.
 use anyhow::Result;
 use std::ops::Deref;
 use std::time::Duration;

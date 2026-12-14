@@ -1,4 +1,3 @@
-//! Actual update controller with only its external menu port observed locally.
 struct UpdateFixture {
     update_panel: desktop_update::panel::PanelState,
     desktop_update: desktop_update::app::desktop_update::DesktopUpdate,
@@ -114,7 +113,7 @@ fn install_and_update_requests_prepare_modal_state_before_async_work_runs() {
     let _ = update(&mut app, ViewMessage::RunAppUpdate);
     assert!(app.update_panel.cli_install_modal_is_checking_update);
     assert!(!app.update_panel.cli_install_modal_show_install_action);
-    assert!(app.update_panel.app_update_progress_rx.is_none()); // No checked snapshot: no download.
+    assert!(app.update_panel.app_update_progress_rx.is_none());
 
     let _ = update(&mut app, ViewMessage::RunInstallCliTool);
     assert!(!app.update_panel.cli_install_modal_is_checking_update);
@@ -210,7 +209,6 @@ async fn app_update_download_consumes_checked_snapshot_without_refetching_latest
     use iced_runtime::futures::futures::StreamExt;
     let mut app = UpdateFixture::default();
     app.desktop_update.source = Some(UpdateSource::Github);
-    // A deliberately incomplete snapshot must fail its own asset validation before network I/O.
     app.desktop_update.release = Some(DesktopRelease {
         source: UpdateSource::Github,
         version: "99.0.0".into(),

@@ -223,7 +223,7 @@ async fn acp_platform_approval_glm_v5_rejects_overlong_and_duplicate_catalog() {
 
     let executable = FsPath::new("/bin/bash").canonicalize().unwrap();
     let sha256 = Sha256::digest(std::fs::read(&executable).unwrap()).into();
-    let long = "x".repeat(50); // mcp__selected__ + 50 exceeds GLM's 64-byte limit.
+    let long = "x".repeat(50);
     for (body, name, error) in [
         (SERVER.replace(r#""name":"echo""#, &format!(r#""name":"{long}""#)), long.as_str(), "invalid managed GLM MCP tool identity"),
         (SERVER.replace(r#""name":"denied""#, r#""name":"echo""#), "echo", "Invalid or duplicate Linux ACP tool"),
@@ -320,8 +320,6 @@ async fn assert_reviewed_linux_projection(owner: LinuxMcpOwner, backend: &str, s
 
     let projection = prepare_linux_stdio_batch(
         &[selected], &[pin(digest)], launch.clone(), Some(current), |staged, args| {
-        // Only the test replaces the OS sandbox command. Catalog discovery and
-        // the mounted peer execute the real stdio protocol and router.
         assert_ne!(staged, executable.as_path());
         let staged_digest: [u8; 32] = Sha256::digest(std::fs::read(staged).unwrap()).into();
         assert_eq!(staged_digest, digest);
@@ -433,7 +431,6 @@ async fn acp_platform_approval_linux_sandboxed_stdio_dispatch() {
 
     const ROUTE: &str = "/shiju-vtcode-mcp/selected";
     let executable = FsPath::new("/bin/dash").canonicalize().unwrap();
-    // The sandbox must not see this host file, even during catalog discovery.
     let host = tempfile::NamedTempFile::new().unwrap();
     let fixture = format!(
         "[ ! -e \"$1\" ] && [ \"$PWD\" = /tmp/work ] || exit 4\n{SERVER}"

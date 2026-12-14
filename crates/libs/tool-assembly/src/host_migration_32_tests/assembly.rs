@@ -1,6 +1,3 @@
-//! 验证工具集按运行时能力、配置、安全上下文及动态 MCP 服务完成注册与执行。
-//! 覆盖默认、全量与执行环境构造路径，确保能力缺失时不会注册伪可用工具。
-
 use super::*;
 use crate::{runtime::*, factory::*};
 use crate::tool_search::TOOL_SEARCH_ID;
@@ -9,9 +6,8 @@ use host::Host;
 use crate::factory::FactoryHost;
 type ToolRuntimeContext = crate::runtime::ToolRuntimeContext<Host>;
 use agent_config::runtime_schema::{
-    BrowserConfig, Config, DelegateAgentConfig, HttpRequestConfig, MemoryConfig, WebFetchConfig,
+    BrowserConfig, Config, DelegateAgentConfig, HttpRequestConfig, WebFetchConfig,
 };
-use agent_memory::{self, Memory};
 use agent_runtime::NativeRuntime;
 use runtime_types::RuntimeAdapter;
 use agent_security::SecurityPolicy;
@@ -91,12 +87,6 @@ impl RuntimeAdapter for CapabilityRuntime {
     }
 }
 
-fn test_memory(workspace: &Path) -> Arc<dyn Memory> {
-    let mem_cfg = MemoryConfig { backend: "markdown".into(), ..MemoryConfig::default() };
-    Arc::from(agent_memory::create_memory_for_migration(&mem_cfg.backend, workspace).unwrap())
-}
-
-// 所有工具集用例从同一最小配置出发，只显式开启当前场景所需能力。
 fn test_config(workspace: &Path) -> Config {
     Config {
         workspace_dir: workspace.to_path_buf(),
@@ -125,8 +115,6 @@ fn agent_config(mode: &str, enabled: bool, allowed_skills: Vec<String>) -> Deleg
         model: "llama3".to_string(),
         force_model_selection: false,
         system_prompt: None,
-        api_key: None,
-        temperature: None,
         top_p: None,
         identity_format: None,
         hidden: false,
@@ -149,7 +137,6 @@ fn tool_names(tools: &[Box<dyn Tool>]) -> Vec<&str> {
     tools.iter().map(|tool| tool.name()).collect()
 }
 
-// 本地 stdio 服务用于检查动态工具注册和执行，不依赖用户的 MCP 配置。
 fn write_mcp_fixture_server(dir: &Path) -> PathBuf {
     let script = dir.join("fixture_mcp_server.py");
     std::fs::write(
@@ -237,7 +224,6 @@ fn write_mcp_fixture_workspace(dir: &Path) -> PathBuf {
 fn build_all_tools(
     config: Config,
     runtime: Arc<dyn RuntimeAdapter>,
-    memory: Arc<dyn Memory>,
     browser: &BrowserConfig,
     http: &HttpRequestConfig,
     web_fetch: &WebFetchConfig,
@@ -252,7 +238,6 @@ fn build_all_tools(
         Arc::new(config),
         &security,
         runtime,
-        memory,
         browser,
         http,
         web_fetch,
@@ -306,6 +291,11 @@ fn default_tools_wrapper_uses_native_runtime() {
 
     assert!(names.contains(&"file_read"));
     assert!(names.contains(&"batch"));
+    assert!(!names.contains(&TOOL_SEARCH_ID));
+    let session = crate::tool_search::ToolDiscoverySession::new(
+        tools.iter().map(|tool| tool.spec()).collect(),
+    );
+    assert!(session.exposed_specs().iter().any(|spec| spec.id == "batch"));
 }
 
 #[test]
@@ -319,11 +309,35 @@ fn default_tools_with_runtime_omits_batch_when_runtime_has_no_capabilities() {
 }
 
 #[test]
+fn forced_docker_sandbox_reaches_shell_with_native_runtime() {
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = dir.path();
+    let mut config = test_config(workspace);
+    config.security.sandbox.enabled = true;
+    let tools = build_all_tools(
+        config.clone(),
+        Arc::new(NativeRuntime::new()),
+        &config.browser,
+        &config.http_request,
+        &config.web_fetch,
+        workspace,
+        &config.agents,
+        None,
+        &config,
+        Some("docker-sandbox"),
+    );
+    let shell = tools.iter().find(|tool| tool.name() == "shell").unwrap();
+    let schema = shell.parameters_schema();
+    assert!(schema["properties"]["command"]["description"].as_str().unwrap().contains("Docker"));
+    #[cfg(target_os = "windows")]
+    assert!(tools.iter().all(|tool| tool.name() != "PowerShell"));
+}
+
+#[test]
 fn all_tools_with_runtime_respects_optional_tool_configurations() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let mut root_config = test_config(&workspace);
     root_config.web_search.enabled = true;
     root_config.web_search.provider = "exa".to_string();
@@ -348,7 +362,6 @@ fn all_tools_with_runtime_respects_optional_tool_configurations() {
     let tools = build_all_tools(
         root_config.clone(),
         Arc::new(NativeRuntime::new()),
-        memory,
         &browser,
         &http,
         &web_fetch,
@@ -375,7 +388,6 @@ fn all_tools_with_runtime_registers_brave_search_without_ipc_tools() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let mut root_config = test_config(&workspace);
     root_config.web_search.enabled = true;
     root_config.web_search.provider = "brave".to_string();
@@ -386,7 +398,6 @@ fn all_tools_with_runtime_registers_brave_search_without_ipc_tools() {
         Arc::new(root_config.clone()),
         &security,
         Arc::new(NativeRuntime::new()),
-        memory,
         &BrowserConfig::default(),
         &HttpRequestConfig::default(),
         &WebFetchConfig::default(),
@@ -408,7 +419,6 @@ fn all_tools_with_runtime_filters_delegate_agents() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let root_config = test_config(&workspace);
 
     let mut agents = HashMap::new();
@@ -422,7 +432,6 @@ fn all_tools_with_runtime_filters_delegate_agents() {
     let tools = build_all_tools(
         root_config.clone(),
         Arc::new(NativeRuntime::new()),
-        memory,
         &BrowserConfig::default(),
         &HttpRequestConfig::default(),
         &WebFetchConfig::default(),
@@ -442,7 +451,6 @@ fn canonical_agent_tool_registers_when_delegate_agent_exists() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");
     std::fs::create_dir_all(&workspace).unwrap();
-    let memory = test_memory(&workspace);
     let root_config = test_config(&workspace);
 
     let mut agents = HashMap::new();
@@ -451,7 +459,6 @@ fn canonical_agent_tool_registers_when_delegate_agent_exists() {
     let tools = build_all_tools(
         root_config.clone(),
         Arc::new(NativeRuntime::new()),
-        memory,
         &BrowserConfig::default(),
         &HttpRequestConfig::default(),
         &WebFetchConfig::default(),
@@ -496,11 +503,59 @@ fn codex_discovery_tool_factory_registers_search_for_deferred_tools() {
 }
 
 #[test]
-fn codex_discovery_tool_factory_omits_search_without_deferred_tools() {
+fn butler_and_current_attachments_promote_only_matching_tools() {
+    let visible = |context: &ToolUseContext, query: &str| {
+        let specs =
+            ["Config", "McpStatus", "pdf_read", "image_asset_read", "screenshot", "tool_search"]
+                .into_iter()
+                .map(|id| crate::ToolSpec::new(id, id, json!({})))
+                .collect();
+        let turn = crate::exposure::TurnToolExposure::new(context, query);
+        crate::tool_search::ToolDiscoverySession::new(turn.apply(specs))
+            .exposed_specs()
+            .into_iter()
+            .map(|spec| spec.id)
+            .collect::<Vec<_>>()
+    };
+    let context = ToolUseContext::new("coding", None);
+    assert_eq!(visible(&context, "[DOCUMENT:notes.txt] [IMAGE: ]"), ["tool_search"]);
+    assert_eq!(
+        visible(&context, "[DOCUMENT:notes.txt] [DOCUMENT:/tmp/a.PDF]"),
+        ["pdf_read", "tool_search"]
+    );
+    assert_eq!(visible(&context, "[IMAGE:picture.png]"), ["image_asset_read", "tool_search"]);
+    assert_eq!(visible(&context, ""), ["tool_search"]);
+    let butler = context.with_agent_name(config_agent::SHIJU_BUTLER_AGENT_KEY);
+    assert_eq!(visible(&butler, ""), ["Config", "McpStatus", "tool_search"]);
+}
+
+#[test]
+fn codex_discovery_tool_factory_can_find_builtins_without_mcp() {
     let dir = tempfile::tempdir().unwrap();
     let ctx = ToolRuntimeContext::new("discovery-empty", Some(dir.path().display().to_string()))
         .with_test_config(test_config(dir.path()));
-    assert!(tool_specs_for_context::<Host>(&ctx).iter().all(|spec| spec.id != "tool_search"));
+    let specs = tool_specs_for_context::<Host>(&ctx);
+    assert_eq!(specs.iter().filter(|spec| spec.id == TOOL_SEARCH_ID).count(), 1);
+    let selected = specs
+        .into_iter()
+        .filter(|spec| matches!(spec.id.as_str(), "tool_search" | "batch" | "create_thread"))
+        .collect::<Vec<_>>();
+    let discovery = crate::tool_search::ToolDiscoverySession::new(selected.clone());
+    let first = discovery.exposed_specs();
+    assert_eq!(first.len(), 2);
+    assert!(first.iter().any(|spec| spec.id == "batch"));
+    let search = first.iter().find(|spec| spec.id == TOOL_SEARCH_ID).unwrap();
+    assert!(search.description.contains("create_thread"));
+    discovery.search(json!({"query": "create_thread", "limit": 1})).unwrap();
+    let refreshed = discovery.rebase(selected.clone());
+    let next = refreshed.exposed_specs();
+    assert!(next.iter().any(|spec| spec.id == "create_thread"));
+    assert!(next.iter().any(|spec| spec.id == "batch"));
+    let revoked =
+        refreshed.rebase(selected.into_iter().filter(|spec| spec.id != "create_thread").collect());
+    assert!(!revoked.authorizes("create_thread"));
+    assert_eq!(revoked.exposed_specs().len(), 1);
+    assert_eq!(revoked.exposed_specs()[0].id, "batch");
 }
 
 #[test]

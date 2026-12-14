@@ -1,5 +1,3 @@
-//! `shiju-apps` 账号、应用与敏感输出测试。
-
 use std::sync::mpsc::TryRecvError;
 
 use serde_json::{Value, json};

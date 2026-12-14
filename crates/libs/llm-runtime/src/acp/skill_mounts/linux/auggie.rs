@@ -1,4 +1,3 @@
-//! Auggie consumes the host-owned strict projection in its private model file.
 #[cfg(target_os = "linux")]
 use super::LinuxMcpLaunch;
 use super::LinuxMounts;

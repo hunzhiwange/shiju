@@ -1,4 +1,3 @@
-//! Bind the selected view and prepare OpenCode's confined native scanner.
 use agent_config::schema::AcpAgentConfig;
 
 const ROOT_ENV: &str = "SHIJU_OPENCODE_SKILL_ROOT";
@@ -13,11 +12,8 @@ pub(super) fn configure(
                 "OpenCode skill mounts require a verified Windows scanner and sandbox",
             ));
         }
-        // The stock Windows entry uses OpenCode's original config and skill discovery.
         return Ok(());
     }
-    // A reviewed ELF identifies the scanner but grants no confinement for the
-    // selected directories. Keep projections out of the native Linux process.
     if cfg!(target_os = "linux") && view.is_some() {
         return Err(super::super::acp_option_error(
             "OpenCode skill mounts require a verified Linux sandbox",
@@ -34,7 +30,6 @@ pub(super) fn configure(
             .map_err(super::super::to_api_error)?;
         view.0.root().to_string_lossy().into_owned()
     } else {
-        // The confined scanner keeps its native roots when this view is empty.
         String::new()
     };
     config.env.insert(ROOT_ENV.into(), root);

@@ -1,5 +1,3 @@
-//! Handle-relative walks on fixed NTFS drives, with transactional file updates.
-
 use std::ffi::{OsStr, OsString};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -100,7 +98,6 @@ fn validate_name(name: &OsStr) -> io::Result<()> {
 fn windows_equal(left: &OsStr, right: &OsStr) -> bool {
     let left: Vec<_> = left.encode_wide().collect();
     let right: Vec<_> = right.encode_wide().collect();
-    // SAFETY: The lengths count the live UTF-16 code units in each buffer.
     unsafe {
         CompareStringOrdinal(
             left.as_ptr(),
@@ -112,7 +109,6 @@ fn windows_equal(left: &OsStr, right: &OsStr) -> bool {
     }
 }
 
-/// Both paths have passed normalize, so each prefix is a local drive letter.
 pub(super) fn relative_to(path: &Path, root: &Path) -> Option<PathBuf> {
     let mut path = path.components();
     for part in root.components() {
@@ -135,7 +131,6 @@ pub(crate) struct Identity {
 impl Identity {
     fn of(file: &File) -> io::Result<Self> {
         let mut info = FILE_ID_INFO::default();
-        // SAFETY: info is a writable FILE_ID_INFO buffer and file owns the handle.
         if unsafe {
             GetFileInformationByHandleEx(
                 file.as_raw_handle(),
@@ -159,7 +154,6 @@ struct Directory {
 impl Directory {
     fn drive(path: &Path) -> io::Result<Self> {
         let wide: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
-        // SAFETY: wide is a terminated drive-root string.
         if unsafe { GetDriveTypeW(wide.as_ptr()) } != DRIVE_FIXED {
             return Err(denied("ACP requires a fixed local drive"));
         }
@@ -170,7 +164,6 @@ impl Directory {
             .open(path)?;
         attributes(&file, true)?;
         let path = final_path(&file)?;
-        // A substituted drive can identify a directory within a volume, not its root.
         if path.parent().is_some()
             || !matches!(path.components().next(), Some(Component::Prefix(prefix))
                 if matches!(prefix.kind(), Prefix::Verbatim(name)
@@ -179,7 +172,6 @@ impl Directory {
             return Err(denied("ACP drive must identify the volume root"));
         }
         let mut fs_name = [0u16; 16];
-        // SAFETY: The file handle and filesystem name buffer are live. Other outputs are optional.
         if unsafe {
             GetVolumeInformationByHandleW(
                 file.as_raw_handle(),
@@ -230,7 +222,6 @@ impl Directory {
 fn verify_case_insensitive(file: &File) -> io::Result<()> {
     let mut info = FILE_CASE_SENSITIVE_INFORMATION::default();
     let mut status_block = IO_STATUS_BLOCK::default();
-    // SAFETY: The handle and writable output buffers are live for the call.
     unsafe {
         let status = NtQueryInformationFile(
             file.as_raw_handle(),
@@ -251,7 +242,6 @@ fn verify_case_insensitive(file: &File) -> io::Result<()> {
 
 fn attributes(file: &File, directory: bool) -> io::Result<()> {
     let mut info = BY_HANDLE_FILE_INFORMATION::default();
-    // SAFETY: file owns the handle and info is a writable BY_HANDLE_FILE_INFORMATION buffer.
     unsafe {
         if GetFileType(file.as_raw_handle()) != FILE_TYPE_DISK {
             return Err(denied("ACP requires disk files"));
@@ -274,7 +264,6 @@ fn attributes(file: &File, directory: bool) -> io::Result<()> {
 fn final_path(file: &File) -> io::Result<PathBuf> {
     let mut buf = vec![0u16; 512];
     loop {
-        // SAFETY: The handle and writable buffer are live for the call.
         let len = unsafe {
             GetFinalPathNameByHandleW(
                 file.as_raw_handle(),
@@ -313,8 +302,6 @@ fn open_at(
     };
     let mut handle = null_mut();
     let mut status_block = IO_STATUS_BLOCK::default();
-    // SAFETY: The object name is a single validated component. The parent and buffers
-    // remain live, and a successful call returns a new owned synchronous file handle.
     unsafe {
         let status = NtCreateFile(
             &mut handle,
@@ -336,7 +323,6 @@ fn open_at(
     }
 }
 
-// Keep all ancestor handles alive without delete sharing until the operation ends.
 struct Walk(Vec<Directory>);
 
 impl Walk {
@@ -466,10 +452,6 @@ impl PendingWrite {
         let parent = self.walk.parent();
         let path = parent.path.join(&self.name);
         let path: Vec<_> = path.as_os_str().encode_wide().chain([0]).collect();
-        // Update the original file object in a transaction, preserving its ACL and
-        // rolling back both a partial write and any unverified file creation.
-        // SAFETY: No optional transaction parameters are supplied and the pathname
-        // is terminated. Successful calls return new handles owned by this function.
         let transaction = unsafe {
             let handle = CreateTransaction(null_mut(), null_mut(), 0, 0, 0, 0, null());
             if handle == INVALID_HANDLE_VALUE {
@@ -504,9 +486,7 @@ impl PendingWrite {
         }
         let result = write(&mut file);
         drop(file);
-        // Closing an uncommitted transaction rolls it back.
         result?;
-        // SAFETY: The transaction handle is live and its transacted file has been closed.
         if unsafe { CommitTransaction(transaction.as_raw_handle()) } == 0 {
             return Err(io::Error::last_os_error());
         }

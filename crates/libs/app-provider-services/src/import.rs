@@ -1,4 +1,3 @@
-//! Unified imports reuse the application decoders and existing scoped CAS saves.
 use super::*;
 use vw_api_app_provider_edit::import::ImportTrigger;
 use vw_api_app_provider_edit::import::ProviderImportResult;
@@ -29,15 +28,11 @@ impl AppProviderStore {
             Err(_) => return Err("native provider configuration unavailable".into()),
         };
         vw_agent_apps::providers::operations::planned(candidates.len());
-        // Freeze the batch before the first scoped catalog save. Once a batch
-        // starts, cancellation cannot abandon its remaining catalog entries.
         if !candidates.is_empty() {
             vw_agent_apps::providers::operations::publication()?;
         }
         let mut imported = 0;
         for (id, profile) in candidates {
-            // A custom Grok row blocks another default, while the official
-            // seed alone does not block an explicit manual native import.
             if app == AppId::GrokBuild
                 && rows.iter().any(|row| row.id != "grokbuild-official")
                 && id != "grokbuild-official"

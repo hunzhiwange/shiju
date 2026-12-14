@@ -1,4 +1,3 @@
-//! 逐行绘制祖先引导线；不接收输入，不改变行的布局与命中范围。
 use iced::advanced::{Layout, Widget, layout, renderer, widget::Tree};
 use iced::widget::stack;
 use iced::{Element, Length, Rectangle, Size, Theme, mouse};

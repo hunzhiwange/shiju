@@ -1,6 +1,3 @@
-// 宿主保留依据：文件树消息关联菜单、编辑器标签、聊天、查找与通知，保留宿主投影契约。
-// 验证文件树路径识别、名称去重及路径变更传播。
-
 #[test]
 fn test_module_is_wired() {
     let module = module_path!();
@@ -735,7 +732,6 @@ fn file_tree_move_drop_target_release_uses_current_source_and_is_consumed_once()
     use crate::app::message::ProjectMessage as P;
     let mut app = app();
     app.navigation_tabs.project_path = Some("/project".into());
-    // The target message is constructed before the source gesture begins.
     let release = P::FileTreeDropTargetReleased {
         project_path: "/project".into(),
         target_directory: "/project/dst".into(),

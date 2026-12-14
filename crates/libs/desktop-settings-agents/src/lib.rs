@@ -1,4 +1,3 @@
-//! 智能体设置的领域状态、局部消息、视图和配置校验。
 pub mod state;
 pub mod acp_state;
 pub mod message;
@@ -66,7 +65,6 @@ mod autonomy_test_support;
 #[cfg(test)]
 mod host_module_16_tests;
 
-/// Explicit native acceptance fixtures.
 pub mod acceptance;
 
 #[cfg(test)]

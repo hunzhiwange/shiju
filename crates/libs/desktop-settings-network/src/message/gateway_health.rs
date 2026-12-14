@@ -1,5 +1,3 @@
-//! 客户端网关健康检查。
-
 use crate::state::GatewayClientServerDraft;
 
 #[cfg(not(target_arch = "wasm32"))]

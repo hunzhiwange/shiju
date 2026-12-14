@@ -1,5 +1,3 @@
-//! Shell 命令解析公共入口测试，覆盖保守回退结果的访问器行为。
-
 use super::{ParsedCommand, parse_command};
 
 #[test]

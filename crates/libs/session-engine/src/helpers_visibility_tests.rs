@@ -1,5 +1,3 @@
-//! 请求工具集合交集、别名与动态工具授权边界。
-
 use super::{allowed_tool_ids_for_request_from_specs, allowed_tool_ids_from_specs};
 use serde_json::json;
 use std::collections::HashSet;
@@ -113,14 +111,28 @@ fn request_can_inherit_live_mcp_tools_without_enabling_other_tools() {
         hidden,
         mcp,
     ];
-    let options = json!({"allowed_tools": ["file_read", INHERIT_MCP_TOOLS]});
+    let inherited = json!({"allowed_tools": ["file_read", INHERIT_MCP_TOOLS]});
+    let without_search = allowed_tool_ids_for_request_from_specs(&specs, &inherited);
+    assert_eq!(
+        without_search,
+        HashSet::from(["file_read", "mcp__rustcodegraph__search"].map(String::from))
+    );
+    let fallback = ToolDiscoverySession::new(
+        specs.iter().filter(|spec| without_search.contains(&spec.id)).cloned().collect(),
+    );
+    assert!(fallback.exposed_specs().iter().any(|spec| spec.source == ToolSource::Mcp));
+    assert!(!fallback.authorizes(TOOL_SEARCH_ID));
+
+    let options = json!({"allowed_tools": ["file_read", TOOL_SEARCH_ID, INHERIT_MCP_TOOLS]});
     let allowed = allowed_tool_ids_for_request_from_specs(&specs, &options);
     assert_eq!(
         allowed,
-        HashSet::from(["file_read", TOOL_SEARCH_ID, "mcp__rustcodegraph__search"].map(String::from)),
+        HashSet::from(
+            ["file_read", TOOL_SEARCH_ID, "mcp__rustcodegraph__search"].map(String::from)
+        ),
     );
     assert_eq!(
-        allowed_tool_ids_for_request_from_specs(&specs[..specs.len() - 1], &options),
+        allowed_tool_ids_for_request_from_specs(&specs[..specs.len() - 1], &inherited),
         HashSet::from(["file_read".to_string()]),
     );
     assert_eq!(
@@ -170,7 +182,6 @@ fn allowed_tool_ids_from_specs_collects_ids_aliases_and_deduplicates_collisions(
 }
 
 #[test]
-// 缺少工具列表表示沿用默认集合，显式空列表表示禁用全部工具。
 fn request_filter_distinguishes_missing_list_from_explicit_empty_list() {
     let specs = vec![
         tools::ToolSpec::new(
@@ -253,7 +264,7 @@ fn request_tool_list_keeps_registered_builtins_without_expanding_custom_tools() 
             json!({"type": "object"}),
         ),
         tools::ToolSpec::new(
-            "memory_store",
+            "cron_add",
             "Store memory",
             json!({"type": "object"}),
         ),
@@ -277,7 +288,7 @@ fn request_tool_list_keeps_registered_builtins_without_expanding_custom_tools() 
 #[test]
 fn request_filter_keeps_shell_lifecycle_but_does_not_restore_optional_tools() {
     let ids =
-        ["bash", "bash_wait", "bash_cancel", "pdf_read", "memory_store", "Browser", "AgentTool"];
+        ["bash", "bash_wait", "bash_cancel", "pdf_read", "cron_add", "Browser", "AgentTool"];
     let specs = ids
         .iter()
         .map(|id| tools::ToolSpec::new(*id, "test", json!({"type":"object"})))
@@ -290,5 +301,45 @@ fn request_filter_keeps_shell_lifecycle_but_does_not_restore_optional_tools() {
     let selected =
         allowed_tool_ids_for_request_from_specs(&specs, &json!({"allowed_tools":["pdf_read"]}));
     assert!(selected.contains("pdf_read"));
-    assert!(!selected.contains("memory_store"));
+    assert!(!selected.contains("cron_add"));
+}
+
+#[test]
+fn builtin_search_and_batch_respect_each_explicit_request_filter() {
+    let specs = ["tool_search", "batch", "file_read"]
+        .map(|id| tools::ToolSpec::new(id, id, json!({})));
+    for (options, expected) in [
+        (json!({}), vec!["tool_search", "batch", "file_read"]),
+        (json!({"allowed_tools":["batch"]}), vec!["batch", "file_read"]),
+        (json!({"allowed_tools":["tool_search"]}), vec!["tool_search", "file_read"]),
+        (json!({"allowed_tools":[]}), vec!["file_read"]),
+        (json!({"disable_tools":true}), vec![]),
+    ] {
+        assert_eq!(
+            allowed_tool_ids_for_request_from_specs(&specs, &options),
+            expected.into_iter().map(String::from).collect::<HashSet<_>>(),
+        );
+    }
+}
+
+#[test]
+fn workflow_search_requires_a_request_grant_and_permission() {
+    use super::workflow_allowed_tool_ids;
+    let mut deferred = tools::ToolSpec::new("cron_list", "List scheduled jobs", json!({}));
+    deferred.exposure = vw_api_tools::ToolExposure::Deferred;
+    let specs = [tools::ToolSpec::new("tool_search", "Search", json!({})), deferred];
+    let handoff = json!({"tool_ids": ["cron_list"]});
+    for (options, permitted, expected) in [
+        (json!({}), true, true),
+        (json!({"allowed_tools":["cron_list", "tool_search"]}), true, true),
+        (json!({"allowed_tools":["cron_list"]}), true, false),
+        (json!({}), false, false),
+    ] {
+        let allowed = workflow_allowed_tool_ids(&specs, &options, &handoff, |spec| {
+            spec.id != "tool_search" || permitted
+        })
+        .unwrap();
+        assert_eq!(allowed.contains("tool_search"), expected);
+        assert!(allowed.contains("cron_list"));
+    }
 }

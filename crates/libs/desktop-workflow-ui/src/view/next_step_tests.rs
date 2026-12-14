@@ -1,5 +1,3 @@
-//! 工作流下一步视图测试模块，覆盖下一步区域、连接列表、按钮和失败分支能力推导行为。
-
 use super::*;
 use iced::{Point, Size, widget::text_editor};
 use serde_yaml::Value;

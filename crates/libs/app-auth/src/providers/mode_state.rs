@@ -1,5 +1,3 @@
-//! Mode observations and client-contract decisions share ProviderTransactions state.
-//! Values accepted here are executor-owned projections, never HTTP request payloads.
 use super::live::commit::{AppState, Contract};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -11,8 +9,6 @@ pub enum ModeStateError {
     InvalidConfiguration,
     UnsupportedApplication,
 }
-/// Typed application identity prevents comparing contracts across applications.
-/// The contents must be the final client-facing configuration.
 pub enum ClientConfiguration {
     Claude { env: Map<String, Value>, top: Map<String, Value> },
     Gemini { env: Map<String, Value>, config: Value },
@@ -53,7 +49,6 @@ impl ClientConfiguration {
                 (AppId::Codex, json!({"config":config,"auth":auth}), exclusive)
             }
         };
-        // Recursively sort maps even when serde_json's preserve_order feature is enabled.
         fn canonical(v: &Value) -> Value {
             match v {
                 Value::Object(m) => Value::Object(
@@ -79,8 +74,6 @@ impl ClientConfiguration {
             claude_login_operation: None,
         }
     }
-    /// Only already-saved, known native settings are projected by the executor.
-    /// Other clients require their own adapter; do not hash arbitrary row metadata.
     pub fn saved(app: AppId, settings: &Value, official: bool) -> Result<Self, ModeStateError> {
         fn invalid<T>(_: T) -> ModeStateError {
             ModeStateError::InvalidConfiguration

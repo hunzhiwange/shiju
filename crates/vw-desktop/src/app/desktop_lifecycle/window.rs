@@ -1,5 +1,3 @@
-//! 原生窗口的位置恢复、轻量释放与托盘重建入口。
-
 use iced::advanced::graphics::futures::MaybeSend;
 use iced::{Task, window};
 
@@ -17,13 +15,11 @@ impl crate::app::App {
         .chain(windows_title_bar_insets(id))
     }
 
-    /// macOS 轻量模式释放原生窗口，页面模型与订阅仍由 App 持有。
     #[cfg(target_os = "macos")]
     pub(crate) fn release_main_window(&mut self) -> Task<crate::app::Message> {
         let Some(id) = self.main_window_id.take() else {
             return Task::none();
         };
-        // Discard a Dock activation received while the main window was still open.
         crate::app::deep_links::take_reopen_request();
         self.released_main_windows.push(id);
         window::close(id)
@@ -57,14 +53,12 @@ impl crate::app::App {
         Task::none()
     }
 
-    /// 在主窗口创建完成后恢复本机窗口位置；其它窗口不共享保存名称。
     pub fn restore_main_window_state(&mut self) -> Task<crate::app::Message> {
         #[cfg(target_os = "macos")]
         {
             let Some(id) = self.main_window_id else {
                 return Task::none();
             };
-            // 原生恢复负责适配屏幕，避免首次宽屏缩放覆盖用户保存的尺寸。
             self.startup_resize_checked = true;
             window::run(id, |handle| {
                 if let Err(error) = desktop_platform::window::restore_native_frame(handle) {

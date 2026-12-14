@@ -1,4 +1,3 @@
-//! Reuses the host's selectable help renderer without depending on the chat domain.
 use super::dialogue_flow_message::Message;
 use desktop_i18n::I18n;
 use iced::{Element, Theme, widget::{Row, Text, text}};

@@ -1,6 +1,3 @@
-//! 测试 XML 辅助解析对标签、转义文本与不完整输入的处理。
-//! 辅助层只识别受支持标签，并在未闭合或元标签输入上保持保守。
-
 use serde_json::json;
 
 use super::xml_helpers::{
@@ -33,7 +30,7 @@ fn extract_xml_pairs_skips_unclosed_and_continues_after_open_tag() {
 #[test]
 fn parse_xml_tool_calls_supports_json_and_nested_args() {
     let calls = parse_xml_tool_calls(
-        r#"<shell>{"command":"pwd"}</shell><memory_recall><query>abc</query></memory_recall>"#,
+        r#"<shell>{"command":"pwd"}</shell><codesearch><query>abc</query></codesearch>"#,
     )
     .expect("tool calls should parse");
 

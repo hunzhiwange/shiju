@@ -7,7 +7,6 @@ use std::{future::Future, pin::Pin};
 use anyhow::Result;
 use channel_support::scope::ChannelMessageSnapshot;
 use crate::{host::ScopedFuture, command_host::SessionActivity};
-// Approval/help tests must never invoke session storage or task submission.
 struct CommandPort;
 #[async_trait::async_trait]
 #[allow(unused_variables)]
@@ -122,7 +121,6 @@ async fn task_mode_plain_message_is_consumed_without_reply_channel() {
     );
     let msg = message("create a task");
     let sender_key = channel_support::scope::scoped_history_key(&ctx, &msg, Default::default());
-    // Exercise dispatch in an already enabled mode without resolving a project or storage.
     crate::runtime_command::task_mode::set_sender_task_mode(&ctx, &sender_key, true);
 
     assert!(handle_runtime_command_if_needed(&ctx, &msg, None).await);
@@ -221,10 +219,7 @@ async fn channel_command_help_text_channels_share_catalog() {
     }
 }
 
-// 本文件确认渠道运行时命令测试模块已正确挂载。
-
 #[test]
-// 哨兵防止运行时命令子测试在模块拆分后被遗漏。
 fn test_module_is_linked() {
     let module = module_path!();
     assert!(module.contains("tests"));

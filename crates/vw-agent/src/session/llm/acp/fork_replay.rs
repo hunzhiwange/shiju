@@ -1,4 +1,3 @@
-//! Host project/fork validation before opening durable delivery evidence.
 use crate::{gateway::settings_store::GatewaySettingsStore, global_database::GlobalDatabase};
 
 pub(super) async fn load(session: &str, directory: &str) -> anyhow::Result<Option<llm_runtime::acp::fork_replay::ForkReplay>> {

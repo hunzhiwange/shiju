@@ -1,4 +1,3 @@
-//! Oh My Pi history on the authorized host. No ambient desktop environment.
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use vw_api_external_session::*;
@@ -7,9 +6,6 @@ use app_session_pi::pi_tree::{self, Dialect};
 
 const OMP: Dialect = Dialect { label: "Oh My Pi", title_slot: true, model_selector: true };
 
-/// Values come from the selected instance's native path resolver and execution
-/// host environment. Retain these values for controlled resume generation;
-/// never substitute the terminal process's profile or XDG environment.
 pub struct OmpSessionContext<'a> {
     pub agent_dir: &'a Path,
     pub native_agent_dir: &'a Path,
@@ -77,8 +73,6 @@ fn resolve_root(context: &OmpSessionContext<'_>) -> Result<SessionRootResolution
     Ok(SessionRootResolution::Available { root, layout: SessionLayout::ProjectDirectories })
 }
 
-/// OMP excludes child artifact trees: only direct files in project buckets (or
-/// in an explicit flat override) are interactive sessions.
 pub fn session_files(context: &OmpSessionContext<'_>) -> Result<Vec<PathBuf>, String> {
     let (root, layout) = match resolve_root(context)? {
         SessionRootResolution::Available { root, layout } => (root, layout),

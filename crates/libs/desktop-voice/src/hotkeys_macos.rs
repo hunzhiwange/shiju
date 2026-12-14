@@ -1,5 +1,3 @@
-//! macOS listen-only tap. Carbon reserves only the two configured combinations.
-//! All registrations are created/dropped on the UI thread; CF objects stay on their worker.
 use super::hotkeys::{ALT, COMMAND, CONTROL, Config, Input, MODIFIERS, SHIFT, Shortcut};
 use super::permissions::{Permission, PermissionBackend, PermissionStatus, SystemPermissions};
 use block2::RcBlock;
@@ -78,7 +76,6 @@ impl Reservations {
         for (index, key) in keys.enumerate() {
             let modifiers = (u32::from(key.modifiers & COMMAND != 0) * (1 << 8)) | (u32::from(key.modifiers & SHIFT != 0) * (1 << 9)) | (u32::from(key.modifiers & ALT != 0) * (1 << 11)) | (u32::from(key.modifiers & CONTROL != 0) * (1 << 12));
             let mut handle = ptr::null();
-            // SAFETY: main-thread-only Carbon calls, valid output pointer, exclusive reservation.
             let result = unsafe {
                 RegisterEventHotKey(
                     u32::from(key.key),
@@ -99,7 +96,6 @@ impl Reservations {
 }
 impl Drop for Reservations {
     fn drop(&mut self) {
-        // SAFETY: Reservations never leave the main thread; each returned handle is owned once.
         for handle in self.0.drain(..) {
             unsafe {
                 UnregisterEventHotKey(handle);
@@ -117,8 +113,6 @@ impl Observer {
         name: &str,
         unsafe_state: Arc<AtomicBool>,
     ) -> Result<Self, String> {
-        // SAFETY: framework-provided Objective-C objects; center copies the block. No UI access
-        // occurs in notifications, which can arrive from a different thread.
         unsafe {
             let center = Retained::retain(center).ok_or("无法监听系统休眠状态。")?;
             let callback = RcBlock::new(move |_: *mut AnyObject| {
@@ -132,7 +126,6 @@ impl Observer {
 }
 impl Drop for Observer {
     fn drop(&mut self) {
-        // SAFETY: retained center/token pair is removed before either reference is released.
         unsafe {
             let _: () = msg_send![&*self.center, removeObserver: &*self.token];
         }
@@ -172,8 +165,6 @@ impl Listener {
         let stop = Arc::new(AtomicBool::new(false));
         let fault = Arc::new(AtomicBool::new(false));
         let mut observers = Vec::new();
-        // SAFETY: checked classes exist only on macOS. NSString names are NSWorkspace / loginwindow
-        // notification names; observation never requests or modifies OS permissions.
         unsafe {
             let workspace_class = AnyClass::get(c"NSWorkspace").ok_or("NSWorkspace 不可用。")?;
             let workspace: *mut AnyObject = msg_send![workspace_class, sharedWorkspace];
@@ -252,7 +243,6 @@ impl Context {
     }
 }
 unsafe extern "C" fn callback(_: Ref, kind: u32, event: Ref, data: *mut c_void) -> Ref {
-    // SAFETY: run owns Context for the lifetime of this source and invokes it on the same thread.
     let context = unsafe { &mut *data.cast::<Context>() };
     if kind >= u32::MAX - 1 {
         context.fault.store(true, Ordering::SeqCst);
@@ -261,12 +251,11 @@ unsafe extern "C" fn callback(_: Ref, kind: u32, event: Ref, data: *mut c_void) 
     if event.is_null() {
         return event;
     }
-    // Inspect only key code/flags/repeat. Never read Unicode, text, or unrelated key payloads.
     let key = unsafe { CGEventGetIntegerValueField(event, 9) } as u16;
     let raw_flags = unsafe { CGEventGetFlags(event) } as u32;
     if raw_flags & (1 << 23) != 0 {
         return event;
-    } // Fn is deliberately unsupported.
+    }
     let flags = raw_flags & MODIFIERS;
     let repeat = unsafe { CGEventGetIntegerValueField(event, 8) } != 0;
     if kind == 10 && key == 53 {
@@ -294,8 +283,6 @@ unsafe extern "C" fn callback(_: Ref, kind: u32, event: Ref, data: *mut c_void) 
                 context.send(Input::Release);
             }
         } else if kind == 12 && was_down && flags != shortcut.modifiers {
-            // Releasing any part of the chord is a normal release, even if the
-            // letter's key-up arrives later. Do not disable the listener for it.
             if is_chat {
                 context.chat_down = false;
             } else {
@@ -307,7 +294,6 @@ unsafe extern "C" fn callback(_: Ref, kind: u32, event: Ref, data: *mut c_void) 
     event
 }
 fn console_active() -> bool {
-    // SAFETY: copy-returned CF dictionary is released once; NSString and CFString are toll-free.
     unsafe {
         if IsSecureEventInputEnabled() {
             return false;
@@ -332,8 +318,6 @@ fn run(
 ) {
     let mut context =
         Context { config, tx, fault: fault.clone(), dictation_down: false, chat_down: false };
-    // SAFETY: session (not privileged HID) listen-only tap. Context outlives callback/source;
-    // all CF objects are created, invalidated and released on this worker thread.
     unsafe {
         let port = CGEventTapCreate(
             1,

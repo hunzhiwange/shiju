@@ -1,5 +1,3 @@
-//! Shared, lossless text decoding for file endpoints.
-
 use std::path::Path;
 
 use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
@@ -8,9 +6,6 @@ use encoding_rs::Encoding;
 use super::Error;
 use super::pathing::{contains_path, is_binary_by_extension};
 
-/// Read text inside a workspace, preserving whitespace and rejecting binary data.
-/// Legacy encodings without a BOM are detected heuristically; malformed input is
-/// never silently replaced with U+FFFD. Callers retain their own missing-file policy.
 pub fn read_text(root: impl AsRef<Path>, file: &str) -> Result<String, Error> {
     let root = root.as_ref();
     let full = root.join(file);
@@ -52,7 +47,6 @@ fn decode(bytes: &[u8], file: &str) -> Result<String, Error> {
     } else if let Ok(text) = std::str::from_utf8(bytes) {
         text.to_string()
     } else {
-        // Exclude binary control bytes before statistical encoding detection.
         if bytes.iter().any(|&byte| byte < 0x80 && forbidden_control(char::from(byte))) {
             return Err(Error::BinaryFile(file.to_string()));
         }

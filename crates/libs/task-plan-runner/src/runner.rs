@@ -1,5 +1,3 @@
-//! 计划生成与按批次调度的子会话执行器。
-
 use super::goal::check_plan_file;
 use super::goal::{
     GoalTaskFilesState, build_goal_continuation_prompt, goal_turn_session_id,
@@ -23,37 +21,24 @@ use vw_api_task::{TaskPlanRunRequest, TaskPlanRunStreamEventDto};
 
 const MAX_CONCURRENT_SUBTASKS_PER_BATCH: usize = 5;
 
-/// 子任务首次执行失败后允许的额外重试次数。
-///
-/// 重试只重新运行当前子任务，不重新进入规划阶段，也不会提前启动后续批次。
 const SUBTASK_RETRY_MAX_ATTEMPTS: usize = 3;
 
-/// plan-run 本身不为后台后代设置业务超时；用长等待兜底协调器的有限超时接口。
 const DESCENDANT_WAIT_TIMEOUT: Duration = Duration::from_secs(365 * 24 * 60 * 60);
 const DESCENDANT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(30);
 pub const DESCENDANT_SHUTDOWN_UNCONFIRMED: &str = "plan descendant shutdown unconfirmed";
 
-/// 单次会话启动参数（规划或子任务）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SessionRunRequest {
-    /// 会话 ID。
     pub session_id: String,
-    /// 提示词 / 查询文本。
     pub query: String,
-    /// 工作区根目录。
     pub root: String,
-    /// 可选模型。
     pub model: Option<String>,
-    /// 可选委托 agent。
     pub agent: Option<String>,
-    /// 可选 ACP agent。
     pub acp_agent: Option<String>,
 }
 
-/// 可注入的会话启动抽象，便于单测替换真实 LLM。
 #[async_trait]
 pub trait SessionRunner: Send + Sync {
-    /// 启动一次会话并返回完整输出文本。
     async fn run_session(
         &self,
         request: SessionRunRequest,
@@ -107,7 +92,6 @@ fn prepare_workspace_plan_directory(root: &str, task_id: &str) -> anyhow::Result
     Ok(path)
 }
 
-/// 使用根取消令牌执行计划；取消会抢占当前规划、批次等待、重试或目标续轮。
 pub async fn run_task_plan_with_cancellation<R, F>(
     task_id: &str,
     request: &TaskPlanRunRequest,
@@ -132,7 +116,6 @@ where
     }
 }
 
-/// Scheduled turns may write plan files only inside their registered worktree.
 pub async fn run_scheduled_task_plan<R, F>(
     task_id: &str,
     request: &TaskPlanRunRequest,
@@ -159,11 +142,6 @@ where
     result
 }
 
-/// 规划 → 读 `tasks.json` → 按批次执行子会话，并通过回调推送事件。
-///
-/// 回调返回 `false` 时提前停止。子任务失败时先在原子任务会话内进行有限重试；
-/// 重试耗尽后发出 `Blocked` 并停止后续批次。该路径仍返回 `Ok(())`
-/// （失败已通过事件表达）。规划/调度级错误发出 `Error` 并返回 `Err`。
 pub async fn run_task_plan<R, F>(
     task_id: &str,
     request: &TaskPlanRunRequest,
@@ -244,7 +222,6 @@ where
     let plan_dir_display = path_display(&plan_abs);
     let planning_session = planning_session_id(task_id);
     let coordinator = global_child_agent_coordinator();
-    // 规划会话是本次运行的团队根。团队可使用更低的项目并发设置。
     coordinator.cap_team_capacity(&planning_session, MAX_CONCURRENT_SUBTASKS_PER_BATCH);
     let parent_session_id =
         request.parent_session_id.as_deref().map(str::trim).filter(|value| !value.is_empty());
@@ -273,7 +250,6 @@ where
         return Ok(());
     }
 
-    // 网关 plan-run 固定目标模式：规划提示始终要求独立验收关卡。
     let planning_prompt = build_goal_planning_prompt_for_dir(task_id, &request.query, &plan_abs);
     let (planning_delta_tx, mut planning_delta_rx) = tokio::sync::mpsc::channel(64);
     let planning_started_ms = crate::host::host().now_ms();
@@ -444,7 +420,6 @@ where
             return Ok(());
         }
 
-        // 启动本批任务前，检查所有任务文件并准备提示词。
         let mut launches = Vec::with_capacity(stage.len());
         for index in stage {
             let task = &document.tasks[index];
@@ -492,7 +467,6 @@ where
             if stopping && running.is_empty() {
                 break;
             }
-            // 等待许可的同时继续处理已启动的任务，以便它们完成并归还许可。
             let can_launch =
                 running.len() < MAX_CONCURRENT_SUBTASKS_PER_BATCH && launches.peek().is_some();
             let ((index, task, task_file_display, result), execution) = tokio::select! {
@@ -573,7 +547,6 @@ where
                     continue;
                 }
                 Some(result) = running.next(), if !running.is_empty() => {
-                    // 子任务结束事件必须在该会话已发出的增量之后。
                     while let Ok(event) = stage_event_rx.try_recv() {
                         if !emit(&mut on_event, event) {
                             return Ok(());
@@ -1015,7 +988,6 @@ where
                 }
             }
         };
-        // 工作流槽位仍归此任务。暂让出执行许可，供同一团队的后代使用。
         execution.pause();
         let descendants = wait_for_session_descendants(task_id, &session_id, &turn_cancellation, scheduled, |event| {
             let stage_event_tx = stage_event_tx.clone();

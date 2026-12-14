@@ -1,4 +1,3 @@
-//! Process-local authenticated WeCom connections. Never opens a second socket for delivery.
 use super::{OutboundItem, outbound};
 pub use super::cron_binding::{cron_binding_pending, cron_recipient, forget_cron_binding, start_cron_binding};
 use agent_config::schema::Config;
@@ -22,7 +21,6 @@ pub struct WeComRuntimeScope {
 }
 
 impl WeComRuntimeScope {
-    /// Capture the trusted tenant and runtime-resolved storage source before spawning listeners.
     pub fn from_config(config: &Config, tenant: TenantScope) -> anyhow::Result<Self> {
         let home = agent_paths::paths().home.clone();
         anyhow::ensure!(home.is_absolute(), "Could not resolve an absolute runtime home directory");
@@ -79,7 +77,6 @@ pub fn connected(scope: &WeComRuntimeScope) -> anyhow::Result<WeComRuntimeHandle
     Ok(WeComRuntimeHandle { sender: sender.clone() })
 }
 
-// 长度分隔，避免不同 ID/Secret 组合产生相同输入；不存储额外明文凭据。
 pub(super) fn credential_digest(bot_id: &str, secret: &str) -> [u8; 32] {
     use sha2::{Digest, Sha256};
     let mut hash = Sha256::new();
@@ -89,7 +86,6 @@ pub(super) fn credential_digest(bot_id: &str, secret: &str) -> [u8; 32] {
     hash.finalize().into()
 }
 
-/// 配置保存与监听器重连之间也不能借旧连接发送。
 pub fn connected_with_credentials(
     scope: &WeComRuntimeScope,
     bot_id: &str,

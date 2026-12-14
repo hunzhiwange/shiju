@@ -1,5 +1,3 @@
-// 覆盖受限 Git 命令的请求校验、执行及输出规范化。
-
 use super::*;
 use vw_api_git::GitCommandRequest;
 
@@ -44,7 +42,6 @@ fn init_repo() -> TestRepo {
     repo
 }
 
-// 命令参数先经白名单校验，随后才在临时仓库执行，避免测试放宽生产安全边界。
 #[test]
 fn router_builds_with_unit_state() {
     let _ = router::<()>();
@@ -138,15 +135,16 @@ fn normalize_git_output_bytes_replaces_invalid_utf8_lossily() {
     assert_eq!(normalize_git_output_bytes(b"ok\xff\r\n"), "ok\u{fffd}\n");
 }
 
-#[test]
-fn run_git_command_blocking_returns_stdout_and_status() {
+#[tokio::test]
+async fn run_git_command_returns_stdout_and_status() {
     let repo = init_repo();
 
-    let response = run_git_command_blocking(&GitCommandRequest {
+    let response = run_git_command(&GitCommandRequest {
         directory: repo.path_str().to_string(),
         args: vec!["status".to_string(), "--short".to_string()],
         timeout_secs: None,
     })
+    .await
     .expect("git status");
 
     assert!(response.success);
@@ -154,11 +152,11 @@ fn run_git_command_blocking_returns_stdout_and_status() {
     assert_eq!(response.stdout, "");
 }
 
-#[test]
-fn run_git_command_blocking_returns_nonzero_status_and_stderr() {
+#[tokio::test]
+async fn run_git_command_returns_nonzero_status_and_stderr() {
     let repo = init_repo();
 
-    let response = run_git_command_blocking(&GitCommandRequest {
+    let response = run_git_command(&GitCommandRequest {
         directory: repo.path_str().to_string(),
         args: vec![
             "rev-parse".to_string(),
@@ -167,6 +165,7 @@ fn run_git_command_blocking_returns_nonzero_status_and_stderr() {
         ],
         timeout_secs: None,
     })
+    .await
     .expect("git failure response");
 
     assert!(!response.success);

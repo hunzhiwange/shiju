@@ -1,14 +1,10 @@
-//! 技能审计风险规则，负责识别命令串联和高风险提示片段。
-
 use regex::Regex;
 use std::sync::OnceLock;
 
-/// 执行 contains_shell_chaining 操作，并返回调用方需要的结果。
 pub(super) fn contains_shell_chaining(command: &str) -> bool {
     ["&&", "||", ";", "\n", "\r", "`", "$("].iter().any(|needle| command.contains(needle))
 }
 
-/// 执行 detect_high_risk_snippet 操作，并返回调用方需要的结果。
 pub(super) fn detect_high_risk_snippet(content: &str) -> Option<&'static str> {
     static HIGH_RISK_PATTERNS: OnceLock<Vec<(Regex, &'static str)>> = OnceLock::new();
     let patterns = HIGH_RISK_PATTERNS.get_or_init(|| {

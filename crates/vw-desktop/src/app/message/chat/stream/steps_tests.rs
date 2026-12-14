@@ -1,8 +1,3 @@
-// 宿主契约：核对请求定位、活动/后台步骤投影及计时和费用字段的联动。
-//! 验证会话步骤和工具生命周期事件的幂等合并与用量更新。
-//!
-//! 步骤夹具注入乱序、重复和缺字段事件，现有可选值不能被后到的空值覆盖。
-
 use crate::app::models::TokenUsage;
 use crate::app::state::{AcpHistoryReplayMode, AgentRequest};
 use gateway_chat_stream::{GatewayChatToolEvent, GatewayChatToolEventKind, GatewayChatToolStatus};
@@ -77,12 +72,6 @@ fn tool_timing_lifecycle_handler_updates_active_step() {
     assert_eq!(timing.started_ms, Some(100));
 }
 
-// 步骤开始：插入、排序并保留后续事件未提供的既有可选字段。
-
-// 步骤结束：合并用量、结束原因与快照，并处理缺失的开始事件。
-
-// 开始事件处理：校验请求归属后再同步活动视图和缓存会话。
-
 #[test]
 fn processing_timer_includes_gap_while_llm_timer_pauses_between_steps() {
     let mut runtime =
@@ -118,7 +107,6 @@ fn processing_timer_includes_gap_while_llm_timer_pauses_between_steps() {
 fn handle_agent_step_start_returns_none_for_unknown_request_id() {
     let (mut app, _) = crate::app::App::new();
     let _task = super::handle_agent_step_start(&mut app, 999, "s1".to_string(), 1, 100, None);
-    // 请求不存在时应直接返回，不能产生 panic 或修改应用状态。
     assert!(app.chat_view.active_session_view_state.steps.is_empty());
 }
 
@@ -128,7 +116,6 @@ fn handle_agent_step_start_returns_none_for_empty_session_id() {
     app.get_session_runtime_mut("s1").request_lifecycle.active_agent_request =
         Some(agent_request(42, "s1"));
     let _task = super::handle_agent_step_start(&mut app, 42, "".to_string(), 1, 100, None);
-    // 即使找到请求，空会话标识仍必须在写入任何状态前被拒绝。
     assert!(app.chat_view.active_session_view_state.steps.is_empty());
 }
 
@@ -174,8 +161,6 @@ fn handle_agent_step_start_keeps_inactive_session_out_of_active_view() {
 
     assert!(app.chat_view.active_session_view_state.steps.is_empty());
 }
-
-// 结束事件处理：只更新匹配请求，并安排后续成本加载。
 
 #[test]
 fn handle_agent_step_finish_returns_none_for_unknown_request_id() {
@@ -262,8 +247,6 @@ fn handle_agent_step_finish_does_not_charge_active_usage_for_inactive_session() 
     assert_eq!(app.chat_view.usage, TokenUsage::default());
     assert!(app.chat_view.active_session_view_state.steps.is_empty());
 }
-
-// 成本回填：结果只能写入原请求对应的步骤，过期结果应被忽略。
 
 #[test]
 fn handle_agent_step_cost_loaded_keeps_inactive_step_out_of_active_view() {

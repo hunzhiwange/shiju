@@ -1,8 +1,3 @@
-//! jq 程序安全 validator。
-//!
-//! 对 jq 命令中的 import/def/modulemeta 做阻断，避免过滤表达式加载模块或定义复杂行为，
-//! 保持自动执行路径中的 jq 过滤器可审阅。
-
 use super::{SecurityCategory, SecurityValidator, block, lower_tokens, raw};
 use crate::shell::ast::ParsedCommand;
 use regex::Regex;

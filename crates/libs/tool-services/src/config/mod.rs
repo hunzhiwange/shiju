@@ -1,9 +1,3 @@
-//! Config 工具实现。
-//!
-//! 本模块提供统一的配置读取和受控写入入口。简单配置通过 `setting/value`
-//! 直接访问，复杂历史分区仍桥接到专用工具。写操作会经过自治策略和配置校验，
-//! 避免工具在只读或无效配置状态下静默修改本地设置。
-
 use tool_types::{
     Tool, ToolCallResult, ToolCallTelemetry, ToolRenderHint, ToolResult, ToolSpec,
 };
@@ -546,7 +540,6 @@ fn snapshot_value(config: &Config) -> anyhow::Result<Value> {
 }
 
 #[derive(Clone)]
-/// VibeWindow 配置读写工具。
 pub struct ConfigTool {
     config: Arc<Config>,
     security: Arc<SecurityPolicy>,
@@ -554,12 +547,6 @@ pub struct ConfigTool {
 }
 
 impl ConfigTool {
-    /// 创建新的配置工具。
-    ///
-    /// # 参数
-    ///
-    /// - `config`: 当前配置快照，提供配置文件路径和工作区路径。
-    /// - `security`: 安全策略，用于限制写操作。
     pub fn new(config: Arc<Config>, security: Arc<SecurityPolicy>) -> Self {
         Self { config, security, system_settings_tenant: || None }
     }
@@ -680,8 +667,6 @@ impl ConfigTool {
             };
 
             let mut updated_value = serde_json::to_value(&current)?;
-            // 先在 JSON 层写入嵌套字段，再反序列化回强类型 Config，让 serde 和
-            // validate_config 共同守住结构边界。
             write_nested_value(&mut updated_value, spec.path, normalized_value);
 
             let mut next = match serde_json::from_value::<Config>(updated_value) {

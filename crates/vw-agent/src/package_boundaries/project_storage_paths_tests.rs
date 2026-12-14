@@ -1,4 +1,4 @@
-use crate::memory::paths;
+use project_storage_paths::paths;
 
 #[test]
 fn project_storage_paths_production_boundary() {

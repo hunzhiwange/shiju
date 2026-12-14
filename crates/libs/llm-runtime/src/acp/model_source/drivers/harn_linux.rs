@@ -1,4 +1,3 @@
-//! Read-only Harn actor wiring, conditional on independent native model review.
 use super::super::{AcpLaunchProfile, LinuxDriver};
 use std::{
     fs,
@@ -9,7 +8,6 @@ use std::{
 };
 
 pub(super) fn driver() -> Option<LinuxDriver> {
-    // Absence retains the existing UnsupportedCli and launch refusal paths.
     acp_agent_registry::reviewed_agent_command("harn").ok().flatten()?;
     Some(LinuxDriver {
         protocol: model_protocols::ModelProtocol::Chat,
@@ -109,7 +107,6 @@ pub(super) fn providers_config(
          auth_style = \"bearer\"\nauth_env = \"SHIJU_HARN_RELAY_TOKEN\"\n"
     );
     if output_limit > 0 {
-        // Harn uses a route-specific generation default before constructing its Chat request.
         let selector = serde_json::to_string(model_id)?;
         let cap = output_limit.min(HARN_OUTPUT_DEFAULT);
         config.push_str(&format!("[model_defaults.{selector}]\nmax_tokens = {cap}\n"));
@@ -129,8 +126,6 @@ async fn run(
 ) -> io::Result<()> {
     let result = async {
         if binding.cancelled().is_cancelled() { return Err(io::Error::other("Harn model binding was revoked")); }
-        // The ordinary host verifier repeats install, engine and model-isolation
-        // review at the last point before deriving the exact native executable.
         acp_agent_registry::verify_reviewed_agent_executable("harn", &config.command).map_err(io::Error::other)?;
         let native = Path::new(&config.command).canonicalize()?.with_file_name("harn-native");
         let stage = tempfile::Builder::new().prefix("shiju-harn-session-").tempdir()?;

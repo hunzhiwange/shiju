@@ -1,4 +1,3 @@
-//! 原费用回执断言：局部会话状态调用真实费用合并。
 struct Fixture {
     active_session_id: Option<String>,
     active_session_view_state: session_ui_types::ChatSession,
@@ -41,7 +40,6 @@ fn handle_agent_step_cost_loaded_noop_when_step_missing_and_both_fields_none() {
     let mut app = Fixture::default();
     let session_id = "session-1".to_string();
     handle_agent_step_cost_loaded(&mut app, session_id, 1, None, None);
-    // 没有目标步骤且没有新字段时，不应凭空创建记录。
     assert!(app.active_session_view_state.steps.is_empty());
 }
 
@@ -85,7 +83,6 @@ fn handle_agent_step_cost_loaded_updates_existing_step_model_and_cost() {
     let session_id = "session-1".to_string();
     app.active_session_id = Some(session_id.clone());
 
-    // 首次回填在步骤缺失时创建最小记录。
     handle_agent_step_cost_loaded(
         &mut app,
         session_id.clone(),
@@ -94,7 +91,6 @@ fn handle_agent_step_cost_loaded_updates_existing_step_model_and_cost() {
         Some(0.03),
     );
 
-    // 后续回填只更新模型和成本，不复制步骤。
     handle_agent_step_cost_loaded(
         &mut app,
         session_id,
@@ -115,7 +111,6 @@ fn handle_agent_step_cost_loaded_does_not_overwrite_with_none_on_existing_step()
     let session_id = "session-1".to_string();
     app.active_session_id = Some(session_id.clone());
 
-    // 先建立同时含模型与成本的步骤，作为保留字段的基线。
     handle_agent_step_cost_loaded(
         &mut app,
         session_id.clone(),
@@ -124,7 +119,6 @@ fn handle_agent_step_cost_loaded_does_not_overwrite_with_none_on_existing_step()
         Some(0.03),
     );
 
-    // 空回填不得覆盖已经记录的模型与成本。
     handle_agent_step_cost_loaded(&mut app, session_id, 1, None, None);
 
     assert_eq!(app.active_session_view_state.steps.len(), 1);

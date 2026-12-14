@@ -1,4 +1,3 @@
-//! Public specification and input validation, without persistent host services.
 use super::*;
 use super::input_test_support::InputHost;
 use std::sync::atomic::{AtomicBool, Ordering};

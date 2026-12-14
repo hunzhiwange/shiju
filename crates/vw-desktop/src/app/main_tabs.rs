@@ -1,4 +1,3 @@
-//! Persist navigation targets and explicit aliases. Generated titles stay local.
 use super::{App, AppTab, Message, Screen, message};
 use desktop_navigation::panel::project_workspace::project_path;
 #[cfg(not(target_arch = "wasm32"))]
@@ -28,7 +27,6 @@ pub(super) struct RenameDraft {
 
 #[derive(Default)]
 pub(crate) struct State {
-    // Wait for this account's first read before writing even an empty layout.
     saved: Option<Vec<(String, Option<String>)>>,
     pub(super) content_changed: bool,
     pub(super) aliases: HashMap<String, String>,
@@ -36,10 +34,8 @@ pub(crate) struct State {
     deferred: HashSet<String>,
 }
 
-// Only rebuild known entry points. Never trust a screen, action or title from preferences.
 fn page(id: &str) -> Option<(Screen, &'static str)> {
     Some(match id {
-        "apps" => (Screen::Apps, "应用"),
         "knowledge" => (Screen::Knowledge, "知识库"),
         crate::apps::workflow::WORKFLOW_TOOL_TAB_ID => (Screen::WorkflowTool, "工作流"),
         "third_party_agents" => (Screen::ThirdPartyAgents, "第三方智能体"),
@@ -73,8 +69,6 @@ fn page(id: &str) -> Option<(Screen, &'static str)> {
     })
 }
 
-// Project and resource IDs already identify their target. A task board can
-// change projects while keeping the same tab ID.
 fn identity(tab: &AppTab) -> Option<(&str, Option<&str>)> {
     if tab.screen == Screen::Project {
         #[cfg(not(target_arch = "wasm32"))]
@@ -181,7 +175,6 @@ impl App {
     }
 
     pub(super) fn sync_tab_preferences(&mut self) -> Task<Message> {
-        // Moving a resource between the two bars must reach the gateway in one PATCH.
         let mut fields = Map::new();
         #[cfg(not(target_arch = "wasm32"))]
         let activate = super::resource_tabs::sync(self, &mut fields);
@@ -203,10 +196,8 @@ impl App {
             self.main_tabs.rename = None;
         }
         self.main_tabs.aliases.retain(|id, _| open(id));
-        // Opening a page via a menu already ran its normal initialization.
         self.main_tabs.take_deferred(nav.active_tab_id.as_deref());
         let Some(saved) = &mut self.main_tabs.saved else { return false };
-        // Avoid cloning paths or serializing JSON for unrelated updates.
         let current = nav.open_tabs.iter().filter_map(identity);
         if !self.main_tabs.content_changed
             && current.eq(saved.iter().map(|(id, path)| (id.as_str(), path.as_deref())))
@@ -220,7 +211,6 @@ impl App {
     }
 
     pub(super) fn restore_main_tabs(&mut self, cfg: &Value) {
-        // A second bootstrap response must never reopen a tab the user has closed.
         if self.main_tabs.saved.is_some() {
             return;
         }
@@ -232,7 +222,6 @@ impl App {
                 SavedTab::Plain(tab) => (tab, None),
                 SavedTab::Renamed { tab, alias } => (tab, Some(alias)),
             };
-            // A menu or startup action may have opened this target before preferences arrived.
             if let Some(tab) =
                 self.navigation_tabs.open_tabs[..existing].iter().find(|tab| match &entry {
                     OpenTab::Project(path) => project_path(tab) == Some(path.as_str()),
@@ -270,14 +259,12 @@ impl App {
                     });
                 }
             }
-            // Promoted resources receive a fresh runtime ID. A duplicate may add no tab.
             if let Some(alias) = alias
                 && let Some(tab) = self.navigation_tabs.open_tabs.get(index)
             {
                 self.main_tabs.aliases.insert(tab.id.clone(), alias);
             }
         }
-        // Keep tabs opened during the GET. The next sync includes them in the merged layout.
         self.main_tabs.saved = Some(identities(&self.navigation_tabs.open_tabs[existing..]));
     }
 

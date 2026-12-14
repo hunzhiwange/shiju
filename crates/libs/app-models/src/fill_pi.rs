@@ -1,5 +1,3 @@
-//! Read-only projection of Pi thinking settings into a native model draft.
-
 use super::{
     metadata::{PiThinkingMetadata, ResolvedModelMetadata},
     pi_thinking::{PiThinkingLevel, PiThinkingLevelMap},
@@ -21,13 +19,10 @@ use vw_api_app_identity::{AppId};
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct PiModelFill {
     pub changes: Map<String, Value>,
-    /// Keys to merge into the model's compat object.
     pub missing_compat: Map<String, Value>,
-    /// Thinking level maps report their source under `ReasoningEfforts`.
     pub provenance: BTreeMap<ModelMetadataField, ModelMetadataProvenance>,
 }
 
-/// Suggest a thinking map using metadata resolved for this app, model ID and effective endpoint.
 pub fn fill_pi_model(
     app: AppId,
     provider_id: &str,
@@ -130,7 +125,6 @@ fn preset_compat<'a>(
     Some(missing)
 }
 
-/// Pi's Chat Completions detection uses provider IDs and URL substring checks.
 fn completions_thinking<'a>(
     endpoint: &Url,
     provider_id: &str,

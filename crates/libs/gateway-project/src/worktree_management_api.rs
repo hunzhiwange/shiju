@@ -1,4 +1,3 @@
-//! Typed management endpoints; legacy path IDs must never be used here.
 use super::{GatewayProjectClient, project_api::encode_path_segment};
 use {
     vw_api_transport::common::OperationAck,
@@ -61,16 +60,7 @@ impl GatewayProjectClient {
         id: &str,
     ) -> Result<OperationAck, String> {
         let path = format!("{}/retry-initialization", self.management_path(scope, Some(id))?);
-        let builder = self.transport.client()
-            .post(format!("{}{}", self.transport.endpoint().base_url(), path))
-            .json(&serde_json::json!({}));
-        #[cfg(not(target_arch = "wasm32"))]
-        let builder = builder.timeout(std::time::Duration::from_secs(270));
-        let response = gateway_http::apply_request_context(builder, self.transport.endpoint())
-            .send()
-            .await
-            .map_err(|error| gateway_http::transport_error("POST", self.transport.endpoint(), &path, error))?;
-        gateway_http::parse_json_response("POST", self.transport.endpoint(), &path, response).await
+        self.transport.post_json(&path, &[], &serde_json::json!({})).await
     }
     pub async fn worktree_cleanup_proposal(
         &self,

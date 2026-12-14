@@ -1,4 +1,3 @@
-//! Public YAML and credential-preserving edits for one OMP provider node.
 use super::{WriteError, invalid, validate};
 use crate::providers::basic;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};

@@ -1,4 +1,3 @@
-//! Transport scope adapter for session-engine's stream processor.
 use crate::session::llm;
 use crate::session::message::AssistantError;
 use crate::tools::ToolSpec;
@@ -46,6 +45,14 @@ fn spawn_llm_stream_thread(
 #[cfg(not(test))]
 use spawn_real_llm_stream_thread as spawn_llm_stream_thread;
 
+fn llm_stream_runtime() -> std::io::Result<&'static tokio::runtime::Runtime> {
+    static RUNTIME: once_cell::sync::OnceCell<tokio::runtime::Runtime> =
+        once_cell::sync::OnceCell::new();
+    RUNTIME.get_or_try_init(|| {
+        tokio::runtime::Builder::new_multi_thread().worker_threads(1).enable_all().build()
+    })
+}
+
 fn spawn_real_llm_stream_thread(
     session_id: String,
     messages: Vec<serde_json::Value>,
@@ -70,11 +77,7 @@ fn spawn_real_llm_stream_thread(
             project,
         });
     std::thread::spawn(move || {
-        let runtime = match tokio::runtime::Builder::new_multi_thread()
-            .worker_threads(1)
-            .enable_all()
-            .build()
-        {
+        let runtime = match llm_stream_runtime() {
             Ok(runtime) => runtime,
             Err(error) => {
                 let _ = tx.send(llm::StreamEvent::Error(AssistantError::Unknown {

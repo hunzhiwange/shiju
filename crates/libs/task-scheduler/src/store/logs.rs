@@ -1,5 +1,3 @@
-//! 实现 SQLite 任务日志和运行工作区上下文的追加、读取与关联一致性检查。
-
 use anyhow::{Context, Result, bail};
 use rusqlite::types::Type;
 use rusqlite::{Connection, OptionalExtension, Row, TransactionBehavior, params};
@@ -37,7 +35,6 @@ pub struct StoredTaskStatusChange {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 追加任务日志所需的运行关联和可选状态变化。
 pub struct AppendAgentTaskLogRequest {
     pub task_id: TaskId,
     pub run_id: Option<RunId>,
@@ -50,7 +47,6 @@ pub struct AppendAgentTaskLogRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 带任务内单调序号的已持久化日志行。
 pub struct StoredAgentTaskLog {
     pub task_id: TaskId,
     pub run_id: Option<RunId>,
@@ -234,7 +230,6 @@ fn task_change_log(
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 执行器分配给运行的工作树槽位、路径和分支。
 pub struct AgentSchedulerWorkspaceContext {
     pub slot_id: String,
     pub path: String,
@@ -242,7 +237,6 @@ pub struct AgentSchedulerWorkspaceContext {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-/// 与任务和运行绑定的已持久化工作区上下文。
 pub struct StoredAgentRunWorkspaceContext {
     pub task_id: TaskId,
     pub run_id: RunId,
@@ -251,7 +245,6 @@ pub struct StoredAgentRunWorkspaceContext {
 }
 
 impl AgentSchedulerStore {
-    /// 校验运行归属后追加日志，并分配任务作用域内的下一个序号。
     pub fn append_task_log(
         &self,
         context: &(impl AgentSchedulerStorageContext + ?Sized),

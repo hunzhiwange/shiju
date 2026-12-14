@@ -1,4 +1,3 @@
-//! Only the external HTTP service is replaced; catalog algorithms remain real.
 use gateway_endpoint::GatewayEndpoint;
 use std::{
     io::{Read, Write},

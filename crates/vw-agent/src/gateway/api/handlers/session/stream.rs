@@ -1,4 +1,3 @@
-//! Native environment injection for gateway-session streaming.
 use serde_json::Value;
 use std::{future::Future, path::Path};
 use vw_api_transport::TenantScope;
@@ -64,7 +63,6 @@ impl StreamHost for Host {
         };
         let mut options = vw_api_acp_model::acp_session::AcpSessionOptions::default();
         crate::session::llm::annotate_acp_model_source(&mut options, backend);
-        // Require client-model capability when the task leaves the source unset.
         let source = source.unwrap_or(AcpModelSource::SessionModel);
         for capability in options.model_source_capabilities {
             match capability {
@@ -131,12 +129,6 @@ impl StreamHost for Host {
     }
     async fn config() -> anyhow::Result<config_aggregate::Config> {
         Ok(crate::config::get_current().await?)
-    }
-    async fn project_config(
-        tenant: &TenantScope,
-        path: &Path,
-    ) -> anyhow::Result<config_aggregate::Config> {
-        Ok(crate::config::get_project_for_tenant(tenant, path).await?)
     }
     #[cfg(not(target_arch = "wasm32"))]
     async fn repair_native_media_model(
@@ -232,7 +224,6 @@ impl StreamHost for Host {
         preview: String,
         model: Option<String>,
     ) {
-        // Reuse the subscription scope captured before starting the stream worker.
         crate::session::title::spawn_first_response_title(
             runtime,
             request_context.1.clone(),

@@ -1,4 +1,3 @@
-//! 识矩知识兼容门面。
 use super::{GatewayClient, ShijuCredential};
 pub use gateway_shiju_knowledge::*;
 

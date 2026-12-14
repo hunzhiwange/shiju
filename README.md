@@ -2,11 +2,11 @@
 
 SHiJu 是一个 Rust-first 的自主代理运行时，目标是在桌面端、CLI、网关服务和长驻守护进程之间提供同一套高性能、可扩展、可审计的 Agent 能力。
 
-项目当前包含桌面应用、命令行入口、HTTP/WebSocket 网关、任务与记忆管理、通信通道、模型/提供商解析、ACP 桥接和跨平台 WebView helper。
+项目当前包含桌面应用、命令行入口、HTTP/WebSocket 网关、任务管理、通信通道、模型/提供商解析、ACP 桥接和跨平台 WebView helper。
 
 ## 主要能力
 
-- `shiju` CLI：交互式 Agent、单次消息、网关、守护进程、任务、记忆、技能、集成、计划任务和安全维护。
+- `shiju` CLI：交互式 Agent、单次消息、网关、守护进程、任务、技能、集成、计划任务和安全维护。
 - `vibe-window` 桌面端：基于 Iced 的本地桌面应用。
 - `vw-webview` helper：跨平台 WebView 窗口，用于桌面打包场景。
 - `acp`：VibeWindow 作为 ACP Client 的现有桥接入口。

@@ -1,26 +1,3 @@
-//! 守护进程管理模块
-//!
-//! 本模块提供 VibeWindow 代理的守护进程运行时管理功能，负责：
-//! - 启动和监督各个子系统组件（网关、通道和调度器）
-//! - 处理优雅关闭和信号管理
-//! - 维护守护进程状态文件
-//! - 组件故障时的自动重启和退避策略
-//!
-//! # 架构概述
-//!
-//! 守护进程采用监督者模式运行多个组件：
-//! - **网关（Gateway）**: HTTP/WebSocket API 服务
-//! - **通道（Channels）**: 实时通信通道（Telegram、Discord、Slack 等）
-//! - **调度器（Scheduler）**: 基于 cron 的任务调度
-//!
-//! # 关闭流程
-//!
-//! 守护进程支持优雅关闭：
-//! 1. 接收到 SIGINT（Ctrl+C）或 SIGTERM 信号
-//! 2. 标记守护进程为错误状态
-//! 3. 给予各组件宽限期完成清理
-//! 4. 超时后强制中止未完成的任务
-
 use agent_config::runtime::Config;
 #[cfg(test)]
 use agent_config::schema::ChannelsConfigExt;
@@ -34,7 +11,6 @@ use tokio::time::Duration;
 use tokio_util::sync::CancellationToken;
 
 
-/// Application actions used by daemon supervision.
 #[async_trait::async_trait]
 pub trait DaemonHost: Send + Sync {
     async fn run_gateway(&self, host: &str, port: u16, config: Config, shutdown: CancellationToken) -> Result<()>;
@@ -42,22 +18,13 @@ pub trait DaemonHost: Send + Sync {
     async fn run_scheduler(&self, config: Config) -> Result<()>;
 }
 
-/// 状态文件刷新间隔（秒）
-///
-/// 守护进程每隔此间隔将当前状态快照写入磁盘，
-/// 用于持久化组件健康状态和时间戳信息。
 const STATUS_FLUSH_SECONDS: u64 = 5;
 
 const GATEWAY_PROBE_TIMEOUT_MILLIS: u64 = 500;
 
-/// 关闭信号类型枚举
-///
-/// 表示触发守护进程关闭的不同信号来源。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShutdownSignal {
-    /// 用户按下 Ctrl+C 触发的中断信号（SIGINT）
     CtrlC,
-    /// 系统发送的终止信号（SIGTERM），通常来自进程管理器
     SigTerm,
 }
 
@@ -68,15 +35,6 @@ enum ExistingGatewayStatus {
     Stale,
 }
 
-/// 获取关闭信号的人类可读原因描述
-///
-/// # 参数
-///
-/// - `signal`: 关闭信号类型
-///
-/// # 返回值
-///
-/// 返回描述关闭原因的静态字符串
 fn shutdown_reason(signal: ShutdownSignal) -> &'static str {
     match signal {
         ShutdownSignal::CtrlC => "shutdown requested (SIGINT)",
@@ -84,14 +42,6 @@ fn shutdown_reason(signal: ShutdownSignal) -> &'static str {
     }
 }
 
-/// 获取平台相关的关闭提示文本
-///
-/// 在 Unix 系统上提示支持 Ctrl+C 和 SIGTERM，
-/// 在非 Unix 系统上仅提示 Ctrl+C。
-///
-/// # 返回值
-///
-/// 返回适合当前平台的关闭提示字符串
 #[cfg(unix)]
 fn shutdown_hint() -> &'static str {
     "Ctrl+C or SIGTERM to stop"
@@ -102,20 +52,6 @@ fn shutdown_hint() -> &'static str {
     "Ctrl+C to stop"
 }
 
-/// 异步等待关闭信号
-///
-/// 根据操作系统平台监听相应的关闭信号：
-/// - **Unix 系统**: 同时监听 SIGINT（Ctrl+C）和 SIGTERM
-/// - **非 Unix 系统**: 仅监听 SIGINT（Ctrl+C）
-///
-/// # 返回值
-///
-/// 成功时返回接收到的关闭信号类型，失败时返回错误
-///
-/// # 错误
-///
-/// - 在 Unix 系统上，如果 SIGTERM 信号流意外关闭，返回错误
-/// - 信号注册失败时返回错误
 pub async fn wait_for_shutdown_signal() -> Result<ShutdownSignal> {
     #[cfg(unix)]
     {
@@ -123,12 +59,10 @@ pub async fn wait_for_shutdown_signal() -> Result<ShutdownSignal> {
 
         let mut sigterm = signal(SignalKind::terminate())?;
         tokio::select! {
-            // 监听 Ctrl+C 信号
             ctrl_c = tokio::signal::ctrl_c() => {
                 ctrl_c?;
                 Ok(ShutdownSignal::CtrlC)
             }
-            // 监听 SIGTERM 信号
             sigterm_result = sigterm.recv() => match sigterm_result {
                 Some(()) => Ok(ShutdownSignal::SigTerm),
                 None => anyhow::bail!("SIGTERM signal stream unexpectedly closed"),
@@ -137,45 +71,18 @@ pub async fn wait_for_shutdown_signal() -> Result<ShutdownSignal> {
     }
     #[cfg(not(unix))]
     {
-        // 非 Unix 系统仅支持 Ctrl+C
         tokio::signal::ctrl_c().await?;
         Ok(ShutdownSignal::CtrlC)
     }
 }
 
-/// 启动守护进程主运行循环
-///
-/// 这是守护进程的主入口点，负责：
-/// 1. 初始化健康状态
-/// 2. 启动状态写入器
-/// 3. 启动并监督各个组件（网关、通道和调度器）
-/// 4. 等待关闭信号
-/// 5. 优雅关闭所有组件
-///
-/// # 参数
-///
-/// - `config`: 代理配置对象
-/// - `host`: 网关监听的主机地址
-/// - `port`: 网关监听的端口号
-///
-/// # 返回值
-///
-/// 成功时返回 `Ok(())`，失败时返回错误
-///
 pub async fn run(config: Config, host: String, port: u16, services: std::sync::Arc<dyn DaemonHost>) -> Result<()> {
-    // 从配置中获取退避参数，确保最小值为 1 秒
-    let initial_backoff = config.reliability.channel_initial_backoff_secs.max(1);
-    let max_backoff = config.reliability.channel_max_backoff_secs.max(initial_backoff);
-
-    // 标记守护进程组件为健康状态
     agent_health::mark_component_ok("daemon");
 
-    // 收集所有组件的任务句柄
     let mut handles: Vec<JoinHandle<()>> = vec![spawn_state_writer(config.clone())];
     let existing_gateway_status = existing_gateway_status(&host, port).await;
     let gateway_already_running = existing_gateway_status != ExistingGatewayStatus::Missing;
 
-    // Wait for gateway services to shut down before its supervisor exits.
     let gateway_shutdown = CancellationToken::new();
     let gateway_supervisor = if existing_gateway_status == ExistingGatewayStatus::Compatible {
         agent_health::mark_component_ok("gateway");
@@ -203,8 +110,6 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
         let shutdown = gateway_shutdown.clone();
         Some(tokio::spawn(supervise_component(
             "gateway".into(),
-            initial_backoff,
-            max_backoff,
             gateway_shutdown.clone(),
             move || {
                 let cfg = gateway_cfg.clone();
@@ -219,7 +124,6 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
         )))
     };
 
-    // 即使启动时没有通道，也持续监测保存后的配置。
     let channels_cfg = config.clone();
     let channel_services = services.clone();
     handles.push(tokio::spawn(async move {
@@ -229,14 +133,11 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
         }
     }));
 
-    // 启动调度器组件监督器（如果启用了 cron）
     if config.cron.enabled {
         let scheduler_cfg = config.clone();
         let scheduler_services = services.clone();
         handles.push(spawn_component_supervisor(
             "scheduler",
-            initial_backoff,
-            max_backoff,
             move || {
                 let cfg = scheduler_cfg.clone();
                 let services = scheduler_services.clone();
@@ -244,12 +145,10 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
             },
         ));
     } else {
-        // Cron 未启用，标记为健康状态并记录日志
         agent_health::mark_component_ok("scheduler");
         tracing::info!("Cron disabled; scheduler supervisor not started");
     }
 
-    // 输出启动信息到控制台
     println!("💡 VibeWindow daemon started");
     if gateway_already_running {
         println!("   Gateway:  http://{host}:{port} (already running)");
@@ -259,7 +158,6 @@ pub async fn run(config: Config, host: String, port: u16, services: std::sync::A
     println!("   Components: gateway, channels, scheduler");
     println!("   {}", shutdown_hint());
 
-    // 等待关闭信号
     let signal = wait_for_shutdown_signal().await;
     if let Ok(signal) = signal.as_ref() {
         agent_health::mark_component_error("daemon", shutdown_reason(*signal));
@@ -336,14 +234,6 @@ fn gateway_base_url(host: &str, port: u16) -> String {
     format!("http://{host_part}:{port}")
 }
 
-/// 停止所有后台任务句柄。
-///
-/// # 参数
-///
-/// - `handles`: 需要关闭的任务句柄列表
-/// # 返回值
-///
-/// 返回被停止的任务数量。
 async fn shutdown_handles(handles: Vec<JoinHandle<()>>) -> usize {
     let mut stopped = 0usize;
     for handle in &handles {
@@ -359,22 +249,6 @@ async fn shutdown_handles(handles: Vec<JoinHandle<()>>) -> usize {
     stopped
 }
 
-/// 获取守护进程状态文件的路径
-///
-/// 状态文件位于配置文件所在目录下的 `daemon_state.json` 文件中。
-///
-/// # 参数
-///
-/// - `config`: 代理配置对象
-///
-/// # 返回值
-///
-/// 返回状态文件的完整路径
-///
-/// # 路径解析规则
-///
-/// - 如果配置文件有父目录，状态文件位于该目录下
-/// - 如果配置文件没有父目录（当前目录），状态文件位于当前目录
 pub fn state_file_path(config: &Config) -> PathBuf {
     config
         .config_path
@@ -383,76 +257,31 @@ pub fn state_file_path(config: &Config) -> PathBuf {
         .join("daemon_state.json")
 }
 
-/// 生成状态写入器任务
-///
-/// 创建一个后台任务，定期将守护进程状态快照写入磁盘文件。
-/// 状态文件包含所有组件的健康状态和时间戳信息。
-///
-/// # 参数
-///
-/// - `config`: 代理配置对象
-///
-/// # 返回值
-///
-/// 返回状态写入器任务的句柄
-///
-/// # 写入内容
-///
-/// - 所有组件的健康状态快照
-/// - 写入时间戳（ISO 8601 格式）
 fn spawn_state_writer(config: Config) -> JoinHandle<()> {
     tokio::spawn(async move {
         let path = state_file_path(&config);
 
-        // 确保状态文件的父目录存在
         if let Some(parent) = path.parent() {
             let _ = tokio::fs::create_dir_all(parent).await;
         }
 
-        // 创建定时器，每隔 STATUS_FLUSH_SECONDS 秒触发一次
         let mut interval = tokio::time::interval(Duration::from_secs(STATUS_FLUSH_SECONDS));
         loop {
             interval.tick().await;
 
-            // 获取健康状态快照并添加时间戳
             let mut json = agent_health::snapshot_json();
             if let Some(obj) = json.as_object_mut() {
                 obj.insert("written_at".into(), serde_json::json!(Utc::now().to_rfc3339()));
             }
 
-            // 序列化并写入文件
             let data = serde_json::to_vec_pretty(&json).unwrap_or_else(|_| b"{}".to_vec());
             let _ = tokio::fs::write(&path, data).await;
         }
     })
 }
 
-/// 生成组件监督器任务
-///
-/// 创建一个监督器任务，负责启动、监控和重启指定的组件。
-/// 当组件失败或意外退出时，使用指数退避策略进行重启。
-///
-/// # 参数
-///
-/// - `name`: 组件名称，用于健康状态跟踪和日志记录
-/// - `initial_backoff_secs`: 初始退避时间（秒）
-/// - `max_backoff_secs`: 最大退避时间（秒）
-/// - `run_component`: 组件运行函数，返回 `Future<Output = Result<()>>`
-///
-/// # 返回值
-///
-/// 返回监督器任务的句柄
-///
-/// # 退避策略
-///
-/// - 初始退避时间至少为 1 秒
-/// - 每次失败后，退避时间翻倍，直到达到最大值
-/// - 组件正常退出时，重置退避时间为初始值
-/// - 退避时间在睡眠后更新，首次错误使用初始退避时间
 fn spawn_component_supervisor<F, Fut>(
     name: impl Into<String>,
-    initial_backoff_secs: u64,
-    max_backoff_secs: u64,
     run_component: F,
 ) -> JoinHandle<()>
 where
@@ -463,8 +292,6 @@ where
     tokio::spawn(async move {
         let _ = supervise_component(
             name,
-            initial_backoff_secs,
-            max_backoff_secs,
             CancellationToken::new(),
             run_component,
         )
@@ -474,8 +301,6 @@ where
 
 async fn supervise_component<F, Fut>(
     name: String,
-    initial_backoff_secs: u64,
-    max_backoff_secs: u64,
     shutdown: CancellationToken,
     mut run_component: F,
 ) -> Result<()>
@@ -483,27 +308,23 @@ where
     F: FnMut() -> Fut,
     Fut: Future<Output = Result<()>>,
 {
-    // 确保退避时间参数有效
-    let mut backoff = initial_backoff_secs.max(1);
-    let max_backoff = max_backoff_secs.max(backoff);
+    const INITIAL_BACKOFF: Duration = Duration::from_secs(1);
+    const MAX_BACKOFF: Duration = Duration::from_secs(60);
+    let mut backoff = INITIAL_BACKOFF;
 
     while !shutdown.is_cancelled() {
-        // 标记组件为健康状态
         agent_health::mark_component_ok(&name);
         match run_component().await {
             result if shutdown.is_cancelled() => return result,
             Ok(()) => {
-                // 组件正常退出（但守护进程期望它持续运行）
                 agent_health::mark_component_error(
                     &name,
                     "component exited unexpectedly",
                 );
                 tracing::warn!("Daemon component '{name}' exited unexpectedly");
-                // 正常退出，重置退避时间
-                backoff = initial_backoff_secs.max(1);
+                backoff = INITIAL_BACKOFF;
             }
             Err(e) => {
-                // 组件失败
                 agent_health::mark_component_error(&name, e.to_string());
                 if is_non_retryable_component_error(&name, &e) {
                     tracing::error!(
@@ -515,15 +336,13 @@ where
             }
         }
 
-        // 记录组件重启次数并等待退避时间
         agent_health::bump_component_restart(&name);
         tokio::select! {
             biased;
             () = shutdown.cancelled() => break,
-            () = tokio::time::sleep(Duration::from_secs(backoff)) => {}
+            () = tokio::time::sleep(backoff) => {}
         }
-        // 在睡眠后更新退避时间，这样首次错误使用初始退避时间
-        backoff = backoff.saturating_mul(2).min(max_backoff);
+        backoff = backoff.saturating_mul(2).min(MAX_BACKOFF);
     }
     Ok(())
 }
@@ -537,18 +356,6 @@ fn is_non_retryable_component_error(name: &str, error: &anyhow::Error) -> bool {
         })
 }
 
-/// 检查是否配置了需要监督的实时通道
-///
-/// 判断是否存在任何非 webhook 的通道已启用，
-/// 用于决定是否启动通道监督器。
-///
-/// # 参数
-///
-/// - `config`: 代理配置对象
-///
-/// # 返回值
-///
-/// 如果存在至少一个启用的非 webhook 通道，返回 `true`，否则返回 `false`
 #[cfg(test)]
 fn has_supervised_channels(config: &Config) -> bool {
     config.channels_config.channels_except_webhook().iter().any(|(_, ok)| *ok)

@@ -1,4 +1,3 @@
-//! Compiled event-aware Codex matcher. Invalid patterns never reach dispatch.
 use super::hook_manifest::CodexHookEvent;
 use anyhow::Result;
 

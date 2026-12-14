@@ -1,5 +1,3 @@
-//! 通道运行时重载；旧监听器全部退出后才启动下一版，避免重复消费。
-
 use super::*;
 use std::sync::Mutex;
 use channel_support::scope::ChannelProjectState;
@@ -55,12 +53,10 @@ pub async fn run_channels_with_source(
         let next = {
             let (notification_tx, _notification_rx) = tokio::sync::mpsc::channel(1);
             for bot in super::channels_config::configured_cron_wecom(&config, host.tenant()) {
-                let (initial, max) = super::start::channel_listener_backoff_secs(&config);
                 listeners.handles.push(super::listener::spawn_supervised_listener(
-                    bot, notification_tx.clone(), initial, max,
+                    bot, notification_tx.clone(),
                 ));
             }
-            // 不配置实时通道时不装配 Provider，但仍等待保存配置。
             let enabled =
                 config.channels_config.channels_except_webhook().iter().any(|(_, ok)| *ok);
             if !enabled {
@@ -88,7 +84,6 @@ pub async fn run_channels_with_source(
                 }
             }
         };
-        // runtime future 已释放，分发任务随之取消；再等待所有监听器释放连接。
         listeners.stop().await;
         config.channels_config = next;
         tracing::info!("Reloading channel listeners after configuration change");

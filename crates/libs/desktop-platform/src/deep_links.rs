@@ -1,5 +1,3 @@
-//! Process-lifetime inbox. Reading never consumes a link; consumers acknowledge its ID
-//! only after preview handoff or explicit rejection. URLs may contain secrets: never log them.
 use std::collections::VecDeque;
 use std::io;
 use std::sync::Mutex;
@@ -28,8 +26,6 @@ impl Inbox {
         if url.len() > 16 * 1024 || url.chars().any(char::is_control) {
             return Err(io::Error::new(io::ErrorKind::InvalidInput, "启动链接无效"));
         }
-        // LaunchServices and argv may deliver the same launch. Coalesce while pending,
-        // but allow an intentional new launch after acknowledgement.
         if self.pending.iter().any(|link| link.url == url) {
             return Ok(());
         }
@@ -47,8 +43,6 @@ impl Inbox {
     }
 }
 
-/// Accept argv from the initial instance and subsequent instance deliveries.
-/// Returns whether non-link arguments remain unsupported; never executes URL content.
 pub fn receive_arguments(args: &[String]) -> io::Result<bool> {
     let mut inbox = INBOX.lock().map_err(|_| io::Error::other("链接队列不可用"))?;
     let mut unsupported = false;
@@ -71,7 +65,6 @@ pub fn receive_arguments(args: &[String]) -> io::Result<bool> {
     Ok(unsupported)
 }
 
-/// Snapshot for the preview owner; no destructive drain on a UI tick.
 pub fn pending() -> io::Result<Vec<PendingLink>> {
     let inbox = INBOX.lock().map_err(|_| io::Error::other("链接队列不可用"))?;
     Ok(inbox.pending.iter().cloned().collect())

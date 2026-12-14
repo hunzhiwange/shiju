@@ -1,8 +1,3 @@
-//! 聊天工作流执行（task-plan-run）领域模块。
-//!
-//! 提供 `tasks.json` 解析、批次调度，以及规划/子会话执行器。
-//! Gateway SSE 路由不在本模块内（见 gateway handlers）。
-
 mod control;
 mod goal;
 mod model;
@@ -27,8 +22,6 @@ pub use runner::{
 };
 pub use schedule::build_batch_stages;
 
-// schedule tests live in task-plan-runner.
-
 #[cfg(test)]
 #[path = "runner_tests.rs"]
 mod runner_tests;
@@ -37,8 +30,6 @@ mod runner_tests;
 #[path = "prompts_tests.rs"]
 mod prompts_tests;
 
-
-// model tests live in task-plan-runner.
 
 #[cfg(test)]
 #[path = "goal_tests.rs"]

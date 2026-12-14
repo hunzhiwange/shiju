@@ -29,7 +29,6 @@ fn acp_linux_aionrs_config_tree_contains_only_private_regular_entries() {
         }
     }
     assert_eq!(files, 4);
-    // A second initialization cannot truncate or reuse a preexisting config.
     assert!(super::prepare_home_config(home.path()).is_err());
 }
 

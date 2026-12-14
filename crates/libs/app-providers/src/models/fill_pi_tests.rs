@@ -61,7 +61,6 @@ fn fill(
 #[test]
 fn catalog_fill_pi_rejects_compat_conflict() {
     let mut metadata = preset(MOONSHOT, "kimi-k3.1-pro");
-    // A separately known effort list cannot bypass a conflicting reviewed binding.
     metadata.metadata.reasoning_efforts = Some(vec!["high".into()]);
     let model = json!({"id":"kimi-k3.1-pro", "reasoning":true, "compat":{
         "supportsReasoningEffort":false, "keep":"custom"
@@ -192,7 +191,6 @@ fn catalog_fill_pi_gates_efforts_on_completions_host_and_compat() {
     let draft = json!({"reasoning":true});
     for endpoint in [
         "https://api.deepseek.com/v1",
-        // Pi matches vendor markers anywhere in the URL.
         "https://deepseek.com.example.test/v1",
         "https://api.z.ai/v1",
         "https://openrouter.ai/api/v1",

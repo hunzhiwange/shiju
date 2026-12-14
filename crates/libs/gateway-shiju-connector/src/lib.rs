@@ -1,4 +1,3 @@
-//! 当前用户连接器绑定与授权客户端。
 #[derive(Debug, Clone)]
 pub struct GatewayShijuConnectorClient {
     transport: gateway_http::GatewayTransport,

@@ -1,4 +1,3 @@
-//! Real compaction entrance drives the domain-owned boundary contract.
 use session_engine::host_migration_23_compaction_contract as contract;
 struct Host;
 impl contract::CompactionBoundaryHost for Host {

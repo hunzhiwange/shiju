@@ -65,8 +65,6 @@ fn windows_hermes_rejects_bound_launch_before_publishing_relay_credentials() {
         model: "fixture/model".into(),
         generation: 0,
     };
-    // Exercise the driver directly with the existing DACL-verified allocator;
-    // normal Hermes profile construction is independently gated.
     assert_eq!(
         super::AcpLaunchProfile::new_for_agent("hermes", &config, identity.clone())
             .err()

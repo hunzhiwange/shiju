@@ -1,4 +1,3 @@
-//! WSL lifecycle plans are derived on the authorized Windows host.
 use app_catalog::wsl::{WslShell, WslTarget};
 use vw_api_app_identity::{
     AppId,
@@ -81,8 +80,6 @@ fn argv(program: &str, args: &[String]) -> String {
     words.join(" ")
 }
 
-/// No local filesystem inspection: ownership and entry checks execute inside WSL.
-/// Match upstream's supported npm-prefix and Hermes uninstall scope.
 pub fn uninstall(target: WslTarget, installation: &AppInstallation) -> Result<WslPlan, String> {
     validate(&target, installation)?;
     let real = installation.real_path.as_deref().ok_or("resolved WSL target required")?;
@@ -136,8 +133,6 @@ impl WslPlan {
         &self,
         executable: &std::path::Path,
     ) -> Result<std::process::Command, String> {
-        // Re-parse even manually constructed targets; Auto must have been resolved
-        // by host shell discovery before a lifecycle preview can be executed.
         let WslShell::Explicit { shell, flag } = &self.target.shell else {
             return Err("resolve WSL shell before lifecycle execution".into());
         };
@@ -151,7 +146,6 @@ impl WslPlan {
             return Err("invalid WSL execution target".into());
         }
         let mut command = std::process::Command::new(executable);
-        // POSIX syntax is isolated from fish/zsh in an explicit sh child.
         command.args([
             "-d",
             &self.target.distro,
@@ -164,9 +158,6 @@ impl WslPlan {
     }
 }
 
-/// Host callbacks must use authenticated scope and the bound WSL distribution.
-/// Fresh plan equality includes shell, distro, source, identity and command.
-/// Node gates and postconditions are supplied by host discovery under this lock.
 pub async fn execute<R, G, P>(
     preview: WslPlan,
     confirmed: bool,

@@ -1,9 +1,3 @@
-//! 代理运行时安全策略实现。
-//!
-//! 本模块负责把自治级别、命令 allowlist、路径边界和风险分类组合成
-//! 一次明确的授权判断。策略默认收紧：先通过命令规则和只读约束，再检查路径
-//! 是否逃逸工作区，最后根据风险等级决定允许、拒绝或要求批准。
-
 pub(crate) mod allowlist;
 mod path_utils;
 mod risk;
@@ -34,37 +28,20 @@ use shell_lexer::{
     strip_wrapping_quotes,
 };
 use shell_redirect::strip_supported_redirects;
-/// 运行时安全策略。
-///
-/// 该结构体承载 shell 执行和路径访问相关的所有策略输入。字段保持
-/// 显式，便于配置层、测试和调用方清楚看到每个安全边界。
 #[derive(Debug, Clone)]
 pub struct SecurityPolicy {
-    /// 是否启用 Bash 命令执行前安全检查。
     pub bash_security_enabled: bool,
-    /// Bash 命令执行前安全检查的完整分层配置。
     pub bash_security: BashSecurityConfig,
-    /// 当前自治级别，决定是否允许主动行动以及是否需要人工批准。
     pub autonomy: AutonomyLevel,
-    /// 当前工作区根目录。
     pub workspace_dir: PathBuf,
-    /// 是否默认只允许访问工作区和额外允许根目录。
     pub workspace_only: bool,
-    /// 旧版命令 allowlist，支持命令名、路径和 `*`。
     pub allowed_commands: Vec<String>,
-    /// 明确禁止访问的路径前缀。
     pub forbidden_paths: Vec<String>,
-    /// 工作区之外仍允许访问的额外根目录。
     pub allowed_roots: Vec<PathBuf>,
-    /// 中风险命令在监督模式下是否必须批准。
     pub require_approval_for_medium_risk: bool,
-    /// 是否直接阻断高风险命令。
     pub block_high_risk_commands: bool,
-    /// shell 重定向处理策略。
     pub shell_redirect_policy: ShellRedirectPolicy,
-    /// 允许传递给 shell 的环境变量名。
     pub shell_env_passthrough: Vec<String>,
-    /// 是否允许高风险 shell 语法模式。
     pub allow_unsafe_shell_patterns: bool,
 }
 
@@ -133,20 +110,14 @@ impl SecurityPolicy {
             && check(&self.bash_security.policy)
     }
 
-    /// 是否启用 Bash 禁止路径检查。
     pub fn bash_forbidden_paths_enabled(&self) -> bool {
         self.policy_check_enabled(|policy| policy.forbidden_paths)
     }
 
-    /// 是否启用 Bash 重定向检查。
     pub fn bash_redirects_enabled(&self) -> bool {
         self.policy_check_enabled(|policy| policy.redirects)
     }
 
-    /// 按策略处理 shell 重定向。
-    ///
-    /// 参数 `command` 是原始命令。返回值可能是原命令，也可能是移除受支持重定向
-    /// 后的命令；本函数不返回错误，不支持的危险重定向仍会交给后续权限检查拒绝。
     pub fn apply_shell_redirect_policy(&self, command: &str) -> String {
         if !self.bash_redirects_enabled() {
             return command.to_string();
@@ -158,19 +129,10 @@ impl SecurityPolicy {
         }
     }
 
-    /// 计算命令的风险等级。
-    ///
-    /// 参数 `command` 是待执行命令。返回值用于决定是否需要人工批准或直接拒绝；
-    /// 风险分类本身不产生授权结果。
     pub fn command_risk_level(&self, command: &str) -> CommandRiskLevel {
         classify_command_risk(command)
     }
 
-    /// 验证命令是否可以执行。
-    ///
-    /// `command` 是原始 shell 命令，`approved` 表示调用方是否已经获得人工批准。
-    /// 成功时返回命令风险等级；失败时返回面向调用方的拒绝原因。该函数会先应用
-    /// 重定向策略，再委托 `check_shell_permission` 做完整权限判断。
     pub fn validate_command_execution(
         &self,
         command: &str,
@@ -203,11 +165,6 @@ impl SecurityPolicy {
         }
     }
 
-    /// 执行完整 shell 权限检查。
-    ///
-    /// `command` 是待检查命令，`context` 提供当前批准状态、工作区和允许根目录。
-    /// 返回 `PermissionResult`，其中可能是允许、拒绝或要求批准。安全检查按收紧
-    /// 顺序进行：只读约束、规则引擎、路径边界、风险等级。
     pub fn check_shell_permission(
         &self,
         command: &str,
@@ -216,7 +173,6 @@ impl SecurityPolicy {
         if !self.bash_checks_enabled() {
             return PermissionResult::allow();
         }
-        // Strip 只移除支持的重定向；剩余操作符不能借 allowlist 放行。
         if self.policy_check_enabled(|policy| policy.redirects)
             && self.shell_redirect_policy == ShellRedirectPolicy::Strip
             && !self.allow_unsafe_shell_patterns
@@ -225,8 +181,7 @@ impl SecurityPolicy {
             return PermissionResult::deny("Command blocked: unsupported shell redirection");
         }
         let parsed = parse_command(command);
-        if self.policy_check_enabled(|policy| policy.read_only)
-            && self.autonomy == AutonomyLevel::ReadOnly
+        if self.autonomy == AutonomyLevel::ReadOnly
             && !check_readonly_constraints(&parsed).is_readonly()
         {
             return PermissionResult::deny(format!(
@@ -260,8 +215,6 @@ impl SecurityPolicy {
                 ));
             }
 
-        // 风险检查放在 allowlist 和路径检查之后，确保“已允许的命令”仍会因为破坏性
-        // 行为被二次拦截。
         let risk = self.command_risk_level(command);
         if self.policy_check_enabled(|policy| policy.risk) && risk == CommandRiskLevel::High {
             if self.block_high_risk_commands {
@@ -292,10 +245,6 @@ impl SecurityPolicy {
         PermissionResult::allow().with_findings(result.security_findings)
     }
 
-    /// 构造 shell 权限规则引擎。
-    ///
-    /// 返回值包含旧 allowlist 兼容规则，以及自治级别派生出的额外拒绝/询问规则。
-    /// 不支持的不安全 shell 模式默认以严格模式处理，只有完全自治且显式允许时才放宽。
     fn build_rule_engine(&self) -> RuleEngine {
         let strict = !self.allow_unsafe_shell_patterns || self.autonomy != AutonomyLevel::Full;
         let mut engine = RuleEngine::new_with_config(
@@ -343,10 +292,6 @@ impl SecurityPolicy {
         engine
     }
 
-    /// 检查命令是否满足旧版 allowlist 与基础安全规则。
-    ///
-    /// 参数 `command` 是原始 shell 命令。返回 `true` 表示命令在旧策略层面可执行；
-    /// 返回 `false` 表示命令被只读约束、危险 shell 语法、allowlist 或参数安全检查拒绝。
     pub fn is_command_allowed(&self, command: &str) -> bool {
         if !self.bash_checks_enabled() {
             return true;
@@ -358,8 +303,7 @@ impl SecurityPolicy {
             "is_command_allowed: checking"
         );
 
-        if self.policy_check_enabled(|policy| policy.read_only)
-            && self.autonomy == AutonomyLevel::ReadOnly
+        if self.autonomy == AutonomyLevel::ReadOnly
             && !check_readonly_constraints(&parse_command(command)).is_readonly()
         {
             tracing::warn!(
@@ -373,8 +317,6 @@ impl SecurityPolicy {
         if self.policy_check_enabled(|policy| policy.unsafe_shell_patterns)
             && !self.allow_unsafe_shell_patterns
         {
-            // 未显式启用危险模式时，先拒绝容易绕过静态解析的 shell 结构，防止
-            // 子命令、变量展开或重定向把实际执行面扩大到 allowlist 之外。
             if command.contains('`')
                 || contains_unquoted_shell_variable_expansion(command)
                 || command.contains("<(")
@@ -474,10 +416,6 @@ impl SecurityPolicy {
         has_cmd
     }
 
-    /// 检查特定命令参数是否落在安全子集内。
-    ///
-    /// `base` 是命令 basename，`args` 是已小写化的参数列表。返回 `false` 表示
-    /// 参数可能引入二次执行或配置劫持风险。
     fn is_args_safe(&self, base: &str, args: &[String]) -> bool {
         if self.allow_unsafe_shell_patterns {
             return true;
@@ -496,10 +434,6 @@ impl SecurityPolicy {
         }
     }
 
-    /// 返回命令中第一个违反路径约束的参数。
-    ///
-    /// 参数 `command` 是待检查命令。返回 `Some(path)` 表示解析后的命令访问了工作区
-    /// 或允许根目录之外的路径；返回 `None` 表示未发现路径违规。
     pub fn forbidden_path_argument(&self, command: &str) -> Option<String> {
         let workspace_paths_enabled =
             self.policy_check_enabled(|policy| policy.workspace_paths) && self.workspace_only;
@@ -507,7 +441,6 @@ impl SecurityPolicy {
             return None;
         }
         if workspace_paths_enabled {
-            // 在规范化之前保留父目录引用的拒绝语义及原始诊断路径。
             if let Some(path) = allowlist::find_forbidden_path_argument(command, |path| {
                 !Path::new(path)
                     .components()
@@ -526,7 +459,6 @@ impl SecurityPolicy {
             return None;
         }
         allowlist::find_forbidden_path_argument(command, |path| {
-            // 其他用户的主目录展开不在支持范围内，不能按字面路径放行。
             if path.starts_with('~') && path != "~" && !path.starts_with("~/") {
                 return false;
             }
@@ -539,14 +471,7 @@ impl SecurityPolicy {
         })
     }
 
-    /// 判断未解析路径字符串是否允许访问。
-    ///
-    /// 参数 `path` 可以是相对路径、绝对路径或 `~` 路径。返回 `false` 表示路径包含
-    /// 空字节、父目录逃逸、编码逃逸、非法 home 写法或命中禁止路径。绝对路径会
-    /// 进一步交给 `is_resolved_path_allowed` 检查。
     pub fn is_path_allowed(&self, path: &str) -> bool {
-        // 空字节和父目录组件常用于绕过下游文件 API 或目录前缀检查，必须在任何
-        // 路径展开前拒绝。
         if path.contains('\0') {
             return false;
         }
@@ -580,15 +505,9 @@ impl SecurityPolicy {
         true
     }
 
-    /// 判断已规范化/解析后的路径是否允许访问。
-    ///
-    /// `resolved` 应为调用方已经解析过的路径。返回 `true` 表示路径位于工作区或
-    /// 额外允许根目录中；如果 `workspace_only` 为 `false`，未命中禁止路径的外部
-    /// 路径也会被允许。
     pub fn is_resolved_path_allowed(&self, resolved: &Path) -> bool {
         let normalized_resolved = normalize_path(resolved);
         let normalized_workspace = normalize_path(&self.workspace_dir);
-        // `.` 等路径规范化后为空，空前缀不能授予任意路径访问权限。
         if !normalized_workspace.as_os_str().is_empty()
             && normalized_resolved.starts_with(&normalized_workspace)
         {
@@ -629,8 +548,6 @@ impl SecurityPolicy {
         false
     }
 
-    /// A verified read-only skill mount may reside below a general home or
-    /// temporary-directory boundary. Narrower denies and protected roots still apply.
     pub fn permits_mounted_skill_read(&self, requested: &Path, resolved: &Path) -> bool {
         let Some(requested_text) = requested.to_str() else { return false };
         let lower = requested_text.to_ascii_lowercase();
@@ -650,10 +567,6 @@ impl SecurityPolicy {
             })
     }
 
-    /// 构造路径逃逸提示信息。
-    ///
-    /// 参数 `resolved` 是被拒绝的解析后路径。返回值包含具体路径和如何配置
-    /// `allowed_roots` 的修复建议。
     pub fn resolved_path_violation_message(&self, resolved: &Path) -> String {
         let guidance = if self.allowed_roots.is_empty() {
             "Add the directory to [autonomy].allowed_roots (for example: allowed_roots = [\"/absolute/path\"]), or move the file into the workspace."
@@ -664,15 +577,10 @@ impl SecurityPolicy {
         format!("Resolved path escapes workspace allowlist: {}. {}", resolved.display(), guidance)
     }
 
-    /// 判断当前策略是否允许产生外部副作用。
     pub fn can_act(&self) -> bool {
         self.autonomy != AutonomyLevel::ReadOnly
     }
 
-    /// 对工具操作执行通用权限检查。
-    ///
-    /// `operation` 指定读或行动类别，`operation_name` 用于错误消息。读操作总是允许；
-    /// 行动操作会受只读自治约束。
     pub fn enforce_tool_operation(
         &self,
         operation: ToolOperation,
@@ -692,10 +600,6 @@ impl SecurityPolicy {
         }
     }
 
-    /// 从配置构造安全策略。
-    ///
-    /// `autonomy_config` 是配置层自治策略，`workspace_dir` 是当前工作区根目录。返回值
-    /// 会把相对 `allowed_roots` 解析到工作区下。
     pub fn from_config(
         autonomy_config: &config_security::AutonomyConfig,
         workspace_dir: &Path,
@@ -704,10 +608,6 @@ impl SecurityPolicy {
         Self::from_autonomy_config(autonomy_config, workspace_dir, bash_security)
     }
 
-    /// 从完整安全配置构造策略。
-    ///
-    /// Bash 检查默认遵循 `security.bash.enabled`；调用方如果提供完全访问上下文，
-    /// 应在会话策略组装阶段显式关闭 `bash_security_enabled`。
     pub fn from_configs(
         autonomy_config: &config_security::AutonomyConfig,
         security_config: &config_security::SecurityConfig,
@@ -746,10 +646,6 @@ impl SecurityPolicy {
     }
 }
 
-/// 对路径做纯语法级规范化。
-///
-/// 该函数折叠 `.` 与 `..` 组件，但不访问文件系统；用于在不存在的绝对路径上也能
-/// 保持可预测的前缀判断。
 fn normalize_path(path: &Path) -> PathBuf {
     let mut normalized = if path.is_absolute() {
         PathBuf::from(std::path::Component::RootDir.as_os_str())

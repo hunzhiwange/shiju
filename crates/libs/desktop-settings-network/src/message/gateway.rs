@@ -1,4 +1,3 @@
-//! 处理系统设置页面中对应功能区的消息、校验和配置持久化。
 use desktop_i18n::settings_models::messages::Feedback;
 use crate::Message as SettingsMessage;
 use crate::state::GatewaySettingsState;
@@ -201,7 +200,6 @@ fn is_danger_service_command(command: &str) -> bool {
     matches!(command, "stop" | "uninstall")
 }
 
-/// 返回领域效果，由宿主执行持久化或平台动作。
 pub fn update(app: &mut GatewaySettingsState, message: SettingsMessage) -> Effect {
     let SettingsMessage::Gateway(message) = message else {
         return Effect::None;
@@ -439,7 +437,6 @@ pub fn update(app: &mut GatewaySettingsState, message: SettingsMessage) -> Effec
 
 pub enum Effect { None, Persist(config_gateway::GatewayConfig), ServiceCommand(String), ServiceRecovery(String), Copy(String, GatewayMessage), RefreshHealth }
 
-/// Apply only fields owned by this settings page.
 pub fn apply_config(target: &mut config_gateway::GatewayConfig, value: config_gateway::GatewayConfig) {
         target.port = value.port;
         target.host = value.host;

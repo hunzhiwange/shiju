@@ -1,5 +1,3 @@
-//! Windows binding for the pinned Gemini bundle. Capability publication remains
-//! controlled by the installation contract, independently of this driver.
 use super::AcpLaunchProfile;
 use config_runtime_paths::windows_private_dir::DirectoryGuard;
 use serde_json::{Value, json};
@@ -12,7 +10,6 @@ use std::{
 };
 
 pub(crate) struct State {
-    // Keep history and administrator directories pinned through the child lease.
     _guards: Vec<DirectoryGuard>,
 }
 
@@ -26,7 +23,6 @@ pub(super) fn configure(profile: &mut AcpLaunchProfile, endpoint: &str) -> anyho
 }
 
 fn verify_arguments(command: &str, args: &[String]) -> anyhow::Result<()> {
-    // Installation verification includes every Node, JS and native helper file.
     acp_agent_registry::verify_windows_acp_installation("gemini", command, args)
         .map_err(anyhow::Error::msg)?;
     anyhow::ensure!(
@@ -60,7 +56,7 @@ fn administrator_settings(directory: &Path) -> anyhow::Result<(Value, Vec<Direct
     for name in ["system-defaults.json", "settings.json"] {
         let mut file = match fs::OpenOptions::new()
             .read(true)
-            .custom_flags(0x00200000) // FILE_FLAG_OPEN_REPARSE_POINT
+            .custom_flags(0x00200000)
             .open(directory.join(name))
         {
             Ok(file) => file,
@@ -118,8 +114,6 @@ fn configure_private(
         "Windows Gemini requires a gateway-owned launch environment"
     );
     let (mut settings, mut guards) = administrator_settings(system)?;
-    // Preserve all administrator policy siblings, including directory trust and
-    // tool restrictions. Routing conflicts above fail before private state exists.
     for section in ["security", "advanced"] {
         let value = settings.as_object_mut().unwrap().entry(section).or_insert(json!({}));
         anyhow::ensure!(value.is_object(), "invalid Gemini administrator section");
@@ -132,8 +126,6 @@ fn configure_private(
     let (history, history_guards) = history(profile)?;
     guards.extend(history_guards);
     let path = profile.write_config("managed-settings.json", &serde_json::to_vec(&settings)?)?;
-    // Snapshot both administrator layers. Never inherit an environment path
-    // override or let the child re-read defaults after this policy check.
     let defaults = profile.write_config("system-defaults.json", b"{}")?;
     let mut env = HashMap::from([
         ("SHIJU_GEMINI_HISTORY_ROOT".into(), history.to_string_lossy().into_owned()),

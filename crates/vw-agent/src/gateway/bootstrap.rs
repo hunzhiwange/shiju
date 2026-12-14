@@ -4,7 +4,6 @@ use super::{
     webhook, ws,
 };
 use crate::app::agent::config::{self, Config};
-use crate::app::agent::memory::{self, Memory};
 use crate::app::agent::runtime as agent_runtime;
 use crate::app::agent::security::SecurityPolicy;
 use crate::app::agent::tools::traits::ToolSpec;
@@ -36,14 +35,12 @@ impl GatewayBindError {
     }
 }
 
-/// Run the HTTP gateway using axum with proper HTTP/1.1 compliance.
 pub async fn run_gateway(host: &str, port: u16, config: Config) -> Result<()> {
     run_gateway_until(host, port, config, gateway_shutdown()).await
 }
 
 async fn gateway_shutdown() -> Result<()> {
     if let Some(path) = std::env::var_os("SHIJU_RELAX_GATEWAY_SHUTDOWN") {
-        // The Relax launcher signals shutdown without invoking JIT signal handlers.
         while !tokio::fs::try_exists(&path).await.context("checking Relax gateway shutdown")? {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
         }
@@ -59,7 +56,6 @@ pub(crate) async fn run_gateway_until(
     shutdown: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
     let workbench = api::handlers::cli_workbench::LocalWorkbenchGateway::default();
-    // The gateway startup future contains large config and router state.
     let result = tokio::select! {
         biased;
         result = shutdown => result,
@@ -69,45 +65,10 @@ pub(crate) async fn run_gateway_until(
     result
 }
 
-async fn initialize_gateway_memory(config: &Config) -> Arc<dyn Memory> {
-    let memory_config = config.memory.clone();
-    let storage_config = config.storage.provider.config.clone();
-    let workspace_dir = config.workspace_dir.clone();
-    let api_key = config.api_key.clone();
-    let initialize_memory = tokio::task::spawn_blocking(move || {
-        memory::create_memory_with_storage(
-            &memory_config,
-            Some(&storage_config),
-            &workspace_dir,
-            api_key.as_deref(),
-        )
-    });
-    // Leave time for the rest of gateway startup before clients give up waiting for health.
-    match tokio::time::timeout(memory::MEMORY_INITIALIZATION_TIMEOUT, initialize_memory).await {
-        Ok(Ok(Ok(memory))) => {
-            agent_health::mark_component_ok("memory");
-            Arc::from(memory)
-        }
-        result => {
-            let message = if result.is_err() {
-                "Memory initialization timed out. Check the memory storage settings."
-            } else {
-                "Memory initialization failed. Check the memory storage settings."
-            };
-            tracing::warn!("{message}");
-            agent_health::mark_component_error("memory", message);
-            Arc::new(memory::NoneMemory::new())
-        }
-    }
-}
-
 #[cfg(target_os = "macos")]
 fn raise_gateway_open_file_limit() {
-    // The launchd soft limit can be exhausted by MCP pipes and workbench sessions
-    // before SQLite or the HTTP listener can open another descriptor.
     const TARGET_OPEN_FILES: libc::rlim_t = 8192;
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
-    // SAFETY: `limit` is a writable rlimit for the duration of the call.
     if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
         tracing::warn!(error = %std::io::Error::last_os_error(), "could not read gateway open-file limit");
         return;
@@ -120,7 +81,6 @@ fn raise_gateway_open_file_limit() {
 
     let previous = limit.rlim_cur;
     limit.rlim_cur = target;
-    // SAFETY: `limit` is initialized and retains the process's existing hard limit.
     if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } != 0 {
         tracing::warn!(error = %std::io::Error::last_os_error(), previous, target, "could not raise gateway open-file limit");
     } else {
@@ -182,9 +142,8 @@ async fn serve_gateway(
     let provider = gateway_provider(&config);
     let model = config.default_model.clone().unwrap_or_else(|| "anthropic/claude-sonnet-4".into());
     let temperature = config.default_temperature;
-    let mem = initialize_gateway_memory(&config).await;
     let runtime: Arc<dyn runtime_types::RuntimeAdapter> =
-        Arc::from(agent_runtime::create_runtime(&config.runtime)?);
+        agent_runtime::create_runtime(&config.security.sandbox);
     let security = Arc::new(SecurityPolicy::from_configs(
         &config.autonomy,
         &config.security,
@@ -199,7 +158,6 @@ async fn serve_gateway(
         Arc::new(config.clone()),
         &security,
         runtime,
-        Arc::clone(&mem),
         &config.browser,
         &config.http_request,
         &config.web_fetch,
@@ -262,8 +220,6 @@ async fn serve_gateway(
         provider,
         model,
         temperature,
-        mem,
-        auto_save: config.memory.auto_save,
         pairing,
         trust_forwarded_headers: config.gateway.trust_forwarded_headers,
         rate_limiter,
@@ -290,11 +246,8 @@ async fn serve_gateway(
         .merge(external_router().layer(RequestBodyLimitLayer::new(MAX_BODY_SIZE)))
         .merge(client_router(state.clone(), openai_compat_route, dashboard_config_route))
         .with_state(state.clone())
-        // Model providers validate client payload and context sizes.
         .layer(DefaultBodyLimit::disable())
         .layer(from_fn(request_timeout_middleware))
-        .merge(super::router::management_auth_router()
-            .layer(from_fn_with_state(state.clone(), skey_auth_middleware)))
         .layer(cors)
         .layer(axum::Extension(database));
 
@@ -327,7 +280,6 @@ async fn serve_gateway(
         app
     };
 
-    // The loopback test fixture is captured before axum starts polling request tasks.
     #[cfg(all(not(target_arch = "wasm32"), any(test, feature = "model-connection-test-support")))]
     let app = app.layer(axum::Extension(crate::provider::connections::chatgpt::local()));
 
@@ -388,9 +340,7 @@ use agent_gateway::route_catalog::GatewayRouteSummaryOptions;
 
 pub(super) fn external_router() -> Router<AppState> {
     Router::<AppState>::new()
-        // 健康探针不属于受管客户端 API，不能要求租户 header。
         .route("/v1/health", get(health::handle_health))
-        // 第三方 webhook 协议无法控制请求头，因此保持在租户 middleware 之外。
         .route("/v1/webhook", post(webhook::handle_webhook))
         .route("/v1/qq", post(handlers::handle_qq_webhook))
 }
@@ -402,7 +352,6 @@ pub(super) fn client_router(
 ) -> Router<AppState> {
     let handler_router = stateful_handler_router();
     let handler_router = handler_router
-        // 认证（外层）-> 租户解析 -> 受保护的业务 handler。
         .layer(from_fn(middleware::tenant_scope_middleware))
         .layer(from_fn_with_state(state.clone(), skey_auth_middleware));
 
@@ -445,12 +394,8 @@ pub(super) fn client_router(
             put(api::handle_api_integration_credentials_put),
         )
         .route("/v1/doctor", get(api::handle_api_doctor).post(api::handle_api_doctor))
-        .route("/v1/memory", get(api::handle_api_memory_list))
-        .route("/v1/memory", post(api::handle_api_memory_store))
-        .route("/v1/memory/{key}", delete(api::handle_api_memory_delete))
         .route("/v1/api-health", get(api::handle_api_health))
         .nest("/v1/dashboard", dashboard_config_route)
-        // 未使用 skey 的客户端入口也必须解析租户。
         .layer(from_fn(middleware::tenant_scope_middleware));
 
     standalone_client_router

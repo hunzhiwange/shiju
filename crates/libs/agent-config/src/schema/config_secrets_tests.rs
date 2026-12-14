@@ -1,17 +1,13 @@
-// 覆盖配置集合与嵌套字段的密钥加解密及定位错误。
-
 use super::config_secrets::{
     decrypt_config_secrets, decrypt_map_secrets, decrypt_vec_secrets, encrypt_config_secrets,
     encrypt_map_secrets, encrypt_vec_secrets,
 };
 use super::{Config};
-use config_agent::DelegateAgentConfig;
 use config_routing::EmbeddingRouteConfig;
 use secret_store::secrets::SecretStore;
 use std::collections::HashMap;
 use std::path::PathBuf;
 
-// 集合元素的位置会进入错误上下文，便于定位具体失败字段而不暴露密钥内容。
 #[test]
 fn vec_and_map_secrets_noop_when_encryption_disabled() {
     let tmp = tempfile::tempdir().unwrap();
@@ -60,7 +56,6 @@ fn vec_and_map_secrets_encrypt_once_and_round_trip() {
     assert_eq!(map_values.get("two").map(String::as_str), Some("delta"));
 }
 
-// 错误路径还要确认原配置或存储保持不变，防止校验失败后留下部分更新。
 #[test]
 fn vec_and_map_decrypt_errors_include_position() {
     let tmp = tempfile::tempdir().unwrap();
@@ -104,7 +99,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     config.proxy.all_proxy = Some("socks5://user:pass@proxy.example:1080".to_string());
     config.browser.computer_use.api_key = Some("computer-use-key".to_string());
     config.web_search.brave_api_key = Some("brave-key".to_string());
-    config.storage.provider.config.db_url = Some("postgres://user:pass@localhost/db".to_string());
     config.gateway.paired_tokens = vec!["paired-token".to_string()];
     config.embedding_routes = vec![EmbeddingRouteConfig {
         hint: "semantic".to_string(),
@@ -113,15 +107,6 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
         dimensions: Some(1536),
         api_key: Some("embedding-key".to_string()),
     }];
-    config.agents.insert(
-        "writer".to_string(),
-        DelegateAgentConfig {
-            provider: "openai".to_string(),
-            model: "gpt-4o-mini".to_string(),
-            api_key: Some("agent-key".to_string()),
-            ..DelegateAgentConfig::default()
-        },
-    );
 
     encrypt_config_secrets(&mut config).unwrap();
 
@@ -133,10 +118,8 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     assert!(SecretStore::is_encrypted(config.proxy.all_proxy.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(config.browser.computer_use.api_key.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(config.web_search.brave_api_key.as_deref().unwrap()));
-    assert!(SecretStore::is_encrypted(config.storage.provider.config.db_url.as_deref().unwrap()));
     assert!(SecretStore::is_encrypted(&config.gateway.paired_tokens[0]));
     assert!(SecretStore::is_encrypted(config.embedding_routes[0].api_key.as_deref().unwrap()));
-    assert!(SecretStore::is_encrypted(config.agents["writer"].api_key.as_deref().unwrap()));
 
     decrypt_config_secrets(&mut config, tmp.path()).unwrap();
 
@@ -146,13 +129,8 @@ fn config_secrets_encrypt_and_decrypt_representative_fields() {
     assert_eq!(config.proxy.all_proxy.as_deref(), Some("socks5://user:pass@proxy.example:1080"));
     assert_eq!(config.browser.computer_use.api_key.as_deref(), Some("computer-use-key"));
     assert_eq!(config.web_search.brave_api_key.as_deref(), Some("brave-key"));
-    assert_eq!(
-        config.storage.provider.config.db_url.as_deref(),
-        Some("postgres://user:pass@localhost/db")
-    );
     assert_eq!(config.gateway.paired_tokens, vec!["paired-token".to_string()]);
     assert_eq!(config.embedding_routes[0].api_key.as_deref(), Some("embedding-key"));
-    assert_eq!(config.agents["writer"].api_key.as_deref(), Some("agent-key"));
 }
 
 #[test]
@@ -225,26 +203,4 @@ fn config_secrets_channel_failure_does_not_block_core_configuration() {
     assert!(config.channels_config.unavailable_channels.contains("dingtalk:default"));
     config.api_key = Some("enc2:not-hex".into());
     assert!(decrypt_config_secrets(&mut config, tmp.path()).is_err());
-}
-
-#[test]
-fn unreadable_memory_database_url_can_be_replaced_without_blocking_config_load() {
-    let tmp = tempfile::tempdir().unwrap();
-    let mut config = Config {
-        config_path: tmp.path().join("config.json"),
-        ..Config::default()
-    };
-    let unreadable = "enc2:not-hex";
-    config.memory.backend = "postgres".into();
-    config.storage.provider.config.db_url = Some(unreadable.into());
-
-    decrypt_config_secrets(&mut config, tmp.path()).unwrap();
-    encrypt_config_secrets(&mut config).unwrap();
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some(unreadable));
-
-    let replacement = "postgres://localhost/memory";
-    config.storage.provider.config.db_url = Some(replacement.into());
-    encrypt_config_secrets(&mut config).unwrap();
-    decrypt_config_secrets(&mut config, tmp.path()).unwrap();
-    assert_eq!(config.storage.provider.config.db_url.as_deref(), Some(replacement));
 }

@@ -1,4 +1,3 @@
-//! 通道的无宿主运行时依赖支撑。
 pub mod config;
 pub mod format;
 pub mod http;

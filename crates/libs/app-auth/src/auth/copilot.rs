@@ -1,5 +1,3 @@
-//! Execution-host adapter for GitHub Copilot device authorization.
-
 use super::{
     copilot_token::{CopilotSessions, CopilotSubscription},
     flow::{AuthAccountScope, AuthDevicePoll, AuthFlowTiming, AuthFlows},
@@ -36,14 +34,12 @@ pub struct CopilotAuth {
     pub(super) sessions: CopilotSessions,
 }
 
-/// Only the response is intended for the Gateway. The grant stays on the execution host.
 pub struct CopilotDeviceStart {
     pub response: AuthStartResponse,
     flow_id: AuthFlowId,
     pub(super) grant: Arc<Mutex<Option<CopilotDeviceGrant>>>,
 }
 
-/// Device exchange material. Kept out of serialization and debug output.
 pub(super) struct CopilotDeviceGrant {
     pub authority: String,
     pub device_code: String,
@@ -88,8 +84,6 @@ impl CopilotAuth {
         Ok(Self { client, sessions: CopilotSessions::default() })
     }
 
-    /// The caller supplies an authorized host scope and a host-owned list of canonical
-    /// enterprise authorities. Client input can select an authority from that list.
     pub async fn start(
         &self,
         flows: &AuthFlows,
@@ -100,8 +94,6 @@ impl CopilotAuth {
         self.start_with(flows, scope, request, trusted_enterprise_authorities, |_| {}).await
     }
 
-    /// Run a due exchange for the original host attempt. The commit must save the
-    /// verified identity and OAuth token in the bound scope before returning success.
     pub async fn poll(
         &self,
         flows: &AuthFlows,
@@ -293,7 +285,6 @@ impl CopilotAuth {
             .map_err(|_| AuthErrorCode::UpstreamFailure)
     }
 
-    /// Build the GitHub user request used for endpoint discovery and quota.
     pub fn copilot_user_request(
         &self,
         authority: &str,
@@ -424,7 +415,6 @@ fn copilot_account(
     login: String,
     identity: &str,
 ) -> Result<AuthAccount, AuthErrorCode> {
-    // The opaque ID is stable for the same verified upstream identity within this owner.
     let key = serde_json::to_vec(&(
         scope.tenant.platform_id(),
         scope.tenant.company_id(),

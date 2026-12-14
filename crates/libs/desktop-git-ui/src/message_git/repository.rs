@@ -303,7 +303,7 @@ pub fn update(
             Task::none()
         }
         RepositoryMessage::RunRemote(action) => {
-            if state.remote_busy || commit_in_progress {
+            if state.history || state.remote_busy || commit_in_progress {
                 return Task::none();
             }
             let Some(path) = current_path.clone() else {

@@ -106,6 +106,7 @@ pub enum DiffSplitPaneTone {
 }
 
 pub struct DiffViewState<'a> {
+    pub read_only: bool,
     pub merge_view: bool,
     pub desktop_locale: config_ui::DesktopLocale,
     pub expanded_hunks: &'a [(String, usize)],
@@ -115,7 +116,7 @@ pub struct DiffViewState<'a> {
     pub context_menu: Option<&'a GitDiffContextMenuState>,
 }
 pub fn wrap_diff_row_with_context_menu<'a>(state: &DiffViewState<'_>, file: &str, line: usize, old: bool, text: String, content: iced::Element<'a, DiffMessage>) -> iced::Element<'a, DiffMessage> {
-    context_menu::wrap_diff_row_with_context_menu(state.desktop_locale, state.context_menu, file, line, old, text, content, |event| event)
+    context_menu::wrap_diff_row_with_context_menu(state.desktop_locale, state.read_only, state.context_menu, file, line, old, text, content, |event| event)
 }
 pub mod markers;
 pub mod styles;

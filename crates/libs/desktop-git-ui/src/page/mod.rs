@@ -24,6 +24,9 @@ pub fn diff_comment_modal<'a>(app: &ViewContext<'a>) -> Option<Element<'a, Messa
 }
 
 pub fn discard_file_modal<'a>(app: &ViewContext<'a>) -> Option<Element<'a, Message>> {
+    if app.git.diff_read_only() {
+        return None;
+    }
     domain::discard_file_modal(app.desktop_locale, app.git.file_to_discard.as_deref()).map(
         |element| {
             element.map(|event| {

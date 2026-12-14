@@ -105,7 +105,7 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
     let state = app.git_repository;
     let valid = state.repo_path.as_deref()
         == app.context_path.as_deref();
-    let enabled = valid && !state.loading && !state.remote_busy && !app.git_commit_in_progress;
+    let enabled = !state.history && valid && !state.loading && !state.remote_busy && !app.git_commit_in_progress;
     let snapshot = &state.snapshot;
     let (ahead, behind) = snapshot.ahead_behind.unwrap_or_default();
     let pull_first = valid && snapshot.upstream && behind > 0;

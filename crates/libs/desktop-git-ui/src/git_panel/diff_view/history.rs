@@ -30,10 +30,14 @@ pub fn history_event<Message>(index: usize, event: HistoryEvent<Message>) -> His
     }
 }
 
+pub(crate) fn file_key(commit: Option<&str>, path: &str) -> String {
+    format!("history/{}/{path}", commit.unwrap_or_default())
+}
+
 pub fn view_history_diff<Message: 'static>(
     app_theme: &iced::Theme, selected_commit: Option<&str>, index: usize,
     file: &GitHistoryFileDto,
-    render_file: impl FnOnce(&HistoryDiff) -> Element<'static, HistoryEvent<Message>>,
+    render_file: impl FnOnce(HistoryDiff) -> Element<'static, HistoryEvent<Message>>,
 ) -> Element<'static, HistoryAction<Message>> {
     let theme = if super::styles::is_dark_theme(app_theme) {
         DiffTheme::Monokai
@@ -50,16 +54,12 @@ pub fn view_history_diff<Message: 'static>(
             FileStatus::Modified
         }
     };
-    let key = format!(
-        "history/{}/{}",
-        selected_commit.unwrap_or_default(),
-        file.path
-    );
+    let key = file_key(selected_commit, &file.path);
     let mut context = super::DiffRenderCtx::history(index, key);
     context.history_old_path = file.old_path.clone();
     context.history_notice = file.notice.clone();
     let diff = HistoryDiff { context, status, theme, colors: [background, add_line, add_word, del_line, del_word] };
-    render_file(&diff).map(move |event| history_event(index, event))
+    render_file(diff).map(move |event| history_event(index, event))
 }
 #[cfg(test)]
 #[path = "history_tests.rs"]

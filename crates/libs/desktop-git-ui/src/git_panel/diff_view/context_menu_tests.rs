@@ -9,7 +9,7 @@ use iced::{Background, Color, Point, Theme};
 
 fn app() -> Option<GitDiffContextMenuState> { None }
 fn wrap_diff_row_with_context_menu<'a>(menu: &Option<GitDiffContextMenuState>, file: &str, line: usize, is_old: bool, text: String, content: iced::Element<'a, Message>) -> iced::Element<'a, Message> {
-    super::context_menu::wrap_diff_row_with_context_menu(config_ui::DesktopLocale::SimplifiedChinese, menu.as_ref(), file, line, is_old, text, content, |event| event)
+    super::context_menu::wrap_diff_row_with_context_menu(config_ui::DesktopLocale::SimplifiedChinese, false, menu.as_ref(), file, line, is_old, text, content, |event| event)
 }
 
 fn context_menu(file: &str, line: usize, is_old: bool) -> GitDiffContextMenuState {
@@ -181,7 +181,7 @@ fn context_menu_match_requires_same_file_line_and_side() {
 fn selection_menu_and_context_wrapper_build_for_absent_mismatched_and_matching_states() {
     let mut app = app();
 
-    let _menu = diff_selection_menu(config_ui::DesktopLocale::SimplifiedChinese);
+    let _menu = diff_selection_menu(config_ui::DesktopLocale::SimplifiedChinese, false);
     let _absent = wrap_diff_row_with_context_menu(
         &app,
         "src/lib.rs",

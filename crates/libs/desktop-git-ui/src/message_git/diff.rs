@@ -159,6 +159,37 @@ use desktop_git::{git_revert_line_restore, git_revert_line_delete};
 #[cfg(not(target_arch = "wasm32"))]
 use super::shared::{changed_diff_line_sets, new_position_for_old_line};
 
+pub(super) fn finish_readonly_drag(app: &mut State) {
+    app.git_diff_dragging = false;
+    app.git_diff_drag_start_text = None;
+    let Some(range) = app.git_diff_drag_range.take().map(super::shared::normalize_range) else {
+        return;
+    };
+    let repo = &app.git_repository;
+    let Some(detail) = &repo.detail else { return };
+    let Some(file) = detail.files.iter().find(|file| {
+        crate::git_panel::diff_view::history::file_key(repo.selected.as_deref(), &file.path)
+            == range.file
+    }) else {
+        return;
+    };
+    let content = if range.is_old { &file.old_content } else { &file.new_content };
+    let Some(content) = content else { return };
+    app.git_diff_selected_lines = content
+        .lines()
+        .enumerate()
+        .skip(range.start)
+        .take(range.end.saturating_sub(range.start).saturating_add(1))
+        .map(|(line, text)| GitDiffSelectedLine {
+            file: range.file.clone(),
+            line,
+            is_old: range.is_old,
+            text: text.to_owned(),
+        })
+        .collect();
+    app.git_diff_selected_range = Some(range);
+}
+
 pub fn diff_drag_select_end(
     git_diff_dragging: &mut bool,
     git_diff_drag_start_text: &mut Option<String>,
@@ -386,12 +417,11 @@ pub fn copy_diff_selection(
     }
 }
 
-pub fn discard_diff_selection(
-    git_diff_context_menu: &mut Option<GitDiffContextMenuState>,
-    git_diff_selected_lines: &mut Vec<GitDiffSelectedLine>,
-    git_diff_selected_range: &mut Option<GitDiffLineRange>,
-    repo_path: Option<String>,
-) -> Effect {
+pub fn discard_diff_selection(app: &mut State, repo_path: Option<String>) -> Effect {
+    if app.diff_read_only() || app.readonly_selection {
+        return Effect::None;
+    }
+    let State { git_diff_context_menu, git_diff_selected_lines, git_diff_selected_range, .. } = app;
     #[cfg(target_arch = "wasm32")]
     let _ = (&repo_path, &git_diff_selected_lines, &git_diff_selected_range);
     (*git_diff_context_menu) = None;

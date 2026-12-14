@@ -95,6 +95,7 @@ pub fn diff_context_menu_matches(
 
 pub fn diff_selection_menu<'a>(
     locale: config_ui::DesktopLocale,
+    read_only: bool,
 ) -> Element<'a, Message> {
     let menu_item = |label: &'static str, message: Message| {
         button(
@@ -109,7 +110,9 @@ pub fn diff_selection_menu<'a>(
         .on_press(message)
     };
 
-    container(
+    let items = if read_only {
+        column![menu_item(desktop_i18n::I18n::new(locale).__("复制"), Message::CopyDiffSelection)]
+    } else {
         column![
             menu_item(
                 desktop_i18n::I18n::new(locale).__("添加评论"),
@@ -136,16 +139,15 @@ pub fn diff_selection_menu<'a>(
                 Message::InsertDiffSelectionToChat
             ),
         ]
-        .spacing(0)
-        .width(Length::Fixed(138.0)),
-    )
-    .padding([3, 3])
-    .style(diff_selection_menu_container_style)
-    .into()
+    };
+    container(items.spacing(0).width(Length::Fixed(138.0)))
+        .padding([3, 3])
+        .style(diff_selection_menu_container_style)
+        .into()
 }
 
 pub fn wrap_diff_row_with_context_menu<'a, Outer: Clone + 'a>(
-    locale: config_ui::DesktopLocale, menu: Option<&GitDiffContextMenuState>,
+    locale: config_ui::DesktopLocale, read_only: bool, menu: Option<&GitDiffContextMenuState>,
     file_key: &str,
     event_line: usize,
     event_is_old: bool,
@@ -179,12 +181,12 @@ pub fn wrap_diff_row_with_context_menu<'a, Outer: Clone + 'a>(
     if let Some(menu) = menu
         .filter(|menu| diff_context_menu_matches(menu, &file_for_overlay, event_line, event_is_old))
     {
-        PointBelowOverlay::new(right_click, diff_selection_menu(locale).map(map))
+        PointBelowOverlay::new(right_click, diff_selection_menu(locale, read_only).map(map))
             .show(is_open)
             .anchor(iced::Point::new(menu.x, menu.y))
             .gap(2.0)
             .on_close(map(Message::CloseDiffContextMenu))
-            .capture_outside_click(false)
+            .capture_outside_click(read_only)
             .into()
     } else {
         right_click

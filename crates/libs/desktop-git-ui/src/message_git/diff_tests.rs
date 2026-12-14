@@ -236,3 +236,158 @@ fn drag_hover_only_updates_matching_active_range() {
     update(&mut app, GitMessage::DiffDragSelectHover("src/main.rs".to_string(), 5, false));
     assert_eq!(app.git_diff_drag_range.as_ref().map(|value| value.end), Some(5));
 }
+
+#[test]
+fn readonly_diff_actions_reject_queued_and_direct_writes() {
+    use crate::message_git::controller;
+    use GitMessage::*;
+    let mut app = app_with_selected_text_file();
+    let file = "src/main.rs".to_owned();
+    let queued = DiscardFile(file.clone());
+    app.git_repository.history = true;
+    app.git_diff_selected_lines.push(selected(&file, 1, false, "new"));
+    app.git_diff_context_menu = Some(GitDiffContextMenuState {
+        file: file.clone(), line: 1, is_old: false, x: 0.0, y: 0.0,
+    });
+    for message in [
+        queued,
+        ToggleDiffHighlight(true),
+        OpenDiffCommentDraft,
+        DiffCommentSubmit,
+        InsertDiffSelectionToChat,
+        InsertDiffSelectionComment,
+        RevertDiffFile(file.clone()),
+        ConfirmDiscardFile(file.clone()),
+        DiscardHunk(file.clone(), 0),
+        RevertLineDelete(file.clone(), 1),
+        RevertLineRestore(file.clone(), 1, 1),
+        DiscardDiffSelection,
+        SelectDiffContextStageLines,
+        ClearDiffContextStageLines,
+        ToggleStageFile(file.clone(), false),
+        ToggleStageHunk(file.clone(), 0, false),
+        ToggleStageLine(file.clone(), 1, false),
+        ToggleStageOldLine(file.clone(), 1, false),
+        SelectAllFileLines(file.clone()),
+        ClearAllFileLines(file.clone()),
+        SelectAllVisibleFileLines(vec![file.clone()]),
+        InvertVisibleFileLines(vec![file.clone()]),
+        SetVisibleFilesSelected { files: vec![file.clone()], selected: false },
+        StageAll,
+        CommitSelected,
+        CommitAll,
+    ] {
+        let mut effects = Vec::new();
+        let _ = controller::update(&mut app, &Default::default(), &mut effects, message);
+        assert!(effects.is_empty());
+        assert!(app.file_to_discard.is_none());
+        assert!(!app.git_commit_in_progress);
+        assert_eq!(app.staged_files_selected, ["src/main.rs", "image.png"]);
+        assert_eq!(app.staged_hunks_selected, [(file.clone(), 0)]);
+        assert!(app.staged_lines_selected.is_empty() && app.staged_old_lines_selected.is_empty());
+        assert!(app.git_diff_context_menu.is_some());
+        assert_eq!(app.git_diff_selected_lines.len(), 1);
+    }
+
+    app.git_repository.history = false;
+    let mut effects = Vec::new();
+    let _ = controller::update(&mut app, &Default::default(), &mut effects, DiscardFile(file.clone()));
+    assert!(matches!(effects.first(), Some(controller::Effect::Discard(
+        super::DiscardAction::File(path)
+    )) if path == &file));
+}
+
+#[test]
+fn readonly_diff_actions_preserve_selection_copy_fold_and_scroll() {
+    use crate::message_git::controller;
+    let mut app = test_app();
+    app.git_repository.history = true;
+    let file = "history/abc/file.rs".to_owned();
+    update(&mut app, GitMessage::ToggleDiffLineSelection(file.clone(), 0, false, "line".into()));
+    update(&mut app, GitMessage::ToggleExpandHunk(file.clone(), 2));
+    update(&mut app, GitMessage::DiffScrollChanged { offset_y: 0.42, viewport_h: 100.0 });
+    let mut effects = Vec::new();
+    let _ = controller::update(
+        &mut app, &Default::default(), &mut effects, GitMessage::CopyDiffSelection,
+    );
+    assert!(matches!(effects.as_slice(), [controller::Effect::CopyCode(text)] if text == "line"));
+    assert_eq!(app.expanded_hunks, [(file, 2)]);
+    assert_eq!(app.git_diff_scroll_offset_y, 0.42);
+}
+
+#[test]
+fn readonly_diff_actions_block_remote_toolbar_requests() {
+    use crate::git_panel::repository_ops::RemoteAction;
+    use crate::message_git::repository::{self, RepositoryMessage};
+    let mut app = test_app();
+    app.git_repository.history = true;
+    for action in [RemoteAction::Fetch, RemoteAction::Pull, RemoteAction::Push] {
+        let mut effects = Vec::new();
+        let _ = repository::update(
+            &mut app.git_repository, &mut None, Some("repo".into()), false,
+            Err("unused gateway".into()), &mut effects, RepositoryMessage::RunRemote(action),
+        );
+        assert!(!app.git_repository.remote_busy);
+        assert!(effects.is_empty());
+    }
+}
+
+#[test]
+fn readonly_diff_actions_drag_uses_snapshot_and_cannot_discard_after_switch() {
+    let mut app = app_with_selected_text_file();
+    app.git_repository.history = true;
+    app.git_repository.selected = Some("abc".into());
+    app.git_repository.detail = Some(vw_api_git::GitHistoryDetailDto {
+        message: String::new(),
+        files: vec![vw_api_git::GitHistoryFileDto {
+            path: "src/main.rs".into(),
+            old_path: None,
+            status: vw_api_git::GitFileStatus::Modified,
+            old_content: Some("old\n".into()),
+            new_content: Some("first\nsecond\n".into()),
+            notice: None,
+            insertions: 2,
+            deletions: 1,
+        }],
+    });
+    let key = "history/abc/src/main.rs".to_owned();
+    update(&mut app, GitMessage::DiffDragSelectStart(key.clone(), 1, false, "second".into()));
+    update(&mut app, GitMessage::DiffDragSelectHover(key, 0, false));
+    update(&mut app, GitMessage::DiffDragSelectEnd);
+    assert_eq!(app.git_diff_selected_lines.len(), 2);
+    assert_eq!(app.git_diff_selected_lines[0].text, "first");
+    assert_eq!(app.git_diff_selected_lines[1].text, "second");
+
+    app.git_repository.history = false;
+    update(&mut app, GitMessage::DiscardDiffSelection);
+    assert!(app.git_diff_selected_lines.is_empty());
+    assert!(app.git_diff_selected_range.is_none());
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn readonly_diff_actions_keep_worktree_bytes_while_git_can_discard() {
+    use crate::message_git::controller;
+    let dir = tempfile::tempdir().expect("temporary repository");
+    let repo = git2::Repository::init(dir.path()).expect("init");
+    let tree_id = repo.index().unwrap().write_tree().unwrap();
+    let tree = repo.find_tree(tree_id).unwrap();
+    let author = git2::Signature::now("Test", "test@example.com").unwrap();
+    repo.commit(Some("HEAD"), &author, &author, "empty", &tree, &[]).unwrap();
+    let file = dir.path().join("note.txt");
+    std::fs::write(&file, "one\ntwo\nthree\n").unwrap();
+    let ctx = controller::Context {
+        repo_path: Some(dir.path().to_string_lossy().into_owned()),
+        ..Default::default()
+    };
+    let mut app = test_app();
+    app.git_diff_selected_lines.push(selected("note.txt", 1, false, "two"));
+    let queued = GitMessage::DiscardDiffSelection;
+    app.git_repository.history = true;
+    let _ = controller::update(&mut app, &ctx, &mut Vec::new(), queued);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "one\ntwo\nthree\n");
+
+    app.git_repository.history = false;
+    let _ = controller::update(&mut app, &ctx, &mut Vec::new(), GitMessage::DiscardDiffSelection);
+    assert_eq!(std::fs::read_to_string(file).unwrap(), "one\nthree\n");
+}

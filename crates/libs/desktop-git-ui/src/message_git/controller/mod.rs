@@ -164,7 +164,9 @@ pub fn update(
         | GitMessage::OpenChatTextDiff { .. }
         | GitMessage::CloseChatTextDiff) => modal::update(app, ctx, effects, message),
         GitMessage::SetVisibleFilesSelected { files, selected } => {
-            super::stage_commit::set_visible_files_selected(app, files, selected);
+            if !app.diff_read_only() {
+                super::stage_commit::set_visible_files_selected(app, files, selected);
+            }
             Task::none()
         }
         message @ (GitMessage::CommitMessageChanged(_)
@@ -211,6 +213,24 @@ pub fn update_stage(
     message: GitMessage,
 ) -> Task<GitMessage> {
     use crate::message_git::stage_commit;
+    if app.diff_read_only()
+        && matches!(
+            &message,
+            GitMessage::ToggleStageFile(..)
+                | GitMessage::ToggleStageHunk(..)
+                | GitMessage::ToggleStageLine(..)
+                | GitMessage::ToggleStageOldLine(..)
+                | GitMessage::SelectAllFileLines(_)
+                | GitMessage::SelectAllVisibleFileLines(_)
+                | GitMessage::InvertVisibleFileLines(_)
+                | GitMessage::ClearAllFileLines(_)
+                | GitMessage::CommitSelected
+                | GitMessage::StageAll
+                | GitMessage::CommitAll
+        )
+    {
+        return Task::none();
+    }
     let result = stage_commit::update(
         &mut stage_commit::UpdateInput {
             context_expansions: &mut app.context_expansions,

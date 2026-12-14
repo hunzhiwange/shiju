@@ -1,64 +1,34 @@
 use crate::AgentAppsContext;
 
 #[derive(Clone)]
-pub struct AppsCatalogState<
-    ExternalSessions,
-    Lifecycle,
-    Row
-> {
-    pub external_sessions: ExternalSessions,
-    pub lifecycle: Lifecycle,
+pub struct AppsCatalogState {
+    pub external_sessions: crate::agent_apps::external_sessions::State,
     pub model_diagnostics: crate::diagnostics::model_state::ModelState,
     pub selected_acp: Option<String>,
     pub third_party_page: desktop_ui_controls::settings_navigation::ThirdPartyPage,
-    pub navigation_generation: u64,
-    pub expanded: Option<vw_api_app_identity::AppId>,
     pub host: String,
     pub token: String,
-    pub loading: bool,
-    pub error: Option<String>,
-    pub rows: Vec<Row>,
     pub context: Option<AgentAppsContext>,
     pub generation: u64,
-    pub loaded_at: Option<web_time::Instant>,
 }
-impl<
-    ExternalSessions,
-    Lifecycle,
-    Row
-> std::fmt::Debug for AppsCatalogState<
-    ExternalSessions,
-    Lifecycle,
-    Row
-> {
+
+impl std::fmt::Debug for AppsCatalogState {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("AppsCatalogState").field("loading", &self.loading).finish_non_exhaustive()
+        f.debug_struct("AppsCatalogState").finish_non_exhaustive()
     }
 }
-impl<
-    ExternalSessions: Default,
-    Lifecycle: Default,
-    Row
-> Default for AppsCatalogState<
-    ExternalSessions,
-    Lifecycle,
-    Row
-> {
-    fn default() -> Self { Self {
-        external_sessions: Default::default(),
-        lifecycle: Default::default(),
-        model_diagnostics: Default::default(),
-        selected_acp: None,
-        third_party_page: Default::default(),
-        navigation_generation: 0,
-        expanded: Default::default(),
-        host: "desktop-local".into(),
-        token: Default::default(),
-        loading: Default::default(),
-        error: Default::default(),
-        rows: Default::default(),
-        context: Default::default(),
-        generation: Default::default(),
-        loaded_at: Default::default(),
-    } }
+
+impl Default for AppsCatalogState {
+    fn default() -> Self {
+        Self {
+            external_sessions: Default::default(),
+            model_diagnostics: Default::default(),
+            selected_acp: None,
+            third_party_page: Default::default(),
+            host: local_app_auth::HOST_ID.into(),
+            token: String::new(),
+            context: None,
+            generation: 0,
+        }
+    }
 }

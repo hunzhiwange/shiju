@@ -1,7 +1,7 @@
 use super::lifecycle::LifecycleState;
 use vw_api_app_identity::{
-    AppCatalogEntry, AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
-    AppInstallationRuntimeStatus, AppInstallationSource, AppReadResponse, AppRuntimeKind,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 use vw_api_app_operations::{
     AppActionPreview, AppActionPreviewId, AppActionPreviewRequest, AppActionSubmitRequest,
@@ -11,7 +11,6 @@ use vw_api_app_operations::{
 use super::{lifecycle_app, route};
 #[test]
 fn cc_apps_desktop_uninstall_state_selected_instance_requires_new_preview_after_rejection() {
-    use super::catalog::CatalogRow;
     use crate::system_settings_apps::lifecycle_update::{
         LifecycleFailure, LifecycleMessage as M, LifecycleResult as R,
     };
@@ -28,18 +27,7 @@ fn cc_apps_desktop_uninstall_state_selected_instance_requires_new_preview_after_
         version: None,
         runtime_status: AppInstallationRuntimeStatus::Runnable,
     };
-    app.rows = vec![CatalogRow {
-        entry: AppCatalogEntry {
-            id: AppId::GrokBuild,
-            name: "Grok".into(),
-            cli_command: Some("grok".into()),
-            runtime_kinds: vec![AppRuntimeKind::NativeCli],
-        },
-        observation: Ok(AppReadResponse {
-            desktop: None,
-            installations: vec![installation("first"), installation("second")],
-        }),
-    }];
+    app.installations = vec![installation("first"), installation("second")];
     let request = AppActionPreviewRequest {
         app_id: AppId::GrokBuild,
         action: AppLifecycleAction::Uninstall,
@@ -94,7 +82,6 @@ fn cc_apps_desktop_uninstall_state_selected_instance_requires_new_preview_after_
 
 #[test]
 fn cc_apps_desktop_uninstall_state_unknown_missing_and_environment_targets_never_execute() {
-    use super::catalog::CatalogRow;
     use crate::system_settings_apps::lifecycle_update::LifecycleMessage as M;
     let (mut app, context) = lifecycle_app();
     let installation = |id: &str| AppInstallation {
@@ -109,22 +96,10 @@ fn cc_apps_desktop_uninstall_state_unknown_missing_and_environment_targets_never
         version: None,
         runtime_status: AppInstallationRuntimeStatus::Runnable,
     };
-    app.rows = vec![CatalogRow {
-        entry: AppCatalogEntry {
-            id: AppId::GrokBuild,
-            name: "Grok".into(),
-            cli_command: Some("grok".into()),
-            runtime_kinds: vec![AppRuntimeKind::NativeCli],
-        },
-        observation: Ok(AppReadResponse {
-            desktop: None,
-            installations: vec![installation("first"), installation("second")],
-        }),
-    }];
+    app.installations = vec![installation("first"), installation("second")];
 
     let _ = context;
-    app.rows[0].observation.as_mut().unwrap().installations[1].source =
-        AppInstallationSource::Unknown;
+    app.installations[1].source = AppInstallationSource::Unknown;
     for target in [
         AppActionTarget::Installation { installation_id: AppInstallationId("second".into()) },
         AppActionTarget::Installation { installation_id: AppInstallationId("absent".into()) },

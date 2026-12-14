@@ -1,5 +1,4 @@
-use super::page_fixture::{self as system_settings_apps, *};
-use super::page_fixture::lifecycle;
+use crate::system_settings_apps::{lifecycle::LifecycleState, lifecycle_update::LifecycleMessage as Message, lifecycle_view};
 use desktop_i18n::I18n;
 use iced::advanced::renderer::{Headless, Style};
 use iced::advanced::widget::operation::{Operation, Scrollable};
@@ -23,7 +22,7 @@ fn base() -> Element<'static, Message> {
     iced::widget::button(iced::widget::text("Underlying application catalog"))
         .width(Length::Fill)
         .height(Length::Fill)
-        .on_press(system_settings_apps::message(AppsCatalogMessage::Refresh))
+        .on_press(Message::Refresh)
         .into()
 }
 
@@ -81,9 +80,8 @@ fn save(renderer: &mut Renderer, theme: &Theme, size: Size<u32>, name: &str) {
     }
 }
 
-fn lifecycle_fixture(action: AppLifecycleAction) -> AppsCatalogState {
-    let mut state =
-        AppsCatalogState { host: "fixture-虚构-測試-host".into(), ..Default::default() };
+fn lifecycle_fixture(action: AppLifecycleAction) -> LifecycleState {
+    let mut state = LifecycleState::default();
     let request = AppActionPreviewRequest {
         app_id: AppId::Hermes,
         action,
@@ -95,10 +93,10 @@ fn lifecycle_fixture(action: AppLifecycleAction) -> AppsCatalogState {
             }
         },
     };
-    state.lifecycle.request = Some(request.clone());
-    state.lifecycle.target_label =
+    state.request = Some(request.clone());
+    state.target_label =
         format!("目标路径：/隔离/測試/{}\n来源：fixture", "long-path/".repeat(16));
-    state.lifecycle.preview = Some(AppActionPreview {
+    state.preview = Some(AppActionPreview {
         preview_id: AppActionPreviewId("preview-fixture".into()),
         request,
         source: AppInstallationSource::System,
@@ -118,7 +116,7 @@ async fn ui_refresh_07_renders_modal_states() {
     {
         let state = lifecycle_fixture(action);
         capture(
-            lifecycle::overlay(i18n, &state.lifecycle, &state.host, base()),
+            lifecycle_view::overlay(i18n, &state, base(), std::convert::identity),
             &mut renderer,
             Size::new(420, 280),
             &format!("{action:?}"),
@@ -154,7 +152,7 @@ impl<'a> Scene<'a> {
         renderer: &mut Renderer,
         events: &[Event],
         point: Point,
-    ) -> Vec<AppsCatalogMessage> {
+    ) -> Vec<Message> {
         let mut messages = Vec::new();
         self.ui.update(
             events,
@@ -164,15 +162,9 @@ impl<'a> Scene<'a> {
             &mut messages,
         );
         messages
-            .into_iter()
-            .map(|message| match message {
-                Message::Settings(SettingsMessage::AppsCatalog(message)) => message,
-                other => panic!("unexpected message {other:?}"),
-            })
-            .collect()
     }
 
-    fn click(&mut self, renderer: &mut Renderer, path: &[usize]) -> Vec<AppsCatalogMessage> {
+    fn click(&mut self, renderer: &mut Renderer, path: &[usize]) -> Vec<Message> {
         self.send(
             renderer,
             &[
@@ -237,7 +229,6 @@ impl Operation for BodyOffset {
 #[tokio::test]
 async fn ui_refresh_07_layout_and_interaction() {
     let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
-    use super::page_fixture::lifecycle;
     let mut renderer = renderer().await;
     let size = Size::new(420.0, 280.0);
     for action in
@@ -245,7 +236,7 @@ async fn ui_refresh_07_layout_and_interaction() {
     {
         let state = lifecycle_fixture(action);
         let mut scene = Scene::new(
-            lifecycle::overlay(i18n, &state.lifecycle, &state.host, base()),
+            lifecycle_view::overlay(i18n, &state, base(), std::convert::identity),
             &mut renderer,
             size,
         );
@@ -278,11 +269,11 @@ async fn ui_refresh_07_layout_and_interaction() {
         scene.draw(&mut renderer, &Theme::Dark, scroll_point, &format!("{action:?}-scrolled-dark"));
         assert!(matches!(
             scene.click(&mut renderer, &[0, 2, 1]).as_slice(),
-            [AppsCatalogMessage::Lifecycle(LifecycleMessage::Close)]
+            [Message::Close]
         ));
         assert!(matches!(
             scene.click(&mut renderer, &[0, 2, 2]).as_slice(),
-            [AppsCatalogMessage::Lifecycle(LifecycleMessage::Confirm)]
+            [Message::Confirm]
         ));
     }
 }
@@ -292,18 +283,18 @@ async fn ui_refresh_07_preserves_lifecycle_disabled_states() {
     let mut renderer = renderer().await;
     let size = Size::new(640.0, 640.0);
     let mut state = lifecycle_fixture(AppLifecycleAction::Uninstall);
-    state.lifecycle.busy = true;
+    state.busy = true;
     let mut scene = Scene::new(
-        view_overlays(&state, default_i18n(), &Theme::Light, base()),
+        lifecycle_view::overlay(default_i18n(), &state, base(), std::convert::identity),
         &mut renderer,
         size,
     );
     assert!(scene.click(&mut renderer, &[0, 2, 2]).is_empty());
     drop(scene);
-    state.lifecycle.busy = false;
-    state.lifecycle.preview.as_mut().unwrap().source = AppInstallationSource::Unknown;
+    state.busy = false;
+    state.preview.as_mut().unwrap().source = AppInstallationSource::Unknown;
     let mut scene = Scene::new(
-        view_overlays(&state, default_i18n(), &Theme::Light, base()),
+        lifecycle_view::overlay(default_i18n(), &state, base(), std::convert::identity),
         &mut renderer,
         size,
     );

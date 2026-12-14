@@ -351,18 +351,6 @@ harness = false
 test = false
 
 [[test]]
-name = "apps-lifecycle-window"
-path = "src/apps_lifecycle_window_main.rs"
-harness = false
-test = false
-
-[[test]]
-name = "apps-uninstall-window"
-path = "src/apps_uninstall_window_main.rs"
-harness = false
-test = false
-
-[[test]]
 name = "cc04-provider-window"
 path = "src/cc04_provider_window_main.rs"
 harness = false

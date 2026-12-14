@@ -7,17 +7,16 @@ pub fn update(app:&mut App,event:Event)->Task<Message>{
  let generation=app.apps_catalog.generation;
  super::provider_update::run(app,|state,token,_|desktop_provider_apps::message::paths::update(state,current,token,generation,event))
 }
-use crate::app::components::system_settings_apps::local;
+use desktop_settings_apps::system_settings_apps::local;
 use vw_gateway_client::GatewayClient;
 async fn pick_local(
     client: GatewayClient,
     scope: Scope,
-    token: String,
 ) -> Result<Option<String>, ()> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let home = tokio::task::spawn_blocking(move || {
-            local::launch_directory(&client, &scope.host, &token, None).ok_or(())
+            local::local_home(&client, &scope.host).ok_or(())
         })
         .await
         .map_err(|_| ())??;
@@ -26,19 +25,19 @@ async fn pick_local(
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = (client, scope, token);
+        let _ = (client, scope);
         Err(())
     }
 }
 
 pub fn message(event:Event)->Message {super::list::message(super::list::ListMessage::Paths(event))}
 
-pub fn pick(client:GatewayClient,scope:Scope,token:String,generation:u64,catalog_generation:u64)->Task<Message>{
- Task::perform(pick_local(client,scope.clone(),token),move |result|message(Event::Picked{scope:scope.clone(),generation,catalog_generation,result}))
+pub fn pick(client:GatewayClient,scope:Scope,generation:u64,catalog_generation:u64)->Task<Message>{
+ Task::perform(pick_local(client,scope.clone()),move |result|message(Event::Picked{scope:scope.clone(),generation,catalog_generation,result}))
 }
-pub fn open(client:GatewayClient,scope:Scope,token:String,path:String)->Task<Message>{
+pub fn open(client:GatewayClient,scope:Scope,path:String)->Task<Message>{
  Task::perform(async move {tokio::task::spawn_blocking(move || {
- let home=local::launch_directory(&client,&scope.host,&token,None).ok_or(())?;
+ let home=local::local_home(&client,&scope.host).ok_or(())?;
  desktop_provider_apps::message::paths::open_local(&home,&path).map_err(|_| ())
  }).await.ok().and_then(Result::ok)},|opened|if opened.is_some(){Message::None}else{message(Event::FolderFailed)})
 }

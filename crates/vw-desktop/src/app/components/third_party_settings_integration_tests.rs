@@ -3,13 +3,11 @@
 use super::*;
 use crate::app::components::{
     system_settings::SystemTab,
-    system_settings_apps::catalog::CatalogRow,
     system_settings_search::{self, SystemSettingsSearchTarget},
 };
 use iced::advanced::{clipboard, renderer::{Headless, Style}};
 use iced::{Font, Renderer, Size, Theme, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
-use vw_api_app_identity::{AppCatalogEntry, AppId, AppReadResponse};
 
 fn isolated(test: &str) -> bool {
     const CHILD: &str = "SHIJU_THIRD_PARTY_08_CHILD";
@@ -46,14 +44,6 @@ fn fixture() -> App {
     app.navigation_tabs.screen = crate::app::Screen::ThirdPartyAgents;
     app.navigation_panels.show_system_settings = false;
     app.apps_catalog.host = "隔离主机".into();
-    app.apps_catalog.loading = false;
-    app.apps_catalog.rows = [AppId::Codex, AppId::OpenClaw, AppId::Hermes].into_iter()
-        .map(|id| CatalogRow {
-            entry: AppCatalogEntry {
-                id, name: format!("中文应用 {id:?}"), cli_command: None, runtime_kinds: vec![],
-            },
-            observation: Ok(AppReadResponse { installations: vec![], desktop: None }),
-        }).collect();
     app
 }
 
@@ -65,12 +55,12 @@ fn third_party_task_08_scope_and_navigation() {
     for id in ["codex", "openclaw", "hermes"] {
         app.apps_catalog.selected_acp = Some(id.into());
         for &(page, _) in ThirdPartyPage::ALL {
-            let previous = app.apps_catalog.navigation_generation;
+            let previous = app.apps_catalog.external_sessions.generation;
             let _ = navigate(&mut app, page);
             assert_eq!(app.apps_catalog.third_party_page, page);
             assert_eq!(selected(&app), Some(id));
             assert_eq!(app.apps_catalog.host, "隔离主机");
-            assert_ne!(previous, app.apps_catalog.navigation_generation);
+            assert_ne!(previous, app.apps_catalog.external_sessions.generation);
             assert_eq!(app.general_settings.desktop_locale, locale);
         }
     }
@@ -121,7 +111,6 @@ async fn third_party_task_08_pages_rasterize_in_both_themes() {
                 app.apps_catalog.third_party_page = page;
                 for selected in [None, Some("openclaw".to_string())] {
                     app.apps_catalog.selected_acp = selected;
-                    app.apps_catalog.error = Some("隔离场景：读取失败，请重试".into());
                     let mut ui = UserInterface::build(
                         view(&app),
                         Size::new(size.width as f32, size.height as f32),
@@ -136,25 +125,4 @@ async fn third_party_task_08_pages_rasterize_in_both_themes() {
             }
         }
     }
-}
-
-#[test]
-fn third_party_task_08_previous_context_response_cannot_replace_current_catalog() {
-    if !isolated("third_party_task_08_previous_context_response_cannot_replace_current_catalog") { return; }
-    let mut app = fixture();
-    let old_context = crate::app::state::AgentAppsContext {
-        gateway: "http://isolated.invalid".into(),
-        tenant: vw_api_transport::TenantScope::new("p", "c").unwrap(),
-        project: None,
-    };
-    let old_generation = crate::app::state::agent_apps::begin(&mut app.apps_catalog, old_context.clone());
-    let mut current = old_context.clone();
-    current.project = Some("/隔离项目/新作用域".into());
-    let generation = crate::app::state::agent_apps::begin(&mut app.apps_catalog, current.clone());
-    assert!(!crate::app::state::agent_apps::finish(
-        &mut app.apps_catalog, &old_context, old_generation, Ok(vec![]),
-    ));
-    assert_eq!(app.apps_catalog.context.as_ref(), Some(&current));
-    assert_eq!(app.apps_catalog.generation, generation);
-    assert!(app.apps_catalog.loading);
 }

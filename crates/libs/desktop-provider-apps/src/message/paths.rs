@@ -93,8 +93,7 @@ pub fn update(state: &mut State, connection: Result<(GatewayClient,Scope),String
             let generation = state.generation;
             form.pending = Some(generation);
             form.error = None;
-            let token = token.to_owned();
-            return Task::done(Message::PickFolder {client,scope,token,generation,catalog_generation});
+            return Task::done(Message::PickFolder {client,scope,generation,catalog_generation});
         }
         Event::Picked { result, .. } => {
             form.pending = None;
@@ -122,8 +121,7 @@ pub fn update(state: &mut State, connection: Result<(GatewayClient,Scope),String
                 let Ok(status) = result else {
                     return super::provider_update::error("无法在本机打开配置目录。");
                 };
-                let token = token.to_owned();
-                return Task::done(Message::OpenFolder {client,scope,token,path:status.paths.directory});
+                return Task::done(Message::OpenFolder {client,scope,path:status.paths.directory});
             }
             if form.finish(generation, result) {
                 return super::provider_update::success("已保存配置目录");

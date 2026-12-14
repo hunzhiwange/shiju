@@ -88,12 +88,8 @@ fn catalog_desktop_discovery_host_change_releases_original_poll() {
         fixture.request(GET);
         let late = complete(fixture, "Vendor/OldHost");
         let cancelled = status(fixture, json!({"phase":"cancelled"}));
-        let _ = crate::app::message::settings::update(
-            &mut fixture.app,
-            SettingsMessage::AppsCatalog(
-                crate::app::message::settings::AppsCatalogMessage::HostInput("new-mac".into()),
-            ),
-        );
+        fixture.app.apps_catalog.host = "new-mac".into();
+        let _ = fixture.event(Event::Search);
         fixture.reply(late);
         fixture.request(DELETE);
         fixture.reply(cancelled);

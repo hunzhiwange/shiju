@@ -180,12 +180,13 @@ async fn ui_refresh_04_preserves_values_and_disabled_states() {
     scene.snapshot(&Theme::Light, mouse::Cursor::Unavailable, "acp-loading");
     drop(scene);
     app.acp_settings.loading = false;
+    let selected = app.apps_catalog.selected_acp.clone();
     let _ = message::settings::apps_catalog::update(
         &mut app,
         message::settings::AppsCatalogMessage::RefreshAcp,
     );
     assert!(app.acp_settings.loading);
-    assert!(!app.apps_catalog.loading);
+    assert_eq!(app.apps_catalog.selected_acp, selected);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

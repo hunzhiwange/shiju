@@ -66,7 +66,7 @@ async fn native_cli_dialog_routes_all_products_to_gateway_host() {
         for entry in responses {
             let (mut stream, _) = listener.accept().unwrap();
             let request = crate::app::config::read_http_request(&mut stream);
-            let id = desktop_settings_apps::system_settings_apps::presentation::key(entry.id);
+            let id = serde_json::to_value(entry.id).unwrap().as_str().unwrap().to_owned();
             assert_eq!(
                 request.lines().next().unwrap(),
                 format!("GET /v1/agent-apps/native-cli/{id}?targetHostId={HOST_ID} HTTP/1.1")

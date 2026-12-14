@@ -71,13 +71,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         return Task::none();
     }
     let verified_local = if matches!(&event, Event::Path(_)) {
-        crate::app::components::system_settings_apps::local::launch_directory(
-            &connection.client,
-            &connection.host,
-            &connection.token,
-            None,
-        )
-        .is_some()
+        desktop_settings_apps::system_settings_apps::local::local_home(&connection.client, &connection.host)
+            .is_some()
     } else {
         false
     };

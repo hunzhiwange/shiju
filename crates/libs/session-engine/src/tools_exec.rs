@@ -1396,7 +1396,12 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
 
                     let computed = tokio::task::spawn_blocking(move || {
                         session_store::ui_store::with_tenant_scope_sync(tenant, || {
-                            if is_agent_tool(&item.tool) {
+                            if is_agent_tool(&item.tool)
+                                || matches!(
+                                    item.tool.trim().to_ascii_lowercase().as_str(),
+                                    "create_thread" | "send_message_to_thread" | "sessiontool"
+                                )
+                            {
                                 H::with_agent_tool_scope(&agent_scope, || {
                                     compute_single_tool(item, ctx)
                                 })

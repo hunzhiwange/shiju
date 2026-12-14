@@ -241,7 +241,21 @@ impl SessionHost for ToolAgentHost {
     fn coordinator() -> Self::Coordinator { crate::session::task_session::global_task_session_coordinator().into() }
     fn tenant() -> TenantScope { ui_store::current_tenant_scope() }
     fn now_ms() -> u64 { crate::session::session::now_ms() }
-    fn with_tenant<F: Future + Send>(tenant: TenantScope, operation: F) -> impl Future<Output = F::Output> + Send where F::Output: Send { ui_store::with_tenant_scope(tenant, operation) }
+    fn scope_background_turn<F: Future + Send>(
+        tenant: TenantScope,
+        operation: F,
+    ) -> impl Future<Output = F::Output> + Send
+    where
+        F::Output: Send,
+    {
+        let operation = ui_store::with_tenant_scope(tenant, operation);
+        #[cfg(not(target_arch = "wasm32"))]
+        let operation = {
+            use crate::provider::connections::chatgpt;
+            chatgpt::with_local(chatgpt::local(), operation)
+        };
+        operation
+    }
     fn load_states(tenant: &TenantScope, project: &str) -> Result<std::collections::HashMap<String, TaskSessionSnapshot>> { ui_store::load_visible_task_states(tenant, project) }
     fn save_state(tenant: &TenantScope, project: &str, snapshot: &TaskSessionSnapshot) -> Result<()> { ui_store::save_visible_task_state(tenant, project, snapshot) }
     fn committed(tenant: &TenantScope, project: &str, session: &str) -> Result<bool> { ui_store::has_committed_first_response(tenant, project, session) }

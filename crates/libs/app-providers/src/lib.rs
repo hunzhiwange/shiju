@@ -20,9 +20,6 @@ pub mod models {
     #[cfg(all(test, not(target_arch = "wasm32")))]
     mod fill_pi_tests;
 }
-pub mod desktop_presence;
-#[cfg(all(test, unix))]
-mod desktop_presence_tests;
 
 #[cfg(target_os = "macos")]
 pub mod process_table;

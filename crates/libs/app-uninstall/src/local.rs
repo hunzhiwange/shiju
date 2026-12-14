@@ -54,8 +54,7 @@ fn validate(write: &WriteEnvironment, read: &LocalReadEnvironment) -> Result<(),
     Ok(())
 }
 pub fn discover(app: AppId, env: &LocalReadEnvironment) -> Result<AppInstallationReport, String> {
-    report::build(read::read(app, env).map_err(|_| "host discovery unavailable")?.installations)
-        .map_err(str::to_owned)
+    read::read(app, env).map_err(|_| "host discovery unavailable".to_owned())
 }
 
 #[path = "local_native_cli.rs"]

@@ -1,4 +1,5 @@
 use super::*;
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use std::{fs, os::unix::fs::PermissionsExt, path::Path};
 
 fn executable(path: &Path) {
@@ -28,7 +29,9 @@ fn bundled_codex_is_discoverable_without_a_gateway_path_entry() {
     let path_install = env.search_paths[0].join("codex");
     executable(&path_install);
     env.search_paths.push(bundled.parent().unwrap().to_owned());
-    let candidates = cli_entries(AppId::Codex, "codex", &env).collect::<io::Result<Vec<_>>>().unwrap();
+    let candidates = cli_entries(AppId::Codex, "codex", &env, true)
+        .collect::<io::Result<Vec<_>>>()
+        .unwrap();
     assert_eq!(candidates, [path_install, bundled]);
 }
 

@@ -1,7 +1,4 @@
-use super::{
-    claude_desktop::{self, DesktopPlatform},
-    report, version,
-};
+use super::{report, version};
 pub use super::native_cli::{LocalReadEnvironment, native_cli_entry};
 use super::native_cli::installation_id;
 use std::{
@@ -10,8 +7,7 @@ use std::{
     time::Duration,
 };
 use vw_api_app_identity::{
-    AppDesktopObservation, AppId, AppInstallation, AppInstallationEnvironment,
-    AppInstallationSource, AppReadResponse,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationReport, AppInstallationSource,
 };
 
 fn validate_roots(env: &LocalReadEnvironment) -> io::Result<()> {
@@ -101,29 +97,8 @@ pub fn resolve_cli_installation(
     Ok(false)
 }
 
-pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppReadResponse> {
+pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppInstallationReport> {
     validate_roots(env)?;
-    if app == AppId::ClaudeDesktop {
-        let platform =
-            if cfg!(target_os = "macos") { DesktopPlatform::Macos } else { DesktopPlatform::Linux };
-        let base = if platform == DesktopPlatform::Linux {
-            env.home.join(".config")
-        } else {
-            env.home.clone()
-        };
-        let presence = claude_desktop::probe(platform, &base, &env.applications)?;
-        let display = |paths: Vec<PathBuf>| {
-            paths.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()
-        };
-        return Ok(AppReadResponse {
-            installations: vec![],
-            desktop: Some(AppDesktopObservation {
-                supported: presence.supported,
-                app_bundles: presence.app_bundles.map(display),
-                config_directories: display(presence.config_directories),
-            }),
-        });
-    }
     let command = cli_command(app)?;
     read_cli(
         app,
@@ -183,7 +158,7 @@ pub fn read_native_cli(
     env: &LocalReadEnvironment,
     probe_path: &[PathBuf],
     include_applications: bool,
-) -> io::Result<AppReadResponse> {
+) -> io::Result<AppInstallationReport> {
     read_native_cli_where(entry, env, probe_path, include_applications, |_| true)
 }
 
@@ -193,7 +168,7 @@ pub fn read_native_cli_where(
     probe_path: &[PathBuf],
     include_applications: bool,
     accepts: impl Fn(&Path) -> bool,
-) -> io::Result<AppReadResponse> {
+) -> io::Result<AppInstallationReport> {
     let paths = native_cli_probe_path(entry.id, probe_path).map_err(io::Error::other)?;
     read_native_cli_with_probe(entry, env, include_applications, accepts, |path| {
         if entry.id == AppId::Junie {
@@ -233,10 +208,10 @@ pub fn read_native_cli_with_probe(
     include_applications: bool,
     accepts: impl Fn(&Path) -> bool,
     probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
-) -> io::Result<AppReadResponse> {
+) -> io::Result<AppInstallationReport> {
     validate_roots(env)?;
     let Some(command) = entry.cli_command.as_deref() else {
-        return Ok(AppReadResponse { installations: vec![], desktop: None });
+        return Ok(AppInstallationReport { installations: vec![] });
     };
     if command.is_empty()
         || !command.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
@@ -254,7 +229,7 @@ fn read_cli(
     include_applications: bool,
     accepts: impl Fn(&Path) -> bool,
     probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
-) -> io::Result<AppReadResponse> {
+) -> io::Result<AppInstallationReport> {
     let mut installations = Vec::new();
     for path in cli_entries(app, command, env, include_applications) {
         let path = path?;
@@ -287,9 +262,7 @@ fn read_cli(
             runtime_status: probe.runtime_status,
         });
     }
-    let report =
-        report::build(installations).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    Ok(AppReadResponse { installations: report.installations, desktop: None })
+    report::build(installations).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
 }
 
 #[cfg(all(test, target_os = "macos"))]

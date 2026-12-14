@@ -8,8 +8,6 @@ pub mod windows;
 mod windows_tests;
 pub use app_catalog::wsl;
 
-pub use app_providers::desktop_presence as claude_desktop;
-
 pub mod report;
 #[cfg(test)]
 mod report_tests;

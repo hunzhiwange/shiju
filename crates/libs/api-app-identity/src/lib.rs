@@ -56,7 +56,5 @@ pub mod launch;
 pub use launch::*;
 #[cfg(test)]
 mod launch_tests;
-pub mod read;
-pub use read::*;
 #[cfg(test)]
 mod icon_tests;

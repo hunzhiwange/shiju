@@ -8,6 +8,200 @@ use vw_api_tools::{
     ToolResultDto, ToolSource, ToolSpecDto,
 };
 
+use std::fmt;
+use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+/// Combined UTF-8 bytes of the source, destination and result of one mutation.
+pub const MAX_FILE_DELTA_BYTES: usize = 1024 * 1024;
+
+#[derive(Clone, PartialEq, Eq)]
+pub enum FileState {
+    Missing,
+    Text(String),
+    Unknown,
+}
+
+impl FileState {
+    fn bytes(&self) -> Option<usize> {
+        match self {
+            Self::Missing => Some(0),
+            Self::Text(text) if text.len() <= MAX_FILE_DELTA_BYTES && !text.contains('\0') => {
+                Some(text.len())
+            }
+            _ => None,
+        }
+    }
+}
+
+impl fmt::Debug for FileState {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Missing => "Missing",
+            Self::Text(_) => "Text(<redacted>)",
+            Self::Unknown => "Unknown",
+        })
+    }
+}
+
+/// Paths are relative to the captured root and equal for non-moves.
+#[derive(Clone)]
+pub struct CommittedFileChange {
+    pub old_path: PathBuf,
+    pub new_path: PathBuf,
+    pub before: FileState,
+    pub after: FileState,
+    /// Only set for moves, including Some(Missing) for a new destination.
+    pub overwritten: Option<FileState>,
+}
+
+impl fmt::Debug for CommittedFileChange {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommittedFileChange").finish_non_exhaustive()
+    }
+}
+
+#[derive(Clone)]
+pub struct CommittedFileDelta {
+    pub root: PathBuf,
+    pub call_id: String,
+    pub sequence: u64,
+    /// None marks incomplete coverage without retaining the rejected paths or snapshots.
+    pub change: Option<CommittedFileChange>,
+}
+
+impl fmt::Debug for CommittedFileDelta {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommittedFileDelta")
+            .field("sequence", &self.sequence)
+            .field("complete", &self.change.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+tokio::task_local! {
+    static FILE_DELTA_SCOPE: FileDeltaScope;
+}
+
+/// Bind around one tool invocation. Deliver immediately so a later error or
+/// cancellation cannot discard a prefix already committed by the tool.
+pub struct FileDeltaScope {
+    root: PathBuf,
+    canonical_root: Option<PathBuf>,
+    call_id: String,
+    receive: Box<dyn Fn(CommittedFileDelta) + Send + Sync>,
+}
+
+impl FileDeltaScope {
+    pub fn new(
+        root: &Path,
+        call_id: impl Into<String>,
+        receive: impl Fn(CommittedFileDelta) + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            root: root.to_owned(),
+            canonical_root: root.canonicalize().ok().filter(|path| path.is_dir()),
+            call_id: call_id.into(),
+            receive: Box::new(receive),
+        }
+    }
+
+    pub async fn scope<F: std::future::Future>(self, future: F) -> F::Output {
+        FILE_DELTA_SCOPE.scope(self, future).await
+    }
+
+    pub fn sync_scope<T>(self, body: impl FnOnce() -> T) -> T {
+        FILE_DELTA_SCOPE.sync_scope(self, body)
+    }
+
+    fn relative_path(&self, path: &Path) -> Option<PathBuf> {
+        let root = self.canonical_root.as_ref()?;
+        let relative = if path.is_absolute() {
+            path.strip_prefix(root).or_else(|_| path.strip_prefix(&self.root)).ok()?
+        } else {
+            path
+        };
+        let mut resolved = root.to_path_buf();
+        let mut parts = relative.components().peekable();
+        while let Some(part) = parts.next() {
+            let Component::Normal(name) = part else { return None };
+            let lower = name.to_str()?.to_ascii_lowercase();
+            if lower.contains(['\\', ':'])
+                || lower.starts_with(".env")
+                || lower.starts_with("id_rsa")
+                || lower.starts_with("id_ed25519")
+                || lower.starts_with("id_ecdsa")
+                || lower.starts_with("id_dsa")
+                || lower.contains("credential")
+                || lower.contains("secret")
+                || matches!(
+                    lower.as_str(),
+                    ".git" | ".ssh" | ".aws" | ".gnupg" | ".kube" | ".npmrc" | ".netrc" | ".pypirc"
+                )
+                || matches!(lower.rsplit('.').next(), Some("pem" | "key" | "p12" | "pfx"))
+            {
+                return None;
+            }
+            resolved.push(name);
+            // Deleted or moved sources may be absent. Never follow a symlink.
+            match resolved.symlink_metadata() {
+                Ok(meta) if parts.peek().is_some() && meta.is_dir() => {}
+                Ok(meta) if parts.peek().is_none() && meta.is_file() => {}
+                Err(err)
+                    if parts.peek().is_none() && err.kind() == std::io::ErrorKind::NotFound => {}
+                _ => return None,
+            }
+        }
+        let path = resolved.strip_prefix(root).ok()?;
+        (!path.as_os_str().is_empty()).then(|| path.to_owned())
+    }
+
+    fn emit(&self, change: Option<CommittedFileChange>) {
+        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+        (self.receive)(CommittedFileDelta {
+            root: self.canonical_root.as_ref().unwrap_or(&self.root).clone(),
+            call_id: self.call_id.clone(),
+            sequence: SEQUENCE.fetch_add(1, Ordering::Relaxed),
+            change,
+        });
+    }
+}
+
+/// Report only after the mutation commits. Pass the previous destination state
+/// for a move. An unknown snapshot invalidates the entire mutation.
+pub fn record_committed_file_delta(
+    path: &Path,
+    before: FileState,
+    moved_to: Option<(&Path, FileState)>,
+    after: FileState,
+) {
+    let _ = FILE_DELTA_SCOPE.try_with(|scope| {
+        let change = (|| {
+            let mut bytes = before.bytes()?.checked_add(after.bytes()?)?;
+            let old_path = scope.relative_path(path)?;
+            let (new_path, overwritten) = match moved_to {
+                Some((target, state)) => {
+                    bytes = bytes.checked_add(state.bytes()?)?;
+                    (scope.relative_path(target)?, Some(state))
+                }
+                None => (old_path.clone(), None),
+            };
+            (bytes <= MAX_FILE_DELTA_BYTES).then_some(CommittedFileChange {
+                old_path,
+                new_path,
+                before,
+                after,
+                overwritten,
+            })
+        })();
+        scope.emit(change);
+    });
+}
+
+pub fn record_incomplete_file_delta() {
+    let _ = FILE_DELTA_SCOPE.try_with(|scope| scope.emit(None));
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ToolResult {
     pub success: bool,

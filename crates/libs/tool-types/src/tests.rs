@@ -113,3 +113,125 @@ fn tool_result_dto_preserves_permission_request() {
     assert_eq!(permission_request.warning.as_deref(), Some("High-risk path"));
     assert_eq!(permission_request.updated_input, Some(json!({"path": "src/main.rs"})));
 }
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+fn delta_scope(root: &Path, id: &str) -> (FileDeltaScope, Arc<Mutex<Vec<CommittedFileDelta>>>) {
+    let events = Arc::new(Mutex::new(Vec::new()));
+    let sink = Arc::clone(&events);
+    let scope = FileDeltaScope::new(root, id, move |event| sink.lock().unwrap().push(event));
+    (scope, events)
+}
+
+#[tokio::test]
+async fn committed_file_delta_stays_local_and_ordered() {
+    use FileState::*;
+    let root = std::env::temp_dir().canonicalize().unwrap();
+    let (scope, events) = delta_scope(&root, "call-1");
+    let (nested, inner) = delta_scope(&root, "call-2");
+    let path = Path::new("local-only.txt");
+    let result = scope
+        .scope(async {
+            record_committed_file_delta(path, Missing, None, Text(String::new()));
+            tokio::task::yield_now().await;
+            nested.sync_scope(record_incomplete_file_delta);
+            record_committed_file_delta(
+                &root.join(path),
+                Text(String::new()),
+                Some((Path::new("moved.txt"), Text("overwritten".into()))),
+                Text("private-body".into()),
+            );
+            DummyTool.call(json!({"value":"ok"})).await.unwrap()
+        })
+        .await;
+    record_incomplete_file_delta();
+    let records = events.lock().unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].root, root);
+    assert_eq!(records[0].call_id, "call-1");
+    assert!(records[0].sequence < records[1].sequence);
+    let first = records[0].change.as_ref().unwrap();
+    assert_eq!(first.before, Missing);
+    assert_eq!(first.after, Text(String::new()));
+    let moved = records[1].change.as_ref().unwrap();
+    assert_eq!(moved.old_path, path);
+    assert_eq!(moved.new_path, Path::new("moved.txt"));
+    assert_eq!(moved.before, first.after);
+    assert_eq!(moved.overwritten, Some(Text("overwritten".into())));
+    assert_eq!(moved.after, Text("private-body".into()));
+    assert_eq!(inner.lock().unwrap()[0].call_id, "call-2");
+    assert_eq!(result.model_text(), "ok");
+    for output in [
+        serde_json::to_string(&result).unwrap(),
+        serde_json::to_string(&result.to_dto()).unwrap(),
+        format!("{result:?} {records:?} {moved:?} {:?}", moved.after),
+    ] {
+        for private in ["private-body", "local-only.txt", "moved.txt", "overwritten"] {
+            assert!(!output.contains(private));
+        }
+    }
+}
+
+#[test]
+fn committed_file_delta_rejects_unsafe_or_unknown_snapshots() {
+    use FileState::*;
+    let root = std::env::temp_dir().canonicalize().unwrap();
+    let (scope, events) = delta_scope(&root, "call");
+    scope.sync_scope(|| {
+        let path = Path::new("safe.txt");
+        for bad in [
+            Path::new("../escape"),
+            Path::new(".ENV.local"),
+            Path::new(".ssh/key"),
+            Path::new("secret.pem"),
+            root.parent().unwrap(),
+        ] {
+            record_committed_file_delta(bad, Missing, None, Text("private".into()));
+        }
+        record_committed_file_delta(path, Unknown, None, Text("private".into()));
+        record_committed_file_delta(
+            path,
+            Text("private".into()),
+            Some((Path::new(".env"), Missing)),
+            Text("new".into()),
+        );
+        record_committed_file_delta(
+            path,
+            Missing,
+            None,
+            Text("x".repeat(MAX_FILE_DELTA_BYTES + 1)),
+        );
+    });
+    let records = events.lock().unwrap();
+    assert_eq!(records.len(), 8);
+    assert!(records.iter().all(|record| record.change.is_none()));
+}
+
+#[cfg(unix)]
+#[test]
+fn committed_file_delta_keeps_committed_prefix_and_rejects_symlink_escape() {
+    use FileState::*;
+    use std::fs;
+    let root = std::env::temp_dir().join(format!("tool-types-delta-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let (scope, events) = delta_scope(&root, "partial");
+    let path = root.join("created.txt");
+    let link = root.join("outside");
+    std::os::unix::fs::symlink(root.parent().unwrap(), &link).unwrap();
+    let result = scope.sync_scope(|| -> std::io::Result<()> {
+        fs::write(&path, "saved")?;
+        record_committed_file_delta(&path, Missing, None, Text("saved".into()));
+        record_committed_file_delta(&link.join("escape"), Missing, None, Text("private".into()));
+        fs::File::create_new(&path)?;
+        Ok(())
+    });
+    fs::remove_file(&link).unwrap();
+    fs::remove_file(&path).unwrap();
+    fs::remove_dir(&root).unwrap();
+    assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::AlreadyExists);
+    let records = events.lock().unwrap();
+    assert_eq!(records.len(), 2);
+    assert_eq!(records[0].change.as_ref().unwrap().after, Text("saved".into()));
+    assert!(records[1].change.is_none());
+}

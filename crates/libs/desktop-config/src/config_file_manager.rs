@@ -103,6 +103,10 @@ async fn show_local_path(
                 };
                 command.arg(&path).status()
             };
+            #[cfg(target_os = "linux")]
+            if action == FileManagerAction::Reveal && !is_directory && reveal_linux_file(&path) {
+                return Ok(());
+            }
             #[cfg(not(target_os = "macos"))]
             let status = std::process::Command::new("xdg-open")
                 .arg(if is_directory { path.as_path() } else { path.parent().unwrap_or(&path) })
@@ -116,4 +120,25 @@ async fn show_local_path(
     })
     .await
     .map_err(|error| error.to_string())?
+}
+
+#[cfg(target_os = "linux")]
+fn reveal_linux_file(path: &std::path::Path) -> bool {
+    let Ok(uri) = url::Url::from_file_path(path) else {
+        return false;
+    };
+    // dbus-send separates array elements with commas.
+    std::process::Command::new("dbus-send")
+        .args([
+            "--session",
+            "--print-reply",
+            "--reply-timeout=3000",
+            "--dest=org.freedesktop.FileManager1",
+            "/org/freedesktop/FileManager1",
+            "org.freedesktop.FileManager1.ShowItems",
+        ])
+        .arg(format!("array:string:{}", uri.as_str().replace(',', "%2C")))
+        .arg("string:")
+        .output()
+        .is_ok_and(|output| output.status.success())
 }

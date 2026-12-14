@@ -350,3 +350,152 @@ fn shell_session_running_state_survives_history() {
     let history = super::completed_session_payload("{}", &output);
     assert_eq!(history["status"], "running");
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn turn_change_history() {
+    use crate::turn_history::{bind_turn, collect, read_history, remove_history};
+    use tool_types::{FileDeltaScope, FileState, record_committed_file_delta};
+    use vw_api_session::SessionChangeCoverage;
+
+    const PHASE: &str = "SHIJU_CHANGE_HISTORY_PHASE";
+    let Ok(phase) = std::env::var(PHASE) else {
+        let root = tempfile::tempdir().unwrap();
+        for phase in ["write", "restart"] {
+            let status = std::process::Command::new(std::env::current_exe().unwrap())
+                .arg(format!("{}::turn_change_history", module_path!().split_once("::").unwrap().1))
+                .args(["--exact", "--nocapture", "--test-threads=1"])
+                .env(PHASE, phase)
+                .env("VIBEWINDOW_TEST_HOME", root.path())
+                .env("VIBEWINDOW_TEST_ROOT", root.path())
+                .status()
+                .unwrap();
+            assert!(status.success(), "history phase {phase} failed");
+        }
+        assert!(root.path().join("verified").exists());
+        return;
+    };
+    let home = std::path::PathBuf::from(std::env::var_os("VIBEWINDOW_TEST_ROOT").unwrap());
+    let root = home.join("workspace");
+    std::fs::create_dir_all(&root).unwrap();
+    assert!(!root.join(".git").exists());
+    let dir = root.to_str().unwrap();
+    let path = root.join("note");
+    let tenant = vw_api_transport::TenantScope::new("platform", "company").unwrap();
+    let session = "history";
+    let other = "other";
+    let bind = |id: &str, user: &str, assistant: &str| {
+        bind_turn(&tenant, "project", dir, id, user, assistant)
+    };
+    let capture =
+        |id: &str, assistant: &str| collect(&tenant, "project", dir, id, assistant).unwrap();
+    let read =
+        |id: &str, user: Option<&str>| read_history(&tenant, "project", dir, id, user).unwrap();
+    let write = |call: &str, text: &str, batch: &crate::turn_history::Batch| {
+        let before =
+            std::fs::read_to_string(&path).map(FileState::Text).unwrap_or(FileState::Missing);
+        std::fs::write(&path, text).unwrap();
+        let sink = batch.clone();
+        FileDeltaScope::new(&root, call, move |delta| sink.record(delta)).sync_scope(|| {
+            record_committed_file_delta(&path, before, None, FileState::Text(text.into()));
+        });
+    };
+    if phase == "write" {
+        let first = bind(session, "u1", "a1");
+        let second = bind(other, "u1", "a1");
+        let batch = capture(session, "a1");
+        write("batch:1", "one\n", &batch);
+        write("batch:0", "two\n", &batch);
+        // A failed suffix must not discard the successful prefix.
+        let failed = batch.clone();
+        let result = FileDeltaScope::new(&root, "batch:2", move |delta| failed.record(delta))
+            .sync_scope(|| std::fs::write(root.join("missing/child"), b"failed"));
+        assert!(result.is_err());
+        // Simulate the final worker returning after the owner was cancelled.
+        let opaque = batch.clone();
+        drop(batch);
+        drop(first);
+        assert!(read(session, None).is_none());
+        std::thread::scope(|threads| {
+            threads.spawn(|| {
+                FileDeltaScope::new(&root, "shell", move |delta| opaque.record(delta))
+                    .sync_scope(|| {
+                        tool_types::begin_external_file_deltas();
+                        tool_types::finish_external_file_deltas(true);
+                    });
+            });
+        });
+        assert_eq!(read(session, None).unwrap().revision, 1);
+        assert!(read(other, None).is_none());
+        let interrupted = capture(other, "a1");
+        FileDeltaScope::new(&root, "agent", move |delta| interrupted.record(delta))
+            .sync_scope(tool_types::begin_external_file_deltas);
+        let cancelled = read(other, None).unwrap();
+        assert_eq!(cancelled.coverage, SessionChangeCoverage::Partial);
+        assert!(cancelled.files.is_empty());
+        write("foreign", "outside\n", &capture(other, "a1"));
+        drop(second);
+        return;
+    }
+    assert_eq!(phase, "restart");
+    let original = read(session, Some("u1")).unwrap();
+    assert_eq!(original.coverage, SessionChangeCoverage::Partial);
+    assert_eq!(original.files.len(), 1);
+    assert!(original.files[0].unified_diff.as_ref().unwrap().contains("+two"));
+    assert!(read(other, None).is_some());
+    let foreign = vw_api_transport::TenantScope::new("platform", "other").unwrap();
+    assert!(read_history(&foreign, "project", dir, session, None).unwrap().is_none());
+    assert!(read_history(&tenant, "project", "another", session, None).unwrap().is_none());
+    let next = bind(session, "u2", "a2");
+    write("edit", "three\n", &capture(session, "a2"));
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(read(session, Some("u1")).unwrap().files, original.files);
+    let latest = read(session, Some("u2")).unwrap();
+    assert!(latest.files[0].unified_diff.as_ref().unwrap().contains("-outside"));
+    assert!(latest.revision > original.revision);
+    assert_eq!(read(session, None).unwrap().files, original.files);
+    assert!(read(session, Some("missing")).is_none());
+    assert!(read_history(&tenant, "other", dir, session, None).unwrap().is_none());
+    let ordered = capture(session, "a2");
+    let (send, recv) = std::sync::mpsc::channel();
+    let sibling = root.join("sibling");
+    FileDeltaScope::new(&root, "batch:3", move |delta| send.send(delta).unwrap()).sync_scope(
+        || {
+            std::fs::write(&sibling, "first").unwrap();
+            record_committed_file_delta(
+                &sibling,
+                FileState::Missing,
+                None,
+                FileState::Text("first".into()),
+            );
+            std::fs::write(&sibling, "last").unwrap();
+            record_committed_file_delta(
+                &sibling,
+                FileState::Text("first".into()),
+                None,
+                FileState::Text("last".into()),
+            );
+        },
+    );
+    let earlier = recv.recv().unwrap();
+    let later = recv.recv().unwrap();
+    ordered.record(later.clone());
+    ordered.record(earlier);
+    ordered.record(later);
+    drop(ordered);
+    let updated = read(session, Some("u2")).unwrap();
+    assert_eq!(updated.coverage, SessionChangeCoverage::Complete);
+    assert_eq!(updated.files.len(), 2);
+    assert!(
+        updated.files.iter().any(|file| file.unified_diff.as_deref().unwrap().contains("+last"))
+    );
+    let late = capture(session, "a2");
+    write("late", "cancelled", &late);
+    remove_history(&tenant, "project", dir, session).unwrap();
+    drop(late);
+    drop(next);
+    assert!(read(session, None).is_none());
+    assert!(read(other, None).is_some());
+    remove_history(&tenant, "project", dir, other).unwrap();
+    std::fs::write(home.join("verified"), b"done").unwrap();
+}

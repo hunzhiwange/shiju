@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use similar::{DiffTag, TextDiff};
 use tool_types::{CommittedFileDelta, FileState};
@@ -11,7 +12,7 @@ use vw_api_session::{
     SessionChangeStatus,
 };
 
-#[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
+#[derive(Serialize, Deserialize, Clone, Eq, PartialEq, Ord, PartialOrd)]
 struct Key {
     environment: String,
     root: PathBuf,
@@ -30,20 +31,53 @@ impl Key {
     }
 }
 
+// Keep snapshot serialization private to the history store.
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "FileState")]
+enum StoredState {
+    Missing,
+    Text(String),
+    Unknown,
+}
+
+#[derive(Serialize, Deserialize)]
 struct Entry {
+    #[serde(with = "StoredState")]
     baseline: FileState,
+    #[serde(with = "StoredState")]
     current: FileState,
     origin: Option<Key>,
 }
 
-#[derive(Default)]
+// JSON object keys cannot represent the composite environment/root/path key.
+mod path_entries {
+    use super::*;
+
+    pub fn serialize<S: serde::Serializer>(
+        paths: &BTreeMap<Key, Entry>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        serializer.collect_seq(paths.iter())
+    }
+
+    pub fn deserialize<'de, D: serde::Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<BTreeMap<Key, Entry>, D::Error> {
+        Ok(Vec::<(Key, Entry)>::deserialize(deserializer)?.into_iter().collect())
+    }
+}
+
+#[derive(Default, Serialize, Deserialize)]
 pub struct TurnDiffTracker {
+    #[serde(with = "path_entries")]
     paths: BTreeMap<Key, Entry>,
     blocked: BTreeSet<Key>,
     partial: bool,
     invalid: bool,
+    #[serde(skip)]
     cache: BTreeMap<Key, (Key, SessionChangeFileDetail)>,
     #[cfg(test)]
+    #[serde(skip)]
     pub(crate) render_count: usize,
 }
 
@@ -74,6 +108,7 @@ impl TurnDiffTracker {
         }
         let mut ordered: Vec<_> = deltas.into_iter().collect();
         ordered.sort_by_key(|delta| delta.sequence);
+        ordered.dedup_by_key(|delta| delta.sequence);
         for delta in ordered {
             let Some(change) = delta.change else {
                 self.partial = true;

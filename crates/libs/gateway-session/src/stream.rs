@@ -1929,6 +1929,21 @@ async fn start_chat_producer<H: StreamHost>(
             let event_session = stream_session_id.clone();
             let event_root = root_dir.clone();
             let event_assistant = stream_message_ids.as_ref().map(|ids| ids.assistant_id.clone());
+            let _change_binding = stream_message_ids.as_ref().map(|ids| {
+                let binding = session_engine::turn_history::bind_turn(
+                    &tenant,
+                    app_session_scope.as_deref().expect("persistent stream has project scope"),
+                    &root_dir,
+                    &stream_session_id,
+                    &ids.user_id,
+                    &ids.assistant_id,
+                );
+                // ACP can write outside the native tool executor.
+                if preserve_structured_prompt || employee {
+                    binding.incomplete();
+                }
+                binding
+            });
             let turn = H::start_prompt(
                 tenant.clone(),
                 &delegated_context,

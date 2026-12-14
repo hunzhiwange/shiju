@@ -430,6 +430,7 @@ pub async fn remove<H: LifecycleHost>(session_id: &str) -> Result<(), Error> {
         }
     })
     .await?;
+    crate::turn_history::remove_history(&tenant, &info.project_id, &info.directory, &info.id)?;
     crate::compaction_checkpoint::remove(&checkpoint_scope(&info.directory), &session_id)
         .await
         .map_err(|error| Error::Runtime(anyhow::anyhow!(error)))?;
@@ -484,6 +485,7 @@ pub async fn remove_any<H: LifecycleHost>(session_id: &str) -> Result<(), Error>
         }
     })
     .await?;
+    crate::turn_history::remove_history(&tenant, &info.project_id, &info.directory, &info.id)?;
     crate::compaction_checkpoint::remove(&checkpoint_scope(&info.directory), &session_id)
         .await
         .map_err(|error| Error::Runtime(anyhow::anyhow!(error)))?;
@@ -511,6 +513,7 @@ pub async fn remove_archived_locked<H: LifecycleHost>(info: Info) -> Result<(), 
         &info.id,
     )
     .map_err(Error::Runtime)?;
+    crate::turn_history::remove_history(&tenant, &info.project_id, &info.directory, &info.id)?;
     crate::compaction_checkpoint::remove_strict(&checkpoint_scope(&info.directory), &info.id)
         .await
         .map_err(|error| Error::Runtime(anyhow::anyhow!(error)))?;

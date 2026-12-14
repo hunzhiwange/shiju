@@ -109,7 +109,24 @@ pub async fn execute_tool_from_registry<H: ContextHost>(
             let Some(tool) = find_tool_by_name(tools, final_name.as_str()) else {
                 return Err(ToolCallError::Failed(format!("Unknown tool: {final_name}")));
             };
-            let result = tool.call(final_input.clone()).await.map_err(classify_anyhow_error)?;
+            let external = matches!(
+                tool.name(),
+                "shell" | "bash" | "PowerShell" | "bash_wait" | "bash_cancel" | "AgentTool"
+                    | "delegate" | "create_thread" | "send_message_to_thread"
+            ) || (tool.name() == "SessionTool"
+                && matches!(final_input["action"].as_str(), Some("create" | "send")));
+            if external {
+                tool_types::begin_external_file_deltas();
+            }
+            let result = tool.call(final_input.clone()).await;
+            if external {
+                tool_types::finish_external_file_deltas(result.as_ref().is_ok_and(|result| {
+                    result.is_success()
+                        && !matches!(result.data["state"].as_str(), Some("cancelled" | "timed_out" | "running"))
+                        && result.data["exit_code"].as_i64().is_none_or(|code| code == 0)
+                }));
+            }
+            let result = result.map_err(classify_anyhow_error)?;
             Ok::<_, ToolCallError>((final_name, final_input, result))
         })
         .await?;

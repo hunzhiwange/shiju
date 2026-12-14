@@ -40,7 +40,16 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
     let non_todo_runs_before = tool_state.non_todo_tool_runs;
     let tool_context = |tool_call_id: &str| {
         if let Some(message_id) = req.assistant_message_id.as_deref() {
-            ctx.clone().with_tool_use_context(
+            let mut context = ctx.clone();
+            if let (Some(project), Some(directory)) = (req.app_session_scope.as_deref(), req.root.as_deref())
+                && let Some(batch) = crate::turn_history::collect(
+                    &session_store::ui_store::current_tenant_scope(), project, directory,
+                    &req.session, message_id,
+                )
+            {
+                context = context.with_file_delta_sink(move |delta| batch.record(delta));
+            }
+            context.with_tool_use_context(
                 ctx.tool_use_context()
                     .as_ref()
                     .clone()

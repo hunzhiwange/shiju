@@ -10,7 +10,7 @@ use vw_api_tools::{
 
 use std::fmt;
 use std::path::{Component, Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// Combined UTF-8 bytes of the source, destination and result of one mutation.
 pub const MAX_FILE_DELTA_BYTES: usize = 1024 * 1024;
@@ -89,6 +89,8 @@ pub struct FileDeltaScope {
     root: PathBuf,
     canonical_root: Option<PathBuf>,
     call_id: String,
+    reported: AtomicBool,
+    external_pending: AtomicBool,
     receive: Box<dyn Fn(CommittedFileDelta) + Send + Sync>,
 }
 
@@ -102,6 +104,8 @@ impl FileDeltaScope {
             root: root.to_owned(),
             canonical_root: root.canonicalize().ok().filter(|path| path.is_dir()),
             call_id: call_id.into(),
+            reported: AtomicBool::new(false),
+            external_pending: AtomicBool::new(false),
             receive: Box::new(receive),
         }
     }
@@ -158,6 +162,7 @@ impl FileDeltaScope {
 
     fn emit(&self, change: Option<CommittedFileChange>) {
         static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+        self.reported.store(true, Ordering::Relaxed);
         (self.receive)(CommittedFileDelta {
             root: self.canonical_root.as_ref().unwrap_or(&self.root).clone(),
             call_id: self.call_id.clone(),
@@ -195,6 +200,30 @@ pub fn record_committed_file_delta(
             })
         })();
         scope.emit(change);
+    });
+}
+
+impl Drop for FileDeltaScope {
+    fn drop(&mut self) {
+        // A cancelled external call may have mutated files before returning a result.
+        if self.external_pending.load(Ordering::Relaxed) {
+            self.emit(None);
+        }
+    }
+}
+
+pub fn begin_external_file_deltas() {
+    let _ = FILE_DELTA_SCOPE.try_with(|scope| scope.external_pending.store(true, Ordering::Relaxed));
+}
+
+/// Only a trusted commit callback can prove a write. Never interpret stdout or
+/// agent-generated JSON as a snapshot, even for a successful process.
+pub fn finish_external_file_deltas(success: bool) {
+    let _ = FILE_DELTA_SCOPE.try_with(|scope| {
+        scope.external_pending.store(false, Ordering::Relaxed);
+        if !success || !scope.reported.load(Ordering::Relaxed) {
+            scope.emit(None);
+        }
     });
 }
 

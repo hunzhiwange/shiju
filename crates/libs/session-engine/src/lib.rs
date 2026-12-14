@@ -67,6 +67,7 @@ pub mod runner_todos;
 pub mod runner_todo_updates;
 pub mod turn_policy;
 pub mod turn_diff;
+pub mod turn_history;
 #[cfg(test)]
 mod turn_diff_tests;
 pub mod tools_exec;

@@ -51,7 +51,17 @@ pub(crate) fn model_settings_action(action: shared::ModelSettingsAction) -> mess
         }
     }
 }
+#[cfg(test)]
 pub fn model_toggle_button(app: &App, model: &str, expanded: bool) -> Element<'static, Message> {
+    model_button(app, model, expanded, false)
+}
+
+pub(super) fn model_button(
+    app: &App,
+    model: &str,
+    expanded: bool,
+    compact: bool,
+) -> Element<'static, Message> {
     let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let runtime = app.current_session_runtime_ref();
     if runtime.is_some_and(|runtime| runtime.is_employee_chat()) {
@@ -88,7 +98,8 @@ pub fn model_toggle_button(app: &App, model: &str, expanded: bool) -> Element<'s
     } else {
         session_reasoning(app, model).map(|state| localized_reasoning_effort_label(i18n, state.current))
     };
-    shared::model_toggle_button(
+    let toggle = if compact { shared::compact_model_button } else { shared::model_toggle_button };
+    toggle(
         i18n,
         &app.model_settings.providers,
         cli_local,

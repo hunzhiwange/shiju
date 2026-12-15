@@ -209,7 +209,34 @@ pub(crate) fn composer_appearance(
     }
 }
 
-pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
+fn combined_selector_button(app: &App) -> Element<'_, Message> {
+    use desktop_chat_input::input_panel::{composer::Picker, composer_icons::ComposerIcon, panel};
+    use crate::app::state::SessionToolSelectorTab as Tab;
+
+    let runtime = app.current_session_runtime();
+    let active = runtime.visible_session_tool_selector_tab();
+    let open = app.popover_visibility.session_tool_selector;
+    let highlight = [Tab::Agent, Tab::Tools, Tab::Skills].into_iter().any(|tab| {
+        panel::session_tool_tab_highlight(tab, open, active, &runtime.tool_selector)
+    });
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let trigger = panel::composer_icon_toggle(
+        ComposerIcon::Agent.svg(styles::BOTTOM_BAR_ICON_SIZE),
+        i18n.__("会话控制"),
+        highlight,
+        Some(Message::Chat(message::ChatMessage::OpenSessionToolSelectorTab(active))),
+    );
+    Picker::new(
+        open.then(|| super::chat_panel::tool_selector::combined_selector(app, active)),
+        Message::View(message::ViewMessage::ClosePopovers),
+    ).view(trigger)
+}
+
+pub fn view(app: &App) -> Element<'_, Message> {
+    view_for_width(app, app.window_size.0)
+}
+
+pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
     use desktop_chat_input::input_panel::composer::Composer;
     let runtime = app.current_session_runtime_ref();
     let is_requesting = runtime.map(|r| r.request_lifecycle.is_requesting).unwrap_or(false);
@@ -232,8 +259,12 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     let task_mode_executor = runtime.and_then(|r| r.task_mode_executor.clone());
     let task_mode_reasoning_effort = runtime.and_then(|r| r.task_mode_reasoning_effort);
     let has_permission_context = send_controls::has_permission_context(app);
-    let model_toggle =
-        model_popover::model_toggle_button(app, model_name, app.popover_visibility.model);
+    let mobile = app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;
+    let gutter = desktop_chat_view::panel::CONVERSATION_GUTTER;
+    let compact = !mobile && width - gutter.left - gutter.right < 540.0;
+    let model_toggle = model_popover::model_button(
+        app, model_name, app.popover_visibility.model, compact,
+    );
     let input =
         input_editor::build_input_editor(app, input_editor, is_requesting, task_mode_enabled);
 
@@ -248,7 +279,6 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
         input
     };
 
-    let mobile = app.mobile_layout.mode() == crate::app::state::LayoutMode::Mobile;
     let expanded = app.popover_visibility.model || app.popover_visibility.session_tool_selector
         || app.popover_visibility.acp || app.popover_visibility.usage;
     let model_btn = if !mobile && app.popover_visibility.model {
@@ -266,7 +296,12 @@ pub fn view<'a>(app: &'a App) -> Element<'a, Message> {
     let voice_btn = Some(voice_controls::view(app));
     #[cfg(target_arch = "wasm32")]
     let voice_btn = None;
-    let (agent_tab_btn, tools_tab_btn, skills_tab_btn) = session_tool_tab_buttons(app);
+    let (agent_tab_btn, tools_tab_btn, skills_tab_btn) = if compact {
+        (combined_selector_button(app), None, None)
+    } else {
+        let (agent, tools, skills) = session_tool_tab_buttons(app);
+        (agent, tools, Some(skills))
+    };
 
     let acp_btn = app.session_state.active_session_id.as_ref().and_then(|_| acp_options::entry(app, runtime));
     #[cfg(not(target_arch = "wasm32"))]

@@ -44,6 +44,8 @@ fn main_window_platform_settings() -> iced::window::settings::PlatformSpecific {
 fn main_window_settings() -> iced::window::Settings {
     let window = iced::window::Settings {
         size: MAIN_WINDOW_SIZE,
+        #[cfg(not(target_arch = "wasm32"))]
+        min_size: Some(iced::Size::new(420.0, 480.0)),
         maximized: cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows))),
         position: iced::window::Position::Centered,
         platform_specific: main_window_platform_settings(),

@@ -74,6 +74,7 @@ pub enum Toolbar<'a, Message> {
         tools: Vec<Element<'a, Message>>,
         actions: Vec<Element<'a, Message>>,
     },
+    Compact(Vec<Element<'a, Message>>),
     Mobile(Element<'a, Message>),
 }
 
@@ -90,10 +91,29 @@ impl<'a, Message: 'a> Toolbar<'a, Message> {
         }
     }
 
+    pub(super) fn compact(self) -> Self {
+        match self {
+            Self::Desktop { leading, tools, actions } => {
+                Self::Compact(leading.into_iter().chain(tools).chain(actions).collect())
+            }
+            other => other,
+        }
+    }
+
     pub fn view(self) -> Element<'a, Message> {
         match self {
             Self::Hidden => Space::new().into(),
             Self::Mobile(controls) => controls,
+            // Wrap the whole strip so the trailing actions cannot squeeze the tools.
+            Self::Compact(controls) => {
+                let strip = row(controls)
+                    .spacing(5)
+                    .align_y(Alignment::Center)
+                    .wrap()
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .vertical_spacing(5);
+                container(strip).padding([7, 10]).center_x(Length::Fill).into()
+            }
             Self::Desktop { leading, tools, actions } => {
                 let tools = row(tools).spacing(5).align_y(Alignment::Center).width(Length::Fill);
                 let actions =

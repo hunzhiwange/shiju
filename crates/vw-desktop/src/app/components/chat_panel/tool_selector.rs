@@ -60,6 +60,19 @@ pub(crate) fn session_tool_selector_picker(
     placeholder: &'static str,
     experts: bool,
 ) -> Element<'static, Message> {
+    selector(app, tab, Some((placeholder, experts)))
+}
+
+pub(crate) fn combined_selector(app: &App, tab: SessionToolSelectorTab) -> Element<'static, Message> {
+    selector(app, tab, None)
+}
+
+fn selector(
+    app: &App,
+    tab: SessionToolSelectorTab,
+    picker: Option<(&'static str, bool)>,
+) -> Element<'static, Message> {
+    let experts = picker.is_some_and(|(_, experts)| experts);
     let runtime = app.current_session_runtime();
     let show_tools = runtime.acp_agent.is_none();
     let expert_skills = experts.then(|| expert_skills(app));
@@ -84,8 +97,13 @@ pub(crate) fn session_tool_selector_picker(
         acp_installed: &app.acp_settings.installed,
         acp_icons: &app.acp_settings.icons,
     };
-    desktop_chat_tools::tool_selector::session_tool_selector_picker(input, placeholder, experts)
-        .map(map_message)
+    match picker {
+        Some((placeholder, experts)) => {
+            desktop_chat_tools::tool_selector::session_tool_selector_picker(input, placeholder, experts)
+        }
+        None => desktop_chat_tools::tool_selector::session_tool_selector_popover(input),
+    }
+    .map(map_message)
 }
 
 pub(crate) fn expert_skills(app: &App) -> Vec<desktop_settings_skills::types::SkillsCatalogItem> {

@@ -111,7 +111,7 @@ pub fn view<'a, Message: Clone + 'a>(
 
 pub struct Controls<'a, Message> {
     pub agent_tab_btn: Element<'a, Message>,
-    pub skills_tab_btn: Element<'a, Message>,
+    pub skills_tab_btn: Option<Element<'a, Message>>,
     pub workflow_btn: Option<Element<'a, Message>>,
     pub model_btn: Element<'a, Message>,
     pub usage_btn: Element<'a, Message>,
@@ -151,7 +151,8 @@ pub fn controls<'a, Message: Clone + 'a>(
         mobile_model_content,
     } = parts;
     if mobile {
-        let mut options = iced::widget::row![agent_tab_btn, skills_tab_btn]
+        let mut options = iced::widget::row![agent_tab_btn]
+            .extend(skills_tab_btn)
             .spacing(8)
             .align_y(iced::Alignment::Center);
         for control in [tools_tab_btn, acp_btn, workflow_btn].into_iter().flatten() {
@@ -182,10 +183,11 @@ pub fn controls<'a, Message: Clone + 'a>(
         };
         Toolbar::Mobile(super::panel::mobile_controls(toggle, attachment, pool_btn, cancel, send))
     } else {
-        super::send_controls::bottom_bar(
+        let combined = skills_tab_btn.is_none();
+        let toolbar = super::send_controls::bottom_bar(
             Some(agent_tab_btn),
             tools_tab_btn,
-            Some(skills_tab_btn),
+            skills_tab_btn,
             acp_btn,
             workflow_btn,
             model_btn,
@@ -196,7 +198,8 @@ pub fn controls<'a, Message: Clone + 'a>(
             cancel,
             Some(send),
             task_mode_enabled,
-        )
+        );
+        if combined { toolbar.compact() } else { toolbar }
     }
 }
 

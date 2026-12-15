@@ -493,3 +493,35 @@ fn bottom_bar_task_mode_without_pool_keeps_usage_model_and_attachment() {
     assert_eq!(children.len(), 3);
     assert_eq!(children[2].children.len(), 2);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn compact_toolbar_wraps_without_squeezing_individual_buttons() {
+    use iced::advanced::{Layout, layout, renderer::Headless, widget::Tree};
+    use iced::Size;
+
+    let renderer = iced::Renderer::new(iced::Font::DEFAULT, 14.0.into(), Some("tiny-skia"))
+        .await
+        .unwrap();
+    let side = super::surface_styles::BOTTOM_BAR_ICON_BUTTON_SIZE;
+    let icon = || -> Element<'static, ()> { Space::new().width(side).height(side).into() };
+    let mut bar = super::composer::Toolbar::desktop(
+        Some(icon()),
+        [icon(), icon()],
+        [icon(), icon(), icon(), icon()],
+    )
+    .compact()
+    .view();
+    let mut tree = Tree::new(bar.as_widget());
+    for (width, rows) in [(300.0, 1), (220.0, 2), (300.0, 1)] {
+        let limits = layout::Limits::new(Size::ZERO, Size::new(width, 400.0));
+        let node = bar.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let strip = Layout::new(&node).children().next().unwrap();
+        let buttons = strip.children().map(|child| child.bounds()).collect::<Vec<_>>();
+        assert_eq!(buttons.len(), 7);
+        assert!(buttons.iter().all(|b| {
+            b.width == side && b.height == side && b.x >= 0.0 && b.x + side <= width
+        }));
+        assert_eq!(1 + buttons.windows(2).filter(|pair| pair[0].y != pair[1].y).count(), rows);
+    }
+}

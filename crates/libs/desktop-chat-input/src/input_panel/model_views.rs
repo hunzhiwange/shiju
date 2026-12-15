@@ -46,6 +46,22 @@ pub fn model_toggle_button<Message: Clone + 'static>(
     reasoning_label: Option<&str>,
     emit: fn(Action) -> Message,
 ) -> Element<'static, Message> {
+    let (model_icon_svg, toggle_label) = model_toggle_content(i18n, providers, cli_local, model);
+    composer_model_button(
+        model_icon_svg.into(),
+        toggle_label,
+        reasoning_label,
+        expanded,
+        emit(Action::ToggleModelPopover),
+    )
+}
+
+fn model_toggle_content(
+    i18n: I18n,
+    providers: &[ProviderModelsSummary],
+    cli_local: bool,
+    model: &str,
+) -> (iced::widget::Svg<'static>, String) {
     let toggle_label = if cli_local {
         i18n.__("智能体原生模型").to_owned()
     } else if model.is_empty() {
@@ -61,13 +77,24 @@ pub fn model_toggle_button<Message: Clone + 'static>(
         themed_svg_handle(provider_logo_handle(&provider_id), BOTTOM_BAR_ICON_SIZE)
     };
 
-    composer_model_button(
-        model_icon_svg.into(),
-        toggle_label,
-        reasoning_label,
-        expanded,
-        emit(Action::ToggleModelPopover),
-    )
+    (model_icon_svg, toggle_label)
+}
+
+pub fn compact_model_button<Message: Clone + 'static>(
+    i18n: I18n,
+    providers: &[ProviderModelsSummary],
+    cli_local: bool,
+    model: &str,
+    expanded: bool,
+    reasoning_label: Option<&str>,
+    emit: fn(Action) -> Message,
+) -> Element<'static, Message> {
+    let (icon, mut label) = model_toggle_content(i18n, providers, cli_local, model);
+    if let Some(level) = reasoning_label {
+        label.push_str(" · ");
+        label.push_str(level);
+    }
+    super::panel::composer_icon_toggle(icon, label, expanded, Some(emit(Action::ToggleModelPopover)))
 }
 
 pub fn composer_model_button<Message: Clone + 'static>(

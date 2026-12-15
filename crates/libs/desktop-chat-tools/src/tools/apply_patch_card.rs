@@ -1,5 +1,5 @@
 use std::path::Path;
-use iced::widget::{button, container, row, svg, text};
+use iced::widget::{button, container, row, svg, text, tooltip};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use desktop_assets::assets::{self, Icon};
 use crate::card_input::{CardInput, Message};
@@ -8,44 +8,6 @@ use super::types::ChangeFile;
 use super::apply_patch_preview::find_apply_patch_change;
 #[cfg(not(target_arch = "wasm32"))]
 use super::apply_patch_preview::parse_unified_diff_change_files;
-fn view_changes_pill<'a, Host: Clone + 'static>(i18n: desktop_i18n::I18n) -> Element<'a, Message<Host>> {
-    container(text(i18n.__("查看变更")).size(14).style(|theme: &Theme| {
-        let is_dark = theme.palette().background.r
-            + theme.palette().background.g
-            + theme.palette().background.b
-            < 1.5;
-        iced::widget::text::Style {
-            color: Some(if is_dark {
-                theme.palette().text.scale_alpha(0.88)
-            } else {
-                theme.extended_palette().secondary.base.text
-            }),
-        }
-    }))
-    .padding([2, 8])
-    .style(|theme: &Theme| {
-        let ext = theme.extended_palette();
-        let is_dark = theme.palette().background.r
-            + theme.palette().background.g
-            + theme.palette().background.b
-            < 1.5;
-        iced::widget::container::Style {
-            background: Some(Background::Color(if is_dark {
-                ext.background.weak.color.scale_alpha(0.24)
-            } else {
-                ext.background.base.color.scale_alpha(0.76)
-            })),
-            border: Border {
-                width: 1.0,
-                color: ext.background.strong.color.scale_alpha(if is_dark { 0.48 } else { 0.75 }),
-                radius: 999.0.into(),
-            },
-            ..Default::default()
-        }
-    })
-    .into()
-}
-
 pub(super) fn view_changes_toggle_button<'a, Host: Clone + 'static>(expanded: bool, on_press: Message<Host>) -> Element<'a, Message<Host>> {
     button(
         icon_svg(if expanded { Icon::ChevronDown } else { Icon::ChevronRight })
@@ -65,10 +27,20 @@ pub(super) fn external_diff_button<'a, Host: Clone + 'static>(
     i18n: desktop_i18n::I18n,
     on_press: Message<Host>,
 ) -> Element<'a, Message<Host>> {
-    button(view_changes_pill(i18n))
-        .padding(0)
+    let icon = icon_svg(Icon::FileDiff)
+        .width(Length::Fixed(14.0))
+        .height(Length::Fixed(14.0))
+        .style(|theme: &Theme, _| svg::Style {
+            color: Some(apply_patch_secondary_text(theme, 0.9, 1.0)),
+        });
+    let action = button(icon)
+        .padding([2, 4])
         .style(apply_patch_file_button_style)
-        .on_press(on_press)
+        .on_press(on_press);
+    tooltip(action, text(i18n.__("查看变更")).size(12), tooltip::Position::Bottom)
+        .gap(6)
+        .padding(6)
+        .style(desktop_ui_controls::tooltip::tooltip_dark_style)
         .into()
 }
 
@@ -251,29 +223,6 @@ pub(crate) fn apply_patch_header_file_icon(path: &str) -> Icon {
     } else {
         Icon::Document
     }
-}
-
-pub(super) fn preview_eye_button<'a, Host: Clone + 'static>(abs: String) -> Element<'a, Message<Host>> {
-    let eye = icon_svg(Icon::Eye).width(Length::Fixed(12.0)).height(Length::Fixed(12.0)).style(
-        |theme: &Theme, _status| {
-            let is_dark = theme.palette().background.r
-                + theme.palette().background.g
-                + theme.palette().background.b
-                < 1.5;
-            svg::Style {
-                color: Some(if is_dark {
-                    theme.palette().text.scale_alpha(0.9)
-                } else {
-                    theme.extended_palette().secondary.base.text
-                }),
-            }
-        },
-    );
-    button(eye)
-        .padding([2, 4])
-        .style(apply_patch_file_button_style)
-        .on_press(Message::OpenPreview(abs))
-        .into()
 }
 
 pub fn apply_patch_file_expand_key(msg_idx: usize, tool_idx: usize, path: &str) -> String {

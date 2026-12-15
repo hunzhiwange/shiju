@@ -277,11 +277,6 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                     .gap(6)
                     .into()
                 };
-                let eye_btn: Element<'a, Message<Host>> = abs_for_preview
-                    .as_ref()
-                    .cloned()
-                    .map(preview_eye_button)
-                    .unwrap_or_else(|| Space::new().width(Length::Fixed(20.0)).into());
                 let count_meta: Element<'a, Message<Host>> = if let Some(c) = summaries_by_path.get(path)
                 {
                     if *kind == 'D' {
@@ -325,7 +320,7 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                     let view_changes_btn =
                         view_changes_toggle_button(file_expanded, toggle_message.clone());
                     let header_row = row![
-                        row![apply_patch_file_icon(icon), file_ref, eye_btn, external_diff_btn]
+                        row![apply_patch_file_icon(icon), file_ref, external_diff_btn]
                             .spacing(8)
                             .align_y(Alignment::Center),
                         count_meta,
@@ -409,7 +404,6 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                         row![apply_patch_file_icon(icon), file_ref]
                             .spacing(10)
                             .align_y(Alignment::Center),
-                        eye_btn,
                         container(Space::new()).width(Length::Fill),
                         count_meta
                     ]

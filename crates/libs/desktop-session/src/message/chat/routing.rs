@@ -20,7 +20,11 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AcpOptionSelected(_)
             | ChatMessage::AcpOptionsLoaded { .. } => Route::AcpOptions,
             #[cfg(not(target_arch = "wasm32"))]
-            ChatMessage::SelectComputerControl | ChatMessage::CreateTaskPlan | ChatMessage::RunTaskPlan => Route::Input,
+            ChatMessage::SelectComputerControl
+            | ChatMessage::CreateTaskPlan
+            | ChatMessage::RunTaskPlan
+            | ChatMessage::GitCommitChinese
+            | ChatMessage::GitCommitEnglish => Route::Input,
             ChatMessage::InputChanged(_)
             | ChatMessage::ShortcutSearchChanged(_)
             | ChatMessage::QuickMessageSelected(_)
@@ -39,6 +43,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::WorkbenchTaskTuiSelected(_)
             | ChatMessage::MediaPromptSelected(_)
             | ChatMessage::SelectVideoEditorSkill
+            | ChatMessage::SelectKnowledgeBaseSkill
             | ChatMessage::SelectAppDevelopmentSkill
             | ChatMessage::SelectAppManagementSkill
             | ChatMessage::SelectSkillDevelopmentSkill

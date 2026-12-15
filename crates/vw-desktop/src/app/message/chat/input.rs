@@ -106,6 +106,25 @@ pub(super) fn append_media_prompt(
     shared::focus_input_editor(app)
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn select_bundled_skill(
+    app: &mut App,
+    id: &str,
+    prompt: String,
+    replace_prompt: Option<&str>,
+) -> Task<Message> {
+    // The gateway qualifies bundled IDs when a local skill has the same name.
+    let bundled_id = format!("bundled:{id}");
+    let skill_id = if app.skills_settings.catalog.iter().any(|skill| skill.id == bundled_id) {
+        bundled_id.as_str()
+    } else {
+        id
+    };
+    let focus = append_media_prompt(app, prompt, None, replace_prompt);
+    app.current_session_runtime_mut().tool_selector.select_manual_skill(skill_id);
+    focus
+}
+
 fn git_quick_action_path(app: &App) -> Option<String> {
     desktop_session::message::chat::input::interactions::git_quick_action_path(
         crate::app::components::git_panel::git_repo_path_for_app(app), app.navigation_tabs.project_path.as_deref(),
@@ -124,7 +143,11 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     if matches!(
         message,
-        ChatMessage::SelectComputerControl | ChatMessage::CreateTaskPlan | ChatMessage::RunTaskPlan
+        ChatMessage::SelectComputerControl
+        | ChatMessage::CreateTaskPlan
+        | ChatMessage::RunTaskPlan
+        | ChatMessage::GitCommitChinese
+        | ChatMessage::GitCommitEnglish
     ) {
         return true;
     }
@@ -149,6 +172,7 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
             | ChatMessage::EmployeeCommandMenuChanged(_)
             | ChatMessage::EmployeeCommandSelected { needs_argument: true, .. }
             | ChatMessage::SelectVideoEditorSkill
+            | ChatMessage::SelectKnowledgeBaseSkill
             | ChatMessage::SelectAppDevelopmentSkill
             | ChatMessage::SelectAppManagementSkill
             | ChatMessage::SelectSkillDevelopmentSkill
@@ -203,16 +227,17 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             } else {
                 ("run-task-plan-sessions", i18n.__("请贴出你的计划任务路径或者计划列表：").to_owned())
             };
-            // The gateway qualifies bundled IDs when a local skill has the same name.
-            let bundled_id = format!("bundled:{id}");
-            let skill_id = if app.skills_settings.catalog.iter().any(|skill| skill.id == bundled_id) {
-                bundled_id.as_str()
-            } else {
-                id
-            };
-            let focus = append_media_prompt(app, prompt, None, None);
-            app.current_session_runtime_mut().tool_selector.select_manual_skill(skill_id);
-            focus
+            select_bundled_skill(app, id, prompt, None)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::GitCommitChinese | ChatMessage::GitCommitEnglish => {
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            let chinese = i18n.__("请使用中文提交，按照功能合理拆分。");
+            let english = i18n.__("请使用英文提交，按照功能合理拆分。");
+            let prompt = if matches!(message, ChatMessage::GitCommitChinese) { chinese } else { english };
+            let previous = app.session_state.input_text.as_str();
+            let replace = [chinese, english].into_iter().find(|value| *value == previous);
+            select_bundled_skill(app, "git-commit", prompt.to_owned(), replace)
         }
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::SelectComputerControl => {
@@ -267,6 +292,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::MediaPromptSelected(prompt) => append_media_prompt(app, prompt, None, None),
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::SelectVideoEditorSkill
+        | ChatMessage::SelectKnowledgeBaseSkill
         | ChatMessage::SelectAppDevelopmentSkill
         | ChatMessage::SelectAppManagementSkill
         | ChatMessage::SelectSkillDevelopmentSkill
@@ -274,6 +300,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             use crate::app::skill_hub::LoadState;
 
             let (slug, install_hint) = match message {
+                ChatMessage::SelectKnowledgeBaseSkill => {
+                    ("shiju-knowledge-base", "请在识矩技能中安装识矩知识库")
+                }
                 ChatMessage::SelectAppDevelopmentSkill => {
                     ("shiju-app", "请在识矩技能中安装识矩应用")
                 }
@@ -446,6 +475,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::ToggleShijuSkillMenu
         | ChatMessage::SelectShijuSkill(_)
         | ChatMessage::SelectVideoEditorSkill
+        | ChatMessage::SelectKnowledgeBaseSkill
         | ChatMessage::SelectAppDevelopmentSkill
         | ChatMessage::SelectAppManagementSkill
         | ChatMessage::SelectSkillDevelopmentSkill

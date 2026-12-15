@@ -13,6 +13,10 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  RunTaskPlan,
  #[cfg(not(target_arch = "wasm32"))]
+ GitCommitChinese,
+ #[cfg(not(target_arch = "wasm32"))]
+ GitCommitEnglish,
+ #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskSchedulerPageChanged(Option<desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage>),
  #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskModelSelected(Option<String>),
@@ -31,6 +35,8 @@ pub enum Message {
  },
  #[cfg(not(target_arch = "wasm32"))]
  SelectVideoEditorSkill,
+ #[cfg(not(target_arch = "wasm32"))]
+ SelectKnowledgeBaseSkill,
  #[cfg(not(target_arch = "wasm32"))]
  SelectAppDevelopmentSkill,
  #[cfg(not(target_arch = "wasm32"))]

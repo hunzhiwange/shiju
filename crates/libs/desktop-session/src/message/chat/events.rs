@@ -28,12 +28,17 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     CreateTaskPlan,
     #[cfg(not(target_arch = "wasm32"))]
     RunTaskPlan,
+    #[cfg(not(target_arch = "wasm32"))]
+    GitCommitChinese,
+    #[cfg(not(target_arch = "wasm32"))]
+    GitCommitEnglish,
     WorkbenchTaskSchedulerPageChanged(Option<WorkbenchTaskSchedulerPage>),
     WorkbenchTaskAgentsLoaded(iced::widget::Id, Result<Vec<WorkbenchTaskAgent>, ()>),
     WorkbenchTaskModelSelected(Option<String>),
     WorkbenchTaskTuiSelected(String),
     MediaPromptSelected(String),
     SelectVideoEditorSkill,
+    SelectKnowledgeBaseSkill,
     SelectAppDevelopmentSkill,
     SelectAppManagementSkill,
     SelectSkillDevelopmentSkill,

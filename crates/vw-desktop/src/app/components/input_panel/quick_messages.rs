@@ -64,6 +64,10 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
         #[cfg(not(target_arch = "wasm32"))]
         Local::RunTaskPlan => Message::Chat(message::ChatMessage::RunTaskPlan),
         #[cfg(not(target_arch = "wasm32"))]
+        Local::GitCommitChinese => Message::Chat(message::ChatMessage::GitCommitChinese),
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::GitCommitEnglish => Message::Chat(message::ChatMessage::GitCommitEnglish),
+        #[cfg(not(target_arch = "wasm32"))]
         Local::WorkbenchTaskSchedulerPageChanged(page) => {
             Message::Chat(message::ChatMessage::WorkbenchTaskSchedulerPageChanged(page))
         }
@@ -92,6 +96,8 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
             ),
         #[cfg(not(target_arch = "wasm32"))]
         Local::SelectVideoEditorSkill => Message::Chat(message::ChatMessage::SelectVideoEditorSkill),
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::SelectKnowledgeBaseSkill => Message::Chat(message::ChatMessage::SelectKnowledgeBaseSkill),
         #[cfg(not(target_arch = "wasm32"))]
         Local::SelectAppDevelopmentSkill => Message::Chat(message::ChatMessage::SelectAppDevelopmentSkill),
         #[cfg(not(target_arch = "wasm32"))]

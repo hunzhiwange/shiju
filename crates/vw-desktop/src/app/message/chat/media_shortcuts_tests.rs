@@ -204,6 +204,7 @@ fn media_shortcuts_select_their_installed_skills_without_toggling_them_off() {
 
     for (message, slug, name) in [
         (ChatMessage::SelectVideoEditorSkill, "cutvideo", "识矩剪辑"),
+        (ChatMessage::SelectKnowledgeBaseSkill, "shiju-knowledge-base", "识矩知识库"),
         (ChatMessage::SelectAppDevelopmentSkill, "shiju-app", "识矩应用"),
         (ChatMessage::SelectAppManagementSkill, "shiju-app-admin", "识矩应用管理"),
     ] {
@@ -253,6 +254,28 @@ fn plan_shortcuts_select_the_bundled_skill_and_prefill_without_sending() {
 
         let runtime = app.current_session_runtime();
         assert_eq!(runtime.tool_selector.selected_manual_skills(), vec![skill.to_owned()]);
+        assert_eq!(runtime.input_editor.text(), prompt);
+        assert_eq!(app.session_state.input_text, prompt);
+        assert!(!app.session_state.input_popovers.media_shortcuts);
+        assert!(!runtime.request_lifecycle.is_requesting);
+    }
+}
+
+#[test]
+fn git_commit_shortcuts_switch_language_without_sending_or_deselecting_the_skill() {
+    let mut app = App::new().0;
+    app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
+    app.session_state.active_session_id = Some("git-commit-shortcut".into());
+
+    for (action, prompt) in [
+        (ChatMessage::GitCommitChinese, "请使用中文提交，按照功能合理拆分。"),
+        (ChatMessage::GitCommitEnglish, "请使用英文提交，按照功能合理拆分。"),
+    ] {
+        app.session_state.input_popovers.set_media_shortcuts(true);
+        let _ = app.update(Message::Chat(action));
+
+        let runtime = app.current_session_runtime();
+        assert_eq!(runtime.tool_selector.selected_manual_skills(), vec!["git-commit".to_owned()]);
         assert_eq!(runtime.input_editor.text(), prompt);
         assert_eq!(app.session_state.input_text, prompt);
         assert!(!app.session_state.input_popovers.media_shortcuts);

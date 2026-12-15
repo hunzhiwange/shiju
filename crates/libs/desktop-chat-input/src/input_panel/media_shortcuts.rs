@@ -15,6 +15,7 @@ use super::quick_messages::{
 };
 use super::quick_styles as styles;
 
+const ACTION_TILE_COLUMNS: usize = 4;
 const ACTION_TILE_HEIGHT: f32 = 72.0;
 const ACTION_TILE_SPACING: f32 = 3.0;
 const OPERATIONS_MENU_WIDTH: f32 = 400.0;
@@ -70,7 +71,7 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     let can_select_skill = !matches!(app.installed, LoadState::Loading { .. });
     let query = app.search_query();
     let matches = |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
-    let media = [
+    let media_actions = [
         ("生图", MediaOperation::ImageGenerate),
         ("改图", MediaOperation::ImageEdit),
         ("识图", MediaOperation::ImageUnderstand),
@@ -78,16 +79,19 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
         ("理解视频", MediaOperation::VideoUnderstand),
         ("生语音", MediaOperation::SpeechSynthesize),
         ("识语音", MediaOperation::AudioTranscribe),
-    ]
-    .into_iter()
-    .filter_map(|(label, operation)| {
-        let label = app.i18n.__(label);
-        matches(label).then(|| media_tile(label, operation))
-    })
-    .collect::<Vec<_>>();
+    ];
+    let media = media_actions
+        .into_iter()
+        .filter_map(|(label, operation)| {
+            let label = app.i18n.__(label);
+            matches(label).then(|| media_tile(label, operation))
+        })
+        .collect::<Vec<_>>();
 
+    let mut ability_count = 0_usize;
     let mut abilities = Vec::new();
     let mut add = |label: &'static str, icon, colors, message| {
+        ability_count += 1;
         let label = app.i18n.__(label);
         if matches(label) {
             abilities.push(action_tile(label, icon, colors, message));
@@ -106,6 +110,12 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             Icon::Scissors,
             ROSE_BADGE,
             can_select_skill.then_some(Message::SelectVideoEditorSkill),
+        );
+        add(
+            "识矩知识库",
+            Icon::Journals,
+            BLUE_BADGE,
+            can_select_skill.then_some(Message::SelectKnowledgeBaseSkill),
         );
         add(
             "应用开发",
@@ -132,18 +142,24 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             can_select_skill.then_some(Message::SelectSkillManagementSkill),
         );
     }
-    let mut plans = [
+    let bundled_actions = [
         ("创建计划", Icon::PencilSquare, BLUE_BADGE, Message::CreateTaskPlan),
         ("执行计划", Icon::Play, TEAL_BADGE, Message::RunTaskPlan),
-    ]
-    .into_iter()
-    .filter_map(|(label, icon, colors, message)| {
-        let label = app.i18n.__(label);
-        matches(label).then(|| action_tile(label, icon, colors, Some(message)))
-    })
-    .collect::<Vec<_>>();
+        ("Git 中文提交", Icon::GitBranch, AMBER_BADGE, Message::GitCommitChinese),
+        ("Git 英文提交", Icon::GitBranch, VIOLET_BADGE, Message::GitCommitEnglish),
+    ];
+    let rows = media_actions.len().div_ceil(ACTION_TILE_COLUMNS)
+        + ability_count.div_ceil(ACTION_TILE_COLUMNS)
+        + bundled_actions.len().div_ceil(ACTION_TILE_COLUMNS);
+    let mut bundled_skills = bundled_actions
+        .into_iter()
+        .filter_map(|(label, icon, colors, message)| {
+            let label = app.i18n.__(label);
+            matches(label).then(|| action_tile(label, icon, colors, Some(message)))
+        })
+        .collect::<Vec<_>>();
     if !query.is_empty() {
-        abilities.append(&mut plans);
+        abilities.append(&mut bundled_skills);
     }
 
     let header = app.search_header(shortcut_group_title(app.i18n.__("多模态")));
@@ -157,11 +173,12 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     if !abilities.is_empty() {
         items = items.push(shortcut_group_title(app.i18n.__("能力"))).push(tile_grid(abilities));
     }
-    if !plans.is_empty() {
-        items = items.push(tile_grid(plans));
+    if !bundled_skills.is_empty() {
+        items = items.push(tile_grid(bundled_skills));
     }
+    // Reserve all original tile rows plus the abilities heading, even for zero matches.
     let results = scrollable(items)
-        .height(Length::Shrink)
+        .height(rows as f32 * (ACTION_TILE_HEIGHT + ACTION_TILE_SPACING) + 26.0)
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(7)));
     column![header, results].spacing(ACTION_TILE_SPACING).into()
 }
@@ -171,7 +188,7 @@ fn tile_grid(tiles: Vec<Element<'static, Message>>) -> Element<'static, Message>
     let mut tiles = tiles.into_iter();
     while tiles.len() > 0 {
         let mut line = row![].spacing(ACTION_TILE_SPACING);
-        for _ in 0..4 {
+        for _ in 0..ACTION_TILE_COLUMNS {
             line =
                 line.push(tiles.next().unwrap_or_else(|| Space::new().width(Length::Fill).into()));
         }

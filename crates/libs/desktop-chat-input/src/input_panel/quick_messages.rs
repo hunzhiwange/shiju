@@ -25,6 +25,9 @@ use super::quick_styles as styles;
 use super::surface_styles::BOTTOM_BAR_ICON_BUTTON_SIZE;
 
 pub(super) const DROPDOWN_ICON_BOX_SIZE: f32 = 14.0;
+const SHORTCUT_SEARCH_HEIGHT: f32 = 26.0;
+#[cfg(not(target_arch = "wasm32"))]
+const SHORTCUT_SEARCH_WIDTH: f32 = 160.0;
 const QUICK_MESSAGE_MENU_MAX_VISIBLE_ITEMS: usize = 8;
 const QUICK_MESSAGE_MENU_MAX_HEIGHT: f32 = 280.0;
 const QUICK_MESSAGE_MENU_SCROLLBAR_WIDTH: f32 = 4.0;
@@ -236,7 +239,10 @@ impl QuickInput<'_> {
         text_input(self.i18n.__("搜索"), self.shortcut_search.unwrap_or_default())
             .id(shortcut_search_id())
             .on_input(|value| Message::ShortcutSearchChanged(Some(value)))
-            .padding(SETTINGS_CONTROL_PADDING)
+            .padding([
+                (SHORTCUT_SEARCH_HEIGHT - SETTINGS_CONTROL_TEXT_SIZE * 1.3) / 2.0,
+                SETTINGS_CONTROL_PADDING[1],
+            ])
             .size(SETTINGS_CONTROL_TEXT_SIZE)
             .style(settings_text_input_style)
             .width(Length::Fill)
@@ -252,11 +258,12 @@ impl QuickInput<'_> {
         let icon = if expanded { Icon::X } else { Icon::Search };
         let toggle = button(super::icons::icon_svg(icon, 14.0).style(icon_btn_svg_style))
             .padding(6)
-            .style(desktop_ui_controls::system_settings_common::rounded_action_btn_style)
+            .style(desktop_ui_controls::system_settings_common::icons::icon_btn_style)
             .on_press(Message::ShortcutSearchChanged((!expanded).then(String::new)));
         let mut header = row![].push(title).spacing(4).align_y(iced::Alignment::Center);
         if expanded {
-            header = header.push(self.search_input());
+            let input = container(self.search_input()).max_width(SHORTCUT_SEARCH_WIDTH);
+            header = header.push(container(input).align_right(Length::Fill));
         } else {
             header = header.push(Space::new().width(Length::Fill));
         }
@@ -270,14 +277,21 @@ impl QuickInput<'_> {
     }
 }
 
+// Keep the top of the upward-opening popup stationary as matches change.
+fn search_results_height(total: usize) -> Length {
+    let rows = total.clamp(1, QUICK_MESSAGE_MENU_MAX_VISIBLE_ITEMS);
+    let row_height = QUICK_MESSAGE_MENU_MAX_HEIGHT / QUICK_MESSAGE_MENU_MAX_VISIBLE_ITEMS as f32;
+    Length::Fixed(row_height * rows as f32)
+}
+
 fn menu_items<'a>(app: QuickInput<'a>, indices: &[usize], query: &str) -> Element<'a, Message> {
     let mut items = column![].spacing(3).width(Length::Fill);
     #[cfg(not(target_arch = "wasm32"))]
-    let show_install = desktop_ui_controls::shiju_cloud_enabled()
-        && app.package_status.local_version.is_none()
-        && app.i18n.__("安装识矩原生技能").to_lowercase().contains(query);
+    let can_install = desktop_ui_controls::shiju_cloud_enabled()
+        && app.package_status.local_version.is_none();
     #[cfg(target_arch = "wasm32")]
-    let show_install = false;
+    let can_install = false;
+    let show_install = can_install && app.i18n.__("安装识矩原生技能").to_lowercase().contains(query);
     #[cfg(not(target_arch = "wasm32"))]
     if show_install {
         items = items.push(
@@ -331,7 +345,12 @@ fn menu_items<'a>(app: QuickInput<'a>, indices: &[usize], query: &str) -> Elemen
             app.no_matches()
         });
     }
-    shortcut_menu_items(items, count).into()
+    if app.quick_message_group == Some(QuickMessageGroup::General) {
+        let total = indices.len() + usize::from(can_install);
+        shortcut_menu_items(items, total).height(search_results_height(total)).into()
+    } else {
+        shortcut_menu_items(items, count).into()
+    }
 }
 
 fn group_menu<'a>(
@@ -404,9 +423,7 @@ fn recommendation_popup(items: iced::widget::Column<'_, Message>) -> Element<'_,
         .width(QUICK_MESSAGE_MENU_SCROLLBAR_WIDTH)
         .scroller_width(QUICK_MESSAGE_MENU_SCROLLBAR_WIDTH)
         .spacing(QUICK_MESSAGE_MENU_SCROLLBAR_GAP);
-    let content =
-        scrollable(container(items).padding(iced::Padding { right: 10.0, ..Default::default() }))
-            .direction(Direction::Vertical(scrollbar));
+    let content = scrollable(items).direction(Direction::Vertical(scrollbar));
     container(content)
         .max_height(RECOMMENDATION_POPUP_MAX_HEIGHT)
         .padding(6)
@@ -738,7 +755,10 @@ fn shiju_menu_view(app: QuickInput<'_>) -> Element<'_, Message> {
         });
     let status = shiju_menu_status(app.installed);
     let rows = shiju_menu_rows(app);
-    let item_count = rows.len();
+    let item_count = match app.installed {
+        LoadState::Loaded(skills) => skills.len().max(1),
+        _ => 1,
+    } + usize::from(app.package_status.local_version.is_none());
     let mut items = column![].spacing(3).width(Length::Fill);
     if app.package_status.local_version.is_none() {
         items = items.push(
@@ -800,16 +820,7 @@ fn shiju_menu_view(app: QuickInput<'_>) -> Element<'_, Message> {
         );
     }
 
-    let scrollbar = Scrollbar::new()
-        .width(QUICK_MESSAGE_MENU_SCROLLBAR_WIDTH)
-        .scroller_width(QUICK_MESSAGE_MENU_SCROLLBAR_WIDTH);
-    let scrollbar = if menu_requires_scrolling(item_count) {
-        scrollbar.spacing(QUICK_MESSAGE_MENU_SCROLLBAR_GAP)
-    } else {
-        scrollbar
-    };
-    let items =
-        scrollable(items).height(menu_height(item_count)).direction(Direction::Vertical(scrollbar));
+    let items = shortcut_menu_items(items, item_count).height(search_results_height(item_count));
 
     let header = app.search_header(refresh_button);
     container(column![upgrade_button, header, items].spacing(3).width(Length::Fill))

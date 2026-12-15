@@ -10446,8 +10446,8 @@ dependencies = [
 
 [[package]]
 name = "iced-code-editor"
-version = "0.7.5"
-source = "git+https://github.com/doyouhaobaby/iced-code-editor.git?tag=v0.7.5#dc62a82c7a36d804cd22e13b973f33945fb25102"
+version = "0.8.1"
+source = "git+https://github.com/doyouhaobaby/iced-code-editor.git?tag=v0.8.1#d5dfb118fe648e22e0d3f18da8be8024e8a95f3e"
 dependencies = [
  "iced",
  "iced_aw",
@@ -10458,7 +10458,9 @@ dependencies = [
  "syntect",
  "two-face 0.5.2+bat-0.26.1",
  "unicode-width",
+ "url",
  "web-time",
+ "webbrowser",
 ]
 
 [[package]]
@@ -21081,6 +21083,22 @@ dependencies = [
  "phf_codegen 0.13.1",
  "string_cache 0.9.0",
  "string_cache_codegen 0.6.1",
+]
+
+[[package]]
+name = "webbrowser"
+version = "1.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "13b31216ad837f3f4062538be333d8431d37c11832ef86924a3d0ad50defdc2f"
+dependencies = [
+ "jni 0.22.4",
+ "log",
+ "ndk-context",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-foundation 0.3.2",
+ "url",
+ "web-sys",
 ]
 
 [[package]]

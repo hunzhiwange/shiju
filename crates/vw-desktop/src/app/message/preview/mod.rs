@@ -27,6 +27,7 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
         }
         PreviewMessage::OpenStandalone => tab::open_active_in_standalone(app),
         PreviewMessage::ToggleMarkdownPreview => editor::toggle_markdown_preview(app),
+        PreviewMessage::HoverFile(path, line, column) => links::open_hover_file(app, path, line, column),
         PreviewMessage::DocumentLink(url) => links::open(app, url, None),
         PreviewMessage::ProjectLink { root, url } => links::open(app, url, Some(root)),
         PreviewMessage::TabMenuFileAction { path, action } => tab::file_action(app, &path, action),

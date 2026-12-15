@@ -16,6 +16,7 @@ pub enum PreviewMessage {
     Open(String),
     OpenStandalone,
     ToggleMarkdownPreview,
+    HoverFile(std::path::PathBuf, usize, usize),
     DocumentLink(String),
     ProjectLink { root: String, url: String },
 

@@ -17,6 +17,28 @@ pub(super) fn open(app: &mut App, url: String, project: Option<String>) -> Task<
     app.show_localized_toast(ToastKind::Error, "无法打开文件", vec![])
 }
 
+pub(super) fn open_hover_file(
+    app: &mut App,
+    path: std::path::PathBuf,
+    line: usize,
+    column: usize,
+) -> Task<Message> {
+    let location = Some((line.saturating_add(1), column.saturating_add(1)));
+    let task = if path.is_absolute() {
+        let root = tab::active_document(app)
+            .and_then(|tab| tab.standalone_project_root.as_deref())
+            .or_else(|| tab::current_project(app));
+        root.and_then(|root| {
+            let link = path.strip_prefix(root).ok()?.to_str()?;
+            Some((root.to_owned(), link))
+        })
+        .and_then(|(root, link)| open_relative(app, link, location, Some(root)))
+    } else {
+        path.to_str().and_then(|link| open_relative(app, link, location, None))
+    };
+    task.unwrap_or_else(|| app.show_localized_toast(ToastKind::Error, "无法打开文件", vec![]))
+}
+
 fn open_relative(
     app: &mut App,
     link: &str,

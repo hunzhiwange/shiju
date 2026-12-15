@@ -6,6 +6,9 @@ pub(super) fn map_lsp_overlay_message(msg: iced_code_editor::LspOverlayMessage) 
     use iced_code_editor::LspOverlayMessage;
 
     match msg {
+        LspOverlayMessage::HoverFile(path, line, column) => {
+            Message::Preview(PreviewMessage::HoverFile(path, line, column))
+        }
         LspOverlayMessage::HoverEntered => Message::Preview(PreviewMessage::LspHoverEntered),
         LspOverlayMessage::HoverExited => Message::Preview(PreviewMessage::LspHoverExited),
         LspOverlayMessage::HoverAction(action) => {

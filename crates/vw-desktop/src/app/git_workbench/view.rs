@@ -303,7 +303,7 @@ fn file_manager(app: &App) -> Element<'_, Message> {
         file_manager_show_changes: !files.show_all_files,
         file_filter: &files.file_filter,
         file_index: &[],
-        file_tree_model: Some(&files.tree),
+        file_tree_model: Some(files.displayed_tree()),
         desktop_locale: app.general_settings.desktop_locale,
         app_theme: &app.appearance.app_theme,
         project_path: &files.root,

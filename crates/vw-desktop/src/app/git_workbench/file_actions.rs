@@ -14,7 +14,7 @@ use vw_api_file::file::FileNodeKind;
 use vw_gateway_client::GatewayClient;
 
 use super::{
-    Event, PreviewSource, Workbench, expand_directory, folder_mut, open_changed, open_file,
+    Event, PreviewSource, Workbench, expand_directory, open_changed, open_file,
     relative_path, toggle_directory,
 };
 use crate::app::message::{ViewMessage, project};
@@ -261,7 +261,7 @@ pub(super) fn confirm_delete(app: &mut App, confirm: bool) -> Task<Message> {
         .into_iter()
         .filter_map(|path| {
             let relative = relative_path(&root, &path).filter(|path| !path.is_empty())?;
-            let directory = folder_mut(&mut state.files.tree, &relative).is_some()
+            let directory = desktop_file_tree::model::subtree(state.files.displayed_tree(), &relative).is_some()
                 || state
                     .git
                     .git_changed_files

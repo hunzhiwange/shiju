@@ -45,6 +45,7 @@ where
         .route("/find/file", get(file_find_file::<H>))
         .route("/find/symbol", get(not_implemented))
         .route("/file", get(file_list::<H>))
+        .route("/file/paths", get(file_paths::<H>))
         .route("/file/read", post(file_read_v1::<H>))
         .route("/file/content", get(file_read::<H>))
         .route("/file/write", post(file_write_v1::<H>).patch(file_replace_v1::<H>))
@@ -283,6 +284,37 @@ async fn file_find_file<H: crate::Host>(
     .await?;
 
     Ok(Json(result))
+}
+
+async fn file_paths<H: Host>(
+    Query(query): Query<InstanceQuery>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<String>>, ApiError> {
+    let directory = resolve_directory(&query, &headers);
+    let paths = with_instance::<H, _>(directory, move || {
+        Box::pin(async move {
+            let root = PathBuf::from(instance::directory());
+            tokio::task::spawn_blocking(move || {
+                let mut paths = Vec::new();
+                let mut directories = vec![String::new()];
+                while let Some(directory) = directories.pop() {
+                    for entry in file::list(&root, Some(&directory))? {
+                        match entry.r#type {
+                            file::NodeType::Directory => directories.push(entry.absolute),
+                            file::NodeType::File => paths.push(entry.path),
+                        }
+                    }
+                }
+                paths.sort();
+                Ok::<_, file::Error>(paths)
+            })
+            .await
+            .map_err(|error| ApiError::bad_request(error.to_string()))?
+            .map_err(|error| ApiError::bad_request(error.to_string()))
+        })
+    })
+    .await?;
+    Ok(Json(paths))
 }
 
 #[derive(Debug, Deserialize)]

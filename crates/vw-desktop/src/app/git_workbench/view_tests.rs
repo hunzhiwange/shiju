@@ -68,6 +68,29 @@ fn reveal_preview_waits_for_nested_checkout_folders() {
 }
 
 #[test]
+fn all_files_filter_includes_unopened_directories_and_preserves_expansion() {
+    use desktop_file_tree::{ProjectMessage, model::build_recursive_file_tree};
+
+    let mut app = App::new().0;
+    let root = "/project";
+    app.git_workbench.files.root = Some(root.into());
+    app.git_workbench.files.show_all_files = true;
+    app.git_workbench.files.tree.children.entry("pkg".into()).or_default();
+
+    let filter = |query: &str| files::Event::Tree(ProjectMessage::FileManagerFilterChanged(query.into()));
+    let _ = files::update(&mut app, filter(".go"));
+    let paths = ["pkg/deep/main.go".into(), "pkg/deep/README.md".into()];
+    let _ = files::update(&mut app, files::Event::FilterIndexReady(0, Ok(build_recursive_file_tree(&paths))));
+    let visible = app.git_workbench.files.visible_paths(root);
+    assert!(visible.iter().any(|path| path.ends_with("main.go")));
+    assert!(!visible.iter().any(|path| path.ends_with("README.md")));
+
+    let _ = files::update(&mut app, filter(""));
+    assert!(app.git_workbench.files.expanded.is_empty());
+    assert!(!app.git_workbench.files.visible_paths(root).iter().any(|path| path.ends_with("main.go")));
+}
+
+#[test]
 fn parent_listing_keeps_cached_children_until_their_own_listing_arrives() {
     use vw_api_file::file::{FileNodeDto, FileNodeKind};
 

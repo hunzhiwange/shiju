@@ -167,6 +167,7 @@ fn client_route_entries() -> Vec<GatewayRouteEntry> {
         client_route("GET", "/v1/find/symbol", "find symbol placeholder"),
         client_route("GET", "/v1/file", "file list"),
         client_route("POST", "/v1/file/read", "read file"),
+        client_route("GET", "/v1/file/paths", "recursive file paths"),
         client_route("GET", "/v1/file/content", "read file content"),
         client_route("POST", "/v1/file/write", "write file"),
         client_route("PATCH", "/v1/file/write", "replace existing file"),

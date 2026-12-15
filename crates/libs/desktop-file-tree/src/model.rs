@@ -38,8 +38,7 @@ pub(crate) fn matches_file_filter(path: &str, query: &str) -> bool {
     query.is_empty() || path.replace('\\', "/").to_lowercase().contains(query)
 }
 
-#[cfg(test)]
-fn subtree<'a>(node: &'a FileTreeNode, prefix: &str) -> Option<&'a FileTreeNode> {
+pub fn subtree<'a>(node: &'a FileTreeNode, prefix: &str) -> Option<&'a FileTreeNode> {
     if prefix.is_empty() {
         return Some(node);
     }
@@ -91,7 +90,7 @@ fn to_rel(project_root: &str, path: &str) -> String {
     normalized_path.trim_start_matches("./").trim_start_matches('/').to_string()
 }
 
-fn build_recursive_file_tree(rel_files: &[String]) -> FileTreeNode {
+pub fn build_recursive_file_tree(rel_files: &[String]) -> FileTreeNode {
     let mut tree = FileTreeNode::default();
 
     for rel in rel_files {

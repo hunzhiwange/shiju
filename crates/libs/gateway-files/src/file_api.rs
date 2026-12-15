@@ -130,6 +130,10 @@ impl GatewayFilesClient {
         self.transport.get_json("/v1/file", &query).await
     }
 
+    pub async fn directory_file_paths(&self, directory: &str) -> Result<Vec<String>, String> {
+        self.transport.get_json("/v1/file/paths", &optional_directory_query(Some(directory))).await
+    }
+
     pub async fn directory_file_entries(
         &self,
         directory: &str,

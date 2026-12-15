@@ -33,6 +33,7 @@ pub(crate) enum Event {
     MutationReady(actions::Mutation, actions::MutationResult),
     ConfirmDelete(bool),
     FolderReady(u64, String, Result<Vec<FileNodeDto>, String>),
+    FilterIndexReady(u64, Result<FileTreeNode, String>),
     RemoteChangesReady(Result<Vec<String>, String>),
     Opened(u64, Result<(String, bool), String>),
     Editor(u64, iced_code_editor::Message),
@@ -84,6 +85,8 @@ pub(super) struct State {
     loaded: HashSet<String>,
     loading: HashSet<String>,
     listing_generation: u64,
+    filter_index: Option<FileTreeNode>,
+    filter_index_loading: bool,
 }
 
 pub(super) struct Preview {
@@ -199,10 +202,17 @@ impl Preview {
 pub(super) const PREVIEW_SCROLL_ID: &str = "git-workbench-preview";
 
 impl State {
+    pub(super) fn displayed_tree(&self) -> &FileTreeNode {
+        if self.show_all_files && !self.file_filter.trim().is_empty() {
+            return self.filter_index.as_ref().unwrap_or(&self.tree);
+        }
+        &self.tree
+    }
+
     pub(super) fn visible_paths(&self, root: &str) -> Vec<String> {
         if self.show_all_files && !self.file_filter.trim().is_empty() {
             return desktop_file_tree::selection::filtered_visible_paths(
-                &self.tree,
+                self.displayed_tree(),
                 root,
                 &self.file_filter,
             );
@@ -224,6 +234,8 @@ impl State {
     }
 
     pub(super) fn park(&mut self) {
+        self.filter_index = None;
+        self.filter_index_loading = false;
         self.editor_popover = None;
         self.preview_menu = None;
         self.reveal_path = None;
@@ -462,6 +474,15 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             return Task::batch(tasks);
         }
+        Event::FilterIndexReady(generation, result) => {
+            if generation == state.files.listing_generation {
+                state.files.filter_index_loading = false;
+                match result {
+                    Ok(index) => state.files.filter_index = Some(index),
+                    Err(error) => return app.show_error_toast(error),
+                }
+            }
+        }
         Event::RemoteChangesReady(result) => {
             let manual_refresh = std::mem::take(&mut state.files.changes_refreshing);
             state.git.git_changed_files_loading = false;
@@ -643,7 +664,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
     match event {
         ProjectMessage::FileManagerFilterChanged(value) => {
             state.files.file_filter = value;
-            Task::none()
+            load_filter_index(state)
         }
         ProjectMessage::FileManagerShowChanges(changes) => {
             if changes {
@@ -687,7 +708,9 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
         }
         ProjectMessage::FileTreeSelected { project_path, path, directory, modifiers } => {
             if root != project_path
-                || (path != root && state.files.interaction.collapsed_project_roots.contains(&root))
+                || (path != root
+                    && (!state.files.show_all_files || state.files.file_filter.trim().is_empty())
+                    && state.files.interaction.collapsed_project_roots.contains(&root))
             {
                 return Task::none();
             }
@@ -785,10 +808,11 @@ fn select_tree_mode(state: &mut Workbench, show_all_files: bool) -> Task<Message
     state.files.interaction.close_menu();
     state.files.interaction.cancel_inline_edit();
     state.files.reveal_path = None;
+    let index = load_filter_index(state);
     if show_all_files && !state.files.loaded.contains("") {
-        list_folder(state, String::new())
+        Task::batch([list_folder(state, String::new()), index])
     } else {
-        Task::none()
+        index
     }
 }
 
@@ -834,10 +858,38 @@ fn advance_reveal(app: &mut App) -> Task<Message> {
     app.show_localized_toast(crate::app::state::ToastKind::Error, "文件树中找不到此文件", vec![])
 }
 
+fn load_filter_index(state: &mut Workbench) -> Task<Message> {
+    if !state.files.show_all_files || state.files.file_filter.trim().is_empty()
+        || state.files.filter_index.is_some() || state.files.filter_index_loading
+    {
+        return Task::none();
+    }
+    let Some(root) = state.files.root.clone() else {
+        return Task::none();
+    };
+    state.files.filter_index_loading = true;
+    let client = state.client();
+    let epoch = state.epoch;
+    let generation = state.files.listing_generation;
+    Task::perform(
+        async move {
+            let files = gateway_files::GatewayFilesClient::new(client?.transport().clone())
+                .directory_file_paths(&root)
+                .await?;
+            Ok(desktop_file_tree::model::build_recursive_file_tree(&files))
+        },
+        move |result| {
+            message(super::Event::Files(epoch, Event::FilterIndexReady(generation, result)))
+        },
+    )
+}
+
 pub(super) fn refresh_tree(state: &mut Workbench) -> Task<Message> {
     state.files.listing_generation = state.files.listing_generation.wrapping_add(1);
     state.files.loading.clear();
-    list_folder(state, String::new())
+    state.files.filter_index = None;
+    state.files.filter_index_loading = false;
+    Task::batch([list_folder(state, String::new()), load_filter_index(state)])
 }
 
 pub(super) fn refresh_remote_changes(state: &mut Workbench) -> Task<Message> {

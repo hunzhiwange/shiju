@@ -154,7 +154,12 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
             let (actions, body) = page::workbench_view(&git_input(app));
             (
                 actions.map(|actions| actions.map(move |event| map_git(state, event))),
-                body.map(move |event| map_git(state, event)),
+                crate::app::message::git::file_menu::overlay(
+                    app,
+                    &state.git,
+                    state.source(),
+                    body.map(move |event| map_git(state, event)),
+                ),
             )
         } else if state.repo_loading {
             (None, centered(i18n.__("加载中")))

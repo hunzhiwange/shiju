@@ -2,6 +2,7 @@ use crate::app::{App, Message};
 use iced::Task;
 
 mod effects;
+pub(crate) mod file_menu;
 mod repository;
 mod shared;
 pub(crate) use shared::git_context_path_for_app;
@@ -87,6 +88,13 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
         app.session_state.changes.close_panel();
         app.git.git_repository.history = false;
     }
+    if let GitMessage::OpenChatFileMenu(path) = message {
+        let request = desktop_chat_tools::card_input::FileMenuRequest {
+            path,
+            point: app.cursor_position,
+        };
+        return super::chat::input::file_menu::open(app, request);
+    }
     if source.is_inline() && diff::panel(app).is_some() {
         match &message {
             GitMessage::ToggleFullscreen | GitMessage::ToggleHalfFullscreen => {}
@@ -102,7 +110,17 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
             _ => return Task::none(),
         }
     }
+    match &message {
+        GitMessage::OpenDiffFileMenu(_) | GitMessage::OpenHistoryFileMenu(_) => {
+            file_menu::anchor(app, source);
+        }
+        GitMessage::CloseDiffFileMenu | GitMessage::CloseHistoryFileMenu | GitMessage::CancelDiscardFile => {
+            source.state_mut(app).file_menu_anchor = None;
+        }
+        _ => {}
+    }
     match message {
+        GitMessage::DiffFileAction(action) => file_menu::apply(app, source, action),
         GitMessage::RevealDiffFile(file) => {
             let state = source.state_mut(app);
             state.git_diff_file_menu = None;

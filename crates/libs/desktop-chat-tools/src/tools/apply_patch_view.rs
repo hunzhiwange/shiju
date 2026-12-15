@@ -341,6 +341,9 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                     )
                     .on_press(toggle_message)
                     .interaction(mouse::Interaction::Pointer);
+                    let header = crate::card_input::file_menu_area(
+                        header, path.clone(), Message::FileMenu,
+                    );
 
                     if file_expanded {
                         let diff_body: Element<'a, Message<Host>> = if let Some(change) = resolved_change
@@ -412,12 +415,13 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
                     ]
                     .align_y(Alignment::Center)
                     .spacing(10);
-                    list = list.push(
-                        container(open_row)
-                            .padding([8, 0])
-                            .width(Length::Fill)
-                            .style(apply_patch_inner_card_style),
-                    );
+                    let row = container(open_row)
+                        .padding([8, 0])
+                        .width(Length::Fill)
+                        .style(apply_patch_inner_card_style);
+                    list = list.push(crate::card_input::file_menu_area(
+                        row, path.clone(), Message::FileMenu,
+                    ));
                 }
             }
             content = content.push(container(list).width(Length::Fill));
@@ -442,8 +446,10 @@ pub fn tool_apply_patch_view<'a, Host: Clone + 'static>(
             )
             .padding([6, 10])
             .style(file_button_style)
-            .on_press(Message::OpenPreview(open_path));
-            content = content.push(container(btn).width(Length::Fill));
+            .on_press(Message::OpenPreview(open_path.clone()));
+            content = content.push(crate::card_input::file_menu_area(
+                container(btn).width(Length::Fill), open_path, Message::FileMenu,
+            ));
         }
 
         if let Some(d) = diff.as_ref().map(|s| s.trim()).filter(|s| !s.is_empty()) {

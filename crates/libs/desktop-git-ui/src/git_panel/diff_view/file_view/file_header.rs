@@ -5,6 +5,25 @@ use iced::{Border, Element, Event, Length, Rectangle, Renderer, Size, Theme, Vec
 use super::FileStatus;
 use crate::git_panel::panel_layout::is_dark_theme;
 
+/// Keep the row's normal click, selection and close buttons independent of the menu.
+pub(crate) fn with_actions<M: Clone + 'static>(
+    i18n: desktop_i18n::I18n,
+    open: M,
+    build: impl FnOnce(Element<'static, M>) -> Element<'static, M>,
+) -> Element<'static, M> {
+    let more = crate::git_panel::ui::small_plain_icon_button(
+        Some(desktop_assets::assets::Icon::DotsThreeVertical),
+        i18n.__("更多操作").to_owned(),
+        open.clone(),
+    );
+    let header = build(container(more).center_x(28).center_y(28).into());
+    desktop_ui_controls::right_click_area::RightClickArea::new(
+        header,
+        Box::new(move |_| open.clone()),
+    )
+    .into()
+}
+
 pub(crate) fn view<Message: 'static>(
     content: Element<'static, Message>,
     status: FileStatus,

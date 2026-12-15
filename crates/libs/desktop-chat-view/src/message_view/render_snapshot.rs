@@ -28,6 +28,7 @@ pub enum Action {
     ToggleUserMessage(usize),
     ToggleThreads(usize),
     OpenThread(String),
+    FileMenu(desktop_chat_tools::card_input::FileMenuRequest),
     ChangeCard(desktop_session::session_gateway::changes::CardAction),
     PermissionSelectRequest(String),
     Text(super::text::Message),

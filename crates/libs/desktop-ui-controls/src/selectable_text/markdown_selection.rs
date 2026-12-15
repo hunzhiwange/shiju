@@ -18,6 +18,9 @@ pub trait SelectionMessage: Clone {
     fn none() -> Self;
     fn copy(text: String) -> Self;
     fn context(effect: TextContextEffect) -> Self;
+    fn file_menu(_path: String, _point: Point) -> Option<Self> {
+        None
+    }
     fn selection(session_id: String, message_idx: usize, text_idx: usize, text: Option<String>) -> Self;
 }
 
@@ -867,14 +870,14 @@ pub struct FragmentStyle {
     pub align: text::Alignment,
 }
 
-pub fn fragment<'a, Message: Clone + 'a>(
+pub fn fragment<'a, Message: SelectionMessage + 'a>(
     selection: Selection,
     id: FragmentId,
     spans: Vec<Span<'a, LinkTarget>>,
     style: FragmentStyle,
     on_link: impl Fn(LinkTarget) -> Message + 'a,
 ) -> Element<'a, Message> {
-    fragment_with_layout(
+    let mut view = fragment_view(
         selection,
         id,
         spans,
@@ -882,7 +885,12 @@ pub fn fragment<'a, Message: Clone + 'a>(
         text::LineHeight::Relative(1.6),
         text::Wrapping::WordOrGlyph,
         on_link,
-    )
+    );
+    view.on_context = Some(|target, point| match target {
+        LinkTarget::File(path) => Message::file_menu(path.clone(), point),
+        _ => None,
+    });
+    Element::new(view)
 }
 
 pub fn fragment_with_layout<'a, Message: Clone + 'a, Link: Clone + PartialEq + 'static>(
@@ -894,6 +902,18 @@ pub fn fragment_with_layout<'a, Message: Clone + 'a, Link: Clone + PartialEq + '
     wrapping: text::Wrapping,
     on_link: impl Fn(Link) -> Message + 'a,
 ) -> Element<'a, Message> {
+    Element::new(fragment_view(selection, id, spans, style, line_height, wrapping, on_link))
+}
+
+fn fragment_view<'a, Message: Clone + 'a, Link: Clone + PartialEq + 'static>(
+    selection: Selection,
+    id: FragmentId,
+    spans: Vec<Span<'a, Link>>,
+    style: FragmentStyle,
+    line_height: text::LineHeight,
+    wrapping: text::Wrapping,
+    on_link: impl Fn(Link) -> Message + 'a,
+) -> FragmentView<'a, Message, Link> {
     let content = iced::widget::rich_text(spans.clone())
         .size(style.size)
         .font(style.font)
@@ -902,7 +922,7 @@ pub fn fragment_with_layout<'a, Message: Clone + 'a, Link: Clone + PartialEq + '
         .align_x(style.align)
         .line_height(line_height)
         .wrapping(wrapping);
-    Element::new(FragmentView {
+    FragmentView {
         selection,
         id,
         spans,
@@ -911,7 +931,8 @@ pub fn fragment_with_layout<'a, Message: Clone + 'a, Link: Clone + PartialEq + '
         wrapping,
         content: content.into(),
         on_link: Box::new(on_link),
-    })
+        on_context: None,
+    }
 }
 
 struct FragmentView<'a, Message, Link> {
@@ -923,12 +944,14 @@ struct FragmentView<'a, Message, Link> {
     wrapping: text::Wrapping,
     content: Element<'a, Message>,
     on_link: Box<dyn Fn(Link) -> Message + 'a>,
+    on_context: Option<fn(&Link, Point) -> Option<Message>>,
 }
 
 struct FragmentState<Link> {
     geometry: Option<Geometry>,
     spans: Vec<Span<'static, Link>>,
     pressed: Option<usize>,
+    window_position: Option<Point>,
 }
 
 impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, Renderer>
@@ -943,6 +966,7 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
             geometry: None,
             spans: Vec::new(),
             pressed: None,
+            window_position: None,
         })
     }
 
@@ -1041,6 +1065,20 @@ impl<Message: Clone, Link: Clone + PartialEq + 'static> Widget<Message, Theme, R
     ) {
         let state = tree.state.downcast_mut::<FragmentState<Link>>();
         match event {
+            Event::Mouse(mouse::Event::CursorMoved { position }) => {
+                state.window_position = Some(*position);
+            }
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)) => {
+                if let Some(context) = self.on_context
+                    && let Some(index) = self.link_at(state, layout, cursor, viewport)
+                    && let Some(link) = &self.spans[index].link
+                    && let Some(point) = state.window_position.or_else(|| cursor.position())
+                    && let Some(message) = context(link, point)
+                {
+                    shell.publish(message);
+                    shell.capture_event();
+                }
+            }
             Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)) => {
                 state.pressed = self.link_at(state, layout, cursor, viewport);
             }

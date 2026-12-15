@@ -429,7 +429,7 @@ fn open_item_button<'a>(
     primary: String,
     secondary: String,
 ) -> Element<'a, Message> {
-    button(
+    let item = button(
         column![
             text(truncate_chars(&primary, 120)).size(14),
             text(truncate_chars(&secondary, 180)).size(12).style(|theme: &Theme| {
@@ -444,8 +444,8 @@ fn open_item_button<'a>(
     .padding([8, 10])
     .width(Length::Fill)
     .style(weak_file_button_style)
-    .on_press(Message::OpenPreview(absolute_path))
-    .into()
+    .on_press(Message::OpenPreview(absolute_path.clone()));
+    crate::card_input::file_menu_area(item, absolute_path, Message::FileMenu)
 }
 
 fn build_scroll_box<'a>(content: iced::widget::Column<'a, Message>) -> Element<'a, Message> {

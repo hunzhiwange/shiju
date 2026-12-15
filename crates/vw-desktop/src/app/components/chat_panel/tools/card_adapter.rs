@@ -5,7 +5,7 @@ pub(super) fn input(app: &App) -> CardInput<'_> {
  expand_shell_by_default: app.general_settings.dialogue_flow_expand_shell_tool_section,
  expand_edits_by_default: app.general_settings.dialogue_flow_expand_edit_tool_section,
  expanded: &app.chat_view.chat_tool_expanded, file_expanded: &app.chat_view.chat_tool_file_expanded,
- project_path: app.navigation_tabs.project_path.as_deref(), text: super::super::tool_text_support::text_state(app) }
+ project_path: app.chat_file_directory(), text: super::super::tool_text_support::text_state(app) }
 }
 pub(super) fn map(local: Local<Message>) -> Message { match local {
  Local::Diff(value) => value,
@@ -21,6 +21,7 @@ pub(super) fn map(local: Local<Message>) -> Message { match local {
  Local::ToggleTool(m,t) => Message::Chat(message::ChatMessage::ToggleTool(m,t)),
  Local::ToggleToolFile(m,t,p) => Message::Chat(message::ChatMessage::ToggleToolFile(m,t,p)),
  Local::OpenMessageContextMenu {target,x,y,text} => Message::Chat(message::ChatMessage::OpenMessageContextMenu {target,x,y,text}),
+ Local::FileMenu(request) => Message::Chat(message::ChatMessage::OpenFileMenu(request)),
  Local::OpenPreview(path) => Message::Preview(message::PreviewMessage::Open(path)),
  Local::OpenChatTextDiff {title,file,before,after} => Message::Git(message::GitMessage::OpenChatTextDiff {title,file,before,after}),
  Local::Text(value) => super::super::tool_text_support::map_message(value),
@@ -39,6 +40,7 @@ pub(super) fn map_card(local: Local) -> Message { match local {
  Local::ToggleTool(m,t) => map(Local::ToggleTool(m,t)),
  Local::ToggleToolFile(m,t,p) => map(Local::ToggleToolFile(m,t,p)),
  Local::OpenMessageContextMenu {target,x,y,text} => map(Local::OpenMessageContextMenu {target,x,y,text}),
+ Local::FileMenu(request) => map(Local::FileMenu(request)),
  Local::OpenPreview(path) => map(Local::OpenPreview(path)),
  Local::OpenChatTextDiff {title,file,before,after} => map(Local::OpenChatTextDiff {title,file,before,after}),
  Local::Text(value) => map(Local::Text(value)),

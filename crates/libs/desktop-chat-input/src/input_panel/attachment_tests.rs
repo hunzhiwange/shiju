@@ -8,7 +8,7 @@ use super::Message;
 use iced::widget::button;
 use iced::{Color, Element, Length, Theme};
 
-fn assert_size(element: &Element<'_, Message>, width: Length, height: Length) {
+fn assert_size<M>(element: &Element<'_, M>, width: Length, height: Length) {
     let size = element.as_widget().size();
 
     assert_eq!(size.width, width);

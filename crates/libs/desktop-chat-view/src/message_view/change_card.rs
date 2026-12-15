@@ -195,7 +195,13 @@ pub(crate) fn change_card<'a, M: Clone + 'static>(
                     .into()
             }),
         };
-        card = card.push(stack![file_button, Element::new(hover)]);
+        let row = stack![file_button, Element::new(hover)];
+        let emit = app.emit.clone();
+        card = card.push(desktop_chat_tools::card_input::file_menu_area(
+            row,
+            file.path.clone(),
+            move |request| emit(Action::FileMenu(request)),
+        ));
     }
     if files.len() > COLLAPSED_FILES {
         let label = if expanded { "收起" } else { "展开全部文件" };

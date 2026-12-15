@@ -36,6 +36,7 @@ pub fn view_file_manager(app: &App) -> iced::Element<'_, Message> {
         input.find_results_tabs = &[];
         input.active_find_results_tab_id = &None;
         let epoch = panel.epoch;
+        let root = std::path::Path::new(input.project_path.as_deref().unwrap_or_default());
         return desktop_file_tree::view_file_manager_with_changes(input, paths).map(move |event| {
             let action = match event {
                 Project(Tree::OpenChangedFile(path)) => {
@@ -45,6 +46,15 @@ pub fn view_file_manager(app: &App) -> iced::Element<'_, Message> {
                     };
                     let Some(item) = details.files.get(index) else { return Message::None };
                     ChangeAction::TreeFile(item.file.file_id.clone())
+                }
+                Project(Tree::FileTreeRightClicked(path, source, ..)) if source == "changes-file" => {
+                    let Some(Load::Ready(details)) = detail else { return Message::None };
+                    // Labels can be disambiguated with " (2)". Use the original path for actions.
+                    let clicked = std::path::Path::new(&path);
+                    let Some(index) = paths.iter().position(|label| root.join(label) == clicked)
+                    else { return Message::None };
+                    let Some(item) = details.files.get(index) else { return Message::None };
+                    ChangeAction::FileMenu(item.file.path.clone())
                 }
                 Project(Tree::FileManagerRefreshChanges) => ChangeAction::Refresh,
                 Project(Tree::ToggleTreeDir(dir)) => ChangeAction::Directory(dir),

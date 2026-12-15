@@ -372,15 +372,18 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
         bubble_inner.into()
     } else {
         let emit = app.emit.clone();
-        RightClickArea::new(
+        let area = RightClickArea::new(
             bubble_inner.into(),
             Box::new(move |point| {
                 emit(open_chat_message_context_menu_action(context_key, point, session_id, idx))
             }),
         )
-        .use_global_position()
-        .preserve_on_right_click()
-        .into()
+        .use_global_position();
+        if assistant_like || attachments.has_attachments {
+            area.into()
+        } else {
+            area.preserve_on_right_click().into()
+        }
     };
 
     let meta = message_meta.map(|meta_text| {

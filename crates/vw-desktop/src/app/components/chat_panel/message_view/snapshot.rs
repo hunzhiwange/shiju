@@ -71,6 +71,7 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
                 crate::app::message::chat::fork_session_anchor_from_user_row(app, idx),
             )),
             Action::Reset(idx) => Message::Chat(message::ChatMessage::ToggleResetMenu(idx)),
+            Action::FileMenu(request) => Message::Chat(message::ChatMessage::OpenFileMenu(request)),
             Action::ChangeCard(action) => Message::Chat(message::ChatMessage::ChangeCard(action)),
             Action::OpenThread(id) => app.session_state.active_session_id.as_deref()
                 .and_then(|parent| app.known_session_directory(parent))

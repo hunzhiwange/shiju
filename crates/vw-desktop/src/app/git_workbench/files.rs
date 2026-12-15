@@ -22,6 +22,7 @@ use vw_api_file::file::{FileNodeDto, FileNodeKind};
 
 #[path = "file_actions.rs"]
 mod actions;
+pub(crate) use actions::add_to_chat;
 #[cfg(test)]
 #[path = "autosave_tests.rs"]
 mod autosave_tests;

@@ -58,21 +58,21 @@ impl<'a> WorkspaceLinks<'a> {
         let local::LinkEffect::OpenChatPath(path) = self.0.open(target.clone()) else {
             return None;
         };
-        let source = image_source(path, session_id, Some(sequence));
+        let source = image_source(path.clone(), session_id, Some(sequence));
         let handle = display_handle(app, &source)?;
         let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
         let tile = button(image(handle).width(112).height(78).border_radius(8))
             .padding(5)
             .style(rounded_action_btn_style)
             .on_press(open(source));
-        Some(
-            tooltip(tile, text(i18n.__("预览图片")).size(12), tooltip::Position::Top)
-                .gap(6)
-                .padding(6)
-                .style(tooltip_dark_style)
-                .snap_within_viewport(true)
-                .into(),
-        )
+        let preview = tooltip(tile, text(i18n.__("预览图片")).size(12), tooltip::Position::Top)
+            .gap(6)
+            .padding(6)
+            .style(tooltip_dark_style)
+            .snap_within_viewport(true);
+        Some(desktop_chat_tools::card_input::file_menu_area(preview, path, |request| {
+            Message::Chat(crate::app::message::ChatMessage::OpenFileMenu(request))
+        }))
     }
 }
 

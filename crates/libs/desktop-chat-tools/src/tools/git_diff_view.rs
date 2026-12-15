@@ -366,6 +366,9 @@ pub(super) fn git_diff_body<'a, Host: Clone + 'static>(
             .style(tool_item_button_style)
             .on_press(open_diff)
             .into();
+        let header_button = crate::card_input::file_menu_area(
+            header_button, path.clone(), Message::FileMenu,
+        );
 
         if expanded {
             let embedded = render_diff(title, Some(path), before, after).map(Message::Diff);

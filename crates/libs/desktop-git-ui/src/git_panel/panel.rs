@@ -59,7 +59,6 @@ pub struct ViewInput<'a> {
     pub diff_state: super::diff_view::DiffViewState<'a>,
     pub render_ctx: super::diff_view::DiffRenderCtx<'a>,
     pub has_chat_diff: bool,
-    pub file_menu: Option<&'a str>,
 }
 impl ViewInput<'_> {
     fn file_list(&self) -> FileListInput<'_> { FileListInput {
@@ -325,7 +324,7 @@ pub fn view<'a, E: Clone + 'static>(app: &ViewInput<'a>, projection: FileProject
             let loading = expanded && app.git_diff_contents_loading.contains(&file);
 
             let elem = super::diff_view::file_view::view_file(
-                &app.diff_state, expanded, app.file_menu == Some(file.as_str()),
+                &app.diff_state, expanded,
                 &app.render_ctx,
                 &file,
                 cached_contents,

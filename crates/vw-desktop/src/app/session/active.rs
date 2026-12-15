@@ -112,9 +112,7 @@ impl App {
         self.chat_interaction.chat_tool_file_hovered = None;
         self.chat_interaction.chat_tool_hovered_idx = None;
         self.chat_interaction.tool_detail_dialog = None;
-        self.session_state.chat_context_menu.target = None;
-        self.session_state.chat_context_menu.position = None;
-        self.session_state.chat_context_menu.text.clear();
+        self.session_state.chat_context_menu.close();
         self.session_state.chat_reset_menu_idx = None;
         self.session_state.chat_fork_dialog = None;
         self.popover_visibility.session_tool_selector = false;
@@ -230,6 +228,18 @@ impl App {
                 "no cached chat found for session, clearing active chat"
             );
         }
+    }
+
+    pub(crate) fn chat_file_directory(&self) -> Option<&str> {
+        self.session_state.active_session_id.as_deref()
+            .and_then(|id| cache::session_directory(
+                id,
+                &self.session_state.sessions,
+                &self.workspace_state.project_sessions,
+                &self.session_state.session_runtime_states,
+            ))
+            .filter(|directory| !directory.is_empty())
+            .or(self.navigation_tabs.project_path.as_deref())
     }
 
     pub(crate) fn known_session_directory(&self, session_id: &str) -> Option<String> {

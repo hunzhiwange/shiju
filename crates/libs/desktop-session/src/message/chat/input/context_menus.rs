@@ -34,27 +34,72 @@ impl InputContextMenuState {
     }
 }
 
+pub use desktop_chat_tools::card_input::FileMenuAction;
+
+#[derive(Clone)]
+pub enum FileMenuResult {
+    Done,
+    Text(String),
+    GitHub(String),
+    Saved,
+    Failed(&'static str),
+}
+
+// File contents, paths and URLs must never enter the chat event log.
+impl std::fmt::Debug for FileMenuResult {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FileMenuResult")
+    }
+}
+
+#[derive(Clone)]
+pub struct FileMenu {
+    pub directory: String,
+    pub path: String,
+    pub github_commit: Option<String>,
+}
+
+impl std::fmt::Debug for FileMenu {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FileMenu")
+    }
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct MessageContextMenuState {
+    pub file: Option<FileMenu>,
     pub target: Option<u64>,
     pub position: Option<(f32, f32)>,
     pub text: String,
 }
 
 impl MessageContextMenuState {
+    pub fn open_file(
+        &mut self,
+        directory: String,
+        request: desktop_chat_tools::card_input::FileMenuRequest,
+    ) {
+        self.close();
+        self.position = Some((request.point.x, request.point.y));
+        self.file = Some(FileMenu { directory, path: request.path, github_commit: None });
+    }
+
     pub fn open(&mut self, target: u64, x: f32, y: f32, text: String) {
+        self.file = None;
         self.target = Some(target);
         self.position = Some((x, y));
         self.text = text;
     }
 
     pub fn close(&mut self) {
+        self.file = None;
         self.target = None;
         self.position = None;
         self.text.clear();
     }
 
     pub fn take_text(&mut self) -> String {
+        self.file = None;
         self.target = None;
         self.position = None;
         std::mem::take(&mut self.text)

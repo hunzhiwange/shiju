@@ -67,12 +67,21 @@ pub fn known_session_directory<R>(
     projects: &HashMap<String, Vec<session_info::Info>>,
     states: &HashMap<String, super::agent::SessionRuntimeState<R>>,
 ) -> Option<String> {
+    session_directory(id, sessions, projects, states).map(str::to_owned)
+}
+
+pub fn session_directory<'a, R>(
+    id: &str,
+    sessions: &'a [session_info::Info],
+    projects: &'a HashMap<String, Vec<session_info::Info>>,
+    states: &'a HashMap<String, super::agent::SessionRuntimeState<R>>,
+) -> Option<&'a str> {
     sessions
         .iter()
         .chain(projects.values().flatten())
         .find(|session| session.id == id)
-        .map(|session| session.directory.clone())
-        .or_else(|| states.get(id)?.draft.as_ref().map(|draft| draft.directory.clone()))
+        .map(|session| session.directory.as_str())
+        .or_else(|| states.get(id)?.draft.as_ref().map(|draft| draft.directory.as_str()))
 }
 
 pub fn store_snapshot<S: super::view_cache::ViewSnapshot>(

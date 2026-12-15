@@ -163,7 +163,6 @@ fn view_input<'a>(app: &ViewContext<'a>) -> domain::ViewInput<'a> {
         diff_state: diff_view::diff_view_state(app),
         render_ctx: diff_view::diff_render_ctx(app),
         has_chat_diff: app.git.chat_text_diff.is_some(),
-        file_menu: app.git.git_diff_file_menu.as_ref().map(|menu| menu.file.as_str()),
     }
 }
 pub fn view<'a>(app: &ViewContext<'a>) -> Element<'a, Message> {
@@ -213,7 +212,7 @@ fn view_layout<'a, E: Clone + 'static>(
         embedded_custom_text_diff_view(
             app,
             app.git.git_custom_diff_title.clone(),
-            None,
+            app.git.git_custom_diff_file.clone(),
             app.git.git_custom_diff_before_editor.text(),
             app.git.git_custom_diff_after_editor.text(),
             app.git.git_custom_diff_hide_inputs

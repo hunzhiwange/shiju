@@ -122,7 +122,18 @@ fn apply(app: &mut App, source: Source, effect: Effect) -> Task<Message> {
             Task::done(Message::Chat(crate::app::message::ChatMessage::AppendText(text)))
         }
         Effect::Discard(action) => {
-            let path = if source.is_inline() {
+            let path = if matches!(&action, desktop_git_ui::message_git::diff::DiscardAction::File(_)) {
+                let current = source.repo_path(app);
+                let origin = source.state_mut(app).file_menu_anchor.take();
+                if origin.is_some_and(|(root, _)| current.as_deref() != Some(root.as_str())) {
+                    return app.show_localized_toast(
+                        crate::app::state::ToastKind::Error,
+                        "工作树操作失败，请刷新后重试。",
+                        vec![],
+                    );
+                }
+                current
+            } else if source.is_inline() {
                 app.navigation_tabs.project_path.clone()
             } else {
                 source.repo_path(app)

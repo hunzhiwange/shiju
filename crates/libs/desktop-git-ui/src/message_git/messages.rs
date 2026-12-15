@@ -101,6 +101,8 @@ pub enum GitMessage {
     CloseDiffContextMenu,
 
     OpenDiffFileMenu(String),
+    OpenChatFileMenu(String),
+    DiffFileAction(desktop_chat_tools::card_input::FileMenuAction),
 
     CloseDiffFileMenu,
 

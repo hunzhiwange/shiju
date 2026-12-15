@@ -35,9 +35,47 @@ pub enum Message<Host = std::convert::Infallible> {
     ToggleTool(usize, usize),
     ToggleToolFile(usize, usize, String),
     OpenMessageContextMenu { target: u64, x: f32, y: f32, text: String },
+    FileMenu(FileMenuRequest),
     OpenPreview(String),
     OpenInlineYaml { workflow_yaml: String, focus_node_id: Option<String> },
     OpenChatTextDiff { title: String, file: String, before: String, after: String },
     Text(crate::tool_text_support::Message),
     Diff(Host),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileMenuAction {
+    Preview,
+    Open(&'static str),
+    GitHub,
+    SaveAs,
+    CopyPath,
+    CopyContents,
+    AddToChat,
+    Reveal,
+}
+
+#[derive(Clone)]
+pub struct FileMenuRequest {
+    pub path: String,
+    pub point: iced::Point,
+}
+
+impl std::fmt::Debug for FileMenuRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("FileMenuRequest")
+    }
+}
+
+pub fn file_menu_area<'a, M: Clone + 'a>(
+    content: impl Into<iced::Element<'a, M>>,
+    path: String,
+    emit: impl Fn(FileMenuRequest) -> M + 'a,
+) -> iced::Element<'a, M> {
+    desktop_ui_controls::right_click_area::RightClickArea::new(
+        content.into(),
+        Box::new(move |point| emit(FileMenuRequest { path: path.clone(), point })),
+    )
+    .use_global_position()
+    .into()
 }

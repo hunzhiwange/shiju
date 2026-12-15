@@ -185,7 +185,7 @@ fn show_project(app: &mut App, path: String) -> Task<Message> {
     }
 }
 
-fn add_to_chat(app: &mut App, root: &str, paths: Vec<String>) -> Task<Message> {
+pub(crate) fn add_to_chat(app: &mut App, root: &str, paths: Vec<String>) -> Task<Message> {
     let Some(project_path) = app.git_workbench.project_directory().map(str::to_owned) else {
         return Task::none();
     };

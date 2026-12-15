@@ -73,7 +73,14 @@ pub fn session_view<'a>(
             None,
             Some(ChangeAction::File(file.file_id.clone())),
         );
-        let header = file_header::view(title, status, expanded);
+        let header = file_header::with_actions(
+            i18n,
+            ChangeAction::FileMenu(file.path.clone()),
+            |more| {
+                let content = row![title, more].spacing(8).width(Fill).align_y(iced::Alignment::Center);
+                file_header::view(content.into(), status, expanded)
+            },
+        );
         if !expanded {
             list = list.push(header);
             continue;

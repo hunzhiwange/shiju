@@ -1,7 +1,6 @@
 use iced::widget::{Space, button, container, mouse_area, row, text};
 use iced::{Alignment, Element, Length, Theme};
 
-use desktop_ui_controls::right_click_area::RightClickArea;
 use crate::card_input::{CardInput, Message};
 
 use super::file_link::file_name_link;
@@ -10,7 +9,7 @@ use crate::tool_text_support::{ToolTextTarget, tool_inline_text_editor};
 use crate::path::{normalize_file_reference_to_path, resolve_path};
 use desktop_assets::assets::Icon;
 use crate::card_style::{
-    bold_font, chat_context_target_key, chat_secondary_subtle_text_color,
+    bold_font, chat_secondary_subtle_text_color,
     chat_secondary_text_color, eye_icon_button_style, eye_icon_svg_style, icon_svg,
 
 };
@@ -80,7 +79,7 @@ pub fn tool_read_compact_view<'a>(app: &CardInput<'a>, visible: &str) -> Option<
     };
     let title = verb.to_string();
 
-    Some(
+    Some(crate::card_input::file_menu_area(
         container(
             row![
                 text(title).size(14).font(bold_font()).style(|theme: &Theme| {
@@ -92,9 +91,10 @@ pub fn tool_read_compact_view<'a>(app: &CardInput<'a>, visible: &str) -> Option<
             .spacing(8)
             .align_y(iced::Alignment::Center),
         )
-        .padding([2, 6])
-        .into(),
-    )
+        .padding([2, 6]),
+        abs,
+        Message::FileMenu,
+    ))
 }
 
 pub fn tool_read_view<'a>(
@@ -126,8 +126,6 @@ pub fn tool_read_view<'a>(
         "pdf_read" => app.i18n.__("读取PDF"),
         _ => app.i18n.__("读取"),
     };
-    let context_key = chat_context_target_key(msg_idx, Some(tool_idx));
-    let context_text = abs.clone();
     let key = ((msg_idx as u64) << 32) | (tool_idx as u64);
     let is_hovered = app.hovered == Some(key);
     let file_name_view = file_name_link(&file_path, &abs);
@@ -167,44 +165,32 @@ pub fn tool_read_view<'a>(
     let detail_slot: Element<'a, Message> =
         if is_hovered { detail_btn.into() } else { Space::new().width(Length::Fixed(22.0)).into() };
 
-    Some(
-        RightClickArea::new(
-            mouse_area(
-                container(
+    Some(crate::card_input::file_menu_area(
+        mouse_area(
+            container(
+                row![
                     row![
-                        row![
-                            text(verb).size(14).font(bold_font()).style(|theme: &Theme| {
-                                iced::widget::text::Style {
-                                    color: Some(chat_secondary_text_color(theme)),
-                                }
-                            }),
-                            file_name_view,
-                            range_slot
-                        ]
-                        .spacing(8)
-                        .align_y(iced::Alignment::Center),
-                        container(Space::new()).width(Length::Fill),
-                        detail_slot
+                        text(verb).size(14).font(bold_font()).style(|theme: &Theme| {
+                            iced::widget::text::Style {
+                                color: Some(chat_secondary_text_color(theme)),
+                            }
+                        }),
+                        file_name_view,
+                        range_slot
                     ]
-                    .align_y(Alignment::Center)
-                    .spacing(4),
-                )
-                .width(Length::Fill),
+                    .spacing(8)
+                    .align_y(iced::Alignment::Center),
+                    container(Space::new()).width(Length::Fill),
+                    detail_slot
+                ]
+                .align_y(Alignment::Center)
+                .spacing(4),
             )
-            .on_enter(Message::ToolHover(msg_idx, tool_idx))
-            .on_exit(Message::ToolHoverLeave)
-            .into(),
-            Box::new(move |point| {
-                Message::OpenMessageContextMenu {
-                    target: context_key,
-                    x: point.x,
-                    y: point.y,
-                    text: context_text.clone(),
-                }
-            }),
+            .width(Length::Fill),
         )
-        .use_global_position()
-        .preserve_on_right_click()
-        .into(),
-    )
+        .on_enter(Message::ToolHover(msg_idx, tool_idx))
+        .on_exit(Message::ToolHoverLeave),
+        abs,
+        Message::FileMenu,
+    ))
 }

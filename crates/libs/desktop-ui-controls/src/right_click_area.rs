@@ -139,7 +139,8 @@ where
             );
         }
 
-        if is_right_click_inside && let Some(pos) = cursor.position() {
+        // Nested file rows own their click before the enclosing message fallback.
+        if is_right_click_inside && !shell.is_event_captured() && let Some(pos) = cursor.position() {
             let bounds = layout.bounds();
             let local = Point::new(pos.x - bounds.x, pos.y - bounds.y);
             let click_position = if self.use_global_position {
@@ -148,6 +149,7 @@ where
                 local
             };
             shell.publish((self.on_right_click)(click_position));
+            shell.capture_event();
         }
     }
 

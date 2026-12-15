@@ -51,6 +51,10 @@ pub fn update(
             Task::none()
         }
         GitMessage::SelectGitWorktree(option) => {
+            app.git_diff_file_menu = None;
+            app.git_repository.file_menu = None;
+            app.file_menu_anchor = None;
+            app.file_to_discard = None;
             app.clear_commit_selection();
             crate::message_git::refresh::select_git_worktree(
                 &mut app.git_worktree_menu_open,

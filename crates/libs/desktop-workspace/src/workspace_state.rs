@@ -31,6 +31,7 @@ pub enum ChangeAction {
     Refresh,
     File(String),
     TreeFile(String),
+    FileMenu(String),
     Directory(String),
     Filter(String),
 }

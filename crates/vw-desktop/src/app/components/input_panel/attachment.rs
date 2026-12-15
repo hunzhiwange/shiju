@@ -341,6 +341,13 @@ pub(super) fn attachment_strip(app: &App) -> Option<Element<'_, Message>> {
         shared::attachment_strip(i18n, files).map(|event| map_message(event, open_draft_image))
     })
 }
+fn map_preview(event: shared::PreviewEvent, open: impl FnOnce(String, usize) -> Message) -> Message {
+    match event {
+        shared::PreviewEvent::Chip(event) => map_message(event, open),
+        shared::PreviewEvent::FileMenu(request) => Message::Chat(message::ChatMessage::OpenFileMenu(request)),
+    }
+}
+
 pub(crate) fn attachment_preview_strip(
     app: &App,
     session_id: Option<&str>,
@@ -357,12 +364,12 @@ pub(crate) fn attachment_preview_strip(
         shared::attachment_preview_strip(i18n, items, |path, index| {
             display_handle(app, &source(path.to_owned(), index))
         })
-        .map(move |event| map_message(event, |path, index| open(source(path, index))))
+        .map(move |event| map_preview(event, |path, index| open(source(path, index))))
     }
     #[cfg(target_arch = "wasm32")]
     {
         let _ = (session_id, sequence);
         shared::attachment_preview_strip(i18n, items, |_, _| None)
-            .map(|event| map_message(event, |_, _| Message::None))
+            .map(|event| map_preview(event, |_, _| Message::None))
     }
 }

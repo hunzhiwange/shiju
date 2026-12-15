@@ -48,6 +48,13 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
             details,
         ).map(move |action| diff::message(epoch, action));
     }
+    let content = git_view(app);
+    crate::app::message::git::file_menu::overlay(
+        app, &app.git, crate::app::message::git::Source::Inline, content,
+    )
+}
+
+fn git_view(app: &App) -> iced::Element<'_, Message> {
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(path) = crate::app::workbench_projects::workspace_picker_target(app, true) {
         let title = desktop_workspace::basic::display_name_for_path(

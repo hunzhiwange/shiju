@@ -27,16 +27,11 @@ pub fn view_file(
         || app.git.expanded_files_set.contains(file),
         |(index, _)| app.git.git_repository.selected_file == Some(*index),
     );
-    let menu_open = render_ctx.history_file.as_ref().map_or_else(
-        || app.git.git_diff_file_menu.as_ref().is_some_and(|menu| menu.file == file),
-        |(index, _)| app.git.git_repository.file_menu == Some(*index),
-    );
     let mut state = super::diff_view_state(app);
     state.read_only |= render_ctx.read_only;
     crate::git_panel::diff_view::file_view::view_file(
         &state,
         expanded,
-        menu_open,
         render_ctx,
         file,
         contents,

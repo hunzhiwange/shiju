@@ -1,5 +1,6 @@
 mod clipboard;
 mod context_menus;
+pub(crate) mod file_menu;
 mod editor_actions;
 mod file_search;
 mod shared;
@@ -829,6 +830,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             app.file_tree_interaction.input_drop_hovered = value;
             Task::none()
         }
+        ChatMessage::OpenFileMenu(request) => file_menu::open(app, request),
+        ChatMessage::FileMenuAction(action) => file_menu::apply(app, action),
+        ChatMessage::FileMenuFinished(generation, result) => file_menu::finish(app, generation, result),
         ChatMessage::OpenMessageContextMenu { target, x, y, text } => {
             context_menus::handle_open_message_context_menu(app, target, x, y, text)
         }

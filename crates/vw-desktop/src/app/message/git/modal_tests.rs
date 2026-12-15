@@ -55,6 +55,7 @@ fn chat_text_diff_open_and_close_update_panel_state() {
     assert!(app.git.show_git_custom_diff_modal);
     assert!(app.git.git_custom_diff_hide_inputs);
     assert_eq!(app.git.git_custom_diff_title, "Chat patch");
+    assert_eq!(app.git.git_custom_diff_file.as_deref(), Some("main.rs"));
     assert_eq!(app.git.git_custom_diff_before_editor.text(), "a");
     assert_eq!(app.git.git_custom_diff_after_editor.text(), "b");
     assert!(app.navigation_panels.show_diff);
@@ -62,6 +63,7 @@ fn chat_text_diff_open_and_close_update_panel_state() {
     assert!(app.navigation_tabs.active_preview_path.is_none());
 
     let _ = update(&mut app, GitMessage::CloseChatTextDiff);
+    assert!(app.git.git_custom_diff_file.is_none());
     assert!(app.git.chat_text_diff.is_none());
     assert!(!app.git.show_git_custom_diff_modal);
     assert!(!app.git.git_custom_diff_hide_inputs);

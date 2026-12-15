@@ -78,6 +78,9 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::ToggleFullscreen
             | ChatMessage::FullscreenOverlayEntered
             | ChatMessage::FullscreenOverlayExited
+            | ChatMessage::OpenFileMenu(_)
+            | ChatMessage::FileMenuAction(_)
+            | ChatMessage::FileMenuFinished(..)
             | ChatMessage::OpenMessageContextMenu { .. }
             | ChatMessage::OpenChatMessageContextMenu { .. }
             | ChatMessage::CloseMessageContextMenu

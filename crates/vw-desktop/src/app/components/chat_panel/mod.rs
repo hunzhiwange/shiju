@@ -1,6 +1,7 @@
 pub mod chunk_loader;
 pub mod empty;
 mod global_status;
+pub(crate) mod file_menu;
 pub mod header;
 pub mod height_index;
 pub mod message_measure;
@@ -50,13 +51,18 @@ pub(crate) fn chat_panel_virtual_window(app: &App) -> ChatVirtualWindow {
     app.chat_view.chat_virtualizer.window()
 }
 
-fn chat_panel_context_menu_overlay<'a>(
+pub(crate) fn chat_panel_context_menu_overlay<'a>(
     app: &'a App,
     content: impl Into<Element<'a, Message>>,
 ) -> Element<'a, Message> {
-    let is_open = app.session_state.chat_context_menu.target.is_some();
-    let menu = chat_context_menu(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), is_open)
-        .unwrap_or_else(|| Space::new().into());
+    let state = &app.session_state.chat_context_menu;
+    let is_open = state.target.is_some() || state.file.is_some();
+    let menu = if state.file.is_some() {
+        file_menu::view(app, |action| Message::Chat(message::ChatMessage::FileMenuAction(action)), None)
+    } else {
+        chat_context_menu(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), is_open)
+            .unwrap_or_else(|| Space::new().into())
+    };
     desktop_chat_view::panel::context_menu_overlay(
         content,
         menu,
@@ -116,13 +122,12 @@ pub fn view(app: &App) -> Element<'_, Message> {
     let status_gap = if app.voice.local_conversation.is_some() { 0.0 } else { 6.0 };
     #[cfg(target_arch = "wasm32")]
     let status_gap = 6.0;
-    let panel = desktop_chat_view::panel::started_view(
+    desktop_chat_view::panel::started_view(
         chat_header_view(app),
         body,
         chat_global_status_reading_column(app),
         status_gap,
-    );
-    chat_panel_context_menu_overlay(app, panel)
+    ).into()
 }
 
 fn conversation(app: &App) -> Element<'_, Message> {

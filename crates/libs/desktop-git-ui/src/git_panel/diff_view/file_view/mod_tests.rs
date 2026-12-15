@@ -24,7 +24,6 @@ fn render_file(app: &App, status: FileStatus, contents: Option<(&str, &str)>, lo
     let _view = super::view_file(
         &app.view_state(),
         app.expanded_files_set.contains("src/lib.rs"),
-        app.file_menu_open,
         &ctx,
         "src/lib.rs",
         contents,
@@ -117,11 +116,10 @@ fn diff_line_select_controls_and_file_menu_build() {
         false,
     );
     let _spacer = super::diff_line_select_spacer::<super::Message>();
-    let _menu = super::diff_file_actions_menu(
-        config_ui::DesktopLocale::SimplifiedChinese,
-        "src/lib.rs",
-        Some("deleted".to_string()),
-        false,
+    let _header = super::file_header::with_actions(
+        desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
+        super::Message::OpenDiffFileMenu("src/lib.rs".to_string()),
+        |more| super::file_header::view(more, FileStatus::Modified, false),
     );
 }
 
@@ -157,7 +155,6 @@ fn view_file_missing_contents_builds_header_with_existing_line_selection() {
 fn view_file_covers_modified_renamed_hunk_menu_and_manual_expansion_branches() {
     let mut app = App::default();
     app.expanded_files_set.insert("src/lib.rs".to_string());
-    app.file_menu_open = true;
     app.staged_lines_selected = vec![("src/lib.rs".to_string(), 1)];
     render_file(&app, FileStatus::Modified, Some(("same\nold\nend\n", "same\nnew\nend\n")), false);
 

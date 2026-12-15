@@ -513,6 +513,10 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
 
     FullscreenOverlayExited,
 
+    OpenFileMenu(desktop_chat_tools::card_input::FileMenuRequest),
+    FileMenuAction(super::input::context_menus::FileMenuAction),
+    FileMenuFinished(u64, super::input::context_menus::FileMenuResult),
+
     OpenMessageContextMenu {
         target: u64,
         x: f32,

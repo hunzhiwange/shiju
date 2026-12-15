@@ -146,6 +146,12 @@ pub(crate) fn action(app: &mut App, epoch: u64, action: ChangeAction) -> Task<Me
             state.panel_mut(&ctx).unwrap().revision = None;
             return changes::fetch(state.refresh_panel(&ctx).into_iter().collect());
         }
+        ChangeAction::FileMenu(path) => {
+            let point = app.cursor_position;
+            return crate::app::message::chat::input::file_menu::open(
+                app, desktop_chat_tools::card_input::FileMenuRequest { path, point },
+            );
+        }
         ChangeAction::Filter(filter) => state.panel_mut(&ctx).unwrap().filter = filter,
         ChangeAction::Directory(dir) => {
             let dirs = &mut state.panel_mut(&ctx).unwrap().directories;

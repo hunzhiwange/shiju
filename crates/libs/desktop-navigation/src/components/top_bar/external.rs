@@ -81,10 +81,10 @@ pub fn external_app_logo(
     }
 }
 
-fn external_app_logo_element(
+pub fn external_app_logo_element<M: 'static>(
     target: ExternalOpenApp,
     platform: Option<RuntimePlatform>,
-) -> Element<'static, Message> {
+) -> Element<'static, M> {
     match external_app_logo(target, platform) {
         ExternalAppLogo::Svg(icon) => Svg::new(assets::get_icon(icon))
             .width(Length::Fixed(16.0))

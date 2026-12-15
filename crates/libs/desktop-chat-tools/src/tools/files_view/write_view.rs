@@ -160,7 +160,6 @@ pub(super) fn build_write_tool_view<'a, Host: Clone + 'static>(
         }),
     )
     .use_global_position()
-    .preserve_on_right_click()
     .into();
 
     content

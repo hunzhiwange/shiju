@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 
 use iced::widget::{Space, button, column, container, row, text};
-use iced::{Background, Border, Color, Element, Length, Point};
+use iced::{Background, Border, Color, Element, Length};
 use super::DiffRenderCtx;
 use crate::git_panel::utils::{FileStatus, Lang, lang_for_file};
 pub mod added_deleted;
@@ -11,7 +11,6 @@ pub mod hunk_ops;
 pub mod standard;
 pub mod start_end;
 pub(crate) mod file_header;
-const FILE_MENU_WIDTH: f32 = if cfg!(target_arch = "wasm32") { 78.0 } else { 148.0 };
 const DIFF_LINE_SELECT_WIDTH: f32 = 18.0;
 
 pub fn diff_line_select_button<Message: Clone + 'static>(
@@ -178,110 +177,6 @@ pub(crate) fn file_line_selection_for_diff(
     }
 }
 
-fn diff_file_actions_menu(
-    locale: config_ui::DesktopLocale,
-    file: &str,
-    deleted_content: Option<String>,
-    read_only: bool,
-) -> Element<'static, Message> {
-    let menu_button_style = |theme: &iced::Theme, status: iced::widget::button::Status| {
-        let ext = theme.extended_palette();
-        let text_color = match status {
-            iced::widget::button::Status::Hovered => ext.primary.base.color,
-            iced::widget::button::Status::Pressed => ext.primary.strong.color,
-            _ => theme.palette().text,
-        };
-        let background = match status {
-            iced::widget::button::Status::Pressed => {
-                Some(Background::Color(ext.background.strong.color.scale_alpha(0.12)))
-            }
-            _ => None,
-        };
-
-        iced::widget::button::Style {
-            background,
-            border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 5.0.into() },
-            text_color,
-            ..Default::default()
-        }
-    };
-
-    let menu_item = |label: &'static str, message: Message| {
-        button(
-            container(text(label).size(12))
-                .width(Length::Fill)
-                .padding([5, 6])
-                .align_x(iced::alignment::Horizontal::Left),
-        )
-        .width(Length::Fill)
-        .padding(0)
-        .style(menu_button_style)
-        .on_press(message)
-    };
-
-    let mut items = column![
-        menu_item(
-            desktop_i18n::I18n::new(locale).__("查看"),
-            Message::PreviewDiffFile(file.to_string()),
-        ),
-        menu_item(
-            desktop_i18n::I18n::new(locale).__("复制"),
-            Message::CopyDiffFile {
-                file: file.to_string(),
-                deleted_content
-            },
-        ),
-    ]
-    .spacing(0)
-    .width(Length::Fixed(FILE_MENU_WIDTH));
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        items = items.push(menu_item(
-            desktop_i18n::I18n::new(locale).__(desktop_i18n::file_manager::reveal_label()),
-            Message::RevealDiffFile(file.to_owned()),
-        ));
-    }
-    if !read_only {
-        items = items.push(menu_item(
-            desktop_i18n::I18n::new(locale).__("回滚"),
-            Message::RevertDiffFile(file.to_string()),
-        ));
-    }
-    container(items)
-        .padding([3, 3])
-        .style(|theme: &iced::Theme| {
-            let ext = theme.extended_palette();
-            let is_dark = theme.palette().background.r
-                + theme.palette().background.g
-                + theme.palette().background.b
-                < 1.5;
-
-            iced::widget::container::Style {
-                background: Some(Background::Color(if is_dark {
-                    ext.background.base.color.scale_alpha(0.96)
-                } else {
-                    ext.background.base.color.scale_alpha(0.99)
-                })),
-                border: Border {
-                    width: 1.0,
-                    color: ext.background.strong.color.scale_alpha(if is_dark {
-                        0.52
-                    } else {
-                        0.74
-                    }),
-                    radius: 10.0.into(),
-                },
-                shadow: iced::Shadow {
-                    color: Color::BLACK.scale_alpha(if is_dark { 0.20 } else { 0.08 }),
-                    offset: iced::Vector::new(0.0, 4.0),
-                    blur_radius: 10.0,
-                },
-                ..Default::default()
-            }
-        })
-        .into()
-}
-
 pub(crate) fn file_title_button<M: Clone + 'static>(
     file: &str,
     old_path: Option<&str>,
@@ -364,7 +259,6 @@ pub(crate) fn file_title_button<M: Clone + 'static>(
 pub fn view_file(
     app: &super::DiffViewState<'_>,
     expanded: bool,
-    file_menu_open: bool,
     render_ctx: &DiffRenderCtx<'_>,
     file: &str,
     contents: Option<(&str, &str)>,
@@ -383,7 +277,6 @@ pub fn view_file(
 ) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let submodule_hint = i18n.__("请先在子模块中提交变更");
-    let (old_content, new_content) = contents.unwrap_or(("", ""));
     let show_text_diff = render_ctx.read_only || insertions > 0 || deletions > 0;
     let file_staged = render_ctx.is_file_staged(file);
     let line_selection_state = if render_ctx.read_only || !show_text_diff || file_staged {
@@ -393,37 +286,6 @@ pub fn view_file(
     };
 
     let file_header: Element<'static, Message> = {
-        let deleted_copy_content =
-            matches!(status, FileStatus::Deleted).then(|| old_content.to_string());
-        let file_menu_button = small_plain_icon_button(
-            Some(Icon::DotsThreeVertical),
-            desktop_i18n::I18n::new(app.desktop_locale).__("文件操作").to_owned(),
-            Message::OpenDiffFileMenu(file.to_string()),
-        );
-
-        let menu_anchor_x = 24.0 - FILE_MENU_WIDTH;
-        let menu_anchor_y = 22.0;
-        let menu_trigger =
-            container(file_menu_button).center_x(Length::Fixed(28.0)).center_y(Length::Fixed(28.0));
-
-        let file_menu = desktop_ui_controls::overlays::PointBelowOverlay::new(
-            menu_trigger,
-            diff_file_actions_menu(
-                app.desktop_locale,
-                file,
-                deleted_copy_content,
-                render_ctx.read_only,
-            ),
-        )
-        .show(file_menu_open)
-        .anchor(Point::new(menu_anchor_x, menu_anchor_y))
-        .gap(4.0)
-        .on_close(Message::CloseDiffFileMenu)
-        .capture_outside_click(true);
-
-        let action_bar =
-            row![file_menu].width(Length::Fixed(28.0)).align_y(iced::Alignment::Center);
-
         let expand_toggle = file_title_button(
             file,
             render_ctx.history_old_path.as_deref(),
@@ -471,14 +333,19 @@ pub fn view_file(
             let tip = i18n.__(tip).to_owned();
             content = content.push(small_plain_icon_button(Some(icon), tip, action));
         }
-        let content = content
-            .push(expand_toggle)
-            .push(action_bar)
-            .spacing(8)
-            .width(Length::Fill)
-            .align_y(iced::Alignment::Center);
-
-        file_header::view(content.into(), status, expanded && show_text_diff)
+        file_header::with_actions(
+            i18n,
+            Message::OpenDiffFileMenu(file.to_owned()),
+            |more| {
+                let content = content
+                    .push(expand_toggle)
+                    .push(more)
+                    .spacing(8)
+                    .width(Length::Fill)
+                    .align_y(iced::Alignment::Center);
+                file_header::view(content.into(), status, expanded && show_text_diff)
+            },
+        )
     };
 
     if expanded && show_text_diff {

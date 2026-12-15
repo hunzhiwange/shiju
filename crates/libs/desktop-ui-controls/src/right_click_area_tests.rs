@@ -327,6 +327,23 @@ fn draw_delegates_to_content() {
 }
 
 #[test]
+fn nested_file_click_does_not_open_the_message_menu_too() {
+    let mut outer = RightClickArea::new(
+        area().use_global_position().into(),
+        Box::new(|_| TestMessage::RightClicked(Point::ORIGIN)),
+    );
+    let mut tree = tree_for(&outer);
+    let point = Point::new(34.0, 47.0);
+    let messages = update_with(
+        &mut outer,
+        &mut tree,
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Right)),
+        mouse::Cursor::Available(point),
+    );
+    assert_eq!(messages, vec![TestMessage::ChildUpdated, TestMessage::RightClicked(point)]);
+}
+
+#[test]
 fn right_click_inside_publishes_local_position_after_child_update() {
     let mut area = area();
     let mut tree = tree_for(&area);

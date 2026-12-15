@@ -4,6 +4,20 @@ use super::*;
 fn historical_diff_blocks_worktree_actions_and_allows_browsing() {
     assert!(matches!(
         history::history_event(
+            3,
+            project_event(Message::Git(GitMessage::OpenDiffFileMenu("src/lib.rs".into())))
+        ),
+        HistoryAction::OpenMenu(3)
+    ));
+    assert!(matches!(
+        history::history_event(
+            3,
+            project_event(Message::Git(GitMessage::RevertDiffFile("src/lib.rs".into())))
+        ),
+        HistoryAction::None
+    ));
+    assert!(matches!(
+        history::history_event(
             0,
             project_event(Message::Git(GitMessage::DiscardFile("file.rs".into())))
         ),

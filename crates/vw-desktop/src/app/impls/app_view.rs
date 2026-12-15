@@ -155,6 +155,13 @@ impl App {
             views::project::with_terminal_dock(self, content)
         };
 
+        // Session change headers also open this menu when the conversation pane is hidden.
+        let content = if matches!(self.navigation_tabs.screen, Screen::Project | Screen::Preview) {
+            components::chat_panel::chat_panel_context_menu_overlay(self, content)
+        } else {
+            content
+        };
+
         let status_bar: Element<'_, Message> = app_view_status::status_bar(self);
 
         #[cfg(not(target_arch = "wasm32"))]

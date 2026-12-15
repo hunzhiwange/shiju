@@ -28,6 +28,7 @@ pub fn update(
 ) -> Task<GitMessage> {
     match message {
         GitMessage::OpenCustomDiffModal => {
+            app.git_custom_diff_file = None;
             crate::message_git::modal::open_custom_diff_modal(
                 &mut app.show_git_custom_diff_modal,
                 &mut app.git_custom_diff_hide_inputs,
@@ -36,6 +37,7 @@ pub fn update(
             Task::none()
         }
         GitMessage::CloseCustomDiffModal => {
+            app.git_custom_diff_file = None;
             crate::message_git::modal::close_custom_diff_modal(
                 &mut app.show_git_custom_diff_modal,
                 &mut app.git_custom_diff_hide_inputs,
@@ -71,6 +73,7 @@ pub fn update(
             Task::none()
         }
         GitMessage::OpenCustomDiffResult { title, before, after } => {
+            app.git_custom_diff_file = None;
             dismiss(app, effects);
             crate::message_git::modal::open_custom_diff_result(
                 &mut app.show_git_custom_diff_modal,
@@ -86,7 +89,8 @@ pub fn update(
             effects.push(Effect::ShowDiff { changes: false });
             Task::none()
         }
-        GitMessage::OpenChatTextDiff { title, file: _, before, after } => {
+        GitMessage::OpenChatTextDiff { title, file, before, after } => {
+            app.git_custom_diff_file = Some(file);
             dismiss(app, effects);
             app.chat_text_diff = None;
             crate::message_git::modal::open_custom_diff_result(
@@ -105,6 +109,7 @@ pub fn update(
             Task::none()
         }
         GitMessage::CloseChatTextDiff => {
+            app.git_custom_diff_file = None;
             crate::message_git::modal::close_chat_text_diff(
                 &mut app.chat_text_diff,
                 &mut app.show_git_custom_diff_modal,

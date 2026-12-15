@@ -18,7 +18,6 @@ fn render_file(
     let _view = super::view_file(
         &app.view_state(),
         app.expanded_files_set.contains(file),
-        app.file_menu_open,
         &render_ctx,
         file,
         contents,
@@ -148,14 +147,4 @@ fn view_file_handles_empty_added_and_deleted_files() {
 
     render_file(&app, "src/empty.rs", FileStatus::Added, Some(("", "")), false);
     render_file(&app, "src/empty.rs", FileStatus::Deleted, Some(("", "")), false);
-}
-
-#[test]
-fn diff_file_actions_menu_supports_files_without_deleted_content() {
-    let _menu = super::diff_file_actions_menu(
-        config_ui::DesktopLocale::SimplifiedChinese,
-        "src/new.rs",
-        None,
-        false,
-    );
 }

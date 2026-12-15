@@ -6,7 +6,7 @@ use crate::DiffTheme;
 use super::{DiffMessage, DiffViewState, DiffRenderCtx};
 
 #[derive(Debug, Clone)]
-pub enum TextDiffMessage { Diff(DiffMessage), Close }
+pub enum TextDiffMessage { Diff(DiffMessage), FileMenu(String), Close }
 
 use super::super::utils::{lang_for_file, render_line_content};
 use super::{
@@ -107,7 +107,7 @@ pub fn view_custom_text_diff(
     del_line_bg: Color,
     del_word_bg: Color,
 ) -> Element<'static, TextDiffMessage> {
-    let file_key = file.unwrap_or_else(|| title.clone());
+    let file_key = file.clone().unwrap_or_else(|| title.clone());
     let lang = lang_for_file(&file_key);
     let diff = TextDiff::from_lines(&old_content, &new_content);
 
@@ -470,7 +470,17 @@ pub fn view_custom_text_diff(
     }
 
     let status = header::text_diff_status(&old_content, &new_content);
-    let header = header::build_diff_header(title, status, insertions, deletions, close_control, None);
+    let build = |more| {
+        header::build_diff_header(title, status, insertions, deletions, close_control, more)
+    };
+    let header = match file.filter(|path| !path.trim().is_empty()) {
+        Some(path) => super::file_view::file_header::with_actions(
+            desktop_i18n::I18n::new(state.desktop_locale),
+            TextDiffMessage::FileMenu(path),
+            |more| build(Some(more)),
+        ),
+        None => build(None),
+    };
 
     let body: Element<'static, DiffMessage> = list.into();
     container(column![header, container(body.map(TextDiffMessage::Diff)).padding([0, 0])].spacing(0)).into()

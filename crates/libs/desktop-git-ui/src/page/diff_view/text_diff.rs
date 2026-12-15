@@ -38,6 +38,9 @@ pub fn view_custom_text_diff<'a>(
     )
     .map(move |event| match event {
         TextDiffMessage::Diff(event) => super::map_diff_message(event),
+        TextDiffMessage::FileMenu(path) => {
+            Message::Git(crate::message_git::messages::GitMessage::OpenChatFileMenu(path))
+        }
         TextDiffMessage::Close => close_message.clone().unwrap_or(Message::None),
     })
 }

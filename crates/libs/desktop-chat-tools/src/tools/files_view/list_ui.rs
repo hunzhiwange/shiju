@@ -95,7 +95,9 @@ pub(super) fn build_file_list_column<'a, Host: Clone + 'static>(
             continue;
         }
 
-        column_view = column_view.push(open_row);
+        column_view = column_view.push(crate::card_input::file_menu_area(
+            open_row, abs.to_owned(), Message::FileMenu,
+        ));
     }
 
     if render_state.tail_omitted > 0 {
@@ -239,6 +241,7 @@ pub(super) fn edit_file_change_block<'a, Host: Clone + 'static>(
     let header = mouse_area(container(header).width(Length::Fill))
         .on_press(toggle_message)
         .interaction(mouse::Interaction::Pointer);
+    let header = crate::card_input::file_menu_area(header, abs.to_owned(), Message::FileMenu);
 
     let block: Element<'a, Message<Host>> = if file_expanded {
         let diff_body = container(render_diff(title, Some(file), before, after).map(Message::Diff))

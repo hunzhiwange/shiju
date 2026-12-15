@@ -588,6 +588,8 @@ pub fn context_menu_overlay<'a, M: Clone + 'static>(
     desktop_ui_controls::overlays::PointBelowOverlay::new(content, menu)
         .show(open)
         .global_anchor(iced::Point::new(anchor.0, anchor.1))
+        .within_window()
+        .capture_keyboard()
         .gap(0.0)
         .close_on_target_click(true)
         .on_close(close)

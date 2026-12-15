@@ -10,6 +10,11 @@ impl selection::SelectionMessage for Message {
     fn context(effect: desktop_ui_controls::text_editor_context_menu::TextContextEffect) -> Self {
         crate::app::components::text_editor_context_menu::text_context_message(effect)
     }
+    fn file_menu(path: String, point: iced::Point) -> Option<Self> {
+        Some(Self::Chat(crate::app::message::ChatMessage::OpenFileMenu(
+            desktop_chat_tools::card_input::FileMenuRequest { path, point },
+        )))
+    }
     fn selection(
         session_id: String,
         message_idx: usize,

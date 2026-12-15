@@ -14,7 +14,9 @@ use super::composer_icons::ComposerIcon;
 use super::icons::icon_svg;
 use super::surface_styles::{BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE};
 use desktop_ui_controls::tooltip::tooltip_dark_style;
-use desktop_ui_controls::selectable_text::markdown_links::is_raster_image_path as is_supported_image_attachment;
+use desktop_ui_controls::selectable_text::markdown_links::{
+    LinkTarget, is_raster_image_path as is_supported_image_attachment,
+};
 use desktop_i18n::I18n;
 
 mod add_icon;
@@ -418,11 +420,17 @@ fn attachment_chip(
     tooltip(content, tip, Position::Top).gap(6).snap_within_viewport(true).into()
 }
 
+#[derive(Clone, Debug)]
+pub enum PreviewEvent {
+    Chip(Message),
+    FileMenu(desktop_chat_tools::card_input::FileMenuRequest),
+}
+
 pub fn attachment_preview_strip(
     i18n: I18n,
     items: Vec<AttachmentDisplayItem>,
     display: impl Fn(&str, usize) -> Option<ImageHandle>,
-) -> Element<'static, Message> {
+) -> Element<'static, PreviewEvent> {
     if items.is_empty() {
         return Space::new().height(Length::Fixed(0.0)).into();
     }
@@ -430,7 +438,14 @@ pub fn attachment_preview_strip(
     let mut chips = row![].spacing(8).align_y(iced::Alignment::Center);
     for (index, item) in items.into_iter().enumerate() {
         let handle = item.preview_path().and_then(|path| display(path, index));
-        chips = chips.push(attachment_chip(i18n, item, index, None, handle));
+        let target = LinkTarget::parse(&item.path);
+        let chip = attachment_chip(i18n, item, index, None, handle).map(PreviewEvent::Chip);
+        chips = chips.push(match target {
+            Some(LinkTarget::File(path)) => desktop_chat_tools::card_input::file_menu_area(
+                chip, path, PreviewEvent::FileMenu,
+            ),
+            _ => chip,
+        });
     }
 
     scrollable(chips)

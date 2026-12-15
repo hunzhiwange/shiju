@@ -15,6 +15,7 @@ pub(crate) mod history;
 mod project_switch_tests;
 mod view;
 pub(crate) use files::{
+    add_to_chat,
     clipboard_shortcut, focus_context_changed, preview_diff_file, preview_snapshot, save_active,
     visible_editor, window_unfocused,
 };

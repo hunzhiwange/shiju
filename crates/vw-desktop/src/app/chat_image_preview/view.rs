@@ -78,6 +78,10 @@ pub(in crate::app) fn with_preview<'a>(
 }
 
 fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
+    let padding = iced::Padding::new(12.0);
+    #[cfg(target_os = "macos")]
+    let padding = padding.top(crate::app::components::top_bar::TOP_BAR_HEIGHT);
+
     let Some(image) = &preview.image else {
         return column![
             header(preview, i18n),
@@ -87,7 +91,7 @@ fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
                 .style(surface_style),
         ]
         .spacing(8)
-        .padding(12)
+        .padding(padding)
         .width(Length::Fill)
         .height(Length::Fill)
         .into();
@@ -110,7 +114,7 @@ fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         footer(preview, i18n),
     ]
     .spacing(8)
-    .padding(12)
+    .padding(padding)
     .width(Length::Fill)
     .height(Length::Fill)
     .into()
@@ -182,7 +186,7 @@ fn header(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         .push(controls)
         .align_y(Alignment::Center)
         .spacing(10);
-    container(content).padding([7, 10]).width(Length::Fill).style(surface_style).into()
+    container(content).padding([4, 10]).width(Length::Fill).style(surface_style).into()
 }
 
 fn zoom_control(preview: &Preview, i18n: I18n) -> Element<'_, Message> {

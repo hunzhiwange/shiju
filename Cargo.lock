@@ -18114,6 +18114,7 @@ dependencies = [
  "config-agent",
  "config-tools",
  "futures-util",
+ "message-types",
  "model-types",
  "observer-types",
  "permission-types",

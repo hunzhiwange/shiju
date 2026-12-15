@@ -55,6 +55,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::MarkdownBlockEditorAction(_, _, _, _)
             | ChatMessage::ThinkEditorAction(_, _, _)
             | ChatMessage::ToggleUserMessage(_)
+            | ChatMessage::ToggleThreads(_)
             | ChatMessage::ToggleThink(_, _, _)
             | ChatMessage::ThinkHover(_, _)
             | ChatMessage::ThinkHoverLeave

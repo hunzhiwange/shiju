@@ -17,6 +17,9 @@ pub mod contracts;
 pub mod permission_card;
 pub mod assistant_error;
 pub mod assistant_body;
+pub mod thread_card;
+#[cfg(test)]
+mod thread_card_tests;
 pub mod error_style;
 #[cfg(test)]
 mod contracts_tests;

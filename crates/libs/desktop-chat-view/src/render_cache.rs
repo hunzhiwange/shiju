@@ -11,6 +11,7 @@ pub struct ChatRenderCacheEntry {
     pub tool_block_metadata: Vec<Option<ToolBlockRenderMetadata>>,
     pub has_special_blocks: bool,
     pub special_text_blocks: Vec<String>,
+    pub thread_rows: Vec<desktop_chat_tools::threads::ThreadRow>,
     pub tool_card_text_blocks: Vec<ToolCardTextSource>,
     pub explore_summary_text_blocks: Vec<(usize, desktop_i18n::chat::ExploreCounts)>,
     pub display_text: String,

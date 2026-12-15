@@ -1,4 +1,6 @@
 {
+  "已阻塞": "Blocked",
+  "再显示 %s 项任务": "Show %s more tasks",
   "启用识矩云服务": "Enable ShiJu Cloud services",
   "关闭后隐藏识矩云账户和云服务入口，保留登录状态和数据。": "Hide the ShiJu Cloud account and services without signing out or deleting data.",
   "保存识矩云服务设置失败：%s": "Failed to save ShiJu Cloud settings: %s",

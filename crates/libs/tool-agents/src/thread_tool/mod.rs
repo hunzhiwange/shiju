@@ -254,8 +254,17 @@ async fn query_child<H: ThreadHost>(
     id: &str,
 ) -> anyhow::Result<SessionSnapshot> {
     let (parent, scope, project_id) = query_parent::<H>(parent_id, directory).await?;
-    let child = H::load(scope, id).await?;
-    if child.info.parent_id.as_deref() != Some(&parent)
+    load_visible_child::<H>(&parent, &scope, &project_id, id).await
+}
+
+async fn load_visible_child<H: ThreadHost>(
+    parent: &str,
+    scope: &SessionScope,
+    project_id: &str,
+    id: &str,
+) -> anyhow::Result<SessionSnapshot> {
+    let child = H::load(scope.clone(), id).await?;
+    if child.info.parent_id.as_deref() != Some(parent)
         || child.info.project_id != project_id
         || !child.info.is_visible_task()
     {
@@ -473,12 +482,13 @@ query_tool!(
         if ids.is_empty() {
             anyhow::bail!("thread_ids must not be empty");
         }
+        let (parent, scope, project) = query_parent::<H>(&tool.parent_id, &tool.directory).await?;
         for id in ids {
             let id = id
                 .as_str()
                 .filter(|id| !id.is_empty())
                 .ok_or_else(|| anyhow::anyhow!("thread_ids must contain strings"))?;
-            query_child::<H>(&tool.parent_id, &tool.directory, id).await?;
+            load_visible_child::<H>(&parent, &scope, &project, id).await?;
         }
         let mut legacy = json!({"action":"wait","session_ids":ids});
         if let Some(timeout_ms) = object.get("timeout_ms") {
@@ -493,6 +503,16 @@ query_tool!(
                 if let Some(id) =
                     task.as_object_mut().and_then(|task| task.remove("task_session_id"))
                 {
+                    // A wait may finish after the initial visibility check. Read only the
+                    // committed final reply, never reasoning, tool payloads or earlier turns.
+                    if task["state"] == "succeeded"
+                        && let Some(child_id) = id.as_str()
+                        && let Ok(child) =
+                            load_visible_child::<H>(&parent, &scope, &project, child_id).await
+                        && let Some(summary) = final_reply_preview(&child)
+                    {
+                        task["summary"] = json!(summary);
+                    }
                     task["thread_id"] = id;
                 }
             }
@@ -500,6 +520,20 @@ query_tool!(
         Ok(ToolResult { success: true, output: output.to_string(), error: None })
     }
 );
+
+fn final_reply_preview(child: &SessionSnapshot) -> Option<String> {
+    use message_types::{Info, Part};
+    let reply = child.history.last()?;
+    if !matches!(&reply.info, Info::Assistant(_)) {
+        return None;
+    }
+    reply.parts.iter().rev().find_map(|part| {
+        let Part::Text(text) = part else { return None };
+        let body = text.text.trim();
+        (text.synthetic != Some(true) && text.ignored != Some(true) && !body.is_empty())
+            .then(|| body.chars().take(160).collect())
+    })
+}
 
 #[cfg(test)]
 mod value_tests;

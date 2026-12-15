@@ -232,12 +232,19 @@ pub fn change_card_turn<'a>(
     ids: &'a [Option<String>],
     idx: usize,
 ) -> Option<&'a str> {
+    let start = final_assistant_turn_start(chat, idx)?;
+    ids.get(start)?.as_deref().filter(|id| !id.trim().is_empty())
+}
+
+pub(super) fn final_assistant_turn_start(
+    chat: &[session_ui_types::ChatMessage],
+    idx: usize,
+) -> Option<usize> {
     use session_ui_types::ChatRole::{Assistant, User};
     if chat.get(idx)?.role != Assistant
         || chat[idx + 1..].iter().take_while(|m| m.role != User).any(|m| m.role == Assistant)
     {
         return None;
     }
-    let start = chat[..idx].iter().rposition(|m| m.role == User)?;
-    ids.get(start)?.as_deref().filter(|id| !id.trim().is_empty())
+    chat[..idx].iter().rposition(|m| m.role == User)
 }

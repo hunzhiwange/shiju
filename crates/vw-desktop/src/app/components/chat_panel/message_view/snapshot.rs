@@ -72,6 +72,12 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
             )),
             Action::Reset(idx) => Message::Chat(message::ChatMessage::ToggleResetMenu(idx)),
             Action::ChangeCard(action) => Message::Chat(message::ChatMessage::ChangeCard(action)),
+            Action::OpenThread(id) => app.session_state.active_session_id.as_deref()
+                .and_then(|parent| app.known_session_directory(parent))
+                .map_or(Message::None, |path| {
+                    Message::Project(message::ProjectMessage::OpenProjectSessionPressed(path, id))
+                }),
+            Action::ToggleThreads(idx) => Message::Chat(message::ChatMessage::ToggleThreads(idx)),
             Action::ToggleUserMessage(idx) => {
                 Message::Chat(message::ChatMessage::ToggleUserMessage(idx))
             }

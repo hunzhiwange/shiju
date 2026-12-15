@@ -216,6 +216,7 @@ pub fn build_render_cache_entry_from_blocks(
         tool_block_metadata,
         has_special_blocks,
         special_text_blocks,
+        thread_rows: super::thread_card::thread_rows(&tool_card_text_blocks),
         tool_card_text_blocks,
         explore_summary_text_blocks,
         display_text,

@@ -75,6 +75,7 @@ use navigation::*;
 
 pub struct TaskPresentation {
     pub row: super::super::components::session_row::Input,
+    pub thread_icon: Option<Element<'static, sessions_panel::Message>>,
     pub project_icon: Option<Element<'static, sessions_panel::Message>>,
     pub menu_anchor: Option<Point>,
 }
@@ -97,7 +98,7 @@ fn task_button(task: &WorkTaskItem, render: &dyn Fn(&WorkTaskItem) -> TaskPresen
     let open = task.message.clone();
     let content = super::super::components::session_row::session_row_with_project_icon(
         &presentation.row, &task.id, &task.details, task.status, sessions_panel::Message::Open,
-        presentation.project_icon.map(muted_project_icon),
+        presentation.thread_icon.or_else(|| presentation.project_icon.map(muted_project_icon)),
     ).map(move |event| match event {
         sessions_panel::Message::Open => open.clone(),
         event => Message::Session(event),

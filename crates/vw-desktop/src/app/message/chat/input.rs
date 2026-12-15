@@ -610,11 +610,14 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             app.chat_interaction.show_chat_fullscreen_overlay = false;
             Task::none()
         }
-        ChatMessage::ToggleUserMessage(idx) => {
-            if !app.chat_view.chat
-                .get(idx)
-                .is_some_and(|entry| entry.role == crate::app::models::ChatRole::User)
-            {
+        ChatMessage::ToggleUserMessage(idx) | ChatMessage::ToggleThreads(idx) => {
+            use crate::app::models::ChatRole;
+            let role = if matches!(message, ChatMessage::ToggleThreads(_)) {
+                ChatRole::Assistant
+            } else {
+                ChatRole::User
+            };
+            if !app.chat_view.chat.get(idx).is_some_and(|entry| entry.role == role) {
                 return Task::none();
             }
             desktop_session::message::chat::input::interactions::toggle_user_message(&mut app.chat_view.chat_message_expanded, idx);

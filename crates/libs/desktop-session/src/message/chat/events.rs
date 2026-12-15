@@ -438,6 +438,7 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     ToggleThink(usize, usize, bool),
 
     ToggleUserMessage(usize),
+    ToggleThreads(usize),
 
     ThinkHover(usize, usize),
 

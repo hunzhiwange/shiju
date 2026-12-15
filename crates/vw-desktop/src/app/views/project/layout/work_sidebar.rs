@@ -157,17 +157,23 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
      );
      iced::widget::container(header).padding([6, 10]).into()
  });
+ use desktop_chat_view::message_view::thread_card;
+ let states = thread_card::sidebar_states(&app.chat_view.chat_render_cache);
  let render = |task: &domain::WorkTaskItem| {
+ let thread_icon = task.thread_parent.as_deref()
+     .filter(|parent| Some(*parent) == app.session_state.active_session_id.as_deref())
+     .and_then(|_| states.get(task.id.as_str()))
+     .map(|(_, state)| thread_card::sidebar_icon(state, &app.theme()));
  let mut row = super::super::components::session_row::row_input(app, &task.id, task.details.title(), task.details.updated);
  row.pinned = app.session_ui_projection.pinned.contains(&(task.details.project_id().to_owned(), task.id.clone()));
  let menu_anchor = (app.workspace_state.session_menu_id.as_ref() == Some(&task.id))
      .then(|| app.workspace_state.session_menu_anchor.unwrap_or(Point::ORIGIN));
- let project_icon = task.project_icon_path.as_deref().map(|path| {
+ let project_icon = task.project_icon_path.as_deref().filter(|_| thread_icon.is_none()).map(|path| {
      crate::app::components::system_settings_projects::project_avatar_for_path(
          app, &task.details.project, path, 14.0,
      )
  });
- domain::TaskPresentation { row, project_icon, menu_anchor }
+ domain::TaskPresentation { row, thread_icon, project_icon, menu_anchor }
  };
  domain::view(&input(app), &model, card, &render, map)
 }

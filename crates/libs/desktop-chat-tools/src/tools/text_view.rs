@@ -136,6 +136,11 @@ pub fn tool_text_view<'a>(
     let permission_state = tool_permission_state(tool_name, &v);
     let mut summary =
         tool_permission_summary(tool_name, &v).map(ToOwned::to_owned).unwrap_or_default();
+    if summary.is_empty() && !is_error
+        && let Some(preview) = crate::threads::inline_summary(app.i18n, tool_name, &v)
+    {
+        summary = single_line_preview(&preview, 96);
+    }
     if summary.is_empty() {
         summary = tool_summary_text(&v).unwrap_or_default();
     }

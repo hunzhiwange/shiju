@@ -17,6 +17,7 @@ tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"
 tool-types = { path = "../tool-types" }
 tool-context = { path = "../tool-context" }
+message-types = { path = "../message-types" }
 session-port = { path = "../session-port" }
 session-info = { path = "../session-info" }
 session-text = { path = "../session-text" }

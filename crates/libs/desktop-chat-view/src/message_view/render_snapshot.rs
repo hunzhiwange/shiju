@@ -26,6 +26,8 @@ pub enum Action {
     Fork(usize),
     Reset(usize),
     ToggleUserMessage(usize),
+    ToggleThreads(usize),
+    OpenThread(String),
     ChangeCard(desktop_session::session_gateway::changes::CardAction),
     PermissionSelectRequest(String),
     Text(super::text::Message),

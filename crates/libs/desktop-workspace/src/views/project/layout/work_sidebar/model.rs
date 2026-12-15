@@ -2,6 +2,7 @@ use super::*;
 
 pub struct WorkTaskItem {
     pub id: String,
+    pub thread_parent: Option<String>,
     pub project_icon_path: Option<String>,
     pub details: SessionRowDetails,
     pub status: WorkTaskStatus,
@@ -263,6 +264,7 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
         .into_iter()
         .map(|(path, session)| WorkTaskItem {
             id: session.id.clone(),
+            thread_parent: session.parent_id.clone().filter(|_| session.is_visible_task()),
             project_icon_path: Some(path.to_owned()),
             details: row_details(session, project_label(app.recent_projects, app.recent_projects_edits, path)),
             status: (app.activity)(&session.id).2,
@@ -301,6 +303,7 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
                     .into_iter()
                     .map(|(_, session)| WorkTaskItem {
                         id: session.id.clone(),
+                        thread_parent: session.parent_id.clone().filter(|_| session.is_visible_task()),
                         project_icon_path: None,
                         details: row_details(session, label.clone()),
                         status: (app.activity)(&session.id).2,

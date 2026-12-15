@@ -12,7 +12,10 @@ use desktop_chat_tools::{
     threads::{ThreadRow, collect, merge, status},
 };
 use desktop_i18n::I18n;
-use desktop_ui_controls::{single_line_label::SingleLineLabel, system_settings_common::icon_svg};
+use desktop_ui_controls::{
+    single_line_label::SingleLineLabel,
+    system_settings_common::{icon_svg, icons::icon_btn_svg_style},
+};
 use iced::{
     Alignment, Element, Fill, Theme,
     widget::{button, column, container, row, rule, svg, text},
@@ -50,18 +53,25 @@ pub fn sidebar_icon<M: 'static>(state: &str, theme: &Theme) -> Element<'static, 
     icon_svg(icon, 14.).style(move |_, _| svg::Style { color: Some(color) }).into()
 }
 
-fn row_style(theme: &Theme, status: button::Status) -> button::Style {
-    let ink = theme.palette().text;
-    let alpha = match status {
-        button::Status::Hovered => 0.06,
-        button::Status::Pressed => 0.11,
-        _ => 0.0,
-    };
-    button::Style {
-        background: Some(ink.scale_alpha(alpha).into()),
-        text_color: ink,
-        border: iced::border::rounded(10),
-        ..Default::default()
+fn row_style(first: bool, last: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        let border = simplified_code_block_style(theme).border;
+        let radius = border.radius.top_left - border.width;
+        let corners = iced::border::Radius::default()
+            .top(if first { radius } else { 0.0 })
+            .bottom(if last { radius } else { 0.0 });
+        let ink = theme.palette().text;
+        let alpha = match status {
+            button::Status::Hovered => 0.06,
+            button::Status::Pressed => 0.11,
+            _ => 0.0,
+        };
+        button::Style {
+            background: Some(ink.scale_alpha(alpha).into()),
+            text_color: ink,
+            border: iced::border::rounded(corners),
+            ..Default::default()
+        }
     }
 }
 
@@ -130,7 +140,7 @@ pub(super) fn card<'a, M: Clone + 'static>(
             button(content)
                 .padding([11, 14])
                 .width(Fill)
-                .style(row_style)
+                .style(row_style(index == 0, total <= COLLAPSED && index + 1 == total))
                 .on_press((app.emit)(Action::OpenThread(task.id))),
         );
     }
@@ -145,15 +155,21 @@ pub(super) fn card<'a, M: Clone + 'static>(
         };
         list = list.push(rule::horizontal(1)).push(
             button(
-                row![icon_svg(icon, 16.), text(label).size(13)]
+                row![icon_svg(icon, 16.).style(icon_btn_svg_style), text(label).size(13)]
                     .spacing(12)
                     .align_y(Alignment::Center),
             )
             .width(Fill)
             .padding([11, 15])
-            .style(row_style)
+            .style(row_style(false, true))
             .on_press((app.emit)(Action::ToggleThreads(idx))),
         );
     }
-    Some(container(list).padding(2).width(Fill).style(simplified_code_block_style).into())
+    Some(
+        container(list)
+            .padding(simplified_code_block_style(&theme).border.width)
+            .width(Fill)
+            .style(simplified_code_block_style)
+            .into(),
+    )
 }

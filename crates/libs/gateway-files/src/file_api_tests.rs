@@ -390,6 +390,30 @@ async fn file_list_with_unbounded_depth_keeps_empty_children_collection() {
 }
 
 #[tokio::test]
+async fn export_preserves_worktree_and_text_without_trimming() {
+    use vw_api_file::file::{FileExportFormat, FileExportRequest};
+    let server = test_support::server(vec![(200, json!("  正文\r\n"))]);
+    let content = server.client().file_export(&FileExportRequest {
+        project_id: "project".into(),
+        worktree_id: Some("checkout".into()),
+        path: "小说/第一 章.md".into(),
+        format: FileExportFormat::Text,
+        github_commit: None,
+    }).await.unwrap();
+    assert_eq!(content, "  正文\r\n");
+    let request = server.take_request();
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/v1/files/export");
+    assert_eq!(request.body, json!({
+        "project_id": "project",
+        "worktree_id": "checkout",
+        "path": "小说/第一 章.md",
+        "format": "text"
+    }));
+    server.join();
+}
+
+#[tokio::test]
 async fn file_read_propagates_gateway_and_response_decode_errors() {
     let server = test_support::server(vec![
         (500, json!({"error": "read failed"})),

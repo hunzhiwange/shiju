@@ -35,6 +35,26 @@ pub struct ListFilesResponse {
     pub root: FileNodeDto,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileExportFormat {
+    AbsolutePath,
+    Text,
+    Base64,
+    #[serde(rename = "github_url")]
+    GitHubUrl,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct FileExportRequest {
+    pub project_id: ProjectId,
+    pub worktree_id: Option<WorktreeId>,
+    pub path: String,
+    pub format: FileExportFormat,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub github_commit: Option<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReadFileRequest {
     pub project_id: ProjectId,

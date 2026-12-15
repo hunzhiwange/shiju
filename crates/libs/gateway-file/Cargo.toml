@@ -8,6 +8,7 @@ license = "MIT"
 doctest = false
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+git2 = { version = "0.21.0", default-features = false, features = ["https", "ssh", "vendored-libgit2", "vendored-openssl"] }
 walkdir = "2"
 gateway-types = { path = "../gateway-types" }
 agent-files = { path = "../agent-files" }

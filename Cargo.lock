@@ -8648,6 +8648,7 @@ dependencies = [
  "config-runtime-paths",
  "encoding_rs",
  "gateway-types",
+ "git2",
  "libc",
  "serde",
  "serde_json",

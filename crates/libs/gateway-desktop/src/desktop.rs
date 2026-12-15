@@ -748,8 +748,8 @@ fn os_default_open(path: &str) -> Result<(), String> {
     }
     #[cfg(windows)]
     {
-        std::process::Command::new("cmd")
-            .args(["/C", "start", "", path])
+        std::process::Command::new("explorer.exe")
+            .arg(path)
             .spawn()
             .map(|_| ())
             .map_err(|err| err.to_string())
@@ -765,7 +765,17 @@ fn os_default_open(path: &str) -> Result<(), String> {
 }
 
 fn open_project_path_in_external(path: &str, target: &str) -> Result<(), String> {
+    let path = if matches!(target, "terminal" | "iterm2" | "ghostty" | "powershell")
+        && FsPath::new(path).is_file()
+    {
+        FsPath::new(path).parent().and_then(FsPath::to_str).ok_or("missing file directory")?
+    } else {
+        path
+    };
     match target {
+        "default" if FsPath::new(path).is_absolute() && FsPath::new(path).is_file() => {
+            os_default_open(path)
+        }
         "finder" => os_default_open(path),
         "vscode" => {
             #[cfg(target_os = "macos")]
@@ -977,7 +987,8 @@ fn open_project_path_in_external(path: &str, target: &str) -> Result<(), String>
             #[cfg(windows)]
             {
                 std::process::Command::new("powershell")
-                    .args(["-NoExit", "-Command", &format!("Set-Location -LiteralPath \"{path}\"")])
+                    .arg("-NoExit")
+                    .current_dir(path)
                     .spawn()
                     .map(|_| ())
                     .map_err(|err| err.to_string())

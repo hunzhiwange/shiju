@@ -1,5 +1,7 @@
 #[path = "file_duplicate.rs"]
 mod file_duplicate;
+#[path = "file_export.rs"]
+mod file_export;
 #[path = "file_import.rs"]
 mod file_import;
 
@@ -47,6 +49,7 @@ where
         .route("/file/content", get(file_read::<H>))
         .route("/file/write", post(file_write_v1::<H>).patch(file_replace_v1::<H>))
         .route("/file/status", get(file_status::<H>))
+        .route("/files/export", post(file_export::export::<H>))
         .route("/files/create", post(file_create_v1::<H>))
         .route("/files/move", post(file_move_v1::<H>))
         .route("/files/copy", post(file_copy_v1::<H>))

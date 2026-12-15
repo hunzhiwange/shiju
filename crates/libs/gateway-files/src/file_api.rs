@@ -172,6 +172,13 @@ impl GatewayFilesClient {
         Ok(ListFilesResponse { root })
     }
 
+    pub async fn file_export(
+        &self,
+        request: &vw_api_file::file::FileExportRequest,
+    ) -> Result<String, String> {
+        self.transport.post_json("/v1/files/export", &[], request).await
+    }
+
     pub async fn file_read(&self, request: &ReadFileRequest) -> Result<ReadFileResponse, String> {
         self.transport.post_json("/v1/files/read", &[], request).await
     }

@@ -306,6 +306,18 @@ fn gallery_card<'a, Message: Clone + 'static>(app: &View<'a, Message>, entry: &'
             .style(rounded_action_btn_style),
     );
 
+    actions = actions.push(
+        button(text(i18n.__("复制")).size(11))
+            .padding([6, 10])
+            .on_press(map(ThemesMessage::Duplicate {
+                id: entry.id.clone(),
+                source: entry.source,
+                name: desktop_i18n::__!(i18n, "%s 副本", entry.name.clone())
+                    .expect("valid theme copy template"),
+            }))
+            .style(rounded_action_btn_style),
+    );
+
     match entry.source {
         ThemeGallerySource::Builtin => {
             let edit_name = entry.id.clone();

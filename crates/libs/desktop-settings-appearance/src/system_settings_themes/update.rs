@@ -5,7 +5,7 @@ use super::editor::{
     new_theme_draft, slugify_theme_id, try_definition_from_draft,
 };
 use super::gallery::{
-    gallery_page_count, palette_hex_from_theme, refresh_gallery_state,
+    ThemeGallerySource, gallery_page_count, palette_hex_from_theme, refresh_gallery_state,
 };
 use super::state::{ThemeEditorDraft, ThemeEditorTab, ThemesSettingsMode};
 use desktop_theme::{
@@ -357,7 +357,42 @@ fn asset_sources_from_draft(draft: &ThemeEditorDraft) -> ThemeAssetSources {
     }
 }
 
+fn open_theme_editor(
+    app: &mut Update,
+    mut draft: ThemeEditorDraft,
+    store: &desktop_theme::ThemeStore,
+    copy_name: Option<String>,
+) -> Task<ThemesMessage> {
+    if let Some(name) = copy_name {
+        // Resolve assets against the original directory before assigning a new ID.
+        let source = |relative: Option<String>| {
+            relative.map(|path| store.theme_asset_path(&draft.id, &path).to_string_lossy().into_owned())
+        };
+        draft.cover_source = source(draft.cover_relative.take());
+        draft.background_source = source(draft.background_relative.take());
+        draft.chat_header_source = source(draft.chat_header_relative.take());
+        draft.chat_body_source = source(draft.chat_body_relative.take());
+        draft.chat_input_source = source(draft.chat_input_relative.take());
+        draft.builtin_base = None;
+        draft.id_readonly = false;
+        draft.name = name;
+        refresh_gallery_state(app.themes_settings);
+    }
+    app.themes_settings.draft = Some(draft);
+    sync_new_theme_id(app);
+    app.themes_settings.mode = ThemesSettingsMode::Edit;
+    app.themes_settings.editor_tab = ThemeEditorTab::Basics;
+    app.themes_settings.error = None;
+    app.themes_settings.error_translation = None;
+    reset_color_picker(app);
+    Task::none()
+}
+
 pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
+    let copy_name = match &message {
+        ThemesMessage::Duplicate { name, .. } => Some(name.clone()),
+        _ => None,
+    };
 
     match message {
         ThemesMessage::Refresh => refresh(app),
@@ -525,7 +560,10 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
             reset_color_picker(app);
             Task::none()
         }
-        ThemesMessage::EditCustom(id) => {
+        ThemesMessage::EditCustom(id)
+        | ThemesMessage::Duplicate {
+            id, source: ThemeGallerySource::Custom | ThemeGallerySource::Preset, ..
+        } => {
             let Some(store) = theme_store_from_home() else {
                 return theme_error(app, "无法定位主题仓库", vec![]);
             };
@@ -539,15 +577,10 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                     );
                 }
             };
-            app.themes_settings.draft = Some(draft_from_definition(&definition));
-            app.themes_settings.mode = ThemesSettingsMode::Edit;
-            app.themes_settings.editor_tab = ThemeEditorTab::Basics;
-            app.themes_settings.error = None;
-            app.themes_settings.error_translation = None;
-            reset_color_picker(app);
-            Task::none()
+            open_theme_editor(app, draft_from_definition(&definition), &store, copy_name)
         }
-        ThemesMessage::EditBuiltin(name) => {
+        ThemesMessage::EditBuiltin(name)
+        | ThemesMessage::Duplicate { id: name, source: ThemeGallerySource::Builtin, .. } => {
             let Some(builtin) = find_builtin_theme(&name) else {
                 return theme_error(app, "未找到内置主题 `%s`", vec![name.to_string().into()]);
             };
@@ -561,13 +594,8 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 }
             };
             let palette = palette_hex_from_theme(builtin);
-            app.themes_settings.draft = Some(draft_from_builtin(&name, &palette, overlay.as_ref()));
-            app.themes_settings.mode = ThemesSettingsMode::Edit;
-            app.themes_settings.editor_tab = ThemeEditorTab::Basics;
-            app.themes_settings.error = None;
-            app.themes_settings.error_translation = None;
-            reset_color_picker(app);
-            Task::none()
+            let draft = draft_from_builtin(&name, &palette, overlay.as_ref());
+            open_theme_editor(app, draft, &overlay_theme_store(root), copy_name)
         }
         ThemesMessage::RestoreBuiltinDefault(name) => {
             let Some(root) = current_themes_root() else {
@@ -831,6 +859,9 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 return theme_error(app, "无法定位主题仓库", vec![]);
             };
 
+            if app.themes_settings.draft.as_ref().is_some_and(|draft| !draft.id_readonly) {
+                refresh_gallery_state(app.themes_settings);
+            }
             sync_new_theme_id(app);
 
             let Some(draft) = app.themes_settings.draft.clone() else {
@@ -844,6 +875,9 @@ pub fn update(app: &mut Update, message: ThemesMessage) -> Task<ThemesMessage> {
                 }
             };
 
+            if !draft.id_readonly && store.theme_asset_path(&definition.id, "theme.json").exists() {
+                return theme_error(app, "保存主题失败: %s", vec![definition.id.into()]);
+            }
             let sources = asset_sources_from_draft(&draft);
             let saved = match store.save_with_sources(&definition, &sources) {
                 Ok(saved) => saved,

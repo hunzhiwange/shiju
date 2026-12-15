@@ -45,6 +45,62 @@ fn with_temp_themes_root<T>(f: impl FnOnce(&ThemeStore) -> T) -> T {
 }
 
 #[test]
+fn duplicate_builtin_uses_overlay_without_editing_it() {
+    with_temp_themes_root(|store| {
+        let mut app = test_app();
+        let id = Theme::Dark.to_string();
+        let duplicate = ThemesMessage::Duplicate {
+            id: id.clone(),
+            source: super::gallery::ThemeGallerySource::Builtin,
+            name: "Dark copy".into(),
+        };
+        let _ = update(&mut app, SettingsMessage::Themes(duplicate.clone()));
+        let draft = app.themes_settings.draft.as_ref().unwrap();
+        assert_eq!(draft.primary, palette_hex_from_theme(&Theme::Dark).primary);
+        assert!(draft.builtin_base.is_none() && !draft.id_readonly);
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::CancelEdit));
+        assert!(store.load("dark-copy").is_err());
+
+        let root = current_themes_root().unwrap();
+        let mut overlay = sample_custom_theme();
+        overlay.name = id.clone();
+        save_builtin_overlay(&root, &id, &overlay).unwrap();
+        let _ = update(&mut app, SettingsMessage::Themes(duplicate));
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::SaveDraft));
+        assert_eq!(store.load("dark-copy").unwrap().palette, overlay.palette);
+        assert_eq!(desktop_theme::load_builtin_overlay(&root, &id).unwrap().unwrap().name, id);
+    });
+}
+
+#[test]
+fn duplicate_custom_copies_assets_and_avoids_original_id_on_rename() {
+    with_temp_themes_root(|store| {
+        let fixtures = tempfile::tempdir().unwrap();
+        let image = fixtures.path().join("wall.png");
+        std::fs::write(&image, minimal_png_bytes()).unwrap();
+        let sources = ThemeAssetSources { background: Some(image), ..Default::default() };
+        let original = store.save_with_sources(&sample_custom_theme(), &sources).unwrap();
+        let mut app = test_app();
+        let duplicate = ThemesMessage::Duplicate {
+            id: original.id.clone(),
+            source: super::gallery::ThemeGallerySource::Custom,
+            name: "Mint Night copy".into(),
+        };
+        let _ = update(&mut app, SettingsMessage::Themes(duplicate));
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::DraftNameChanged(
+            original.name.clone(),
+        )));
+        let _ = update(&mut app, SettingsMessage::Themes(ThemesMessage::SaveDraft));
+        let copy = store.load("mint-night-2").unwrap();
+        assert_eq!(copy.tagline, original.tagline);
+        assert_eq!(copy.assets, original.assets);
+        let background = copy.assets.background.unwrap();
+        std::fs::remove_file(store.theme_asset_path(&original.id, &background)).unwrap();
+        assert_eq!(std::fs::read(store.theme_asset_path(&copy.id, &background)).unwrap(), minimal_png_bytes());
+    });
+}
+
+#[test]
 fn themes_import_pack_installs_and_refreshes_gallery() {
     with_temp_themes_root(|store| {
         store.save(&sample_custom_theme()).expect("save conflicting theme");

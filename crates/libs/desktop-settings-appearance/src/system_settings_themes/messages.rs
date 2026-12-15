@@ -50,6 +50,7 @@ pub enum ThemesMessage {
     ApplyCustom(String),
     DeleteCustom(String),
     NewThemeRequested,
+    Duplicate { id: String, source: super::gallery::ThemeGallerySource, name: String },
     EditCustom(String),
     EditBuiltin(String),
     RestoreBuiltinDefault(String),

@@ -316,19 +316,21 @@ fn readonly_diff_actions_preserve_selection_copy_fold_and_scroll() {
 }
 
 #[test]
-fn readonly_diff_actions_block_remote_toolbar_requests() {
+fn history_allows_remote_toolbar_requests_without_leaving_history() {
     use crate::git_panel::repository_ops::RemoteAction;
     use crate::message_git::repository::{self, RepositoryMessage};
-    let mut app = test_app();
-    app.git_repository.history = true;
     for action in [RemoteAction::Fetch, RemoteAction::Pull, RemoteAction::Push] {
+        let mut app = test_app();
+        app.git_repository.history = true;
         let mut effects = Vec::new();
         let _ = repository::update(
             &mut app.git_repository, &mut None, Some("repo".into()), false,
             Err("unused gateway".into()), &mut effects, RepositoryMessage::RunRemote(action),
         );
-        assert!(!app.git_repository.remote_busy);
-        assert!(effects.is_empty());
+        assert!(app.git_repository.history);
+        assert!(app.git_repository.remote_busy);
+        assert_eq!(app.git_repository.remote_action, Some(action));
+        assert!(matches!(effects.as_slice(), [repository::Effect::ScheduleAnimationTick]));
     }
 }
 

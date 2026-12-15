@@ -547,6 +547,30 @@ fn manager_prestarts_empty_project_only_once_without_spawning() {
 }
 
 #[test]
+fn gopls_prefers_gobin_then_searches_all_gopath_entries() {
+    let root = tempfile::tempdir().unwrap();
+    let name = if cfg!(windows) { "gopls.exe" } else { "gopls" };
+    let direct = root.path().join(name);
+    let fallback = root.path().join("bin").join(name);
+    std::fs::create_dir(root.path().join("bin")).unwrap();
+    for file in [&direct, &fallback] {
+        std::fs::write(file, b"").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+    }
+    let paths =
+        std::env::join_paths([root.path().join("missing"), root.path().to_path_buf()]).unwrap();
+    let gopath = paths.to_str().unwrap();
+    let gobin = root.path().to_str().unwrap();
+    assert_eq!(super::gopls_from_go_env(gobin, gopath), Some(direct));
+    assert_eq!(super::gopls_from_go_env("", gopath), Some(fallback));
+    assert_eq!(super::gopls_from_go_env("", ""), None);
+}
+
+#[test]
 fn detect_project_servers_returns_sorted_unique_server_keys() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(dir.path().join("src")).unwrap();

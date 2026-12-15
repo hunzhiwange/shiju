@@ -295,6 +295,26 @@ impl LspServiceEntry {
     }
 }
 
+// The editor probes go on the inherited PATH, which can omit Homebrew in GUI sessions.
+fn resolve_gopls_with_augmented_path() -> Option<std::path::PathBuf> {
+    let output =
+        shell_command::std_command("go").args(["env", "-json", "GOBIN", "GOPATH"]).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let env: serde_json::Value = serde_json::from_slice(&output.stdout).ok()?;
+    gopls_from_go_env(env["GOBIN"].as_str()?, env["GOPATH"].as_str()?)
+}
+
+fn gopls_from_go_env(gobin: &str, gopath: &str) -> Option<std::path::PathBuf> {
+    let name = if cfg!(windows) { "gopls.exe" } else { "gopls" };
+    let bins = std::env::split_paths(gopath).map(|dir| dir.join("bin"));
+    std::iter::once(std::path::PathBuf::from(gobin))
+        .chain(bins)
+        .filter(|dir| dir.is_absolute())
+        .find_map(|dir| shell_command::resolve_executable(dir.join(name).to_str()?))
+}
+
 fn resolve_lsp_executable(config: &LspServerConfig) -> Result<LspCommand, String> {
     let mut command = match resolve_lsp_command(config) {
         Ok(command) => command,
@@ -310,6 +330,10 @@ fn resolve_lsp_executable(config: &LspServerConfig) -> Result<LspCommand, String
                         .default_command
                         .first()
                         .and_then(|program| shell_command::resolve_executable(program))
+                })
+                .or_else(|| match config.key {
+                    "gopls" => resolve_gopls_with_augmented_path(),
+                    _ => None,
                 })
                 .ok_or(original_error)?;
             LspCommand {

@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 pub use vw_api_acp_model::acp_model_source::AcpModelSource;
 
 pub const CHILD_CONTEXT_ENV: &str = "SHIJU_WORKBENCH_CONTEXT";
+pub const SHIJU_CLI_APP_ID: &str = "shiju";
 pub const MAX_WORKBENCH_MESSAGE_BYTES: usize = 64 * 1024;
 
 #[derive(Serialize, Deserialize)]

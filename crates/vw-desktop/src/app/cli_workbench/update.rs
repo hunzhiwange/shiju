@@ -1266,6 +1266,9 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             if !launch_target_available(state, &target) {
                 return Task::none();
             }
+            if matches!(&target, CliWorkbenchTarget::NativeCli { app_id } if app_id == vw_api_types::cli_workbench::SHIJU_CLI_APP_ID) {
+                return start(state, id, target, pane, None, None, false);
+            }
             if matches!(&target, CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. }) {
                 return open_agent_launch(state, id, project, layout, pane, None, target);
             }

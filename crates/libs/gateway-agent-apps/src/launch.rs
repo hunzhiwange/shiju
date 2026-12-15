@@ -129,13 +129,30 @@ pub(super) fn workbench_selection(
 }
 
 #[cfg(target_os = "macos")]
+fn workbench_shiju(search_paths: &[PathBuf]) -> Option<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+
+    std::env::current_exe().ok().map(|exe| exe.with_file_name("shiju"))
+        .into_iter()
+        .chain(search_paths.iter().map(|dir| dir.join("shiju")))
+        .find(|path| path.is_absolute() && path.metadata().is_ok_and(|meta| {
+            meta.is_file() && meta.permissions().mode() & 0o111 != 0
+        }))
+}
+
+#[cfg(target_os = "macos")]
 pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_workbench::CliWorkbenchNativeApp> {
     use vw_api_app_identity::AppRuntimeKind;
     use vw_api_types::cli_workbench::CliWorkbenchNativeApp;
 
     let Ok(authorization) = workbench_authorization(tenant) else { return Vec::new() };
     let host = &authorization.host;
-    vw_agent_apps::apps::catalog::catalog().into_iter().filter_map(|app| {
+    let shiju = workbench_shiju(&host.search_paths).map(|_| CliWorkbenchNativeApp {
+        id: vw_api_types::cli_workbench::SHIJU_CLI_APP_ID.into(),
+        name: "ShiJu CLI".into(),
+        supports_initial_prompt: false,
+    });
+    let apps = vw_agent_apps::apps::catalog::catalog().into_iter().filter_map(|app| {
         let entry = app.metadata;
         if !entry.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
             || authorize_native_login(&authorization, entry.id).is_err()
@@ -152,7 +169,8 @@ pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_work
             name: entry.name,
             supports_initial_prompt: WorkbenchInitialPrompt::for_app(entry.id).is_some(),
         })
-    }).collect()
+    });
+    shiju.into_iter().chain(apps).collect()
 }
 
 #[cfg(target_os = "macos")]
@@ -225,6 +243,17 @@ fn workbench_command_inner(
             },
             &[],
         ),
+        CliWorkbenchTarget::NativeCli { app_id } if app_id == vw_api_types::cli_workbench::SHIJU_CLI_APP_ID => {
+            if initial_prompt.is_some() {
+                return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            }
+            (LaunchMaterial {
+                program: workbench_shiju(&search_paths).ok_or(StatusCode::SERVICE_UNAVAILABLE)?,
+                cwd,
+                args: vec!["agent".into()],
+                skip_permissions: false,
+            }, &[])
+        }
         CliWorkbenchTarget::NativeCli { app_id } => {
             let app_id: AppId = serde_json::from_value(serde_json::Value::String(app_id.clone()))
                 .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;

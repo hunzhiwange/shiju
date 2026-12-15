@@ -744,6 +744,33 @@ fn cli_workbench_native_launch_requires_the_selected_installed_app() {
 }
 
 #[test]
+fn shiju_cli_follows_shell_even_when_another_native_app_is_preferred() {
+    let locale = crate::app::i18n::I18n::new(Default::default());
+    let shiju = CliWorkbenchTarget::NativeCli { app_id: "shiju".into() };
+    for surface in [Surface::Workbench, Surface::Terminal] {
+        let mut state = Workbench {
+            surface,
+            terminal_available: true,
+            native_app: Some("codex".into()),
+            native_apps: vec![CliWorkbenchNativeApp {
+                id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+            }],
+            ..Workbench::default()
+        };
+        assert!(!view::launch_choices(&state, locale).iter().any(|item| item.target == shiju));
+        state.native_apps.push(CliWorkbenchNativeApp {
+            id: "shiju".into(), name: "ShiJu CLI".into(), supports_initial_prompt: false,
+        });
+        let choices = view::launch_choices(&state, locale);
+        assert_eq!(choices[0].target, CliWorkbenchTarget::Shell);
+        assert_eq!(choices[1].target, shiju);
+        assert_eq!(choices[1].to_string(), locale.__("识矩 CLI"));
+        assert_eq!(choices.iter().filter(|item| item.target == shiju).count(), 1);
+        assert!(update::launch_target_available(&state, &shiju));
+    }
+}
+
+#[test]
 fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
     let mut workbench = Workbench {
         terminal_available: true,

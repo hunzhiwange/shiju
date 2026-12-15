@@ -11025,6 +11025,7 @@
   "停止会话": "Stop session",
   "关闭分屏": "Close pane",
   "新建 Shell": "New Shell",
+  "识矩 CLI": "ShiJu CLI",
   "新建原生 CLI": "New native CLI",
   "终端连接已断开": "Terminal disconnected",
   "终端输出无效": "Invalid terminal output",

@@ -762,7 +762,16 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
         choices.push(LaunchChoice::shell(i18n));
     }
     if state.terminal_available {
+        use vw_api_types::cli_workbench::SHIJU_CLI_APP_ID;
+
+        if state.native_apps.iter().any(|app| app.id == SHIJU_CLI_APP_ID) {
+            choices.push(LaunchChoice {
+                target: CliWorkbenchTarget::NativeCli { app_id: SHIJU_CLI_APP_ID.into() },
+                label: i18n.__("识矩 CLI").into(),
+            });
+        }
         let mut apps: Vec<_> = state.native_apps.iter()
+            .filter(|app| app.id != SHIJU_CLI_APP_ID)
             .map(|app| (CliWorkbenchTarget::NativeCli { app_id: app.id.clone() }, app.name.as_str()))
             .collect();
         let codex = native_codex_target();

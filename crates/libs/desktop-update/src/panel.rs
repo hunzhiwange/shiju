@@ -73,6 +73,8 @@ pub enum Effect {
     SaveSource(desktop_release::UpdateSource),
     #[cfg(not(target_arch = "wasm32"))]
     CheckWebUpdate,
+    #[cfg(not(target_arch = "wasm32"))]
+    RevealInstaller(PreparedDesktopUpdate),
     SaveDownloadPolicy(serde_json::Value),
     Error(String),
     LocalizedError(&'static str, Vec<desktop_i18n::format::Argument>),
@@ -587,17 +589,7 @@ pub fn update(
             }
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(ready) = state.ready.clone() {
-                return Task::perform(
-                    async move {
-                        tokio::task::spawn_blocking(move || {
-                            crate::app::installer_update::reveal_desktop_installer(&ready)
-                        })
-                        .await
-                        .map_err(|error| error.to_string())?
-                        .map_err(|error| format!("{error:#}"))
-                    },
-                    PanelMessage::AppInstallerDirectoryOpened,
-                );
+                effects.push(Effect::RevealInstaller(ready));
             }
             Task::none()
         }

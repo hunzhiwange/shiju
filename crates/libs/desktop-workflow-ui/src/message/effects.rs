@@ -269,9 +269,9 @@ pub fn export_svg(state: &mut WorkflowState) -> Task<WorkflowMessage> {
                 let file = rfd::AsyncFileDialog::new().set_file_name(&file_name).save_file().await;
                 if let Some(file) = file {
                     file.write(svg_data.as_bytes()).await.map_err(|error| error.to_string())?;
-                    let _ = open::that(file.path());
+                    return Ok(Some(file.path().to_path_buf()));
                 }
-                Ok(())
+                Ok(None)
             }
 
             #[cfg(target_arch = "wasm32")]
@@ -306,9 +306,9 @@ pub fn export_png(state: &mut WorkflowState) -> Task<WorkflowMessage> {
                         desktop_i18n::workflow::Feedback::new("导出 PNG 失败", vec![])
                     })?;
                     file.write(&png).await.map_err(|error| error.to_string())?;
-                    let _ = open::that(file.path());
+                    return Ok(Some(file.path().to_path_buf()));
                 }
-                Ok(())
+                Ok(None)
             }
 
             #[cfg(target_arch = "wasm32")]
@@ -366,9 +366,9 @@ pub fn export_jpeg(state: &mut WorkflowState) -> Task<WorkflowMessage> {
                             )
                         })?;
                     file.write(&jpeg_data.into_inner()).await.map_err(|error| error.to_string())?;
-                    let _ = open::that(file.path());
+                    return Ok(Some(file.path().to_path_buf()));
                 }
-                Ok(())
+                Ok(None)
             }
 
             #[cfg(target_arch = "wasm32")]

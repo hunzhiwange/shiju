@@ -74,6 +74,7 @@ where
         .route("/desktop/external-apps", get(external_apps_get))
         .route("/desktop/external-apps/open", post(external_apps_open_post))
         .route("/desktop/external-path/kind", post(external_path_kind_post))
+        .route("/desktop/file-manager", post(super::file_manager::open_post))
         .route("/desktop/external-path/reveal", post(external_path_reveal_post))
         .route("/desktop/service/{command}", post(service_command_post))
         .route(
@@ -521,11 +522,7 @@ async fn external_path_kind_post(
     Json(body): Json<ExternalPathRequest>,
 ) -> Result<Json<FileNodeKind>, ApiError> {
     let path = FsPath::new(&body.path);
-    if !path.is_absolute()
-        || body.path.starts_with("//")
-        || body.path.starts_with("\\\\")
-        || body.path.chars().any(char::is_control)
-    {
+    if !is_absolute_local_path(&body.path) {
         return Err(ApiError::bad_request("expected an absolute local path"));
     }
     let metadata = tokio::fs::metadata(path)
@@ -538,6 +535,13 @@ async fn external_path_kind_post(
     } else {
         Err(ApiError::bad_request("path is neither a regular file nor a directory"))
     }
+}
+
+pub(super) fn is_absolute_local_path(path: &str) -> bool {
+    FsPath::new(path).is_absolute()
+        && !path.starts_with("//")
+        && !path.starts_with("\\\\")
+        && !path.chars().any(char::is_control)
 }
 
 fn detect_external_apps() -> Vec<ExternalAppState> {
@@ -736,7 +740,7 @@ fn decode_file_url_path(path_or_url: &str) -> String {
     decoded
 }
 
-fn os_default_open(path: &str) -> Result<(), String> {
+pub(super) fn os_default_open(path: &str) -> Result<(), String> {
     #[cfg(target_os = "macos")]
     {
         std::process::Command::new("open")

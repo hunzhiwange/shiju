@@ -8,6 +8,7 @@ pub use skills::{
 mod plugins;
 mod hooks;
 mod external;
+pub use external::FileManagerAction;
 mod preferences;
 pub use preferences::{OpenTab, SavedTab};
 mod resource_tabs;

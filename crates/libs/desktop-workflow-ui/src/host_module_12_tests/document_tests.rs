@@ -146,7 +146,7 @@ fn save_reload_export_and_floating_panel_messages_update_state() {
     document_message(&mut empty_app, WorkflowMessage::ExportPng);
     document_message(&mut empty_app, WorkflowMessage::ExportJpeg);
     document_message(&mut empty_app, WorkflowMessage::ExportSvg);
-    document_message(&mut app, WorkflowMessage::ExportFinished(Ok(())));
+    document_message(&mut app, WorkflowMessage::ExportFinished(Ok(None)));
     assert_eq!(app.workflow_state.status_message.as_deref(), Some("已导出工作流图片"));
     document_message(
         &mut app,

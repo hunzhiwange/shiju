@@ -138,15 +138,3 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
     };
     Task::batch([focus, terminal::reap_retired_task(app)])
 }
-
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_local_directory(path: &str) -> std::io::Result<()> {
-    if !crate::app::config::gateway_client_endpoint().is_loopback() {
-        return Err(std::io::Error::new(
-            std::io::ErrorKind::PermissionDenied,
-            "远端终端只能通过网关 PTY 打开，不能启动本机终端",
-        ));
-    }
-    desktop_terminal::local::open_local_directory(path)
-}

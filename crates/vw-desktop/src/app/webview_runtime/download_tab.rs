@@ -1,5 +1,6 @@
 use std::time::Duration;
 
+use gateway_desktop_settings::FileManagerAction;
 use config_ui::DesktopLocale;
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
@@ -13,7 +14,7 @@ use desktop_web_runtime::work_browser::browser_icon;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, row, scrollable, text, text_input, tooltip};
 use iced::{Alignment, Element, Font, Length, Subscription, Task, Theme, font::Weight};
-use webview_storage::downloads::{DownloadRecord, open_folder, read_history, remove_records};
+use webview_storage::downloads::{DownloadRecord, download_directory, read_history, remove_records};
 
 use crate::app::message::ViewMessage;
 use crate::app::{App, AppTab, Message, Screen, state::ToastKind};
@@ -139,20 +140,16 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
         }
         Event::Search(query) => state.query = query,
-        Event::OpenFolder => return open_location(open_folder, "无法打开下载文件夹"),
+        Event::OpenFolder => {
+            return open_location(download_directory(), FileManagerAction::OpenDirectory, "无法打开下载文件夹");
+        }
         Event::Open(id) => {
-            let record = state.record(&id).cloned();
-            return open_location(
-                move || record.is_some_and(|record| record.open()),
-                "无法打开文件",
-            );
+            let path = state.record(&id).and_then(DownloadRecord::saved_path);
+            return open_location(path.map(ToOwned::to_owned), FileManagerAction::OpenFile, "无法打开文件");
         }
         Event::Reveal(id) => {
-            let record = state.record(&id).cloned();
-            return open_location(
-                move || record.is_some_and(|record| record.reveal()),
-                "无法在文件夹中显示文件",
-            );
+            let path = state.record(&id).and_then(DownloadRecord::saved_path);
+            return open_location(path.map(ToOwned::to_owned), FileManagerAction::Reveal, "无法在文件夹中显示文件");
         }
         Event::Copy(id) => {
             if let Some(link) = state.record(&id).and_then(DownloadRecord::link) {
@@ -204,11 +201,16 @@ fn edit(state: &mut State, ids: Vec<String>) -> Task<Message> {
 }
 
 fn open_location(
-    open: impl FnOnce() -> bool + Send + 'static,
+    path: Option<std::path::PathBuf>,
+    target: FileManagerAction,
     failure: &'static str,
 ) -> Task<Message> {
+    let endpoint = crate::app::config::gateway_client_endpoint();
     Task::perform(
-        async move { tokio::task::spawn_blocking(open).await.unwrap_or(false) },
+        async move {
+            let Some(path) = path.as_deref().and_then(std::path::Path::to_str) else { return false };
+            desktop_config::config_file_manager::open_gateway_path(&endpoint, path, target).await.is_ok()
+        },
         move |opened| {
             if opened { Message::None } else { message(Event::OpenFailed(failure)) }
         },

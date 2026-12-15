@@ -105,9 +105,12 @@ fn update_native_install_path(
         }
         Event::RevealNativeInstallPath if !state.busy() => {
             let generation = state.generation;
-            let path = std::path::PathBuf::from(&install.app_path);
+            let path = install.app_path.clone();
+            let endpoint = endpoint.clone();
             Task::perform(
-                desktop_config::config_file_manager::reveal_local_path(path),
+                async move {
+                    desktop_config::config_file_manager::reveal_gateway_path(&endpoint, &path).await
+                },
                 move |result| {
                     message(Event::NativeInstallPathRevealed { generation, success: result.is_ok() })
                 },

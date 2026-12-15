@@ -245,15 +245,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     vec![],
                 );
             }
-            if let Some(_path) = crate::app::components::git_panel::git_repo_path_for_app(app) {
-                #[cfg(not(target_arch = "wasm32"))]
-                if let Err(error) = crate::app::components::git_panel::open_terminal(&_path) {
-                    return app.show_localized_toast(
-                        crate::app::state::ToastKind::Error,
-                        "无法打开终端：%s",
-                        vec![error.to_string().into()],
-                    );
-                }
+            if let Some(path) = crate::app::components::git_panel::git_repo_path_for_app(app) {
+                let endpoint = crate::app::config::gateway_client_endpoint();
+                return Task::perform(async move {
+                    desktop_config::config_file_manager::open_gateway_path(
+                        &endpoint, &path, gateway_desktop_settings::FileManagerAction::OpenTerminal,
+                    ).await
+                }, |result| Message::View(ViewMessage::ExternalTerminalOpened(result)));
             } else {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,
@@ -261,8 +259,15 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     vec![],
                 );
             }
-            Task::none()
         }
+        ViewMessage::ExternalTerminalOpened(result) => match result {
+            Ok(()) => Task::none(),
+            Err(error) => app.show_localized_toast(crate::app::state::ToastKind::Error, "无法打开终端：%s", vec![error.into()]),
+        },
+        ViewMessage::SkillDirectoryOpened(result) => match result {
+            Ok(()) => app.show_localized_toast(crate::app::state::ToastKind::Info, "已打开识矩技能目录", vec![]),
+            Err(_) => app.show_localized_toast(crate::app::state::ToastKind::Error, "无法打开识矩技能目录", vec![]),
+        },
         ViewMessage::MenuAction(msg) => {
             let _ = update_navigation(
                 app,
@@ -504,6 +509,19 @@ fn update_panel(app: &mut App, message: PanelMessage) -> Task<Message> {
                     ),
                     |result| Message::View(ViewMessage::AppUpdateSourceSaved(result)),
                 )
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Effect::RevealInstaller(ready) => {
+                let endpoint = crate::app::config::gateway_client_endpoint();
+                Task::perform(async move {
+                    let path = tokio::task::spawn_blocking(move || {
+                        desktop_update::app::installer_update::verify_ready(&ready)?;
+                        Ok::<_, anyhow::Error>(ready.path().to_owned())
+                    }).await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())?;
+                    desktop_config::config_file_manager::reveal_gateway_path(
+                        &endpoint, path.to_str().ok_or("无效的本机文件路径")?,
+                    ).await
+                }, |result| Message::View(ViewMessage::AppInstallerDirectoryOpened(result)))
             }
             #[cfg(not(target_arch = "wasm32"))]
             Effect::CheckWebUpdate => {

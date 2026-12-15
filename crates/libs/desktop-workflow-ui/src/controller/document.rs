@@ -41,8 +41,12 @@ pub(crate) fn handle(app: &mut Context<'_>, message: WorkflowMessage) -> Option<
         WorkflowMessage::ExportJpeg => export_jpeg(app),
         WorkflowMessage::ExportSvg => export_svg(app),
         WorkflowMessage::ExportFinished(result) => {
-            export_finished(app, result);
-            Task::none()
+            let path = result.as_ref().ok().cloned().flatten();
+            export_finished(app, result.map(|_| ()));
+            match path {
+                Some(path) => Task::done(Output::Effect(Effect::PreviewExport(path))),
+                None => Task::none(),
+            }
         }
         WorkflowMessage::Reload => {
             app.workflow_state.close_floating_panels();

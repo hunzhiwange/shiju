@@ -324,7 +324,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 tasks.push(iced::Task::perform(
                     async move {
                         let result =
-                            desktop_config::config_file_manager::open_gateway_directory_locally(
+                            desktop_config::config_file_manager::open_gateway_directory(
                                 &endpoint, &path,
                             )
                             .await;

@@ -8,6 +8,7 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+url = "2"
 urlencoding = "2"
 agent-skills = { path = "../agent-skills" }
 agent-plugins = { path = "../agent-plugins" }

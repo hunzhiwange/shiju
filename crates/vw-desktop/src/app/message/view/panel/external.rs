@@ -45,7 +45,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let endpoint = crate::app::config::gateway_client_endpoint();
             Task::perform(
                 async move {
-                    let result = desktop_config::config_file_manager::open_gateway_directory_locally(
+                    let result = desktop_config::config_file_manager::open_gateway_directory(
                         &endpoint, &path,
                     )
                     .await;
@@ -58,7 +58,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             async move {
                 let result = match crate::app::gateway_client() {
                     Ok(client) => {
-                        crate::app::config::reveal_gateway_path_locally(client.endpoint(), &path).await
+                        crate::app::config::reveal_gateway_path(client.endpoint(), &path).await
                     }
                     Err(error) => Err(error),
                 };

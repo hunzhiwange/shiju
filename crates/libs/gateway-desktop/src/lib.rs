@@ -1,5 +1,6 @@
 #![cfg(not(target_arch = "wasm32"))]
 mod desktop;
+mod file_manager;
 mod desktop_acp_install;
 mod desktop_browser_install;
 mod desktop_mcp_install;

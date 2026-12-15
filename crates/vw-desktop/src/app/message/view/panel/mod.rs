@@ -108,6 +108,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::AutoMaxToggled(_)
         | ViewMessage::ToggleGitDiffSummary
         | ViewMessage::ToggleTerminalPanel
+        | ViewMessage::ExternalTerminalOpened(_)
+        | ViewMessage::SkillDirectoryOpened(_)
         | ViewMessage::OpenTerminalPressed
         | ViewMessage::ToggleMenu(_)
         | ViewMessage::MenuAction(_)

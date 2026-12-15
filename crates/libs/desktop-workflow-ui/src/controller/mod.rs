@@ -13,6 +13,7 @@ pub enum Effect {
     TextSelection(String, usize, usize, Option<String>),
     None,
     Error(desktop_i18n::workflow::Feedback),
+    PreviewExport(std::path::PathBuf),
     SaveError(desktop_i18n::workflow::Feedback),
     After(std::time::Duration, Box<WorkflowMessage>),
 }

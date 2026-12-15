@@ -21,6 +21,7 @@ pub enum Effect {
     SelectExpertForChat(String),
     OpenExpertHub,
     OpenSkills,
+    OpenInstallDirectory(std::path::PathBuf),
     CloseAccountMenu,
     ClearAccount(Option<String>),
     EnsurePublic,

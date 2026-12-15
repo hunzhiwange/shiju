@@ -462,6 +462,14 @@ fn apply_effects(app: &mut App, effects: Vec<Effect>) -> Task<Message> {
             Effect::EnsureKnowledge => knowledge::ensure_loaded(app),
             Effect::ReloadConnectors => connectors::load(app),
             Effect::ReloadKnowledge => knowledge::load(app),
+            Effect::OpenInstallDirectory(path) => {
+                let endpoint = crate::app::config::gateway_client_endpoint();
+                Task::perform(async move {
+                    desktop_config::config_file_manager::open_gateway_directory(
+                        &endpoint, path.to_str().ok_or("无效的本机文件路径")?,
+                    ).await
+                }, |result| Message::View(crate::app::message::ViewMessage::SkillDirectoryOpened(result)))
+            }
             Effect::Feedback(kind, message, _locale) => {
                 let kind = match kind {
                     desktop_expert_hub::message::ToastKind::Info => crate::app::state::ToastKind::Info,

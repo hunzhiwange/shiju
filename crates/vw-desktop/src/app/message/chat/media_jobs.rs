@@ -255,6 +255,7 @@ pub(crate) enum Event {
     },
     Asset(SessionKey, MediaJobId, String, AssetAction),
     RevealFinished(SessionKey, bool),
+    PlaybackFinished(SessionKey, bool),
     EditImage(SessionKey, MediaJobId, String),
     PickEditImage,
     EditImageFilePicked {
@@ -1032,9 +1033,15 @@ async fn cache_asset(
 }
 
 fn reveal_media_file(key: SessionKey, path: PathBuf) -> Task<Message> {
-    Task::perform(desktop_config::config_file_manager::reveal_local_path(path), move |result| {
-        message(Event::RevealFinished(key.clone(), result.is_ok()))
-    })
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    Task::perform(
+        async move {
+            desktop_config::config_file_manager::reveal_gateway_path(
+                &endpoint, path.to_str().ok_or("无效的本机文件路径")?,
+            ).await
+        },
+        move |result| message(Event::RevealFinished(key.clone(), result.is_ok())),
+    )
 }
 
 pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
@@ -1103,7 +1110,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::RevealFinished(key, false) if key.is_active(app) => {
             toast(app, "无法打开媒体文件所在位置")
         }
-        Event::RevealFinished(..) => Task::none(),
+        Event::PlaybackFinished(key, false) if key.is_active(app) => return toast(app, "无法播放媒体文件"),
+        Event::PlaybackFinished(..) | Event::RevealFinished(..) => Task::none(),
         Event::EditImage(key, id, asset_id) => begin_image_edit(app, key, id, asset_id),
         Event::PickEditImage if draft_operation(app) == Some(MediaOperation::ImageEdit)
             && image_edit_draft(app).is_none() => pick_edit_image(app),
@@ -1147,8 +1155,13 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                     if active {
                         match action {
                             AssetAction::Reveal => return reveal_media_file(key, path),
-                            AssetAction::Play if open::that_detached(&path).is_err() => {
-                                return toast(app, "无法播放媒体文件");
+                            AssetAction::Play => {
+                                let endpoint = crate::app::config::gateway_client_endpoint();
+                                return Task::perform(async move {
+                                    desktop_config::config_file_manager::open_gateway_file(
+                                        &endpoint, path.to_str().ok_or("无效的本机文件路径")?,
+                                    ).await
+                                }, move |result| message(Event::PlaybackFinished(key.clone(), result.is_ok())));
                             }
                             _ => {}
                         }

@@ -183,31 +183,3 @@ async fn execute(
         )
         .await
 }
-
-#[cfg(target_os = "macos")]
-pub fn open_local(home: &str, path: &str) -> std::io::Result<()> {
-    use std::{io::{Error, ErrorKind}, path::Path};
-    let home = Path::new(home);
-    let path = Path::new(path);
-    let invalid_path = || Error::from(ErrorKind::PermissionDenied);
-    let relative = path.strip_prefix(home).map_err(|_| invalid_path())?;
-    if relative.as_os_str().is_empty()
-        || !relative.components().all(|part| matches!(part, std::path::Component::Normal(_)))
-    {
-        return Err(invalid_path());
-    }
-    let actual = path.canonicalize()?;
-    if actual != home.canonicalize()?.join(relative) || !actual.is_dir() {
-        return Err(invalid_path());
-    }
-    let status = std::process::Command::new("/usr/bin/open")
-        .args(["-a", "Finder"])
-        .arg(actual)
-        .status()?;
-    status.success().then_some(()).ok_or_else(|| Error::other("Finder could not open the directory"))
-}
-
-#[cfg(not(target_os = "macos"))]
-pub fn open_local(_: &str, _: &str) -> std::io::Result<()> {
-    Err(std::io::ErrorKind::Unsupported.into())
-}

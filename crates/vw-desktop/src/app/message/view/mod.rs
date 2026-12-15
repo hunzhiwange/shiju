@@ -277,6 +277,8 @@ pub enum ViewMessage {
     GoHome,
     AppThemeSelected(Theme),
     OpenTerminalPressed,
+    ExternalTerminalOpened(Result<(), String>),
+    SkillDirectoryOpened(Result<(), String>),
     WindowDragPressed,
     TabSelected(String),
     TabClosed(String),
@@ -915,6 +917,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::HomeAppsBarScrollChanged(_)
         | ViewMessage::HomeAppsBarPrev
         | ViewMessage::HomeAppsBarNext
+        | ViewMessage::ExternalTerminalOpened(_)
+        | ViewMessage::SkillDirectoryOpened(_)
         | ViewMessage::OpenTerminalPressed
         | ViewMessage::TabSelected(_)
         | ViewMessage::TabClosed(_)

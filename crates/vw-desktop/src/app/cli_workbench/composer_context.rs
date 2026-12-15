@@ -44,6 +44,7 @@ pub(crate) enum Action {
     FilesPicked(Id, Vec<String>),
     RemoveFile(String),
     PreviewFile(String),
+    PreviewFinished(bool),
     ReferenceFile,
     FileIndexLoaded(Id, Result<Vec<String>, String>),
     SelectSkill(Selection),
@@ -415,6 +416,7 @@ pub(super) fn update(
     let max_image_size_mb = app.multimodal_settings.max_image_size_mb as usize;
     let workbench = surface.state_mut(app);
     let local = can_attach(workbench);
+    let preview_client = update::client(workbench);
     let generation = workbench.scope_generation;
     let Some(tab) = workbench.tab_mut(&key) else { return Task::none() };
     let editor = &mut tab.reply;
@@ -465,11 +467,15 @@ pub(super) fn update(
             }
         }
         Action::RemoveFile(path) => state.files.retain(|file| file != &path),
-        Action::PreviewFile(path) if state.files.contains(&path) => {
-            #[cfg(not(target_arch = "wasm32"))]
-            if open::that_detached(path).is_err() {
-                return app.show_localized_toast(ToastKind::Error, "无法预览媒体图片", vec![]);
+        Action::PreviewFile(path) if state.files.contains(&path) && local => {
+            if let Some(client) = preview_client {
+                return Task::perform(async move {
+                    desktop_config::config_file_manager::open_gateway_file(client.endpoint(), &path).await
+                }, move |result| respond(Action::PreviewFinished(result.is_ok())));
             }
+        }
+        Action::PreviewFinished(false) => {
+            return app.show_localized_toast(ToastKind::Error, "无法预览媒体图片", vec![]);
         }
         Action::ReferenceFile => {
             state.menu = None;

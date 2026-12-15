@@ -61,11 +61,12 @@ pub struct Snapshot {
     error: Option<Arc<anyhow::Error>>,
 }
 
-pub fn update(
+pub fn update<F: std::future::Future<Output = Result<(), String>> + Send + 'static>(
     state: &mut State,
     event: Event,
     source: Option<UpdateSource>,
     shutdown_requested: bool,
+    open_directory: impl FnOnce(PathBuf) -> F + Send + 'static,
 ) -> (Task<Event>, Option<desktop_i18n::format::Message>) {
     match event {
         Event::ProgressTick => {
@@ -151,6 +152,7 @@ pub fn update(
     let runtime = state.runtime.clone();
     let task = Task::perform(
         async move {
+            let opening_directory = matches!(event, Event::OpenDirectory);
             let fallback = runtime.clone();
             match tokio::task::spawn_blocking(move || {
                 let error = operate(event, &runtime, source, &progress_tx)
@@ -164,7 +166,17 @@ pub fn update(
             })
             .await
             {
-                Ok(snapshot) => snapshot,
+                Ok(mut snapshot) => {
+                    if opening_directory && snapshot.error.is_none() {
+                        let result = match snapshot.path.clone() {
+                            Some(path) => open_directory(path).await.map_err(anyhow::Error::msg)
+                                .product_context("打开 Web 目录失败"),
+                            None => Err(copy::error("请先下载安装 Web 版本")),
+                        };
+                        snapshot.error = result.err().map(Arc::new);
+                    }
+                    snapshot
+                }
                 Err(error) => Snapshot {
                     path: None,
                     url: fallback.url().ok().flatten(),
@@ -196,20 +208,7 @@ fn operate(
         let url = runtime.start(&path, Some(node))?;
         open::that(&url).product_context("Web 已启动，打开浏览器失败；请使用弹窗中的访问地址")?;
     } else if matches!(event, Event::OpenDirectory) {
-        let path = installer::installed()?.product_context("请先下载安装 Web 版本")?;
-        #[cfg(target_os = "macos")]
-        {
-            let status = std::process::Command::new("/usr/bin/open")
-                .arg("-R")
-                .arg(&path)
-                .status()
-                .product_context("在 Finder 中定位 Web 目录失败")?;
-            if !status.success() {
-                return Err(copy::error(desktop_i18n::format::Message::new("在 Finder 中定位 Web 目录失败", vec![])));
-            }
-        }
-        #[cfg(not(target_os = "macos"))]
-        open::that(&path).product_context("打开 Web 目录失败")?;
+        installer::installed()?.product_context("请先下载安装 Web 版本")?;
     } else if matches!(event, Event::Start) {
         let path = installer::installed()?.product_context("请先下载安装 Web 版本")?;
         let url = runtime.start(&path, None)?;

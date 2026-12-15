@@ -235,7 +235,7 @@ pub enum WorkflowMessage {
     ExportPng,
     ExportJpeg,
     ExportSvg,
-    ExportFinished(Result<(), desktop_i18n::workflow::Feedback>),
+    ExportFinished(Result<Option<std::path::PathBuf>, desktop_i18n::workflow::Feedback>),
     Reload,
     SelectNode(String),
     SelectEdge(String),

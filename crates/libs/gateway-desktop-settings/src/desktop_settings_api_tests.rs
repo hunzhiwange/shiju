@@ -30,6 +30,19 @@ fn assert_tenant_headers(request: &test_support::RecordedRequest, tenant_scope: 
 }
 
 #[tokio::test]
+async fn file_manager_sends_the_literal_path_to_the_gateway() {
+    let server = test_support::server(vec![(200, json!(null))]);
+    let path = "/project/100%20 完成";
+    server.client().file_manager_open(path, crate::FileManagerAction::OpenDirectory)
+        .await.expect("open directory request");
+    let request = server.take_request();
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/v1/desktop/file-manager");
+    assert_eq!(request.body, json!({ "path": path, "action": "open_directory" }));
+    server.join();
+}
+
+#[tokio::test]
 async fn desktop_settings_api_routes_skills_external_apps_and_preferences() {
     let tenant_scope =
         TenantScope::new("desktop-platform", "desktop-company").expect("desktop tenant scope");

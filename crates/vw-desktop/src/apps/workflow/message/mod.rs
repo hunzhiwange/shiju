@@ -12,6 +12,17 @@ pub fn update(app: &mut App, message: WorkflowMessage) -> Task<Message> {
             Effect::After(duration, message) => {
                 crate::app::message::after(duration, Message::WorkflowTool(*message))
             }
+            Effect::PreviewExport(path) => {
+                let endpoint = crate::app::config::gateway_client_endpoint();
+                Task::perform(async move {
+                    desktop_config::config_file_manager::open_gateway_file(
+                        &endpoint, path.to_str().ok_or("无效的本机文件路径")?,
+                    ).await
+                }, |result| match result {
+                    Ok(()) => Message::None,
+                    Err(error) => Message::WorkflowTool(WorkflowMessage::HostEffect(Box::new(Effect::Error(error.into())))),
+                })
+            }
             Effect::SaveError(error) => {
                 let task = app.show_error_toast(format!("保存失败: {error}"));
                 if let Some(toast) = &mut app.toast_state.active_toast {

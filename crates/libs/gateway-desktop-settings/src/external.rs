@@ -3,7 +3,27 @@ use serde_json::Value;
 use vw_api_file::file::FileNodeKind;
 use crate::GatewayDesktopSettingsClient;
 
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FileManagerAction {
+    Reveal,
+    OpenDirectory,
+    OpenTextFile,
+    OpenHomeDirectory,
+    OpenFile,
+    OpenTerminal,
+}
+
 impl GatewayDesktopSettingsClient {
+    pub async fn file_manager_open(&self, path: &str, action: FileManagerAction) -> Result<(), String> {
+        if cfg!(target_arch = "wasm32") || !self.transport.endpoint().is_loopback() {
+            return Err("仅支持本机直连网关".into());
+        }
+        self.transport
+            .post_json("/v1/desktop/file-manager", &[], &serde_json::json!({ "path": path, "action": action }))
+            .await
+    }
+
     pub async fn desktop_external_apps_get(&self) -> Result<ExternalAppsStateDto, String> {
         let value: Value = self.transport.get_json("/v1/desktop/external-apps", &[]).await?;
         let platform = value.get("platform").and_then(Value::as_str).map(ToString::to_string);

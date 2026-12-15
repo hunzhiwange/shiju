@@ -262,7 +262,7 @@ fn finish_download(
     Ok(ready)
 }
 
-pub(crate) fn verify_ready(ready: &PreparedDesktopUpdate) -> Result<()> {
+pub fn verify_ready(ready: &PreparedDesktopUpdate) -> Result<()> {
     if !ready.path.is_absolute()
         || ready.path != ready.directory.join(&ready.asset.name)
         || ready.path.extension().and_then(|s| s.to_str()) != Some(extension(ready.kind()))

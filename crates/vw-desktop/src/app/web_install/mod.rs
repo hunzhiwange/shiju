@@ -13,6 +13,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         event,
         app.desktop_update.source,
         app.shutdown_requested,
+        |path| async move {
+            desktop_config::config_file_manager::open_gateway_directory(
+                &crate::app::config::gateway_client_endpoint(),
+                path.to_str().ok_or("无效的本机文件路径")?,
+            ).await
+        },
     );
     let task = task.map(|event| Message::View(ViewMessage::WebInstall(event)));
     match error {

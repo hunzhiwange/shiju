@@ -177,7 +177,7 @@ pub(super) fn update(state: &mut super::State, connection: &Connection, notice: 
 
 fn reveal_path(endpoint: gateway_endpoint::GatewayEndpoint, path: String, scope: Scope) -> Task<Message> {
     Task::perform(async move {
-        let result = desktop_config::config_file_manager::reveal_gateway_path_locally(&endpoint, &path).await;
+        let result = desktop_config::config_file_manager::reveal_gateway_path(&endpoint, &path).await;
         msg(Event::Finished(scope, result))
     }, |message| message)
 }

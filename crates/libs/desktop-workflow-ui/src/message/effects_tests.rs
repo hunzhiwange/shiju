@@ -224,7 +224,7 @@ fn workflow_messages_clone_and_debug_cover_signal_variants() {
         WorkflowMessage::ExportPng,
         WorkflowMessage::ExportJpeg,
         WorkflowMessage::ExportSvg,
-        WorkflowMessage::ExportFinished(Ok(())),
+        WorkflowMessage::ExportFinished(Ok(None)),
         WorkflowMessage::Reload,
         WorkflowMessage::SelectNode("node".to_string()),
         WorkflowMessage::SelectEdge("edge".to_string()),

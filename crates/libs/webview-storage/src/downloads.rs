@@ -44,7 +44,7 @@ impl DownloadRecord {
         self.link.as_deref()
     }
 
-    fn saved_path(&self) -> Option<&Path> {
+    pub fn saved_path(&self) -> Option<&Path> {
         self.path.as_deref().filter(|path| self.success && path.is_absolute())
     }
 }

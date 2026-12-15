@@ -14,7 +14,7 @@ mod cron_jobs;
 mod desktop;
 #[path = "config_file_manager.rs"]
 mod file_manager;
-pub(crate) use file_manager::reveal_gateway_path_locally;
+pub(crate) use file_manager::reveal_gateway_path;
 #[path = "config_gateway.rs"]
 mod gateway;
 #[path = "config_system_settings.rs"]

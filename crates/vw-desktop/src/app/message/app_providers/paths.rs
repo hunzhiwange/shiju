@@ -36,8 +36,8 @@ pub fn pick(client:GatewayClient,scope:Scope,generation:u64,catalog_generation:u
  Task::perform(pick_local(client,scope.clone()),move |result|message(Event::Picked{scope:scope.clone(),generation,catalog_generation,result}))
 }
 pub fn open(client:GatewayClient,scope:Scope,path:String)->Task<Message>{
- Task::perform(async move {tokio::task::spawn_blocking(move || {
- let home=local::local_home(&client,&scope.host).ok_or(())?;
- desktop_provider_apps::message::paths::open_local(&home,&path).map_err(|_| ())
- }).await.ok().and_then(Result::ok)},|opened|if opened.is_some(){Message::None}else{message(Event::FolderFailed)})
+ Task::perform(async move {
+     local::local_home(&client, &scope.host).ok_or(())?;
+     desktop_config::config_file_manager::open_gateway_path(client.endpoint(), &path, gateway_desktop_settings::FileManagerAction::OpenHomeDirectory).await.map_err(|_| ())
+ }, |result| if result.is_ok() { Message::None } else { message(Event::FolderFailed) })
 }

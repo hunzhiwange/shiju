@@ -24,6 +24,7 @@ use iced::{
 use session_ui_types::ChatRole;
 
 const COLLAPSED: usize = 3;
+const TASK_TITLE_SIZE: f32 = 14.0;
 
 pub(super) fn thread_rows(sources: &[ToolCardTextSource]) -> Vec<ThreadRow> {
     let mut rows = Vec::new();
@@ -125,17 +126,18 @@ pub(super) fn card<'a, M: Clone + 'static>(
         }
         let (icon, label, color) = status(&task.state, &theme);
         let title = task.title.unwrap_or_else(|| format!("{} {}", i18n.__("任务"), index + 1));
-        let mut second =
-            row![text(i18n.__(label)).size(12).color(color)].spacing(8).align_y(Alignment::Center);
-        if let Some(detail) = task.detail {
-            second = second.push(SingleLineLabel::new(detail, 13.).color_maybe(Some(muted)));
-        }
-        let content = row![
-            icon_svg(icon, 18.).style(move |_, _| svg::Style { color: Some(color) }),
-            column![SingleLineLabel::new(title, 14.), second].spacing(3).width(Fill),
+        let mut content = row![
+            icon_svg(icon, TASK_TITLE_SIZE).style(move |_, _| svg::Style { color: Some(color) }),
+            SingleLineLabel::new(title, TASK_TITLE_SIZE),
         ]
         .align_y(Alignment::Center)
         .spacing(12);
+        if let Some(detail) = task.detail {
+            content = content.push(SingleLineLabel::new(detail, 13.).color_maybe(Some(muted)));
+        }
+        let content = content.push(
+            SingleLineLabel::new(i18n.__(label).to_owned(), 12.).shrink().color_maybe(Some(color)),
+        );
         list = list.push(
             button(content)
                 .padding([11, 14])

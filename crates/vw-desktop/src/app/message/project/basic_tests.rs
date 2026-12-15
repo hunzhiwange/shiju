@@ -622,6 +622,11 @@ fn unrelated_project_message_is_not_claimed_by_basic_handler() {
     assert!(task.is_none());
 }
 
+fn start_refresh(app: &mut crate::app::App, root: &str) -> u64 {
+    let _ = super::super::helpers::refresh_project_tree(app, root.to_owned(), false);
+    app.workspace_state.tree_refreshes[root].0
+}
+
 fn empty_directory_snapshot(
     root: &str,
     empty: &str,
@@ -661,11 +666,13 @@ fn file_tree_empty_directory_snapshot_refresh_updates_tree_and_search_without_at
     app.navigation_tabs.project_path = Some("/project".into());
     app.session_state.files = vec!["/attached.txt".into()];
     app.file_manager.file_manager_file_tree_refreshing = true;
+    let request_id = start_refresh(&mut app, "/project");
     let _ = super::handle(
         &mut app,
         ProjectMessage::FileTreeSnapshotReady {
             project_path: "/project".into(),
-            snapshot: empty_directory_snapshot("/project", "empty"),
+            request_id,
+            snapshot: Some(empty_directory_snapshot("/project", "empty")),
         },
     );
     assert!(!app.file_manager.file_manager_file_tree_refreshing);
@@ -681,11 +688,13 @@ fn file_tree_empty_directory_snapshot_refresh_updates_tree_and_search_without_at
         },
     );
     assert!(app.current_file_tree_model().unwrap().children.contains_key("empty"));
+    let request_id = start_refresh(&mut app, "/project");
     let _ = super::handle(
         &mut app,
         ProjectMessage::FileTreeSnapshotReady {
             project_path: "/project".into(),
-            snapshot: empty_directory_snapshot("/project", "imported"),
+            request_id,
+            snapshot: Some(empty_directory_snapshot("/project", "imported")),
         },
     );
     assert!(!app.current_file_tree_model().unwrap().children.contains_key("empty"));
@@ -700,11 +709,13 @@ fn file_tree_empty_directory_old_project_result_only_updates_its_cache() {
     app.set_file_index("/current", vec!["/current/file.txt".into()]);
     app.file_manager.file_manager_file_tree_refreshing = true;
     let results = app.workspace_state.search_panel_file_cache_results.clone();
+    let request_id = start_refresh(&mut app, "/old");
     let _ = super::handle(
         &mut app,
         ProjectMessage::FileTreeSnapshotReady {
             project_path: "/old".into(),
-            snapshot: empty_directory_snapshot("/old", "empty"),
+            request_id,
+            snapshot: Some(empty_directory_snapshot("/old", "empty")),
         },
     );
     assert_eq!(app.current_file_index(), ["/current/file.txt"]);
@@ -724,9 +735,14 @@ fn file_tree_empty_directory_directory_only_snapshot_is_cached_with_empty_file_i
     let mut snapshot = empty_directory_snapshot("/project", "empty");
     snapshot.files.clear();
     snapshot.tree.files.clear();
+    let request_id = start_refresh(&mut app, "/project");
     let _ = super::handle(
         &mut app,
-        ProjectMessage::FileTreeSnapshotReady { project_path: "/project".into(), snapshot },
+        ProjectMessage::FileTreeSnapshotReady {
+            project_path: "/project".into(),
+            request_id,
+            snapshot: Some(snapshot),
+        },
     );
     assert!(app.current_file_index().is_empty());
     assert!(app.current_file_tree_model().unwrap().children.contains_key("empty"));

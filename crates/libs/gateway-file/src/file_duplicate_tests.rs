@@ -19,8 +19,9 @@ fn duplicate_file_preserves_extension_and_existing_entries() {
     std::thread::scope(|scope| {
         let first = scope.spawn(|| duplicate_entry(&root, Path::new("nested/脚本.sh")));
         let second = scope.spawn(|| duplicate_entry(&root, Path::new("nested/脚本.sh")));
-        first.join().unwrap().unwrap();
-        second.join().unwrap().unwrap();
+        let mut paths = [first.join().unwrap().unwrap(), second.join().unwrap().unwrap()];
+        paths.sort();
+        assert_eq!(paths, ["nested/脚本 copy 2.sh", "nested/脚本 copy 3.sh"]);
     });
 
     assert_eq!(fs::read_to_string(root.join("nested/脚本.sh")).unwrap(), "source");
@@ -49,7 +50,7 @@ fn duplicate_directory_preserves_nested_files_and_empty_directories() {
         fs::set_permissions(root.join("dev.v1"), fs::Permissions::from_mode(0o700)).unwrap();
     }
 
-    duplicate_entry(&root, Path::new("dev.v1")).unwrap();
+    assert_eq!(duplicate_entry(&root, Path::new("dev.v1")).unwrap(), "dev.v1 copy 2");
 
     assert!(root.join("dev.v1 copy 2/nested/empty").is_dir());
     assert_eq!(fs::read_to_string(root.join("dev.v1 copy 2/nested/config")).unwrap(), "source");

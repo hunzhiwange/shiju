@@ -14,7 +14,7 @@ pub(super) fn submit(
         &root,
         &source,
         &directory,
-        &app.session_state.files,
+        app.workspace_state.current_file_index(app.navigation_tabs.project_path.as_deref()),
     ) {
         return Task::none();
     }
@@ -50,13 +50,7 @@ pub(super) fn complete(
     };
     let toast = app.show_localized_toast(kind, "%s", vec![detail.into()]);
     let current = app.navigation_tabs.project_path.as_ref() == Some(&root);
-    let refresh = Task::perform(
-        async move {
-            let snapshot = super::super::helpers::refresh_file_index_with_fallback(&root).await;
-            ProjectMessage::FileTreeSnapshotReady { project_path: root, snapshot }
-        },
-        Message::Project,
-    );
+    let refresh = super::super::helpers::refresh_project_tree(app, root, false);
     if current {
         use crate::app::message::GitMessage as G;
         Task::batch([

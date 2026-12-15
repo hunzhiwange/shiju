@@ -265,7 +265,12 @@ pub async fn gateway_copy_path(client: &vw_gateway_client::GatewayClient, tenant
         .await
 }
 
-pub async fn gateway_duplicate_path(client: &vw_gateway_client::GatewayClient, tenant_scope: &vw_api_project::TenantScopeDto, project_path: &str, path: &str) -> Result<(), String> {
+pub async fn gateway_duplicate_path(
+    client: &vw_gateway_client::GatewayClient,
+    tenant_scope: &vw_api_project::TenantScopeDto,
+    project_path: &str,
+    path: &str,
+) -> Result<Option<String>, String> {
     resolve_gateway_file_context(client, tenant_scope, project_path)
         .await?
         .duplicate_path(client, path)
@@ -363,18 +368,29 @@ impl GatewayFileContext {
         &self,
         client: &vw_gateway_client::GatewayClient,
         path: &str,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         let path = relative_to_project(&self.base_directory, path)
             .ok_or_else(|| "无法定位路径".to_string())?;
         let result = gateway_files::GatewayFilesClient::new(client.transport().clone())
             .file_duplicate(&DuplicateFileRequest {
                 project_id: self.project_id.clone(),
                 worktree_id: self.worktree_id.clone(),
-                path,
+                path: path.clone(),
             })
             .await?;
         if result.ok {
-            Ok(())
+            // Only accept a sibling of the source, never an arbitrary path from the response.
+            let source = std::path::Path::new(&path);
+            Ok(result.destination_path.and_then(|destination| {
+                let target = std::path::Path::new(&destination);
+                let name = target.file_name()?;
+                if target.parent() != source.parent() || target == source {
+                    return None;
+                }
+                let target =
+                    std::path::Path::new(&self.base_directory).join(source.with_file_name(name));
+                Some(target.to_string_lossy().into_owned())
+            }))
         } else {
             Err(result.message.unwrap_or_else(|| "复制失败".to_string()))
         }

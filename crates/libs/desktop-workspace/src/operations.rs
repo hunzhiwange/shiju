@@ -20,18 +20,24 @@ impl Operation {
 }
 pub struct Outcome {
     pub completed: Vec<String>,
+    pub targets: Vec<(String, String)>,
     pub errors: Vec<String>,
 }
 pub async fn run<Execute, Pending>(operations: Vec<Operation>, mut execute: Execute) -> Outcome
 where
     Execute: FnMut(Operation) -> Pending,
-    Pending: std::future::Future<Output = Result<(), String>>,
+    Pending: std::future::Future<Output = Result<Option<String>, String>>,
 {
-    let mut outcome = Outcome { completed: Vec::new(), errors: Vec::new() };
+    let mut outcome = Outcome { completed: Vec::new(), targets: Vec::new(), errors: Vec::new() };
     for operation in operations {
         let source = operation.source().to_string();
         match execute(operation).await {
-            Ok(()) => outcome.completed.push(source),
+            Ok(target) => {
+                if let Some(target) = target {
+                    outcome.targets.push((source.clone(), target));
+                }
+                outcome.completed.push(source);
+            }
             Err(error) => outcome.errors.push(format!("{source}: {error}")),
         }
     }

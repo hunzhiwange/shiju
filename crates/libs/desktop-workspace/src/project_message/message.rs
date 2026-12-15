@@ -100,7 +100,8 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     FileIndexReady(Vec<String>),
     FileTreeSnapshotReady {
         project_path: String,
-        snapshot: super::data::FileTreeIndexSnapshot,
+        request_id: u64,
+        snapshot: Option<super::data::FileTreeIndexSnapshot>,
     },
     ToggleTreeDir(String),
     OpenFilePressed,
@@ -125,11 +126,12 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
         project_path: String,
         path: String,
         kind: vw_api_file::file::FileNodeKind,
-        result: Result<super::data::FileTreeIndexSnapshot, String>,
+        result: Result<(), String>,
     },
     FileTreeRenameChanged(String),
     FileTreeRenameSave,
     FileTreeRenameCompleted {
+        project_path: String,
         old_path: String,
         result: Result<String, String>,
     },
@@ -223,11 +225,12 @@ pub enum ProjectMessage<PreparedOpen, HistoryPage, UiPhase> {
     FileTreePasteCompleted {
         project_path: String,
         clipboard: crate::interaction::FileTreeClipboard,
-        completed_sources: Vec<String>,
+        completed_paths: Vec<(String, String)>,
         result: Result<(), String>,
     },
     FileTreeDuplicateCompleted {
         project_path: String,
+        copied_paths: Vec<(String, String)>,
         result: Result<(), String>,
     },
     FileTreeDeleteConfirmed,

@@ -154,7 +154,8 @@ pub async fn refresh_index(
     tenant: vw_api_project::TenantScopeDto,
     root: String,
     cache_directory: Option<std::path::PathBuf>,
-) -> (super::data::FileTreeIndexSnapshot, Option<String>) {
+    allow_local_scan: bool,
+) -> (Option<super::data::FileTreeIndexSnapshot>, Option<String>) {
     let remote = async {
         let client = client?;
         let context = super::gateway::resolve_gateway_file_context(&client, &tenant, &root).await?;
@@ -173,7 +174,8 @@ pub async fn refresh_index(
     }
     .await;
     match remote {
-        Ok(snapshot) => (snapshot, None),
+        Ok(snapshot) => (Some(snapshot), None),
+        Err(error) if !allow_local_scan => (None, Some(error)),
         Err(error) => {
             let scan_root = root.clone();
             let files = spawn_blocking_opt(move || {
@@ -182,7 +184,7 @@ pub async fn refresh_index(
             .await
             .unwrap_or_default();
             let tree = desktop_file_tree::model::build_file_tree_model(&root, &files);
-            (super::data::FileTreeIndexSnapshot { files, tree }, Some(error))
+            (Some(super::data::FileTreeIndexSnapshot { files, tree }), Some(error))
         }
     }
 }

@@ -106,6 +106,8 @@ fn rename_unchanged_name_closes_editor_without_moving_file() {
 fn rename_completed_updates_preview_paths_on_success() {
     let mut app = app();
     app.navigation_tabs.project_path = Some("/tmp/project".to_string());
+    app.preview_state.lsp_disabled = true;
+    app.set_file_index("/tmp/project", vec!["/tmp/project/src/old.rs".into()]);
     app.navigation_tabs.preview_tabs.push(preview_tab("/tmp/project/src/old.rs"));
     app.navigation_tabs.preview_tabs.push(preview_tab("/tmp/project/src/old.rs/nested.txt"));
     app.navigation_tabs.active_preview_path = Some("/tmp/project/src/old.rs".to_string());
@@ -113,11 +115,14 @@ fn rename_completed_updates_preview_paths_on_success() {
     let _ = super::handle(
         &mut app,
         crate::app::message::project::ProjectMessage::FileTreeRenameCompleted {
+            project_path: "/tmp/project".into(),
             old_path: "/tmp/project/src/old.rs".to_string(),
             result: Ok("/tmp/project/src/new.rs".to_string()),
         },
     );
 
+    assert_eq!(app.current_file_index(), ["/tmp/project/src/new.rs"]);
+    assert_eq!(app.current_file_tree_model().unwrap().children["src"].files, ["src/new.rs"]);
     assert_eq!(app.navigation_tabs.preview_tabs[0].path, "/tmp/project/src/new.rs");
     assert_eq!(app.navigation_tabs.preview_tabs[1].path, "/tmp/project/src/new.rs/nested.txt");
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some("/tmp/project/src/new.rs"));
@@ -133,6 +138,7 @@ fn rename_completed_failure_preserves_paths_and_reports_error() {
     let _ = super::handle(
         &mut app,
         crate::app::message::project::ProjectMessage::FileTreeRenameCompleted {
+            project_path: "/tmp/project".into(),
             old_path: "/tmp/project/src/old.rs".to_string(),
             result: Err("denied".to_string()),
         },
@@ -159,12 +165,13 @@ fn file_tree_action_without_menu_path_is_ignored() {
 }
 
 #[test]
-fn delete_action_keeps_file_until_confirmed() {
+fn delete_confirmation_does_not_change_attachments_or_remove_unconfirmed_files() {
     let mut app = app();
     let target = "/tmp/project/src/main.rs";
     app.navigation_tabs.project_path = Some("/tmp/project".to_string());
     app.file_tree_interaction.file_tree_menu_path = Some(target.to_string());
     app.session_state.files = vec![target.to_string(), "/tmp/project/src/lib.rs".to_string()];
+    app.set_file_index("/tmp/project", app.session_state.files.clone());
 
     let task = super::handle(
         &mut app,
@@ -180,36 +187,39 @@ fn delete_action_keeps_file_until_confirmed() {
     let task = super::handle(&mut app, super::ProjectMessage::FileTreeDeleteConfirmed).unwrap();
     assert_eq!(task.units(), 1);
     assert!(app.file_tree_interaction.file_tree_pending_delete.is_none());
-    assert_eq!(app.session_state.files, vec!["/tmp/project/src/lib.rs".to_string()]);
+    assert_eq!(app.session_state.files, [target, "/tmp/project/src/lib.rs"]);
+    assert_eq!(app.current_file_index(), [target, "/tmp/project/src/lib.rs"]);
+    let _ = super::handle(&mut app, super::ProjectMessage::FileTreeDeleteCompleted {
+        project_path: "/tmp/project".into(),
+        deleted_paths: vec![],
+        result: Err("denied".into()),
+    });
+    assert_eq!(app.current_file_index(), [target, "/tmp/project/src/lib.rs"]);
 }
 
 #[test]
-fn delete_confirmation_removes_directory_subtree_before_gateway_completes() {
+fn partial_delete_removes_only_confirmed_subtrees_from_tree_and_search() {
     let mut app = app();
-    let target = "/tmp/project/src";
-    app.navigation_tabs.project_path = Some("/tmp/project".to_string());
-    app.file_tree_interaction.file_tree_menu_path = Some(target.to_string());
-    app.session_state.files = vec![
-        target.to_string(),
-        "/tmp/project/src/main.rs".to_string(),
-        "/tmp/project/src/nested/lib.rs".to_string(),
-        "/tmp/project/src-old/keep.rs".to_string(),
-        "/tmp/project/README.md".to_string(),
-    ];
-
-    let _ = super::handle(
-        &mut app,
-        crate::app::message::project::ProjectMessage::FileTreeAction(
-            crate::app::message::project::FileTreeAction::Delete,
-        ),
-    );
-
-    assert_eq!(app.session_state.files.len(), 5);
-    let _ = super::handle(&mut app, super::ProjectMessage::FileTreeDeleteConfirmed);
-    assert_eq!(
-        app.session_state.files,
-        vec!["/tmp/project/src-old/keep.rs".to_string(), "/tmp/project/README.md".to_string(),]
-    );
+    let root = "/tmp/project";
+    app.navigation_tabs.project_path = Some(root.into());
+    app.set_file_index(root, vec![
+        "/tmp/project/src/main.rs".into(),
+        "/tmp/project/src/nested/lib.rs".into(),
+        "/tmp/project/src-old/keep.rs".into(),
+        "/tmp/project/README.md".into(),
+    ]);
+    app.session_state.files = vec!["/tmp/project/src/main.rs".into()];
+    let _ = super::handle(&mut app, super::ProjectMessage::FileTreeDeleteCompleted {
+        project_path: root.into(),
+        deleted_paths: vec!["/tmp/project/src".into()],
+        result: Err("README.md: denied".into()),
+    });
+    let tree = app.current_file_tree_model().unwrap();
+    assert!(!tree.children.contains_key("src"));
+    assert!(tree.children.contains_key("src-old"));
+    assert_eq!(app.current_file_index(), ["/tmp/project/src-old/keep.rs", "/tmp/project/README.md"]);
+    assert_eq!(app.workspace_state.search_panel_file_cache_results, app.current_file_index());
+    assert_eq!(app.session_state.files, ["/tmp/project/src/main.rs"]);
 }
 
 #[test]
@@ -493,6 +503,8 @@ fn unrelated_project_message_is_not_handled() {
 #[test]
 fn paste_completed_cut_success_clears_clipboard() {
     let mut app = app();
+    app.navigation_tabs.project_path = Some("/tmp".into());
+    app.set_file_index("/tmp", vec!["/tmp/a.txt".into()]);
     app.file_tree_interaction.file_tree_clipboard = Some(crate::app::state::FileTreeClipboard {
         mode: crate::app::state::FileTreeClipboardMode::Cut,
         src_paths: vec!["/tmp/a.txt".to_string()],
@@ -504,12 +516,14 @@ fn paste_completed_cut_success_clears_clipboard() {
         crate::app::message::project::ProjectMessage::FileTreePasteCompleted {
             project_path: "/tmp".into(),
             clipboard,
-            completed_sources: vec!["/tmp/a.txt".into()],
+            completed_paths: vec![("/tmp/a.txt".into(), "/tmp/dst/a.txt".into())],
             result: Ok(()),
         },
     );
 
     assert!(app.file_tree_interaction.file_tree_clipboard.is_none());
+    assert_eq!(app.current_file_index(), ["/tmp/dst/a.txt"]);
+    assert_eq!(app.current_file_tree_model().unwrap().children["dst"].files, ["dst/a.txt"]);
 }
 
 #[test]
@@ -528,7 +542,7 @@ fn paste_completed_copy_success_preserves_clipboard() {
                 mode: crate::app::state::FileTreeClipboardMode::Copy,
                 src_paths: vec!["/tmp/a.txt".into()],
             },
-            completed_sources: vec![],
+            completed_paths: vec![],
             result: Ok(()),
         },
     );
@@ -553,7 +567,7 @@ fn paste_and_delete_failures_show_error_toasts() {
                 mode: crate::app::state::FileTreeClipboardMode::Copy,
                 src_paths: vec!["/tmp/a.txt".into()],
             },
-            completed_sources: vec![],
+            completed_paths: vec![],
             result: Err("denied".to_string()),
         },
     );
@@ -672,7 +686,7 @@ fn file_tree_move_drop_rejects_invalid_targets_and_consumes_release() {
     ] {
         let mut app = app();
         app.navigation_tabs.project_path = Some("/project".into());
-        app.session_state.files = vec!["/project/file.txt".into()];
+        app.set_file_index("/project", vec!["/project/file.txt".into()]);
         let _ = super::handle(
             &mut app,
             P::FileTreeInternalDragStart {

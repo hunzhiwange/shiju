@@ -205,7 +205,7 @@ impl GatewayFilesClient {
     pub async fn file_duplicate(
         &self,
         request: &DuplicateFileRequest,
-    ) -> Result<OperationAck, String> {
+    ) -> Result<vw_api_file::file::DuplicateFileResponse, String> {
         self.transport.post_json("/v1/files/duplicate", &[], request).await
     }
 

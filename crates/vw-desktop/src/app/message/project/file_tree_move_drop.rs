@@ -1,5 +1,4 @@
 use super::replace_path_prefix;
-use crate::app::message::ProjectMessage;
 use crate::app::{App, Message, PreviewTab};
 use iced::Task;
 
@@ -24,7 +23,7 @@ pub(super) fn submit(
         &root,
         &source,
         &directory,
-        &app.session_state.files,
+        app.workspace_state.current_file_index(app.navigation_tabs.project_path.as_deref()),
     ) else {
         return Task::none();
     };
@@ -76,46 +75,7 @@ pub(super) fn complete_batch(
         return feedback;
     }
     let current = app.navigation_tabs.project_path.as_ref() == Some(&root);
-    for (source, target) in moved_paths {
-        if let Some(tabs) = app.navigation_tabs.project_preview_tabs.get_mut(&root) {
-            update_tabs(tabs, &source, &target);
-        }
-        if let Some(Some(path)) = app.navigation_tabs.project_preview_active_path.get_mut(&root)
-            && let Some(updated) = replace_path_prefix(path, &source, &target)
-        {
-            *path = updated;
-        }
-        if current {
-            update_tabs(&mut app.navigation_tabs.preview_tabs, &source, &target);
-            if let Some(path) = &mut app.navigation_tabs.active_preview_path
-                && let Some(updated) = replace_path_prefix(path, &source, &target)
-            {
-                *path = updated;
-            }
-            app.file_tree_interaction.relocate(
-                &root,
-                &source,
-                &target,
-                &mut app.workspace_state.file_tree_expanded,
-            );
-        }
-    }
-    if current {
-        app.workspace_state.file_tree_expanded_set = app.workspace_state.file_tree_expanded.iter().cloned().collect();
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(path) = app.navigation_tabs.active_preview_path.clone() {
-            crate::app::message::preview::lsp::sync_lsp_for_path(app, &path);
-        }
-    }
-    let refresh = Task::perform(
-        async move {
-            let snapshot =
-                crate::app::message::project::helpers::refresh_file_index_with_fallback(&root)
-                    .await;
-            Message::Project(ProjectMessage::FileTreeSnapshotReady { project_path: root, snapshot })
-        },
-        std::convert::identity,
-    );
+    let refresh = super::apply_edit(app, root, super::TreeEdit::Move(&moved_paths));
     if current {
         use crate::app::message::GitMessage as G;
         Task::batch([
@@ -127,6 +87,41 @@ pub(super) fn complete_batch(
         ])
     } else {
         Task::batch([refresh, feedback])
+    }
+}
+
+pub(super) fn relocate(app: &mut App, root: &str, moved_paths: &[(String, String)]) {
+    let current = app.navigation_tabs.project_path.as_deref() == Some(root);
+    for (source, target) in moved_paths {
+        if let Some(tabs) = app.navigation_tabs.project_preview_tabs.get_mut(root) {
+            update_tabs(tabs, source, target);
+        }
+        if let Some(Some(path)) = app.navigation_tabs.project_preview_active_path.get_mut(root)
+            && let Some(updated) = replace_path_prefix(path, source, target)
+        {
+            *path = updated;
+        }
+        if current {
+            update_tabs(&mut app.navigation_tabs.preview_tabs, source, target);
+            if let Some(path) = &mut app.navigation_tabs.active_preview_path
+                && let Some(updated) = replace_path_prefix(path, source, target)
+            {
+                *path = updated;
+            }
+            app.file_tree_interaction.relocate(
+                root,
+                source,
+                target,
+                &mut app.workspace_state.file_tree_expanded,
+            );
+        }
+    }
+    if current {
+        app.workspace_state.file_tree_expanded_set = app.workspace_state.file_tree_expanded.iter().cloned().collect();
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(path) = app.navigation_tabs.active_preview_path.clone() {
+            crate::app::message::preview::lsp::sync_lsp_for_path(app, &path);
+        }
     }
 }
 

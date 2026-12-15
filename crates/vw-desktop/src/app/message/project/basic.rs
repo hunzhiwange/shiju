@@ -145,7 +145,21 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             }
             Some(iced::Task::none())
         }
-        ProjectMessage::FileTreeSnapshotReady { project_path, snapshot } => {
+        ProjectMessage::FileTreeSnapshotReady { project_path, request_id, snapshot } => {
+            // A cancelled task may already have queued its result.
+            if !app.workspace_state.tree_refreshes.get(&project_path)
+                .is_some_and(|(id, _)| *id == request_id)
+            {
+                return Some(iced::Task::none());
+            }
+            app.workspace_state.tree_refreshes.remove(&project_path);
+            let Some(snapshot) = snapshot else {
+                // A file-only fallback would lose empty folders and remote edits.
+                if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
+                    app.file_manager.complete_tree_refresh();
+                }
+                return Some(iced::Task::none());
+            };
             app.set_file_tree_snapshot(&project_path, snapshot);
             if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
                 return Some(iced::Task::none());

@@ -35,6 +35,10 @@ mod mod_tests;
 mod tests;
 
 pub fn update(app: &mut App, message: ProjectMessage) -> Task<Message> {
+    // Hand the full tree to its owner without cloning every directory and file path.
+    if matches!(&message, ProjectMessage::FileTreeSnapshotReady { .. }) {
+        return basic::handle(app, message).unwrap_or_else(Task::none);
+    }
     if let Some(task) = basic::handle(app, message.clone()) {
         return task;
     }

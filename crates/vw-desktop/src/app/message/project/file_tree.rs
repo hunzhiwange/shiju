@@ -1,6 +1,6 @@
 use crate::app::message::project::helpers::{
     gateway_copy_path, gateway_delete_path, gateway_duplicate_path, gateway_move_path, now_ms,
-    refresh_file_index, refresh_file_index_with_fallback, relative_to_project,
+    refresh_project_tree, relative_to_project,
 };
 use crate::app::message::project::{FileTreeAction, ProjectMessage};
 use crate::app::{
@@ -16,13 +16,31 @@ mod external_drop;
 #[path = "file_tree_move_drop.rs"]
 mod move_drop;
 
-use desktop_workspace::file_tree::{is_directory_path, path_display_name, replace_path_prefix};
+use desktop_workspace::file_tree::{
+    TreeEdit, is_directory_path, path_display_name, replace_path_prefix,
+};
 use iced::Point;
 use vw_api_file::file::FileNodeKind;
 
 #[cfg(test)]
 #[path = "file_tree_tests.rs"]
 mod file_tree_tests;
+
+fn apply_edit(app: &mut App, root: String, edit: TreeEdit<'_>) -> iced::Task<Message> {
+    if let TreeEdit::Move(paths) = &edit {
+        move_drop::relocate(app, &root, paths);
+    }
+    let state = &mut app.workspace_state;
+    let tree = state.file_tree_model_cache.entry(root.clone()).or_default();
+    let files = state.file_index_cache.entry(root.clone()).or_default();
+    edit.apply(&root, tree, Some(files));
+    state.file_index_revision = state.file_index_revision.wrapping_add(1);
+    if app.navigation_tabs.project_path.as_ref() == Some(&root) {
+        app.refresh_search_panel_file_cache();
+        app.refresh_file_search_cache();
+    }
+    refresh_project_tree(app, root, true)
+}
 
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -170,12 +188,8 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             app.file_tree_interaction.file_tree_operation_in_progress = true;
             let operation =
                 Operation::Create { root: root.clone(), path: path.clone(), kind: kind.clone() };
-            let refresh_root = root.clone();
             Some(iced::Task::perform(
-                async move {
-                    batch::execute(operation).await?;
-                    Ok(refresh_file_index_with_fallback(&refresh_root).await)
-                },
+                async move { batch::execute(operation).await.map(|_| ()) },
                 move |result| {
                     Message::Project(ProjectMessage::FileTreeCreateCompleted {
                         project_path: root.clone(),
@@ -198,12 +212,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 interaction.file_tree_create = None;
             }
             match result {
-                Ok(snapshot) => {
-                    let refresh = super::basic::handle(
-                        app,
-                        ProjectMessage::FileTreeSnapshotReady { project_path, snapshot },
-                    )
-                    .unwrap_or_else(iced::Task::none);
+                Ok(()) => {
+                    let refresh =
+                        apply_edit(app, project_path, TreeEdit::Create(&path, kind.clone()));
                     if !current || kind == FileNodeKind::File {
                         return Some(refresh);
                     }
@@ -233,10 +244,17 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             }
         }
         ProjectMessage::FileTreeRenameSave => {
-            let rename = match app
-                .file_tree_interaction
-                .prepare_rename(app.navigation_tabs.project_path.as_deref(), &app.session_state.files)
-            {
+            if app.file_tree_interaction.file_tree_operation_in_progress {
+                return Some(iced::Task::none());
+            }
+            let entries = app.file_tree_interaction.file_tree_rename_path.as_deref()
+                .and_then(|path| std::path::Path::new(path).parent())
+                .map(|parent| batch::siblings(app, parent))
+                .unwrap_or_default();
+            let rename = match app.file_tree_interaction.prepare_rename(
+                app.navigation_tabs.project_path.as_deref(),
+                &entries,
+            ) {
                 Ok(Some(rename)) => rename,
                 Ok(None) => return Some(iced::Task::none()),
                 Err(_) => {
@@ -252,60 +270,58 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 source: old_path,
                 target: new_path,
             } = rename;
+            app.file_tree_interaction.file_tree_operation_in_progress = true;
+            let root = project_path.clone();
             let old_path_for_task = old_path.clone();
-            let old_path_for_msg = old_path.clone();
             Some(iced::Task::perform(
                 async move {
-                    gateway_move_path(&project_path, &old_path_for_task, &new_path)
+                    gateway_move_path(&root, &old_path_for_task, &new_path)
                         .await
-                        .map(|_| new_path.clone())
+                        .map(|_| new_path)
                 },
                 move |result| {
                     Message::Project(ProjectMessage::FileTreeRenameCompleted {
-                        old_path: old_path_for_msg.clone(),
+                        project_path: project_path.clone(),
+                        old_path: old_path.clone(),
                         result,
                     })
                 },
             ))
         }
-        ProjectMessage::FileTreeRenameCompleted { old_path, result } => {
+        ProjectMessage::FileTreeRenameCompleted { project_path, old_path, result } => {
+            app.file_tree_interaction.file_tree_operation_in_progress = false;
             match result {
                 Ok(new_path) => {
-                    for tab in &mut app.navigation_tabs.preview_tabs {
-                        if let Some(updated) = replace_path_prefix(&tab.path, &old_path, &new_path)
-                        {
-                            tab.path = updated;
-                        }
-                    }
-                    if let Some(active) = app.navigation_tabs.active_preview_path.clone()
-                        && let Some(updated) = replace_path_prefix(&active, &old_path, &new_path)
-                    {
-                        app.navigation_tabs.active_preview_path = Some(updated);
-                    }
-                    return Some(iced::Task::batch(vec![
-                        refresh_file_index(app),
+                    let name = path_display_name(&new_path);
+                    let refresh =
+                        apply_edit(app, project_path, TreeEdit::Move(&[(old_path, new_path)]));
+                    Some(iced::Task::batch([
+                        refresh,
                         app.show_localized_toast(
-                            crate::app::state::ToastKind::Success,
+                            ToastKind::Success,
                             "已重命名为 %s",
-                            vec![path_display_name(&new_path).into()],
+                            vec![name.into()],
                         ),
-                    ]));
+                    ]))
                 }
                 Err(err) => {
-                    app.set_localized_input_error(
-                        crate::app::i18n::input::ErrorField::General,
-                        "重命名失败: %s",
-                        vec![err.into()],
-                    );
+                    if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
+                        app.set_localized_input_error(
+                            crate::app::i18n::input::ErrorField::General,
+                            "重命名失败: %s",
+                            vec![err.into()],
+                        );
+                    }
+                    Some(iced::Task::none())
                 }
             }
-            Some(refresh_file_index(app))
         }
         ProjectMessage::FileTreeAction(action) => {
             if app.file_tree_interaction.file_tree_operation_in_progress
                 && matches!(
                     action,
                     FileTreeAction::Create(_)
+                        | FileTreeAction::Rename
                         | FileTreeAction::Delete
                         | FileTreeAction::Paste
                         | FileTreeAction::Duplicate
@@ -478,14 +494,19 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         ProjectMessage::FileTreePasteCompleted {
             project_path,
             clipboard,
-            completed_sources,
+            completed_paths,
             result,
         } => {
-            app.file_tree_interaction.complete_paste(clipboard, &completed_sources);
-            let refresh = if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
-                refresh_file_index(app)
-            } else {
+            let sources = completed_paths.iter().map(|(path, _)| path.clone()).collect::<Vec<_>>();
+            let edit = match clipboard.mode {
+                FileTreeClipboardMode::Copy => TreeEdit::Copy(&completed_paths),
+                FileTreeClipboardMode::Cut => TreeEdit::Move(&completed_paths),
+            };
+            app.file_tree_interaction.complete_paste(clipboard, &sources);
+            let refresh = if completed_paths.is_empty() {
                 iced::Task::none()
+            } else {
+                apply_edit(app, project_path, edit)
             };
             let feedback = match result {
                 Ok(()) => app.show_localized_toast(
@@ -501,11 +522,17 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             };
             Some(iced::Task::batch([refresh, feedback]))
         }
-        ProjectMessage::FileTreeDuplicateCompleted { project_path, result } => {
+        ProjectMessage::FileTreeDuplicateCompleted { project_path, copied_paths, result } => {
             app.file_tree_interaction.file_tree_operation_in_progress = false;
             let current = app.navigation_tabs.project_path.as_ref() == Some(&project_path);
-            let refresh = if current { refresh_file_index(app) } else { iced::Task::none() };
-            let changes = if current && result.is_ok() {
+            let changed = result.is_ok() || !copied_paths.is_empty();
+            let refresh = if !copied_paths.is_empty() {
+                apply_edit(app, project_path, TreeEdit::Copy(&copied_paths))
+            } else {
+                // Older gateways do not report which sibling name won the collision check.
+                refresh_project_tree(app, project_path, false)
+            };
+            let changes = if current && changed {
                 super::basic::handle(app, ProjectMessage::FileManagerRefreshChanges)
                     .unwrap_or_else(iced::Task::none)
             } else {
@@ -544,10 +571,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     vec![err.into()],
                 ),
             };
-            let refresh = if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
-                refresh_file_index(app)
-            } else {
+            let refresh = if deleted_paths.is_empty() {
                 iced::Task::none()
+            } else {
+                apply_edit(app, project_path, TreeEdit::Delete(&deleted_paths))
             };
             Some(iced::Task::batch([refresh, feedback]))
         }

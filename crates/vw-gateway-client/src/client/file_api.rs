@@ -91,6 +91,7 @@ impl GatewayClient {
     ) -> Result<OperationAck, String> {
         gateway_files::GatewayFilesClient::new(self.transport.clone())
             .file_duplicate(request).await
+            .map(|response| OperationAck { ok: response.ok, message: response.message })
     }
 
     pub async fn file_import_local(

@@ -435,6 +435,13 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             else {
                 return Task::none();
             };
+            // The listing contains only direct children. Keep their cached contents
+            // visible while expanded folders fetch their own fresh listings.
+            for (name, child) in &mut listing.children {
+                if let Some(previous) = node.children.remove(name) {
+                    *child = previous;
+                }
+            }
             *node = std::mem::take(listing);
             state.files.loaded.insert(path.clone());
             let open_folders = node

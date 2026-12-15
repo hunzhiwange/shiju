@@ -47,9 +47,9 @@ fn append_local_attachments_adds_only_new_valid_files() {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn refresh_file_index_without_project_path_produces_no_messages() {
-    let (app, _task) = App::new();
+    let (mut app, _task) = App::new();
 
-    let messages = collect_task_messages(refresh_file_index(&app)).await;
+    let messages = collect_task_messages(refresh_file_index(&mut app)).await;
 
     assert!(messages.is_empty());
 }
@@ -122,13 +122,14 @@ async fn file_tree_empty_directory_async_refresh_retains_originating_project() {
     let root = directory.path().to_string_lossy().into_owned();
     let mut app = App::new().0;
     app.navigation_tabs.project_path = Some(root.clone());
-    let task = refresh_file_index(&app);
+    let task = refresh_file_index(&mut app);
     app.navigation_tabs.project_path = Some("/different-project".into());
     let messages = collect_task_messages(task).await;
     assert_eq!(messages.len(), 1);
     let crate::app::Message::Project(super::ProjectMessage::FileTreeSnapshotReady {
         project_path,
-        snapshot,
+        snapshot: Some(snapshot),
+        ..
     }) = &messages[0]
     else {
         panic!("expected scoped snapshot")

@@ -139,6 +139,16 @@ pub struct DuplicateFileRequest {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DuplicateFileResponse {
+    pub ok: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// Workspace-relative path chosen at publication. Older gateways only return an ack.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub destination_path: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LocalImportRequest {
     pub project_id: ProjectId,
     #[serde(default, skip_serializing_if = "Option::is_none")]

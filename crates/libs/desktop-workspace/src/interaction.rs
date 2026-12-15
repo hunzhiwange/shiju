@@ -124,7 +124,11 @@ impl InteractionState {
 }
 
 impl InteractionState {
-    pub fn prepare_delete(&mut self, current_root: Option<&str>, files: &mut Vec<String>) -> Option<(String, Vec<(String, bool)>)> {
+    pub fn prepare_delete(
+        &mut self,
+        current_root: Option<&str>,
+        files: &[String],
+    ) -> Option<(String, Vec<(String, bool)>)> {
         let (root, paths) = self.file_tree_pending_delete.take()?;
         if current_root != Some(root.as_str()) || self.file_tree_operation_in_progress { return None; }
         let paths = crate::file_tree::top_level_paths(paths).into_iter().map(|path| {
@@ -132,9 +136,6 @@ impl InteractionState {
             (path, recursive)
         }).collect::<Vec<_>>();
         if paths.is_empty() { return None; }
-        for (path, recursive) in &paths {
-            crate::file_tree::remove_local_file_tree_path(files, path, *recursive);
-        }
         self.file_tree_operation_in_progress = true;
         Some((root, paths))
     }

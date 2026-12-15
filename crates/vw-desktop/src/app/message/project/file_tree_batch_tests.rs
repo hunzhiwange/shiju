@@ -44,10 +44,87 @@ fn duplicate_refreshes_changes_only_for_success_in_current_project() {
         app.file_manager.file_manager_changes_refreshing = false;
         let _ = super::super::handle(
             &mut app,
-            ProjectMessage::FileTreeDuplicateCompleted { project_path: root.into(), result },
+            ProjectMessage::FileTreeDuplicateCompleted {
+                project_path: root.into(),
+                copied_paths: vec![],
+                result,
+            },
         );
         assert_eq!(app.file_manager.file_manager_changes_refreshing, expected);
     }
+}
+
+#[test]
+fn partial_duplicate_uses_the_published_name_and_ignores_stale_refreshes() {
+    let mut app = selected_app();
+    let root = "/project";
+    let _ = crate::app::message::project::helpers::refresh_file_index(&mut app);
+    let first = app.workspace_state.tree_refreshes[root].0;
+    let _ = super::super::handle(
+        &mut app,
+        ProjectMessage::FileTreeDuplicateCompleted {
+            project_path: root.into(),
+            copied_paths: vec![("/project/a.txt".into(), "/project/a copy 3.txt".into())],
+            result: Err("z.txt: denied".into()),
+        },
+    );
+    let latest = app.workspace_state.tree_refreshes[root].0;
+    assert_ne!(first, latest);
+    let files = ["/project/a copy 3.txt", "/project/a.txt", "/project/z.txt"];
+    assert_eq!(app.current_file_index(), files);
+    assert_eq!(app.current_file_tree_model().unwrap().files, ["a copy 3.txt", "a.txt", "z.txt"]);
+    assert_eq!(app.workspace_state.search_panel_file_cache_results, files);
+
+    let snapshot = crate::app::message::project::helpers::FileTreeIndexSnapshot {
+        files: vec![],
+        tree: Default::default(),
+    };
+    for (request_id, snapshot) in [(first, Some(snapshot)), (latest, None)] {
+        let _ = crate::app::message::project::basic::handle(
+            &mut app,
+            ProjectMessage::FileTreeSnapshotReady { project_path: root.into(), request_id, snapshot },
+        );
+        assert_eq!(app.current_file_index(), files);
+    }
+}
+
+#[test]
+fn newly_created_empty_folder_is_reserved_for_the_next_rename() {
+    let mut app = selected_app();
+    let _ = super::super::handle(
+        &mut app,
+        ProjectMessage::FileTreeCreateCompleted {
+            project_path: "/project".into(),
+            path: "/project/docs".into(),
+            kind: vw_api_file::file::FileNodeKind::Directory,
+            result: Ok(()),
+        },
+    );
+    let entries = siblings(&app, std::path::Path::new("/project"));
+    assert!(entries.iter().any(|path| path == "/project/docs"));
+    assert_eq!(app.current_file_index(), ["/project/a.txt", "/project/z.txt"]);
+    app.file_tree_interaction.begin_rename("/project/a.txt".into());
+    app.file_tree_interaction.file_tree_rename_value = "docs".into();
+    let rename = app.file_tree_interaction.prepare_rename(Some("/project"), &entries)
+        .ok().flatten().unwrap();
+    assert_eq!(rename.target, "/project/docs copy");
+}
+
+#[test]
+fn rename_after_project_switch_only_changes_originating_cache() {
+    let mut app = selected_app();
+    app.set_file_index("/other", vec!["/other/old.txt".into()]);
+    let _ = super::super::handle(
+        &mut app,
+        ProjectMessage::FileTreeRenameCompleted {
+            project_path: "/other".into(),
+            old_path: "/other/old.txt".into(),
+            result: Ok("/other/new.txt".into()),
+        },
+    );
+    assert_eq!(app.current_file_index(), ["/project/a.txt", "/project/z.txt"]);
+    assert_eq!(app.workspace_state.file_index_cache["/other"], ["/other/new.txt"]);
+    assert_eq!(app.workspace_state.file_tree_model_cache["/other"].files, ["new.txt"]);
 }
 
 #[test]
@@ -201,7 +278,7 @@ async fn batch_delete_http_attempts_every_root_once_and_reports_partial_failure(
     let mut app = App::new().0;
     app.navigation_tabs.project_path = Some(root.clone());
     let paths = ["src", "src/a.txt", "b.txt", "c.txt"].map(|path| format!("{root}/{path}"));
-    app.session_state.files = paths[1..].to_vec();
+    app.set_file_index(&root, paths[1..].to_vec());
     app.file_tree_interaction.file_tree_pending_delete = Some((root.clone(), paths.to_vec()));
     let task = super::super::handle(&mut app, ProjectMessage::FileTreeDeleteConfirmed).unwrap();
     let mut outputs = Vec::new();

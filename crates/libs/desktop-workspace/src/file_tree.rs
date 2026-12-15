@@ -8,10 +8,8 @@ pub fn is_directory_path(path: &str, files: &[String]) -> bool {
     !files.iter().any(|item| item == path)
 }
 
-pub fn remove_local_file_tree_path(files: &mut Vec<String>, path: &str, recursive: bool) {
-    let descendant_prefix = format!("{path}/");
-    files.retain(|item| item != path && (!recursive || !item.starts_with(&descendant_prefix)));
-}
+mod edit;
+pub use edit::TreeEdit;
 
 pub fn unique_name_for_target(
     dst_dir: &std::path::Path,

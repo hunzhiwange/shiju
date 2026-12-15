@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use desktop_file_tree::{FileTreeAction, inline_rename::CREATE_INPUT_ID};
 use desktop_workspace::file_tree::{
-    outcome, paste_targets, replace_path_prefix, top_level_paths, unique_name_for_target,
+    TreeEdit, outcome, paste_targets, replace_path_prefix, top_level_paths, unique_name_for_target,
 };
 use desktop_workspace::interaction::{FileTreeClipboard, FileTreeClipboardMode};
 use desktop_workspace::operations::{self, Operation};
@@ -33,7 +33,7 @@ pub(crate) enum Mutation {
 #[derive(Clone)]
 pub(crate) struct MutationResult {
     completed: Vec<String>,
-    moves: Vec<(String, String)>,
+    targets: Vec<(String, String)>,
     result: Result<(), String>,
 }
 
@@ -369,22 +369,11 @@ fn start(app: &mut App, root: &str, mutation: Mutation) -> Task<Message> {
                 )
                 .await?;
                 let operations = mutation.plan(&client, &root).await?;
-                let mut moves = operations
-                    .iter()
-                    .filter_map(|operation| {
-                        if let Operation::Move { source, target, .. } = operation {
-                            Some((source.clone(), target.clone()))
-                        } else {
-                            None
-                        }
-                    })
-                    .collect::<Vec<_>>();
                 let result =
                     operations::run(operations, |operation| execute(&client, &context, operation))
                         .await;
-                moves.retain(|(source, _)| result.completed.contains(source));
                 Ok::<_, String>(MutationResult {
-                    moves,
+                    targets: result.targets,
                     completed: result.completed,
                     result: outcome(result.errors),
                 })
@@ -392,7 +381,7 @@ fn start(app: &mut App, root: &str, mutation: Mutation) -> Task<Message> {
             .await
             .unwrap_or_else(|error| MutationResult {
                 completed: vec![],
-                moves: vec![],
+                targets: vec![],
                 result: Err(error),
             });
             (mutation, result)
@@ -410,14 +399,20 @@ async fn execute(
     client: &GatewayClient,
     context: &GatewayFileContext,
     operation: Operation,
-) -> Result<(), String> {
+) -> Result<Option<String>, String> {
     match operation {
-        Operation::Create { path, kind, .. } => context.create_path(client, &path, kind).await,
+        Operation::Create { path, kind, .. } => {
+            context.create_path(client, &path, kind).await.map(|_| None)
+        }
         Operation::Duplicate { path, .. } => context.duplicate_path(client, &path).await,
-        Operation::Copy { source, target, .. } => context.copy_path(client, &source, &target).await,
-        Operation::Move { source, target, .. } => context.move_path(client, &source, &target).await,
+        Operation::Copy { source, target, .. } => {
+            context.copy_path(client, &source, &target).await.map(|_| Some(target))
+        }
+        Operation::Move { source, target, .. } => {
+            context.move_path(client, &source, &target).await.map(|_| Some(target))
+        }
         Operation::Delete { path, recursive, .. } => {
-            context.delete_path(client, &path, recursive).await
+            context.delete_path(client, &path, recursive).await.map(|_| None)
         }
     }
 }
@@ -428,8 +423,20 @@ pub(super) fn complete(app: &mut App, mutation: Mutation, result: MutationResult
     let Some(root) = state.files.root.clone() else {
         return Task::none();
     };
-    for (source, target) in &result.moves {
-        relocate(state, &root, source, target);
+    if !result.completed.is_empty() {
+        let edit = match &mutation {
+            Mutation::Create { path, kind } => TreeEdit::Create(path, kind.clone()),
+            Mutation::Delete(_) => TreeEdit::Delete(&result.completed),
+            Mutation::Rename { .. }
+            | Mutation::Paste(FileTreeClipboard { mode: FileTreeClipboardMode::Cut, .. }, _) => {
+                for (source, target) in &result.targets {
+                    relocate(state, &root, source, target);
+                }
+                TreeEdit::Move(&result.targets)
+            }
+            Mutation::Duplicate(_) | Mutation::Paste(..) => TreeEdit::Copy(&result.targets),
+        };
+        edit.apply(&root, &mut state.files.tree, None);
     }
     let created_file = matches!(&mutation, Mutation::Create { kind: FileNodeKind::File, .. });
     let duplicated = matches!(&mutation, Mutation::Duplicate(_)) && result.result.is_ok();
@@ -458,7 +465,7 @@ pub(super) fn complete(app: &mut App, mutation: Mutation, result: MutationResult
         }
         Mutation::Rename { .. } => {
             let arguments = result
-                .moves
+                .targets
                 .first()
                 .map(|(_, target)| desktop_workspace::file_tree::path_display_name(target).into())
                 .into_iter()

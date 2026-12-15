@@ -67,6 +67,30 @@ fn reveal_preview_waits_for_nested_checkout_folders() {
     assert_eq!(app.git_workbench.files.active_preview().unwrap().id, active);
 }
 
+#[test]
+fn parent_listing_keeps_cached_children_until_their_own_listing_arrives() {
+    use vw_api_file::file::{FileNodeDto, FileNodeKind};
+
+    let mut app = App::new().0;
+    app.git_workbench.files.root = Some("/project".into());
+    app.git_workbench.files.tree = desktop_file_tree::model::build_file_tree_model(
+        "/project", &["/project/src/new.rs".into(), "/project/gone/file".into()],
+    );
+    let src = FileNodeDto {
+        path: "src".into(),
+        name: "src".into(),
+        kind: FileNodeKind::Directory,
+        size_bytes: None,
+        children: None,
+    };
+    let _ = files::update(&mut app, files::Event::FolderReady(0, String::new(), Ok(vec![src])));
+    let children = &app.git_workbench.files.tree.children;
+    assert_eq!(children["src"].files, ["src/new.rs"]);
+    assert!(!children.contains_key("gone"));
+    let _ = files::update(&mut app, files::Event::FolderReady(0, "src".into(), Ok(vec![])));
+    assert!(app.git_workbench.files.tree.children["src"].files.is_empty());
+}
+
 #[tokio::test]
 async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     let mut app = App::new().0;

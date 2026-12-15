@@ -42,20 +42,38 @@ pub(crate) use desktop_workspace::project_message::attachments::persist_clipboar
 
 pub use desktop_workspace::project_message::data::FileTreeIndexSnapshot;
 
-pub(crate) fn refresh_file_index(app: &App) -> Task<Message> {
+pub(crate) fn refresh_file_index(app: &mut App) -> Task<Message> {
     let Some(root) = app.navigation_tabs.project_path.clone() else {
         return Task::none();
     };
-    Task::perform(
+    refresh_project_tree(app, root, false)
+}
+
+pub(super) fn refresh_project_tree(app: &mut App, root: String, after_edit: bool) -> Task<Message> {
+    let state = &mut app.workspace_state;
+    state.next_tree_refresh = state.next_tree_refresh.wrapping_add(1);
+    let request_id = state.next_tree_refresh;
+    let project_path = root.clone();
+    let (task, handle) = Task::perform(
         async move {
-            let snapshot = refresh_file_index_with_fallback(&root).await;
-            ProjectMessage::FileTreeSnapshotReady { project_path: root, snapshot }
+            if after_edit {
+                // Coalesce rapid edits before starting the recursive directory listing.
+                crate::app::message::sleep(std::time::Duration::from_millis(200)).await;
+            }
+            let snapshot = load_tree_snapshot(&project_path, !after_edit).await;
+            ProjectMessage::FileTreeSnapshotReady { project_path, request_id, snapshot }
         },
         Message::Project,
     )
+    .abortable();
+    state.tree_refreshes.insert(root, (request_id, handle.abort_on_drop()));
+    task
 }
 
-pub(crate) async fn refresh_file_index_with_fallback(project_path: &str) -> FileTreeIndexSnapshot {
+async fn load_tree_snapshot(
+    project_path: &str,
+    allow_local_scan: bool,
+) -> Option<FileTreeIndexSnapshot> {
     let cache_directory =
         crate::app::project_dirs().map(|dirs| dirs.data_local_dir().join("file_index_cache"));
     let (snapshot, fallback_error) = desktop_workspace::project_message::tasks::refresh_index(
@@ -63,6 +81,7 @@ pub(crate) async fn refresh_file_index_with_fallback(project_path: &str) -> File
         crate::app::session_gateway::active_tenant_scope(),
         project_path.to_string(),
         cache_directory,
+        allow_local_scan,
     )
     .await;
     if let Some(error) = fallback_error {
@@ -71,14 +90,14 @@ pub(crate) async fn refresh_file_index_with_fallback(project_path: &str) -> File
                 target: "vw_desktop",
                 project_path,
                 error = %error,
-                "failed to refresh file index from gateway, falling back to local scan"
+                "failed to refresh file index from gateway"
             );
         } else {
             tracing::warn!(
                 target: "vw_desktop",
                 project_path,
                 error = %error,
-                "failed to refresh file index from gateway, falling back to local scan"
+                "failed to refresh file index from gateway"
             );
         }
     }
@@ -295,7 +314,10 @@ pub(crate) async fn gateway_copy_path(
     .await
 }
 
-pub(super) async fn gateway_duplicate_path(project_path: &str, path: &str) -> Result<(), String> {
+pub(super) async fn gateway_duplicate_path(
+    project_path: &str,
+    path: &str,
+) -> Result<Option<String>, String> {
     desktop_workspace::project_message::gateway::gateway_duplicate_path(
         &gateway_client()?,
         &crate::app::session_gateway::active_tenant_scope(),

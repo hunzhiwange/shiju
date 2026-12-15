@@ -237,11 +237,8 @@ pub fn view_file_manager_with_changes<'a>(
 
     let content = container(list_content).width(Length::Fill).height(Length::Fill);
 
-    let results_tabs: Element<'_, Message> = if app.find_results_tabs.is_empty() {
-        Space::new().height(Length::Fixed(0.0)).into()
-    } else {
-        find_results::build_find_results_tabs(app)
-    };
+    let results_tabs = ((searching || app.file_manager_show_changes) && !app.find_results_tabs.is_empty())
+        .then(|| find_results::build_find_results_tabs(app));
 
     let filter = (!searching).then(|| file_filter_input(app));
     let base: Element<'_, Message> = column![header, filter, results_tabs, content]

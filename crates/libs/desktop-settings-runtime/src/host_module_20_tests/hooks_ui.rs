@@ -301,6 +301,7 @@ async fn ui_refresh_28_preserves_values_and_disabled_states() {
         ),
         (DesktopLocale::English, 640, Theme::Light, true, false, "hooks-trusted-en-640"),
     ] {
+        app.hooks_settings.audit_tab_selected = false;
         app.desktop_locale = locale;
         app.hooks_settings.mutation_loading = busy;
         app.hooks_settings.catalog[0].trusted = trusted;
@@ -338,6 +339,14 @@ async fn ui_refresh_28_preserves_values_and_disabled_states() {
             .as_slice(),
             [Message::Settings(SettingsMessage::Hooks(HooksMessage::PluginHooksToggled(true)))]
         ));
+        assert!(matches!(
+            click(&mut ui, &mut renderer, positions.label(tr(locale, "审计记录")).center()).as_slice(),
+            [Message::Settings(SettingsMessage::Hooks(HooksMessage::SelectAuditTab(true)))]
+        ));
+        drop(ui);
+        app.hooks_settings.audit_tab_selected = true;
+        let mut ui = scene(frame(hooks::view(&app)), &mut renderer, size);
+        let positions = geometry(&mut ui, &renderer);
         assert!(matches!(
             click(&mut ui, &mut renderer, positions.label(tr(locale, "刷新审计")).center())
                 .as_slice(),

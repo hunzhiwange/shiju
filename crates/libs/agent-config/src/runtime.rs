@@ -406,7 +406,15 @@ tokio::task_local! {
     pub static GLOBAL_CONFIG_PATCH_READ_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
 }
 
-pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) -> Result<(), Error> {
+pub async fn update_global_for_tenant(tenant: &TenantScope, patch: Value) -> Result<(), Error> {
+    update_global_for_tenant_with_candidate(tenant, patch, |_| Ok(())).await
+}
+
+pub async fn update_global_for_tenant_with_candidate<T>(
+    tenant: &TenantScope,
+    mut patch: Value,
+    prepare: impl Fn(&Config) -> Result<T, Error>,
+) -> Result<T, Error> {
     if !patch.is_object() {
         return Err(Error::Invalid("config patch must be a JSON object".to_string()));
     }
@@ -440,6 +448,7 @@ pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) ->
             let (mut current, expected) = snapshot;
             current.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
             let next = merge_global_config_patch(&current, patch.clone())?;
+            let candidate = prepare(&next)?;
             let payload = schema::encode_config_for_storage(&next)
                 .map_err(|error| Error::Invalid(error.to_string()))?;
             let store = source.store.clone();
@@ -457,7 +466,7 @@ pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) ->
             .map_err(|error| Error::Invalid(format!("join system config write task: {error}")))?
             .map_err(|error| Error::Invalid(error.to_string()))?;
             if written {
-                return Ok(());
+                return Ok(candidate);
             }
             if attempt == MAX_ATTEMPTS {
                 break;
@@ -471,6 +480,7 @@ pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) ->
     {
         let current = get_global_for_tenant(tenant).await?;
         let mut next = merge_global_config_patch(&current, patch)?;
+        let candidate = prepare(&next)?;
         if let Some(skeys) = gateway_skeys {
             replace_gateway_skeys_for_tenant(tenant, &skeys).await?;
             next.gateway.skeys = load_gateway_skeys_for_tenant(tenant).await?;
@@ -478,7 +488,8 @@ pub async fn update_global_for_tenant(tenant: &TenantScope, mut patch: Value) ->
         validate_config(&next).map_err(|error| Error::Invalid(error.to_string()))?;
         schema::save_config_for_tenant(&next, tenant)
             .await
-            .map_err(|error| Error::Invalid(error.to_string()))
+            .map_err(|error| Error::Invalid(error.to_string()))?;
+        Ok(candidate)
     }
 }
 

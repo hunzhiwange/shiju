@@ -59,6 +59,7 @@ pub enum Message {
     SecurityResourcesMemoryMonitoringToggled(bool),
     SecurityAuditEnabledToggled(bool),
     SecurityAuditLogPathChanged(String),
+    SecurityAuditLogOpen,
     SecurityAuditMaxSizeMbChanged(u32),
     SecurityAuditSignEventsToggled(bool),
     SecuritySave,

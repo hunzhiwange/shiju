@@ -219,6 +219,39 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let theme = app.app_theme;
     let s = &app.hooks_settings;
 
+    let tabs = desktop_ui_controls::system_settings_common::settings_tab_row(
+        [("配置", false), ("审计记录", true)].map(|(label, audit)| {
+            desktop_ui_controls::system_settings_common::settings_tab_button(
+                tr(locale, label),
+                s.audit_tab_selected == audit,
+                Some(Message::Settings(message::SettingsMessage::Hooks(HooksMessage::SelectAuditTab(audit)))),
+            ).into()
+        }),
+    );
+    if s.audit_tab_selected {
+        let audit_title = tr(locale, "审计记录");
+        let audit_label = settings_hover_help_label(
+            app.render_help,
+            i18n,
+            theme,
+            audit_title,
+            text(audit_title).size(17),
+            tr(locale, "仅显示时间、工具名、耗时和成功状态，不包含参数或结果正文。"),
+        );
+        let audit_header = row![
+            container(audit_label.wrap()).width(Length::Fill),
+            refresh_button(locale, tr(locale, "刷新审计"), s.audit_loading, audit_refresh_requested()),
+        ]
+        .spacing(12)
+        .align_y(Alignment::Center);
+
+        let mut content = column![tabs, settings_group_header(audit_header), audit_panel(app)].spacing(16);
+        if let Some(error) = &s.audit_error {
+            content = content.push(settings_error_banner(error));
+        }
+        return content.width(Length::Fill).into();
+    }
+
     let enabled_row = settings_flexible_row_with_help(app.render_help, i18n,
         theme,
         tr(locale, "启用"),
@@ -274,7 +307,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             "{}\n\n{}",
             tr(
                 locale,
-                "只记录工具调用的时间、工具名、耗时和成败。网关在内存中保留最近 256 条，重启后清空。点击本页下方的「刷新审计」查看。",
+                "只记录工具调用的时间、工具名、耗时和成败。网关在内存中保留最近 256 条，重启后清空。打开「审计记录」标签页查看。",
             ),
             tr(
                 locale,
@@ -318,23 +351,8 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     .spacing(12)
     .align_y(Alignment::Center);
 
-    let audit_title = tr(locale, "审计记录");
-    let audit_label = settings_hover_help_label(
-        app.render_help,
-        i18n,
-        theme,
-        audit_title,
-        text(audit_title).size(17),
-        tr(locale, "仅显示时间、工具名、耗时和成功状态，不包含参数或结果正文。"),
-    );
-    let audit_header = row![
-        container(audit_label.wrap()).width(Length::Fill),
-        refresh_button(locale, tr(locale, "刷新审计"), s.audit_loading, audit_refresh_requested()),
-    ]
-    .spacing(12)
-    .align_y(Alignment::Center);
-
     let mut content = column![
+        tabs,
         settings_page_heading_with_help(app.render_help, i18n,
             theme,
             tr(locale, "钩子配置"),
@@ -362,11 +380,6 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     if let Some(error) = &s.mutation_error {
         content = content.push(settings_error_banner(error));
     }
-    content = content.push(settings_group_header(audit_header)).push(audit_panel(app));
-    if let Some(error) = &s.audit_error {
-        content = content.push(settings_error_banner(error));
-    }
-
     container(content).width(Length::Fill).into()
 }
 

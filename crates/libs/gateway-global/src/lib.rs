@@ -71,6 +71,7 @@ where
         .route("/global/health", get(global_health))
         .route("/global/event", get(global_event_sse))
         .route("/global/config", get(global_config_get).patch(global_config_patch))
+        .route("/global/config/audit-log-path", get(audit_log_path))
         .route("/global/config/acp", get(global_config_acp_get))
         .route("/global/config/acp/defaults", get(global_config_acp_defaults_get))
         .route("/global/config/acp/catalog", get(global_acp_catalog_get))
@@ -78,16 +79,18 @@ where
         .route("/global/dispose", post(global_dispose))
 }
 
-pub fn stateful_router<E, C, H>() -> Router<AppState<E, C, H>>
+pub fn stateful_router<E, C, H, F>(prepare_hooks: fn(&H, &config::Config) -> Result<F, config::Error>) -> Router<AppState<E, C, H>>
 where
     E: Clone + Send + Sync + 'static,
     C: Clone + Send + Sync + 'static,
     H: Clone + Send + Sync + 'static,
+    F: FnOnce() + Send + 'static,
 {
     Router::new()
         .route("/global/health", get(global_health))
         .route("/global/event", get(global_event_sse))
-        .route("/global/config", get(global_config_get).patch(global_config_patch_stateful::<E, C, H>))
+        .route("/global/config", get(global_config_get).patch(move |tenant, state, patch| global_config_patch_stateful(tenant, state, patch, prepare_hooks)))
+        .route("/global/config/audit-log-path", get(audit_log_path))
         .route("/global/config/acp", get(global_config_acp_get))
         .route("/global/config/acp/defaults", get(global_config_acp_defaults_get))
         .route("/global/config/acp/catalog", get(global_acp_catalog_get))
@@ -149,6 +152,32 @@ pub fn config_response(mut value: config::Config) -> Result<Json<Value>, ApiErro
     Ok(Json(value))
 }
 
+async fn audit_log_path(
+    Extension(tenant): Extension<TenantScope>,
+    axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>,
+    headers: axum::http::HeaderMap,
+) -> Result<Json<String>, ApiError> {
+    if !peer.ip().is_loopback() || headers.contains_key(axum::http::header::ORIGIN)
+        || headers.keys().any(|key| key.as_str() == "forwarded" || key.as_str().starts_with("x-forwarded-"))
+    {
+        return Err(ApiError {
+            status: axum::http::StatusCode::FORBIDDEN,
+            message: "audit log path requires a direct local connection".into(),
+        });
+    }
+    let config = config::get_global_for_tenant(&tenant)
+        .await
+        .map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let directory = config.config_path.parent()
+        .ok_or_else(|| ApiError::internal("missing configuration directory"))?;
+    let path = config.security.audit.log_path.trim();
+    let path = directory.join(if path.is_empty() { "audit.log" } else { path });
+    std::path::absolute(path)
+        .map_err(|error| ApiError::internal(error.to_string()))?
+        .into_os_string().into_string().map(Json)
+        .map_err(|_| ApiError::internal("invalid UTF-8 audit log path"))
+}
+
 pub async fn global_config_get(
     Extension(tenant): Extension<TenantScope>,
 ) -> Result<Json<Value>, ApiError> {
@@ -196,19 +225,33 @@ pub async fn global_config_patch(
 
 static REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-pub async fn global_config_patch_stateful<E, C, H>(
+pub async fn global_config_patch_stateful<E, C, H, F: FnOnce()>(
     Extension(tenant): Extension<TenantScope>,
     State(state): State<AppState<E, C, H>>,
     Json(patch): Json<Value>,
+    prepare_hooks: fn(&H, &config::Config) -> Result<F, config::Error>,
 ) -> Result<Json<Value>, ApiError> {
-    let response = global_config_patch(Extension(tenant.clone()), Json(patch)).await?;
-    let _refresh = REFRESH_LOCK.lock().await;
+    let changes_hooks = patch.get("hooks").is_some();
+    // Serialize hook publication in the same order as hook writes. Other
+    // config updates can continue to use the store's concurrent patch retries.
+    let hook_guard = if changes_hooks { Some(REFRESH_LOCK.lock().await) } else { None };
+    let publish = config::update_global_for_tenant_with_candidate(&tenant, patch, |next| {
+        state.hook_runtime.as_ref().filter(|_| changes_hooks)
+            .map(|runtime| prepare_hooks(runtime, next)).transpose()
+    }).await.map_err(|error| ApiError::bad_request(error.to_string()))?;
+    let _refresh = match hook_guard {
+        Some(guard) => guard,
+        None => REFRESH_LOCK.lock().await,
+    };
+    if let Some(publish) = publish {
+        publish();
+    }
     let next = config::get_global_for_tenant(&tenant)
         .await
         .map_err(|error| ApiError::bad_request(error.to_string()))?;
     state.pairing.update_from_skeys(next.gateway.auth_enabled, &next.gateway.skeys);
     *state.config.lock() = next;
-    Ok(response)
+    Ok(Json(Value::Null))
 }
 
 pub async fn global_dispose() -> Result<Json<bool>, ApiError> {

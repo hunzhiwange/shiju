@@ -4,7 +4,7 @@ pub fn text(locale: DesktopLocale, source: &'static str) -> &'static str {
 }
 
 pub fn observability_help(locale: DesktopLocale) -> String {
-    let content = super::I18n::new(locale).__("可观测性配置说明\n\n一、作用\n- observability 用于控制运行时观测后端与追踪存储行为。\n\n二、字段含义\n1) backend\n- 类型: \"none\" | \"log\" | \"prometheus\"\n\n2) runtime_trace_mode\n- 类型: \"none\" | \"rolling\" | \"full\"\n\n3) runtime_trace_path\n- 追踪文件路径；相对路径相对 workspace_dir 解析。\n\n4) runtime_trace_max_entries\n- rolling 模式下保留的最大条目数。\n\n三、示例\n{\n  \"observability\": {\n    \"backend\": \"none\",\n    \"runtime_trace_mode\": \"none\",\n    \"runtime_trace_path\": \"state/runtime-trace.jsonl\",\n    \"runtime_trace_max_entries\": 200\n  }\n}\n");
+    let content = super::I18n::new(locale).__("可观测性配置说明\n\n一、作用\n- observability 用于控制运行时观测后端与追踪存储行为。\n\n二、字段含义\n1) backend\n- 类型: \"none\" | \"log\" | \"prometheus\"\n\n2) runtime_trace_mode\n- 类型: 无、滚动或完整\n\n3) runtime_trace_path\n- 追踪文件路径；相对路径相对 workspace_dir 解析。\n\n4) runtime_trace_max_entries\n- 滚动模式只保留最近的追踪记录，超过上限时删除最早的记录。\n\n三、示例\n{\n  \"observability\": {\n    \"backend\": \"none\",\n    \"runtime_trace_mode\": \"none\",\n    \"runtime_trace_path\": \"state/runtime-trace.jsonl\",\n    \"runtime_trace_max_entries\": 200\n  }\n}\n");
     if locale == DesktopLocale::SimplifiedChinese {
         content.to_owned()
     } else {

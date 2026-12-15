@@ -1,5 +1,6 @@
 #[derive(Debug, Clone)]
 pub enum HooksMessage {
+    SelectAuditTab(bool),
     EnabledToggled(bool),
     CommandLoggerToggled(bool),
     PluginHooksToggled(bool),

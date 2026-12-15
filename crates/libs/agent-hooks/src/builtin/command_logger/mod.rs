@@ -96,6 +96,7 @@ impl HookHandler for CommandLoggerHook {
         };
 
         tracing::info!(
+            target: "shiju::tool_audit",
             hook = "command-logger",
             tool = entry.tool_name,
             duration_ms = entry.duration_ms,

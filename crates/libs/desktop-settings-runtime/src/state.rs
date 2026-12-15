@@ -1,5 +1,6 @@
 #[derive(Debug, Clone)]
 pub struct HooksSettingsState {
+    pub audit_tab_selected: bool,
     pub enabled: bool,
     pub command_logger: bool,
     pub plugins_enabled: bool,
@@ -16,6 +17,7 @@ pub struct HooksSettingsState {
 impl Default for HooksSettingsState {
     fn default() -> Self {
         Self {
+            audit_tab_selected: false,
             enabled: true,
             command_logger: false,
             plugins_enabled: true,

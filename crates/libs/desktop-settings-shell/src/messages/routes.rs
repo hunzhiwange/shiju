@@ -351,6 +351,8 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::SecurityResourcesMaxSubprocessesChanged(_)
         | SettingsMessage::SecurityResourcesMemoryMonitoringToggled(_)
         | SettingsMessage::SecurityAuditEnabledToggled(_)
+        | SettingsMessage::SecurityAuditLogOpen
+        | SettingsMessage::SecurityAuditLogOpened(_)
         | SettingsMessage::SecurityAuditLogPathChanged(_)
         | SettingsMessage::SecurityAuditMaxSizeMbChanged(_)
         | SettingsMessage::SecurityAuditSignEventsToggled(_)

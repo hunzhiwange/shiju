@@ -72,7 +72,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
     let trace_mode_row = settings_flexible_row_with_help(app.render_help, i18n,
         theme,
         runtime_text(locale, "运行时追踪"),
-        runtime_text(locale, "选择 none、rolling 或 full 模式。"),
+        runtime_text(locale, "可选择无、滚动或完整模式。"),
         CONTROL_WIDTH,
         settings_select(trace_options, selected_trace, |option| {
             Message::Settings(message::SettingsMessage::ObservabilityRuntimeTraceModeChanged(
@@ -109,8 +109,8 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
             .align_y(Alignment::Center);
     let max_entries_row = settings_flexible_row_with_help(app.render_help, i18n,
         theme,
-        runtime_text(locale, "rolling 条数"),
-        runtime_text(locale, "rolling 模式下保留的最大条目数。"),
+        runtime_text(locale, "最多保留条数"),
+        runtime_text(locale, "滚动模式只保留最近的追踪记录，超过上限时删除最早的记录。"),
         CONTROL_WIDTH,
         if s.runtime_trace_mode == "rolling" {
             max_entries.into()
@@ -139,7 +139,7 @@ pub fn view<'a>(app: View<'a>) -> Element<'a, Message> {
         settings_group_heading_with_help(app.render_help, i18n,
             theme,
             runtime_text(locale, "运行时追踪"),
-            runtime_text(locale, "控制 trace 模式、文件路径和 rolling 保留量。")
+            runtime_text(locale, "设置追踪模式、文件路径和滚动模式的保留条数。")
         ),
         settings_group_card(
             column![

@@ -65,6 +65,10 @@ impl GatewayConfigClient {
         self.transport.put_json("/v1/dashboard/config", &[], config).await
     }
 
+    pub async fn audit_log_path(&self) -> Result<String, String> {
+        self.transport.get_json("/v1/global/config/audit-log-path", &[]).await
+    }
+
     pub async fn global_config_get(&self) -> Result<Value, String> {
         self.transport.get_json("/v1/global/config", &[]).await
     }

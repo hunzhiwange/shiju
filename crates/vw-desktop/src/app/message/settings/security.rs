@@ -33,6 +33,24 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::SecurityResourcesMaxSubprocessesChanged(value0) => LocalMessage::SecurityResourcesMaxSubprocessesChanged(value0),
         SettingsMessage::SecurityResourcesMemoryMonitoringToggled(value0) => LocalMessage::SecurityResourcesMemoryMonitoringToggled(value0),
         SettingsMessage::SecurityAuditEnabledToggled(value0) => LocalMessage::SecurityAuditEnabledToggled(value0),
+        SettingsMessage::SecurityAuditLogOpen => {
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            if !crate::app::config::is_native_loopback_gateway(&endpoint) {
+                return app.show_localized_toast(crate::app::state::ToastKind::Error,
+                    "请在连接本机网关的桌面端打开审计日志", vec![]);
+            }
+            return Task::perform(async move {
+                let client = vw_gateway_client::GatewayClient::new(endpoint.clone())?;
+                let path = gateway_config::GatewayConfigClient::new(client.transport().clone())
+                    .audit_log_path().await?;
+                desktop_config::config_file_manager::open_gateway_text_file(&endpoint, &path).await
+            }, |result| Message::Settings(SettingsMessage::SecurityAuditLogOpened(result)));
+        }
+        SettingsMessage::SecurityAuditLogOpened(result) => return match result {
+            Ok(()) => Task::none(),
+            Err(error) => app.show_localized_toast(crate::app::state::ToastKind::Error,
+                "打开审计日志失败：%s", vec![error.into()]),
+        },
         SettingsMessage::SecurityAuditLogPathChanged(value0) => LocalMessage::SecurityAuditLogPathChanged(value0),
         SettingsMessage::SecurityAuditMaxSizeMbChanged(value0) => LocalMessage::SecurityAuditMaxSizeMbChanged(value0),
         SettingsMessage::SecurityAuditSignEventsToggled(value0) => LocalMessage::SecurityAuditSignEventsToggled(value0),

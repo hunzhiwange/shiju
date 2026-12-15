@@ -61,3 +61,36 @@ async fn global_config_patch_stateful_concurrent_fields_preserve_both_values() {
     server.abort();
     assert!(server.await.unwrap_err().is_cancelled());
 }
+
+#[tokio::test]
+async fn global_hook_setting_enables_audit_on_existing_runtime() {
+    use axum::extract::Extension;
+    use axum::http::StatusCode;
+    use tower::ServiceExt;
+
+    let _env_lock = crate::test_support::global_async_env_lock().lock().await;
+    let temp = TempDir::new().expect("temp dir");
+    let (_home, _config_dir, _workspace) = use_temp_config_dir(&temp);
+    let tenant = TenantScope::default();
+    let config = config::get_global_for_tenant(&tenant).await.unwrap();
+    let runtime = crate::hooks::build_hook_runtime(&config).unwrap();
+    let mut state: crate::gateway::AppState = state(config, false, &[]);
+    state.hook_runtime = Some(runtime.clone());
+    let app = stateful_router().layer(Extension(tenant)).with_state(state);
+    for (enabled, expected_entries) in [(true, 1), (false, 1)] {
+        let response = app.clone().oneshot(
+            Request::patch("/global/config")
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::json!({
+                    "hooks": {"enabled": true, "builtin": {"command_logger": enabled}}
+                }).to_string())).unwrap(),
+        ).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        runtime.runner_snapshot().unwrap().fire_after_tool_call(
+            "read",
+            &crate::tools::ToolResult { success: true, output: String::new(), error: None },
+            std::time::Duration::ZERO,
+        ).await;
+        assert_eq!(runtime.audit_store().entries().len(), expected_entries);
+    }
+}

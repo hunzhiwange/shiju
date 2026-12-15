@@ -61,7 +61,7 @@ fn default_tenant_scope() -> axum::extract::Extension<TenantScope> {
 #[test]
 fn router_builds_with_app_state() {
     let _: axum::Router<()> = router();
-    let _ = stateful_router::<(), (), ()>();
+    let _ = stateful_router::<(), (), (), _>(|_, _| Ok(|| {}));
 }
 
 #[tokio::test]
@@ -397,6 +397,7 @@ async fn global_config_patch_stateful_updates_cached_config_and_pairing() {
                 }]
             }
         })),
+        |_, _| Ok(|| {}),
     )
     .await
     .expect("stateful patch should succeed");
@@ -422,6 +423,7 @@ async fn global_config_patch_stateful_rejects_invalid_patch_without_runtime_upda
         default_tenant_scope(),
         State(state.clone()),
         Json(serde_json::json!("bad")),
+        |_, _| Ok(|| {}),
     )
     .await
     .expect_err("invalid stateful patch should fail");

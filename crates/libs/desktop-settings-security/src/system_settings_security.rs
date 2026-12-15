@@ -373,13 +373,21 @@ pub fn content<'a>(app: &SecurityView<'a>) -> Vec<Element<'a, Message>> {
             .style(settings_checkbox_style),
     );
 
-    let audit_log_path_row = text_row(
+    let audit_log_path_row = field_row_with_help(
         app,
         security_text(locale, "审计日志路径"),
         security_text(locale, "指定审计日志文件的写入位置。"),
-        "audit.log",
-        &s.audit_log_path,
-        Message::SecurityAuditLogPathChanged,
+        row![
+            settings_text_input("audit.log", &s.audit_log_path)
+                .on_input(Message::SecurityAuditLogPathChanged)
+                .width(Length::Fill),
+            iced::widget::button(iced::widget::text(security_text(locale, "打开")).size(13))
+                .padding([6, 12])
+                .style(rounded_action_btn_style)
+                .on_press(Message::SecurityAuditLogOpen),
+        ]
+        .spacing(8)
+        .align_y(iced::Alignment::Center),
     );
 
     let audit_size_row = slider_row(

@@ -403,6 +403,8 @@ pub enum SettingsMessage<SettingsTab, SearchTarget, AppsCatalog, AppProviders> {
     SecurityResourcesMemoryMonitoringToggled(bool),
     SecurityAuditEnabledToggled(bool),
     SecurityAuditLogPathChanged(String),
+    SecurityAuditLogOpen,
+    SecurityAuditLogOpened(Result<(), String>),
     SecurityAuditMaxSizeMbChanged(u32),
     SecurityAuditSignEventsToggled(bool),
     SecuritySave,

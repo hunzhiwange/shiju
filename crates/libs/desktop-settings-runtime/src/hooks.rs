@@ -8,6 +8,13 @@ pub enum Effect {
 }
 pub fn update(state: &mut HooksSettingsState, message: HooksMessage) -> Effect {
     match message {
+        HooksMessage::SelectAuditTab(selected) => {
+            state.audit_tab_selected = selected;
+            if selected && !state.audit_loading {
+                return update(state, HooksMessage::AuditRefresh);
+            }
+            return Effect::None;
+        }
         HooksMessage::EnabledToggled(value) => {
             state.enabled = value;
         }

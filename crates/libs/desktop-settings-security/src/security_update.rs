@@ -226,7 +226,7 @@ pub fn update(state: &mut SecuritySettingsState, message: Message) -> bool {
                 Err(error) => { state.save_error = Some(error); false }
             }
         }
-        Message::CopyCode(_) | Message::OpenUrlExternal(_) | Message::AppendText(_) | Message::None => false,
+        Message::SecurityAuditLogOpen | Message::CopyCode(_) | Message::OpenUrlExternal(_) | Message::AppendText(_) | Message::None => false,
     }
 }
 #[cfg(test)]

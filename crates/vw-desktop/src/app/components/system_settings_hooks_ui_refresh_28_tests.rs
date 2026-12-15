@@ -468,7 +468,6 @@ async fn help_rollout_20_renders_contextual_help() {
             ("内置钩子", "当前提供审计类内置 hooks。后续新增内置项时会继续在这里扩展。"),
             ("插件 hooks", "控制可信插件 hooks 的执行并审核当前声明。"),
             ("插件 hook 审核", "查看插件声明并管理当前哈希对应的信任状态。"),
-            ("审计记录", "仅显示时间、工具名、耗时和成功状态，不包含参数或结果正文。"),
         ] {
             settings.help(tr(locale, title), tr(locale, description));
         }
@@ -484,7 +483,7 @@ async fn help_rollout_20_renders_contextual_help() {
             "{}\n\n{}",
             tr(
                 locale,
-                "只记录工具调用的时间、工具名、耗时和成败。网关在内存中保留最近 256 条，重启后清空。点击本页下方的「刷新审计」查看。",
+                "只记录工具调用的时间、工具名、耗时和成败。网关在内存中保留最近 256 条，重启后清空。打开「审计记录」标签页查看。",
             ),
             tr(
                 locale,

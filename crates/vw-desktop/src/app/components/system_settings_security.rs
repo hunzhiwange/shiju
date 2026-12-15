@@ -27,6 +27,7 @@ fn map(message: Local) -> Message {
         Local::SecurityResourcesMaxSubprocessesChanged(a) => Message::Settings(SettingsMessage::SecurityResourcesMaxSubprocessesChanged(a)),
         Local::SecurityResourcesMemoryMonitoringToggled(a) => Message::Settings(SettingsMessage::SecurityResourcesMemoryMonitoringToggled(a)),
         Local::SecurityAuditEnabledToggled(a) => Message::Settings(SettingsMessage::SecurityAuditEnabledToggled(a)),
+        Local::SecurityAuditLogOpen => Message::Settings(SettingsMessage::SecurityAuditLogOpen),
         Local::SecurityAuditLogPathChanged(a) => Message::Settings(SettingsMessage::SecurityAuditLogPathChanged(a)),
         Local::SecurityAuditMaxSizeMbChanged(a) => Message::Settings(SettingsMessage::SecurityAuditMaxSizeMbChanged(a)),
         Local::SecurityAuditSignEventsToggled(a) => Message::Settings(SettingsMessage::SecurityAuditSignEventsToggled(a)),

@@ -267,7 +267,8 @@ pub async fn run() -> Result<()> {
 
 fn init_tracing(interactive_agent_mode: bool, acp_mode: bool) {
     let terminal_filter = default_tracing_filter();
-    let file_filter = default_tracing_filter();
+    let file_filter = default_tracing_filter()
+        .add_directive("shiju::tool_audit=info".parse().expect("valid tool audit directive"));
     let runtime_log_dir = runtime_log::default_runtime_log_dir();
     if let Err(err) = runtime_log::ensure_runtime_log_dir(&runtime_log_dir) {
         eprintln!("failed to create runtime log directory {}: {err}", runtime_log_dir.display());

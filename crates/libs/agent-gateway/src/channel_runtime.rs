@@ -15,7 +15,16 @@ pub fn channel_runtime<E, H>(
 ) -> anyhow::Result<Arc<ChannelRuntimeContext>> {
     let cache = state.channels.lock().runtimes.clone();
     let mut runtimes = cache.lock();
-    if let Some(runtime) = runtimes.get(&tenant) {
+    let hooks = hooks();
+    if let Some(runtime) = runtimes.get_mut(&tenant) {
+        let same_hooks = match (&runtime.hooks, &hooks) {
+            (Some(current), Some(next)) => Arc::ptr_eq(current, next),
+            (None, None) => true,
+            _ => false,
+        };
+        if !same_hooks {
+            Arc::make_mut(runtime).hooks = hooks;
+        }
         return Ok(runtime.clone());
     }
     let config = state.config.lock().clone();
@@ -52,7 +61,7 @@ pub fn channel_runtime<E, H>(
         workspace_dir: Arc::new(config.workspace_dir.clone()),
         message_timeout_secs: config.channels_config.message_timeout_secs,
         multimodal: config.multimodal.clone(),
-        hooks: hooks(),
+        hooks,
         approval_manager: Arc::new(agent_approval::ApprovalManager::from_config(&config.autonomy)),
     });
     runtimes.insert(tenant, runtime.clone());

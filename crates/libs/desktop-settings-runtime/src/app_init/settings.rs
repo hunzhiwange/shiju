@@ -4,6 +4,7 @@ pub fn build_hooks_settings(
     let hooks_cfg = &full_agent_cfg.hooks;
 
     crate::state::HooksSettingsState {
+        audit_tab_selected: false,
         enabled: hooks_cfg.enabled,
         command_logger: hooks_cfg.builtin.command_logger,
         plugins_enabled: hooks_cfg.plugins.enabled,

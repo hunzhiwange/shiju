@@ -321,6 +321,26 @@ async fn quick_message_git_actions_reuse_panel_workflows_and_validate_empty_stat
 }
 
 #[test]
+fn shortcut_search_clears_on_collapse_and_menu_switch() {
+    let (mut app, _) = crate::app::App::new();
+    let _ = super::update(
+        &mut app,
+        ChatMessage::QuickMessageGroupChanged(Some(config_ui::QuickMessageGroup::General)),
+    );
+    let _ = super::update(&mut app, ChatMessage::ShortcutSearchChanged(Some("继续".into())));
+    assert_eq!(app.session_state.input_popovers.shortcut_search.as_deref(), Some("继续"));
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    assert_eq!(app.session_state.input_popovers.shortcut_search, None);
+    let _ = super::update(&mut app, ChatMessage::ShortcutSearchChanged(Some("视频".into())));
+    let _ = super::update(&mut app, ChatMessage::ShortcutSearchChanged(None));
+    assert!(app.session_state.input_popovers.media_shortcuts);
+    assert_eq!(app.session_state.input_popovers.shortcut_search, None);
+    let _ = super::update(&mut app, ChatMessage::ShortcutSearchChanged(Some("图".into())));
+    app.session_state.input_popovers.toggle_shiju_skill();
+    assert_eq!(app.session_state.input_popovers.shortcut_search, None);
+}
+
+#[test]
 fn quick_message_group_click_opens_and_closes_dropdown_state() {
     let (mut app, _) = crate::app::App::new();
 

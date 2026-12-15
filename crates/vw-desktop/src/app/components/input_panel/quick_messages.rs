@@ -5,6 +5,7 @@ fn input(app: &App) -> domain::QuickInput<'_> {
     domain::QuickInput {
         i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
         quick_messages: &app.general_settings.quick_messages,
+        shortcut_search: app.session_state.input_popovers.shortcut_search.as_deref(),
         quick_message_group: app.session_state.input_popovers.quick_message_group,
         employee_commands: crate::app::message::chat::input::employee_commands_available(app)
             .then_some(app.session_state.input_popovers.employee_commands),
@@ -48,6 +49,7 @@ fn input(app: &App) -> domain::QuickInput<'_> {
 pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::Message) -> Message {
     use desktop_chat_input::input_panel::quick_message::Message as Local;
     match msg {
+        Local::ShortcutSearchChanged(query) => Message::Chat(message::ChatMessage::ShortcutSearchChanged(query)),
         Local::QuickMessageSelected(value) => Message::Chat(message::ChatMessage::QuickMessageSelected(value)),
         Local::QuickMessageGroupChanged(value) => Message::Chat(message::ChatMessage::QuickMessageGroupChanged(value)),
         Local::EmployeeCommandMenuChanged(open) => Message::Chat(message::ChatMessage::EmployeeCommandMenuChanged(open)),

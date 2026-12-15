@@ -41,6 +41,7 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
 
     SendPressed,
 
+    ShortcutSearchChanged(Option<String>),
     QuickMessageSelected(usize),
 
     QuickMessageGroupChanged(Option<config_ui::QuickMessageGroup>),

@@ -1,5 +1,6 @@
 #[derive(Debug, Clone)]
 pub enum Message {
+ ShortcutSearchChanged(Option<String>),
  QuickMessageSelected(usize), QuickMessageGroupChanged(Option<config_ui::QuickMessageGroup>),
  EmployeeCommandMenuChanged(bool),
  EmployeeCommandSelected { input: &'static str, needs_argument: bool },

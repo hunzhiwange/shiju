@@ -131,6 +131,7 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
     matches!(
         message,
         ChatMessage::InputChanged(_)
+            | ChatMessage::ShortcutSearchChanged(_)
             | ChatMessage::InputEditorAction(_)
             | ChatMessage::FileSearchInputChanged(_)
             | ChatMessage::FileSearchRefreshDue
@@ -351,8 +352,25 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             app.session_state.input_popovers.set_recommended_prompt(open);
             Task::none()
         }
+        ChatMessage::ShortcutSearchChanged(query) => {
+            let popovers = &mut app.session_state.input_popovers;
+            let opening = popovers.shortcut_search.is_none() && query.is_some()
+                && (popovers.media_shortcuts || popovers.shiju_skill);
+            popovers.shortcut_search = query;
+            if opening {
+                return iced::widget::operation::focus(
+                    desktop_chat_input::input_panel::quick_messages::shortcut_search_id(),
+                );
+            }
+            Task::none()
+        }
         ChatMessage::QuickMessageGroupChanged(group) => {
             app.session_state.input_popovers.set_quick_message_group(group);
+            if group == Some(config_ui::QuickMessageGroup::General) {
+                return iced::widget::operation::focus(
+                    desktop_chat_input::input_panel::quick_messages::shortcut_search_id(),
+                );
+            }
             Task::none()
         }
         ChatMessage::EmployeeCommandMenuChanged(open) => {

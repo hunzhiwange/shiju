@@ -68,111 +68,132 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
 
 fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     let can_select_skill = !matches!(app.installed, LoadState::Loading { .. });
-    let tile =
-        |label, icon, colors, message| action_tile(app.i18n.__(label), icon, colors, message);
-    let items = column![
-        shortcut_group_title(app.i18n.__("多模态")),
-        media_actions(app.i18n),
-        shortcut_group_title(app.i18n.__("能力")),
-        row![
-            tile("电脑操控", Icon::Cursor, BLUE_BADGE, Some(Message::SelectComputerControl)),
-            tile(
-                "工作台任务调度",
-                Icon::Calendar,
-                AMBER_BADGE,
-                Some(Message::WorkbenchTaskSchedulerPageChanged(Some(
-                    WorkbenchTaskSchedulerPage::Modes,
-                ))),
-            ),
-        ]
-        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| tile(
-                "识矩剪辑",
-                Icon::Scissors,
-                ROSE_BADGE,
-                can_select_skill.then_some(Message::SelectVideoEditorSkill)
-            )))
-        .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| tile(
-                "应用开发",
-                Icon::Code,
-                TEAL_BADGE,
-                can_select_skill.then_some(Message::SelectAppDevelopmentSkill)
-            )))
-        .spacing(ACTION_TILE_SPACING),
+    let query = app.search_query();
+    let matches = |label: &str| query.is_empty() || label.to_lowercase().contains(&query);
+    let media = [
+        ("生图", MediaOperation::ImageGenerate),
+        ("改图", MediaOperation::ImageEdit),
+        ("识图", MediaOperation::ImageUnderstand),
+        ("生视频", MediaOperation::VideoGenerate),
+        ("理解视频", MediaOperation::VideoUnderstand),
+        ("生语音", MediaOperation::SpeechSynthesize),
+        ("识语音", MediaOperation::AudioTranscribe),
     ]
-    .extend(desktop_ui_controls::shiju_cloud_enabled().then(|| row![
-            tile(
-                "应用管理",
-                Icon::Grid1x2,
-                TEAL_BADGE,
-                can_select_skill.then_some(Message::SelectAppManagementSkill)
-            ),
-            tile(
-                "技能开发",
-                Icon::Braces,
-                VIOLET_BADGE,
-                can_select_skill.then_some(Message::SelectSkillDevelopmentSkill)
-            ),
-            tile(
-                "技能管理",
-                Icon::Box,
-                VIOLET_BADGE,
-                can_select_skill.then_some(Message::SelectSkillManagementSkill)
-            ),
-            Space::new().width(Length::Fill),
-        ]
-        .spacing(ACTION_TILE_SPACING).into()))
-    .push(
-        row![
-            tile("创建计划", Icon::PencilSquare, BLUE_BADGE, Some(Message::CreateTaskPlan)),
-            tile("执行计划", Icon::Play, TEAL_BADGE, Some(Message::RunTaskPlan)),
-            Space::new().width(Length::Fill),
-            Space::new().width(Length::Fill),
-        ]
-        .spacing(ACTION_TILE_SPACING),
-    )
-    .spacing(ACTION_TILE_SPACING)
-    .width(Length::Fill);
+    .into_iter()
+    .filter_map(|(label, operation)| {
+        let label = app.i18n.__(label);
+        matches(label).then(|| media_tile(label, operation))
+    })
+    .collect::<Vec<_>>();
 
-    scrollable(items)
+    let mut abilities = Vec::new();
+    let mut add = |label: &'static str, icon, colors, message| {
+        let label = app.i18n.__(label);
+        if matches(label) {
+            abilities.push(action_tile(label, icon, colors, message));
+        }
+    };
+    add("电脑操控", Icon::Cursor, BLUE_BADGE, Some(Message::SelectComputerControl));
+    add(
+        "工作台任务调度",
+        Icon::Calendar,
+        AMBER_BADGE,
+        Some(Message::WorkbenchTaskSchedulerPageChanged(Some(WorkbenchTaskSchedulerPage::Modes))),
+    );
+    if desktop_ui_controls::shiju_cloud_enabled() {
+        add(
+            "识矩剪辑",
+            Icon::Scissors,
+            ROSE_BADGE,
+            can_select_skill.then_some(Message::SelectVideoEditorSkill),
+        );
+        add(
+            "应用开发",
+            Icon::Code,
+            TEAL_BADGE,
+            can_select_skill.then_some(Message::SelectAppDevelopmentSkill),
+        );
+        add(
+            "应用管理",
+            Icon::Grid1x2,
+            TEAL_BADGE,
+            can_select_skill.then_some(Message::SelectAppManagementSkill),
+        );
+        add(
+            "技能开发",
+            Icon::Braces,
+            VIOLET_BADGE,
+            can_select_skill.then_some(Message::SelectSkillDevelopmentSkill),
+        );
+        add(
+            "技能管理",
+            Icon::Box,
+            VIOLET_BADGE,
+            can_select_skill.then_some(Message::SelectSkillManagementSkill),
+        );
+    }
+    let mut plans = [
+        ("创建计划", Icon::PencilSquare, BLUE_BADGE, Message::CreateTaskPlan),
+        ("执行计划", Icon::Play, TEAL_BADGE, Message::RunTaskPlan),
+    ]
+    .into_iter()
+    .filter_map(|(label, icon, colors, message)| {
+        let label = app.i18n.__(label);
+        matches(label).then(|| action_tile(label, icon, colors, Some(message)))
+    })
+    .collect::<Vec<_>>();
+    if !query.is_empty() {
+        abilities.append(&mut plans);
+    }
+
+    let header = app.search_header(shortcut_group_title(app.i18n.__("多模态")));
+    let mut items = column![].spacing(ACTION_TILE_SPACING).width(Length::Fill);
+    if media.is_empty() && abilities.is_empty() {
+        items = items.push(app.no_matches());
+    }
+    if !media.is_empty() {
+        items = items.push(tile_grid(media));
+    }
+    if !abilities.is_empty() {
+        items = items.push(shortcut_group_title(app.i18n.__("能力"))).push(tile_grid(abilities));
+    }
+    if !plans.is_empty() {
+        items = items.push(tile_grid(plans));
+    }
+    let results = scrollable(items)
         .height(Length::Shrink)
-        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(7)))
-        .into()
+        .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(7)));
+    column![header, results].spacing(ACTION_TILE_SPACING).into()
 }
 
-fn media_actions(i18n: I18n) -> Element<'static, Message> {
-    let tile = |label, operation| {
-        let content = column![
-            media_operation_badge(operation),
-            text(i18n.__(label).to_owned()).size(13).center().wrapping(text::Wrapping::WordOrGlyph),
-        ]
-        .spacing(4)
-        .align_x(Alignment::Center);
-        button(container(content).center(Length::Fill))
-            .width(Length::Fill)
-            .height(ACTION_TILE_HEIGHT)
-            .padding(4)
-            .style(|theme, status| styles::quick_message_button_style(theme, status, false))
-            .on_press(Message::OpenMediaModelPicker(operation))
-    };
-    column![
-        row![
-            tile("生图", MediaOperation::ImageGenerate),
-            tile("改图", MediaOperation::ImageEdit),
-            tile("识图", MediaOperation::ImageUnderstand),
-            tile("生视频", MediaOperation::VideoGenerate),
-        ]
-        .spacing(ACTION_TILE_SPACING),
-        row![
-            tile("理解视频", MediaOperation::VideoUnderstand),
-            tile("生语音", MediaOperation::SpeechSynthesize),
-            tile("识语音", MediaOperation::AudioTranscribe),
-            Space::new().width(Length::Fill),
-        ]
-        .spacing(ACTION_TILE_SPACING),
+fn tile_grid(tiles: Vec<Element<'static, Message>>) -> Element<'static, Message> {
+    let mut grid = column![].spacing(ACTION_TILE_SPACING).width(Length::Fill);
+    let mut tiles = tiles.into_iter();
+    while tiles.len() > 0 {
+        let mut line = row![].spacing(ACTION_TILE_SPACING);
+        for _ in 0..4 {
+            line =
+                line.push(tiles.next().unwrap_or_else(|| Space::new().width(Length::Fill).into()));
+        }
+        grid = grid.push(line);
+    }
+    grid.into()
+}
+
+fn media_tile(label: &'static str, operation: MediaOperation) -> Element<'static, Message> {
+    let content = column![
+        media_operation_badge(operation),
+        text(label).size(13).center().wrapping(text::Wrapping::WordOrGlyph),
     ]
-    .spacing(ACTION_TILE_SPACING)
-    .width(Length::Fill)
-    .into()
+    .spacing(4)
+    .align_x(Alignment::Center);
+    button(container(content).center(Length::Fill))
+        .width(Length::Fill)
+        .height(ACTION_TILE_HEIGHT)
+        .padding(4)
+        .style(|theme, status| styles::quick_message_button_style(theme, status, false))
+        .on_press(Message::OpenMediaModelPicker(operation))
+        .into()
 }
 
 pub fn media_operation_badge<'a, M: 'a>(operation: MediaOperation) -> Element<'a, M> {

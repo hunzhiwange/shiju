@@ -23,7 +23,7 @@ impl Fixture {
  pub fn current_session_runtime_mut(&mut self) -> &mut Runtime { &mut self.runtime }
  pub fn input(&self) -> QuickInput<'_> { QuickInput {
  i18n: desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
- quick_messages: &self.quick_messages, quick_message_group: self.input_popovers.quick_message_group,
+ shortcut_search: None, quick_messages: &self.quick_messages, quick_message_group: self.input_popovers.quick_message_group,
  employee_commands: None,
  category_menu_open: false,
  recommended_prompt: self.input_popovers.recommended_prompt,

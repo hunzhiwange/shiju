@@ -68,6 +68,7 @@ pub struct InputPopoverState {
     pub category: Option<usize>,
     pub category_menu_open: bool,
     pub recommended_prompt: bool,
+    pub shortcut_search: Option<String>,
     pub quick_message_group: Option<config_ui::QuickMessageGroup>,
     pub employee_commands: bool,
     pub shiju_skill: bool,
@@ -110,10 +111,12 @@ impl InputPopoverState {
             self.shiju_skill = false;
             self.set_media_shortcuts(false);
         }
+        self.shortcut_search = None;
         self.quick_message_group = group;
     }
 
     pub fn toggle_shiju_skill(&mut self) -> bool {
+        self.shortcut_search = None;
         self.shiju_skill = !self.shiju_skill;
         if self.shiju_skill {
             self.employee_commands = false;
@@ -125,6 +128,7 @@ impl InputPopoverState {
     }
 
     pub fn set_media_shortcuts(&mut self, open: bool) {
+        self.shortcut_search = None;
         self.media_shortcuts = open;
         self.workbench_task_scheduler = None;
         if open {

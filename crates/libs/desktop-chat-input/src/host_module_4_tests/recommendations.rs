@@ -11,6 +11,7 @@ impl Fixture {
     fn input(&self) -> domain::QuickInput<'_> {
         domain::QuickInput {
             i18n: desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
+            shortcut_search: self.popovers.shortcut_search.as_deref(),
             quick_messages: &[],
             quick_message_group: self.popovers.quick_message_group,
             employee_commands: None,

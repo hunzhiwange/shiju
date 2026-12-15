@@ -223,36 +223,80 @@ pub(super) fn shortcut_menu_with_width<'a>(
         .into()
 }
 
-fn menu_items<'a>(app: QuickInput<'a>, indices: &[usize]) -> Element<'a, Message> {
-    let mut items = column![].spacing(3).width(Length::Fill);
-    #[cfg(not(target_arch = "wasm32"))]
-    if desktop_ui_controls::shiju_cloud_enabled() && app.package_status.local_version.is_none() {
-        items = items.push(
-            button(
-                text(app.i18n.__("安装识矩原生技能"))
-                    .size(12),
-            )
-            .on_press(Message::PrepareNativeShijuSkill)
-            .padding([8, 10])
-            .width(Length::Fill)
-            .style(|theme: &Theme, status| styles::shiju_skill_button_style(theme, status, false)),
-        );
-    }
-    if indices.is_empty() {
-        items = items.push(
-            container(
-                text(app.i18n.__("暂无配置"))
-                    .size(12)
-                    .style(|theme: &Theme| iced::widget::text::Style {
-                        color: Some(theme.palette().text.scale_alpha(0.58)),
-                    }),
-            )
-            .padding([9, 10]),
-        );
+pub fn shortcut_search_id() -> iced::widget::Id {
+    iced::widget::Id::new("composer-shortcut-search")
+}
+
+impl QuickInput<'_> {
+    pub(super) fn search_query(self) -> String {
+        self.shortcut_search.unwrap_or_default().trim().to_lowercase()
     }
 
+    fn search_input(self) -> Element<'static, Message> {
+        text_input(self.i18n.__("搜索"), self.shortcut_search.unwrap_or_default())
+            .id(shortcut_search_id())
+            .on_input(|value| Message::ShortcutSearchChanged(Some(value)))
+            .padding(SETTINGS_CONTROL_PADDING)
+            .size(SETTINGS_CONTROL_TEXT_SIZE)
+            .style(settings_text_input_style)
+            .width(Length::Fill)
+            .into()
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn search_header<'a>(
+        self,
+        title: impl Into<Element<'a, Message>>,
+    ) -> Element<'a, Message> {
+        let expanded = self.shortcut_search.is_some();
+        let icon = if expanded { Icon::X } else { Icon::Search };
+        let toggle = button(super::icons::icon_svg(icon, 14.0).style(icon_btn_svg_style))
+            .padding(6)
+            .style(desktop_ui_controls::system_settings_common::rounded_action_btn_style)
+            .on_press(Message::ShortcutSearchChanged((!expanded).then(String::new)));
+        let mut header = row![].push(title).spacing(4).align_y(iced::Alignment::Center);
+        if expanded {
+            header = header.push(self.search_input());
+        } else {
+            header = header.push(Space::new().width(Length::Fill));
+        }
+        header.push(toggle).width(Length::Fill).into()
+    }
+
+    pub(super) fn no_matches(self) -> Element<'static, Message> {
+        container(text(self.i18n.__("没有匹配项")).size(12).style(settings_muted_text_style))
+            .padding([9, 10])
+            .into()
+    }
+}
+
+fn menu_items<'a>(app: QuickInput<'a>, indices: &[usize], query: &str) -> Element<'a, Message> {
+    let mut items = column![].spacing(3).width(Length::Fill);
+    #[cfg(not(target_arch = "wasm32"))]
+    let show_install = desktop_ui_controls::shiju_cloud_enabled()
+        && app.package_status.local_version.is_none()
+        && app.i18n.__("安装识矩原生技能").to_lowercase().contains(query);
+    #[cfg(target_arch = "wasm32")]
+    let show_install = false;
+    #[cfg(not(target_arch = "wasm32"))]
+    if show_install {
+        items = items.push(
+            button(text(app.i18n.__("安装识矩原生技能")).size(12))
+                .on_press(Message::PrepareNativeShijuSkill)
+                .padding([8, 10])
+                .width(Length::Fill)
+                .style(|theme: &Theme, status| {
+                    styles::shiju_skill_button_style(theme, status, false)
+                }),
+        );
+    }
+    let mut count = usize::from(show_install);
     for &index in indices {
         let item = &app.quick_messages[index];
+        if !query.is_empty() && !item.text.to_lowercase().contains(query) {
+            continue;
+        }
+        count += 1;
         let action_badge = item.kind.action_badge();
         let is_action = action_badge.is_some();
         let action_label: Element<'_, Message> = if let Some(label) = action_badge {
@@ -278,9 +322,15 @@ fn menu_items<'a>(app: QuickInput<'a>, indices: &[usize]) -> Element<'a, Message
         );
     }
 
-    let count = indices.len().max(1);
-    #[cfg(not(target_arch = "wasm32"))]
-    let count = count + usize::from(app.package_status.local_version.is_none());
+    if count == 0 {
+        items = items.push(if query.is_empty() {
+            container(text(app.i18n.__("暂无配置")).size(12).style(settings_muted_text_style))
+                .padding([9, 10])
+                .into()
+        } else {
+            app.no_matches()
+        });
+    }
     shortcut_menu_items(items, count).into()
 }
 
@@ -305,8 +355,12 @@ fn group_menu<'a>(
         active,
     );
 
-    if active {
-        shortcut_menu(trigger, menu_items(app, indices), group_state_message(None))
+    if active && group == QuickMessageGroup::General {
+        let content =
+            column![app.search_input(), menu_items(app, indices, &app.search_query())].spacing(6);
+        shortcut_menu(trigger, content, group_state_message(None))
+    } else if active {
+        shortcut_menu(trigger, menu_items(app, indices, ""), group_state_message(None))
     } else {
         trigger.into()
     }
@@ -598,8 +652,14 @@ fn shiju_menu_rows<'a>(app: QuickInput<'a>) -> Vec<ShijuMenuRow<'a>> {
         return Vec::new();
     };
 
+    let query = app.search_query();
     skills
         .iter()
+        .filter(|skill| {
+            query.is_empty()
+                || skill.name.to_lowercase().contains(&query)
+                || skill.slug.to_lowercase().contains(&query)
+        })
         .map(|skill| ShijuMenuRow {
             skill_id: skill.skill_id,
             name: &skill.name,
@@ -650,7 +710,6 @@ fn shiju_menu_view(app: QuickInput<'_>) -> Element<'_, Message> {
     )
     .on_press_maybe(refresh_action.enabled.then(shiju_refresh_message))
     .padding([8, 10])
-    .width(Length::Fill)
     .style(|theme: &Theme, status| styles::shiju_skill_button_style(theme, status, false));
     let main_upgrade = shiju_update_available(app.package_status);
     let function_upgrades = shiju_function_upgrade_count(app.installed);
@@ -694,7 +753,9 @@ fn shiju_menu_view(app: QuickInput<'_>) -> Element<'_, Message> {
         );
     }
 
-    if status != ShijuMenuStatus::Loaded {
+    if status == ShijuMenuStatus::Loaded && rows.is_empty() && !app.search_query().is_empty() {
+        items = items.push(app.no_matches());
+    } else if status != ShijuMenuStatus::Loaded {
         items = items.push(
             container(
                 text(match status {
@@ -750,7 +811,8 @@ fn shiju_menu_view(app: QuickInput<'_>) -> Element<'_, Message> {
     let items =
         scrollable(items).height(menu_height(item_count)).direction(Direction::Vertical(scrollbar));
 
-    container(column![upgrade_button, refresh_button, items].spacing(3).width(Length::Fill))
+    let header = app.search_header(refresh_button);
+    container(column![upgrade_button, header, items].spacing(3).width(Length::Fill))
         .padding(6)
         .width(Length::Fixed(300.0))
         .style(styles::quick_message_menu_style)
@@ -787,6 +849,9 @@ fn shiju_menu(app: QuickInput<'_>) -> Element<'_, Message> {
     .gap(6.0)
     .snap_within_viewport(true);
 
+    if !active {
+        return trigger.into();
+    }
     AboveOverlay::new(trigger, shiju_menu_view(app))
         .show(active)
         .block_background_events(true)
@@ -1259,6 +1324,7 @@ pub fn view(
 pub struct QuickInput<'a> {
     pub i18n: desktop_i18n::I18n,
     pub quick_messages: &'a [QuickMessageConfig],
+    pub shortcut_search: Option<&'a str>,
     pub quick_message_group: Option<QuickMessageGroup>,
     pub employee_commands: Option<bool>,
     pub category_menu_open: bool,

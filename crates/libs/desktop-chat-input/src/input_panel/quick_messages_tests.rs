@@ -521,6 +521,26 @@ fn shiju_menu_keeps_refresh_action_fixed_and_maps_loading_state() {
 }
 
 #[test]
+fn shiju_search_matches_name_or_slug_and_preserves_skill_ids() {
+    let mut app = Fixture::new().0;
+    app.expert_hub.installed = LoadState::Loaded(vec![
+        installed_skill(17, "document-review", "文档审查"),
+        installed_skill(29, "data-brief", "数据简报"),
+    ]);
+    let mut input = app.input();
+    for query in ["简报", "  DATA-Brief  "] {
+        input.shortcut_search = Some(query);
+        let rows = shiju_menu_rows(input);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].skill_id, 29);
+    }
+    input.shortcut_search = Some("missing");
+    assert!(shiju_menu_rows(input).is_empty());
+    input.shortcut_search = None;
+    assert_eq!(shiju_menu_rows(input).len(), 2);
+}
+
+#[test]
 fn shiju_menu_rows_map_ids_and_selected_state() {
     let mut app = Fixture::new().0;
     app.expert_hub.installed = LoadState::Loaded(vec![

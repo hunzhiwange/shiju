@@ -61,6 +61,7 @@ fn embedded_custom_diff_and_main_view_cover_modal_and_filter_paths() {
         "old\n".to_string(),
         "new\n".to_string(),
         Some(Message::None),
+        crate::state::TextDiffPreview::Panel,
     );
     drop(embedded);
 

@@ -351,6 +351,12 @@ pub fn update(
             );
             Task::none()
         }
+        GitMessage::ToggleTextDiff(preview) => {
+            if !app.collapsed_text_diffs.remove(&preview) {
+                app.collapsed_text_diffs.insert(preview);
+            }
+            Task::none()
+        }
         GitMessage::ToggleExpandFile(name) => {
             if crate::message_git::diff::toggle_expand_file(
                 &mut app.expanded_files,

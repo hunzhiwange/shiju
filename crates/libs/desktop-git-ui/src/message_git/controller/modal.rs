@@ -28,6 +28,7 @@ pub fn update(
 ) -> Task<GitMessage> {
     match message {
         GitMessage::OpenCustomDiffModal => {
+            app.collapsed_text_diffs.remove(&crate::state::TextDiffPreview::Panel);
             app.git_custom_diff_file = None;
             crate::message_git::modal::open_custom_diff_modal(
                 &mut app.show_git_custom_diff_modal,
@@ -73,6 +74,7 @@ pub fn update(
             Task::none()
         }
         GitMessage::OpenCustomDiffResult { title, before, after } => {
+            app.collapsed_text_diffs.remove(&crate::state::TextDiffPreview::Panel);
             app.git_custom_diff_file = None;
             dismiss(app, effects);
             crate::message_git::modal::open_custom_diff_result(
@@ -90,6 +92,7 @@ pub fn update(
             Task::none()
         }
         GitMessage::OpenChatTextDiff { title, file, before, after } => {
+            app.collapsed_text_diffs.remove(&crate::state::TextDiffPreview::Panel);
             app.git_custom_diff_file = Some(file);
             dismiss(app, effects);
             app.chat_text_diff = None;

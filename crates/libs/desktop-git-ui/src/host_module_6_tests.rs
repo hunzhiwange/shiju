@@ -68,7 +68,7 @@ impl App {
     ) -> Element<'_, Message> {
         let mut input = self.git.view();
         input.project_path = &self.project_path;
-        crate::page::embedded_custom_text_diff_view(&input, title, file, before, after, None)
+        crate::page::embedded_custom_text_diff_view(&input, title, file, before, after, None, crate::state::TextDiffPreview::Panel)
             .map(|_| Message::Other)
     }
 }

@@ -10,6 +10,7 @@ pub fn view_custom_text_diff<'a>(
     old_content: String,
     new_content: String,
     close_message: Option<Message>,
+    preview: crate::state::TextDiffPreview,
     effective_theme: DiffTheme,
     bg_default: Color,
     add_line_bg: Color,
@@ -29,6 +30,7 @@ pub fn view_custom_text_diff<'a>(
         old_content,
         new_content,
         close_control,
+        !app.git.collapsed_text_diffs.contains(&preview),
         effective_theme,
         bg_default,
         add_line_bg,
@@ -41,6 +43,7 @@ pub fn view_custom_text_diff<'a>(
         TextDiffMessage::FileMenu(path) => {
             Message::Git(crate::message_git::messages::GitMessage::OpenChatFileMenu(path))
         }
+        TextDiffMessage::Toggle => Message::Git(crate::message_git::messages::GitMessage::ToggleTextDiff(preview.clone())),
         TextDiffMessage::Close => close_message.clone().unwrap_or(Message::None),
     })
 }

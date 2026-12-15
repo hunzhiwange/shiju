@@ -101,6 +101,7 @@ pub fn embedded_custom_text_diff_view<'a>(
     before: String,
     after: String,
     close_message: Option<Message>,
+    preview: crate::state::TextDiffPreview,
 ) -> Element<'a, Message> {
     let effective_theme =
         if is_dark_theme(app.app_theme) { DiffTheme::Monokai } else { DiffTheme::GitHub };
@@ -122,6 +123,7 @@ pub fn embedded_custom_text_diff_view<'a>(
         before,
         after,
         close_message,
+        preview,
         effective_theme,
         bg_default,
         add_line_bg,
@@ -217,6 +219,7 @@ fn view_layout<'a, E: Clone + 'static>(
             app.git.git_custom_diff_after_editor.text(),
             app.git.git_custom_diff_hide_inputs
                 .then_some(Message::Git(message::GitMessage::CloseCustomDiffModal)),
+            crate::state::TextDiffPreview::Panel,
         )
         .map(map)
         .map(Local::External)
@@ -229,6 +232,7 @@ fn view_layout<'a, E: Clone + 'static>(
             d.before.clone(),
             d.after.clone(),
             Some(Message::Git(message::GitMessage::CloseChatTextDiff)),
+            crate::state::TextDiffPreview::Panel,
         )
         .map(map)
         .map(Local::External)

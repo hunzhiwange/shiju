@@ -48,6 +48,8 @@ fn text_diff_uses_the_git_file_header_for_every_status() {
             deleted,
             None,
             None,
+            true,
+            None,
         );
         assert_eq!(preview.as_widget().tag(), shared.as_widget().tag());
     }

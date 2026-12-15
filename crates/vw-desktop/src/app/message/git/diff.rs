@@ -128,12 +128,16 @@ pub(crate) fn action(app: &mut App, epoch: u64, action: ChangeAction) -> Task<Me
     let state = &mut app.session_state.changes;
     let Some(panel) = state.panel(&ctx).filter(|p| p.epoch == epoch) else { return Task::none() };
     match action {
-        ChangeAction::Session | ChangeAction::Turn => {
+        ChangeAction::Session | ChangeAction::Turn(_) => {
             let session = matches!(action, ChangeAction::Session);
-            if panel.session == session {
+            let anchor = match action {
+                ChangeAction::Turn(id) => id,
+                _ => panel.anchor.clone(),
+            };
+            if panel.session == session && panel.anchor == anchor {
                 return Task::none();
             }
-            state.open_panel(&ctx, panel.anchor.clone(), None, session);
+            state.open_panel(&ctx, anchor, None, session);
             return load(app, &ctx);
         }
         ChangeAction::Git => {
@@ -168,6 +172,14 @@ pub(crate) fn action(app: &mut App, epoch: u64, action: ChangeAction) -> Task<Me
             };
             let Some(path) = panel.paths.get(index).cloned() else { return Task::none() };
             let panel = state.panel_mut(&ctx).unwrap();
+            if matches!(action, ChangeAction::File(_))
+                && panel.selected.as_ref() == Some(id)
+                && !panel.selected_collapsed
+            {
+                panel.selected_collapsed = true;
+                return Task::none();
+            }
+            panel.selected_collapsed = false;
             panel.selected = Some(id.clone());
             if matches!(action, ChangeAction::File(_)) {
                 panel.filter.clear();

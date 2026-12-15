@@ -167,11 +167,16 @@ fn change_panel_host_pins_original_turn_and_blocks_git_messages() {
     assert!(app.git.staged_files_selected.is_empty() && app.git.git_focused_file.is_none());
     let _ = super::diff::action(&mut app, epoch, ChangeAction::Session);
     assert_eq!(super::diff::panel(&app).unwrap().turn(), None);
-    let _ = super::diff::action(&mut app, epoch, ChangeAction::Turn);
+    let _ = super::diff::action(&mut app, epoch, ChangeAction::Turn("old".into()));
     assert_eq!(super::diff::panel(&app).unwrap().turn(), None);
     let epoch = super::diff::panel(&app).unwrap().epoch;
-    let _ = super::diff::action(&mut app, epoch, ChangeAction::Turn);
+    let _ = super::diff::action(&mut app, epoch, ChangeAction::Turn("old".into()));
     assert_eq!(super::diff::panel(&app).unwrap().turn(), Some("old"));
+    for id in ["latest", "middle", "old", "latest"] {
+        let epoch = super::diff::panel(&app).unwrap().epoch;
+        let _ = super::diff::action(&mut app, epoch, ChangeAction::Turn(id.into()));
+        assert_eq!(super::diff::panel(&app).unwrap().turn(), Some(id));
+    }
     assert_eq!(app.git.git_changed_files, ["same.rs"]);
     assert!(!dir.path().join(".git").exists());
 }

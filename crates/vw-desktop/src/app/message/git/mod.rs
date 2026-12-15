@@ -97,7 +97,7 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
     }
     if source.is_inline() && diff::panel(app).is_some() {
         match &message {
-            GitMessage::ToggleFullscreen | GitMessage::ToggleHalfFullscreen => {}
+            GitMessage::ToggleFullscreen | GitMessage::ToggleHalfFullscreen | GitMessage::ToggleTextDiff(_) => {}
             GitMessage::StageAllFinished(_) | GitMessage::CommitSelectedFinished(_) => {
                 app.git.git_commit_in_progress = false;
                 return Task::none();
@@ -168,7 +168,7 @@ pub(crate) fn reveal_path(
         async move {
             let result = match client {
                 Ok(client) => {
-                    crate::app::config::reveal_gateway_path_locally(client.endpoint(), &path).await
+                    crate::app::config::reveal_gateway_path(client.endpoint(), &path).await
                 }
                 Err(error) => Err(error),
             };

@@ -26,10 +26,11 @@ pub fn session_view<'a>(
     i18n: I18n,
     theme: &Theme,
     panel: &'a ChangePanel,
+    turns: Vec<(usize, &str)>,
     git: bool,
     details: Result<&'a GatewaySessionChangeDetails, &'static str>,
 ) -> Element<'a, ChangeAction> {
-    let mut body = column![change_scopes(i18n, panel.session, git)].spacing(10).padding(7);
+    let mut body = column![change_scopes(i18n, panel, turns, git)].spacing(10).padding(7);
     let details = match details {
         Ok(details) => details,
         Err(label) => return body.push(text(i18n.__(label))).into(),
@@ -63,7 +64,7 @@ pub fn session_view<'a>(
             SessionChangeStatus::Modified => FileStatus::Modified,
             SessionChangeStatus::Renamed => FileStatus::Renamed,
         };
-        let expanded = i == index;
+        let expanded = i == index && !panel.selected_collapsed;
         let title = file_title_button(
             &file.path,
             file.old_path.as_deref().filter(|old| *old != file.path.as_str()),
@@ -81,6 +82,11 @@ pub fn session_view<'a>(
                 file_header::view(content.into(), status, expanded)
             },
         );
+        let header = if i == index {
+            container(header).width(Fill).id(header_id.clone()).into()
+        } else {
+            header
+        };
         if !expanded {
             list = list.push(header);
             continue;
@@ -93,7 +99,6 @@ pub fn session_view<'a>(
                     if patch == Some("") { "无文本差异" } else { "变更详情不可用" };
                 text(i18n.__(label)).size(13).into()
             });
-        let header = container(header).width(Fill).id(header_id.clone());
         list = list.push(column![header, content].width(Fill));
     }
     let scroll =

@@ -83,7 +83,7 @@ fn change_card_locales_cover_scopes_counts_and_read_only_feedback() {
     assert_eq!(changed_files(I18n::new(DesktopLocale::SimplifiedChinese), 2), "已变更 2 个文件");
     for (key, english, traditional) in [
         ("本轮", "This turn", "本輪"),
-        ("上一轮", "Previous turn", "上一輪"),
+        ("本轮变更", "Changes this turn", "本輪變更"),
         ("本次会话", "This session", "本次工作階段"),
         ("仅显示部分变更", "Some changes may be missing", "僅顯示部分變更"),
         ("变更加载失败", "Failed to load changes", "變更載入失敗"),

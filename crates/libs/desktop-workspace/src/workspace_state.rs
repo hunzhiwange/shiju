@@ -26,7 +26,7 @@ mod tests;
 #[derive(Clone)]
 pub enum ChangeAction {
     Session,
-    Turn,
+    Turn(String),
     Git,
     Refresh,
     File(String),
@@ -42,6 +42,7 @@ pub struct ChangePanel {
     pub anchor: String,
     pub session: bool,
     pub selected: Option<String>,
+    pub selected_collapsed: bool,
     pub paths: Vec<String>,
     pub focused_path: Option<String>,
     pub directories: std::collections::HashSet<String>,
@@ -56,6 +57,7 @@ impl ChangePanel {
             anchor,
             session: false,
             selected,
+            selected_collapsed: false,
             paths: Vec::new(),
             focused_path: None,
             directories: Default::default(),
@@ -90,6 +92,7 @@ impl ChangePanel {
         }
         if selected.is_none() {
             self.selected = first.map(str::to_owned);
+            self.selected_collapsed = false;
         }
         self.focused_path = self.paths.get(selected.unwrap_or_default()).cloned();
     }

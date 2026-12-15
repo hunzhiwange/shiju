@@ -202,6 +202,7 @@ pub enum GitMessage {
     ToggleExpandHunk(String, usize),
 
     ToggleExpandFile(String),
+    ToggleTextDiff(crate::state::TextDiffPreview),
 
     FocusFile(String),
 

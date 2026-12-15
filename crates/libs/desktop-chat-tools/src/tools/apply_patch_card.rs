@@ -37,7 +37,7 @@ pub(super) fn external_diff_button<'a, Host: Clone + 'static>(
         .padding([2, 4])
         .style(apply_patch_file_button_style)
         .on_press(on_press);
-    tooltip(action, text(i18n.__("查看变更")).size(12), tooltip::Position::Bottom)
+    tooltip(action, text(i18n.__("查看变更")).size(12), tooltip::Position::Top)
         .gap(6)
         .padding(6)
         .style(desktop_ui_controls::tooltip::tooltip_dark_style)

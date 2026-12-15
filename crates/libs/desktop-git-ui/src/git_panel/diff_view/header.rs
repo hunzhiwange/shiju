@@ -41,6 +41,8 @@ pub fn build_diff_header<Message: Clone + 'static>(
     deletions: usize,
     close_control: Option<Element<'static, Message>>,
     fullscreen_button: Option<Element<'static, Message>>,
+    expanded: bool,
+    toggle: Option<Message>,
 ) -> Element<'static, Message> {
     let title = clean_diff_header_title(
         &title,
@@ -50,10 +52,10 @@ pub fn build_diff_header<Message: Clone + 'static>(
         deletions,
     );
     let counts = (insertions > 0 || deletions > 0).then_some((insertions as u64, deletions as u64));
-    let title = file_title_button::<Message>(&title, None, status, counts, None, None, None);
+    let title = file_title_button::<Message>(&title, None, status, counts, None, None, toggle);
     let content = row![title, fullscreen_button, close_control]
         .spacing(8)
         .width(Length::Fill)
         .align_y(iced::Alignment::Center);
-    file_header::view(content.into(), status, true)
+    file_header::view(content.into(), status, expanded)
 }

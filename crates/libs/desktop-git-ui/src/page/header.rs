@@ -44,18 +44,51 @@ pub(super) fn filter_options_toggle_message(open: bool) -> Message {
     super::view_messages::map(domain::filter_options_toggle_message(open))
 }
 
+#[derive(Clone, PartialEq)]
+struct HistoryTurn {
+    id: String,
+    label: String,
+}
+
+impl std::fmt::Display for HistoryTurn {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
 pub(super) fn change_scopes(
     i18n: desktop_i18n::I18n,
-    session: bool,
+    panel: &desktop_workspace::workspace_state::ChangePanel,
+    mut turns: Vec<(usize, &str)>,
     git: bool,
 ) -> iced::Element<'static, desktop_workspace::workspace_state::ChangeAction> {
     use crate::git_panel::repository::action;
     use desktop_assets::assets::Icon;
     use desktop_workspace::workspace_state::ChangeAction;
+    use desktop_ui_controls::system_settings_common::settings_select;
     use iced::widget::row;
+
+    let latest = turns.pop().map(|(_, id)| id).unwrap_or(&panel.anchor);
+    let current = ChangeAction::Turn(latest.to_owned());
+    let history = (!turns.is_empty()).then(|| {
+        let options: Vec<_> = turns
+            .into_iter()
+            .rev()
+            .map(|(number, id)| HistoryTurn {
+                id: id.to_owned(),
+                label: i18n.sprintf("第 %u 轮变更", &[number.into()]),
+            })
+            .collect();
+        let selected = options.iter().find(|turn| panel.turn() == Some(turn.id.as_str())).cloned();
+        settings_select(options, selected, |turn: HistoryTurn| ChangeAction::Turn(turn.id))
+            .placeholder(i18n.__("上一轮变更"))
+            .width(184)
+            .height(30.0)
+    });
     row![
-        action(Icon::ChatTextFill, i18n.__("本次会话"), ChangeAction::Session, true, session),
-        action(Icon::Clock, i18n.__("上一轮"), ChangeAction::Turn, true, !session),
+        action(Icon::ChatTextFill, i18n.__("本次会话"), ChangeAction::Session, true, panel.session),
+        action(Icon::Clock, i18n.__("本轮变更"), current, true, panel.turn() == Some(latest)),
+        history,
         git.then(|| action(Icon::GitBranch, "Git", ChangeAction::Git, true, false)),
         action(Icon::ArrowRepeat, i18n.__("刷新"), ChangeAction::Refresh, true, false),
     ]

@@ -39,11 +39,18 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
             Some(Load::Failed) => Err("变更加载失败"),
             _ => Err("正在加载变更"),
         };
+        let turns = app.chat_view.chat.iter()
+            .zip(&app.chat_view.chat_message_ids)
+            .filter(|(message, _)| message.role == session_ui_types::ChatRole::User)
+            .enumerate()
+            .filter_map(|(index, (_, id))| id.as_deref().map(|id| (index + 1, id)))
+            .collect();
         let epoch = panel.epoch;
         return page::session_view(
             desktop_i18n::I18n::new(app.general_settings.desktop_locale),
             &app.appearance.app_theme,
             panel,
+            turns,
             diff::has_git(app, &ctx),
             details,
         ).map(move |action| diff::message(epoch, action));
@@ -79,9 +86,10 @@ pub fn embedded_custom_text_diff_view(
     before: String,
     after: String,
     close_message: Option<Message>,
+    preview: desktop_git_ui::state::TextDiffPreview,
 ) -> iced::Element<'_, Message> {
     let close = close_message.as_ref().map(|_| page::Message::None);
-    page::embedded_custom_text_diff_view(&input(app), title, file, before, after, close).map(
+    page::embedded_custom_text_diff_view(&input(app), title, file, before, after, close, preview).map(
         move |event| match event {
             page::Message::None => close_message.clone().unwrap_or(Message::None),
             event => map(event),
@@ -119,15 +127,6 @@ pub(crate) fn get_diff_file_metas_for_repo_path(path: &str) -> Vec<DiffFileMeta>
 pub(crate) fn load_diff_content_for_repo_path(path: &str, meta: &DiffFileMeta) -> (String, String) {
     desktop_git_ui::git_panel::ops::load_diff_content_for_repo_path(path, meta)
 }
-#[cfg(target_arch = "wasm32")]
-pub fn open_terminal(_path: &str) -> Result<(), String> {
-    Err("Not supported on Web".to_owned())
-}
-#[cfg(not(target_arch = "wasm32"))]
-pub fn open_terminal(path: &str) -> Result<(), std::io::Error> {
-    crate::app::terminal::open_local_directory(path)
-}
-
 #[cfg(target_arch = "wasm32")]
 pub(crate) fn get_diff_file_metas_for_repo_path(_path: &str) -> Vec<DiffFileMeta> {
     Vec::new()

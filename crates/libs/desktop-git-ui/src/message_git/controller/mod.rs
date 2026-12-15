@@ -139,6 +139,7 @@ pub fn update(
         | GitMessage::RevertLineDelete(_, _)
         | GitMessage::RevertLineRestore(_, _, _)
         | GitMessage::ToggleExpandHunk(_, _)
+        | GitMessage::ToggleTextDiff(_)
         | GitMessage::ToggleExpandFile(_)
         | GitMessage::FocusFile(_)
         | GitMessage::DiffScrollChanged { .. }

@@ -20,6 +20,6 @@ pub fn build_diff_header(
         .zip(fullscreen_icon)
         .map(|((message, tip), icon)| square_icon_button_tiny(icon, tip, message));
     crate::git_panel::diff_view::header::build_diff_header(
-        title, FileStatus::Modified, insertions, deletions, close, fullscreen,
+        title, FileStatus::Modified, insertions, deletions, close, fullscreen, true, None,
     )
 }

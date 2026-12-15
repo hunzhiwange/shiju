@@ -104,6 +104,7 @@ fn embedded_diff_constructs_for_both_application_theme_brightnesses() {
             "before".to_string(),
             "after".to_string(),
             None,
+            crate::state::TextDiffPreview::Panel,
         ));
     }
 }

@@ -9,7 +9,14 @@ use crate::{
 use desktop_workspace::workspace_state::{ChatTextDiff, GitDiffFileMenuState, GitDiffSelectedLine};
 use iced::widget::{Id, text_editor};
 use std::collections::{HashMap, HashSet};
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TextDiffPreview {
+    Panel,
+    Chat { session: Option<String>, message: usize, tool: usize, file: String },
+}
+
 pub struct State {
+    pub(crate) collapsed_text_diffs: HashSet<TextDiffPreview>,
     pub git_repository: RepositoryState,
     pub merge_view: bool,
     pub expanded_files: Vec<String>,
@@ -101,6 +108,7 @@ impl State {
             merge_view: true,
             expanded_files: vec![],
             expanded_files_set: HashSet::new(),
+            collapsed_text_diffs: HashSet::new(),
             branches: vec![],
             selected_branch: None,
             git_worktree_options: vec![],

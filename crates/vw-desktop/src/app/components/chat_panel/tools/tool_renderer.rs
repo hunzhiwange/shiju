@@ -22,7 +22,7 @@ pub(crate) fn render_shared_tool_view<'a>(
         t,
         raw,
         &|title, path, before, after| {
-            super::git_diff_view::render_git_diff_content(app, title, path, before, after)
+            super::git_diff_view::render_git_diff_content(app, m, t, title, path, before, after)
         },
         || crate::app::components::input_panel::todo_panel::read_todos_for_panel(app),
         super::card_adapter::map,

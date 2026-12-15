@@ -121,6 +121,15 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             Space::new().width(Length::Fill),
         ]
         .spacing(ACTION_TILE_SPACING).into()))
+    .push(
+        row![
+            tile("创建计划", Icon::PencilSquare, BLUE_BADGE, Some(Message::CreateTaskPlan)),
+            tile("执行计划", Icon::Play, TEAL_BADGE, Some(Message::RunTaskPlan)),
+            Space::new().width(Length::Fill),
+            Space::new().width(Length::Fill),
+        ]
+        .spacing(ACTION_TILE_SPACING),
+    )
     .spacing(ACTION_TILE_SPACING)
     .width(Length::Fill);
 

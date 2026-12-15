@@ -237,3 +237,25 @@ fn media_shortcuts_select_their_installed_skills_without_toggling_them_off() {
         }
     }
 }
+
+#[test]
+fn plan_shortcuts_select_the_bundled_skill_and_prefill_without_sending() {
+    for (action, skill, prompt) in [
+        (ChatMessage::CreateTaskPlan, "create-task-plans", "请输入你的计划：\n"),
+        (ChatMessage::RunTaskPlan, "run-task-plan-sessions", "请贴出你的计划任务路径或者计划列表："),
+    ] {
+        let mut app = App::new().0;
+        app.general_settings.desktop_locale = config_ui::DesktopLocale::SimplifiedChinese;
+        app.session_state.active_session_id = Some("plan-shortcut".into());
+        app.session_state.input_popovers.set_media_shortcuts(true);
+
+        let _ = app.update(Message::Chat(action));
+
+        let runtime = app.current_session_runtime();
+        assert_eq!(runtime.tool_selector.selected_manual_skills(), vec![skill.to_owned()]);
+        assert_eq!(runtime.input_editor.text(), prompt);
+        assert_eq!(app.session_state.input_text, prompt);
+        assert!(!app.session_state.input_popovers.media_shortcuts);
+        assert!(!runtime.request_lifecycle.is_requesting);
+    }
+}

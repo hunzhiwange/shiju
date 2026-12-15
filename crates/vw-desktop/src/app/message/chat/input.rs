@@ -122,7 +122,10 @@ pub(crate) fn employee_commands_available(app: &App) -> bool {
 
 pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
-    if matches!(message, ChatMessage::SelectComputerControl) {
+    if matches!(
+        message,
+        ChatMessage::SelectComputerControl | ChatMessage::CreateTaskPlan | ChatMessage::RunTaskPlan
+    ) {
         return true;
     }
     matches!(
@@ -190,6 +193,25 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 }
             }
             Task::none()
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::CreateTaskPlan | ChatMessage::RunTaskPlan => {
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            let (id, prompt) = if matches!(message, ChatMessage::CreateTaskPlan) {
+                ("create-task-plans", format!("{}\n", i18n.__("请输入你的计划：")))
+            } else {
+                ("run-task-plan-sessions", i18n.__("请贴出你的计划任务路径或者计划列表：").to_owned())
+            };
+            // The gateway qualifies bundled IDs when a local skill has the same name.
+            let bundled_id = format!("bundled:{id}");
+            let skill_id = if app.skills_settings.catalog.iter().any(|skill| skill.id == bundled_id) {
+                bundled_id.as_str()
+            } else {
+                id
+            };
+            let focus = append_media_prompt(app, prompt, None, None);
+            app.current_session_runtime_mut().tool_selector.select_manual_skill(skill_id);
+            focus
         }
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::SelectComputerControl => {

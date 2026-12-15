@@ -58,6 +58,10 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
         #[cfg(not(target_arch = "wasm32"))]
         Local::SelectComputerControl => Message::Chat(message::ChatMessage::SelectComputerControl),
         #[cfg(not(target_arch = "wasm32"))]
+        Local::CreateTaskPlan => Message::Chat(message::ChatMessage::CreateTaskPlan),
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::RunTaskPlan => Message::Chat(message::ChatMessage::RunTaskPlan),
+        #[cfg(not(target_arch = "wasm32"))]
         Local::WorkbenchTaskSchedulerPageChanged(page) => {
             Message::Chat(message::ChatMessage::WorkbenchTaskSchedulerPageChanged(page))
         }

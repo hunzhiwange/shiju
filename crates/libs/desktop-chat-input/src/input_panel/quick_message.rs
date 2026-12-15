@@ -8,6 +8,10 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  SelectComputerControl,
  #[cfg(not(target_arch = "wasm32"))]
+ CreateTaskPlan,
+ #[cfg(not(target_arch = "wasm32"))]
+ RunTaskPlan,
+ #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskSchedulerPageChanged(Option<desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage>),
  #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskModelSelected(Option<String>),

@@ -20,7 +20,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AcpOptionSelected(_)
             | ChatMessage::AcpOptionsLoaded { .. } => Route::AcpOptions,
             #[cfg(not(target_arch = "wasm32"))]
-            ChatMessage::SelectComputerControl => Route::Input,
+            ChatMessage::SelectComputerControl | ChatMessage::CreateTaskPlan | ChatMessage::RunTaskPlan => Route::Input,
             ChatMessage::InputChanged(_)
             | ChatMessage::QuickMessageSelected(_)
             | ChatMessage::QuickMessageGroupChanged(_)

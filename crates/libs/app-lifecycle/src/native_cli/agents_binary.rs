@@ -1,4 +1,4 @@
-use super::{Archive, Channel, HostPlatform, MacosBundle, Recipe};
+use super::{Archive, Channel, HostPlatform, MacosBundle, Recipe, digest};
 use vw_api_app_identity::AppId;
 
 const MACOS_ARM64: &[HostPlatform] = &[HostPlatform::MacosArm64];
@@ -356,23 +356,3 @@ else
     exec "$native" "$@"
 fi
 "#;
-
-const fn digest(hex: &str) -> [u8; 32] {
-    const fn nibble(byte: u8) -> u8 {
-        match byte {
-            b'0'..=b'9' => byte - b'0',
-            b'a'..=b'f' => byte - b'a' + 10,
-            _ => panic!("invalid SHA-256 digest"),
-        }
-    }
-
-    let hex = hex.as_bytes();
-    let mut digest = [0; 32];
-    assert!(hex.len() == digest.len() * 2);
-    let mut index = 0;
-    while index < digest.len() {
-        digest[index] = (nibble(hex[2 * index]) << 4) | nibble(hex[2 * index + 1]);
-        index += 1;
-    }
-    digest
-}

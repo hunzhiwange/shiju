@@ -1,4 +1,4 @@
-use super::{Archive, Channel, HostPlatform, NpmReleaseSource, Recipe};
+use super::{Archive, Channel, HostPlatform, NpmReleaseSource, Recipe, digest};
 use vw_api_app_identity::AppId;
 
 const fn npm(app: AppId, executable: &'static str, package: &'static str) -> Recipe {
@@ -63,22 +63,6 @@ pub(super) fn linux_fallback(app: AppId, platform: HostPlatform) -> Option<&'sta
         archive(AppId::CorustAgent, &[HostPlatform::LinuxX64], &[]),
     ];
     READ_ONLY.iter().find(|r| r.app == app && r.platforms.contains(&platform))
-}
-
-const fn digest(mut hex: &str) -> [u8; 32] {
-    assert!(hex.len() == 64);
-    let mut bytes = [0; 32];
-    let mut i = 0;
-    while i < bytes.len() {
-        let (pair, rest) = hex.split_at(2);
-        bytes[i] = match u8::from_str_radix(pair, 16) {
-            Ok(value) => value,
-            Err(_) => panic!("invalid release digest"),
-        };
-        hex = rest;
-        i += 1;
-    }
-    bytes
 }
 
 const AIONRS: &[Archive] = &[

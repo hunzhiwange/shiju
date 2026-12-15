@@ -12,6 +12,26 @@ mod copilot_cursor;
 mod employee;
 pub mod existing_native;
 
+const fn digest(hex: &str) -> [u8; 32] {
+    const fn nibble(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => panic!("invalid SHA-256 digest"),
+        }
+    }
+
+    let hex = hex.as_bytes();
+    let mut digest = [0; 32];
+    assert!(hex.len() == digest.len() * 2);
+    let mut index = 0;
+    while index < digest.len() {
+        digest[index] = (nibble(hex[2 * index]) << 4) | nibble(hex[2 * index + 1]);
+        index += 1;
+    }
+    digest
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostPlatform {
     MacosArm64,

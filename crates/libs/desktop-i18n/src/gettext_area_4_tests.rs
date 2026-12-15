@@ -33,7 +33,7 @@ fn desktop_gettext_area_4_catalog_covers_visible_sources() {
         "skey 名称",
         "skey 名称不能为空",
         "skey 名称不能超过 80 个字符",
-        "skey 管理",
+        "密钥管理",
         "wasm 环境不支持本机 gateway 自动恢复",
         "一",
         "三",

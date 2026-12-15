@@ -208,7 +208,7 @@ fn connection_target_label(
         }
         Gateway(GatewaySettingsTab::Service) => "服务管理",
         Gateway(GatewaySettingsTab::Config) => "配置",
-        Gateway(GatewaySettingsTab::Skeys) => "skey 管理",
+        Gateway(GatewaySettingsTab::Skeys) => "密钥管理",
         TopLevel(SystemTab::Providers) => "模型提供商",
         TopLevel(SystemTab::Models) => {
             return Some(settings_models::text(locale, "模型"));

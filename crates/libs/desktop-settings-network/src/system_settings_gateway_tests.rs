@@ -122,7 +122,7 @@ fn gateway_tabs_start_with_service_management() {
     assert_eq!(labels.len(), 3);
     assert_eq!(labels[0], ("服务管理", GatewaySettingsTab::Service));
     assert_eq!(labels[1], ("配置", GatewaySettingsTab::Config));
-    assert_eq!(labels[2], ("skey 管理", GatewaySettingsTab::Skeys));
+    assert_eq!(labels[2], ("密钥管理", GatewaySettingsTab::Skeys));
 }
 
 #[test]

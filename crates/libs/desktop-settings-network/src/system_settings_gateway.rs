@@ -137,7 +137,7 @@ pub const GATEWAY_TAB_LABELS: &[(&str, GatewaySettingsTab)] =
     &[
         ("服务管理", GatewaySettingsTab::Service),
         ("配置", GatewaySettingsTab::Config),
-        ("skey 管理", GatewaySettingsTab::Skeys),
+        ("密钥管理", GatewaySettingsTab::Skeys),
     ];
 
 fn gateway_tab_labels() -> &'static [(&'static str, GatewaySettingsTab)] {
@@ -496,7 +496,7 @@ fn skeys_content<'a>(app: View<'a>) -> Element<'a, Message> {
     }
     skey_management = skey_management.push(skeys_list);
 
-    let skeys_title = connection_text(app.desktop_locale, "skey 管理");
+    let skeys_title = connection_text(app.desktop_locale, "密钥管理");
     let skeys_label = settings_hover_help_label(
         app.render_help,
         i18n,

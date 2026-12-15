@@ -704,7 +704,7 @@ async fn help_rollout_18_renders_contextual_help() {
                 t(description),
             );
         }
-        let skey_tab = geometry(&mut shell, &renderer).label(t("skey 管理")).center();
+        let skey_tab = geometry(&mut shell, &renderer).label(t("密钥管理")).center();
         assert!(matches!(
             click(&mut shell, &mut renderer, skey_tab).as_slice(),
             [Message::Gateway(GatewayMessage::TabSelected(GatewaySettingsTab::Skeys))]
@@ -824,7 +824,7 @@ async fn settings_help_gap_08_gateway_listener_and_skey_help() {
             &app.app_theme,
             size,
             "gap-08-skeys",
-            t("skey 管理"),
+            t("密钥管理"),
             storage,
         );
         if locale == DesktopLocale::English {

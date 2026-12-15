@@ -48,7 +48,7 @@ pub(super) const GATEWAY_TABS: &[SettingsTabDescriptor<GatewaySettingsTab>] = &[
     SettingsTabDescriptor::new(
         GATEWAY_TAB_LABELS[2].1,
         GATEWAY_TAB_LABELS[2].0,
-        &["skey management", "skey 管理", "密鑰", "skey", "密钥", "过期时间", "鉴权"],
+        &["key management", "密钥管理", "密鑰", "skey", "密钥", "过期时间", "鉴权"],
     ),
 ];
 

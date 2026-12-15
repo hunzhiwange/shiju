@@ -7,7 +7,7 @@ use desktop_session::message::chat::input::context_menus::FileMenuAction as Acti
 use desktop_ui_controls::{
     overlays::SideOverlay,
     selectable_text::selection_menu::{chat_context_menu_button_style, chat_context_menu_style},
-    system_settings_common::{icon_svg, settings_divider},
+    system_settings_common::{icon_svg, icons::icon_btn_svg_style, settings_divider},
 };
 use iced::{
     Alignment, Element, Fill,
@@ -37,7 +37,11 @@ pub(crate) fn view(
     let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
     let action = |label: &'static str, event| item(i18n.__(label), None, send(event));
     let default = |label: &'static str| {
-        item(i18n.__(label), Some(icon_svg(Icon::File, 16.0).into()), send(Action::Open("default")))
+        item(
+            i18n.__(label),
+            Some(container(icon_svg(Icon::File, 12.0).style(icon_btn_svg_style)).center(16).into()),
+            send(Action::Open("default")),
+        )
     };
     let mut apps = column![default("默认应用")].width(176);
     for target in OPEN_EXTERNAL_TARGETS {
@@ -67,7 +71,7 @@ pub(crate) fn view(
         row![
             text(i18n.__("选择打开方式")).size(12),
             Space::new().width(Fill),
-            icon_svg(Icon::ChevronRight, 12.0),
+            icon_svg(Icon::ChevronRight, 12.0).style(icon_btn_svg_style),
         ]
         .align_y(Alignment::Center),
     )

@@ -69,8 +69,9 @@ pub fn open_change_card(context: &ChangeContext, turn: &str, file: Option<&str>)
     }
 }
 
-pub fn show_change_card(coverage: SessionChangeCoverage, files: usize) -> bool {
-    files != 0 || coverage != SessionChangeCoverage::Complete
+/// Keep standalone coverage notices in the Git view, out of the chat timeline.
+pub fn show_change_card(_coverage: SessionChangeCoverage, files: usize) -> bool {
+    files != 0
 }
 
 pub fn change_record_unavailable(coverage: SessionChangeCoverage, files: usize) -> bool {
@@ -101,7 +102,7 @@ pub fn change_card_height(files: usize, expanded: bool, coverage: SessionChangeC
         return 0.0;
     }
     let rows = if expanded { files } else { files.min(COLLAPSED_FILES) };
-    let header = if files > 0 { 40.0 } else { 0.0 };
+    let header = 40.0;
     let toggle = if files > COLLAPSED_FILES { 38.0 } else { 0.0 };
     let notice = if change_record_unavailable(coverage, files) { 22.0 } else { 0.0 };
     22.0 + header + toggle + notice + rows as f32 * 35.0

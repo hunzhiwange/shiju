@@ -79,16 +79,17 @@ fn turn_change_card_follows_only_final_assistant_and_keeps_original_scope() {
 }
 
 #[test]
-fn turn_change_card_hides_only_proven_empty_and_preserves_unknown_counts() {
+fn turn_change_card_hides_empty_lists_and_preserves_unknown_counts() {
     use super::contracts::*;
     use desktop_session::session_gateway::changes::{
         SessionChangeCounts, SessionChangeCoverage::*,
     };
-    assert!(!show_change_card(Complete, 0));
-    assert!(show_change_card(Partial, 0));
-    assert!(show_change_card(Unavailable, 0));
-    assert!(show_change_card(Complete, 1));
-    assert_eq!(change_card_height(0, false, Complete), 0.0);
+    for coverage in [Complete, Partial, Unavailable] {
+        assert!(!show_change_card(coverage, 0));
+        assert_eq!(change_card_height(0, false, coverage), 0.0);
+        assert!(show_change_card(coverage, 1));
+        assert!(change_card_height(1, false, coverage) > 0.0);
+    }
     assert!(change_card_height(8, true, Complete) > change_card_height(8, false, Complete));
     assert_eq!(change_card_height(8, false, Complete), change_card_height(20, false, Complete));
     let counts = Some(SessionChangeCounts { additions: 4, deletions: 2 });

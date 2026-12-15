@@ -12,7 +12,7 @@ use desktop_settings_agents::acp_view::native_cli_products;
 use desktop_settings_apps::{
     aggregation::Notice,
     system_settings_apps::{
-        Action, catalog::CatalogRow, lifecycle::LifecycleState, lifecycle_update,
+        lifecycle::LifecycleState, lifecycle_update,
         lifecycle_update::LifecycleMessage, lifecycle_view, presentation::source_label,
     },
 };
@@ -26,7 +26,6 @@ use local_app_auth::HOST_ID;
 use std::collections::HashMap;
 use vw_api_app_identity::{
     AppId, AppInstallation, AppInstallationEnvironment, AppInstallationRuntimeStatus,
-    AppReadResponse,
 };
 use vw_api_app_operations::{
     AppActionPreviewRequest, AppActionTarget, AppLifecycleAction, NativeCliStatus,
@@ -449,22 +448,17 @@ impl State {
             *notice = Some(Notice::Error(desktop_i18n::format::Message::new("网关不可用", vec![])));
             return Task::none();
         };
-        let rows = self
+        let installations = self
             .dialog
             .as_ref()
             .and_then(|d| d.status.as_ref())
             .filter(|status| status.entry.id == product)
-            .map(|status| CatalogRow {
-                entry: status.entry.clone(),
-                observation: Ok(AppReadResponse {
-                    installations: status.installations.clone(),
-                    desktop: None,
-                }),
-            });
+            .map(|status| status.installations.as_slice())
+            .unwrap_or_default();
         let epoch = self.epoch;
         let task = lifecycle_update::update(
             flow,
-            rows.as_slice(),
+            installations,
             client.clone(),
             context,
             HOST_ID.into(),

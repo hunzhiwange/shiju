@@ -3,7 +3,6 @@ pub(in crate::app) mod agents;
 pub(crate) mod aggregation_omo;
 pub(crate) mod aggregation_pi;
 pub(crate) mod apps_catalog;
-pub(crate) mod apps_lifecycle;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod apps_usage_events;
 pub(crate) mod archived_chats;

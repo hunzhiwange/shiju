@@ -222,11 +222,10 @@ fn preferences_patch_in_store(
     Json(patch): Json<Value>,
 ) -> Result<Json<Value>, ApiError> {
     store
-        .update_with_preimages(
+        .update(
             tenant,
             DESKTOP_PREFERENCES_NAMESPACE,
             DEFAULT_CONFIG_KEY,
-            &[],
             |raw| {
                 let mut current = decode_preferences(raw)?;
                 if let Some(fields) = patch.as_object() {

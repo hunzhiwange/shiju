@@ -8,23 +8,11 @@ license = "MIT"
 doctest = false
 
 [dependencies]
-hex = "0.4"
-app-provider-validation = { path = "../app-provider-validation" }
 agent-database = { path = "../agent-database" }
 anyhow = "1"
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-thiserror = "2"
 postgres = { version = "0.19.12", features = ["with-chrono-0_4"] }
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time"] }
+tokio = { version = "1", features = ["sync"] }
 vw-api-transport = { path = "../api-transport" }
-vw-api-app-identity = { path = "../api-app-identity" }
-vw-agent-apps = { path = "../../vw-agent-apps" }
-
-[target.'cfg(target_os = "macos")'.dependencies]
-reqwest = { version = "0.13", default-features = false }
-sha2 = "0.11"
-uuid = { version = "1.11", features = ["v4", "js"] }
 
 [target.'cfg(all(not(target_arch = "wasm32"), target_os = "windows"))'.dependencies]
 rusqlite = { workspace = true, features = ["bundled"] }
@@ -33,8 +21,5 @@ rusqlite = { workspace = true, features = ["bundled"] }
 rusqlite.workspace = true
 
 [dev-dependencies]
-zip = { version = "9.0.5", default-features = false, features = ["deflate-flate2-zlib-rs"] }
-app-providers = { path = "../app-providers" }
 agent-database = { path = "../agent-database", features = ["test-support"] }
 tempfile = "3"
-vw-api-app-provider-base = { path = "../api-app-provider-base" }

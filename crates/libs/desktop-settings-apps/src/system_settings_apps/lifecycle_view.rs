@@ -1,25 +1,14 @@
-use vw_api_app_operations::{AppActionPreviewRequest, AppLifecycleAction, AppOperationPhase};
+use vw_api_app_operations::{AppLifecycleAction, AppOperationPhase};
 use vw_api_app_identity::AppInstallationSource;
 
 use desktop_ui_controls::system_settings_common::*;
-use super::{Action, lifecycle::LifecycleState};
+use super::{lifecycle::LifecycleState, lifecycle_update::LifecycleMessage};
 use iced::{
     Alignment, Element, Length,
     widget::{Space, button, column, container, row, text},
 };
-pub fn action_button<'a, M: Clone + 'static>(
-    label: &'a str,
-    request: AppActionPreviewRequest,
-    enabled: bool,
-    event: impl Fn(Action) -> M + Copy + 'static,
-) -> Element<'a, M> {
-    button(text(label))
-        .padding([8, 16])
-        .style(rounded_action_btn_style)
-        .on_press_maybe(enabled.then_some(event(Action::Preview(request))))
-        .into()
-}
-pub fn progress<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n, state: &'a LifecycleState, event: impl Fn(Action) -> M + Copy + 'static) -> Element<'a, M> {
+
+pub fn progress<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n, state: &'a LifecycleState, event: impl Fn(LifecycleMessage) -> M + Copy + 'static) -> Element<'a, M> {
     let mut content = column![].spacing(8);
     if let Some(request) = &state.request {
         content = content.push(
@@ -45,11 +34,11 @@ pub fn progress<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n, state: &'a Lif
                     button(text(i18n.__("刷新操作 / 恢复连接")))
                         .padding([8, 16])
                         .style(rounded_action_btn_style)
-                        .on_press(event(Action::LifecycleRefresh)),
+                        .on_press(event(LifecycleMessage::Refresh)),
                     button(text(if state.cancel_requested { i18n.__("已请求取消") } else { i18n.__("取消操作") }))
                         .padding([8, 16])
                         .style(rounded_action_btn_style)
-                        .on_press_maybe((!state.cancel_requested).then_some(event(Action::LifecycleCancel))),
+                        .on_press_maybe((!state.cancel_requested).then_some(event(LifecycleMessage::Cancel))),
                 ]
                 .spacing(10),
             );
@@ -71,15 +60,13 @@ pub fn progress<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n, state: &'a Lif
 }
 pub fn overlay<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
     state: &'a LifecycleState,
-    _host: &'a str,
     base: Element<'a, M>,
-    guidance: &'a str,
-    event: impl Fn(Action) -> M + Copy + 'static,
+    event: impl Fn(LifecycleMessage) -> M + Copy + 'static,
 ) -> Element<'a, M> {
     let Some(preview) = &state.preview else {
         return base;
     };
-    let close = event(Action::LifecycleClose);
+    let close = event(LifecycleMessage::Close);
     let (title, guidance, confirm_label) = match preview.request.action {
         AppLifecycleAction::Install => {
             (i18n.__("确认安装"), i18n.__("确认后由网关重新检查目标与 Node 依赖；排队不表示安装成功。"), i18n.__("确认提交"))
@@ -88,7 +75,7 @@ pub fn overlay<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
             (i18n.__("确认升级"), i18n.__("确认后由网关重新检查目标与 Node 依赖；排队不表示升级成功。"), i18n.__("确认提交"))
         }
         AppLifecycleAction::Uninstall => {
-            (i18n.__("确认卸载所选实例"), guidance, i18n.__("确认卸载"))
+            (i18n.__("确认卸载所选实例"), super::uninstall::guidance(preview.request.app_id), i18n.__("确认卸载"))
         }
     };
     let uninstalling = preview.request.action == AppLifecycleAction::Uninstall;
@@ -128,7 +115,7 @@ pub fn overlay<'a, M: Clone + 'static>(i18n: desktop_i18n::I18n,
                 && !state.uncertain
                 && state.request.as_ref() == Some(&preview.request)
                 && preview.source != AppInstallationSource::Unknown)
-                .then_some(event(Action::LifecycleConfirm)),
+                .then_some(event(LifecycleMessage::Confirm)),
         ),
     ]
     .align_y(Alignment::Center)

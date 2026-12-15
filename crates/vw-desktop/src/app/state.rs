@@ -52,8 +52,7 @@ pub use plugin_install::{PluginInstallForm, PluginInstallPhase};
 
 pub use desktop_provider_apps::AgentAppsContext;
 
-pub(crate) mod agent_apps;
-pub(crate) use agent_apps::AppsCatalogState;
+pub(crate) use desktop_apps_ui::catalog_state::AppsCatalogState;
 
 pub(crate) mod app_providers;
 

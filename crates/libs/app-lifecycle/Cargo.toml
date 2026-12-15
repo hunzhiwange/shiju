@@ -19,7 +19,6 @@ tempfile = "3"
 libc = "0.2"
 
 [dev-dependencies]
-vw-api-types = { path = "../../vw-api-types" }
 vw-api-task = { path = "../api-task" }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "sync", "time"] }

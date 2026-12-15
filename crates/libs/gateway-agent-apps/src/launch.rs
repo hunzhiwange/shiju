@@ -76,7 +76,7 @@ fn discover_installations(
     home: &Path,
     search_paths: &[PathBuf],
     applications: PathBuf,
-) -> Result<vw_api_app_identity::AppReadResponse, StatusCode> {
+) -> Result<vw_api_app_identity::AppInstallationReport, StatusCode> {
     use vw_agent_apps::apps::discovery::read::{LocalReadEnvironment, read};
 
     read(app_id, &LocalReadEnvironment {
@@ -101,7 +101,7 @@ fn workbench_authorization(tenant: &TenantScope) -> Result<super::access::Author
 
 #[cfg(target_os = "macos")]
 fn workbench_installation(
-    observed: &vw_api_app_identity::AppReadResponse,
+    observed: &vw_api_app_identity::AppInstallationReport,
 ) -> Option<&vw_api_app_identity::AppInstallation> {
     use vw_api_app_identity::AppInstallationRuntimeStatus;
 

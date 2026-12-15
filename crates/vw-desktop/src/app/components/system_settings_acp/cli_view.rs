@@ -184,16 +184,7 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
     let flow = state.key().and_then(|key| {
         let flow = state.operations.get(&key.product)?;
         let generation = flow.generation;
-        let control = move |action| {
-            let event = match action {
-                Action::LifecycleConfirm => LifecycleMessage::Confirm,
-                Action::LifecycleClose => LifecycleMessage::Close,
-                Action::LifecycleRefresh => LifecycleMessage::Refresh,
-                Action::LifecycleCancel => LifecycleMessage::Cancel,
-                _ => return Message::None,
-            };
-            message(Event::Control(key, generation, event))
-        };
+        let control = move |event| message(Event::Control(key, generation, event));
         Some((key, flow, control))
     });
     if let Some((key, lifecycle, control)) = flow {
@@ -251,7 +242,7 @@ pub(crate) fn overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'
         .max_height(620.0);
     let panel = settings_modal_overlay(Some(base), close, card);
     if let Some((_, lifecycle, control)) = flow {
-        lifecycle_view::overlay(i18n, lifecycle, HOST_ID, panel, "", control)
+        lifecycle_view::overlay(i18n, lifecycle, panel, control)
     } else {
         panel
     }

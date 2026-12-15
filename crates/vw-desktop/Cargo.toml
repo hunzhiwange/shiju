@@ -94,19 +94,15 @@ gateway-aggregation-omo = { path = "../libs/gateway-aggregation-omo" }
 gateway-usage-read = { path = "../libs/gateway-usage-read" }
 gateway-usage-scan = { path = "../libs/gateway-usage-scan" }
 gateway-usage-price = { path = "../libs/gateway-usage-price" }
-gateway-app-usage = { path = "../libs/gateway-app-usage" }
 vw-api-computer-control = { path = "../libs/api-computer-control" }
 gateway-external-session = { path = "../libs/gateway-external-session" }
 vw-api-voice = { path = "../libs/api-voice" }
-vw-api-apps-usage = { path = "../libs/api-apps-usage" }
 vw-api-usage = { path = "../libs/api-usage" }
 vw-api-external-session = { path = "../libs/api-external-session" }
 vw-api-app-diagnostics = { path = "../libs/api-app-diagnostics" }
 vw-api-mcp-management = { path = "../libs/api-mcp-management" }
 vw-api-mcp-inspect = { path = "../libs/api-mcp-inspect" }
-vw-api-app-aggregation = { path = "../libs/api-app-aggregation" }
 vw-api-app-operations = { path = "../libs/api-app-operations" }
-vw-api-app-provider-environment = { path = "../libs/api-app-provider-environment" }
 vw-api-app-provider-edit = { path = "../libs/api-app-provider-edit" }
 runtime-log = { path = "../libs/runtime-log" }
 vw-api-app-provider-extended = { path = "../libs/api-app-provider-extended" }
@@ -124,7 +120,6 @@ config-aggregate = { path = "../libs/config-aggregate" }
 session-ui-types = { path = "../libs/session-ui-types" }
 vw-api-model-catalog = { path = "../libs/api-model-catalog" }
 config-ui = { path = "../libs/config-ui" }
-vw-api-app-auth = { path = "../libs/api-app-auth" }
 session-info = { path = "../libs/session-info" }
 message-types = { path = "../libs/message-types" }
 config-channels = { path = "../libs/config-channels" }
@@ -145,7 +140,6 @@ model-catalog-types = { path = "../libs/model-catalog-types" }
 vw-api-task-lifecycle = { path = "../libs/api-task-lifecycle" }
 config-agent = { path = "../libs/config-agent" }
 model-reasoning = { path = "../libs/model-reasoning" }
-gateway-app-diagnostics = { path = "../libs/gateway-app-diagnostics" }
 config-agent-profile = { path = "../libs/config-agent-profile" }
 vw-api-project = { path = "../libs/api-project" }
 config-tools = { path = "../libs/config-tools" }
@@ -347,18 +341,6 @@ test = false
 [[test]]
 name = "tray-window"
 path = "tests/tray_window.rs"
-harness = false
-test = false
-
-[[test]]
-name = "apps-lifecycle-window"
-path = "src/apps_lifecycle_window_main.rs"
-harness = false
-test = false
-
-[[test]]
-name = "apps-uninstall-window"
-path = "src/apps_uninstall_window_main.rs"
 harness = false
 test = false
 

@@ -7,11 +7,7 @@ license = "MIT"
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
-toml_edit = "0.22"
 vw-api-app-identity = { path = "../api-app-identity" }
-vw-api-app-auth = { path = "../api-app-auth" }
-vw-api-chat-identity = { path = "../api-chat-identity" }
-vw-api-model-catalog = { path = "../api-model-catalog" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 app-config-patch = { path = "../app-config-patch" }

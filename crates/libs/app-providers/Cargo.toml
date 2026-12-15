@@ -12,7 +12,6 @@ app-models = { path = "../app-models" }
 app-provider-native = { path = "../app-provider-native" }
 app-provider-login = { path = "../app-provider-login" }
 app-auth = { path = "../app-auth" }
-app-auth-codex = { path = "../app-auth-codex" }
 app-provider-core = { path = "../app-provider-core" }
 vw-api-app-provider-environment = { path = "../api-app-provider-environment" }
 vw-api-app-provider-edit = { path = "../api-app-provider-edit" }
@@ -28,13 +27,9 @@ app-model-catalog = { path = "../app-model-catalog" }
 app-provider-validation = { path = "../app-provider-validation" }
 app-provider-projection = { path = "../app-provider-projection" }
 tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
-reqwest = { version = "0.13", default-features = false, features = ["form", "json", "rustls"] }
-serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["arbitrary_precision"] }
 toml = "0.9"
 toml_edit = "0.22"
-sha2 = "0.11"
-base64 = "0.23"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 libc = "0.2"

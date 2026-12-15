@@ -1,10 +1,10 @@
-use crate::system_settings_apps::{catalog, lifecycle, uninstall};
+use crate::system_settings_apps::{lifecycle, uninstall};
 mod lifecycle_tests;
 mod uninstall_tests;
 
 struct LifecycleFixture {
     lifecycle: lifecycle::LifecycleState,
-    rows: Vec<catalog::CatalogRow>,
+    installations: Vec<vw_api_app_identity::AppInstallation>,
     context: desktop_apps_ui::AgentAppsContext,
     notice: Option<crate::aggregation::Notice>,
 }
@@ -22,7 +22,7 @@ fn lifecycle_app() -> (LifecycleFixture, desktop_apps_ui::AgentAppsContext) {
     (
         LifecycleFixture {
             lifecycle: Default::default(),
-            rows: vec![],
+            installations: vec![],
             context: context.clone(),
             notice: None,
         },
@@ -40,7 +40,7 @@ fn route(
     .unwrap();
     let _ = crate::system_settings_apps::lifecycle_update::update(
         &mut state.lifecycle,
-        &state.rows,
+        &state.installations,
         client,
         state.context.clone(),
         "fixture-host".into(),
@@ -52,9 +52,3 @@ fn route(
 }
 
 mod lifecycle_ui_tests;
-mod page_fixture;
-
-mod details_tests;
-
-
-mod catalog_tests;

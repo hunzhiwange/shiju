@@ -268,9 +268,7 @@ pub(crate) fn navigate(app: &mut App, page: ThirdPartyPage) -> Task<Message> {
 }
 
 pub(crate) fn invalidate(app: &mut App) {
-    let s = &mut app.apps_catalog;
-    s.navigation_generation = s.navigation_generation.wrapping_add(1);
-    s.external_sessions.invalidate();
+    app.apps_catalog.external_sessions.invalidate();
 }
 
 #[cfg(test)]

@@ -774,7 +774,7 @@ impl ConnectionStore {
         let key = owner_key(owner)?;
         let provider = &expected.summary.provider_id;
         self.settings
-            .update_with_preimages(owner.tenant, NAMESPACE, &key, &[], |current| {
+            .update(owner.tenant, NAMESPACE, &key, |current| {
                 let records = Self::decode(current)?;
                 let selected = records.selection(owner.directory, provider)
                     .and_then(|(id, revision)| {
@@ -809,7 +809,7 @@ impl ConnectionStore {
     ) -> Result<T, ApiError> {
         let key = owner_key(owner)?;
         self.settings
-            .update_with_preimages(owner.tenant, NAMESPACE, &key, &[], |current| {
+            .update(owner.tenant, NAMESPACE, &key, |current| {
                 let mut records = Self::decode(current)?;
                 match update(&mut records) {
                     Ok(result) => Ok((Ok(result), Some(serde_json::to_string(&records)?))),

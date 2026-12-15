@@ -1,7 +1,7 @@
 use vw_api_app_operations::{AppActionPreview, AppActionPreviewRequest, AppActionSubmitRequest, AppActionTarget, AppLifecycleAction, AppOperationPhase, AppOperationStatus};
-use vw_api_app_identity::{AppInstallationSource};
+use vw_api_app_identity::{AppInstallation, AppInstallationSource};
 use desktop_provider_apps::AgentAppsContext;
-use super::{catalog::CatalogRow, lifecycle::LifecycleState};
+use super::lifecycle::LifecycleState;
 use crate::aggregation::{Notice, error as notify_error};
 use iced::Task;
 use gateway_app_lifecycle::{AgentAppsLifecycleError, GatewayAppLifecycleClient};
@@ -95,7 +95,7 @@ pub(crate) async fn execute(
 }
 pub fn update(
     state: &mut LifecycleState,
-    rows: &[CatalogRow],
+    installations: &[AppInstallation],
     client: GatewayClient,
     current: AgentAppsContext,
     host: String,
@@ -105,7 +105,7 @@ pub fn update(
     invalidate: &mut bool,
 ) -> Task<LifecycleMessage> {
     let target_label = if let LifecycleMessage::Preview(request) = &message {
-        match target_label(request, rows) {
+        match target_label(request, installations) {
             Ok(label) => label,
             Err(error) => return notify_error(notice, error),
         }
@@ -218,7 +218,7 @@ pub fn update(
 
 fn target_label(
     request: &AppActionPreviewRequest,
-    rows: &[CatalogRow],
+    installations: &[AppInstallation],
 ) -> Result<String, &'static str> {
     let lifecycle_version = request.target.cli_version();
     let installation_id = match &request.target {
@@ -238,11 +238,8 @@ fn target_label(
             }
         }
     };
-    let installation = rows
+    let installation = installations
         .iter()
-        .filter(|row| row.entry.id == request.app_id)
-        .filter_map(|row| row.observation.as_ref().ok())
-        .flat_map(|observation| &observation.installations)
         .find(|inst| inst.app_id == request.app_id && &inst.id == installation_id)
         .ok_or("目标实例已失效，请刷新列表")?;
     if request.action == AppLifecycleAction::Uninstall

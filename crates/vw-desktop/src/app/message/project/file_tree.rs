@@ -503,12 +503,14 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         }
         ProjectMessage::FileTreeDuplicateCompleted { project_path, result } => {
             app.file_tree_interaction.file_tree_operation_in_progress = false;
-            let refresh =
-                if app.navigation_tabs.project_path.as_deref() == Some(project_path.as_str()) {
-                    refresh_file_index(app)
-                } else {
-                    iced::Task::none()
-                };
+            let current = app.navigation_tabs.project_path.as_ref() == Some(&project_path);
+            let refresh = if current { refresh_file_index(app) } else { iced::Task::none() };
+            let changes = if current && result.is_ok() {
+                super::basic::handle(app, ProjectMessage::FileManagerRefreshChanges)
+                    .unwrap_or_else(iced::Task::none)
+            } else {
+                iced::Task::none()
+            };
             let feedback = match result {
                 Ok(()) => app.show_localized_toast(
                     crate::app::state::ToastKind::Success,
@@ -521,7 +523,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     vec![err.into()],
                 ),
             };
-            Some(iced::Task::batch([refresh, feedback]))
+            Some(iced::Task::batch([refresh, changes, feedback]))
         }
 
         ProjectMessage::FileTreeDeleteConfirmed => Some(batch::delete(app)),

@@ -1,5 +1,5 @@
 use super::ViewMessage;
-use crate::app::message::{self, ProjectMessage, task_board};
+use crate::app::message::{self, task_board};
 use crate::app::{App, AppTab, FocusArea, Message, Screen, resource_tabs};
 use desktop_navigation::panel::tabs as domain;
 use iced::Task;
@@ -230,43 +230,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let reap_task = crate::app::message::terminal::reap_retired_task(app);
             if project_changed {
                 let preferences = app.reload_project_chat_preferences(true);
-                let mut tasks = vec![reap_task, preferences];
-                if let Some(path) = app.navigation_tabs.project_path.clone() {
-                    tasks.push(Task::done(Message::Git(
-                        crate::app::message::GitMessage::RefreshGitPanelData,
-                    )));
-                    if app.has_file_index(&path) {
-                        let needs_refresh = app
-                            .workspace_state
-                            .file_index_cache
-                            .get(&path)
-                            .is_some_and(|files| files.is_empty());
-                        if needs_refresh {
-                            tasks.push(crate::app::message::project::helpers::refresh_file_index(
-                                app,
-                            ));
-                        }
-                    } else {
-                        let path_clone = path.clone();
-                        let index_task = Task::perform(
-                            async move {
-                                crate::app::message::spawn_blocking_opt(move || {
-                                    Some(crate::app::load_file_index(&path_clone))
-                                })
-                                .await
-                                .unwrap_or_default()
-                            },
-                            move |result| {
-                                Message::Project(ProjectMessage::FileIndexLoaded {
-                                    project_path: path,
-                                    result,
-                                })
-                            },
-                        );
-                        tasks.push(index_task);
-                    }
-                }
-                Task::batch(tasks)
+                Task::batch([reap_task, preferences])
             } else {
                 reap_task
             }
@@ -286,7 +250,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         _ => Task::none(),
     };
-    let effect = Task::batch([reload, effect]);
+    let resources = if project_changed && app.navigation_tabs.project_path.is_some() {
+        app.reset_project_file_panel();
+        app.refresh_project_files_and_git()
+    } else {
+        Task::none()
+    };
+    let effect = Task::batch([reload, effect, resources]);
     let activate = if selects_tab {
         activate_page(app, project_changed)
     } else {

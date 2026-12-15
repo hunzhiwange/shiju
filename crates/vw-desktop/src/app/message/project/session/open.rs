@@ -50,7 +50,7 @@ pub(crate) fn open_employee_session_draft(
     id: String,
 ) -> iced::Task<Message> {
     app.stash_active_session_view();
-    let project_task = app.open_project(path.clone());
+    let project_task = app.open_project_and_index(path.clone());
     app.session_state.active_session_id = Some(id);
     app.current_session_runtime_mut().open_draft(path.clone(), path);
     reset_draft_view(app);
@@ -93,7 +93,7 @@ pub(crate) fn open_project_session(
     let open_task = if app.navigation_tabs.project_path.as_ref() == Some(&project_path) {
         resume_project_from_sidebar(app, &project_path)
     } else {
-        app.open_project(project_path.clone())
+        app.open_project_and_index(project_path.clone())
     };
     let execution_state = info.as_ref().map(|info| info.fork_execution_started);
     let directory = if let Some(info) = info {
@@ -300,7 +300,7 @@ fn resume_project_from_sidebar(app: &mut App, project_path: &str) -> iced::Task<
                 crate::app::message::ViewMessage::TabSelected(tab_id),
             );
         }
-        return app.open_project(project_path.to_owned());
+        return app.open_project_and_index(project_path.to_owned());
     }
     restore_chat_terminal(app, project_path)
 }

@@ -52,6 +52,25 @@ async fn open_first_recent_project_or_home_goes_home_when_no_projects_remain() {
     )));
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn cached_project_keeps_files_visible_and_schedules_both_file_and_git_refreshes() {
+    let (mut app, _) = crate::app::App::new();
+    app.navigation_tabs.project_path = Some("/repo/b".into());
+    app.set_file_index("/repo/b", vec!["/repo/b/README.md".into()]);
+    app.git.selected_git_worktree_directory = Some("/repo/a".into());
+    app.git.git_changed_files_repo_path = Some("/repo/a".into());
+    app.git.git_changed_files.push("old.rs".into());
+
+    let refresh = app.refresh_project_files_and_git();
+
+    assert_eq!(refresh.units(), 2);
+    assert_eq!(app.current_file_index(), ["/repo/b/README.md"]);
+    assert!(app.git.selected_git_worktree_directory.is_none());
+    assert!(app.git.git_changed_files_repo_path.is_none());
+    assert!(app.git.git_changed_files.is_empty());
+}
+
 #[test]
 fn open_project_immediately_moves_agent_settings_to_new_project_scope() {
     let (mut app, _) = crate::app::App::new();

@@ -33,6 +33,24 @@ fn action(app: &mut App, action: FileTreeAction) {
 }
 
 #[test]
+fn duplicate_refreshes_changes_only_for_success_in_current_project() {
+    for (root, result, expected) in [
+        ("/project", Ok(()), true),
+        ("/other", Ok(()), false),
+        ("/project", Err("failed".to_owned()), false),
+    ] {
+        let mut app = selected_app();
+        app.git.git_changed_files_loading = false;
+        app.file_manager.file_manager_changes_refreshing = false;
+        let _ = super::super::handle(
+            &mut app,
+            ProjectMessage::FileTreeDuplicateCompleted { project_path: root.into(), result },
+        );
+        assert_eq!(app.file_manager.file_manager_changes_refreshing, expected);
+    }
+}
+
+#[test]
 fn selected_context_preserves_multi_selection_and_single_actions_use_first_visible_item() {
     let mut app = selected_app();
     assert_eq!(menu_paths(&app), ["/project/a.txt", "/project/z.txt"]);

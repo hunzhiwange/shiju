@@ -280,49 +280,63 @@ impl App {
     }
 
     pub fn open_project_and_index(&mut self, path: String) -> Task<Message> {
-        let open_task = self.open_project(path.clone());
-        self.index_open_project(path, open_task)
+        let open = self.open_project(path);
+        Task::batch([open, self.refresh_project_files_and_git()])
     }
 
-    fn index_open_project(&mut self, path: String, open_task: Task<Message>) -> Task<Message> {
+    pub(crate) fn reset_project_file_panel(&mut self) {
+        self.file_manager.file_filter.clear();
+        self.file_manager.file_manager_changes_refreshing = false;
+        self.file_manager.file_manager_file_tree_refreshing = false;
+        self.git.git_focused_file = None;
+        self.git.git_diff_file_metas.clear();
+        self.git.git_diff_file_metas_loading = false;
+        self.git.git_diff_file_metas_repo_path = None;
+        self.git.git_diff_contents.clear();
+        self.git.git_diff_contents_loading.clear();
+    }
+
+    pub(crate) fn refresh_project_files_and_git(&mut self) -> Task<Message> {
+        self.git.git_changed_files.clear();
+        self.git.git_changed_files_loading = false;
+        self.git.git_changed_files_repo_path = None;
+        self.git.git_worktree_options.clear();
+        self.git.selected_git_worktree_directory = None;
+        self.git.git_worktree_options_loading = false;
+        self.git.git_worktree_options_project_path = None;
+        self.git.git_worktree_menu_open = false;
+
         #[cfg(target_arch = "wasm32")]
         {
-            let index_task = message::project::refresh_file_index(self);
-            return Task::batch(vec![open_task, index_task]);
+            message::project::refresh_file_index(self)
         }
-
         #[cfg(not(target_arch = "wasm32"))]
         {
-            if self.has_file_index(&path) {
-                let mut tasks = vec![
-                    open_task,
-                    Task::done(Message::Git(message::GitMessage::RefreshGitPanelData)),
-                ];
-                let needs_refresh =
-                    self.workspace_state.file_index_cache.get(&path).is_some_and(|files| files.is_empty());
-                if needs_refresh {
-                    tasks.push(message::project::helpers::refresh_file_index(self));
-                }
-                return Task::batch(tasks);
-            }
-
-            let path_clone = path.clone();
-            let index_task = Task::perform(
-                async move {
-                    message::spawn_blocking_opt(move || Some(super::load_file_index(&path_clone)))
-                        .await
-                        .unwrap_or_default()
-                },
-                move |result| {
-                    Message::Project(message::ProjectMessage::FileIndexLoaded {
-                        project_path: path,
-                        result,
-                    })
-                },
-            );
-            Task::batch(vec![
-                open_task,
-                index_task,
+            let Some(path) = self.navigation_tabs.project_path.as_ref() else {
+                return Task::none();
+            };
+            let index = if self.has_file_index(path) {
+                message::project::helpers::refresh_file_index(self)
+            } else {
+                // FileIndexLoaded displays the disk cache and requests a fresh snapshot.
+                let path = path.clone();
+                let path_clone = path.clone();
+                Task::perform(
+                    async move {
+                        message::spawn_blocking_opt(move || Some(super::load_file_index(&path_clone)))
+                            .await
+                            .unwrap_or_default()
+                    },
+                    move |result| {
+                        Message::Project(message::ProjectMessage::FileIndexLoaded {
+                            project_path: path,
+                            result,
+                        })
+                    },
+                )
+            };
+            Task::batch([
+                index,
                 Task::done(Message::Git(message::GitMessage::RefreshGitPanelData)),
             ])
         }
@@ -384,14 +398,14 @@ impl App {
         path: String,
         previous_project_path: Option<String>,
     ) -> Task<Message> {
-        let open = self.start_project(path.clone(), previous_project_path);
-        self.index_open_project(path, open)
+        let open = self.start_project(path, previous_project_path);
+        Task::batch([open, self.refresh_project_files_and_git()])
     }
 
     fn start_project(&mut self, path: String, previous_project_path: Option<String>) -> Task<Message> {
         let project_changed = previous_project_path.as_deref() != Some(path.as_str());
         if project_changed {
-            self.file_manager.file_filter.clear();
+            self.reset_project_file_panel();
             self.navigation_mode.work_current_project_menu = None;
             self.workspace_state.project_is_git_repo = false;
             self.reset_task_board_project_state();
@@ -419,15 +433,6 @@ impl App {
             self.workspace_state.project_id = None;
         }
         let reload_task = self.reload_sessions_for_project(Some(path.clone()));
-
-        self.git.git_changed_files.clear();
-        self.git.git_changed_files_loading = false;
-        self.git.git_changed_files_repo_path = None;
-        self.git.git_worktree_options.clear();
-        self.git.selected_git_worktree_directory = None;
-        self.git.git_worktree_options_loading = false;
-        self.git.git_worktree_options_project_path = None;
-        self.git.git_worktree_menu_open = false;
 
         self.clear_expanded_files();
         self.refresh_search_panel_file_cache();

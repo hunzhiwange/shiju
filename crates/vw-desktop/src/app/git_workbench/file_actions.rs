@@ -432,6 +432,7 @@ pub(super) fn complete(app: &mut App, mutation: Mutation, result: MutationResult
         relocate(state, &root, source, target);
     }
     let created_file = matches!(&mutation, Mutation::Create { kind: FileNodeKind::File, .. });
+    let duplicated = matches!(&mutation, Mutation::Duplicate(_)) && result.result.is_ok();
     let mut tasks = Vec::new();
     let (success, failure, arguments) = match mutation {
         Mutation::Create { path, .. } => {
@@ -483,7 +484,8 @@ pub(super) fn complete(app: &mut App, mutation: Mutation, result: MutationResult
             ("已删除", "删除失败: %s", vec![])
         }
     };
-    if state.files.show_all_files
+    if duplicated
+        || state.files.show_all_files
         || state.files.loaded.contains("")
         || state.files.loading.contains("")
     {

@@ -100,7 +100,7 @@ fn open_butler_chat(app: &mut App, path: String, project_id: Option<String>) -> 
     let navigate = if app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == tab_id) {
         view::update(app, ViewMessage::TabSelected(tab_id))
     } else {
-        app.open_project(path.clone())
+        app.open_project_and_index(path.clone())
     };
     if let Some(project_id) = project_id {
         app.workspace_state.project_id = Some(project_id);

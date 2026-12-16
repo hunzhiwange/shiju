@@ -1,5 +1,7 @@
 #![allow(dead_code, unused_imports, clippy::all, clippy::pedantic)]
 
+pub use desktop_i18n::__;
+
 mod app;
 mod apps;
 mod fonts;

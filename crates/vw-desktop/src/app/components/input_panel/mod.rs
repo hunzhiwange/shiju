@@ -435,7 +435,7 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
         desktop_session::message::chat::selection::knowledge_unavailable(session), width,
     ).map(|event| Message::Chat(message::ChatMessage::SessionKnowledge(event)));
     composer.context_card = Some(iced::widget::column![knowledge]
-        .push_maybe(selected_context_card(app, &composer.appearance.chrome)).into());
+        .extend(selected_context_card(app, &composer.appearance.chrome)).into());
     composer.todo_panel = todo_panel;
     composer.queue_panel = queue_panel;
     let file_search_content: Element<'_, Message> = if app.input_suggestions.show_file_search {

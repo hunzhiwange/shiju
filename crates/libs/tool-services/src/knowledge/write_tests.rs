@@ -143,3 +143,31 @@ async fn chat_knowledge_write_limits_and_policy() {
     scope.allowed = Arc::new(|_, _| false);
     assert!(scope.read("small.txt", MAX_TOTAL).is_err());
 }
+
+#[tokio::test]
+async fn chat_knowledge_write_partial_job_receipt() {
+    let (_dir, scope) = fixture();
+    let id = scope
+        .store
+        .create_dataset(serde_json::from_value(json!({"name":"库"})).unwrap())
+        .await
+        .unwrap()
+        .id;
+    let args = json!({"dataset_id":id,"draft":"private draft","paths":["other.md"]});
+    fs::create_dir_all(&scope.receipt).unwrap();
+    scope.save("request", &content_hash(&json!(["knowledge_import", args]).to_string())).unwrap();
+    scope.save("dataset", &id).unwrap();
+    let queued = scope.enqueue(&id, "draft.md", b"private draft", 0).await;
+    assert!(queued["job_id"].is_string());
+    scope.save_result(&id, vec![queued.clone(), json!({"file_index":0,"error":UNKNOWN})]).unwrap();
+    let saved: Value =
+        serde_json::from_slice(&fs::read(scope.receipt.join("result")).unwrap()).unwrap();
+    assert_eq!(saved["dataset_id"], id);
+    assert_eq!(saved["items"][0], queued);
+    let replay = run(&scope, KnowledgeWriteAction::Import, args).await;
+    let checked: Value = serde_json::from_str(&replay.output).unwrap();
+    assert_eq!(checked["items"][0], queued);
+    assert_eq!(checked["confirmed_document_ids"], json!([queued["document_id"]]));
+    assert_eq!(checked["warning"], UNKNOWN);
+    assert_eq!(scope.store.list_documents(id).await.unwrap().len(), 1);
+}

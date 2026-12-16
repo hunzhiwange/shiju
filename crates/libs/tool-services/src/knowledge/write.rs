@@ -251,24 +251,29 @@ impl KnowledgeWriteTool {
             item["file_index"] = json!(index);
             items.push(item);
         }
-        let failed = items.iter().filter(|i| i.get("error").is_some()).count();
         if items.iter().any(|i| i.get("job_id").is_some()) {
             let store = scope.store.clone();
             tokio::spawn(
                 async move { while let Ok(Some(_)) = store.process_next_index_job().await {} },
             );
         }
-        let uncertain = items.iter().any(|item| item["error"] == UNKNOWN);
-        let result =
-            json!({"dataset_id":id,"items":items,"failed":failed,"queued":items.len()-failed});
-        if !uncertain {
-            scope.save("result", &result.to_string())?;
-        }
-        Ok(result)
+        scope.save_result(&id, items)
     }
 }
 
 impl Scope {
+    fn save_result(&self, id: &str, items: Vec<Value>) -> ResultOf<Value> {
+        let failed = items.iter().filter(|i| i.get("error").is_some()).count();
+        let mut result =
+            json!({"dataset_id":id,"items":items,"failed":failed,"queued":items.len()-failed});
+        // Status checks need the confirmed job IDs even when another enqueue is uncertain.
+        if items.iter().any(|item| item["error"] == UNKNOWN) {
+            result["warning"] = json!(UNKNOWN);
+        }
+        self.save("result", &result.to_string())?;
+        Ok(result)
+    }
+
     fn save(&self, key: &str, data: &str) -> ResultOf<()> {
         let mut file = fs::File::create_new(self.receipt.join(key)).map_err(|_| UNKNOWN)?;
         file.write_all(data.as_bytes()).and_then(|_| file.sync_all()).map_err(|_| UNKNOWN)
@@ -296,11 +301,15 @@ impl Scope {
             return Ok(json!({"candidate_ids":candidates,"warning":UNKNOWN}));
         };
         self.store.get_dataset(id.clone()).await.map_err(|_| UNKNOWN)?;
+        let mut receipt = json!({"dataset_id":id,"warning":UNKNOWN});
         if let Ok(result) = load("result")
             && let Ok(value) = serde_json::from_str::<Value>(&result)
             && value["dataset_id"] == id
         {
-            return Ok(value);
+            if value["warning"] != UNKNOWN {
+                return Ok(value);
+            }
+            receipt = value;
         }
         let docs = self.store.list_documents(id.clone()).await.map_err(|_| UNKNOWN)?;
         let found = docs
@@ -311,7 +320,8 @@ impl Scope {
             })
             .map(|doc| doc.id)
             .collect::<Vec<_>>();
-        Ok(json!({"dataset_id":id,"confirmed_document_ids":found,"warning":UNKNOWN}))
+        receipt["confirmed_document_ids"] = json!(found);
+        Ok(receipt)
     }
 
     async fn enqueue(&self, id: &str, filename: &str, bytes: &[u8], index: usize) -> Value {

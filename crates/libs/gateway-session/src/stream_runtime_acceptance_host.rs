@@ -26,3 +26,19 @@ pub trait RuntimeAcceptanceHost: crate::stream_host::StreamHost + Send + Sync + 
     fn boundary_started(boundary: &Self::Boundary) -> bool;
     fn release_boundary(boundary: &Self::Boundary);
 }
+
+pub struct KnowledgeTurnCapture {
+    pub events: Vec<Value>,
+    pub requests: Vec<CapturedRequest>,
+}
+
+impl KnowledgeTurnCapture {
+    pub fn sources(&self) -> &[Value] {
+        // Each event replaces the previous snapshot for this answer.
+        self.events
+            .iter()
+            .rfind(|event| event["type"] == "chat.knowledge_sources")
+            .map(|event| event["sources"].as_array().unwrap().as_slice())
+            .unwrap_or_default()
+    }
+}

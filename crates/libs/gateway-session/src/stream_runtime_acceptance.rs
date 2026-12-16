@@ -432,3 +432,83 @@ mod identity;
 pub use identity::profile_edit_stream;
 
 pub use recovery::gateway_chat_git_line_counts;
+
+pub async fn chat_knowledge_roundtrip<H: RuntimeAcceptanceHost>(
+    directory: &str,
+    session: &str,
+    question: &str,
+    selected: &[String],
+    call: Option<(&str, serde_json::Value)>,
+    approved_write: Option<&str>,
+) -> crate::stream_runtime_acceptance_host::KnowledgeTurnCapture {
+    use llm_runtime::StreamEvent;
+    use serde_json::{Value, json};
+    let request_id = uuid::Uuid::new_v4().to_string();
+    let mut tools = vec![
+        "knowledge_read".to_string(),
+        "knowledge_search".to_string(),
+        "knowledge_status".to_string(),
+    ];
+    if let Some((name, args)) = call {
+        if approved_write == Some(name) {
+            tools.push(name.into());
+        }
+        H::enqueue(vec![
+            StreamEvent::ToolCalls(vec![model_types::ToolCall {
+                kind: Default::default(),
+                namespace: None,
+                id: format!("call-{request_id}"),
+                name: name.into(),
+                arguments: args.to_string(),
+            }]),
+            StreamEvent::Done {
+                usage: Default::default(),
+                finish_reason: Some("tool_calls".into()),
+            },
+        ]);
+    }
+    H::enqueue(vec![
+        StreamEvent::Delta(if selected.is_empty() { "done" } else { "answer [1]" }.into()),
+        StreamEvent::Done { usage: Default::default(), finish_reason: Some("stop".into()) },
+    ]);
+    let request = GatewayChatStreamRequest {
+        session_id: Some(session.to_owned().into()),
+        messages: vec![json!({"role":"user","content":question})],
+        model: Some("model-recovery/original".into()),
+        agent: Some("main".into()),
+        allowed_tools: Some(tools),
+        options: Some(json!({"knowledge_dataset_ids":selected})),
+        ..Default::default()
+    };
+    let read = |resume: bool| {
+        let mut headers = HeaderMap::new();
+        headers.insert(STREAM_REQUEST_ID_HEADER, request_id.parse().unwrap());
+        if resume {
+            headers.insert("last-event-id", "0".parse().unwrap());
+        }
+        let query = Query(InstanceQuery { directory: Some(directory.to_owned()) });
+        let request = Json(request.clone());
+        async move {
+            let response = chat_stream::<H>(query, headers, request).await.unwrap().into_response();
+            assert_eq!(response.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(response.into_body(), 8 << 20).await.unwrap();
+            let events = std::str::from_utf8(&bytes)
+                .unwrap()
+                .lines()
+                .filter_map(|line| line.strip_prefix("data:"))
+                .map(|data| serde_json::from_str::<Value>(data.trim()).unwrap())
+                .collect::<Vec<_>>();
+            assert!(events.iter().all(|event| event["type"] != "chat.error"));
+            assert_eq!(events.last().unwrap()["type"], "chat.done");
+            events
+        }
+    };
+    let events = read(false).await;
+    let requests = H::captured(session);
+    assert!(!requests.is_empty());
+    if approved_write.is_some() {
+        assert_eq!(read(true).await, events);
+        assert!(H::captured(session).is_empty());
+    }
+    crate::stream_runtime_acceptance_host::KnowledgeTurnCapture { events, requests }
+}

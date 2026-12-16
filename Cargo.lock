@@ -18309,7 +18309,10 @@ version = "0.7.10"
 dependencies = [
  "agent-config",
  "agent-cron",
+ "agent-database",
  "agent-files",
+ "agent-knowledge",
+ "agent-paths",
  "agent-project",
  "agent-question",
  "agent-security",
@@ -18341,6 +18344,7 @@ dependencies = [
  "tool-context",
  "tool-files",
  "tool-types",
+ "vw-api-knowledge",
  "vw-api-tools",
  "vw-api-transport",
 ]

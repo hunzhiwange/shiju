@@ -116,6 +116,8 @@ pub fn explicit_advanced_tool_surface_spec(
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KnowledgeEntry {
+    pub document_count: u64,
+    pub chunk_count: u64,
     pub id: String,
     pub name: String,
     pub description: String,
@@ -145,6 +147,7 @@ pub struct KnowledgeSnapshot {
 
 #[derive(Debug, Clone, Default)]
 pub struct KnowledgeSelection {
+    pub refresh_on_return: bool,
     validated: bool,
     pub refresh_failed: bool,
     tenant: String,
@@ -214,6 +217,15 @@ impl KnowledgeSelection {
 
     pub fn clear(&mut self) {
         self.selected.clear();
+    }
+
+    pub fn label<'a>(&'a self, id: &'a str) -> &'a str {
+        self.entries.iter().find(|item| item.id == id)
+            .map(|item| item.name.as_str()).unwrap_or(id)
+    }
+
+    pub fn recent(&self, id: &str) -> bool {
+        self.recent.iter().any(|item| item == id)
     }
 
     pub fn visible(&self) -> Vec<&KnowledgeEntry> {

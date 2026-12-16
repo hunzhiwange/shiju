@@ -38,6 +38,10 @@ use std::time::Duration;
 
 pub(crate) use desktop_session::message::chat::input::scroll::ChatScrollUpdateOutcome;
 
+pub(super) fn focus_after_picker(app: &App) -> Task<Message> {
+    shared::focus_input_editor(app)
+}
+
 pub(super) fn fill_recommended_prompt(app: &mut App, prompt: Option<&str>) -> Task<Message> {
     app.session_state.input_popovers.set_recommended_prompt(false);
     let fallback = app

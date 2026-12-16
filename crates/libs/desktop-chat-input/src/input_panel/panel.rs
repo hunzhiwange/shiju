@@ -7,7 +7,6 @@ use super::{surface_styles as styles, icons::{self, icon_svg}};
 use super::composer_icons::ComposerIcon;
 use desktop_chat_tools::state::SessionToolSelectorTab;
 pub use desktop_chat_tools::selector_style::{agent_option, popover_style as agent_popover_style};
-#[cfg(test)]
 pub(super) fn popover_item_style(
     theme: &Theme,
     status: iced::widget::button::Status,

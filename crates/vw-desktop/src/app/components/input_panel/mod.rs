@@ -430,7 +430,12 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
     composer.attachment_strip = attachment_strip;
     composer.file_refs = file_refs;
     composer.header = task_mode_form;
-    composer.context_card = selected_context_card(app, &composer.appearance.chrome);
+    let knowledge = desktop_chat_input::input_panel::knowledge::view(
+        i18n, &session.tool_selector.knowledge, app.popover_visibility.knowledge,
+        desktop_session::message::chat::selection::knowledge_unavailable(session), width,
+    ).map(|event| Message::Chat(message::ChatMessage::SessionKnowledge(event)));
+    composer.context_card = Some(iced::widget::column![knowledge]
+        .push_maybe(selected_context_card(app, &composer.appearance.chrome)).into());
     composer.todo_panel = todo_panel;
     composer.queue_panel = queue_panel;
     let file_search_content: Element<'_, Message> = if app.input_suggestions.show_file_search {

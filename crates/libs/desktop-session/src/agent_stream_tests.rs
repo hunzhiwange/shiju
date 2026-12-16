@@ -2628,6 +2628,8 @@ async fn chat_knowledge_request_queue_and_retry() {
     selection.finish_refresh(
         &refresh,
         Some(vec![KnowledgeEntry {
+            document_count: 0,
+            chunk_count: 0,
             id: "kb".into(),
             name: "private title".into(),
             description: "private content".into(),
@@ -2791,6 +2793,8 @@ fn chat_knowledge_request_preferences_restore_and_clear() {
         selection.finish_refresh(
             &pending,
             Some(vec![KnowledgeEntry {
+                document_count: 0,
+                chunk_count: 0,
                 id: id.into(),
                 name: "same".into(),
                 description: String::new(),

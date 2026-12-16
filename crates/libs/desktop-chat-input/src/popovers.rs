@@ -6,6 +6,7 @@ pub enum FileMenuSection { Files, Experts, Agent, Tools, Skills }
 
 #[derive(Clone, Copy, Default)]
 pub struct Visibility {
+    pub knowledge: bool,
     pub model: bool,
     pub mode: bool,
     pub send_mode: bool,
@@ -19,6 +20,7 @@ pub struct Visibility {
 }
 
 pub fn toggle(mut visibility: Visibility, popover: Popover) -> Visibility {
+    visibility.knowledge = false;
     match popover {
         Popover::Model => {
             let new = !visibility.model;

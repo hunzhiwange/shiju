@@ -39,6 +39,12 @@ pub(super) fn publish_draft(app: &mut App) -> Task<Message> {
 }
 
 pub(crate) fn restore(app: &mut App) -> Task<Message> {
+    if matches!(app.navigation_tabs.screen, crate::app::Screen::Project | crate::app::Screen::Home)
+        && app.current_session_runtime_ref().is_some_and(|r| r.tool_selector.knowledge.refresh_on_return)
+    {
+        app.current_session_runtime_mut().tool_selector.knowledge.refresh_on_return = false;
+        return update(app, KnowledgeMessage::Refresh);
+    }
     if app.session_state.session_knowledge.is_empty()
         || app.session_state.active_session_id.is_none()
     {
@@ -61,6 +67,38 @@ pub(crate) fn restore(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> {
+    match message {
+        KnowledgeMessage::Open => {
+            app.popover_visibility = desktop_chat_input::popovers::Visibility {
+                knowledge: true, ..Default::default()
+            };
+            app.session_state.input_popovers.set_media_shortcuts(false);
+            let refresh = update(app, KnowledgeMessage::Refresh);
+            app.current_session_runtime_mut().tool_selector.knowledge.query.clear();
+            let focus = iced::widget::operation::focus(
+                desktop_chat_input::input_panel::knowledge::SEARCH_ID,
+            );
+            return Task::batch([refresh, focus]);
+        }
+        KnowledgeMessage::Close => {
+            app.popover_visibility.knowledge = false;
+            return super::input::focus_after_picker(app);
+        }
+        KnowledgeMessage::Manage | KnowledgeMessage::Create => {
+            use crate::app::message::{knowledge_tool, view, ViewMessage};
+            app.popover_visibility.knowledge = false;
+            app.current_session_runtime_mut().tool_selector.knowledge.refresh_on_return = true;
+            let open = view::update(app, ViewMessage::OpenKnowledge);
+            if matches!(message, KnowledgeMessage::Create) {
+                let create = knowledge_tool::update(
+                    app, knowledge_tool::KnowledgeToolMessage::OpenCreateDatasetModal,
+                );
+                return Task::batch([open, create]);
+            }
+            return open;
+        }
+        _ => {}
+    }
     let endpoint = gateway_client_endpoint();
     let scope = knowledge_scope(&endpoint);
     if let KnowledgeMessage::Loaded { session, request, entries } = message {
@@ -95,6 +133,8 @@ pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> 
                         datasets
                             .into_iter()
                             .map(|dataset| KnowledgeEntry {
+                                document_count: dataset.document_count,
+                                chunk_count: dataset.chunk_count,
                                 id: dataset.id,
                                 name: dataset.name,
                                 description: dataset.description,
@@ -111,16 +151,11 @@ pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> 
                 },
             );
         }
-        KnowledgeMessage::Search(query) => selection.query = query,
-        KnowledgeMessage::Toggle(id) => {
-            selection.toggle(&id);
-            return persist(app, &session);
+        edit => {
+            if desktop_chat_input::input_panel::knowledge::apply_edit(selection, edit) {
+                return persist(app, &session);
+            }
         }
-        KnowledgeMessage::Clear => {
-            selection.clear();
-            return persist(app, &session);
-        }
-        KnowledgeMessage::Loaded { .. } => unreachable!(),
     }
     Task::none()
 }

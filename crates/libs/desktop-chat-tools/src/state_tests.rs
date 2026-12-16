@@ -525,6 +525,8 @@ fn chat_knowledge_selection_snapshot() {
 
 fn knowledge_entry(id: &str) -> KnowledgeEntry {
     KnowledgeEntry {
+        document_count: 0,
+        chunk_count: 0,
         id: id.into(),
         name: "项目".into(),
         description: format!("Team {id}"),

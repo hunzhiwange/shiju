@@ -58,6 +58,10 @@ pub fn update(
 
 #[derive(Debug, Clone)]
 pub enum KnowledgeMessage {
+    Open,
+    Close,
+    Create,
+    Manage,
     Refresh,
     Loaded {
         session: String,

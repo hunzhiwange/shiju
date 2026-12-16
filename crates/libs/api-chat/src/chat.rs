@@ -117,7 +117,147 @@ pub struct GatewayChatStreamRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_allowed_tools: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(deserialize_with = "deserialize_chat_options")]
     pub options: Option<serde_json::Value>,
+}
+
+const DATASET_IDS: &str = "knowledge_dataset_ids";
+
+fn normalize_dataset_ids(mut ids: Vec<String>) -> Result<Vec<String>, &'static str> {
+    if ids.iter().any(|id| id.trim().is_empty()) {
+        return Err("blank knowledge dataset id");
+    }
+    let mut seen = std::collections::HashSet::new();
+    ids.retain(|id| seen.insert(id.clone()));
+    Ok(ids)
+}
+
+fn read_dataset_ids(options: &serde_json::Value) -> Result<Vec<String>, &'static str> {
+    let map = options.as_object().ok_or("expected chat options object")?;
+    if map.contains_key("knowledge_sources") {
+        return Err("knowledge sources are server-only");
+    }
+    let Some(value) = map.get(DATASET_IDS) else {
+        return Ok(Vec::new());
+    };
+    let ids =
+        Vec::<String>::deserialize(value).map_err(|_| "expected knowledge dataset id array")?;
+    normalize_dataset_ids(ids)
+}
+
+fn deserialize_chat_options<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<serde_json::Value>, D::Error> {
+    let mut options = Option::<serde_json::Value>::deserialize(deserializer)?;
+    if let Some(value) = &mut options {
+        let ids = read_dataset_ids(value).map_err(serde::de::Error::custom)?;
+        if let Some(field) = value.get_mut(DATASET_IDS) {
+            *field = ids.into();
+        }
+    }
+    Ok(options)
+}
+
+impl GatewayChatStreamRequest {
+    pub fn knowledge_dataset_ids(&self) -> Result<Vec<String>, &'static str> {
+        self.options
+            .as_ref()
+            .map_or_else(|| Ok(Vec::new()), read_dataset_ids)
+    }
+
+    pub fn set_knowledge_dataset_ids(&mut self, ids: Vec<String>) -> Result<(), &'static str> {
+        let ids = normalize_dataset_ids(ids)?;
+        let options = self.options.get_or_insert_with(|| serde_json::json!({}));
+        let map = options
+            .as_object_mut()
+            .ok_or("expected chat options object")?;
+        if map.contains_key("knowledge_sources") {
+            return Err("knowledge sources are server-only");
+        }
+        map.insert(DATASET_IDS.into(), ids.into());
+        Ok(())
+    }
+}
+
+fn knowledge_id<'de, D: serde::Deserializer<'de>, T: From<String>>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let id = String::deserialize(deserializer)?;
+    if id.trim().is_empty() {
+        return Err(serde::de::Error::custom("blank knowledge event id"));
+    }
+    Ok(id.into())
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeSourceDto {
+    pub number: std::num::NonZeroU32,
+    #[serde(deserialize_with = "knowledge_id")]
+    pub dataset_id: String,
+    #[serde(deserialize_with = "knowledge_id")]
+    pub document_id: String,
+    #[serde(deserialize_with = "knowledge_id")]
+    pub chunk_id: String,
+    pub title: String,
+    pub location: String,
+}
+
+fn unique_sources<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<KnowledgeSourceDto>, D::Error> {
+    let sources = Vec::<KnowledgeSourceDto>::deserialize(deserializer)?;
+    let mut numbers = std::collections::HashSet::new();
+    let mut chunks = std::collections::HashSet::new();
+    for source in &sources {
+        if !numbers.insert(source.number)
+            || !chunks.insert((&source.dataset_id, &source.document_id, &source.chunk_id))
+        {
+            return Err(serde::de::Error::custom("duplicate knowledge source"));
+        }
+    }
+    Ok(sources)
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeSourcesEvent {
+    #[serde(deserialize_with = "knowledge_id")]
+    pub message_id: MessageId,
+    #[serde(deserialize_with = "unique_sources")]
+    pub sources: Vec<KnowledgeSourceDto>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KnowledgeRetrievalStatus {
+    NoMatch,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeRetrievalEvent {
+    #[serde(deserialize_with = "knowledge_id")]
+    pub message_id: MessageId,
+    pub status: KnowledgeRetrievalStatus,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KnowledgeIndexStatus {
+    Queued,
+    Running,
+    Completed,
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KnowledgeIndexEvent {
+    #[serde(deserialize_with = "knowledge_id")]
+    pub job_id: String,
+    pub status: KnowledgeIndexStatus,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -232,6 +372,9 @@ pub struct DoneEvent {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "event", content = "data", rename_all = "snake_case")]
 pub enum ChatEvent {
+    KnowledgeSources(KnowledgeSourcesEvent),
+    KnowledgeRetrieval(KnowledgeRetrievalEvent),
+    KnowledgeIndex(KnowledgeIndexEvent),
     SessionStarted(SessionStartedEvent),
     AssistantDelta(AssistantDeltaEvent),
     AssistantMessageCompleted(AssistantMessageCompletedEvent),

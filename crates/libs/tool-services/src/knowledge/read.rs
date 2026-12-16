@@ -215,6 +215,9 @@ impl KnowledgeReadTool {
                 )
                 .await
                 .map_err(|_| UNAVAILABLE)?;
+                if page.content.is_empty() {
+                    return Err("Read offset is outside the knowledge chunk.");
+                }
                 Ok(json!({
                     "dataset_id": page.dataset_id, "document_id": page.document_id,
                     "chunk_id": page.chunk_id, "title": label(&page.title),

@@ -98,6 +98,11 @@ async fn chat_knowledge_read() {
     ] {
         assert!(!tool(&store, scope, action).execute(input).await.unwrap().success);
     }
+    let mut past_end = args.clone();
+    past_end["offset"] = json!(10_000);
+    let rejected = tool(&store, selected, Read).execute(past_end).await.unwrap();
+    assert!(!rejected.success);
+    assert!(rejected.output.is_empty());
     let first = run(tool(&store, selected, Read), args.clone()).await;
     assert_eq!(first["content"], "中文");
     args["offset"] = first["next_offset"].clone();

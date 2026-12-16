@@ -16214,6 +16214,7 @@ dependencies = [
  "agent-database",
  "agent-defaults",
  "agent-hooks",
+ "agent-knowledge",
  "agent-log",
  "agent-multimodal",
  "agent-paths",
@@ -16275,6 +16276,7 @@ dependencies = [
  "vw-api-acp-model",
  "vw-api-chat",
  "vw-api-chat-identity",
+ "vw-api-knowledge",
  "vw-api-media",
  "vw-api-session",
  "vw-api-todo",
@@ -16334,6 +16336,7 @@ dependencies = [
  "tokio-util",
  "tool-types",
  "uuid",
+ "vw-api-chat",
  "vw-api-chat-identity",
  "vw-api-transport",
 ]

@@ -11,6 +11,8 @@ pub enum PromptTermination {
 
 #[derive(Debug, Clone)]
 pub enum PromptEvent {
+    KnowledgeSources(vw_api_chat::chat::KnowledgeSourcesEvent),
+    KnowledgeRetrieval(vw_api_chat::chat::KnowledgeRetrievalEvent),
     LlmRawArtifact(Box<LlmRawArtifact>),
 
     ContextLoaded {

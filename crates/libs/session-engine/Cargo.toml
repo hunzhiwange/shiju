@@ -78,6 +78,8 @@ runtime-flags = { path = "../runtime-flags" }
 agent-paths = { path = "../agent-paths" }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+agent-knowledge = { path = "../agent-knowledge" }
+vw-api-knowledge = { path = "../api-knowledge" }
 gateway-http = { path = "../gateway-http" }
 gateway-host-tools = { path = "../gateway-host-tools" }
 acp-config = { path = "../acp-config" }

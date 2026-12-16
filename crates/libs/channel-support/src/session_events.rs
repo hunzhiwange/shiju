@@ -89,6 +89,8 @@ pub async fn collect_channel_events(
             | PromptEvent::ModelRecovery(_)
             | PromptEvent::TodoContinuation
             | PromptEvent::Compaction { .. }
+            | PromptEvent::KnowledgeSources(_)
+            | PromptEvent::KnowledgeRetrieval(_)
             | PromptEvent::ContextLoaded { .. } => {}
         }
     };

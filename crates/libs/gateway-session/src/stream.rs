@@ -727,6 +727,16 @@ pub fn stream_payload_for_non_done_event(
     stream_session_id: &str,
 ) -> Option<Value> {
     match ev {
+        session_engine::processor_events::StreamEvent::KnowledgeSources(event) => {
+            Some(serde_json::json!({
+                "type": "chat.knowledge_sources", "message_id": event.message_id, "sources": event.sources
+            }))
+        }
+        session_engine::processor_events::StreamEvent::KnowledgeRetrieval(event) => {
+            Some(serde_json::json!({
+                "type": "chat.knowledge_retrieval", "message_id": event.message_id, "status": event.status
+            }))
+        }
         session_engine::processor_events::StreamEvent::LlmRawArtifact(_) => None,
         session_engine::processor_events::StreamEvent::ModelToolCalls(calls) => {
             Some(serde_json::json!({
@@ -842,6 +852,12 @@ pub fn processor_event_from_prompt_event(
     event: session_port::PromptEvent,
 ) -> session_engine::processor_events::StreamEvent {
     match event {
+        session_port::PromptEvent::KnowledgeSources(event) => {
+            session_engine::processor_events::StreamEvent::KnowledgeSources(event)
+        }
+        session_port::PromptEvent::KnowledgeRetrieval(event) => {
+            session_engine::processor_events::StreamEvent::KnowledgeRetrieval(event)
+        }
         session_port::PromptEvent::LlmRawArtifact(artifact) => {
             session_engine::processor_events::StreamEvent::LlmRawArtifact(artifact)
         }
@@ -2725,14 +2741,28 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
             let (tool_context, tool_principal) = H::authenticated_tool_context(
                 &tenant_for_stream, session_id.as_deref(), &headers, local_media_principal,
             ).await;
+            let ids = body.knowledge_dataset_ids().map_err(ApiError::bad_request)?;
+            if body.options.as_ref().and_then(Value::as_object).is_some_and(|options| {
+                options.keys().any(|key| key.starts_with("_vw_knowledge")
+                    || (key.starts_with("knowledge_") && key != "knowledge_dataset_ids"))
+            }) {
+                return Err(ApiError::bad_request("knowledge context is server-only"));
+            }
             let tool_context = if let Some(session) = session_id.as_deref()
                 && !goal_evaluation
+                && (ids.is_empty() || body.messages.last().is_some_and(|message| {
+                    message["role"] == "user"
+                        && !gateway_content_to_prompt_text(&message["content"], false).trim().is_empty()
+                }))
+                && !body.options.as_ref().is_some_and(|options| {
+                    session_engine::helpers::is_acp_request(options)
+                        || options.get(vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION).is_some()
+                })
                 && authorization.is_none()
                 && background_full_access.is_none()
                 && !is_scheduler_followup(session, background_full_access)
                 && !H::scheduler_owns_session(session)
             {
-                let ids = body.knowledge_dataset_ids().map_err(ApiError::bad_request)?;
                 H::with_chat_knowledge_scope(tool_context, &tenant_for_stream, session, ids)
             } else {
                 tool_context

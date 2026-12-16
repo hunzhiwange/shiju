@@ -13,6 +13,8 @@ pub type EventSink = session_port::EventSink<StreamEvent>;
 
 fn map_non_terminal(event: StreamEvent) -> Option<PromptEvent> {
     match event {
+        StreamEvent::KnowledgeSources(event) => Some(PromptEvent::KnowledgeSources(event)),
+        StreamEvent::KnowledgeRetrieval(event) => Some(PromptEvent::KnowledgeRetrieval(event)),
         StreamEvent::LlmRawArtifact(artifact) => {
             Some(PromptEvent::LlmRawArtifact(artifact))
         }

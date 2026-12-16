@@ -69,7 +69,10 @@ fn map_tool_event(event: ToolEvent) -> BackendEvent {
 
 pub fn map_runtime_event(event: PromptEvent) -> Option<BackendEvent> {
     match event {
-        PromptEvent::LlmRawArtifact(_) | PromptEvent::ModelRecovery(_) => None,
+        PromptEvent::KnowledgeSources(_)
+        | PromptEvent::KnowledgeRetrieval(_)
+        | PromptEvent::LlmRawArtifact(_)
+        | PromptEvent::ModelRecovery(_) => None,
         PromptEvent::ContextLoaded { paths } => {
             Some(BackendEvent::Status(format!("loaded context: {}", paths.join(", "))))
         }

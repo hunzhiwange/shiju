@@ -218,3 +218,17 @@ pub fn session_message_to_llm_messages(message: &Message) -> Vec<Value> {
 #[cfg(test)]
 #[path = "llm_messages_tests.rs"]
 mod llm_messages_tests;
+
+/// Keep the reference out of checkpoints, raw request artifacts and subsequent turns.
+pub(crate) fn with_knowledge_reference<'a>(
+    messages: &'a [Value],
+    reference: Option<&Value>,
+) -> std::borrow::Cow<'a, [Value]> {
+    let Some(reference) = reference else {
+        return std::borrow::Cow::Borrowed(messages);
+    };
+    let mut input = messages.to_vec();
+    let index = input.iter().rposition(|m| m["role"] == "user").unwrap_or(0);
+    input.insert(index, reference.clone());
+    std::borrow::Cow::Owned(input)
+}

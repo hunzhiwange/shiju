@@ -25,7 +25,8 @@ pub fn preferences_scope(endpoint: &GatewayEndpoint) -> PreferencesScope {
 }
 
 const REASONING_EFFORTS: &str = "session_reasoning_efforts";
-const PARTIAL_MAPS: &[&str] = &[REASONING_EFFORTS, PROJECT_RESOURCE_TABS_PREF_KEY];
+pub const SESSION_KNOWLEDGE: &str = "session_knowledge_dataset_ids";
+const PARTIAL_MAPS: &[&str] = &[SESSION_KNOWLEDGE, REASONING_EFFORTS, PROJECT_RESOURCE_TABS_PREF_KEY];
 
 #[derive(Clone, Copy, Eq, Hash, PartialEq)]
 pub enum PatchTarget {
@@ -133,27 +134,35 @@ impl DesktopPreferencesPersistence {
                     return gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_system_settings_patch(&patch.fields).await;
                 }
                 let mut fields = patch.fields;
-                let mut reasoning_result = Ok(());
-                if let Some(Value::Object(edits)) = fields.get_mut(REASONING_EFFORTS) {
-                    match gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_preferences_get().await {
+                let mut merge_result = Ok(());
+                let maps = [REASONING_EFFORTS, SESSION_KNOWLEDGE];
+                if maps.iter().any(|key| fields.get(*key).is_some_and(Value::is_object)) {
+                    let settings = gateway_desktop_settings::GatewayDesktopSettingsClient::new(
+                        client.transport().clone(),
+                    );
+                    match settings.desktop_preferences_get().await {
                         Ok(mut current) => {
-                            if let Some(Value::Object(mut saved)) =
-                                current.get_mut(REASONING_EFFORTS).map(Value::take)
-                            {
-                                saved.append(edits);
-                                *edits = saved;
+                            for key in maps {
+                                if let Some(Value::Object(edits)) = fields.get_mut(key)
+                                    && let Some(Value::Object(mut saved)) = current.get_mut(key).map(Value::take)
+                                {
+                                    saved.append(edits);
+                                    *edits = saved;
+                                }
                             }
                         }
                         Err(error) => {
-                            fields.remove(REASONING_EFFORTS);
-                            reasoning_result = Err(error);
+                            for key in maps {
+                                fields.remove(key);
+                            }
+                            merge_result = Err(error);
                         }
                     }
                 }
                 if !fields.is_empty() {
                     gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_preferences_patch(&Value::Object(fields)).await?;
                 }
-                reasoning_result
+                merge_result
             },
             move |result| match target {
                 PatchTarget::Desktop if companion_size_save => {

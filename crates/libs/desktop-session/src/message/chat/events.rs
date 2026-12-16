@@ -181,6 +181,7 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
 
     SessionManualContextCleared,
 
+    SessionKnowledge(super::selection::KnowledgeMessage),
     SessionToolSelectorReset,
 
     TaskModeToggled(bool),

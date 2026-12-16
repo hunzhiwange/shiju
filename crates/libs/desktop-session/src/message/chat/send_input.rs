@@ -45,6 +45,7 @@ pub fn prepare_send_input<R>(
         }
         let stop_current_turn = query.trim() == "/stop" && runtime.request_lifecycle.is_requesting;
         return SendInputEffect::Send(QueueItem {
+            knowledge: None,
             media_model: None,
             created_ms,
             query,
@@ -200,6 +201,13 @@ pub fn prepare_send_input<R>(
         "desktop chat request prepared"
     );
     SendInputEffect::Send(QueueItem {
+        knowledge: if plan_run_child || media_model.is_some()
+            || super::selection::knowledge_unavailable(runtime).is_some()
+        {
+            None
+        } else {
+            runtime.tool_selector.knowledge.validated_snapshot()
+        },
         media_model,
         created_ms,
         query,

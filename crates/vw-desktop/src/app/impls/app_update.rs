@@ -178,6 +178,7 @@ impl App {
         let task = self.dispatch(message);
         let task = Task::batch([
             task,
+            message::chat::knowledge::restore(self),
             self.sync_tab_preferences(),
             crate::app::resource_tabs::sync_file_editor(self, resource_file.as_deref()),
         ]);

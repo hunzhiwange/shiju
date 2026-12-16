@@ -136,8 +136,17 @@ pub enum KnowledgeRefresh {
     Updated(Vec<String>),
 }
 
+#[derive(Debug, Clone)]
+pub struct KnowledgeSnapshot {
+    pub scope: String,
+    pub session: String,
+    pub ids: Vec<String>,
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct KnowledgeSelection {
+    validated: bool,
+    pub refresh_failed: bool,
     tenant: String,
     session: String,
     pending: Option<KnowledgeRequest>,
@@ -158,6 +167,31 @@ impl KnowledgeSelection {
             selected: ids,
             ..Self::default()
         };
+    }
+
+    pub fn bound_session(&self) -> &str {
+        &self.session
+    }
+
+    pub fn publish_draft(&mut self, session: &str) {
+        self.session = session.into();
+        self.pending = None;
+    }
+
+    pub fn refreshing(&self) -> bool {
+        self.pending.is_some()
+    }
+
+    pub fn matches_scope(&self, tenant: &str, session: &str) -> bool {
+        self.tenant == tenant && self.session == session
+    }
+
+    pub fn validated_snapshot(&self) -> Option<KnowledgeSnapshot> {
+        (self.validated && !self.selected.is_empty()).then(|| KnowledgeSnapshot {
+            scope: self.tenant.clone(),
+            session: self.session.clone(),
+            ids: self.snapshot(),
+        })
     }
 
     pub fn snapshot(&self) -> Vec<String> {
@@ -212,6 +246,7 @@ impl KnowledgeSelection {
             session: self.session.clone(),
             version: NEXT.fetch_add(1, Ordering::Relaxed),
         };
+        self.refresh_failed = false;
         self.pending = Some(request.clone());
         request
     }
@@ -227,6 +262,7 @@ impl KnowledgeSelection {
         }
         self.pending = None;
         let Some(mut entries) = entries else {
+            self.refresh_failed = true;
             return KnowledgeRefresh::Failed;
         };
         let mut valid = BTreeSet::new();
@@ -240,6 +276,7 @@ impl KnowledgeSelection {
             false
         });
         self.recent.retain(|id| valid.contains(id));
+        self.validated = true;
         self.entries = entries;
         KnowledgeRefresh::Updated(removed)
     }

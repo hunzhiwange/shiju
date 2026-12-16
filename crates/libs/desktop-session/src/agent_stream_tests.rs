@@ -509,6 +509,7 @@ fn gateway_stream_retries_incomplete_attempts_until_terminal() {
     );
 
     let request = super::AgentRequest {
+        knowledge: None,
         media_model: None,
         id: 91,
         session: "private-session".to_string(),
@@ -541,6 +542,7 @@ fn gateway_stream_retries_incomplete_attempts_until_terminal() {
 #[test]
 fn autonomous_agent_tool_request_does_not_add_desktop_prompt_or_requirement() {
     let request = super::AgentRequest {
+        knowledge: None,
         media_model: None,
         id: 92,
         session: "subagent-session".to_string(),
@@ -1490,6 +1492,7 @@ async fn stream_workflow_chat_messages_returns_status_errors() {
 #[test]
 fn agent_stream_wrapper_returns_stream_without_polling() {
     let req = super::AgentRequest {
+        knowledge: None,
         media_model: None,
         id: 42,
         session: "session".to_string(),
@@ -2169,6 +2172,7 @@ async fn workflow_mode_without_project_root_emits_error_without_network() {
     use iced::futures::StreamExt;
 
     let req = super::AgentRequest {
+        knowledge: None,
         media_model: None,
         id: 43,
         session: "workflow-session".to_string(),
@@ -2211,6 +2215,7 @@ fn sample_agent_request(
     root: Option<&str>,
 ) -> super::AgentRequest {
     super::AgentRequest {
+        knowledge: None,
         media_model: None,
         id: 77,
         session: "route-session".to_string(),
@@ -2607,15 +2612,74 @@ async fn pending_guide_handoff_keeps_streaming_until_desktop_releases_request() 
 
 #[cfg(not(target_arch = "wasm32"))]
 #[tokio::test]
-async fn desktop_first_response_disconnect_replays_the_same_request_and_session() {
-    use {vw_gateway_client::GatewayClient};
-use gateway_chat_stream::{GatewayChatStreamEvent, GatewayChatStreamRequest};
+async fn chat_knowledge_request_queue_and_retry() {
+    use crate::message::chat::{
+        request::ChatSendBehavior,
+        send_input::{SendInputEffect, prepare_send_input},
+    };
+    use desktop_chat_tools::state::KnowledgeEntry;
+    let mut runtime = crate::session::agent::SessionRuntimeState::<()>::default();
+    let endpoint = gateway_endpoint::GatewayEndpoint::new("localhost", 1234);
+    let scope = crate::session::runtime::knowledge_scope(&endpoint);
+    let selection = &mut runtime.tool_selector.knowledge;
+    selection.restore(&scope, "draft-id", vec!["kb".into(), "gone".into()]);
+    assert!(selection.validated_snapshot().is_none());
+    let refresh = selection.begin_refresh();
+    selection.finish_refresh(
+        &refresh,
+        Some(vec![KnowledgeEntry {
+            id: "kb".into(),
+            name: "private title".into(),
+            description: "private content".into(),
+        }]),
+    );
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("first");
+    let SendInputEffect::Send(item) = prepare_send_input(
+        &mut runtime,
+        &mut vec![],
+        None,
+        None,
+        false,
+        ChatSendBehavior::Queue,
+        1,
+    ) else {
+        panic!("expected queued turn")
+    };
+    runtime.tool_selector.knowledge.clear();
+    runtime.tool_selector.knowledge.restore(&scope, "other", vec!["other-id".into()]);
+    let query = item.query.clone();
+    assert_eq!(query, "first");
+    let req = item.into_request(1, "draft-id".into(), query, vec![], None);
+    let mut body = gateway_chat_stream::GatewayChatStreamRequest {
+        session_id: Some("draft-id".to_string().into()),
+        messages: vec![serde_json::json!({"role": "user", "content": req.query})],
+        ..Default::default()
+    };
+    super::apply_knowledge(&mut body, &req, &endpoint, false).unwrap();
+    let first = capture_replay(body).await;
+    let json: serde_json::Value =
+        serde_json::from_str(first.split_once("\r\n\r\n").unwrap().1).unwrap();
+    assert_eq!(json["options"]["knowledge_dataset_ids"], serde_json::json!(["kb"]));
+    assert_eq!(json["messages"][0]["content"], "first");
+    assert!(!first.contains("private"));
+}
 
-    let body = GatewayChatStreamRequest {
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn desktop_first_response_disconnect_replays_the_same_request_and_session() {
+    let first = capture_replay(gateway_chat_stream::GatewayChatStreamRequest {
         session_id: Some("draft-id".to_string().into()),
         messages: vec![serde_json::json!({"role": "user", "content": "first"})],
         ..Default::default()
-    };
+    })
+    .await;
+    assert!(!first.contains("knowledge_dataset_ids"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn capture_replay(body: gateway_chat_stream::GatewayChatStreamRequest) -> String {
+    use gateway_chat_stream::GatewayChatStreamEvent;
+    use vw_gateway_client::GatewayClient;
     let mut reconnect = super::GatewayReconnectState::new("draft-turn".to_string());
     let (endpoint, first_request) = spawn_workflow_stream_response(
         "200 OK",
@@ -2670,4 +2734,73 @@ use gateway_chat_stream::{GatewayChatStreamEvent, GatewayChatStreamRequest};
     assert!(first.contains(r#""session_id":"draft-id""#));
     assert!(replay.contains(r#""session_id":"draft-id""#));
     assert_eq!(first.split_once("\r\n\r\n").unwrap().1, replay.split_once("\r\n\r\n").unwrap().1);
+    first
+}
+
+#[test]
+fn chat_knowledge_request_mode_and_account_isolation() {
+    let endpoint = gateway_endpoint::GatewayEndpoint::new("localhost", 1234);
+    for mode in ["employee", "acp", "history", "workflow", "account", "profile", "session"] {
+        let mut req = sample_agent_request(mode == "workflow", false, None);
+        req.knowledge = Some(desktop_chat_tools::state::KnowledgeSnapshot {
+            scope: crate::session::runtime::knowledge_scope(&endpoint),
+            session: req.session.clone(),
+            ids: vec!["kb".into()],
+        });
+        if mode == "session" {
+            req.session = "other".into();
+        }
+        req.acp_test = mode == "acp";
+        req.resume_history_only = mode == "history";
+        if mode == "profile" {
+            req.agent = Some(crate::session::agent::EMPLOYEE_CHAT_PROFILE.into());
+        }
+        let mut target = endpoint.clone();
+        if mode == "account" {
+            target = target.with_user_id(vw_api_transport::id::UserId::new("other").unwrap());
+        }
+        let mut body = gateway_chat_stream::GatewayChatStreamRequest::default();
+        super::apply_knowledge(&mut body, &req, &target, mode == "employee").unwrap();
+        assert!(body.options.is_none(), "{mode}");
+    }
+}
+
+#[test]
+fn chat_knowledge_request_preferences_restore_and_clear() {
+    use crate::session::runtime::{knowledge_key, knowledge_preferences};
+    use desktop_chat_tools::state::{KnowledgeEntry, KnowledgeRefresh, KnowledgeSelection};
+    let a = knowledge_key("tenant", "a");
+    let b = knowledge_key("tenant", "b");
+    let other = knowledge_key("other", "a");
+    let cfg = serde_json::json!({
+        "session_knowledge_dataset_ids": {(a.clone()): ["one"], (b.clone()): ["two"], (other.clone()): ["three"]}
+    });
+    let saved = knowledge_preferences(&cfg);
+    let mut selection = KnowledgeSelection::default();
+    for (scope, session, key, id) in [
+        ("tenant", "a", &a, "one"),
+        ("tenant", "b", &b, "two"),
+        ("other", "a", &other, "three"),
+        ("tenant", "a", &a, "one"),
+    ] {
+        selection.restore(scope, session, saved[key].clone());
+        let pending = selection.begin_refresh();
+        assert_eq!(selection.finish_refresh(&pending, None), KnowledgeRefresh::Failed);
+        assert!(selection.validated_snapshot().is_none());
+        let pending = selection.begin_refresh();
+        selection.finish_refresh(
+            &pending,
+            Some(vec![KnowledgeEntry {
+                id: id.into(),
+                name: "same".into(),
+                description: String::new(),
+            }]),
+        );
+        let snapshot = selection.validated_snapshot().unwrap();
+        assert_eq!(snapshot.scope, scope);
+        assert_eq!(snapshot.session, session);
+        assert_eq!(snapshot.ids, vec![id]);
+        selection.clear();
+        assert!(selection.validated_snapshot().is_none());
+    }
 }

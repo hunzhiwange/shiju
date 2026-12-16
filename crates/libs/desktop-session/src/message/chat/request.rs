@@ -74,6 +74,7 @@ impl ChatSendBehavior {
 
 #[derive(Debug, Clone)]
 pub struct AgentRequest {
+    pub knowledge: Option<desktop_chat_tools::state::KnowledgeSnapshot>,
     pub media_model: Option<MediaModelChoice>,
     pub id: u64,
     pub session: String,
@@ -151,6 +152,7 @@ impl PendingMediaModel {
 
 #[derive(Debug, Clone)]
 pub struct QueueItem {
+    pub knowledge: Option<desktop_chat_tools::state::KnowledgeSnapshot>,
     pub media_model: Option<PendingMediaModel>,
     pub created_ms: u64,
     pub query: String,
@@ -299,6 +301,12 @@ impl QueueItem {
         full_access_enabled: Option<bool>,
     ) -> AgentRequest {
         AgentRequest {
+            knowledge: self.knowledge.map(|mut snapshot| {
+                if snapshot.session == "__empty__" {
+                    snapshot.session = session.clone();
+                }
+                snapshot
+            }),
             media_model: self.media_model.map(|pending| pending.selection),
             id, session, query, history, full_access_enabled,
             root: self.root,

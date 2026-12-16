@@ -35,6 +35,7 @@ fn session_info(id: &str, title: &str, directory: &str) -> session_info::Info {
 
 fn agent_request(id: u64, session_id: &str) -> std::sync::Arc<crate::app::state::AgentRequest> {
     std::sync::Arc::new(crate::app::state::AgentRequest {
+        knowledge: None,
         media_model: None,
         id,
         session: session_id.to_string(),

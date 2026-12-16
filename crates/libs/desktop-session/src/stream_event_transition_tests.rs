@@ -15,6 +15,7 @@ fn message(role: ChatRole, content: &str) -> ChatMessage {
 }
 fn agent_request(id: u64, session_id: &str) -> Arc<AgentRequest> {
     Arc::new(AgentRequest {
+        knowledge: None,
         media_model: None,
         id,
         session: session_id.to_string(),

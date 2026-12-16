@@ -27,6 +27,9 @@ pub(crate) fn open_session_draft(
     let runtime = app.current_session_runtime_mut();
     let parked = runtime.parked_input_files.take();
     let editor = parked.as_ref().map(|_| runtime.input_editor.clone());
+    if parked.is_none() {
+        runtime.tool_selector.knowledge = Default::default();
+    }
     runtime.open_draft(project_path, directory.clone());
     if let Some(editor) = editor {
         runtime.input_editor = editor;

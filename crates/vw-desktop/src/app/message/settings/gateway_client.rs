@@ -39,6 +39,10 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let connection_changed = !same_connection(&old_endpoint, &endpoint);
     let old_scope = crate::app::config::preferences_scope(&old_endpoint);
     let leave_project = if old_scope != crate::app::config::preferences_scope(&endpoint) {
+        app.session_state.session_knowledge.clear();
+        for runtime in app.session_state.session_runtime_states.values_mut() {
+            runtime.tool_selector.knowledge = Default::default();
+        }
         app.navigation_panels.tab_context_menu = None;
         if let Some(fields) =
             app.desktop_preferences_persistence.edited_desktop_fields.get_mut(&old_scope)

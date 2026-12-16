@@ -40,6 +40,7 @@ pub struct State<R, S> {
     pub session_chat_message_id_cache: HashMap<String, Vec<Option<String>>>,
     pub session_history_reset_boundaries: crate::session::cache::HistoryResetBoundaries,
     pub session_runtime_states: HashMap<String, super::agent::SessionRuntimeState<R>>,
+    pub session_knowledge: HashMap<String, Vec<String>>,
     pub session_reasoning_efforts:
         HashMap<String, Option<vw_api_chat_identity::ReasoningEffortDto>>,
     pub last_llm_full_access: Option<bool>,
@@ -126,6 +127,7 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
                     cfg_model.clone(),
                 ),
             )]),
+            session_knowledge: super::runtime::knowledge_preferences(cfg),
             session_reasoning_efforts:
                 desktop_config::config_desktop::session_reasoning_efforts_from_config(cfg),
             last_llm_full_access: None,
@@ -145,6 +147,9 @@ impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
 
 impl<R: Default, S: super::view_cache::ViewSnapshot> State<R, S> {
     pub fn restore_access_preferences(&mut self, cfg: &serde_json::Value) {
+        for (key, ids) in super::runtime::knowledge_preferences(cfg) {
+            self.session_knowledge.entry(key).or_insert(ids);
+        }
         let mut efforts =
             desktop_config::config_desktop::session_reasoning_efforts_from_config(cfg);
         efforts.extend(self.session_reasoning_efforts.clone());

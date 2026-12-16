@@ -12,6 +12,7 @@ pub mod input;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod media_jobs;
 mod processing_timing;
+pub(crate) mod knowledge;
 pub mod session;
 pub mod stream;
 mod trajectory;

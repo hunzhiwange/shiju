@@ -427,6 +427,24 @@ fn chat_tool_message(request_id: u64, payload: &serde_json::Value) -> Option<Str
         .map(|event| StreamMessage::AgentToolLifecycle(request_id, event))
 }
 
+fn apply_knowledge(
+    body: &mut gateway_chat_stream::GatewayChatStreamRequest,
+    req: &AgentRequest,
+    endpoint: &gateway_endpoint::GatewayEndpoint,
+    employee: bool,
+) -> Result<(), &'static str> {
+    let Some(snapshot) = &req.knowledge else { return Ok(()) };
+    if employee || req.resume_history_only || req.workflow_mode_enabled || req.acp_test
+        || req.acp_agent.is_some() || req.media_model.is_some()
+        || req.agent.as_deref() == Some(crate::session::agent::EMPLOYEE_CHAT_PROFILE)
+        || snapshot.session != req.session || snapshot.ids.is_empty()
+        || snapshot.scope != crate::session::runtime::knowledge_scope(endpoint)
+    {
+        return Ok(());
+    }
+    body.set_knowledge_dataset_ids(snapshot.ids.clone())
+}
+
 fn gateway_agent_stream(
     req: AgentRequest,
     config: desktop_config::ConfigAccess,
@@ -496,7 +514,7 @@ fn gateway_agent_stream(
                     return;
                 }
             };
-            let chat_body = gateway_chat_stream::GatewayChatStreamRequest {
+            let mut chat_body = gateway_chat_stream::GatewayChatStreamRequest {
                 acp_model_source: req.acp_model_source,
                 session_id: Some(req.session.clone().into()),
                 messages: body
@@ -515,6 +533,10 @@ fn gateway_agent_stream(
                 acp_allowed_tools: if req.acp_test { req.acp_allowed_tools.clone() } else { None },
                 options: options.clone(),
             };
+            if let Err(error) = apply_knowledge(&mut chat_body, &req, &endpoint, employee.is_some()) {
+                let _ = output.send(StreamMessage::AgentStreamError(req.id, error.into())).await;
+                return;
+            }
             let mut stream_done;
             let mut last_plan_run_event: Option<&'static str> = None;
             let mut plan_run_session_ids = std::collections::HashSet::<String>::new();

@@ -408,3 +408,28 @@ pub fn read_runtime<R: Default + Clone>(
         defaults().read(None)
     }
 }
+
+pub fn knowledge_scope(endpoint: &gateway_endpoint::GatewayEndpoint) -> String {
+    let tenant = endpoint.tenant_scope();
+    serde_json::json!([
+        endpoint.base_url().to_ascii_lowercase(),
+        tenant.platform_id(),
+        tenant.company_id(),
+        endpoint.user_id(),
+    ]).to_string()
+}
+
+pub fn knowledge_key(scope: &str, session: &str) -> String {
+    serde_json::json!([scope, session]).to_string()
+}
+
+pub fn knowledge_preferences(cfg: &serde_json::Value) -> std::collections::HashMap<String, Vec<String>> {
+    cfg.get(desktop_config::config_desktop::SESSION_KNOWLEDGE)
+        .and_then(serde_json::Value::as_object)
+        .into_iter()
+        .flatten()
+        .filter_map(|(key, value)| {
+            serde_json::from_value(value.clone()).ok().map(|ids| (key.clone(), ids))
+        })
+        .collect()
+}

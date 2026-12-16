@@ -55,3 +55,43 @@ pub fn update(
     }
     None
 }
+
+#[derive(Debug, Clone)]
+pub enum KnowledgeMessage {
+    Refresh,
+    Loaded {
+        session: String,
+        request: desktop_chat_tools::state::KnowledgeRequest,
+        entries: Option<Vec<desktop_chat_tools::state::KnowledgeEntry>>,
+    },
+    Search(String),
+    Toggle(String),
+    Clear,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KnowledgeUnavailable {
+    Employee,
+    ExternalAcp,
+    Workflow,
+    Media,
+    Task,
+}
+
+pub fn knowledge_unavailable<R>(
+    runtime: &crate::session::agent::SessionRuntimeState<R>,
+) -> Option<KnowledgeUnavailable> {
+    if runtime.is_employee_chat() {
+        Some(KnowledgeUnavailable::Employee)
+    } else if runtime.acp_agent.is_some() {
+        Some(KnowledgeUnavailable::ExternalAcp)
+    } else if runtime.workflow_mode_enabled || runtime.is_plan_run_session {
+        Some(KnowledgeUnavailable::Workflow)
+    } else if runtime.pending_media_model.is_some() {
+        Some(KnowledgeUnavailable::Media)
+    } else if runtime.task_mode_enabled {
+        Some(KnowledgeUnavailable::Task)
+    } else {
+        None
+    }
+}

@@ -357,6 +357,7 @@ pub fn continuation_item(
     now: u64,
 ) -> QueueItem {
     QueueItem {
+        knowledge: None,
         media_model: None,
         created_ms: now,
         query: continuation_label_from_history(&resume_history),

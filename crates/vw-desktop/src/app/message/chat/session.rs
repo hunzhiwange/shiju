@@ -1239,11 +1239,11 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             desktop_session::message::chat::selection::SelectionMessage::ClearManualContext,
             false,
         ),
-        ChatMessage::SessionToolSelectorReset => selection_message(
-            app,
-            desktop_session::message::chat::selection::SelectionMessage::Reset,
-            true,
-        ),
+        ChatMessage::SessionKnowledge(message) => super::knowledge::update(app, message),
+        ChatMessage::SessionToolSelectorReset => Task::batch([
+            super::knowledge::update(app, desktop_session::message::chat::selection::KnowledgeMessage::Clear),
+            selection_message(app, desktop_session::message::chat::selection::SelectionMessage::Reset, true),
+        ]),
         message @ (ChatMessage::QueueRemove(_)
         | ChatMessage::QueueEdit(_)
         | ChatMessage::QueueGuide(_)
@@ -1644,6 +1644,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         }
         app.reset_draft_full_access();
         app.session_state.active_session_id = Some(id);
+        save_tasks.push(super::knowledge::publish_draft(app));
         save_tasks.push(persist_session_reasoning_effort(app));
     }
 

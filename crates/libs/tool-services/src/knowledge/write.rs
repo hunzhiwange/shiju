@@ -211,6 +211,17 @@ impl KnowledgeWriteTool {
         if !(scope.approve)(display).await {
             return Err(DENIED);
         }
+        // The native tool bridge drops its runtime as soon as execute returns.
+        // Keep queued jobs on a shared worker that outlives individual calls.
+        static INDEX_WORKER: std::sync::LazyLock<std::io::Result<tokio::runtime::Runtime>> =
+            std::sync::LazyLock::new(|| {
+                tokio::runtime::Builder::new_multi_thread()
+                    .worker_threads(1)
+                    .thread_name("knowledge-index")
+                    .enable_all()
+                    .build()
+            });
+        let worker = INDEX_WORKER.as_ref().map_err(|_| "Knowledge index worker unavailable.")?;
         // Reserve before the first mutation, including when the caller is cancelled mid-write.
         fs::create_dir_all(scope.receipt.parent().ok_or(UNKNOWN)?).map_err(|_| UNKNOWN)?;
         fs::create_dir(&scope.receipt).map_err(|_| UNKNOWN)?;
@@ -253,9 +264,9 @@ impl KnowledgeWriteTool {
         }
         if items.iter().any(|i| i.get("job_id").is_some()) {
             let store = scope.store.clone();
-            tokio::spawn(
-                async move { while let Ok(Some(_)) = store.process_next_index_job().await {} },
-            );
+            worker.spawn(async move {
+                while let Ok(Some(_)) = store.process_next_index_job().await {}
+            });
         }
         scope.save_result(&id, items)
     }

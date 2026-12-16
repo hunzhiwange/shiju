@@ -498,7 +498,9 @@ pub async fn chat_knowledge_roundtrip<H: RuntimeAcceptanceHost>(
                 .filter_map(|line| line.strip_prefix("data:"))
                 .map(|data| serde_json::from_str::<Value>(data.trim()).unwrap())
                 .collect::<Vec<_>>();
-            assert!(events.iter().all(|event| event["type"] != "chat.error"));
+            if let Some(error) = events.iter().find(|event| event["type"] == "chat.error") {
+                panic!("isolated knowledge stream failed: {}", error["error"]);
+            }
             assert_eq!(events.last().unwrap()["type"], "chat.done");
             events
         }

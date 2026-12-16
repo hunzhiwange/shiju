@@ -629,7 +629,7 @@ async fn knowledge_scenario() {
     let _streams = Host::stream_guard().await;
     let workspace = tempfile::tempdir().unwrap();
     let directory = workspace.path().canonicalize().unwrap().display().to_string();
-    Host::update_project(workspace.path(), json!({"agents":{"main":{
+    Host::update_config(json!({"agents":{"main":{
         "provider":"model-recovery","model":"original",
         "allowed_tools":["knowledge_create","knowledge_import","knowledge_read","knowledge_search","knowledge_status"],
         "permission":{"knowledge_read":"allow","knowledge_search":"allow","knowledge_status":"allow"}
@@ -678,7 +678,8 @@ async fn knowledge_scenario() {
             loop {
                 tokio::select! {
                     capture = &mut operation => {
-                        assert!(approved);
+                        assert!(approved, "missing {name} approval, events: {:?}",
+                            capture.events.iter().map(|e| (&e["type"], &e["status"])).collect::<Vec<_>>());
                         assert!(capture.requests.len() >= 2);
                         break;
                     }

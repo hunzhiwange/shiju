@@ -3144,3 +3144,102 @@ async fn assert_knowledge_indexing_chunks_and_cache(database: GlobalDatabase) {
         vec![0.5, 0.5]
     );
 }
+
+#[tokio::test]
+async fn chat_knowledge_scope() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("chat.sqlite");
+    let store = store_for_path(path.clone());
+    let other = store_for_path_and_tenant(path, TenantScope::new("platform", "other").unwrap());
+    let a = store.create_dataset(dataset_request("A")).await.unwrap().id;
+    let b = store.create_dataset(dataset_request("B")).await.unwrap().id;
+    let foreign = other.create_dataset(dataset_request("Foreign")).await.unwrap().id;
+    for (owner, id) in [(&store, &a), (&store, &b), (&other, &foreign)] {
+        owner
+            .create_document(id.clone(), document_request("Guide", "中文阅读 refund", json!({})))
+            .await
+            .unwrap();
+    }
+    let mut disabled = document_request("Disabled", "refund", json!({}));
+    disabled.enabled = false;
+    let hidden = store.create_document(a.clone(), disabled).await.unwrap();
+    let request = |dataset_ids, top_k| KnowledgeRetrieveRequest {
+        query: "refund".into(),
+        dataset_ids,
+        top_k,
+        score_threshold: None,
+        metadata_filter: None,
+        include_context: false,
+    };
+    let empty = crate::chat::retrieve(&store, request(vec![], 5)).await.unwrap();
+    assert_eq!(empty.chunks.len(), 0);
+    let one = crate::chat::retrieve(&store, request(vec![a.clone()], 5)).await.unwrap();
+    assert_eq!(one.chunks.len(), 1);
+    let hit = &one.chunks[0];
+    assert_eq!(hit.dataset_id, a);
+    let both = vec![a.clone(), b.clone(), a.clone()];
+    let all = crate::chat::retrieve(&store, request(both.clone(), 5)).await.unwrap();
+    assert_eq!(all.chunks.len(), 2);
+    assert_ne!(all.chunks[0].id, all.chunks[1].id);
+    assert!(all.chunks.iter().any(|chunk| chunk.dataset_id == b));
+    let first = crate::chat::retrieve(&store, request(both, 1)).await.unwrap();
+    assert_eq!(first.chunks, all.chunks[..1]);
+    let invalid = vec![a.clone(), foreign];
+    assert!(crate::chat::retrieve(&store, request(invalid.clone(), 5)).await.is_err());
+    let mut miss = request(vec![a.clone()], 5);
+    miss.query = "unmatched".into();
+    assert!(crate::chat::retrieve(&store, miss).await.unwrap().chunks.is_empty());
+
+    use crate::chat::read_chunk;
+    let selected = std::slice::from_ref(&a);
+    let page = read_chunk(&store, selected, &a, &hit.document_id, &hit.id, 0, 2).await.unwrap();
+    assert_eq!(page.content, "中文");
+    assert_eq!(page.next_offset, Some(2));
+    let rest = read_chunk(&store, selected, &a, &hit.document_id, &hit.id, 2, 30).await.unwrap();
+    assert_eq!(rest.content, "阅读 refund");
+    assert_eq!(rest.next_offset, None);
+    for scope in [&[][..], std::slice::from_ref(&b), invalid.as_slice()] {
+        assert!(read_chunk(&store, scope, &a, &hit.document_id, &hit.id, 0, 2).await.is_err());
+    }
+    assert!(
+        read_chunk(&store, &[a.clone(), b.clone()], &b, &hit.document_id, &hit.id, 0, 2)
+            .await
+            .is_err()
+    );
+    assert!(read_chunk(&store, selected, &a, &hidden.id, &hit.id, 0, 2).await.is_err());
+    let chunks = store.list_chunks(hidden.id.clone()).await.unwrap();
+    assert!(read_chunk(&store, selected, &a, &hidden.id, &chunks[0].id, 0, 2).await.is_err());
+}
+
+#[tokio::test]
+async fn chat_knowledge_scope_embedding_error_is_not_a_miss() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqliteKnowledgeStore::with_embedder(
+        GlobalDatabase::new(dir.path().join("chat.sqlite")).unwrap(),
+        TenantScope::default(),
+        Arc::new(FailingEmbedding),
+        Some("fake-embedding".into()),
+        0.75,
+        0.25,
+        64,
+    )
+    .unwrap();
+    let mut request = dataset_request("Hybrid");
+    request.indexing_mode = KnowledgeIndexingMode::HighQuality;
+    request.retrieval_mode = KnowledgeRetrievalMode::Hybrid;
+    request.embedding_model = Some("fake-embedding".into());
+    let dataset = store.create_dataset(request).await.unwrap();
+    let result = crate::chat::retrieve(
+        &store,
+        KnowledgeRetrieveRequest {
+            query: "refund".into(),
+            dataset_ids: vec![dataset.id],
+            top_k: 1,
+            score_threshold: None,
+            metadata_filter: None,
+            include_context: false,
+        },
+    )
+    .await;
+    assert_api_error(result.unwrap_err(), StatusCode::BAD_REQUEST, "embedding failed");
+}

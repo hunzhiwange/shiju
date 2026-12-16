@@ -498,6 +498,63 @@ impl SqliteKnowledgeStore {
         .await
     }
 
+    pub(crate) async fn load_chat_chunk(
+        &self,
+        selected: Vec<String>,
+        dataset_id: String,
+        document_id: String,
+        chunk_id: String,
+    ) -> Result<(String, String), ApiError> {
+        validate_id(&document_id, "document_id")?;
+        validate_id(&chunk_id, "chunk_id")?;
+        spawn_store_task(self.database.clone(), self.tenant.clone(), move |database, tenant| {
+            resolve_retrieval_scope_blocking(database.clone(), &tenant, &selected)?;
+            const SQL: &str = "SELECT c.title, c.content FROM knowledge_chunks c
+                JOIN knowledge_documents d ON d.platform_id = c.platform_id
+                    AND d.company_id = c.company_id AND d.dataset_id = c.dataset_id
+                    AND d.id = c.document_id
+                WHERE c.platform_id = $1 AND c.company_id = $2 AND c.dataset_id = $3
+                    AND c.document_id = $4 AND c.id = $5 AND c.enabled AND d.enabled
+                    AND d.status = 'completed'";
+            let row = if database.provider() == DatabaseProvider::Postgres {
+                database
+                    .connect_postgres()
+                    .map_err(database_error)?
+                    .query_opt(
+                        SQL,
+                        &[
+                            &tenant.platform_id().as_ref(),
+                            &tenant.company_id().as_ref(),
+                            &dataset_id,
+                            &document_id,
+                            &chunk_id,
+                        ],
+                    )
+                    .map_err(|error| database_error(error.into()))?
+                    .map(|row| (row.get(0), row.get(1)))
+            } else {
+                database
+                    .connect()
+                    .map_err(database_error)?
+                    .query_row(
+                        SQL,
+                        params![
+                            tenant.platform_id().as_ref(),
+                            tenant.company_id().as_ref(),
+                            dataset_id,
+                            document_id,
+                            chunk_id
+                        ],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .optional()
+                    .map_err(sql_error)?
+            };
+            row.ok_or_else(|| ApiError::not_found("knowledge chunk not found"))
+        })
+        .await
+    }
+
     pub async fn retrieve(
         &self,
         request: KnowledgeRetrieveRequest,

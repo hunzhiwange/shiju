@@ -114,8 +114,140 @@ pub fn explicit_advanced_tool_surface_spec(
     })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnowledgeEntry {
+    pub id: String,
+    pub name: String,
+    pub description: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KnowledgeRequest {
+    tenant: String,
+    session: String,
+    version: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum KnowledgeRefresh {
+    Stale,
+    Failed,
+    /// IDs removed by an authoritative full listing.
+    Updated(Vec<String>),
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct KnowledgeSelection {
+    tenant: String,
+    session: String,
+    pending: Option<KnowledgeRequest>,
+    selected: Vec<String>,
+    recent: Vec<String>,
+    entries: Vec<KnowledgeEntry>,
+    pub query: String,
+}
+
+impl KnowledgeSelection {
+    pub fn restore(&mut self, tenant: &str, session: &str, mut ids: Vec<String>) {
+        let mut seen = BTreeSet::new();
+        ids.retain(|id| !id.trim().is_empty() && seen.insert(id.clone()));
+        *self = Self {
+            tenant: tenant.into(),
+            session: session.into(),
+            recent: ids.clone(),
+            selected: ids,
+            ..Self::default()
+        };
+    }
+
+    pub fn snapshot(&self) -> Vec<String> {
+        self.selected.clone()
+    }
+
+    pub fn is_selected(&self, id: &str) -> bool {
+        self.selected.iter().any(|item| item == id)
+    }
+
+    pub fn toggle(&mut self, id: &str) {
+        if self.is_selected(id) {
+            self.selected.retain(|item| item != id);
+        } else if self.entries.iter().any(|entry| entry.id == id) {
+            self.selected.insert(0, id.into());
+            self.recent.retain(|item| item != id);
+            self.recent.insert(0, id.into());
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.selected.clear();
+    }
+
+    pub fn visible(&self) -> Vec<&KnowledgeEntry> {
+        let query = self.query.trim().to_lowercase();
+        let mut entries: Vec<_> = self
+            .entries
+            .iter()
+            .filter(|entry| {
+                query.is_empty()
+                    || entry.name.to_lowercase().contains(&query)
+                    || entry.description.to_lowercase().contains(&query)
+            })
+            .collect();
+        let ranks: BTreeMap<_, _> = self
+            .recent
+            .iter()
+            .enumerate()
+            .map(|(i, id)| (id, i))
+            .collect();
+        entries.sort_by_key(|entry| ranks.get(&entry.id).copied().unwrap_or(usize::MAX));
+        entries
+    }
+
+    pub fn begin_refresh(&mut self) -> KnowledgeRequest {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        // A newly constructed selector may reopen the same session.
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        let request = KnowledgeRequest {
+            tenant: self.tenant.clone(),
+            session: self.session.clone(),
+            version: NEXT.fetch_add(1, Ordering::Relaxed),
+        };
+        self.pending = Some(request.clone());
+        request
+    }
+
+    /// Supply the complete, unfiltered listing, or None on loading failure.
+    pub fn finish_refresh(
+        &mut self,
+        request: &KnowledgeRequest,
+        entries: Option<Vec<KnowledgeEntry>>,
+    ) -> KnowledgeRefresh {
+        if self.pending.as_ref() != Some(request) {
+            return KnowledgeRefresh::Stale;
+        }
+        self.pending = None;
+        let Some(mut entries) = entries else {
+            return KnowledgeRefresh::Failed;
+        };
+        let mut valid = BTreeSet::new();
+        entries.retain(|entry| !entry.id.trim().is_empty() && valid.insert(entry.id.clone()));
+        let mut removed = Vec::new();
+        self.selected.retain(|id| {
+            if valid.contains(id) {
+                return true;
+            }
+            removed.push(id.clone());
+            false
+        });
+        self.recent.retain(|id| valid.contains(id));
+        self.entries = entries;
+        KnowledgeRefresh::Updated(removed)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct SessionToolSelectorState {
+    pub knowledge: KnowledgeSelection,
     enabled_buckets: BTreeSet<SessionToolBucket>,
     explicit_allowed_tools: Option<BTreeSet<String>>,
     manual_tools: BTreeSet<String>,
@@ -130,6 +262,7 @@ pub struct SessionToolSelectorState {
 impl Default for SessionToolSelectorState {
     fn default() -> Self {
         Self {
+            knowledge: KnowledgeSelection::default(),
             enabled_buckets: SessionToolBucket::ALL.into_iter().collect(),
             explicit_allowed_tools: None,
             manual_tools: BTreeSet::new(),
@@ -173,6 +306,7 @@ impl SessionToolSelectorState {
     }
 
     pub fn reset(&mut self) {
+        self.knowledge = KnowledgeSelection::default();
         self.enabled_buckets = SessionToolBucket::ALL.into_iter().collect();
         self.explicit_allowed_tools = None;
         self.manual_tools.clear();

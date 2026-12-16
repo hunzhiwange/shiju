@@ -515,3 +515,112 @@ fn tool_display_names_cover_known_runtime_surfaces() {
     assert_eq!(tool_display_name("__custom--tool__"), "Custom Tool");
     assert_eq!(tool_display_name("---"), "");
 }
+
+#[test]
+fn chat_knowledge_selection_snapshot() {
+    let mut selector = SessionToolSelectorState::default();
+    selector.knowledge.restore("tenant", "chat", vec!["b".into(), "a".into(), "b".into()]);
+    assert_eq!(selector.knowledge.snapshot(), ["b", "a"]);
+}
+
+fn knowledge_entry(id: &str) -> KnowledgeEntry {
+    KnowledgeEntry {
+        id: id.into(),
+        name: "项目".into(),
+        description: format!("Team {id}"),
+    }
+}
+
+#[test]
+fn chat_knowledge_selection_search_and_clear() {
+    let mut selector = SessionToolSelectorState::default();
+    let tools = vec!["read".into(), "bash".into()];
+    assert!(selector.toggle_tool(&tools, "bash"));
+    selector.toggle_manual_tool("read");
+    selector.toggle_manual_skill("skill");
+    selector.set_query("tools".into());
+    let state = &mut selector.knowledge;
+    state.restore("tenant", "chat", vec![]);
+    let request = state.begin_refresh();
+    let entries = vec![
+        knowledge_entry("a"),
+        knowledge_entry("b"),
+        knowledge_entry("a"),
+    ];
+    assert_eq!(
+        state.finish_refresh(&request, Some(entries)),
+        KnowledgeRefresh::Updated(vec![])
+    );
+    state.toggle("a");
+    state.query = "team B".into();
+    assert_eq!(state.visible(), [&knowledge_entry("b")]);
+    state.toggle("b");
+    assert_eq!(state.snapshot(), ["b", "a"]);
+    state.query = "项目".into();
+    assert_eq!(
+        state.visible(),
+        [&knowledge_entry("b"), &knowledge_entry("a")]
+    );
+    state.toggle("b");
+    assert_eq!(state.snapshot(), ["a"]);
+    state.clear();
+    assert!(state.snapshot().is_empty());
+    assert_eq!(state.visible()[0].id, "b");
+    state.restore("tenant", "other", vec![]);
+    assert!(state.visible().is_empty());
+    assert!(state.query.is_empty());
+    assert_eq!(selector.query(), "tools");
+    assert_eq!(selector.filter_tools(&tools), ["read"]);
+    assert!(selector.is_manual_tool_selected("read"));
+    assert!(selector.is_manual_skill_selected("skill"));
+}
+
+#[test]
+fn chat_knowledge_selection_refresh() {
+    let mut selector = SessionToolSelectorState::default();
+    let state = &mut selector.knowledge;
+    state.restore("one", "a", vec!["x".into()]);
+    let first = state.begin_refresh();
+    let snapshot = state.snapshot();
+    state.restore("one", "b", vec!["y".into()]);
+    let second = state.begin_refresh();
+    assert_eq!(
+        state.finish_refresh(&first, Some(vec![])),
+        KnowledgeRefresh::Stale
+    );
+    assert_eq!(state.snapshot(), ["y"]);
+    state.restore("two", "b", vec![]);
+    let third = state.begin_refresh();
+    assert_eq!(
+        state.finish_refresh(&second, Some(vec![])),
+        KnowledgeRefresh::Stale
+    );
+    state.restore("one", "a", snapshot);
+    let old = state.begin_refresh();
+    let current = state.begin_refresh();
+    for stale in [first, third, old] {
+        assert_eq!(
+            state.finish_refresh(&stale, Some(vec![])),
+            KnowledgeRefresh::Stale
+        );
+    }
+    assert_eq!(
+        state.finish_refresh(&current, None),
+        KnowledgeRefresh::Failed
+    );
+    assert_eq!(state.snapshot(), ["x"]);
+    let next = state.begin_refresh();
+    assert_eq!(
+        state.finish_refresh(&next, Some(vec![knowledge_entry("y")])),
+        KnowledgeRefresh::Updated(vec!["x".into()])
+    );
+    assert!(state.snapshot().is_empty());
+    state.toggle("y");
+    let pending = state.begin_refresh();
+    selector.reset();
+    assert!(selector.knowledge.snapshot().is_empty());
+    assert_eq!(
+        selector.knowledge.finish_refresh(&pending, Some(vec![])),
+        KnowledgeRefresh::Stale
+    );
+}

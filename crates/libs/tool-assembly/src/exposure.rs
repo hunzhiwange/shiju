@@ -19,6 +19,20 @@ fn scheduling_tool(id: &str) -> bool {
     )
 }
 
+pub(crate) fn knowledge_tool(id: &str) -> bool {
+    matches!(
+        id,
+        "knowledge_list"
+            | "knowledge_documents"
+            | "knowledge_search"
+            | "knowledge_read"
+            | "knowledge_create"
+            | "knowledge_import"
+            | "knowledge_status"
+            | "knowledge_reindex"
+    )
+}
+
 fn research_tool(id: &str) -> bool {
     ids::is_web_search_tool_id(id) || ids::is_web_fetch_tool_id(id)
 }
@@ -28,6 +42,7 @@ pub(crate) fn registered_spec(mut spec: ToolSpec) -> ToolSpec {
     if spec.source == ToolSource::Builtin
         && spec.exposure == ToolExposure::Direct
         && (scheduling_tool(id)
+            || knowledge_tool(id)
             || research_tool(id)
             || ids::is_browser_tool_id(id)
             || ids::is_browser_open_tool_id(id)

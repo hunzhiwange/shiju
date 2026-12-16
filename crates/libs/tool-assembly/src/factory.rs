@@ -10,6 +10,12 @@ use tool_agents::agent_tool::AgentToolChildSessionCreatedCallback;
 
 pub enum ToolConstruction {
 #[cfg(not(target_arch = "wasm32"))]
+KnowledgeRead(tool_services::knowledge::KnowledgeReadAction),
+#[cfg(not(target_arch = "wasm32"))]
+KnowledgeWrite(tool_services::knowledge::KnowledgeWriteAction),
+#[cfg(not(target_arch = "wasm32"))]
+KnowledgeIndex(tool_services::knowledge::KnowledgeIndexAction),
+#[cfg(not(target_arch = "wasm32"))]
 ShellTool,
 #[cfg(not(target_arch = "wasm32"))]
 BashWaitTool,
@@ -325,6 +331,36 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
         tool_arcs.push(H::construct(ToolConstruction::MediaStatusTool, &construction));
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(turn) = tool_context::context::current_tool_use_context::<H>()
+        && turn.knowledge_dataset_ids().is_some()
+        && !turn.is_delegated()
+        && !turn.is_task_reply()
+    {
+        use tool_services::knowledge::{
+            KnowledgeIndexAction as Index, KnowledgeReadAction as Read, KnowledgeWriteAction as Write,
+        };
+        use ToolConstruction::{KnowledgeIndex, KnowledgeRead, KnowledgeWrite};
+
+        for action in [
+            KnowledgeRead(Read::List),
+            KnowledgeRead(Read::Documents),
+            KnowledgeRead(Read::Search),
+            KnowledgeRead(Read::Read),
+            KnowledgeWrite(Write::Create),
+            KnowledgeWrite(Write::Import),
+            KnowledgeIndex(Index::Status),
+            KnowledgeIndex(Index::Reindex),
+        ] {
+            let tool = H::construct(action, &construction);
+            if (tool.is_read_only() || security.can_act())
+                && turn.native_permission_action(tool.name(), &[], "*") != permission_types::Action::Deny
+            {
+                tool_arcs.push(tool);
+            }
+        }
+    }
+
     tool_arcs.push(H::construct(ToolConstruction::SkillToolWithRuntimeConfig, &construction));
     tool_arcs.push(H::construct(ToolConstruction::SleepTool, &construction));
     tool_arcs
@@ -359,7 +395,11 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
     register_search::<H>(&mut tool_arcs);
 
     let batch_tools = Arc::new(
-        tool_arcs.iter().filter(|tool| tool.name() != crate::ids::MEDIA_SUBMIT_TOOL_ID)
+        // Batch captures its registry before the request allowlist is applied.
+        tool_arcs.iter().filter(|tool| {
+            tool.name() != crate::ids::MEDIA_SUBMIT_TOOL_ID
+                && !crate::exposure::knowledge_tool(tool.name())
+        })
             .cloned().collect(),
     );
     tool_arcs.push(H::batch(batch_tools));

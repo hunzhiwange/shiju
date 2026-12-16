@@ -128,3 +128,71 @@ fn all_tools_includes_default_agent_tool_when_only_primary_agents() {
 fn all_tools_registers_agent_tool_for_delegate_agents() {
     tool_assembly::host_migration_35_factory_acceptance::all_tools_registers_agent_tool_for_delegate_agents::<crate::tools::context::AgentContextHost>();
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn chat_knowledge_factory() {
+    tool_assembly::host_migration_35_factory_acceptance::chat_knowledge_factory::<
+        crate::tools::context::AgentContextHost,
+    >()
+    .await;
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn chat_knowledge_factory_restricted_catalog() {
+    use std::sync::Arc;
+    use tool_assembly::runtime::execution_environment_for_config;
+
+    let tmp = TempDir::new().unwrap();
+    let ctx = mcp_toolset_context(tmp.path());
+    let turn = (*ctx.tool_use_context())
+        .clone()
+        .with_chat_knowledge_scope(vec![])
+        .admit_knowledge_selection(Some(vec![]));
+    let ctx = ctx.with_tool_use_context(turn.clone());
+    let config = Arc::new(crate::app::agent::config::Config {
+        workspace_dir: tmp.path().to_owned(),
+        config_path: tmp.path().join("config.json"),
+        ..Default::default()
+    });
+    let (tools, _) = execution_environment_for_config(&ctx, config.clone());
+    let mut specs = tools.iter().map(|tool| tool.spec()).collect::<Vec<_>>();
+    assert!(specs.iter().any(|spec| spec.id == "knowledge_create"));
+    let allowed = session_engine::helpers::allowed_tool_ids_for_request_from_specs(
+        &specs,
+        &json!({"allowed_tools":["knowledge_list","tool_search","batch"]}),
+    );
+    specs.retain(|spec| allowed.contains(&spec.id));
+    let discovery = Arc::new(crate::tools::tool_search::ToolDiscoverySession::new(specs));
+    assert!(discovery.authorizes("knowledge_list"));
+    let ctx = ctx.with_tool_use_context(turn.with_tool_discovery(discovery.clone()));
+    let (tools, context) = execution_environment_for_config(&ctx, config);
+    assert!(tools.iter().any(|tool| tool.name() == "knowledge_list"));
+    let search = tools.iter().find(|tool| tool.name() == "tool_search").unwrap();
+    let result = crate::tools::context::scope_tool_use_context(
+        context.clone(),
+        search.execute(
+            json!({"query":"knowledge_list,knowledge_create,knowledge_import,knowledge_reindex"}),
+        ),
+    )
+    .await
+    .unwrap();
+    let output: serde_json::Value = serde_json::from_str(&result.output).unwrap();
+    assert_eq!(output["tools"].as_array().unwrap().len(), 1);
+    assert_eq!(output["tools"][0]["id"], "knowledge_list");
+    for id in ["knowledge_create", "knowledge_import", "knowledge_reindex"] {
+        assert!(!discovery.authorizes(id));
+        assert!(!tools.iter().any(|tool| tool.name() == id));
+        assert!(
+            tool_assembly::runtime::execute_tool_from_registry(
+                &tools,
+                id,
+                json!({"name":"x"}),
+                context.clone(),
+            )
+            .await
+            .is_err()
+        );
+    }
+}

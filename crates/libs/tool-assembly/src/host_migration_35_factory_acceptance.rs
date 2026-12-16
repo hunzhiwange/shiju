@@ -157,3 +157,64 @@ fn agent_factory_names<H: crate::factory::FactoryHost>(agents: &HashMap<String, 
         &agent_config::runtime_schema::WebFetchConfig::default(), tmp.path(), agents, credential, &cfg, None)
         .iter().map(|tool| tool.name().to_string()).collect()
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn chat_knowledge_factory<H: crate::runtime::RuntimeHost>() {
+    use crate::runtime::{ToolRuntimeContext, execution_environment_for_config};
+    use serde_json::json;
+
+    let tmp = TempDir::new().unwrap();
+    let config = Arc::new(test_config(&tmp));
+    let ctx = ToolRuntimeContext::<H>::new("knowledge", Some(tmp.path().display().to_string()));
+    let build =
+        |ctx: &ToolRuntimeContext<H>| execution_environment_for_config(ctx, config.clone()).0;
+    let absent = |tools: &[Box<dyn crate::Tool>]| {
+        assert!(!tools.iter().any(|tool| tool.name().starts_with("knowledge_")));
+    };
+    absent(&crate::factory::default_tools::<H>(Arc::new(SecurityPolicy::default())));
+    absent(&build(&ctx));
+    let turn = (*ctx.tool_use_context())
+        .clone()
+        .with_chat_knowledge_scope(vec![])
+        .admit_knowledge_selection(Some(vec![]));
+    absent(&build(&ctx.clone().with_tool_use_context(turn.clone().as_task_reply())));
+    let child = turn.clone().for_child("child".into(), vec!["knowledge_create".into()]);
+    absent(&build(&ctx.clone().with_tool_use_context(child)));
+    let tools = build(&ctx.with_tool_use_context(turn));
+    let catalog =
+        crate::discovery::ToolDiscoveryCatalog::new(tools.iter().map(|tool| tool.spec()).collect());
+    let cases = [
+        ("knowledge_list", json!({"limit":1}), true),
+        ("knowledge_documents", json!({"dataset_id":"d"}), true),
+        ("knowledge_search", json!({"query":"test"}), true),
+        ("knowledge_read", json!({"dataset_id":"d","document_id":"doc","chunk_id":"c"}), true),
+        ("knowledge_create", json!({"name":"example"}), false),
+        ("knowledge_import", json!({"dataset_id":"d","draft":"test"}), false),
+        ("knowledge_status", json!({"job_id":"j"}), true),
+        ("knowledge_reindex", json!({"dataset_id":"d"}), false),
+    ];
+    for (id, args, read_only) in cases {
+        let mut matches = tools.iter().filter(|tool| tool.name() == id);
+        let tool = matches.next().expect(id);
+        assert!(matches.next().is_none(), "{id}");
+        assert_eq!(tool.is_read_only(), read_only, "{id}");
+        assert!(catalog.deferred_builtin_names().contains(&id), "{id}");
+        let schema = tool.parameters_schema();
+        assert_eq!(schema["additionalProperties"], false);
+        for key in args.as_object().unwrap().keys() {
+            assert!(schema["properties"].get(key.as_str()).is_some(), "{id}");
+        }
+        for key in schema["required"].as_array().unwrap() {
+            assert!(args.get(key.as_str().unwrap()).is_some(), "{id}");
+        }
+        let input = crate::toolset::parse_tool_input(id, &args.to_string()).unwrap();
+        // A cached tool must fail closed when called outside the admitted turn.
+        assert!(!tool.execute(input).await.unwrap().success, "{id}");
+    }
+    let batch = tools.iter().find(|tool| tool.name() == "batch").unwrap();
+    let result = batch
+        .execute(json!({"tool_calls":[{"tool":"knowledge_create","args":{"name":"x"}}]}))
+        .await
+        .unwrap();
+    assert!(result.output.contains("不在注册表中"));
+}

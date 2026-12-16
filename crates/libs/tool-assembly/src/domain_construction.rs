@@ -64,6 +64,24 @@ let session_id = context.session_id.expect("session");
 #[cfg(not(target_arch = "wasm32"))]
 ToolConstruction::PdfReadTool => { let security = context.security;
  Arc::new(PdfReadTool::new(security.clone())) },
+#[cfg(not(target_arch = "wasm32"))]
+ToolConstruction::KnowledgeRead(action) => Arc::new(
+    tool_services::knowledge::KnowledgeReadTool::new::<H>(
+        *action, context.config.expect("full factory config").clone(),
+    ),
+),
+#[cfg(not(target_arch = "wasm32"))]
+ToolConstruction::KnowledgeWrite(action) => Arc::new(
+    tool_services::knowledge::KnowledgeWriteTool::new::<H>(
+        *action, context.config.expect("full factory config").clone(),
+    ),
+),
+#[cfg(not(target_arch = "wasm32"))]
+ToolConstruction::KnowledgeIndex(action) => Arc::new(
+    tool_services::knowledge::KnowledgeIndexTool::new::<H>(
+        *action, context.config.expect("full factory config").clone(),
+    ),
+),
 ToolConstruction::HttpRequestTool => { let http_config = context.http_config.expect("http config");
 let security = context.security;
  Arc::new(HttpRequestTool::new(

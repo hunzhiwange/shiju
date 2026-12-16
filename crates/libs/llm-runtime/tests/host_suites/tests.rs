@@ -129,6 +129,7 @@ fn parse_acp_options_maps_cli_style_runtime_overrides() {
             skill_mounts: Vec::new(),
             skill_view: None,
             mcp_servers: Vec::new(),
+            workflow_mcp: None,
             permission_mode: Some(PermissionMode::ApproveReads),
             full_access: false,
             non_interactive_permissions: Some(NonInteractivePermissionPolicy::Fail),

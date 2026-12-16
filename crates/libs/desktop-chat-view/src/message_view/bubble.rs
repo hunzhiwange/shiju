@@ -319,6 +319,11 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
     } else {
         body
     };
+    let body = if role == ChatRole::Assistant {
+        body.extend(super::assistant_body::knowledge_view(app, message_id, is_streaming_assistant))
+    } else {
+        body
+    };
     let body = body.extend(super::thread_card::card(app, idx, render_cache.as_ref()));
     let body = body.extend(super::assistant_render::change_card(app, idx));
     let body = if user_preview.is_some() {

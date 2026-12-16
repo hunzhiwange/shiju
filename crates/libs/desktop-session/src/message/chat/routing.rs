@@ -167,6 +167,8 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AgentToolLifecycle(_, _)
             | ChatMessage::McpAppPanelTick
             | ChatMessage::AgentTodoContinuation(_)
+            | ChatMessage::AgentKnowledge(..)
+            | ChatMessage::KnowledgeDisplay(_)
             | ChatMessage::AgentCompactionStatus(_, _)
             | ChatMessage::AgentModelRecovery(_, _)
             | ChatMessage::VisibleTaskSessionLoaded(_)

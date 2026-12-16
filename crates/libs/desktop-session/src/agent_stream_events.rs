@@ -1,5 +1,6 @@
 #[derive(Debug, Clone)]
 pub enum StreamMessage {
+    AgentKnowledge(u64, crate::knowledge::Event),
     AgentCompactionStatus(u64, bool),
     AgentContextLoaded(u64, Vec<String>),
     AgentModelRecovery(u64, gateway_chat_stream::GatewayModelRecoveryEvent),
@@ -54,6 +55,7 @@ impl<M, P, V, D, T, G, Media> From<StreamMessage>
     fn from(event: StreamMessage) -> Self {
         use crate::message::chat::events::ChatMessage;
         match event {
+            StreamMessage::AgentKnowledge(id, event) => ChatMessage::AgentKnowledge(id, event),
             StreamMessage::AgentCompactionStatus(v0, v1) => {
                 ChatMessage::AgentCompactionStatus(v0, v1)
             }

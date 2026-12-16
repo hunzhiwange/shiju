@@ -46,6 +46,7 @@ desktop-ui-controls = { path = "../desktop-ui-controls" }
 desktop-task-model = { path = "../desktop-task-model" }
 session-ui-types = { path = "../session-ui-types" }
 runtime-time = { path = "../runtime-time" }
+vw-api-chat = { path = "../api-chat" }
 vw-api-chat-identity = { path = "../api-chat-identity" }
 
 iced = { version = "0.14", features = ["image", "svg", "advanced"] }

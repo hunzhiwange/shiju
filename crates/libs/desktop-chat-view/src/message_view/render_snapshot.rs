@@ -30,6 +30,7 @@ pub enum Action {
     OpenThread(String),
     FileMenu(desktop_chat_tools::card_input::FileMenuRequest),
     ChangeCard(desktop_session::session_gateway::changes::CardAction),
+    Knowledge(desktop_session::knowledge::Action),
     PermissionSelectRequest(String),
     Text(super::text::Message),
     Think(super::think_block::Message),
@@ -52,6 +53,11 @@ pub struct ToolViews<'a, M> {
 pub type ChangePreviewRenderer<M> = fn(&str, &str, bool) -> Option<Element<'static, M>>;
 
 pub struct MessageViewSnapshot<'a, M> {
+    pub knowledge: Option<(
+        desktop_session::session_gateway::changes::ChangeContext,
+        &'a desktop_session::knowledge::Cache,
+        Option<u64>,
+    )>,
     pub changes: Option<(
         desktop_session::session_gateway::changes::ChangeContext,
         &'a desktop_session::session_gateway::changes::SessionChanges,

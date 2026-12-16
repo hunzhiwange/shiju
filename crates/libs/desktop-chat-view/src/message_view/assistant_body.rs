@@ -248,3 +248,123 @@ pub(super) fn final_assistant_turn_start(
     }
     chat[..idx].iter().rposition(|m| m.role == User)
 }
+
+use super::render_snapshot::{Action, MessageViewSnapshot};
+use config_ui::DesktopLocale;
+use desktop_session::knowledge::{
+    Action as KnowledgeAction, Index, Operation, ResultSummary, Retrieval, Source,
+};
+
+fn localized(
+    locale: DesktopLocale,
+    zh: &'static str,
+    tw: &'static str,
+    en: &'static str,
+) -> &'static str {
+    match locale {
+        DesktopLocale::SimplifiedChinese => zh,
+        DesktopLocale::TraditionalChinese => tw,
+        DesktopLocale::English => en,
+    }
+}
+pub(super) fn retrieval_label(locale: DesktopLocale, status: &Retrieval) -> &'static str {
+    match status {
+        Retrieval::Failed => {
+            localized(locale, "知识库检索失败", "知識庫檢索失敗", "Knowledge search failed")
+        }
+        Retrieval::NoMatch => {
+            localized(locale, "知识库无匹配资料", "知識庫無符合的資料", "No matching sources")
+        }
+    }
+}
+pub(super) fn source_button(
+    answer: &str,
+    source: &Source,
+) -> (String, desktop_session::knowledge::Target) {
+    (
+        format!("[{}] {} {}", source.number, source.title, source.location),
+        desktop_session::knowledge::Target { answer: answer.to_owned(), source: source.clone() },
+    )
+}
+
+pub(super) fn knowledge_view<'a, M: Clone + 'static>(
+    app: &MessageViewSnapshot<'a, M>,
+    id: Option<&str>,
+    live: bool,
+) -> Option<iced::Element<'a, M>> {
+    use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
+    use iced::widget::{button, column, text};
+    let (ctx, cache, request) = app.knowledge.as_ref()?;
+    let cache = *cache;
+    let session = cache.get(ctx)?;
+    let (answer_id, answer) = id
+        .and_then(|id| session.answers.get(id).map(|answer| (id, answer)))
+        .or_else(|| if live { session.live((*request)?) } else { None })?;
+    let l = |zh, tw, en| localized(app.desktop_locale, zh, tw, en);
+    let send = |op| (app.emit)(Action::Knowledge(KnowledgeAction(ctx.clone(), op)));
+    let mut body = column![].spacing(4);
+    if let Some(status) = &answer.status {
+        body = body.push(text(retrieval_label(app.desktop_locale, status)).size(13));
+    }
+    if !answer.sources.is_empty() {
+        body = body.push(text(l("参考资料", "參考資料", "Sources")).size(13));
+    }
+    for source in &answer.sources {
+        let (label, target) = source_button(answer_id, source);
+        let preview = cache.preview.as_ref().filter(|(key, s, _)| key == ctx && s == &target);
+        let op = if preview.is_some() { Operation::Close } else { Operation::Open(target) };
+        body = body.push(
+            button(text(label).size(13))
+                .padding([4, 8])
+                .style(rounded_action_btn_style)
+                .on_press(send(op)),
+        );
+        if let Some((_, _, content)) = preview {
+            body = body
+                .push(
+                    text(content.as_deref().unwrap_or_else(|| l("加载中…", "載入中…", "Loading…")))
+                        .size(14),
+                )
+                .push(
+                    button(text(l("收起", "收合", "Close")).size(13))
+                        .padding([4, 8])
+                        .style(rounded_action_btn_style)
+                        .on_press(send(Operation::Close)),
+                );
+        }
+    }
+    let status = |s: &Index| match s {
+        Index::Queued => l("排队中", "排隊中", "Queued"),
+        Index::Running => l("索引中", "索引中", "Indexing"),
+        Index::Completed => l("索引完成", "索引完成", "Indexed"),
+        Index::Failed => l("索引失败", "索引失敗", "Indexing failed"),
+    };
+    for result in answer.results.values() {
+        let failed = l("失败", "失敗", "Failed");
+        let summary = match result {
+            ResultSummary::Import { queued, failed: n } => format!(
+                "{} {queued} · {failed} {n}",
+                l("导入已入队", "匯入已排隊", "Imports queued")
+            ),
+            ResultSummary::Reindex { success, failed: n, skipped, remaining } => format!(
+                "{} {success} · {failed} {n} · {} {skipped} · {} {remaining}",
+                l("重建成功", "重建成功", "Rebuilt"),
+                l("跳过", "略過", "Skipped"),
+                l("剩余", "剩餘", "Remaining")
+            ),
+            ResultSummary::Document(s) => status(s).into(),
+        };
+        body = body.push(text(summary).size(13));
+    }
+    for job in &answer.jobs {
+        if let Some(s) = session.jobs.get(job) {
+            let label = if session.unavailable.contains(job) {
+                l("无法查询索引任务", "無法查詢索引工作", "Index job unavailable")
+            } else {
+                status(s)
+            };
+            body = body.push(text(format!("{label} · {job}")).size(13));
+        }
+    }
+    Some(body.into())
+}

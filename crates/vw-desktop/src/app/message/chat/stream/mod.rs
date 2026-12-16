@@ -253,11 +253,18 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             }
             Task::none()
         }
+        ChatMessage::AgentKnowledge(id, event) => {
+            crate::app::message::knowledge_tool::stream(app, id, event)
+        }
+        ChatMessage::KnowledgeDisplay(action) => {
+            crate::app::message::knowledge_tool::display(app, action)
+        }
         ChatMessage::AgentToolLifecycle(id, event) => {
             #[cfg(not(target_arch = "wasm32"))]
             let media_task = super::media_jobs::track_tool_job(app, id, &event);
             #[cfg(target_arch = "wasm32")]
             let media_task = Task::none();
+            let knowledge_task = crate::app::message::knowledge_tool::tool(app, id, &event);
             let mut app_task = Task::none();
             #[cfg(not(target_arch = "wasm32"))]
             if event.kind == gateway_chat_stream::GatewayChatToolEventKind::Complete
@@ -323,7 +330,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     )
                 })
                 .unwrap_or_else(Task::none);
-            Task::batch([timing_task, delta_task, refresh_task, app_task, media_task])
+            Task::batch([timing_task, delta_task, refresh_task, app_task, media_task, knowledge_task])
         }
         ChatMessage::AgentModelRecovery(id, event) => {
             stream_events::handle_agent_model_recovery(app, id, event)
@@ -504,6 +511,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             Task::none()
         }
         ChatMessage::AgentStreamDone(id, usage, assistant_message_id, parent_message_id) => {
+            crate::app::message::knowledge_tool::finish(app, id, assistant_message_id.as_deref());
             stream_events::handle_agent_stream_done(
                 app,
                 id,
@@ -541,6 +549,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             Task::none()
         }
         ChatMessage::AgentStreamCancelled(id, message_ids) => {
+            crate::app::message::knowledge_tool::finish(app, id, message_ids.as_ref().map(|ids| ids.0.as_str()));
             handle_agent_stream_cancelled(app, id, message_ids)
         }
         #[cfg(not(target_arch = "wasm32"))]
@@ -577,9 +586,11 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     request.query.clone(),
                 );
             }
+            crate::app::message::knowledge_tool::finish(app, id, None);
             stream_events::handle_agent_stream_error(app, id, err)
         }
         ChatMessage::AgentStreamTurnFailed { id, error, assistant_id, user_id } => {
+            crate::app::message::knowledge_tool::finish(app, id, Some(&assistant_id));
             stream_events::settle_agent_stream_error(app, id, error, Some((assistant_id, user_id)))
         }
         ChatMessage::DraftReplayChecked { id, error, recovered } => match recovered {

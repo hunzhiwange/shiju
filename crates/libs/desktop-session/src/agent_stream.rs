@@ -917,6 +917,8 @@ fn gateway_agent_stream(
                                         .and_then(serde_json::Value::as_str)
                                         .unwrap_or_default()
                                     {
+                                        "chat.knowledge_sources" | "chat.knowledge_retrieval" | "chat.knowledge_index" =>
+                                            crate::knowledge::parse(payload).map(|event| StreamMessage::AgentKnowledge(req.id, event)),
                                         "chat.tool" => chat_tool_message(req.id, &payload),
                                         "chat.cancelled_turn_persisted" | "chat.failed_turn_persisted"
                                             if payload.get("session_id").and_then(Value::as_str)

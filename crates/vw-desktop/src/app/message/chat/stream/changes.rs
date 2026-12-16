@@ -45,7 +45,8 @@ pub(crate) fn history(app: &mut App, reconnect: bool) -> Task<Message> {
         .zip(&app.chat_view.chat_message_ids)
         .filter(|(message, _)| message.role == session_ui_types::ChatRole::User)
         .filter_map(|(_, id)| id.as_deref());
-    fetch(app.session_state.changes.history(&ctx, turns, reconnect))
+    let changes = fetch(app.session_state.changes.history(&ctx, turns, reconnect));
+    Task::batch([changes, crate::app::message::knowledge_tool::history(app, ctx, reconnect)])
 }
 
 pub(super) fn on_stream(

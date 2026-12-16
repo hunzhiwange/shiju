@@ -218,6 +218,8 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     AgentToolLifecycle(u64, gateway_chat_stream::GatewayChatToolEvent),
     McpAppPanelTick,
 
+    KnowledgeDisplay(crate::knowledge::Action),
+    AgentKnowledge(u64, crate::knowledge::Event),
     AgentCompactionStatus(u64, bool),
     AgentTodoContinuation(u64),
     AgentModelRecovery(u64, gateway_chat_stream::GatewayModelRecoveryEvent),

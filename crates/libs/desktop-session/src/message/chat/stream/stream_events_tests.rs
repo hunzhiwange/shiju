@@ -352,3 +352,96 @@ fn stream_tail_height_uses_delta_without_full_message_scan() {
     assert_eq!(state.processed_bytes(), "short\nsecond line\nthird line".len());
     assert!(state.estimated_height() > initial_height);
 }
+
+#[test]
+fn chat_knowledge_display_replay_history_and_session_switch() {
+    use crate::knowledge::*;
+    use serde_json::json;
+    let source = |n| {
+        json!({"number":n,"dataset_id":"d","document_id":"doc",
+        "chunk_id":format!("c{n}"),"title":"","location":"p"})
+    };
+    let mut cache = Cache::default();
+    for sources in
+        [json!([source(2), source(1)]), json!([source(1)]), json!([source(1), source(2)])]
+    {
+        let event =
+            parse(json!({"type":"chat.knowledge_sources","message_id":"a","sources":sources}))
+                .unwrap();
+        cache.session(1, "one").stream(3, event);
+    }
+    cache.session(1, "one").finish(3, "a");
+    let answer = &cache.session(1, "one").answers["a"];
+    assert_eq!(answer.sources.iter().map(|s| s.number.get()).collect::<Vec<_>>(), [1, 2]);
+    assert!(!answer.sources[0].matches("d", "doc", "rebuilt"));
+    let mut restored = Answer::default();
+    restored.metadata(
+        "a",
+        json!({"knowledge_sources":[source(1),source(2)],"knowledge_retrieval":"no_match"})
+            .as_object()
+            .unwrap(),
+    );
+    assert_eq!(restored.sources, answer.sources);
+    assert_eq!(restored.status, Some(Retrieval::NoMatch));
+    assert!(cache.session(1, "two").answers.is_empty());
+    assert!(cache.session(2, "one").answers.is_empty());
+}
+
+#[test]
+fn chat_knowledge_display_job_terminal_is_sticky() {
+    use crate::knowledge::*;
+    let mut state = Session::default();
+    state.tool(4, "knowledge_import", "call", r#"{"items":[{"job_id":"j"}],"failed":1}"#);
+    assert_eq!(state.jobs["j"], Index::Queued);
+    state.progress("j", Index::Completed);
+    state.progress("j", Index::Running);
+    assert_eq!(state.jobs["j"], Index::Completed);
+    assert!(state.active_jobs().is_empty());
+}
+
+#[test]
+fn chat_knowledge_display_history_rebind_and_reindex() {
+    use crate::knowledge::*;
+    use serde_json::json;
+    let messages:Vec<message_types::WithParts>=serde_json::from_value(json!([{
+        "info":{"role":"assistant","sessionID":"s","id":"a","parentID":"u","time":{"created":1},
+            "modelID":"m","providerID":"p","mode":"chat","agent":"default","path":{"cwd":"","root":""},
+            "cost":0,"tokens":{"input":0,"output":0,"reasoning":0,"cache":{"read":0,"write":0}}},
+        "parts":[{"type":"text","id":"part","sessionID":"s","messageID":"a","text":"answer",
+            "metadata":{"knowledge_sources":[{"number":4,"dataset_id":"d","document_id":"doc","chunk_id":"c","title":"","location":"p"}]}}]
+    }])).unwrap();
+    let mut state = Session::default();
+    state.restore(History::read("other", &messages));
+    assert!(state.answers.is_empty());
+    state.restore(History::read("s", &messages));
+    assert_eq!(state.answers["a"].sources[0].number.get(), 4);
+    state.stream(
+        7,
+        parse(json!({"type":"chat.knowledge_retrieval","message_id":"b","status":"failed"}))
+            .unwrap(),
+    );
+    state.stream(
+        7,
+        parse(json!({"type":"chat.knowledge_retrieval","message_id":"stale","status":"no_match"}))
+            .unwrap(),
+    );
+    state.tool(
+        7,
+        "knowledge_reindex",
+        "r",
+        r#"{"succeeded":2,"failed":1,"remaining":3,"skipped":4}"#,
+    );
+    state.tool(7, "knowledge_status", "q", r#"{"job_id":"j","status":"processing"}"#);
+    state.finish(7, "b");
+    assert_eq!(state.answers["b"].status, Some(Retrieval::Failed));
+    assert!(matches!(
+        state.answers["b"].results["r"],
+        ResultSummary::Reindex { success: 2, failed: 1, remaining: 3, skipped: 4 }
+    ));
+    assert_eq!(state.active_jobs(), vec!["j".to_owned()]);
+    state.stream(
+        8,
+        parse(json!({"type":"chat.knowledge_index","job_id":"j","status":"failed"})).unwrap(),
+    );
+    assert!(state.active_jobs().is_empty());
+}

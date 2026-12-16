@@ -6196,6 +6196,7 @@ dependencies = [
  "tracing",
  "vw-api-acp-model",
  "vw-api-agent-scheduler",
+ "vw-api-chat",
  "vw-api-chat-identity",
  "vw-api-media",
  "vw-api-project",

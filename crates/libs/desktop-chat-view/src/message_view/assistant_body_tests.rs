@@ -109,3 +109,22 @@ fn turn_change_card_preview_respects_hunk_offsets_and_unicode() {
         [(9, " 保留"), (8, "-旧"), (10, "+新"), (21, "--- old"), (25, "+++ new"),]
     );
 }
+
+#[test]
+fn chat_knowledge_display_source_button_and_status() {
+    use super::assistant_body::*;
+    use desktop_session::knowledge::*;
+    let mut answer = Answer::default();
+    answer.metadata("m",serde_json::json!({"knowledge_retrieval":"failed","knowledge_sources":[
+        {"number":7,"dataset_id":"d","document_id":"second","chunk_id":"c","title":"Same","location":"p2"}
+    ]}).as_object().unwrap());
+    let (label, target) = source_button("m", &answer.sources[0]);
+    assert!(label.starts_with("[7]"));
+    assert_eq!(target.answer, "m");
+    assert!(target.source.matches("d", "second", "c"));
+    assert!(!target.source.matches("d", "first", "c"));
+    assert_eq!(
+        retrieval_label(config_ui::DesktopLocale::English, answer.status.as_ref().unwrap()),
+        "Knowledge search failed"
+    );
+}

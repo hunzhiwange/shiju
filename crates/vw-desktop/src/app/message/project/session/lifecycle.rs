@@ -676,6 +676,9 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                         let local_message_ids = app.cached_chat_message_ids(&id);
                         let reset_boundary =
                             app.session_history_reset_boundary(&id).map(|ids| ids.to_vec());
+                        let generation = app.session_state.gateway_user_generation;
+                        app.session_state.knowledge_answers.session(generation, &id)
+                            .restore(desktop_session::knowledge::History::read(&id, &msgs));
                         let commit = history_state(app).loaded(msgs, local_messages, local_message_ids, reset_boundary, usage,
                             crate::app::components::chat_panel::message_view::COMPACTION_COMPLETED_TEXT,
                             crate::app::components::chat_panel::trajectory::project_trajectory);

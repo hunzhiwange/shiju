@@ -41,6 +41,7 @@ pub mod message {
         }
     }
 }
+pub mod knowledge;
 pub mod timeline_identity;
 pub mod session;
 pub mod session_gateway;

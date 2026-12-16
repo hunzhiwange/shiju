@@ -55,12 +55,7 @@ impl Fixture {
                 is_acp: true,
             },
             &self.model,
-            acp_options::source_switch(
-                &self.state(),
-                false,
-                |description| iced::widget::text(description).into(),
-                Event::Acp,
-            ),
+            acp_options::source_switch(&self.state(), false, Event::Acp),
             None,
             Event::Model,
         )

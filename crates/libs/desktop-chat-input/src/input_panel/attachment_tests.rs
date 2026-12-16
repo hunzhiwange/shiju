@@ -120,7 +120,7 @@ fn attachment_thumbnail_uses_image_and_icon_fallback_shapes() {
     let existing_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/input_panel/attachment_tests.rs");
     assert!(existing_path.exists());
-    let existing_image = attachment_thumbnail(
+    let existing_image = attachment_thumbnail::<()>(
         existing_path.to_string_lossy().into_owned(),
         AttachmentDisplayKind::Image,
     );
@@ -129,13 +129,13 @@ fn attachment_thumbnail_uses_image_and_icon_fallback_shapes() {
     let missing_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("src/input_panel/__missing_attachment_thumbnail__.png");
     assert!(!missing_path.exists());
-    let missing_image = attachment_thumbnail(
+    let missing_image = attachment_thumbnail::<()>(
         missing_path.to_string_lossy().into_owned(),
         AttachmentDisplayKind::Image,
     );
     assert_size(&missing_image, Length::Fixed(28.0), Length::Fixed(28.0));
 
-    let document = attachment_thumbnail("report.pdf".to_string(), AttachmentDisplayKind::Document);
+    let document = attachment_thumbnail::<()>("report.pdf".to_string(), AttachmentDisplayKind::Document);
     assert_size(&document, Length::Fixed(28.0), Length::Fixed(28.0));
 }
 

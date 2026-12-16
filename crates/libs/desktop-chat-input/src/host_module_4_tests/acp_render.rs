@@ -170,21 +170,7 @@ impl Fixture {
                 is_acp: runtime.acp_agent.is_some(),
             },
             "fixture/model-00",
-            acp_options::source_switch(
-                &self.state(),
-                self.started(),
-                |description| {
-                    let i18n = I18n::new(self.desktop_locale);
-                    desktop_ui_controls::selectable_text::markdown_selection::selectable_titled_text(
-                        i18n.__("模型来源"),
-                        description,
-                        Some(self.app_theme.palette().text),
-                        i18n,
-                    )
-                    .map(Message::Help)
-                },
-                Message::Acp,
-            ),
+            acp_options::source_switch(&self.state(), self.started(), Message::Acp),
             None,
             Message::Model,
         );

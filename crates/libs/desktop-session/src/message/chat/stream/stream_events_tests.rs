@@ -371,6 +371,7 @@ fn chat_knowledge_display_replay_history_and_session_switch() {
         cache.session(1, "one").stream(3, event);
     }
     cache.session(1, "one").finish(3, "a");
+    assert!(cache.session(1, "one").answers.contains_key("a"), "missing answer after replay");
     let answer = &cache.session(1, "one").answers["a"];
     assert_eq!(answer.sources.iter().map(|s| s.number.get()).collect::<Vec<_>>(), [1, 2]);
     assert!(!answer.sources[0].matches("d", "doc", "rebuilt"));
@@ -391,7 +392,17 @@ fn chat_knowledge_display_replay_history_and_session_switch() {
 fn chat_knowledge_display_job_terminal_is_sticky() {
     use crate::knowledge::*;
     let mut state = Session::default();
-    state.tool(4, "knowledge_import", "call", r#"{"items":[{"job_id":"j"}],"failed":1}"#);
+    state.tool(
+        4,
+        "knowledge_import",
+        "call",
+        r#"{"items":[{"job_id":"j"},{"error":"unknown"}],"failed":1,"queued":1,"warning":"unknown"}"#,
+    );
+    state.finish(4, "answer");
+    assert!(matches!(
+        state.answers["answer"].results["call"],
+        ResultSummary::Import { queued: 1, failed: 1, uncertain: true }
+    ));
     assert_eq!(state.jobs["j"], Index::Queued);
     state.progress("j", Index::Completed);
     state.progress("j", Index::Running);

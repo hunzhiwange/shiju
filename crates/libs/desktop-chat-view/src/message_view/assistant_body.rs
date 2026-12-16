@@ -342,10 +342,16 @@ pub(super) fn knowledge_view<'a, M: Clone + 'static>(
     for result in answer.results.values() {
         let failed = l("失败", "失敗", "Failed");
         let summary = match result {
-            ResultSummary::Import { queued, failed: n } => format!(
-                "{} {queued} · {failed} {n}",
-                l("导入已入队", "匯入已排隊", "Imports queued")
-            ),
+            ResultSummary::Import { queued, failed: n, uncertain } => {
+                let outcome = if *uncertain {
+                    let label = l("失败或未确认", "失敗或未確認", "Failed or unconfirmed");
+                    let hint = l("请先核对文档", "請先核對文件", "Check documents before retrying");
+                    format!("{label} {n} · {hint}")
+                } else {
+                    format!("{failed} {n}")
+                };
+                format!("{} {queued} · {outcome}", l("导入已入队", "匯入已排隊", "Imports queued"))
+            }
             ResultSummary::Reindex { success, failed: n, skipped, remaining } => format!(
                 "{} {success} · {failed} {n} · {} {skipped} · {} {remaining}",
                 l("重建成功", "重建成功", "Rebuilt"),

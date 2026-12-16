@@ -116,9 +116,10 @@ fn chat_knowledge_display_source_button_and_status() {
     use desktop_session::knowledge::*;
     let mut answer = Answer::default();
     answer.metadata("m",serde_json::json!({"knowledge_retrieval":"failed","knowledge_sources":[
+        {"number":2,"dataset_id":"d","document_id":"first","chunk_id":"c","title":"Same","location":"p2"},
         {"number":7,"dataset_id":"d","document_id":"second","chunk_id":"c","title":"Same","location":"p2"}
     ]}).as_object().unwrap());
-    let (label, target) = source_button("m", &answer.sources[0]);
+    let (label, target) = source_button("m", &answer.sources[1]);
     assert!(label.starts_with("[7]"));
     assert_eq!(target.answer, "m");
     assert!(target.source.matches("d", "second", "c"));

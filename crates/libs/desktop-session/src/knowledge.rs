@@ -48,7 +48,7 @@ pub struct Answer {
 }
 #[derive(Clone)]
 pub enum ResultSummary {
-    Import { queued: u64, failed: u64 },
+    Import { queued: u64, failed: u64, uncertain: bool },
     Reindex { success: u64, failed: u64, skipped: u64, remaining: u64 },
     Document(Index),
 }
@@ -172,7 +172,11 @@ impl Session {
                         self.progress(job, Index::Queued);
                     }
                 }
-                ResultSummary::Import { queued: count("queued"), failed: count("failed") }
+                ResultSummary::Import {
+                    queued: count("queued"),
+                    failed: count("failed"),
+                    uncertain: v["warning"].is_string(),
+                }
             }
             "knowledge_reindex" if v["succeeded"].is_number() => ResultSummary::Reindex {
                 success: count("succeeded"),

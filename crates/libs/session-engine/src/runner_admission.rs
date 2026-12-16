@@ -3,6 +3,27 @@ use serde_json::Value;
 use std::sync::Arc;
 use tool_context::{context::ToolUseContext, host::ContextHost};
 
+pub(crate) fn admit_turn_context<H: ContextHost>(
+    session: String,
+    root: Option<String>,
+    turn_id: String,
+    options: &Value,
+) -> Result<ToolUseContext<H>, &'static str> {
+    let context = ToolUseContext::<H>::new(session, root)
+        .inherit_delegated_authority()
+        .with_turn_id(turn_id);
+    let ids = if options.is_null() {
+        Vec::new()
+    } else {
+        vw_api_chat::chat::read_knowledge_dataset_ids(options)?
+    };
+    let native_chat = !crate::helpers::is_acp_request(options)
+        && options.get(vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION).is_none()
+        && options.get(vw_api_media::MEDIA_WORKFLOW_OPERATION_OPTION).is_none()
+        && options["goal_evaluation"] != true;
+    Ok(context.admit_knowledge_selection(native_chat.then_some(ids)))
+}
+
 pub fn request_context<H: RunnerHost>(
     req: &Request<H>,
     native_defaults: Option<crate::capability_policy::NativeAgentDefaults>,
@@ -19,12 +40,20 @@ where H::CtxHost: ContextHost<EffectiveDefaults = agent_defaults::EffectiveDefau
         .clone()
         .unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
     let session = if req.session.is_empty() { turn_id.clone() } else { req.session.clone() };
+    let context = match admit_turn_context::<H::CtxHost>(
+        session, req.root.clone(), turn_id, &req.options,
+    ) {
+        Ok(context) => context,
+        Err(error) => {
+            sink(StreamEvent::Error(error.into()));
+            return None;
+        }
+    };
     let mut tool_use_context = crate::runner::with_request_model_context::<H>(
-        ToolUseContext::<H::CtxHost>::new(session, req.root.clone()).inherit_delegated_authority(),
+        context,
         selected_model.step_event_model(),
     )
-    .with_session_skills(req.session_skills.clone())
-    .with_turn_id(turn_id);
+    .with_session_skills(req.session_skills.clone());
     #[cfg(not(target_arch = "wasm32"))]
     if req.options[vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION].is_object()
         && let Some(owner) = tool_use_context.run_worktree_owner().cloned()

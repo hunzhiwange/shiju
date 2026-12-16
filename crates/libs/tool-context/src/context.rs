@@ -29,6 +29,12 @@ pub struct WorkflowState {
 
 pub use crate::{MAX_PENDING_IMAGE_RELOADS, PendingImageReloadQueue};
 
+#[derive(Clone)]
+enum ChatKnowledge {
+    Gateway(Arc<BTreeSet<String>>),
+    Turn(Arc<[String]>),
+}
+
 pub struct ToolUseContext<H: ContextHost> {
     #[cfg(not(target_arch = "wasm32"))]
     run_worktree_owner: Option<crate::run_worktree::RunWorktreeOwner>,
@@ -36,6 +42,7 @@ pub struct ToolUseContext<H: ContextHost> {
     task_reply: bool,
     session_skills: H::SessionSkillSources,
     tenant_scope: vw_api_transport::TenantScope,
+    chat_knowledge: Option<ChatKnowledge>,
     #[cfg(not(target_arch = "wasm32"))]
     media_authority: Option<([u8; 32], tokio::runtime::Handle)>,
     media_model_selection: Option<vw_api_media::MediaModelSelection>,
@@ -90,6 +97,7 @@ impl<H: ContextHost> Clone for ToolUseContext<H> {
             task_reply: self.task_reply,
             session_skills: self.session_skills.clone(),
             tenant_scope: self.tenant_scope.clone(),
+            chat_knowledge: self.chat_knowledge.clone(),
             #[cfg(not(target_arch = "wasm32"))]
             media_authority: self.media_authority.clone(),
             media_model_selection: self.media_model_selection.clone(),
@@ -201,6 +209,7 @@ impl<H: ContextHost> ToolUseContext<H> {
             session: session.into(),
             task_reply: false,
             tenant_scope: H::current_tenant_scope(),
+            chat_knowledge: None,
             #[cfg(not(target_arch = "wasm32"))]
             media_authority: None,
             media_model_selection: None,
@@ -286,6 +295,7 @@ impl<H: ContextHost> ToolUseContext<H> {
         }
         self.session = session.clone();
         self.delegated_tools = Some(Arc::new(tools.into_iter().collect()));
+        self.chat_knowledge = None;
         self.agent_name = None;
         self.delegated_security = self.security.clone().or(self.delegated_security.clone());
         self.messages_view = None;
@@ -297,6 +307,10 @@ impl<H: ContextHost> ToolUseContext<H> {
             && parent.session() == self.session()
             && parent.tenant_scope == self.tenant_scope
         {
+            // A running tool cannot seed a second turn, even in the same session.
+            if let Some(ChatKnowledge::Gateway(scope)) = &parent.chat_knowledge {
+                self.chat_knowledge = Some(ChatKnowledge::Gateway(scope.clone()));
+            }
             self.delegated_security = parent.delegated_security.clone();
             self.delegated_tools = parent.delegated_tools.clone();
             self.delegated_skill_rules = parent.delegated_skill_rules.clone();
@@ -371,6 +385,32 @@ impl<H: ContextHost> ToolUseContext<H> {
 
     pub fn delegated_security(&self) -> Option<&H::SecurityPolicy> {
         self.delegated_security.as_deref()
+    }
+
+    /// Only the gateway chat entry point establishes the selection ceiling.
+    pub fn with_chat_knowledge_scope(mut self, ids: Vec<String>) -> Self {
+        self.chat_knowledge = Some(ChatKnowledge::Gateway(Arc::new(ids.into_iter().collect())));
+        self
+    }
+
+    pub fn admit_knowledge_selection(mut self, selection: Option<Vec<String>>) -> Self {
+        if let (Some(ChatKnowledge::Gateway(scope)), Some(mut ids)) =
+            (self.chat_knowledge.take(), selection)
+            && !self.is_delegated()
+            && !self.is_task_reply()
+        {
+            ids.retain(|id| scope.contains(id));
+            self.chat_knowledge = Some(ChatKnowledge::Turn(ids.into()));
+        }
+        self
+    }
+
+    /// None disables knowledge tools. An empty slice permits no document reads.
+    pub fn knowledge_dataset_ids(&self) -> Option<&[String]> {
+        match &self.chat_knowledge {
+            Some(ChatKnowledge::Turn(ids)) => Some(ids),
+            _ => None,
+        }
     }
 
     pub fn tenant_scope(&self) -> vw_api_transport::TenantScope {
@@ -589,6 +629,11 @@ impl<H: ContextHost> ToolUseContext<H> {
         self.iteration
     }
 
+    pub fn can_bypass_non_cli_approval(&self, tool: &str) -> bool {
+        self.bypass_non_cli_approval_for_turn()
+            && !matches!(tool, "knowledge_create" | "knowledge_import" | "knowledge_reindex")
+    }
+
     pub fn bypass_non_cli_approval_for_turn(&self) -> bool {
         self.bypass_non_cli_approval_for_turn
     }
@@ -615,6 +660,7 @@ impl<H: ContextHost> ToolUseContext<H> {
 
     pub fn as_task_reply(mut self) -> Self {
         self.task_reply = true;
+        self.chat_knowledge = None;
         self
     }
 
@@ -844,7 +890,11 @@ impl<H: ContextHost> ToolUseContext<H> {
     pub fn with_turn_id(mut self, turn_id: impl Into<String>) -> Self {
         self.async_hooks = Arc::default();
         self.hook_contexts = Arc::default();
-        self.turn_id = Some(turn_id.into());
+        let turn_id = turn_id.into();
+        if self.turn_id.as_ref().is_some_and(|previous| previous != &turn_id) {
+            self.chat_knowledge = None;
+        }
+        self.turn_id = Some(turn_id);
         self
     }
 

@@ -238,7 +238,7 @@ pub async fn request_interactive_approval_with_display<H: ContextHost>(
     let display = display.unwrap_or_else(|| updated_input.clone());
     let channel_name = context.channel().unwrap_or("cli");
 
-    if context.bypass_non_cli_approval_for_turn() && channel_name != "cli" {
+    if context.can_bypass_non_cli_approval(tool_name) && channel_name != "cli" {
         H::record_approval(manager, tool_name, &display, ApprovalResponse::Yes, channel_name);
         return approve_after_decision(tool_name, updated_input, pending, context);
     }

@@ -192,3 +192,113 @@ fn codex_skills_catalog_protocol_retains_metadata_and_user_body_without_changing
         protocol.assemble(&history, &[], true).expect_err("revoked sources must stop replay");
     assert!(error.contains("review"));
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+mod chat_knowledge_admission {
+    use crate::host_migration_19_tests::storage::{Context, Host};
+    use crate::runner_admission::admit_turn_context;
+    use serde_json::{Value, json};
+    use session_store::ui_store::with_tenant_scope_sync;
+    use std::sync::Arc;
+    use tool_context::context::scope_tool_use_context_sync;
+    use vw_api_transport::TenantScope;
+
+    fn turn(options: Value) -> Result<Context, &'static str> {
+        admit_turn_context::<Host>("session".into(), None, "first".into(), &options)
+    }
+
+    #[test]
+    fn selection_is_bounded_and_reset_each_turn() {
+        let gateway =
+            Context::new("session", None).with_chat_knowledge_scope(vec!["A".into(), "b".into()]);
+        scope_tool_use_context_sync(Arc::new(gateway), || {
+            let first = turn(json!({"knowledge_dataset_ids":["b","x","A","b"]})).unwrap();
+            assert_eq!(first.knowledge_dataset_ids().unwrap(), ["b", "A"]);
+            let retry = first.clone().with_turn_id("first");
+            assert_eq!(retry.knowledge_dataset_ids(), first.knowledge_dataset_ids());
+            assert!(first.clone().with_turn_id("next").knowledge_dataset_ids().is_none());
+            scope_tool_use_context_sync(Arc::new(first), || {
+                assert!(
+                    turn(json!({"knowledge_dataset_ids":["A"]}))
+                        .unwrap()
+                        .knowledge_dataset_ids()
+                        .is_none()
+                );
+            });
+            for options in [json!({}), json!({"knowledge_dataset_ids":[]})] {
+                let next = admit_turn_context::<Host>("session".into(), None, "next".into(), &options).unwrap();
+                assert!(next.knowledge_dataset_ids().unwrap().is_empty());
+            }
+            for options in [
+                json!({"knowledge_dataset_ids":[" "]}),
+                json!({"knowledge_dataset_ids":42}),
+                json!({"knowledge_sources":[]}),
+            ] {
+                assert!(turn(options).is_err());
+            }
+            for options in [
+                json!({"acp_agent":"external"}),
+                json!({"goal_evaluation":true}),
+                json!({(vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION):{}}),
+            ] {
+                assert!(turn(options).unwrap().knowledge_dataset_ids().is_none());
+            }
+        });
+    }
+
+    #[test]
+    fn options_cannot_grant_access_to_children_or_other_tenants() {
+        let options = json!({
+            "knowledge_dataset_ids":["A"], "knowledge_authorized":true,
+            "knowledge_write_approved":true, "tenant_scope":"spoofed"
+        });
+        assert!(turn(options.clone()).unwrap().knowledge_dataset_ids().is_none());
+        let tenant = TenantScope::new("platform", "company").unwrap();
+        let other = TenantScope::new("platform", "other").unwrap();
+        with_tenant_scope_sync(tenant.clone(), || {
+            let gateway = Context::new("session", None).with_chat_knowledge_scope(vec!["A".into()]);
+            scope_tool_use_context_sync(Arc::new(gateway), || {
+                assert!(
+                    admit_turn_context::<Host>("unrelated".into(), None, "id".into(), &options)
+                        .unwrap()
+                        .knowledge_dataset_ids()
+                        .is_none()
+                );
+                let parent = turn(options.clone()).unwrap();
+                assert_eq!(parent.tenant_scope(), tenant);
+                assert_eq!(parent.knowledge_dataset_ids().unwrap(), ["A"]);
+                for session in ["session", "child"] {
+                    let child = parent.clone().for_child(session.into(), vec![]);
+                    assert!(child.knowledge_dataset_ids().is_none());
+                    scope_tool_use_context_sync(Arc::new(child), || {
+                        let ctx = admit_turn_context::<Host>(
+                            session.into(), None, "child-turn".into(), &options,
+                        ).unwrap();
+                        assert!(ctx.is_delegated());
+                        assert!(ctx.knowledge_dataset_ids().is_none());
+                    });
+                }
+                with_tenant_scope_sync(other.clone(), || {
+                    let foreign = turn(options).unwrap();
+                    assert_eq!(foreign.tenant_scope(), other);
+                    assert!(foreign.knowledge_dataset_ids().is_none());
+                });
+            });
+        });
+    }
+
+    #[test]
+    fn full_access_cannot_approve_knowledge_writes() {
+        let context = Context::new("session", None).with_bypass_non_cli_approval_for_turn(true);
+        for name in ["knowledge_create", "knowledge_import", "knowledge_reindex"] {
+            assert!(!context.can_bypass_non_cli_approval(name));
+        }
+        assert!(context.can_bypass_non_cli_approval("bash"));
+    }
+
+    #[test]
+    fn provider_does_not_receive_local_scope() {
+        let options = json!({"knowledge_dataset_ids":["A"], "knowledge_write_approved":true, "temperature":0});
+        assert_eq!(super::super::provider_request_options(&options), json!({"temperature":0}));
+    }
+}

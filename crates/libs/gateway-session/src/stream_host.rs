@@ -39,6 +39,14 @@ pub trait StreamHost: crate::message_host::MessageHost {
     type ToolContext: Send + 'static;
     type Approval: Send + 'static;
     fn tool_context() -> Self::ToolContext;
+    fn with_chat_knowledge_scope(
+        context: Self::ToolContext,
+        _tenant: &TenantScope,
+        _session: &str,
+        _ids: Vec<String>,
+    ) -> Self::ToolContext {
+        context
+    }
     fn scheduler_owns_session(_session: &str) -> bool {
         false
     }

@@ -46,6 +46,27 @@ impl StreamHost for Host {
             (),
         )
     }
+    fn with_chat_knowledge_scope(
+        (context, execution): Self::ToolContext,
+        tenant: &TenantScope,
+        session: &str,
+        ids: Vec<String>,
+    ) -> Self::ToolContext {
+        let context = context.unwrap_or_else(|| {
+            std::sync::Arc::new(crate::tools::ToolUseContext::new(session, None))
+        });
+        if context.session() != session || context.tenant_scope() != *tenant
+            || context.is_delegated() || context.is_task_reply()
+        {
+            return (Some(context), execution);
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        if context.run_worktree_owner().is_some() {
+            return (Some(context), execution);
+        }
+        let context = (*context).clone().with_chat_knowledge_scope(ids);
+        (Some(std::sync::Arc::new(context)), execution)
+    }
     #[cfg(not(target_arch = "wasm32"))]
     fn scheduler_owns_session(session: &str) -> bool {
         crate::tools::current_tool_use_context().is_some_and(|context| {

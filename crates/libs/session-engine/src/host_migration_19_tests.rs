@@ -156,7 +156,7 @@ fn agcollab_delivery_unknown_session_has_no_team_data() {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-mod storage;
+pub(crate) mod storage;
 #[cfg(not(target_arch = "wasm32"))]
 mod persistence;
 

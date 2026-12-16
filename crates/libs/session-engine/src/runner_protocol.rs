@@ -223,7 +223,9 @@ pub fn prepare_context_before_llm_step(
 pub fn provider_request_options(options: &Value) -> Value {
     let mut options = options.clone();
     if let Some(object) = options.as_object_mut() {
-        object.retain(|key, _| !key.starts_with("_vw_") && key != "source");
+        object.retain(|key, _| {
+            !key.starts_with("_vw_") && !key.starts_with("knowledge_") && key != "source"
+        });
     }
     options
 }

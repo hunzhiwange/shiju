@@ -132,7 +132,7 @@ fn normalize_dataset_ids(mut ids: Vec<String>) -> Result<Vec<String>, &'static s
     Ok(ids)
 }
 
-fn read_dataset_ids(options: &serde_json::Value) -> Result<Vec<String>, &'static str> {
+pub fn read_knowledge_dataset_ids(options: &serde_json::Value) -> Result<Vec<String>, &'static str> {
     let map = options.as_object().ok_or("expected chat options object")?;
     if map.contains_key("knowledge_sources") {
         return Err("knowledge sources are server-only");
@@ -150,7 +150,7 @@ fn deserialize_chat_options<'de, D: serde::Deserializer<'de>>(
 ) -> Result<Option<serde_json::Value>, D::Error> {
     let mut options = Option::<serde_json::Value>::deserialize(deserializer)?;
     if let Some(value) = &mut options {
-        let ids = read_dataset_ids(value).map_err(serde::de::Error::custom)?;
+        let ids = read_knowledge_dataset_ids(value).map_err(serde::de::Error::custom)?;
         if let Some(field) = value.get_mut(DATASET_IDS) {
             *field = ids.into();
         }
@@ -162,7 +162,7 @@ impl GatewayChatStreamRequest {
     pub fn knowledge_dataset_ids(&self) -> Result<Vec<String>, &'static str> {
         self.options
             .as_ref()
-            .map_or_else(|| Ok(Vec::new()), read_dataset_ids)
+            .map_or_else(|| Ok(Vec::new()), read_knowledge_dataset_ids)
     }
 
     pub fn set_knowledge_dataset_ids(&mut self, ids: Vec<String>) -> Result<(), &'static str> {

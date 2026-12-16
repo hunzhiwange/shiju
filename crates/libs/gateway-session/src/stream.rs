@@ -2725,6 +2725,18 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
             let (tool_context, tool_principal) = H::authenticated_tool_context(
                 &tenant_for_stream, session_id.as_deref(), &headers, local_media_principal,
             ).await;
+            let tool_context = if let Some(session) = session_id.as_deref()
+                && !goal_evaluation
+                && authorization.is_none()
+                && background_full_access.is_none()
+                && !is_scheduler_followup(session, background_full_access)
+                && !H::scheduler_owns_session(session)
+            {
+                let ids = body.knowledge_dataset_ids().map_err(ApiError::bad_request)?;
+                H::with_chat_knowledge_scope(tool_context, &tenant_for_stream, session, ids)
+            } else {
+                tool_context
+            };
             if let Some(principal) = tool_principal {
                 serialized.extend_from_slice(&principal);
             }

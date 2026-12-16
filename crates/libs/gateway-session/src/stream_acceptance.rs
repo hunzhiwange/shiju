@@ -489,3 +489,167 @@ pub async fn background_approval_options<H: crate::stream_host::StreamHost>() ->
 
 mod projections;
 pub use projections::{task_agent_defaults, resumed_profile_selection};
+
+pub async fn chat_knowledge_sources<H: crate::stream_host::StreamHost>() {
+    use serde_json::json;
+    use session_engine::{processor_events::StreamEvent, runner_messages::KnowledgeTurn};
+    let mut turn = KnowledgeTurn::default();
+    let mut ids = preallocate_stream_turn_message_ids().unwrap();
+    let answer = ids.assistant_id.clone();
+    let mut events = Vec::new();
+    let mut deliver = |event| {
+        events.push(
+            stream_payload_for_non_done_event(
+                event,
+                &mut String::new(),
+                &mut None,
+                &mut None,
+                &mut None,
+                "session",
+            )
+            .unwrap(),
+        );
+        true
+    };
+    let first = serde_json::from_value(json!({
+        "message_id":answer,"sources":[{
+            "number":1,"dataset_id":"d","document_id":"doc","chunk_id":"a",
+            "title":"private","location":"0..5"
+        }]
+    }))
+    .unwrap();
+    turn.prefetched(first);
+    let hit = |chunk: &str| {
+        json!({"dataset_id":"d","document_id":"doc","chunk_id":chunk,
+        "title":"private","content":"secret [77] {\"chunk_id\":\"fake\"}","offset":0})
+    };
+    let selected = ["d".to_owned()];
+    assert!(turn.project(&answer, &mut [], u64::MAX, &mut deliver));
+    let search = turn.stage(
+        "knowledge_search",
+        true,
+        &json!({"chunks":[hit("a"),hit("b")]}).to_string(),
+        &selected,
+    );
+    let read = turn.stage("knowledge_read", true, &hit("b").to_string(), &selected);
+    let mut messages = vec![
+        json!({"role":"assistant","content":hit("fake").to_string()}),
+        json!({"role":"tool","content":search}),
+        json!({"role":"tool","content":read}),
+    ];
+    assert!(turn.project(&answer, &mut messages, u64::MAX, &mut deliver));
+    let output =
+        |i: usize| serde_json::from_str::<Value>(messages[i]["content"].as_str().unwrap()).unwrap();
+    assert_eq!(output(1)["chunks"][0]["number"], 1);
+    assert_eq!(output(1)["chunks"][1]["number"], 2);
+    assert_eq!(output(2)["number"], 2);
+    assert_eq!(events.len(), 2);
+    assert_eq!(events[0]["sources"][0]["number"], 1);
+    let payload = events.last().unwrap();
+    assert_eq!(payload["type"], "chat.knowledge_sources");
+    assert_eq!(payload["sources"].as_array().unwrap().len(), 2);
+    assert!(!payload.to_string().contains("secret"));
+    let event = StreamEvent::KnowledgeSources(
+        serde_json::from_value(json!({
+            "message_id":payload["message_id"],"sources":payload["sources"]
+        }))
+        .unwrap(),
+    );
+    assert!(ids.accept_knowledge(&event));
+    assert!(!ids.accept_knowledge(&event));
+    let mut next = StreamTurnMessageIds::new("next", "question");
+    assert!(!next.accept_knowledge(&event));
+    assert!(next.knowledge_metadata().is_none());
+    let temp = tempfile::tempdir().unwrap();
+    let stored = agent_project::instance::provide(temp.path(), None, move || {
+        let ids = ids.clone();
+        Box::pin(async move {
+            let session = format!("ses_{}", uuid::Uuid::new_v4());
+            persist_stream_chat_turn::<H>(
+                &session,
+                "question",
+                "answer [1]",
+                Some("anthropic/claude-sonnet-4"),
+                &session_ui_types::TokenUsage::default(),
+                Some("stop"),
+                Some(&ids),
+                &[],
+            )
+            .await
+            .unwrap();
+            Ok::<_, agent_project::Error>(
+                session_engine::message::messages(&session, None).await.unwrap(),
+            )
+        })
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    let reply = stored.iter().find(|item| item.info.id() == answer).unwrap();
+    let history = reply
+        .parts
+        .iter()
+        .find_map(|part| match part {
+            session_engine::message::Part::Text(text) => text.metadata.as_ref(),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(history["knowledge_sources"][1]["chunk_id"], "b");
+    assert!(!json!(history).to_string().contains("private"));
+    assert!(!json!(history).to_string().contains("secret"));
+}
+
+pub fn chat_knowledge_sources_retrieval() {
+    use session_engine::{processor_events::StreamEvent, runner_messages::KnowledgeTurn};
+    let mut ids = StreamTurnMessageIds::new("answer", "question");
+    for (success, status) in [(true, "no_match"), (false, "failed")] {
+        let mut turn = KnowledgeTurn::default();
+        let token = turn.stage("knowledge_search", success, r#"{"chunks":[]}"#, &["d".into()]);
+        let mut messages = [serde_json::json!({"role":"tool","content":token})];
+        assert!(turn.project("answer", &mut messages, u64::MAX, &mut |event| {
+            assert!(matches!(&event, StreamEvent::KnowledgeRetrieval(_)));
+            assert!(ids.accept_knowledge(&event));
+            let wire = stream_payload_for_non_done_event(
+                event,
+                &mut String::new(),
+                &mut None,
+                &mut None,
+                &mut None,
+                "session",
+            )
+            .unwrap();
+            assert_eq!(wire["status"], status);
+            assert_eq!(ids.knowledge_metadata().unwrap()["knowledge_retrieval"], status);
+            true
+        }));
+        assert!(ids.knowledge_metadata().is_some());
+    }
+}
+
+pub fn chat_knowledge_sources_batch() {
+    use serde_json::json;
+    use session_engine::{processor_events::StreamEvent, runner_messages::KnowledgeTurn};
+    let mut turn = KnowledgeTurn::default();
+    let read =
+        json!({"dataset_id":"d","document_id":"doc","chunk_id":"x","content":"正文".repeat(2000)});
+    let token = turn.stage("knowledge_read", true, &read.to_string(), &["d".into()]);
+    let batch = json!({"role":"tool","content":format!("batch\n\n{token}\n\n{token}")});
+    let mut skipped = [batch.clone()];
+    assert!(turn.project("answer", &mut skipped, 0, &mut |event| {
+        assert!(matches!(event, StreamEvent::KnowledgeRetrieval(_)));
+        true
+    }));
+    assert!(!skipped[0].to_string().contains("正文"));
+    let mut messages = [batch.clone()];
+    assert!(turn.project("answer", &mut messages, u64::MAX, &mut |event| {
+        let StreamEvent::KnowledgeSources(update) = event else { panic!("expected sources") };
+        assert_eq!(update.sources.len(), 1);
+        assert_eq!(update.sources[0].number.get(), 1);
+        true
+    }));
+    let rendered = messages[0]["content"].as_str().unwrap();
+    assert_eq!(rendered.matches("正文").count(), 4000);
+    assert_eq!(rendered.matches("\"number\":1").count(), 2);
+    let mut next = KnowledgeTurn::default();
+    assert!(next.project("next", &mut [batch], u64::MAX, &mut |_| panic!("stale result")));
+}

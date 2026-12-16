@@ -1030,7 +1030,11 @@ pub fn run_tool_and_record_with_protocol<H: ToolExecutionHost>(
     let input_sanitized = sanitize_tool_input(name, &input_effective);
     let input_ui = sanitize_tool_input_for_ui(name, &input_effective);
     let call_id = stable_tool_call_id(ctx, name, &input_sanitized);
-    let tool_input_for_trace = crate::tool_output::truncate_string(&input_sanitized, 200);
+    let tool_input_for_trace = if matches!(name, "knowledge_search" | "knowledge_read") {
+        String::new()
+    } else {
+        crate::tool_output::truncate_string(&input_sanitized, 200)
+    };
     tracing::debug!(
         target: "vw_agent",
         session_id = %ctx.session,
@@ -1062,6 +1066,11 @@ pub fn run_tool_and_record_with_protocol<H: ToolExecutionHost>(
     let (ui_payload, session_message, content_for_model, extra_messages_for_model) = match execution
         .result
     {
+        Ok(v) if matches!(name, "knowledge_search" | "knowledge_read") => {
+            let status = if success { "completed" } else { "failed" };
+            let summary = serde_json::json!({"status":status});
+            (summary.clone(), format!("tool {name}\n{summary}\n"), v.model_text(), Vec::new())
+        }
         Ok(v) => {
             let extra_messages = v.extra_messages.clone();
             let output_full = maybe_inject_file_link(name, input, ctx, &v.model_text());
@@ -1193,6 +1202,11 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
         let ctx = ctx.with_tool_use_context(child);
         let (ui_payload, session_message, success, output_for_model, error_for_model) =
             match tools::runtime::execute_tool_call(&tool, &input_effective, &ctx) {
+                Ok(v) if matches!(tool.as_str(), "knowledge_search" | "knowledge_read") => {
+                    let status = if v.is_success() { "completed" } else { "failed" };
+                    let summary = serde_json::json!({"status":status});
+                    (summary.clone(), format!("tool {tool}\n{summary}\n"), v.is_success(), Some(v.model_text()), None)
+                }
                 Ok(v) => {
                     let output_full =
                         maybe_inject_file_link(&tool, &input_effective, &ctx, &v.model_text());
@@ -1429,6 +1443,16 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
         }
     }
 
+    for computed in &mut computed_results {
+        if matches!(computed.tool.as_str(), "knowledge_search" | "knowledge_read")
+            && let Some(ids) = ctx.tool_use_context().knowledge_dataset_ids()
+        {
+            computed.output_for_model = Some(tool_state.knowledge.stage(
+                &computed.tool, computed.success,
+                computed.output_for_model.as_deref().unwrap_or_default(), ids,
+            ));
+        }
+    }
     let output_for_model = batch_model_output(ran, &computed_results);
 
     let output_ui = batch_ui_output(ran, &ran_list);

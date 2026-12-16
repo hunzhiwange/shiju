@@ -153,3 +153,48 @@ fn assistant_fragment(assistant: &ChatMessage, content: &str) -> ChatMessage {
 #[cfg(test)]
 #[path = "stream_transcript_tests.rs"]
 mod tests;
+
+#[derive(Debug, Default, Clone)]
+pub(super) struct KnowledgeHistory {
+    sources: Vec<vw_api_chat::chat::KnowledgeSourceDto>,
+    status: Option<vw_api_chat::chat::KnowledgeRetrievalStatus>,
+}
+
+impl StreamTurnMessageIds {
+    pub(crate) fn accept_knowledge(&mut self, event: &StreamEvent) -> bool {
+        match event {
+            StreamEvent::KnowledgeSources(update) if update.message_id.0 == self.assistant_id => {
+                let previous = &self.knowledge.sources;
+                if update.sources.len() <= previous.len() || !update.sources.starts_with(previous) {
+                    return false;
+                }
+                self.knowledge.sources.clone_from(&update.sources);
+                true
+            }
+            StreamEvent::KnowledgeRetrieval(update) if update.message_id.0 == self.assistant_id => {
+                if self.knowledge.status.as_ref() == Some(&update.status) {
+                    return false;
+                }
+                self.knowledge.status = Some(update.status.clone());
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn knowledge_metadata(&self) -> Option<serde_json::Map<String, serde_json::Value>> {
+        let mut metadata = serde_json::Map::new();
+        if !self.knowledge.sources.is_empty() {
+            // Titles are visible during this authorized turn only. Resolve again on navigation.
+            let mut sources = self.knowledge.sources.clone();
+            for source in &mut sources {
+                source.title.clear();
+            }
+            metadata.insert("knowledge_sources".into(), serde_json::json!(sources));
+        }
+        if let Some(status) = &self.knowledge.status {
+            metadata.insert("knowledge_retrieval".into(), serde_json::json!(status));
+        }
+        (!metadata.is_empty()).then_some(metadata)
+    }
+}

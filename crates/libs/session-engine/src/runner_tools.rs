@@ -200,7 +200,14 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
                 on_event,
                 tool_state,
             );
-            if let Some(output) = output {
+            if let Some(mut output) = output {
+                if matches!(call.name.as_str(), "knowledge_search" | "knowledge_read")
+                    && let Some(ids) = ctx.tool_use_context().knowledge_dataset_ids()
+                {
+                    output.content_for_model = tool_state.knowledge.stage(
+                        &call.name, output.success, &output.content_for_model, ids,
+                    );
+                }
                 session_protocol.consume_tool_output(
                     &call.name,
                     &output.extra_messages,

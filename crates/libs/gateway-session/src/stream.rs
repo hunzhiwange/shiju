@@ -70,11 +70,17 @@ pub struct StreamTurnMessageIds {
     pub assistant_id: String,
     pub user_id: String,
     append_user: bool,
+    knowledge: stream_transcript::KnowledgeHistory,
 }
 
 impl StreamTurnMessageIds {
     pub fn new(assistant_id: impl Into<String>, user_id: impl Into<String>) -> Self {
-        Self { assistant_id: assistant_id.into(), user_id: user_id.into(), append_user: true }
+        Self {
+            assistant_id: assistant_id.into(),
+            user_id: user_id.into(),
+            append_user: true,
+            knowledge: Default::default(),
+        }
     }
 }
 
@@ -1930,6 +1936,7 @@ async fn start_chat_producer<H: StreamHost>(
             let mut assistant_model = if direct_file_media { None } else { model.clone() };
             let patch_recorder = Arc::new(Mutex::new(StreamPatchRecorder::default()));
             let mut current_step_index = None;
+            let mut stream_message_ids = stream_message_ids;
             let mut trajectory_recorder = StreamTrajectoryRecorder::new(
                 stream_message_ids.as_ref().map(|ids| ids.assistant_id.clone()).unwrap_or_default(),
             );
@@ -2040,6 +2047,12 @@ async fn start_chat_producer<H: StreamHost>(
                             );
                         }
                     }
+                }
+                if matches!(&ev, session_engine::processor_events::StreamEvent::KnowledgeSources(_)
+                    | session_engine::processor_events::StreamEvent::KnowledgeRetrieval(_))
+                    && !stream_message_ids.as_mut().is_some_and(|ids| ids.accept_knowledge(&ev))
+                {
+                    continue;
                 }
                 trajectory_recorder.transcript.record(&ev, assistant_text.len());
                 trajectory_recorder.record(&ev);
@@ -3043,7 +3056,7 @@ pub async fn persist_stream_messages(
         synthetic: None,
         ignored: None,
         time: Some(message::PartTime { start: now, end: Some(now) }),
-        metadata: None,
+        metadata: preallocated_ids.and_then(StreamTurnMessageIds::knowledge_metadata),
     });
 
     let _history = message::lock_history(session_id).await;

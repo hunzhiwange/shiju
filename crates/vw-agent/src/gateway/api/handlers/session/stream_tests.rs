@@ -576,3 +576,18 @@ async fn check_history_scope(
         assert!(item.unified_diff.as_ref().unwrap().lines().any(|l| l == line));
     }
 }
+
+#[tokio::test]
+async fn chat_knowledge_sources() {
+    gateway_session::stream_acceptance::chat_knowledge_sources::<Host>().await;
+}
+
+#[test]
+fn chat_knowledge_sources_retrieval() {
+    gateway_session::stream_acceptance::chat_knowledge_sources_retrieval();
+}
+
+#[test]
+fn chat_knowledge_sources_batch() {
+    gateway_session::stream_acceptance::chat_knowledge_sources_batch();
+}

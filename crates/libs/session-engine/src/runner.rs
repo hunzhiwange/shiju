@@ -912,20 +912,35 @@ pub fn run<H: RunnerHost>(
             )) else {
                 return;
             };
-            if cancel.is_cancelled() || !on_event(event) {
+            if cancel.is_cancelled() {
+                return;
+            }
+            if let StreamEvent::KnowledgeSources(sources) = event {
+                tool_state.knowledge.prefetched(sources);
+            } else if !on_event(event) {
                 return;
             }
             reference = message;
         }
         // A later tool round can consume the space that was available on the first step.
-        let model_messages = llm_messages::with_knowledge_reference(
-            &provider_messages,
-            reference.as_ref().filter(|message| {
-                context_governance::context_usage_tokens(std::slice::from_ref(*message), &[], &[], None)
-                    <= context_governance::provider_input_window(&model_limit)
-                        .saturating_sub(compaction.after_tokens)
-            }),
-        );
+        let mut remaining = context_governance::provider_input_window(&model_limit)
+            .saturating_sub(compaction.after_tokens);
+        let visible_reference = reference.as_ref().filter(|message| {
+            let cost = context_governance::context_usage_tokens(std::slice::from_ref(*message), &[], &[], None);
+            if cost > remaining {
+                return false;
+            }
+            remaining -= cost;
+            true
+        });
+        let mut model_messages = llm_messages::with_knowledge_reference(&provider_messages, visible_reference);
+        if tool_state.knowledge.has_results()
+            && let Some(assistant) = req.assistant_message_id.as_deref()
+            && (req.abort_token.as_ref().is_some_and(|token| token.is_cancelled())
+                || !tool_state.knowledge.project(assistant, model_messages.to_mut(), remaining, &mut on_event))
+        {
+            return;
+        }
         let provider_options = provider_request_options(&req.options);
         let mut retry_budget = initial_budget.take().unwrap_or_default();
         let step_out = match tool_context::context::scope_tool_use_context_sync::<H::CtxHost, _>(

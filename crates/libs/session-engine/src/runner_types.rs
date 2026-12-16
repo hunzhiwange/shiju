@@ -56,6 +56,7 @@ impl ResolvedRequestModel {
 
 #[derive(Default)]
 pub struct ToolSessionState {
+    pub knowledge: crate::runner_messages::KnowledgeTurn,
     pub seen: HashSet<u64>,
 
     pub non_todo_tool_runs: u64,

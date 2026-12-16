@@ -20,14 +20,17 @@ fn agent_session_identity_rejects_engine_and_agent_changes() {
 }
 
 #[test]
-fn agent_session_identity_keeps_live_credentials_and_security_rules() {
-    let original =
-        AgentDefinitionConfig { system_prompt: Some("old rule".into()), ..Default::default() };
+fn agent_session_identity_ignores_legacy_credentials_and_keeps_live_security_rules() {
+    let original: AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
+        "provider": "test", "model": "test", "system_prompt": "old rule",
+        "api_key": "legacy-credential"
+    }))
+    .unwrap();
     let binding = AgentBinding::from_definition("main".into(), &original);
+    assert!(serde_json::to_value(&binding).unwrap().get("api_key").is_none());
     let mut current = AgentDefinitionConfig {
         enabled: false,
         permission: serde_json::json!({"*":"deny"}),
-        api_key: Some("rotated-credential".into()),
         system_prompt: Some("edited rule".into()),
         ..Default::default()
     };
@@ -35,7 +38,7 @@ fn agent_session_identity_keeps_live_credentials_and_security_rules() {
     assert!(current.enabled);
     assert_eq!(current.system_prompt.as_deref(), Some("old rule"));
     assert_eq!(current.permission, serde_json::json!({"*":"deny"}));
-    assert_eq!(current.api_key.as_deref(), Some("rotated-credential"));
+    assert!(serde_json::to_value(&current).unwrap().get("api_key").is_none());
 }
 
 #[test]

@@ -1,0 +1,145 @@
+use super::*;
+use agent_database::GlobalDatabase;
+use vw_api_transport::TenantScope;
+
+fn fixture() -> (tempfile::TempDir, Scope) {
+    let dir = tempfile::tempdir().unwrap();
+    let db = GlobalDatabase::new(dir.path().join("store.sqlite")).unwrap();
+    let store = SqliteKnowledgeStore::new(db, TenantScope::new("platform", "a").unwrap()).unwrap();
+    let scope = Scope {
+        store,
+        root: Some(dir.path().canonicalize().unwrap()),
+        receipt: dir.path().join("receipts").join("call"),
+        allowed: Arc::new(|_, _| true),
+        approve: Arc::new(|_| Box::pin(async { true })),
+    };
+    (dir, scope)
+}
+
+async fn run(scope: &Scope, action: KnowledgeWriteAction, args: Value) -> ToolResult {
+    let scope = scope.clone();
+    let tool = KnowledgeWriteTool { action, resolve: Arc::new(move || Ok(scope.clone())) };
+    assert!(!tool.is_read_only());
+    assert!(!tool.to_audit_input(&args).to_string().contains("private draft"));
+    tool.execute(args).await.unwrap()
+}
+
+#[tokio::test]
+async fn chat_knowledge_write() {
+    let (_dir, mut scope) = fixture();
+    let args = json!({"name":"库","draft":"private draft"});
+    scope.approve = Arc::new(|display| {
+        Box::pin(async move {
+            assert_eq!(display["name"], "库");
+            assert_eq!(display["file_count"], 0);
+            assert!(!display.to_string().contains("private draft"));
+            false
+        })
+    });
+    assert!(!run(&scope, KnowledgeWriteAction::Create, args.clone()).await.success);
+    assert!(scope.store.list_datasets().await.unwrap().is_empty());
+    assert!(!scope.receipt.exists());
+    scope.approve = Arc::new(|_| Box::pin(async { true }));
+    let first = run(&scope, KnowledgeWriteAction::Create, args.clone()).await;
+    assert!(first.success, "{:?}", first.error);
+    let result: Value = serde_json::from_str(&first.output).unwrap();
+    let id = result["dataset_id"].as_str().unwrap().to_owned();
+    let job = scope
+        .store
+        .get_index_job(result["items"][0]["job_id"].as_str().unwrap().into())
+        .await
+        .unwrap();
+    assert_eq!(job.dataset_id, id);
+    assert_eq!(run(&scope, KnowledgeWriteAction::Create, args).await.output, first.output);
+    assert_eq!(scope.store.list_datasets().await.unwrap().len(), 1);
+    assert_eq!(scope.store.list_documents(id).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn chat_knowledge_write_ambiguous() {
+    let (_dir, scope) = fixture();
+    for _ in 0..2 {
+        scope
+            .store
+            .create_dataset(serde_json::from_value(json!({"name":"库"})).unwrap())
+            .await
+            .unwrap();
+    }
+    for action in [KnowledgeWriteAction::Create, KnowledgeWriteAction::Import] {
+        let result = run(&scope, action, json!({"name":"库","draft":"private draft"})).await;
+        let value: Value = serde_json::from_str(&result.output).unwrap();
+        assert_eq!(value["candidate_ids"].as_array().unwrap().len(), 2);
+    }
+    for dataset in scope.store.list_datasets().await.unwrap() {
+        assert!(scope.store.list_documents(dataset.id).await.unwrap().is_empty());
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn chat_knowledge_write_directory() {
+    let (dir, scope) = fixture();
+    let outside = tempfile::tempdir().unwrap();
+    let folder = dir.path().join("files");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("ok.md"), "local").unwrap();
+    std::fs::write(folder.join("bad.exe"), "bad").unwrap();
+    std::fs::write(outside.path().join("secret.txt"), "private").unwrap();
+    std::os::unix::fs::symlink(outside.path().join("secret.txt"), folder.join("link.txt")).unwrap();
+    let id = scope
+        .store
+        .create_dataset(serde_json::from_value(json!({"name":"库"})).unwrap())
+        .await
+        .unwrap()
+        .id;
+    let args = json!({"dataset_id":id,"paths":["files"]});
+    let first = run(&scope, KnowledgeWriteAction::Import, args.clone()).await;
+    let result: Value = serde_json::from_str(&first.output).unwrap();
+    assert_eq!(result["items"].as_array().unwrap().len(), 3);
+    assert_eq!(result["failed"], 2);
+    assert_eq!(run(&scope, KnowledgeWriteAction::Import, args).await.output, first.output);
+    let docs = scope.store.list_documents(id).await.unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].name, "ok.md");
+}
+
+#[tokio::test]
+async fn chat_knowledge_write_interrupted_receipt() {
+    let (_dir, scope) = fixture();
+    let args = json!({"name":"库","draft":"private draft"});
+    let first = run(&scope, KnowledgeWriteAction::Create, args.clone()).await;
+    let value: Value = serde_json::from_str(&first.output).unwrap();
+    std::fs::remove_file(scope.receipt.join("result")).unwrap();
+    let replay = run(&scope, KnowledgeWriteAction::Create, args).await;
+    let checked: Value = serde_json::from_str(&replay.output).unwrap();
+    assert_eq!(checked["confirmed_document_ids"], json!([value["items"][0]["document_id"]]));
+    assert_eq!(checked["warning"], UNKNOWN);
+    let changed = run(&scope, KnowledgeWriteAction::Create, json!({"name":"新库"})).await;
+    assert!(!changed.success);
+    assert_eq!(scope.store.list_datasets().await.unwrap().len(), 1);
+    assert_eq!(
+        scope
+            .store
+            .list_documents(value["dataset_id"].as_str().unwrap().into())
+            .await
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn chat_knowledge_write_limits_and_policy() {
+    let (dir, mut scope) = fixture();
+    std::fs::write(dir.path().join("small.txt"), "1234").unwrap();
+    std::fs::File::create(dir.path().join("large.md"))
+        .unwrap()
+        .set_len(MAX_IMPORT_FILE_BYTES as u64 + 1)
+        .unwrap();
+    assert!(scope.read("large.md", MAX_TOTAL).is_err());
+    assert!(scope.read("small.txt", 3).is_err());
+    assert!(scope.read("small.txt", 4).is_ok());
+    assert!(scope.read("../small.txt", MAX_TOTAL).is_err());
+    scope.allowed = Arc::new(|_, _| false);
+    assert!(scope.read("small.txt", MAX_TOTAL).is_err());
+}

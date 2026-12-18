@@ -172,6 +172,7 @@ impl OscTracker {
     pub(super) fn osc7501_for_app_id(&self, app_id: &str) -> Option<Osc7501State> {
         match app_id {
             "agy" => self.osc7501_raw("antigravity").or_else(|| self.osc7501_raw("agy")),
+            "kimi" => self.osc7501_raw("kimi-code").or_else(|| self.osc7501_raw("kimi")),
             _ => self.osc7501_raw(app_id),
         }
     }
@@ -192,6 +193,7 @@ impl OscTracker {
     pub(super) fn settle_epoch_for(&self, app_id: &str) -> u64 {
         let app_epoch = match app_id {
             "agy" => self.entry_epoch("antigravity").max(self.entry_epoch("agy")),
+            "kimi" => self.entry_epoch("kimi-code").max(self.entry_epoch("kimi")),
             _ => self.entry_epoch(app_id),
         };
         self.global_settle_epoch.max(app_epoch)

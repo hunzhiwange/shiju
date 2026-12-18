@@ -484,6 +484,13 @@ fn cli_workbench_activity_pi_and_kimi_protocol_redraw_and_isolation() {
     osc_h.feed("\x1b]7501;state=error:app=kimi-code\x1b\\");
     assert_eq!(osc_h.status_at("kimi", t0 + Duration::from_millis(100)), Some(Idle));
 
+    // Per-app clear on app=kimi-code must immediately settle strong Working without a 700ms hold.
+    osc_h.feed("\x1b]7501;state=working:app=kimi-code\x1b\\");
+    assert_eq!(osc_h.status_at("kimi", t0 + Duration::from_millis(105)), Some(Working));
+    osc_h.feed("\x1b]7501;state=clear:app=kimi-code\x1b\\");
+    assert_eq!(osc_h.status_at("kimi", t0 + Duration::from_millis(110)), None);
+    assert_eq!(osc_h.status_at("pi", t0 + Duration::from_millis(110)), Some(Idle));
+
     // Global clear on TUI exit clears both without building screen parser.
     osc_h.feed("\x1b]7501;state=clear\x1b\\");
     assert_eq!(osc_h.status_at("pi", t0 + Duration::from_millis(120)), None);

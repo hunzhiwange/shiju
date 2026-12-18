@@ -119,7 +119,7 @@ fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
 }
 
 fn detect_kimi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
-    if let Some(reported) = snapshot.osc7501().or_else(|| snapshot.osc7501_for("kimi-code")) {
+    if let Some(reported) = snapshot.osc7501() {
         return reported.status();
     }
 

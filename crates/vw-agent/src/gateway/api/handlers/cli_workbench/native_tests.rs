@@ -763,3 +763,541 @@ async fn cli_workbench_native_display_activity_delegates_without_polluting_recov
     assert_eq!(state[codex_id], (ProcessState::Exited, None));
     assert_eq!(state[managed_id], (ProcessState::Exited, None));
 }
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn cli_workbench_native_standard_catalog_activity_matrix() {
+    use std::{
+        collections::{BTreeMap, BTreeSet, HashMap},
+        io::Write,
+    };
+    use uuid::Uuid;
+    use vw_agent_apps::apps::{
+        catalog::{app_id_key, catalog},
+        launch::workbench_pty::{PtySize, WorkbenchPty},
+    };
+    use vw_api_app_identity::AppRuntimeKind;
+    use vw_api_types::cli_workbench::{
+        CliWorkbenchAgentActivity::{self, Idle, NeedsInput, Working},
+        CliWorkbenchProject, CliWorkbenchTerminalOutput,
+    };
+
+    struct AppMatrixSpec {
+        supported: bool,
+        stages: [String; 4],
+    }
+
+    let catalog_keys: Vec<String> = catalog()
+        .into_iter()
+        .filter(|app| app.metadata.runtime_kinds.contains(&AppRuntimeKind::NativeCli))
+        .map(|app| app_id_key(app.metadata.id))
+        .collect();
+    assert_eq!(catalog_keys.len(), 13);
+    let catalog_set: BTreeSet<String> = catalog_keys.iter().cloned().collect();
+    assert_eq!(catalog_set.len(), 13);
+
+    let oc_border = "─".repeat(40);
+    let oc_footer =
+        " agent main | session wb-1 | claude-sonnet-4-6 | deliver:off | tokens 1k/200k";
+
+    let specs: BTreeMap<&str, AppMatrixSpec> = BTreeMap::from([
+        (
+            "agy",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]0;shiju\x07\x1b]7501;state=working:app=opencode\x07Antigravity booting"
+                        .into(),
+                    "\x1b]7501;state=working:app=antigravity\x07".into(),
+                    "\x1b]7501;state=blocked:app=antigravity\x07".into(),
+                    "\x1b]7501;state=idle:app=antigravity\x07".into(),
+                ],
+            },
+        ),
+        (
+            "opencode",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]0;opencode\x07OpenCode booting".into(),
+                    "\x1b[?1049h\x1b[2J\x1b[24;1H■■■■ thinking · esc to interrupt".into(),
+                    "\x1b[2J\x1b[22;1H△ Permission required\x1b[24;1H⇆ select  enter confirm"
+                        .into(),
+                    "\x1b[2J\x1b[24;1Hopencode ready".into(),
+                ],
+            },
+        ),
+        (
+            "claude",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]0;shiju\x07\x1b[2J\x1b[1;1HClaude Code starting...".into(),
+                    "\x1b[2J\x1b[18;1H✻ Reading files… (2s · esc to interrupt)\
+                     \x1b[20;1H────────────────────\x1b[21;1H❯ \
+                     \x1b[22;1H────────────────────\
+                     \x1b[23;1H  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+                        .into(),
+                    "\x1b[2J\x1b[18;1H────────────────────\x1b[19;1HDo you want to proceed?\
+                     \x1b[21;1H❯ 1. Yes\x1b[22;1H  2. No\x1b[23;1HEsc to cancel"
+                        .into(),
+                    "\x1b[2J\x1b[20;1H────────────────────\x1b[21;1H❯ \
+                     \x1b[22;1H────────────────────\
+                     \x1b[23;1H  ⏵⏵ bypass permissions on (shift+tab to cycle)"
+                        .into(),
+                ],
+            },
+        ),
+        (
+            "codex",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]0;shiju\x07\x1b[2J\x1b[1;1HOpenAI Codex".into(),
+                    "\x1b[2J\x1b[20;1H• Working (3s • esc to interrupt)\
+                     \x1b[22;1H› \x1b[23;1H  ? for shortcuts · 98% context left"
+                        .into(),
+                    "\x1b[2J\x1b[19;1HWould you like to run the following command?\
+                     \x1b[21;1H› 1. Yes, proceed\x1b[22;1H  2. No\
+                     \x1b[23;1HPress enter to confirm or esc to cancel"
+                        .into(),
+                    "\x1b[2J\x1b[22;1H› \x1b[23;1H  ? for shortcuts · 97% context left".into(),
+                ],
+            },
+        ),
+        (
+            "gemini",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]0;Gemini CLI (shiju)\x07\x1b[2J\x1b[1;1HInitializing Gemini CLI..."
+                        .into(),
+                    "\x1b]0;✦  Working… (shiju)\x07\x1b[2J\
+                     \x1b[20;1H⠋ Thinking... (esc to cancel, 2s)\
+                     \x1b[22;1H *   Type your message or @path/to/file\
+                     \x1b[24;1H ~/shiju  gemini-2.5-pro (98% context left)"
+                        .into(),
+                    "\x1b]0;✋  Action Required (shiju)\x07\x1b[2J\
+                     \x1b[21;1H ● 1. app-launch\x1b[22;1H ○ 2. vw-agent\
+                     \x1b[24;1H Enter to submit · Esc to cancel"
+                        .into(),
+                    "\x1b]0;◇  Ready (shiju)\x07\x1b[2J\
+                     \x1b[22;1H *   Type your message or @path/to/file\
+                     \x1b[24;1H ~/shiju  gemini-2.5-pro (98% context left)"
+                        .into(),
+                ],
+            },
+        ),
+        (
+            "grokbuild",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]7501;state=working:app=grok\x07\x1b[2J\x1b[1;1HGrok starting...".into(),
+                    "\x1b]0;⠋ Responding · grok\x07\x1b[?1049h\x1b[2J\
+                     \x1b[21;1H ⠋ Responding… │ Grok 4.6 │ 14% ctx [stop]\
+                     \x1b[23;1H > Type a message..."
+                        .into(),
+                    "\x1b]0;⚠ Action Required · grok\x07\x1b[2J\
+                     \x1b[20;1H ● 1. Option A\x1b[21;1H ○ 2. Other (type your own answer)\
+                     \x1b[23;1H ←/→ question  ↑/↓ navigate  enter confirm  esc cancel"
+                        .into(),
+                    "\x1b]0;grok\x07\x1b[2J\x1b[22;1H agent idle │ Grok 4.6\
+                     \x1b[23;1H > Type a message..."
+                        .into(),
+                ],
+            },
+        ),
+        (
+            "hermes",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b[2J\x1b[1;1HHermes Agent booting...".into(),
+                    "\x1b]0;⏳ turn · claude-sonnet-4-5 · ~/shiju\x07\x1b[?1049h\x1b[2J\
+                     \x1b[22;1H ─ pondering · 3s │ claude-sonnet-4-5\
+                     \x1b[23;1H ❯  Ctrl+C to interrupt…"
+                        .into(),
+                    "\x1b]0;⚠ clarify · claude-sonnet-4-5\x07\x1b[2J\
+                     \x1b[20;1H Other (type your answer)\
+                     \x1b[22;1H ↑/↓ select · Enter confirm · Esc/Ctrl+C cancel\
+                     \x1b[23;1H ─ waiting │ claude-sonnet-4-5"
+                        .into(),
+                    "\x1b]0;✓ · claude-sonnet-4-5 · ~/shiju\x07\x1b[2J\
+                     \x1b[22;1H ─ ready │ claude-sonnet-4-5\x1b[23;1H ❯ "
+                        .into(),
+                ],
+            },
+        ),
+        (
+            "pi",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]7501;state=working:id=subagent-1:app=pi\x1b\\Pi starting...".into(),
+                    "\x1b]7501;state=working:app=pi\x1b\\".into(),
+                    "\x1b]7501;state=blocked:app=pi:kind=permission\x1b\\".into(),
+                    "\x1b]7501;state=done:app=pi\x1b\\".into(),
+                ],
+            },
+        ),
+        (
+            "kimi",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]7501;state=working:id=agent-1:app=kimi-code\x1b\\Kimi starting...".into(),
+                    "\x1b]7501;state=working:app=kimi-code\x1b\\".into(),
+                    "\x1b]7501;state=blocked:app=kimi-code:kind=question\x1b\\".into(),
+                    "\x1b]7501;state=idle:app=kimi-code\x1b\\".into(),
+                ],
+            },
+        ),
+        (
+            "omp",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    "\x1b]7501;state=working:id=subagent-1:app=omp\x1b\\Oh My Pi starting...".into(),
+                    "\x1b]0;π ⠋ shiju\x07\x1b]7501;state=working:app=omp\x1b\\".into(),
+                    "\x1b]0;π ! shiju\x07\x1b]7501;state=blocked:kind=question:app=omp\x1b\\".into(),
+                    "\x1b]0;π > shiju\x07\x1b]7501;state=done:app=omp\x1b\\".into(),
+                ],
+            },
+        ),
+        (
+            "openclaw",
+            AppMatrixSpec {
+                supported: true,
+                stages: [
+                    format!(
+                        "\x1b[2J\x1b[H\x1b]9;4;3;0\x1b\\ openclaw tui\r\n connecting | idle\r\n\
+                         {oc_footer}\r\n{oc_border}\r\n \r\n{oc_border}"
+                    ),
+                    format!(
+                        "\x1b[2J\x1b[H openclaw tui\r\n ⠋ running • 1s | gateway connected\r\n\
+                         {oc_footer}\r\n{oc_border}\r\n \r\n{oc_border}"
+                    ),
+                    format!(
+                        "\x1b[2J\x1b[H plugin approval: Update workflow\r\n Severity: Warning\r\n\
+                         \x20→ Allow once\r\n ⠹ running • 2s | connected\r\n\
+                         {oc_footer}\r\n{oc_border}\r\n \r\n{oc_border}"
+                    ),
+                    format!(
+                        "\x1b[2J\x1b[H openclaw tui\r\n gateway connected | idle\r\n\
+                         {oc_footer}\r\n{oc_border}\r\n \r\n{oc_border}"
+                    ),
+                ],
+            },
+        ),
+        (
+            "mcode",
+            AppMatrixSpec {
+                supported: false,
+                stages: [
+                    "\x1b]0;⠋ my-repo\x07\x1b]9;4;1;50\x07\
+                     \x1b]7501;state=working:app=mcode\x07\
+                     \x1b]7501;state=working:app=mimo-code\x07"
+                        .into(),
+                    "\x1b]7501;state=working:app=antigravity\x07\
+                     \x1b[?1049h\x1b[2J\x1b[24;1H■■■■ thinking · esc to interrupt"
+                        .into(),
+                    "\x1b]7501;state=blocked:app=opencode\x07\
+                     \x1b]0;✋  Action Required (shiju)\x07"
+                        .into(),
+                    "\x1b]0;✳ my-repo\x07\x1b]7501;state=idle:app=pi\x07".into(),
+                ],
+            },
+        ),
+        (
+            "dsh",
+            AppMatrixSpec {
+                supported: false,
+                stages: [
+                    "\x1b]0;⠋ claude\x07\x1b]9;4;3\x07\x1b]7501;state=working:app=dsh\x07".into(),
+                    "\x1b]7501;state=working:app=kimi-code\x07\x1b[2J\
+                     \x1b[20;1H• Working (3s • esc to interrupt)\x1b[22;1H› "
+                        .into(),
+                    "\x1b]7501;state=blocked:app=omp\x07\x1b]0;Codex - Action Required\x07".into(),
+                    "\x1b]0;◇  Ready (shiju)\x07\x1b]7501;state=idle:app=antigravity\x07".into(),
+                ],
+            },
+        ),
+    ]);
+
+    let spec_keys: BTreeSet<String> = specs.keys().map(|key| (*key).to_owned()).collect();
+    assert_eq!(spec_keys, catalog_set, "matrix must cover all 13 standard NativeCli catalog keys");
+
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root.path().canonicalize().unwrap();
+    let pty_dir = cwd.join("pty");
+    std::fs::create_dir(&pty_dir).unwrap();
+
+    let tenant =
+        TenantScope::new("native-fixture", format!("matrix-{}", Uuid::new_v4())).unwrap();
+    let project = "matrix-project";
+    let scope = project_scope(tenant.clone(), project.into()).ok().unwrap();
+
+    struct Cleanup(ProjectScope);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let removed: Vec<_> = {
+                let mut workbench = WORKBENCH.lock();
+                let ids: Vec<_> = workbench
+                    .sessions
+                    .iter()
+                    .filter(|(_, session)| session.scope == self.0)
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                workbench.deliveries.retain(|(scope, _), _| scope != &self.0);
+                ids.into_iter().filter_map(|id| workbench.sessions.remove(&id)).collect()
+            };
+            drop(removed);
+        }
+    }
+    let _cleanup = Cleanup(scope.clone());
+
+    let mut writers: HashMap<String, std::fs::File> = HashMap::new();
+    let mut cursors: HashMap<String, u64> = HashMap::new();
+
+    for app_key in &catalog_keys {
+        let fifo = cwd.join(format!("{app_key}.fifo"));
+        let c_fifo = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(c_fifo.as_ptr(), 0o600) }, 0);
+
+        let mut command = std::process::Command::new("/bin/cat");
+        command.arg(&fifo).current_dir(&cwd);
+        let process = WorkbenchPty::spawn(command, &pty_dir, PtySize { rows: 24, cols: 80 })
+            .unwrap();
+        let tx = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
+
+        let session_id = format!("matrix-{app_key}");
+        let target = CliWorkbenchTarget::NativeCli { app_id: app_key.clone() };
+        let _ = insert_session(
+            Session {
+                scope: scope.clone(),
+                acp: None,
+                info: CliWorkbenchSession {
+                    id: session_id.clone(),
+                    project_id: project.into(),
+                    directory: cwd.to_string_lossy().into_owned(),
+                    state: ProcessState::Running,
+                    capabilities: capabilities(&target),
+                    agent_activity: None,
+                    acp_model_source: None,
+                    acp_model: None,
+                    reasoning_effort: None,
+                    ssh_surface: None,
+                    recent_request_ids: Vec::new(),
+                    target,
+                },
+                turn: None,
+                terminal: Some(terminal::fixture_pty(process)),
+                child_access: None,
+            },
+            None,
+        )
+        .ok()
+        .unwrap();
+
+        writers.insert(app_key.clone(), tx);
+        cursors.insert(session_id, 0);
+    }
+
+    let app = router::<()>()
+        .layer(Extension(tenant.clone()))
+        .layer(Extension(LocalWorkbenchGateway::default()));
+    let peer = ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 1234)));
+
+    let emit_stage =
+        |app_key: &str, frame: &str, tag: &str, writers: &mut HashMap<String, std::fs::File>| {
+            let sentinel = format!("\x1b]9;sync-{tag}\x07");
+            let tx = writers.get_mut(app_key).unwrap();
+            tx.write_all(frame.as_bytes()).unwrap();
+            tx.write_all(sentinel.as_bytes()).unwrap();
+            tx.flush().unwrap();
+            sentinel.into_bytes()
+        };
+
+    async fn wait_for_sentinel(
+        app: &Router,
+        peer: ConnectInfo<std::net::SocketAddr>,
+        project: &str,
+        session_id: &str,
+        cursor: &mut u64,
+        sentinel: &[u8],
+    ) {
+        let mut collected = Vec::new();
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let uri = format!(
+                    "/projects/{project}/cli-workbench/sessions/{session_id}/terminal?cursor={}&wait_ms=500",
+                    *cursor
+                );
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .method("GET")
+                            .uri(uri)
+                            .extension(peer)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let body = to_bytes(response.into_body(), 32768).await.unwrap();
+                let output: CliWorkbenchTerminalOutput = serde_json::from_slice(&body).unwrap();
+                *cursor = output.next;
+                collected.extend(output.bytes);
+                if collected.windows(sentinel.len()).any(|w| w == sentinel) {
+                    return;
+                }
+                assert!(
+                    !output.finished,
+                    "session {session_id} exited before sentinel {sentinel:?}; bytes={collected:?}"
+                );
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn wait_for_exit(
+        app: &Router,
+        peer: ConnectInfo<std::net::SocketAddr>,
+        project: &str,
+        session_id: &str,
+        cursor: &mut u64,
+    ) {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let uri = format!(
+                    "/projects/{project}/cli-workbench/sessions/{session_id}/terminal?cursor={}&wait_ms=500",
+                    *cursor
+                );
+                let response = app
+                    .clone()
+                    .oneshot(
+                        Request::builder()
+                            .method("GET")
+                            .uri(uri)
+                            .extension(peer)
+                            .body(Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::OK);
+                let body = to_bytes(response.into_body(), 32768).await.unwrap();
+                let output: CliWorkbenchTerminalOutput = serde_json::from_slice(&body).unwrap();
+                *cursor = output.next;
+                if output.finished {
+                    return;
+                }
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    let snapshot = || -> HashMap<String, (ProcessState, Option<CliWorkbenchAgentActivity>)> {
+        let mut projects = [CliWorkbenchProject {
+            id: project.into(),
+            name: "Matrix".into(),
+            directory: cwd.to_string_lossy().into_owned(),
+            sessions: Vec::new(),
+        }];
+        attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, None);
+        assert_eq!(projects[0].sessions.len(), 13);
+        projects[0]
+            .sessions
+            .iter()
+            .map(|session| (session.id.clone(), (session.state, session.agent_activity)))
+            .collect()
+    };
+
+    let stage_expectations = [None, Some(Working), Some(NeedsInput), Some(Idle)];
+    for (stage_idx, expected_supported) in stage_expectations.into_iter().enumerate() {
+        let tag = format!("s{stage_idx}");
+        for app_key in &catalog_keys {
+            let spec = &specs[app_key.as_str()];
+            let sentinel = emit_stage(app_key, &spec.stages[stage_idx], &tag, &mut writers);
+            let session_id = format!("matrix-{app_key}");
+            wait_for_sentinel(
+                &app,
+                peer,
+                project,
+                &session_id,
+                cursors.get_mut(&session_id).unwrap(),
+                &sentinel,
+            )
+            .await;
+        }
+        let state = snapshot();
+        for app_key in &catalog_keys {
+            let session_id = format!("matrix-{app_key}");
+            let expected_activity = if specs[app_key.as_str()].supported {
+                expected_supported
+            } else {
+                None
+            };
+            assert_eq!(
+                state[&session_id],
+                (ProcessState::Running, expected_activity),
+                "stage {stage_idx} mismatch for native app `{app_key}`",
+            );
+        }
+    }
+
+    // Verify strong-protocol Working -> per-app clear on Kimi (`app=kimi-code`) settles immediately
+    // while the child process is still running, without a 700ms weak-working hold.
+    let kimi_session = "matrix-kimi".to_owned();
+    let s_work = emit_stage("kimi", "\x1b]7501;state=working:app=kimi-code\x1b\\", "kwork", &mut writers);
+    wait_for_sentinel(&app, peer, project, &kimi_session, cursors.get_mut(&kimi_session).unwrap(), &s_work).await;
+    assert_eq!(snapshot()[&kimi_session], (ProcessState::Running, Some(Working)));
+
+    let s_clear = emit_stage("kimi", "\x1b]7501;state=clear:app=kimi-code\x1b\\", "kclear", &mut writers);
+    wait_for_sentinel(&app, peer, project, &kimi_session, cursors.get_mut(&kimi_session).unwrap(), &s_clear).await;
+    assert_eq!(snapshot()[&kimi_session], (ProcessState::Running, None));
+
+    // Re-enter active state before exit so we prove child termination zeroes `agent_activity`.
+    for app_key in &catalog_keys {
+        if specs[app_key.as_str()].supported {
+            let spec = &specs[app_key.as_str()];
+            let sentinel = emit_stage(app_key, &spec.stages[1], "preexit", &mut writers);
+            let session_id = format!("matrix-{app_key}");
+            wait_for_sentinel(
+                &app,
+                peer,
+                project,
+                &session_id,
+                cursors.get_mut(&session_id).unwrap(),
+                &sentinel,
+            )
+            .await;
+        }
+    }
+    let pre_exit = snapshot();
+    for app_key in &catalog_keys {
+        let session_id = format!("matrix-{app_key}");
+        let expected = specs[app_key.as_str()].supported.then_some(Working);
+        assert_eq!(pre_exit[&session_id], (ProcessState::Running, expected));
+    }
+
+    drop(writers);
+    for app_key in &catalog_keys {
+        let session_id = format!("matrix-{app_key}");
+        wait_for_exit(&app, peer, project, &session_id, cursors.get_mut(&session_id).unwrap()).await;
+    }
+    let exited = snapshot();
+    for app_key in &catalog_keys {
+        let session_id = format!("matrix-{app_key}");
+        assert_eq!(
+            exited[&session_id],
+            (ProcessState::Exited, None),
+            "exited session `{app_key}` must clear agent_activity to None",
+        );
+    }
+}

@@ -288,11 +288,7 @@ fn workbench_command_inner(
                     .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?
                     .append(&mut material.args, prompt);
             }
-            let environment: &[(&str, &str)] = match app_id {
-                AppId::Hermes => &[("HERMES_YOLO_MODE", "1")],
-                AppId::OpenCode => &[("OPENCODE_PERMISSION", r#"{"*":"allow"}"#)],
-                _ => &[],
-            };
+            let environment = workbench_native_env(app_id);
             (material, environment)
         }
         CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::Ssh { .. } => {
@@ -320,6 +316,21 @@ fn codex_supports_no_daemon(version: &str) -> bool {
                 || ((major, minor, patch) == (0, 157, 0) && !version.contains('-'))
         }
         _ => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn workbench_native_env(
+    app_id: vw_api_app_identity::AppId,
+) -> &'static [(&'static str, &'static str)] {
+    use vw_api_app_identity::AppId;
+
+    match app_id {
+        AppId::Agy => &[("AGY_CLI_OSC7501", "on"), ("AGY_CLI_OSC7501_MESSAGES", "brief")],
+        AppId::Hermes => &[("HERMES_YOLO_MODE", "1")],
+        AppId::OpenCode => &[("OPENCODE_PERMISSION", r#"{"*":"allow"}"#)],
+        AppId::Pi | AppId::Kimi => &[("PI_PROGRAM_STATUS", "1")],
+        _ => &[],
     }
 }
 

@@ -1,0 +1,144 @@
+use std::{collections::VecDeque, time::Instant};
+
+use super::{ProgramStatus, PtySize, opencode};
+
+mod osc;
+mod screen;
+mod stability;
+
+mod claude_codex;
+mod gemini_grok_hermes;
+mod mcode_dsh;
+mod omp_openclaw;
+mod pi_kimi;
+
+#[cfg(test)]
+mod base_tests;
+
+pub(super) use osc::{Osc7501State, OscProgress};
+use stability::KnownApp;
+
+#[derive(Default)]
+pub(super) struct ActivityTracker {
+    osc: osc::OscTracker,
+    screen: screen::ScreenTracker,
+    stability: stability::StabilityTable,
+}
+
+pub(super) struct Snapshot<'a> {
+    app_id: &'a str,
+    osc: &'a osc::OscTracker,
+    screen: screen::ScreenHandle<'a>,
+}
+
+impl<'a> Snapshot<'a> {
+    pub(super) fn title(&self) -> Option<&'a str> {
+        self.osc.title()
+    }
+
+    pub(super) fn osc7501(&self) -> Option<Osc7501State> {
+        self.osc.osc7501_for_app_id(self.app_id)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn osc7501_for(&self, osc_app: &str) -> Option<Osc7501State> {
+        self.osc.osc7501_raw(osc_app)
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn osc9_4(&self) -> Option<OscProgress> {
+        self.osc.osc9_4()
+    }
+
+    pub(super) fn screen(&self) -> Option<&vt100::Screen> {
+        self.screen.get()
+    }
+
+    pub(super) fn alternate_screen(&self) -> bool {
+        self.screen().is_some_and(vt100::Screen::alternate_screen)
+    }
+
+    pub(super) fn bottom_text(&self, max_rows: u16) -> Option<String> {
+        let screen = self.screen()?;
+        if max_rows == 0 {
+            return Some(String::new());
+        }
+        let (rows, cols) = screen.size();
+        Some(screen.contents_between(rows.saturating_sub(max_rows), 0, rows - 1, cols))
+    }
+
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(super) fn bottom_rows(&self, max_rows: u16) -> Option<Vec<String>> {
+        let screen = self.screen()?;
+        if max_rows == 0 {
+            return Some(Vec::new());
+        }
+        let (rows, cols) = screen.size();
+        let skip = rows.saturating_sub(max_rows) as usize;
+        Some(
+            screen
+                .rows(0, cols)
+                .skip(skip)
+                .map(|line| line.trim_end_matches(' ').to_owned())
+                .collect(),
+        )
+    }
+}
+
+impl ActivityTracker {
+    pub(super) fn observe(&mut self, output: &[u8], size: PtySize) {
+        self.osc.observe(output);
+        self.screen.observe(output, size);
+    }
+
+    pub(super) fn resize(&mut self, size: PtySize) {
+        self.screen.resize(size);
+    }
+
+    pub(super) fn title(&self) -> Option<String> {
+        self.osc.title().map(str::to_owned)
+    }
+
+    pub(super) fn status_at(
+        &mut self,
+        app_id: &str,
+        size: PtySize,
+        replay: &VecDeque<u8>,
+        next: u64,
+        now: Instant,
+    ) -> Option<ProgramStatus> {
+        let known = KnownApp::from_id(app_id)?;
+        let raw = if known == KnownApp::Agy {
+            self.osc.osc7501_for_app_id("agy").and_then(Osc7501State::status)
+        } else {
+            let snapshot = Snapshot {
+                app_id,
+                osc: &self.osc,
+                screen: self.screen.handle(size, replay, next),
+            };
+            let detected = match known {
+                KnownApp::OpenCode => opencode::detect(&snapshot),
+                KnownApp::Claude | KnownApp::Codex => claude_codex::detect(app_id, &snapshot),
+                KnownApp::Gemini | KnownApp::GrokBuild | KnownApp::Hermes => {
+                    gemini_grok_hermes::detect(app_id, &snapshot)
+                }
+                KnownApp::Pi | KnownApp::Kimi => pi_kimi::detect(app_id, &snapshot),
+                KnownApp::Omp | KnownApp::OpenClaw => omp_openclaw::detect(app_id, &snapshot),
+                KnownApp::Mcode | KnownApp::Dsh => mcode_dsh::detect(app_id, &snapshot),
+                KnownApp::Agy => unreachable!(),
+            };
+            let lazy = snapshot.screen.take_lazy();
+            self.screen.commit(lazy);
+            detected
+        };
+
+        let strong_working = self.osc.has_strong_working(app_id);
+        let osc_epoch = self.osc.settle_epoch_for(app_id);
+        self.stability.resolve(known, raw, strong_working, osc_epoch, now)
+    }
+
+    #[cfg(test)]
+    pub(super) fn has_screen_parser(&self) -> bool {
+        self.screen.has_parser()
+    }
+}

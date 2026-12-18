@@ -1,86 +1,10 @@
-use std::collections::VecDeque;
+use super::{ProgramStatus, activity::Snapshot};
 
-use super::{ProgramStatus, PtySize};
-
-#[derive(Default)]
-pub(super) enum Activity {
-    #[default]
-    Pending,
-    Screen {
-        parser: Box<vt100::Parser>,
-        cached: Option<ProgramStatus>,
-    },
-    Reported(Option<ProgramStatus>),
-}
-
-impl Activity {
-    pub(super) fn report(&mut self, payload: &str) {
-        let mut app = "";
-        let mut state = "";
-        for field in payload.split(':') {
-            match field.split_once('=') {
-                Some(("id", _)) => return,
-                Some(("app", value)) => app = value,
-                Some(("state", value)) => state = value,
-                _ => {}
-            }
-        }
-        let status = match (app, state) {
-            ("opencode", "idle") => Some(ProgramStatus::Idle),
-            ("opencode", "working") => Some(ProgramStatus::Working),
-            ("opencode", "blocked") => Some(ProgramStatus::Blocked),
-            ("", "clear") if matches!(self, Self::Reported(_)) => None,
-            _ => return,
-        };
-        *self = Self::Reported(status);
+pub(super) fn detect(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
+    if let Some(reported) = snapshot.osc7501() {
+        return reported.status();
     }
-
-    pub(super) fn status(&mut self, size: PtySize, replay: &VecDeque<u8>) -> Option<ProgramStatus> {
-        if matches!(self, Self::Pending) && !replay.is_empty() && supported_size(size) {
-            let mut parser = vt100::Parser::new(size.rows, size.cols, 0);
-            let (first, second) = replay.as_slices();
-            parser.process(first);
-            parser.process(second);
-            *self = Self::Screen { parser: Box::new(parser), cached: None };
-        }
-        match self {
-            Self::Pending => None,
-            Self::Reported(status) => *status,
-            Self::Screen { parser, cached } => {
-                if cached.is_none() {
-                    *cached = screen_status(parser.screen());
-                }
-                *cached
-            }
-        }
-    }
-
-    pub(super) fn observe(&mut self, output: &[u8]) {
-        if let Self::Screen { parser, cached } = self {
-            parser.process(output);
-            *cached = None;
-        }
-    }
-
-    pub(super) fn resize(&mut self, size: PtySize) {
-        if let Self::Screen { parser, cached } = self {
-            if supported_size(size) {
-                parser.screen_mut().set_size(size.rows, size.cols);
-                *cached = None;
-            } else {
-                *self = Self::Pending;
-            }
-        }
-    }
-}
-
-fn supported_size(size: PtySize) -> bool {
-    (1..=256).contains(&size.rows) && (2..=512).contains(&size.cols)
-}
-
-fn screen_status(screen: &vt100::Screen) -> Option<ProgramStatus> {
-    let (rows, cols) = screen.size();
-    let mut bottom = screen.contents_between(rows.saturating_sub(12), 0, rows - 1, cols);
+    let mut bottom = snapshot.bottom_text(12)?;
     bottom.make_ascii_lowercase();
     let footer = bottom.trim_end().lines().next_back()?.trim_start();
     let permission =
@@ -102,5 +26,5 @@ fn screen_status(screen: &vt100::Screen) -> Option<ProgramStatus> {
     {
         return Some(ProgramStatus::Working);
     }
-    screen.alternate_screen().then_some(ProgramStatus::Idle)
+    snapshot.alternate_screen().then_some(ProgramStatus::Idle)
 }

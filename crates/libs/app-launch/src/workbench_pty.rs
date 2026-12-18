@@ -11,9 +11,10 @@ use std::{
     process::{Command, ExitStatus},
     sync::{Arc, Condvar, Mutex, Weak, mpsc},
     thread::{self, JoinHandle},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
+mod activity;
 mod opencode;
 
 pub const REPLAY_CAPACITY: usize = 256 * 1024;
@@ -72,6 +73,7 @@ struct State {
     size: PtySize,
     replay: VecDeque<u8>,
     metadata: TerminalMetadata,
+    notifier: Option<Arc<dyn Fn() + Send + Sync>>,
     next: u64,
     stopping: bool,
     exit: Option<io::Result<ExitStatus>>,
@@ -86,88 +88,7 @@ pub enum ProgramStatus {
 
 #[derive(Default)]
 struct TerminalMetadata {
-    title: Option<String>,
-    opencode: opencode::Activity,
-    sequence: OscSequence,
-    payload: Vec<u8>,
-}
-
-#[derive(Clone, Copy, Default)]
-enum OscSequence {
-    #[default]
-    Text,
-    Escape,
-    Command,
-    Payload(OscCommand),
-    PayloadEscape(OscCommand),
-}
-
-#[derive(Clone, Copy)]
-enum OscCommand {
-    Title,
-    ProgramStatus,
-}
-
-impl TerminalMetadata {
-    fn observe(&mut self, output: &[u8]) {
-        use OscSequence::{Command, Escape, Payload, PayloadEscape, Text};
-
-        for &byte in output {
-            self.sequence = match (self.sequence, byte) {
-                (Payload(command), 0x07) | (PayloadEscape(command), b'\\') => {
-                    self.finish(command);
-                    Text
-                }
-                (_, 0x18 | 0x1a) => Text,
-                (Payload(command), 0x1b) => PayloadEscape(command),
-                (_, 0x1b) => Escape,
-                (Escape | PayloadEscape(_), b']') => {
-                    self.payload.clear();
-                    Command
-                }
-                (Command, b'0'..=b'9') if self.payload.len() < 4 => {
-                    self.payload.push(byte);
-                    Command
-                }
-                (Command, b';') => {
-                    let next = match self.payload.as_slice() {
-                        b"0" | b"2" => Payload(OscCommand::Title),
-                        b"7501" => Payload(OscCommand::ProgramStatus),
-                        _ => Text,
-                    };
-                    self.payload.clear();
-                    next
-                }
-                (Payload(command), _) => {
-                    let limit = match command {
-                        OscCommand::Title => 1024,
-                        OscCommand::ProgramStatus => 4096,
-                    };
-                    if self.payload.len() < limit {
-                        self.payload.push(byte);
-                        Payload(command)
-                    } else {
-                        Text
-                    }
-                }
-                _ => Text,
-            };
-        }
-    }
-
-    fn finish(&mut self, command: OscCommand) {
-        let payload = std::str::from_utf8(&self.payload).ok();
-        match command {
-            OscCommand::Title => {
-                self.title = payload.filter(|title| !title.trim().is_empty()).map(str::to_owned);
-            }
-            OscCommand::ProgramStatus => {
-                if let Some(payload) = payload {
-                    self.opencode.report(payload);
-                }
-            }
-        }
-    }
+    activity: activity::ActivityTracker,
 }
 
 impl WorkbenchPty {
@@ -200,6 +121,7 @@ impl WorkbenchPty {
                 size,
                 replay: VecDeque::new(),
                 metadata: TerminalMetadata::default(),
+                notifier: None,
                 next: 0,
                 stopping: false,
                 exit: None,
@@ -237,14 +159,26 @@ impl WorkbenchPty {
         self.pid
     }
 
+    pub fn set_notifier(&self, notifier: impl Fn() + Send + Sync + 'static) {
+        self.shared.state.lock().unwrap().notifier = Some(Arc::new(notifier));
+    }
+
     pub fn terminal_title(&self) -> Option<String> {
-        self.shared.state.lock().unwrap().metadata.title.clone()
+        self.shared.state.lock().unwrap().metadata.activity.title()
     }
 
     pub fn opencode_status(&self) -> Option<ProgramStatus> {
+        self.program_status("opencode")
+    }
+
+    pub fn antigravity_status(&self) -> Option<ProgramStatus> {
+        self.program_status("agy")
+    }
+
+    pub fn program_status(&self, app_id: &str) -> Option<ProgramStatus> {
         let mut state = self.shared.state.lock().unwrap();
-        let State { metadata, size, replay, .. } = &mut *state;
-        metadata.opencode.status(*size, replay)
+        let State { metadata, size, replay, next, .. } = &mut *state;
+        metadata.activity.status_at(app_id, *size, replay, *next, Instant::now())
     }
 
     pub fn attach(&self, cursor: u64) -> io::Result<PtyAttachment> {
@@ -293,7 +227,7 @@ impl WorkbenchPty {
             return Err(closed_terminal(io::Error::last_os_error()));
         }
         state.size = size;
-        state.metadata.opencode.resize(size);
+        state.metadata.activity.resize(size);
         Ok(())
     }
 
@@ -369,13 +303,20 @@ fn run(mut child: ChildGroup, shared: &Shared, private: tempfile::TempDir) {
     let status = child.reap();
     let cleanup = private.close();
     let result = outcome.and(status).and_then(|status| tail.and(cleanup).map(|_| status));
-    shared.state.lock().unwrap().exit = Some(result);
+    let notifier = {
+        let mut state = shared.state.lock().unwrap();
+        state.exit = Some(result);
+        state.notifier.clone()
+    };
     shared.changed.notify_all();
+    if let Some(notify) = notifier {
+        notify();
+    }
 }
 
 fn monitor(child: &ChildGroup, shared: &Shared) -> io::Result<()> {
     loop {
-        let (fd, full) = {
+        let (fd, full, notifier) = {
             let mut state = shared.state.lock().unwrap();
             if state.stopping || child.has_exited()? {
                 return Ok(());
@@ -385,11 +326,17 @@ fn monitor(child: &ChildGroup, shared: &Shared) -> io::Result<()> {
             let before = state.next;
             let full = drain(&mut master, &mut state);
             state.master = Some(master);
-            if state.next != before {
+            let notifier = if state.next != before {
                 shared.changed.notify_all();
-            }
-            (fd, full?)
+                state.notifier.clone()
+            } else {
+                None
+            };
+            (fd, full?, notifier)
         };
+        if let Some(notify) = notifier {
+            notify();
+        }
         if full {
             thread::yield_now();
         } else {
@@ -428,8 +375,7 @@ fn drain(master: &mut File, state: &mut State) -> io::Result<bool> {
             Err(error) => return Err(error),
         };
         let output = &bytes[..count];
-        state.metadata.observe(output);
-        state.metadata.opencode.observe(output);
+        state.metadata.activity.observe(output, state.size);
         let discard = (state.replay.len() + count).saturating_sub(REPLAY_CAPACITY);
         state.replay.drain(..discard);
         state.replay.extend(output);

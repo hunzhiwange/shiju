@@ -278,3 +278,84 @@ fn cli_workbench_opencode_follows_the_live_footer_until_native_status_arrives() 
         assert_eq!(process.opencode_status(), expected, "after {marker}");
     }
 }
+
+#[test]
+fn cli_workbench_pty_tracks_antigravity_root_status_across_reads() {
+    use crate::workbench_pty::ProgramStatus::{Blocked, Idle, Working};
+
+    let root = tempfile::tempdir().unwrap();
+    let script = r#"
+        stty -echo
+        printf '\033]7501;?\007ready-probe'
+        read -r line
+        printf '\033]7501;state=idle:app=antigravity\007idle-state'
+        read -r line
+        printf '\033]7501;state=working:app=antigravity:title=VGFzaw==\007'
+        printf '\033]7501;state=blocked:id=sub_1:app=antigravity\007'
+        printf '\033]7501;state=clear:id=sub_1\007working-state'
+        read -r line
+        printf '\033]7501;state=blocked:kind=permission:app=antigravity\007blocked-state'
+        read -r line
+        printf '\033]7501;state=done:app=antigravity:msg=VGFzayBjb21wbGV0ZQ==\007done-state'
+        read -r line
+        printf '\033]7501;state=error:app=antigravity\007'
+        printf '\033]7501;state=working:app=opencode\007error-state'
+        read -r line
+        printf '\033]7501;state=clear\007cleared-state'
+    "#;
+    let process = WorkbenchPty::spawn(shell(&root, script), root.path(), SIZE).unwrap();
+    let mut reader = process.attach(0).unwrap();
+    read_until(&process, &mut reader, b"ready-probe");
+    assert_eq!(process.antigravity_status(), None);
+
+    for (marker, expected) in [
+        (b"idle-state".as_slice(), Some(Idle)),
+        (b"working-state", Some(Working)),
+        (b"blocked-state", Some(Blocked)),
+        (b"done-state", Some(Idle)),
+        (b"error-state", Some(Idle)),
+        (b"cleared-state", None),
+    ] {
+        assert_eq!(process.write(&reader, b"\n").unwrap(), 1);
+        read_until(&process, &mut reader, marker);
+        assert_eq!(process.antigravity_status(), expected);
+    }
+}
+
+#[test]
+fn cli_workbench_pty_tracks_terminal_title_across_split_osc_sequences() {
+    let root = tempfile::tempdir().unwrap();
+    let script = r#"
+        stty -echo
+        printf '\033]2;split'
+        read -r line
+        printf ' title\007step1'
+        read -r line
+        printf '\033]0;second'
+        read -r line
+        printf ' title\033'
+        read -r line
+        printf '\\step2'
+    "#;
+    let process = WorkbenchPty::spawn(shell(&root, script), root.path(), SIZE).unwrap();
+    let mut reader = process.attach(0).unwrap();
+
+    read_until(&process, &mut reader, b"split");
+    assert_eq!(process.terminal_title(), None);
+
+    process.write(&reader, b"\n").unwrap();
+    read_until(&process, &mut reader, b"step1");
+    assert_eq!(process.terminal_title().as_deref(), Some("split title"));
+
+    process.write(&reader, b"\n").unwrap();
+    read_until(&process, &mut reader, b"second");
+    assert_eq!(process.terminal_title().as_deref(), Some("split title"));
+
+    process.write(&reader, b"\n").unwrap();
+    read_until(&process, &mut reader, b" title\x1b");
+    assert_eq!(process.terminal_title().as_deref(), Some("split title"));
+
+    process.write(&reader, b"\n").unwrap();
+    read_until(&process, &mut reader, b"step2");
+    assert_eq!(process.terminal_title().as_deref(), Some("second title"));
+}

@@ -20,8 +20,11 @@ mod codex_resume;
 #[cfg(target_os = "macos")]
 pub(in super::super) use codex_resume::{Confirmation as CodexConfirmation, process_identity};
 
+const MAX_OUTPUT_WAIT_MS: u64 = 15_000;
+
 pub(in super::super) struct Pty {
     process: WorkbenchPty,
+    updates: watch::Sender<u64>,
     input: tokio::sync::Mutex<()>,
     #[cfg(target_os = "macos")]
     codex_capture: parking_lot::Mutex<Option<codex_resume::Capture>>,
@@ -30,6 +33,27 @@ pub(in super::super) struct Pty {
 }
 
 impl Pty {
+    fn new(
+        process: WorkbenchPty,
+        #[cfg(target_os = "macos")] codex_capture: Option<codex_resume::Capture>,
+        #[cfg(target_os = "macos")] recovery: Option<recovery::TrackedAttempt>,
+    ) -> Arc<Self> {
+        let (updates, _) = watch::channel(0_u64);
+        let signal = updates.clone();
+        process.set_notifier(move || {
+            signal.send_modify(|revision| *revision = revision.wrapping_add(1));
+        });
+        Arc::new(Self {
+            process,
+            updates,
+            input: Default::default(),
+            #[cfg(target_os = "macos")]
+            codex_capture: parking_lot::Mutex::new(codex_capture),
+            #[cfg(target_os = "macos")]
+            recovery,
+        })
+    }
+
     pub(in super::super) fn exit_status(&self) -> io::Result<Option<std::process::ExitStatus>> {
         self.process.exit_status()
     }
@@ -49,31 +73,27 @@ impl Pty {
     }
 
     pub(in super::super) fn agent_activity(&self, app_id: &str) -> Option<CliWorkbenchAgentActivity> {
+        self.process.program_status(app_id).map(|status| match status {
+            ProgramStatus::Idle => CliWorkbenchAgentActivity::Idle,
+            ProgramStatus::Working => CliWorkbenchAgentActivity::Working,
+            ProgramStatus::Blocked => CliWorkbenchAgentActivity::NeedsInput,
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    fn codex_recovery_activity(&self) -> Option<CliWorkbenchAgentActivity> {
         use CliWorkbenchAgentActivity::{Idle, NeedsInput, Working};
 
-        if app_id == "opencode" {
-            return self.process.opencode_status().map(|status| match status {
-                ProgramStatus::Idle => Idle,
-                ProgramStatus::Working => Working,
-                ProgramStatus::Blocked => NeedsInput,
-            });
-        }
-
         let title = self.process.terminal_title()?;
-        let marker = title.split_whitespace().next()?;
-        match app_id {
-            "codex" if title.contains("Action Required") => Some(NeedsInput),
-            "codex" if title.split_whitespace().any(|part| {
-                matches!(part, "⠋" | "⠙" | "⠹" | "⠸" | "⠼" | "⠴" | "⠦" | "⠧" | "⠇" | "⠏")
-            }) => Some(Working),
-            "codex" | "claude" if marker == "✳" => Some(Idle),
-            "claude" if marker.chars().count() == 1
-                && marker.starts_with(|ch| matches!(ch, '\u{2800}'..='\u{28ff}' | '◐'..='◓')) =>
-            {
-                Some(Working)
-            }
-            "codex" => Some(Idle),
-            _ => None,
+        title.split_whitespace().next()?;
+        if title.contains("Action Required") {
+            Some(NeedsInput)
+        } else if title.split_whitespace().any(|part| {
+            matches!(part, "⠋" | "⠙" | "⠹" | "⠸" | "⠼" | "⠴" | "⠦" | "⠧" | "⠇" | "⠏")
+        }) {
+            Some(Working)
+        } else {
+            Some(Idle)
         }
     }
 }
@@ -146,14 +166,13 @@ pub(in super::super) async fn start(
             info,
             acp: None,
             turn: None,
-            terminal: Some(Arc::new(Pty {
+            terminal: Some(Pty::new(
                 process,
-                input: Default::default(),
                 #[cfg(target_os = "macos")]
-                codex_capture: Default::default(),
+                None,
                 #[cfg(target_os = "macos")]
-                recovery: None,
-            })),
+                None,
+            )),
             child_access,
         },
         Some(&authority),
@@ -325,12 +344,7 @@ pub(in super::super) async fn start_codex_recovery(
     .await
     .map_err(|_| unavailable())??;
     let tracked = recovery::TrackedAttempt::new(scope, id, store, attempt);
-    let pty = Arc::new(Pty {
-        process,
-        input: Default::default(),
-        codex_capture: parking_lot::Mutex::new(Some(capture)),
-        recovery: Some(tracked.clone()),
-    });
+    let pty = Pty::new(process, Some(capture), Some(tracked.clone()));
     let result = recovery::publish(
         &tracked, directory, target, pty.clone(), Some(child_access), &authority,
     )?;
@@ -349,7 +363,7 @@ fn supervise(pty: Arc<Pty>) {
             tokio::time::sleep(Duration::from_millis(500)).await;
             let Ok(exit) = pty.exit_status() else { break };
             let activity = pty
-                .agent_activity("codex")
+                .codex_recovery_activity()
                 .filter(|activity| Some(*activity) != previous_activity);
             if exit.is_none() && activity.is_none() {
                 continue;
@@ -376,7 +390,7 @@ fn supervise(pty: Arc<Pty>) {
 #[cfg(target_os = "macos")]
 pub(in super::super) fn stop_recovery_pty(pty: &Pty, shutdown: bool) {
     if let Some(tracked) = &pty.recovery {
-        if shutdown && let Some(activity) = pty.agent_activity("codex") {
+        if shutdown && let Some(activity) = pty.codex_recovery_activity() {
             tracked.observe(activity);
         }
         let confirmation = pty.codex_confirmation();
@@ -387,17 +401,23 @@ pub(in super::super) fn stop_recovery_pty(pty: &Pty, shutdown: bool) {
     }
 }
 
+#[cfg(all(test, unix))]
+pub(in super::super) fn fixture_pty(process: WorkbenchPty) -> Arc<Pty> {
+    Pty::new(
+        process,
+        #[cfg(target_os = "macos")]
+        None,
+        #[cfg(target_os = "macos")]
+        None,
+    )
+}
+
 #[cfg(all(test, target_os = "macos"))]
 pub(in super::super) fn recovery_fixture_pty(
     process: WorkbenchPty,
     tracked: recovery::TrackedAttempt,
 ) -> Arc<Pty> {
-    let pty = Arc::new(Pty {
-        process,
-        input: Default::default(),
-        codex_capture: Default::default(),
-        recovery: Some(tracked),
-    });
+    let pty = Pty::new(process, None, Some(tracked));
     supervise(pty.clone());
     pty
 }
@@ -535,6 +555,8 @@ fn terminal(
 pub(super) struct OutputQuery {
     #[serde(default)]
     cursor: u64,
+    #[serde(default)]
+    wait_ms: u64,
 }
 
 pub(super) async fn output(
@@ -544,8 +566,15 @@ pub(super) async fn output(
     Query(query): Query<OutputQuery>,
 ) -> Result<Json<CliWorkbenchTerminalOutput>, WorkbenchError> {
     let pty = terminal(tenant, project, &session, &authority)?;
+    let mut updates = pty.updates.subscribe();
     let mut attachment = pty.process.attach(query.cursor).map_err(io_error)?;
-    let output = pty.process.read(&mut attachment, Duration::ZERO).map_err(io_error)?;
+    let mut output = pty.process.read(&mut attachment, Duration::ZERO).map_err(io_error)?;
+    let wait = Duration::from_millis(query.wait_ms.min(MAX_OUTPUT_WAIT_MS));
+    if !wait.is_zero() && output.bytes.is_empty() && !output.truncated && !output.finished {
+        let _ = tokio::time::timeout(wait, updates.changed()).await;
+        authority.require_local_pty()?;
+        output = pty.process.read(&mut attachment, Duration::ZERO).map_err(io_error)?;
+    }
     Ok(Json(CliWorkbenchTerminalOutput {
         bytes: output.bytes,
         start: output.start,

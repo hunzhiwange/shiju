@@ -4,6 +4,30 @@ use serde_json::{Value, json};
 use std::collections::HashSet;
 
 #[test]
+fn custom_provider_api_protocols_round_trip_without_changing_the_adapter() {
+    use crate::provider_state::CustomProviderProtocol::{Chat, Messages, Responses};
+
+    let raw = serde_json::json!({
+        "api": "http://127.0.0.1:8555/v1",
+        "adapter": "openai-compatible",
+    });
+    let mut draft = custom_provider_draft_from_value("splash", &raw).unwrap();
+    assert_eq!(draft.api_protocols, [Chat]);
+    let (_, patch) = custom_provider_patch_from_draft(&draft, Some(&raw)).unwrap();
+    assert!(patch["providers"]["splash"].get("api_protocols").is_none());
+
+    draft.api_protocols.extend([Messages, Responses]);
+    draft.api_protocols_edited = true;
+    let (_, patch) = custom_provider_patch_from_draft(&draft, Some(&raw)).unwrap();
+    let saved = &patch["providers"]["splash"];
+    assert_eq!(saved["adapter"], "openai-compatible");
+    assert_eq!(saved["api_protocols"]["enabled"], json!(["chat", "messages", "responses"]));
+    let reopened = custom_provider_draft_from_value("splash", saved).unwrap();
+    assert_eq!(reopened.api_protocols, [Chat, Messages, Responses]);
+    assert!(!reopened.api_protocols_edited);
+}
+
+#[test]
 fn discovered_models_replace_blank_placeholder_and_preserve_existing_names() {
     let mut existing = vec![
         CustomProviderModelDraft::default(),
@@ -257,6 +281,8 @@ fn custom_provider_patch_from_draft_trims_values_and_preserves_existing_model_co
         provider_id: " custom ".to_string(),
         display_name: " Custom Name ".to_string(),
         base_url: " https://api.example.test/v1 ".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: " ignored-by-patch ".to_string(),
         headers: vec![
             ProviderHeaderDraft {
@@ -319,6 +345,8 @@ fn custom_provider_patch_accepts_empty_model_list() {
         provider_id: "custom".to_string(),
         display_name: "Custom".to_string(),
         base_url: "https://api.example.test/v1".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![],
         models: vec![CustomProviderModelDraft::default()],
@@ -335,6 +363,8 @@ fn custom_provider_patch_nulls_removed_and_renamed_models_for_deep_merge() {
         provider_id: "custom".to_string(),
         display_name: "Custom".to_string(),
         base_url: "https://api.example.test/v1".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![],
         models: vec![
@@ -379,6 +409,8 @@ fn custom_provider_patch_skips_untouched_disabled_catalog_models() {
         provider_id: "openai".to_string(),
         display_name: "OpenAI".to_string(),
         base_url: "https://api.openai.com/v1".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![],
         models: vec![
@@ -536,6 +568,8 @@ fn custom_provider_patch_from_draft_removes_empty_names_and_headers() {
         provider_id: "custom".to_string(),
         display_name: " ".to_string(),
         base_url: " ".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![ProviderHeaderDraft { key: " ".to_string(), value: "value".to_string() }],
         models: vec![CustomProviderModelDraft {
@@ -580,6 +614,8 @@ fn custom_provider_patch_writes_explicit_model_metadata_and_preserves_unedited_f
         provider_id: "custom".to_string(),
         display_name: "Custom".to_string(),
         base_url: "https://api.example.test/v1".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![ProviderHeaderDraft { key: "X-Keep".to_string(), value: "yes".to_string() }],
         models: vec![CustomProviderModelDraft {
@@ -651,6 +687,8 @@ fn cross_layer_fixture_patch_and_usage_window_share_the_default_limit() {
         provider_id: fixture["provider_id"].as_str().unwrap().to_string(),
         display_name: fixture["provider_name"].as_str().unwrap().to_string(),
         base_url: fixture["base_url"].as_str().unwrap().to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: Vec::new(),
         models: vec![CustomProviderModelDraft {
@@ -679,6 +717,8 @@ fn cross_layer_explicit_fixture_round_trips_through_settings_patch() {
         provider_id: fixture["provider_id"].as_str().unwrap().to_string(),
         display_name: fixture["provider_name"].as_str().unwrap().to_string(),
         base_url: fixture["base_url"].as_str().unwrap().to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: Vec::new(),
         models: vec![CustomProviderModelDraft {
@@ -746,6 +786,8 @@ fn custom_provider_patch_rejects_invalid_numbers_and_relationships() {
         provider_id: "custom".to_string(),
         display_name: String::new(),
         base_url: "https://example.test".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![ProviderHeaderDraft::default()],
         models: vec![model],
@@ -774,6 +816,8 @@ fn custom_provider_patch_removes_empty_overrides_so_resolver_can_use_defaults() 
         provider_id: "custom".to_string(),
         display_name: String::new(),
         base_url: "https://example.test".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![ProviderHeaderDraft::default()],
         models: vec![CustomProviderModelDraft {
@@ -800,4 +844,33 @@ fn custom_provider_patch_removes_empty_overrides_so_resolver_can_use_defaults() 
     assert!(model.get("limit").is_none());
     assert_eq!(model["reasoning"], true);
     assert_eq!(model["family"], "old");
+}
+
+#[test]
+fn custom_provider_roundtrips_reasoning_efforts() {
+    let raw = json!({
+        "name": "Local MLX",
+        "api": "http://127.0.0.1:8555/v1",
+        "models": {
+            "mlx-community/Qwen4-35B-A3B-4bit": {
+                "reasoning": true,
+                "reasoning_options": [
+                    {"type": "effort", "values": ["low", "high", "xhigh"]}
+                ]
+            }
+        }
+    });
+    let draft = custom_provider_draft_from_value("mlx", &raw).unwrap();
+    assert_eq!(
+        draft.models[0].reasoning_efforts.as_deref(),
+        Some(["low".to_string(), "high".to_string(), "xhigh".to_string()].as_slice())
+    );
+
+    let (_, patch) = custom_provider_patch_from_draft(&draft, Some(&raw)).unwrap();
+    let model = &patch["providers"]["mlx"]["models"]["mlx-community/Qwen4-35B-A3B-4bit"];
+    assert_eq!(model["reasoning"], true);
+    assert_eq!(
+        model["reasoning_options"],
+        json!([{"type": "effort", "values": ["low", "high", "xhigh"]}])
+    );
 }

@@ -38,6 +38,9 @@ fn apply(app: &mut App, messages: Vec<Message>) {
         SettingsMessage::CustomProviderModelModalReasoningChanged(v0) => {
             Local::CustomProviderModelModalReasoningChanged(v0)
         }
+        SettingsMessage::CustomProviderModelModalReasoningEffortToggled(v0, v1) => {
+            Local::CustomProviderModelModalReasoningEffortToggled(v0, v1)
+        }
         SettingsMessage::CustomProviderModelModalSave => Local::CustomProviderModelModalSave,
         SettingsMessage::CustomProviderModelOpen(v0) => Local::CustomProviderModelOpen(v0),
         SettingsMessage::CustomProviderModelsDiscover => Local::CustomProviderModelsDiscover,

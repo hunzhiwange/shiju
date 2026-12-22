@@ -6,6 +6,8 @@ license = "MIT"
 
 [dependencies]
 model-catalog-types = { path = "../model-catalog-types" }
+model-protocols = { path = "../model-protocols" }
 model-types = { path = "../model-types" }
 serde_json = "1"
 tracing = "0.1"
+url = "2"

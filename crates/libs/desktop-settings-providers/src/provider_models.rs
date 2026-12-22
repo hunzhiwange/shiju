@@ -1,6 +1,6 @@
 use desktop_i18n::settings_models::messages::Feedback;
 use model_types as model_provider;
-use crate::provider_state::{CustomProviderDraft, ModelCapabilityDefaults};
+use crate::provider_state::{CustomProviderDraft, CustomProviderProtocol, ModelCapabilityDefaults};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, HashSet};
 use auth_file_store as shared_auth;
@@ -166,6 +166,13 @@ pub(crate) fn draft_from_settings_provider(
     CustomProviderDraft {
         provider_id: provider_id.to_string(),
         display_name: settings.name.clone(),
+        api_protocols: settings
+            .models
+            .values()
+            .find(|model| model.api.url == base_url)
+            .map(|model| vec![inferred_protocol(&model.api.url, &model.api.adapter)])
+            .unwrap_or_else(|| vec![CustomProviderProtocol::Chat]),
+        api_protocols_edited: false,
         base_url,
         api_key: String::new(),
         headers: vec![crate::provider_state::ProviderHeaderDraft::default()],
@@ -244,6 +251,9 @@ fn model_capability_defaults(model: &model_provider::Model) -> ModelCapabilityDe
     let output_modalities = capability_io_modalities(&model.capabilities.output);
     ModelCapabilityDefaults {
         reasoning: model.capabilities.reasoning,
+        reasoning_efforts: extract_reasoning_efforts_from_options(
+            model.capabilities.reasoning_options.as_deref(),
+        ),
         tool_call: model.capabilities.toolcall,
         temperature: model.capabilities.temperature,
         attachment: model.capabilities.attachment,
@@ -255,6 +265,22 @@ fn model_capability_defaults(model: &model_provider::Model) -> ModelCapabilityDe
         input_modalities,
         output_modalities,
     }
+}
+
+fn extract_reasoning_efforts_from_options(
+    options: Option<&[model_provider::ReasoningOption]>,
+) -> Vec<String> {
+    let mut out = Vec::new();
+    for option in options.unwrap_or_default() {
+        if let model_provider::ReasoningOption::Effort { values } = option {
+            for value in values {
+                if !out.iter().any(|existing| existing == value) {
+                    out.push(value.clone());
+                }
+            }
+        }
+    }
+    out
 }
 
 fn capability_io_modalities(io: &model_provider::CapabilityIO) -> Vec<String> {
@@ -293,14 +319,40 @@ pub(crate) fn custom_provider_draft_from_value(
         .filter(|items| !items.is_empty())
         .unwrap_or_else(|| vec![crate::provider_state::CustomProviderModelDraft::default()]);
 
+    let base_url = obj.get("api").and_then(Value::as_str).unwrap_or_default();
+    let adapter = obj.get("adapter").and_then(Value::as_str).unwrap_or_default();
+    let api_protocols = obj.get("api_protocols").and_then(|value| value.get("enabled"))
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+        .or_else(|| {
+            obj.get("protocols").and_then(Value::as_array).map(|endpoints| {
+                endpoints.iter().filter_map(|endpoint| {
+                    serde_json::from_value(endpoint.get("protocol")?.clone()).ok()
+                }).collect()
+            })
+        })
+        .unwrap_or_else(|| vec![inferred_protocol(base_url, adapter)]);
     Ok(CustomProviderDraft {
         provider_id: provider_id.to_string(),
         display_name: obj.get("name").and_then(Value::as_str).unwrap_or_default().to_string(),
-        base_url: obj.get("api").and_then(Value::as_str).unwrap_or_default().to_string(),
+        base_url: base_url.to_string(),
+        api_protocols,
+        api_protocols_edited: false,
         api_key: String::new(),
         headers,
         models,
     })
+}
+
+fn inferred_protocol(base_url: &str, adapter: &str) -> CustomProviderProtocol {
+    match adapter.trim() {
+        "anthropic" => CustomProviderProtocol::Messages,
+        "openai-responses" => CustomProviderProtocol::Responses,
+        "google" => CustomProviderProtocol::Gemini,
+        _ if base_url.trim().trim_end_matches('/').ends_with("/responses") => {
+            CustomProviderProtocol::Responses
+        }
+        _ => CustomProviderProtocol::Chat,
+    }
 }
 
 fn custom_model_draft_from_value(
@@ -342,6 +394,7 @@ fn custom_model_draft_from_value(
             .map(|value| value.to_string())
             .unwrap_or_default(),
         reasoning: model.get("reasoning").and_then(Value::as_bool),
+        reasoning_efforts: extract_reasoning_efforts_from_value(model.get("reasoning_options")),
         tool_call: model.get("tool_call").and_then(Value::as_bool),
         temperature: model.get("temperature").and_then(Value::as_bool),
         attachment: model.get("attachment").and_then(Value::as_bool),
@@ -353,6 +406,13 @@ fn custom_model_draft_from_value(
         from_catalog: false,
         original_model_id: Some(model_id.to_string()),
     }
+}
+
+fn extract_reasoning_efforts_from_value(value: Option<&Value>) -> Option<Vec<String>> {
+    let items = value?.as_array()?;
+    let parsed: Vec<model_provider::ReasoningOption> =
+        items.iter().filter_map(|item| serde_json::from_value(item.clone()).ok()).collect();
+    Some(extract_reasoning_efforts_from_options(Some(&parsed)))
 }
 
 fn extract_modalities(modalities: Option<&Map<String, Value>>, side: &str) -> Option<Vec<String>> {
@@ -461,6 +521,30 @@ pub(crate) fn custom_provider_patch_from_draft(
                 model_cfg.insert(key.to_string(), serde_json::Value::Bool(value));
             }
         }
+        if let Some(efforts) = &m.reasoning_efforts {
+            if efforts.is_empty() {
+                model_cfg.insert("reasoning_options".to_string(), Value::Array(Vec::new()));
+            } else {
+                let mut options = model_cfg
+                    .get("reasoning_options")
+                    .and_then(Value::as_array)
+                    .map(|items| {
+                        items
+                            .iter()
+                            .filter(|item| {
+                                item.get("type").and_then(Value::as_str) != Some("effort")
+                            })
+                            .cloned()
+                            .collect::<Vec<_>>()
+                    })
+                    .unwrap_or_default();
+                options.push(serde_json::json!({
+                    "type": "effort",
+                    "values": efforts,
+                }));
+                model_cfg.insert("reasoning_options".to_string(), Value::Array(options));
+            }
+        }
         let mut modalities =
             model_cfg.get("modalities").and_then(Value::as_object).cloned().unwrap_or_default();
         if let Some(input) = &m.input_modalities {
@@ -519,6 +603,18 @@ pub(crate) fn custom_provider_patch_from_draft(
         provider_cfg.remove("name");
     }
     provider_cfg.insert("api".to_string(), serde_json::Value::String(base_url));
+    if draft.api_protocols_edited {
+        let enabled: Vec<_> = draft.api_protocols.iter().copied()
+            .filter(|protocol| *protocol != CustomProviderProtocol::Gemini)
+            .collect();
+        if enabled.is_empty() {
+            return Err("请选择至少一种 API 协议".to_owned());
+        }
+        provider_cfg.insert("api_protocols".into(), serde_json::json!({
+            "enabled": enabled,
+            "declared_on": chrono::Utc::now().date_naive().to_string(),
+        }));
+    }
     provider_cfg.insert("models".to_string(), serde_json::Value::Object(models_obj));
 
     let mut provider_obj = serde_json::Map::new();

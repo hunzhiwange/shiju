@@ -36,7 +36,7 @@ pub(super) fn content<'a, Message: Clone + 'a>(
     selected: Option<usize>,
     keyboard: Option<usize>,
     menu_layout: MenuLayout,
-    option_tooltips: Option<&[String]>,
+    option_tooltips: Option<(&[String], tooltip::Position)>,
     on_selected: &'a dyn Fn(usize) -> Message,
     on_close: Option<&'a dyn Fn(usize) -> Message>,
 ) -> Element<'a, Message> {
@@ -82,12 +82,14 @@ pub(super) fn content<'a, Message: Clone + 'a>(
             button: button.into(),
             keyboard_highlight: keyboard.map(|focused| focused == index),
         });
-        if let Some(details) = option_tooltips.and_then(|tooltips| tooltips.get(index)) {
+        if let Some((tooltips, position)) = option_tooltips
+            && let Some(details) = tooltips.get(index)
+        {
             let label = text(details.clone())
                 .size(13)
                 .shaping(text::Shaping::Advanced)
                 .wrapping(text::Wrapping::WordOrGlyph);
-            tooltip(option, container(label).max_width(420), tooltip::Position::Right)
+            tooltip(option, container(label).max_width(420), position)
                 .gap(8)
                 .padding(8)
                 .style(tooltip_dark_style)

@@ -393,10 +393,11 @@ pub(crate) fn project_connections(
             continue;
         };
         let settings_provider = settings.providers.get_mut(id).expect("shared provider baseline");
-        let configured_models = configured
+        let configured_provider = configured
             .iter()
             .find(|(provider, _)| provider == id)
-            .and_then(|(_, value)| value["models"].as_object());
+            .map(|(_, value)| value);
+        let configured_models = configured_provider.and_then(|value| value["models"].as_object());
         let grants = connection.grants();
         let binding = match connection {
             ConnectionCatalog::Selected { key, .. } => Some(ModelConnectionRef {
@@ -405,6 +406,9 @@ pub(crate) fn project_connections(
             }),
             ConnectionCatalog::Unavailable => None,
         };
+        let manual_api_key = matches!(
+            connection, ConnectionCatalog::Selected { key, .. } if key.method_id == "api-key"
+        );
         runtime_provider.key = None;
         runtime_provider.env.clear();
         settings_provider.key = None;
@@ -491,6 +495,13 @@ pub(crate) fn project_connections(
                 };
                 model.api = endpoint.clone();
                 model.api.id = upstream_id;
+                if endpoint.protocols.is_none()
+                    && model_override.is_none()
+                    && manual_api_key
+                    && let Some(provider) = configured_provider
+                {
+                    model_state::apply_standard_provider_protocols(&mut model.api, provider);
+                }
             } else {
                 model.api.url.clear();
                 model.api.protocols = None;

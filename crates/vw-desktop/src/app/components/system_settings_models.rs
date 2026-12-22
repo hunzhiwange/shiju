@@ -72,6 +72,9 @@ pub(crate) fn map_view_message(message: domain::Message) -> crate::app::Message 
         domain::SettingsMessage::ModelConfigTab(message) => SettingsMessage::ModelConfigTab(message),
         domain::SettingsMessage::CustomProviderApiKeyChanged(v0) => SettingsMessage::CustomProviderApiKeyChanged(v0),
         domain::SettingsMessage::CustomProviderBaseUrlChanged(v0) => SettingsMessage::CustomProviderBaseUrlChanged(v0),
+        domain::SettingsMessage::CustomProviderProtocolToggled(protocol, enabled) => {
+            SettingsMessage::CustomProviderProtocolToggled(protocol, enabled)
+        }
         domain::SettingsMessage::CustomProviderClose => SettingsMessage::CustomProviderClose,
         domain::SettingsMessage::CustomProviderEditOpen(v0) => SettingsMessage::CustomProviderEditOpen(v0),
         domain::SettingsMessage::CustomProviderHeaderAdd => SettingsMessage::CustomProviderHeaderAdd,
@@ -115,6 +118,7 @@ pub(crate) fn map_view_message(message: domain::Message) -> crate::app::Message 
         domain::SettingsMessage::CustomProviderModelModalOutputLimitChanged(v0) => SettingsMessage::CustomProviderModelModalOutputLimitChanged(v0),
         domain::SettingsMessage::CustomProviderModelModalOutputModalityToggled(v0,v1) => SettingsMessage::CustomProviderModelModalOutputModalityToggled(v0,v1),
         domain::SettingsMessage::CustomProviderModelModalReasoningChanged(v0) => SettingsMessage::CustomProviderModelModalReasoningChanged(v0),
+        domain::SettingsMessage::CustomProviderModelModalReasoningEffortToggled(v0,v1) => SettingsMessage::CustomProviderModelModalReasoningEffortToggled(v0,v1),
         domain::SettingsMessage::CustomProviderModelModalSave => SettingsMessage::CustomProviderModelModalSave,
         domain::SettingsMessage::CustomProviderModelModalTemperatureChanged(v0) => SettingsMessage::CustomProviderModelModalTemperatureChanged(v0),
         domain::SettingsMessage::CustomProviderModelModalToolCallChanged(v0) => SettingsMessage::CustomProviderModelModalToolCallChanged(v0),

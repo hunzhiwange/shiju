@@ -290,6 +290,8 @@ fn custom_provider_open_close_and_edit_results_manage_modal_state() {
         provider_id: "custom".to_string(),
         display_name: "Custom".to_string(),
         base_url: "https://example.test".to_string(),
+        api_protocols: vec![crate::provider_state::CustomProviderProtocol::Chat],
+        api_protocols_edited: false,
         api_key: String::new(),
         headers: vec![ProviderHeaderDraft::default()],
         models: vec![CustomProviderModelDraft::default()],
@@ -470,6 +472,7 @@ fn custom_model_modal_restores_and_saves_full_metadata() {
         input_limit: "28672".to_string(),
         output_limit: "4096".to_string(),
         reasoning: Some(true),
+        reasoning_efforts: Some(vec!["low".to_string(), "high".to_string()]),
         tool_call: Some(false),
         temperature: Some(true),
         attachment: Some(true),
@@ -515,6 +518,10 @@ fn custom_model_modal_restores_and_saves_full_metadata() {
         &mut app,
         SettingsMessage::CustomProviderModelModalInputModalityToggled("image".to_string(), false),
     );
+    let _ = update(
+        &mut app,
+        SettingsMessage::CustomProviderModelModalReasoningEffortToggled("xhigh".to_string(), true),
+    );
     let _ = update(&mut app, SettingsMessage::CustomProviderModelModalSave);
 
     let model = &app.provider_settings.custom.models[0];
@@ -523,6 +530,10 @@ fn custom_model_modal_restores_and_saves_full_metadata() {
     assert_eq!(model.input_limit, "60000");
     assert_eq!(model.output_limit, "4096");
     assert_eq!(model.tool_call, Some(true));
+    assert_eq!(
+        model.reasoning_efforts.as_deref(),
+        Some(["low".to_string(), "high".to_string(), "xhigh".to_string()].as_slice())
+    );
     assert_eq!(model.input_modalities.as_deref(), Some(["text".to_string()].as_slice()));
 }
 

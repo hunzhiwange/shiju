@@ -97,6 +97,7 @@ pub struct CustomProviderModelDraft {
     pub input_limit: String,
     pub output_limit: String,
     pub reasoning: Option<bool>,
+    pub reasoning_efforts: Option<Vec<String>>,
     pub tool_call: Option<bool>,
     pub temperature: Option<bool>,
     pub attachment: Option<bool>,
@@ -119,6 +120,7 @@ impl Default for CustomProviderModelDraft {
             input_limit: String::new(),
             output_limit: String::new(),
             reasoning: None,
+            reasoning_efforts: None,
             tool_call: None,
             temperature: None,
             attachment: None,
@@ -133,11 +135,15 @@ impl Default for CustomProviderModelDraft {
     }
 }
 
+pub use model_protocols::ModelProtocol as CustomProviderProtocol;
+
 #[derive(Debug, Clone)]
 pub struct CustomProviderDraft {
     pub provider_id: String,
     pub display_name: String,
     pub base_url: String,
+    pub api_protocols: Vec<CustomProviderProtocol>,
+    pub api_protocols_edited: bool,
     pub api_key: String,
     pub headers: Vec<ProviderHeaderDraft>,
     pub models: Vec<CustomProviderModelDraft>,
@@ -149,6 +155,8 @@ impl Default for CustomProviderDraft {
             provider_id: String::new(),
             display_name: String::new(),
             base_url: String::new(),
+            api_protocols: vec![CustomProviderProtocol::Chat],
+            api_protocols_edited: false,
             api_key: String::new(),
             headers: vec![ProviderHeaderDraft::default()],
             models: vec![CustomProviderModelDraft::default()],

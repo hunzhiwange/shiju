@@ -87,6 +87,70 @@ fn binding(connection_id: &str, method_id: &str) -> ConnectionCatalogKey {
     }
 }
 
+#[test]
+fn custom_protocols_apply_to_the_authorized_manual_deployment() {
+    use crate::model_catalog::{ConnectionCatalogSnapshot, project_connections};
+    use serde_json::json;
+
+    let base = "http://127.0.0.1:8555/v1";
+    let configured = json!({
+        "api": base,
+        "api_protocols": {
+            "enabled": ["chat", "messages", "responses"],
+            "declared_on": "2026-12-19"
+        }
+    });
+    let provider = model_state::from_models_dev_provider(serde_json::from_value(json!({
+        "id": "splash",
+        "name": "Splash",
+        "api": base,
+        "models": { "model": { "id": "model", "name": "Model" } }
+    })).unwrap());
+    let mut key = binding("local", "api-key");
+    key.provider_id = provider.id.clone();
+
+    for authorized_base in [base, "http://127.0.0.1:8555/other/v1"] {
+        let mut runtime = State { providers: HashMap::from([(provider.id.clone(), provider.clone())]) };
+        let mut settings = State { providers: runtime.providers.clone() };
+        let endpoint = ApiInfo {
+            id: String::new(),
+            url: authorized_base.into(),
+            adapter: "openai-compatible".into(),
+            protocols: None,
+        };
+        let connections = ConnectionCatalogs::from([(
+            provider.id.clone(),
+            ConnectionCatalog::Selected {
+                key: key.clone(),
+                snapshot: ConnectionCatalogSnapshot::static_models(
+                    AuthorizedModels::with_endpoint(["model".into()].into_iter().collect(), endpoint),
+                ),
+                public_metadata: None,
+                profile: None,
+            },
+        )]);
+        project_connections(
+            &mut runtime, &mut settings, &connections, &[(provider.id.clone(), configured.clone())],
+        );
+        let model = &runtime.providers["splash"].models["model"];
+        assert_eq!(model.api.url, authorized_base);
+        assert_eq!(model.connection().unwrap().id, "local");
+        if authorized_base == base {
+            let endpoints = model.api.protocols.as_ref().unwrap();
+            assert_eq!(
+                endpoints.iter().map(|endpoint| endpoint.url.as_str()).collect::<Vec<_>>(),
+                [
+                    "http://127.0.0.1:8555/v1/chat/completions",
+                    "http://127.0.0.1:8555/v1/messages",
+                    "http://127.0.0.1:8555/v1/responses",
+                ],
+            );
+        } else {
+            assert!(model.api.protocols.is_none());
+        }
+    }
+}
+
 fn profile_metadata(profile: SubscriptionProfile) -> Arc<provider_model_cache::ModelsSnapshot> {
     let id = profile.provider_id();
     let effort = match profile {

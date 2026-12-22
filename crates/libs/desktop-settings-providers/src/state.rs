@@ -96,6 +96,7 @@ pub enum CustomProviderModelTab {
 #[derive(Debug, Clone, Default)]
 pub struct ModelCapabilityDefaults {
     pub reasoning: bool,
+    pub reasoning_efforts: Vec<String>,
     pub tool_call: bool,
     pub temperature: bool,
     pub attachment: bool,
@@ -115,6 +116,7 @@ pub struct CustomProviderModelModalState {
     pub input_limit: String,
     pub output_limit: String,
     pub reasoning: Option<bool>,
+    pub reasoning_efforts: Option<Vec<String>>,
     pub tool_call: Option<bool>,
     pub temperature: Option<bool>,
     pub attachment: Option<bool>,

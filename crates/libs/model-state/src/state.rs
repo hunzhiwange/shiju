@@ -203,8 +203,11 @@ pub fn apply_api_overrides(api: &mut ApiInfo, provider: &Value, model: Option<&V
         .filter(|value| !value.is_null())
         .or_else(|| {
             model_provider.and_then(|value| value.get("protocols")).filter(|value| !value.is_null())
-        })
-        .or_else(|| provider.get("protocols").filter(|value| !value.is_null()));
+        });
+    if protocols.is_none() && apply_standard_provider_protocols(api, provider) {
+        return;
+    }
+    let protocols = protocols.or_else(|| provider.get("protocols").filter(|value| !value.is_null()));
     if let Some(protocols) = protocols {
         match serde_json::from_value::<ApiInfo>(serde_json::json!({
             "id": api.id, "url": api.url, "adapter": api.adapter, "protocols": protocols
@@ -216,6 +219,84 @@ pub fn apply_api_overrides(api: &mut ApiInfo, provider: &Value, model: Option<&V
             }
         }
     }
+}
+
+/// Resolve the standard operations declared for this exact provider base.
+/// Bound connections call this with the already authorized API target.
+pub fn apply_standard_provider_protocols(api: &mut ApiInfo, provider: &Value) -> bool {
+    use model_protocols::{
+        ModelProtocol, ProtocolAuthentication, ProtocolEndpoint, ProtocolEvidence,
+        ProtocolEvidenceKind, ProtocolModelScope,
+    };
+
+    let Some(settings) = provider.get("api_protocols").filter(|value| !value.is_null()) else {
+        return false;
+    };
+    let parse_base = |value: &str| url::Url::parse(value.trim().trim_end_matches('/')).ok();
+    let Some(base) = provider.get("api").and_then(Value::as_str).and_then(parse_base) else {
+        return false;
+    };
+    if parse_base(&api.url).as_ref() != Some(&base) {
+        return false;
+    }
+
+    let endpoints = (|| {
+        if !(base.scheme() == "https"
+            || base.scheme() == "http"
+                && matches!(base.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+            || !base.username().is_empty()
+            || base.password().is_some()
+            || base.query().is_some()
+            || base.fragment().is_some()
+        {
+            return None;
+        }
+        let path = base.path().trim_end_matches('/');
+        let path = if path.is_empty() { "/v1" } else { path };
+        let path = ["/chat/completions", "/messages", "/responses"]
+            .into_iter()
+            .find_map(|suffix| path.strip_suffix(suffix))
+            .unwrap_or(path);
+        let protocols: Vec<ModelProtocol> =
+            serde_json::from_value(settings.get("enabled")?.clone()).ok()?;
+        let checked_at = settings.get("declared_on")?.as_str()?.trim();
+        if checked_at.is_empty() {
+            return None;
+        }
+        let mut endpoints = Vec::new();
+        for protocol in protocols {
+            let (suffix, authentication) = match protocol {
+                ModelProtocol::Chat => ("/chat/completions", ProtocolAuthentication::Bearer {}),
+                ModelProtocol::Messages => (
+                    "/messages",
+                    ProtocolAuthentication::ApiKeyHeader { name: "x-api-key".into() },
+                ),
+                ModelProtocol::Responses => ("/responses", ProtocolAuthentication::Bearer {}),
+                ModelProtocol::Gemini => return None,
+            };
+            if endpoints.iter().any(|endpoint: &ProtocolEndpoint| endpoint.protocol == protocol) {
+                continue;
+            }
+            let mut operation = base.clone();
+            operation.set_path(&format!("{path}{suffix}"));
+            endpoints.push(ProtocolEndpoint {
+                protocol,
+                url: operation.to_string(),
+                deployment: base.to_string(),
+                authentication,
+                models: ProtocolModelScope::Models { ids: vec![api.id.clone()] },
+                evidence: vec![ProtocolEvidence {
+                    kind: ProtocolEvidenceKind::Configuration,
+                    source: "provider configuration".into(),
+                    reference: "api_protocols".into(),
+                    checked_at: checked_at.into(),
+                }],
+            });
+        }
+        Some(endpoints)
+    })();
+    api.protocols = Some(endpoints.unwrap_or_default());
+    true
 }
 
 pub fn from_models_dev_model(provider: &RawProvider, model: &RawModel) -> Model {

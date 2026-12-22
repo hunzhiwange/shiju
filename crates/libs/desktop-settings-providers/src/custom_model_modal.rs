@@ -8,6 +8,15 @@ use iced::widget::{button, checkbox, column, container, responsive, row, text};
 use iced::{Alignment, Background, Element, Length, Theme};
 use std::borrow::Cow;
 const MODALITIES: [&str; 5] = ["text", "image", "audio", "video", "pdf"];
+const REASONING_EFFORTS: [(&str, &str); 7] = [
+    ("none", "无推理"),
+    ("minimal", "最低"),
+    ("low", "低"),
+    ("medium", "中"),
+    ("high", "高"),
+    ("xhigh", "极高"),
+    ("max", "最大"),
+];
 
 pub fn custom_modal_card_style(theme: &Theme) -> container::Style {
     let mut style = settings_modal_card_style(theme);
@@ -184,13 +193,14 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         SettingsMessage::CustomProviderModelModalOutputLimitChanged,
     );
 
+    let reasoning_enabled = effective_capability(
+        mm.reasoning,
+        mm.inherited_capabilities.as_ref(),
+        |capabilities| capabilities.reasoning,
+        false,
+    );
     let reasoning = capability_checkbox(
-        effective_capability(
-            mm.reasoning,
-            mm.inherited_capabilities.as_ref(),
-            |capabilities| capabilities.reasoning,
-            false,
-        ),
+        reasoning_enabled,
         connection_text(style.locale, "推理"),
         |value| {
             Message::Settings(
@@ -375,6 +385,44 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
         ),
     ]
     .spacing(16);
+    let effort_checks = REASONING_EFFORTS.into_iter().map(|(effort, label)| {
+        let inherited = mm
+            .inherited_capabilities
+            .as_ref()
+            .map(|capabilities| &capabilities.reasoning_efforts);
+        let checked = mm
+            .reasoning_efforts
+            .as_ref()
+            .or(inherited)
+            .is_some_and(|values| values.iter().any(|value| value == effort));
+        let effort = effort.to_string();
+        checkbox(checked)
+            .label(connection_text(style.locale, label).to_string())
+            .on_toggle(move |value| {
+                Message::Settings(
+                    message::SettingsMessage::CustomProviderModelModalReasoningEffortToggled(
+                        effort.clone(),
+                        value,
+                    ),
+                )
+            })
+            .style(settings_checkbox_style)
+            .into()
+    });
+    let mut capabilities_items: Vec<Element<'_, Message>> = vec![capabilities_row];
+    if reasoning_enabled {
+        let reasoning_efforts_row = stacked_field_row(
+            field_help(
+                "推理档位",
+                "选择模型支持的推理强度档位；留空时按内置规则或默认档位处理。",
+            ),
+            row(effort_checks).spacing(12).align_y(Alignment::Center).wrap(),
+        );
+        capabilities_items.push(settings_divider().into());
+        capabilities_items.push(reasoning_efforts_row);
+    }
+    capabilities_items.push(settings_divider().into());
+    capabilities_items.push(modalities_row.into());
     let capabilities_tab = column![
         style.group_heading(
             connection_text(style.locale, "能力与模态"),
@@ -383,9 +431,7 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
                 "只保存用户显式设置的覆盖，保持自动发现模型的其它配置。"
             )
         ),
-        settings_group_card(
-            column![capabilities_row, settings_divider(), modalities_row].spacing(0)
-        ),
+        settings_group_card(column(capabilities_items).spacing(0)),
     ]
     .spacing(16);
 

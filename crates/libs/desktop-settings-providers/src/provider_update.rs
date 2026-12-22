@@ -105,6 +105,7 @@ fn model_modal_state(
         input_limit: model.input_limit,
         output_limit: model.output_limit,
         reasoning: model.reasoning,
+        reasoning_efforts: model.reasoning_efforts,
         tool_call: model.tool_call,
         temperature: model.temperature,
         attachment: model.attachment,
@@ -131,6 +132,31 @@ fn toggle_modality(
         }
     } else {
         values.retain(|value| value != &modality);
+    }
+}
+
+const REASONING_EFFORT_ORDER: [&str; 7] =
+    ["none", "minimal", "low", "medium", "high", "xhigh", "max"];
+
+fn toggle_reasoning_effort(
+    slot: &mut Option<Vec<String>>,
+    effort: String,
+    enabled: bool,
+    inherited: Option<&[String]>,
+) {
+    let values = slot.get_or_insert_with(|| inherited.map(ToOwned::to_owned).unwrap_or_default());
+    if enabled {
+        if !values.iter().any(|value| value == &effort) {
+            values.push(effort);
+        }
+        values.sort_by_key(|value| {
+            REASONING_EFFORT_ORDER
+                .iter()
+                .position(|known| known == value)
+                .unwrap_or(usize::MAX)
+        });
+    } else {
+        values.retain(|value| value != &effort);
     }
 }
 
@@ -443,6 +469,16 @@ fn update_task(
             state.custom.base_url = v;
             Task::none()
         }
+        SettingsMessage::CustomProviderProtocolToggled(protocol, enabled) => {
+            let draft = &mut state.custom;
+            if enabled && !draft.api_protocols.contains(&protocol) {
+                draft.api_protocols.push(protocol);
+            } else if !enabled {
+                draft.api_protocols.retain(|candidate| *candidate != protocol);
+            }
+            draft.api_protocols_edited = true;
+            Task::none()
+        }
         SettingsMessage::CustomProviderApiKeyChanged(v) => {
             state.custom.api_key = v;
             Task::none()
@@ -532,6 +568,21 @@ fn update_task(
             }
             Task::none()
         }
+        SettingsMessage::CustomProviderModelModalReasoningEffortToggled(effort, enabled) => {
+            if let Some(m) = &mut state.custom_model_modal {
+                let inherited = m
+                    .inherited_capabilities
+                    .as_ref()
+                    .map(|capabilities| capabilities.reasoning_efforts.clone());
+                toggle_reasoning_effort(
+                    &mut m.reasoning_efforts,
+                    effort,
+                    enabled,
+                    inherited.as_deref(),
+                );
+            }
+            Task::none()
+        }
         SettingsMessage::CustomProviderModelModalToolCallChanged(v) => {
             if let Some(m) = &mut state.custom_model_modal {
                 m.tool_call = Some(v);
@@ -594,6 +645,7 @@ fn update_task(
                 input_limit: m.input_limit.trim().to_string(),
                 output_limit: m.output_limit.trim().to_string(),
                 reasoning: m.reasoning,
+                reasoning_efforts: m.reasoning_efforts,
                 tool_call: m.tool_call,
                 temperature: m.temperature,
                 attachment: m.attachment,
@@ -719,6 +771,14 @@ fn update_task(
             if base_url.is_empty() {
                 state.save_error =
                     Some(Feedback::owned("基础 URL 不能为空", vec![]));
+                return Task::none();
+            }
+            if draft.api_protocols_edited
+                && !draft.api_protocols.iter().any(|protocol| {
+                    *protocol != CustomProviderProtocol::Gemini
+                })
+            {
+                state.save_error = Some(Feedback::owned("请选择至少一种 API 协议", vec![]));
                 return Task::none();
             }
 

@@ -12,6 +12,7 @@ chrono = "0.4"
 config-gateway = { path = "../config-gateway" }
 serde_json = "1"
 desktop-i18n = { path = "../desktop-i18n" }
+model-protocols = { path = "../model-protocols" }
 model-types = { path = "../model-types" }
 config-aggregate = { path = "../config-aggregate" }
 config-routing = { path = "../config-routing" }

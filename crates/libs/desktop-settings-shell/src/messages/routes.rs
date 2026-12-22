@@ -119,6 +119,7 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::CustomProviderIdChanged(_)
         | SettingsMessage::CustomProviderNameChanged(_)
         | SettingsMessage::CustomProviderBaseUrlChanged(_)
+        | SettingsMessage::CustomProviderProtocolToggled(..)
         | SettingsMessage::CustomProviderApiKeyChanged(_)
         | SettingsMessage::CustomProviderHeaderAdd
         | SettingsMessage::CustomProviderHeaderRemove(_)
@@ -134,6 +135,7 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::CustomProviderModelModalInputLimitChanged(_)
         | SettingsMessage::CustomProviderModelModalOutputLimitChanged(_)
         | SettingsMessage::CustomProviderModelModalReasoningChanged(_)
+        | SettingsMessage::CustomProviderModelModalReasoningEffortToggled(_, _)
         | SettingsMessage::CustomProviderModelModalToolCallChanged(_)
         | SettingsMessage::CustomProviderModelModalTemperatureChanged(_)
         | SettingsMessage::CustomProviderModelModalAttachmentChanged(_)

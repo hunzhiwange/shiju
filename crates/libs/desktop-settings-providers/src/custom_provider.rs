@@ -12,7 +12,7 @@ use desktop_ui_controls::system_settings_common::{
 };
 use desktop_i18n::settings_models::connection_text::text as connection_text;
 use desktop_i18n::settings_models::messages::render as owned_text;
-use crate::provider_state::{CustomProviderModelFilter, CustomProviderTab};
+use crate::provider_state::{CustomProviderModelFilter, CustomProviderProtocol, CustomProviderTab};
 use crate::view_message::{Message};
 use crate::view_message as message;
 use iced::widget::text::Wrapping;
@@ -68,7 +68,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
             if is_editing {
                 "调整现有 provider 的连接地址、默认鉴权信息和模型列表。"
             } else {
-                "按 base URL 接入一个与 OpenAI 兼容的 provider；模型可稍后配置。"
+                "通过基础 URL 和 API 协议接入自定义提供商。"
             },
         );
         let header_row = settings_modal_header(
@@ -136,7 +136,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
         let base_url_row = responsive_field_with_help(
             style,
             connection_text(locale, "基础 URL"),
-            connection_text(locale, "OpenAI 兼容 API 根地址，例如 https://api.example.com/v1。"),
+            connection_text(locale, "API 根地址，例如 https://api.example.com/v1。"),
             || {
                 settings_text_input("https://api.example.com/v1", &s.custom.base_url)
                     .on_input(|value| {
@@ -145,6 +145,28 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
                         ))
                     })
                     .width(Length::Fill)
+            },
+        );
+
+        let api_protocols_row = responsive_field_with_help(
+            style,
+            connection_text(locale, "API 协议"),
+            connection_text(locale, "选择服务实际支持的协议。Claude Code 使用 Anthropic Messages，Codex 使用 OpenAI Responses。"),
+            || {
+                column([
+                    (CustomProviderProtocol::Chat, "OpenAI Chat Completions"),
+                    (CustomProviderProtocol::Messages, "Anthropic Messages"),
+                    (CustomProviderProtocol::Responses, "OpenAI Responses"),
+                ].map(|(protocol, label)| {
+                    settings_toggle(s.custom.api_protocols.contains(&protocol))
+                        .label(label)
+                        .on_toggle(move |enabled| Message::Settings(
+                            message::SettingsMessage::CustomProviderProtocolToggled(protocol, enabled),
+                        ))
+                        .into()
+                }))
+                .spacing(8)
+                .width(Length::Fill)
             },
         );
 
@@ -166,7 +188,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
             responsive_field_with_help(
                 style,
                 "API Key",
-                connection_text(locale, "可选默认密钥；填写后会作为 Authorization 头使用。"),
+                connection_text(locale, "可选默认密钥，网关按 API 协议发送对应的认证请求头。"),
                 move || {
                     column![
                         settings_text_input("sk-...", &s.custom.api_key)
@@ -431,7 +453,7 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
         let basic_tab = column![
             style.group_heading(connection_text(style.locale, "基础信息"), connection_text(
                     style.locale,
-                    "命名 provider，并指定展示名称与 OpenAI 兼容接口地址。"
+                    "设置提供商名称、基础 URL 和 API 协议。"
                 )),
             settings_group_card(
                 column![
@@ -439,7 +461,9 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
                     settings_divider(),
                     display_name_row,
                     settings_divider(),
-                    base_url_row
+                    base_url_row,
+                    settings_divider(),
+                    api_protocols_row,
                 ]
                 .spacing(0),
             ),

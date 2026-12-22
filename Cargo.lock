@@ -6479,6 +6479,7 @@ dependencies = [
  "iced_runtime",
  "image",
  "model-catalog-types",
+ "model-protocols",
  "model-state",
  "model-types",
  "provider-model-cache",
@@ -12307,9 +12308,11 @@ name = "model-state"
 version = "0.7.10"
 dependencies = [
  "model-catalog-types",
+ "model-protocols",
  "model-types",
  "serde_json",
  "tracing",
+ "url",
 ]
 
 [[package]]

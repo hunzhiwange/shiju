@@ -76,7 +76,7 @@ pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString 
 
 enum OptionTooltips {
     None,
-    Labels,
+    Labels(tooltip::Position),
     Custom(Vec<String>),
 }
 
@@ -191,8 +191,12 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
         self
     }
 
-    pub fn option_tooltips(mut self) -> Self {
-        self.option_tooltips = OptionTooltips::Labels;
+    pub fn option_tooltips(self) -> Self {
+        self.option_tooltips_at(tooltip::Position::Right)
+    }
+
+    pub fn option_tooltips_at(mut self, position: tooltip::Position) -> Self {
+        self.option_tooltips = OptionTooltips::Labels(position);
         self
     }
 
@@ -557,8 +561,8 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
         }
         let option_tooltips = match &self.option_tooltips {
             OptionTooltips::None => None,
-            OptionTooltips::Labels => Some(self.labels.as_slice()),
-            OptionTooltips::Custom(tooltips) => Some(tooltips.as_slice()),
+            OptionTooltips::Labels(position) => Some((self.labels.as_slice(), *position)),
+            OptionTooltips::Custom(tooltips) => Some((tooltips.as_slice(), tooltip::Position::Right)),
         };
         let content = menu::content(
             &self.labels,

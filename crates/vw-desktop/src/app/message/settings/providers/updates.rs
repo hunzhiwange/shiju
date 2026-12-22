@@ -29,6 +29,9 @@ pub(super) fn map(effect: Effect) -> Message {
             Local::CustomProviderIdChanged(v0) => SettingsMessage::CustomProviderIdChanged(v0),
             Local::CustomProviderNameChanged(v0) => SettingsMessage::CustomProviderNameChanged(v0),
             Local::CustomProviderBaseUrlChanged(v0) => SettingsMessage::CustomProviderBaseUrlChanged(v0),
+            Local::CustomProviderProtocolToggled(protocol, enabled) => {
+                SettingsMessage::CustomProviderProtocolToggled(protocol, enabled)
+            }
             Local::CustomProviderApiKeyChanged(v0) => SettingsMessage::CustomProviderApiKeyChanged(v0),
             Local::CustomProviderHeaderAdd => SettingsMessage::CustomProviderHeaderAdd,
             Local::CustomProviderHeaderRemove(v0) => SettingsMessage::CustomProviderHeaderRemove(v0),
@@ -44,6 +47,7 @@ pub(super) fn map(effect: Effect) -> Message {
             Local::CustomProviderModelModalInputLimitChanged(v0) => SettingsMessage::CustomProviderModelModalInputLimitChanged(v0),
             Local::CustomProviderModelModalOutputLimitChanged(v0) => SettingsMessage::CustomProviderModelModalOutputLimitChanged(v0),
             Local::CustomProviderModelModalReasoningChanged(v0) => SettingsMessage::CustomProviderModelModalReasoningChanged(v0),
+            Local::CustomProviderModelModalReasoningEffortToggled(v0, v1) => SettingsMessage::CustomProviderModelModalReasoningEffortToggled(v0, v1),
             Local::CustomProviderModelModalToolCallChanged(v0) => SettingsMessage::CustomProviderModelModalToolCallChanged(v0),
             Local::CustomProviderModelModalTemperatureChanged(v0) => SettingsMessage::CustomProviderModelModalTemperatureChanged(v0),
             Local::CustomProviderModelModalAttachmentChanged(v0) => SettingsMessage::CustomProviderModelModalAttachmentChanged(v0),
@@ -95,6 +99,9 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::CustomProviderIdChanged(v0) => Local::CustomProviderIdChanged(v0),
         SettingsMessage::CustomProviderNameChanged(v0) => Local::CustomProviderNameChanged(v0),
         SettingsMessage::CustomProviderBaseUrlChanged(v0) => Local::CustomProviderBaseUrlChanged(v0),
+        SettingsMessage::CustomProviderProtocolToggled(protocol, enabled) => {
+            Local::CustomProviderProtocolToggled(protocol, enabled)
+        }
         SettingsMessage::CustomProviderApiKeyChanged(v0) => Local::CustomProviderApiKeyChanged(v0),
         SettingsMessage::CustomProviderHeaderAdd => Local::CustomProviderHeaderAdd,
         SettingsMessage::CustomProviderHeaderRemove(v0) => Local::CustomProviderHeaderRemove(v0),
@@ -110,6 +117,7 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         SettingsMessage::CustomProviderModelModalInputLimitChanged(v0) => Local::CustomProviderModelModalInputLimitChanged(v0),
         SettingsMessage::CustomProviderModelModalOutputLimitChanged(v0) => Local::CustomProviderModelModalOutputLimitChanged(v0),
         SettingsMessage::CustomProviderModelModalReasoningChanged(v0) => Local::CustomProviderModelModalReasoningChanged(v0),
+        SettingsMessage::CustomProviderModelModalReasoningEffortToggled(v0, v1) => Local::CustomProviderModelModalReasoningEffortToggled(v0, v1),
         SettingsMessage::CustomProviderModelModalToolCallChanged(v0) => Local::CustomProviderModelModalToolCallChanged(v0),
         SettingsMessage::CustomProviderModelModalTemperatureChanged(v0) => Local::CustomProviderModelModalTemperatureChanged(v0),
         SettingsMessage::CustomProviderModelModalAttachmentChanged(v0) => Local::CustomProviderModelModalAttachmentChanged(v0),

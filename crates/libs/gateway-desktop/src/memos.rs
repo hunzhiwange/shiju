@@ -58,14 +58,17 @@ fn apply(notes: &mut Vec<Note>, edits: Vec<Edit>) -> bool {
                 }
             }
             Edit::Delete(index) => {
-                if index >= notes.len() {
+                if notes.get(index).is_none_or(|note| !note.placement.trashed) {
                     return false;
                 }
                 notes.remove(index);
             }
+            Edit::Create(note) if note.placement.trashed => return false,
             Edit::Create(note) => notes.insert(0, note),
             Edit::Update(index, note) => {
-                if index >= notes.len() {
+                if note.placement.trashed
+                    || notes.get(index).is_none_or(|old| old.placement.trashed)
+                {
                     return false;
                 }
                 notes[..=index].rotate_right(1);

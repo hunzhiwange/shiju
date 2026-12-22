@@ -69,7 +69,6 @@ async fn codex_plugin_compat_t43_persistent_success_failure_and_cancellation() {
             context: vec![],
             allowed_tools: vec![],
             default_allowed_skills: vec![],
-            skill_policy: Default::default(),
             trusted_user_selected_skills: vec![],
         };
         let result = crate::tools::scope_tool_use_context(ctx.clone(), async {
@@ -159,7 +158,6 @@ async fn codex_plugin_compat_t43_continues_only_the_blocked_child() {
         context: vec![],
         allowed_tools: vec![],
         default_allowed_skills: vec![],
-        skill_policy: Default::default(),
         trusted_user_selected_skills: vec![],
     };
     let result = crate::tools::scope_tool_use_context(ctx.clone(), async {

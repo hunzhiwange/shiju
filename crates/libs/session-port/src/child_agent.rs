@@ -1,6 +1,5 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use config_agent::DelegateCapabilityPolicy;
 use std::{future::Future, pin::Pin};
 
 #[derive(Debug, Clone)]
@@ -13,7 +12,6 @@ pub struct ChildAgentRunInput {
     pub context: Vec<Value>,
     pub allowed_tools: Vec<String>,
     pub default_allowed_skills: Vec<String>,
-    pub skill_policy: DelegateCapabilityPolicy,
     pub trusted_user_selected_skills: Vec<String>,
 }
 

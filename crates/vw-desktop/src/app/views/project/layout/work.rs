@@ -16,9 +16,21 @@ pub fn build_work_layout(
         && (app.terminal.is_resource_tab_visible()
             || !(app.navigation_workspace.work_chat_fullscreen
                 || app.navigation_workspace.work_resource_fullscreen));
+    let mode = crate::app::state::WorkspaceMode::Work;
+    let floating = super::work_resources::float_over_chat(app, mode, false);
+    let chat = super::chat::chat_area(app, radius, chat_pad);
+    let resources = super::work_resources::view(app, mode, false);
+    let (chat, resources) = if floating {
+        (
+            super::work_resources::float_files(app, mode, chat, resources),
+            iced::widget::Space::new().into(),
+        )
+    } else {
+        (chat, resources)
+    };
     work::build_work_layout(
         WorkLayout {
-            work_resources_visible: app.navigation_workspace.work_resources_visible,
+            work_resources_visible: app.navigation_workspace.work_resources_visible && !floating,
             work_chat_fullscreen: app.navigation_workspace.work_chat_fullscreen,
             work_chat_half_fullscreen: app.navigation_workspace.work_chat_half_fullscreen,
             work_resource_fullscreen: app.navigation_workspace.work_resource_fullscreen,
@@ -26,8 +38,8 @@ pub fn build_work_layout(
             work_split_ratio: app.navigation_workspace.work_split_ratio,
         },
         super::work_sidebar::view(app),
-        super::chat::chat_area(app, radius, chat_pad),
-        super::work_resources::view(app, crate::app::state::WorkspaceMode::Work, false),
+        chat,
+        resources,
         crate::app::components::chat_panel::tool_dialog_overlay(app).unwrap_or_else(|| {
             iced::widget::Space::new().width(iced::Length::Fill).height(iced::Length::Fill).into()
         }),

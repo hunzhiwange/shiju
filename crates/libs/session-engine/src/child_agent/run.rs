@@ -11,7 +11,6 @@ use vw_api_transport::id::SessionId;
 use agent_project as project;
 use gateway_error::ApiError;
 use session_port::chat_stream::GatewayChatStreamCollected;
-use config_agent::DelegateCapabilityPolicy;
 
 use crate::message;
 use super::history;
@@ -121,7 +120,6 @@ pub fn stream_request(
     mut context: Vec<Value>,
     allowed_tools: Vec<String>,
     default_allowed_skills: Vec<String>,
-    skill_policy: DelegateCapabilityPolicy,
     trusted_user_selected_skills: Vec<String>,
 ) -> GatewayChatStreamRequest {
     context.push(serde_json::json!({
@@ -140,7 +138,6 @@ pub fn stream_request(
         allowed_tools: Some(allowed_tools),
         options: Some(serde_json::json!({
             "delegate_default_allowed_skills": default_allowed_skills,
-            "delegate_skill_policy": skill_policy,
             "delegate_trusted_user_selected_skills": trusted_user_selected_skills,
         })),
         ..GatewayChatStreamRequest::default()
@@ -254,18 +251,6 @@ pub async fn create_with_fork<H: ChildHost>(
         input.allowed_tools.retain(|tool| parent.tool_is_delegable(tool));
         input.trusted_user_selected_skills =
             parent.trusted_user_selected_skills().iter().cloned().collect();
-        if let Some((DelegateCapabilityPolicy::Strict, defaults)) = parent.delegate_skill_policy() {
-            let visible = |name: &String| {
-                defaults.contains(&name.to_lowercase())
-                    || parent.trusted_user_selected_skills().contains(&name.to_lowercase())
-            };
-            if input.skill_policy == DelegateCapabilityPolicy::Unrestricted {
-                input.default_allowed_skills = defaults.iter().cloned().collect();
-            } else {
-                input.default_allowed_skills.retain(visible);
-            }
-            input.skill_policy = DelegateCapabilityPolicy::Strict;
-        }
     }
     let explicit_context: Vec<Value> = input
         .context
@@ -415,7 +400,6 @@ pub async fn cancel_created<H: ChildHost>(
                 context: _,
                 allowed_tools: _,
                 default_allowed_skills: _,
-                skill_policy: _,
                 trusted_user_selected_skills: _,
             },
         child_session_id,
@@ -522,7 +506,6 @@ where
                 context,
                 allowed_tools,
                 default_allowed_skills,
-                skill_policy,
                 trusted_user_selected_skills,
             },
         child_session_id,
@@ -560,7 +543,6 @@ where
                 context,
                 allowed_tools,
                 default_allowed_skills,
-                skill_policy,
                 trusted_user_selected_skills,
             );
 

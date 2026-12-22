@@ -334,8 +334,6 @@ async fn resolve_reply_options(
         );
         anyhow::ensure!(skills.iter().all(|id| {
             available.iter().any(|(key, enabled)| *enabled && key.eq_ignore_ascii_case(id))
-                && (binding.skill_policy != config_agent::DelegateCapabilityPolicy::Strict
-                    || binding.allowed_skills.iter().any(|key| key.eq_ignore_ascii_case(id)))
         }), "skill selection is outside the reply agent scope");
     }
     Ok(TaskReplyExecution { backend, options })

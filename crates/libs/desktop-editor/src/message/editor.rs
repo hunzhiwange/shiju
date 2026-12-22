@@ -38,6 +38,7 @@ pub enum EditorMessage {
     ThemeChanged(Theme),
 
     ToggleFollowSystemTheme(bool),
+    FileTreeLeftChanged(bool),
 
     ToggleAutoLineHeight(bool),
 

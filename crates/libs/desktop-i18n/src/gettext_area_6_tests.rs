@@ -54,7 +54,6 @@ fn desktop_gettext_area_6_remaining_sections_have_catalog_entries() {
     let tw = super::catalog::parse_catalog(include_str!("locales/zh-TW.json")).unwrap();
     for source in [
         "智能体配置",
-        "技能访问策略",
         "只读分析",
         "文件读写与命令执行",
         "网页浏览与搜索",

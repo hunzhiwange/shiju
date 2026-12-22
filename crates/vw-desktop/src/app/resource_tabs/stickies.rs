@@ -1,3 +1,4 @@
+use super::note_batch::{self, Batch, Command as BatchCommand};
 use super::note_files;
 use super::{App, Event, Kind, Message, active, find, message};
 use crate::app::config::{PreferencesScope, gateway_client_endpoint, preferences_scope};
@@ -82,6 +83,7 @@ pub(super) struct State {
     board: Board,
     documents: Vec<OnceCell<markdown::Document>>,
     folder: Folder,
+    batch: Batch,
     query: String,
     selected: Option<usize>,
     card_menu: Option<(usize, iced::Point)>,
@@ -104,6 +106,8 @@ pub(super) struct State {
 
 #[derive(Clone)]
 pub enum Action {
+    Batch(BatchCommand),
+    BatchMove(Folder),
     Files(note_files::Action),
     Loaded(u64, Option<Board>),
     Save(u64),
@@ -226,6 +230,7 @@ impl State {
     }
 
     fn load(&mut self) -> Task<Message> {
+        self.batch.reset();
         self.card_menu = None;
         let endpoint = gateway_client_endpoint();
         self.scope = Some(preferences_scope(&endpoint));
@@ -254,6 +259,12 @@ impl State {
     }
 
     fn edited(&mut self, index: usize) -> Task<Message> {
+        if self.batch.active && !self.query.trim().is_empty() && !self.visible().contains(&index) {
+            self.batch.selected.remove(&index);
+            if self.card_menu.is_some_and(|(target, _)| target == index) {
+                self.card_menu = None;
+            }
+        }
         self.record_update(index);
         self.changed()
     }
@@ -349,11 +360,13 @@ impl State {
     }
 
     fn first(&mut self) -> Task<Message> {
+        self.batch.reset();
         self.select(self.visible().first().copied(), false);
         operation::snap_to(GRID, scrollable::RelativeOffset::START)
     }
 
     fn add(&mut self, mut note: Note, edit: bool) -> Task<Message> {
+        self.batch.reset();
         self.card_menu = None;
         let now = chrono::Utc::now().timestamp_millis();
         note.created = now;
@@ -384,16 +397,34 @@ impl State {
         ])
     }
 
-    fn move_note(&mut self, index: usize, folder: Folder) -> Task<Message> {
-        let note = &mut self.board.notes[index];
-        if note.folder == folder {
-            return Task::none();
+    fn remove_note(&mut self, index: usize) {
+        self.edits.push(Edit::Delete(index));
+        self.files.removed(index);
+        self.board.notes.remove(index);
+        self.documents.remove(index);
+        for window in self.windows.values_mut() {
+            if window.index > index {
+                window.index -= 1;
+            }
         }
-        self.edits.push(Edit::Move(index, folder));
-        note.folder = folder;
-        if folder != Folder::Board {
-            note.reminder = None;
-            self.close_note(index);
+    }
+
+    fn move_notes(&mut self, indices: &[usize], folder: Folder) -> Task<Message> {
+        let before = self.edits.len();
+        for &index in indices {
+            let note = &mut self.board.notes[index];
+            if note.folder == folder {
+                continue;
+            }
+            self.edits.push(Edit::Move(index, folder));
+            note.folder = folder;
+            if folder != Folder::Board {
+                note.reminder = None;
+                self.close_note(index);
+            }
+        }
+        if self.edits.len() == before {
+            return Task::none();
         }
         Task::batch([self.first(), self.changed()])
     }
@@ -401,13 +432,34 @@ impl State {
     fn edit(&mut self, action: Action) -> Task<Message> {
         let card_menu = self.card_menu.take();
         match action {
+            Action::Batch(command) => {
+                self.detail = false;
+                self.confirm_delete = false;
+                let visible = self.visible();
+                let targets = self.batch.update(command, &visible);
+                if targets.is_empty() || self.folder != Folder::Trash || self.all {
+                    return Task::none();
+                }
+                for index in targets {
+                    self.remove_note(index);
+                }
+                return Task::batch([self.first(), self.changed()]);
+            }
+            Action::BatchMove(folder) => {
+                let visible = self.visible();
+                let indices = self.batch.take(&visible);
+                return self.move_notes(&indices, folder);
+            }
             Action::CardMenu(menu) => {
                 self.card_menu = menu.filter(|(index, _)| self.visible().contains(index));
+                if let Some((index, _)) = self.card_menu {
+                    self.batch.right_click(index);
+                }
                 return Task::none();
             }
             Action::MoveFromCard(index, folder) => {
                 return if card_menu.is_some_and(|(target, _)| target == index) {
-                    self.move_note(index, folder)
+                    self.move_notes(&[index], folder)
                 } else {
                     Task::none()
                 };
@@ -537,18 +589,10 @@ impl State {
                     self.confirm_delete = confirm;
                     return Task::none();
                 }
-                self.edits.push(Edit::Delete(index));
-                self.files.removed(index);
-                self.board.notes.remove(index);
-                self.documents.remove(index);
-                for window in self.windows.values_mut() {
-                    if window.index > index {
-                        window.index -= 1;
-                    }
-                }
+                self.remove_note(index);
                 return Task::batch([self.first(), self.changed()]);
             }
-            Action::Move(folder) => return self.move_note(index, folder),
+            Action::Move(folder) => return self.move_notes(&[index], folder),
             Action::Edit(action) if !action.is_edit() => {
                 self.editor.perform(action);
                 return Task::none();

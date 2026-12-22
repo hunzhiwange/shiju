@@ -10,7 +10,6 @@ fn child_agent_stream_request_keeps_complete_model_reference() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        Default::default(),
         Vec::new(),
     );
 
@@ -18,7 +17,7 @@ fn child_agent_stream_request_keeps_complete_model_reference() {
 }
 
 #[test]
-fn child_agent_stream_request_registers_configured_tools_and_preserves_skill_policy() {
+fn child_agent_stream_request_registers_configured_tools_and_preserves_default_skills() {
     let request = crate::child_agent::run::stream_request(
         "child-session",
         "reviewer",
@@ -27,7 +26,6 @@ fn child_agent_stream_request_registers_configured_tools_and_preserves_skill_pol
         Vec::new(),
         vec!["file_read".to_string()],
         vec!["review".to_string()],
-        config_agent::DelegateCapabilityPolicy::Strict,
         vec!["rustcodegraph".to_string()],
     );
 
@@ -35,7 +33,6 @@ fn child_agent_stream_request_registers_configured_tools_and_preserves_skill_pol
     let options = request.options.as_ref().expect("child request options");
     assert!(options.get("delegate_tool_policy").is_none());
     assert_eq!(options["delegate_default_allowed_skills"], json!(["review"]));
-    assert_eq!(options["delegate_skill_policy"], json!("strict"));
     assert_eq!(options["delegate_trusted_user_selected_skills"], json!(["rustcodegraph"]));
 }
 
@@ -54,7 +51,6 @@ fn session_protocol_child_agent_uses_same_contract() {
         protocol_context.clone(),
         Vec::new(),
         Vec::new(),
-        Default::default(),
         Vec::new(),
     );
 
@@ -108,7 +104,6 @@ fn agcollab_child_request_has_real_identity_and_untrusted_message_guidance() {
         Vec::new(),
         Vec::new(),
         Vec::new(),
-        Default::default(),
         Vec::new(),
     );
     let prompt = request.messages[0]["content"].as_str().unwrap();

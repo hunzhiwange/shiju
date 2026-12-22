@@ -259,6 +259,8 @@ pub enum ViewMessage {
     GlobalMouseReleased,
     GlobalCursorLeft,
     SettingsDragStarted,
+    ToggleWorkspaceFilesFloating,
+    ToggleGitFilesFloating,
     FileManagerDragStarted,
     SplitDragStarted,
     PointerMoved(f32, f32),
@@ -1065,6 +1067,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::GlobalMouseReleased
         | ViewMessage::GlobalCursorLeft
         | ViewMessage::SettingsDragStarted
+        | ViewMessage::ToggleWorkspaceFilesFloating
+        | ViewMessage::ToggleGitFilesFloating
         | ViewMessage::FileManagerDragStarted
         | ViewMessage::SplitDragStarted
         | ViewMessage::WorkSidebarDragStarted

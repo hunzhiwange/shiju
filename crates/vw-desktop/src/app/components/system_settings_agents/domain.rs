@@ -17,7 +17,6 @@ pub(in crate::app::components) fn event(event: Event) -> Message {
             Message::Chat(crate::app::message::ChatMessage::AppendText(text))
         }
         Event::CopyText(text) => Message::CopyCode(text),
-        Event::OpenSkills => crate::app::components::system_settings_skills::open_message(),
         Event::ManageNativeCli(product) => super::super::system_settings_acp::cli::message(
             super::super::system_settings_acp::cli::Event::Open(product),
         ),

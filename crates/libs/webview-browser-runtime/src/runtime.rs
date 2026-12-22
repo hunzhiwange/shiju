@@ -12,7 +12,6 @@ use webview_runtime_cookie::{
     read_shiju_app_set_cookie_for_target, runtime_cookie, runtime_cookie_headers,
 };
 
-#[cfg(unix)]
 pub(crate) const SAFARI_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Safari/605.1.15";
 
 pub fn run(args: Vec<String>) {

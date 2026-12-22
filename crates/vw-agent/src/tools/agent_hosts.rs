@@ -268,7 +268,7 @@ impl SessionHost for ToolAgentHost {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 impl DelegateHost for ToolAgentHost {
     type Context = crate::tools::context::AgentContextHost;
-    fn tools(parent: &[Arc<dyn Tool>], config: &DelegateAgentConfig, trusted: &[String]) -> Vec<Box<dyn Tool>> { super::delegated_tools::build_agentic_tools(parent, config, trusted) }
+    fn tools(parent: &[Arc<dyn Tool>], config: &DelegateAgentConfig) -> Vec<Box<dyn Tool>> { super::delegated_tools::build_agentic_tools(parent, config) }
     async fn run_loop(provider: &dyn Provider, history: &mut Vec<ChatMessage>, tools: &[Box<dyn Tool>], observer: &dyn Observer, provider_name: &str, model: &str, temperature: f64, multimodal: &MultimodalConfig, max_iterations: usize, security: Arc<SecurityPolicy>) -> Result<String> {
         crate::agent::loop_::run_tool_call_loop(provider, history, tools, observer, provider_name, model, temperature, true, None, "delegate", multimodal, max_iterations, None, None, None, Some(security), &[]).await
     }

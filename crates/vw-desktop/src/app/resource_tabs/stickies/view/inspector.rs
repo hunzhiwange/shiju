@@ -277,6 +277,16 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
     }
     let cursor = Some(state.editor.cursor());
     #[cfg(not(target_arch = "wasm32"))]
+    let desktop = (note.folder == Folder::Board).then(|| {
+        let open = state.window_id(index).is_some();
+        let (label, event) = if open {
+            ("从桌面隐藏", Action::Hide(index))
+        } else {
+            ("显示在桌面", Action::Float(index))
+        };
+        (i18n.__(label), event, open)
+    });
+    #[cfg(not(target_arch = "wasm32"))]
     if !trash {
         top = top.push(tool(
             Icon::Paperclip,
@@ -284,6 +294,9 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
             Action::Files(note_files::Action::Pick(index, cursor)),
             false,
         ));
+        if let Some((label, event, open)) = &desktop {
+            top = top.push(tool(Icon::Monitor, label, event.clone(), *open));
+        }
     }
     top = top.push(Space::new().width(Length::Fill)).push(status(state, i18n));
     let editor = (!state.preview && !trash).then_some(&state.editor);
@@ -337,13 +350,8 @@ pub(super) fn inspector<'a>(state: &'a State, index: usize, i18n: I18n, compact:
             .into();
     }
     #[cfg(not(target_arch = "wasm32"))]
-    if note.folder == Folder::Board {
-        let (label, event) = if state.window_id(index).is_some() {
-            ("从桌面隐藏", Action::Hide(index))
-        } else {
-            ("显示在桌面", Action::Float(index))
-        };
-        panel = panel.push(action(i18n.__(label), event));
+    if let Some((label, event, _)) = desktop {
+        panel = panel.push(action(label, event));
     }
     let (label, destination) = if note.folder == Folder::Archive {
         ("取消归档", Folder::Board)

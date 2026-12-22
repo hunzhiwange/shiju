@@ -1,7 +1,7 @@
 use tool_types::{Tool, ToolResult};
 use config_agent::DelegateAgentConfig;
 use async_trait::async_trait;
-use serde_json::{Value, json};
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
@@ -11,7 +11,6 @@ const BLOCKED_DELEGATE_TOOL_IDS: [&str; 6] =
 pub fn build_agentic_tools(
     parent_tools: &[Arc<dyn Tool>],
     agent_config: &DelegateAgentConfig,
-    visible_skills: BTreeSet<String>,
 ) -> Vec<Box<dyn Tool>> {
     let allowed_tool_ids = agent_config
         .allowed_tools
@@ -38,20 +37,6 @@ pub fn build_agentic_tools(
                     .any(|alias| allowed_tool_ids.contains(&alias.to_lowercase()));
             if blocked || !selected {
                 return None;
-            }
-            if tool_id == "skill" {
-                if agent_config.skill_policy
-                    == config_agent::DelegateCapabilityPolicy::Unrestricted
-                {
-                    return Some(Box::new(DelegatedToolRef::new(tool.clone())) as Box<dyn Tool>);
-                }
-                if visible_skills.is_empty() {
-                    return None;
-                }
-                return Some(Box::new(CapabilityFilteredSkillTool::new(
-                    tool.clone(),
-                    visible_skills.clone(),
-                )) as Box<dyn Tool>);
             }
             Some(Box::new(DelegatedToolRef::new(tool.clone())) as Box<dyn Tool>)
         })
@@ -84,70 +69,6 @@ impl Tool for DelegatedToolRef {
     }
 
     async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
-        self.inner.execute(args).await
-    }
-}
-
-struct CapabilityFilteredSkillTool {
-    inner: Arc<dyn Tool>,
-    allowed_skills: BTreeSet<String>,
-    description: String,
-}
-
-impl CapabilityFilteredSkillTool {
-    fn new(inner: Arc<dyn Tool>, allowed_skills: BTreeSet<String>) -> Self {
-        let allowed = allowed_skills.iter().cloned().collect::<Vec<_>>().join(", ");
-        Self {
-            inner,
-            allowed_skills,
-            description: format!(
-                "Load a skill allowed for the delegated agent. Available skills: {allowed}"
-            ),
-        }
-    }
-}
-
-#[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
-#[cfg_attr(not(target_arch = "wasm32"), async_trait)]
-impl Tool for CapabilityFilteredSkillTool {
-    fn name(&self) -> &str {
-        self.inner.name()
-    }
-
-    fn description(&self) -> &str {
-        &self.description
-    }
-
-    fn parameters_schema(&self) -> Value {
-        let names = self.allowed_skills.iter().cloned().map(Value::String).collect::<Vec<_>>();
-        json!({
-            "type": "object",
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "enum": names
-                }
-            },
-            "required": ["name"]
-        })
-    }
-
-    async fn execute(&self, args: Value) -> anyhow::Result<ToolResult> {
-        let requested =
-            args.get("name").and_then(Value::as_str).map(str::trim).filter(|name| !name.is_empty());
-
-        let Some(name) = requested else {
-            return self.inner.execute(args).await;
-        };
-
-        if !self.allowed_skills.contains(name) {
-            return Ok(ToolResult {
-                success: false,
-                output: String::new(),
-                error: Some(format!("Skill '{name}' is not allowed for this delegate agent")),
-            });
-        }
-
         self.inner.execute(args).await
     }
 }

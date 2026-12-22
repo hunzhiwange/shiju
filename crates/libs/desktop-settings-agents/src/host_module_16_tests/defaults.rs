@@ -64,13 +64,9 @@ fn agent_config_cleanup_single_model_group_prevents_conflict() {
 }
 
 #[test]
-fn agent_config_cleanup_strict_skill_defaults_reject_save_outside_boundary() {
+fn agent_config_cleanup_empty_and_inherited_skill_defaults() {
     let app = ProfileFixture::default();
     let mut draft = app.agents_settings.entries[0].clone();
-    draft.skill_policy = config_agent::DelegateCapabilityPolicy::Strict;
-    draft.allowed_skills = vec![];
-    draft.defaults.skills = AgentDefault::Fixed(vec!["outside".into()]);
-    assert!(validation_error(&app, &draft).is_some());
     draft.defaults.skills = AgentDefault::Fixed(vec![]);
     assert!(validation_error(&app, &draft).is_none());
     let empty = crate::defaults::patch(&draft.defaults);

@@ -10,6 +10,7 @@ pub(crate) fn view(app: &App, control_width: f32) -> iced::Element<'_, Message> 
         locale: app.general_settings.desktop_locale,
         editor_theme: app.effective_editor_theme(), follow_system_theme: app.appearance.editor_follow_system_theme,
         font_size: metrics.font_size, line_height: metrics.line_height, auto_line_height: metrics.auto_line_height,
+        file_tree_left: app.layout_drag.file_tree_left,
         auto_save_mode: app.preview_state.preview_auto_save_mode,
         language: app.preview_state.current_language,
         #[cfg(not(target_arch = "wasm32"))]
@@ -30,6 +31,7 @@ pub(crate) fn view(app: &App, control_width: f32) -> iced::Element<'_, Message> 
 pub(crate) fn map_message(action: Action<Message>) -> Message {
     let editor = match action {
         Action::Help(message) => return message,
+        Action::FileTreeLeftChanged(left) => EditorMessage::FileTreeLeftChanged(left),
         Action::ThemeChanged(value) => EditorMessage::ThemeChanged(value),
         Action::ToggleFollowSystemTheme(value) => EditorMessage::ToggleFollowSystemTheme(value),
         Action::FontSizePreview(value) => EditorMessage::FontSizePreview(value),

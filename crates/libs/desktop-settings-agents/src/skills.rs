@@ -1,4 +1,4 @@
-use crate::help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help};
+use crate::help::{settings_hover_help_label, settings_group_heading_with_help};
 
 use super::shared::{card_description, is_dark_theme, with_card_tooltip};
 use desktop_ui_controls::system_settings_common::{
@@ -12,52 +12,11 @@ use crate::message::{AgentsMessage, Event as Message};
 use crate::state::DelegateAgentSettingsEntry;
 use desktop_settings_skills::types::{SkillsCatalogItem, SkillsDirectoryScope};
 
-use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{button, column, container, row, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use std::fmt;
 use config_agent_profile::AgentDefault;
-use config_agent::DelegateCapabilityPolicy;
 use config_ui::DesktopLocale;
-
-pub fn capability_policy_label(policy: DelegateCapabilityPolicy) -> &'static str {
-    match policy {
-        DelegateCapabilityPolicy::Strict => "严格限制",
-        DelegateCapabilityPolicy::Unrestricted => "不限制",
-    }
-}
-
-pub fn capability_policy_tooltip(policy: DelegateCapabilityPolicy) -> &'static str {
-    match policy {
-        DelegateCapabilityPolicy::Strict => {
-            "仅允许原有白名单中已启用的技能，不允许借默认选择扩大范围。"
-        }
-        DelegateCapabilityPolicy::Unrestricted => {
-            "默认提示使用下方已选技能，同时允许在会话中临时选择其他已启用技能。"
-        }
-    }
-}
-
-pub fn skill_policy_message(agent_key: String, policy: DelegateCapabilityPolicy) -> Message {
-    Message::Agents(AgentsMessage::SkillPolicyChanged(agent_key, policy))
-}
-
-fn skill_policy_button(
-    locale: DesktopLocale,
-    entry: &DelegateAgentSettingsEntry,
-    policy: DelegateCapabilityPolicy,
-) -> Element<'static, Message> {
-    let selected = entry.skill_policy == policy;
-    let policy_button = button(text(tr(locale, capability_policy_label(policy))).size(12))
-        .padding([8, 12])
-        .style(move |theme: &Theme, status| settings_segment_button_style(theme, status, selected))
-        .on_press(skill_policy_message(entry.key.clone(), policy));
-    let tip = container(text(tr(locale, capability_policy_tooltip(policy))).size(12))
-        .padding([6, 10])
-        .style(settings_panel_style);
-
-    Tooltip::new(policy_button, tip, TooltipPosition::Bottom).gap(6.0).into()
-}
 
 pub fn skill_card_button_style(
     theme: &Theme,
@@ -220,10 +179,7 @@ fn skill_card<'a>(
     };
 
     let selectable = matches!(entry.defaults.skills, AgentDefault::Fixed(_))
-        && (checked
-            || (skill.enabled
-                && (entry.skill_policy == DelegateCapabilityPolicy::Unrestricted
-                    || entry.allowed_skills.contains(&skill.id))));
+        && (checked || skill.enabled);
     let card = button(
         column![
             row![
@@ -434,12 +390,6 @@ pub fn view<'a>(
         defaults.skills = if fixed { AgentDefault::Fixed(vec![]) } else { AgentDefault::Inherit };
         Message::Agents(AgentsMessage::ProfileDefaultsChanged(defaults))
     });
-    let policy_controls = row![
-        skill_policy_button(input.locale, entry, DelegateCapabilityPolicy::Strict),
-        skill_policy_button(input.locale, entry, DelegateCapabilityPolicy::Unrestricted),
-    ]
-    .spacing(8)
-    .wrap();
     column![
         settings_group_heading_with_help(input.help,
             i18n,
@@ -447,29 +397,10 @@ pub fn view<'a>(
             tr(input.locale, "默认技能"),
             tr(
                 input.locale,
-                "继承沿用原有允许技能，固定使用勾选的名单。技能正文按需读取，默认选择不会扩大严格访问范围。"
+                "继承沿用原有允许技能，固定使用勾选的名单。技能正文按需读取。"
             ),
         ),
-        settings_group_card(
-            column![
-                mode,
-                settings_flexible_row_with_help(input.help,
-                    i18n,
-                    input.theme,
-                    tr(input.locale, "技能访问策略"),
-                    tr(input.locale, "严格限制保留原有允许范围；不限制允许会话临时选择。"),
-                    320.0,
-                    policy_controls,
-                )
-                .padding([6, 0]),
-                button(text(tr(input.locale, "前往技能库管理")).size(12))
-                    .padding([8, 14])
-                    .style(rounded_action_btn_style)
-                    .on_press(Message::OpenSkills),
-            ]
-            .spacing(8)
-        )
-        .padding([14, 0]),
+        settings_group_card(mode).padding([14, 0]),
         settings_group_card(scope_filter).padding([14, 0]),
         skills_list,
     ]

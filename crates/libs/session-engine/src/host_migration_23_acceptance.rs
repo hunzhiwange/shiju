@@ -243,17 +243,17 @@ pub fn codex_alignment_explicit_tools_search_disabled_and_disable_tools_keep_aut
         assert!(!root.join("mcp_calls").exists());
 }
 
-pub fn codex_alignment_strict_skills_and_last_round_do_not_expand_capabilities<H: AcceptanceHost>(workspace: &Path, root: &Path, runtime: &tokio::runtime::Runtime) {
+pub fn codex_alignment_model_invocation_restrictions_and_last_round_do_not_expand_capabilities<H: AcceptanceHost>(workspace: &Path, root: &Path, runtime: &tokio::runtime::Runtime) {
         let blocked = workspace.join("skills/blocked/SKILL.md");
         std::fs::create_dir_all(blocked.parent().unwrap()).unwrap();
         std::fs::write(
             &blocked,
-            "---\nname: blocked\ndescription: Hidden metadata\n---\nBLOCKED_PRIVATE_BODY",
+            "---\nname: blocked\ndisable-model-invocation: true\ndescription: Hidden metadata\n---\nBLOCKED_PRIVATE_BODY",
         )
         .unwrap();
         H::limit_iterations(runtime);
         let mut request = request::<H>(workspace);
-        request.options = json!({"allowed_tools":["skill","tool_search",ECHO],"full_access":true,"delegate_skill_policy":"strict","delegate_default_allowed_skills":["workflow"]});
+        request.options = json!({"allowed_tools":["skill","tool_search",ECHO],"full_access":true,"delegate_default_allowed_skills":["workflow"]});
         let session = request.session.clone();
         stream::<H>(&[("denied", "skill", json!({"skill":"blocked"}))]);
         stream::<H>(&[("discover", "tool_search", json!({"query":"echo"}))]);
@@ -263,8 +263,6 @@ pub fn codex_alignment_strict_skills_and_last_round_do_not_expand_capabilities<H
         assert_eq!(requests.len(), 3);
         for request in requests {
             assert_eq!(body_count(&request.messages, BODY), 0);
-            assert!(!request.messages.iter().any(|m| m["role"] == "developer"
-                && m["content"].as_str().is_some_and(|s| s.contains("blocked"))));
             assert_eq!(body_count(&request.messages, "BLOCKED_PRIVATE_BODY"), 0);
         }
         let ids = H::tool_ids();

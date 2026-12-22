@@ -96,53 +96,6 @@ fn context_preflight_runs_before_next_llm_step_after_real_input_usage() {
 }
 
 #[test]
-fn codex_skills_defaults_strict_policy_sends_only_visible_metadata() {
-    let workspace = tempfile::tempdir().expect("skill workspace");
-    let default_path = workspace.path().join("default/SKILL.md");
-    let user_path = workspace.path().join("user/SKILL.md");
-    std::fs::create_dir_all(default_path.parent().expect("default parent")).expect("default dir");
-    std::fs::create_dir_all(user_path.parent().expect("user parent")).expect("user dir");
-    std::fs::write(&default_path, "# Default\nDEFAULT_SKILL_BODY").expect("default skill");
-    std::fs::write(&user_path, "# User\nUSER_SKILL_BODY").expect("user skill");
-    let skills = vec![
-        agent_skills::Skill {
-            name: "default".to_string(),
-            location: Some(default_path),
-            ..Default::default()
-        },
-        agent_skills::Skill {
-            name: "user".to_string(),
-            location: Some(user_path),
-            ..Default::default()
-        },
-    ];
-    let options = serde_json::json!({
-        "delegate_skill_policy": "strict",
-        "delegate_default_allowed_skills": ["default"],
-        "delegate_trusted_user_selected_skills": ["user"],
-    });
-    let resolution = super::delegated_skill_policy_resolution(&skills, &options)
-        .expect("delegated policy should resolve");
-    assert_eq!(resolution.visible_ids, ["default"].into_iter().map(String::from).collect());
-
-    let skills = skills.into_iter()
-        .filter(|skill| resolution.visible_ids.contains(&skill.invocation_name()))
-        .collect::<Vec<_>>();
-    agent_skills::session_state::validate_default_skills(&skills, &resolution.default_ids)
-        .expect("default must resolve");
-    let mut protocol = super::DesktopSessionProtocol::new(skills, "delegate", 20_000);
-    let history = vec![serde_json::json!({"role": "user", "content": "work"})];
-    let assembled = protocol.assemble(&history, &[], true).expect("assemble catalog");
-    let catalog = assembled.iter().find(|message| message["role"] == "developer").unwrap();
-    let catalog = catalog["content"].as_str().unwrap();
-    assert!(catalog.contains("<name>default</name>"));
-    assert!(!catalog.contains("<name>user</name>"));
-    assert!(!assembled.iter().any(|message| {
-        message["content"].as_str().is_some_and(|content| content.contains("SKILL_BODY"))
-    }));
-}
-
-#[test]
 fn codex_skills_defaults_missing_source_is_an_error() {
     use agent_skills::session_state::validate_default_skills;
 

@@ -107,28 +107,18 @@ impl DesktopSessionProtocol {
         session: &str,
         options: &Value,
         history: &[Value],
-        skill_policy: Option<&crate::capability_policy::CapabilityPolicyResolution>,
         user_referenced_skills: &BTreeSet<String>,
     ) -> Result<(), String> {
         let default_skills = option_string_values(options, "delegate_default_allowed_skills")
             .into_iter()
             .map(|name| name.to_lowercase())
             .collect::<BTreeSet<_>>();
-        if let Some(resolution) = skill_policy
-            && let Some(missing) =
-                default_skills.difference(&resolution.default_ids).next()
-        {
-            return Err(format!("默认技能不存在、已禁用或不在当前权限范围内：{missing}"));
-        }
         if is_acp_request(options) {
             return Ok(());
         }
 
         self.restore_checkpoint::<H>(session, history)?;
-        let default_skills = skill_policy
-            .map(|resolution| &resolution.default_ids)
-            .unwrap_or(&default_skills);
-        agent_skills::session_state::validate_default_skills(&self.skills, default_skills)?;
+        agent_skills::session_state::validate_default_skills(&self.skills, &default_skills)?;
         self.skill_state.preload_explicit(&self.agent_id, &self.skills, user_referenced_skills)
     }
 
@@ -463,27 +453,6 @@ pub fn compact_transient_history_for_request<H: RunnerCheckpointHost + crate::co
         return Err("stream consumer stopped".into());
     }
     Ok(true)
-}
-
-pub fn delegated_skill_policy_resolution(
-    skills: &[agent_skills::Skill],
-    options: &Value,
-) -> Option<crate::capability_policy::CapabilityPolicyResolution> {
-    let policy = options.get("delegate_skill_policy").cloned().and_then(|value| {
-        serde_json::from_value::<config_agent::DelegateCapabilityPolicy>(value).ok()
-    })?;
-    let defaults = option_string_values(options, "delegate_default_allowed_skills");
-    let boundary = if options.get("delegate_allowed_skills").is_some() {
-        option_string_values(options, "delegate_allowed_skills")
-    } else {
-        defaults.clone()
-    };
-    Some(crate::capability_policy::resolve_skill_defaults(
-        &skills.iter().map(|skill| skill.invocation_name().to_string()).collect::<Vec<_>>(),
-        &boundary,
-        &defaults,
-        policy,
-    ))
 }
 
 pub fn option_string_values(options: &Value, key: &str) -> Vec<String> {

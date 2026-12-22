@@ -8,7 +8,6 @@ use crate::state::{
     DelegateAgentSettingsEntry, ModelSummary, ProviderModelsSummary, ProviderSummary,
     SkillsCatalogItem,
 };
-use config_agent::DelegateCapabilityPolicy;
 use config_agent_profile::{AgentDefault, AgentModelReference};
 use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 use desktop_i18n::settings_extensions::text as tr;
@@ -83,7 +82,6 @@ fn fixture() -> ProfileFixture {
     draft.system_prompt_editor =
         text_editor::Content::with_text("請先閱讀系統提示。\nTest prompt.");
     draft.defaults.permission = AgentDefault::Fixed(serde_json::json!({"*": "deny"}));
-    draft.skill_policy = DelegateCapabilityPolicy::Strict;
     draft.allowed_skills = vec!["skill-one".into(), "skill-two".into()];
     let settings = &mut app.agents_settings;
     settings.config_ready = true;

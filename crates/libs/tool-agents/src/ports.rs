@@ -209,6 +209,6 @@ pub trait SessionHost: Send + Sync + 'static {
 #[cfg_attr(not(target_arch = "wasm32"), async_trait::async_trait)]
 pub trait DelegateHost: Send + Sync + 'static {
     type Context: tool_context::host::ContextHost;
-    fn tools(parent: &[Arc<dyn Tool>], config: &DelegateAgentConfig, trusted: &[String]) -> Vec<Box<dyn Tool>>;
+    fn tools(parent: &[Arc<dyn Tool>], config: &DelegateAgentConfig) -> Vec<Box<dyn Tool>>;
     async fn run_loop(provider: &dyn Provider, history: &mut Vec<ChatMessage>, tools: &[Box<dyn Tool>], observer: &dyn Observer, provider_name: &str, model: &str, temperature: f64, multimodal: &MultimodalConfig, max_iterations: usize, security: Arc<SecurityPolicy>) -> Result<String>;
 }

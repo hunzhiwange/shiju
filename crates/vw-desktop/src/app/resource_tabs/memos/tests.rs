@@ -35,9 +35,21 @@ fn sheet_and_text_edits_survive_switching_and_delete_requires_confirmation() {
     assert_eq!(state.book.notes.len(), 2);
     let _ = state.edit(Action::Ask(Some(Confirm::Delete)));
     let _ = state.edit(Action::Confirm);
-    assert_eq!(state.book.notes.len(), 1);
-    assert!(matches!(state.edits.last(), Some(Edit::Delete(1))));
+    assert_eq!(state.list_indices(), [0]);
     assert_eq!(state.main.editor.text(), "记");
+    assert!(matches!(state.edits.last(), Some(Edit::Place(1, p)) if p.trashed));
+    let _ = state.edit(Action::BrowseTrash);
+    assert_eq!(state.list_indices(), [1]);
+    let _ = state.edit(Action::CellValue("changed".into()));
+    let _ = state.edit(Action::Title("changed".into()));
+    let _ = state.edit(Action::Restore(1));
+    assert!(state.list_indices().is_empty());
+    let _ = state.edit(Action::BrowseMain);
+    assert_eq!(state.list_indices(), [0, 1]);
+    let Body::Sheet(sheet) = &state.book.notes[1].body else { panic!() };
+    assert_eq!(sheet.cells.len(), 1);
+    assert_eq!(sheet.cells[&key].value, "周四");
+    assert!(state.book.notes[1].title.is_empty());
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -326,12 +338,18 @@ fn blank_draft_does_not_shift_gateway_delete_index() {
     let _ = state.edit(Action::Select(1));
     let _ = state.edit(Action::Ask(Some(Confirm::Delete)));
     let _ = state.edit(Action::Confirm);
-    assert!(matches!(state.edits.as_slice(), [Edit::Create(_), Edit::Delete(0)]));
+    let _ = state.edit(Action::BrowseTrash);
+    let _ = state.edit(Action::DeleteRow(1));
+    let _ = state.edit(Action::Confirm);
+    assert!(
+        matches!(state.edits.as_slice(), [Edit::Create(_), Edit::Place(0, p), Edit::Delete(0)] if p.trashed)
+    );
+    let _ = state.edit(Action::BrowseMain);
     assert_eq!(state.book.notes.len(), 1);
     assert_eq!(state.book.notes[0].modified, 0);
     let _ = state.edit(Action::Ask(Some(Confirm::Delete)));
     let _ = state.edit(Action::Confirm);
-    assert_eq!(state.edits.len(), 2);
+    assert_eq!(state.edits.len(), 3);
 }
 
 #[test]
@@ -532,7 +550,8 @@ fn floating_memo_follows_reordering_and_does_not_depend_on_the_active_tab() {
     let _ = state.edit(Action::Ask(Some(Confirm::Delete)));
     let _ = state.edit(Action::Confirm);
     assert!(state.closing.contains_key(&first));
-    assert_eq!(state.window_id(0), Some(second));
+    assert_eq!(state.window_id(1), Some(second));
+    assert!(state.book.notes[0].placement.trashed);
     let _ = state.edit_at(Some(first), Action::Title("已关闭".into()));
     assert!(state.book.notes[0].title.is_empty());
     state.reset();
@@ -626,4 +645,48 @@ fn list_order_survives_content_edits_and_archive_round_trip() {
     let _ = state.edit(Action::BrowseArchive);
     let _ = state.edit(Action::ListPin(0));
     assert_eq!(titles(&state), ["A", "C", "B2"]);
+}
+
+#[test]
+fn batch_filters_and_deletes_by_stored_index_even_with_a_draft() {
+    let mut state = ready();
+    for title in ["keep", "match A", "match B"] {
+        let _ = state.edit(Action::Create(false));
+        let _ = state.edit(Action::Title(title.into()));
+    }
+    let _ = state.edit(Action::Create(false));
+    let _ = state.edit(Action::Search("match".into()));
+    let _ = state.edit(Action::Batch(BatchCommand::Toggle(1)));
+    let _ = state.edit(Action::Batch(BatchCommand::Invert));
+    assert_eq!(state.batch.selected.iter().copied().collect::<Vec<_>>(), [2]);
+    let _ = state.edit(Action::Batch(BatchCommand::All));
+    let _ = state.edit(Action::Batch(BatchCommand::Delete));
+    assert_eq!(state.book.notes.len(), 4);
+    let _ = state.edit(Action::Batch(BatchCommand::Confirm));
+    assert_eq!(state.book.notes.len(), 4);
+    let _ = state.edit(Action::BrowseTrash);
+    assert_eq!(state.list_indices().len(), 2);
+    let _ = state.edit(Action::Batch(BatchCommand::All));
+    let _ = state.edit(Action::Batch(BatchCommand::Delete));
+    let _ = state.edit(Action::Batch(BatchCommand::Confirm));
+    assert_eq!(state.book.notes.len(), 2);
+    assert_eq!(state.book.notes[1].title, "keep");
+    assert!(matches!(state.edits.as_slice(), [.., Edit::Delete(1), Edit::Delete(0)]));
+}
+
+#[test]
+fn batch_right_click_preserves_selection_and_places_notes_together() {
+    let mut state = ready();
+    for title in ["A", "B"] {
+        let _ = state.edit(Action::Create(false));
+        let _ = state.edit(Action::Title(title.into()));
+    }
+    let _ = state.edit(Action::Batch(BatchCommand::All));
+    let _ = state.edit(Action::ListMenu(Some((1, iced::Point::ORIGIN))));
+    let _ = state.edit(Action::BatchPin(true));
+    assert!(state.book.notes.iter().all(|note| note.placement.pinned));
+    let _ = state.edit(Action::Batch(BatchCommand::All));
+    let _ = state.edit(Action::BatchArchive);
+    assert!(state.list_indices().is_empty());
+    assert!(!state.batch.active);
 }

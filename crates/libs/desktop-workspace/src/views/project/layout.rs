@@ -30,6 +30,7 @@ pub mod sidebar;
 pub mod subagents;
 pub mod work;
 pub mod work_resources;
+pub mod floating_files;
 
 pub mod work_sidebar;
 

@@ -27,6 +27,10 @@ use desktop_ui_controls::system_settings_common::{
     settings_divider_style, settings_modal_card, settings_muted_text_style,
     settings_optional_modal_overlay, settings_select,
 };
+use desktop_workspace::views::project::layout::{
+    floating_files,
+    work_resources::{MIN_FILE_MANAGER_WIDTH, floating_button},
+};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::Wrapping;
 use iced::widget::{
@@ -175,11 +179,28 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
         } else {
             (None, centered(i18n.__("未检测到 Git 仓库")))
         };
-        let header = row![identity, Space::new().width(Length::Fill), git_actions]
-            .spacing(10)
+        let floating = app.layout_drag.git_files_floating;
+        let toggle =
+            floating_button(i18n, floating, Message::View(ViewMessage::ToggleGitFilesFloating));
+        let header = row![identity.width(Length::Fill), git_actions, toggle]
+            .spacing(6)
             .align_y(Alignment::Center);
         let files = file_manager(app);
-        let workspace: Element<'_, Message> = if narrow {
+        let workspace: Element<'_, Message> = if floating {
+            let width = app
+                .layout_drag
+                .git_workbench_file_manager_width
+                .unwrap_or(DEFAULT_FILE_MANAGER_WIDTH);
+            let keep_open = floating_files::interacting(&state.files.interaction)
+                || state.files.find.find_results_tab_menu_id.is_some();
+            floating_files::view(
+                workspace,
+                files,
+                width,
+                app.layout_drag.file_tree_left,
+                keep_open,
+            )
+        } else if narrow {
             column![
                 container(workspace).height(Length::FillPortion(2)),
                 container(files).height(Length::FillPortion(1)),
@@ -192,7 +213,7 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
                 - WORKSPACE_PADDING.left
                 - WORKSPACE_PADDING.right
                 - FILE_DIVIDER_HIT_WIDTH;
-            let min_width = 180.0;
+            let min_width = MIN_FILE_MANAGER_WIDTH;
             let max_width = (available_width - 240.0).min(600.0);
             let width = app
                 .layout_drag
@@ -210,13 +231,14 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
                         min_width,
                         max_width,
                     }));
-            row![
-                container(workspace).width(Length::Fill).clip(true),
-                divider,
-                container(files).width(Length::Fixed(width)).clip(true),
-            ]
-            .height(Length::Fill)
-            .into()
+            let workspace = container(workspace).width(Length::Fill).clip(true);
+            let files = container(files).width(Length::Fixed(width)).clip(true);
+            let panes = if app.layout_drag.file_tree_left {
+                row![files, divider, workspace]
+            } else {
+                row![workspace, divider, files]
+            };
+            panes.height(Length::Fill).into()
         };
         panel(column![header, workspace].spacing(10), WORKSPACE_PADDING)
     })

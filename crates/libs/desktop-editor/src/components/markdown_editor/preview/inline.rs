@@ -48,13 +48,7 @@ fn inline_boundary(html: &str) -> Option<Boundary> {
             {
                 return None;
             }
-            let color = html
-                .strip_prefix("<span style=\"color:#")
-                .and_then(|value| value.strip_suffix("\">"))
-                .filter(|value| {
-                    value.len() == 6 && value.bytes().all(|byte| byte.is_ascii_hexdigit())
-                })
-                .and_then(|value| u32::from_str_radix(value, 16).ok());
+            let color = super::super::span_color(html);
             Boundary::Open(InlineTag::Span(color))
         }
     };

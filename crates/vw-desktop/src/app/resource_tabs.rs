@@ -9,6 +9,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::Path;
 
+mod note_batch;
 mod note_files;
 mod note_markdown;
 pub(crate) mod memos;

@@ -25,6 +25,14 @@ fn personal_memos_are_isolated_and_stale_writes_do_not_replace_edits() {
     book.revision = 1;
     assert!(read(&store, &first).unwrap() == book);
     assert!(read(&store, &second).unwrap().notes.is_empty());
+    assert!(!apply(&mut book.notes, vec![Edit::Delete(0)]));
+    let mut trashed = book.notes[0].placement;
+    trashed.trashed = true;
+    assert!(apply(&mut book.notes, vec![Edit::Place(0, trashed)]));
+    let mut replacement = book.notes[0].clone();
+    replacement.placement = Default::default();
+    assert!(!apply(&mut book.notes, vec![Edit::Update(0, replacement)]));
+    assert!(apply(&mut book.notes, vec![Edit::Place(0, Default::default())]));
     let mut edited = book.notes[0].clone();
     edited.title = "新标题".into();
     let changes = NoteChanges {
@@ -32,6 +40,7 @@ fn personal_memos_are_isolated_and_stale_writes_do_not_replace_edits() {
         edits: vec![
             Edit::Create(book.notes[0].clone()),
             Edit::Update(1, edited.clone()),
+            Edit::Place(1, trashed),
             Edit::Delete(1),
         ],
     };

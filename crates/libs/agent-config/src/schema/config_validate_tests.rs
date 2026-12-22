@@ -475,14 +475,6 @@ fn builtin_document_agent_toggle_preserves_default_skills() {
 }
 
 #[test]
-fn agent_config_cleanup_save_rejects_strict_default_outside_boundary() {
-    let mut config = Config::default();
-    config.agents.insert("worker".into(), serde_json::from_value(serde_json::json!({"provider":"", "model":"", "allowed_skills":["allowed"], "skill_policy":"strict", "defaults":{"skills":{"mode":"fixed","value":["outside"]}}})).unwrap());
-    let error = validate_config(&config).unwrap_err();
-    assert!(error.to_string().contains("strict skill boundary"));
-}
-
-#[test]
 fn worktree_settings_validation_rejects_invalid_host_settings() {
     assert!(validate_config(&Config::default()).is_ok());
     invalid_with(

@@ -408,7 +408,6 @@ pub fn build_agents_settings_patch(
             }
             agent.insert("allowed_tools".to_string(), serde_json::json!(allowed_tools));
             agent.insert("allowed_skills".to_string(), serde_json::json!(allowed_skills));
-            agent.insert("skill_policy".to_string(), serde_json::json!(entry.skill_policy));
         } else {
             agent = serde_json::json!({
                 "enabled": if entry.key == MAIN_AGENT_KEY { true } else { entry.enabled },
@@ -421,7 +420,6 @@ pub fn build_agents_settings_patch(
                 "max_depth": entry.max_depth.clamp(1, 32),
                 "agentic": entry.agentic,
                 "allowed_tools": allowed_tools,
-                "skill_policy": entry.skill_policy,
                 "allowed_skills": allowed_skills,
             })
             .as_object()
@@ -597,8 +595,7 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
         return Task::none();
     }
     if matches!(&message,
-        AgentsMessage::SkillPolicyChanged(key, _)
-        | AgentsMessage::AllowedSkillToggled(key, _, _)
+        AgentsMessage::AllowedSkillToggled(key, _, _)
         | AgentsMessage::AllowedSkillsSelectAll(key, _)
         | AgentsMessage::AllowedSkillsInvertSelection(key, _)
         if key == crate::acp::EMPLOYEE_ACP_PROFILE
@@ -1146,13 +1143,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             app.state.active_tools_list_tab = tab_key;
             Task::none()
         }
-        AgentsMessage::SkillPolicyChanged(agent_key, skill_policy) => {
-            if let Some(entry) = find_entry_mut(app, &agent_key) {
-                entry.skill_policy = skill_policy;
-            }
-            app.state.save_error = None;
-            mark_agents_settings_dirty(app)
-        }
         AgentsMessage::AllowedSkillToggled(agent_key, skill_id, enabled) => {
             let available = app
                 .state
@@ -1162,15 +1152,11 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             if let Some(entry) = find_entry_mut(app, &agent_key)
                 && let config_agent_profile::AgentDefault::Fixed(ids) = &mut entry.defaults.skills
             {
-                if enabled
-                    && (!available
-                        || (entry.skill_policy
-                            == config_agent::DelegateCapabilityPolicy::Strict
-                            && !entry.allowed_skills.contains(&skill_id)))
+                if enabled && !available
                 {
                     return catalog_error(
                         app,
-                        "Skill is unavailable or outside the strict skill boundary".into(),
+                        "Skill is unavailable".into(),
                     );
                 }
                 ids.retain(|id| id != &skill_id);
@@ -1203,12 +1189,6 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
                 && let config_agent_profile::AgentDefault::Fixed(ids) = &mut entry.defaults.skills
             {
                 for id in available {
-                    if entry.skill_policy
-                        == config_agent::DelegateCapabilityPolicy::Strict
-                        && !entry.allowed_skills.contains(&id)
-                    {
-                        continue;
-                    }
                     if invert && ids.contains(&id) {
                         ids.retain(|selected| selected != &id);
                     } else if !ids.contains(&id) {

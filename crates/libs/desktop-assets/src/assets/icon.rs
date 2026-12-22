@@ -57,6 +57,7 @@ pub enum Icon {
     PaintBucket,
     Type,
     LayoutTextWindow,
+    Monitor,
     FileText,
     FileDiff,
     FileEarmarkPlus,

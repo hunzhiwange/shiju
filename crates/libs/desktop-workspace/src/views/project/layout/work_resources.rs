@@ -19,6 +19,9 @@ use super::super::handles::HResizeHandle;
 use super::styles::work_surface_style;
 use super::subagents;
 
+// Two 24px mode buttons, 36px search, 8px gaps and 38px total horizontal padding.
+pub const MIN_FILE_MANAGER_WIDTH: f32 = 130.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ResourceBodyKind {
     Overview,
@@ -54,6 +57,7 @@ pub fn overview_model(project_path: Option<&str>, session_title: String, cached_
 pub enum ResourceEvent {
     ModeSelected(ResourceBodyKind),
     FileManagerDragStarted { width: f32, min_width: f32, max_width: f32 },
+    FloatingToggled,
     HalfFullscreenToggled,
     FullscreenToggled,
     PanelToggled,
@@ -180,6 +184,20 @@ fn resource_header_icon(icon: Icon) -> svg::Svg<'static> {
         })
 }
 
+pub fn floating_button<Message: Clone + 'static>(
+    i18n: desktop_i18n::I18n,
+    floating: bool,
+    message: Message,
+) -> Element<'static, Message> {
+    resource_header_icon_button(
+        Icon::PinAngleFill,
+        if floating { i18n.__("固定文件面板") } else { i18n.__("浮动文件面板") },
+        None,
+        !floating,
+        message,
+    )
+}
+
 fn resource_header_icon_button<Message: Clone + 'static>(
     icon: Icon,
     label: &'static str,
@@ -261,13 +279,15 @@ pub fn overview<Message: 'static>(model: OverviewModel, locale: config_ui::Deskt
 
 pub fn workspace_files<'a, Message: Clone + 'a>(
     file_manager_width: f32,
+    file_tree_left: bool,
     panes: impl Fn() -> (Element<'a, Message>, Element<'a, Message>) + 'a,
     event: fn(ResourceEvent) -> Message,
 ) -> Element<'a, Message> {
     responsive(move |size| {
         let available = (size.width - HResizeHandle::HIT_WIDTH).max(0.0);
-        let min_width = 180.0_f32.min(available / 3.0);
-        let max_width = 600.0_f32.min(available - min_width);
+        let preview_min = 180.0_f32.min(available / 3.0);
+        let min_width = MIN_FILE_MANAGER_WIDTH.min(preview_min);
+        let max_width = 600.0_f32.min(available - preview_min);
         let width = file_manager_width.clamp(min_width, max_width);
 
         let (preview, files) = panes();
@@ -288,12 +308,18 @@ pub fn workspace_files<'a, Message: Clone + 'a>(
             .padding(preview_padding)
             .clip(true);
 
-        row![preview, divider, file_manager].width(Length::Fill).height(Length::Fill).into()
+        let panes = if file_tree_left {
+            row![file_manager, divider, preview]
+        } else {
+            row![preview, divider, file_manager]
+        };
+        panes.width(Length::Fill).height(Length::Fill).into()
     })
     .into()
 }
 
 pub struct ResourceTabs<'a, Message> {
+    pub files_floating: Option<bool>,
     pub show_browser: bool,
     pub browser_title: Option<&'a str>,
     pub workspace_file_icon: Icon,
@@ -419,7 +445,11 @@ fn header<'a, Message: Clone + 'static>(
         };
     }
     let modes = modes.spacing(4).align_y(iced::Alignment::Center);
+    let floating = tabs.files_floating.map(|active| {
+        floating_button(i18n, active, event(ResourceEvent::FloatingToggled))
+    });
     let mut controls = row![
+        floating,
         resource_header_icon_button(
             half_fullscreen_icon,
             if half_fullscreen { i18n.__("退出半屏") } else { i18n.__("半屏") },
@@ -460,12 +490,18 @@ fn header<'a, Message: Clone + 'static>(
             .into(),
         (false, Some(additional)) => {
             let modes = modes.width(Length::Fill).wrap().vertical_spacing(4);
-            let tabs = row![additional, controls]
+            let tabs = row![additional, controls.wrap()]
                 .spacing(4)
                 .align_y(iced::Alignment::Center)
                 .width(Length::Fill);
             column![modes, tabs].spacing(4).width(Length::Fill).into()
         }
+        (_, None) if tabs.files_floating.is_some() => row![modes.wrap(), controls.wrap()]
+            .width(Length::Fill)
+            .spacing(4)
+            .wrap()
+            .align_x(iced::alignment::Horizontal::Right)
+            .into(),
         (_, None) => row![modes.width(Length::Fill).wrap().vertical_spacing(4), controls]
             .spacing(4)
             .align_y(iced::Alignment::Center)

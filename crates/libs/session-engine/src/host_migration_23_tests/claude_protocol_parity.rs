@@ -1,6 +1,5 @@
-use config_agent::{DelegateAgentConfig,DelegateCapabilityPolicy};
+use config_agent::DelegateAgentConfig;
 use tool_types::{Tool,ToolResult};
-use crate::capability_policy::resolve_skill_capabilities;
 use async_trait::async_trait;
 use serde_json::json;
 use std::sync::Arc;
@@ -29,7 +28,7 @@ impl Tool for DelegateParityTool {
 }
 
 #[test]
-fn delegate_capability_policy_is_consistent_across_agenttool_gateway_and_legacy_adapter() {
+fn delegate_tool_registration_and_legacy_adapter() {
     let parent_tools: Vec<Arc<dyn Tool>> = vec![
         Arc::new(DelegateParityTool { name: "file_read" }),
         Arc::new(DelegateParityTool { name: "shell" }),
@@ -38,43 +37,18 @@ fn delegate_capability_policy_is_consistent_across_agenttool_gateway_and_legacy_
         Arc::new(DelegateParityTool { name: "AgentTool" }),
     ];
     let defaults = vec!["file_read".to_string(), "skill".to_string()];
-    let trusted_skills = vec!["extra".to_string()];
+    let config = DelegateAgentConfig {
+        allowed_tools: defaults.clone(),
+        allowed_skills: vec!["review".to_string()],
+        ..DelegateAgentConfig::default()
+    };
+    let legacy = crate::delegated_tools::build_agentic_tools(
+        &parent_tools,
+        &config,
+    );
+    let legacy_names = legacy.iter().map(|tool| tool.name()).collect::<Vec<_>>();
+    assert_eq!(legacy_names, vec!["file_read", "shell", "skill"]);
 
-    for (policy, expected_skill_enum) in [
-        (DelegateCapabilityPolicy::Strict, Some(json!(["review"]))),
-        (DelegateCapabilityPolicy::Unrestricted, None),
-    ] {
-        let config = DelegateAgentConfig {
-            allowed_tools: defaults.clone(),
-            skill_policy: policy,
-            allowed_skills: vec!["review".to_string()],
-            ..DelegateAgentConfig::default()
-        };
-        let legacy = crate::delegated_tools::build_agentic_tools(
-            &parent_tools,
-            &config,
-            &trusted_skills,
-        );
-        let legacy_names = legacy.iter().map(|tool| tool.name()).collect::<Vec<_>>();
-        assert_eq!(legacy_names, vec!["file_read", "shell", "skill"]);
-
-        let skill = legacy.iter().find(|tool| tool.name() == "skill").expect("skill tool");
-        match expected_skill_enum {
-            Some(expected) => {
-                assert_eq!(skill.parameters_schema()["properties"]["name"]["enum"], expected)
-            }
-            None => assert!(skill.parameters_schema()["properties"].get("name").is_none()),
-        }
-        let modern_skills = resolve_skill_capabilities(
-            ["review", "extra", "model-generated"],
-            ["review"],
-            &trusted_skills,
-            policy,
-            std::iter::empty::<&str>(),
-        );
-        assert_eq!(
-            modern_skills.visible_ids.contains("model-generated"),
-            policy == DelegateCapabilityPolicy::Unrestricted,
-        );
-    }
+    let skill = legacy.iter().find(|tool| tool.name() == "skill").expect("skill tool");
+    assert!(skill.parameters_schema()["properties"].get("name").is_none());
 }

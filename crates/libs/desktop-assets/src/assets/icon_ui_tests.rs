@@ -9,6 +9,7 @@ use iced::widget::svg;
 use std::collections::HashMap;
 
 const REGISTERED_UI_ICONS: &[Icon] = &[
+    Icon::Monitor,
     Icon::BarChartFill,
     Icon::QuestionCircle,
     Icon::ArrowLeft,

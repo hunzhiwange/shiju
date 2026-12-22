@@ -4,7 +4,7 @@ use crate::processor_events::StreamEvent;
 use crate::runner_host::{RunnerHost, RunnerPrompt};
 use crate::runner_protocol::{
     CompactionBoundary, DesktopSessionProtocol, compact_transient_history_for_request,
-    delegated_skill_policy_resolution, option_string_values, prepare_context_before_llm_step,
+    option_string_values, prepare_context_before_llm_step,
     provider_request_options,
 };
 use crate::runner_types::Request as RequestData;
@@ -104,37 +104,9 @@ pub fn run<H: RunnerHost>(
         if let Some(model) = &defaults.effective.model {
             req.model = Some(format!("{}/{}", model.provider, model.model));
         }
-        if defaults.skills_fixed
-            || !defaults.effective.skills.is_empty()
-            || defaults.skill_policy == config_agent::DelegateCapabilityPolicy::Strict
-        {
-            let inherited_strict =
-                req.options.get("delegate_skill_policy").and_then(Value::as_str) == Some("strict");
-            let inherited = if req.options.get("delegate_allowed_skills").is_some() {
-                option_string_values(&req.options, "delegate_allowed_skills")
-            } else {
-                option_string_values(&req.options, "delegate_default_allowed_skills")
-            };
-            let boundary = defaults
-                .allowed_skills
-                .iter()
-                .filter(|id| !inherited_strict || inherited.contains(id))
-                .cloned()
-                .collect::<Vec<_>>();
-            req.options["delegate_allowed_skills"] = serde_json::json!(boundary);
-            if inherited_strict
-                && defaults.effective.skills.iter().any(|id| !inherited.contains(id))
-            {
-                on_event(StreamEvent::Error(
-                    "Default skill is outside the inherited strict boundary".into(),
-                ));
-                return;
-            }
+        if defaults.skills_fixed || !defaults.effective.skills.is_empty() {
             req.options["delegate_default_allowed_skills"] =
                 serde_json::json!(defaults.effective.skills);
-            if !inherited_strict {
-                req.options["delegate_skill_policy"] = serde_json::json!(defaults.skill_policy);
-            }
         }
     }
     #[cfg(not(target_arch = "wasm32"))]
@@ -150,20 +122,6 @@ pub fn run<H: RunnerHost>(
         .filter(|handoff| handoff.get("skill_ids").is_some())
         .map(|handoff| option_string_values(handoff, "skill_ids"));
     if let Some(skills) = &workflow_skills {
-        if req.options["delegate_skill_policy"] == "strict" {
-            let key = if req.options.get("delegate_allowed_skills").is_some() {
-                "delegate_allowed_skills"
-            } else {
-                "delegate_default_allowed_skills"
-            };
-            let allowed = option_string_values(&req.options, key);
-            if skills.iter().any(|id| !allowed.iter().any(|allowed| allowed.eq_ignore_ascii_case(id))) {
-                on_event(StreamEvent::Error("workflow skill selection is outside the agent scope".into()));
-                return;
-            }
-        }
-        req.options["delegate_skill_policy"] = json!("strict");
-        req.options["delegate_allowed_skills"] = json!(skills);
         req.options["delegate_default_allowed_skills"] = json!(skills);
     }
     let mut initial_budget = if employee {
@@ -249,17 +207,6 @@ pub fn run<H: RunnerHost>(
             return;
         }
     };
-    let skill_policy_resolution = delegated_skill_policy_resolution(&skills, &req.options);
-    let skills = if let Some(resolution) = skill_policy_resolution.as_ref() {
-        skills
-            .into_iter()
-            .filter(|skill| {
-                resolution.visible_ids.contains(&skill.invocation_name().trim().to_lowercase())
-            })
-            .collect()
-    } else {
-        skills
-    };
     let mut session_protocol = DesktopSessionProtocol::new(
         skills,
         agent_key.as_deref().unwrap_or("main"),
@@ -339,7 +286,6 @@ pub fn run<H: RunnerHost>(
         &req.session,
         &req.options,
         &checkpoint_source,
-        skill_policy_resolution.as_ref(),
         &explicit_preloads,
     ) {
         on_event(StreamEvent::Error(message));
@@ -672,20 +618,7 @@ pub fn run<H: RunnerHost>(
                     return;
                 }
             };
-            session_protocol.skills = if let Some(resolution) =
-                delegated_skill_policy_resolution(&skills, &req.options)
-            {
-                skills
-                    .into_iter()
-                    .filter(|skill| {
-                        resolution
-                            .visible_ids
-                            .contains(&skill.invocation_name().trim().to_lowercase())
-                    })
-                    .collect()
-            } else {
-                skills
-            };
+            session_protocol.skills = skills;
         }
         #[cfg(not(target_arch = "wasm32"))]
         {

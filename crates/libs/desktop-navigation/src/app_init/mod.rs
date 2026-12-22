@@ -1,5 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
+use desktop_workspace::views::project::layout::work_resources::MIN_FILE_MANAGER_WIDTH;
+
 pub mod external_apps;
 
 fn file_manager_width(cfg: &serde_json::Value) -> f32 {
@@ -7,7 +9,7 @@ fn file_manager_width(cfg: &serde_json::Value) -> f32 {
         .and_then(serde_json::Value::as_f64)
         .map(|value| value as f32)
         .unwrap_or(260.0)
-        .clamp(180.0, 600.0)
+        .clamp(MIN_FILE_MANAGER_WIDTH, 600.0)
 }
 
 pub fn work_workspace() -> crate::panel::work_workspace::State {
@@ -42,6 +44,9 @@ pub fn workspace_mode(cfg: &serde_json::Value) -> crate::panel::workspace_mode::
 
 pub fn layout_drag(cfg: &serde_json::Value) -> crate::view_layout::drag::State {
     crate::view_layout::drag::State {
+        file_tree_left: false,
+        workspace_files_floating: false,
+        git_files_floating: false,
         dragging_file_manager: false,
         dragging_settings: false,
         dragging_split: false,
@@ -178,7 +183,7 @@ pub fn apply_preferences(
         && let Some(width) = cfg
             .get("file_manager_width")
             .and_then(|v| v.as_f64())
-            .map(|v| (v as f32).clamp(180.0, 600.0))
+            .map(|v| (v as f32).clamp(MIN_FILE_MANAGER_WIDTH, 600.0))
     {
         layout_drag.file_manager_width = width;
         layout_drag.file_manager_start_width = width;

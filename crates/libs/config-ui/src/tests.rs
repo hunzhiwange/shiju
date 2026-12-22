@@ -25,6 +25,7 @@ fn app_system_settings_default_matches_desktop_contract() {
     assert_eq!(settings.terminal_font_family, "JetBrains Mono");
     assert_eq!(settings.terminal_font_size, 15.0);
     assert!(settings.editor_follow_system_theme);
+    assert!(!settings.editor_file_tree_left);
     assert_eq!(settings.editor_theme, "Light");
     assert_eq!(settings.editor_font_size, 16.0);
     assert_eq!(settings.editor_line_height, 19.6);
@@ -40,6 +41,7 @@ fn app_system_settings_default_matches_desktop_contract() {
         serde_json::from_value(serde_json::json!({})).expect("missing theme should use default");
     assert_eq!(missing.app_theme, settings.app_theme);
     assert_eq!(missing.editor_theme, settings.editor_theme);
+    assert!(!missing.editor_file_tree_left);
 
     let saved: AppSystemSettingsConfig =
         serde_json::from_value(serde_json::json!({"app_theme": "Light"}))

@@ -53,6 +53,8 @@ pub struct AppSystemSettingsConfig {
     pub terminal_font_size: f32,
     #[serde(default = "default_true")]
     pub editor_follow_system_theme: bool,
+    #[serde(default)]
+    pub editor_file_tree_left: bool,
     #[serde(default = "default_editor_theme_name")]
     pub editor_theme: String,
     #[serde(default)]
@@ -133,6 +135,7 @@ impl Default for AppSystemSettingsConfig {
             terminal_font_family: default_terminal_font_family(),
             terminal_font_size: default_terminal_font_size(),
             editor_follow_system_theme: default_true(),
+            editor_file_tree_left: false,
             editor_theme: default_editor_theme_name(),
             project_worktree_enabled: HashMap::new(),
             editor_font_size: default_editor_font_size(),

@@ -105,6 +105,12 @@ pub const EDITOR_AUTO_LINE_HEIGHT: GeneralSettingField = GeneralSettingField {
     id: editor_fields::EDITOR_AUTO_LINE_HEIGHT.id,
     keywords: &[],
 };
+pub const FILE_TREE_SIDE: GeneralSettingField = GeneralSettingField {
+    label: editor_fields::FILE_TREE_SIDE.label,
+    tab: GeneralSettingsTab::Editor,
+    id: editor_fields::FILE_TREE_SIDE.id,
+    keywords: &["file tree", "changes", "sidebar", "Git 工作台", "工作空间文件", "侧栏"],
+};
 pub const AUTO_SAVE: GeneralSettingField = GeneralSettingField {
     label: editor_fields::AUTO_SAVE.label,
     tab: GeneralSettingsTab::Editor,
@@ -136,6 +142,7 @@ pub const ALL: &[&GeneralSettingField] = &[
     &EDITOR_FONT_SIZE,
     &EDITOR_LINE_HEIGHT,
     &EDITOR_AUTO_LINE_HEIGHT,
+    &FILE_TREE_SIDE,
     &AUTO_SAVE,
     #[cfg(not(target_arch = "wasm32"))]
     &EDITOR_LSP,

@@ -72,7 +72,6 @@ permission-runtime = { path = "../permission-runtime" }
 
 question-types = { path = "../question-types" }
 
-config-agent = { path = "../config-agent" }
 
 walkdir = "2"
 

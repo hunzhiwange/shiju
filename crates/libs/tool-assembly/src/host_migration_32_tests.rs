@@ -47,7 +47,6 @@ fn agent_config(mode: &str, enabled: bool, allowed_skills: Vec<String>) -> Deleg
         max_depth: 3,
         agentic: false,
         allowed_tools: Vec::new(),
-        skill_policy: Default::default(),
         skill_prompt_injection_mode: None,
         allowed_skills,
         options: HashMap::new(),

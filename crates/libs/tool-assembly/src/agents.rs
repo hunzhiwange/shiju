@@ -26,8 +26,7 @@ pub fn extend_project_skills(
     project_skill_names: &[String],
 ) {
     for config in enabled.values_mut() {
-        if config.skill_policy == config_agent::DelegateCapabilityPolicy::Strict
-            || matches!(config.defaults.skills, config_agent_profile::AgentDefault::Fixed(_))
+            if matches!(config.defaults.skills, config_agent_profile::AgentDefault::Fixed(_))
         {
             continue;
         }

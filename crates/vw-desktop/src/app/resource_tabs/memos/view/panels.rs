@@ -1,6 +1,6 @@
 use super::*;
 use crate::app::components::system_settings_common::{
-    primary_action_btn_style, settings_checkbox_style, settings_close_button,
+    primary_action_btn_style, settings_checkbox_style, settings_close_button, settings_modal_card,
     settings_modal_layout, settings_select,
 };
 use desktop_ui_controls::color_picker::{self, render_opaque_color_picker};
@@ -8,7 +8,53 @@ use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_
 use iced::widget::{checkbox, column};
 use std::collections::BTreeSet;
 
+pub(super) fn delete_dialog<'a>(
+    base: View<'a>,
+    i18n: I18n,
+    prompt: &'static str,
+    label: &'static str,
+    cancel: Message,
+    confirm: Message,
+) -> View<'a> {
+    let header = row![
+        text(i18n.__(prompt)).font(weight()).size(16).width(Length::Fill),
+        settings_close_button(cancel.clone()),
+    ]
+    .align_y(Alignment::Center);
+    let actions = row![
+        Space::new().width(Length::Fill),
+        button(text(i18n.__("取消")).size(13))
+            .padding([7, 16])
+            .style(rounded_action_btn_style)
+            .on_press(cancel.clone()),
+        button(text(i18n.__(label)).size(13))
+            .padding([7, 16])
+            .style(danger_action_btn_style)
+            .on_press(confirm),
+    ]
+    .spacing(8);
+    let card = settings_modal_card(column![header, actions].spacing(20)).max_width(372);
+    settings_modal_overlay_with_escape(base, cancel, card)
+}
+
 pub(super) fn overlay<'a>(base: View<'a>, state: &Editor, note: &Note, i18n: I18n) -> View<'a> {
+    if state.confirmation == Some(Confirm::Delete) {
+        let (prompt, label) = if note.placement.trashed {
+            ("永久删除这条备忘录？", "永久删除")
+        } else if note.modified == 0 {
+            ("删除这条备忘录？", "删除")
+        } else {
+            ("删除这条备忘录？", "移到回收站")
+        };
+        return delete_dialog(
+            base,
+            i18n,
+            prompt,
+            label,
+            send(Action::Ask(None)),
+            send(Action::Confirm),
+        );
+    }
     let Some(panel) = &state.table.panel else { return base };
     let Body::Sheet(sheet) = &note.body else { return base };
     let (title, body, secondary, apply) = match panel {

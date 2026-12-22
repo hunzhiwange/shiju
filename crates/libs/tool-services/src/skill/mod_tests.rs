@@ -1,5 +1,5 @@
 use super::{
-    SkillTool, block_on, explicitly_referenced_skill_names, filter_delegate_skills,
+    SkillTool, block_on, explicitly_referenced_skill_names,
     skill_file_id, skill_is_explicitly_requested, skill_request_is_explicit,
 };
 use crate::app::agent::skills::Skill;
@@ -90,7 +90,7 @@ async fn full_access_continuation_loads_skills_after_missing_skill_without_resel
 }
 
 #[tokio::test]
-async fn full_access_preserves_delegate_and_model_invocation_restrictions() {
+async fn full_access_preserves_model_invocation_restrictions() {
     let (workspace, config) = expert_package_fixture();
     std::fs::write(
         workspace.path().join("skills/expert-main/SKILL.md"),
@@ -99,11 +99,7 @@ async fn full_access_preserves_delegate_and_model_invocation_restrictions() {
     .expect("restricted skill");
     let context = Arc::new(
         ToolUseContext::new("full-access-restricted-skill-test", None)
-            .with_full_access_enabled(true)
-            .with_delegate_skill_policy(
-                config_agent::DelegateCapabilityPolicy::Strict,
-                ["expert-main"],
-            ),
+            .with_full_access_enabled(true),
     );
     let tool = SkillTool::new_with_runtime_config(
         Arc::new(crate::app::agent::security::SecurityPolicy::default()),
@@ -113,14 +109,10 @@ async fn full_access_preserves_delegate_and_model_invocation_restrictions() {
         config,
     )
     .with_skill_directory_context(&context);
-    assert!(!tool.description().contains("expert-child"));
     scope_tool_use_context(context, async {
         let main = tool.invoke(json!({"skill": "expert-main"})).await;
         assert_eq!(main.data["success"], false);
         assert!(main.data["error"].as_str().unwrap().contains("禁止模型调用"));
-        let child = tool.invoke(json!({"skill": "expert-child"})).await;
-        assert_eq!(child.data["success"], false);
-        assert!(child.data["error"].as_str().unwrap().contains("未找到技能"));
     })
     .await;
 }
@@ -203,34 +195,6 @@ async fn expert_package_children_load_on_demand() {
     .await;
 }
 
-#[tokio::test]
-async fn expert_package_body_does_not_expand_permissions() {
-    let (workspace, config) = expert_package_fixture();
-    let tool = SkillTool::new_with_runtime_config(
-        Arc::new(crate::app::agent::security::SecurityPolicy::default()),
-        "expert-policy-test".to_string(),
-        false,
-        workspace.path().to_path_buf(),
-        config,
-    );
-    let context = Arc::new(
-        ToolUseContext::new("expert-policy-test", Some(workspace.path().display().to_string()))
-            .with_explicitly_requested_skills(["expert-main"])
-            .with_delegate_skill_policy(
-                config_agent::DelegateCapabilityPolicy::Strict,
-                ["expert-main"],
-            ),
-    );
-    scope_tool_use_context(context, async {
-        let main = tool.invoke(json!({"skill": "expert-main"})).await;
-        assert_eq!(main.data["success"], true);
-        let child = tool.invoke(json!({"skill": "expert-child"})).await;
-        assert_eq!(child.data["success"], false);
-        assert!(child.data["error"].as_str().is_some_and(|error| error.contains("未找到技能")));
-    })
-    .await;
-}
-
 fn skill(name: &str, location: Option<PathBuf>, prompts: Vec<&str>) -> Skill {
     Skill {
         name: name.to_string(),
@@ -283,32 +247,6 @@ fn explicit_skill_directory_access_accepts_display_name_and_file_id() {
 
     assert!(skill_is_explicitly_requested(&display_context, &item));
     assert!(skill_is_explicitly_requested(&file_context, &item));
-}
-
-#[tokio::test]
-async fn strict_skill_policy_ignores_temporary_skill_selection() {
-    let skills = vec![
-        skill("default", None, vec![]),
-        skill("trusted", None, vec![]),
-        skill("other", None, vec![]),
-    ];
-    let context = Arc::new(
-        ToolUseContext::new("child", Some("/workspace".to_string()))
-            .with_trusted_user_selected_skills(["trusted"])
-            .with_delegate_skill_policy(
-                config_agent::DelegateCapabilityPolicy::Strict,
-                ["default"],
-            ),
-    );
-
-    scope_tool_use_context(context, async {
-        let visible = filter_delegate_skills(skills);
-        assert_eq!(
-            visible.into_iter().map(|skill| skill.name).collect::<Vec<_>>(),
-            vec!["default"],
-        );
-    })
-    .await;
 }
 
 #[test]

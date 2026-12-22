@@ -9,7 +9,6 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tokio::sync::mpsc::Sender;
 use tokio_util::sync::CancellationToken;
-use config_agent::DelegateCapabilityPolicy;
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 pub struct WorktreeBindingState {
@@ -65,8 +64,6 @@ pub struct ToolUseContext<H: ContextHost> {
     trusted_user_selected_skills: Arc<BTreeSet<String>>,
     native_mcp_selection: Option<Arc<BTreeSet<String>>>,
     native_permissions: Vec<Arc<H::EffectiveDefaults>>,
-    delegate_skill_policy: Option<DelegateCapabilityPolicy>,
-    delegate_default_allowed_skills: Arc<BTreeSet<String>>,
     read_state: Arc<Mutex<FileReadStateCache>>,
     observer: Option<Arc<H::Observer>>,
     progress_tx: Option<Sender<String>>,
@@ -120,8 +117,6 @@ impl<H: ContextHost> Clone for ToolUseContext<H> {
             trusted_user_selected_skills: self.trusted_user_selected_skills.clone(),
             native_mcp_selection: self.native_mcp_selection.clone(),
             native_permissions: self.native_permissions.clone(),
-            delegate_skill_policy: self.delegate_skill_policy,
-            delegate_default_allowed_skills: self.delegate_default_allowed_skills.clone(),
             read_state: self.read_state.clone(),
             observer: self.observer.clone(),
             progress_tx: self.progress_tx.clone(),
@@ -232,8 +227,6 @@ impl<H: ContextHost> ToolUseContext<H> {
             trusted_user_selected_skills: Arc::new(BTreeSet::new()),
             native_mcp_selection: None,
             native_permissions: Vec::new(),
-            delegate_skill_policy: None,
-            delegate_default_allowed_skills: Arc::new(BTreeSet::new()),
             read_state: Arc::new(Mutex::new(FileReadStateCache::default())),
             observer: None,
             progress_tx: None,
@@ -570,13 +563,6 @@ impl<H: ContextHost> ToolUseContext<H> {
         self.trusted_user_selected_skills.as_ref()
     }
 
-    pub fn delegate_skill_policy(
-        &self,
-    ) -> Option<(DelegateCapabilityPolicy, &BTreeSet<String>)> {
-        self.delegate_skill_policy
-            .map(|policy| (policy, self.delegate_default_allowed_skills.as_ref()))
-    }
-
     pub fn read_state_handle(&self) -> Arc<Mutex<FileReadStateCache>> {
         self.read_state.clone()
     }
@@ -762,21 +748,6 @@ impl<H: ContextHost> ToolUseContext<H> {
         S: AsRef<str>,
     {
         self.trusted_user_selected_skills = Arc::new(normalize_capability_selection(skills));
-        self
-    }
-
-    pub fn with_delegate_skill_policy<I, S>(
-        mut self,
-        policy: DelegateCapabilityPolicy,
-        default_skills: I,
-    ) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: AsRef<str>,
-    {
-        self.delegate_skill_policy = Some(policy);
-        self.delegate_default_allowed_skills =
-            Arc::new(normalize_capability_selection(default_skills));
         self
     }
 

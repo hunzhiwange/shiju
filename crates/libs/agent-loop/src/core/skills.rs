@@ -3,7 +3,7 @@ use model_types::ChatMessage;
 use agent_skills::{types::Skill, session_state::SkillListingSessionState};
 use tool_context::{context::ToolUseContext, host::ContextHost};
 use agent_skills::invoked::InvokedSkillRecord;
-use anyhow::{Result, bail};
+use anyhow::Result;
 use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -117,24 +117,9 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
         };
         let defaults = selected
             .iter()
-            .filter_map(|name| session_engine::capability_policy::normalize_capability_id(name))
+            .map(|name| name.trim().to_lowercase())
+            .filter(|name| !name.is_empty())
             .collect::<BTreeSet<_>>();
-        let resolution = session_engine::capability_policy::resolve_skill_defaults(
-            &self
-                .skills
-                .iter()
-                .map(|skill| skill.invocation_name().to_string())
-                .collect::<Vec<_>>(),
-            &self.definition.allowed_skills,
-            &defaults.iter().cloned().collect::<Vec<_>>(),
-            self.definition.skill_policy,
-        );
-        if let Some(missing) = defaults.difference(&resolution.default_ids).next() {
-            bail!("默认技能不存在、已禁用或不在当前权限范围内：{missing}");
-        }
-        self.skills.retain(|skill| {
-            resolution.visible_ids.contains(&skill.invocation_name().trim().to_lowercase())
-        });
         let user_references = if context.is_delegated() {
             BTreeSet::new()
         } else {
@@ -143,10 +128,6 @@ impl<H: CoreSkillHost> CoreSkillSession<H> {
         let context = context
             .with_agent_name("main")
             .with_root(Some(self.workspace_dir.to_string_lossy().to_string()))
-            .with_delegate_skill_policy(
-                self.definition.skill_policy,
-                self.definition.allowed_skills.clone(),
-            )
             .with_explicitly_requested_skills(user_references);
         #[cfg(not(target_arch = "wasm32"))]
         if !self.skills.is_empty() {

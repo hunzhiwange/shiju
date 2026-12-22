@@ -1,4 +1,6 @@
-use crate::help::{settings_hover_help_label, settings_group_heading_with_help, settings_flexible_row_with_help};
+use crate::help::{
+    settings_flexible_row_with_help, settings_group_heading_with_help, settings_hover_help_label,
+};
 pub fn patch(defaults: &AgentDefaults) -> serde_json::Value {
     let mut value = serde_json::to_value(defaults).expect("typed defaults serialize");
     for key in ["model", "permission", "skills", "mcp"] {
@@ -66,12 +68,6 @@ use config_agent_profile::{AgentDefault, AgentDefaults, AgentModelReference, Age
 use config_ui::DesktopLocale;
 
 pub fn validation_error(input: &Input<'_>, draft: &DelegateAgentSettingsEntry) -> Option<String> {
-    if draft.skill_policy == config_agent::DelegateCapabilityPolicy::Strict
-        && let AgentDefault::Fixed(ids) = &draft.defaults.skills
-        && ids.iter().any(|id| !draft.allowed_skills.contains(id))
-    {
-        return Some("默认技能超出严格访问范围，请移除越界选择。".into());
-    }
     if draft.force_model_selection
         && !matches!(&draft.defaults.model,
         AgentDefault::Fixed(model) if model.provider == draft.provider && model.model == draft.model)
@@ -204,7 +200,8 @@ pub fn view<'a>(
         };
         responsive(move |size| {
             if size.width >= 600.0 {
-                settings_flexible_row_with_help(input.help,
+                settings_flexible_row_with_help(
+                    input.help,
                     i18n,
                     theme,
                     model_label,

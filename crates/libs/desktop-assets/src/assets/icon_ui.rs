@@ -10,6 +10,12 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
         )),
     );
     m.insert(
+        Icon::Monitor,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/feather/monitor.svg"
+        )),
+    );
+    m.insert(
         Icon::Paperclip,
         svg::Handle::from_memory(include_bytes!(
             "../../../../../assets/icons/feather/paperclip.svg"

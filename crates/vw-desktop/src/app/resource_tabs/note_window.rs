@@ -2,6 +2,10 @@ use super::Message;
 use iced::{Size, Task, window};
 
 const FOLDED_HEIGHT: f32 = 36.0;
+const FOLDED_MIN_SIZE: Size = Size::new(180.0, FOLDED_HEIGHT);
+// The native API takes a maximum for both axes. Use a finite width that
+// leaves room for horizontal resizing while keeping the height fixed.
+const FOLDED_MAX_SIZE: Size = Size::new(16_384.0, FOLDED_HEIGHT);
 
 pub(super) fn level(pinned: bool) -> window::Level {
     if pinned { window::Level::AlwaysOnTop } else { window::Level::Normal }
@@ -20,9 +24,9 @@ pub(super) fn fold(
             let width = size.width.max(minimum.width);
             *expanded = Some(Size::new(width, size.height.max(minimum.height)));
             let folded = Size::new(width, FOLDED_HEIGHT);
-            window::set_min_size(id, Some(folded))
+            window::set_min_size(id, Some(FOLDED_MIN_SIZE))
                 .chain(window::resize(id, folded))
-                .chain(window::set_max_size(id, Some(folded)))
+                .chain(window::set_max_size(id, Some(FOLDED_MAX_SIZE)))
         }
         (Some(previous), None) => {
             *expanded = None;

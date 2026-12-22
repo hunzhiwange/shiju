@@ -121,7 +121,6 @@ fn agent_config(mode: &str, enabled: bool, allowed_skills: Vec<String>) -> Deleg
         max_depth: 3,
         agentic: false,
         allowed_tools: Vec::new(),
-        skill_policy: Default::default(),
         skill_prompt_injection_mode: None,
         allowed_skills,
         options: HashMap::new(),
@@ -774,9 +773,8 @@ fn delegate_agents_require_explicit_skills_when_project_auto_load_is_disabled() 
     assert_eq!(effective["worker"].allowed_skills, vec!["explicit-skill".to_string()]);
 }
 #[test]
-fn agent_config_cleanup_delegate_fixed_selection_preserves_strict_boundary() {
+fn agent_config_cleanup_delegate_fixed_selection_keeps_project_skills_out_of_defaults() {
     use config_agent_profile::AgentDefault;
-    use config_agent::DelegateCapabilityPolicy;
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path();
     std::fs::create_dir_all(workspace.join(".git")).unwrap();
@@ -789,12 +787,10 @@ fn agent_config_cleanup_delegate_fixed_selection_preserves_strict_boundary() {
     .unwrap();
     let root = test_config(workspace);
     for selection in [
-        AgentDefault::Inherit,
         AgentDefault::Fixed(vec![]),
         AgentDefault::Fixed(vec!["allowed".into()]),
     ] {
         let mut config = agent_config("all", true, vec!["allowed".into()]);
-        config.skill_policy = DelegateCapabilityPolicy::Strict;
         config.defaults.skills = selection.clone();
         let agents = HashMap::from([("worker".into(), config)]);
         let result = enabled_delegate_agents_with_project_skills::<Host>(&agents, workspace, &root);

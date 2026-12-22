@@ -80,7 +80,7 @@ fn agent_config_cleanup_native_skill_inheritance_uses_allowed_source() {
     config.agents.insert(
         "main".into(),
         serde_json::from_value(
-            serde_json::json!({"provider":"", "model":"", "allowed_skills":["allowed"], "skill_policy":"strict"}),
+            serde_json::json!({"provider":"", "model":"", "allowed_skills":["allowed"]}),
         )
         .unwrap(),
     );

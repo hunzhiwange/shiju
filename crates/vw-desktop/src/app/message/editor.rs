@@ -182,6 +182,11 @@ pub fn update(app: &mut App, message: EditorMessage) -> Task<Message> {
             persistence::enqueue(app, EditorSettingsPatch::theme(theme.to_string()))
         }
 
+        EditorMessage::FileTreeLeftChanged(left) => {
+            app.layout_drag.file_tree_left = left;
+            persistence::enqueue(app, EditorSettingsPatch::file_tree_left(left))
+        }
+
         EditorMessage::ToggleFollowSystemTheme(follow) => {
             app.appearance.editor_follow_system_theme = follow;
 

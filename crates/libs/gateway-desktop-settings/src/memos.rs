@@ -25,6 +25,7 @@ impl Note {
 pub struct ListPlacement {
     pub pinned: bool,
     pub archived: bool,
+    pub trashed: bool,
     pub rank: usize,
 }
 

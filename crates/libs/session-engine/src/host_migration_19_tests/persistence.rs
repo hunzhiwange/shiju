@@ -70,7 +70,6 @@ fn input(parent_session_id: String, directory: String, prompt: &str) -> ChildAge
         context: vec![json!({"role": "system", "content": "review carefully"})],
         allowed_tools: Vec::new(),
         default_allowed_skills: Vec::new(),
-        skill_policy: Default::default(),
         trusted_user_selected_skills: Vec::new(),
     }
 }
@@ -241,14 +240,10 @@ async fn agcollab_child_snapshot_is_immutable_and_none_keeps_task_separate() {
                         "<think>inherited-secret-reasoning</think>visible conclusion",
                     ),
                 ])
-                .with_tool_exposure_snapshot(["file_read".to_string()])
-                .with_delegate_skill_policy(
-                    config_agent::DelegateCapabilityPolicy::Strict,
-                    ["allowed"],
-                ),
+                .with_tool_exposure_snapshot(["file_read".to_string()]),
         );
         let mut request_input = input(parent.id.clone(), directory.clone(), "separate task");
-        request_input.default_allowed_skills = vec!["forbidden".into()];
+        request_input.default_allowed_skills = vec!["child-default".into()];
         request_input.allowed_tools = vec!["file_read".into(), "shell".into()];
         let created =
             scope_tool_use_context(context, crate::child_agent::run::create_with_fork::<Host>(request_input, fork)).await.unwrap();
@@ -276,10 +271,9 @@ async fn agcollab_child_snapshot_is_immutable_and_none_keeps_task_separate() {
                         .any(|message| message
                             == &json!({"role":"user","content":"review carefully"}))
                 );
-                assert_eq!(request.options.as_ref().unwrap()["delegate_skill_policy"], "strict");
                 assert_eq!(
                     request.options.as_ref().unwrap()["delegate_default_allowed_skills"],
-                    json!(["allowed"])
+                    json!(["child-default"])
                 );
                 Ok(GatewayChatStreamCollected {
                     output: "done".into(),

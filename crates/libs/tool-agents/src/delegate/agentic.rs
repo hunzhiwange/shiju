@@ -4,7 +4,6 @@ use super::support::NoopObserver;
 use super::{DELEGATE_AGENTIC_TIMEOUT_SECS, DelegateTool};
 use config_agent::DelegateAgentConfig;
 use model_types::{ChatMessage, Provider};
-use tool_context::context::current_tool_use_context;
 use std::time::Duration;
 
 #[doc(hidden)]
@@ -17,13 +16,9 @@ pub async fn execute_agentic<H: DelegateHost>(
     full_prompt: &str,
     temperature: f64,
 ) -> anyhow::Result<ToolResult> {
-    let trusted_user_selected_skills = current_tool_use_context::<H::Context>()
-        .map(|context| context.trusted_user_selected_skills().iter().cloned().collect::<Vec<_>>())
-        .unwrap_or_default();
     let sub_tools = H::tools(
         &tool.parent_tools,
         agent_config,
-        &trusted_user_selected_skills,
     );
 
     if sub_tools.is_empty() {

@@ -1,3 +1,5 @@
+use desktop_workspace::views::project::layout::work_resources::MIN_FILE_MANAGER_WIDTH;
+
 use super::{
     MAX_WORK_SIDEBAR_WIDTH, MAX_WORK_SPLIT_RATIO, MIN_WORK_SIDEBAR_WIDTH, MIN_WORK_SPLIT_RATIO,
 };
@@ -19,6 +21,9 @@ pub enum Message {
 }
 #[derive(Default)]
 pub struct State {
+    pub file_tree_left: bool,
+    pub workspace_files_floating: bool,
+    pub git_files_floating: bool,
     pub dragging_file_manager: bool,
     pub dragging_settings: bool,
     pub dragging_split: bool,
@@ -153,7 +158,7 @@ pub fn update(
                     x,
                     app.file_manager_start_width,
                     -1.0,
-                    180.0,
+                    MIN_FILE_MANAGER_WIDTH,
                     600.0,
                 ) else {
                     return false;
@@ -209,7 +214,12 @@ pub fn update(
                 let delta = x - drag.cursor_x;
                 let delta = match drag.pane {
                     HorizontalPane::TaskBoardSidebar => delta,
-                    _ => -delta,
+                    HorizontalPane::TaskBoardProperties => -delta,
+                    HorizontalPane::CodeResources
+                    | HorizontalPane::WorkResources
+                    | HorizontalPane::GitWorkbench => {
+                        if app.file_tree_left { delta } else { -delta }
+                    }
                 };
                 let width = (drag.width + delta).clamp(drag.min_width, drag.max_width);
                 match drag.pane {

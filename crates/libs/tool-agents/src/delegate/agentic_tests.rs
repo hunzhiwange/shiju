@@ -82,7 +82,6 @@ fn agentic_config() -> DelegateAgentConfig {
         max_depth: 2,
         agentic: true,
         allowed_tools: Vec::new(),
-        skill_policy: Default::default(),
         skill_prompt_injection_mode: None,
         allowed_skills: Vec::new(),
         options: HashMap::new(),

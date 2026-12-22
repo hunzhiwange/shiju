@@ -91,34 +91,6 @@ where H::CtxHost: ContextHost<EffectiveDefaults = agent_defaults::EffectiveDefau
         }
     }
     tool_use_context = tool_use_context.with_plugin_snapshot(snapshot);
-    let delegated_skill_policy = match req.options.get("delegate_skill_policy") {
-        Some(value) => {
-            match serde_json::from_value::<config_agent::DelegateCapabilityPolicy>(value.clone()) {
-                Ok(policy) => Some(policy),
-                Err(error) => {
-                    sink(StreamEvent::Error(format!("无效的技能能力策略：{error}")));
-                    return None;
-                }
-            }
-        }
-        None => None,
-    };
-    if let Some(policy) = delegated_skill_policy {
-        tool_use_context = tool_use_context.with_delegate_skill_policy(
-            policy,
-            if req.options.get("delegate_allowed_skills").is_some() {
-                crate::runner_protocol::option_string_values(
-                    &req.options,
-                    "delegate_allowed_skills",
-                )
-            } else {
-                crate::runner_protocol::option_string_values(
-                    &req.options,
-                    "delegate_default_allowed_skills",
-                )
-            },
-        );
-    }
     if let Some(runner) = hooks {
         tool_use_context = tool_use_context.with_hook_runner(runner);
     }

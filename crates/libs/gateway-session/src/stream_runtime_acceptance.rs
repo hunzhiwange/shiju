@@ -26,8 +26,8 @@ pub async fn codex_skills_defaults_gateway_main_and_child_preload_before_first_r
     .unwrap();
     runtime.block_on(H::update_project(workspace.path(), serde_json::json!({
         "agents": {
-            "main": {"provider":"model-recovery","model":"original","allowed_tools":["file_read"],"allowed_skills":["review"],"skill_policy":"strict"},
-            "reviewer": {"provider":"model-recovery","model":"original","allowed_tools":["skill","file_read"],"allowed_skills":["review"],"skill_policy":"strict"}
+            "main": {"provider":"model-recovery","model":"original","allowed_tools":["file_read"],"allowed_skills":["review"]},
+            "reviewer": {"provider":"model-recovery","model":"original","allowed_tools":["skill","file_read"],"allowed_skills":["review"]}
         }
     }))).unwrap();
     for name in ["main", "reviewer"] {
@@ -186,8 +186,8 @@ pub async fn agcollab_delivery_reaches_next_model_request<H: RuntimeAcceptanceHo
     .unwrap();
     runtime.block_on(H::update_project(workspace.path(), serde_json::json!({
         "agents": {
-            "main": {"provider":"model-recovery","model":"original","allowed_tools":["file_read"],"allowed_skills":["review"],"skill_policy":"strict"},
-            "reviewer": {"provider":"model-recovery","model":"original","allowed_tools":["skill","file_read"],"allowed_skills":["review"],"skill_policy":"strict"}
+            "main": {"provider":"model-recovery","model":"original","allowed_tools":["file_read"],"allowed_skills":["review"]},
+            "reviewer": {"provider":"model-recovery","model":"original","allowed_tools":["skill","file_read"],"allowed_skills":["review"]}
         }
     }))).unwrap();
     {
@@ -319,8 +319,8 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
     .unwrap();
     runtime.block_on(H::update_config(serde_json::json!({
         "agents": {
-            "main": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["file_read"],"defaults":{"mcp":{"mode":"fixed","value":["selected"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]},
-            "reviewer": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["skill","file_read","tool_search"],"defaults":{"mcp":{"mode":"fixed","value":["selected","offline"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE","skill_policy":"strict", "allowed_skills":["review"]}
+            "main": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["file_read"],"defaults":{"mcp":{"mode":"fixed","value":["selected"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE", "allowed_skills":["review"]},
+            "reviewer": {"provider":"model-recovery","model":"unavailable-legacy","allowed_tools":["skill","file_read","tool_search"],"defaults":{"mcp":{"mode":"fixed","value":["selected","offline"]},"model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},"skills":{"mode":"fixed","value":["review"]}},"system_prompt":"NATIVE_DEFAULT_RULE", "allowed_skills":["review"]}
         }
     }))).unwrap();
     for name in ["researcher", "coder", "explore"] {
@@ -329,7 +329,7 @@ pub async fn agent_native_defaults_reach_registered_tools_and_prompt<H: RuntimeA
                 "mcp":{"mode":"fixed","value":[]},
                 "model":{"mode":"fixed","value":{"provider":"model-recovery","model":"original"}},
                 "skills":{"mode":"fixed","value":["review"]}
-            }, "system_prompt":"NATIVE_DEFAULT_RULE", "skill_policy":"strict", "allowed_skills":["review"]}}
+            }, "system_prompt":"NATIVE_DEFAULT_RULE", "allowed_skills":["review"]}}
         }))).unwrap();
     }
     for (name, allowed_tools, expects_mcp_search, direct_mcp) in [

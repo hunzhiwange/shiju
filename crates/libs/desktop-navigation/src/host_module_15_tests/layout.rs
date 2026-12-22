@@ -97,6 +97,9 @@ fn file_manager_drag_anchors_then_clamps_inverse_delta() {
 
     let _task = update(&mut app, Message::PointerMoved(100.0, 20.0));
     assert_eq!(app.layout_drag.file_manager_width, 600.0);
+
+    let _task = update(&mut app, Message::PointerMoved(900.0, 20.0));
+    assert_eq!(app.layout_drag.file_manager_width, 130.0);
 }
 
 #[test]
@@ -164,6 +167,36 @@ fn git_workbench_file_pane_widens_to_the_left_and_keeps_its_own_width() {
         assert_eq!(app.layout_drag.git_workbench_file_manager_width, Some(width));
     }
     assert_eq!(app.layout_drag.work_file_manager_width, Some(286.0));
+}
+
+#[test]
+fn left_file_panes_widen_when_dragged_right() {
+    for pane in [
+        HorizontalPane::CodeResources,
+        HorizontalPane::WorkResources,
+        HorizontalPane::GitWorkbench,
+    ] {
+        let mut app = test_app();
+        app.layout_drag.file_tree_left = true;
+        update(
+            &mut app,
+            Message::HorizontalPaneDragStarted {
+                pane,
+                cursor_x: 300.0,
+                width: 240.0,
+                min_width: 180.0,
+                max_width: 420.0,
+            },
+        );
+        update(&mut app, Message::PointerMoved(350.0, 10.0));
+        let width = match pane {
+            HorizontalPane::CodeResources => Some(app.layout_drag.file_manager_width),
+            HorizontalPane::WorkResources => app.layout_drag.work_file_manager_width,
+            HorizontalPane::GitWorkbench => app.layout_drag.git_workbench_file_manager_width,
+            _ => unreachable!(),
+        };
+        assert_eq!(width, Some(290.0));
+    }
 }
 
 #[test]

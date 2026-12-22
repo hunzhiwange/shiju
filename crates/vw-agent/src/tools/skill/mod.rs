@@ -12,10 +12,6 @@ fn block_on<F: std::future::Future + Send>(future: F) -> F::Output where F::Outp
     tool_services::skill::block_on::<super::context::AgentContextHost, _>(future)
 }
 #[cfg(test)]
-fn filter_delegate_skills(skills: Vec<crate::skills::Skill>) -> Vec<crate::skills::Skill> {
-    tool_services::skill::filter_delegate_skills::<super::context::AgentContextHost>(skills)
-}
-#[cfg(test)]
 fn skill_request_is_explicit(name: &str) -> bool {
     tool_services::skill::skill_request_is_explicit::<super::context::AgentContextHost>(name)
 }

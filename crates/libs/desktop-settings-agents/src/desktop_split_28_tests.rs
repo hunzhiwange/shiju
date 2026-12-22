@@ -1,7 +1,6 @@
 use crate::agents_update::{self as domain, build_agents_settings_patch};
 use crate::agents_update_message::{AgentsMessage, Message, SettingsMessage};
 use crate::{agents_state::AgentsSettingsState, state::*};
-use config_agent::DelegateCapabilityPolicy;
 use desktop_settings_skills::types::SkillsCatalogKind;
 use iced::{Task, widget::text_editor};
 use serde_json::Value;
@@ -362,43 +361,6 @@ fn agent_subagent_messages_update_and_clamp() {
     let main = entry(&app, "main");
     assert!(main.allow_as_subagent);
     assert_eq!(main.max_parallel_subagents, 50);
-}
-
-#[test]
-fn skill_policy_round_trips_without_rewriting_tool_selection() {
-    let mut app = test_app();
-    let main = entry_mut(&mut app, "main");
-    main.allowed_tools = vec!["read".to_string()];
-    main.allowed_skills = vec!["skill-a".to_string()];
-
-    assert_eq!(main.skill_policy, DelegateCapabilityPolicy::Unrestricted);
-    let _ = update(
-        &mut app,
-        SettingsMessage::Agents(AgentsMessage::SkillPolicyChanged(
-            "main".to_string(),
-            DelegateCapabilityPolicy::Strict,
-        )),
-    );
-
-    let main = entry(&app, "main");
-    assert_eq!(main.skill_policy, DelegateCapabilityPolicy::Strict);
-    assert_eq!(main.allowed_tools, ["read"]);
-    assert_eq!(main.allowed_skills, ["skill-a"]);
-
-    let patch = build_agents_settings_patch(&app.entries).expect("patch should serialize");
-    assert!(patch["agents"]["main"].get("tool_policy").is_none());
-    assert_eq!(patch["agents"]["main"]["skill_policy"], "strict");
-    assert_eq!(patch["agents"]["main"]["allowed_tools"], serde_json::json!(["read"]));
-    assert_eq!(patch["agents"]["main"]["allowed_skills"], serde_json::json!(["skill-a"]));
-
-    let reloaded_config: config_agent::DelegateAgentConfig =
-        serde_json::from_value(patch["agents"]["main"].clone())
-            .expect("main agent patch should deserialize");
-    let reloaded_main =
-        crate::state::DelegateAgentSettingsEntry::from_config("main", Some(reloaded_config));
-    assert_eq!(reloaded_main.skill_policy, DelegateCapabilityPolicy::Strict);
-    assert_eq!(reloaded_main.allowed_tools, ["read"]);
-    assert_eq!(reloaded_main.allowed_skills, ["skill-a"]);
 }
 
 #[test]

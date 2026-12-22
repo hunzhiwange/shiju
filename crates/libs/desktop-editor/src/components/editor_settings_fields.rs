@@ -20,6 +20,7 @@ pub struct SettingsView {
     pub locale: config_ui::DesktopLocale,
     pub editor_theme: iced::Theme,
     pub follow_system_theme: bool,
+    pub file_tree_left: bool,
     pub font_size: f32,
     pub line_height: f32,
     pub auto_line_height: bool,
@@ -42,6 +43,7 @@ pub enum Message<Help = ()> {
     Help(Help),
     ThemeChanged(iced::Theme),
     ToggleFollowSystemTheme(bool),
+    FileTreeLeftChanged(bool),
     FontSizePreview(f32),
     LineHeightPreview(f32),
     ToggleAutoLineHeight(bool),
@@ -156,6 +158,17 @@ pub fn view<Help: Clone + 'static>(
         .width(Length::Fill),
         &render_help,
     );
+    let file_tree_side = field_row(
+        &general_fields::FILE_TREE_SIDE,
+        i18n.__("选择 Git 工作台和工作空间文件中的文件树与变更列表显示在编辑区的哪一侧。").into(),
+        settings_select([true, false], Some(state.file_tree_left), Message::FileTreeLeftChanged)
+            .format_labels(|left| {
+                let label = if *left { i18n.__("左侧") } else { i18n.__("右侧") };
+                label.to_owned()
+            })
+            .width(Length::Fill)
+            .into(),
+    );
     let display_fields = column![
         follow_system_theme,
         settings_divider(),
@@ -168,6 +181,8 @@ pub fn view<Help: Clone + 'static>(
         auto_line_height,
         settings_divider(),
         language,
+        settings_divider(),
+        file_tree_side,
     ]
     .spacing(0);
 
@@ -363,6 +378,8 @@ pub mod fields {
         pub label: &'static str,
         pub id: &'static str,
     }
+    pub const FILE_TREE_SIDE: Field =
+        Field { label: "文件树和变更", id: "general-settings-file-tree-side" };
     pub const AUTO_SAVE: Field = Field { label: "自动保存", id: "general-settings-auto-save" };
     pub const EDITOR_FOLLOW_THEME: Field =
         Field { label: "跟随系统主题", id: "general-settings-editor-follow-theme" };

@@ -61,6 +61,9 @@ pub(super) trait Note {
 
 impl Note for gateway_desktop_settings::memos::Note {
     const KIND: &'static str = "memos";
+    fn editable(&self) -> bool {
+        !self.placement.trashed
+    }
     fn source(&self) -> Option<&str> {
         if let gateway_desktop_settings::memos::Body::Text(text) = &self.body {
             Some(text)

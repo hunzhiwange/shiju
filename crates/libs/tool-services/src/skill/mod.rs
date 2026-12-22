@@ -114,7 +114,6 @@ impl<H: SkillHost> SkillTool<H> {
                 return self;
             }
         };
-        let skills = filter_delegate_skills_for_context(skills, context);
         #[cfg(not(target_arch = "wasm32"))]
         let skills = accessible_skills(skills, Some(context));
         self.description_text = Arc::<str>::from(prompt::build_description_text_for_skills(
@@ -288,7 +287,6 @@ impl<H: SkillHost> SkillTool<H> {
                     args.skill
                 ));
             }
-            let skills = filter_delegate_skills::<H>(skills);
             let Some(skill) =
                 skills.iter().find(|skill| skill_matches_name(skill, &args.skill)).cloned()
             else {
@@ -331,33 +329,6 @@ impl<H: SkillHost> SkillTool<H> {
             }
         }
     }
-}
-
-pub fn filter_delegate_skills<H: SkillHost>(skills: Vec<skills::Skill>) -> Vec<skills::Skill> {
-    let Some(context) = current_tool_use_context::<H>() else {
-        return skills;
-    };
-    filter_delegate_skills_for_context(skills, context.as_ref())
-}
-
-fn filter_delegate_skills_for_context<H: SkillHost>(
-    skills: Vec<skills::Skill>,
-    context: &ToolUseContext<H>,
-) -> Vec<skills::Skill> {
-    let Some((policy, defaults)) = context.delegate_skill_policy() else {
-        return skills;
-    };
-    let available = skills.iter().map(|skill| skill.invocation_name().trim().to_lowercase())
-        .filter(|id| !id.is_empty()).collect::<BTreeSet<_>>();
-    let visible = match policy {
-        config_agent::DelegateCapabilityPolicy::Strict => defaults.iter()
-            .map(|id| id.trim().to_lowercase()).filter(|id| available.contains(id)).collect(),
-        config_agent::DelegateCapabilityPolicy::Unrestricted => available,
-    };
-    skills
-        .into_iter()
-        .filter(|skill| visible.contains(&skill.invocation_name().trim().to_lowercase()))
-        .collect()
 }
 
 pub fn explicitly_referenced_skill_names<'a>(

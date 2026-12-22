@@ -8,6 +8,29 @@ pub use formatting::{MarkdownFormat, perform_markdown_action};
 
 mod preview;
 
+fn span_color(html: &str) -> Option<u32> {
+    let style = html.strip_prefix("<span style=")?.strip_suffix('>')?.trim();
+    let style = style
+        .strip_prefix('"')
+        .and_then(|s| s.strip_suffix('"'))
+        .or_else(|| style.strip_prefix('\'')?.strip_suffix('\''))?;
+    let (property, value) = style.trim().trim_end_matches(';').split_once(':')?;
+    if !property.trim().eq_ignore_ascii_case("color") {
+        return None;
+    }
+
+    let value = value.trim();
+    // The CSS parser also accepts bare hex strings, which are not CSS color names.
+    if !value.starts_with('#')
+        && (!value.bytes().all(|b| b.is_ascii_alphabetic())
+            || value.bytes().all(|b| b.is_ascii_hexdigit()))
+    {
+        return None;
+    }
+    let [r, g, b, alpha] = csscolorparser::parse(value).ok()?.to_rgba8();
+    (alpha == 255).then_some(u32::from_be_bytes([0, r, g, b]))
+}
+
 pub use preview::{
     InlineStyles, PreviewDocument, Script, TaskToggle, inline_text, parse_preview, preview,
     selectable_markdown, selectable_preview,

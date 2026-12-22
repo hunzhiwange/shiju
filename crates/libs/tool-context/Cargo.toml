@@ -18,7 +18,6 @@ tokio = { version = "1", features = ["rt", "macros", "sync"] }
 tokio-util = "0.7"
 model-types = { path = "../model-types" }
 permission-types = { path = "../permission-types" }
-config-agent = { path = "../config-agent" }
 vw-api-transport = { path = "../api-transport" }
 
 [dev-dependencies]

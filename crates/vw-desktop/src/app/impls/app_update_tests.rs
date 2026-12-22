@@ -165,8 +165,8 @@ fn bootstrap_app_config_preserves_invalid_values_and_clamps_minimum_width() {
     assert!(app.file_manager.show_file_manager);
     assert!(app.file_manager.file_manager_show_changes);
     assert!(app.terminal.is_visible);
-    assert_eq!(app.layout_drag.file_manager_width, 180.0);
-    assert_eq!(app.layout_drag.file_manager_start_width, 180.0);
+    assert_eq!(app.layout_drag.file_manager_width, 130.0);
+    assert_eq!(app.layout_drag.file_manager_start_width, 130.0);
     assert_eq!(app.external_navigation.open_external_app, ExternalOpenApp::VSCode);
     assert_eq!(app.workspace_state.file_tree_expanded, ["src", "src"]);
     assert_eq!(app.workspace_state.file_tree_expanded_set.len(), 1);

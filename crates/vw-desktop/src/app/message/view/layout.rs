@@ -82,6 +82,14 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             }
             Task::none()
         }
+        ViewMessage::ToggleWorkspaceFilesFloating => {
+            app.layout_drag.workspace_files_floating = !app.layout_drag.workspace_files_floating;
+            Task::none()
+        }
+        ViewMessage::ToggleGitFilesFloating => {
+            app.layout_drag.git_files_floating = !app.layout_drag.git_files_floating;
+            Task::none()
+        }
         message @ (ViewMessage::SplitDragStarted
         | ViewMessage::WorkSidebarDragStarted
         | ViewMessage::WorkSplitDragStarted

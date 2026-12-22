@@ -413,10 +413,9 @@ fn enclosed_color_span(
     }
 
     let line = content.line(range.start.line)?;
-    let start = range.start.column.checked_sub(COLOR_OPEN.len() + 6 + "\">".len())?;
-    let hex =
-        line.text.get(start..range.start.column)?.strip_prefix(COLOR_OPEN)?.strip_suffix("\">")?;
-    if !hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+    let prefix = line.text.get(..range.start.column)?;
+    let start = prefix.rfind("<span")?;
+    if super::span_color(&prefix[start..]).is_none()
         || !line.text.get(range.end.column..)?.starts_with(COLOR_CLOSE)
     {
         return None;

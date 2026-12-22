@@ -297,9 +297,8 @@ async fn help_rollout_10_agent_policy_and_scope() {
         for (title, description) in [
             (
                 "默认技能",
-                "继承预览原有允许技能；固定空列表不预选技能。默认选择不会扩大严格访问范围。",
+                "继承沿用原有允许技能，固定使用勾选的名单。技能正文按需读取。",
             ),
-            ("技能访问策略", "严格限制保留原有允许范围；不限制允许会话临时选择。"),
             ("技能目录", "按加载顺序汇总全部技能来源。"),
         ] {
             assert_contextual_help(
@@ -311,10 +310,6 @@ async fn help_rollout_10_agent_policy_and_scope() {
             );
         }
         assert!(geometry(&mut ui, &renderer).labels.iter().any(|(label, _)| label.contains(PATH)));
-        assert!(matches!(
-            press_label(&mut ui, &mut renderer, tr(locale, "严格限制")).as_slice(),
-            [Message::Settings(SettingsMessage::Agents(AgentsMessage::SkillPolicyChanged(..)))]
-        ));
         assert!(matches!(
             press_label(&mut ui, &mut renderer, tr(locale, "保存配置")).as_slice(),
             [Message::Settings(SettingsMessage::Agents(AgentsMessage::ProfileSave))]

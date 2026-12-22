@@ -1,14 +1,10 @@
 use super::skills::{
-    agent_skill_matches_scope, capability_policy_label,
-    capability_policy_tooltip, enabled_skill_ids, scope_description,
-    scope_source_matches, skill_card_button_style, skill_policy_message, skill_source_label,
+    agent_skill_matches_scope,
+    enabled_skill_ids, scope_description, scope_source_matches, skill_card_button_style, skill_source_label,
 };
-use crate::message::Event as Message;
-use crate::message::AgentsMessage;
 use desktop_settings_skills::types::{SkillsCatalogItem, SkillsCatalogKind, SkillsDirectoryScope};
 use iced::widget::button;
 use iced::{Background, Theme};
-use config_agent::DelegateCapabilityPolicy;
 
 #[test]
 fn skill_source_label_maps_known_and_unknown_sources() {
@@ -17,25 +13,6 @@ fn skill_source_label_maps_known_and_unknown_sources() {
     assert_eq!(skill_source_label("global"), "全局");
     assert_eq!(skill_source_label("bundled"), "内置");
     assert_eq!(skill_source_label("remote"), "其他");
-}
-
-#[test]
-fn skill_capability_policy_controls_use_typed_messages_and_expected_labels() {
-    assert_eq!(capability_policy_label(DelegateCapabilityPolicy::Strict), "严格限制");
-    assert_eq!(capability_policy_label(DelegateCapabilityPolicy::Unrestricted), "不限制");
-    assert!(matches!(
-        skill_policy_message("main".to_string(), DelegateCapabilityPolicy::Unrestricted),
-        Message::Agents(AgentsMessage::SkillPolicyChanged(
-            ref agent,
-            DelegateCapabilityPolicy::Unrestricted,
-        )) if agent == "main"
-    ));
-}
-
-#[test]
-fn skill_capability_policy_tooltips_distinguish_fixed_and_temporary_selection() {
-    assert!(capability_policy_tooltip(DelegateCapabilityPolicy::Strict).contains("不允许"));
-    assert!(capability_policy_tooltip(DelegateCapabilityPolicy::Unrestricted).contains("临时选择"));
 }
 
 #[test]

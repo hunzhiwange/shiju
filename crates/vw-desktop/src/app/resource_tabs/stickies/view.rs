@@ -278,7 +278,51 @@ fn sidebar(state: &State, i18n: I18n) -> View<'static> {
     side.into()
 }
 
-fn header(state: &State, i18n: I18n, wide: bool) -> View<'static> {
+fn batch(command: BatchCommand) -> Message {
+    send(Action::Batch(command))
+}
+
+fn actions(state: &State, single: Option<usize>) -> Vec<note_batch::Item> {
+    let contains = |folder| {
+        single.map_or_else(
+            || state.batch.selected.iter().any(|&i| state.board.notes[i].folder == folder),
+            |i| state.board.notes[i].folder == folder,
+        )
+    };
+    let transfer = |folder| {
+        send(single.map_or(Action::BatchMove(folder), |i| Action::MoveFromCard(i, folder)))
+    };
+    let mut items = Vec::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    if let Some(index) = single.filter(|&i| state.board.notes[i].folder == Folder::Board) {
+        let (label, event) = if state.window_id(index).is_some() {
+            ("从桌面隐藏", Action::Hide(index))
+        } else {
+            ("显示在桌面", Action::Float(index))
+        };
+        items.push((Icon::Monitor, label, send(event)));
+    }
+    if contains(Folder::Board) {
+        items.push((Icon::Archive, "归档", transfer(Folder::Archive)));
+    }
+    if contains(Folder::Archive) {
+        items.push((Icon::ArrowCounterClockwise, "取消归档", transfer(Folder::Board)));
+    }
+    if contains(Folder::Trash) {
+        items.push((Icon::ArrowCounterClockwise, "恢复", transfer(Folder::Board)));
+        if single.is_none() {
+            items.push((Icon::Trash, "永久删除", batch(BatchCommand::Delete)));
+        }
+    } else {
+        items.push((Icon::Trash, "移到回收站", transfer(Folder::Trash)));
+    }
+    if let Some(index) = single {
+        items.push((Icon::ListTask, "多选", batch(BatchCommand::Toggle(index))));
+    }
+    items
+}
+
+fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> {
     let mut header = column![].spacing(10);
     if !wide {
         let folders =
@@ -335,20 +379,22 @@ fn header(state: &State, i18n: I18n, wide: bool) -> View<'static> {
         Sort::Modified => (Icon::Clock, "按修改时间排序"),
         Sort::Title => (Icon::SortAlphaDown, "按标题排序"),
     };
-    header
-        .push(
-            row![
-                title,
-                container(container(search).width(Length::Fill).max_width(222))
-                    .align_right(Length::Fill),
-                list,
-                tool(sort_icon, i18n.__(sort_label), Action::Sort, false)
-            ]
-            .spacing(4)
-            .align_y(Alignment::Center),
-        )
-        .padding([13, 16])
-        .into()
+    let controls = row![
+        title,
+        container(container(search).width(Length::Fill).max_width(222)).align_right(Length::Fill),
+        list,
+        tool(sort_icon, i18n.__(sort_label), Action::Sort, false)
+    ]
+    .spacing(4)
+    .align_y(Alignment::Center);
+    let selection =
+        state.batch.toolbar(i18n, batch, actions(state, None), state.folder == Folder::Trash, total);
+    let header = if wide {
+        header.push(controls.push(selection))
+    } else {
+        header.push(controls).push(container(selection).align_right(Length::Fill))
+    };
+    header.padding([13, 16]).into()
 }
 
 fn empty(state: &State, i18n: I18n) -> View<'static> {
@@ -379,6 +425,7 @@ fn empty(state: &State, i18n: I18n) -> View<'static> {
 
 fn board(state: &State, i18n: I18n, wide: bool, split: bool) -> View<'_> {
     let indices = state.visible();
+    let total = indices.len();
     let content: View<'_> = if indices.is_empty() {
         empty(state, i18n)
     } else {
@@ -422,7 +469,7 @@ fn board(state: &State, i18n: I18n, wide: bool, split: bool) -> View<'_> {
             ),
             ..Default::default()
         });
-    column![header(state, i18n, wide), rule::horizontal(1), surface]
+    column![header(state, i18n, wide, total), rule::horizontal(1), surface]
         .width(Length::Fill)
         .height(Length::Fill)
         .into()
@@ -480,7 +527,7 @@ pub(in crate::app::resource_tabs) fn view(app: &App) -> View<'_> {
     let body = responsive(move |size| {
         let wide = size.width >= 890.0;
         let split = size.width >= 610.0;
-        let selected = state.selected;
+        let selected = state.selected.filter(|_| !state.batch.active);
         if !split
             && state.detail
             && let Some(note) = selected

@@ -1,3 +1,4 @@
+use super::note_batch::{self, Batch, Command as BatchCommand};
 use super::{App, Event, Kind, Message, active, find, message};
 use super::{note_files, note_markdown as markdown};
 use crate::app::config::{PreferencesScope, gateway_client_endpoint, preferences_scope};
@@ -52,8 +53,10 @@ pub(super) struct State {
     status: Status,
     book: Notebook,
     documents: Vec<OnceCell<markdown::Document>>,
+    batch: Batch,
     query: String,
     archive: bool,
+    trash: bool,
     #[cfg(not(target_arch = "wasm32"))]
     importing: Option<u64>,
     menu: Option<(usize, iced::Point)>,
@@ -87,12 +90,16 @@ pub enum Confirm {
 
 #[derive(Clone)]
 pub enum Action {
+    Batch(BatchCommand),
+    BatchPin(bool),
+    BatchArchive,
     Files(note_files::Action),
     Loaded(u64, Option<Notebook>),
     Save(u64),
     Saved(u64, Result<bool, ()>),
     Retry,
     Desktop,
+    DesktopRow(usize),
     Pin,
     Fold(Option<Size>),
     ToggleList(bool),
@@ -101,6 +108,10 @@ pub enum Action {
     ToggleTask(usize, usize),
     Search(String),
     BrowseArchive,
+    BrowseTrash,
+    BrowseMain,
+    Restore(usize),
+    BatchRestore,
     ListMenu(Option<(usize, iced::Point)>),
     ListPin(usize),
     Archive(usize),
@@ -134,7 +145,9 @@ pub enum Action {
     RowLines(u8),
     ToggleHeader,
     ShowFilter(Option<u16>),
-    SelectGlobalFilter { blank: bool },
+    SelectGlobalFilter {
+        blank: bool,
+    },
     SetFilterCondition(FilterCondition),
     FilterQuery(String),
     ToggleValue(String),
@@ -227,6 +240,7 @@ impl State {
     }
 
     fn load(&mut self) -> Task<Message> {
+        self.batch.reset();
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.importing = None;
@@ -254,6 +268,7 @@ impl State {
     }
 
     fn remove_note(&mut self, index: usize) {
+        self.batch.reset();
         self.menu = None;
         self.pressed = None;
         self.hide_window(index);
@@ -277,7 +292,9 @@ impl State {
     }
 
     fn start_note(&mut self, sheet: bool) {
+        self.batch.reset();
         self.archive = false;
+        self.trash = false;
         self.menu = None;
         self.pressed = None;
         self.query.clear();
@@ -359,11 +376,22 @@ impl State {
         }
         let mut scroll = Task::none();
         let count = self.book.notes.len();
-        // Untouched blank pages exist only in the editor and have no gateway index.
-        let index =
-            self.book.notes[..pane.selected].iter().filter(|note| note.modified != 0).count();
-        let note = &mut self.book.notes[pane.selected];
-        let draft = note.modified == 0;
+        let note = &mut self.book.notes[position];
+        if note.placement.trashed
+            && !matches!(
+                action,
+                Action::ToggleList(_)
+                    | Action::Search(_)
+                    | Action::Select(_)
+                    | Action::Ask(_)
+                    | Action::Confirm
+                    | Action::Create(_)
+                    | Action::SelectCell(_)
+                    | Action::SelectRange(..)
+            )
+        {
+            return Task::none();
+        }
         match action {
             Action::Desktop if target.is_none() => return self.toggle_window(position),
             Action::Pin | Action::Fold(_) => return pane.window_action(action, note),
@@ -378,6 +406,7 @@ impl State {
                 };
             }
             Action::ToggleList(compact) => {
+                self.batch.reset();
                 if compact {
                     self.show_list = !self.show_list;
                 } else {
@@ -386,6 +415,7 @@ impl State {
                 return Task::none();
             }
             Action::Search(value) => {
+                self.batch.reset();
                 self.query = value;
                 return Task::none();
             }
@@ -397,21 +427,7 @@ impl State {
             Action::Confirm => match pane.confirmation.take() {
                 Some(Confirm::Reload) if self.status == Status::Conflict => return self.load(),
                 Some(Confirm::Delete) => {
-                    self.remove_note(position);
-                    let changed = if draft {
-                        Task::none()
-                    } else {
-                        self.edits.push(Edit::Delete(index));
-                        self.changed()
-                    };
-                    if self.book.notes.is_empty() {
-                        self.insert_blank(true);
-                    }
-                    self.query.clear();
-                    return Task::batch([
-                        changed,
-                        self.select_in_list(position.min(self.book.notes.len() - 1)),
-                    ]);
+                    return self.delete_notes(vec![position]);
                 }
                 _ => return Task::none(),
             },
@@ -654,6 +670,7 @@ impl State {
     }
 
     fn commit(&mut self, position: usize, source: Option<window::Id>) -> Task<Message> {
+        self.batch.reset();
         let index = self.book.notes[..position].iter().filter(|n| n.modified != 0).count();
         let draft = self.book.notes[position].modified == 0;
         let sync = self.sync_editors(position, source);
@@ -779,6 +796,7 @@ pub(super) fn update_at(
             state.edits.clear();
             state.sent = 0;
             state.documents = book.notes.iter().map(|_| OnceCell::new()).collect();
+            state.batch.reset();
             state.book = book;
             state.status = Status::Ready;
             state.query.clear();
@@ -874,7 +892,7 @@ pub(super) fn update_at(
                 return Task::none();
             }
             let Some(Note { body: Body::Sheet(sheet), .. }) =
-                state.book.notes.get_mut(pane.selected)
+                state.book.notes.get_mut(pane.selected).filter(|n| !n.placement.trashed)
             else {
                 return Task::none();
             };

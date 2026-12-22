@@ -1,6 +1,6 @@
 use acp_agent_registry::agent_registry::agent_profile_sort_key;
 use iced::widget::text_editor;
-use config_agent::{BuiltinAgentKind, DelegateAgentConfig, DelegateCapabilityPolicy, builtin_agent_config, builtin_agent_spec, builtin_agent_keys, is_retired_builtin_agent_key, merged_agent_configs};
+use config_agent::{BuiltinAgentKind, DelegateAgentConfig, builtin_agent_config, builtin_agent_spec, builtin_agent_keys, is_retired_builtin_agent_key, merged_agent_configs};
 pub const MAIN_AGENT_KEY: &str = "main";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentSettingsEntryKind {
@@ -38,7 +38,6 @@ pub struct DelegateAgentSettingsEntry {
     pub max_depth: u32,
     pub agentic: bool,
     pub allowed_tools: Vec<String>,
-    pub skill_policy: DelegateCapabilityPolicy,
     pub allowed_skills: Vec<String>,
     pub max_iterations: u32,
 }
@@ -143,7 +142,6 @@ impl DelegateAgentSettingsEntry {
             max_depth: config.max_depth.clamp(1, 32),
             agentic: config.agentic,
             allowed_tools: config.allowed_tools,
-            skill_policy: config.skill_policy,
             allowed_skills: config.allowed_skills,
             max_iterations: u32::try_from(config.max_iterations).unwrap_or(u32::MAX).max(1),
         }
@@ -343,7 +341,6 @@ pub fn agent_settings_entries_from_config(
                 max_depth: config.max_depth,
                 agentic: config.agentic,
                 allowed_tools: config.allowed_tools,
-                skill_policy: config.skill_policy,
                 skill_prompt_injection_mode: config.skill_prompt_injection_mode,
                 allowed_skills: config.allowed_skills,
                 options: config.options,

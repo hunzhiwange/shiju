@@ -364,6 +364,15 @@ fn formatting_a_floating_note_updates_the_matching_editor_and_preview() {
 }
 
 #[test]
+fn sticky_preview_renders_named_colors_and_restores_normal_text() {
+    let doc = markdown::Document::parse(r#"<span style="color:red">中文 VPN</span> 正文"#);
+    assert_eq!(doc.first_line().as_deref(), Some("中文 VPN 正文"));
+    let spans = &doc.lines[0].spans;
+    assert_eq!(spans[0].color, Some(iced::Color::from_rgb8(255, 0, 0)));
+    assert_eq!(spans.last().unwrap().color, None);
+}
+
+#[test]
 fn highlights_can_wrap_formatted_text_and_leave_unpaired_markers_visible() {
     let doc =
         markdown::Document::parse(r#"==<span style="color:#EF4444">**本周**</span>== 未闭合=="#);
@@ -372,4 +381,54 @@ fn highlights_can_wrap_formatted_text_and_leave_unpaired_markers_visible() {
     assert!(span.highlight.is_some());
     assert_eq!(span.color, Some(iced::Color::from_rgb8(239, 68, 68)));
     assert_eq!(span.font.unwrap().weight, iced::font::Weight::Bold);
+}
+
+#[test]
+fn batch_moves_visible_cards_and_confirms_permanent_deletion() {
+    let mut state = State { sync: Sync::Ready, ..State::default() };
+    for ch in ['A', 'B', 'B'] {
+        let _ = state.edit(Action::Create);
+        let _ = state.edit(type_char(ch));
+    }
+    let _ = state.edit(Action::Search("b".into()));
+    let _ = state.edit(Action::Batch(BatchCommand::All));
+    let _ = state.edit(Action::CardMenu(Some((1, iced::Point::ORIGIN))));
+    let _ = state.edit(Action::BatchMove(Folder::Trash));
+    assert!(state.board.notes[2].folder == Folder::Board);
+    let _ = state.edit(Action::Browse(Folder::Trash));
+    assert_eq!(state.visible().len(), 2);
+    let _ = state.edit(Action::Batch(BatchCommand::All));
+    let _ = state.edit(Action::Batch(BatchCommand::Delete));
+    let _ = state.edit(Action::Batch(BatchCommand::Cancel));
+    let _ = state.edit(Action::Batch(BatchCommand::Confirm));
+    assert_eq!(state.board.notes.len(), 3);
+    let _ = state.edit(Action::Batch(BatchCommand::All));
+    let _ = state.edit(Action::Batch(BatchCommand::Delete));
+    let _ = state.edit(Action::Batch(BatchCommand::Confirm));
+    assert_eq!(state.board.notes.len(), 1);
+    assert_eq!(state.board.notes[0].text, "A");
+    assert!(matches!(state.edits.as_slice(), [.., Edit::Delete(1), Edit::Delete(0)]));
+}
+
+#[test]
+fn batch_right_click_outside_selection_and_mixed_folder_moves() {
+    let mut state = State { sync: Sync::Ready, ..State::default() };
+    for event in [
+        Action::Create,
+        Action::Move(Folder::Archive),
+        Action::Create,
+        Action::Create,
+        Action::ShowAll,
+        Action::Batch(BatchCommand::Toggle(0)),
+        Action::CardMenu(Some((1, iced::Point::ORIGIN))),
+    ] {
+        let _ = state.edit(event);
+    }
+    assert_eq!(state.batch.selected.iter().copied().collect::<Vec<_>>(), [1]);
+    let _ = state.edit(Action::Batch(BatchCommand::Invert));
+    let _ = state.edit(Action::BatchMove(Folder::Archive));
+    assert!(state.board.notes[0].folder == Folder::Archive);
+    assert!(state.board.notes[1].folder == Folder::Board);
+    assert!(state.board.notes[2].folder == Folder::Archive);
+    assert!(!state.batch.active);
 }

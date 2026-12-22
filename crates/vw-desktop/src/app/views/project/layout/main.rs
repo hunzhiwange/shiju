@@ -15,6 +15,12 @@ pub fn main_area(
     let chat_fullscreen = app.chat_interaction.chat_panel_fullscreen;
     let resources = work_resources::panel_visible(app, WorkspaceMode::Code)
         .then(|| work_resources::view(app, WorkspaceMode::Code, file_only));
+    let chat = super::chat::chat_area(app, radius, chat_pad);
+    if work_resources::float_over_chat(app, WorkspaceMode::Code, file_only)
+        && let Some(panel) = resources
+    {
+        return work_resources::float_files(app, WorkspaceMode::Code, chat, panel);
+    }
     main::main_area(
         MainLayout {
             chat_fullscreen,
@@ -23,7 +29,7 @@ pub fn main_area(
             resources_width: file_only.then_some(app.layout_drag.file_manager_width),
             split_ratio: app.layout_drag.split_ratio,
         },
-        super::chat::chat_area(app, radius, chat_pad),
+        chat,
         resources,
         Message::View(if file_only {
             ViewMessage::FileManagerDragStarted

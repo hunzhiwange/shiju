@@ -2,7 +2,6 @@ use super::agents_controller::{AgentsControllerFixture, handle_agents_config_sav
 use crate::agents_update::build_agents_settings_patch;
 use crate::agents_update_message::{AgentsMessage, Message, SettingsMessage};
 use crate::state::{DelegateAgentSettingsEntry, SkillsCatalogItem};
-use config_agent::DelegateCapabilityPolicy;
 use desktop_settings_skills::types::{SkillsCatalogKind, SkillsDirectoryScope};
 use serde_json::Value;
 use std::sync::Arc;
@@ -399,7 +398,6 @@ fn agent_config_cleanup_skill_selection_preserves_inherit_and_rejects_unavailabl
     ];
     let agent = entry_mut(&mut app, "main");
     agent.allowed_skills = vec!["allowed".into()];
-    agent.skill_policy = DelegateCapabilityPolicy::Strict;
     agent.defaults.skills = AgentDefault::Inherit;
     let toggle = |id: &str| {
         SettingsMessage::Agents(AgentsMessage::AllowedSkillToggled("main".into(), id.into(), true))
@@ -407,7 +405,7 @@ fn agent_config_cleanup_skill_selection_preserves_inherit_and_rejects_unavailabl
     let _ = update(&mut app, toggle("allowed"));
     assert_eq!(entry(&app, "main").defaults.skills, AgentDefault::Inherit);
     entry_mut(&mut app, "main").defaults.skills = AgentDefault::Fixed(vec![]);
-    for id in ["outside", "disabled", "unknown"] {
+    for id in ["disabled", "unknown"] {
         let _ = update(&mut app, toggle(id));
         assert_eq!(entry(&app, "main").defaults.skills, AgentDefault::Fixed(vec![]));
         assert!(
@@ -423,7 +421,7 @@ fn agent_config_cleanup_skill_selection_preserves_inherit_and_rejects_unavailabl
             SkillsDirectoryScope::All,
         )),
     );
-    assert_eq!(entry(&app, "main").defaults.skills, AgentDefault::Fixed(vec!["allowed".into()]));
+    assert_eq!(entry(&app, "main").defaults.skills, AgentDefault::Fixed(vec!["allowed".into(), "outside".into()]));
     assert_eq!(entry(&app, "main").allowed_skills, vec!["allowed"]);
 }
 

@@ -17,9 +17,7 @@ use session_engine::runner::{
     EMPTY_RESPONSE_RETRY_LIMIT, EMPTY_RESPONSE_RETRY_PROMPT,
 };
 #[cfg(test)]
-use session_engine::runner_protocol::{
-    delegated_skill_policy_resolution, prepare_context_before_llm_step,
-};
+use session_engine::runner_protocol::prepare_context_before_llm_step;
 #[cfg(test)]
 use session_engine::runner_protocol::DesktopSessionProtocol;
 

@@ -181,7 +181,6 @@ where H: crate::stream_host::StreamHost, C: session_engine::child_agent::run::Ch
             context: Vec::new(),
             allowed_tools: Vec::new(),
             default_allowed_skills: Vec::new(),
-            skill_policy: Default::default(),
             trusted_user_selected_skills: Vec::new(),
         },
         move |request| async move {
@@ -275,7 +274,6 @@ where C: session_engine::child_agent::run::ChildHost, L: session_engine::session
         context: vec![],
         allowed_tools: vec![],
         default_allowed_skills: vec![],
-        skill_policy: Default::default(),
         trusted_user_selected_skills: vec![],
     })
     .await
@@ -337,7 +335,6 @@ where
         context: Vec::new(),
         allowed_tools: Vec::new(),
         default_allowed_skills: Vec::new(),
-        skill_policy: Default::default(),
         trusted_user_selected_skills: Vec::new(),
     };
     let failed = run_with_stream_executor::<C, _, _>(input(), |_| async {

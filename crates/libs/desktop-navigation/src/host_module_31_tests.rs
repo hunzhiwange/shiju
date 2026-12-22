@@ -50,7 +50,7 @@ fn navigation_initial_state_preserves_home_tab_and_panel_geometry() {
 
 #[test]
 fn navigation_configuration_preserves_width_bounds_and_explicit_flags() {
-    for (width, expected) in [(10.0, 180.0), (320.0, 320.0), (900.0, 600.0)] {
+    for (width, expected) in [(10.0, 130.0), (135.0, 135.0), (320.0, 320.0), (900.0, 600.0)] {
         let cfg = json!({"file_manager_width": width});
         let drag = app_init::layout_drag(&cfg);
         assert_eq!(drag.file_manager_width, expected);

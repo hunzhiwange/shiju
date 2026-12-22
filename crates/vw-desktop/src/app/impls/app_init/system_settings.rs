@@ -107,6 +107,9 @@ impl App {
         if !edited(self, "preview_auto_save") {
             self.preview_state.preview_auto_save_mode = system.preview_auto_save;
         }
+        if !edited(self, "editor_file_tree_left") {
+            self.layout_drag.file_tree_left = system.editor_file_tree_left;
+        }
         if !edited(self, "editor_follow_system_theme") {
             self.appearance.editor_follow_system_theme = system.editor_follow_system_theme;
         }

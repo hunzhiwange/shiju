@@ -33,7 +33,7 @@ fn codex_alignment_skill_search_mcp_compaction_and_new_turn_preserve_boundaries(
 #[test]
 fn codex_alignment_explicit_tools_search_disabled_and_disable_tools_keep_authorization() { with_fixture(suite::codex_alignment_explicit_tools_search_disabled_and_disable_tools_keep_authorization::<Host>); }
 #[test]
-fn codex_alignment_strict_skills_and_last_round_do_not_expand_capabilities() { with_fixture(suite::codex_alignment_strict_skills_and_last_round_do_not_expand_capabilities::<Host>); }
+fn codex_alignment_model_invocation_restrictions_and_last_round_do_not_expand_capabilities() { with_fixture(suite::codex_alignment_model_invocation_restrictions_and_last_round_do_not_expand_capabilities::<Host>); }
 #[test]
 fn codex_alignment_same_name_replacement_and_disabled_sources_cannot_replay_old_body() { with_fixture(suite::codex_alignment_same_name_replacement_and_disabled_sources_cannot_replay_old_body::<Host>); }
 #[test]

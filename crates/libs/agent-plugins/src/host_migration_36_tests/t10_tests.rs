@@ -235,48 +235,6 @@ fn codex_plugin_compat_t10_uses_exact_plugin_links_without_display_name_authoriz
     assert!(!selected.contains("invocation-pack:review"));
 }
 
-#[tokio::test]
-async fn codex_plugin_compat_t10_preserves_delegate_identity_boundaries() {
-    let fixture = Fixture::new(false);
-    let context = Arc::new(
-        ToolUseContext::new("t10", None)
-            .with_full_access_enabled(true)
-            .with_delegate_skill_policy(
-                config_agent::DelegateCapabilityPolicy::Strict,
-                ["invocation-pack@first:review"],
-            )
-            .with_explicitly_requested_skills(["invocation-pack@second:review"]),
-    );
-    let tool = fixture.tool().with_skill_directory_context(&context);
-    assert!(tool.description().contains("invocation-pack@first:review"));
-    assert!(!tool.description().contains("invocation-pack@second:review"));
-    let denied = scope_tool_use_context(
-        context.clone(),
-        tool.call(json!({"skill":"invocation-pack@second:review"})),
-    )
-    .await
-    .unwrap();
-    assert_eq!(denied.data["success"], false);
-    assert!(context.take_invoked_skills().is_empty());
-    let ambiguous = scope_tool_use_context(
-        context.clone(),
-        tool.call(json!({"skill":"invocation-pack:review"})),
-    )
-    .await
-    .unwrap();
-    assert_eq!(
-        ambiguous.data["success"], false,
-        "delegation must not hide another market to make an ambiguous alias valid"
-    );
-    let allowed = scope_tool_use_context(
-        context.clone(),
-        tool.call(json!({"skill":"invocation-pack@first:review"})),
-    )
-    .await
-    .unwrap();
-    assert_eq!(allowed.data["success"], true);
-}
-
 #[test]
 fn codex_plugin_compat_t10_catalog_and_preloads_preserve_qualified_identity() {
     let fixture = Fixture::new(false);

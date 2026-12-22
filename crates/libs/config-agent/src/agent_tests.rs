@@ -65,50 +65,6 @@ fn agent_definition_defaults_include_subagent_controls() {
 }
 
 #[test]
-fn skill_capability_policy_defaults_to_unrestricted_and_round_trips() {
-    let legacy: super::AgentDefinitionConfig = serde_json::from_value(serde_json::json!({
-        "provider": "openai",
-        "model": "gpt-test"
-    }))
-    .expect("legacy-shaped agent config should deserialize");
-
-    assert_eq!(legacy.skill_policy, super::DelegateCapabilityPolicy::Unrestricted);
-    assert_eq!(
-        super::AgentDefinitionConfig::default().skill_policy,
-        super::DelegateCapabilityPolicy::Unrestricted
-    );
-
-    let definition = super::AgentDefinitionConfig {
-        provider: "openai".into(),
-        model: "gpt-test".into(),
-        skill_policy: super::DelegateCapabilityPolicy::Strict,
-        ..Default::default()
-    };
-    let value = serde_json::to_value(&definition).expect("agent config should serialize");
-    assert!(value.get("tool_policy").is_none());
-    assert_eq!(value["skill_policy"], "strict");
-
-    let policy_schema =
-        serde_json::to_value(schemars::schema_for!(super::DelegateCapabilityPolicy))
-            .expect("capability policy schema should serialize");
-    let policy_schema = policy_schema.to_string();
-    assert!(policy_schema.contains("strict"));
-    assert!(policy_schema.contains("unrestricted"));
-
-    let decoded: super::AgentDefinitionConfig =
-        serde_json::from_value(value).expect("agent config should deserialize");
-    assert_eq!(decoded.skill_policy, super::DelegateCapabilityPolicy::Strict);
-
-    let error = serde_json::from_value::<super::AgentDefinitionConfig>(serde_json::json!({
-        "provider": "openai",
-        "model": "gpt-test",
-        "skill_policy": "unknown"
-    }))
-    .expect_err("invalid capability policy must fail to deserialize");
-    assert!(error.to_string().contains("unknown variant"));
-}
-
-#[test]
 fn builtin_agent_preserves_skill_prompt_override_and_legacy_inheritance() {
     use config_skills::SkillsPromptInjectionMode;
     use serde_json::json;

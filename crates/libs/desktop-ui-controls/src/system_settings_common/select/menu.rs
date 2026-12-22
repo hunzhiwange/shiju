@@ -1,5 +1,6 @@
 use super::super::icons::icon_svg;
 use super::{MenuState, forward_shell, label::Label, option::MenuOption, styles};
+use crate::single_line_label::SingleLineLabel;
 use crate::tooltip::tooltip_dark_style;
 use desktop_assets::assets::Icon;
 use iced::advanced::{Clipboard, Layout, Shell, layout, mouse, overlay, renderer, widget};
@@ -10,6 +11,11 @@ use iced::{
 
 const ROW_SPACING: f32 = 2.0;
 const CLOSE_SIZE: f32 = 24.0;
+const OPTION_SPACING: f32 = 12.0;
+const CHECK_SIZE: f32 = 16.0;
+const OPTION_INSET: f32 = 10.0;
+const MENU_INSET: f32 = 7.0;
+const SCROLLBAR_WIDTH: f32 = 4.0;
 const GAP: f32 = 6.0;
 const EDGE: f32 = 8.0;
 const SCROLL_ID: &str = "settings-select-menu";
@@ -44,13 +50,13 @@ pub(super) fn content<'a, Message: Clone + 'a>(
     let close_option_padding = Padding::from([close_row_padding, 10.0]).right(5.0);
     let items = labels.iter().enumerate().map(|(index, label)| {
         let mut line = row![Label::new(label.clone())]
-            .spacing(12)
+            .spacing(OPTION_SPACING)
             .height(Length::Fill)
             .align_y(Alignment::Center);
         if selected == Some(index) {
-            line = line.push(icon_svg(Icon::Check, 16.0).style(styles::icon));
+            line = line.push(icon_svg(Icon::Check, CHECK_SIZE).style(styles::icon));
         } else if on_close.is_none() {
-            line = line.push(Space::new().width(16).height(16));
+            line = line.push(Space::new().width(CHECK_SIZE).height(CHECK_SIZE));
         }
         let button = if let Some(close) = on_close {
             let close =
@@ -68,7 +74,7 @@ pub(super) fn content<'a, Message: Clone + 'a>(
                 .center_y(Length::Fill);
             button(hover(label, close)).padding(0)
         } else {
-            button(line).padding([6, 10])
+            button(line).padding([6.0, OPTION_INSET])
         };
         let button = button
             .on_press_with(move || on_selected(index))
@@ -99,10 +105,10 @@ pub(super) fn content<'a, Message: Clone + 'a>(
         }
     });
     container(
-        scrollable(container(column(items).spacing(ROW_SPACING)).padding([0, 7]))
+        scrollable(container(column(items).spacing(ROW_SPACING)).padding([0.0, MENU_INSET]))
             .id(SCROLL_ID)
             .direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new().width(4).scroller_width(4),
+                scrollable::Scrollbar::new().width(SCROLLBAR_WIDTH).scroller_width(SCROLLBAR_WIDTH),
             ))
             .height(Length::Shrink),
     )
@@ -118,6 +124,7 @@ pub(super) struct SelectMenu<'a, Message> {
     pub focused: &'a mut bool,
     pub anchor: Rectangle,
     pub min_width: f32,
+    pub attached_labels: Option<&'a [String]>,
     pub viewport: Rectangle,
     pub on_selected: &'a dyn Fn(usize) -> Message,
     pub option_count: usize,
@@ -141,18 +148,37 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
         } else {
             self.viewport.intersection(&window).unwrap_or_default()
         };
+        let gap = if self.attached_labels.is_some() { 0.0 } else { GAP };
         let below =
-            (viewport.y + viewport.height - EDGE - self.anchor.y - self.anchor.height - GAP)
+            (viewport.y + viewport.height - EDGE - self.anchor.y - self.anchor.height - gap)
                 .max(0.0);
-        let above = (self.anchor.y - GAP - viewport.y - EDGE).max(0.0);
+        let above = (self.anchor.y - gap - viewport.y - EDGE).max(0.0);
         let row_height = self.menu_layout.row_height;
         let wanted = (self.option_count as f32 * (row_height + ROW_SPACING) - ROW_SPACING
             + self.menu_layout.padding * 2.0)
             .min(self.menu_layout.max_height);
         let upwards = below < wanted && above > below;
         let height = wanted.min(if upwards { above } else { below });
-        let width =
-            self.anchor.width.max(self.min_width).min((viewport.width - EDGE * 2.0).max(0.0));
+        let max_width = (viewport.width - EDGE * 2.0).max(0.0);
+        let mut width = self.anchor.width.max(self.min_width);
+        if let Some(labels) = self.attached_labels {
+            let insets =
+                2.0 * (MENU_INSET + OPTION_INSET) + OPTION_SPACING + CHECK_SIZE + SCROLLBAR_WIDTH;
+            let limits = layout::Limits::new(
+                Size::ZERO,
+                Size::new((max_width - insets).max(0.0), row_height),
+            );
+            for label in labels {
+                let mut label: Element<'_, Message> =
+                    SingleLineLabel::new(label.clone(), super::SETTINGS_CONTROL_TEXT_SIZE)
+                        .shrink()
+                        .into();
+                let mut tree = widget::Tree::new(label.as_widget());
+                let node = label.as_widget_mut().layout(&mut tree, renderer, &limits);
+                width = width.max(node.size().width.ceil() + insets);
+            }
+        }
+        let width = width.min(max_width);
         let node = self.content.as_widget_mut().layout(
             self.tree,
             renderer,
@@ -168,9 +194,9 @@ impl<Message> overlay::Overlay<Message, Theme, Renderer> for SelectMenu<'_, Mess
             (viewport.x + viewport.width - EDGE - width).max(viewport.x + EDGE),
         );
         let y = if upwards {
-            self.anchor.y - GAP - node.size().height
+            self.anchor.y - gap - node.size().height
         } else {
-            self.anchor.y + self.anchor.height + GAP
+            self.anchor.y + self.anchor.height + gap
         };
         let node = node.move_to(Point::new(x, y));
         if self.state.scroll_to_option {

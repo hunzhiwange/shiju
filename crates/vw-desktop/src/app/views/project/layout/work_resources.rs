@@ -3,7 +3,7 @@ use crate::app::state::{WorkResourceMode, WorkspaceMode};
 use crate::app::{App, Message, message::ViewMessage, resource_tabs, subagents};
 use desktop_assets::assets::{Icon, file_icon_for};
 use desktop_navigation::view_layout::drag::HorizontalPane;
-use desktop_workspace::views::project::layout::work_resources as resources;
+use desktop_workspace::views::project::layout::{floating_files, work_resources as resources};
 use iced::{Element, Length, widget::container};
 
 pub(super) use resources::ResourceBodyKind;
@@ -125,6 +125,7 @@ fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Messa
                 max_width,
             }
         }
+        resources::ResourceEvent::FloatingToggled => ViewMessage::ToggleWorkspaceFilesFloating,
         resources::ResourceEvent::HalfFullscreenToggled => {
             ViewMessage::WorkResourceHalfFullscreenToggled
         }
@@ -133,29 +134,64 @@ fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Messa
     })
 }
 
+fn files_visible(app: &App, mode: WorkspaceMode) -> bool {
+    match mode {
+        WorkspaceMode::Work => app.navigation_workspace.work_show_file_manager,
+        WorkspaceMode::Code => app.file_manager.show_file_manager,
+    }
+}
+
+pub(super) fn float_over_chat(app: &App, mode: WorkspaceMode, file_only: bool) -> bool {
+    app.layout_drag.workspace_files_floating
+        && panel_visible(app, mode)
+        && files_visible(app, mode)
+        && (file_only || selected_mode(app, mode) == WorkResourceMode::WorkspaceFiles)
+        && (file_only || !preview_visible(app))
+}
+
+pub(super) fn float_files<'a>(
+    app: &App,
+    mode: WorkspaceMode,
+    base: Element<'a, Message>,
+    files: Element<'a, Message>,
+) -> Element<'a, Message> {
+    let keep_open = floating_files::interacting(&app.file_tree_interaction)
+        || app.project_find.find_results_tab_menu_id.is_some()
+        || app.session_state.chat_context_menu.file.is_some();
+    floating_files::view(
+        base,
+        files,
+        file_width(app, mode),
+        app.layout_drag.file_tree_left,
+        keep_open,
+    )
+}
+
+fn file_width(app: &App, mode: WorkspaceMode) -> f32 {
+    match mode {
+        WorkspaceMode::Work => app.layout_drag.work_file_manager_width.unwrap_or(286.0),
+        WorkspaceMode::Code => app.layout_drag.file_manager_width,
+    }
+}
+
 fn workspace_files(
     app: &App,
     mode: WorkspaceMode,
     file_only: bool,
     event: fn(resources::ResourceEvent) -> Message,
 ) -> Element<'_, Message> {
-    let (show_preview, show_files) = match mode {
-        WorkspaceMode::Work => (
-            app.navigation_workspace.work_show_diff,
-            app.navigation_workspace.work_show_file_manager,
-        ),
-        WorkspaceMode::Code => {
-            (!file_only && code_preview_enabled(app), app.file_manager.show_file_manager)
-        }
+    let show_preview = match mode {
+        WorkspaceMode::Work => app.navigation_workspace.work_show_diff,
+        WorkspaceMode::Code => !file_only && code_preview_enabled(app),
     };
-    match (show_preview, show_files) {
+    match (show_preview, files_visible(app, mode)) {
+        (true, true) if app.layout_drag.workspace_files_floating => {
+            float_files(app, mode, preview_panel::view(app), file_tree::view_file_manager(app))
+        }
         (true, true) => {
-            let width = match mode {
-                WorkspaceMode::Work => app.layout_drag.work_file_manager_width.unwrap_or(286.0),
-                WorkspaceMode::Code => app.layout_drag.file_manager_width,
-            };
             resources::workspace_files(
-                width,
+                file_width(app, mode),
+                app.layout_drag.file_tree_left,
                 move || (preview_panel::view(app), file_tree::view_file_manager(app)),
                 event,
             )
@@ -208,6 +244,8 @@ pub(super) fn view(app: &App, mode: WorkspaceMode, file_only: bool) -> Element<'
         body,
         has_subagents.then(|| subagents::message(subagents::Event::Refresh)),
         resources::ResourceTabs {
+            files_floating: (kind == ResourceBodyKind::WorkspaceFiles && files_visible(app, mode))
+                .then_some(app.layout_drag.workspace_files_floating),
             show_browser: cfg!(not(target_arch = "wasm32")),
             browser_title: app.work_browser.title.as_deref(),
             workspace_file_icon: app.navigation_tabs.active_preview_path.as_deref()

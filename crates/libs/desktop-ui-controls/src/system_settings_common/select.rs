@@ -67,6 +67,7 @@ pub fn settings_select<'a, Message: Clone + 'a, T: Clone + PartialEq + ToString 
         icon_only: false,
         trigger_height: None,
         menu_min_width: None,
+        attached_menu: false,
         menu_layout: menu::MenuLayout::STANDARD,
         open_on_right_click: false,
         align_menu_right: false,
@@ -98,6 +99,7 @@ pub struct SettingsSelect<'a, T, Message> {
     icon_only: bool,
     trigger_height: Option<f32>,
     menu_min_width: Option<f32>,
+    attached_menu: bool,
     menu_layout: menu::MenuLayout,
     open_on_right_click: bool,
     align_menu_right: bool,
@@ -178,6 +180,12 @@ impl<'a, T, Message> SettingsSelect<'a, T, Message> {
 
     pub fn menu_min_width(mut self, width: f32) -> Self {
         self.menu_min_width = Some(width);
+        self
+    }
+
+    /// Keep the menu flush with its trigger and size it to the option labels.
+    pub fn attached_menu(mut self) -> Self {
+        self.attached_menu = true;
         self
     }
 
@@ -581,6 +589,7 @@ impl<T: PartialEq + 'static, Message: Clone> Widget<Message, Theme, Renderer> fo
             focused: &mut state.focused,
             anchor,
             min_width: self.menu_min_width.unwrap_or_default(),
+            attached_labels: self.attached_menu.then_some(self.labels.as_slice()),
             viewport: *viewport,
             on_selected: self.on_selected.as_ref(),
             option_count: self.labels.len(),

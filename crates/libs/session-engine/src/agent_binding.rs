@@ -1,7 +1,7 @@
 use anyhow::{Result, bail};
 use serde::{Deserialize, Serialize};
 use config_agent_profile::{AgentDefaults, AgentRuntime};
-use config_agent::{AgentDefinitionConfig, DelegateCapabilityPolicy};
+use config_agent::AgentDefinitionConfig;
 
 pub use vw_api_acp_model::acp_session::{EmployeeKind, EmployeeTarget};
 
@@ -18,7 +18,6 @@ pub struct AgentBinding {
     pub top_p: Option<f64>,
     pub allowed_tools: Vec<String>,
     pub allowed_skills: Vec<String>,
-    pub skill_policy: DelegateCapabilityPolicy,
     pub provider: String,
     pub model: String,
     pub force_model_selection: bool,
@@ -40,7 +39,6 @@ impl AgentBinding {
             top_p: definition.top_p,
             allowed_tools: definition.allowed_tools.clone(),
             allowed_skills: definition.allowed_skills.clone(),
-            skill_policy: definition.skill_policy,
             provider: definition.provider.clone(),
             model: definition.model.clone(),
             force_model_selection: definition.force_model_selection,
@@ -91,7 +89,6 @@ impl AgentBinding {
             definition.allowed_tools = self.allowed_tools.clone();
         }
         definition.allowed_skills = self.allowed_skills.clone();
-        definition.skill_policy = self.skill_policy;
         definition.provider = self.provider.clone();
         definition.model = self.model.clone();
         definition.force_model_selection = self.force_model_selection;

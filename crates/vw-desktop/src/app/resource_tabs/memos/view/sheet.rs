@@ -55,13 +55,6 @@ pub(super) fn tools(sheet: &Sheet, state: &Editor, i18n: I18n) -> View<'static> 
             Action::Align(Align::Right),
             cell.align == Align::Right
         ),
-        Space::new().width(5),
-        tool(
-            Icon::Funnel,
-            i18n.__("按内容筛选"),
-            Action::ShowFilter(None),
-            !state.table.filters.is_empty()
-        ),
     ]
     .spacing(2)
     .align_y(Alignment::Center)
@@ -128,6 +121,7 @@ fn cell_view(
     width: f32,
     in_selection: bool,
     next: Option<u16>,
+    readonly: bool,
 ) -> View<'static> {
     let table = &state.table;
     let height = row_height(table, key / Sheet::MAX_COLUMNS);
@@ -146,7 +140,7 @@ fn cell_view(
     let text_color = cell.text_color;
     let calculated = cell.value.starts_with('=') || table.results.contains_key(&key);
     let selected = active && table.range_end.is_none();
-    if selected && !calculated {
+    if !readonly && selected && !calculated {
         let input = settings_text_input("", &cell.value)
             .id(state.id(CELL_INPUT))
             .font(font)
@@ -246,7 +240,13 @@ fn statistics(stats: table::Stats, i18n: I18n) -> View<'static> {
     .into()
 }
 
-pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> View<'static> {
+pub(super) fn grid(
+    sheet: &Sheet,
+    state: &Editor,
+    i18n: I18n,
+    width: f32,
+    readonly: bool,
+) -> View<'static> {
     let key = state.cell;
     let table = &state.table;
     let active_row = key / Sheet::MAX_COLUMNS;
@@ -307,7 +307,17 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
         ]
         .align_y(Alignment::Center);
     let col_width = ((width - INDEX - 14.0) / 7.0 - 1.0).clamp(120.0, 240.0);
-    let mut header = row![heading(String::new(), INDEX, HEIGHT, false)].spacing(1);
+    let filtered = !table.filters.is_empty();
+    let corner_filter = if readonly {
+        Space::new().into()
+    } else {
+        tool(Icon::Funnel, i18n.__("按内容筛选"), Action::ShowFilter(None), filtered)
+    };
+    let mut header = row![stack![
+        heading(String::new(), INDEX, HEIGHT, false),
+        container(corner_filter).center_x(INDEX).center_y(HEIGHT)
+    ]]
+    .spacing(1);
     for col in 0..sheet.columns {
         let filtered = table.filters.contains_key(&Some(col));
         let filter =
@@ -326,7 +336,8 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
                     col,
                     rows.last().copied().unwrap_or(0) * Sheet::MAX_COLUMNS + col
                 ))),
-                container(filter).align_right(col_width)
+                container(if readonly { Space::new().into() } else { filter })
+                    .align_right(col_width)
             ]
             .width(col_width)
             .height(HEIGHT),
@@ -349,6 +360,7 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
                 col_width,
                 marked && selection.columns.contains(&col),
                 next,
+                readonly,
             ));
         }
         if r == 0 && !table.scroll_header {
@@ -357,7 +369,6 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
             grid = grid.push(line);
         }
     }
-    let filtered = !table.filters.is_empty();
     let stats = multiple.then(|| {
         statistics(
             table.stats(
@@ -404,6 +415,9 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
     .id(state.id(GRID_HORIZONTAL))
     .width(Length::Fill)
     .height(Length::Fill);
+    if readonly {
+        return grid_scroll.into();
+    }
     let add = |label: &'static str, action: Action, enabled: bool| {
         button(
             row![icon(Icon::Plus, false), text(i18n.__(label)).size(12)]
@@ -416,7 +430,6 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
     };
     let footer = if filtered {
         row![
-            tool(Icon::Funnel, i18n.__("按内容筛选"), Action::ShowFilter(None), true),
             text(format!("{count} / {}", sheet.rows - 1)).size(13),
             button(text(i18n.__("清除筛选")).size(13))
                 .padding([5, 9])
@@ -454,14 +467,17 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
     })
     .format_labels(|&index| sort_label(index, 20))
     .format_option_tooltips(|&index| sort_label(index, usize::MAX))
-    .trigger_label(sort_label(selected_sort, 9))
-    .menu_min_width(440.0)
-    .width(264);
+    .trigger_label(match table.sort {
+        Some((col, desc)) => format!("{} {}", letter(col), if desc { '↓' } else { '↑' }),
+        None => i18n.__("排序").to_owned(),
+    })
+    .attached_menu()
+    .width(124);
     let lines =
         settings_select(1u8..=10, Some(state.table.extra_lines + 1), |n| send(Action::RowLines(n)))
             .format_labels(move |n| format!("{} ×{n}", i18n.__("行高")))
-            .menu_min_width(180.0)
-            .width(144);
+            .attached_menu()
+            .width(116);
     let pin = tool(
         Icon::PinAngleFill,
         i18n.__("固定首行"),
@@ -477,13 +493,10 @@ pub(super) fn grid(sheet: &Sheet, state: &Editor, i18n: I18n, width: f32) -> Vie
     )
     .padding([4, 12])
     .width(Length::Fill);
-    let area = column![
-        container(bar).center_y(SETTINGS_CONTROL_HEIGHT),
-        rule::horizontal(1),
-        grid_scroll
-    ]
-    .width(Length::Fill)
-    .height(Length::Fill);
+    let area =
+        column![container(bar).center_y(SETTINGS_CONTROL_HEIGHT), rule::horizontal(1), grid_scroll]
+            .width(Length::Fill)
+            .height(Length::Fill);
     let shortcuts = Element::new(Shortcuts::Sheet {
         multiple,
         enabled: state.table.panel.is_none() && state.confirmation.is_none(),

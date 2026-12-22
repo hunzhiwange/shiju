@@ -22,6 +22,8 @@ pub struct EditorSettingsPatch {
     editor_theme: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     editor_follow_system_theme: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    editor_file_tree_left: Option<bool>,
 }
 
 impl EditorSettingsPatch {
@@ -49,7 +51,14 @@ impl EditorSettingsPatch {
         Self { editor_follow_system_theme: Some(follow), ..Self::default() }
     }
 
+    pub fn file_tree_left(left: bool) -> Self {
+        Self { editor_file_tree_left: Some(left), ..Self::default() }
+    }
+
     fn merge(&mut self, newer: Self) {
+        if newer.editor_file_tree_left.is_some() {
+            self.editor_file_tree_left = newer.editor_file_tree_left;
+        }
         if newer.metrics.is_some() {
             self.metrics = newer.metrics;
         }
@@ -119,6 +128,7 @@ impl EditorSettingsPatch {
     pub fn edited_fields(&self) -> impl Iterator<Item = &'static str> {
         [
             (self.metrics.is_some(), "editor_metrics"),
+            (self.editor_file_tree_left.is_some(), "editor_file_tree_left"),
             (self.editor_theme.is_some(), "editor_theme"),
             (self.editor_follow_system_theme.is_some(), "editor_follow_system_theme"),
         ].into_iter().filter_map(|(edited, field)| edited.then_some(field))

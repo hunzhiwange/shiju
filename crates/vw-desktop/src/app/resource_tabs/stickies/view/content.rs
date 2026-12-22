@@ -1,7 +1,4 @@
 use super::*;
-use desktop_navigation::components::top_bar::widgets::{menu_container, menu_item_btn_with_action};
-use desktop_ui_controls::overlays::PointBelowOverlay;
-use desktop_ui_controls::right_click_area::RightClickArea;
 use iced::widget::{column, mouse_area};
 
 fn rendered(
@@ -66,37 +63,23 @@ pub(super) fn with_card_menu(
     index: usize,
     i18n: I18n,
 ) -> View<'static> {
-    let card: View<'static> = RightClickArea::new(
+    let card = if state.batch.active {
+        let hit = mouse_area(Space::new().width(Length::Fill).height(Length::Fill))
+            .on_press(batch(BatchCommand::Toggle(index)))
+            .interaction(mouse::Interaction::Pointer);
+        stack![card, hit].into()
+    } else {
+        card
+    };
+    note_batch::menu(
         card,
-        Box::new(move |point| send(Action::CardMenu(Some((index, point))))),
+        state.card_menu.filter(|(target, _)| *target == index).map(|(_, point)| point),
+        move |point| send(Action::CardMenu(Some((index, point)))),
+        send(Action::CardMenu(None)),
+        i18n,
+        batch,
+        || actions(state, (!state.batch.active).then_some(index)),
     )
-    .into();
-    let Some((_, point)) = state.card_menu.filter(|(target, _)| *target == index) else {
-        return card;
-    };
-    let entry = |label: &'static str, folder| {
-        menu_item_btn_with_action(
-            i18n.__(label),
-            None,
-            Some(send(Action::MoveFromCard(index, folder))),
-            std::convert::identity,
-        )
-    };
-    let folder = state.board.notes[index].folder;
-    let items = column![match folder {
-        Folder::Board => entry("归档", Folder::Archive),
-        Folder::Archive => entry("取消归档", Folder::Board),
-        Folder::Trash => entry("恢复", Folder::Board),
-    }];
-    let items = items.push((folder != Folder::Trash).then(|| entry("移到回收站", Folder::Trash)));
-    PointBelowOverlay::new(card, menu_container(items.into()))
-        .anchor(point)
-        .within_window()
-        .on_close(send(Action::CardMenu(None)))
-        .close_on_target_click(true)
-        .capture_keyboard()
-        .show(true)
-        .into()
 }
 
 pub(super) fn card_face(
@@ -107,6 +90,8 @@ pub(super) fn card_face(
     i18n: I18n,
 ) -> View<'static> {
     let note = &state.board.notes[index];
+    let selected =
+        if state.batch.active { state.batch.selected.contains(&index) } else { selected };
     let (preview, (done, total)) = rendered(state, index, if list { 2 } else { 5 }, i18n);
     let pin = note.pinned.then(|| {
         icon(Icon::PinAngleFill)
@@ -118,7 +103,11 @@ pub(super) fn card_face(
         .and_then(DateTime::from_timestamp_millis)
         .map(|time| badge(Icon::Clock, time.with_timezone(&Local).format("%H:%M").to_string()));
     let time = text(timestamp(note, true)).size(11).color(INK.scale_alpha(0.74));
-    let footer = row![pin, progress, reminder, Space::new().width(Length::Fill), time]
+    let check = state.batch.active.then(|| {
+        icon(if selected { Icon::CheckSquare } else { Icon::Square })
+            .style(|_, _| svg::Style { color: Some(INK) })
+    });
+    let footer = row![check, pin, progress, reminder, Space::new().width(Length::Fill), time]
         .spacing(4)
         .align_y(Alignment::Center)
         .height(18);
@@ -208,7 +197,8 @@ fn note_content<'a>(
                 style
             });
         let field = field.id(window.map(windows::editor_id).unwrap_or_else(|| EDITOR.to_owned()));
-        let toolbar = window.and_then(|id| state.windows.get(&id)).map_or(&state.toolbar, |w| &w.toolbar);
+        let toolbar =
+            window.and_then(|id| state.windows.get(&id)).map_or(&state.toolbar, |w| &w.toolbar);
         markdown::Target::Sticky(window).with_context_menu(field, toolbar, i18n, editor, index)
     } else {
         let (body, _) = rendered(state, index, usize::MAX, i18n);
@@ -217,9 +207,7 @@ fn note_content<'a>(
             return preview;
         }
         let edit = window.map_or(Action::Preview, Action::WindowPreview);
-        mouse_area(container(preview).width(Length::Fill))
-            .on_double_click(send(edit))
-            .into()
+        mouse_area(container(preview).width(Length::Fill)).on_double_click(send(edit)).into()
     };
     content
 }

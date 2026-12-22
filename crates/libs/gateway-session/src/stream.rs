@@ -585,7 +585,6 @@ pub struct DelegateRequestOverrides {
     pub chat_system_prompt: Option<String>,
     pub top_p: Option<f64>,
     pub default_allowed_skills: Option<Vec<String>>,
-    pub skill_policy: Option<config_agent::DelegateCapabilityPolicy>,
     pub trusted_user_selected_skills: Option<Vec<String>>,
 }
 
@@ -1047,7 +1046,6 @@ pub fn resolve_delegate_policy(
             model,
             allowed_tools,
             default_allowed_skills: normalize_tool_ids(config.allowed_skills),
-            skill_policy: Some(config.skill_policy),
             chat_system_prompt,
             top_p: config.top_p,
             ..DelegateRequestOverrides::default()
@@ -1068,63 +1066,22 @@ pub fn resolve_delegate_policy(
         model,
         allowed_tools: Some(registered_tools),
         default_allowed_skills: normalize_tool_ids(config.allowed_skills),
-        skill_policy: Some(config.skill_policy),
         trusted_user_selected_skills: None,
         chat_system_prompt,
         top_p: config.top_p,
     })
 }
 
-pub fn merge_delegate_capability_policy_options(
+pub fn merge_delegate_skill_options(
     mut options: Value,
     default_allowed_skills: Option<Vec<String>>,
-    skill_policy: Option<config_agent::DelegateCapabilityPolicy>,
     trusted_user_selected_skills: Option<Vec<String>>,
 ) -> Value {
     if let Some(options) = options.as_object_mut() {
-        let inherited_strict =
-            options.get("delegate_skill_policy").and_then(Value::as_str) == Some("strict");
-        let inherited_skills = options
-            .get("delegate_default_allowed_skills")
-            .and_then(Value::as_array)
-            .cloned()
-            .unwrap_or_default();
-        let default_allowed_skills = if inherited_strict {
-            Some(match skill_policy {
-                Some(config_agent::DelegateCapabilityPolicy::Strict) => default_allowed_skills
-                    .unwrap_or_default()
-                    .into_iter()
-                    .filter(|name| inherited_skills.contains(&Value::String(name.clone())))
-                    .collect(),
-                _ => {
-                    inherited_skills.iter().filter_map(Value::as_str).map(str::to_string).collect()
-                }
-            })
-        } else {
-            default_allowed_skills
-        };
-        let skill_policy = if inherited_strict {
-            Some(config_agent::DelegateCapabilityPolicy::Strict)
-        } else {
-            skill_policy
-        };
-        if default_allowed_skills.is_some() || skill_policy.is_some() {
+        if let Some(default_allowed_skills) = default_allowed_skills {
             options.insert(
                 "delegate_default_allowed_skills".to_string(),
-                Value::Array(
-                    default_allowed_skills
-                        .unwrap_or_default()
-                        .into_iter()
-                        .map(Value::String)
-                        .collect(),
-                ),
-            );
-        }
-        if let Some(skill_policy) = skill_policy {
-            options.insert(
-                "delegate_skill_policy".to_string(),
-                serde_json::to_value(skill_policy)
-                    .expect("DelegateCapabilityPolicy always serializes to a string"),
+                Value::Array(default_allowed_skills.into_iter().map(Value::String).collect()),
             );
         }
         if let Some(trusted_user_selected_skills) = trusted_user_selected_skills
@@ -1751,10 +1708,9 @@ async fn start_chat_producer<H: StreamHost>(
         acp_allowed_tools,
         reasoning_effort,
     );
-    let options = merge_delegate_capability_policy_options(
+    let options = merge_delegate_skill_options(
         options,
         delegate_overrides.default_allowed_skills,
-        delegate_overrides.skill_policy,
         delegate_overrides.trusted_user_selected_skills,
     );
     let direct_file_media = cfg!(not(target_arch = "wasm32"))

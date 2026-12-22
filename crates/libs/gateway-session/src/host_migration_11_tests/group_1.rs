@@ -1,19 +1,6 @@
 use super::*;
 
 #[test]
-fn codex_skills_defaults_gateway_empty_defaults_replace_untrusted_request_allowance() {
-    let options = merge_delegate_capability_policy_options(
-        serde_json::json!({"delegate_default_allowed_skills":["unconfigured"],"delegate_skill_policy":"unrestricted","allowed_tools":["file_read"]}),
-        None,
-        Some(config_agent::DelegateCapabilityPolicy::Strict),
-        None,
-    );
-    assert_eq!(options["delegate_default_allowed_skills"], serde_json::json!([]));
-    assert_eq!(options["delegate_skill_policy"], "strict");
-    assert_eq!(options["allowed_tools"], serde_json::json!(["file_read"]));
-}
-
-#[test]
 fn stream_payload_for_non_done_event_encodes_delta_step_finish_and_error_state() {
     let mut assistant_text = String::new();
     let mut finish_reason = None;
@@ -309,8 +296,8 @@ fn merge_gateway_request_options_forwards_allowed_tools_to_acp() {
 }
 
 #[test]
-fn delegated_gateway_options_preserve_tool_registration_and_pass_skill_policy() {
-    let options = merge_delegate_capability_policy_options(
+fn delegated_gateway_options_preserve_tool_registration_and_pass_default_skills() {
+    let options = merge_delegate_skill_options(
         merge_gateway_request_options(
             None,
             Some("reviewer".to_string()),
@@ -322,14 +309,12 @@ fn delegated_gateway_options_preserve_tool_registration_and_pass_skill_policy() 
             None,
         ),
         Some(vec!["review".to_string()]),
-        Some(config_agent::DelegateCapabilityPolicy::Strict),
         Some(vec!["rustcodegraph".to_string()]),
     );
 
     assert_eq!(options["allowed_tools"], serde_json::json!(["file_read"]));
     assert!(options.get("delegate_tool_policy").is_none());
     assert_eq!(options["delegate_default_allowed_skills"], serde_json::json!(["review"]));
-    assert_eq!(options["delegate_skill_policy"], "strict");
     assert_eq!(
         options["delegate_trusted_user_selected_skills"],
         serde_json::json!(["rustcodegraph"]),

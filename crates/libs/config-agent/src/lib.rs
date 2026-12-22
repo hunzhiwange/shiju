@@ -38,15 +38,6 @@ impl WorkspacesConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[schemars(rename_all = "snake_case")]
-pub enum DelegateCapabilityPolicy {
-    Strict,
-    #[default]
-    Unrestricted,
-}
-
 #[derive(Clone, Serialize, Deserialize, JsonSchema)]
 pub struct AgentDefinitionConfig {
     #[serde(default)]
@@ -89,8 +80,6 @@ pub struct AgentDefinitionConfig {
     pub agentic: bool,
     #[serde(default, alias = "tools")]
     pub allowed_tools: Vec<String>,
-    #[serde(default)]
-    pub skill_policy: DelegateCapabilityPolicy,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skill_prompt_injection_mode: Option<SkillsPromptInjectionMode>,
     #[serde(default, alias = "skills")]
@@ -167,7 +156,6 @@ impl Default for AgentDefinitionConfig {
             max_depth: default_max_depth(),
             agentic: default_delegate_agentic(),
             allowed_tools: Vec::new(),
-            skill_policy: DelegateCapabilityPolicy::default(),
             skill_prompt_injection_mode: None,
             allowed_skills: Vec::new(),
             options: HashMap::new(),
@@ -203,7 +191,6 @@ impl std::fmt::Debug for AgentDefinitionConfig {
             .field("max_depth", &self.max_depth)
             .field("agentic", &self.agentic)
             .field("allowed_tools", &self.allowed_tools)
-            .field("skill_policy", &self.skill_policy)
             .field("skill_prompt_injection_mode", &self.skill_prompt_injection_mode)
             .field("allowed_skills", &self.allowed_skills)
             .field("options", &self.options)
@@ -691,7 +678,6 @@ pub fn merged_agent_configs(
             {
                 builtin.allowed_skills.clone_from(&value.allowed_skills);
             }
-            builtin.skill_policy = value.skill_policy;
             builtin.skill_prompt_injection_mode = value.skill_prompt_injection_mode;
             builtin.options = value.options.clone();
             builtin.max_history_messages = value.max_history_messages;

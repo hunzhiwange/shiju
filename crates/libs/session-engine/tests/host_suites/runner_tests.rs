@@ -93,7 +93,7 @@ fn workspace_skill_reference_does_not_activate_body() {
     let mut protocol = super::DesktopSessionProtocol::new(skills, "main", 20_000);
     let explicit_skill = ["rustcodegraph".to_string()].into_iter().collect();
     protocol
-        .prepare_native_skill_context::<super::AgentRunnerHost>(&req.session, &req.options, &history, None, &explicit_skill)
+        .prepare_native_skill_context::<super::AgentRunnerHost>(&req.session, &req.options, &history, &explicit_skill)
         .expect("ACP must leave skill loading to the adapter");
     let messages = protocol.assemble(&history, &instructions, false).expect("ACP protocol");
     assert_eq!(messages.len(), 2);
@@ -2362,62 +2362,6 @@ fn defaults_skill_source(
 }
 
 #[test]
-fn codex_skills_defaults_strict_selection_cannot_expand_catalog_or_invocation() {
-    with_discovery_processor_test(|workspace, _| {
-        defaults_skill_source(workspace.path(), "default-fixture", "");
-        defaults_skill_source(workspace.path(), "instruction-fixture", "");
-        defaults_skill_source(workspace.path(), "blocked-fixture", "");
-        std::fs::write(
-            workspace.path().join("AGENTS.md"),
-            "Use instruction-fixture when reviewing.",
-        )
-        .unwrap();
-        let mut req = discovery_request(workspace.path());
-        req.options = serde_json::json!({
-            "allowed_tools":["skill"], "full_access":true,
-            "delegate_skill_policy":"strict",
-            "delegate_allowed_skills":["default-fixture", "instruction-fixture"],
-            "delegate_default_allowed_skills":["default-fixture"],
-            "delegate_trusted_user_selected_skills":["blocked-fixture"],
-            "selected_skills":["blocked-fixture"]
-        });
-        let session = req.session.clone();
-        discovery_stream(&[(
-            "blocked-call",
-            "skill",
-            serde_json::json!({"skill":"blocked-fixture"}),
-        )]);
-        discovery_stream(&[]);
-        super::run(req, |_| true);
-        let requests = super::llm_runner::take_test_llm_messages(&session);
-        assert_eq!(requests.len(), 2);
-        for request in &requests {
-            let catalog =
-                request.messages.iter().find(|message| message["role"] == "developer").unwrap();
-            let catalog = catalog["content"].as_str().unwrap();
-            assert!(catalog.contains("default-fixture metadata"));
-            assert!(catalog.contains("instruction-fixture metadata"));
-            assert!(!catalog.contains("blocked-fixture"));
-            assert!(!request.messages.iter().any(|message| {
-                message["content"].as_str().is_some_and(|content| {
-                    content.contains("BODY_default-fixture")
-                        || content.contains("BODY_instruction-fixture")
-                        || content.contains("BODY_blocked-fixture")
-                })
-            }));
-        }
-        assert!(requests[0].messages.iter().any(|message| {
-            message["content"]
-                .as_str()
-                .is_some_and(|content| content.contains("Use instruction-fixture when reviewing."))
-        }));
-        assert!(requests[1].messages.iter().any(|message| message["tool_call_id"]
-            == "blocked-call"
-            && message["content"].as_str().is_some_and(|content| content.contains("未找到技能"))));
-    });
-}
-
-#[test]
 fn codex_skills_defaults_denied_default_fails_before_model_request() {
     with_discovery_processor_test(|workspace, runtime| {
         defaults_skill_source(workspace.path(), "review", "");
@@ -2428,7 +2372,7 @@ fn codex_skills_defaults_denied_default_fails_before_model_request() {
             ))
             .unwrap();
         let mut req = discovery_request(workspace.path());
-        req.options = serde_json::json!({"allowed_tools":["skill"],"delegate_skill_policy":"strict","delegate_default_allowed_skills":["review"]});
+        req.options = serde_json::json!({"allowed_tools":["skill"],"delegate_default_allowed_skills":["review"]});
         let session = req.session.clone();
         discovery_stream(&[]);
         let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -2460,7 +2404,7 @@ fn codex_skills_defaults_unavailable_defaults_fail_before_model_request() {
         assert!(disabled.exists());
         for name in ["missing-fixture", "disabled-fixture", "deleted-fixture"] {
             let mut req = discovery_request(workspace.path());
-            req.options = serde_json::json!({"allowed_tools":["skill"],"full_access":true,"delegate_skill_policy":"strict","delegate_default_allowed_skills":[name]});
+            req.options = serde_json::json!({"allowed_tools":["skill"],"full_access":true,"delegate_default_allowed_skills":[name]});
             let session = req.session.clone();
             let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
             let captured = errors.clone();
@@ -2492,7 +2436,7 @@ fn codex_skills_defaults_selected_agent_deny_filters_catalog_and_call() {
         }))).unwrap();
         let mut req = discovery_request(workspace.path());
         req.query = "Use $review".into();
-        req.options = serde_json::json!({"agent":"reviewer","allowed_tools":["skill"],"delegate_skill_policy":"unrestricted"});
+        req.options = serde_json::json!({"agent":"reviewer","allowed_tools":["skill"]});
         let session = req.session.clone();
         discovery_stream(&[("denied-call", "skill", serde_json::json!({"skill":"review"}))]);
         discovery_stream(&[]);
@@ -2514,26 +2458,6 @@ fn codex_skills_defaults_selected_agent_deny_filters_catalog_and_call() {
             requests[1].messages.iter().any(|message| message["tool_call_id"] == "denied-call"
                 && message["content"].as_str().is_some_and(|content| content.contains("Denied")))
         );
-    });
-}
-
-#[test]
-fn codex_skills_defaults_invalid_policy_fails_before_model_request() {
-    with_discovery_processor_test(|workspace, _| {
-        let mut req = discovery_request(workspace.path());
-        req.options =
-            serde_json::json!({"allowed_tools":["skill"],"delegate_skill_policy":"unsupported"});
-        let session = req.session.clone();
-        let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let captured = errors.clone();
-        super::run(req, move |event| {
-            if let super::StreamEvent::Error(error) = event {
-                captured.lock().unwrap().push(error);
-            }
-            true
-        });
-        assert!(super::llm_runner::take_test_llm_messages(&session).is_empty());
-        assert!(errors.lock().unwrap().iter().any(|error| error.contains("技能能力策略")));
     });
 }
 
@@ -2643,7 +2567,7 @@ fn codex_skills_replay_successful_tool_survives_new_request_once_and_rejects_rew
 }
 
 #[test]
-fn codex_skills_replay_disabled_and_out_of_policy_sources_fail_before_next_model() {
+fn codex_skills_replay_disabled_sources_fail_before_next_model() {
     with_discovery_processor_test(|workspace, _| {
         let source = defaults_skill_source(workspace.path(), "selected-fixture", "");
         defaults_skill_source(workspace.path(), "other-fixture", "");
@@ -2669,17 +2593,6 @@ fn codex_skills_replay_disabled_and_out_of_policy_sources_fail_before_next_model
             think_timing: vec![],
             processing_timing: None,
         }];
-        req.options = serde_json::json!({"allowed_tools":["skill"],"full_access":true,"delegate_skill_policy":"strict","delegate_default_allowed_skills":["other-fixture"]});
-        let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let captured = errors.clone();
-        super::run(req.clone(), move |event| {
-            if let super::StreamEvent::Error(e) = event {
-                captured.lock().unwrap().push(e);
-            }
-            true
-        });
-        assert!(super::llm_runner::take_test_llm_messages(&session).is_empty());
-        assert!(errors.lock().unwrap().iter().any(|e| e.contains("selected-fixture")));
         req.options = serde_json::json!({"allowed_tools":["skill"],"full_access":true});
         std::fs::write(source.parent().unwrap().join("SKILL.disabled"), "disabled").unwrap();
         super::run(req, |_| true);
@@ -3188,20 +3101,6 @@ fn acp_model_source_routing_processor_freezes_real_model_for_step_events() {
     );
     assert_eq!(context.provider(), Some("model-recovery"));
     assert_eq!(context.model(), Some("original"));
-}
-
-#[test]
-fn agent_config_cleanup_delegate_default_empty_keeps_allowed_catalog() {
-    let skills = vec![
-        crate::skills::Skill { name: "allowed".into(), ..Default::default() },
-        crate::skills::Skill { name: "outside".into(), ..Default::default() },
-    ];
-    for selected in [serde_json::json!([]), serde_json::json!(["allowed"])] {
-        let options = serde_json::json!({"delegate_skill_policy":"strict", "delegate_allowed_skills":["allowed"], "delegate_default_allowed_skills":selected});
-        let result = super::delegated_skill_policy_resolution(&skills, &options).unwrap();
-        assert_eq!(result.visible_ids, ["allowed".to_string()].into());
-        assert_eq!(result.default_ids.len(), selected.as_array().unwrap().len());
-    }
 }
 
 #[test]

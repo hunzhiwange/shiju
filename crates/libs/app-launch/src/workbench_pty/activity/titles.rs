@@ -27,3 +27,7 @@ pub(super) fn codex_title_status(title: &str) -> Option<ProgramStatus> {
     }
     None
 }
+
+#[cfg(test)]
+#[path = "titles_tests.rs"]
+mod tests;

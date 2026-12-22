@@ -59,18 +59,15 @@ fn detect_claude(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     if let Some(status) = osc_status {
         return Some(status);
     }
-    if let Some(status) = snapshot.title().and_then(claude_title_status) {
-        return Some(status);
+    let title = snapshot.title().and_then(claude_title_status);
+    // A live turn may begin before the previous idle title is replaced.
+    if history_or_menu || title == Some(ProgramStatus::Working) {
+        return title;
     }
-
-    let rows = lines.as_deref()?;
-    if history_or_menu {
-        return None;
-    }
-    if claude_screen_working(rows, composer.as_ref()) {
+    if lines.as_deref().is_some_and(|rows| claude_screen_working(rows, composer.as_ref())) {
         return Some(ProgramStatus::Working);
     }
-    composer.map(|_| ProgramStatus::Idle)
+    title.or_else(|| composer.map(|_| ProgramStatus::Idle))
 }
 
 fn detect_codex(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
@@ -98,18 +95,15 @@ fn detect_codex(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     if let Some(status) = osc_status {
         return Some(status);
     }
-    if let Some(status) = snapshot.title().and_then(codex_title_status) {
-        return Some(status);
+    let title = snapshot.title().and_then(codex_title_status);
+    // A live turn may begin before the previous idle title is replaced.
+    if history_or_menu || title == Some(ProgramStatus::Working) {
+        return title;
     }
-
-    let rows = lines.as_deref()?;
-    if history_or_menu {
-        return None;
-    }
-    if codex_screen_working(rows, composer.as_ref()) {
+    if lines.as_deref().is_some_and(|rows| codex_screen_working(rows, composer.as_ref())) {
         return Some(ProgramStatus::Working);
     }
-    composer.map(|_| ProgramStatus::Idle)
+    title.or_else(|| composer.map(|_| ProgramStatus::Idle))
 }
 
 fn rendered_tail_lines(snapshot: &Snapshot<'_>) -> Option<Vec<String>> {
@@ -203,11 +197,8 @@ fn claude_find_composer(lines: &[String]) -> Option<ClaudeComposer> {
         .iter()
         .any(|needle| below_joined.contains(needle));
 
-        let standalone_bottom_prompt = idx + 1 == lines.len()
-            && (idx > 0 && is_horizontal_rule(&lines[idx - 1])
-                || !has_adjacent_menu_choices(&lines[lines.len().saturating_sub(4)..]));
-
-        if has_bottom_rule || has_composer_footer || standalone_bottom_prompt {
+        let top_rule = idx > 0 && is_horizontal_rule(&lines[idx - 1]);
+        if has_bottom_rule || has_composer_footer || top_rule && below.is_empty() {
             let mut top_idx = idx;
             for prev in (idx.saturating_sub(2)..idx).rev() {
                 if is_horizontal_rule(&lines[prev]) {
@@ -243,7 +234,9 @@ fn claude_screen_blocked(lines: &[String]) -> bool {
     let panel = dialog_slice_lower(lines);
     let footer = join_non_empty_lower(lines, 5);
 
-    let trust_folder = panel.contains("yes, i trust this folder")
+    let trust_folder = lines.iter().any(|line| {
+        line.trim().trim_start_matches('❯').trim().eq_ignore_ascii_case("yes, i trust this folder")
+    })
         || ((panel.contains("quick safety check")
             || panel.contains("trust this folder")
             || panel.contains("do you trust the files in this folder"))
@@ -259,7 +252,6 @@ fn claude_screen_blocked(lines: &[String]) -> bool {
         "do you want to make this edit",
         "do you want to create",
         "do you want to run",
-        "allow once",
     ]
     .iter()
     .any(|prompt| panel.contains(prompt))
@@ -282,7 +274,18 @@ fn claude_screen_blocked(lines: &[String]) -> bool {
                 || panel.contains("type something")))
         || (panel.contains("review your answers") && footer.contains("submit answers"));
 
-    trust_folder || bypass_confirm || permission_confirm || ask_question
+    let mcp = lines.iter().any(|line| {
+        let line = line.trim();
+        (line.starts_with("MCP server \"") || line.starts_with("MCP server “"))
+            && (line.ends_with("\" requests your input") || line.ends_with("” requests your input"))
+    }) && lines.iter().any(|line| {
+        matches!(line.trim().trim_start_matches('❯').trim(), "Accept" | "Decline")
+    }) && footer.contains("esc to cancel");
+    let form = lines.iter().any(|line| is_horizontal_rule(line))
+        && footer.contains("enter to confirm")
+        && footer.contains("esc to cancel");
+
+    trust_folder || bypass_confirm || permission_confirm || ask_question || mcp || form
 }
 
 fn claude_screen_working(lines: &[String], composer: Option<&ClaudeComposer>) -> bool {
@@ -291,7 +294,10 @@ fn claude_screen_working(lines: &[String], composer: Option<&ClaudeComposer>) ->
         if contains_unquoted_interrupt(&footer) {
             return true;
         }
-        let above = recent_non_empty(&lines[..comp.top_idx], 3);
+        let above = recent_non_empty(&lines[..comp.top_idx], 4);
+        if claude_live_spinner(&above) {
+            return true;
+        }
         return above.iter().enumerate().any(|(i, line)| {
             if !is_claude_spinner_line(line) {
                 return false;
@@ -312,6 +318,12 @@ fn claude_screen_working(lines: &[String], composer: Option<&ClaudeComposer>) ->
     }
 
     let bottom = recent_non_empty(lines, 3);
+    if let Some(last) = bottom.last()
+        && last.trim_start().starts_with(['⏸', '⏵'])
+        && contains_unquoted_interrupt(&last.to_ascii_lowercase())
+    {
+        return true;
+    }
     bottom.iter().enumerate().any(|(i, line)| {
         let trimmed = line.trim_start();
         if trimmed.starts_with(['⏺', '●', '•', '>']) {
@@ -329,6 +341,33 @@ fn claude_screen_working(lines: &[String], composer: Option<&ClaudeComposer>) ->
                 && (trimmed.eq_ignore_ascii_case("esc to interrupt")
                     || (combined.contains("esc to interrupt")
                         && (combined.contains('·') || combined.contains('(')))))
+    })
+}
+
+// Background summaries are evidence only immediately above the live input box.
+fn claude_live_spinner(above: &[&str]) -> bool {
+    let Some(start) = above.iter().rposition(|line| is_claude_spinner_line(line)) else {
+        return false;
+    };
+    let summary = above[start..].iter().map(|line| line.trim()).collect::<Vec<_>>().join(" ");
+    let Some((marker, text)) = summary.split_once(' ') else {
+        return false;
+    };
+    if marker.chars().count() != 1 || text.contains(['"', '`']) {
+        return false;
+    }
+    let positive_count = |s: &str| s.parse::<usize>().is_ok_and(|n| n > 0);
+    let words: Vec<_> = text.split_whitespace().collect();
+    if let ["Waiting", "for", count, "background", "agent" | "agents", "to", "finish"] = words.as_slice() {
+        return positive_count(count);
+    }
+    if let [.., "·", count, "MCP", "task" | "tasks", "still", "running"] = words.as_slice() {
+        return positive_count(count);
+    }
+    text.ends_with('…') || text.split_once("… (").is_some_and(|(_, rest)| {
+        rest.split([' ', '·', ')']).next().is_some_and(|time| {
+            time.strip_suffix(['s', 'm', 'h']).is_some_and(|n| n.parse::<u64>().is_ok())
+        })
     })
 }
 
@@ -358,7 +397,13 @@ fn codex_find_composer(lines: &[String]) -> Option<CodexComposer> {
         if has_adjacent_menu_choices(&lines[idx..]) {
             continue;
         }
-        return Some(CodexComposer { prompt_idx: idx });
+        let footer = join_non_empty_lower(&lines[idx + 1..], 4);
+        if ["? for shortcuts", "% context left", "tab to queue message", "to interrupt", "esc interrupt"]
+            .iter().any(|hint| footer.contains(hint))
+            || rest == "Ask Codex to do anything"
+        {
+            return Some(CodexComposer { prompt_idx: idx });
+        }
     }
     None
 }
@@ -386,12 +431,21 @@ fn codex_screen_blocked(lines: &[String]) -> bool {
     let panel = join_non_empty_lower(lines, 12);
     let footer = join_non_empty_lower(lines, 4);
 
-    let trust_dir = panel.contains("do you trust the contents of this directory")
+    let trust_dir = (panel.contains("> you are in ")
+        && panel.contains("do you trust the contents of this directory?"))
+        || (panel.contains("folder access")
+            && panel.contains("trust this folder?")
+            && panel.contains("codex can read, edit, and run files here")
+            && (footer.contains("trust and continue") || footer.contains("enter continue")))
         || (panel.contains("yes, continue")
             && panel.contains("no, quit")
             && footer.contains("press enter to continue"));
 
-    let approval = footer.contains("press enter to confirm or esc to cancel")
+    let choices = has_adjacent_menu_choices(lines)
+        && lines.iter().any(|line| line.trim_start().starts_with('›'));
+    let approval = (choices && (panel.contains("allow command?")
+        || footer.contains("yes (y)") || footer.contains("[y/n]")))
+        || footer.ends_with("press enter to confirm or esc to cancel")
         || ((panel.contains("would you like to ") || panel.contains("do you want to approve"))
             && footer.contains("esc to cancel"));
 
@@ -445,6 +499,16 @@ fn codex_screen_working(lines: &[String], composer: Option<&CodexComposer>) -> b
                 break;
             }
         }
+        // Compact status indicators omit the interrupt hint on narrow terminals.
+        if let Some(line) = candidates.first() {
+            let label = line.trim().trim_start_matches(['•', '◦']).trim_start();
+            if let Some((verb, elapsed)) = label.split_once(" (")
+                && matches!(verb, "Working" | "Analyzing" | "Thinking")
+                && elapsed.strip_suffix("s)").is_some_and(|s| s.parse::<u64>().is_ok())
+            {
+                return true;
+            }
+        }
         candidates.reverse();
         return has_codex_status_indicator(&candidates);
     }
@@ -459,7 +523,7 @@ fn has_codex_status_indicator(lines: &[&str]) -> bool {
         if trimmed.contains('"') || trimmed.contains('`') {
             return false;
         }
-        let starts_like_status = trimmed.starts_with("• ")
+        let starts_like_status = trimmed.starts_with("• ") || trimmed.starts_with("◦ ")
             || trimmed.starts_with(|ch| matches!(ch, '⠋'..='⠏'))
             || trimmed.starts_with("Working (")
             || trimmed.starts_with("Analyzing (")

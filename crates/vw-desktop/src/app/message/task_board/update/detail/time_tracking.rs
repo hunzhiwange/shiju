@@ -46,10 +46,12 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             .map(Editor::edit_log),
         Event::RequestDelete(id) => {
             if !state.has_time_tracking_dialog()
-                && let Some(log) = tracking.work_logs.iter().find(|log| log.id == id && log.can_manage)
+                && let Some(log) =
+                    tracking.work_logs.iter().find(|log| log.id == id && log.can_manage)
             {
                 state.toolbar = None;
-                state.deleting_work_log = Some(Deletion::new(task.id.clone(), task_title(task), log));
+                state.deleting_work_log =
+                    Some(Deletion::new(task.id.clone(), task_title(task), log));
             }
             return Task::none();
         }

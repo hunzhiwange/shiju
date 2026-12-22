@@ -249,7 +249,6 @@ fn clear<'a>(
         .on_press_maybe(enabled.then_some(Message::TaskBoard(message)))
 }
 
-
 pub(super) fn task_editor<'a>(
     app: &'a App,
     task: &'a desktop_task_model::Task,
@@ -356,7 +355,10 @@ fn filter_property_control<'a>(app: &'a App, property: &'a Property) -> Element<
     .into()
 }
 
-pub(super) fn quick_filter_property<'a>(app: &'a App, property: &'a Property) -> Element<'a, Message> {
+pub(super) fn quick_filter_property<'a>(
+    app: &'a App,
+    property: &'a Property,
+) -> Element<'a, Message> {
     if !property.kind.has_options() {
         return filter_property_control(app, property);
     }
@@ -414,18 +416,22 @@ pub(super) fn filter_value_label(
     unset: bool,
 ) -> String {
     match (value, unset) {
-        (Some(value), true) => format!("{} / {}", value_label(i18n, property, value), i18n.__("未设置")),
+        (Some(value), true) => {
+            format!("{} / {}", value_label(i18n, property, value), i18n.__("未设置"))
+        }
         (Some(value), false) => value_label(i18n, property, value),
         (None, _) => i18n.__("未设置").to_owned(),
     }
 }
 
-pub(super) fn missing_filter_property(app: &App, i18n: I18n, id: &str) -> Element<'static, Message> {
+pub(super) fn missing_filter_property(
+    app: &App,
+    i18n: I18n,
+    id: &str,
+) -> Element<'static, Message> {
     let board = &app.task_board;
-    let mut field = column![
-        text(i18n.__("属性已不存在")).size(13).style(settings_muted_text_style)
-    ]
-    .spacing(4);
+    let mut field =
+        column![text(i18n.__("属性已不存在")).size(13).style(settings_muted_text_style)].spacing(4);
     if board.work_property_values.contains_key(id) {
         field = field.push(clear(
             i18n,

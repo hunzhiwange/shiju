@@ -167,7 +167,10 @@ fn workflow_actions(
         },
     );
     actions
-        .push(container(column![archive, settings_divider(), resolution_menu].spacing(3)).padding([0, 7]))
+        .push(
+            container(column![archive, settings_divider(), resolution_menu].spacing(3))
+                .padding([0, 7]),
+        )
         .into()
 }
 
@@ -480,7 +483,11 @@ fn item(
     button(body).padding([6, 9]).width(Length::Fill)
 }
 
-pub(in crate::app::views::task_board) fn command(glyph: Icon, label: &str, message: Option<Message>) -> Element<'static, Message> {
+pub(in crate::app::views::task_board) fn command(
+    glyph: Icon,
+    label: &str,
+    message: Option<Message>,
+) -> Element<'static, Message> {
     let mut marker = icon(glyph);
     let destructive = glyph == Icon::Trash;
     if destructive && message.is_some() {
@@ -610,8 +617,8 @@ fn relations<'a>(
                     task_status_marker(candidate.status),
                     SingleLineLabel::new(title, 13.0).color_maybe(task_title_color(candidate)),
                 ]
-                    .spacing(8)
-                    .align_y(Alignment::Center),
+                .spacing(8)
+                .align_y(Alignment::Center),
                 selected,
                 pick,
             ))

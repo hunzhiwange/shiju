@@ -18,7 +18,9 @@ use desktop_ui_controls::{
 use iced::widget::{Space, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Font, Length};
 
-use super::work_filter_picker::{advanced_values, field_label, fields, popover_surface, scroll_options};
+use super::work_filter_picker::{
+    advanced_values, field_label, fields, popover_surface, scroll_options,
+};
 
 #[derive(Clone, PartialEq)]
 struct Choice<T> {
@@ -164,7 +166,13 @@ fn condition_row<'a>(
         message(Action::SetField(field_path.clone(), choice.value))
     })
     .width(Length::FillPortion(4));
-    let labels = if matches!(condition.field, WorkFilterField::Label | WorkFilterField::AffectedVersion | WorkFilterField::Release | WorkFilterField::Module) {
+    let labels = if matches!(
+        condition.field,
+        WorkFilterField::Label
+            | WorkFilterField::AffectedVersion
+            | WorkFilterField::Release
+            | WorkFilterField::Module
+    ) {
         ["包含任一", "不包含任一"]
     } else {
         ["是", "不是"]
@@ -183,14 +191,20 @@ fn condition_row<'a>(
     let summary =
         super::work_filter_bar::value_summary(app, i18n, &condition.field, &condition.rule)
             .unwrap_or_else(|| i18n.__("选择筛选值").to_owned());
-    let marker = condition.rule.task_types.first().copied()
+    let marker = condition
+        .rule
+        .task_types
+        .first()
+        .copied()
         .filter(|_| condition.field == WorkFilterField::TaskType)
         .map(desktop_task_board::task_type::icon);
-    let value = button(row(marker)
-        .push(SingleLineLabel::new(summary, 13.0))
-        .push(icon_svg(Icon::ChevronDown, 12.0).style(icon_btn_svg_style))
-        .spacing(6)
-        .align_y(Alignment::Center))
+    let value = button(
+        row(marker)
+            .push(SingleLineLabel::new(summary, 13.0))
+            .push(icon_svg(Icon::ChevronDown, 12.0).style(icon_btn_svg_style))
+            .spacing(6)
+            .align_y(Alignment::Center),
+    )
     .padding([7, 9])
     .width(Length::FillPortion(5))
     .style(move |theme, status| {

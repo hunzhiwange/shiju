@@ -10,8 +10,12 @@ use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
-use desktop_task_board::board::{full_task_title, task_status_marker, task_title, task_title_color};
-use desktop_task_board::detail::subtasks::{Column, Event, Menu, archived_child_of, editable, shared};
+use desktop_task_board::board::{
+    full_task_title, task_status_marker, task_title, task_title_color,
+};
+use desktop_task_board::detail::subtasks::{
+    Column, Event, Menu, archived_child_of, editable, shared,
+};
 use desktop_task_board::detail::{Event as DetailEvent, PROPERTY_INPUT_ID};
 use desktop_task_board::task_type;
 use desktop_task_board::work_views::{TaskFlag, TaskFlagValue, WorkPriorityLevel};
@@ -57,9 +61,16 @@ pub(super) fn view<'a>(
     let mut children = ids
         .iter()
         .map(|id| (id, board.task_board_tasks.iter().find(|task| task.id == *id)))
-        .chain(board.task_board_tasks.iter()
-            .filter(|child| archived_child_of(child, &task.id, &board.task_parent_ids) && !ids.contains(&child.id))
-            .map(|child| (&child.id, Some(child))))
+        .chain(
+            board
+                .task_board_tasks
+                .iter()
+                .filter(|child| {
+                    archived_child_of(child, &task.id, &board.task_parent_ids)
+                        && !ids.contains(&child.id)
+                })
+                .map(|child| (&child.id, Some(child))),
+        )
         .collect::<Vec<_>>();
     children.sort_by_key(|(id, child)| {
         let phase = board.task_subtask_phases.get(id.as_str()).copied();
@@ -71,7 +82,8 @@ pub(super) fn view<'a>(
             task.filter(|task| !task.deleted && state.selected.contains(&task.id))
         })
         .collect::<Vec<_>>();
-    let selectable = children.iter().filter(|(_, task)| task.is_some_and(|task| !task.deleted)).count();
+    let selectable =
+        children.iter().filter(|(_, task)| task.is_some_and(|task| !task.deleted)).count();
     let done = children
         .iter()
         .filter(|(_, task)| task.is_some_and(|task| editable(task) && completed(task, workflow)))
@@ -594,7 +606,8 @@ fn batch_bar<'a>(
     enabled: bool,
 ) -> Element<'a, Message> {
     let detail = &app.task_board.detail;
-    let editable_selection = selected.iter().copied().filter(|task| editable(task)).collect::<Vec<_>>();
+    let editable_selection =
+        selected.iter().copied().filter(|task| editable(task)).collect::<Vec<_>>();
     let mut bar = row![
         heading(number_label(i18n, "已选择 %s 个", selected.len()), 13),
         icon_action(Icon::X, i18n.__("取消选择"), enabled.then(|| event(Event::Clear))),
@@ -615,26 +628,24 @@ fn batch_bar<'a>(
         ("截止日期", Menu::DueDate, 247.0),
         ("…", Menu::More, 201.0),
     ] {
-        let targets = if matches!(menu, Menu::Flag(_)) {
-            selected
-        } else {
-            editable_selection.as_slice()
-        };
+        let targets =
+            if matches!(menu, Menu::Flag(_)) { selected } else { editable_selection.as_slice() };
         let menu_enabled =
             enabled && !targets.is_empty() && (menu != Menu::Status || workflow.is_some());
         let active = detail.subtasks.menu.as_ref();
-        let open = menu_enabled && (active == Some(&menu)
-            || menu == Menu::More
-                && matches!(
-                    active,
-                    Some(
-                        Menu::StartDate
-                            | Menu::StartCalendar
-                            | Menu::Parent
-                            | Menu::Properties
-                            | Menu::Property(_)
-                    )
-                ));
+        let open = menu_enabled
+            && (active == Some(&menu)
+                || menu == Menu::More
+                    && matches!(
+                        active,
+                        Some(
+                            Menu::StartDate
+                                | Menu::StartCalendar
+                                | Menu::Parent
+                                | Menu::Properties
+                                | Menu::Property(_)
+                        )
+                    ));
         let trigger = button(text(i18n.__(label)).size(13))
             .style(move |theme, status| {
                 let mut style = quiet_action(theme, status);
@@ -698,9 +709,12 @@ fn choices<'a>(
     match menu {
         Menu::TaskType => column![
             search(i18n.__("搜索任务类型"), input),
-            ui::task_type_options(i18n, shared(selected, |task| task.task_type), input, |task_type| {
-                Some(apply(Change::TaskType { task_type }))
-            }),
+            ui::task_type_options(
+                i18n,
+                shared(selected, |task| task.task_type),
+                input,
+                |task_type| { Some(apply(Change::TaskType { task_type })) }
+            ),
         ]
         .spacing(5)
         .into(),
@@ -753,10 +767,17 @@ fn choices<'a>(
         Menu::Versions(field) => {
             let status = state.subtasks.release_status;
             let common = selected.first().map_or_else(Vec::new, |first| {
-                first.version_ids(field).iter().filter(|id| selected.iter().all(|task| task.version_ids(field).contains(id)))
-                    .cloned().collect()
+                first
+                    .version_ids(field)
+                    .iter()
+                    .filter(|id| selected.iter().all(|task| task.version_ids(field).contains(id)))
+                    .cloned()
+                    .collect()
             });
-            let releases = board.task_releases.iter().filter(|release| release.status == status)
+            let releases = board
+                .task_releases
+                .iter()
+                .filter(|release| release.status == status)
                 .map(|release| &release.definition);
             let prompt = match field {
                 TaskVersionField::Affected => "添加或移除影响版本…",
@@ -764,26 +785,42 @@ fn choices<'a>(
             };
             column![
                 search(i18n.__(prompt), input),
-                desktop_task_board::board::release_tabs(i18n, field, status, |status| event(Event::PickReleaseStatus(status))),
-                ui::options(ui::label_choices(i18n, releases, &common, input, None,
-                    |release_id, selected| Some(apply(match field {
-                        TaskVersionField::Affected => Change::AffectedVersion { release_id, selected },
-                        TaskVersionField::Release => Change::Release { release_id, selected },
-                    }))),
-                    245.0),
-            ].spacing(5).into()
+                desktop_task_board::board::release_tabs(i18n, field, status, |status| event(
+                    Event::PickReleaseStatus(status)
+                )),
+                ui::options(
+                    ui::label_choices(
+                        i18n,
+                        releases,
+                        &common,
+                        input,
+                        None,
+                        |release_id, selected| Some(apply(match field {
+                            TaskVersionField::Affected =>
+                                Change::AffectedVersion { release_id, selected },
+                            TaskVersionField::Release => Change::Release { release_id, selected },
+                        }))
+                    ),
+                    245.0
+                ),
+            ]
+            .spacing(5)
+            .into()
         }
         Menu::Labels | Menu::Modules => {
             let modules = menu == Menu::Modules;
             let (definitions, prompt) = if modules {
-                (board.task_modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
-                    "添加或移除模块…")
+                (
+                    board.task_modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
+                    "添加或移除模块…",
+                )
             } else {
                 (board.task_labels.iter().collect(), "添加或移除标签…")
             };
             let ids = |task: &'a Task| if modules { &task.module_ids } else { &task.label_ids };
             let common = selected.first().map_or_else(Vec::new, |first| {
-                ids(first).iter()
+                ids(first)
+                    .iter()
                     .filter(|id| selected.iter().all(|task| ids(task).contains(id)))
                     .cloned()
                     .collect()
@@ -939,16 +976,14 @@ pub(in crate::app::views::task_board) fn parent_picker<'a>(
                                 task_status_marker(task.status),
                                 text(title).size(13).color_maybe(task_title_color(task)),
                             ]
-                                .spacing(6)
-                                .align_y(Alignment::Center),
+                            .spacing(6)
+                            .align_y(Alignment::Center),
                             current == Some(task.id.as_str()),
                             Some(on_pick(task.id.clone())),
                         )
                     })
             });
-    column![search, ui::options(column(items).spacing(2), 295.0)]
-        .spacing(6)
-        .into()
+    column![search, ui::options(column(items).spacing(2), 295.0)].spacing(6).into()
 }
 
 fn property_options<'a>(app: &'a App, i18n: I18n, selected: &[&'a Task]) -> Element<'a, Message> {

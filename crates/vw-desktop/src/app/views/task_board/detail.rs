@@ -3,8 +3,8 @@ use super::style::{
 };
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
-    settings_divider, settings_modal_card, settings_modal_header,
-    settings_muted_text_style, settings_text_input, settings_text_input_style,
+    settings_divider, settings_modal_card, settings_modal_header, settings_muted_text_style,
+    settings_text_input, settings_text_input_style,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::{TaskBoardMessage, ViewMessage};
@@ -16,7 +16,9 @@ use desktop_task_board::board::{
     full_task_title, numbered_title, task_status_marker, task_title, task_title_color,
 };
 use desktop_task_board::detail::subtasks::editable;
-use desktop_task_board::detail::{Event, Field, SidebarSection, State, TITLE_INPUT_ID};
+use desktop_task_board::detail::{
+    AttachmentPasteTarget, Event, Field, SidebarSection, State, TITLE_INPUT_ID,
+};
 use desktop_task_board::task_type;
 use desktop_task_board::work_views::TaskFlag;
 use desktop_task_model::{Task, TaskStatus, TaskVersionField, TaskWorkflow};
@@ -67,7 +69,7 @@ pub(super) mod toolbar;
 mod reactions;
 
 #[path = "detail/attachments.rs"]
-mod attachments;
+pub(super) mod attachments;
 
 #[path = "detail/subtasks.rs"]
 pub(super) mod subtasks;
@@ -94,13 +96,10 @@ const CONTENT_INSET: f32 = 24.0;
 pub(super) fn view<'a>(app: &'a App, task: &'a Task) -> Element<'a, Message> {
     let mut hasher = DefaultHasher::new();
     task.id.hash(&mut hasher);
-    keyed_column([(
-        hasher.finish(),
-        responsive(move |size| layout(app, task, size.width)).into(),
-    )])
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .into()
+    keyed_column([(hasher.finish(), responsive(move |size| layout(app, task, size.width)).into())])
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, Message> {
@@ -117,7 +116,8 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
             project,
         )
     };
-    let kind = app.task_board.detail.data.as_ref().map_or(task.task_type, |detail| detail.task_type);
+    let kind =
+        app.task_board.detail.data.as_ref().map_or(task.task_type, |detail| detail.task_type);
     let task_label = numbered_title(&task.id, &task_title(task));
     let title_color = task_title_color(task);
     let breadcrumb_project = project_name.clone();
@@ -156,12 +156,9 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
     .height(Length::Shrink);
     let header = row![breadcrumb]
         .push(discussion::with_tooltip(
-            button(icon(Icon::ArrowRepeat))
-                .padding(8)
-                .style(quiet_action)
-                .on_press_maybe(
-                    (!app.task_board.detail.write_pending()).then_some(event(Event::Reload)),
-                ),
+            button(icon(Icon::ArrowRepeat)).padding(8).style(quiet_action).on_press_maybe(
+                (!app.task_board.detail.write_pending()).then_some(event(Event::Reload)),
+            ),
             i18n.__("刷新"),
         ))
         .push(toolbar::header_menu(app, i18n, task, workflow.as_ref()))
@@ -231,7 +228,8 @@ fn layout<'a>(app: &'a App, task: &'a Task, viewport_width: f32) -> Element<'a, 
             .task_board_properties_width
             .unwrap_or(DEFAULT_PROPERTIES_WIDTH)
             .clamp(PROPERTIES_MIN_WIDTH, max_width);
-        let line = container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
+        let line =
+            container(Space::new()).width(1).height(Length::Fill).style(settings_divider_style);
         let divider = mouse_area(container(line).center_x(DIVIDER_HIT_WIDTH))
             .interaction(iced::mouse::Interaction::ResizingHorizontally)
             .on_press(Message::View(ViewMessage::HorizontalPaneDragStarted {
@@ -295,10 +293,19 @@ fn task_content<'a>(
         content = content.push(container(relation).style(surface).max_width(380));
     }
     let tools = reactions::view(app, i18n, task);
-    let files = attachments::view(state, i18n, !task.archived && !task.deleted);
-    content = content.push(
-        column![prompt::view(app, i18n, task)].spacing(8).extend(tools).extend(files),
+    let editable = !task.archived && !task.deleted;
+    let files = attachments::view(state, i18n, editable);
+    let can_drop_body = editable && !state.load_failed && state.data.is_some();
+    let body_section = super::drop_zone::detail_zone(
+        column![prompt::view(app, i18n, task)]
+            .spacing(8)
+            .width(Length::Fill)
+            .extend(tools)
+            .extend(files),
+        10.0,
+        can_drop_body.then_some(AttachmentPasteTarget::TaskBody),
     );
+    content = content.push(body_section);
     let reason = match task.status {
         TaskStatus::Failed => task.last_error.as_deref(),
         TaskStatus::Paused => task.pause_reason.as_deref(),
@@ -335,12 +342,9 @@ fn task_content<'a>(
     }
     content = content.push(issue_links::view(app, i18n, task, workflow));
     content.push(
-        column![
-            settings_divider(),
-            activity::view(app, i18n, task, workflow),
-        ]
-        .spacing(14)
-        .width(Length::Fill),
+        column![settings_divider(), activity::view(app, i18n, task, workflow),]
+            .spacing(14)
+            .width(Length::Fill),
     )
 }
 
@@ -409,7 +413,8 @@ fn task_heading<'a>(
 
     let title = full_task_title(task);
     let copy_text = numbered_title(&task.id, title);
-    let copied = state.title_copy.as_ref().is_some_and(|copy| copy.copied && copy.text == copy_text);
+    let copied =
+        state.title_copy.as_ref().is_some_and(|copy| copy.copied && copy.text == copy_text);
     let copying = state.title_copy.as_ref().is_some_and(|copy| !copy.copied);
     let selection = Selection::default();
     let size = f32::from(size);
@@ -436,7 +441,8 @@ fn task_heading<'a>(
     } else {
         title
     };
-    let (copy_icon, copy_label) = if copied { (Icon::Check, "已复制") } else { (Icon::Copy, "复制") };
+    let (copy_icon, copy_label) =
+        if copied { (Icon::Check, "已复制") } else { (Icon::Copy, "复制") };
     let copy_action = toolbar_icon_action(
         copy_icon,
         i18n.__(copy_label),
@@ -451,7 +457,11 @@ fn task_heading<'a>(
         .into()
 }
 
-fn title_input<'a>(i18n: I18n, state: &'a State, task: &Task) -> text_input::TextInput<'a, Message> {
+fn title_input<'a>(
+    i18n: I18n,
+    state: &'a State,
+    task: &Task,
+) -> text_input::TextInput<'a, Message> {
     let color = task_title_color(task);
     settings_text_input(i18n.__("任务标题"), &state.input)
         .id(TITLE_INPUT_ID)
@@ -510,7 +520,7 @@ pub(super) fn time(timestamp: u64) -> String {
     }
 }
 
-fn event(message: Event) -> Message {
+pub(super) fn event(message: Event) -> Message {
     TaskBoardMessage::Detail(message).into()
 }
 
@@ -536,11 +546,7 @@ pub(super) fn activity_author<'a>(app: &'a App, i18n: I18n, id: &'a str) -> &'a 
     display_author(i18n, id)
 }
 
-pub(super) fn activity_author_avatar(
-    app: &App,
-    i18n: I18n,
-    id: &str,
-) -> Element<'static, Message> {
+pub(super) fn activity_author_avatar(app: &App, i18n: I18n, id: &str) -> Element<'static, Message> {
     if id == vw_api_transport::id::DEFAULT_USER_ID {
         discussion::avatar_with_size(activity_author(app, i18n, id), 20)
     } else {
@@ -647,8 +653,14 @@ fn property_grid<'a>(
             (i18n.__("解决结果"), PropertyRow::Flag(TaskFlag::Resolution)),
             (i18n.__("是否归档"), PropertyRow::Flag(TaskFlag::Archive)),
             (i18n.__("标签"), PropertyRow::Labels),
-            (i18n.__(TaskVersionField::Affected.label()), PropertyRow::Versions(TaskVersionField::Affected)),
-            (i18n.__(TaskVersionField::Release.label()), PropertyRow::Versions(TaskVersionField::Release)),
+            (
+                i18n.__(TaskVersionField::Affected.label()),
+                PropertyRow::Versions(TaskVersionField::Affected),
+            ),
+            (
+                i18n.__(TaskVersionField::Release.label()),
+                PropertyRow::Versions(TaskVersionField::Release),
+            ),
             (i18n.__("模块"), PropertyRow::Modules),
         ];
         let custom = custom_properties::visible(app, task)
@@ -872,7 +884,9 @@ fn sidebar_body<'a>(
     )]
     .spacing(4)
     .width(Length::Fill);
-    if !state.details_collapsed && let Some(detail) = data {
+    if !state.details_collapsed
+        && let Some(detail) = data
+    {
         details = details
             .push(field(
                 &details_selection.row(),
@@ -944,10 +958,8 @@ fn parent_summary<'a>(
         });
 
     responsive(move |size| {
-        let status: Element<'_, Message> = parent.map_or_else(
-            || icon(Icon::ArrowUp).into(),
-            |parent| task_status_marker(parent.status),
-        );
+        let status: Element<'_, Message> = parent
+            .map_or_else(|| icon(Icon::ArrowUp).into(), |parent| task_status_marker(parent.status));
         let details = row(parent.map(|parent| task_type::marker(i18n, parent.task_type)))
             .push(status)
             .push(
@@ -991,7 +1003,8 @@ fn task_flag_property(
     let value =
         property_rows::selectable_value(selected, icon(marker), i18n.__(current.label()), false);
     property_rows::editor(app, Field::Flag(flag), value, enabled, 210.0, || {
-        let choices = column(property_rows::task_flag_choices(i18n, task, flag, enabled)).spacing(2);
+        let choices =
+            column(property_rows::task_flag_choices(i18n, task, flag, enabled)).spacing(2);
         property_rows::options(choices, 240.0)
     })
 }
@@ -1027,7 +1040,9 @@ fn phase_property<'a>(
             .unwrap_or_default();
         property_rows::picker_popup(
             control,
-            super::phases::options(i18n, phase, highest, |phase| event(Event::SetSubtaskPhase(phase))),
+            super::phases::options(i18n, phase, highest, |phase| {
+                event(Event::SetSubtaskPhase(phase))
+            }),
             184.0,
             event(Event::ShowSubtaskPhase(false)),
             false,
@@ -1113,7 +1128,9 @@ pub(super) fn with_field_modal<'a>(
             );
         }
         Field::ReleaseDefinition(_) => {
-            return crate::app::components::system_settings::task_settings::releases::overlay(app, base);
+            return crate::app::components::system_settings::task_settings::releases::overlay(
+                app, base,
+            );
         }
         Field::ModuleDefinition => {
             return crate::app::components::system_settings::task_settings::modules::overlay(

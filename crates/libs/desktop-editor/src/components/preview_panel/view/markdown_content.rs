@@ -1,4 +1,4 @@
-use crate::components::markdown_editor::{PreviewDocument, selectable_preview};
+use crate::components::markdown_editor::{PreviewDocument, TaskToggle, selectable_preview};
 use desktop_i18n::I18n;
 use desktop_ui_controls::selectable_text::markdown_selection::SelectionMessage;
 use iced::advanced::widget::{Operation, Tree, tree};
@@ -13,6 +13,7 @@ pub fn render_preview<'a, Message: SelectionMessage + 'a>(
     i18n: I18n,
     theme: &Theme,
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
+    on_toggle: Option<impl Fn(TaskToggle) -> Message + 'a>,
 ) -> Scrollable<'a, Message> {
     let body = selectable_preview(
         document,
@@ -22,6 +23,7 @@ pub fn render_preview<'a, Message: SelectionMessage + 'a>(
         i18n,
         |_| None,
         on_link,
+        on_toggle,
     );
     scrollable(container(body).padding([12, 14]).width(Length::Fill))
         .width(Length::Fill)

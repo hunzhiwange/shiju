@@ -6,8 +6,9 @@ use crate::app::Message;
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use axum::body::Bytes;
+use desktop_task_board::creation::DraftAttachment;
 use desktop_task_board::detail::{
-    AttachmentUploadProgress, AttachmentUploadResult, CommentTarget, Event,
+    AttachmentUploadProgress, AttachmentUploadResult, CommentTarget, Event, PromptInsertTarget,
 };
 use iced::Task;
 use iced::futures::{SinkExt, channel::mpsc};
@@ -16,6 +17,7 @@ use vw_api_agent_scheduler::{
 };
 
 use super::resolve_task_board_scheduler_scope;
+use crate::app::message::task_board::fetch_task_attachment;
 
 pub(super) fn upload(
     project: String,
@@ -37,7 +39,89 @@ pub(super) fn upload(
                 &mut output,
             )
             .await;
-            let _ = output.send(Event::AttachmentUploadFinished { request, target, result }).await;
+            let _ = output
+                .send(Event::AttachmentUploadFinished {
+                    request,
+                    target,
+                    prompt_insert: None,
+                    result,
+                })
+                .await;
+        }),
+        |event| TaskBoardMessage::Detail(event).into(),
+    )
+}
+
+pub(super) fn upload_paths(
+    project: String,
+    task: String,
+    target: Option<CommentTarget>,
+    prompt_insert: Option<PromptInsertTarget>,
+    paths: Vec<PathBuf>,
+    remaining: usize,
+    request: u64,
+    i18n: I18n,
+) -> Task<Message> {
+    Task::run(
+        iced::stream::channel(2, async move |mut output| {
+            let inspected = tokio::task::spawn_blocking(move || {
+                super::super::creation::attachments::inspect_paths(paths, &[], remaining, i18n)
+            })
+            .await
+            .map_err(|_| i18n.__("无法读取附件").to_owned());
+            let result = match inspected {
+                Ok(Ok((files, failures))) => {
+                    upload_items(
+                        &project,
+                        &task,
+                        target.as_ref(),
+                        files,
+                        failures,
+                        remaining,
+                        request,
+                        i18n,
+                        &mut output,
+                    )
+                    .await
+                }
+                Ok(Err(error)) | Err(error) => Err(error),
+            };
+            let _ = output
+                .send(Event::AttachmentUploadFinished { request, target, prompt_insert, result })
+                .await;
+        }),
+        |event| TaskBoardMessage::Detail(event).into(),
+    )
+}
+
+pub(super) fn upload_drafts(
+    project: String,
+    task: String,
+    target: Option<CommentTarget>,
+    prompt_insert: Option<PromptInsertTarget>,
+    files: Vec<DraftAttachment>,
+    failures: Vec<String>,
+    remaining: usize,
+    request: u64,
+    i18n: I18n,
+) -> Task<Message> {
+    Task::run(
+        iced::stream::channel(2, async move |mut output| {
+            let result = upload_items(
+                &project,
+                &task,
+                target.as_ref(),
+                files,
+                failures,
+                remaining,
+                request,
+                i18n,
+                &mut output,
+            )
+            .await;
+            let _ = output
+                .send(Event::AttachmentUploadFinished { request, target, prompt_insert, result })
+                .await;
         }),
         |event| TaskBoardMessage::Detail(event).into(),
     )
@@ -141,7 +225,115 @@ async fn upload_files(
     Ok(result)
 }
 
-async fn prepare_file(path: PathBuf, i18n: I18n) -> Result<(String, Vec<u8>), String> {
+async fn upload_items(
+    project: &str,
+    task: &str,
+    target: Option<&CommentTarget>,
+    files: Vec<DraftAttachment>,
+    failures: Vec<String>,
+    remaining: usize,
+    request: u64,
+    i18n: I18n,
+    output: &mut mpsc::Sender<Event>,
+) -> Result<AttachmentUploadResult, String> {
+    const SAMPLE_INTERVAL: Duration = Duration::from_millis(200);
+
+    let file_count = files.len();
+    if file_count > remaining {
+        return Err(if remaining == 0 {
+            i18n.__("每个任务最多添加 100 个附件").to_owned()
+        } else {
+            i18n.sprintf("此任务还可添加 %u 个附件，请减少选择数量。", &[remaining.into()])
+        });
+    }
+    let mut result = AttachmentUploadResult { uploaded: Vec::new(), failures };
+    if file_count == 0 {
+        return Ok(result);
+    }
+    let gateway = crate::app::config::gateway_client()?;
+    let scope = resolve_task_board_scheduler_scope(project).await?;
+    let client = gateway_scheduler::GatewaySchedulerClient::new(gateway.transport().clone());
+    for (index, item) in files.into_iter().enumerate() {
+        let name = item.name;
+        let failure = |error: String| {
+            i18n.sprintf(
+                "%s 上传失败（%s）",
+                &[
+                    display_format::truncate(&name, 60).into(),
+                    display_format::truncate(&error, 140).into(),
+                ],
+            )
+        };
+        let content =
+            match super::super::creation::attachments::load_draft_bytes(item.source, i18n).await {
+                Ok(bytes) => bytes,
+                Err(error) => {
+                    result.failures.push(failure(error));
+                    continue;
+                }
+            };
+        let mut progress = AttachmentUploadProgress {
+            target: target.cloned(),
+            name: name.clone(),
+            file_index: index + 1,
+            file_count,
+            sent_bytes: 0,
+            total_bytes: content.len(),
+            bytes_per_second: 0.0,
+            average_bytes_per_second: 0.0,
+        };
+        if output
+            .send(Event::AttachmentUploadProgress { request, progress: progress.clone() })
+            .await
+            .is_err()
+        {
+            break;
+        }
+        let mut updates = output.clone();
+        let started = Instant::now();
+        let mut sampled_at = started;
+        let mut sampled_bytes = 0;
+        let uploaded = client
+            .agent_scheduler_upload_task_attachment_with_progress(
+                &scope,
+                task,
+                &name,
+                content,
+                move |sent_bytes| {
+                    let now = Instant::now();
+                    let interval = now.duration_since(sampled_at);
+                    let should_sample = interval >= SAMPLE_INTERVAL;
+                    if !should_sample && sent_bytes < progress.total_bytes {
+                        return;
+                    }
+                    if should_sample || sampled_bytes == 0 {
+                        progress.bytes_per_second =
+                            (sent_bytes - sampled_bytes) as f64 / interval.as_secs_f64().max(0.001);
+                        sampled_at = now;
+                        sampled_bytes = sent_bytes;
+                    }
+                    progress.sent_bytes = sent_bytes;
+                    progress.average_bytes_per_second =
+                        sent_bytes as f64 / now.duration_since(started).as_secs_f64().max(0.001);
+                    let _ = updates.try_send(Event::AttachmentUploadProgress {
+                        request,
+                        progress: progress.clone(),
+                    });
+                },
+            )
+            .await;
+        match uploaded {
+            Ok(attachment) => result.uploaded.push(attachment),
+            Err(error) => result.failures.push(failure(error)),
+        }
+    }
+    Ok(result)
+}
+
+pub(in crate::app) async fn prepare_file(
+    path: PathBuf,
+    i18n: I18n,
+) -> Result<(String, Vec<u8>), String> {
     let name = path
         .file_name()
         .and_then(|name| name.to_str())
@@ -194,8 +386,17 @@ pub(super) async fn download(
     else {
         return Ok(false);
     };
-    let content = fetch(&gateway, &scope, &task, &attachment, i18n).await?;
-    let path = file.path().to_owned();
+    let content =
+        fetch_task_attachment(&gateway, &scope, &task, &attachment, i18n.__("附件下载不完整"))
+            .await?;
+    save_bytes(file.path().to_owned(), content, i18n).await
+}
+
+pub(in crate::app) async fn save_bytes(
+    path: PathBuf,
+    content: Vec<u8>,
+    i18n: I18n,
+) -> Result<bool, String> {
     let save_error = i18n.__("无法保存附件");
     tokio::task::spawn_blocking(move || {
         let parent = path.parent().ok_or(save_error)?;
@@ -216,9 +417,20 @@ pub(super) async fn preview(
 ) -> Result<(), String> {
     let gateway = crate::app::config::gateway_client()?;
     let scope = resolve_task_board_scheduler_scope(&project).await?;
-    let content = Bytes::from(fetch(&gateway, &scope, &task, &attachment, i18n).await?);
+    let content = Bytes::from(
+        fetch_task_attachment(&gateway, &scope, &task, &attachment, i18n.__("附件下载不完整"))
+            .await?,
+    );
+    preview_bytes(&attachment.name, content, i18n).await
+}
+
+pub(in crate::app) async fn preview_bytes(
+    name: &str,
+    content: Bytes,
+    i18n: I18n,
+) -> Result<(), String> {
     let content_type =
-        mime_guess::from_path(&attachment.name).first_raw().unwrap_or("application/octet-stream");
+        mime_guess::from_path(name).first_raw().unwrap_or("application/octet-stream");
     let listener = tokio::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|_| i18n.__("无法预览附件"))?;
@@ -263,7 +475,16 @@ pub(super) async fn inline_image(
 ) -> Result<iced::widget::image::Handle, String> {
     let gateway = crate::app::config::gateway_client()?;
     let scope = resolve_task_board_scheduler_scope(&project).await?;
-    let content = fetch(&gateway, &scope, &task, &attachment, i18n).await?;
+    let content =
+        fetch_task_attachment(&gateway, &scope, &task, &attachment, i18n.__("附件下载不完整"))
+            .await?;
+    decode_inline_image(content, i18n).await
+}
+
+pub(in crate::app) async fn decode_inline_image(
+    content: Vec<u8>,
+    i18n: I18n,
+) -> Result<iced::widget::image::Handle, String> {
     let preview_error = i18n.__("无法预览附件");
     tokio::task::spawn_blocking(move || {
         let mut reader = image::ImageReader::new(std::io::Cursor::new(content))
@@ -288,20 +509,4 @@ pub(super) async fn inline_image(
     })
     .await
     .map_err(|_| preview_error)?
-}
-
-async fn fetch(
-    gateway: &vw_gateway_client::GatewayClient,
-    scope: &vw_api_agent_scheduler::AgentSchedulerScopeDto,
-    task: &str,
-    attachment: &AgentSchedulerTaskAttachmentDto,
-    i18n: I18n,
-) -> Result<Vec<u8>, String> {
-    let client = gateway_scheduler::GatewaySchedulerClient::new(gateway.transport().clone());
-    let content =
-        client.agent_scheduler_download_task_attachment(scope, task, &attachment.id).await?;
-    if content.len() as i64 != attachment.size_bytes {
-        return Err(i18n.__("附件下载不完整").into());
-    }
-    Ok(content)
 }

@@ -37,10 +37,16 @@ async fn settings_tabs_peripheral_appearance_task_board() {
                 ))
             ));
             let _ = app.update(message);
-            assert_eq!(app.task_board.task_board_settings_modal_tab, TaskBoardSettingsModalTab::Scheduling);
+            assert_eq!(
+                app.task_board.task_board_settings_modal_tab,
+                TaskBoardSettingsModalTab::Scheduling
+            );
             let message = scene.click_message(super::super::view(app), tabs[0]);
             let _ = app.update(message);
-            assert_eq!(app.task_board.task_board_settings_modal_tab, TaskBoardSettingsModalTab::Refresh);
+            assert_eq!(
+                app.task_board.task_board_settings_modal_tab,
+                TaskBoardSettingsModalTab::Refresh
+            );
         },
     )
     .await;
@@ -73,7 +79,10 @@ async fn task_board_modal_form_controls_render_and_apply_settings() {
 
             let message = scene.click_message(view(app), i18n.__("并发与保护"));
             let _ = app.update(message);
-            assert_eq!(app.task_board.task_board_settings_modal_tab, TaskBoardSettingsModalTab::Scheduling);
+            assert_eq!(
+                app.task_board.task_board_settings_modal_tab,
+                TaskBoardSettingsModalTab::Scheduling
+            );
             app.task_board.task_board_settings.max_concurrent = 4;
             let message = scene.edit_modal_input(view(app), "4", "99");
             assert!(matches!(message, Message::TaskBoard(TaskBoardMessage::SetMaxConcurrent(10))));
@@ -163,6 +172,7 @@ async fn time_tracking_dialogs_preserve_detail_scroll() {
 pub(in crate::app::views::task_board) mod help_rollout {
     use super::*;
     use crate::app::i18n::I18n;
+    use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
     use iced::advanced::{
         clipboard,
         renderer::{Headless, Style},
@@ -171,7 +181,6 @@ pub(in crate::app::views::task_board) mod help_rollout {
     use iced::keyboard::{self, Key, key::Named};
     use iced::{Event, Font, Point, Rectangle, Renderer, Size, Theme, mouse};
     use iced_runtime::user_interface::{Cache, UserInterface};
-    use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 
     pub(crate) type Ui<'a> = UserInterface<'a, Message, Theme, Renderer>;
 
@@ -411,8 +420,10 @@ pub(in crate::app::views::task_board) mod help_rollout {
         if let Some(directory) = std::env::var_os("SHIJU_HELP_ROLLOUT_24_SCREENSHOTS") {
             for (state, pixels) in [("idle", idle), ("open", pinned)] {
                 ::image::save_buffer(
-                    std::path::PathBuf::from(&directory)
-                        .join(format!("{artifact}-{:?}-{state}.png", app.general_settings.desktop_locale)),
+                    std::path::PathBuf::from(&directory).join(format!(
+                        "{artifact}-{:?}-{state}.png",
+                        app.general_settings.desktop_locale
+                    )),
                     &pixels,
                     size.width,
                     size.height,

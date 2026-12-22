@@ -85,6 +85,33 @@ impl Editor {
         }
     }
 
+    pub fn toggle_markdown_task(&mut self, toggle: super::markdown_editor::TaskToggle) -> bool {
+        let Some((source, document)) = &mut self.markdown_preview else {
+            return false;
+        };
+        if self.inner.content() != *source {
+            return false;
+        }
+        let Some(offset) = toggle.offset(source) else {
+            return false;
+        };
+        // Apply a single undoable edit without resetting the source editor.
+        let prefix = &source[..offset];
+        let line = prefix.bytes().filter(|&byte| byte == b'\n').count() as u32;
+        let character = prefix.rsplit('\n').next().unwrap_or_default().chars().count() as u32;
+        let range = iced_code_editor::LspRange {
+            start: iced_code_editor::LspPosition { line, character },
+            end: iced_code_editor::LspPosition { line, character: character + 1 },
+        };
+        let edit = iced_code_editor::LspTextChange { range, text: toggle.marker().into() };
+        if !self.inner.apply_lsp_text_edits(&[edit]) {
+            return false;
+        }
+        source.replace_range(offset..offset + 1, toggle.marker());
+        *document = parse_preview(source);
+        true
+    }
+
     pub fn close_markdown_preview(&mut self) {
         self.markdown_preview = None;
     }

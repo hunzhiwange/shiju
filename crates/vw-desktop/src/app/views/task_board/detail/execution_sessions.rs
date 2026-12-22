@@ -32,13 +32,15 @@ pub(in crate::app::views::task_board) fn view(app: &App, width: f32) -> Element<
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let state = &app.task_board.execution_sessions;
     let loaded = execution::log_scope_matches(app);
-    let chat_link = execution::chat_link(app).map(|open| {
-        toolbar_action(Icon::Link, i18n.__("在 LLM 聊天中打开")).on_press(open).into()
-    });
+    let chat_link = execution::chat_link(app)
+        .map(|open| toolbar_action(Icon::Link, i18n.__("在 LLM 聊天中打开")).on_press(open).into());
     let title = row![
         icon_svg(Icon::Robot, 15.0).style(icon_btn_svg_style),
         SingleLineLabel::new(i18n.__("执行日志").to_owned(), 14.0)
-            .font(Font { weight: iced::font::Weight::Bold, ..Font::with_name(crate::fonts::ui_font_name()) })
+            .font(Font {
+                weight: iced::font::Weight::Bold,
+                ..Font::with_name(crate::fonts::ui_font_name())
+            })
             .shrink(),
     ]
     .spacing(7)
@@ -50,10 +52,8 @@ pub(in crate::app::views::task_board) fn view(app: &App, width: f32) -> Element<
         .push(icon_btn(Icon::X, i18n.__("关闭"), Some(close)))
         .spacing(7)
         .align_y(Alignment::Center);
-    let toolbar = column![
-        container(settings_modal_header(title, actions)).padding(7),
-        settings_divider(),
-    ];
+    let toolbar =
+        column![container(settings_modal_header(title, actions)).padding(7), settings_divider(),];
     let body = if let Some(conversation) = execution::view(app) {
         conversation
     } else {
@@ -136,15 +136,13 @@ pub(super) fn display_model(model: Option<&str>) -> Option<&str> {
 }
 
 pub(super) fn run_agent_title(i18n: I18n, binding: &SessionAgentIdentity) -> String {
-    let name = binding
-        .label
-        .as_deref()
-        .map(str::trim)
-        .filter(|label| !label.is_empty())
-        .unwrap_or_else(|| match binding.agent.as_str() {
-            "main" => i18n.__("默认智能体"),
-            agent => agent,
-        });
+    let name =
+        binding.label.as_deref().map(str::trim).filter(|label| !label.is_empty()).unwrap_or_else(
+            || match binding.agent.as_str() {
+                "main" => i18n.__("默认智能体"),
+                agent => agent,
+            },
+        );
     let Some(backend) = binding.acp_agent.as_deref() else { return name.to_owned() };
     let backend_name = built_in_agent_display_name(backend).unwrap_or(backend);
     if name.eq_ignore_ascii_case(backend_name)

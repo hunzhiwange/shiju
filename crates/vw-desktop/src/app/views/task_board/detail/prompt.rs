@@ -2,7 +2,8 @@ use super::{event, heading, muted, property_rows, toolbar};
 use crate::app::components::markdown_editor::{self, MarkdownFormat, PreviewDocument};
 use crate::app::components::system_settings_common::{
     icon_svg, primary_action_btn_style, rounded_action_btn_style, settings_close_button,
-    settings_modal_card, settings_modal_header, settings_panel_style, settings_segment_button_style,
+    settings_modal_card, settings_modal_header, settings_panel_style,
+    settings_segment_button_style,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::{PreviewMessage, TaskBoardMessage, ViewMessage};
@@ -13,9 +14,11 @@ use crate::app::views::task_board::style::{muted_icon, quiet_action, toolbar_ico
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::composer::{ComposerAppearance, ComposerEditor};
+use desktop_task_board::creation::DraftAttachment;
 use desktop_task_board::detail::{
-    Event, FORM_PROMPT_EDITOR_ID, PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX,
-    PromptContextMenuEvent, PromptDraft, PromptEditorEvent, PromptImage, PromptToolbarMenu, State,
+    AttachmentPasteTarget, Event, FORM_PROMPT_EDITOR_ID, PROMPT_EDITOR_ID,
+    PROMPT_IMAGE_ATTACHMENT_PREFIX, PromptContextMenuEvent, PromptDraft, PromptEditorEvent,
+    PromptImage, PromptToolbarMenu, State,
 };
 use desktop_task_model::Task;
 use desktop_ui_controls::overlays::PointBelowOverlay;
@@ -57,15 +60,19 @@ pub(super) fn view<'a>(app: &'a App, i18n: I18n, task: &'a Task) -> Element<'a, 
     let body = render(
         i18n,
         theme,
-        Some(state),
+        true,
+        Some((&state.prompt_images, |id| event(Event::LoadPromptImage(id)))),
         Some(&state.project),
         &state.prompt_markdown.document,
         task.prompt.as_str(),
+        (!state.write_pending() && !task.archived && !task.deleted && state.prompt_draft.is_none())
+            .then_some(|toggle| event(Event::TogglePromptTask(toggle))),
     );
     container(body).width(Length::Fill).into()
 }
 
 type EditorMessage = fn(PromptEditorEvent) -> Message;
+type PromptImageLoader = fn(String) -> Message;
 
 struct EditorField<'a> {
     body: &'a text_editor::Content,
@@ -74,11 +81,15 @@ struct EditorField<'a> {
     context_menu: TextEditorContextMenuState,
     text_color: Option<&'a str>,
     detail: Option<&'a State>,
+    draft_files: &'a [DraftAttachment],
+    prompt_images: Option<(&'a std::collections::HashMap<String, PromptImage>, PromptImageLoader)>,
     project: Option<&'a str>,
     id: &'static str,
     placeholder: &'static str,
     height: Length,
     enabled: bool,
+    on_paste: Option<Message>,
+    attach_action: Option<Element<'a, Message>>,
 }
 
 pub(in crate::app::views::task_board) fn form_editor<'a>(
@@ -88,7 +99,34 @@ pub(in crate::app::views::task_board) fn form_editor<'a>(
     placeholder: &'static str,
 ) -> Element<'a, Message> {
     let (body, toolbar) = form_editor_parts(app, edit, height.into(), placeholder, None);
-    column![toolbar, body].spacing(8).width(Length::Fill).into()
+    let mut column = column![toolbar, body].spacing(8).width(Length::Fill);
+    if edit {
+        let board = &app.task_board;
+        let matching_detail = board.task_board_viewing_logs.as_ref().filter(|task| {
+            board.task_board_editing_task_id.as_deref() == Some(task.id.as_str())
+                && board.detail.task_id == task.id
+                && app.navigation_tabs.project_path.as_deref()
+                    == Some(board.detail.project.as_str())
+        });
+        let i18n = I18n::new(app.general_settings.desktop_locale);
+        if let Some(progress) =
+            matching_detail.and_then(|_| super::attachments::progress(&board.detail, i18n, None))
+        {
+            column = column.push(progress);
+        }
+        let can_drop = matching_detail.is_some_and(|task| {
+            !task.archived
+                && !task.deleted
+                && !board.detail.load_failed
+                && board.detail.data.is_some()
+        });
+        return super::super::drop_zone::detail_zone(
+            column,
+            10.0,
+            can_drop.then_some(AttachmentPasteTarget::FormPrompt),
+        );
+    }
+    column.into()
 }
 
 pub(in crate::app::views::task_board) fn create_composer_editor<'a>(
@@ -129,8 +167,49 @@ fn form_editor_parts<'a>(
         !board.create.submitting
             && board.create.ai.as_ref().is_none_or(|ai| !ai.model.open && ai.generation.is_none())
     };
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let attach_action = (!edit && !cfg!(target_arch = "wasm32")).then(|| {
+        let can_pick = enabled && board.create.attachment_request.is_none();
+        let trigger = format_tooltip(
+            tool_button(Icon::Paperclip, false).on_press_maybe(can_pick.then(|| {
+                TaskBoardMessage::Creation(desktop_task_board::creation::Event::PickAttachments)
+                    .into()
+            })),
+            i18n.__("添加附件"),
+        );
+        if can_pick {
+            desktop_chat_input::input_panel::composer::focusable_trigger(
+                trigger,
+                desktop_task_board::creation::ATTACHMENT_BUTTON_ID.into(),
+                TaskBoardMessage::Creation(desktop_task_board::creation::Event::PickAttachments)
+                    .into(),
+            )
+        } else {
+            trigger
+        }
+    });
+    let on_paste = if edit {
+        enabled.then_some(Message::PasteShortcut)
+    } else {
+        Some(TaskBoardMessage::Creation(desktop_task_board::creation::Event::Paste).into())
+    };
+    let prompt_images = if edit {
+        detail.map(|state| {
+            (&state.prompt_images, (|id| event(Event::LoadPromptImage(id))) as PromptImageLoader)
+        })
+    } else {
+        Some((
+            &board.create.prompt_images,
+            (|id| {
+                TaskBoardMessage::Creation(
+                    desktop_task_board::creation::Event::LoadDraftPromptImage(id),
+                )
+                .into()
+            }) as PromptImageLoader,
+        ))
+    };
     editor_parts(
-        I18n::new(app.general_settings.desktop_locale),
+        i18n,
         &app.appearance.app_theme,
         EditorField {
             body: &board.task_board_prompt_editor,
@@ -139,6 +218,8 @@ fn form_editor_parts<'a>(
             context_menu: board.form_prompt.context_menu.menu,
             text_color: board.form_prompt.text_color.as_deref(),
             detail,
+            draft_files: if edit { &[] } else { board.create.attachments.as_slice() },
+            prompt_images,
             project: if edit {
                 app.navigation_tabs.project_path.as_deref()
             } else {
@@ -148,6 +229,8 @@ fn form_editor_parts<'a>(
             placeholder,
             height,
             enabled,
+            on_paste,
+            attach_action,
         },
         |event| TaskBoardMessage::FormPrompt(event).into(),
         appearance,
@@ -188,14 +271,21 @@ pub(super) fn modal<'a>(
                 context_menu: draft.context_menu.menu,
                 text_color: draft.text_color.as_deref(),
                 detail: Some(state),
+                draft_files: &[],
+                prompt_images: Some((&state.prompt_images, |id| event(Event::LoadPromptImage(id)))),
                 project: Some(&state.project),
                 id: PROMPT_EDITOR_ID,
                 placeholder: i18n.__("使用 Markdown 编写任务需求"),
                 height: (height - 170.0).clamp(120.0, 370.0).into(),
                 enabled: !pending,
+                on_paste: (!pending)
+                    .then(|| event(Event::PasteIntoTarget(AttachmentPasteTarget::PromptModal))),
+                attach_action: None,
             },
             detail_editor_message,
         );
+        let upload = super::attachments::progress(state, i18n, None)
+            .map(|progress| container(progress).padding([0, 7]).width(Length::Fill));
         let footer = row![
             Space::new().width(Length::Fill),
             button(text(i18n.__("取消")).size(13))
@@ -213,13 +303,20 @@ pub(super) fn modal<'a>(
                 container(header).padding([0, 7]).width(Length::Fill),
                 editor_scroll(container(editor).padding([0, 7]).width(Length::Fill))
                     .height(Length::Fill),
-                container(footer).padding([0, 7]).width(Length::Fill),
             ]
+            .extend(upload.map(Element::from))
+            .push(container(footer).padding([0, 7]).width(Length::Fill))
             .spacing(12)
             .height(Length::Fill),
         )
         .width(width)
         .height(height);
+        let can_drop = !state.load_failed && state.data.is_some();
+        let card = super::super::drop_zone::detail_zone(
+            card,
+            14.0,
+            can_drop.then_some(AttachmentPasteTarget::PromptModal),
+        );
         container(card).center_x(Length::Fill).center_y(Length::Fill).into()
     });
     settings_modal_overlay_with_escape(base, dismiss, dialog)
@@ -233,6 +330,7 @@ fn detail_editor_message(action: PromptEditorEvent) -> Message {
         PromptEditorEvent::SetMenu(menu) => Event::SetPromptToolbarMenu(menu),
         PromptEditorEvent::EditTextColor(color) => Event::EditPromptTextColor(color),
         PromptEditorEvent::Preview(preview) => Event::PreviewPrompt(preview),
+        PromptEditorEvent::ToggleTask(toggle) => Event::ToggleDraftTask(toggle),
         PromptEditorEvent::InsertImage(id) => Event::InsertPromptImage(id),
     })
 }
@@ -265,7 +363,16 @@ fn editor_parts<'a>(
         )
     };
     let body: Element<'a, Message> = if let Some(document) = field.preview {
-        let preview = render(i18n, theme, field.detail, field.project, document, field.body.text());
+        let preview = render(
+            i18n,
+            theme,
+            field.detail.is_some(),
+            field.prompt_images,
+            field.project,
+            document,
+            field.body.text(),
+            field.enabled.then_some(move |toggle| send(PromptEditorEvent::ToggleTask(toggle))),
+        );
         editor_scroll(container(preview).padding([6, 7]))
             .height(field.height)
             .width(Length::Fill)
@@ -273,11 +380,20 @@ fn editor_parts<'a>(
     } else {
         let context_menu = move |action| send(PromptEditorEvent::ContextMenu(action));
         let menu_open = field.context_menu.open;
+        let on_paste = field.on_paste.clone();
         let binding = move |press: text_editor::KeyPress| {
             if menu_open && press.key.as_ref() == Key::Named(Named::Escape) {
                 return Some(text_editor::Binding::Custom(context_menu(
                     PromptContextMenuEvent::Close,
                 )));
+            }
+            if let Some(paste) = &on_paste
+                && matches!(press.status, text_editor::Status::Focused { .. })
+                && matches!(press.key.as_ref(), Key::Character(c) if c.eq_ignore_ascii_case("v"))
+                && (press.modifiers.control() || press.modifiers.command())
+                && !press.modifiers.alt()
+            {
+                return Some(text_editor::Binding::Custom(paste.clone()));
             }
             MarkdownFormat::from_key_press(&press.key, press.modifiers)
                 .map(|format| text_editor::Binding::Custom(send(PromptEditorEvent::Format(format))))
@@ -337,13 +453,23 @@ fn editor_parts<'a>(
     let format_tools = if showing_preview {
         Space::new().width(Length::Fill).into()
     } else {
-        format_toolbar(i18n, field.enabled, field.menu, field.text_color, files, send)
+        format_toolbar(
+            i18n,
+            field.enabled,
+            field.menu,
+            field.text_color,
+            files,
+            field.draft_files,
+            send,
+        )
     };
-    let toolbar =
-        row![format_tools, mode(Icon::Pencil, "编辑", false), mode(Icon::Eye, "预览", true)]
-            .spacing(2)
-            .align_y(Alignment::Start)
-            .width(Length::Fill);
+    let toolbar = row![format_tools]
+        .extend(field.attach_action)
+        .push(mode(Icon::Pencil, "编辑", false))
+        .push(mode(Icon::Eye, "预览", true))
+        .spacing(2)
+        .align_y(Alignment::Start)
+        .width(Length::Fill);
     (body, toolbar.into())
 }
 
@@ -361,6 +487,7 @@ fn format_toolbar<'a>(
     menu: Option<PromptToolbarMenu>,
     text_color: Option<&'a str>,
     files: &'a [AgentSchedulerTaskAttachmentDto],
+    draft_files: &'a [DraftAttachment],
     send: EditorMessage,
 ) -> Element<'a, Message> {
     use MarkdownFormat::*;
@@ -414,6 +541,7 @@ fn format_toolbar<'a>(
             enabled,
             enabled && menu == Some(PromptToolbarMenu::Image),
             files,
+            draft_files,
             send,
         ))
         .push(table_menu(i18n, enabled, menu, send))
@@ -447,8 +575,8 @@ fn color_menu<'a>(
         return trigger;
     }
 
-    let apply = palette_color(value)
-        .map(|color| send(PromptEditorEvent::Format(text_color_format(color))));
+    let apply =
+        palette_color(value).map(|color| send(PromptEditorEvent::Format(text_color_format(color))));
     let footer = row![
         Space::new().width(Length::Fill),
         button(text(i18n.__("应用")).size(13))
@@ -526,10 +654,16 @@ fn image_menu<'a>(
     i18n: I18n,
     enabled: bool,
     open: bool,
-    files: &[AgentSchedulerTaskAttachmentDto],
+    files: &'a [AgentSchedulerTaskAttachmentDto],
+    draft_files: &'a [DraftAttachment],
     send: EditorMessage,
 ) -> Element<'a, Message> {
-    let mut images = files.iter().filter(|file| image_attachment_supported(&file.name)).peekable();
+    let mut images = files
+        .iter()
+        .map(|file| (file.id.as_str(), file.name.as_str()))
+        .chain(draft_files.iter().map(|file| (file.id.as_str(), file.name.as_str())))
+        .filter(|(_, name)| image_attachment_supported(name))
+        .peekable();
     let has_images = images.peek().is_some();
     let insert_link = send(PromptEditorEvent::Format(MarkdownFormat::Image));
     let trigger = tool_button(Icon::Image, open).on_press_maybe(enabled.then(|| {
@@ -545,11 +679,11 @@ fn image_menu<'a>(
 
     let menu =
         column![toolbar::command(Icon::Link45Deg, i18n.__("插入图片链接"), Some(insert_link))]
-            .extend(images.map(|file| {
+            .extend(images.map(|(id, name)| {
                 toolbar::command(
                     Icon::Image,
-                    &file.name,
-                    Some(send(PromptEditorEvent::InsertImage(file.id.clone()))),
+                    name,
+                    Some(send(PromptEditorEvent::InsertImage(id.to_owned()))),
                 )
             }))
             .spacing(3);
@@ -674,10 +808,12 @@ fn format_tooltip<'a>(
 fn render<'a>(
     i18n: I18n,
     theme: &Theme,
-    state: Option<&'a State>,
+    wide_line_height: bool,
+    prompt_images: Option<(&'a std::collections::HashMap<String, PromptImage>, PromptImageLoader)>,
     project: Option<&'a str>,
     document: &'a PreviewDocument,
     source: impl Into<std::borrow::Cow<'a, str>>,
+    on_toggle: Option<impl Fn(markdown_editor::TaskToggle) -> Message + 'a>,
 ) -> Element<'a, Message> {
     if document.is_empty() {
         let source = source.into();
@@ -703,25 +839,29 @@ fn render<'a>(
         document,
         source,
         markdown::Settings::with_text_size(14, theme),
-        if state.is_some() { text::LineHeight::Relative(1.6) } else { text::LineHeight::default() },
+        if wide_line_height {
+            text::LineHeight::Relative(1.6)
+        } else {
+            text::LineHeight::default()
+        },
         i18n,
         move |url| {
             let id = url.strip_prefix(PROMPT_IMAGE_ATTACHMENT_PREFIX)?;
-            match state?.prompt_images.get(id) {
+            let (images, _) = prompt_images?;
+            match images.get(id) {
                 Some(PromptImage::Ready(handle)) => Some(handle.clone()),
                 _ => None,
             }
         },
         move |url| match url.strip_prefix(PROMPT_IMAGE_ATTACHMENT_PREFIX) {
-            Some(id) if state.is_some() => event(Event::LoadPromptImage(id.to_owned())),
-            Some(_) => Message::None,
+            Some(id) => prompt_images.map_or(Message::None, |(_, load)| load(id.to_owned())),
             None => match project {
-                Some(root) => Message::Preview(PreviewMessage::ProjectLink {
-                    root: root.to_owned(),
-                    url,
-                }),
+                Some(root) => {
+                    Message::Preview(PreviewMessage::ProjectLink { root: root.to_owned(), url })
+                }
                 None => Message::View(ViewMessage::OpenUrlExternal(url)),
             },
         },
+        on_toggle,
     )
 }

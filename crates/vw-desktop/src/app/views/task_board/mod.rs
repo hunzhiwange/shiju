@@ -10,13 +10,18 @@ mod common;
 mod control;
 mod detail;
 mod drag;
+mod drop_zone;
+pub(in crate::app) use detail::attachments::{file_chip, upload_progress};
+pub(in crate::app) use drop_zone::{paste_detail, wrap as attachment_drop_zone};
 mod employees;
 pub(in crate::app) mod modals;
 pub(in crate::app) mod navigation;
 mod panel;
 mod phases;
 mod project;
-pub(in crate::app) use project::access::{is_open as project_access_open, with_dialog as with_project_access_dialog};
+pub(in crate::app) use project::access::{
+    is_open as project_access_open, with_dialog as with_project_access_dialog,
+};
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use project::create::with_dialog as with_new_project_dialog;
 mod properties;
@@ -51,7 +56,10 @@ fn agent_choices(
 
     agents
         .into_iter()
-        .filter(|agent| desktop_ui_controls::shiju_cloud_enabled() || agent.id != desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE)
+        .filter(|agent| {
+            desktop_ui_controls::shiju_cloud_enabled()
+                || agent.id != desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE
+        })
         .map(|agent| {
             let presentation = app
                 .agents_settings
@@ -98,9 +106,10 @@ fn page(app: &App, width: f32) -> iced::Element<'_, Message> {
     let show_detail = task.is_some() && !app.task_board.task_board_worktree_pixel_office;
     let board_width = (width - navigation::WIDTH).max(0.0);
     let narrow = board_width < 550.0;
-    let show_sidebar = app.task_board.work_sidebar_visible.unwrap_or(
-        !narrow || task.is_some() && app.task_board.detail.locate_in_sidebar,
-    );
+    let show_sidebar = app
+        .task_board
+        .work_sidebar_visible
+        .unwrap_or(!narrow || task.is_some() && app.task_board.detail.locate_in_sidebar);
     let input = desktop_task_board::page::PageView {
         viewing_logs: !app.task_board.task_board_create_modal_open
             && show_detail

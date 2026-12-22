@@ -7,8 +7,8 @@ use crate::app::message::{TaskBoardMessage, ViewMessage};
 use crate::app::{App, Message};
 use desktop_assets::assets::Icon;
 use desktop_navigation::view_layout::drag::HorizontalPane;
-use desktop_task_board::task_type;
 use desktop_task_board::state::WorkProjectSnapshot;
+use desktop_task_board::task_type;
 use desktop_task_board::work_log::Event as WorkLogEvent;
 use desktop_task_board::work_views::{
     BuiltinWorkView, SIDEBAR_TASK_PAGE_SIZE, SidebarProjectPreview, SidebarProjectTask,
@@ -55,9 +55,11 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
         desktop_task_model::task_workflow_by_id(desktop_task_model::DEFAULT_TASK_WORKFLOW_ID)
     });
     let personal_ids = board.personal_tasks.get(project).map(Vec::as_slice).unwrap_or_default();
-    let foreign_projects = board.work_project_snapshots.iter().filter_map(|project| {
-        project.settings.workflow().map(|workflow| (project, workflow))
-    }).collect::<Vec<_>>();
+    let foreign_projects = board
+        .work_project_snapshots
+        .iter()
+        .filter_map(|project| project.settings.workflow().map(|workflow| (project, workflow)))
+        .collect::<Vec<_>>();
     let showing_work_views = board.work_log.is_none() && !board.task_board_worktree_pixel_office;
     let located = board
         .detail
@@ -87,15 +89,34 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
         if board.hidden_work_sidebar_views.contains(&key) {
             continue;
         }
-        let tasks = board.task_board_tasks.iter().filter(|task| {
-            workflow.as_ref().is_some_and(|workflow| {
-                view.matches(task, workflow, personal_ids, board.work_filter_context(task, false))
+        let tasks = board
+            .task_board_tasks
+            .iter()
+            .filter(|task| {
+                workflow.as_ref().is_some_and(|workflow| {
+                    view.matches(
+                        task,
+                        workflow,
+                        personal_ids,
+                        board.work_filter_context(task, false),
+                    )
+                })
             })
-        }).map(|task| (task, None)).chain(foreign_projects.iter().flat_map(|(project, workflow)| {
-            project.tasks.iter().filter(move |task| {
-                view.matches(task, workflow, &project.personal_task_ids, project.filter_context(task, false))
-            }).map(move |task| (task, Some(*project)))
-        }));
+            .map(|task| (task, None))
+            .chain(foreign_projects.iter().flat_map(|(project, workflow)| {
+                project
+                    .tasks
+                    .iter()
+                    .filter(move |task| {
+                        view.matches(
+                            task,
+                            workflow,
+                            &project.personal_task_ids,
+                            project.filter_context(task, false),
+                        )
+                    })
+                    .map(move |task| (task, Some(*project)))
+            }));
         content = content.push(view_group(
             app,
             key,
@@ -119,17 +140,28 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
     if saved.peek().is_some() {
         content = content.push(section(i18n.__("保存的视图")));
         for view in saved {
-            let tasks = board.task_board_tasks.iter().filter(|task| {
-                workflow.as_ref().is_some_and(|workflow| {
-                    let context = board.work_filter_context(task, super::configured_work_agent(app, task));
-                    view.matches(task, workflow, personal_ids, context)
+            let tasks = board
+                .task_board_tasks
+                .iter()
+                .filter(|task| {
+                    workflow.as_ref().is_some_and(|workflow| {
+                        let context = board
+                            .work_filter_context(task, super::configured_work_agent(app, task));
+                        view.matches(task, workflow, personal_ids, context)
+                    })
                 })
-            }).map(|task| (task, None)).chain(foreign_projects.iter().flat_map(|(project, workflow)| {
-                project.tasks.iter().filter(move |task| {
-                    let context = project.filter_context(task, super::configured_work_agent(app, task));
-                    view.matches(task, workflow, &project.personal_task_ids, context)
-                }).map(move |task| (task, Some(*project)))
-            }));
+                .map(|task| (task, None))
+                .chain(foreign_projects.iter().flat_map(|(project, workflow)| {
+                    project
+                        .tasks
+                        .iter()
+                        .filter(move |task| {
+                            let context = project
+                                .filter_context(task, super::configured_work_agent(app, task));
+                            view.matches(task, workflow, &project.personal_task_ids, context)
+                        })
+                        .map(move |task| (task, Some(*project)))
+                }));
             content = content.push(view_group(
                 app,
                 SidebarWorkView::Saved(view.id.clone()),
@@ -144,7 +176,8 @@ pub(super) fn view(app: &App, viewport_width: f32) -> Element<'_, Message> {
     let current = super::project::selected_project_path(app);
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let (header, rows) = super::project::managed_list(app, super::project::PROJECT_LIST, current);
+        let (header, rows) =
+            super::project::managed_list(app, super::project::PROJECT_LIST, current);
         content = content.push(header).push(rows);
     }
     #[cfg(target_arch = "wasm32")]
@@ -295,9 +328,10 @@ fn view_group<'a>(
     let mut tasks = tasks.into_iter().collect::<Vec<_>>();
     let expanded = board.work_sidebar_view_expanded(&key);
     let hovered = board.work_sidebar_hovered_view.as_ref() == Some(&key);
-    let menu_open = board.work_sidebar_menu.as_ref().is_some_and(|menu| {
-        menu.view == key && menu.task_id.is_none()
-    });
+    let menu_open = board
+        .work_sidebar_menu
+        .as_ref()
+        .is_some_and(|menu| menu.view == key && menu.task_id.is_none());
     let show_controls = hovered || menu_open;
     let leading_icon = if show_controls {
         if expanded { Icon::ChevronDown } else { Icon::ChevronRight }
@@ -361,16 +395,17 @@ fn view_group<'a>(
 
     let preset = match &key {
         SidebarWorkView::Builtin(view) => Some(*view),
-        SidebarWorkView::Saved(id) => board.saved_work_views.iter()
-            .find(|view| &view.id == id)
-            .and_then(|view| view.preset),
+        SidebarWorkView::Saved(id) => {
+            board.saved_work_views.iter().find(|view| &view.id == id).and_then(|view| view.preset)
+        }
     };
     let sort = preset.and_then(BuiltinWorkView::default_sort);
     tasks.sort_by_key(|(task, owner)| {
         let viewed_at = owner.map_or(&board.work_viewed_at_ms, |project| &project.viewed_at_ms);
-        let timestamp = sort.as_ref().and_then(|sort| {
-            sort.event_timestamp(task, viewed_at.get(&task.id).copied())
-        }).unwrap_or(task.updated_at_ms);
+        let timestamp = sort
+            .as_ref()
+            .and_then(|sort| sort.event_timestamp(task, viewed_at.get(&task.id).copied()))
+            .unwrap_or(task.updated_at_ms);
         Reverse((timestamp, task.created_at_ms))
     });
     let mut items = column![].spacing(1).width(Length::Fill);
@@ -388,7 +423,11 @@ fn view_group<'a>(
     for (task, owner) in tasks.into_iter().take(limit) {
         if let Some(owner) = owner {
             let workflow = owner.settings.workflow();
-            let task = SidebarProjectTask::from_task(task, !owner.read_task_ids.contains(&task.id), workflow.as_ref());
+            let task = SidebarProjectTask::from_task(
+                task,
+                !owner.read_task_ids.contains(&task.id),
+                workflow.as_ref(),
+            );
             items = items.push(project_task_entry(app, &owner.directory, task, false));
             continue;
         }
@@ -493,7 +532,8 @@ pub(super) fn project_group<'a>(
         }
     }
     for task in tasks {
-        let current = snapshot_is_current && board.task_board_editing_task_id.as_ref() == Some(&task.id);
+        let current =
+            snapshot_is_current && board.task_board_editing_task_id.as_ref() == Some(&task.id);
         items = items.push(project_task_entry(app, path, task, current));
     }
     if remaining > 0 {
@@ -548,12 +588,10 @@ fn project_task_entry(
 }
 
 fn task_branch<'a>(items: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    row![
-        rule::vertical(1).style(|theme: &iced::Theme| rule::Style {
-            color: theme.palette().text.scale_alpha(0.10),
-            ..rule::default(theme)
-        }),
-    ]
+    row![rule::vertical(1).style(|theme: &iced::Theme| rule::Style {
+        color: theme.palette().text.scale_alpha(0.10),
+        ..rule::default(theme)
+    }),]
     .push(items)
     .height(Length::Shrink)
     .spacing(7)
@@ -589,11 +627,8 @@ fn task_entry<'a>(
         }
         .into(),
     );
-    let button = if pinned {
-        button.height(32).padding([7.0, PANEL_INSET - SCROLL_INSET])
-    } else {
-        button
-    };
+    let button =
+        if pinned { button.height(32).padding([7.0, PANEL_INSET - SCROLL_INSET]) } else { button };
     with_task_tooltip(app, button, task, tooltip::Position::Right)
 }
 
@@ -838,9 +873,10 @@ pub(super) fn compact_views(app: &App, i18n: I18n) -> Element<'_, Message> {
     )
     .padding([6, 8])
     .style(move |theme, status| super::style::navigation_button(theme, status, open))
-    .on_press(TaskBoardMessage::ShowWorkToolbarMenu(
-        (!open).then_some(WorkToolbarMenu::CompactViews),
-    ).into());
+    .on_press(
+        TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::CompactViews))
+            .into(),
+    );
     let picker: Element<'_, Message> = if open {
         BelowOverlay::new(trigger, compact_view_options(app, i18n))
             .show(true)
@@ -866,7 +902,12 @@ fn compact_view_options(app: &App, i18n: I18n) -> Element<'_, Message> {
     let builtins = VIEWS.into_iter().filter_map(|(view, icon)| {
         (!board.hidden_work_sidebar_views.contains(&SidebarWorkView::Builtin(view))).then(|| {
             let selected = board.work_view == view && board.selected_work_view.is_none();
-            compact_view(icon, i18n.__(view.label()), selected, TaskBoardMessage::SelectWorkView(view))
+            compact_view(
+                icon,
+                i18n.__(view.label()),
+                selected,
+                TaskBoardMessage::SelectWorkView(view),
+            )
         })
     });
     let saved = board.saved_work_views.iter().filter_map(|view| {

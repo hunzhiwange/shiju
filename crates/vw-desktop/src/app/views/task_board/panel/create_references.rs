@@ -31,7 +31,12 @@ fn action(action: Action) -> Message {
     super::message(AiEvent::Reference(action))
 }
 
-pub(super) fn add(i18n: I18n, ai: &AiState, has_project: bool) -> Element<'_, Message> {
+pub(super) fn add<'a>(
+    i18n: I18n,
+    ai: &'a AiState,
+    has_project: bool,
+    attachment: Option<Message>,
+) -> Element<'a, Message> {
     let categories = match ai.references.picker {
         Some(ReferencePicker::Categories(category)) => Some(category),
         _ => None,
@@ -45,7 +50,7 @@ pub(super) fn add(i18n: I18n, ai: &AiState, has_project: bool) -> Element<'_, Me
         toggle,
     );
     let popup = categories.map(|category| {
-        let agent = ai.directory.is_some().then(|| {
+        let agent: Option<Element<'a, Message>> = ai.directory.is_some().then(|| {
             menu_row(
                 i18n,
                 ComposerIcon::Agent,
@@ -56,13 +61,26 @@ pub(super) fn add(i18n: I18n, ai: &AiState, has_project: bool) -> Element<'_, Me
             )
             .into()
         });
+        let file: Option<Element<'a, Message>> = attachment.map(|attachment| {
+            menu_row(
+                i18n,
+                ComposerIcon::Attachment,
+                "添加文件",
+                false,
+                false,
+                Message::Batch(vec![action(Action::Close), attachment]),
+            )
+            .into()
+        });
+        let footer = (agent.is_some() || file.is_some())
+            .then(|| column![].extend(agent).extend(file).spacing(3).into());
         selection_menu(
             i18n,
             CATEGORIES,
             category,
             |kind| action(Action::Category(Some(kind))),
             |kind| options(i18n, ai, has_project, kind),
-            agent,
+            footer,
         )
     });
     picker(ai, popup).view(trigger)

@@ -50,9 +50,12 @@ pub(crate) fn inline_thumbnail(
 
 pub(in crate::app) fn with_preview<'a>(
     app: &'a App,
+    window: Option<iced::window::Id>,
     base: Element<'a, Message>,
 ) -> Element<'a, Message> {
-    let Some(preview) = &app.chat_image_preview.active else {
+    let Some(preview) = app.chat_image_preview.active.as_ref()
+        .filter(|preview| preview.gallery.window() == window)
+    else {
         return stack![base].into();
     };
     let i18n = I18n::new(app.general_settings.desktop_locale);
@@ -77,18 +80,55 @@ pub(in crate::app) fn with_preview<'a>(
     stack![base, backdrop, panel].into()
 }
 
+fn note_navigation<'a>(
+    preview: &Preview,
+    i18n: I18n,
+    canvas: Element<'a, Message>,
+) -> Element<'a, Message> {
+    if matches!(preview.gallery.current(), super::Source::NoteAttachment { .. })
+        && preview.gallery.items.len() > 1
+    {
+        let arrows = row![
+            preview.previous().map(|action| icon_action(
+                Icon::ChevronLeft,
+                i18n.__("上一张"),
+                Some(action),
+                false,
+                tooltip::Position::Right,
+            )),
+            Space::new().width(Length::Fill),
+            preview.next().map(|action| icon_action(
+                Icon::ChevronRight,
+                i18n.__("下一张"),
+                Some(action),
+                false,
+                tooltip::Position::Left,
+            )),
+        ]
+        .align_y(Alignment::Center);
+        stack![canvas, container(arrows).center_y(Length::Fill)].into()
+    } else {
+        canvas
+    }
+}
+
 fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
-    let padding = iced::Padding::new(12.0);
+    let floating = preview.gallery.window().is_some();
+    let padding = iced::Padding::new(if floating { 4.0 } else { 12.0 });
     #[cfg(target_os = "macos")]
-    let padding = padding.top(crate::app::components::top_bar::TOP_BAR_HEIGHT);
+    let padding = if floating { padding } else { padding.top(crate::app::components::top_bar::TOP_BAR_HEIGHT) };
 
     let Some(image) = &preview.image else {
         return column![
             header(preview, i18n),
-            container(text(i18n.__(preview.load_error.unwrap_or("正在加载…"))).size(14))
-                .center_x(Length::Fill)
-                .center_y(Length::Fill)
-                .style(surface_style),
+            note_navigation(
+                preview,
+                i18n,
+                container(text(i18n.__(preview.load_error.unwrap_or("正在加载…"))).size(14))
+                    .center(Length::Fill)
+                    .style(surface_style)
+                    .into(),
+            ),
         ]
         .spacing(8)
         .padding(padding)
@@ -106,12 +146,30 @@ fn panel(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         |edit| event(Event::Canvas(edit)),
         move |value| text_entry(value, i18n),
     );
+    let canvas = if matches!(preview.gallery.current(), super::Source::NoteAttachment { .. }) {
+        use desktop_ui_controls::text_editor_context_menu::{
+            CopyTextContextMenuMessages, wrap_with_copy_context_menu,
+        };
+        wrap_with_copy_context_menu(
+            i18n,
+            canvas,
+            preview.copy_menu,
+            |point| event(Event::CopyMenu(Some(point))),
+            CopyTextContextMenuMessages {
+                close: event(Event::CopyMenu(None)),
+                copy: event(Event::CopyImage),
+            },
+        )
+    } else {
+        canvas
+    };
+    let canvas = note_navigation(preview, i18n, canvas);
     let canvas = if preview.busy.is_some() { settings_inactive_view(canvas) } else { canvas };
 
     column![
         header(preview, i18n),
         container(canvas).width(Length::Fill).height(Length::Fill).padding(8).style(canvas_style),
-        footer(preview, i18n),
+        (!floating).then(|| footer(preview, i18n)),
     ]
     .spacing(8)
     .padding(padding)
@@ -135,6 +193,7 @@ fn text_entry(value: &str, i18n: I18n) -> Element<'static, Message> {
 
 fn header(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
     let idle = preview.busy.is_none();
+    let floating = preview.gallery.window().is_some();
     let mut title = column![text(i18n.__("图片预览")).size(15)].spacing(3);
     let mut controls = row![].spacing(5).align_y(Alignment::Center);
     if let Some(image) = &preview.image {
@@ -142,7 +201,22 @@ fn header(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         let name = image.original.name();
         let detail = format!("{name}  ·  {width} × {height}");
         title = title.push(SingleLineLabel::new(detail, 11.0));
-        controls = controls.push(zoom_control(preview, i18n)).push(icon_action(
+        let zoom = if floating {
+            let (label, target) = match preview.zoom {
+                Zoom::Fit => ("100%", Zoom::Percent(100)),
+                Zoom::Percent(_) => (i18n.__("适合窗口"), Zoom::Fit),
+            };
+            icon_action(
+                Icon::ArrowsFullscreen,
+                label,
+                idle.then_some(Event::SetZoom(target)),
+                false,
+                tooltip::Position::Bottom,
+            )
+        } else {
+            zoom_control(preview, i18n)
+        };
+        controls = controls.push(zoom).push(icon_action(
             Icon::CloudDownload,
             i18n.__("下载图片"),
             idle.then_some(Event::Download),
@@ -157,9 +231,11 @@ fn header(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         false,
         tooltip::Position::Bottom,
     ));
-    let mut content = row![icon_svg(Icon::Image, 19.0).style(icon_btn_svg_style)];
+    let mut content = row![(!floating).then(|| icon_svg(Icon::Image, 19.0).style(icon_btn_svg_style))];
     let count = preview.gallery.items.len();
-    if count > 1 {
+    if count > 1 && matches!(preview.gallery.current(), super::Source::NoteAttachment { .. }) {
+        content = content.push(text(format!("{} / {count}", preview.gallery.index + 1)).size(13));
+    } else if count > 1 {
         let navigation = row![
             icon_action(
                 Icon::ChevronLeft,
@@ -180,6 +256,13 @@ fn header(preview: &Preview, i18n: I18n) -> Element<'_, Message> {
         .spacing(5)
         .align_y(Alignment::Center);
         content = content.push(navigation);
+    }
+    if floating {
+        return content
+            .push(Space::new().width(Length::Fill))
+            .push(controls)
+            .align_y(Alignment::Center)
+            .into();
     }
     let content = content
         .push(container(title).width(Length::Fill))

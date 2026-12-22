@@ -10,7 +10,98 @@ use crate::app::ui_types::ClipboardShortcutKind;
 #[cfg(test)]
 use desktop_settings_network::bootstrap::selected_gateway_became_healthy;
 
+pub(in crate::app) fn task_board_paste_shortcut(app: &App) -> Option<Task<Message>> {
+    use crate::app::state::TaskBoardDetailTab;
+    use desktop_task_board::creation::Event as CreationEvent;
+    use desktop_task_board::detail::{
+        AttachmentPasteTarget, Event as DetailEvent, FORM_PROMPT_EDITOR_ID, PromptToolbarMenu,
+    };
+
+    if app.navigation_tabs.screen != Screen::TaskBoard
+        || app.navigation_panels.show_system_settings
+        || app.task_board.task_board_settings_modal_open
+        || app.task_board.work_search.is_some()
+        || app.task_board.work_log.is_some()
+        || crate::app::views::task_board::project_access_open(app)
+    {
+        return None;
+    }
+
+    if app.task_board.task_board_create_modal_open {
+        if app.task_board.task_board_is_import_mode || app.task_board.create.submitting {
+            return Some(Task::none());
+        }
+        let prompt_id = iced::widget::Id::new(FORM_PROMPT_EDITOR_ID);
+        let text_inputs = [
+            iced::widget::Id::new(desktop_task_board::panel::CREATE_TITLE_INPUT_ID),
+            iced::widget::Id::new(desktop_task_board::creation::INPUT_ID),
+            iced::widget::Id::new(desktop_task_board::creation::REFERENCE_SEARCH_ID),
+            iced::widget::Id::new(desktop_task_board::creation::PREVIEW_TITLE_ID),
+        ];
+        return Some(iced::widget::operation::is_focused(prompt_id).collect().then(
+            move |focused| {
+                if focused.contains(&true) {
+                    return Task::done(Message::TaskBoard(message::TaskBoardMessage::Creation(
+                        CreationEvent::Paste,
+                    )));
+                }
+                Task::batch(text_inputs.iter().cloned().map(iced::widget::operation::is_focused))
+                    .collect()
+                    .then(|focused| {
+                        if focused.into_iter().any(std::convert::identity) {
+                            Task::none()
+                        } else {
+                            Task::done(Message::TaskBoard(message::TaskBoardMessage::Creation(
+                                CreationEvent::PasteAttachmentsOnly,
+                            )))
+                        }
+                    })
+            },
+        ));
+    }
+
+    let board = &app.task_board;
+    if board.task_board_worktree_pixel_office
+        || board.task_board_detail_tab == TaskBoardDetailTab::Logs
+    {
+        return None;
+    }
+    let task = board.task_board_viewing_logs.as_ref()?;
+    let state = &board.detail;
+    if task.archived
+        || task.deleted
+        || state.task_id != task.id
+        || app.navigation_tabs.project_path.as_deref() != Some(state.project.as_str())
+        || state.data.is_none()
+        || state.load_failed
+        || state.deleting_comment.is_some()
+        || state.subtasks.menu == Some(desktop_task_board::detail::subtasks::Menu::Delete)
+        || state.issue_link_draft.is_some()
+        || state.deleting_work_log.is_some()
+        || state.time_tracking_editor.is_some()
+        || state.editor.is_some()
+    {
+        return None;
+    }
+
+    if let Some(draft) = &state.prompt_draft {
+        if draft.preview.is_none() && draft.toolbar_menu != Some(PromptToolbarMenu::TextColor) {
+            return Some(Task::done(Message::TaskBoard(message::TaskBoardMessage::Detail(
+                DetailEvent::PasteIntoTarget(AttachmentPasteTarget::PromptModal),
+            ))));
+        }
+        return Some(Task::none());
+    }
+
+    Some(crate::app::views::task_board::paste_detail(app))
+}
+
 fn route_clipboard_shortcut(app: &App, kind: ClipboardShortcutKind) -> Task<Message> {
+    if kind == ClipboardShortcutKind::Paste
+        && let Some(task) = task_board_paste_shortcut(app)
+    {
+        return task;
+    }
     let input_id = app.session_state.input_editor_id.clone();
     let fallback = move || {
         iced::widget::operation::is_focused(input_id.clone())
@@ -441,14 +532,18 @@ impl App {
                 crate::app::components::system_settings::task_settings::select_project(self, path)
             }
             Message::TaskPropertySettings(event) => {
-                crate::app::components::system_settings::task_settings::properties::update(self, event)
+                crate::app::components::system_settings::task_settings::properties::update(
+                    self, event,
+                )
             }
             Message::TaskLabelSettings(event) => {
                 crate::app::components::system_settings::task_settings::labels::update(self, event)
             }
 
             Message::TaskReleaseSettings(event) => {
-                crate::app::components::system_settings::task_settings::releases::update(self, event)
+                crate::app::components::system_settings::task_settings::releases::update(
+                    self, event,
+                )
             }
             Message::TaskModuleSettings(event) => {
                 crate::app::components::system_settings::task_settings::modules::update(self, event)
@@ -467,10 +562,20 @@ impl App {
 
             Message::Preview(msg) => message::preview::update(self, msg),
             Message::PreviewIoFinished { project_path, load_tab_id, message } => {
-                message::preview::tab::finish_io(self, project_path.as_deref(), load_tab_id.as_ref(), message)
+                message::preview::tab::finish_io(
+                    self,
+                    project_path.as_deref(),
+                    load_tab_id.as_ref(),
+                    message,
+                )
             }
             Message::PreviewAutoSaveDue { project_path, tab_id, revision } => {
-                message::preview::tab::auto_save_due(self, project_path.as_deref(), tab_id, revision)
+                message::preview::tab::auto_save_due(
+                    self,
+                    project_path.as_deref(),
+                    tab_id,
+                    revision,
+                )
             }
             Message::PreviewEditorUnfocused { project_path, tab_id } => {
                 message::preview::tab::editor_unfocused(self, project_path.as_deref(), tab_id)

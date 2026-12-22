@@ -58,6 +58,19 @@ pub fn update(
     message: PreviewMessage,
 ) -> Task<Effect> {
     match message {
+        PreviewMessage::ToggleMarkdownTask(id, toggle) => {
+            let Some(tab) = preview_tabs.iter_mut().find(|tab| {
+                tab.scroll_id == id && Some(&tab.path) == active_preview_path.as_ref()
+                    && !tab.read_only && !tab.truncated
+            }) else {
+                return Task::none();
+            };
+            let before = tab.editor.content();
+            if tab.editor.toggle_markdown_task(toggle) {
+                return track_edit(tab, &before, *preview_auto_save_mode);
+            }
+            Task::none()
+        }
         PreviewMessage::EditorEvent(evt) => {
             let from_actions =
                 (*editor_popover) == Some(crate::components::preview_panel::view::options::EditorPopover::Actions);

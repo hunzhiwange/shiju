@@ -75,9 +75,15 @@ pub(super) fn view<'a>(
         let access = match &snapshot.access {
             Some(response) => {
                 let visibility = response.access.visibility;
-                property_rows::value(property_rows::mark(super::access::marker(visibility)), i18n.__(super::access::label(visibility)), false)
+                property_rows::value(
+                    property_rows::mark(super::access::marker(visibility)),
+                    i18n.__(super::access::label(visibility)),
+                    false,
+                )
             }
-            None => property_rows::value(property_rows::mark(Icon::ShieldLock), i18n.__("查看"), true),
+            None => {
+                property_rows::value(property_rows::mark(Icon::ShieldLock), i18n.__("查看"), true)
+            }
         };
         let access = property_rows::trigger(
             access,

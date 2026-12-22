@@ -1,11 +1,12 @@
 use std::collections::{HashMap, HashSet};
 
-use desktop_editor::components::markdown_editor::{MarkdownFormat, PreviewDocument, parse_preview};
+use desktop_editor::components::markdown_editor::{MarkdownFormat, PreviewDocument, TaskToggle, parse_preview};
 use desktop_ui_controls::text_editor_context_menu::TextEditorContextMenuState;
 use iced::widget::{Id, text_editor};
 use vw_api_agent_scheduler::{
-    AgentSchedulerCopyTaskResponse, AgentSchedulerTaskAgentTurnStatus, AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCommentDto,
-    AgentSchedulerTaskDetailDto, AgentSchedulerTaskReplyMode,
+    AgentSchedulerCopyTaskResponse, AgentSchedulerTaskAgentTurnStatus,
+    AgentSchedulerTaskAttachmentDto, AgentSchedulerTaskCommentDto, AgentSchedulerTaskDetailDto,
+    AgentSchedulerTaskReplyMode,
 };
 
 #[path = "detail/issue_links.rs"]
@@ -42,8 +43,13 @@ pub enum SidebarSection {
 }
 
 impl SidebarSection {
-    pub const ALL: [Self; 5] =
-        [Self::QuickActions, Self::PullRequests, Self::TimeTracking, Self::Execution, Self::Details];
+    pub const ALL: [Self; 5] = [
+        Self::QuickActions,
+        Self::PullRequests,
+        Self::TimeTracking,
+        Self::Execution,
+        Self::Details,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -182,6 +188,7 @@ pub enum PromptEditorEvent {
     Format(MarkdownFormat),
     SetMenu(Option<PromptToolbarMenu>),
     Preview(bool),
+    ToggleTask(TaskToggle),
     InsertImage(String),
 }
 
@@ -208,7 +215,10 @@ pub enum Event {
     IssueLinks(issue_links::Event),
     Subtasks(subtasks::Event),
     CopyTitle,
-    TitleCopyFinished { request: u64, result: Result<(), String> },
+    TitleCopyFinished {
+        request: u64,
+        result: Result<(), String>,
+    },
     TitleCopyExpired(u64),
     InlineTitleBlurred,
     StartPromptEdit,
@@ -226,16 +236,24 @@ pub enum Event {
         result: Result<iced::widget::image::Handle, String>,
     },
     PreviewPrompt(bool),
+    ToggleDraftTask(TaskToggle),
+    TogglePromptTask(TaskToggle),
     CancelPromptEdit,
     SavePrompt,
-    PromptSaved { request: u64, result: Result<String, String> },
+    PromptSaved {
+        request: u64,
+        result: Result<String, String>,
+    },
     OpenRelated(String),
     RelatedLoaded {
         request: u64,
         task_id: String,
         result: Result<Box<vw_api_agent_scheduler::AgentSchedulerTaskBoardStatusResponse>, String>,
     },
-    ShowReactionPicker { target: ReactionTarget, show: bool },
+    ShowReactionPicker {
+        target: ReactionTarget,
+        show: bool,
+    },
     ExpandReactionPicker,
     FilterReactions(String),
     SelectReactionGroup(Option<usize>),
@@ -244,7 +262,10 @@ pub enum Event {
         emoji: String,
         reacted: bool,
     },
-    ShowThreadMenu { id: String, show: bool },
+    ShowThreadMenu {
+        id: String,
+        show: bool,
+    },
     StartCommentEdit(String),
     CommentEditAction(text_editor::Action),
     CancelCommentEdit,
@@ -255,9 +276,28 @@ pub enum Event {
     CreateSubtaskFromComment(String),
     CreatePlanFromComment(String),
     ToggleThread(String),
-    SetThreadResolved { id: String, resolved: bool },
+    SetThreadResolved {
+        id: String,
+        resolved: bool,
+    },
     OpenReplyExecution(String),
     PickAttachment(Option<CommentTarget>),
+    DropAttachment {
+        target: AttachmentPasteTarget,
+        path: std::path::PathBuf,
+    },
+    FlushDroppedAttachments,
+    PasteIntoTarget(AttachmentPasteTarget),
+    PasteAtPointer {
+        target: AttachmentPasteTarget,
+        editor: Option<AttachmentPasteTarget>,
+    },
+    PasteResolved {
+        request: u64,
+        editor: Option<AttachmentPasteTarget>,
+        target: AttachmentPasteTarget,
+        outcome: crate::creation::PasteOutcome,
+    },
     AttachmentUploadProgress {
         request: u64,
         progress: AttachmentUploadProgress,
@@ -265,11 +305,18 @@ pub enum Event {
     AttachmentUploadFinished {
         request: u64,
         target: Option<CommentTarget>,
+        prompt_insert: Option<PromptInsertTarget>,
         result: Result<AttachmentUploadResult, String>,
     },
     RemoveCommentAttachment(CommentTarget, String),
-    AttachmentMenu { target: AttachmentMenuTarget, show: bool },
-    OpenTaskAttachment { id: String, preview: bool },
+    AttachmentMenu {
+        target: AttachmentMenuTarget,
+        show: bool,
+    },
+    OpenTaskAttachment {
+        id: String,
+        preview: bool,
+    },
     TaskAttachmentDownloaded(Result<bool, String>),
     TaskAttachmentPreviewed(Result<(), String>),
     DeleteTaskAttachment(String),
@@ -287,7 +334,10 @@ pub enum Event {
     CopyWorkDirectory,
     LocateInSidebar,
     SetParent(Option<String>),
-    SetFollower { member_id: String, following: bool },
+    SetFollower {
+        member_id: String,
+        following: bool,
+    },
     ShowSubtaskPhase(bool),
     SetSubtaskPhase(Option<u16>),
     AddChild(String),
@@ -308,7 +358,11 @@ pub enum Event {
     },
     Reload,
     PollReplies(u64),
-    ReplyStream { comment_id: String, request: u64, update: reply::StreamUpdate },
+    ReplyStream {
+        comment_id: String,
+        request: u64,
+        update: reply::StreamUpdate,
+    },
     ExpandComment(CommentTarget),
     CollapseComment(CommentTarget),
     EditComment(CommentTarget, text_editor::Action),
@@ -323,17 +377,37 @@ pub enum Event {
     EditField(Option<Field>),
     EditProperty(String),
     CreateLabel,
-    LabelCreated { task_id: String, label_id: String },
-    SetLabel { id: String, selected: bool },
+    LabelCreated {
+        task_id: String,
+        label_id: String,
+    },
+    SetLabel {
+        id: String,
+        selected: bool,
+    },
     CreateModule,
-    ModuleCreated { task_id: String, module_id: String },
-    SetModule { id: String, selected: bool },
+    ModuleCreated {
+        task_id: String,
+        module_id: String,
+    },
+    SetModule {
+        id: String,
+        selected: bool,
+    },
     ClearLabels,
     ClearModules,
     CreateRelease,
-    ReleaseCreated { task_id: String, release_id: String, field: desktop_task_model::TaskVersionField },
+    ReleaseCreated {
+        task_id: String,
+        release_id: String,
+        field: desktop_task_model::TaskVersionField,
+    },
     PickReleaseStatus(vw_api_agent_scheduler::AgentSchedulerTaskReleaseStatus),
-    SetRelease { field: desktop_task_model::TaskVersionField, id: String, selected: bool },
+    SetRelease {
+        field: desktop_task_model::TaskVersionField,
+        id: String,
+        selected: bool,
+    },
     ClearReleases(desktop_task_model::TaskVersionField),
     PickProperty {
         field_id: String,
@@ -380,7 +454,10 @@ pub enum Event {
     ToggleDetails,
     SelectActivityTab(ActivityTab),
     SetActivityNewestFirst(bool),
-    Loaded { request: u64, result: Result<AgentSchedulerTaskDetailDto, String> },
+    Loaded {
+        request: u64,
+        result: Result<AgentSchedulerTaskDetailDto, String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -427,6 +504,26 @@ pub enum Operation {
 pub enum CommentTarget {
     Task,
     Reply(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptInsertTarget {
+    Modal,
+    Form,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AttachmentPasteTarget {
+    TaskBody,
+    PromptModal,
+    FormPrompt,
+    Comment(CommentTarget),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingAttachmentUpload {
+    pub target: AttachmentPasteTarget,
+    pub path: std::path::PathBuf,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -608,6 +705,9 @@ pub struct State {
     pub comment_editor_menu: Option<(CommentTarget, iced::Point)>,
     pub attachment_menu: Option<AttachmentMenuTarget>,
     pub attachment_upload: Option<AttachmentUploadProgress>,
+    pub pending_dropped_uploads: Vec<PendingAttachmentUpload>,
+    pub drop_flush_scheduled: bool,
+    pub pending_paste: Option<(u64, AttachmentPasteTarget)>,
     pub posting_comment: Option<CommentTarget>,
     pub reply_menu_target: Option<CommentTarget>,
     pub thread_menu: Option<String>,
@@ -674,6 +774,14 @@ impl State {
     pub fn can_collapse_comment(&self, target: &CommentTarget) -> bool {
         self.request.is_none_or(|(_, operation)| operation != Operation::UploadAttachment)
             && self.posting_comment.as_ref() != Some(target)
+            && !self
+                .pending_paste
+                .as_ref()
+                .is_some_and(|(_, active)| matches!(active, AttachmentPasteTarget::Comment(active) if active == target))
+            && !self
+                .pending_dropped_uploads
+                .iter()
+                .any(|item| matches!(&item.target, AttachmentPasteTarget::Comment(active) if active == target))
             && self.comment_drafts.get(target).is_some_and(|draft| {
                 draft.pending_paste.is_none() && draft.is_empty()
             })

@@ -103,8 +103,16 @@ pub(super) fn property_editor<'a>(
     };
     let month = input.month.unwrap_or_else(|| Local::now().date_naive());
     let task_id = inline.then_some(task.id.as_str());
-    let editor = custom_properties::picker_with_input(app, task, i18n, field, current.flatten(), enabled, input)
-        .map(move |message| property_message(month, task_id, message));
+    let editor = custom_properties::picker_with_input(
+        app,
+        task,
+        i18n,
+        field,
+        current.flatten(),
+        enabled,
+        input,
+    )
+    .map(move |message| property_message(month, task_id, message));
     if inline && matches!(field.kind, Kind::Text | Kind::Number | Kind::Link) {
         let save = (enabled && draft.is_some_and(custom_properties::valid_property_input))
             .then(|| Board::SubmitListBulkProperty.into());
@@ -199,7 +207,9 @@ fn property_message(month: NaiveDate, task_id: Option<&str>, message: Message) -
             DetailEvent::PickProperty { field_id, value } => {
                 let action = Action::SetProperty { field_id, value };
                 match task_id {
-                    Some(task_id) => Board::ApplyListCellAction { task_id: task_id.to_owned(), action }.into(),
+                    Some(task_id) => {
+                        Board::ApplyListCellAction { task_id: task_id.to_owned(), action }.into()
+                    }
                     None => apply(action),
                 }
             }

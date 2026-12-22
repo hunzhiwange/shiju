@@ -1,6 +1,6 @@
 use super::{
-    TextBlock, TextRow, activity_author, discussion, event, field, heading, icon, muted, muted_icon,
-    quiet_action,
+    TextBlock, TextRow, activity_author, discussion, event, field, heading, icon, muted,
+    muted_icon, quiet_action,
 };
 use crate::app::i18n::I18n;
 use crate::app::{App, Message};

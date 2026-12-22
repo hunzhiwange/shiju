@@ -409,6 +409,20 @@ pub(super) fn register_icons(m: &mut HashMap<Icon, svg::Handle>) {
     );
 
     m.insert(
+        Icon::Sticky,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/sticky.svg"
+        )),
+    );
+
+    m.insert(
+        Icon::PinAngleFill,
+        svg::Handle::from_memory(include_bytes!(
+            "../../../../../assets/icons/bootstrap/pin-angle-fill.svg"
+        )),
+    );
+
+    m.insert(
         Icon::CloudUpload,
         svg::Handle::from_memory(include_bytes!(
             "../../../../../assets/icons/bootstrap/cloud-upload.svg"

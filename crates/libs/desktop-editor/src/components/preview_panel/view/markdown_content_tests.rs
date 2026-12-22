@@ -105,3 +105,20 @@ fn markdown_preview_uses_unsaved_source_and_keeps_undo_history() {
     let _ = editor.inner.update(&iced_code_editor::Message::Undo);
     assert!(editor.content().is_empty());
 }
+
+#[test]
+fn task_toggle_updates_preview_and_can_be_undone_in_source() {
+    use crate::components::markdown_editor::TaskToggle;
+
+    let source = "标题\n\n- [ ] 任务";
+    let mut editor = Editor::new(source, "md");
+    let toggle = TaskToggle { index: 0, checked: true };
+    assert!(!editor.toggle_markdown_task(toggle));
+    editor.toggle_markdown_preview();
+    assert!(editor.toggle_markdown_task(toggle));
+    assert_eq!(editor.markdown_preview().unwrap().0, "标题\n\n- [x] 任务");
+    assert_eq!(editor.content(), editor.markdown_preview().unwrap().0);
+    editor.close_markdown_preview();
+    let _ = editor.inner.update(&iced_code_editor::Message::Undo);
+    assert_eq!(editor.content(), source);
+}

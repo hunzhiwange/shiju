@@ -1,10 +1,11 @@
 use super::next_agent_scheduler_status_generation;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
-use desktop_editor::components::markdown_editor::{MarkdownFormat, parse_preview};
+use desktop_editor::components::markdown_editor::{MarkdownFormat, parse_preview, perform_markdown_action};
 use desktop_task_board::detail::{
-    FORM_PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX, PromptContextMenu,
-    PromptContextMenuEvent, PromptEditorEvent, PromptToolbarMenu,
+    AttachmentPasteTarget, Event as DetailEvent, FORM_PROMPT_EDITOR_ID,
+    PROMPT_IMAGE_ATTACHMENT_PREFIX, PromptContextMenu, PromptContextMenuEvent, PromptEditorEvent,
+    PromptToolbarMenu,
 };
 use desktop_ui_controls::text_editor_context_menu::{
     SelectionActionOutcome, close_menu, focus_editor_task, open_menu, paste_action, paste_task,
@@ -41,6 +42,14 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
     let form = &mut board.form_prompt;
     let body = &mut board.task_board_prompt_editor;
     match event {
+        PromptEditorEvent::ToggleTask(toggle) => {
+            if form.preview.is_some()
+                && let Some(document) = toggle.apply_to_draft(body)
+            {
+                form.preview = Some(document);
+                board.task_board_draft.prompt = body.text();
+            }
+        }
         PromptEditorEvent::Preview(preview) => {
             form.toolbar_menu = None;
             form.context_menu = PromptContextMenu::default();
@@ -48,7 +57,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             return if !preview {
                 operation::focus(FORM_PROMPT_EDITOR_ID)
             } else if creating {
-                Task::none()
+                super::creation::attachments::refresh_draft_prompt_images(app)
             } else {
                 super::detail_update::refresh_prompt_images(app)
             };
@@ -65,6 +74,17 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             if matches!(&event, PromptContextMenuEvent::Open(_)) {
                 form.toolbar_menu = None;
             }
+            if matches!(&event, PromptContextMenuEvent::Paste) && form.context_menu.menu.open {
+                close_menu(&mut form.context_menu.menu);
+                return if creating {
+                    super::creation::update(app, desktop_task_board::creation::Event::Paste)
+                } else {
+                    super::detail_update::update(
+                        app,
+                        DetailEvent::PasteIntoTarget(AttachmentPasteTarget::FormPrompt),
+                    )
+                };
+            }
             let (changed, task) = update_context_menu(
                 &mut form.context_menu,
                 body,
@@ -79,7 +99,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
         }
         PromptEditorEvent::Edit(action) => {
             let changed = action.is_edit();
-            body.perform(action);
+            perform_markdown_action(body, action);
             if changed {
                 board.task_board_draft.prompt = body.text();
             }
@@ -96,8 +116,19 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             return operation::focus(FORM_PROMPT_EDITOR_ID);
         }
         PromptEditorEvent::InsertImage(id) => {
-            if creating
-                || board.task_board_editing_task_id.as_ref() != Some(&board.detail.task_id)
+            if creating {
+                let Some(attachment) =
+                    board.create.attachments.iter().find(|attachment| attachment.id == id)
+                else {
+                    return Task::none();
+                };
+                let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{}", attachment.id);
+                MarkdownFormat::insert_image(body, &attachment.name, &url);
+                board.task_board_draft.prompt = body.text();
+                form.toolbar_menu = None;
+                return operation::focus(FORM_PROMPT_EDITOR_ID);
+            }
+            if board.task_board_editing_task_id.as_ref() != Some(&board.detail.task_id)
                 || app.navigation_tabs.project_path.as_deref()
                     != Some(board.detail.project.as_str())
             {

@@ -18,8 +18,7 @@ use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskCommentDto as Comment, AgentSchedulerTaskDetailActivity as Activity,
-    AgentSchedulerTaskExecutionDto,
-    AgentSchedulerTaskWorkLog as WorkLog,
+    AgentSchedulerTaskExecutionDto, AgentSchedulerTaskWorkLog as WorkLog,
 };
 
 #[cfg(test)]
@@ -88,25 +87,39 @@ pub(super) fn view<'a>(
         entries.push(Entry::Created { at, author });
 
         entries.extend(task.logs.iter().enumerate().filter_map(|(index, log)| {
-            let activity = log.field_changes.as_ref().and_then(|change| change.details.activity.as_ref());
-            if tab != ActivityTab::Changes && match activity {
-                Some(Activity::CommentPosted { comment_id, .. }) => {
-                    comments.iter().any(|comment| &comment.id == comment_id && !comment.deleted)
+            let activity =
+                log.field_changes.as_ref().and_then(|change| change.details.activity.as_ref());
+            if tab != ActivityTab::Changes
+                && match activity {
+                    Some(Activity::CommentPosted { comment_id, .. }) => {
+                        comments.iter().any(|comment| &comment.id == comment_id && !comment.deleted)
+                    }
+                    Some(Activity::WorkLogAdded { work_log_id }) => detail.is_some_and(|detail| {
+                        detail
+                            .collaboration
+                            .time_tracking
+                            .work_logs
+                            .iter()
+                            .any(|log| &log.id == work_log_id)
+                    }),
+                    _ => false,
                 }
-                Some(Activity::WorkLogAdded { work_log_id }) => detail.is_some_and(|detail| {
-                    detail.collaboration.time_tracking.work_logs.iter().any(|log| &log.id == work_log_id)
-                }),
-                _ => false,
-            } {
+            {
                 return None;
             }
-            (log.title_change.is_some() || log.field_changes.is_some() || status_change(log).is_some())
-                .then_some(Entry::Log { index, log })
+            (log.title_change.is_some()
+                || log.field_changes.is_some()
+                || status_change(log).is_some())
+            .then_some(Entry::Log { index, log })
         }));
     }
     if matches!(tab, ActivityTab::All | ActivityTab::Activity)
         && crate::app::subagents::execution::log_scope_matches(app)
-        && app.task_board.task_board_viewing_logs.as_ref().is_some_and(|current| current.id == task.id)
+        && app
+            .task_board
+            .task_board_viewing_logs
+            .as_ref()
+            .is_some_and(|current| current.id == task.id)
     {
         entries.extend(app.task_board.execution_sessions.runs.iter().map(Entry::Execution));
     }

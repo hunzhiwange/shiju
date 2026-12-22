@@ -71,6 +71,8 @@ impl OpenTab {
                         ProjectResourceTab::New
                             | ProjectResourceTab::Browser { .. }
                             | ProjectResourceTab::Usage
+                            | ProjectResourceTab::Memos
+                            | ProjectResourceTab::Stickies
                     ) => {}
                     _ => return None,
                 }

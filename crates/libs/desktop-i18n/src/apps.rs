@@ -23,6 +23,8 @@ pub fn matches_navigation(i18n: I18n, source: &str, query: &str) -> bool {
         "终端" => "terminal",
         "用量" => "usage",
         "文件" => "file",
+        "备忘录" => "memos",
+        "便签" => "sticky notes",
         "项目管理" => "projects",
         "添加网址" => "add_url",
         "知识库" => "knowledge",

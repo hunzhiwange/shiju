@@ -29,7 +29,8 @@ pub(in crate::app::views::task_board) fn task_flag_select<'a>(
     selected: Option<TaskFlagValue>,
     enabled: bool,
     on_selected: impl Fn(TaskFlagValue) -> Message + 'a,
-) -> desktop_ui_controls::system_settings_common::select::SettingsSelect<'a, TaskFlagValue, Message> {
+) -> desktop_ui_controls::system_settings_common::select::SettingsSelect<'a, TaskFlagValue, Message>
+{
     settings_select(flag.options().iter().copied(), selected, on_selected)
         .format_labels(|value| i18n.__(value.label()).to_owned())
         .placeholder(i18n.__(flag.scope().label()))
@@ -187,7 +188,10 @@ pub(in crate::app::views::task_board) fn choice<'a>(
     .into()
 }
 
-pub(in crate::app::views::task_board) fn options<'a>(items: Column<'a, Message>, max_height: f32) -> Element<'a, Message> {
+pub(in crate::app::views::task_board) fn options<'a>(
+    items: Column<'a, Message>,
+    max_height: f32,
+) -> Element<'a, Message> {
     container(scrollable(items.padding([0, 7])).height(Length::Shrink).direction(
         scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4)),
     ))
@@ -211,17 +215,14 @@ pub(super) fn editor<'a>(
 }
 
 pub(super) fn search<'a>(placeholder: &str, query: &str) -> iced::widget::TextInput<'a, Message> {
-    picker_search(placeholder, query)
-        .on_input(|text| event(Event::FieldInput(text)))
+    picker_search(placeholder, query).on_input(|text| event(Event::FieldInput(text)))
 }
 
 pub(in crate::app::views::task_board) fn picker_search<'a>(
     placeholder: &str,
     query: &str,
 ) -> iced::widget::TextInput<'a, Message> {
-    settings_text_input(placeholder, query)
-        .id(PROPERTY_INPUT_ID)
-        .width(Length::Fill)
+    settings_text_input(placeholder, query).id(PROPERTY_INPUT_ID).width(Length::Fill)
 }
 
 pub(super) fn task_type_editor<'a>(
@@ -274,13 +275,16 @@ pub(in crate::app::views::task_board) fn task_type_options<'a>(
 ) -> Element<'a, Message> {
     let mut matches = task_type::matching(i18n, input).peekable();
     if matches.peek().is_none() {
-        return container(text(i18n.__("没有匹配的任务类型")).size(13).style(settings_muted_text_style))
-            .padding([6, 8])
-            .into();
+        return container(
+            text(i18n.__("没有匹配的任务类型")).size(13).style(settings_muted_text_style),
+        )
+        .padding([6, 8])
+        .into();
     }
-    let choices = column(matches.map(|kind| {
-        choice(task_type_value(i18n, kind), current == Some(kind), on_pick(kind))
-    }));
+    let choices = column(
+        matches
+            .map(|kind| choice(task_type_value(i18n, kind), current == Some(kind), on_pick(kind))),
+    );
     options(choices, 254.0)
 }
 
@@ -394,7 +398,11 @@ fn status_options_matching<'a>(
             let status = definition.status;
             let name = workflow_status_label(i18n, status, workflow);
             name.to_lowercase().contains(&query).then(|| {
-                choice(value(task_status_marker(status), name, false), current == Some(status), on_pick(status))
+                choice(
+                    value(task_status_marker(status), name, false),
+                    current == Some(status),
+                    on_pick(status),
+                )
             })
         })
         .collect::<Vec<_>>();
@@ -457,11 +465,17 @@ pub(in crate::app::views::task_board) fn assignee_search<'a>(
     })
 }
 
-pub(in crate::app::views::task_board) fn assignee_avatar(app: &App, i18n: I18n, id: &str) -> Element<'static, Message> {
+pub(in crate::app::views::task_board) fn assignee_avatar(
+    app: &App,
+    i18n: I18n,
+    id: &str,
+) -> Element<'static, Message> {
     if id.trim().is_empty() {
         return mark(Icon::Person);
     }
-    app.agents_settings.entries.iter()
+    app.agents_settings
+        .entries
+        .iter()
         .find(|agent| id == agent.key || id == agent.label)
         .map_or_else(
             || discussion::avatar_with_size(display_author(i18n, id), 20),
@@ -484,7 +498,8 @@ fn agent_avatar(
         backend,
         backend_icon.map(String::as_str),
         14.0,
-    ).unwrap_or_else(|| mark(Icon::Robot));
+    )
+    .unwrap_or_else(|| mark(Icon::Robot));
     container(icon).center_x(20).center_y(20).style(settings_icon_tile_style).into()
 }
 
@@ -563,11 +578,7 @@ pub(in crate::app::views::task_board) fn assignee_options<'a>(
         }
         for id in entries {
             let label = if let Some(agent) = known_agents.get(id) {
-                value(
-                    agent_avatar(app, agent),
-                    display_author(i18n, id),
-                    false,
-                )
+                value(agent_avatar(app, agent), display_author(i18n, id), false)
             } else {
                 assignee_value(i18n, id)
             };
@@ -639,16 +650,18 @@ pub(in crate::app::views::task_board) fn priority_picker_options<'a>(
     on_pick: impl Fn(u32) -> Option<Message>,
 ) -> Column<'a, Message> {
     let level = current.map(WorkPriorityLevel::for_priority);
-    column(WorkPriorityLevel::ALL.into_iter().zip([999, 100, 250, 500, 750]).map(|(candidate, rank)| {
-        let selected = level == Some(candidate);
-        let rank = current.filter(|_| selected).unwrap_or(rank);
-        let value = if show_badge {
-            desktop_task_board::board::task_priority_badge(i18n, rank)
-        } else {
-            priority_value(i18n, rank)
-        };
-        choice(value, selected, on_pick(rank))
-    }))
+    column(WorkPriorityLevel::ALL.into_iter().zip([999, 100, 250, 500, 750]).map(
+        |(candidate, rank)| {
+            let selected = level == Some(candidate);
+            let rank = current.filter(|_| selected).unwrap_or(rank);
+            let value = if show_badge {
+                desktop_task_board::board::task_priority_badge(i18n, rank)
+            } else {
+                priority_value(i18n, rank)
+            };
+            choice(value, selected, on_pick(rank))
+        },
+    ))
     .spacing(2)
 }
 
@@ -660,9 +673,15 @@ pub(super) fn calendar<'a>(
     clear: Option<Message>,
     pick: impl Fn(NaiveDate) -> Message,
 ) -> Element<'a, Message> {
-    calendar_picker(i18n, app.task_board.detail.calendar_month, date, empty, clear, |offset| {
-        event(Event::ShiftCalendar(offset))
-    }, pick)
+    calendar_picker(
+        i18n,
+        app.task_board.detail.calendar_month,
+        date,
+        empty,
+        clear,
+        |offset| event(Event::ShiftCalendar(offset)),
+        pick,
+    )
 }
 
 pub(in crate::app::views::task_board) fn calendar_picker<'a>(
@@ -697,7 +716,13 @@ pub(in crate::app::views::task_board) fn calendar_picker_for_selection<'a>(
             clear
         ),
         settings_divider(),
-        calendar_month(i18n, month, CalendarSelection { today, start: date, end: date }, shift, pick),
+        calendar_month(
+            i18n,
+            month,
+            CalendarSelection { today, start: date, end: date },
+            shift,
+            pick
+        ),
     ]
     .spacing(6)
     .into()
@@ -766,15 +791,13 @@ pub(super) fn date_shortcuts(
     target: Field,
     editable: bool,
 ) -> Element<'static, Message> {
-    date_shortcut_options(
-        i18n,
-        editable && raw.is_some(),
-        None,
-        |date| date.map_or_else(
+    date_shortcut_options(i18n, editable && raw.is_some(), None, |date| {
+        date.map_or_else(
             || editable.then(|| event(Event::PickField(target, String::new()))),
             |date| editable.then(|| event(Event::PickField(target, date.to_string()))),
-        ),
-    ).into()
+        )
+    })
+    .into()
 }
 
 pub(in crate::app::views::task_board) fn date_shortcut_options<'a>(
@@ -791,11 +814,12 @@ pub(in crate::app::views::task_board) fn date_shortcut_options<'a>(
             .style(quiet_action)
             .on_press_maybe(message)
     };
-    let shortcuts = column([("今天", 0), ("明天", 1), ("下周", 7)].into_iter().map(|(label, days)| {
-        let date = today.checked_add_days(Days::new(days));
-        shortcut(label, date.and_then(|date| on_pick(Some(date)))).into()
-    }))
-    .spacing(2);
+    let shortcuts =
+        column([("今天", 0), ("明天", 1), ("下周", 7)].into_iter().map(|(label, days)| {
+            let date = today.checked_add_days(Days::new(days));
+            shortcut(label, date.and_then(|date| on_pick(Some(date)))).into()
+        }))
+        .spacing(2);
     let shortcuts = if let Some(message) = choose_date {
         shortcuts.push(shortcut("选择日期…", Some(message)))
     } else {
@@ -846,34 +870,61 @@ pub(super) fn catalog_field_with_selection<'a>(
         Field::Versions(field) => Some(field),
         _ => None,
     };
-    let (mut definitions, selected, pending, add_text, remove_text, search_text, create_text, manage_text, tab, create) =
-        if let Some(version) = version {
-            (
-                board.task_releases.iter().map(|release| &release.definition).collect::<Vec<_>>(),
-                task.version_ids(version),
-                board.task_release_save_in_progress,
-                version.add_label(),
-                if version == TaskVersionField::Affected { "移除影响版本" } else { "移除发布版本" },
-                "查找或创建发布版本", "新建发布版本", "管理发布版本",
-                SystemTab::TaskReleases, Event::CreateRelease,
-            )
-        } else if field == Field::Modules {
-            (
-                board.task_modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
-                board.task_board_draft.module_ids.as_deref().unwrap_or(&task.module_ids),
-                board.task_module_save_in_progress,
-                "添加模块", "移除模块", "查找或创建模块", "新建模块", "管理任务模块",
-                SystemTab::TaskModules, Event::CreateModule,
-            )
-        } else {
-            (
-                board.task_labels.iter().collect(),
-                board.task_board_draft.label_ids.as_deref().unwrap_or(&task.label_ids),
-                board.task_label_save_in_progress,
-                "添加标签", "移除标签", "查找或创建标签", "新建标签", "管理任务标签",
-                SystemTab::TaskLabels, Event::CreateLabel,
-            )
-        };
+    let (
+        mut definitions,
+        selected,
+        pending,
+        add_text,
+        remove_text,
+        search_text,
+        create_text,
+        manage_text,
+        tab,
+        create,
+    ) = if let Some(version) = version {
+        (
+            board.task_releases.iter().map(|release| &release.definition).collect::<Vec<_>>(),
+            task.version_ids(version),
+            board.task_release_save_in_progress,
+            version.add_label(),
+            if version == TaskVersionField::Affected {
+                "移除影响版本"
+            } else {
+                "移除发布版本"
+            },
+            "查找或创建发布版本",
+            "新建发布版本",
+            "管理发布版本",
+            SystemTab::TaskReleases,
+            Event::CreateRelease,
+        )
+    } else if field == Field::Modules {
+        (
+            board.task_modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
+            board.task_board_draft.module_ids.as_deref().unwrap_or(&task.module_ids),
+            board.task_module_save_in_progress,
+            "添加模块",
+            "移除模块",
+            "查找或创建模块",
+            "新建模块",
+            "管理任务模块",
+            SystemTab::TaskModules,
+            Event::CreateModule,
+        )
+    } else {
+        (
+            board.task_labels.iter().collect(),
+            board.task_board_draft.label_ids.as_deref().unwrap_or(&task.label_ids),
+            board.task_label_save_in_progress,
+            "添加标签",
+            "移除标签",
+            "查找或创建标签",
+            "新建标签",
+            "管理任务标签",
+            SystemTab::TaskLabels,
+            Event::CreateLabel,
+        )
+    };
     let set = |id, selected| match field {
         Field::Versions(field) => Event::SetRelease { field, id, selected },
         Field::Modules => Event::SetModule { id, selected },
@@ -882,7 +933,9 @@ pub(super) fn catalog_field_with_selection<'a>(
     let enabled = editable && pending.is_none();
     let open = board.detail.editor == Some(field);
     let toggle = || enabled.then(|| event(Event::EditField((!open).then_some(field))));
-    let chips = definitions.iter().copied()
+    let chips = definitions
+        .iter()
+        .copied()
         .filter(|tag| selected.contains(&tag.id))
         .map(|tag| {
             const REMOVE_BUTTON_WIDTH: f32 = 18.0;
@@ -942,17 +995,28 @@ pub(super) fn catalog_field_with_selection<'a>(
         let add = (enabled && can_create_label(definitions.iter().copied(), input))
             .then(|| event(create));
         let tabs: Option<Element<'a, Message>> = version.map(|version| {
-            desktop_task_board::board::release_tabs(i18n, version, board.detail.release_status, |status| {
-                event(Event::PickReleaseStatus(status))
-            }).into()
+            desktop_task_board::board::release_tabs(
+                i18n,
+                version,
+                board.detail.release_status,
+                |status| event(Event::PickReleaseStatus(status)),
+            )
+            .into()
         });
         if tabs.is_some() {
-            definitions.retain(|definition| board.task_releases.iter().any(|release| {
-                release.definition.id == definition.id && release.status == board.detail.release_status
-            }));
+            definitions.retain(|definition| {
+                board.task_releases.iter().any(|release| {
+                    release.definition.id == definition.id
+                        && release.status == board.detail.release_status
+                })
+            });
         }
         let items = label_choices(
-            i18n, definitions, selected, input, add.clone().map(|message| (create_text, message)),
+            i18n,
+            definitions,
+            selected,
+            input,
+            add.clone().map(|message| (create_text, message)),
             |id, selected| enabled.then(|| event(set(id, selected))),
         );
         column![search(i18n.__(search_text), input).on_submit_maybe(add)]
@@ -962,15 +1026,12 @@ pub(super) fn catalog_field_with_selection<'a>(
             .push(choice(
                 value(mark(Icon::Sliders), i18n.__(manage_text), false),
                 false,
-                Some(Message::View(ViewMessage::OpenSystemSettingsTab(
-                    tab
-                ))),
+                Some(Message::View(ViewMessage::OpenSystemSettingsTab(tab))),
             ))
             .spacing(5)
     };
     popup(anchor, body, 248.0)
 }
-
 
 pub(in crate::app::views::task_board) fn can_create_label<'a>(
     labels: impl IntoIterator<Item = &'a AgentSchedulerTaskLabelDto>,
@@ -993,11 +1054,7 @@ pub(in crate::app::views::task_board) fn label_choices<'a, 'catalog>(
     for label in labels {
         let checked = selected.contains(&label.id);
         if (!label.archived || checked) && label.name.to_lowercase().contains(&query) {
-            choices.push(choice(
-                label_value(label),
-                checked,
-                on_pick(label.id.clone(), !checked),
-            ));
+            choices.push(choice(label_value(label), checked, on_pick(label.id.clone(), !checked)));
         }
     }
     if let Some((title, add)) = add {

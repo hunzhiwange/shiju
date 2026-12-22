@@ -9,6 +9,11 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 use std::path::Path;
 
+mod note_files;
+mod note_markdown;
+pub(crate) mod memos;
+mod note_window;
+pub(crate) mod stickies;
 mod persistence;
 pub(crate) use persistence::{clear_for_gateway_change, mark_changed, restore, sync};
 #[cfg(not(target_arch = "wasm32"))]
@@ -35,6 +40,13 @@ pub enum Event {
     OpenAddress(u64),
     OpenTerminal(u64),
     OpenUsage(u64),
+    ShowStickies,
+    ShowMemos,
+    OpenMemos(u64),
+    Memo(memos::Action),
+    MemoWindow(iced::window::Id, memos::Action),
+    OpenStickies(u64),
+    Sticky(stickies::Action),
     OpenFile(u64),
     OpenEditorPath(String),
     ContextMenu(u64, Point),
@@ -50,6 +62,8 @@ pub(crate) struct State {
     preferences_loaded: bool,
     dirty_projects: HashSet<String>,
     menu: Option<Menu>,
+    memos: memos::State,
+    stickies: stickies::State,
     last_work_mode: WorkResourceMode,
     last_code_mode: WorkResourceMode,
 }
@@ -67,6 +81,8 @@ enum Kind {
     Browser(Box<work_browser::DynamicBrowser>),
     Terminal(Option<u64>),
     Usage,
+    Memos,
+    Stickies,
     File(String),
 }
 
@@ -304,6 +320,8 @@ pub(crate) fn title(app: &App, id: u64) -> String {
         }
         Some(Kind::Terminal(_)) => i18n.__("终端"),
         Some(Kind::Usage) => i18n.__("用量"),
+        Some(Kind::Memos) => i18n.__("备忘录"),
+        Some(Kind::Stickies) => i18n.__("便签"),
         Some(Kind::File(path)) => path.rsplit('/').next().unwrap_or(path),
         _ => i18n.__("新建标签页"),
     }
@@ -317,6 +335,8 @@ pub(crate) fn view(app: &App, id: u64) -> Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         Some(Kind::Terminal(_)) => crate::app::components::terminal_panel::resource_view(app),
         Some(Kind::Usage) => crate::app::views::usage::view(app),
+        Some(Kind::Memos) => memos::view(app),
+        Some(Kind::Stickies) => stickies::view(app),
         Some(Kind::File(_)) => crate::app::components::preview_panel::view(app),
         _ => iced::widget::Space::new().into(),
     }
@@ -589,8 +609,28 @@ fn launch(app: &mut App, id: u64, action: desktop_apps_ui::apps_tiles::Event) ->
 }
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
+    // Background saves can complete while another tab's menu is open.
+    match event {
+        Event::Sticky(action) => return stickies::update(app, action),
+        Event::Memo(action) => return memos::update(app, action),
+        Event::MemoWindow(id, action) => return memos::update_at(app, Some(id), action),
+        _ => {}
+    }
     let previous_menu = app.resource_tabs.menu.take();
     match event {
+        Event::ShowStickies | Event::ShowMemos => {
+            app.navigation_panels.close_menu();
+            let project = app.navigation_tabs.project_path.clone();
+            let kind = if matches!(event, Event::ShowStickies) { Kind::Stickies } else { Kind::Memos };
+            let existing = app.resource_tabs.tabs.iter().find(|tab| {
+                tab.project == project && matches!(
+                    (&tab.kind, &kind),
+                    (Kind::Stickies, Kind::Stickies) | (Kind::Memos, Kind::Memos)
+                )
+            }).map(|tab| tab.id);
+            let id = existing.unwrap_or_else(|| app.resource_tabs.push(project, kind));
+            show_main_tab(app, id)
+        }
         Event::NewMain => {
             app.navigation_panels.close_menu();
             let project = app.navigation_tabs.project_path.clone();
@@ -720,6 +760,14 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             select(app, id)
         }
         Event::OpenUsage(id) if active(app) == Some(id) => open_usage_in_new(app, id),
+        Event::OpenMemos(id) if new_tab_active(app, id) => {
+            replace_launcher(app, id, Kind::Memos);
+            memos::activate(app)
+        }
+        Event::OpenStickies(id) if new_tab_active(app, id) => {
+            replace_launcher(app, id, Kind::Stickies);
+            stickies::activate(app)
+        }
         Event::OpenFile(id) if new_tab_active(app, id) => {
             #[cfg(not(target_arch = "wasm32"))]
             if app.navigation_tabs.project_path.is_none() {

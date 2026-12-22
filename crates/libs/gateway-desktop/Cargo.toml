@@ -8,6 +8,8 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+base64 = "0.23"
+uuid = { version = "1", features = ["v4"] }
 url = "2"
 urlencoding = "2"
 agent-skills = { path = "../agent-skills" }
@@ -32,6 +34,7 @@ config-tools = { path = "../config-tools" }
 directories = "6"
 flate2 = "1"
 hex = "0.4"
+ironcalc_base = "=0.9.1"
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
 semver = "1"
 sha2 = "0.11"

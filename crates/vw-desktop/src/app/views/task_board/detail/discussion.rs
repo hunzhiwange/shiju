@@ -20,15 +20,15 @@ use desktop_chat_input::input_panel::{
     send_controls::composer_action_button,
     surface_styles::{
         BOTTOM_BAR_ICON_BUTTON_SIZE, BOTTOM_BAR_ICON_SIZE, composer_context_style, popover_style,
-        round_icon_button_style,
-        selector_pill_button_style,
+        round_icon_button_style, selector_pill_button_style,
     },
 };
-use desktop_task_board::detail::{
-    AttachmentLocation, COMMENT_EDIT_INPUT_ID, CommentDraft, CommentEditDraft,
-    CommentEditorMenuAction, CommentTarget, Event, ReactionTarget, State, can_manage_comment,
-};
 use desktop_task_board::detail::reply::picker_id;
+use desktop_task_board::detail::{
+    AttachmentLocation, AttachmentPasteTarget, COMMENT_EDIT_INPUT_ID, CommentDraft,
+    CommentEditDraft, CommentEditorMenuAction, CommentTarget, Event, ReactionTarget, State,
+    can_manage_comment,
+};
 use desktop_task_model::Task;
 use desktop_ui_controls::composer_icons::ComposerIcon;
 use desktop_ui_controls::overlays::{AboveOverlay, BelowOverlay, PointBelowOverlay};
@@ -77,8 +77,8 @@ pub(super) fn composer<'a>(app: &'a App, i18n: I18n, task: &Task) -> Element<'a,
     let dismiss_on_outside = state.can_collapse_comment(&target)
         && state.reply_menu_target.as_ref() != Some(&target)
         && state.comment_drafts.get(&target).is_none_or(|draft| {
-            draft.reply.reference_picker.is_none()
-                && !draft.reply.model.open
+            (state.is_comment_only(draft)
+                || (draft.reply.reference_picker.is_none() && !draft.reply.model.open))
                 && !draft.reply.agent_picker.open
         })
         && comment_editor_menu_position(state, &target).is_none();
@@ -124,13 +124,15 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     let upload = attachments::progress(state, i18n, Some(&target));
     let mut layout = row![].spacing(AVATAR_GAP).width(Length::Fill);
     if inline {
-        let viewer = board.work_viewer_id.as_deref().unwrap_or(vw_api_transport::id::DEFAULT_USER_ID);
+        let viewer =
+            board.work_viewer_id.as_deref().unwrap_or(vw_api_transport::id::DEFAULT_USER_ID);
         layout = layout.push(container(avatar(activity_author(app, i18n, viewer))).padding([7, 0]));
     }
     let Some(draft) = draft else {
         let label = container(muted(placeholder).size(SETTINGS_CONTROL_TEXT_SIZE))
             .width(Length::Fill)
             .center_y(BOTTOM_BAR_ICON_BUTTON_SIZE);
+        let drop_target = target.clone();
         let open = button(label)
             .padding([0, 12])
             .width(Length::Fill)
@@ -140,21 +142,29 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
                 style
             })
             .on_press_maybe(state.data.is_some().then(|| event(Event::ExpandComment(target))));
+        let can_drop = !cfg!(target_arch = "wasm32")
+            && !state.load_failed
+            && state.comment_target_exists(&drop_target);
         let preview = column(upload)
             .push(row![open, attach].spacing(8).align_y(Alignment::Center))
             .spacing(6)
             .padding([7, 10]);
-        return if inline {
+        let element: Element<'_, Message> = if inline {
             layout.push(preview).into()
         } else {
             layout.push(comment_surface(preview.into(), None)).into()
         };
+        return super::super::drop_zone::detail_zone(
+            element,
+            COMMENT_COMPOSER_RADIUS,
+            can_drop.then_some(AttachmentPasteTarget::Comment(drop_target)),
+        );
     };
 
     let can_post = state.can_post(draft)
-        && !draft.reply.model.open
-        && !draft.reply.agent_picker.open
-        && draft.reply.reference_picker.is_none();
+        && (state.is_comment_only(draft)
+            || (!draft.reply.model.open && draft.reply.reference_picker.is_none()))
+        && !draft.reply.agent_picker.open;
     let can_collapse = state.can_collapse_comment(&target);
     let menu_position = comment_editor_menu_position(state, &target);
     let submit = event(Event::PostComment(target.clone()));
@@ -164,12 +174,23 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     let close_menu =
         event(Event::CommentEditorMenu(target.clone(), CommentEditorMenuAction::Close));
     let keyboard_close_menu = close_menu.clone();
+    let can_keyboard_paste =
+        !pending && !state.write_pending() && state.comment_target_exists(&target);
     let field = ComposerEditor::new(&draft.body);
     let mut input = field
         .field(settings_text_editor(&draft.body), &appearance, pending)
         .id(target.editor_id())
         .placeholder(placeholder)
         .key_binding(field.key_binding(move |press| match press.key.as_ref() {
+            Key::Character(c)
+                if can_keyboard_paste
+                    && matches!(press.status, text_editor::Status::Focused { .. })
+                    && c.eq_ignore_ascii_case("v")
+                    && (press.modifiers.control() || press.modifiers.command())
+                    && !press.modifiers.alt() =>
+            {
+                Some(text_editor::Binding::Custom(Message::PasteShortcut))
+            }
             Key::Named(Named::Enter) if press.modifiers.command() => {
                 can_post.then(|| text_editor::Binding::Custom(keyboard_submit.clone()))
             }
@@ -210,15 +231,8 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     };
 
     let agent = state.reply_agent(draft);
-    let mut options = reply_options::controls(
-        app,
-        i18n,
-        &target,
-        draft,
-        agent,
-        pending,
-        pick_attachment,
-    );
+    let mut options =
+        reply_options::controls(app, i18n, &target, draft, agent, pending, pick_attachment);
     if draft.body.text().trim().chars().count() > 4000 {
         options.context.push(muted(i18n.__("回复最多 4,000 字符。")).into());
     }
@@ -238,7 +252,13 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
         files = files.push(
             row(attachments::for_ids(state, &draft.file_ids).map(|file| {
                 row![
-                    attachments::chip(i18n, state, file, AttachmentLocation::Draft(target.clone()), true),
+                    attachments::chip(
+                        i18n,
+                        state,
+                        file,
+                        AttachmentLocation::Draft(target.clone()),
+                        true
+                    ),
                     icon_button(
                         Icon::X,
                         i18n.__("从评论移除附件"),
@@ -287,17 +307,25 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
             reply_options::context_card(i18n, &target, draft, agent, &composer.appearance.chrome);
     }
     composer.attachment_strip = has_attachments.then(|| files.extend(upload).into());
-    layout
-        .push(composer.view_with_surface(|body, context, appearance| {
-            let context = context.map(|controls| {
-                container(controls)
-                    .width(Length::Fill)
-                    .style(move |theme| composer_context_style(theme, &appearance.chrome))
-                    .into()
-            });
-            comment_surface(body, context)
-        }))
-        .into()
+    let can_drop = !cfg!(target_arch = "wasm32")
+        && !pending
+        && !state.load_failed
+        && state.comment_target_exists(&target);
+    let drop_target = target.clone();
+    let element = layout.push(composer.view_with_surface(|body, context, appearance| {
+        let context = context.map(|controls| {
+            container(controls)
+                .width(Length::Fill)
+                .style(move |theme| composer_context_style(theme, &appearance.chrome))
+                .into()
+        });
+        comment_surface(body, context)
+    }));
+    super::super::drop_zone::detail_zone(
+        element,
+        COMMENT_COMPOSER_RADIUS,
+        can_drop.then_some(AttachmentPasteTarget::Comment(drop_target)),
+    )
 }
 
 fn comment_surface<'a>(
@@ -317,7 +345,10 @@ fn comment_surface<'a>(
 }
 
 fn comment_editor_menu_position(state: &State, target: &CommentTarget) -> Option<iced::Point> {
-    state.comment_editor_menu.as_ref().and_then(|(active, point)| (active == target).then_some(*point))
+    state
+        .comment_editor_menu
+        .as_ref()
+        .and_then(|(active, point)| (active == target).then_some(*point))
 }
 
 fn reply_menu<'a>(
@@ -500,6 +531,14 @@ pub(super) fn thread<'a>(
     let resolved = comment.resolved_at_ms.is_some();
     let expanded = state.expanded_resolved_threads.contains(&comment.id);
     let mut thread = column![].width(Length::Fill);
+    let can_drop_thread = editable && !resolved && !state.load_failed && state.data.is_some();
+    let wrap_thread_drop = |element: Element<'a, Message>, id: String| {
+        super::super::drop_zone::detail_zone(
+            element,
+            10.0,
+            can_drop_thread.then_some(AttachmentPasteTarget::Comment(CommentTarget::Reply(id))),
+        )
+    };
     if resolved {
         thread = thread.push(resolved_summary(app, i18n, comment, replies, expanded, selection));
         if !expanded {
@@ -508,7 +547,10 @@ pub(super) fn thread<'a>(
         thread = thread.push(settings_divider());
     } else if state.collapsed_comment_threads.contains(&comment.id) {
         thread = thread.push(collapsed_summary(app, i18n, comment, selection));
-        return container(thread).width(Length::Fill).style(discussion_surface).into();
+        return wrap_thread_drop(
+            container(thread).width(Length::Fill).style(discussion_surface).into(),
+            comment.id.clone(),
+        );
     }
     thread = thread.push(comment_entry(app, i18n, comment, editable, CARD_INSET, true, selection));
     for &reply in replies {
@@ -528,7 +570,10 @@ pub(super) fn thread<'a>(
             .push(container(settings_divider()).padding([0.0, CARD_INSET]))
             .push(container(composer_body(app, i18n, target)).padding([8.0, CARD_INSET]));
     }
-    container(thread).width(Length::Fill).style(discussion_surface).into()
+    wrap_thread_drop(
+        container(thread).width(Length::Fill).style(discussion_surface).into(),
+        comment.id.clone(),
+    )
 }
 
 fn collapsed_summary(
@@ -698,9 +743,7 @@ fn comment_entry<'a>(
     let editable = editable && !comment.deleted;
     let target = ReactionTarget::Comment(comment.id.clone());
     let enabled = editable && !state.write_pending();
-    let mut header = row![avatar, metadata]
-        .spacing(AVATAR_GAP)
-        .align_y(Alignment::Center);
+    let mut header = row![avatar, metadata].spacing(AVATAR_GAP).align_y(Alignment::Center);
     let collapsible = in_thread && is_root && comment.resolved_at_ms.is_none();
     if editable || collapsible {
         let mut actions = row![].spacing(2).align_y(Alignment::Center);
@@ -775,28 +818,25 @@ fn comment_entry<'a>(
             && !stream.preview.trim().is_empty()
     });
 
-    column![
-        entry,
-        comment_execution::view(app, i18n, &comment.id, turn, false),
-    ]
-    .extend(live_reply.map(|stream| {
-        container(selection.row().formatted(
-            stream.preview.as_str(),
-            14.0,
-            Length::Fill,
-            Font::DEFAULT,
-            1.5.into(),
-        ))
-        .padding(
-            iced::Padding::ZERO
-                .left(inset + f32::from(COMMENT_AVATAR_SIZE) + AVATAR_GAP)
-                .right(inset)
-                .bottom(11.0),
-        )
+    column![entry, comment_execution::view(app, i18n, &comment.id, turn, false),]
+        .extend(live_reply.map(|stream| {
+            container(selection.row().formatted(
+                stream.preview.as_str(),
+                14.0,
+                Length::Fill,
+                Font::DEFAULT,
+                1.5.into(),
+            ))
+            .padding(
+                iced::Padding::ZERO
+                    .left(inset + f32::from(COMMENT_AVATAR_SIZE) + AVATAR_GAP)
+                    .right(inset)
+                    .bottom(11.0),
+            )
+            .into()
+        }))
+        .width(Length::Fill)
         .into()
-    }))
-    .width(Length::Fill)
-    .into()
 }
 
 fn comment_author<'a>(app: &'a App, i18n: I18n, comment: &'a Comment) -> Cow<'a, str> {
@@ -874,15 +914,17 @@ fn thread_menu(
             event(Event::SetThreadResolved { id: comment.id.clone(), resolved: !resolved }),
         ));
     }
-    actions = actions.push(thread_action(
-        Icon::Plus,
-        i18n.__("从这条评论创建子任务"),
-        event(Event::CreateSubtaskFromComment(comment.id.clone())),
-    )).push(thread_action(
-        Icon::Plus,
-        i18n.__("从回复生成计划"),
-        event(Event::CreatePlanFromComment(comment.id.clone())),
-    ));
+    actions = actions
+        .push(thread_action(
+            Icon::Plus,
+            i18n.__("从这条评论创建子任务"),
+            event(Event::CreateSubtaskFromComment(comment.id.clone())),
+        ))
+        .push(thread_action(
+            Icon::Plus,
+            i18n.__("从回复生成计划"),
+            event(Event::CreatePlanFromComment(comment.id.clone())),
+        ));
     if owned {
         actions = actions.push(settings_divider()).push(thread_action(
             Icon::Trash,
@@ -1039,7 +1081,10 @@ fn avatar<'a>(name: &str) -> Element<'a, Message> {
     avatar_with_size(name, COMMENT_AVATAR_SIZE)
 }
 
-pub(in crate::app::views::task_board) fn avatar_with_size<'a>(name: &str, size: u16) -> Element<'a, Message> {
+pub(in crate::app::views::task_board) fn avatar_with_size<'a>(
+    name: &str,
+    size: u16,
+) -> Element<'a, Message> {
     let initial = name.chars().next().unwrap_or('?').to_uppercase().to_string();
     container(heading(initial, if size < 24 { 10 } else { 12 }))
         .center_x(f32::from(size))

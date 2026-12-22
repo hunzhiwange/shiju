@@ -520,6 +520,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             crate::app::digital_employees::subscription(self),
             usage_center_tick,
+            crate::app::resource_tabs::stickies::reminder_subscription(self),
             cron_history_subscription(self),
             #[cfg(not(target_arch = "wasm32"))]
             lsp_installation_status_subscription(self),

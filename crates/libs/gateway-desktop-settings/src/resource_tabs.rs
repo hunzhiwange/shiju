@@ -9,6 +9,8 @@ pub enum ProjectResourceTab {
     Browser { url: url::Url },
     Terminal,
     Usage,
+    Memos,
+    Stickies,
     File { path: String },
 }
 

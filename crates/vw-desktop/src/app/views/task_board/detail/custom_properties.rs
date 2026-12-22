@@ -37,18 +37,15 @@ pub(super) fn add(app: &App, task: &Task, i18n: I18n, enabled: bool) -> Element<
         || {
             let board = &app.task_board;
             let enabled = enabled && board.task_property_save_in_progress.is_none();
-            let mut available = board
-                .task_properties
-                .iter()
-                .filter(|property| !property.archived)
-                .peekable();
+            let mut available =
+                board.task_properties.iter().filter(|property| !property.archived).peekable();
             let items = if available.peek().is_some() {
                 let choices = column(available.map(|property| {
-                    let has_value = board
-                        .task_board_draft
-                        .property_changes
-                        .get(&property.id)
-                        .map_or_else(|| task.properties.contains_key(&property.id), Option::is_some);
+                    let has_value =
+                        board.task_board_draft.property_changes.get(&property.id).map_or_else(
+                            || task.properties.contains_key(&property.id),
+                            Option::is_some,
+                        );
                     ui::choice(
                         ui::value(
                             ui::mark(properties::property_icon(property.icon)),
@@ -115,7 +112,10 @@ pub(super) fn editor<'a>(
     }
 }
 
-pub(in crate::app::views::task_board) fn marker(property: &Property, id: &str) -> Element<'static, Message> {
+pub(in crate::app::views::task_board) fn marker(
+    property: &Property,
+    id: &str,
+) -> Element<'static, Message> {
     option_color(property, id)
         .map_or_else(|| ui::mark(Icon::Circle), |color| catalog::color_dot(color, 9.0))
 }
@@ -265,11 +265,13 @@ pub(in crate::app::views::task_board) fn picker_with_input<'a>(
 ) -> Element<'a, Message> {
     let change = |value| event(Event::PickProperty { field_id: property.id.clone(), value });
     let submit = || event(Event::SubmitPropertyInput(property.id.clone()));
-    let unset = || ui::choice(
-        muted(i18n.__("未设置")),
-        current.is_none() && !input.mixed,
-        enabled.then(|| change(None)),
-    );
+    let unset = || {
+        ui::choice(
+            muted(i18n.__("未设置")),
+            current.is_none() && !input.mixed,
+            enabled.then(|| change(None)),
+        )
+    };
     match property.kind {
         Kind::SingleSelect | Kind::MultiSelect => {
             let multi: &[String] = match current {
@@ -375,17 +377,18 @@ pub(in crate::app::views::task_board) fn picker_with_input<'a>(
                 settings_text_input(if numeric { i18n.__("输入数字") } else { "https://…" }, raw)
                     .id(input.input_id)
                     .width(Length::Fill);
-            let input = if enabled {
-                input
-                    .on_input(move |raw| {
-                        draft((!raw.trim().is_empty()).then(|| {
-                            if numeric { Value::Number(raw) } else { Value::Link(raw) }
-                        }))
-                    })
-                    .on_submit_maybe(valid.then(submit))
-            } else {
-                input
-            };
+            let input =
+                if enabled {
+                    input
+                        .on_input(move |raw| {
+                            draft((!raw.trim().is_empty()).then(|| {
+                                if numeric { Value::Number(raw) } else { Value::Link(raw) }
+                            }))
+                        })
+                        .on_submit_maybe(valid.then(submit))
+                } else {
+                    input
+                };
             if numeric {
                 let rank = raw
                     .parse::<f64>()
@@ -412,7 +415,9 @@ pub(in crate::app::views::task_board) fn picker_with_input<'a>(
         Kind::Member | Kind::MultiMember => {
             members(app, i18n, property.kind, current, enabled, change, unset(), input)
         }
-        Kind::TextList | Kind::LinkList => list(i18n, property.kind, current, enabled, change, input),
+        Kind::TextList | Kind::LinkList => {
+            list(i18n, property.kind, current, enabled, change, input)
+        }
     }
 }
 
@@ -473,7 +478,8 @@ fn member_picker<'a>(
 ) -> Element<'a, Message> {
     let query = input_text.trim();
     let search = query.to_lowercase();
-    let member_ids = candidates.chain(selected.iter().map(String::as_str))
+    let member_ids = candidates
+        .chain(selected.iter().map(String::as_str))
         .filter(|id| !id.is_empty())
         .collect::<std::collections::BTreeSet<_>>();
     let mut items = column(unset).spacing(2);
@@ -488,9 +494,8 @@ fn member_picker<'a>(
             enabled.then(|| choose(id)),
         ));
     }
-    let input = settings_text_input(i18n.__("搜索成员"), input_text)
-        .id(input_id)
-        .width(Length::Fill);
+    let input =
+        settings_text_input(i18n.__("搜索成员"), input_text).id(input_id).width(Length::Fill);
     let input = if enabled { input.on_input(|text| event(Event::FieldInput(text))) } else { input };
     let input = if enabled && !query.is_empty() { input.on_submit(choose(query)) } else { input };
     column![input, ui::options(items, 229.0)].spacing(5).into()

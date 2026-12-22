@@ -2,8 +2,8 @@ use crate::app::message::TaskBoardMessage;
 use crate::app::task::{Task, TaskStatus};
 use crate::app::{App, Screen};
 use desktop_task_board::work_views::{
-    BuiltinWorkView, KanbanCardField, SIDEBAR_TASK_PAGE_SIZE, SidebarProjectPreview, SidebarWorkView,
-    TaskBoardViewMode, WorkDisplay, WorkProjectTab, WorkSort,
+    BuiltinWorkView, KanbanCardField, SIDEBAR_TASK_PAGE_SIZE, SidebarProjectPreview,
+    SidebarWorkView, TaskBoardViewMode, WorkDisplay, WorkProjectTab, WorkSort,
 };
 fn dispatch(app: &mut App, message: TaskBoardMessage) {
     let _ = crate::app::message::task_board::update(app, message);
@@ -37,7 +37,10 @@ fn kanban_uses_shared_bulk_selection_and_delete_confirmation() {
         for id in [&pool_id, &pending_id, &archived_id] {
             dispatch(
                 &mut app,
-                TaskBoardMessage::SetListTaskSelection { task_ids: vec![id.clone()], selected: true },
+                TaskBoardMessage::SetListTaskSelection {
+                    task_ids: vec![id.clone()],
+                    selected: true,
+                },
             );
         }
         let selected = &app.task_board.task_board_selected_tasks;
@@ -69,10 +72,13 @@ fn list_cell_edit_requires_the_open_task_and_field_and_keeps_bulk_selection() {
     app.task_board.task_board_tasks = vec![task, other];
     app.task_board.task_board_selected_tasks.extend([task_id.clone(), other_id.clone()]);
 
-    dispatch(&mut app, TaskBoardMessage::ShowListCellPicker {
-        task_id: task_id.clone(),
-        picker: ListBulkPicker::Priority,
-    });
+    dispatch(
+        &mut app,
+        TaskBoardMessage::ShowListCellPicker {
+            task_id: task_id.clone(),
+            picker: ListBulkPicker::Priority,
+        },
+    );
     assert_eq!(app.task_board.list_cell_picker, Some((task_id.clone(), ListBulkPicker::Priority)));
     for (id, action) in [
         (other_id.clone(), ListBulkAction::SetPriority(100)),
@@ -82,19 +88,29 @@ fn list_cell_edit_requires_the_open_task_and_field_and_keeps_bulk_selection() {
         assert!(app.task_board.list_bulk_pending.is_none());
     }
 
-    dispatch(&mut app, TaskBoardMessage::ApplyListCellAction {
-        task_id: task_id.clone(),
-        action: ListBulkAction::SetPriority(100),
-    });
+    dispatch(
+        &mut app,
+        TaskBoardMessage::ApplyListCellAction {
+            task_id: task_id.clone(),
+            action: ListBulkAction::SetPriority(100),
+        },
+    );
     let generation = app.task_board.list_bulk_pending.expect("cell edit was submitted");
-    dispatch(&mut app, TaskBoardMessage::ListBulkActionCompleted {
-        project_path,
-        generation,
-        assignee: None,
-        deleted: false,
-        single: true,
-        result: Ok(ListBulkResult { succeeded: vec![task_id.clone()], failed: 0, updated_task: None }),
-    });
+    dispatch(
+        &mut app,
+        TaskBoardMessage::ListBulkActionCompleted {
+            project_path,
+            generation,
+            assignee: None,
+            deleted: false,
+            single: true,
+            result: Ok(ListBulkResult {
+                succeeded: vec![task_id.clone()],
+                failed: 0,
+                updated_task: None,
+            }),
+        },
+    );
     assert!(app.task_board.list_cell_picker.is_none());
     assert!(app.task_board.list_bulk_pending.is_none());
     let selected = &app.task_board.task_board_selected_tasks;
@@ -136,15 +152,21 @@ fn table_property_cell_edits_keep_the_open_field_and_task_scope() {
     let task = Task::new(999);
     let task_id = task.id.clone();
     app.task_board.task_board_tasks.push(task);
-    dispatch(&mut app, TaskBoardMessage::ShowListCellPicker {
-        task_id: task_id.clone(),
-        picker: ListBulkPicker::Property(field_id.clone()),
-    });
+    dispatch(
+        &mut app,
+        TaskBoardMessage::ShowListCellPicker {
+            task_id: task_id.clone(),
+            picker: ListBulkPicker::Property(field_id.clone()),
+        },
+    );
     assert!(app.task_board.work_table_columns_menu.is_none());
-    dispatch(&mut app, TaskBoardMessage::ApplyListCellAction {
-        task_id,
-        action: ListBulkAction::SetProperty { field_id: "other".into(), value: None },
-    });
+    dispatch(
+        &mut app,
+        TaskBoardMessage::ApplyListCellAction {
+            task_id,
+            action: ListBulkAction::SetProperty { field_id: "other".into(), value: None },
+        },
+    );
     assert!(app.task_board.list_bulk_pending.is_none());
     dispatch(&mut app, TaskBoardMessage::DraftListBulkProperty(Some(Value::Number("2.5".into()))));
     dispatch(&mut app, TaskBoardMessage::SubmitListBulkProperty);
@@ -203,10 +225,10 @@ fn work_project_filter_is_unrestricted_until_a_project_is_selected() {
     assert_eq!(visible(board), (true, true));
 
     for (excluded, expected) in [(false, (false, true)), (true, (true, false))] {
-        board.work_filter.scopes.insert(WorkScopeField::Project, WorkScopeSelection {
-            values: ["project-b".into()].into(),
-            excluded,
-        });
+        board.work_filter.scopes.insert(
+            WorkScopeField::Project,
+            WorkScopeSelection { values: ["project-b".into()].into(), excluded },
+        );
         assert_eq!(visible(board), expected);
     }
     board.work_filter.scopes.clear();
@@ -241,7 +263,8 @@ fn project_selection_follows_explicit_project_and_saved_view() {
             scopes: [(
                 WorkScopeField::Project,
                 WorkScopeSelection { values: ["project-a".into()].into(), excluded: false },
-            )].into(),
+            )]
+            .into(),
             ..Default::default()
         },
         display: None,
@@ -308,7 +331,10 @@ fn work_sidebar_project_message_opens_work_and_clears_snapshot() {
     assert!(!app.task_board.work_display_options().hide_empty_statuses);
     dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::Table));
     dispatch(&mut app, TaskBoardMessage::SelectWorkProjectTab(WorkProjectTab::Activity));
-    dispatch(&mut app, TaskBoardMessage::OpenWorkProjectTasks("/missing-work-sidebar-project".into()));
+    dispatch(
+        &mut app,
+        TaskBoardMessage::OpenWorkProjectTasks("/missing-work-sidebar-project".into()),
+    );
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(path.as_str()));
     assert_eq!(app.task_board.work_project.as_ref().unwrap().tab, WorkProjectTab::Activity);
     dispatch(&mut app, TaskBoardMessage::OpenWorkProjectTasks(path));
@@ -335,7 +361,10 @@ fn task_detail_breadcrumb_opens_project_tasks() {
         let task = Task::new(20);
         let task_id = task.id.clone();
         app.task_board.task_board_tasks = vec![task];
-        dispatch(&mut app, TaskBoardMessage::OpenTaskDetail { project_path: path.clone(), task_id });
+        dispatch(
+            &mut app,
+            TaskBoardMessage::OpenTaskDetail { project_path: path.clone(), task_id },
+        );
         assert!(app.task_board.task_board_viewing_logs.is_some());
         assert!(!app.task_board.work_detail_inline);
 
@@ -343,7 +372,9 @@ fn task_detail_breadcrumb_opens_project_tasks() {
 
         assert_eq!(app.navigation_tabs.project_path.as_ref(), Some(&path));
         assert_eq!(app.task_board.work_project.as_ref().unwrap().tab, WorkProjectTab::Tasks);
-        assert!(app.task_board.task_board_viewing_logs.is_none() || app.task_board.work_detail_inline);
+        assert!(
+            app.task_board.task_board_viewing_logs.is_none() || app.task_board.work_detail_inline
+        );
     }
 }
 
@@ -517,10 +548,8 @@ fn swimlane_column_visibility_yields_to_the_status_filter() {
     dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::Kanban));
     assert!(app.task_board.work_task_visible(path, &task, false));
     dispatch(&mut app, TaskBoardMessage::SelectWorkDisplayMode(TaskBoardViewMode::Swimlane));
-    let key = desktop_task_model::default_task_workflow()
-        .status_definition(task.status)
-        .unwrap()
-        .key;
+    let key =
+        desktop_task_model::default_task_workflow().status_definition(task.status).unwrap().key;
     app.task_board.work_filter.status_keys.push(key.to_owned());
     assert!(app.task_board.work_task_visible(path, &task, false));
     assert_eq!(app.task_board.work_display_options().hidden_statuses, [task.status]);
@@ -622,7 +651,7 @@ fn create_completion_opens_detail_before_refresh_unless_continuing() {
             &mut app,
             TaskBoardMessage::Creation(Event::Submitted {
                 generation: 1,
-                result: Ok(Box::new(created.clone())),
+                result: Ok(Box::new((created.clone(), Default::default()))),
             }),
         );
 
@@ -673,7 +702,7 @@ fn create_completion_opens_detail_in_the_selected_project() {
         &mut app,
         TaskBoardMessage::Creation(Event::Submitted {
             generation: 1,
-            result: Ok(Box::new(created)),
+            result: Ok(Box::new((created, Default::default()))),
         }),
     );
 
@@ -721,8 +750,8 @@ fn new_task_keeps_status_selected_before_project() {
 
 #[test]
 fn task_pool_reuses_its_main_tab_and_restores_its_project() {
-    use crate::app::message::{ViewMessage, task_board};
     use crate::app::Message;
+    use crate::app::message::{ViewMessage, task_board};
 
     let (mut app, _) = App::new();
     let path = std::env::current_dir().unwrap().to_string_lossy().into_owned();
@@ -879,7 +908,8 @@ fn task_board_handoff_e2e_task_board_ai_create_uses_client_model_and_ignores_lat
 }
 
 #[test]
-fn task_board_handoff_e2e_task_board_ai_create_confirms_edited_single_and_nested_drafts_with_retry() {
+fn task_board_handoff_e2e_task_board_ai_create_confirms_edited_single_and_nested_drafts_with_retry()
+{
     use desktop_task_board::creation::{AiEvent, Event};
     use vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft as Draft;
 
@@ -962,7 +992,10 @@ fn task_board_handoff_e2e_task_board_ai_create_confirms_edited_single_and_nested
             &mut app,
             TaskBoardMessage::Creation(Event::Submitted {
                 generation,
-                result: Ok(Box::new(Task { id: "new-root".into(), ..Default::default() })),
+                result: Ok(Box::new((
+                    Task { id: "new-root".into(), ..Default::default() },
+                    Default::default(),
+                ))),
             }),
         );
         assert!(app.task_board.task_board_create_modal_open);
@@ -1011,7 +1044,10 @@ fn task_board_handoff_e2e_task_board_ai_create_project_switch_reloads_and_drops_
     let new_generation = ai.directory_request.unwrap();
     send(
         &mut app,
-        AiEvent::DirectoryLoaded { generation: new_generation, result: Ok((directory, Default::default())) },
+        AiEvent::DirectoryLoaded {
+            generation: new_generation,
+            result: Ok((directory, Default::default())),
+        },
     );
     let ai = app.task_board.create.ai.as_ref().unwrap();
     assert_eq!(ai.directory.as_ref().unwrap().selected.id, "fixture-agent");

@@ -5,7 +5,7 @@ use crate::{AgentSchedulerTaskPropertyChanges, AgentSchedulerTaskResolution, Age
 
 pub const TASK_BOARD_CREATE_DETAILS_METADATA_KEY: &str = "task_board.create_details";
 pub const MAX_TASK_ATTACHMENT_BYTES: usize = 8 * 1024 * 1024;
-pub const MAX_TASK_ATTACHMENTS: usize = 10;
+pub const MAX_TASK_ATTACHMENTS: usize = 100;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]

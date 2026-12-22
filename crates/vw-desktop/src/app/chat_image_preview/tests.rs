@@ -113,3 +113,117 @@ fn popups_and_confirmation_own_the_keyboard_until_dismissed() {
     press(&mut app, Named::Escape, Modifiers::empty());
     assert!(!app.chat_image_preview.is_open());
 }
+
+#[tokio::test]
+async fn exported_images_decode_png_and_jpeg_and_reject_invalid_bytes() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+    use image::{DynamicImage, ImageFormat};
+    use std::io::Cursor;
+
+    for format in [ImageFormat::Png, ImageFormat::Jpeg] {
+        let mut bytes = Cursor::new(Vec::new());
+        DynamicImage::new_rgb8(3, 2).write_to(&mut bytes, format).unwrap();
+        let encoded = STANDARD.encode(bytes.into_inner());
+        assert!(storage::decode_exported_image(encoded).await.is_ok());
+    }
+    assert!(storage::decode_exported_image(STANDARD.encode(b"invalid")).await.is_err());
+}
+
+#[test]
+fn task_preview_follows_body_threads_and_flat_activity_order() {
+    use desktop_task_board::detail::ActivityTab;
+    use serde_json::json;
+
+    let mut app = App::new().0;
+    let task = desktop_task_model::Task::new(42);
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.task_board.detail_activity_newest_first = false;
+    let state = &mut app.task_board.detail;
+    state.project = "/project".into();
+    state.task_id = task.id.clone();
+    app.task_board.task_board_viewing_logs = Some(task);
+    state.activity_tab = ActivityTab::Notes;
+    state.prompt_markdown.update("![body](attachment:body)");
+    let files = ["extra", "later", "body", "first", "reply", "removed"]
+        .map(|id| json!({"id":id, "name":format!("{id}.png"), "size_bytes":1}));
+    state.data = Some(serde_json::from_value(json!({
+        "created_at_ms":1, "updated_at_ms":4, "attachments":files,
+        "collaboration":{"comments":[
+            {"id":"a","created_at_ms":1,"author":"user","body":"","file_ids":["first"]},
+            {"id":"b","created_at_ms":2,"author":"user","body":"","file_ids":["later"]},
+            {"id":"c","created_at_ms":3,"author":"user","body":"","reply_to":"a","file_ids":["reply"]},
+            {"id":"d","created_at_ms":4,"author":"user","body":"","deleted":true,"file_ids":["removed"]}
+        ]}
+    })).unwrap());
+    let selected = Source::TaskAttachment {
+        project: state.project.clone(),
+        task: state.task_id.clone(),
+        file: state.data.as_ref().unwrap().attachments[4].clone(),
+    };
+    let names = |gallery: &Gallery| gallery.items.iter().map(Source::name).collect::<Vec<_>>();
+    let _ = update(&mut app, Event::Open(selected.clone()));
+    assert_eq!(
+        names(&preview(&app).gallery),
+        ["body.png", "extra.png", "first.png", "reply.png", "later.png"]
+    );
+    press(&mut app, Named::ArrowRight, Modifiers::empty());
+    assert_eq!(preview(&app).gallery.current().name(), "later.png");
+    press(&mut app, Named::ArrowLeft, Modifiers::empty());
+    assert_eq!(preview(&app).gallery.current(), &selected);
+    app.task_board.detail_activity_newest_first = true;
+    app.task_board.detail.activity_tab = ActivityTab::Activity;
+    assert_eq!(
+        names(&Gallery::new(&app, selected)),
+        ["body.png", "extra.png", "reply.png", "later.png", "first.png"]
+    );
+}
+
+#[test]
+fn note_gallery_keeps_window_and_selects_by_id_among_image_attachments() {
+    use gateway_desktop_settings::note_files::Attachment;
+
+    let file = |id: &str, name: &str| Attachment {
+        id: id.repeat(32),
+        name: name.to_owned(),
+        size: 10,
+    };
+    let files = [file("a", "same.png"), file("b", "doc.txt"), file("c", "same.png")];
+    for (kind, window) in [("memos", None), ("stickies", Some(iced::window::Id::unique()))] {
+        let mut gallery = Gallery::note(kind, &files, &files[2].id, window).unwrap();
+        assert_eq!(gallery.items.len(), 2);
+        assert_eq!(gallery.index, 1);
+        assert!(!gallery.current().can_save());
+        assert_eq!(gallery.window(), window);
+        gallery.index = 0;
+        assert_eq!(gallery.window(), window);
+        assert!(Gallery::note(kind, &files, &files[1].id, window).is_none());
+    }
+}
+
+#[test]
+fn note_preview_buttons_and_arrow_keys_navigate_from_clicked_image() {
+    use gateway_desktop_settings::note_files::Attachment;
+
+    let files = ["a", "b", "c"].map(|id| Attachment {
+        id: id.repeat(32),
+        name: format!("{id}.png"),
+        size: 10,
+    });
+    for kind in ["memos", "stickies"] {
+        let mut app = App::new().0;
+        let gallery = Gallery::note(kind, &files, &files[1].id, None).unwrap();
+        let _ = update(&mut app, Event::OpenGallery(gallery));
+        assert_eq!(preview(&app).gallery.current().name(), "b.png");
+        let next = preview(&app).next().unwrap();
+        let _ = update(&mut app, next);
+        assert_eq!(preview(&app).gallery.current().name(), "c.png");
+        assert!(preview(&app).next().is_none());
+        press(&mut app, Named::ArrowLeft, Modifiers::empty());
+        let previous = preview(&app).previous().unwrap();
+        let _ = update(&mut app, previous);
+        assert_eq!(preview(&app).gallery.current().name(), "a.png");
+        assert!(preview(&app).previous().is_none());
+        press(&mut app, Named::ArrowRight, Modifiers::empty());
+        assert_eq!(preview(&app).gallery.current().name(), "b.png");
+    }
+}

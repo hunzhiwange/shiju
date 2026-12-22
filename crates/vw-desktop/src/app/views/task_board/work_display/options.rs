@@ -126,9 +126,7 @@ pub(in crate::app::views::task_board) fn display_options(
     ) {
         sort_with_properties(i18n, display, &board.task_properties)
     } else {
-        select(i18n, SORTS, display.sort.clone(), move |sort| {
-            change_sort(display, sort)
-        })
+        select(i18n, SORTS, display.sort.clone(), move |sort| change_sort(display, sort))
     };
     controls = controls
         .push(setting(i18n.__("排序"), row![direction, sort].spacing(4).align_y(Alignment::Center)))
@@ -170,8 +168,7 @@ pub(in crate::app::views::task_board) fn display_options(
         }
         controls = controls.push(options.push(card_options(app, i18n, mode, display)));
     } else if mode == TaskBoardViewMode::Table {
-        controls =
-            controls.push(table::options(app, i18n, display));
+        controls = controls.push(table::options(app, i18n, display));
     }
 
     container(

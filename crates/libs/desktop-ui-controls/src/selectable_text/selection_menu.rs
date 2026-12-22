@@ -6,12 +6,13 @@ pub fn text_context_menu<'a, MenuMessage: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     message: impl Fn(TextContextAction) -> MenuMessage,
 ) -> Element<'a, MenuMessage> {
-    selectable_menu(i18n, true, message)
+    selectable_menu(i18n, true, false, message)
 }
 
 pub(super) fn selectable_menu<'a, MenuMessage: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     allow_append: bool,
+    copy_only: bool,
     message: impl Fn(TextContextAction) -> MenuMessage,
 ) -> Element<'a, MenuMessage> {
     let menu_item = |label: &'static str, action| {
@@ -31,14 +32,16 @@ pub(super) fn selectable_menu<'a, MenuMessage: Clone + 'a>(
     if allow_append {
         menu = menu.push(menu_item(i18n.__("添加到对话"), TextContextAction::Append));
     }
-    container(menu
-        .push(menu_item(i18n.__("百度搜索"), TextContextAction::Baidu))
-        .push(menu_item(i18n.__("Google 搜索"), TextContextAction::Google))
-        .push(menu_item(i18n.__("Bing 搜索"), TextContextAction::Bing))
-        .width(Length::Fixed(134.0)))
-    .padding(3)
-    .style(chat_context_menu_style)
-    .into()
+    if !copy_only {
+        menu = menu
+            .push(menu_item(i18n.__("百度搜索"), TextContextAction::Baidu))
+            .push(menu_item(i18n.__("Google 搜索"), TextContextAction::Google))
+            .push(menu_item(i18n.__("Bing 搜索"), TextContextAction::Bing));
+    }
+    container(menu.width(Length::Fixed(134.0)))
+        .padding(3)
+        .style(chat_context_menu_style)
+        .into()
 }
 
 pub fn chat_context_menu_button_style(

@@ -88,8 +88,21 @@ pub struct DisplayPreferences {
 impl Default for DisplayPreferences {
     fn default() -> Self {
         Self {
-            visible: Column::BUILTIN.into_iter().map(|(field, _)| field)
-                .filter(|field| !matches!(field, Column::TaskType | Column::Modules | Column::AffectedVersions | Column::Releases | Column::Resolution | Column::Archive)).collect(),
+            visible: Column::BUILTIN
+                .into_iter()
+                .map(|(field, _)| field)
+                .filter(|field| {
+                    !matches!(
+                        field,
+                        Column::TaskType
+                            | Column::Modules
+                            | Column::AffectedVersions
+                            | Column::Releases
+                            | Column::Resolution
+                            | Column::Archive
+                    )
+                })
+                .collect(),
             task_type_hidden: false,
             releases_hidden: false,
             affected_versions_hidden: false,
@@ -170,7 +183,9 @@ pub struct State {
 }
 
 pub fn archived_child_of(task: &Task, parent_id: &str, parents: &HashMap<String, String>) -> bool {
-    task.archived && !task.deleted && parents.get(&task.id).is_some_and(|parent| parent == parent_id)
+    task.archived
+        && !task.deleted
+        && parents.get(&task.id).is_some_and(|parent| parent == parent_id)
 }
 
 pub fn editable(task: &Task) -> bool {

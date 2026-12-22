@@ -1,3 +1,4 @@
+pub mod note_files;
 mod catalog;
 pub use catalog::*;
 mod skills;
@@ -9,6 +10,15 @@ mod plugins;
 mod hooks;
 mod external;
 pub use external::FileManagerAction;
+/// Indices refer to the list after all preceding edits in this revision.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct NoteChanges<E> {
+    pub revision: u64,
+    pub edits: Vec<E>,
+}
+
+pub mod memos;
+pub mod stickies;
 mod preferences;
 pub use preferences::{OpenTab, SavedTab};
 mod resource_tabs;

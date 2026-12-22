@@ -4,37 +4,52 @@ mod create_ai;
 mod logs_modal;
 mod styles;
 fn input(app: &App) -> desktop_task_board::panel::PanelView<'_> {
- desktop_task_board::panel::PanelView {
- app_theme: &app.appearance.app_theme,
- desktop_locale: app.general_settings.desktop_locale,
- project_path: &app.navigation_tabs.project_path,
- task_board_detail_tab: app.task_board.task_board_detail_tab,
- task_board_draft: &app.task_board.task_board_draft,
- task_board_viewing_logs: &app.task_board.task_board_viewing_logs,
- task_board_worktree_snapshot: &app.task_board.task_board_worktree_snapshot,
- task_board_logs_editor_id: &app.task_board.task_board_logs_editor_id,
- task_board_logs_context_menu_pos: app.task_board.task_board_logs_context_menu_pos,
- current_line_height: app.preview_state.current_line_height,
- task_board_logs_scroll_top_line: app.task_board.task_board_logs_scroll_top_line,
- task_board_import_editor: &app.task_board.task_board_import_editor,
- task_board_prompt_editor: &app.task_board.task_board_prompt_editor,
- task_board_logs_editor: &app.task_board.task_board_logs_editor,
- task_board_clear_prompt_after_create: app.task_board.task_board_clear_prompt_after_create,
- task_board_close_after_create: app.task_board.task_board_close_after_create,
- task_board_close_after_edit: app.task_board.task_board_close_after_edit,
- task_board_create_submit_success: app.task_board.task_board_create_submit_success,
- task_board_edit_submit_success: app.task_board.task_board_edit_submit_success,
- task_board_is_import_mode: app.task_board.task_board_is_import_mode,
- task_board_logs_context_menu_open: app.task_board.task_board_logs_context_menu_open,
- }
+    desktop_task_board::panel::PanelView {
+        app_theme: &app.appearance.app_theme,
+        desktop_locale: app.general_settings.desktop_locale,
+        project_path: &app.navigation_tabs.project_path,
+        task_board_detail_tab: app.task_board.task_board_detail_tab,
+        task_board_draft: &app.task_board.task_board_draft,
+        task_board_viewing_logs: &app.task_board.task_board_viewing_logs,
+        task_board_worktree_snapshot: &app.task_board.task_board_worktree_snapshot,
+        task_board_logs_editor_id: &app.task_board.task_board_logs_editor_id,
+        task_board_logs_context_menu_pos: app.task_board.task_board_logs_context_menu_pos,
+        current_line_height: app.preview_state.current_line_height,
+        task_board_logs_scroll_top_line: app.task_board.task_board_logs_scroll_top_line,
+        task_board_import_editor: &app.task_board.task_board_import_editor,
+        task_board_prompt_editor: &app.task_board.task_board_prompt_editor,
+        task_board_logs_editor: &app.task_board.task_board_logs_editor,
+        task_board_clear_prompt_after_create: app.task_board.task_board_clear_prompt_after_create,
+        task_board_close_after_create: app.task_board.task_board_close_after_create,
+        task_board_close_after_edit: app.task_board.task_board_close_after_edit,
+        task_board_create_submit_success: app.task_board.task_board_create_submit_success,
+        task_board_edit_submit_success: app.task_board.task_board_edit_submit_success,
+        task_board_is_import_mode: app.task_board.task_board_is_import_mode,
+        task_board_logs_context_menu_open: app.task_board.task_board_logs_context_menu_open,
+    }
 }
 fn map(message: desktop_task_board::panel::PanelMessage) -> Message {
- match message { desktop_task_board::panel::PanelMessage::TaskBoard(m) => Message::TaskBoard(m),
- desktop_task_board::panel::PanelMessage::None => Message::None,
- desktop_task_board::panel::PanelMessage::Copy(s) => Message::CopyCode(s),
- desktop_task_board::panel::PanelMessage::Append(s) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::Append(s)),
- desktop_task_board::panel::PanelMessage::OpenUrl(s) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::OpenUrl(s)),
- desktop_task_board::panel::PanelMessage::Selection { session_id, message_idx, text_idx, text } => Message::ChatMarkdownSelectionChanged { session_id, message_idx, text_idx, text } }
+    match message {
+        desktop_task_board::panel::PanelMessage::TaskBoard(m) => Message::TaskBoard(m),
+        desktop_task_board::panel::PanelMessage::None => Message::None,
+        desktop_task_board::panel::PanelMessage::Copy(s) => Message::CopyCode(s),
+        desktop_task_board::panel::PanelMessage::Append(s) => {
+            crate::app::components::text_editor_context_menu::text_context_message(
+                desktop_ui_controls::text_editor_context_menu::TextContextEffect::Append(s),
+            )
+        }
+        desktop_task_board::panel::PanelMessage::OpenUrl(s) => {
+            crate::app::components::text_editor_context_menu::text_context_message(
+                desktop_ui_controls::text_editor_context_menu::TextContextEffect::OpenUrl(s),
+            )
+        }
+        desktop_task_board::panel::PanelMessage::Selection {
+            session_id,
+            message_idx,
+            text_idx,
+            text,
+        } => Message::ChatMarkdownSelectionChanged { session_id, message_idx, text_idx, text },
+    }
 }
 pub(super) fn build_create_panel(app: &App) -> iced::Element<'_, Message> {
     if app.task_board.task_board_is_import_mode {
@@ -57,55 +72,80 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
     use desktop_task_model::TaskVersionField;
     use iced::widget::{button, column, row, text};
 
-    let detail = app.task_board.task_board_viewing_logs.as_ref().filter(|task| {
-        edit && app.task_board.task_board_editing_task_id.as_ref() == Some(&task.id)
-    }).and_then(|task| {
-        if app.task_board.task_board_detail_tab == TaskBoardDetailTab::Logs {
-            return None;
-        }
-        let catalogs = [
-            Field::Labels,
-            Field::Versions(TaskVersionField::Affected),
-            Field::Versions(TaskVersionField::Release),
-            Field::Modules,
-        ].into_iter().map(|field| task_catalog(app, task, field));
-        if over_detail {
-            return Some(column![task_flags(app, task)]
-                .extend(catalogs)
-                .extend(super::properties::task_editor(app, task))
-                .spacing(12)
-                .into());
-        }
-        let personal = app.navigation_tabs.project_path.as_ref()
-            .and_then(|path| app.task_board.personal_tasks.get(path))
-            .is_some_and(|ids| ids.contains(&task.id));
-        let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
-        let actions = row![
-            button(text(i18n.__(if personal { "移出我的任务" } else { "加入我的任务" })))
+    let detail = app
+        .task_board
+        .task_board_viewing_logs
+        .as_ref()
+        .filter(|task| edit && app.task_board.task_board_editing_task_id.as_ref() == Some(&task.id))
+        .and_then(|task| {
+            if app.task_board.task_board_detail_tab == TaskBoardDetailTab::Logs {
+                return None;
+            }
+            let catalogs = [
+                Field::Labels,
+                Field::Versions(TaskVersionField::Affected),
+                Field::Versions(TaskVersionField::Release),
+                Field::Modules,
+            ]
+            .into_iter()
+            .map(|field| task_catalog(app, task, field));
+            if over_detail {
+                return Some(
+                    column![task_flags(app, task)]
+                        .extend(catalogs)
+                        .extend(super::properties::task_editor(app, task))
+                        .spacing(12)
+                        .into(),
+                );
+            }
+            let personal = app
+                .navigation_tabs
+                .project_path
+                .as_ref()
+                .and_then(|path| app.task_board.personal_tasks.get(path))
+                .is_some_and(|ids| ids.contains(&task.id));
+            let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            let actions = row![
+                button(text(i18n.__(if personal {
+                    "移出我的任务"
+                } else {
+                    "加入我的任务"
+                })))
                 .padding([8, 12])
                 .style(rounded_action_btn_style)
-                .on_press(Message::TaskBoard(TaskBoardMessage::TogglePersonalTask(task.id.clone()))),
-        ].spacing(8);
-        #[cfg(not(target_arch = "wasm32"))]
-        let actions = actions.extend(super::modals::quick_actions::entry(app, &task.id));
-        Some(column![actions.wrap(), task_flags(app, task)]
-            .extend(catalogs)
-            .extend(super::properties::task_editor(app, task))
-            .spacing(12).into())
-    });
+                .on_press(Message::TaskBoard(
+                    TaskBoardMessage::TogglePersonalTask(task.id.clone())
+                )),
+            ]
+            .spacing(8);
+            #[cfg(not(target_arch = "wasm32"))]
+            let actions = actions.extend(super::modals::quick_actions::entry(app, &task.id));
+            Some(
+                column![actions.wrap(), task_flags(app, task)]
+                    .extend(catalogs)
+                    .extend(super::properties::task_editor(app, task))
+                    .spacing(12)
+                    .into(),
+            )
+        });
     let prompt = (if edit {
         app.task_board.task_board_detail_tab != TaskBoardDetailTab::Logs
     } else {
         !app.task_board.task_board_is_import_mode
-    }).then(|| {
+    })
+    .then(|| {
         let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
         super::detail::prompt::form_editor(app, edit, 150.0, i18n.__("使用 Markdown 编写任务需求"))
     });
     desktop_task_board::panel::build_with_content(
-        input(app), edit,
+        input(app),
+        edit,
         move |message| match message {
             desktop_task_board::panel::PanelMessage::TaskBoard(TaskBoardMessage::CloseTaskLogs)
-                if over_detail => TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Basic).into(),
+                if over_detail =>
+            {
+                TaskBoardMessage::SelectDetailTab(TaskBoardDetailTab::Basic).into()
+            }
             other => map(other),
         },
         detail,
@@ -124,12 +164,20 @@ fn task_flags(app: &App, task: &desktop_task_model::Task) -> iced::Element<'stat
         column![
             settings_field_label(i18n.__(flag.scope().label())),
             super::detail::property_rows::task_flag_select(
-                i18n, flag, Some(flag.value(task)), enabled, move |value| {
-                    TaskBoardMessage::Detail(Event::SetTaskFlag(value)).into()
-                },
-            ).width(118),
-        ].spacing(4).into()
-    })).spacing(8).wrap().into()
+                i18n,
+                flag,
+                Some(flag.value(task)),
+                enabled,
+                move |value| { TaskBoardMessage::Detail(Event::SetTaskFlag(value)).into() },
+            )
+            .width(118),
+        ]
+        .spacing(4)
+        .into()
+    }))
+    .spacing(8)
+    .wrap()
+    .into()
 }
 
 fn task_catalog<'a>(
@@ -147,13 +195,22 @@ fn task_catalog<'a>(
     if let desktop_task_board::detail::Field::Versions(version) = field {
         let editable = !task.archived && !task.deleted && !board.detail.write_pending();
         let clear = button(text(i18n.__("清空")).size(12))
-            .padding([6, 10]).style(rounded_action_btn_style)
-            .on_press_maybe((editable && !task.version_ids(version).is_empty() && board.task_release_save_in_progress.is_none())
-                .then_some(TaskBoardMessage::Detail(Event::ClearReleases(version)).into()));
+            .padding([6, 10])
+            .style(rounded_action_btn_style)
+            .on_press_maybe(
+                (editable
+                    && !task.version_ids(version).is_empty()
+                    && board.task_release_save_in_progress.is_none())
+                .then_some(TaskBoardMessage::Detail(Event::ClearReleases(version)).into()),
+            );
         return column![
-            row![settings_field_label(i18n.__(version.label())), clear].spacing(8).align_y(iced::Alignment::Center),
+            row![settings_field_label(i18n.__(version.label())), clear]
+                .spacing(8)
+                .align_y(iced::Alignment::Center),
             super::detail::property_rows::catalog_field(app, i18n, task, editable, field),
-        ].spacing(4).into();
+        ]
+        .spacing(4)
+        .into();
     }
     let modules = field == desktop_task_board::detail::Field::Modules;
     let (definitions, ids, pending, heading) = if modules {
@@ -171,43 +228,57 @@ fn task_catalog<'a>(
             "标签",
         )
     };
-    let editable = !task.archived && !task.deleted && !board.detail.write_pending() && pending.is_none();
-    let choices = definitions.into_iter().filter_map(|label| {
-        let selected = ids.contains(&label.id);
-        if label.archived && !selected {
-            return None;
-        }
-        let id = label.id.clone();
-        let label_text = if label.archived {
-            format!("{} · {}", label.name, i18n.__("已归档"))
-        } else {
-            label.name.clone()
-        };
-        let checkbox = checkbox(selected).label(label_text).style(settings_checkbox_style);
-        let checkbox = if editable {
-            checkbox.on_toggle(move |selected| {
-                TaskBoardMessage::Detail(if modules {
-                    Event::SetModule { id: id.clone(), selected }
-                } else {
-                    Event::SetLabel { id: id.clone(), selected }
-                }).into()
-            })
-        } else {
-            checkbox
-        };
-        let color = crate::app::components::system_settings::task_settings::catalog::color_dot(
-            super::detail::property_rows::label_color(label), 9.0,
-        );
-        Some(row![color, checkbox].spacing(4).align_y(iced::Alignment::Center).into())
-    }).collect::<Vec<iced::Element<'_, Message>>>();
+    let editable =
+        !task.archived && !task.deleted && !board.detail.write_pending() && pending.is_none();
+    let choices = definitions
+        .into_iter()
+        .filter_map(|label| {
+            let selected = ids.contains(&label.id);
+            if label.archived && !selected {
+                return None;
+            }
+            let id = label.id.clone();
+            let label_text = if label.archived {
+                format!("{} · {}", label.name, i18n.__("已归档"))
+            } else {
+                label.name.clone()
+            };
+            let checkbox = checkbox(selected).label(label_text).style(settings_checkbox_style);
+            let checkbox = if editable {
+                checkbox.on_toggle(move |selected| {
+                    TaskBoardMessage::Detail(if modules {
+                        Event::SetModule { id: id.clone(), selected }
+                    } else {
+                        Event::SetLabel { id: id.clone(), selected }
+                    })
+                    .into()
+                })
+            } else {
+                checkbox
+            };
+            let color = crate::app::components::system_settings::task_settings::catalog::color_dot(
+                super::detail::property_rows::label_color(label),
+                9.0,
+            );
+            Some(row![color, checkbox].spacing(4).align_y(iced::Alignment::Center).into())
+        })
+        .collect::<Vec<iced::Element<'_, Message>>>();
     let clear = button(text(i18n.__("清空")).size(12))
         .padding([6, 10])
         .style(rounded_action_btn_style)
-        .on_press_maybe((editable && !ids.is_empty()).then_some(
-            TaskBoardMessage::Detail(if modules { Event::ClearModules } else { Event::ClearLabels }).into(),
-        ));
+        .on_press_maybe(
+            (editable && !ids.is_empty()).then_some(
+                TaskBoardMessage::Detail(if modules {
+                    Event::ClearModules
+                } else {
+                    Event::ClearLabels
+                })
+                .into(),
+            ),
+        );
     let header = row![settings_field_label(i18n.__(heading)), clear]
-        .spacing(8).align_y(iced::Alignment::Center);
+        .spacing(8)
+        .align_y(iced::Alignment::Center);
     column![
         header,
         container(
@@ -216,10 +287,12 @@ fn task_catalog<'a>(
                 .direction(scrollable::Direction::Vertical(
                     scrollable::Scrollbar::new().width(4).scroller_width(4),
                 ))
-        ).max_height(88),
-    ].spacing(4).into()
+        )
+        .max_height(88),
+    ]
+    .spacing(4)
+    .into()
 }
-
 
 #[cfg(test)]
 mod tests;

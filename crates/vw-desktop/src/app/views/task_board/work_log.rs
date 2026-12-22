@@ -1,5 +1,6 @@
 use super::style::{
-    PANEL_INSET, SCROLL_INSET, dark_tooltip, muted_icon, outlined_surface, panel_heading, quiet_action,
+    PANEL_INSET, SCROLL_INSET, dark_tooltip, muted_icon, outlined_surface, panel_heading,
+    quiet_action,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
@@ -7,7 +8,9 @@ use crate::app::{App, Message};
 use chrono::{Datelike, Days, Local, NaiveDate, Weekday};
 use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
-use desktop_task_board::detail::time_tracking::{duration, work_log_description, work_log_type_label};
+use desktop_task_board::detail::time_tracking::{
+    duration, work_log_description, work_log_type_label,
+};
 use desktop_task_board::task_type;
 use desktop_task_board::work_log::{Entry, Event, State};
 use desktop_task_model::Task;
@@ -470,7 +473,9 @@ fn recent_task(
 ) -> Element<'static, Message> {
     let title = task_title(task);
     let label = column![
-        SingleLineLabel::new(title.clone(), 11.0).font(semibold()).color_maybe(task_title_color(task)),
+        SingleLineLabel::new(title.clone(), 11.0)
+            .font(semibold())
+            .color_maybe(task_title_color(task)),
         container(SingleLineLabel::new(task.id.clone(), 10.0)).style(muted_surface),
     ]
     .width(Length::Fill)
@@ -490,11 +495,7 @@ fn recent_task(
         .padding([5, 6])
         .style(entry_button)
         .on_press(add_message(date, Some(task.id.clone()))),
-        format!(
-            "{} · {} · {title}",
-            i18n.__("记录工时"),
-            task_type::label(i18n, task.task_type),
-        ),
+        format!("{} · {} · {title}", i18n.__("记录工时"), task_type::label(i18n, task.task_type),),
     )
 }
 

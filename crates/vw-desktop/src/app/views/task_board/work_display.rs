@@ -20,9 +20,9 @@ pub(in crate::app) const WORK_VIEW_NAME_INPUT_ID: &str = "task-board-work-view-n
 mod detailed;
 mod options;
 pub(super) use detailed::view as detailed_view;
-pub(super) use options::{display_options, mode_icon};
 pub(in crate::app) use options::WORK_TABLE_COLUMNS_SEARCH_ID;
 pub(super) use options::header_column_picker;
+pub(super) use options::{display_options, mode_icon};
 
 fn toolbar_icon(icon: Icon, size: f32) -> Svg<'static> {
     icon_svg(icon, size).style(icon_btn_svg_style)
@@ -195,11 +195,8 @@ pub(super) fn saved_view_title<'a>(
     let label = SingleLineLabel::new(view.name.clone(), if compact { 13.0 } else { 20.0 })
         .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT })
         .shrink();
-    let label: Element<'_, Message> = if compact {
-        container(label).max_width(132).into()
-    } else {
-        label.into()
-    };
+    let label: Element<'_, Message> =
+        if compact { container(label).max_width(132).into() } else { label.into() };
     toolbar_menu(
         app.task_board.work_toolbar_menu,
         WorkToolbarMenu::ViewActions,

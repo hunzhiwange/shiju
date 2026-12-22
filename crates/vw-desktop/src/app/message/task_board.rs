@@ -10,6 +10,11 @@ mod advanced_filter;
 mod helpers;
 mod message;
 mod update;
+pub(in crate::app) use update::is_supported_image_attachment;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) use update::read_clipboard_for_attachments;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) use update::{decode_inline_image, prepare_file, preview_bytes, save_bytes};
 mod work_view_prefs;
 
 pub(crate) use helpers::{
@@ -27,6 +32,23 @@ pub use update::update;
 pub(in crate::app) use update::project_lead_member;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use update::shift_project_calendar_month;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) async fn fetch_task_attachment(
+    gateway: &vw_gateway_client::GatewayClient,
+    scope: &vw_api_agent_scheduler::AgentSchedulerScopeDto,
+    task: &str,
+    attachment: &vw_api_agent_scheduler::AgentSchedulerTaskAttachmentDto,
+    incomplete: &str,
+) -> Result<Vec<u8>, String> {
+    let client = gateway_scheduler::GatewaySchedulerClient::new(gateway.transport().clone());
+    let content =
+        client.agent_scheduler_download_task_attachment(scope, task, &attachment.id).await?;
+    if content.len() as i64 != attachment.size_bytes {
+        return Err(incomplete.into());
+    }
+    Ok(content)
+}
 
 pub(crate) const TAB_ID: &str = "task_board";
 

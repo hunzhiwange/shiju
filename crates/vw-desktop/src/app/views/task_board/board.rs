@@ -1,6 +1,6 @@
-use crate::app::{App, Message};
 use crate::app::message::TaskBoardMessage;
-use desktop_task_board::board::{BoardView, BoardSlots, DisplayView};
+use crate::app::{App, Message};
+use desktop_task_board::board::{BoardSlots, BoardView, DisplayView};
 use desktop_task_board::bulk::ListBulkPicker;
 use desktop_task_board::state::WorkProjectSnapshot;
 use desktop_task_board::work_views::{
@@ -10,15 +10,21 @@ use std::rc::Rc;
 mod list_bulk;
 pub(super) use list_bulk::with_list_bulk_modal;
 
-impl From<TaskBoardMessage> for Message { fn from(message: TaskBoardMessage) -> Self { Self::TaskBoard(message) } }
+impl From<TaskBoardMessage> for Message {
+    fn from(message: TaskBoardMessage) -> Self {
+        Self::TaskBoard(message)
+    }
+}
 fn view(app: &App) -> BoardView<'_, Message> {
     BoardView {
         foreign_project_path: None,
-        task_visible: Some(Rc::new(move |task| app.task_board.work_task_visible(
-            app.navigation_tabs.project_path.as_deref().unwrap_or(""),
-            task,
-            super::configured_work_agent(app, task),
-        ))),
+        task_visible: Some(Rc::new(move |task| {
+            app.task_board.work_task_visible(
+                app.navigation_tabs.project_path.as_deref().unwrap_or(""),
+                task,
+                super::configured_work_agent(app, task),
+            )
+        })),
         task_board_settings: &app.task_board.task_board_settings,
         task_labels: &app.task_board.task_labels,
         task_releases: &app.task_board.task_releases,
@@ -31,7 +37,9 @@ fn view(app: &App) -> BoardView<'_, Message> {
         task_board_dragging: &app.task_board.task_board_dragging,
         cursor_position: app.cursor_position,
         task_board_context_menu: &app.task_board.task_board_context_menu,
-        task_board_column_has_vertical_scrollbar: &app.task_board.task_board_column_has_vertical_scrollbar,
+        task_board_column_has_vertical_scrollbar: &app
+            .task_board
+            .task_board_column_has_vertical_scrollbar,
         desktop_locale: app.general_settings.desktop_locale,
         slots: BoardSlots {
             bulk_catalog: Rc::new(move |status| bulk_catalog(app, status)),
@@ -42,7 +50,12 @@ fn view(app: &App) -> BoardView<'_, Message> {
             table_column_picker: Some(Rc::new(move |project_path| {
                 super::work_display::header_column_picker(app, project_path)
             })),
-            context_menu: Rc::new(move |task| super::modals::build_context_menu(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), task)),
+            context_menu: Rc::new(move |task| {
+                super::modals::build_context_menu(
+                    crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
+                    task,
+                )
+            }),
         },
     }
 }
@@ -50,11 +63,13 @@ fn view(app: &App) -> BoardView<'_, Message> {
 fn project_view<'a>(app: &'a App, project: &'a WorkProjectSnapshot) -> BoardView<'a, Message> {
     BoardView {
         foreign_project_path: Some(&project.directory),
-        task_visible: Some(Rc::new(move |task| app.task_board.work_project_task_visible(
-            project,
-            task,
-            super::configured_work_agent(app, task),
-        ))),
+        task_visible: Some(Rc::new(move |task| {
+            app.task_board.work_project_task_visible(
+                project,
+                task,
+                super::configured_work_agent(app, task),
+            )
+        })),
         task_board_settings: &project.settings,
         task_labels: &project.read_model.labels,
         task_releases: &project.read_model.releases,
@@ -77,23 +92,34 @@ fn empty_set() -> &'static std::collections::HashSet<String> {
 }
 
 fn empty_scrollbars() -> &'static std::collections::HashMap<desktop_task_model::TaskStatus, bool> {
-    static EMPTY: std::sync::LazyLock<std::collections::HashMap<desktop_task_model::TaskStatus, bool>> =
-        std::sync::LazyLock::new(std::collections::HashMap::new);
+    static EMPTY: std::sync::LazyLock<
+        std::collections::HashMap<desktop_task_model::TaskStatus, bool>,
+    > = std::sync::LazyLock::new(std::collections::HashMap::new);
     &EMPTY
 }
 
 pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
-    use iced::widget::{column, container, scrollable, text};
     use iced::Length;
+    use iced::widget::{column, container, scrollable, text};
 
     let board = &app.task_board;
     let global = board.work_project.is_none();
-    let foreign_projects = board.work_project_snapshots.iter()
-        .filter(|project| global && project.tasks.iter().any(|task| {
-            board.work_project_task_visible(project, task, super::configured_work_agent(app, task))
-        }))
+    let foreign_projects = board
+        .work_project_snapshots
+        .iter()
+        .filter(|project| {
+            global
+                && project.tasks.iter().any(|task| {
+                    board.work_project_task_visible(
+                        project,
+                        task,
+                        super::configured_work_agent(app, task),
+                    )
+                })
+        })
         .collect::<Vec<_>>();
-    if board.task_board_loading && board.task_board_tasks.is_empty() && foreign_projects.is_empty() {
+    if board.task_board_loading && board.task_board_tasks.is_empty() && foreign_projects.is_empty()
+    {
         let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
         return container(text(i18n.__("正在加载任务…")).size(13))
             .center_x(Length::Fill)
@@ -121,9 +147,11 @@ pub fn build_work_display(app: &App) -> iced::Element<'_, Message> {
     }
 
     let local_display = display(app, None, local_label.clone());
-    let local_board = || desktop_task_board::board::build_work_display(
-        &view(app), local_display, |_| iced::widget::Space::new().into(),
-    );
+    let local_board = || {
+        desktop_task_board::board::build_work_display(&view(app), local_display, |_| {
+            iced::widget::Space::new().into()
+        })
+    };
     let has_local = board.task_board_tasks.iter().any(|task| {
         board.work_task_visible(local_path, task, super::configured_work_agent(app, task))
     });
@@ -159,19 +187,21 @@ fn project_display<'a>(
 ) -> (String, iced::Element<'a, Message>) {
     let label = super::project::snapshot_name(app, project);
     let display = display(app, Some(project), label.clone());
-    let surface = desktop_task_board::board::build_work_display(
-        &project_view(app, project), display, |_| iced::widget::Space::new().into(),
-    );
+    let surface =
+        desktop_task_board::board::build_work_display(&project_view(app, project), display, |_| {
+            iced::widget::Space::new().into()
+        });
     (label, surface)
 }
 
 fn project_heading(label: String) -> iced::Element<'static, Message> {
-    iced::widget::container(iced::widget::text(label).size(14))
-        .padding([4, 7])
-        .into()
+    iced::widget::container(iced::widget::text(label).size(14)).padding([4, 7]).into()
 }
 
-fn project_section<'a>(label: String, board: iced::Element<'a, Message>) -> iced::Element<'a, Message> {
+fn project_section<'a>(
+    label: String,
+    board: iced::Element<'a, Message>,
+) -> iced::Element<'a, Message> {
     iced::widget::column![
         project_heading(label),
         iced::widget::container(board).height(360).width(iced::Length::Fill),
@@ -180,11 +210,16 @@ fn project_section<'a>(label: String, board: iced::Element<'a, Message>) -> iced
     .into()
 }
 
-fn display<'a>(app: &'a App, project: Option<&'a WorkProjectSnapshot>, project_label: String) -> DisplayView<'a> {
+fn display<'a>(
+    app: &'a App,
+    project: Option<&'a WorkProjectSnapshot>,
+    project_label: String,
+) -> DisplayView<'a> {
     let board = &app.task_board;
     let mode = board.work_display_mode();
     let mut options = board.work_display_options().clone();
-    let status_board = mode == TaskBoardViewMode::Kanban && options.kanban_grouping == KanbanGrouping::Status;
+    let status_board =
+        mode == TaskBoardViewMode::Kanban && options.kanban_grouping == KanbanGrouping::Status;
     let has_status_columns = options.has_status_columns(mode);
     let status_filtered = board.work_status_filtered();
     if !has_status_columns || status_filtered {
@@ -193,7 +228,8 @@ fn display<'a>(app: &'a App, project: Option<&'a WorkProjectSnapshot>, project_l
     if has_status_columns && status_filtered {
         options.hide_empty_statuses = true;
     }
-    let allow_legacy_reorder = project.is_none() && status_board
+    let allow_legacy_reorder = project.is_none()
+        && status_board
         && options.sort == WorkSort::Manual
         && options.show_subtasks
         && board.work_view == BuiltinWorkView::AllTasks
@@ -202,12 +238,17 @@ fn display<'a>(app: &'a App, project: Option<&'a WorkProjectSnapshot>, project_l
         mode,
         options,
         collapsed: &board.collapsed_work_groups,
-        agent_labels: app.agents_settings.entries.iter()
+        agent_labels: app
+            .agents_settings
+            .entries
+            .iter()
             .map(|entry| (entry.key.as_str(), entry.label.as_str()))
             .collect(),
         project_label: Some(project_label),
-        show_project_heading: project.is_none() && super::project::selected_project_path(app).is_some(),
-        task_properties: project.map_or(board.task_properties.as_slice(), |item| item.read_model.properties.as_slice()),
+        show_project_heading: project.is_none()
+            && super::project::selected_project_path(app).is_some(),
+        task_properties: project
+            .map_or(board.task_properties.as_slice(), |item| item.read_model.properties.as_slice()),
         viewed_at_ms: project.map_or(&board.work_viewed_at_ms, |item| &item.viewed_at_ms),
         status_filtered,
         allow_legacy_reorder,
@@ -267,27 +308,30 @@ fn build_kanban_board(app: &App) -> iced::Element<'_, Message> {
 pub(super) mod board_adapter_tests;
 
 fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Element<'_, Message> {
+    use super::detail::property_rows as ui;
     use crate::app::components::system_settings_common::*;
     use crate::app::i18n::I18n;
-    use iced::{Alignment, Element};
-    use iced::widget::{button, column, row, text};
-    use super::detail::property_rows as ui;
     use desktop_task_board::{bulk::CatalogField, work_views::TaskFlag};
     use desktop_task_model::TaskVersionField;
+    use iced::widget::{button, column, row, text};
+    use iced::{Alignment, Element};
     use vw_api_agent_scheduler::AgentSchedulerTaskLabelDto;
 
     let board = &app.task_board;
     let i18n = I18n::new(app.general_settings.desktop_locale);
     let path = app.navigation_tabs.project_path.as_deref().unwrap_or_default();
-    let selected = board.task_board_tasks.iter()
-        .filter(|task| task.status == status
-            && board.task_board_selected_tasks.contains(&task.id)
-            && board.work_task_visible(path, task, super::configured_work_agent(app, task)))
+    let selected = board
+        .task_board_tasks
+        .iter()
+        .filter(|task| {
+            task.status == status
+                && board.task_board_selected_tasks.contains(&task.id)
+                && board.work_task_visible(path, task, super::configured_work_agent(app, task))
+        })
         .collect::<Vec<_>>();
     let flag_enabled = !selected.is_empty() && board.bulk_catalog_pending.is_none();
-    let editable = selected.iter().copied()
-        .filter(|task| !task.archived && !task.deleted)
-        .collect::<Vec<_>>();
+    let editable =
+        selected.iter().copied().filter(|task| !task.archived && !task.deleted).collect::<Vec<_>>();
     let type_enabled = flag_enabled && !editable.is_empty();
     let type_open = board.bulk_catalog_open == Some(CatalogField::TaskType);
     let type_trigger: Element<'_, Message> = button(text(i18n.__("任务类型")).size(12))
@@ -298,7 +342,8 @@ fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Elem
         }))
         .into();
     let type_control = if type_open && type_enabled {
-        let current = desktop_task_board::detail::subtasks::shared(&editable, |task| task.task_type);
+        let current =
+            desktop_task_board::detail::subtasks::shared(&editable, |task| task.task_type);
         let query = &board.bulk_catalog_query;
         let body = column![
             settings_text_input(i18n.__("搜索任务类型"), query)
@@ -309,17 +354,27 @@ fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Elem
         ]
         .spacing(6);
         ui::picker_popup(
-            type_trigger, body, 230.0, TaskBoardMessage::ShowBulkCatalog(None).into(), true,
+            type_trigger,
+            body,
+            230.0,
+            TaskBoardMessage::ShowBulkCatalog(None).into(),
+            true,
         )
     } else {
         type_trigger
     };
-    let mut controls = row![type_control].extend(TaskFlag::ALL.into_iter().map(|flag| {
-        let common = desktop_task_board::detail::subtasks::shared(&selected, |task| flag.value(task));
-        ui::task_flag_select(i18n, flag, common, flag_enabled, move |value| {
-            TaskBoardMessage::SetBulkTaskFlag { status, value }.into()
-        }).width(100).into()
-    })).spacing(6).align_y(Alignment::Center);
+    let mut controls = row![type_control]
+        .extend(TaskFlag::ALL.into_iter().map(|flag| {
+            let common =
+                desktop_task_board::detail::subtasks::shared(&selected, |task| flag.value(task));
+            ui::task_flag_select(i18n, flag, common, flag_enabled, move |value| {
+                TaskBoardMessage::SetBulkTaskFlag { status, value }.into()
+            })
+            .width(100)
+            .into()
+        }))
+        .spacing(6)
+        .align_y(Alignment::Center);
     if editable.is_empty() {
         return controls.wrap().into();
     }
@@ -335,11 +390,23 @@ fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Elem
             CatalogField::Labels => ("标签", "添加或移除标签…", board.task_labels.iter().collect()),
             CatalogField::Versions(version) => (
                 version.label(),
-                if version == TaskVersionField::Affected { "添加或移除影响版本…" } else { "添加或移除发布版本…" },
-                board.task_releases.iter().filter(|release| release.status == board.bulk_release_status)
-                    .map(|release| &release.definition).collect()),
-            CatalogField::Modules => ("模块", "添加或移除模块…",
-                board.task_modules.iter().map(|module| &module.definition).collect()),
+                if version == TaskVersionField::Affected {
+                    "添加或移除影响版本…"
+                } else {
+                    "添加或移除发布版本…"
+                },
+                board
+                    .task_releases
+                    .iter()
+                    .filter(|release| release.status == board.bulk_release_status)
+                    .map(|release| &release.definition)
+                    .collect(),
+            ),
+            CatalogField::Modules => (
+                "模块",
+                "添加或移除模块…",
+                board.task_modules.iter().map(|module| &module.definition).collect(),
+            ),
         };
         let enabled = board.bulk_catalog_pending.is_none();
         let toggle = TaskBoardMessage::ShowBulkCatalog((!open).then_some(field));
@@ -350,24 +417,46 @@ fn bulk_catalog(app: &App, status: desktop_task_model::TaskStatus) -> iced::Elem
             .into();
         let control = if open {
             let common = editable.first().map_or_else(Vec::new, |first| {
-                field.task_ids(first).unwrap_or_default().iter()
-                    .filter(|id| editable.iter().all(|task| field.task_ids(task).unwrap_or_default().contains(id)))
+                field
+                    .task_ids(first)
+                    .unwrap_or_default()
+                    .iter()
+                    .filter(|id| {
+                        editable
+                            .iter()
+                            .all(|task| field.task_ids(task).unwrap_or_default().contains(id))
+                    })
                     .cloned()
                     .collect()
             });
             let input = &board.bulk_catalog_query;
-            let choices = ui::label_choices(i18n, definitions, &common, input, None, |id, selected| {
-                enabled.then(|| TaskBoardMessage::SetBulkCatalogEntry { status, field, id, selected }.into())
-            });
-            let mut body = column![settings_text_input(i18n.__(prompt), input)
-                .on_input(|value| TaskBoardMessage::SearchBulkCatalog(value).into())].spacing(5);
+            let choices =
+                ui::label_choices(i18n, definitions, &common, input, None, |id, selected| {
+                    enabled.then(|| {
+                        TaskBoardMessage::SetBulkCatalogEntry { status, field, id, selected }.into()
+                    })
+                });
+            let mut body = column![
+                settings_text_input(i18n.__(prompt), input)
+                    .on_input(|value| TaskBoardMessage::SearchBulkCatalog(value).into())
+            ]
+            .spacing(5);
             if let CatalogField::Versions(version) = field {
-                body = body.push(desktop_task_board::board::release_tabs(i18n, version, board.bulk_release_status, |status| {
-                    TaskBoardMessage::PickBulkReleaseStatus(status).into()
-                }));
+                body = body.push(desktop_task_board::board::release_tabs(
+                    i18n,
+                    version,
+                    board.bulk_release_status,
+                    |status| TaskBoardMessage::PickBulkReleaseStatus(status).into(),
+                ));
             }
             let body = body.push(settings_divider()).push(ui::options(choices, 245.0));
-            ui::picker_popup(trigger, body, 245.0, TaskBoardMessage::ShowBulkCatalog(None).into(), true)
+            ui::picker_popup(
+                trigger,
+                body,
+                245.0,
+                TaskBoardMessage::ShowBulkCatalog(None).into(),
+                true,
+            )
         } else {
             trigger
         };

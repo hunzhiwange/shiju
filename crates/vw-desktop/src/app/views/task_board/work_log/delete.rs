@@ -1,5 +1,5 @@
-use crate::app::i18n::I18n;
 use crate::app::Message;
+use crate::app::i18n::I18n;
 use desktop_task_board::detail::time_tracking::duration;
 use desktop_task_board::work_log::Deletion;
 use desktop_ui_controls::single_line_label::SingleLineLabel;
@@ -32,7 +32,10 @@ pub(in crate::app::views::task_board) fn modal<'a>(
         }));
     let work = row![]
         .extend(deletion.date.map(|date| {
-            text(date.format("%Y-%m-%d").to_string()).size(12).style(settings_muted_text_style).into()
+            text(date.format("%Y-%m-%d").to_string())
+                .size(12)
+                .style(settings_muted_text_style)
+                .into()
         }))
         .push(text(duration(deletion.seconds)).size(13).font(SEMIBOLD))
         .spacing(8)

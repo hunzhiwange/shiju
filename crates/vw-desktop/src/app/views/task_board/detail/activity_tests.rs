@@ -134,21 +134,23 @@ fn new_work_log_activity_refreshes_the_open_task_once() {
         project_path: "/project".into(),
         generation,
         requested_task_id: Some(task.id.clone()),
-        result: Ok(vec![serde_json::from_value(json!({
-            "task_id": task.id,
-            "logs": [{
+        result: Ok(vec![
+            serde_json::from_value(json!({
                 "task_id": task.id,
-                "seq_no": 1,
-                "timestamp_ms": timestamp + 26_000,
-                "message": "Task detail changed",
-                "field_changes": {
-                    "author": "main",
-                    "changes": [],
-                    "activity": { "kind": "work_log_added", "work_log_id": "work-log-1" },
-                },
-            }],
-        }))
-        .unwrap()]),
+                "logs": [{
+                    "task_id": task.id,
+                    "seq_no": 1,
+                    "timestamp_ms": timestamp + 26_000,
+                    "message": "Task detail changed",
+                    "field_changes": {
+                        "author": "main",
+                        "changes": [],
+                        "activity": { "kind": "work_log_added", "work_log_id": "work-log-1" },
+                    },
+                }],
+            }))
+            .unwrap(),
+        ]),
     };
     let mut tree = Tree::new(view(&app, i18n, &task, None).as_widget());
     let empty_rows = tree.children.len();
@@ -158,10 +160,8 @@ fn new_work_log_activity_refreshes_the_open_task_once() {
     let _ = update(&mut app, activity(2));
     assert!(!app.task_board.detail.activity_refresh_pending);
 
-    let _ = update(&mut app, TaskBoardMessage::Detail(Event::Loaded {
-        request,
-        result: Ok(incoming),
-    }));
+    let _ =
+        update(&mut app, TaskBoardMessage::Detail(Event::Loaded { request, result: Ok(incoming) }));
 
     let detail = app.task_board.detail.data.as_ref().unwrap();
     assert_eq!(detail.collaboration.time_tracking.work_logs[0].spent_seconds(), 26);

@@ -1,5 +1,10 @@
-use crate::app::{App, task::{WorktreeSlotSnapshot, WorktreePoolSnapshot, WorktreeState}};
-fn test_app() -> App { App::new().0 }
+use crate::app::{
+    App,
+    task::{WorktreePoolSnapshot, WorktreeSlotSnapshot, WorktreeState},
+};
+fn test_app() -> App {
+    App::new().0
+}
 fn slot(id: &str, state: WorktreeState) -> WorktreeSlotSnapshot {
     WorktreeSlotSnapshot {
         agent_id: None,
@@ -30,7 +35,9 @@ fn snapshot(slots: Vec<WorktreeSlotSnapshot>) -> WorktreePoolSnapshot {
 
 #[test]
 fn task_pool_office_receives_logical_slots_for_non_git_projects() {
-    use crate::app::message::task_board::{TaskBoardMessage, WorktreePoolMaintenanceOutcome, update};
+    use crate::app::message::task_board::{
+        TaskBoardMessage, WorktreePoolMaintenanceOutcome, update,
+    };
 
     let mut app = test_app();
     let project_path = "/tmp/non-git-project".to_string();
@@ -108,9 +115,10 @@ fn task_pool_office_recycles_available_slots_and_preserves_capacity() {
     assert!(app.task_board.task_board_worktree_pixel_office);
     assert!(app.task_board.work_log.is_none());
 
-    let _ = update(&mut app, TaskBoardMessage::SelectWorkView(
-        desktop_task_board::work_views::BuiltinWorkView::AllTasks,
-    ));
+    let _ = update(
+        &mut app,
+        TaskBoardMessage::SelectWorkView(desktop_task_board::work_views::BuiltinWorkView::AllTasks),
+    );
     assert!(!app.task_board.task_board_worktree_pixel_office);
     assert_eq!(app.task_board.task_board_worktree_snapshot.as_ref().unwrap().slots.len(), 5);
 }

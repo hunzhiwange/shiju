@@ -10,11 +10,16 @@ use super::*;
 
 #[path = "update/detail.rs"]
 mod detail_update;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) use detail_update::{decode_inline_image, prepare_file, preview_bytes, save_bytes};
 #[path = "update/history.rs"]
 mod history;
 pub(crate) use history::{HistoryPage, history_navigation_blocked};
 #[path = "update/creation.rs"]
 mod creation;
+pub(in crate::app) use creation::attachments::is_supported_image_attachment;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) use creation::attachments::read_clipboard_for_attachments;
 #[path = "update/form_prompt.rs"]
 mod form_prompt;
 #[path = "update/list_bulk.rs"]

@@ -29,7 +29,7 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
         && board.work_log.is_none()
         && !board.task_board_worktree_pixel_office
         && !board.detail.project.is_empty())
-        .then_some(board.detail.project.as_str());
+    .then_some(board.detail.project.as_str());
     let project = if configuring {
         task_settings::project_path(app)
     } else {
@@ -37,8 +37,9 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
     };
     let create_task = project.map(|path| TaskBoardMessage::CreateTaskInProject(path.to_owned()));
     let create_task = create_task.or_else(|| {
-        (app.navigation_tabs.project_path.is_some() || !app.workspace_state.recent_projects.is_empty())
-            .then_some(TaskBoardMessage::CreateTask)
+        (app.navigation_tabs.project_path.is_some()
+            || !app.workspace_state.recent_projects.is_empty())
+        .then_some(TaskBoardMessage::CreateTask)
     });
     let create = entry(
         Icon::Plus,
@@ -74,7 +75,8 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
             } else if app.task_board.work_log.is_some() {
                 TaskBoardMessage::WorkLog(desktop_task_board::work_log::Event::Close).into()
             } else if app.task_board.work_detail_inline {
-                TaskBoardMessage::SelectDetailTab(crate::app::state::TaskBoardDetailTab::Basic).into()
+                TaskBoardMessage::SelectDetailTab(crate::app::state::TaskBoardDetailTab::Basic)
+                    .into()
             } else {
                 TaskBoardMessage::CloseTaskLogs.into()
             }),
@@ -133,16 +135,12 @@ pub(in crate::app) fn view(app: &App, sidebar_visible: bool) -> Element<'_, Mess
 fn scheduler_status(i18n: I18n, enabled: Option<bool>, pending: bool) -> Element<'static, Message> {
     let (status, action, message) = match (enabled, pending) {
         (_, true) => ("正在同步全局任务调度", None, None),
-        (Some(true), false) => (
-            "全局任务调度已启用",
-            Some("暂停自动派发"),
-            Some(TaskBoardMessage::StopExecution),
-        ),
-        (Some(false), false) => (
-            "全局任务调度已暂停",
-            Some("恢复自动派发"),
-            Some(TaskBoardMessage::StartExecution),
-        ),
+        (Some(true), false) => {
+            ("全局任务调度已启用", Some("暂停自动派发"), Some(TaskBoardMessage::StopExecution))
+        }
+        (Some(false), false) => {
+            ("全局任务调度已暂停", Some("恢复自动派发"), Some(TaskBoardMessage::StartExecution))
+        }
         (None, false) => ("无法获取全局任务调度状态", None, None),
     };
     let control = button(activity_orb(enabled == Some(true)))

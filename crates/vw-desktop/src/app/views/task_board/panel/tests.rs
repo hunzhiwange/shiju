@@ -154,9 +154,11 @@ mod help_rollout {
         assert!(prompt.y + prompt.height <= skill.y);
         let messages = click(&mut ui, &mut renderer, skill.center());
         drop(ui);
-        let [Message::TaskBoard(
-            message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(true))),
-        )] = messages.as_slice()
+        let [
+            Message::TaskBoard(
+                message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(true))),
+            ),
+        ] = messages.as_slice()
         else {
             panic!("plan icon did not select the skill");
         };
@@ -166,7 +168,9 @@ mod help_rollout {
         let skill = focus_bounds(&mut ui, &renderer, skill_id);
         assert!(matches!(
             click(&mut ui, &mut renderer, skill.center()).as_slice(),
-            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(false))))]
+            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Ai(AiEvent::UsePlanSkill(
+                false
+            ))))]
         ));
         let bounds = geometry(&mut ui, &renderer);
         let trigger = locate(&bounds.labels, i18n.__("选择模型"));
@@ -189,7 +193,9 @@ mod help_rollout {
         drop(ui);
         let [
             Message::TaskBoard(
-                message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Model { .. }))),
+                message @ TaskBoardMessage::Creation(Event::Ai(AiEvent::Model(Action::Model {
+                    ..
+                }))),
             ),
         ] = messages.as_slice()
         else {
@@ -301,6 +307,69 @@ mod help_rollout {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn task_board_create_exposes_attachment_trigger_paste_shortcut_and_draft_chips() {
+        use desktop_task_board::creation::{
+            ATTACHMENT_BUTTON_ID, DraftAttachment, DraftAttachmentSource, Event,
+        };
+        use iced::keyboard::{self, Modifiers};
+        use std::sync::Arc;
+
+        let Some(mut app) = isolated_fixture(
+            module_path!(),
+            "task_board_create_exposes_attachment_trigger_paste_shortcut_and_draft_chips",
+        ) else {
+            return;
+        };
+        app.navigation_tabs.screen = crate::app::Screen::TaskBoard;
+        app.task_board.task_board_create_modal_open = true;
+        app.task_board.task_board_draft.description = "Task with attachment".into();
+        app.task_board.create.attachments.push(DraftAttachment {
+            id: "att-1".into(),
+            name: "screenshot.png".into(),
+            size_bytes: 2048,
+            source: DraftAttachmentSource::Bytes(Arc::from([1u8, 2, 3].as_slice())),
+        });
+
+        let mut renderer = renderer().await;
+        let size = Size::new(640, 860);
+        let mut ui = scene(super::super::build_create_panel(&app), &mut renderer, size);
+        let attach = focus_bounds(&mut ui, &renderer, ATTACHMENT_BUTTON_ID);
+        assert!(matches!(
+            click(&mut ui, &mut renderer, attach.center()).as_slice(),
+            [Message::TaskBoard(TaskBoardMessage::Creation(Event::PickAttachments))]
+        ));
+
+        let prompt = focus_bounds(&mut ui, &renderer, FORM_PROMPT_EDITOR_ID);
+        let _ = click(&mut ui, &mut renderer, prompt.center());
+        let paste_key = Key::Character("v".into());
+        let paste_messages = send(
+            &mut ui,
+            &mut renderer,
+            prompt.center(),
+            &[iced::Event::Keyboard(keyboard::Event::KeyPressed {
+                key: paste_key.clone(),
+                modified_key: paste_key,
+                physical_key: keyboard::key::Physical::Unidentified(
+                    keyboard::key::NativeCode::Unidentified,
+                ),
+                location: keyboard::Location::Standard,
+                modifiers: Modifiers::COMMAND,
+                text: None,
+                repeat: false,
+            })],
+        );
+        assert!(matches!(
+            paste_messages.as_slice(),
+            [Message::TaskBoard(TaskBoardMessage::Creation(Event::Paste))]
+        ));
+
+        let bounds = geometry(&mut ui, &renderer);
+        let chip = locate(&bounds.labels, "screenshot.png");
+        let size_label = locate(&bounds.labels, "2.0 KiB");
+        assert!(chip.x < size_label.x);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn help_rollout_24_task_forms_preserve_actions() {
         let Some(mut app) =
             isolated_fixture(module_path!(), "help_rollout_24_task_forms_preserve_actions")
@@ -356,11 +425,7 @@ mod help_rollout {
             });
             let mut ui = scene(crate::app::views::task_board::view(&app), &mut renderer, size);
             for (title, description, artifact) in [
-                (
-                    "任务详情",
-                    "查看运行状态、日志和执行参数。",
-                    "detail",
-                ),
+                ("任务详情", "查看运行状态、日志和执行参数。", "detail"),
                 ("任务配置", "编辑任务需求", "edit-config"),
                 ("编辑行为", "保存成功后的面板处理策略。", "edit-options"),
             ] {

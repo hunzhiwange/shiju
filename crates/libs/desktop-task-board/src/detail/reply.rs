@@ -340,6 +340,10 @@ impl State {
         }
     }
 
+    pub fn is_comment_only(&self, draft: &CommentDraft) -> bool {
+        self.reply_selection_current(draft) && self.reply_mode(draft).is_none()
+    }
+
     pub fn reply_settings_valid(&self, draft: &CommentDraft) -> bool {
         draft.delivery == CommentDelivery::CommentOnly
             || self.reply_agent(draft).is_none_or(|agent| draft.reply.settings_valid(agent))

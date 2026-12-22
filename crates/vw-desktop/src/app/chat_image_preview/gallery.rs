@@ -17,14 +17,40 @@ use desktop_chat_view::message_view::{
 use std::borrow::Cow;
 use vw_gateway_client::media::MediaAssetSource;
 
+#[derive(Clone, Debug)]
 pub(super) struct Gallery {
     pub(super) items: Vec<Source>,
     pub(super) index: usize,
 }
 
 impl Gallery {
+    pub(super) fn window(&self) -> Option<iced::window::Id> {
+        match self.current() {
+            Source::NoteAttachment { window, .. } => *window,
+            _ => None,
+        }
+    }
+
+    pub(super) fn note(
+        kind: &'static str,
+        files: &[gateway_desktop_settings::note_files::Attachment],
+        selected: &str,
+        window: Option<iced::window::Id>,
+    ) -> Option<Self> {
+        let items: Vec<_> = files
+            .iter()
+            .filter(|file| file.valid() && super::storage::supports_image(&file.name))
+            .map(|file| Source::NoteAttachment { kind, file: file.clone(), window })
+            .collect();
+        let index = items.iter().position(|item| {
+            matches!(item, Source::NoteAttachment { file, .. } if file.id == selected)
+        })?;
+        Some(Self { items, index })
+    }
+
     pub(super) fn new(app: &App, selected: Source) -> Self {
         let items = match &selected {
+            Source::TaskAttachment { .. } => task_images(app),
             Source::Message { session_id, .. }
                 if session_id == &app.session_state.active_session_id =>
             {
@@ -62,6 +88,91 @@ impl Gallery {
     pub(super) fn current(&self) -> &Source {
         &self.items[self.index]
     }
+}
+
+fn task_images(app: &App) -> Vec<Source> {
+    use desktop_task_board::detail::{ActivityTab, CommentTarget, PROMPT_IMAGE_ATTACHMENT_PREFIX};
+    use std::collections::{HashMap, HashSet};
+
+    let board = &app.task_board;
+    let state = &board.detail;
+    let Some(detail) = &state.data else { return Vec::new() };
+    let mut files: HashMap<_, _> = detail
+        .attachments
+        .iter()
+        .filter(|file| super::storage::supports_image(&file.name))
+        .map(|file| (file.id.as_str(), file))
+        .collect();
+    let comments = &detail.collaboration.comments;
+    let drafts = &state.comment_drafts;
+    let linked: HashSet<_> = comments
+        .iter()
+        .flat_map(|note| &note.file_ids)
+        .chain(drafts.values().flat_map(|draft| &draft.file_ids))
+        .map(String::as_str)
+        .collect();
+    let document = state
+        .prompt_draft
+        .as_ref()
+        .and_then(|draft| draft.preview.as_ref())
+        .or_else(|| {
+            board
+                .form_prompt
+                .preview
+                .as_ref()
+                .filter(|_| board.task_board_editing_task_id.as_ref() == Some(&state.task_id))
+        })
+        .unwrap_or(&state.prompt_markdown.document);
+    let mut ids: Vec<_> = document
+        .image_urls()
+        .iter()
+        .filter_map(|url| url.strip_prefix(PROMPT_IMAGE_ATTACHMENT_PREFIX))
+        .collect();
+    ids.extend(
+        detail.attachments.iter().map(|file| file.id.as_str()).filter(|id| !linked.contains(id)),
+    );
+
+    // The activity feed is flat. Other tabs keep replies in their parent thread.
+    let flat = state.activity_tab == ActivityTab::Activity;
+    let mut notes = Vec::new();
+    let mut replies = HashMap::<&str, Vec<&str>>::new();
+    for note in comments {
+        if !flat && let Some(parent) = note.reply_to.as_deref() {
+            if !note.deleted {
+                replies.entry(parent).or_default().extend(note.file_ids.iter().map(String::as_str));
+            }
+        } else {
+            notes.push(note);
+        }
+    }
+    notes.sort_by_key(|note| u64::try_from(note.created_at_ms.0).unwrap_or_default());
+    if board.detail_activity_newest_first {
+        notes.reverse();
+    }
+    for note in notes {
+        if !note.deleted {
+            ids.extend(note.file_ids.iter().map(String::as_str));
+        }
+        if let Some(children) = replies.remove(note.id.as_str()) {
+            ids.extend(children);
+        }
+        if !flat && let Some(draft) = drafts.get(&CommentTarget::Reply(note.id.clone())) {
+            ids.extend(draft.file_ids.iter().map(String::as_str));
+        }
+    }
+    if let Some(draft) = drafts.get(&CommentTarget::Task) {
+        ids.extend(draft.file_ids.iter().map(String::as_str));
+    }
+
+    // Inline images also appear in the attachment strip.
+    ids.into_iter()
+        .filter_map(|id| files.remove(id))
+        .map(|file| Source::TaskAttachment {
+            project: state.project.clone(),
+            task: state.task_id.clone(),
+            file: file.clone(),
+        })
+        .collect()
 }
 
 fn conversation(app: &App) -> Vec<Source> {

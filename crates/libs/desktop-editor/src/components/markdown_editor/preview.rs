@@ -19,7 +19,56 @@ use pulldown_cmark::{Event, Options, Parser, Tag};
 
 mod inline;
 
+#[derive(Debug, Clone, Copy)]
+pub struct TaskToggle {
+    pub index: usize,
+    pub checked: bool,
+}
+
+impl TaskToggle {
+    // Resolve against the original Markdown, before inline tags are normalized.
+    pub(crate) fn offset(self, source: &str) -> Option<usize> {
+        let (done, range) = Parser::new_ext(source, MARKDOWN_OPTIONS)
+            .into_offset_iter()
+            .filter_map(|(event, range)| match event {
+                Event::TaskListMarker(done) => Some((done, range)),
+                _ => None,
+            })
+            .nth(self.index)?;
+        let offset = range.end.checked_sub(2)?;
+        (done != self.checked
+            && matches!(source.get(offset..range.end), Some(" ]" | "x]" | "X]" | "\t]")))
+        .then_some(offset)
+    }
+
+    pub(crate) fn marker(self) -> &'static str {
+        if self.checked { "x" } else { " " }
+    }
+
+    pub fn apply(self, mut source: String) -> Option<String> {
+        let offset = self.offset(&source)?;
+        source.replace_range(offset..offset + 1, self.marker());
+        Some(source)
+    }
+}
+
+#[derive(Clone)]
+enum PreviewAction {
+    Link(markdown::Uri),
+    Toggle(TaskToggle),
+}
+
+impl PreviewAction {
+    fn link(self) -> markdown::Uri {
+        match self {
+            Self::Link(url) => url,
+            Self::Toggle(_) => unreachable!("read-only preview has no toggle handler"),
+        }
+    }
+}
+
 use inline::{InlineMarkers, PreviewText, mark_inline_styles};
+pub use inline::{InlineStyles, Script, inline_text};
 
 const MARKDOWN_OPTIONS: Options = Options::ENABLE_TABLES
     .union(Options::ENABLE_STRIKETHROUGH)
@@ -77,7 +126,9 @@ pub fn preview<'a>(
         LineHeight::default(),
         image_handle,
         None,
+        false,
     )
+    .map(PreviewAction::link)
 }
 
 pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
@@ -88,6 +139,7 @@ pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
     i18n: I18n,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
+    on_toggle: Option<impl Fn(TaskToggle) -> Message + 'a>,
 ) -> Element<'a, Message> {
     let selection = Selection::default();
     let body = preview_content(
@@ -97,8 +149,14 @@ pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
         paragraph_height,
         image_handle,
         Some(selection.clone()),
+        on_toggle.is_some(),
     )
-    .map(on_link);
+    .map(move |action| match action {
+        PreviewAction::Link(url) => on_link(url),
+        PreviewAction::Toggle(toggle) => {
+            on_toggle.as_ref().map_or_else(Message::none, |send| send(toggle))
+        }
+    });
     read_only_area(body, selection, source, i18n, None)
 }
 
@@ -117,8 +175,9 @@ pub fn selectable_markdown<'a, Message: SelectionMessage + 'a>(
         LineHeight::default(),
         |_| None,
         Some(selection.clone()),
+        false,
     )
-    .map(on_link);
+    .map(move |action| on_link(action.link()));
     read_only_area(body, selection, source, i18n, None)
 }
 
@@ -129,7 +188,8 @@ fn preview_content<'a>(
     paragraph_height: LineHeight,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
     selection: Option<Selection>,
-) -> Element<'a, markdown::Uri> {
+    editable: bool,
+) -> Element<'a, PreviewAction> {
     markdown::view_with(
         items,
         preview_settings(settings),
@@ -139,6 +199,7 @@ fn preview_content<'a>(
             image_handle,
             selection,
             next_section: Cell::new(0),
+            next_task: editable.then(|| Cell::new(0)),
         },
     )
 }
@@ -183,6 +244,7 @@ struct PreviewViewer<'a, ResolveImage> {
     image_handle: ResolveImage,
     selection: Option<Selection>,
     next_section: Cell<usize>,
+    next_task: Option<Cell<usize>>,
 }
 
 impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
@@ -202,7 +264,7 @@ impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
         settings: markdown::Settings,
         start: Option<u64>,
         bullets: &'a [markdown::Bullet],
-    ) -> Element<'a, markdown::Uri>
+    ) -> Element<'a, PreviewAction>
     where
         Self: 'a,
     {
@@ -218,7 +280,7 @@ impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
                 markdown::Bullet::Point { items } => (items, None),
                 markdown::Bullet::Task { items, done } => (items, Some(*done)),
             };
-            let number: Option<Element<'a, markdown::Uri>> = numbering.map(|(first, width)| {
+            let number: Option<Element<'a, PreviewAction>> = numbering.map(|(first, width)| {
                 text(format!("{}.", first.saturating_add(index as u64)))
                     .size(size)
                     .line_height(self.paragraph_height)
@@ -228,9 +290,17 @@ impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
                     .into()
             });
             let marker = checked.map(|is_checked| {
-                container(checkbox(is_checked).size(size).style(move |theme, _status| {
-                    settings_checkbox_style(theme, checkbox::Status::Active { is_checked })
-                }))
+                let toggle = self.next_task.as_ref().map(|next| {
+                    let index = next.get();
+                    next.set(index + 1);
+                    move |checked| PreviewAction::Toggle(TaskToggle { index, checked })
+                });
+                container(
+                    checkbox(is_checked)
+                        .size(size)
+                        .on_toggle_maybe(toggle)
+                        .style(settings_checkbox_style),
+                )
                 .center_y(self.paragraph_height.to_absolute(size))
                 .into()
             });
@@ -249,24 +319,22 @@ impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
     }
 }
 
-impl<'a, ResolveImage> markdown::Viewer<'a, markdown::Uri> for PreviewViewer<'a, ResolveImage>
+impl<'a, ResolveImage> markdown::Viewer<'a, PreviewAction> for PreviewViewer<'a, ResolveImage>
 where
     ResolveImage: Fn(&str) -> Option<Handle> + 'a,
 {
-    fn on_link_click(url: markdown::Uri) -> markdown::Uri {
-        url
+    fn on_link_click(url: markdown::Uri) -> PreviewAction {
+        PreviewAction::Link(url)
     }
 
     fn paragraph(
         &self,
         settings: markdown::Settings,
         body: &markdown::Text,
-    ) -> Element<'a, markdown::Uri> {
-        self.text(body, settings.style).view(
-            settings.text_size,
-            self.paragraph_height,
-            self.next_fragment(),
-        )
+    ) -> Element<'a, PreviewAction> {
+        self.text(body, settings.style)
+            .view(settings.text_size, self.paragraph_height, self.next_fragment())
+            .map(PreviewAction::Link)
     }
 
     fn heading(
@@ -275,7 +343,7 @@ where
         level: &'a markdown::HeadingLevel,
         body: &'a markdown::Text,
         index: usize,
-    ) -> Element<'a, markdown::Uri> {
+    ) -> Element<'a, PreviewAction> {
         let size = match level {
             markdown::HeadingLevel::H1 => settings.h1_size,
             markdown::HeadingLevel::H2 => settings.h2_size,
@@ -285,11 +353,11 @@ where
             markdown::HeadingLevel::H6 => settings.h6_size,
         };
         let top = if index > 0 { settings.text_size / 2.0 } else { Pixels::ZERO };
-        container(self.text(body, settings.style).view(
-            size,
-            LineHeight::default(),
-            self.next_fragment(),
-        ))
+        container(
+            self.text(body, settings.style)
+                .view(size, LineHeight::default(), self.next_fragment())
+                .map(PreviewAction::Link),
+        )
         .padding(iced::padding::top(top))
         .into()
     }
@@ -298,7 +366,7 @@ where
         &self,
         settings: markdown::Settings,
         bullets: &'a [markdown::Bullet],
-    ) -> Element<'a, markdown::Uri> {
+    ) -> Element<'a, PreviewAction> {
         if bullets.iter().any(|bullet| matches!(bullet, markdown::Bullet::Task { .. })) {
             self.task_list(settings, None, bullets)
         } else {
@@ -311,7 +379,7 @@ where
         settings: markdown::Settings,
         start: u64,
         bullets: &'a [markdown::Bullet],
-    ) -> Element<'a, markdown::Uri> {
+    ) -> Element<'a, PreviewAction> {
         if bullets.iter().any(|bullet| matches!(bullet, markdown::Bullet::Task { .. })) {
             self.task_list(settings, Some(start), bullets)
         } else {
@@ -325,10 +393,13 @@ where
         url: &'a markdown::Uri,
         title: &'a str,
         alt: &markdown::Text,
-    ) -> Element<'a, markdown::Uri> {
+    ) -> Element<'a, PreviewAction> {
         if let Some(handle) = (self.image_handle)(url) {
-            return container(Image::new(handle).content_fit(ContentFit::Contain))
-                .max_height(320)
+            let image =
+                container(Image::new(handle).content_fit(ContentFit::Contain)).max_height(320);
+            return iced::widget::mouse_area(image)
+                .interaction(iced::mouse::Interaction::Pointer)
+                .on_press(PreviewAction::Link(url.clone()))
                 .into();
         }
 
@@ -344,10 +415,14 @@ where
                 span.color = Some(settings.style.link_color);
             }
         }
-        container(label.view(settings.text_size, LineHeight::default(), self.next_fragment()))
-            .padding(settings.spacing.0)
-            .class(<Theme as markdown::Catalog>::code_block())
-            .into()
+        container(
+            label
+                .view(settings.text_size, LineHeight::default(), self.next_fragment())
+                .map(PreviewAction::Link),
+        )
+        .padding(settings.spacing.0)
+        .class(<Theme as markdown::Catalog>::code_block())
+        .into()
     }
 
     fn code_block(
@@ -356,7 +431,7 @@ where
         _language: Option<&'a str>,
         code: &'a str,
         lines: &'a [markdown::Text],
-    ) -> Element<'a, markdown::Uri> {
+    ) -> Element<'a, PreviewAction> {
         let font = settings.style.code_block_font;
         let spans = if lines.is_empty() {
             vec![span(code.strip_suffix('\n').unwrap_or(code).to_owned())]
@@ -383,9 +458,12 @@ where
             Wrapping::None,
             self.next_fragment(),
         );
-        container(scrollable(container(content).padding(settings.code_size)).direction(
-            Direction::Horizontal(scrollable::Scrollbar::new().width(4).scroller_width(4)),
-        ))
+        container(
+            scrollable(container(content.map(PreviewAction::Link)).padding(settings.code_size))
+                .direction(Direction::Horizontal(
+                    scrollable::Scrollbar::new().width(4).scroller_width(4),
+                )),
+        )
         .width(Length::Fill)
         .padding(settings.code_size / 4)
         .class(<Theme as markdown::Catalog>::code_block())

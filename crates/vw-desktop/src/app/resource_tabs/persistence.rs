@@ -22,6 +22,8 @@ fn target(tab: &Tab) -> Option<Target> {
         Kind::New(_) => Target::New,
         Kind::Terminal(_) => Target::Terminal,
         Kind::Usage => Target::Usage,
+        Kind::Memos => Target::Memos,
+        Kind::Stickies => Target::Stickies,
         Kind::DeferredBrowser(url) => Target::Browser { url: url.clone() },
         Kind::Browser(browser) => {
             Target::Browser { url: reqwest::Url::parse(browser.state.navigation_url()?).ok()? }
@@ -47,6 +49,8 @@ pub(crate) fn restore_promoted(app: &mut App, project: Option<String>, entry: Ta
         Target::Terminal => Kind::Terminal(None),
         Target::Usage if super::usage_tab(app, project.as_deref()).is_none() => Kind::Usage,
         Target::Usage => return,
+        Target::Memos => Kind::Memos,
+        Target::Stickies => Kind::Stickies,
         Target::File { path } => {
             let path = absolute_file_path(project.as_deref(), &path);
             if app
@@ -117,6 +121,8 @@ pub(crate) fn restore(app: &mut App, cfg: &Value) {
             let kind = match entry {
                 Target::New => Kind::New(String::new()),
                 Target::Terminal => Kind::Terminal(None),
+                Target::Memos => Kind::Memos,
+                Target::Stickies => Kind::Stickies,
                 Target::Usage if !has_usage => {
                     has_usage = true;
                     Kind::Usage
@@ -154,7 +160,11 @@ pub(crate) fn sync(app: &mut App, fields: &mut Map<String, Value>) -> Task<Messa
     {
         app.resource_tabs.menu = None;
     }
-    let activate = activate_browser(app);
+    let activate = Task::batch([
+        activate_browser(app),
+        super::memos::activate(app),
+        super::stickies::activate(app),
+    ]);
     if !app.resource_tabs.preferences_loaded || app.resource_tabs.dirty_projects.is_empty() {
         return activate;
     }
@@ -201,6 +211,8 @@ pub(crate) fn clear_for_gateway_change(app: &mut App) -> bool {
     }
     app.resource_tabs.dirty_projects.clear();
     app.resource_tabs.preferences_loaded = false;
+    app.resource_tabs.memos.reset();
+    app.resource_tabs.stickies.reset();
     removed_active
 }
 

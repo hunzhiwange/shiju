@@ -76,6 +76,8 @@ pub enum Icon {
     FolderOpen,
     ChatTextFill,
     Journals,
+    Sticky,
+    PinAngleFill,
     CloudUpload,
     Logo,
     LayoutSidebar,

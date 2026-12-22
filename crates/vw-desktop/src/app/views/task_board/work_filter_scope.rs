@@ -81,10 +81,13 @@ pub(super) fn value_matches(app: &App, i18n: I18n, field: WorkScopeField, query:
             || presentation(app, i18n, field, id, false).0.to_lowercase().contains(query)
     };
     let board = &app.task_board;
-    let live_tasks = || board.task_board_tasks.iter().filter(|task| !task.archived && !task.deleted);
+    let live_tasks =
+        || board.task_board_tasks.iter().filter(|task| !task.archived && !task.deleted);
     match field {
         WorkScopeField::Assignee => has("") || live_tasks().any(|task| has(task.assignee.trim())),
-        WorkScopeField::Creator => live_tasks().any(|task| task.created_by.as_deref().is_some_and(has)),
+        WorkScopeField::Creator => {
+            live_tasks().any(|task| task.created_by.as_deref().is_some_and(has))
+        }
         WorkScopeField::Relation => WORK_RELATIONS.iter().any(|(id, _)| {
             (board.work_viewer_id.is_some() || *id == "my_agent_running") && has(id)
         }),
@@ -137,7 +140,9 @@ pub(super) fn choices(
                     value.label(),
                     icon_svg(field_icon(field), 14.0).style(icon_btn_svg_style).into(),
                 )
-            })).spacing(4).into();
+            }))
+            .spacing(4)
+            .into();
         }
         WorkScopeField::ProjectStatus => {
             return column(Progress::ALL.map(|progress| {
@@ -219,7 +224,9 @@ pub(super) fn choices(
 pub(super) fn project_ids(app: &App) -> impl Iterator<Item = &str> {
     let board = &app.task_board;
     board.work_snapshot_project_id.as_deref().into_iter().chain(
-        board.work_project_snapshots.iter()
+        board
+            .work_project_snapshots
+            .iter()
             .filter(|_| board.work_project.is_none())
             .map(|project| project.project_id.as_str()),
     )
@@ -298,7 +305,10 @@ fn presentation(
                     &app.workspace_state.recent_projects_meta,
                     app.navigation_tabs.project_path.as_deref().unwrap_or(id),
                 )
-            } else if let Some(project) = app.task_board.work_project_snapshots.iter()
+            } else if let Some(project) = app
+                .task_board
+                .work_project_snapshots
+                .iter()
                 .find(|project| project.project_id == id)
             {
                 super::project::snapshot_name(app, project)
@@ -316,7 +326,10 @@ fn presentation(
         }
         WorkScopeField::Resolution | WorkScopeField::Archive => {
             let flag = TaskFlag::ALL.into_iter().find(|flag| flag.scope() == field).unwrap();
-            let label = flag.options().iter().find(|value| value.filter_key() == id)
+            let label = flag
+                .options()
+                .iter()
+                .find(|value| value.filter_key() == id)
                 .map_or(id, |value| i18n.__(value.label()));
             (label.to_owned(), field_icon(field), Ungrouped)
         }

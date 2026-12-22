@@ -595,6 +595,17 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let stop = companion::hide(app);
             Task::batch([stop, sync_task_pet_window(app), app.save_task_pet_preferences()])
         }
+        ViewMessage::CloseRequested(id)
+            if crate::app::resource_tabs::memos::owns_window(app, id)
+                || crate::app::resource_tabs::stickies::owns_window(app, id) => {
+            iced::window::close(id)
+        }
+        ViewMessage::WindowClosed(id) if crate::app::resource_tabs::memos::owns_window(app, id) => {
+            crate::app::resource_tabs::memos::window_closed(app, id)
+        }
+        ViewMessage::WindowClosed(id) if crate::app::resource_tabs::stickies::owns_window(app, id) => {
+            crate::app::resource_tabs::stickies::window_closed(app, id)
+        }
         ViewMessage::CloseRequested(id) if app.task_pet_window_id == Some(id) => {
             update(app, ViewMessage::TaskPetHideWindow)
         }
@@ -1157,6 +1168,15 @@ fn handle_global_key(
                 crate::app::message::SearchMessage::OpenFiles(desktop_search::FileTarget::Preview),
             );
         }
+    }
+
+    if (modifiers.command() || modifiers.control())
+        && !modifiers.alt()
+        && !modifiers.shift()
+        && matches!(&key, iced::keyboard::Key::Character(c) if c.eq_ignore_ascii_case("v"))
+        && let Some(task) = crate::app::impls::task_board_paste_shortcut(app)
+    {
+        return task;
     }
 
     if let Some(message) = global_command_message(&key, modifiers) {

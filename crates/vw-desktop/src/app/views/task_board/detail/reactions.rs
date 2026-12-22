@@ -125,7 +125,11 @@ fn reaction_chip(
     )
 }
 
-fn quick_picker(i18n: I18n, target: &ReactionTarget, saved: &[Reaction]) -> Element<'static, Message> {
+fn quick_picker(
+    i18n: I18n,
+    target: &ReactionTarget,
+    saved: &[Reaction],
+) -> Element<'static, Message> {
     column![
         emoji_grid(QUICK_TASK_REACTIONS.iter().copied(), target, saved),
         button(text(i18n.__("更多表情…")).size(13).align_x(Alignment::Center).width(Length::Fill))
@@ -165,9 +169,11 @@ fn expanded_picker(
     let mut items = column![].spacing(7);
     let mut shown = false;
     if query.is_empty() && picker.group.is_none() {
-        items = items
-            .push(muted(i18n.__("常用表情")))
-            .push(emoji_grid(QUICK_TASK_REACTIONS.iter().copied(), &picker.target, saved));
+        items = items.push(muted(i18n.__("常用表情"))).push(emoji_grid(
+            QUICK_TASK_REACTIONS.iter().copied(),
+            &picker.target,
+            saved,
+        ));
         shown = true;
     }
     for (index, group) in TASK_REACTION_GROUPS.iter().enumerate() {
@@ -185,7 +191,11 @@ fn expanded_picker(
             })
             .collect::<Vec<_>>();
         if !matches.is_empty() {
-            items = items.push(muted(i18n.__(group.label))).push(emoji_grid(matches, &picker.target, saved));
+            items = items.push(muted(i18n.__(group.label))).push(emoji_grid(
+                matches,
+                &picker.target,
+                saved,
+            ));
             shown = true;
         }
     }

@@ -48,9 +48,12 @@ pub(super) fn panel_heading(icon: Icon, title: &str) -> Element<'static, Message
     let icon = container(icon_svg(icon, 17.0).style(muted_icon))
         .center(32)
         .style(|theme| outlined_surface(theme, 0.05, 8.0));
-    let title = container(SingleLineLabel::new(title.to_owned(), 20.0).font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }))
-        .width(Length::Fill)
-        .padding(Padding::ZERO.top(4));
+    let title = container(
+        SingleLineLabel::new(title.to_owned(), 20.0)
+            .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
+    )
+    .width(Length::Fill)
+    .padding(Padding::ZERO.top(4));
     row![icon, title].spacing(8).align_y(Alignment::Center).width(Length::Fill).into()
 }
 
@@ -104,7 +107,11 @@ pub(super) fn quiet_action(theme: &Theme, status: button::Status) -> button::Sty
     style
 }
 
-pub(super) fn toolbar_icon_button(theme: &Theme, status: button::Status, active: bool) -> button::Style {
+pub(super) fn toolbar_icon_button(
+    theme: &Theme,
+    status: button::Status,
+    active: bool,
+) -> button::Style {
     let mut style = quiet_action(theme, status);
     if active {
         let tint = match status {
@@ -193,11 +200,8 @@ pub(super) fn filter_chip_surface(theme: &Theme) -> container::Style {
 
 pub(super) fn filter_group_surface(theme: &Theme) -> container::Style {
     let mut style = surface(theme, 0.032);
-    style.border = Border {
-        color: theme.palette().text.scale_alpha(0.10),
-        width: 1.0,
-        radius: 9.0.into(),
-    };
+    style.border =
+        Border { color: theme.palette().text.scale_alpha(0.10), width: 1.0, radius: 9.0.into() };
     style
 }
 

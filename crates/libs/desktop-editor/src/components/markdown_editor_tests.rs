@@ -188,3 +188,22 @@ fn view_builds_all_modes_with_empty_documents() {
         std::hint::black_box(element);
     }
 }
+
+#[test]
+fn toggling_targets_only_real_markers_in_source_order() {
+    let source = "<u>标题</u>\r\n\r\n```\r\n- [ ] 示例\r\n```\r\n\r\n- [ ] 同名\r\n  1. [X] 同名\r\n";
+    let toggle = TaskToggle { index: 1, checked: false };
+    let updated = toggle.apply(source.into()).unwrap();
+    assert_eq!(updated, source.replace("[X]", "[ ]"));
+    assert!(toggle.apply(updated).is_none());
+    assert!(TaskToggle { index: 2, checked: true }.apply(source.into()).is_none());
+}
+
+#[test]
+fn preview_toggle_edits_the_draft_in_place() {
+    let mut body = text_editor::Content::with_text("标题\n\n- [ ] 同名\n- [ ] 同名");
+    let toggle = TaskToggle { index: 1, checked: true };
+    let preview = toggle.apply_to_draft(&mut body).unwrap();
+    assert!(!preview.is_empty());
+    assert_eq!(body.text(), "标题\n\n- [ ] 同名\n- [x] 同名");
+}

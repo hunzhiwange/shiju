@@ -16,6 +16,7 @@ pub enum PreviewMessage {
     Open(String),
     OpenStandalone,
     ToggleMarkdownPreview,
+    ToggleMarkdownTask(iced::widget::Id, crate::components::markdown_editor::TaskToggle),
     HoverFile(std::path::PathBuf, usize, usize),
     DocumentLink(String),
     ProjectLink { root: String, url: String },

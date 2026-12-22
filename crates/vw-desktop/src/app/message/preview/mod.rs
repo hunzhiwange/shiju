@@ -6,7 +6,7 @@ pub mod editor;
 pub mod lsp;
 mod links;
 pub mod search;
-mod snapshot;
+pub(crate) mod snapshot;
 pub mod tab;
 
 pub use desktop_editor::preview::message::PreviewMessage;
@@ -78,6 +78,7 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
         | PreviewMessage::ToggleSelectMode(_)
         | PreviewMessage::SelectionEditorAction(_)
         | PreviewMessage::ReadOnlyEditorAction(_)
+        | PreviewMessage::ToggleMarkdownTask(..)
         | PreviewMessage::EditorEvent(_)
         | PreviewMessage::ContextMenuOpen(_, _, _, _, _)
         | PreviewMessage::ContextMenuOpenForActiveEditor(_, _)

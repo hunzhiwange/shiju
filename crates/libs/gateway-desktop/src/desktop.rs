@@ -188,8 +188,24 @@ fn detach_command(command: &mut Command) {
 #[cfg(not(unix))]
 fn detach_command(_command: &mut Command) {}
 
+#[path = "note_files.rs"]
+mod note_files;
+#[path = "note_store.rs"]
+mod note_store;
+#[path = "memos.rs"]
+mod memos;
+#[path = "stickies.rs"]
+mod stickies;
+
 pub fn preferences_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    Router::new().route("/desktop/preferences", get(preferences_get).patch(preferences_patch))
+    Router::new()
+        .route("/desktop/preferences", get(preferences_get).patch(preferences_patch))
+        .route("/desktop/note-files", post(note_files::upload)
+            .layer(axum::extract::DefaultBodyLimit::max(gateway_desktop_settings::note_files::MAX_BYTES))
+            .get(note_files::download))
+        .route("/desktop/memos", get(memos::load).put(memos::save))
+        .route("/desktop/memos/evaluate", post(memos::evaluate))
+        .route("/desktop/stickies", get(stickies::load).put(stickies::save))
 }
 
 async fn preferences_get(

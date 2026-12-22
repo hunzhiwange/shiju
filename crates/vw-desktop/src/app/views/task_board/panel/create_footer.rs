@@ -1,8 +1,6 @@
 use std::time::Duration;
 
-use crate::app::components::system_settings_common::{
-    primary_action_btn_style, settings_toggle,
-};
+use crate::app::components::system_settings_common::{primary_action_btn_style, settings_toggle};
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::{App, Message};
@@ -28,6 +26,7 @@ pub(super) fn can_submit(app: &App) -> bool {
         || create.candidates_error.is_some()
         || create.label_request.is_some()
         || create.module_request.is_some()
+        || create.attachment_request.is_some()
     {
         return false;
     }
@@ -37,12 +36,14 @@ pub(super) fn can_submit(app: &App) -> bool {
     });
     match &create.ai {
         Some(ai) => match &ai.preview {
-            Some(preview) => preview.can_confirm() && schedule_valid
-                && (create.schedule.is_none() || preview.children.is_empty()),
-            None => ai.can_generate(
-                &board.task_board_draft.description,
-                &board.task_board_draft.prompt,
-            ),
+            Some(preview) => {
+                preview.can_confirm()
+                    && schedule_valid
+                    && (create.schedule.is_none() || preview.children.is_empty())
+            }
+            None => {
+                ai.can_generate(&board.task_board_draft.description, &board.task_board_draft.prompt)
+            }
         },
         None => !board.task_board_draft.description.trim().is_empty() && schedule_valid,
     }
@@ -95,11 +96,8 @@ pub(super) fn view(app: &App, i18n: I18n, can_submit: bool) -> Element<'_, Messa
     let submit = submit_button(submit_label, can_submit.then(|| submit_message(create)));
     let switch = creation_mode_button(i18n, create.ai.is_some(), enabled);
     let options = row![switch, continued].spacing(8).align_y(Alignment::Center).wrap();
-    let actions = row![options, submit]
-        .spacing(8)
-        .align_y(Alignment::Center)
-        .wrap()
-        .align_x(Alignment::End);
+    let actions =
+        row![options, submit].spacing(8).align_y(Alignment::Center).wrap().align_x(Alignment::End);
     container(actions).align_right(Length::Fill).into()
 }
 

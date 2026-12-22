@@ -20,6 +20,8 @@ pub enum MarkdownFormat {
     TextColor([u8; 3]),
     Quote,
     CodeBlock,
+    InlineCode,
+    Highlight,
     Link,
     Image,
     Table { columns: u8, rows: u8 },
@@ -71,6 +73,8 @@ impl MarkdownFormat {
                 }
                 wrap(selected, &open, COLOR_CLOSE)
             }
+            Self::InlineCode => wrap(selected, "`", "`"),
+            Self::Highlight => wrap(selected, "==", "=="),
             Self::CodeBlock => {
                 let fence = code_fence(selected);
                 let line_break = if selected.ends_with('\n') { "" } else { "\n" };
@@ -290,6 +294,69 @@ fn list_marker(line: &str, column: usize) -> Option<ListMarker> {
     Some(ListMarker { end, width, ordinal, checked })
 }
 
+/// Continue a Markdown list when Enter is pressed at the end of an item.
+pub fn perform_markdown_action(content: &mut Content, action: Action) {
+    if matches!(action, Action::Edit(Edit::Enter)) && content.selection().is_none() {
+        let pos = content.cursor().position;
+        let continuation = content.line(pos.line).and_then(|line| {
+            let line = line.text.as_ref();
+            if pos.column != line.len() {
+                return None;
+            }
+            let indent = &line[..leading_space(line)];
+            let item = &line[indent.len()..];
+            let marker = list_marker(item, space_width(indent, 0))?;
+            if thematic_break(item) {
+                return None;
+            }
+            let next = if item[marker.end..].trim().is_empty() {
+                String::new()
+            } else {
+                let mut next = format!("\n{indent}");
+                if let Some(number) = marker.ordinal {
+                    next.push_str(&(number + 1).to_string());
+                }
+                let delimiter =
+                    item.trim_start_matches(|c: char| c.is_ascii_digit()).chars().next()?;
+                next.push(delimiter);
+                next.push(' ');
+                if item[..marker.end].contains('[') {
+                    next.push_str("[ ] ");
+                }
+                next
+            };
+            Some((indent.len(), next))
+        });
+        if let Some((indent, next)) = continuation {
+            // A list-looking line inside a code block is literal text.
+            let source = content.text();
+            let line_start =
+                source.split_inclusive('\n').take(pos.line).map(str::len).sum::<usize>();
+            let item_start = line_start + indent;
+            let is_item = pulldown_cmark::Parser::new(&source)
+                .into_offset_iter()
+                .take_while(|(_, range)| range.start <= item_start)
+                .any(|(event, range)| {
+                    matches!(event, pulldown_cmark::Event::Start(pulldown_cmark::Tag::Item))
+                        && (line_start..=item_start).contains(&range.start)
+                });
+            if is_item {
+                if next.is_empty() {
+                    content.move_to(Cursor {
+                        position: pos,
+                        selection: Some(Position { line: pos.line, column: 0 }),
+                    });
+                    content.perform(Action::Edit(Edit::Backspace));
+                } else {
+                    content.perform(Action::Edit(Edit::Paste(next.into())));
+                }
+                return;
+            }
+        }
+    }
+    content.perform(action);
+}
+
 fn leading_space(line: &str) -> usize {
     line.bytes().take_while(|byte| matches!(byte, b' ' | b'\t')).count()
 }
@@ -451,6 +518,19 @@ fn replace(content: &mut Content, range: Range<Position>, text: String, target: 
     };
     content.perform(Action::Edit(Edit::Paste(Arc::new(text))));
     content.move_to(Cursor { position, selection });
+}
+
+impl super::TaskToggle {
+    pub fn apply_to_draft(self, body: &mut Content) -> Option<super::PreviewDocument> {
+        let source = body.text();
+        let offset = self.offset(&source)?;
+        let start = advance(Position { line: 0, column: 0 }, &source[..offset]);
+        let end = Position { column: start.column + 1, ..start };
+        let cursor = body.cursor();
+        replace(body, start..end, self.marker().into(), 1..1);
+        body.move_to(cursor);
+        Some(super::parse_preview(&body.text()))
+    }
 }
 
 fn advance(start: Position, text: &str) -> Position {

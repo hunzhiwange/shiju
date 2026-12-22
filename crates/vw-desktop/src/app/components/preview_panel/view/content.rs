@@ -35,6 +35,9 @@ pub fn build_content_base(app: &App) -> Element<'_, Message> {
                     i18n,
                     &app.effective_editor_theme(),
                     |url| Message::Preview(PreviewMessage::DocumentLink(url)),
+                    (!tab.read_only && !tab.truncated).then_some(move |toggle| {
+                        Message::Preview(PreviewMessage::ToggleMarkdownTask(tab.scroll_id.clone(), toggle))
+                    }),
                 )
                 .into()
             }),

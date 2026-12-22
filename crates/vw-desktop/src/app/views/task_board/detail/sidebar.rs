@@ -10,12 +10,8 @@ use iced::{Alignment, Element, Length, Padding, Theme, mouse};
 
 pub(super) fn header(app: &App, i18n: I18n) -> Element<'_, Message> {
     let state = &app.task_board.detail;
-    let title = disclosure(
-        i18n.__("属性"),
-        state.properties_collapsed,
-        None,
-        Event::ToggleProperties,
-    );
+    let title =
+        disclosure(i18n.__("属性"), state.properties_collapsed, None, Event::ToggleProperties);
     let open = state.editor == Some(Field::Sidebar);
     let anchor = discussion::with_tooltip(
         button(ui::mark(Icon::Sliders))
@@ -25,11 +21,7 @@ pub(super) fn header(app: &App, i18n: I18n) -> Element<'_, Message> {
         i18n.__("设置属性栏"),
     );
     let anchor = if open { ui::popup(anchor, settings(app, i18n), 293.0) } else { anchor };
-    row![title, anchor]
-        .spacing(4)
-        .align_y(Alignment::Center)
-        .width(Length::Fill)
-        .into()
+    row![title, anchor].spacing(4).align_y(Alignment::Center).width(Length::Fill).into()
 }
 
 pub(super) fn quick_actions<'a>(
@@ -79,11 +71,7 @@ pub(super) fn disclosure<'a>(
                 .style(super::super::style::filter_chip_surface),
         );
     }
-    button(label)
-        .width(Length::Fill)
-        .padding([6, 7])
-        .style(quiet_action)
-        .on_press(event(action))
+    button(label).width(Length::Fill).padding([6, 7]).style(quiet_action).on_press(event(action))
 }
 
 fn settings(app: &App, i18n: I18n) -> Element<'_, Message> {

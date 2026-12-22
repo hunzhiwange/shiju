@@ -182,8 +182,7 @@ fn update_references(
                 return operation::focus(REFERENCE_SEARCH_ID);
             }
         }
-        Category(category)
-            if matches!(references.picker, Some(ReferencePicker::Categories(current)) if current != category) =>
+        Category(category) if matches!(references.picker, Some(ReferencePicker::Categories(current)) if current != category) =>
         {
             references.set_picker(Some(ReferencePicker::Categories(category)));
             if category.is_some() {

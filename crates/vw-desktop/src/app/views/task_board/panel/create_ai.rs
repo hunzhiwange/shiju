@@ -104,8 +104,12 @@ pub(super) fn configure_composer<'a>(
         (ReferenceKind::Skill, SessionToolSelectorTab::Skills),
     ]
     .map(|(kind, tab)| references::direct(i18n, ai, has_project, kind, tab));
+    let pick_attachment = (!cfg!(target_arch = "wasm32")
+        && !create.submitting
+        && create.attachment_request.is_none())
+    .then(|| TaskBoardMessage::Creation(Event::PickAttachments).into());
     composer.toolbar = Toolbar::desktop(
-        Some(references::add(i18n, ai, has_project)),
+        Some(references::add(i18n, ai, has_project, pick_attachment)),
         agent.into_iter().chain(pickers).chain(has_project.then_some(plan)).chain(status),
         model,
     );

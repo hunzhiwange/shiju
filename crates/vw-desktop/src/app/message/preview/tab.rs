@@ -296,7 +296,7 @@ fn appearance(app: &App) -> Appearance {
     }
 }
 pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
-    update_in_surface(app, message, false)
+    update_in_surface(app, message, false, None)
 }
 
 pub(super) fn file_action(app: &mut App, path: &str, action: TabFileAction) -> Task<Message> {
@@ -431,7 +431,12 @@ pub(crate) fn open_standalone(
     }
     app.preview_state.pending_preview_goto =
         cursor.map(|(line, column)| (path.clone(), line, column));
-    let task = update_in_surface(app, PreviewMessage::Open(path.clone()), true);
+    let task = update_in_surface(
+        app,
+        PreviewMessage::Open(path.clone()),
+        true,
+        project_root.clone(),
+    );
     if let Some(project_root) = project_root
         && let Some(tab) = app.navigation_tabs.preview_tabs.iter_mut().find(|tab| tab.path == path)
     {
@@ -440,7 +445,12 @@ pub(crate) fn open_standalone(
     task
 }
 
-fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -> Task<Message> {
+fn update_in_surface(
+    app: &mut App,
+    message: PreviewMessage,
+    standalone: bool,
+    load_root: Option<String>,
+) -> Task<Message> {
     let opening = if let PreviewMessage::Open(path) = &message { Some(path.clone()) } else { None };
     domain::prepare_popover(&mut app.preview_state.editor_popover, &message);
     let in_project = app.navigation_tabs.screen == Screen::Project && !standalone;
@@ -512,7 +522,7 @@ fn update_in_surface(app: &mut App, message: PreviewMessage, standalone: bool) -
             HostAction::Toast { success, source, arguments } => tasks.push(show_toast(app, success, source, arguments)),
         }
     }
-    tasks.push(run_effects(task, project).map(move |message| match message {
+    tasks.push(run_effects_with_root(task, project, load_root).map(move |message| match message {
         Message::Preview(PreviewMessage::Open(path)) if opened_resource => {
             crate::app::resource_tabs::message(crate::app::resource_tabs::Event::OpenEditorPath(path))
         }

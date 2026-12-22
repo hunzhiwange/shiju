@@ -124,13 +124,14 @@ pub(super) fn controls<'a>(
     pending: bool,
     attachment: Option<Message>,
 ) -> Controls<'a> {
+    let comment_only = app.task_board.detail.is_comment_only(draft);
     let reply = &draft.reply;
     let id = picker_id(target);
     let target = target.clone();
     let action = move |action| event(Event::ReplyOptions(target.clone(), action));
     let mut controls = Controls::default();
     let loading = reply.request.is_some();
-    if let Some(directory) = &reply.directory {
+    if let Some(directory) = reply.directory.as_ref().filter(|_| !comment_only) {
         let default =
             AiAgent { id: String::new(), label: i18n.__("任务默认智能体").to_owned() };
         let current = reply
@@ -173,10 +174,7 @@ pub(super) fn controls<'a>(
             }
         }
     }
-    if !pending
-        && draft.delivery != CommentDelivery::CommentOnly
-        && reply.can_pick_references(agent)
-    {
+    if !pending && !comment_only && reply.can_pick_references(agent) {
         controls.add = Some(references(i18n, reply, &id, action.clone(), attachment));
         controls.tools.push(direct_reference(
             i18n,
@@ -199,13 +197,14 @@ pub(super) fn controls<'a>(
         controls.context.push(muted(i18n.__("加载中…")).into());
     } else if reply.directory.is_none()
         || reply.loaded_agent.as_deref() != agent
-        || reply.directory.as_ref().is_some_and(|directory| {
-            !directory.unavailable.is_empty()
-                || directory.execution.as_ref().is_some_and(|agent| {
-                    agent.models.is_none()
-                        || agent.acp_backend.is_some() && agent.acp_sources.is_none()
-                })
-        })
+        || (!comment_only
+            && reply.directory.as_ref().is_some_and(|directory| {
+                !directory.unavailable.is_empty()
+                    || directory.execution.as_ref().is_some_and(|agent| {
+                        agent.models.is_none()
+                            || agent.acp_backend.is_some() && agent.acp_sources.is_none()
+                    })
+            }))
     {
         if reply.error.is_some() {
             controls.context.push(muted(i18n.__("无法加载回复选项。")).into());

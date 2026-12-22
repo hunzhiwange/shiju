@@ -12,35 +12,40 @@ use crate::app::subagents::execution;
 use crate::app::views::task_board::comment_scroll;
 use crate::app::{App, Message};
 use desktop_task_board::board::{full_task_title, numbered_title};
-use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::ACTIVITY_NEWEST_FIRST_PREF_KEY;
+use desktop_task_board::detail::subtasks::archived_child_of;
 use desktop_task_board::detail::{
-    ActivityTab, COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentDraft, CommentEditDraft,
-    CommentEditorMenuAction, CommentTarget, Event, Field, Operation, PROMPT_EDITOR_ID,
-    PROPERTY_INPUT_ID, PromptContextMenuEvent, PromptDraft, PromptToolbarMenu, PropertySubmission,
-    REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker, ReactionTarget, SIDEBAR_PREFS_KEY,
-    State, TITLE_INPUT_ID, TitleCopy, ToolbarAnchor, ToolbarPage, can_manage_comment,
+    ActivityTab, AttachmentPasteTarget, COMMENT_EDIT_INPUT_ID, CommentDelivery, CommentDraft,
+    CommentEditDraft, CommentEditorMenuAction, CommentTarget, Event, FORM_PROMPT_EDITOR_ID, Field,
+    Operation, PROMPT_EDITOR_ID, PROMPT_IMAGE_ATTACHMENT_PREFIX, PROPERTY_INPUT_ID,
+    PendingAttachmentUpload, PromptContextMenuEvent, PromptDraft, PromptInsertTarget,
+    PromptToolbarMenu, PropertySubmission, REACTION_SCROLL_ID, REACTION_SEARCH_ID, ReactionPicker,
+    ReactionTarget, SIDEBAR_PREFS_KEY, State, TITLE_INPUT_ID, TitleCopy, ToolbarAnchor,
+    ToolbarPage, can_manage_comment,
 };
 use desktop_task_board::update::projection::apply_agent_scheduler_task_snapshot;
 use desktop_task_board::work_views::TaskFlagValue;
 use desktop_ui_controls::text_editor_context_menu::{
-    SelectionActionOutcome, close_menu, focus_editor_task, paste_action, paste_task, selection_copy_task,
+    SelectionActionOutcome, close_menu, focus_editor_task, paste_action, selection_copy_task,
     selection_cut_task, selection_delete_task,
 };
 use iced::Task;
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
     AgentSchedulerCopyTaskRequest, AgentSchedulerCopyTaskResponse,
-    AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskLogDto,
-    AgentSchedulerTaskDetailChange as Change, AgentSchedulerTaskIssueLink as IssueLink,
+    AgentSchedulerTaskDetailActivity as Activity, AgentSchedulerTaskDetailChange as Change,
+    AgentSchedulerTaskIssueLink as IssueLink, AgentSchedulerTaskLogDto,
     AgentSchedulerTaskMetadataPatchDto, AgentSchedulerTaskMetadataUpdateRequest,
-    AgentSchedulerTaskPropertyKind as PropertyKind, AgentSchedulerTaskPropertyValue as PropertyValue,
-    AgentSchedulerTaskReplyMode, AgentSchedulerTaskTitleColorChange,
+    AgentSchedulerTaskPropertyKind as PropertyKind,
+    AgentSchedulerTaskPropertyValue as PropertyValue, AgentSchedulerTaskReplyMode,
+    AgentSchedulerTaskTitleColorChange,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
 #[path = "detail/attachments.rs"]
 mod attachments;
+#[cfg(not(target_arch = "wasm32"))]
+pub(in crate::app) use attachments::{decode_inline_image, prepare_file, preview_bytes, save_bytes};
 #[path = "detail/comment_stream.rs"]
 mod comment_stream;
 #[path = "detail/issue_links.rs"]
@@ -77,9 +82,12 @@ pub(super) fn sync_activity(
     cursor: Option<i64>,
 ) -> Task<Message> {
     let state = &mut app.task_board.detail;
-    let Some(task) = app.task_board.task_board_viewing_logs.as_ref().filter(|task| {
-        task.id == state.task_id && state.project == project && !task.deleted
-    }) else {
+    let Some(task) = app
+        .task_board
+        .task_board_viewing_logs
+        .as_ref()
+        .filter(|task| task.id == state.task_id && state.project == project && !task.deleted)
+    else {
         return Task::none();
     };
     let mut refresh_board = false;
@@ -87,7 +95,10 @@ pub(super) fn sync_activity(
         let changes = log.field_changes.as_ref();
         let fields_changed = changes.is_some_and(|changes| !changes.changes.is_empty());
         let renamed = log.title_change.as_ref().is_some_and(|title| title.to != task.description);
-        let status_changed = log.from_status_key.as_ref().zip(log.to_status_key.as_ref())
+        let status_changed = log
+            .from_status_key
+            .as_ref()
+            .zip(log.to_status_key.as_ref())
             .is_some_and(|(from, to)| from != to && to.as_str() != task.status.to_string_key());
         let at_or_after_snapshot = u64::try_from(log.timestamp_ms.0)
             .is_ok_and(|timestamp| timestamp >= task.updated_at_ms);
@@ -99,11 +110,20 @@ pub(super) fn sync_activity(
         state.activity_refresh_pending |= match activity {
             Some(Activity::WorkLogAdded { work_log_id }) => {
                 state.data.as_ref().map_or(at_or_after_snapshot, |detail| {
-                    !detail.collaboration.time_tracking.work_logs.iter().any(|log| log.id == *work_log_id)
+                    !detail
+                        .collaboration
+                        .time_tracking
+                        .work_logs
+                        .iter()
+                        .any(|log| log.id == *work_log_id)
                 })
             }
-            _ => (activity.is_some() || fields_changed) && state.data.as_ref()
-                .map_or(at_or_after_snapshot, |detail| log.timestamp_ms >= detail.updated_at_ms),
+            _ => {
+                (activity.is_some() || fields_changed)
+                    && state.data.as_ref().map_or(at_or_after_snapshot, |detail| {
+                        log.timestamp_ms >= detail.updated_at_ms
+                    })
+            }
         };
     }
 
@@ -185,7 +205,6 @@ fn comment_draft(app: &mut App, target: CommentTarget) -> &mut CommentDraft {
 }
 
 fn update_event(app: &mut App, event: Event) -> Task<Message> {
-
     let event = match event {
         Event::ReplyStream { comment_id, request, update } => {
             return comment_stream::update(app, &comment_id, request, update);
@@ -220,7 +239,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             if let Some(task) = board.task_board_tasks.iter_mut().find(|task| task.id == task_id) {
                 task.task_type = task_type;
             }
-            if let Some(task) = board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id) {
+            if let Some(task) =
+                board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id)
+            {
                 task.task_type = task_type;
             }
             board.task_board_workflow_generation = next_agent_scheduler_status_generation();
@@ -277,7 +298,11 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 }
                 Err(error) => app.show_error_toast(error),
             };
-            return Task::batch([polling, feedback, sync_task_board_gateway_snapshot(project_path)]);
+            return Task::batch([
+                polling,
+                feedback,
+                sync_task_board_gateway_snapshot(project_path),
+            ]);
         }
         Event::TitleColorSaved { project_path, task_id, request, result } => {
             if app.navigation_tabs.project_path.as_deref() != Some(project_path.as_str()) {
@@ -290,11 +315,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             let follow_up = if current {
                 state.request = None;
                 state.reply_poll_generation = request;
-                let focus = if result.is_ok() {
-                    dismiss_title_color(state)
-                } else {
-                    Task::none()
-                };
+                let focus = if result.is_ok() { dismiss_title_color(state) } else { Task::none() };
                 Task::batch([poll_replies(state), focus])
             } else {
                 Task::none()
@@ -307,10 +328,14 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 Err(_) => return Task::none(),
             };
             if current {
-                if let Some(task) = board.task_board_tasks.iter_mut().find(|task| task.id == task_id) {
+                if let Some(task) =
+                    board.task_board_tasks.iter_mut().find(|task| task.id == task_id)
+                {
                     task.title_color = color;
                 }
-                if let Some(task) = board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id) {
+                if let Some(task) =
+                    board.task_board_viewing_logs.as_mut().filter(|task| task.id == task_id)
+                {
                     task.title_color = color;
                 }
             }
@@ -385,7 +410,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::EditPrompt(action) if !state.write_pending() && !task.archived && !task.deleted => {
             if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
-                draft.body.perform(action);
+                markdown_editor::perform_markdown_action(&mut draft.body, action);
             }
         }
         Event::PromptContextMenu(event)
@@ -397,6 +422,10 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             };
             if matches!(&event, PromptContextMenuEvent::Open(_)) {
                 draft.toolbar_menu = None;
+            }
+            if matches!(&event, PromptContextMenuEvent::Paste) && draft.context_menu.menu.open {
+                close_menu(&mut draft.context_menu.menu);
+                return start_detail_paste(app, AttachmentPasteTarget::PromptModal);
             }
             return super::form_prompt::update_context_menu(
                 &mut draft.context_menu,
@@ -461,6 +490,21 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 if !preview {
                     return iced::widget::operation::focus(PROMPT_EDITOR_ID);
                 }
+            }
+        }
+        Event::ToggleDraftTask(toggle) if !state.write_pending() && !task.archived && !task.deleted => {
+            if let Some(draft) = &mut state.prompt_draft
+                && draft.preview.is_some()
+                && let Some(document) = toggle.apply_to_draft(&mut draft.body)
+            {
+                draft.preview = Some(document);
+            }
+        }
+        Event::TogglePromptTask(toggle)
+            if !state.write_pending() && !task.archived && !task.deleted && state.prompt_draft.is_none() =>
+        {
+            if let Some(prompt) = toggle.apply(task.prompt.clone()) {
+                return save_prompt(app, prompt);
             }
         }
         Event::CancelPromptEdit if !state.write_pending() => state.prompt_draft = None,
@@ -800,7 +844,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             if remaining == 0 {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,
-                    "每个任务最多添加 10 个附件",
+                    "每个任务最多添加 100 个附件",
                     vec![],
                 );
             }
@@ -814,12 +858,27 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
             return attachments::upload(project, task, target, remaining, request, i18n);
         }
+        Event::DropAttachment { target, path } => {
+            return queue_detail_drop(app, target, path);
+        }
+        Event::FlushDroppedAttachments => {
+            return flush_detail_dropped_uploads(app);
+        }
+        Event::PasteIntoTarget(target) => {
+            return start_detail_paste(app, target);
+        }
+        Event::PasteAtPointer { target, editor } => {
+            return start_routed_paste(app, target, editor);
+        }
+        Event::PasteResolved { request, target, editor, outcome } => {
+            return apply_detail_paste(app, request, target, editor, outcome);
+        }
         Event::AttachmentUploadProgress { request, progress }
             if state.request == Some((request, Operation::UploadAttachment)) =>
         {
             state.attachment_upload = Some(progress);
         }
-        Event::AttachmentUploadFinished { request, target, result }
+        Event::AttachmentUploadFinished { request, target, prompt_insert, result }
             if state.request == Some((request, Operation::UploadAttachment)) =>
         {
             use crate::app::state::ToastKind;
@@ -831,10 +890,20 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 Ok(result) => result,
                 Err(error) => {
                     let poll = poll_replies(state);
-                    return Task::batch([poll, app.show_error_toast(error)]);
+                    let toast = app.show_error_toast(error);
+                    let next = flush_detail_dropped_uploads(app);
+                    return Task::batch([poll, toast, next]);
                 }
             };
             let uploaded = result.uploaded.len();
+            let uploaded_images: Vec<(String, String)> = result
+                .uploaded
+                .iter()
+                .filter(|file| {
+                    super::creation::attachments::is_supported_image_attachment(&file.name)
+                })
+                .map(|file| (file.id.clone(), file.name.clone()))
+                .collect();
             let target =
                 target.filter(|target| uploaded > 0 && state.comment_target_exists(target));
             if let Some(target) = &target {
@@ -842,10 +911,57 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 draft.file_ids.extend(result.uploaded.iter().map(|file| file.id.clone()));
                 draft.comment_id = None;
             }
-            let state = &mut app.task_board.detail;
-            if let Some(detail) = &mut state.data {
-                detail.attachments.extend(result.uploaded);
+            {
+                let state = &mut app.task_board.detail;
+                if let Some(detail) = &mut state.data {
+                    detail.attachments.extend(result.uploaded);
+                }
             }
+            let prompt_focus = match prompt_insert.filter(|_| uploaded > 0) {
+                Some(PromptInsertTarget::Modal) => {
+                    if let Some(draft) = app
+                        .task_board
+                        .detail
+                        .prompt_draft
+                        .as_mut()
+                        .filter(|draft| draft.preview.is_none())
+                    {
+                        for (id, name) in &uploaded_images {
+                            let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{id}");
+                            markdown_editor::MarkdownFormat::insert_image(
+                                &mut draft.body,
+                                name,
+                                &url,
+                            );
+                        }
+                        iced::widget::operation::focus(PROMPT_EDITOR_ID)
+                    } else {
+                        Task::none()
+                    }
+                }
+                Some(PromptInsertTarget::Form) => {
+                    let board = &mut app.task_board;
+                    if !board.task_board_create_modal_open
+                        && board.task_board_editing_task_id.as_ref() == Some(&board.detail.task_id)
+                        && board.form_prompt.preview.is_none()
+                    {
+                        for (id, name) in &uploaded_images {
+                            let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{id}");
+                            markdown_editor::MarkdownFormat::insert_image(
+                                &mut board.task_board_prompt_editor,
+                                name,
+                                &url,
+                            );
+                        }
+                        board.task_board_draft.prompt = board.task_board_prompt_editor.text();
+                        iced::widget::operation::focus(FORM_PROMPT_EDITOR_ID)
+                    } else {
+                        Task::none()
+                    }
+                }
+                None => Task::none(),
+            };
+            let state = &mut app.task_board.detail;
             let poll = poll_replies(state);
             let logs = if uploaded > 0 {
                 super::sync_agent_scheduler_logs_for_project_path(
@@ -874,7 +990,8 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                     reply::ensure_directory(app, target),
                 ])
             });
-            return Task::batch([poll, logs, toast, composer]);
+            let next = flush_detail_dropped_uploads(app);
+            return Task::batch([poll, logs, toast, composer, prompt_focus, next]);
         }
         Event::AttachmentMenu { target, show } => {
             if show && state.data.as_ref().is_some_and(|detail| detail.attachments.iter().any(|file| file.id == target.id)) {
@@ -900,6 +1017,15 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             };
             state.attachment_menu = None;
             let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+            if preview && crate::app::chat_image_preview::storage::supports_image(&attachment.name) {
+                use crate::app::chat_image_preview::{self, Source};
+                let source = Source::TaskAttachment {
+                    project: state.project.clone(),
+                    task: state.task_id.clone(),
+                    file: attachment,
+                };
+                return chat_image_preview::update(app, chat_image_preview::Event::Open(source));
+            }
             if preview {
                 return Task::perform(
                     attachments::preview(state.project.clone(), state.task_id.clone(), attachment, i18n),
@@ -1264,6 +1390,8 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                     {
                         draft.delivery = CommentDelivery::CommentOnly;
                         draft.comment_id = None;
+                        draft.reply.model.open = false;
+                        draft.reply.reference_picker = None;
                     }
                 }
                 state.reply_menu_target = None;
@@ -1445,14 +1573,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 CommentEditorMenuAction::Cut => selection_cut_task(&mut draft.body, &editor_id),
                 CommentEditorMenuAction::Delete => selection_delete_task(&mut draft.body, &editor_id),
                 CommentEditorMenuAction::Paste => {
-                    let request = next_agent_scheduler_status_generation();
-                    draft.pending_paste = Some(request);
-                    return paste_task(&editor_id, move |text| {
-                        TaskBoardMessage::Detail(Event::PasteCommentText(
-                            target.clone(), request, text,
-                        ))
-                        .into()
-                    });
+                    return start_detail_paste(app, AttachmentPasteTarget::Comment(target));
                 }
             };
             if matches!(outcome, SelectionActionOutcome::Cut | SelectionActionOutcome::Deleted) {
@@ -1522,11 +1643,15 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 Some(_) => CommentDelivery::Agent,
             };
             state.reply_menu_target = None;
-            if let Some(draft) = state.comment_drafts.get_mut(&target)
-                && draft.delivery != delivery
-            {
-                draft.comment_id = None;
-                draft.delivery = delivery;
+            if let Some(draft) = state.comment_drafts.get_mut(&target) {
+                if delivery == CommentDelivery::CommentOnly {
+                    draft.reply.model.open = false;
+                    draft.reply.reference_picker = None;
+                }
+                if draft.delivery != delivery {
+                    draft.comment_id = None;
+                    draft.delivery = delivery;
+                }
             }
             return app.remember_task_comment_delivery(mode.is_none());
         }
@@ -2227,14 +2352,19 @@ fn save_releases(
     let result_path = project_path.clone();
     let result_task_id = task_id.clone();
     Task::perform(
-        async move { persist_task_releases_via_gateway(&project_path, &task_id, field, selection).await },
-        move |result| TaskBoardMessage::EditingTaskReleasesSaved {
-            field,
-            project_path: result_path.clone(),
-            task_id: result_task_id.clone(),
-            generation,
-            result,
-        }.into(),
+        async move {
+            persist_task_releases_via_gateway(&project_path, &task_id, field, selection).await
+        },
+        move |result| {
+            TaskBoardMessage::EditingTaskReleasesSaved {
+                field,
+                project_path: result_path.clone(),
+                task_id: result_task_id.clone(),
+                generation,
+                result,
+            }
+            .into()
+        },
     )
 }
 
@@ -2322,11 +2452,9 @@ fn shift_calendar(state: &mut State, offset: i32) {
     let date = state.calendar_month.unwrap_or_else(|| Local::now().date_naive());
     let month = date.with_day(1).unwrap_or(date);
     let step = Months::new(offset.unsigned_abs());
-    state.calendar_month = if offset < 0 {
-        month.checked_sub_months(step)
-    } else {
-        month.checked_add_months(step)
-    }.or(Some(month));
+    state.calendar_month =
+        if offset < 0 { month.checked_sub_months(step) } else { month.checked_add_months(step) }
+            .or(Some(month));
 }
 
 fn request(app: &mut App, operation: Operation, change: Option<Change>) -> Task<Message> {
@@ -2399,7 +2527,8 @@ fn copy_task(app: &mut App) -> Task<Message> {
     let request = next_agent_scheduler_status_generation();
     state.request = Some((request, Operation::CopyTask));
     state.toolbar = None;
-    let request_id = state.copy_request_id.get_or_insert_with(|| desktop_task_model::Task::default().id).clone();
+    let request_id =
+        state.copy_request_id.get_or_insert_with(|| desktop_task_model::Task::default().id).clone();
     let (path, task_id) = (state.project.clone(), state.task_id.clone());
     let project_path = path.clone();
     Task::perform(
@@ -2407,12 +2536,21 @@ fn copy_task(app: &mut App) -> Task<Message> {
             let scope = resolve_task_board_scheduler_scope(&path).await?;
             let client = crate::app::config::gateway_client()?;
             gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
-                .agent_scheduler_copy_task(&scope, &task_id, &AgentSchedulerCopyTaskRequest { request_id })
+                .agent_scheduler_copy_task(
+                    &scope,
+                    &task_id,
+                    &AgentSchedulerCopyTaskRequest { request_id },
+                )
                 .await
         },
-        move |result| TaskBoardMessage::Detail(Event::TaskCopied {
-            project_path: project_path.clone(), request, result,
-        }).into(),
+        move |result| {
+            TaskBoardMessage::Detail(Event::TaskCopied {
+                project_path: project_path.clone(),
+                request,
+                result,
+            })
+            .into()
+        },
     )
 }
 
@@ -2434,7 +2572,9 @@ fn finish_copy(
     }
     let AgentSchedulerCopyTaskResponse { task_id, tasks } = match result {
         Ok(response) => response,
-        Err(error) if current => return Task::batch([poll_replies(state), app.show_error_toast(error)]),
+        Err(error) if current => {
+            return Task::batch([poll_replies(state), app.show_error_toast(error)]);
+        }
         Err(_) => return Task::none(),
     };
     board.task_board_workflow_generation = next_agent_scheduler_status_generation();
@@ -2443,7 +2583,8 @@ fn finish_copy(
         return refresh;
     }
     for snapshot in tasks {
-        let task = desktop_task_board::update::projection::task_from_agent_scheduler_snapshot(&snapshot);
+        let task =
+            desktop_task_board::update::projection::task_from_agent_scheduler_snapshot(&snapshot);
         if board.task_board_tasks.iter().any(|existing| existing.id == task.id) {
             continue;
         }
@@ -2469,22 +2610,30 @@ fn save_task_type(app: &mut App, task_type: desktop_task_model::TaskType) -> Tas
         async move {
             let scope = resolve_task_board_scheduler_scope(&path).await?;
             let client = crate::app::config::gateway_client()?;
-            let result = client.agent_scheduler_update_task_metadata(
-                &scope,
-                &task_id,
-                &AgentSchedulerTaskMetadataUpdateRequest {
-                    patch: AgentSchedulerTaskMetadataPatchDto {
-                        task_type: Some(task_type),
-                        ..Default::default()
+            let result = client
+                .agent_scheduler_update_task_metadata(
+                    &scope,
+                    &task_id,
+                    &AgentSchedulerTaskMetadataUpdateRequest {
+                        patch: AgentSchedulerTaskMetadataPatchDto {
+                            task_type: Some(task_type),
+                            ..Default::default()
+                        },
+                        reason: Some("更新任务类型".into()),
                     },
-                    reason: Some("更新任务类型".into()),
-                },
-            ).await?;
+                )
+                .await?;
             Ok(result.task.read_model.task_type)
         },
-        move |result| TaskBoardMessage::Detail(Event::TaskTypeSaved {
-            project_path: project_path.clone(), task_id: reply_task_id.clone(), request, result,
-        }).into(),
+        move |result| {
+            TaskBoardMessage::Detail(Event::TaskTypeSaved {
+                project_path: project_path.clone(),
+                task_id: reply_task_id.clone(),
+                request,
+                result,
+            })
+            .into()
+        },
     )
 }
 
@@ -2555,3 +2704,448 @@ fn save_title_color(app: &mut App, color: Option<[u8; 3]>) -> Task<Message> {
         },
     )
 }
+
+fn target_upload_routing(
+    target: &AttachmentPasteTarget,
+) -> (Option<CommentTarget>, Option<PromptInsertTarget>) {
+    match target {
+        AttachmentPasteTarget::TaskBody => (None, None),
+        AttachmentPasteTarget::PromptModal => (None, Some(PromptInsertTarget::Modal)),
+        AttachmentPasteTarget::FormPrompt => (None, Some(PromptInsertTarget::Form)),
+        AttachmentPasteTarget::Comment(comment_target) => (Some(comment_target.clone()), None),
+    }
+}
+
+fn focus_paste_target(app: &App, target: &AttachmentPasteTarget) -> Task<Message> {
+    match target {
+        AttachmentPasteTarget::TaskBody => Task::none(),
+        AttachmentPasteTarget::PromptModal => {
+            if app
+                .task_board
+                .detail
+                .prompt_draft
+                .as_ref()
+                .is_some_and(|draft| draft.preview.is_none())
+            {
+                iced::widget::operation::focus(PROMPT_EDITOR_ID)
+            } else {
+                Task::none()
+            }
+        }
+        AttachmentPasteTarget::FormPrompt => {
+            if app.task_board.form_prompt.preview.is_none() {
+                iced::widget::operation::focus(FORM_PROMPT_EDITOR_ID)
+            } else {
+                Task::none()
+            }
+        }
+        AttachmentPasteTarget::Comment(comment_target) => {
+            iced::widget::operation::focus(comment_target.editor_id())
+        }
+    }
+}
+
+fn detail_paste_target_allowed(app: &App, target: &AttachmentPasteTarget) -> bool {
+    let board = &app.task_board;
+    let state = &board.detail;
+    let Some(task) = board.task_board_viewing_logs.as_ref().filter(|task| task.id == state.task_id)
+    else {
+        return false;
+    };
+    if task.archived || task.deleted || state.load_failed || state.data.is_none() {
+        return false;
+    }
+    match target {
+        AttachmentPasteTarget::TaskBody => true,
+        AttachmentPasteTarget::PromptModal => state.prompt_draft.is_some(),
+        AttachmentPasteTarget::FormPrompt => {
+            !board.task_board_create_modal_open
+                && board.task_board_editing_task_id.as_ref() == Some(&state.task_id)
+                && app.navigation_tabs.project_path.as_deref() == Some(state.project.as_str())
+        }
+        AttachmentPasteTarget::Comment(comment_target) => {
+            state.posting_comment.as_ref() != Some(comment_target)
+                && state.comment_target_exists(comment_target)
+        }
+    }
+}
+
+fn queue_detail_drop(
+    app: &mut App,
+    target: AttachmentPasteTarget,
+    path: std::path::PathBuf,
+) -> Task<Message> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = (app, target, path);
+        Task::none()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if !detail_paste_target_allowed(app, &target) {
+            return Task::none();
+        }
+        let mut prepare = Task::none();
+        if let AttachmentPasteTarget::Comment(ref comment_target) = target {
+            if let CommentTarget::Reply(id) = comment_target {
+                app.task_board.detail.collapsed_comment_threads.remove(id);
+            }
+            if !app.task_board.detail.comment_drafts.contains_key(comment_target) {
+                let _ = comment_draft(app, comment_target.clone());
+                prepare = reply::ensure_directory(app, comment_target.clone());
+            }
+        }
+        let state = &mut app.task_board.detail;
+        state.pending_dropped_uploads.push(PendingAttachmentUpload { target, path });
+        if !state.drop_flush_scheduled && !state.write_pending() {
+            state.drop_flush_scheduled = true;
+            return Task::batch([
+                prepare,
+                Task::done(TaskBoardMessage::Detail(Event::FlushDroppedAttachments).into()),
+            ]);
+        }
+        prepare
+    }
+}
+
+fn flush_detail_dropped_uploads(app: &mut App) -> Task<Message> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = app;
+        Task::none()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        app.task_board.detail.drop_flush_scheduled = false;
+        if app.task_board.detail.write_pending()
+            || app.task_board.detail.pending_dropped_uploads.is_empty()
+        {
+            return Task::none();
+        }
+        while let Some(first) = app.task_board.detail.pending_dropped_uploads.first() {
+            if detail_paste_target_allowed(app, &first.target) {
+                break;
+            }
+            app.task_board.detail.pending_dropped_uploads.remove(0);
+        }
+        let Some(first_target) =
+            app.task_board.detail.pending_dropped_uploads.first().map(|item| item.target.clone())
+        else {
+            return Task::none();
+        };
+        let state = &mut app.task_board.detail;
+        let split_at = state
+            .pending_dropped_uploads
+            .iter()
+            .position(|item| item.target != first_target)
+            .unwrap_or(state.pending_dropped_uploads.len());
+        let paths: Vec<std::path::PathBuf> =
+            state.pending_dropped_uploads.drain(..split_at).map(|item| item.path).collect();
+        let remaining = state.data.as_ref().map_or(0, |detail| {
+            vw_api_agent_scheduler::MAX_TASK_ATTACHMENTS.saturating_sub(detail.attachments.len())
+        });
+        if remaining == 0 {
+            state.pending_dropped_uploads.clear();
+            return app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "每个任务最多添加 100 个附件",
+                vec![],
+            );
+        }
+        state.toolbar = None;
+        state.reaction_picker = None;
+        state.thread_menu = None;
+        state.reply_menu_target = None;
+        let (comment_target, prompt_insert) = target_upload_routing(&first_target);
+        let request = next_agent_scheduler_status_generation();
+        state.request = Some((request, Operation::UploadAttachment));
+        let project = state.project.clone();
+        let task_id = state.task_id.clone();
+        let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+        attachments::upload_paths(
+            project,
+            task_id,
+            comment_target,
+            prompt_insert,
+            paths,
+            remaining,
+            request,
+            i18n,
+        )
+    }
+}
+
+fn start_detail_paste(app: &mut App, target: AttachmentPasteTarget) -> Task<Message> {
+    start_routed_paste(app, target.clone(), Some(target))
+}
+
+fn start_routed_paste(
+    app: &mut App,
+    target: AttachmentPasteTarget,
+    editor: Option<AttachmentPasteTarget>,
+) -> Task<Message> {
+    if editor.as_ref().is_some_and(|target| !detail_paste_target_allowed(app, target))
+        || app.task_board.detail.write_pending()
+        || app.task_board.detail.pending_paste.is_some()
+        || !detail_paste_target_allowed(app, &target)
+    {
+        return Task::none();
+    }
+    match &target {
+        AttachmentPasteTarget::PromptModal => {
+            if !app
+                .task_board
+                .detail
+                .prompt_draft
+                .as_ref()
+                .is_some_and(|draft| draft.preview.is_none())
+            {
+                return Task::none();
+            }
+        }
+        AttachmentPasteTarget::FormPrompt => {
+            if app.task_board.form_prompt.preview.is_some() {
+                return Task::none();
+            }
+        }
+        AttachmentPasteTarget::TaskBody | AttachmentPasteTarget::Comment(_) => {}
+    }
+
+    let board = &mut app.task_board;
+    board.detail.toolbar = None;
+    board.detail.comment_editor_menu = None;
+    board.detail.reply_menu_target = None;
+    if let Some(draft) = board.detail.prompt_draft.as_mut() {
+        draft.toolbar_menu = None;
+        close_menu(&mut draft.context_menu.menu);
+    }
+    if matches!(&target, AttachmentPasteTarget::FormPrompt) {
+        board.form_prompt.toolbar_menu = None;
+        close_menu(&mut board.form_prompt.context_menu.menu);
+    }
+    let request = next_agent_scheduler_status_generation();
+    board.detail.pending_paste = Some((request, target.clone()));
+    if let AttachmentPasteTarget::Comment(ref comment_target) = target
+        && let Some(draft) = board.detail.comment_drafts.get_mut(comment_target)
+    {
+        draft.pending_paste = Some(request);
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        let paste_target = target.clone();
+        if matches!(target, AttachmentPasteTarget::TaskBody) {
+            board.detail.pending_paste = None;
+            return Task::none();
+        }
+        iced::clipboard::read().map(move |content| {
+            let outcome = match content {
+                Some(text) if !text.is_empty() => {
+                    desktop_task_board::creation::PasteOutcome::Text(text)
+                }
+                _ => desktop_task_board::creation::PasteOutcome::Empty,
+            };
+            TaskBoardMessage::Detail(Event::PasteResolved {
+                request,
+                target: paste_target.clone(),
+                editor: editor.clone(),
+                outcome,
+            })
+            .into()
+        })
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let existing_names: Vec<String> = board
+            .detail
+            .data
+            .as_ref()
+            .map(|detail| detail.attachments.iter().map(|item| item.name.clone()).collect())
+            .unwrap_or_default();
+        let remaining = board.detail.data.as_ref().map_or(0, |detail| {
+            vw_api_agent_scheduler::MAX_TASK_ATTACHMENTS.saturating_sub(detail.attachments.len())
+        });
+        let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+        Task::perform(
+            async move {
+                tokio::task::spawn_blocking(move || {
+                    super::creation::attachments::read_clipboard_for_attachments(
+                        Vec::new(),
+                        existing_names,
+                        remaining,
+                        i18n,
+                    )
+                })
+                .await
+                .unwrap_or_else(|_| {
+                    desktop_task_board::creation::PasteOutcome::Error(
+                        i18n.__("无法读取附件").to_owned(),
+                    )
+                })
+            },
+            move |outcome| {
+                TaskBoardMessage::Detail(Event::PasteResolved {
+                    request,
+                    editor: editor.clone(),
+                    target: target.clone(),
+                    outcome,
+                })
+                .into()
+            },
+        )
+    }
+}
+
+fn apply_detail_paste(
+    app: &mut App,
+    request: u64,
+    target: AttachmentPasteTarget,
+    editor: Option<AttachmentPasteTarget>,
+    outcome: desktop_task_board::creation::PasteOutcome,
+) -> Task<Message> {
+    use desktop_task_board::creation::PasteOutcome;
+
+    let matches_request = app.task_board.detail.pending_paste.as_ref().is_some_and(
+        |(pending_req, pending_target)| *pending_req == request && pending_target == &target,
+    );
+    if !matches_request {
+        return Task::none();
+    }
+    app.task_board.detail.pending_paste = None;
+    if let AttachmentPasteTarget::Comment(ref comment_target) = target
+        && let Some(draft) = app.task_board.detail.comment_drafts.get_mut(comment_target)
+        && draft.pending_paste == Some(request)
+    {
+        draft.pending_paste = None;
+    }
+
+    // Files follow the drop zone under the pointer. Text stays in the focused editor.
+    let target = if matches!(&outcome, PasteOutcome::Text(_)) {
+        let Some(editor) = editor else { return Task::none() };
+        editor
+    } else {
+        target
+    };
+    if app.task_board.detail.write_pending() || !detail_paste_target_allowed(app, &target) {
+        return Task::none();
+    }
+
+    match outcome {
+        PasteOutcome::Attachments { files, failures } => {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = (files, failures);
+                Task::none()
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                if files.is_empty() {
+                    let toast = match failures.first() {
+                        Some(error) => app.show_error_toast(error.clone()),
+                        None => app.show_localized_toast(
+                            crate::app::state::ToastKind::Error,
+                            "无法读取附件",
+                            vec![],
+                        ),
+                    };
+                    return Task::batch([toast, focus_paste_target(app, &target)]);
+                }
+                let mut prepare = Task::none();
+                if let AttachmentPasteTarget::Comment(ref comment_target) = target {
+                    if let CommentTarget::Reply(id) = comment_target {
+                        app.task_board.detail.collapsed_comment_threads.remove(id);
+                    }
+                    if !app.task_board.detail.comment_drafts.contains_key(comment_target) {
+                        let _ = comment_draft(app, comment_target.clone());
+                        prepare = reply::ensure_directory(app, comment_target.clone());
+                    }
+                }
+                let state = &mut app.task_board.detail;
+                let remaining = state.data.as_ref().map_or(0, |detail| {
+                    vw_api_agent_scheduler::MAX_TASK_ATTACHMENTS
+                        .saturating_sub(detail.attachments.len())
+                });
+                if files.len() > remaining {
+                    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+                    let error = if remaining == 0 {
+                        i18n.__("每个任务最多添加 100 个附件").to_owned()
+                    } else {
+                        i18n.sprintf(
+                            "此任务还可添加 %u 个附件，请减少选择数量。",
+                            &[remaining.into()],
+                        )
+                    };
+                    return Task::batch([
+                        prepare,
+                        app.show_error_toast(error),
+                        focus_paste_target(app, &target),
+                    ]);
+                }
+                let (comment_target, prompt_insert) = target_upload_routing(&target);
+                let upload_request = next_agent_scheduler_status_generation();
+                state.request = Some((upload_request, Operation::UploadAttachment));
+                let project = state.project.clone();
+                let task_id = state.task_id.clone();
+                let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+                Task::batch([
+                    prepare,
+                    attachments::upload_drafts(
+                        project,
+                        task_id,
+                        comment_target,
+                        prompt_insert,
+                        files,
+                        failures,
+                        remaining,
+                        upload_request,
+                        i18n,
+                    ),
+                ])
+            }
+        }
+        PasteOutcome::Text(text) => {
+            match &target {
+                AttachmentPasteTarget::TaskBody => return Task::none(),
+                AttachmentPasteTarget::PromptModal => {
+                    if let Some(draft) = app
+                        .task_board
+                        .detail
+                        .prompt_draft
+                        .as_mut()
+                        .filter(|draft| draft.preview.is_none())
+                    {
+                        draft.body.perform(paste_action(text));
+                    }
+                }
+                AttachmentPasteTarget::FormPrompt => {
+                    let board = &mut app.task_board;
+                    if board.form_prompt.preview.is_none() {
+                        board.task_board_prompt_editor.perform(paste_action(text));
+                        board.task_board_draft.prompt = board.task_board_prompt_editor.text();
+                    }
+                }
+                AttachmentPasteTarget::Comment(comment_target) => {
+                    if let Some(draft) =
+                        app.task_board.detail.comment_drafts.get_mut(comment_target)
+                    {
+                        draft.comment_id = None;
+                        draft.body.perform(paste_action(text));
+                    }
+                }
+            }
+            focus_paste_target(app, &target)
+        }
+        PasteOutcome::Empty => Task::none(),
+        PasteOutcome::Error(error) => {
+            Task::batch([app.show_error_toast(error), focus_paste_target(app, &target)])
+        }
+    }
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "detail_attachments_tests.rs"]
+mod detail_attachments_tests;
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "detail_prompt_tests.rs"]
+mod detail_prompt_tests;

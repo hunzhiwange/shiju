@@ -1,9 +1,8 @@
 use crate::app::components::system_settings::task_settings::catalog;
 use crate::app::components::system_settings_common::{
-    rounded_action_btn_style, settings_close_button, settings_divider,
-    settings_error_banner, settings_modal_card, settings_modal_header, settings_muted_text_style,
-    settings_panel_style, settings_segment_button_style,
-    settings_text_input, settings_text_input_style, settings_toggle,
+    rounded_action_btn_style, settings_close_button, settings_divider, settings_error_banner,
+    settings_modal_card, settings_modal_header, settings_muted_text_style, settings_panel_style,
+    settings_segment_button_style, settings_text_input, settings_text_input_style, settings_toggle,
 };
 use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
@@ -13,7 +12,7 @@ use chrono::NaiveDate;
 use desktop_assets::assets::Icon;
 use desktop_chat_input::input_panel::composer::Composer;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
-use desktop_task_board::creation::{CommentSource, Event, Field, INPUT_ID};
+use desktop_task_board::creation::{CommentSource, DraftAttachment, Event, Field, INPUT_ID};
 use desktop_task_board::panel::CREATE_TITLE_INPUT_ID;
 use desktop_task_board::task_type;
 use desktop_task_board::work_views::{TaskFlag, TaskFlagValue};
@@ -25,16 +24,18 @@ use iced::{Alignment, Element, Font, Length, Padding, Theme};
 use vw_api_task_lifecycle::TaskLifecycleStepHandoffDto;
 
 use super::super::{
-    detail::{discussion::with_tooltip, prompt, property_rows as ui},
+    detail::{
+        attachments as detail_attachments, discussion::with_tooltip, prompt, property_rows as ui,
+    },
     project::PROJECT_LIST,
-    style::toolbar_icon_button,
+    style::{muted_icon, quiet_action, toolbar_icon_button},
     title_color,
 };
 
-#[path = "create_properties.rs"]
-mod properties;
 #[path = "create_footer.rs"]
 mod footer;
+#[path = "create_properties.rs"]
+mod properties;
 
 pub(super) fn view(app: &App) -> Element<'_, Message> {
     responsive(move |size| {
@@ -72,8 +73,8 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
         } else {
             "新建任务"
         }))
-            .size(15)
-            .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
+        .size(15)
+        .font(Font { weight: iced::font::Weight::Semibold, ..Font::DEFAULT }),
     ]
     .spacing(6)
     .align_y(Alignment::Center);
@@ -175,6 +176,8 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     };
     let editor = container(editor);
     let editor = if preview.is_none() { editor.max_height(540.0) } else { editor };
+    let attachments = draft_attachments(app, i18n)
+        .map(|item| container(item).padding([0, 7]).width(Length::Fill).into());
     let task_fields = container(
         scrollable(toolbar(app, i18n))
             .direction(scrollable::Direction::Vertical(
@@ -189,17 +192,19 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     let card = settings_modal_card(
         column![container(header).padding([0, 7]).width(Length::Fill)]
             .extend(title_row)
-            .extend(source.into_iter().chain(error).map(|item| {
-                container(item).padding([0, 7]).width(Length::Fill).into()
-            }))
+            .extend(
+                source
+                    .into_iter()
+                    .chain(error)
+                    .map(|item| container(item).padding([0, 7]).width(Length::Fill).into()),
+            )
             .extend(formatting.map(|toolbar| container(toolbar).padding([0, 7]).into()))
             .push(container(editor).padding([0, 7]))
+            .extend(attachments)
             .push(task_fields)
             .push(settings_divider())
             .push(
-                container(footer::view(app, i18n, can_submit))
-                    .padding([0, 7])
-                    .width(Length::Fill),
+                container(footer::view(app, i18n, can_submit)).padding([0, 7]).width(Length::Fill),
             )
             .spacing(12)
             .height(Length::Fill),
@@ -207,15 +212,81 @@ fn content(app: &App, width: f32, height: f32) -> Element<'_, Message> {
     .padding(Padding { top: 15.0, right: 15.0, bottom: 14.0, left: 15.0 })
     .width(width)
     .height(height);
-    let picker_open = create.ai.as_ref().is_some_and(|ai| {
-        ai.model.open || ai.agent_picker.open || ai.references.picker.is_some()
-    })
-        || create.editor.is_some()
-        || board.form_prompt.toolbar_menu.is_some()
-        || board.form_prompt.context_menu.menu.open;
+    let card = super::super::drop_zone::wrap(
+        card,
+        14.0,
+        (!create.submitting).then_some(|path| event(Event::DropAttachment(path))),
+    );
+    let picker_open =
+        create.ai.as_ref().is_some_and(|ai| {
+            ai.model.open || ai.agent_picker.open || ai.references.picker.is_some()
+        }) || create.editor.is_some()
+            || board.form_prompt.toolbar_menu.is_some()
+            || board.form_prompt.context_menu.menu.open;
     footer::with_submit_shortcut(
-        card.into(), !picker_open, can_submit.then(|| footer::submit_message(create)),
+        card,
+        !picker_open,
+        can_submit.then(|| footer::submit_message(create)),
     )
+}
+
+fn draft_attachments<'a>(app: &'a App, i18n: I18n) -> Option<Element<'a, Message>> {
+    let create = &app.task_board.create;
+    let editable = !create.submitting && create.attachment_request.is_none();
+    let chips = (!create.attachments.is_empty()).then(|| {
+        let items =
+            create.attachments.iter().map(|item| draft_attachment_chip(i18n, item, editable));
+        scrollable(row(items).spacing(6).width(Length::Fill).wrap())
+            .direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            ))
+            .height(Length::Shrink)
+    });
+    let progress = create
+        .attachment_upload
+        .as_ref()
+        .map(|upload| detail_attachments::upload_progress(upload, i18n));
+    (chips.is_some() || progress.is_some()).then(|| {
+        container(
+            column![]
+                .extend(chips.map(Element::from))
+                .extend(progress)
+                .spacing(8)
+                .width(Length::Fill),
+        )
+        .max_height(88.0)
+        .into()
+    })
+}
+
+fn draft_attachment_chip<'a>(
+    i18n: I18n,
+    attachment: &'a DraftAttachment,
+    editable: bool,
+) -> Element<'a, Message> {
+    let size = detail_attachments::transfer_size(attachment.size_bytes as f64);
+    let remove = with_tooltip(
+        button(icon_svg(Icon::X, 12.0).style(muted_icon))
+            .padding(4)
+            .style(quiet_action)
+            .on_press_maybe(
+                editable.then(|| event(Event::RemoveAttachment(attachment.id.clone()))),
+            ),
+        i18n.__("移除附件"),
+    );
+    container(
+        row![
+            icon_svg(Icon::Paperclip, 14.0).style(muted_icon),
+            container(SingleLineLabel::new(attachment.name.clone(), 13.0).shrink()).max_width(196),
+            text(size).size(11).style(settings_muted_text_style),
+            remove,
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding([4, 8])
+    .style(settings_panel_style)
+    .into()
 }
 
 fn comment_source(i18n: I18n, source: &CommentSource, enabled: bool) -> Element<'_, Message> {
@@ -308,16 +379,17 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
     let scoped_ready =
         has_project && !create.candidates_loading && create.candidates_error.is_none();
     let kind = board.task_board_draft.task_type;
-    let kind_control = picker(app, Field::TaskType, ui::task_type_value(i18n, kind), 230.0, true, || {
-        column![
-            search(i18n.__("搜索任务类型"), &create.input),
-            ui::task_type_options(i18n, Some(kind), &create.input, |kind| {
-                Some(event(Event::PickTaskType(kind)))
-            }),
-        ]
-        .spacing(6)
-        .into()
-    });
+    let kind_control =
+        picker(app, Field::TaskType, ui::task_type_value(i18n, kind), 230.0, true, || {
+            column![
+                search(i18n.__("搜索任务类型"), &create.input),
+                ui::task_type_options(i18n, Some(kind), &create.input, |kind| {
+                    Some(event(Event::PickTaskType(kind)))
+                }),
+            ]
+            .spacing(6)
+            .into()
+        });
     let kind_control = if create.editor == Some(Field::TaskType) {
         kind_control
     } else {
@@ -329,14 +401,10 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         }
         _ => chip_value(ui::mark(Icon::Circle), i18n.__("状态"), true),
     };
-    let status_control = picker(
-        app,
-        Field::Status,
-        status_summary,
-        236.0,
-        workflow.is_some(),
-        || status_picker(app, i18n, status.map(|status| status.status), workflow),
-    );
+    let status_control =
+        picker(app, Field::Status, status_summary, 236.0, workflow.is_some(), || {
+            status_picker(app, i18n, status.map(|status| status.status), workflow)
+        });
     let priority =
         picker(app, Field::Priority, ui::priority_value(i18n, rank), 204.0, true, || {
             let input = &create.input;
@@ -346,10 +414,12 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
                 .ok()
                 .filter(|rank| (1..=99_999).contains(rank))
                 .map(|rank| event(Event::PickPriority(rank)));
-            ui::priority_options(i18n, Some(rank), |priority| Some(event(Event::PickPriority(priority))))
-                .push(settings_divider())
-                .push(search(i18n.__("输入数字"), input).on_submit_maybe(submit))
-                .into()
+            ui::priority_options(i18n, Some(rank), |priority| {
+                Some(event(Event::PickPriority(priority)))
+            })
+            .push(settings_divider())
+            .push(search(i18n.__("输入数字"), input).on_submit_maybe(submit))
+            .into()
         });
     let people = picker(
         app,
@@ -383,9 +453,17 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
     let archive =
         task_flag_picker(app, i18n, TaskFlagValue::Archive(create.archived), scoped_ready);
     let labels = picker(
-        app, Field::Labels,
-        catalog_summary(i18n.__("添加标签"), Icon::Diamond, &create.labels, board.task_board_draft.label_ids.as_deref()),
-        260.0, scoped_ready, || catalog_picker(app, i18n, Field::Labels),
+        app,
+        Field::Labels,
+        catalog_summary(
+            i18n.__("添加标签"),
+            Icon::Diamond,
+            &create.labels,
+            board.task_board_draft.label_ids.as_deref(),
+        ),
+        260.0,
+        scoped_ready,
+        || catalog_picker(app, i18n, Field::Labels),
     );
     let versions = TaskVersionField::ALL.into_iter().map(|field| {
         picker(
@@ -403,13 +481,17 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         )
     });
     let modules = picker(
-        app, Field::Modules,
+        app,
+        Field::Modules,
         catalog_summary(
-            i18n.__("添加模块"), Icon::Grid1x2,
+            i18n.__("添加模块"),
+            Icon::Grid1x2,
             create.modules.iter().map(|module| &module.definition),
             board.task_board_draft.module_ids.as_deref(),
         ),
-        260.0, scoped_ready, || catalog_picker(app, i18n, Field::Modules),
+        260.0,
+        scoped_ready,
+        || catalog_picker(app, i18n, Field::Modules),
     );
     let project_name =
         project.map_or_else(|| i18n.__("请选择项目").to_owned(), |path| project_label(app, path));
@@ -451,11 +533,18 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         fields = fields.push(picker(
             app,
             Field::SubtaskPhase,
-            chip_value(ui::mark(Icon::Signpost), super::super::phases::label(i18n, create.subtask_phase), false),
+            chip_value(
+                ui::mark(Icon::Signpost),
+                super::super::phases::label(i18n, create.subtask_phase),
+                false,
+            ),
             184.0,
             scoped_ready,
-            || super::super::phases::options(i18n, create.subtask_phase, highest,
-                |phase| event(Event::PickSubtaskPhase(phase))),
+            || {
+                super::super::phases::options(i18n, create.subtask_phase, highest, |phase| {
+                    event(Event::PickSubtaskPhase(phase))
+                })
+            },
         ));
     }
     if create.parent_id.is_some() || create.editor == Some(Field::Parent) {
@@ -656,51 +745,91 @@ fn catalog_summary<'a, 'catalog>(
 fn release_picker(app: &App, i18n: I18n, field: TaskVersionField) -> Element<'_, Message> {
     let board = &app.task_board;
     let create = &board.create;
-    let definitions = create.releases.iter().filter(|release| release.status == create.release_status)
+    let definitions = create
+        .releases
+        .iter()
+        .filter(|release| release.status == create.release_status)
         .map(|release| &release.definition);
     let can_create = crate::app::components::system_settings::task_settings::releases::can_create(
-        &create.releases, &create.input,
+        &create.releases,
+        &create.input,
     );
     let add = can_create.then(|| event(Event::CreateRelease));
     let choices = ui::label_choices(
-        i18n, definitions, board.task_board_draft.version_ids(field).unwrap_or_default(),
-        &create.input, add.clone().map(|message| ("新建发布版本", message)),
+        i18n,
+        definitions,
+        board.task_board_draft.version_ids(field).unwrap_or_default(),
+        &create.input,
+        add.clone().map(|message| ("新建发布版本", message)),
         |id, _| Some(event(Event::ToggleRelease(field, id))),
     );
     column![
         search(i18n.__("查找或创建发布版本"), &create.input).on_submit_maybe(add),
-        desktop_task_board::board::release_tabs(i18n, field, create.release_status, |status| event(Event::PickReleaseStatus(status))),
+        desktop_task_board::board::release_tabs(
+            i18n,
+            field,
+            create.release_status,
+            |status| event(Event::PickReleaseStatus(status))
+        ),
         ui::options(choices, 245.0),
         settings_divider(),
         menu_item(Icon::Sliders, i18n.__("管理发布版本"), Some(event(Event::ManageReleases))),
-    ].spacing(5).into()
+    ]
+    .spacing(5)
+    .into()
 }
 
 fn catalog_picker(app: &App, i18n: I18n, field: Field) -> Element<'_, Message> {
     let board = &app.task_board;
     let create = &board.create;
-    let (definitions, selected, request, search_text, create_text, manage_text, create_event, manage_event) =
-        if field == Field::Modules {
-            (
-                create.modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
-                board.task_board_draft.module_ids.as_deref(),
-                create.module_request,
-                "查找或创建模块", "新建模块", "管理任务模块", Event::CreateModule, Event::ManageModules,
-            )
-        } else {
-            (
-                create.labels.iter().collect(),
-                board.task_board_draft.label_ids.as_deref(),
-                create.label_request,
-                "查找或创建标签", "新建标签", "管理任务标签", Event::CreateLabel, Event::ManageLabels,
-            )
-        };
-    let add = (request.is_none() && ui::can_create_label(definitions.iter().copied(), &create.input))
-        .then(|| event(create_event));
+    let (
+        definitions,
+        selected,
+        request,
+        search_text,
+        create_text,
+        manage_text,
+        create_event,
+        manage_event,
+    ) = if field == Field::Modules {
+        (
+            create.modules.iter().map(|module| &module.definition).collect::<Vec<_>>(),
+            board.task_board_draft.module_ids.as_deref(),
+            create.module_request,
+            "查找或创建模块",
+            "新建模块",
+            "管理任务模块",
+            Event::CreateModule,
+            Event::ManageModules,
+        )
+    } else {
+        (
+            create.labels.iter().collect(),
+            board.task_board_draft.label_ids.as_deref(),
+            create.label_request,
+            "查找或创建标签",
+            "新建标签",
+            "管理任务标签",
+            Event::CreateLabel,
+            Event::ManageLabels,
+        )
+    };
+    let add = (request.is_none()
+        && ui::can_create_label(definitions.iter().copied(), &create.input))
+    .then(|| event(create_event));
     let mut items = ui::label_choices(
-        i18n, definitions, selected.unwrap_or_default(), &create.input,
+        i18n,
+        definitions,
+        selected.unwrap_or_default(),
+        &create.input,
         add.clone().map(|message| (create_text, message)),
-        |id, _| Some(event(if field == Field::Modules { Event::ToggleModule(id) } else { Event::ToggleLabel(id) })),
+        |id, _| {
+            Some(event(if field == Field::Modules {
+                Event::ToggleModule(id)
+            } else {
+                Event::ToggleLabel(id)
+            }))
+        },
     );
     if request.is_some() {
         items = items.push(notice(i18n.__("保存中")));
@@ -887,7 +1016,8 @@ fn relation_picker(app: &App, i18n: I18n, field: Field) -> Element<'_, Message> 
                 task_type::marker(i18n, task.task_type),
                 task_status_marker(task.status),
                 column![
-                    SingleLineLabel::new(task_title(task), 13.0).color_maybe(task_title_color(task)),
+                    SingleLineLabel::new(task_title(task), 13.0)
+                        .color_maybe(task_title_color(task)),
                     container(SingleLineLabel::new(task.id.clone(), 10.0)).style(
                         |theme: &Theme| {
                             container::Style::default()

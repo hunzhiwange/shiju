@@ -8,6 +8,7 @@ mod view;
 use crate::app::message::{EditorMessage, ViewMessage};
 use crate::app::state::ToastKind;
 use crate::app::{App, Message, Screen};
+use desktop_ui_controls::text_editor_context_menu as context_menu;
 use gateway_endpoint::GatewayEndpoint;
 use iced::Task;
 use iced::keyboard::{Key, Modifiers, key::Named};
@@ -53,6 +54,7 @@ struct Preview {
     zoom: Zoom,
     fit_percent: Option<u16>,
     popup: Option<Popup>,
+    copy_menu: context_menu::TextEditorContextMenuState,
     busy: Option<Operation>,
     saved_edits: bool,
     pending: Option<Destination>,
@@ -87,12 +89,14 @@ enum Popup {
 enum Operation {
     Save,
     Download,
+    Copy,
 }
 
 #[derive(Clone, Debug)]
 #[allow(private_interfaces)]
 pub(crate) enum Event {
     Open(Source),
+    OpenGallery(Gallery),
     Loaded(u64, Result<Arc<Loaded>, &'static str>),
     SetTool(Tool),
     ColorDraftChanged(String),
@@ -100,6 +104,9 @@ pub(crate) enum Event {
     SetZoom(Zoom),
     Popup(Popup),
     DismissPopup,
+    CopyMenu(Option<iced::Point>),
+    CopyImage,
+    Copied(u64, Result<(), &'static str>),
     Canvas(Edit),
     TextChanged(String),
     TextConfirmed,
@@ -120,6 +127,15 @@ pub(crate) fn open(source: Source) -> Message {
     event(Event::Open(source))
 }
 
+pub(crate) fn open_note(
+    kind: &'static str,
+    files: &[gateway_desktop_settings::note_files::Attachment],
+    selected: &str,
+    window: Option<iced::window::Id>,
+) -> Option<Message> {
+    Gallery::note(kind, files, selected, window).map(|gallery| event(Event::OpenGallery(gallery)))
+}
+
 fn event(action: Event) -> Message {
     Message::ChatImagePreview(action)
 }
@@ -136,6 +152,22 @@ pub(super) fn close_if_stale(app: &mut App) {
 }
 
 fn scope_is_current(app: &App, preview: &Preview) -> bool {
+    if let Some(id) = preview.gallery.window()
+        && !crate::app::resource_tabs::memos::owns_window(app, id)
+        && !crate::app::resource_tabs::stickies::owns_window(app, id)
+    {
+        return false;
+    }
+    if let Source::TaskAttachment { project, task, .. } = preview.gallery.current()
+        && (app.navigation_tabs.project_path.as_ref() != Some(project)
+            || !app
+                .task_board
+                .task_board_viewing_logs
+                .as_ref()
+                .is_some_and(|item| &item.id == task))
+    {
+        return false;
+    }
     preview.project == app.navigation_tabs.project_path
         && preview.session == app.session_state.active_session_id
         && preview.screen == app.navigation_tabs.screen
@@ -163,7 +195,9 @@ pub(super) fn intercept(app: &mut App, message: &Message) -> Option<Task<Message
 
 fn shortcut(preview: &Preview, key: &Key, modifiers: Modifiers) -> Option<Event> {
     if *key == Key::Named(Named::Escape) {
-        return Some(if preview.pending.is_some() {
+        return Some(if preview.copy_menu.open {
+            Event::CopyMenu(None)
+        } else if preview.pending.is_some() {
             Event::KeepEditing
         } else if preview.popup.is_some() {
             Event::DismissPopup
@@ -173,7 +207,10 @@ fn shortcut(preview: &Preview, key: &Key, modifiers: Modifiers) -> Option<Event>
             Event::Leave(Destination::Close)
         });
     }
-    if preview.pending.is_some() || preview.popup.is_some() || preview.editor.text_draft().is_some()
+    if preview.copy_menu.open
+        || preview.pending.is_some()
+        || preview.popup.is_some()
+        || preview.editor.text_draft().is_some()
     {
         return None;
     }
@@ -203,12 +240,24 @@ fn shortcut(preview: &Preview, key: &Key, modifiers: Modifiers) -> Option<Event>
 
 pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
     match action {
+        Event::Open(_) | Event::OpenGallery(_) if app.chat_image_preview.is_open() => {
+            return Task::none();
+        }
+        Event::OpenGallery(gallery) => {
+            return start(app, gallery, crate::app::gateway_client_endpoint());
+        }
         Event::Open(source) => {
-            if app.chat_image_preview.is_open() {
-                return Task::none();
-            }
             let gallery = Gallery::new(app, source);
             return start(app, gallery, crate::app::gateway_client_endpoint());
+        }
+        Event::Copied(id, result) => {
+            let Some(preview) = app.chat_image_preview.active.as_mut().filter(|p| p.id == id)
+            else { return Task::none() };
+            preview.busy = None;
+            return match result {
+                Ok(()) => feedback(app, ToastKind::Success, "已复制"),
+                Err(label) => feedback(app, ToastKind::Error, label),
+            };
         }
         Event::Saved(id, result) => return finish_save(app, id, result),
         Event::Downloaded(id, result) => return finish_download(app, id, result),
@@ -265,6 +314,33 @@ pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
             preview.popup = (preview.popup != Some(popup)).then_some(popup);
         }
         Event::DismissPopup => preview.popup = None,
+        Event::CopyMenu(Some(point)) => {
+            preview.popup = None;
+            context_menu::open_menu(&mut preview.copy_menu, point);
+        }
+        Event::CopyMenu(None) => context_menu::close_menu(&mut preview.copy_menu),
+        Event::CopyImage => {
+            context_menu::close_menu(&mut preview.copy_menu);
+            let Some(data) = preview.image.clone() else { return Task::none() };
+            let id = preview.id;
+            preview.busy = Some(Operation::Copy);
+            let saved = preview.saved_edits;
+            let mut editor = preview.editor.clone();
+            return Task::perform(
+                async move {
+                    tokio::task::spawn_blocking(move || {
+                        editor.commit_text();
+                        if editor.is_dirty() || saved {
+                            let pixels = editor.composite(&data.image).ok_or("无法生成编辑后的图片")?;
+                            storage::copy_image(&pixels)
+                        } else {
+                            storage::copy_image(&data.image)
+                        }
+                    }).await.map_err(|_| "复制失败：系统剪贴板不可用或访问被拒绝")?
+                },
+                move |result| event(Event::Copied(id, result)),
+            );
+        }
         Event::Canvas(Edit::FitPercent { image_id, percent }) => {
             if image_id == preview.id {
                 preview.fit_percent = Some(percent);
@@ -324,7 +400,7 @@ pub(super) fn update(app: &mut App, action: Event) -> Task<Message> {
                 return leave(app, destination);
             }
         }
-        Event::Loaded(..) | Event::Open(_) | Event::Saved(..) | Event::Downloaded(..) => {}
+        Event::Copied(..) | Event::Loaded(..) | Event::OpenGallery(_) | Event::Open(_) | Event::Saved(..) | Event::Downloaded(..) => {}
     }
     Task::none()
 }
@@ -366,6 +442,7 @@ fn start(app: &mut App, gallery: Gallery, endpoint: GatewayEndpoint) -> Task<Mes
         zoom: Zoom::Fit,
         fit_percent: None,
         popup: None,
+        copy_menu: Default::default(),
         busy: None,
         saved_edits: false,
         pending: None,

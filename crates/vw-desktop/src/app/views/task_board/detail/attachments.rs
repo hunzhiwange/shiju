@@ -4,7 +4,7 @@ use crate::app::components::system_settings_common::icon_svg;
 use crate::app::i18n::I18n;
 use desktop_assets::assets::Icon;
 use desktop_task_board::detail::{
-    AttachmentLocation, AttachmentMenuTarget, CommentTarget, Event, State,
+    AttachmentLocation, AttachmentMenuTarget, AttachmentUploadProgress, CommentTarget, Event, State,
 };
 use desktop_ui_controls::overlays::BelowOverlay;
 use iced::widget::{Space, button, column, mouse_area, progress_bar, row, text};
@@ -52,8 +52,19 @@ pub(super) fn progress<'a>(
 ) -> Option<Element<'a, Message>> {
     let upload =
         state.attachment_upload.as_ref().filter(|upload| upload.target.as_ref() == target)?;
+    Some(upload_progress(upload, i18n))
+}
+
+pub(in crate::app) fn upload_progress<'a>(
+    upload: &'a AttachmentUploadProgress,
+    i18n: I18n,
+) -> Element<'a, Message> {
     let saving = upload.sent_bytes == upload.total_bytes;
-    let percent = if saving { 100 } else { upload.sent_bytes * 100 / upload.total_bytes };
+    let percent = if saving || upload.total_bytes == 0 {
+        100
+    } else {
+        upload.sent_bytes * 100 / upload.total_bytes
+    };
     let title =
         i18n.sprintf("上传进度 %u/%u", &[upload.file_index.into(), upload.file_count.into()]);
     let bytes = i18n.sprintf(
@@ -73,25 +84,19 @@ pub(super) fn progress<'a>(
     if saving {
         stats = stats.push(muted(i18n.__("正在保存附件…")));
     }
-    Some(
-        column![
-            row![
-                muted(title),
-                Space::new().width(Length::Fill),
-                text(format!("{percent}%")).size(12)
-            ]
+    column![
+        row![muted(title), Space::new().width(Length::Fill), text(format!("{percent}%")).size(12)]
             .align_y(Alignment::Center),
-            text(upload.name.as_str()).size(13).wrapping(text::Wrapping::WordOrGlyph),
-            progress_bar(0.0..=100.0, percent as f32).girth(6.0),
-            stats.wrap(),
-        ]
-        .spacing(5)
-        .width(Length::Fill)
-        .into(),
-    )
+        text(upload.name.as_str()).size(13).wrapping(text::Wrapping::WordOrGlyph),
+        progress_bar(0.0..=100.0, percent as f32).girth(6.0),
+        stats.wrap(),
+    ]
+    .spacing(5)
+    .width(Length::Fill)
+    .into()
 }
 
-fn transfer_size(bytes: f64) -> String {
+pub(in crate::app::views::task_board) fn transfer_size(bytes: f64) -> String {
     const KIB: f64 = 1024.0;
     const MIB: f64 = KIB * KIB;
     if bytes >= MIB {
@@ -123,11 +128,40 @@ pub(super) fn chip<'a>(
     let open = state.attachment_menu.as_ref() == Some(&target);
     let show = event(Event::AttachmentMenu { target: target.clone(), show: true });
     let close = event(Event::AttachmentMenu { target, show: false });
+    let open_file = |preview| {
+        (!cfg!(target_arch = "wasm32"))
+            .then(|| event(Event::OpenTaskAttachment { id: id.clone(), preview }))
+    };
+    file_chip(
+        i18n,
+        &attachment.name,
+        open,
+        show,
+        close,
+        open_file(false),
+        open_file(true),
+        None,
+        (editable && !state.write_pending())
+            .then(|| event(Event::DeleteTaskAttachment(id.clone()))),
+    )
+}
+
+pub(in crate::app) fn file_chip<'a>(
+    i18n: I18n,
+    name: &'a str,
+    open: bool,
+    show: Message,
+    close: Message,
+    download: Option<Message>,
+    preview: Option<Message>,
+    insert: Option<Message>,
+    delete: Option<Message>,
+) -> Element<'a, Message> {
     let anchor = mouse_area(
         button(
             row![
                 icon_svg(Icon::Paperclip, 14.0).style(muted_icon),
-                text(attachment.name.as_str()).size(13).wrapping(text::Wrapping::WordOrGlyph),
+                text(name).size(13).wrapping(text::Wrapping::WordOrGlyph),
             ]
             .spacing(6)
             .align_y(Alignment::Center),
@@ -137,19 +171,11 @@ pub(super) fn chip<'a>(
         .on_press(show.clone()),
     )
     .on_enter(show);
-    let open_file = |preview| {
-        (!cfg!(target_arch = "wasm32"))
-            .then(|| event(Event::OpenTaskAttachment { id: id.clone(), preview }))
-    };
     let menu = column![
-        toolbar::command(Icon::CloudDownload, i18n.__("下载"), open_file(false)),
-        toolbar::command(Icon::Eye, i18n.__("预览"), open_file(true)),
-        toolbar::command(
-            Icon::Trash,
-            i18n.__("删除"),
-            (editable && !state.write_pending())
-                .then(|| event(Event::DeleteTaskAttachment(id.clone()))),
-        ),
+        toolbar::command(Icon::CloudDownload, i18n.__("下载"), download),
+        toolbar::command(Icon::Eye, i18n.__("预览"), preview),
+        insert.map(|action| toolbar::command(Icon::Image, i18n.__("插入图片"), Some(action))),
+        toolbar::command(Icon::Trash, i18n.__("删除"), delete),
     ]
     .spacing(2);
     BelowOverlay::new(anchor, property_rows::picker_panel(menu, 134.0))

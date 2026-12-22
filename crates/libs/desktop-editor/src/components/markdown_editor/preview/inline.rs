@@ -65,14 +65,16 @@ fn same_tag_kind(left: InlineTag, right: InlineTag) -> bool {
     std::mem::discriminant(&left) == std::mem::discriminant(&right)
 }
 
-pub(super) fn mark_inline_styles(source: &str) -> Option<(String, InlineMarkers)> {
+fn inline_boundaries(
+    source: &str,
+    used_markers: &mut HashSet<char>,
+) -> Option<Vec<(Range<usize>, Boundary)>> {
     if !["</u>", "</sup>", "</sub>", "</span>"].iter().any(|tag| source.contains(*tag)) {
         return None;
     }
 
     let mut openings = Vec::new();
     let mut boundaries: Vec<(Range<usize>, Boundary)> = Vec::new();
-    let mut used_markers = HashSet::new();
     for (event, range) in Parser::new_ext(source, MARKDOWN_OPTIONS).into_offset_iter() {
         match event {
             Event::InlineHtml(html) => match inline_boundary(html.as_ref()) {
@@ -108,11 +110,17 @@ pub(super) fn mark_inline_styles(source: &str) -> Option<(String, InlineMarkers)
         return None;
     }
 
+    boundaries.sort_unstable_by_key(|(range, _)| range.start);
+    Some(boundaries)
+}
+
+pub(super) fn mark_inline_styles(source: &str) -> Option<(String, InlineMarkers)> {
+    let mut used_markers = HashSet::new();
+    let boundaries = inline_boundaries(source, &mut used_markers)?;
     let mut available = MARKER_RANGES.into_iter().flatten().filter(|ch| !used_markers.contains(ch));
     let mut markers = HashMap::with_capacity(boundaries.len());
     let mut normalized = String::with_capacity(source.len());
     let mut offset = 0;
-    boundaries.sort_unstable_by_key(|(range, _)| range.start);
     for (range, boundary) in boundaries {
         let marker = available.next()?;
         markers.insert(marker, boundary);
@@ -124,8 +132,55 @@ pub(super) fn mark_inline_styles(source: &str) -> Option<(String, InlineMarkers)
     Some((normalized, InlineMarkers(markers)))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Script {
+/// Inline formatting for previews that keep the original Markdown byte offsets
+/// (for example, editable checklists).
+pub struct InlineStyles {
+    boundaries: HashMap<usize, Boundary>,
+    active: Vec<InlineTag>,
+}
+
+impl InlineStyles {
+    pub fn parse(source: &str) -> Self {
+        let boundaries = inline_boundaries(source, &mut HashSet::new())
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(range, boundary)| (range.start, boundary))
+            .collect();
+        Self { boundaries, active: Vec::new() }
+    }
+
+    pub fn consume_tag(&mut self, offset: usize) -> bool {
+        let Some(boundary) = self.boundaries.get(&offset) else { return false };
+        update_tags(&mut self.active, *boundary);
+        true
+    }
+
+    pub fn apply(&self, span: &mut RichSpan) -> Option<Script> {
+        apply_tags(span, &self.active)
+    }
+}
+
+fn update_tags(active: &mut Vec<InlineTag>, boundary: Boundary) {
+    match boundary {
+        Boundary::Open(tag) => active.push(tag),
+        Boundary::Close(tag) if active.last().is_some_and(|open| same_tag_kind(*open, tag)) => {
+            active.pop();
+        }
+        Boundary::Close(_) => {}
+    }
+}
+
+pub fn inline_text(
+    spans: Vec<RichSpan>,
+    scripts: Vec<Option<Script>>,
+    size: f32,
+    selection: Option<(Selection, FragmentId)>,
+) -> Element<'static, markdown::Uri> {
+    PreviewText { spans: spans.into(), scripts }.view(Pixels(size), LineHeight::default(), selection)
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Script {
     Super,
     Sub,
 }
@@ -152,15 +207,7 @@ impl PreviewText {
                 if index > offset {
                     fragments.push(styled_fragment(original, offset..index, &active));
                 }
-                match *boundary {
-                    Boundary::Open(tag) => active.push(tag),
-                    Boundary::Close(tag)
-                        if active.last().is_some_and(|open| same_tag_kind(*open, tag)) =>
-                    {
-                        active.pop();
-                    }
-                    Boundary::Close(_) => {}
-                }
+                update_tags(&mut active, *boundary);
                 offset = index + marker.len_utf8();
             }
             if offset < original.text.len() {
@@ -269,6 +316,11 @@ fn styled_fragment(
 ) -> (RichSpan, Option<Script>) {
     let mut span = original.clone();
     span.text = original.text[range].to_owned().into();
+    let script = apply_tags(&mut span, active);
+    (span, script)
+}
+
+fn apply_tags(span: &mut RichSpan, active: &[InlineTag]) -> Option<Script> {
     span.underline |= active.contains(&InlineTag::Underline);
     if let Some(rgb) = active.iter().rev().find_map(|tag| match tag {
         InlineTag::Span(rgb) => *rgb,
@@ -278,10 +330,9 @@ fn styled_fragment(
         span.color = Some(Color::from_rgb8(red, green, blue));
         span.underline |= span.link.is_some();
     }
-    let script = active.iter().rev().find_map(|tag| match tag {
+    active.iter().rev().find_map(|tag| match tag {
         InlineTag::Superscript => Some(Script::Super),
         InlineTag::Subscript => Some(Script::Sub),
         InlineTag::Underline | InlineTag::Span(_) => None,
-    });
-    (span, script)
+    })
 }

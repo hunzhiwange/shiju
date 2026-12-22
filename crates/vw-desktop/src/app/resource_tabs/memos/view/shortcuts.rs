@@ -1,0 +1,99 @@
+use super::*;
+use iced::advanced::widget::{Tree, tree};
+use iced::advanced::{Clipboard, Layout, Shell, Widget, clipboard::Kind, layout, renderer};
+use iced::{Event, Rectangle, Renderer, Size, keyboard, mouse};
+
+// A text input strips tabs and newlines before its on_paste callback. Inspect
+// the original clipboard here, before dispatching the event to the editor.
+pub(super) enum Shortcuts {
+    Sheet {
+        multiple: bool,
+        enabled: bool,
+    },
+    #[cfg(not(target_arch = "wasm32"))]
+    Preview {
+        index: usize,
+    },
+}
+
+#[derive(Default)]
+struct Focus {
+    inside: bool,
+}
+
+impl Widget<Message, Theme, Renderer> for Shortcuts {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<Focus>()
+    }
+
+    fn state(&self) -> tree::State {
+        tree::State::new(Focus::default())
+    }
+
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _: &mut Tree, _: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::atomic(limits, Length::Fill, Length::Fill)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _: &Renderer,
+        clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _: &Rectangle,
+    ) {
+        let focus = tree.state.downcast_mut::<Focus>();
+        if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
+            focus.inside = cursor.is_over(layout.bounds());
+        }
+        let Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) =
+            event
+        else {
+            return;
+        };
+        if matches!(self, Self::Sheet { enabled: false, .. })
+            || !focus.inside
+            || shell.is_event_captured()
+            || !modifiers.command()
+            || modifiers.alt()
+        {
+            return;
+        }
+        let action = match (self, key.to_latin(*physical_key)) {
+            #[cfg(not(target_arch = "wasm32"))]
+            (Self::Preview { index }, Some('v')) if !modifiers.shift() => {
+                Action::Files(note_files::Action::Paste(*index, None))
+            }
+            (Self::Sheet { multiple: true, .. }, Some('c')) => Action::CopyCells,
+            (Self::Sheet { multiple, .. }, Some('v')) => {
+                let Some(text) = clipboard.read(Kind::Standard) else { return };
+                if text.is_empty() || (!*multiple && !text.contains(['\t', '\r', '\n'])) {
+                    return;
+                }
+                Action::PasteCells(text)
+            }
+            _ => return,
+        };
+        shell.publish(send(action));
+        shell.capture_event();
+    }
+
+    fn draw(
+        &self,
+        _: &Tree,
+        _: &mut Renderer,
+        _: &Theme,
+        _: &renderer::Style,
+        _: Layout<'_>,
+        _: mouse::Cursor,
+        _: &Rectangle,
+    ) {
+    }
+}

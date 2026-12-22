@@ -76,7 +76,7 @@ fn visible_tab_widths(
 #[cfg(test)]
 mod tests;
 
-fn icon(kind: Icon, size: f32) -> svg::Svg<'static> {
+pub(super) fn icon(kind: Icon, size: f32) -> svg::Svg<'static> {
     svg::Svg::new(assets::get_icon(kind))
         .width(size)
         .height(size)
@@ -97,7 +97,7 @@ fn icon_button(kind: Icon, action: Event, size: f32) -> Element<'static, Message
         .into()
 }
 
-fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Style {
+pub(super) fn quiet_button_style(theme: &Theme, status: button::Status) -> button::Style {
     let mut style = rounded_action_btn_style(theme, status);
     if status == button::Status::Active {
         style.background = None;
@@ -111,6 +111,8 @@ pub(crate) fn tab_icon(app: &App, id: u64) -> Icon {
         Some(Kind::Browser(_) | Kind::DeferredBrowser(_)) => Icon::Globe,
         Some(Kind::Terminal(_)) => Icon::Terminal,
         Some(Kind::Usage) => Icon::BarChartFill,
+        Some(Kind::Memos) => Icon::PencilSquare,
+        Some(Kind::Stickies) => Icon::Sticky,
         Some(Kind::File(path)) => file_icon_for(path),
         _ => Icon::Plus,
     }
@@ -378,6 +380,8 @@ fn quick_actions(id: u64) -> impl Iterator<Item = (Icon, &'static str, Event)> {
         (Icon::Terminal, "终端", Event::OpenTerminal(id)),
         (Icon::BarChartFill, "用量", Event::OpenUsage(id)),
         (Icon::File, "文件", Event::OpenFile(id)),
+        (Icon::PencilSquare, "备忘录", Event::OpenMemos(id)),
+        (Icon::Sticky, "便签", Event::OpenStickies(id)),
     ]
     .into_iter()
 }
@@ -387,15 +391,17 @@ pub(super) fn new_tab(app: &App, id: u64, address: &str) -> Element<'static, Mes
     if super::active_promoted(app) == Some(id) {
         return main_launcher(app, id, address);
     }
-    let actions = row(quick_actions(id).map(|(icon, label, action)| {
+    let actions = iced::widget::grid(quick_actions(id).map(|(icon, label, action)| {
         let enabled =
             !matches!(action, Event::OpenTerminal(_)) || app.navigation_tabs.project_path.is_some();
         entry(icon, i18n.__(label), enabled.then_some(action))
     }))
+    .fluid(116)
+    .height(Length::Shrink)
     .spacing(8);
     let submit = (!address.trim().is_empty()).then_some(Event::OpenAddress(id));
     let address = address_bar(id, address, i18n.__("输入网址"), submit, false);
-    let panel = container(column![address, actions.width(Length::Fill)].spacing(16))
+    let panel = container(column![address, actions].spacing(16))
         .width(Length::Fill)
         .max_width(520)
         .padding(12);

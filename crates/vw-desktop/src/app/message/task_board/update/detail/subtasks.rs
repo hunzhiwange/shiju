@@ -1,4 +1,3 @@
-use desktop_task_model::TaskVersionField;
 use super::{
     Event as DetailEvent, Operation, TaskBoardMessage, next_agent_scheduler_status_generation,
     request, resolve_task_board_scheduler_scope, shift_calendar, sync_task_board_gateway_snapshot,
@@ -9,6 +8,7 @@ use desktop_task_board::detail::PROPERTY_INPUT_ID;
 use desktop_task_board::detail::subtasks::{
     Column, DISPLAY_PREFS_KEY, Event, Menu, archived_child_of, editable, shared,
 };
+use desktop_task_model::TaskVersionField;
 use iced::{Task, widget::text_editor};
 use vw_api_agent_scheduler::{
     AgentSchedulerSubtaskBatchRequest, AgentSchedulerSubtaskChange as Change,
@@ -56,7 +56,11 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 }
                 if let Some((field, release_id, selected)) = release_change {
                     board.task_board_workflow_generation = next_agent_scheduler_status_generation();
-                    for task in board.task_board_tasks.iter_mut().filter(|task| result.updated.contains(&task.id)) {
+                    for task in board
+                        .task_board_tasks
+                        .iter_mut()
+                        .filter(|task| result.updated.contains(&task.id))
+                    {
                         let ids = task.version_ids_mut(field);
                         if selected && !ids.contains(&release_id) {
                             ids.push(release_id.clone());
@@ -90,9 +94,13 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         return Task::none();
     }
     let Some(detail) = &state.data else { return Task::none() };
-    let available = board.task_board_tasks.iter()
-        .filter(|task| (editable(task) && detail.child_task_ids.contains(&task.id))
-            || archived_child_of(task, &state.task_id, &board.task_parent_ids))
+    let available = board
+        .task_board_tasks
+        .iter()
+        .filter(|task| {
+            (editable(task) && detail.child_task_ids.contains(&task.id))
+                || archived_child_of(task, &state.task_id, &board.task_parent_ids)
+        })
         .collect::<Vec<_>>();
     let can_write = board.task_board_viewing_logs.as_ref().is_some_and(editable);
     state.subtasks.selected.retain(|id| available.iter().any(|task| task.id == *id));
@@ -101,7 +109,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         .copied()
         .filter(|task| state.subtasks.selected.contains(&task.id))
         .collect::<Vec<_>>();
-    let editable_selection = selected.iter().copied().filter(|task| editable(task)).collect::<Vec<_>>();
+    let editable_selection =
+        selected.iter().copied().filter(|task| editable(task)).collect::<Vec<_>>();
     match event {
         Event::ToggleCollapsed => {
             state.subtasks.collapsed = !state.subtasks.collapsed;
@@ -190,7 +199,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return app.save_desktop_preference(DISPLAY_PREFS_KEY, preferences);
             }
         }
-        Event::PickReleaseStatus(status) if matches!(state.subtasks.menu, Some(Menu::Versions(_))) => {
+        Event::PickReleaseStatus(status)
+            if matches!(state.subtasks.menu, Some(Menu::Versions(_))) =>
+        {
             state.subtasks.release_status = status;
         }
         Event::Input(input) => state.input = input,
@@ -219,7 +230,8 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             else {
                 return Task::none();
             };
-            let current = shared(&editable_selection, |task| task.properties.get(field_id)).flatten();
+            let current =
+                shared(&editable_selection, |task| task.properties.get(field_id)).flatten();
             let value = append_property_item(property.kind, current, item);
             if let Some(value) = value {
                 let change = Change::Property { field_id: field_id.clone(), value: Some(value) };
@@ -228,18 +240,25 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Apply(change) if can_write && !selected.is_empty() => {
             if (matches!(change, Change::Delete) && state.subtasks.menu != Some(Menu::Delete))
-                || (matches!(change, Change::TaskType { .. }) && state.subtasks.menu != Some(Menu::TaskType))
+                || (matches!(change, Change::TaskType { .. })
+                    && state.subtasks.menu != Some(Menu::TaskType))
             {
                 return Task::none();
             }
-            let task_ids = selected.iter().filter(|task| match &change {
-                Change::TaskType { task_type } => editable(task) && task.task_type != *task_type,
-                Change::Resolved { resolved } => task.resolution() != (*resolved).into(),
-                Change::Resolution { resolution } => task.resolution() != *resolution,
-                Change::Archive => !task.archived,
-                Change::Restore => task.archived,
-                _ => editable(task),
-            }).map(|task| task.id.clone()).collect::<Vec<_>>();
+            let task_ids = selected
+                .iter()
+                .filter(|task| match &change {
+                    Change::TaskType { task_type } => {
+                        editable(task) && task.task_type != *task_type
+                    }
+                    Change::Resolved { resolved } => task.resolution() != (*resolved).into(),
+                    Change::Resolution { resolution } => task.resolution() != *resolution,
+                    Change::Archive => !task.archived,
+                    Change::Restore => task.archived,
+                    _ => editable(task),
+                })
+                .map(|task| task.id.clone())
+                .collect::<Vec<_>>();
             if !task_ids.is_empty() {
                 return submit(app, task_ids, change, Operation::ChangeSubtasks);
             }
@@ -277,8 +296,12 @@ fn submit(
     operation: Operation,
 ) -> Task<Message> {
     let release_change = match &change {
-        Change::AffectedVersion { release_id, selected } => Some((TaskVersionField::Affected, release_id.clone(), *selected)),
-        Change::Release { release_id, selected } => Some((TaskVersionField::Release, release_id.clone(), *selected)),
+        Change::AffectedVersion { release_id, selected } => {
+            Some((TaskVersionField::Affected, release_id.clone(), *selected))
+        }
+        Change::Release { release_id, selected } => {
+            Some((TaskVersionField::Release, release_id.clone(), *selected))
+        }
         _ => None,
     };
     let state = &mut app.task_board.detail;

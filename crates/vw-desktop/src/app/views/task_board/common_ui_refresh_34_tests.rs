@@ -4,6 +4,7 @@ use crate::app::i18n::I18n;
 use crate::app::message::TaskBoardMessage;
 use crate::app::state::ToastKind;
 use crate::app::{App, Message, Screen};
+use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 use iced::advanced::{
     clipboard,
     renderer::{Headless, Style},
@@ -11,7 +12,6 @@ use iced::advanced::{
 };
 use iced::{Element, Event, Font, Point, Rectangle, Renderer, Size, Theme, mouse};
 use iced_runtime::user_interface::{Cache, UserInterface};
-use config_ui::{DesktopLocale, GatewayClientSystemSettingsConfig};
 
 type Ui<'a> = UserInterface<'a, Message, Theme, Renderer>;
 
@@ -209,7 +209,8 @@ async fn ui_refresh_34_import_errors_are_visible() {
     let size = Size::new(960, 780);
 
     for (kind, content) in [("json", "{}"), ("csv", "unknown,header\n1,2")] {
-        app.task_board.task_board_import_editor = iced::widget::text_editor::Content::with_text(content);
+        app.task_board.task_board_import_editor =
+            iced::widget::text_editor::Content::with_text(content);
         let mut ui = scene(app.view(), &mut renderer, size);
         let submit = labels(&mut ui, &renderer).bounds(i18n.__("导入任务")).center();
         let messages = click(&mut ui, &mut renderer, submit);
@@ -222,7 +223,8 @@ async fn ui_refresh_34_import_errors_are_visible() {
         let _ = app.update(message.clone());
         assert!(app.task_board.task_board_create_modal_open);
         assert_eq!(app.task_board.task_board_import_editor.text().trim_end(), content);
-        let toast = app.toast_state.active_toast.as_ref().expect("import error should appear immediately");
+        let toast =
+            app.toast_state.active_toast.as_ref().expect("import error should appear immediately");
         assert!(matches!(toast.kind, ToastKind::Error));
         assert_eq!(app.notification_state.notifications.last().unwrap().message, toast.message);
         let mut ui = scene(app.view(), &mut renderer, size);

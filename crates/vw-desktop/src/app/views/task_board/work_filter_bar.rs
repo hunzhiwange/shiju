@@ -12,8 +12,7 @@ use desktop_task_board::work_views::{
 use desktop_task_model::{DEFAULT_TASK_WORKFLOW_ID, TaskStatus};
 use desktop_ui_controls::{
     overlays::BelowOverlay, single_line_label::SingleLineLabel,
-    system_settings_common::icons::icon_btn_svg_style,
-    tooltip::tooltip_dark_style,
+    system_settings_common::icons::icon_btn_svg_style, tooltip::tooltip_dark_style,
 };
 use iced::widget::{Row, button, column, container, row, text, tooltip};
 use iced::{Alignment, Element, Length, Padding};
@@ -85,10 +84,8 @@ pub(super) fn with_controls<'a>(
     let mut content = column![header].spacing(6);
     if !chips.is_empty() {
         content = content.push(
-            container(
-                row(chips).spacing(6).align_y(Alignment::Center).wrap().vertical_spacing(5),
-            )
-            .padding(Padding::ZERO.bottom(6)),
+            container(row(chips).spacing(6).align_y(Alignment::Center).wrap().vertical_spacing(5))
+                .padding(Padding::ZERO.bottom(6)),
         );
     }
     content.into()
@@ -116,9 +113,12 @@ fn filter_menu(
     let anchor = button(container(label).center_y(Length::Fill))
         .height(32)
         .padding([0, 8])
-        .style(move |theme, status| super::style::toolbar_icon_button(theme, status, open || active))
+        .style(move |theme, status| {
+            super::style::toolbar_icon_button(theme, status, open || active)
+        })
         .on_press(
-            TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::Filter)).into(),
+            TaskBoardMessage::ShowWorkToolbarMenu((!open).then_some(WorkToolbarMenu::Filter))
+                .into(),
         );
     let popup = match current {
         Some(WorkToolbarMenu::Filter) => super::work_filter_picker::view(app, narrow),
@@ -141,29 +141,56 @@ fn filter_menu(
 }
 
 fn chips(app: &App, i18n: I18n, filter: &WorkViewFilter) -> Vec<Element<'static, Message>> {
-    let workflow = app.task_board.task_board_settings.workflow()
+    let workflow = app
+        .task_board
+        .task_board_settings
+        .workflow()
         .or_else(|| desktop_task_model::task_workflow_by_id(DEFAULT_TASK_WORKFLOW_ID));
-    filter_fields(app).into_iter().filter_map(|(field, icon)| {
-        let label = value_summary(app, i18n, &field, filter)?;
-        let value = match &field {
-            WorkFilterField::TaskType => row(filter.task_types.iter().take(3).copied().map(task_type::icon))
-                .push(value_text(label)).spacing(4).align_y(Alignment::Center).into(),
-            WorkFilterField::Status => {
-                let markers = filter.status_keys.iter().filter_map(|key| {
-                    workflow.as_ref()?.statuses.iter().find(|status| status.key() == key)
-                }).take(3).map(|status| task_status_marker(status.status));
-                row(markers).push(value_text(label)).spacing(4).align_y(Alignment::Center).into()
-            }
-            WorkFilterField::Priority => row(filter.priority_levels.iter().take(3).copied().map(priority_marker))
-                .push(value_text(label)).spacing(4).align_y(Alignment::Center).into(),
-            WorkFilterField::Date => {
-                let range = filter.date.map_or(label, |date| super::work_filter_date::range_label(i18n, date.range));
-                container(SingleLineLabel::new(range, 13.0).shrink()).max_width(220).into()
-            }
-            _ => value_text(label),
-        };
-        Some(chip(app, i18n, field, icon, value))
-    }).collect()
+    filter_fields(app)
+        .into_iter()
+        .filter_map(|(field, icon)| {
+            let label = value_summary(app, i18n, &field, filter)?;
+            let value = match &field {
+                WorkFilterField::TaskType => {
+                    row(filter.task_types.iter().take(3).copied().map(task_type::icon))
+                        .push(value_text(label))
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                        .into()
+                }
+                WorkFilterField::Status => {
+                    let markers = filter
+                        .status_keys
+                        .iter()
+                        .filter_map(|key| {
+                            workflow.as_ref()?.statuses.iter().find(|status| status.key() == key)
+                        })
+                        .take(3)
+                        .map(|status| task_status_marker(status.status));
+                    row(markers)
+                        .push(value_text(label))
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                        .into()
+                }
+                WorkFilterField::Priority => {
+                    row(filter.priority_levels.iter().take(3).copied().map(priority_marker))
+                        .push(value_text(label))
+                        .spacing(4)
+                        .align_y(Alignment::Center)
+                        .into()
+                }
+                WorkFilterField::Date => {
+                    let range = filter.date.map_or(label, |date| {
+                        super::work_filter_date::range_label(i18n, date.range)
+                    });
+                    container(SingleLineLabel::new(range, 13.0).shrink()).max_width(220).into()
+                }
+                _ => value_text(label),
+            };
+            Some(chip(app, i18n, field, icon, value))
+        })
+        .collect()
 }
 
 pub(super) fn value_summary(
@@ -187,17 +214,30 @@ pub(super) fn value_summary(
         WorkFilterField::Status => {
             let label = match filter.status_keys.as_slice() {
                 [] => return None,
-                [key] => app.task_board.task_board_settings.workflow()
+                [key] => app
+                    .task_board
+                    .task_board_settings
+                    .workflow()
                     .or_else(|| desktop_task_model::task_workflow_by_id(DEFAULT_TASK_WORKFLOW_ID))
-                    .and_then(|workflow| workflow.statuses.into_iter().find(|status| status.key() == key))
-                    .map_or_else(|| key.clone(), |status| desktop_i18n::tasks::status_label(
-                        i18n, &status.label, matches!(status.status, TaskStatus::Custom(_)),
-                    )),
+                    .and_then(|workflow| {
+                        workflow.statuses.into_iter().find(|status| status.key() == key)
+                    })
+                    .map_or_else(
+                        || key.clone(),
+                        |status| {
+                            desktop_i18n::tasks::status_label(
+                                i18n,
+                                &status.label,
+                                matches!(status.status, TaskStatus::Custom(_)),
+                            )
+                        },
+                    ),
                 keys => count(i18n, "%u 个状态", keys.len()),
             };
             Some(excluded_label(label, filter.status_excluded))
         }
-        WorkFilterField::AgentRunning => filter.agent_running
+        WorkFilterField::AgentRunning => filter
+            .agent_running
             .map(|running| i18n.__(if running { "运行中" } else { "空闲" }).to_owned()),
         WorkFilterField::ReadState => filter.unread_only.then(|| i18n.__("未读").to_owned()),
         WorkFilterField::Priority => {
@@ -218,7 +258,9 @@ pub(super) fn value_summary(
             let range = super::work_filter_date::range_label(i18n, date.range);
             format!("{} · {range}", i18n.__(date.field.label()))
         }),
-        WorkFilterField::Scope(scope) => filter.scopes.get(scope)
+        WorkFilterField::Scope(scope) => filter
+            .scopes
+            .get(scope)
             .filter(|selection| !selection.values.is_empty())
             .map(|selection| super::work_filter_scope::summary(app, i18n, *scope, selection)),
         WorkFilterField::Agent => match filter.agents.as_slice() {
@@ -228,15 +270,23 @@ pub(super) fn value_summary(
                     ExecutionAgent::Builtin { id } => (format!("builtin:{id}"), id),
                     ExecutionAgent::Acp { id } => (format!("acp:{id}"), id),
                 };
-                Some(agent_choices(app, i18n).into_iter().find(|(value, _)| *value == key)
-                    .map_or_else(|| id.clone(), |(_, label)| label))
+                Some(
+                    agent_choices(app, i18n)
+                        .into_iter()
+                        .find(|(value, _)| *value == key)
+                        .map_or_else(|| id.clone(), |(_, label)| label),
+                )
             }
             agents => Some(count(i18n, "已选 %u 项", agents.len())),
         },
         WorkFilterField::Label => {
             let value = match filter.label_ids.as_slice() {
                 [] => return None,
-                [id] => app.task_board.task_labels.iter().find(|label| &label.id == id)
+                [id] => app
+                    .task_board
+                    .task_labels
+                    .iter()
+                    .find(|label| &label.id == id)
                     .map_or_else(|| id.clone(), |label| label.name.clone()),
                 ids => count(i18n, "已选 %u 项", ids.len()),
             };
@@ -250,8 +300,13 @@ pub(super) fn value_summary(
             };
             let value = match ids.as_slice() {
                 [] => return None,
-                [id] => app.task_board.task_releases.iter().map(|release| &release.definition)
-                    .find(|release| &release.id == id).map_or_else(|| id.clone(), |release| release.name.clone()),
+                [id] => app
+                    .task_board
+                    .task_releases
+                    .iter()
+                    .map(|release| &release.definition)
+                    .find(|release| &release.id == id)
+                    .map_or_else(|| id.clone(), |release| release.name.clone()),
                 ids => count(i18n, "已选 %u 项", ids.len()),
             };
             Some(excluded_label(value, excluded))
@@ -259,19 +314,28 @@ pub(super) fn value_summary(
         WorkFilterField::Module => {
             let value = match filter.module_ids.as_slice() {
                 [] => return None,
-                [id] => app.task_board.task_modules.iter().map(|module| &module.definition).find(|module| &module.id == id)
+                [id] => app
+                    .task_board
+                    .task_modules
+                    .iter()
+                    .map(|module| &module.definition)
+                    .find(|module| &module.id == id)
                     .map_or_else(|| id.clone(), |module| module.name.clone()),
                 ids => count(i18n, "已选 %u 项", ids.len()),
             };
             Some(excluded_label(value, filter.modules_excluded))
         }
         WorkFilterField::Property(id) => {
-            let property = app.task_board.task_properties.iter().find(|property| &property.id == id);
+            let property =
+                app.task_board.task_properties.iter().find(|property| &property.id == id);
             let value = filter.properties.get(id);
             let unset = filter.unset_properties.contains(id);
-            (value.is_some() || unset).then(|| super::properties::filter_value_label(i18n, property, value, unset))
+            (value.is_some() || unset)
+                .then(|| super::properties::filter_value_label(i18n, property, value, unset))
         }
-        WorkFilterField::Advanced => filter.advanced.as_ref()
+        WorkFilterField::Advanced => filter
+            .advanced
+            .as_ref()
             .map(|group| group.condition_count())
             .filter(|count| *count > 0)
             .map(|size| count(i18n, "%u 个条件", size)),
@@ -317,9 +381,12 @@ fn chip(
         icon_svg(icon, 13.0).style(icon_btn_svg_style),
         container(SingleLineLabel::new(label, 12.0).shrink()).max_width(100),
         value,
-    ].spacing(5).align_y(Alignment::Center);
+    ]
+    .spacing(5)
+    .align_y(Alignment::Center);
     let summary: Element<'static, Message> = if advanced {
-        button(summary).padding([2, 3])
+        button(summary)
+            .padding([2, 3])
             .style(|theme, status| super::style::navigation_button(theme, status, false))
             .on_press(TaskBoardMessage::AdvancedWorkFilter(AdvancedWorkFilterAction::Open).into())
             .into()
@@ -327,7 +394,7 @@ fn chip(
         summary.into()
     };
     container(row![summary, remove].spacing(5).align_y(Alignment::Center))
-    .padding([4, 6])
-    .style(super::style::filter_chip_surface)
-    .into()
+        .padding([4, 6])
+        .style(super::style::filter_chip_surface)
+        .into()
 }

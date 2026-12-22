@@ -1,4 +1,6 @@
 use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::Arc;
 
 use chrono::NaiveDate;
 use desktop_task_model::{
@@ -8,9 +10,11 @@ use desktop_task_model::{
 use iced::widget::text_editor;
 use vw_api_agent_scheduler::{
     AgentSchedulerCreateTaskRequest, AgentSchedulerTaskBoardStatusResponse,
-    AgentSchedulerTaskLabelDto, AgentSchedulerTaskModuleDto, AgentSchedulerTaskPropertyDto, AgentSchedulerTaskPropertyKind,
-    AgentSchedulerTaskPropertyValue,
+    AgentSchedulerTaskLabelDto, AgentSchedulerTaskModuleDto, AgentSchedulerTaskPropertyDto,
+    AgentSchedulerTaskPropertyKind, AgentSchedulerTaskPropertyValue,
 };
+
+use crate::detail::{AttachmentUploadProgress, AttachmentUploadResult};
 
 mod ai;
 mod references;
@@ -24,8 +28,34 @@ pub use references::{
 };
 
 pub const INPUT_ID: &str = "task-create-property";
+pub const ATTACHMENT_BUTTON_ID: &str = "task-create-attachment";
 
-pub fn subtask_phase_choices(current: Option<u16>, highest_sibling: u16) -> impl Iterator<Item = u16> {
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DraftAttachmentSource {
+    LocalPath(PathBuf),
+    Bytes(Arc<[u8]>),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DraftAttachment {
+    pub id: String,
+    pub name: String,
+    pub size_bytes: usize,
+    pub source: DraftAttachmentSource,
+}
+
+#[derive(Debug, Clone)]
+pub enum PasteOutcome {
+    Attachments { files: Vec<DraftAttachment>, failures: Vec<String> },
+    Text(String),
+    Empty,
+    Error(String),
+}
+
+pub fn subtask_phase_choices(
+    current: Option<u16>,
+    highest_sibling: u16,
+) -> impl Iterator<Item = u16> {
     1..=current.unwrap_or_default().max(highest_sibling).max(2).saturating_add(1)
 }
 
@@ -107,6 +137,12 @@ pub struct State {
     pub submit_request: u64,
     pub label_request: Option<u64>,
     pub module_request: Option<u64>,
+    pub attachments: Vec<DraftAttachment>,
+    pub pending_dropped_paths: Vec<PathBuf>,
+    pub drop_flush_scheduled: bool,
+    pub prompt_images: HashMap<String, crate::detail::PromptImage>,
+    pub attachment_request: Option<u64>,
+    pub attachment_upload: Option<AttachmentUploadProgress>,
     pub ai: Option<AiState>,
     pub retry_tree_draft: Option<vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft>,
     pub retry_request: Option<AgentSchedulerCreateTaskRequest>,
@@ -168,6 +204,39 @@ pub enum Event {
     ManageProperties,
     ToggleSchedule(bool),
     SetScheduleTime(String),
+    PickAttachments,
+    DropAttachment(PathBuf),
+    FlushDroppedAttachments,
+    Paste,
+    PasteAttachmentsOnly,
+    RemoveAttachment(String),
+    AttachmentsPicked {
+        generation: u64,
+        result: Result<(Vec<DraftAttachment>, Vec<String>), String>,
+    },
+    DroppedAttachmentsInspected {
+        generation: u64,
+        result: Result<(Vec<DraftAttachment>, Vec<String>), String>,
+    },
+    PasteResolved {
+        generation: u64,
+        outcome: PasteOutcome,
+    },
+    PasteAttachmentsOnlyResolved {
+        generation: u64,
+        outcome: PasteOutcome,
+    },
+    LoadDraftPromptImage(String),
+    DraftPromptImageLoaded {
+        id: String,
+        request: u64,
+        report_error: bool,
+        result: Result<iced::widget::image::Handle, String>,
+    },
+    AttachmentUploadProgress {
+        generation: u64,
+        progress: AttachmentUploadProgress,
+    },
     ProjectLoaded {
         generation: u64,
         result: Result<Box<AgentSchedulerTaskBoardStatusResponse>, String>,
@@ -184,7 +253,7 @@ pub enum Event {
     },
     Submitted {
         generation: u64,
-        result: Result<Box<Task>, String>,
+        result: Result<Box<(Task, AttachmentUploadResult)>, String>,
     },
 }
 

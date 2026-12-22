@@ -15,6 +15,18 @@ pub(crate) enum MainWindowViewKind {
 
 impl App {
     pub fn view_window(&self, window: iced::window::Id) -> Element<'_, Message> {
+        if crate::app::resource_tabs::memos::owns_window(self, window) {
+            let base = crate::app::resource_tabs::memos::floating_view(self, window);
+            #[cfg(not(target_arch = "wasm32"))]
+            let base = crate::app::chat_image_preview::with_preview(self, Some(window), base);
+            return base;
+        }
+        if crate::app::resource_tabs::stickies::owns_window(self, window) {
+            let base = crate::app::resource_tabs::stickies::floating_view(self, window);
+            #[cfg(not(target_arch = "wasm32"))]
+            let base = crate::app::chat_image_preview::with_preview(self, Some(window), base);
+            return base;
+        }
         if self.task_pet_window_id == Some(window) {
             components::task_pet::window(self)
         } else {
@@ -380,7 +392,7 @@ impl App {
         let root_content = app_view_status::with_install_confirmation(self, root_content);
 
         #[cfg(not(target_arch = "wasm32"))]
-        let root_content = crate::app::chat_image_preview::with_preview(self, root_content);
+        let root_content = crate::app::chat_image_preview::with_preview(self, None, root_content);
 
         let root_content: Element<'_, Message> = {
             #[cfg(not(target_arch = "wasm32"))]

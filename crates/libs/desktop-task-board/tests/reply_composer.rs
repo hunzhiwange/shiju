@@ -26,10 +26,16 @@ fn discussion() -> (State, CommentDraft) {
 #[test]
 fn task_reply_composer_uses_session_defaults_and_explicit_comment_only() {
     let (mut state, mut draft) = discussion();
+    assert!(!state.is_comment_only(&draft));
     assert_eq!(state.comment_delivery(&draft).unwrap().mode, Mode::Start);
     state.data.as_mut().unwrap().reply_session = Session::Busy;
+    assert!(!state.is_comment_only(&draft));
     assert_eq!(state.comment_delivery(&draft).unwrap().mode, Mode::Queue);
+    state.data.as_mut().unwrap().reply_session = Session::Unavailable;
+    assert!(state.is_comment_only(&draft));
+    state.data.as_mut().unwrap().reply_session = Session::Busy;
     draft.delivery = CommentDelivery::CommentOnly;
+    assert!(state.is_comment_only(&draft));
     assert!(state.comment_delivery(&draft).is_none());
     assert!(state.can_post(&draft));
 }

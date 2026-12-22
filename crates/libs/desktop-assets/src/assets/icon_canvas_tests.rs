@@ -75,6 +75,8 @@ fn register_icons_populates_canvas_icon_group_without_clearing_existing_entries(
         Icon::FileEarmarkPlus,
         Icon::ChatTextFill,
         Icon::Journals,
+        Icon::Sticky,
+        Icon::PinAngleFill,
         Icon::CloudUpload,
     ] {
         assert!(icons.contains_key(&icon), "missing registered canvas icon: {icon:?}");

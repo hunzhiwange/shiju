@@ -22,6 +22,7 @@ mod app_subscription;
 mod app_update;
 #[cfg(test)]
 pub(crate) use app_update::copy_chat_message;
+pub(super) use app_update::task_board_paste_shortcut;
 mod app_view;
 mod app_view_modals;
 #[cfg(test)]

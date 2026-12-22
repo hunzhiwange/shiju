@@ -291,7 +291,11 @@ async fn note_and_reply_expose_attachment_actions_when_collapsed_and_with_refere
                 assert!(skill_bounds.x + skill_bounds.width <= bounds.x);
                 assert!((skill_bounds.center().y - bounds.center().y).abs() <= 1.0);
             } else {
-                let label = i18n.__(if target == CommentTarget::Task { "添加备注…" } else { "回复…" });
+                let label = i18n.__(if target == CommentTarget::Task {
+                    "添加备注…"
+                } else {
+                    "回复…"
+                });
                 let labels = geometry(&mut ui, &renderer).labels;
                 let placeholder = locate(&labels, label);
                 assert!(placeholder.x + placeholder.width + 8.0 <= bounds.x);
@@ -425,6 +429,23 @@ fn task_reply_composer_projects_selected_agent_and_references_and_rejects_stale_
     };
     dispatch(&mut app, loaded(pending, Ok(directory(Some(session("turn-1"))))));
     assert!(delivery(&app).is_none());
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let comment_only_controls = super::reply_options::controls(
+        &app,
+        i18n,
+        &target,
+        &app.task_board.detail.comment_drafts[&target],
+        Some("profile:worker"),
+        false,
+        None,
+    );
+    assert!(comment_only_controls.tools.is_empty());
+    assert!(comment_only_controls.add.is_none());
+    assert!(comment_only_controls.skills.is_none());
+    assert!(comment_only_controls.model.is_none());
+    drop(comment_only_controls);
+    dispatch(&mut app, action(Action::Model(models::Action::Open)));
+    assert!(!app.task_board.detail.comment_drafts[&target].reply.model.open);
     dispatch(&mut app, Event::ToggleReplyMenu(target.clone()));
     let generation = app.task_board.detail.comment_drafts[&target].reply.session_request.unwrap();
     dispatch(
@@ -436,10 +457,15 @@ fn task_reply_composer_projects_selected_agent_and_references_and_rejects_stale_
         }),
     );
     dispatch(&mut app, Event::SelectReplyMode(target.clone(), Some(Mode::Queue)));
-    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
     let draft = &app.task_board.detail.comment_drafts[&target];
     let controls = super::reply_options::controls(
-        &app, i18n, &target, draft, Some("profile:worker"), false, None,
+        &app,
+        i18n,
+        &target,
+        draft,
+        Some("profile:worker"),
+        false,
+        None,
     );
     assert_eq!(controls.tools.len(), 2);
     assert!(controls.add.is_some());
@@ -526,6 +552,19 @@ fn task_reply_composer_projects_selected_agent_and_references_and_rejects_stale_
     );
     dispatch(&mut app, Event::ToggleReplyMenu(target.clone()));
     dispatch(&mut app, Event::SelectReplyMode(target.clone(), None));
+    assert!(
+        super::reply_options::controls(
+            &app,
+            i18n,
+            &target,
+            &app.task_board.detail.comment_drafts[&target],
+            Some("profile:worker"),
+            false,
+            None,
+        )
+        .model
+        .is_none()
+    );
     dispatch(&mut app, Event::PostComment(target.clone()));
     assert_eq!(app.task_board.detail.posting_comment.as_ref(), Some(&target));
 

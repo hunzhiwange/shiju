@@ -12,7 +12,8 @@ use desktop_assets::assets::Icon;
 use desktop_task_board::board::{task_status_marker, task_title, task_title_color};
 use desktop_task_board::task_type;
 use desktop_task_board::work_views::{
-    BuiltinWorkView, WORK_PROJECT_ACTIVITY_PREVIEW_SIZE, WorkProjectTab, WorkScopeField, WorkToolbarMenu,
+    BuiltinWorkView, WORK_PROJECT_ACTIVITY_PREVIEW_SIZE, WorkProjectTab, WorkScopeField,
+    WorkToolbarMenu,
 };
 use desktop_task_model::{Task, TaskStatus};
 use desktop_ui_controls::{
@@ -57,7 +58,9 @@ pub(super) fn selected_project_path(app: &App) -> Option<&str> {
     if board.work_snapshot_project_id.as_ref() == Some(id) {
         return Some(path);
     }
-    board.work_project_snapshots.iter()
+    board
+        .work_project_snapshots
+        .iter()
         .find(|project| &project.project_id == id)
         .map(|project| project.directory.as_str())
 }
@@ -87,16 +90,14 @@ pub(super) fn view<'a>(
     );
     let header_name = name.clone();
     let header = responsive(move |size| {
-        let navigation = project_navigation(
-            app, i18n, path, &header_name, selected, size.width < 550.0,
-        );
+        let navigation =
+            project_navigation(app, i18n, path, &header_name, selected, size.width < 550.0);
         let mut actions = project_actions(app, i18n, path, selected);
         if !show_sidebar {
             actions = actions.push(super::work_sidebar::work_buttons(app, i18n));
         }
-        let actions = container(actions)
-            .height(super::style::HEADER_HEIGHT)
-            .align_y(Alignment::Center);
+        let actions =
+            container(actions).height(super::style::HEADER_HEIGHT).align_y(Alignment::Center);
         if size.width >= 430.0 {
             row![container(navigation).width(Length::Fill), actions].spacing(8).into()
         } else {
@@ -121,7 +122,8 @@ fn project_navigation<'a>(
     narrow: bool,
 ) -> Element<'a, Message> {
     let board = &app.task_board;
-    let count = board.task_board_tasks.iter().filter(|task| !task.deleted && !task.archived).count();
+    let count =
+        board.task_board_tasks.iter().filter(|task| !task.deleted && !task.archived).count();
     let saved = board.saved_work_views.iter().find(|view| {
         selected == WorkProjectTab::Tasks && board.selected_work_view.as_ref() == Some(&view.id)
     });
@@ -190,11 +192,8 @@ fn project_actions<'a>(
         false,
         TaskBoardMessage::CreateTaskInProject(path.to_owned()),
     );
-    let sidebar_open = app
-        .task_board
-        .work_project
-        .as_ref()
-        .is_some_and(|project| project.sidebar_open);
+    let sidebar_open =
+        app.task_board.work_project.as_ref().is_some_and(|project| project.sidebar_open);
     let sidebar = project_action(
         Icon::LayoutSidebarReverse,
         sidebar_open,
@@ -265,11 +264,8 @@ fn project_body<'a>(
 ) -> Element<'a, Message> {
     use desktop_ui_controls::system_settings_common::panels::settings_right_drawer_overlay;
 
-    let sidebar_open = app
-        .task_board
-        .work_project
-        .as_ref()
-        .is_some_and(|project| project.sidebar_open);
+    let sidebar_open =
+        app.task_board.work_project.as_ref().is_some_and(|project| project.sidebar_open);
     responsive(move |size| {
         let content = match selected {
             WorkProjectTab::Overview => page(overview(app, i18n, path, name.clone())),
@@ -310,13 +306,10 @@ fn project_tab(
     count: Option<usize>,
     selected: bool,
 ) -> Element<'static, Message> {
-    let mut label = row![text(i18n.__(label)).size(13).font(if selected {
-        SEMIBOLD
-    } else {
-        Font::DEFAULT
-    })]
-    .spacing(5)
-    .align_y(Alignment::Center);
+    let mut label =
+        row![text(i18n.__(label)).size(13).font(if selected { SEMIBOLD } else { Font::DEFAULT })]
+            .spacing(5)
+            .align_y(Alignment::Center);
     if let Some(count) = count {
         label = label.push(text(count.to_string()).size(12).style(settings_muted_text_style));
     }
@@ -395,11 +388,8 @@ pub(super) fn picker<'a>(app: &'a App, current: Option<(&str, &str)>) -> Element
     #[cfg(target_arch = "wasm32")]
     let menu = picker_panel(None, items.push(navigation_rows(app, current, true)));
 
-    let overlay = BelowOverlay::new(anchor, menu)
-        .show(true)
-        .within_window()
-        .gap(6.0)
-        .on_close(close.into());
+    let overlay =
+        BelowOverlay::new(anchor, menu).show(true).within_window().gap(6.0).on_close(close.into());
     #[cfg(not(target_arch = "wasm32"))]
     if app.workbench_projects.search(ProjectList::TaskBoardPicker).is_some() {
         return overlay.into();
@@ -540,11 +530,8 @@ fn overview<'a>(app: &'a App, i18n: I18n, path: &'a str, name: String) -> Elemen
             .align_y(Alignment::Center);
     column![
         column![title, project_settings(i18n, path)].spacing(12),
-        column![
-            text(i18n.__("资源")).size(16).font(SEMIBOLD),
-            project_resources(app, i18n, path)
-        ]
-        .spacing(10),
+        column![text(i18n.__("资源")).size(16).font(SEMIBOLD), project_resources(app, i18n, path)]
+            .spacing(10),
     ]
     .spacing(26)
     .width(Length::Fill)

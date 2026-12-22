@@ -69,6 +69,12 @@ impl App {
     }
 
     pub fn title_for_window(&self, window: iced::window::Id) -> String {
+        if crate::app::resource_tabs::memos::owns_window(self, window) {
+            return desktop_i18n::I18n::new(self.general_settings.desktop_locale).__("备忘录").to_owned();
+        }
+        if crate::app::resource_tabs::stickies::owns_window(self, window) {
+            return desktop_i18n::I18n::new(self.general_settings.desktop_locale).__("便签").to_owned();
+        }
         if self.task_pet_window_id == Some(window) {
             desktop_i18n::I18n::new(self.general_settings.desktop_locale).__("VibeWindow 伙伴").to_owned()
         } else {

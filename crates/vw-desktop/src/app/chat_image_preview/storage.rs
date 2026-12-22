@@ -24,6 +24,16 @@ static THUMBNAIL_LOADS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_n
 
 #[derive(Clone, PartialEq)]
 pub(crate) enum Source {
+    NoteAttachment {
+        kind: &'static str,
+        file: gateway_desktop_settings::note_files::Attachment,
+        window: Option<iced::window::Id>,
+    },
+    TaskAttachment {
+        project: String,
+        task: String,
+        file: vw_api_agent_scheduler::AgentSchedulerTaskAttachmentDto,
+    },
     Draft(String),
     SubagentDraft { path: String, composer: iced::widget::Id },
     Queued { path: String, created_ms: u64 },
@@ -34,6 +44,8 @@ pub(crate) enum Source {
 impl fmt::Debug for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::NoteAttachment { .. } => f.write_str("NoteAttachmentImage"),
+            Self::TaskAttachment { .. } => f.write_str("TaskAttachmentImage"),
             Self::Draft(_) => f.write_str("DraftImage"),
             Self::SubagentDraft { .. } => f.write_str("SubagentDraftImage"),
             Self::Queued { .. } => f.write_str("QueuedImage"),
@@ -62,12 +74,14 @@ impl Source {
             Self::Draft(path) | Self::SubagentDraft { path, .. } | Self::Queued { path, .. } | Self::Message { path, .. } => {
                 Some(path)
             }
-            Self::Gateway { .. } => None,
+            Self::Gateway { .. } | Self::TaskAttachment { .. } | Self::NoteAttachment { .. } => None,
         }
     }
 
     pub(crate) fn name(&self) -> String {
         match self {
+            Self::NoteAttachment { file, .. } => safe_name(&file.name),
+            Self::TaskAttachment { file, .. } => safe_name(&file.name),
             Self::Gateway { asset, .. } => format!("shiju-{}", asset.id),
             Self::Message { path, .. } if path.starts_with("data:") => "image".to_owned(),
             _ => self
@@ -81,7 +95,7 @@ impl Source {
     }
 
     pub(crate) fn can_save(&self) -> bool {
-        !matches!(self, Self::Message { session_id: None, .. })
+        !matches!(self, Self::Message { session_id: None, .. } | Self::TaskAttachment { .. } | Self::NoteAttachment { .. })
     }
 }
 
@@ -170,6 +184,27 @@ pub(crate) async fn load(
         return decode_file(path, name, thumbnail).await;
     }
     match source {
+        Source::NoteAttachment { kind, file, .. } => {
+            let client = GatewayClient::new(endpoint).map_err(|_| READ_ERROR)?;
+            let gateway = gateway_desktop_settings::GatewayDesktopSettingsClient::new(
+                client.transport().clone(),
+            );
+            let bytes = gateway.download_note_file(kind, &file).await.map_err(|_| READ_ERROR)?;
+            background(move || decode(bytes, name, false)).await
+        }
+        Source::TaskAttachment { project, task, file } => {
+            use crate::app::message::task_board;
+            let client = GatewayClient::new(endpoint).map_err(|_| READ_ERROR)?;
+            let scope =
+                task_board::resolve_task_board_scheduler_scope_with_client(&client, &project)
+                    .await
+                    .map_err(|_| READ_ERROR)?;
+            let bytes =
+                task_board::fetch_task_attachment(&client, &scope, &task, &file, READ_ERROR)
+                    .await
+                    .map_err(|_| READ_ERROR)?;
+            background(move || decode(bytes, name, false)).await
+        }
         Source::Message { path, .. } if path.starts_with("data:") => {
             background(move || decode(data_image(&path)?, name, false)).await
         }
@@ -293,12 +328,41 @@ fn decode(bytes: Vec<u8>, name: String, thumbnail: bool) -> Result<Loaded, &'sta
     })
 }
 
-fn decode_bitmap(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat), &'static str> {
+pub(crate) async fn decode_exported_image(
+    encoded: String,
+) -> Result<iced::widget::image::Handle, String> {
+    background(move || {
+        let bytes = STANDARD.decode(encoded).map_err(|_| READ_ERROR)?;
+        let (bitmap, _) = decode_bitmap(&bytes)?;
+        let rgba = bitmap.into_rgba8();
+        Ok(iced::widget::image::Handle::from_rgba(rgba.width(), rgba.height(), rgba.into_raw()))
+    })
+    .await
+    .map_err(str::to_owned)
+}
+
+pub(in crate::app) fn copy_image(image: &RgbaImage) -> Result<(), &'static str> {
+    let pixels = arboard::ImageData {
+        width: image.width() as usize,
+        height: image.height() as usize,
+        bytes: image.as_raw().as_slice().into(),
+    };
+    arboard::Clipboard::new()
+        .and_then(|mut clipboard| clipboard.set_image(pixels))
+        .map_err(|_| "复制失败：系统剪贴板不可用或访问被拒绝")
+}
+
+pub(in crate::app) fn image_format(bytes: &[u8]) -> Result<ImageFormat, &'static str> {
+    let format = image::guess_format(bytes).map_err(|_| READ_ERROR)?;
+    image_extension(format).ok_or(READ_ERROR)?;
+    Ok(format)
+}
+
+pub(in crate::app) fn decode_bitmap(bytes: &[u8]) -> Result<(DynamicImage, ImageFormat), &'static str> {
     if bytes.len() as u64 > MAX_MEDIA_ASSET_BYTES {
         return Err(SIZE_ERROR);
     }
-    let format = image::guess_format(bytes).map_err(|_| READ_ERROR)?;
-    image_extension(format).ok_or(READ_ERROR)?;
+    let format = image_format(bytes)?;
     let mut reader = ImageReader::with_format(Cursor::new(bytes), format);
     let mut limits = image::Limits::default();
     limits.max_image_width = Some(MAX_IMAGE_EDGE);
@@ -332,6 +396,11 @@ fn safe_name(name: &str) -> String {
         result.push(ch);
     }
     result
+}
+
+pub(crate) fn supports_image(name: &str) -> bool {
+    ImageFormat::from_path(name)
+        .is_ok_and(|format| format.reading_enabled() && image_extension(format).is_some())
 }
 
 fn image_extension(format: ImageFormat) -> Option<&'static str> {

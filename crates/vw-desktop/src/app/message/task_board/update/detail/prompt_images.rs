@@ -34,6 +34,9 @@ pub(super) fn retry(app: &mut App, id: String) -> Task<Message> {
     if state.data.is_some() && attachment(state, &id).is_none() {
         return app.show_error_toast(i18n.__("无法预览附件").to_owned());
     }
+    if matches!(state.prompt_images.get(&id), Some(PromptImage::Ready(_))) {
+        return super::update_event(app, Event::OpenTaskAttachment { id, preview: true });
+    }
     load(state, id, true, i18n)
 }
 

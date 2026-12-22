@@ -4,12 +4,13 @@ use iced::widget::{TextEditor, button, container, markdown, row, scrollable, tex
 use iced::{Background, Border, Color, Element, Font, Length, Shadow, Theme, Vector, highlighter};
 
 mod formatting;
-pub use formatting::MarkdownFormat;
+pub use formatting::{MarkdownFormat, perform_markdown_action};
 
 mod preview;
 
 pub use preview::{
-    PreviewDocument, parse_preview, preview, selectable_markdown, selectable_preview,
+    InlineStyles, PreviewDocument, Script, TaskToggle, inline_text, parse_preview, preview,
+    selectable_markdown, selectable_preview,
 };
 
 pub fn is_markdown_extension(extension: &str) -> bool {

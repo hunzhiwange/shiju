@@ -14,6 +14,12 @@ mod stability_tests;
 
 const MAX_TAIL_ROWS: u16 = 32;
 
+mod auggie_autohand_mimo;
+mod copilot_cursor_droid;
+mod dim_dirac;
+mod extended_protocol_only;
+mod qoder_trae_nova;
+mod shiju_cli;
 mod claude_codex;
 mod indicators;
 mod interrupt;
@@ -35,7 +41,6 @@ mod indicators_tests;
 pub(super) use osc::{Osc7501State, OscProgress};
 use stability::KnownApp;
 
-#[derive(Default)]
 pub(super) struct ActivityTracker {
     osc: osc::OscTracker,
     kimi_moon: Option<char>,
@@ -43,6 +48,18 @@ pub(super) struct ActivityTracker {
     stability: stability::StabilityTable,
     // The outer option distinguishes a cached unknown from an unread snapshot.
     detected: [Option<Option<ProgramStatus>>; KnownApp::COUNT],
+}
+
+impl Default for ActivityTracker {
+    fn default() -> Self {
+        Self {
+            osc: Default::default(),
+            kimi_moon: None,
+            screen: Default::default(),
+            stability: Default::default(),
+            detected: [None; KnownApp::COUNT],
+        }
+    }
 }
 
 pub(super) struct Snapshot<'a> {
@@ -195,6 +212,36 @@ impl ActivityTracker {
             // dsh 0.2.2-rc.1 requires a profile and ships no interactive terminal profile.
             KnownApp::Dsh => None,
             KnownApp::Agy => indicators::agy(&snapshot),
+            KnownApp::ShiJu => shiju_cli::detect(app_id, &snapshot),
+            KnownApp::Copilot | KnownApp::Cursor | KnownApp::Droid => {
+                copilot_cursor_droid::detect(app_id, &snapshot)
+            }
+            KnownApp::Auggie | KnownApp::Autohand | KnownApp::MiMoCode => {
+                auggie_autohand_mimo::detect(app_id, &snapshot)
+            }
+            KnownApp::Qoder | KnownApp::Trae | KnownApp::Nova => {
+                qoder_trae_nova::detect(app_id, &snapshot)
+            }
+            KnownApp::DimCode | KnownApp::Dirac => {
+                dim_dirac::detect(app_id, &snapshot)
+            }
+            KnownApp::Aionrs
+            | KnownApp::Amp
+            | KnownApp::CodeBuddy
+            | KnownApp::CortexCode
+            | KnownApp::Goose
+            | KnownApp::Harn
+            | KnownApp::Iflow
+            | KnownApp::Junie
+            | KnownApp::KiloCode
+            | KnownApp::Kiro
+            | KnownApp::Poolside
+            | KnownApp::Qwen
+            | KnownApp::Sigit
+            | KnownApp::Snow
+            | KnownApp::Stakpak
+            | KnownApp::Vibe
+            | KnownApp::VtCode => extended_protocol_only::detect(app_id, &snapshot),
         };
         let lazy = snapshot.screen.take_lazy();
         self.screen.commit(lazy);

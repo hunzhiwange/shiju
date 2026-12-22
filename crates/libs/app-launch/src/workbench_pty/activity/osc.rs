@@ -3,7 +3,7 @@ use super::super::ProgramStatus;
 const TITLE_LIMIT: usize = 1024;
 const OSC7501_LIMIT: usize = 4096;
 const OSC9_4_LIMIT: usize = 64;
-const MAX_TRACKED_APPS: usize = 32;
+const MAX_TRACKED_APPS: usize = 64;
 const MAX_APP_NAME_LEN: usize = 64;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -56,6 +56,21 @@ impl OscCommand {
             Self::ProgramStatus => OSC7501_LIMIT,
             Self::Progress => OSC9_4_LIMIT,
         }
+    }
+}
+
+fn osc_aliases(app_id: &str) -> &'static [&'static str] {
+    match app_id {
+        "agy" => &["antigravity", "agy"],
+        "kimi" => &["kimi-code", "kimi"],
+        "mimo-code" => &["mimo-code", "mimo"],
+        "cursor" => &["cursor", "cursor-agent"],
+        "dimcode" => &["dimcode", "dim"],
+        "trae" => &["trae", "traecli"],
+        "kiro" => &["kiro", "kiro-cli"],
+        "kilocode" => &["kilocode", "kilo"],
+        "poolside" => &["poolside", "pool"],
+        _ => &[],
     }
 }
 
@@ -172,10 +187,9 @@ impl OscTracker {
     }
 
     pub(super) fn osc7501_for_app_id(&self, app_id: &str) -> Option<Osc7501State> {
-        match app_id {
-            "agy" => self.osc7501_raw("antigravity").or_else(|| self.osc7501_raw("agy")),
-            "kimi" => self.osc7501_raw("kimi-code").or_else(|| self.osc7501_raw("kimi")),
-            _ => self.osc7501_raw(app_id),
+        match osc_aliases(app_id) {
+            [] => self.osc7501_raw(app_id),
+            aliases => aliases.iter().find_map(|name| self.osc7501_raw(name)),
         }
     }
 
@@ -202,10 +216,9 @@ impl OscTracker {
     }
 
     pub(super) fn settle_epoch_for(&self, app_id: &str) -> u64 {
-        let app_epoch = match app_id {
-            "agy" => self.entry_epoch("antigravity").max(self.entry_epoch("agy")),
-            "kimi" => self.entry_epoch("kimi-code").max(self.entry_epoch("kimi")),
-            _ => self.entry_epoch(app_id),
+        let app_epoch = match osc_aliases(app_id) {
+            [] => self.entry_epoch(app_id),
+            aliases => aliases.iter().map(|name| self.entry_epoch(name)).max().unwrap_or(0),
         };
         let epoch = self.global_settle_epoch.max(app_epoch);
         match app_id {

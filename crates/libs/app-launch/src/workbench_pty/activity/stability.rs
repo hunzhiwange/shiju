@@ -19,10 +19,39 @@ pub(super) enum KnownApp {
     OpenClaw = 10,
     Mcode = 11,
     Dsh = 12,
+    ShiJu = 13,
+    Copilot = 14,
+    Cursor = 15,
+    Droid = 16,
+    Auggie = 17,
+    Autohand = 18,
+    MiMoCode = 19,
+    Qoder = 20,
+    Trae = 21,
+    Nova = 22,
+    DimCode = 23,
+    Dirac = 24,
+    Aionrs = 25,
+    Amp = 26,
+    CodeBuddy = 27,
+    CortexCode = 28,
+    Goose = 29,
+    Harn = 30,
+    Iflow = 31,
+    Junie = 32,
+    KiloCode = 33,
+    Kiro = 34,
+    Poolside = 35,
+    Qwen = 36,
+    Sigit = 37,
+    Snow = 38,
+    Stakpak = 39,
+    Vibe = 40,
+    VtCode = 41,
 }
 
 impl KnownApp {
-    pub(super) const COUNT: usize = 13;
+    pub(super) const COUNT: usize = Self::VtCode as usize + 1;
 
     pub(super) fn from_id(app_id: &str) -> Option<Self> {
         match app_id {
@@ -39,6 +68,35 @@ impl KnownApp {
             "openclaw" => Some(Self::OpenClaw),
             "mcode" => Some(Self::Mcode),
             "dsh" => Some(Self::Dsh),
+            "shiju" => Some(Self::ShiJu),
+            "copilot" => Some(Self::Copilot),
+            "cursor" => Some(Self::Cursor),
+            "droid" => Some(Self::Droid),
+            "auggie" => Some(Self::Auggie),
+            "autohand" => Some(Self::Autohand),
+            "mimo-code" => Some(Self::MiMoCode),
+            "qoder" => Some(Self::Qoder),
+            "trae" => Some(Self::Trae),
+            "nova" => Some(Self::Nova),
+            "dimcode" => Some(Self::DimCode),
+            "dirac" => Some(Self::Dirac),
+            "aionrs" => Some(Self::Aionrs),
+            "amp" => Some(Self::Amp),
+            "codebuddy" => Some(Self::CodeBuddy),
+            "cortex-code" => Some(Self::CortexCode),
+            "goose" => Some(Self::Goose),
+            "harn" => Some(Self::Harn),
+            "iflow" => Some(Self::Iflow),
+            "junie" => Some(Self::Junie),
+            "kilocode" => Some(Self::KiloCode),
+            "kiro" => Some(Self::Kiro),
+            "poolside" => Some(Self::Poolside),
+            "qwen" => Some(Self::Qwen),
+            "sigit" => Some(Self::Sigit),
+            "snow" => Some(Self::Snow),
+            "stakpak" => Some(Self::Stakpak),
+            "vibe" => Some(Self::Vibe),
+            "vtcode" => Some(Self::VtCode),
             _ => None,
         }
     }
@@ -56,9 +114,14 @@ struct AppStability {
     weak_working: Option<WorkingHold>,
 }
 
-#[derive(Default)]
 pub(super) struct StabilityTable {
     entries: [AppStability; KnownApp::COUNT],
+}
+
+impl Default for StabilityTable {
+    fn default() -> Self {
+        Self { entries: [AppStability::default(); KnownApp::COUNT] }
+    }
 }
 
 impl StabilityTable {

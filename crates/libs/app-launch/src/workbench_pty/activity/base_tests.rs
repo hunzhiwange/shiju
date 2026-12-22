@@ -281,3 +281,106 @@ fn cli_workbench_activity_base_is_bounded_and_debounce_safe() {
     assert_eq!(pty.antigravity_status(), Some(Working));
     assert_eq!(pty.program_status("shell"), None);
 }
+
+#[test]
+fn cli_workbench_activity_registry_covers_all_forty_two_interactive_apps_without_eviction() {
+    use super::KnownApp;
+    use vw_api_app_identity::AppId;
+
+    let apps = [
+        ("opencode", AppId::OpenCode, KnownApp::OpenCode),
+        ("agy", AppId::Agy, KnownApp::Agy),
+        ("claude", AppId::Claude, KnownApp::Claude),
+        ("codex", AppId::Codex, KnownApp::Codex),
+        ("gemini", AppId::Gemini, KnownApp::Gemini),
+        ("grokbuild", AppId::GrokBuild, KnownApp::GrokBuild),
+        ("hermes", AppId::Hermes, KnownApp::Hermes),
+        ("pi", AppId::Pi, KnownApp::Pi),
+        ("kimi", AppId::Kimi, KnownApp::Kimi),
+        ("omp", AppId::Omp, KnownApp::Omp),
+        ("openclaw", AppId::OpenClaw, KnownApp::OpenClaw),
+        ("mcode", AppId::Mcode, KnownApp::Mcode),
+        ("dsh", AppId::Dsh, KnownApp::Dsh),
+        ("shiju", AppId::ShiJu, KnownApp::ShiJu),
+        ("copilot", AppId::Copilot, KnownApp::Copilot),
+        ("cursor", AppId::Cursor, KnownApp::Cursor),
+        ("droid", AppId::Droid, KnownApp::Droid),
+        ("auggie", AppId::Auggie, KnownApp::Auggie),
+        ("autohand", AppId::Autohand, KnownApp::Autohand),
+        ("mimo-code", AppId::MiMoCode, KnownApp::MiMoCode),
+        ("qoder", AppId::Qoder, KnownApp::Qoder),
+        ("trae", AppId::Trae, KnownApp::Trae),
+        ("nova", AppId::Nova, KnownApp::Nova),
+        ("dimcode", AppId::DimCode, KnownApp::DimCode),
+        ("dirac", AppId::Dirac, KnownApp::Dirac),
+        ("aionrs", AppId::Aionrs, KnownApp::Aionrs),
+        ("amp", AppId::Amp, KnownApp::Amp),
+        ("codebuddy", AppId::CodeBuddy, KnownApp::CodeBuddy),
+        ("cortex-code", AppId::CortexCode, KnownApp::CortexCode),
+        ("goose", AppId::Goose, KnownApp::Goose),
+        ("harn", AppId::Harn, KnownApp::Harn),
+        ("iflow", AppId::Iflow, KnownApp::Iflow),
+        ("junie", AppId::Junie, KnownApp::Junie),
+        ("kilocode", AppId::KiloCode, KnownApp::KiloCode),
+        ("kiro", AppId::Kiro, KnownApp::Kiro),
+        ("poolside", AppId::Poolside, KnownApp::Poolside),
+        ("qwen", AppId::Qwen, KnownApp::Qwen),
+        ("sigit", AppId::Sigit, KnownApp::Sigit),
+        ("snow", AppId::Snow, KnownApp::Snow),
+        ("stakpak", AppId::Stakpak, KnownApp::Stakpak),
+        ("vibe", AppId::Vibe, KnownApp::Vibe),
+        ("vtcode", AppId::VtCode, KnownApp::VtCode),
+    ];
+    assert_eq!(apps.len(), 42);
+    assert_eq!(KnownApp::COUNT, apps.len());
+    let mut h = Harness::new(DEFAULT_SIZE);
+    let now = Instant::now();
+    for (index, (id, identity, known)) in apps.into_iter().enumerate() {
+        assert_eq!(serde_json::to_value(identity).unwrap(), id);
+        assert_eq!(KnownApp::from_id(id), Some(known));
+        assert_eq!(known as usize, index);
+        let state = if index % 2 == 0 { "working" } else { "idle" };
+        h.feed_split(format!("\x1b]7501;state={state}:app={id}\x1b\\").as_bytes(), 3);
+    }
+    for (index, (id, _, _)) in apps.into_iter().enumerate() {
+        let expected = if index % 2 == 0 { ProgramStatus::Working } else { ProgramStatus::Idle };
+        assert_eq!(
+            h.tracker.osc.osc7501_for_app_id(id),
+            Some(Osc7501State::Reported(expected)),
+            "{id}"
+        );
+        // Exercise every cache and debounce slot independently of detector support.
+        let _ = h.status_at(id, now);
+        assert!(!h.tracker.has_screen_parser(), "{id}");
+    }
+
+    for (id, alias) in [
+        ("agy", "antigravity"),
+        ("kimi", "kimi-code"),
+        ("mimo-code", "mimo"),
+        ("cursor", "cursor-agent"),
+        ("dimcode", "dim"),
+        ("trae", "traecli"),
+        ("kiro", "kiro-cli"),
+        ("kilocode", "kilo"),
+        ("poolside", "pool"),
+    ] {
+        let mut alias_only = Harness::new(DEFAULT_SIZE);
+        alias_only.feed(format!("\x1b]7501;state=working:app={alias}\x07").as_bytes());
+        assert!(alias_only.tracker.osc.has_strong_working(id));
+        alias_only.feed(format!("\x1b]7501;state=clear:app={alias}\x07").as_bytes());
+        assert_eq!(alias_only.tracker.osc.osc7501_for_app_id(id), Some(Osc7501State::Cleared));
+        assert!(alias_only.tracker.osc.settle_epoch_for(id) > 0);
+        assert_eq!(alias_only.tracker.osc.settle_epoch_for("shiju"), 0);
+    }
+
+    h.feed(b"visible output");
+    for id in [
+        "corust-agent", "deepagents", "glm-agent", "claude-desktop", "shell", "grok",
+        "antigravity", "cursor-agent", "Shiju",
+    ] {
+        assert_eq!(KnownApp::from_id(id), None);
+        assert_eq!(h.status_at(id, now), None);
+        assert!(!h.tracker.has_screen_parser(), "{id}");
+    }
+}

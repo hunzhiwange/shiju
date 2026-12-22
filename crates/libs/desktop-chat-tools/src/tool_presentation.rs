@@ -1,7 +1,10 @@
 use desktop_assets::assets::Icon;
 use iced::{Color, Theme};
 use crate::{tool_names::canonical_tool_name, path::normalize_file_reference_to_path};
-use crate::card_style::{is_dark_theme, chat_secondary_text_color, chat_secondary_subtle_text_color, truncate_chars};
+use crate::card_style::{
+    chat_accent_color, chat_danger_color, chat_secondary_subtle_text_color,
+    chat_secondary_text_color, chat_success_color, is_dark_theme, truncate_chars,
+};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToolVisualState {
     Waiting,
@@ -42,12 +45,12 @@ impl ToolVisual {
                     Color::from_rgb8(0x97, 0x68, 0x14)
                 }
             }
-            ToolVisualTone::Accent => theme.extended_palette().primary.base.color,
+            ToolVisualTone::Accent => chat_accent_color(theme),
             ToolVisualTone::Success => {
-                let alpha = if is_dark_theme(theme) { 0.78 } else { 0.82 };
-                theme.extended_palette().success.base.color.scale_alpha(alpha)
+                let alpha = if is_dark_theme(theme) { 1.0 } else { 0.82 };
+                chat_success_color(theme).scale_alpha(alpha)
             }
-            ToolVisualTone::Danger => theme.extended_palette().danger.base.color,
+            ToolVisualTone::Danger => chat_danger_color(theme),
             ToolVisualTone::Muted => chat_secondary_subtle_text_color(theme),
         }
     }

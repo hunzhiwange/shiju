@@ -268,6 +268,8 @@ pub(crate) fn with_remove_confirmation<'a>(
 pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
     if app.workbench_projects.bind_endpoint(endpoint) {
         app.project_order.cancel_drag(ProjectList::WorkspacePicker);
+        app.project_order.cancel_drag(ProjectList::GitWorkbenchPicker);
+        app.git_workbench.set_project_picker_open(false);
         app.task_board.clear_work_project_snapshots();
         if let Some(previous) = app.terminal_project_override.take() {
             let project = app.navigation_tabs.project_path.clone();
@@ -402,7 +404,7 @@ fn close_workspace_picker(app: &mut App) {
     close_list_controls(app, ProjectList::WorkspacePicker);
 }
 
-fn close_list_controls(app: &mut App, list: ProjectList) {
+pub(super) fn close_list_controls(app: &mut App, list: ProjectList) {
     let state = &mut app.workbench_projects;
     state.close_menu(list);
     if state.search(list).is_some() {
@@ -414,6 +416,10 @@ fn close_list_controls(app: &mut App, list: ProjectList) {
 pub(super) fn close_hidden_pickers(app: &mut App) {
     if app.workbench_projects.workspace_picker.is_some() && !workspace_picker_open(app) {
         close_workspace_picker(app);
+    }
+    if !ProjectList::GitWorkbenchPicker.is_visible(app) {
+        app.git_workbench.set_project_picker_open(false);
+        close_list_controls(app, ProjectList::GitWorkbenchPicker);
     }
     if !ProjectList::TaskSettings.is_visible(app) {
         close_list_controls(app, ProjectList::TaskSettings);
@@ -507,6 +513,8 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             {
                 if menu.list.is_task_board() {
                     app.task_board.work_toolbar_menu = None;
+                } else if menu.list == ProjectList::GitWorkbenchPicker {
+                    app.git_workbench.set_project_picker_open(false);
                 }
                 app.workbench_projects.removing = Some((menu.scope, menu.directory));
             }
@@ -524,6 +532,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             if list == ProjectList::WorkspacePicker {
                 close_workspace_picker(app);
+            } else if list == ProjectList::GitWorkbenchPicker {
+                app.git_workbench.set_project_picker_open(false);
+                close_list_controls(app, ProjectList::GitWorkbenchPicker);
             }
             return pick_folder(app, destination);
         }
@@ -707,6 +718,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     app.workbench_projects.workspace_picker =
                         Some((app.navigation_mode.workspace_mode, path, inline));
                     return Task::batch([
+                        super::components::workbench_sidebar::reveal_workspace_project(),
                         ensure_project_catalog(app),
                         super::project_order::ensure_loaded(app, endpoint),
                     ]);
@@ -720,7 +732,18 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     return super::git_workbench::select_inline_project(app, path);
                 }
                 if app.navigation_tabs.project_path.as_deref() != Some(path.as_str()) {
-                    return project::update(app, ProjectMessage::OpenRecentPressed(path));
+                    let linked = if app.has_linked_terminal_project() {
+                        if let Some(rejection) = project_switch_rejection(app, &path) {
+                            return rejection;
+                        }
+                        link_project(app, &path)
+                    } else {
+                        Task::none()
+                    };
+                    return Task::batch([
+                        linked,
+                        project::update(app, ProjectMessage::OpenRecentPressed(path)),
+                    ]);
                 }
             }
         }
@@ -806,6 +829,13 @@ fn edit(app: &mut App) -> Task<Message> {
     let list = if list.is_task_board() {
         app.task_board.work_toolbar_menu = None;
         ProjectList::Page(Screen::TaskBoard)
+    } else if list == ProjectList::GitWorkbenchPicker {
+        app.git_workbench.set_project_picker_open(false);
+        close_list_controls(app, ProjectList::GitWorkbenchPicker);
+        ProjectList::Page(Screen::GitWorkbench)
+    } else if list == ProjectList::WorkspacePicker {
+        close_workspace_picker(app);
+        ProjectList::Page(Screen::Project)
     } else {
         list
     };

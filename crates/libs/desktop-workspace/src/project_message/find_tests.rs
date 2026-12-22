@@ -5,6 +5,8 @@ fn find_tab(id: &str) -> desktop_file_tree::state::FindInFolderTab {
         scope_path: "/tmp/project".to_string(),
         query_input: String::new(),
         replace_input: String::new(),
+        show_replace: true,
+        multiline: true,
         query_editor: iced::widget::text_editor::Content::new(),
         replace_editor: iced::widget::text_editor::Content::new(),
         query: String::new(),
@@ -479,4 +481,75 @@ fn incomplete_or_changed_search_cannot_be_replaced() {
     );
     assert!(!state.find_results_tabs[0].can_replace());
     assert!(state.find_results_tabs[0].matches.is_empty());
+}
+
+#[test]
+fn compact_search_syncs_editors_and_keeps_modes_local_to_the_tab() {
+    use super::FindMessage::*;
+    let mut app = super::FindState::default();
+    app.find_results_tabs = vec![find_tab("a"), find_tab("b")];
+    for event in [
+        FileTreeFindToggleMultiline("a".into()),
+        FileTreeFindQueryChanged("a".into(), "before".into()),
+        FileTreeFindReplacementChanged("a".into(), "after".into()),
+        FileTreeFindToggleReplace("a".into()),
+    ] {
+        let _ = super::handle(&mut app, None, Vec::new(), event);
+    }
+    assert!(!app.find_results_tabs[0].multiline);
+    assert!(!app.find_results_tabs[0].show_replace);
+    assert!(app.find_results_tabs[1].multiline);
+    assert!(app.find_results_tabs[1].show_replace);
+    let _ = super::handle(&mut app, None, Vec::new(), FileTreeFindToggleMultiline("a".into()));
+    let tab = &app.find_results_tabs[0];
+    assert_eq!(tab.query_editor.text(), "before");
+    assert_eq!(tab.replace_editor.text(), "after");
+}
+
+#[test]
+fn replace_request_searches_first_and_only_confirms_complete_results() {
+    use super::{FindEffect, FindMessage, FindState, ReplaceAction, ReplaceState, handle};
+    for truncated in [false, true] {
+        let root = "/tmp/project";
+        let mut app = FindState::default();
+        app.open_scope(root.into(), "a".into());
+        app.find_results_tabs[0].query_input = "old".into();
+        app.find_results_tabs[0].replace_input = "new".into();
+        let effects = handle(
+            &mut app,
+            Some(root),
+            vec!["/tmp/project/a.rs".into()],
+            FindMessage::FileTreeFindReplace("a".into(), ReplaceAction::Request),
+        );
+        let [FindEffect::Search { request_id, files, .. }] = effects.as_slice() else {
+            panic!("replacement must search before confirmation");
+        };
+        assert_eq!(files.len(), 1);
+        assert_eq!(app.find_results_tabs[0].replace_state, ReplaceState::Searching);
+        let _task = app.track_search("a".into(), *request_id, iced::Task::<()>::none());
+        let effects = handle(
+            &mut app,
+            Some(root),
+            vec![],
+            FindMessage::FileTreeFindCompleted {
+                request_id: Some(*request_id),
+                tab_id: "a".into(),
+                title: "Search".into(),
+                scope_path: root.into(),
+                query: "old".into(),
+                replace_text: "new".into(),
+                case_sensitive: false,
+                whole_word: false,
+                use_regex: false,
+                matches: vec![find_match(" old")],
+                error: None,
+                localized_error: None,
+                limit_reached: truncated,
+            },
+        );
+        assert!(!effects.iter().any(|effect| matches!(effect, FindEffect::Replace { .. })));
+        let tab = &app.find_results_tabs[0];
+        assert_eq!(tab.replace_state == ReplaceState::Confirming, !truncated);
+        assert_eq!(tab.can_replace(), !truncated);
+    }
 }

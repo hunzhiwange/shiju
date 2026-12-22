@@ -12,6 +12,7 @@ pub enum ExpandDirection {
 pub enum GitMessage {
     RemoteAnimationTick,
     ShowHistory(bool),
+    ResizeHistory(iced::widget::pane_grid::ResizeEvent),
     RefreshRepository,
     LoadMoreHistory,
     RepositoryReady {

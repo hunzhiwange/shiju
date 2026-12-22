@@ -8,7 +8,7 @@ license = "MIT"
 doctest = false
 
 [dependencies]
-iced = { version = "0.14", features = ["svg", "advanced"] }
+iced = { version = "0.14", features = ["svg", "advanced", "canvas"] }
 config-ui = { path = "../config-ui" }
 desktop-assets = { path = "../desktop-assets" }
 desktop-i18n = { path = "../desktop-i18n" }

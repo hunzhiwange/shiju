@@ -106,7 +106,10 @@ pub(crate) fn project_header<'a>(
     };
     let sort_button = (matches!(
         list,
-        ProjectList::Terminal | ProjectList::WorkspacePicker | ProjectList::TaskSettings
+        ProjectList::Terminal
+            | ProjectList::WorkspacePicker
+            | ProjectList::GitWorkbenchPicker
+            | ProjectList::TaskSettings
             | ProjectList::Page(Screen::GitWorkbench | Screen::CliWorkbench)
     ) || list.is_task_board())
     .then(|| {
@@ -179,63 +182,179 @@ pub(crate) fn workspace_project_title<'a>(
     title: String,
     path: &str,
 ) -> Element<'a, Message> {
-    workspace_project_picker(app, title, path, false)
-}
-
-pub(crate) fn workspace_project_picker<'a>(
-    app: &'a App,
-    title: String,
-    path: &str,
-    inline: bool,
-) -> Element<'a, Message> {
-    if workbench_projects::workspace_picker_target(app, inline) != Some(path) {
+    if workbench_projects::workspace_picker_target(app, false) != Some(path) {
         return title_tooltip(project_title_label(title.clone()), title, tooltip::Position::Right);
     }
 
     let list = ProjectList::WorkspacePicker;
-    let open = workbench_projects::workspace_picker_open_at(app, inline);
-    let change = |open| {
-        Message::WorkbenchProjects(if inline {
-            Event::InlineProjectPickerChanged(open)
-        } else {
-            Event::WorkspacePickerChanged(open)
-        })
-    };
+    let open = workbench_projects::workspace_picker_open_at(app, false);
+    let change = |open| Message::WorkbenchProjects(Event::WorkspacePickerChanged(open));
     let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
-    let label = if inline {
-        Element::from(SingleLineLabel::new(title.clone(), 13.0))
-    } else {
-        project_title_label(title.clone()).into()
-    };
+    let label: Element<'a, Message> = project_title_label(title.clone()).into();
     let anchor = button(
         row![
             label,
             icon_svg(icon, 11.0).style(icon_btn_svg_style),
         ]
         .spacing(5)
-        .height(if inline { Length::Fill } else { Length::Shrink })
+        .height(Length::Shrink)
         .align_y(Alignment::Center),
     )
     .on_press(change(!open))
     .padding([0, 8])
-    .width(if inline { Length::Fixed(115.0) } else { Length::Fill });
-    let anchor = if inline {
-        anchor.height(26.0).style(desktop_git_ui::git_panel::header::worktree_button_style)
-    } else {
-        anchor.style(|theme, status| {
-            let status = match status {
-                button::Status::Hovered => button::Status::Active,
-                status => status,
-            };
-            icon_btn_style(theme, status)
-        })
-    };
+    .width(Length::Fill)
+    .style(|theme, status| {
+        let status = match status {
+            button::Status::Hovered => button::Status::Active,
+            status => status,
+        };
+        icon_btn_style(theme, status)
+    });
     if !open {
         return title_tooltip(anchor, title, tooltip::Position::Right);
     }
 
     let refresh = (!app.workbench_projects.catalog_loading)
         .then_some(Message::WorkbenchProjects(Event::RefreshWorkspace));
+    workspace_picker_popup(app, list, anchor.into(), path, refresh, change(false))
+}
+
+pub(crate) fn inline_git_project_picker<'a>(
+    app: &'a App,
+    title: String,
+    path: &'a str,
+) -> Element<'a, Message> {
+    let can_open = workbench_projects::workspace_picker_target(app, true) == Some(path);
+    let open = can_open && workbench_projects::workspace_picker_open_at(app, true);
+    let change = |open| Message::WorkbenchProjects(Event::InlineProjectPickerChanged(open));
+    let anchor = git_project_picker_anchor(
+        app,
+        title.clone(),
+        path,
+        open,
+        can_open.then(|| change(!open)),
+    );
+    if !open {
+        return project_tooltip(anchor, title, path, tooltip::Position::Bottom);
+    }
+    let refresh = (!app.workbench_projects.catalog_loading)
+        .then_some(Message::WorkbenchProjects(Event::RefreshWorkspace));
+    workspace_picker_popup(app, ProjectList::WorkspacePicker, anchor, path, refresh, change(false))
+}
+
+pub(crate) struct GitProjectPickerEntry<'a> {
+    pub(crate) id: Option<&'a str>,
+    pub(crate) name: String,
+    pub(crate) directory: &'a str,
+    pub(crate) selected: bool,
+    pub(crate) action: Option<Message>,
+}
+
+pub(crate) fn git_project_picker_dropdown<'a>(
+    app: &'a App,
+    list: ProjectList,
+    title: String,
+    path: &'a str,
+    open: bool,
+    on_toggle: Option<Message>,
+    on_close: Message,
+    refresh: Option<Message>,
+    loading: bool,
+    error: Option<&'a str>,
+    entries: Vec<GitProjectPickerEntry<'a>>,
+) -> Element<'a, Message> {
+    let anchor = git_project_picker_anchor(app, title.clone(), path, open, on_toggle);
+    if !open {
+        return project_tooltip(anchor, title, path, tooltip::Position::Bottom);
+    }
+    let mut rows = column![].spacing(3).width(Length::Fill);
+    if entries.is_empty() {
+        let i18n = I18n::new(app.general_settings.desktop_locale);
+        let label = if loading {
+            i18n.__("加载中")
+        } else if error.is_some() {
+            i18n.__("读取项目失败")
+        } else if !project_query(app, list).is_empty() {
+            i18n.__("未找到匹配的项目")
+        } else {
+            i18n.__("暂无项目")
+        };
+        rows = rows.push(sidebar_note(label));
+    }
+    for entry in entries {
+        rows = rows.push(project_avatar_row(
+            app,
+            list,
+            entry.name,
+            entry.directory,
+            entry.id,
+            entry.selected,
+            entry.action,
+            tooltip::Position::Right,
+        ));
+    }
+    if let Some(error) = error {
+        rows = rows.push(sidebar_note(error).wrapping(iced::widget::text::Wrapping::Glyph));
+    }
+    project_picker_overlay(app, list, anchor, refresh, rows, on_close)
+}
+
+fn git_project_picker_anchor<'a>(
+    app: &'a App,
+    title: String,
+    path: &str,
+    open: bool,
+    on_press: Option<Message>,
+) -> Element<'a, Message> {
+    let icon = if open { Icon::ChevronUp } else { Icon::ChevronDown };
+    button(
+        row![
+            project_avatar(app, &title, path),
+            container(SingleLineLabel::new(title, 15.0).shrink()).max_width(168.0),
+            icon_svg(icon, 11.0).style(icon_btn_svg_style),
+        ]
+        .spacing(6)
+        .align_y(Alignment::Center),
+    )
+    .padding([3, 6])
+    .on_press_maybe(on_press)
+    .style(move |theme, status| {
+        let palette = theme.extended_palette();
+        let background = match status {
+            button::Status::Pressed => Some(palette.background.strong.color.into()),
+            button::Status::Hovered => Some(palette.background.weak.color.into()),
+            _ if open => Some(palette.background.weak.color.into()),
+            _ => None,
+        };
+        button::Style {
+            background,
+            border: iced::Border { width: 0.0, color: Color::TRANSPARENT, radius: 8.0.into() },
+            text_color: theme.palette().text,
+            ..Default::default()
+        }
+    })
+    .into()
+}
+
+const WORKSPACE_PICKER_SCROLL: &str = "workspace-picker-scroll";
+const WORKSPACE_PICKER_SELECTED: &str = "workspace-picker-selected";
+
+pub(in crate::app) fn reveal_workspace_project() -> iced::Task<Message> {
+    super::reveal_row::reveal(
+        iced::widget::Id::new(WORKSPACE_PICKER_SCROLL),
+        iced::widget::Id::new(WORKSPACE_PICKER_SELECTED),
+        false,
+    )
+}
+
+fn workspace_picker_popup<'a>(
+    app: &'a App,
+    list: ProjectList,
+    anchor: Element<'a, Message>,
+    path: &str,
+    refresh: Option<Message>,
+    on_close: Message,
+) -> Element<'a, Message> {
     let projects = project_order::ordered_projects(app, list, true);
     let mut rows = column![].spacing(3).width(Length::Fill);
     if projects.is_empty() {
@@ -254,7 +373,7 @@ pub(crate) fn workspace_project_picker<'a>(
         let id = catalog
             .and_then(|catalog| catalog.get(directory))
             .map(|project| project.id.as_str());
-        rows = rows.push(project_avatar_row(
+        let row = project_avatar_row(
             app,
             list,
             name.to_owned(),
@@ -265,23 +384,42 @@ pub(crate) fn workspace_project_picker<'a>(
                 directory.to_owned(),
             ))),
             tooltip::Position::Right,
-        ));
+        );
+        rows = rows.push(if directory == path {
+            container(row).id(WORKSPACE_PICKER_SELECTED).width(Length::Fill).into()
+        } else {
+            row
+        });
     }
-    let popup = container(column![
-        project_header(app, list, refresh),
-        vertical(rows).height(Length::Shrink),
-    ])
-    .width(270)
-    .max_height(320)
-    .padding([6, 2])
-    .style(settings_panel_style);
+    project_picker_overlay(app, list, anchor, refresh, rows, on_close)
+}
+
+fn project_picker_overlay<'a>(
+    app: &'a App,
+    list: ProjectList,
+    anchor: Element<'a, Message>,
+    refresh: Option<Message>,
+    rows: Column<'a, Message>,
+    on_close: Message,
+) -> Element<'a, Message> {
+    let scroll = vertical(rows).height(Length::Shrink);
+    let scroll = if list == ProjectList::WorkspacePicker {
+        scroll.id(WORKSPACE_PICKER_SCROLL)
+    } else {
+        scroll
+    };
+    let popup = container(column![project_header(app, list, refresh), scroll])
+        .width(270)
+        .max_height(320)
+        .padding([6, 2])
+        .style(settings_panel_style);
     let popup = with_project_menu(app, list, popup.into());
     let overlay = BelowOverlay::new(anchor, popup)
         .show(true)
         .within_window()
         .gap(6.0)
         .capture_keyboard()
-        .on_close(change(false));
+        .on_close(on_close);
     if app.workbench_projects.search(list).is_some() || app.workbench_projects.menu(list).is_some() {
         overlay.into()
     } else {
@@ -298,7 +436,12 @@ pub(crate) fn with_project_menu<'a>(
     let popup = menu.map_or_else(|| Space::new().into(), |menu| project_menu(app, list, menu));
     let overlay = PointBelowOverlay::new(base, popup);
     let overlay = if list.is_task_board()
-        || matches!(list, ProjectList::WorkspacePicker | ProjectList::TaskSettings)
+        || matches!(
+            list,
+            ProjectList::WorkspacePicker
+                | ProjectList::GitWorkbenchPicker
+                | ProjectList::TaskSettings
+        )
     {
         overlay.within_window()
     } else {

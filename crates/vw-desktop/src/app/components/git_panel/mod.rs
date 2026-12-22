@@ -21,7 +21,12 @@ fn map(message: page::Message) -> Message {
     match message {
         page::Message::Git(value) => Message::Git(value),
         page::Message::None => Message::None,
-        page::Message::OpenTerminal => Message::View(message::ViewMessage::OpenTerminalPressed),
+        #[cfg(not(target_arch = "wasm32"))]
+        page::Message::OpenTerminal => {
+            Message::GitWorkbench(crate::app::git_workbench::Event::ToggleBottomTerminal(None))
+        }
+        #[cfg(target_arch = "wasm32")]
+        page::Message::OpenTerminal => Message::View(message::ViewMessage::ToggleTerminalPanel),
         page::Message::ToggleSummary => Message::View(message::ViewMessage::ToggleGitDiffSummary),
         page::Message::CopyCode(text) => Message::CopyCode(text),
         page::Message::AppendChat(text) => Message::Chat(message::ChatMessage::AppendText(text)),
@@ -63,14 +68,11 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
 
 fn git_view(app: &App) -> iced::Element<'_, Message> {
     #[cfg(not(target_arch = "wasm32"))]
-    if let Some(path) = crate::app::workbench_projects::workspace_picker_target(app, true) {
-        let title = desktop_workspace::basic::display_name_for_path(
-            &app.workspace_state.recent_projects_meta,
-            path,
-        );
-        let picker = super::workbench_sidebar::workspace_project_picker(app, title, path, true);
-        return page::view_with_project_picker(&input(app), picker, map);
+    {
+        let leading = crate::app::git_workbench::inline_header_leading(app);
+        return page::view_with_project_picker(&input(app), leading, map);
     }
+    #[cfg(target_arch = "wasm32")]
     page::view(&input(app)).map(map)
 }
 pub(crate) fn diff_comment_modal(app: &App) -> Option<iced::Element<'_, Message>> {

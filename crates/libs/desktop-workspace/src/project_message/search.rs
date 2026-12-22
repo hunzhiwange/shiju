@@ -63,6 +63,10 @@ const MAX_FIND_RESULTS: usize = 3000;
                                     if cancelled() {
                                         break 'files;
                                     }
+                                    if out.len() >= MAX_FIND_RESULTS {
+                                        limit_reached = true;
+                                        break 'files;
+                                    }
                                     out.push(FindInFolderMatch {
                                         path: path.clone(),
                                         line: li + 1,
@@ -70,10 +74,6 @@ const MAX_FIND_RESULTS: usize = 3000;
                                         preview: line.to_string(),
                                         match_len: m.end().saturating_sub(m.start()),
                                     });
-                                    if out.len() >= MAX_FIND_RESULTS {
-                                        limit_reached = true;
-                                        break 'files;
-                                    }
                                 }
                                 continue;
                             }
@@ -109,6 +109,10 @@ const MAX_FIND_RESULTS: usize = 3000;
                                     }
                                 }
 
+                                if out.len() >= MAX_FIND_RESULTS {
+                                    limit_reached = true;
+                                    break 'files;
+                                }
                                 out.push(FindInFolderMatch {
                                     path: path.clone(),
                                     line: li + 1,
@@ -116,10 +120,6 @@ const MAX_FIND_RESULTS: usize = 3000;
                                     preview: line.to_string(),
                                     match_len: needle.len(),
                                 });
-                                if out.len() >= MAX_FIND_RESULTS {
-                                    limit_reached = true;
-                                    break 'files;
-                                }
                                 start = st + needle.len();
                             }
                         }

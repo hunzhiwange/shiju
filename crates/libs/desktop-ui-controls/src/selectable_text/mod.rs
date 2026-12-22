@@ -1,6 +1,8 @@
 pub mod markdown_links;
 pub mod markdown_selection;
 pub mod selection_menu;
+mod text_input;
+pub use text_input::with_text_input_menu;
 use iced::{Color, Theme};
 pub fn chat_text_selection_color(theme: &Theme) -> Color {
     if is_dark_theme(theme) {

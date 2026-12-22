@@ -6,7 +6,7 @@ pub use desktop_assets::assets::file_icon_for;
 
 pub const ICON_SIZE: f32 = 14.0;
 
-pub fn file_name_icon_svg(name: &str) -> Svg<'static> {
+pub fn file_name_icon_svg<'a>(name: &str) -> Svg<'a> {
     file_icon_svg(file_icon_for(name), ICON_SIZE)
 }
 

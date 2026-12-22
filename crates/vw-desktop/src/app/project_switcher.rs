@@ -23,7 +23,7 @@ mod orb;
 const WIDTH: f32 = 286.0;
 const HEIGHT: f32 = 144.0;
 const ORB_SIZE: f32 = 28.0;
-const TARGET_SIZE: f32 = 38.0;
+const TARGET_SIZE: f32 = 25.33;
 
 #[derive(Clone, Copy)]
 pub(crate) enum Destination {
@@ -250,7 +250,7 @@ pub(super) fn show_project_terminal_panel(app: &mut App) -> iced::Task<Message> 
 
 pub(super) fn with_switcher<'a>(app: &App, base: Element<'a, Message>) -> Element<'a, Message> {
     let layer: Element<'_, Message> = if available(app) {
-        let bottom = super::impls::STATUS_BAR_HEIGHT - ORB_SIZE / 2.0;
+        let bottom = (super::impls::STATUS_BAR_HEIGHT - ORB_SIZE) / 2.0;
         container(switcher(app))
             .width(Length::Fill)
             .height(Length::Fill)
@@ -278,18 +278,20 @@ fn switcher(app: &App) -> Element<'static, Message> {
         .delay(Duration::from_millis(500))
         .padding(6)
         .style(tooltip_dark_style);
+    let center_x = WIDTH / 2.0;
+    let center_y = HEIGHT - ORB_SIZE / 2.0;
     let mut menu = Stack::with_children([
         Space::new().width(WIDTH).height(HEIGHT).into(),
         pin(opaque(mouse_area(center).on_enter(open)))
-            .x((WIDTH - ORB_SIZE) / 2.0)
-            .y(HEIGHT - ORB_SIZE)
+            .x(center_x - ORB_SIZE / 2.0)
+            .y(center_y - ORB_SIZE / 2.0)
             .into(),
     ]);
-    for (target, icon, label, x, y) in [
-        (Destination::Git, Icon::GitBranch, "Git 工作台", 35.0, 86.0),
-        (Destination::Workbench, Icon::Grid1x2, "我的工作台", 103.0, 29.0),
-        (Destination::TaskBoard, Icon::ClipboardCheck, "任务池", WIDTH - 103.0, 29.0),
-        (Destination::ProjectTerminal, Icon::FolderClosed, "聊天终端", WIDTH - 35.0, 86.0),
+    for (target, icon, label, offset_x, offset_y) in [
+        (Destination::Git, Icon::GitBranch, "Git 工作台", -54.0, -15.0),
+        (Destination::Workbench, Icon::Grid1x2, "我的工作台", -20.0, -43.5),
+        (Destination::TaskBoard, Icon::ClipboardCheck, "任务池", 20.0, -43.5),
+        (Destination::ProjectTerminal, Icon::FolderClosed, "聊天终端", 54.0, -15.0),
     ]
     .into_iter()
     .filter(|_| expanded)
@@ -300,7 +302,7 @@ fn switcher(app: &App) -> Element<'static, Message> {
             Destination::ProjectTerminal => project_terminal_active(app),
             _ => Some(screen) == target.screen(),
         };
-        let icon = icon_svg(icon, 17.0).style(move |theme: &Theme, _| iced::widget::svg::Style {
+        let icon = icon_svg(icon, 11.33).style(move |theme: &Theme, _| iced::widget::svg::Style {
             color: Some(if active {
                 iced::Color::WHITE
             } else if enabled {
@@ -319,7 +321,11 @@ fn switcher(app: &App) -> Element<'static, Message> {
             .padding(6)
             .gap(5)
             .style(tooltip_dark_style);
-        menu = menu.push(pin(control).x(x - TARGET_SIZE / 2.0).y(y - TARGET_SIZE / 2.0));
+        menu = menu.push(
+            pin(control)
+                .x(center_x + offset_x - TARGET_SIZE / 2.0)
+                .y(center_y + offset_y - TARGET_SIZE / 2.0),
+        );
     }
     let area = mouse_area(menu).on_exit(close);
     if expanded { opaque(area) } else { area.into() }

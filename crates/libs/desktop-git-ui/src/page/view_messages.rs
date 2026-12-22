@@ -43,6 +43,7 @@ pub(super) fn map_into<E>(value: UiMessage<E>, map: impl Fn(Message) -> E) -> E 
         }
         UiMessage::History(value) => Message::Git(message::GitMessage::History(value)),
         UiMessage::ShowHistory(value) => Message::Git(message::GitMessage::ShowHistory(value)),
+        UiMessage::ResizeHistory(event) => Message::Git(message::GitMessage::ResizeHistory(event)),
         UiMessage::ToggleFilterOptions(value) => {
             Message::Git(message::GitMessage::ToggleFilterOptions(value))
         }

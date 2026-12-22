@@ -120,6 +120,10 @@ pub(crate) fn update_from(app: &mut App, source: Source, message: GitMessage) ->
         _ => {}
     }
     match message {
+        GitMessage::ResizeHistory(event) => {
+            source.state_mut(app).resize_history(event);
+            Task::none()
+        }
         GitMessage::DiffFileAction(action) => file_menu::apply(app, source, action),
         GitMessage::RevealDiffFile(file) => {
             let state = source.state_mut(app);

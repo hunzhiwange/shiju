@@ -4,13 +4,16 @@ use super::repository_ops::{RemoteAction, remote_action_label};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::status_animation::activity_spinner;
 use desktop_ui_controls::system_settings_common::{
-    icon_svg, primary_action_btn_style, settings_muted_text_style,
+    icon_svg, primary_action_btn_style, settings_divider_style, settings_muted_text_style,
 };
 use super::messages::UiMessage as Message;
 use super::ui::secondary_action_button_style;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Space, button, column, container, responsive, row, scrollable, svg, text, tooltip};
-use iced::{Alignment, Border, Color, Element, Font, Length, font};
+use iced::widget::{
+    Space, button, column, container, pane_grid, responsive, row, scrollable, stack, svg, text,
+    tooltip,
+};
+use iced::{Alignment, Border, Color, Element, Font, Length, Size, font};
 use unicode_width::UnicodeWidthChar;
 
 #[path = "repository_history_actions.rs"]
@@ -146,7 +149,7 @@ pub fn toolbar<External: Clone + 'static>(app: &Input<'_, External>) -> Element<
         action(
             Icon::ArrowRepeat,
             i18n.__("刷新"),
-            Message::RefreshRepository,
+            if state.history { Message::RefreshRepository } else { Message::ShowHistory(false) },
             !state.loading || !valid,
             false
         ),
@@ -242,13 +245,60 @@ pub fn view<'a, External: Clone + 'static>(app: Input<'a, External>) -> Element<
             .center_y(Length::Fill)
             .into();
     }
-    responsive(move |size| columns(&app, size.width)).into()
+    responsive(move |size| columns(&app, size)).into()
 }
 
-fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32) -> Element<'a, Message<External>> {
+fn columns<'a, External: Clone + 'static>(
+    app: &Input<'a, External>,
+    size: Size,
+) -> Element<'a, Message<External>> {
+    let spacing = size.width.min(9.0);
+    let min_width = ((size.width - spacing) / 2.0).min(140.0);
+    let layout = app.history_layout;
+    let regions = layout.layout().pane_regions(spacing, min_width, size);
+    let copy = history_copy(app.i18n, app.git_repository);
+    let grid = pane_grid::PaneGrid::new(layout, |pane, show_commits, _| {
+        let content = if *show_commits {
+            let width = regions[&pane].width;
+            commit_list(app, &copy, width, size.width - width - spacing)
+        } else {
+            commit_details(app, &copy)
+        };
+        pane_grid::Content::new(container(content).width(Length::Fill).clip(true))
+    })
+    .spacing(spacing)
+    .min_size(min_width)
+    .on_resize(0.0, Message::ResizeHistory)
+    .style(|theme| {
+        let mut style = pane_grid::default(theme);
+        style.hovered_split.width = 2.0;
+        style.picked_split.width = 2.0;
+        style
+    });
+
+    let log_width = regions
+        .values()
+        .find(|region| region.x == 0.0)
+        .map_or(0.0, |region| region.width);
+    let divider = row![
+        Space::new().width(log_width + ((spacing - 1.0) / 2.0).max(0.0)),
+        container(Space::new())
+            .width(spacing.min(1.0))
+            .height(Length::Fill)
+            .style(settings_divider_style),
+    ]
+    .width(Length::Fill)
+    .height(Length::Fill);
+    stack![grid].push_under(divider).into()
+}
+
+fn commit_list<'a, External: Clone + 'static>(
+    app: &Input<'a, External>,
+    copy: &HistoryCopy,
+    log_width: f32,
+    detail_width: f32,
+) -> Element<'a, Message<External>> {
     let i18n = app.i18n;
-    let copy = history_copy(i18n, app.git_repository);
-    let log_width = (width * 0.23).clamp(140.0, 240.0);
     let state = app.git_repository;
     let cells = ((log_width - 34.0) / 7.0).max(10.0) as usize;
     let mut commits = column![text(copy.title).size(12).font(history_title_font())].spacing(6);
@@ -281,7 +331,7 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
             .style(selected_style(selected))
             .on_press(Message::SelectHistoryCommit(commit.sha.clone())),
             full,
-            width - log_width,
+            detail_width,
         );
         commits = commits.push(history_actions::with_commit_menu(
             i18n, state, &commit.sha, commit_row,
@@ -299,11 +349,20 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
             false,
         ));
     }
+    scroll(commits)
+}
+
+fn commit_details<'a, External: Clone + 'static>(
+    app: &Input<'a, External>,
+    copy: &HistoryCopy,
+) -> Element<'a, Message<External>> {
+    let i18n = app.i18n;
+    let state = app.git_repository;
     let hashes = state
         .selected
         .as_deref()
         .map(|sha| history_actions::hashes(i18n, state, sha));
-    let details: Element<'_, Message<External>> = if state.detail_loading {
+    if state.detail_loading {
         scroll(column![hashes, text(i18n.__("正在加载提交详情…"))].spacing(10))
     } else if let Some(detail) = &state.detail {
         let (subject, body) = detail.message.split_once('\n').unwrap_or((&detail.message, ""));
@@ -325,16 +384,13 @@ fn columns<'a, External: Clone + 'static>(app: &Input<'a, External>, width: f32)
         scroll(files)
     } else {
         scroll(column![hashes, text(i18n.__("选择提交查看变更文件"))].spacing(10))
-    };
-    row![container(scroll(commits)).width(log_width), container(details).width(Length::Fill)]
-        .spacing(8)
-        .height(Length::Fill)
-        .into()
+    }
 }
 
 pub struct Input<'a, External: Clone + 'static> {
  pub i18n: I18n,
  pub git_repository: &'a super::repository_ops::RepositoryState,
+ pub(crate) history_layout: &'a pane_grid::State<bool>,
  pub repo_available: bool,
  pub context_path: Option<String>,
  pub git_commit_in_progress: bool,

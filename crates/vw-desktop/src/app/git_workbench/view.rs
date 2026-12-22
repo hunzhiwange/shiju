@@ -1,7 +1,8 @@
 use super::{Event, Workbench, files, git_busy, message};
 use crate::app::components::workbench_sidebar::{
-    matches_project, project_avatar, project_avatar_row, project_header, project_query, sidebar_note,
-    sidebar_section, with_project_menu,
+    GitProjectPickerEntry, git_project_picker_dropdown, inline_git_project_picker, matches_project,
+    project_avatar_row, project_header, project_query, sidebar_note, sidebar_section,
+    with_project_menu,
 };
 use crate::app::message::{PreviewMessage, ViewMessage, git::GitMessage};
 use crate::app::{App, Message, Screen};
@@ -21,7 +22,6 @@ use desktop_navigation::view_layout::drag::HorizontalPane;
 use desktop_ui_controls::icons::icon_svg;
 use desktop_ui_controls::overlays::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
-use desktop_ui_controls::single_line_label::SingleLineLabel;
 use desktop_ui_controls::system_settings_common::{
     primary_action_btn_style, rounded_action_btn_style, settings_close_button,
     settings_divider_style, settings_modal_card, settings_muted_text_style,
@@ -135,13 +135,20 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
     responsive(move |size| {
         let narrow = size.width < 590.0;
         let identity = row![
-            project_avatar(app, &project.name, &project.directory),
-            SingleLineLabel::new(project.name.clone(), 17.0),
+            workbench_project_picker(app, state, project),
             checkout_select(i18n, state, if size.width < 390.0 { 100.0 } else { 132.0 }),
             action(
                 Icon::ArrowRepeat,
                 i18n.__("刷新"),
+                false,
                 (!state.busy() && !state.repo_loading).then_some(Event::RefreshCheckout),
+            ),
+            action(
+                Icon::Terminal,
+                i18n.__("切换终端"),
+                super::bottom_terminal_visible_for(app, Some(project.directory.as_str())),
+                crate::app::project_switcher::surface_idle(app)
+                    .then(|| Event::ToggleBottomTerminal(Some(project.directory.clone()))),
             ),
         ]
         .spacing(5)
@@ -168,7 +175,9 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
         } else {
             (None, centered(i18n.__("未检测到 Git 仓库")))
         };
-        let header = row![identity, git_actions].spacing(10).align_y(Alignment::Center);
+        let header = row![identity, Space::new().width(Length::Fill), git_actions]
+            .spacing(10)
+            .align_y(Alignment::Center);
         let files = file_manager(app);
         let workspace: Element<'_, Message> = if narrow {
             column![
@@ -229,31 +238,141 @@ impl std::fmt::Display for CheckoutOption {
     }
 }
 
+fn workbench_project_picker<'a>(
+    app: &'a App,
+    state: &'a Workbench,
+    current: &'a super::Project,
+) -> Element<'a, Message> {
+    let list = crate::app::project_order::ProjectList::GitWorkbenchPicker;
+    let open = state.project_picker_open();
+    let can_open = !state.busy();
+    let query = project_query(app, list);
+    let mut matches: Vec<_> = state
+        .projects
+        .iter()
+        .filter(|project| matches_project(&query, &project.name, &project.directory))
+        .collect();
+    app.project_order.sort(&mut matches, |project| &project.directory);
+    let entries = matches
+        .into_iter()
+        .map(|project| {
+            let id = project.id.as_str();
+            GitProjectPickerEntry {
+                id: Some(id),
+                name: project.name.clone(),
+                directory: &project.directory,
+                selected: state.selected.as_deref() == Some(id),
+                action: (!state.busy()).then(|| message(Event::SelectProject(id.to_owned()))),
+            }
+        })
+        .collect();
+    git_project_picker_dropdown(
+        app,
+        list,
+        current.name.clone(),
+        &current.directory,
+        open,
+        can_open.then(|| message(Event::ProjectPickerChanged(!open))),
+        message(Event::ProjectPickerChanged(false)),
+        (!state.busy() && !state.projects_loading).then_some(message(Event::RefreshProjects)),
+        state.projects_loading,
+        state.projects_error.as_deref(),
+        entries,
+    )
+}
+
+pub(crate) fn inline_header_leading<'a>(app: &'a App) -> Element<'a, Message> {
+    let i18n = I18n::new(app.general_settings.desktop_locale);
+    let project_path = app.navigation_tabs.project_path.as_deref();
+    let picker = project_path.map(|path| {
+        let title = desktop_workspace::basic::display_name_for_path(
+            &app.workspace_state.recent_projects_meta,
+            path,
+        );
+        inline_git_project_picker(app, title, path)
+    });
+    let repo_path = crate::app::components::git_panel::git_repo_path_for_app(app);
+    let checkout_directory =
+        app.git.selected_git_worktree_directory.as_deref().or(repo_path.as_deref()).or(project_path);
+    let busy = git_busy(&app.git);
+    let modals_open = app.git.show_git_filter_help_modal || app.git.show_git_copy_modal;
+    let checkout = checkout_select_control(
+        i18n,
+        &app.git,
+        project_path,
+        checkout_directory,
+        busy || modals_open || repo_path.is_none(),
+        128.0,
+        |branch| message(Event::SwitchInlineBranch(branch)),
+        |worktree| message(Event::SelectInlineWorktree(worktree)),
+    );
+    let refresh = action(
+        Icon::ArrowRepeat,
+        i18n.__("刷新"),
+        false,
+        (!busy && !modals_open && repo_path.is_some()).then_some(Event::RefreshInlineCheckout),
+    );
+    let terminal = action(
+        Icon::Terminal,
+        i18n.__("切换终端"),
+        super::bottom_terminal_visible_for(app, project_path),
+        (!modals_open && crate::app::project_switcher::surface_idle(app))
+            .then(|| Event::ToggleBottomTerminal(project_path.map(str::to_owned))),
+    );
+    row![picker, checkout, refresh, terminal]
+        .spacing(5)
+        .align_y(Alignment::Center)
+        .into()
+}
+
 fn checkout_select(i18n: I18n, state: &Workbench, width: f32) -> Element<'_, Message> {
-    let worktrees = &state.git.git_worktree_options;
+    let source = state.source();
+    checkout_select_control(
+        i18n,
+        &state.git,
+        state.project_directory(),
+        state.checkout_directory(),
+        state.busy() || state.repo_loading,
+        width,
+        |branch| message(Event::SwitchBranch(branch)),
+        move |worktree| source.message(GitMessage::SelectGitWorktree(worktree)),
+    )
+}
+
+fn checkout_select_control<'a>(
+    i18n: I18n,
+    git: &desktop_git_ui::state::State,
+    project_directory: Option<&str>,
+    checkout_directory: Option<&str>,
+    disabled: bool,
+    width: f32,
+    on_branch: impl Fn(String) -> Message + 'a,
+    on_worktree: impl Fn(GitWorktreeOption) -> Message + 'a,
+) -> Element<'a, Message> {
+    let worktrees = &git.git_worktree_options;
     let current_worktree =
-        worktrees.iter().find(|option| Some(option.directory.as_str()) == state.checkout_directory());
-    let current_branch = state
-        .git
+        worktrees.iter().find(|option| Some(option.directory.as_str()) == checkout_directory);
+    let current_branch = git
         .selected_branch
         .as_ref()
         .or_else(|| current_worktree.and_then(|option| option.branch.as_ref()));
     let mut options = Vec::new();
-    options.extend(state.git.branches.iter().cloned().map(CheckoutOption::Branch));
+    options.extend(git.branches.iter().cloned().map(CheckoutOption::Branch));
     if worktrees.len() > 1 {
         options.extend(worktrees.iter().cloned().map(CheckoutOption::Worktree));
     }
+    let has_options = !options.is_empty();
     let selected = current_worktree
         .filter(|option| {
-            state.git.branches.is_empty()
+            git.branches.is_empty()
                 || current_branch.is_none()
-                || Some(option.directory.as_str()) != state.project_directory()
+                || Some(option.directory.as_str()) != project_directory
         })
         .cloned()
         .map(CheckoutOption::Worktree)
         .or_else(|| current_branch.cloned().map(CheckoutOption::Branch));
-    let label = |worktree: &GitWorktreeOption| {
-        if Some(worktree.directory.as_str()) == state.project_directory() {
+    let label = move |worktree: &GitWorktreeOption| {
+        if Some(worktree.directory.as_str()) == project_directory {
             i18n.__("主工作区").to_owned()
         } else {
             worktree.label.split('·').next().unwrap_or(&worktree.label).trim().to_owned()
@@ -264,19 +383,17 @@ fn checkout_select(i18n: I18n, state: &Workbench, width: f32) -> Element<'_, Mes
         .or_else(|| current_worktree.map(&label))
         .unwrap_or_else(|| i18n.__("当前分支").to_owned());
     settings_select(options, selected, move |option| match option {
-        CheckoutOption::Branch(branch) => message(Event::SwitchBranch(branch)),
-        CheckoutOption::Worktree(worktree) => {
-            state.source().message(GitMessage::SelectGitWorktree(worktree))
-        }
+        CheckoutOption::Branch(branch) => on_branch(branch),
+        CheckoutOption::Worktree(worktree) => on_worktree(worktree),
     })
-    .format_labels(|option| match option {
+    .format_labels(move |option| match option {
         CheckoutOption::Branch(branch) => branch.clone(),
         CheckoutOption::Worktree(worktree) => {
             format!("{} · {}", i18n.__("工作树"), label(worktree))
         }
     })
     .trigger_label(trigger)
-    .disabled(state.busy() || state.repo_loading)
+    .disabled(disabled || !has_options)
     .height(28.0)
     .width(width)
     .menu_min_width(250.0)
@@ -411,14 +528,26 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
         loaded.and_then(files::PreviewContent::markdown_preview)
     {
         MarkdownContent::previewing(
-            render_preview(source, document, i18n, theme, |url| {
-                Message::Preview(PreviewMessage::DocumentLink(url))
-            })
+            render_preview(
+                source,
+                document,
+                i18n,
+                theme,
+                |url| Message::Preview(PreviewMessage::DocumentLink(url)),
+                (file.editor().is_some() && !state.switching_branch).then_some(move |toggle| {
+                    state.file_message(files::Event::ToggleMarkdownTask(file.id, toggle))
+                }),
+            )
             .id(files::PREVIEW_SCROLL_ID)
             .into(),
         )
     } else {
         let source = match &file.content {
+            Some(Ok(files::PreviewContent::Image(handle))) => iced::widget::image(handle.clone())
+                .width(Length::Fill)
+                .height(Length::Fill)
+                .content_fit(iced::ContentFit::Contain)
+                .into(),
             Some(Ok(files::PreviewContent::Editor(document))) => {
                 let id = file.id;
                 let epoch = state.epoch;
@@ -467,9 +596,10 @@ fn map_git(state: &Workbench, event: page::Message) -> Message {
         page::Message::OpenUrl(value) => {
             Message::View(crate::app::message::ViewMessage::OpenUrlExternal(value))
         }
-        page::Message::OpenTerminal | page::Message::None => {
-            Message::None
-        }
+        page::Message::OpenTerminal => message(Event::ToggleBottomTerminal(
+            state.project_directory().map(str::to_owned),
+        )),
+        page::Message::None => Message::None,
     }
 }
 
@@ -558,11 +688,22 @@ fn vertical<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message
         .into()
 }
 
-fn action<'a>(icon: Icon, label: &'static str, event: Option<Event>) -> Element<'a, Message> {
+fn action<'a>(
+    icon: Icon,
+    label: &'static str,
+    active: bool,
+    event: Option<Event>,
+) -> Element<'a, Message> {
     tooltip(
         button(icon_svg(icon, 14.0))
             .padding([6, 7])
-            .style(secondary_action_button_style)
+            .style(move |theme, status| {
+                let mut style = secondary_action_button_style(theme, status);
+                if active && matches!(status, button::Status::Active | button::Status::Disabled) {
+                    style.background = Some(theme.palette().text.scale_alpha(0.12).into());
+                }
+                style
+            })
             .on_press_maybe(event.map(message)),
         container(text(label).size(12)).padding(6).style(container::bordered_box),
         tooltip::Position::Bottom,

@@ -114,6 +114,23 @@ fn project_selection_follows_the_latest_choice_from_each_surface() {
     let _ = app.update(Message::View(ViewMessage::TabSelected(chat_tab)));
     assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(first));
     assert_eq!(app.terminal_project_path(), Some(second));
+
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.terminal.set_visible(true);
+    for path in [first, second] {
+        let _ = app.update(Message::Terminal(TerminalMessage::SelectProject(path.to_owned())));
+        assert_eq!(app.navigation_tabs.screen, Screen::Project);
+        assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(path));
+        assert_eq!(app.terminal_project_path(), Some(path));
+        assert!(app.terminal.is_visible);
+    }
+
+    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(true)));
+    assert!(workspace_picker_open(&app));
+    let _ = app.update(Message::WorkbenchProjects(Event::WorkspaceProjectSelected(first.to_owned())));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(first));
+    assert_eq!(app.terminal_project_path(), Some(first));
+    assert!(app.terminal.is_visible);
 }
 
 fn startup_preferences(app: &mut App, preferences: serde_json::Value) {

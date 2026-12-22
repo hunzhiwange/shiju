@@ -7,7 +7,7 @@ use crate::{
     },
 };
 use desktop_workspace::workspace_state::{ChatTextDiff, GitDiffFileMenuState, GitDiffSelectedLine};
-use iced::widget::{Id, text_editor};
+use iced::widget::{Id, pane_grid, text_editor};
 use std::collections::{HashMap, HashSet};
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum TextDiffPreview {
@@ -18,11 +18,13 @@ pub enum TextDiffPreview {
 pub struct State {
     pub(crate) collapsed_text_diffs: HashSet<TextDiffPreview>,
     pub git_repository: RepositoryState,
+    pub(crate) history_layout: pane_grid::State<bool>,
     pub merge_view: bool,
     pub expanded_files: Vec<String>,
     pub expanded_files_set: HashSet<String>,
     pub branches: Vec<String>,
     pub selected_branch: Option<String>,
+    pub switching_branch: bool,
     pub git_worktree_options: Vec<GitWorktreeOption>,
     pub selected_git_worktree_directory: Option<String>,
     pub git_worktree_options_loading: bool,
@@ -99,18 +101,31 @@ impl State {
         self.git_repository.history
     }
 
+    pub fn resize_history(&mut self, event: pane_grid::ResizeEvent) {
+        if self.git_repository.history {
+            self.history_layout.resize(event.split, event.ratio);
+        }
+    }
+
     pub fn new(show_git_diff_summary: bool, show_git_diff_highlight: bool) -> Self {
         let mut git_copy_modal_code_editor = iced_code_editor::CodeEditor::new("", "diff");
         git_copy_modal_code_editor
             .set_language(iced_code_editor::i18n::Language::ChineseSimplified);
         Self {
             git_repository: Default::default(),
+            history_layout: pane_grid::State::with_configuration(pane_grid::Configuration::Split {
+                axis: pane_grid::Axis::Vertical,
+                ratio: 0.23,
+                a: Box::new(pane_grid::Configuration::Pane(true)),
+                b: Box::new(pane_grid::Configuration::Pane(false)),
+            }),
             merge_view: true,
             expanded_files: vec![],
             expanded_files_set: HashSet::new(),
             collapsed_text_diffs: HashSet::new(),
             branches: vec![],
             selected_branch: None,
+            switching_branch: false,
             git_worktree_options: vec![],
             selected_git_worktree_directory: None,
             git_worktree_options_loading: false,

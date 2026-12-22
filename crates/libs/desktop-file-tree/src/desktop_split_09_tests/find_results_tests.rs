@@ -19,6 +19,8 @@ fn find_tab(id: &str) -> FindInFolderTab {
         scope_path: "/tmp/project".to_string(),
         query_input: "main".to_string(),
         replace_input: String::new(),
+        show_replace: true,
+        multiline: true,
         query_editor: iced::widget::text_editor::Content::with_text("main"),
         replace_editor: iced::widget::text_editor::Content::new(),
         query: "main".to_string(),
@@ -59,14 +61,14 @@ fn child_count(element: Element<'_, Message>) -> usize {
 #[test]
 fn find_results_tabs_build_empty_and_populated_tab_bar() {
     let empty = ViewState::default();
-    assert_eq!(child_count(build_find_results_tabs(empty.inputs())), 1);
+    assert_eq!(child_count(build_find_results_tabs(empty.inputs())), 2);
 
     let mut app = ViewState::default();
     app.find_results_tabs.push(find_tab("first"));
     app.find_results_tabs.push(find_tab("second"));
     app.active_find_results_tab_id = Some("second".to_string());
 
-    assert_eq!(child_count(build_find_results_tabs(app.inputs())), 1);
+    assert_eq!(child_count(build_find_results_tabs(app.inputs())), 2);
 }
 
 #[test]
@@ -106,8 +108,8 @@ fn find_results_list_builds_controls_empty_results_and_limit_notice() {
     let tree = Tree::new(element.as_widget());
     assert_eq!(
         tree.children[0].children.len(),
-        6,
-        "controls should contain query, replace, options, scope, run, and error without a summary"
+        5,
+        "query with inline options, replacement, scope, toolbar, and error"
     );
     assert_eq!(
         tree.children[1].children.len(),
@@ -126,7 +128,7 @@ fn find_results_list_builds_non_running_empty_match_state() {
     assert_eq!(child_count(build_find_results_list(app.inputs())), 3);
     let element = build_find_results_list(app.inputs());
     let tree = Tree::new(element.as_widget());
-    assert_eq!(tree.children[0].children[4].children.len(), 2, "search and replace all");
+    assert_eq!(tree.children[0].children[3].children[1].children.len(), 2, "search and replace all");
 }
 
 #[tokio::test(flavor = "multi_thread")]

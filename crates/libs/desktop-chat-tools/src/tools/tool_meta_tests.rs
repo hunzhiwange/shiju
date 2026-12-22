@@ -4,7 +4,7 @@ use super::{
     tool_verb, tool_visual_state,
 };
 use desktop_assets::assets::Icon;
-use iced::Theme;
+use iced::{Color, Theme};
 
 #[test]
 fn tool_icons_distinguish_common_activity_types() {
@@ -66,15 +66,19 @@ fn tool_visual_state_maps_all_supported_lifecycles() {
         assert_eq!(visual.tone, tone, "{raw}");
     }
 
-    for theme in [Theme::Dark, Theme::Light] {
-        assert_eq!(
-            tool_visual_state("running").color(&theme),
-            theme.extended_palette().primary.base.color
-        );
-        assert_eq!(
-            tool_visual_state("failed").color(&theme),
-            theme.extended_palette().danger.base.color
-        );
+    let light_palette = Theme::Light.extended_palette();
+    assert_eq!(tool_visual_state("running").color(&Theme::Light), light_palette.primary.base.color);
+    assert_eq!(tool_visual_state("failed").color(&Theme::Light), light_palette.danger.base.color);
+
+    let background = Color::from_rgb8(64, 68, 75);
+    let dark_theme = Theme::custom(
+        "Dark chat",
+        iced::theme::Palette { background, ..Theme::Dark.palette() },
+    );
+    for status in ["running", "completed", "failed"] {
+        let foreground = tool_visual_state(status).color(&dark_theme);
+        assert_eq!(foreground.a, 1.0, "{status}");
+        assert!(foreground.relative_contrast(background) >= 4.5, "{status}");
     }
 
     assert_eq!(
@@ -240,7 +244,7 @@ fn badge_colors_distinguish_error_compact_and_regular_tools() {
 
     assert_eq!(
         tool_icon_badge_color(&theme, false, tool_visual_state("failed")),
-        theme.extended_palette().danger.base.color
+        tool_visual_state("failed").color(&theme)
     );
     assert_eq!(
         tool_icon_badge_color(&theme, true, tool_visual_state("")),

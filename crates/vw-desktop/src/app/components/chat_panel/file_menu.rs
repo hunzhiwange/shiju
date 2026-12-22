@@ -87,6 +87,7 @@ pub(crate) fn view(
     };
     let mut menu = column![
         action("查看", Action::Preview),
+        action("打开", Action::OpenEditor),
         default("用默认应用打开"),
         SideOverlay::new(trigger, apps).hover_and_click(),
         action("在 GitHub 中打开", Action::GitHub),
@@ -103,3 +104,7 @@ pub(crate) fn view(
     }
     container(menu).padding(3).style(chat_context_menu_style).into()
 }
+
+#[cfg(test)]
+#[path = "file_menu_tests.rs"]
+mod tests;

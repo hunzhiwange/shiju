@@ -38,6 +38,7 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
         _ => unreachable!("unexpected repository message"),
     };
     let path = source.repo_path(app);
+    let show_changes = path.is_some() && matches!(message, Local::ShowHistory(false));
     let gateway = source.client(app).map(|client| {
         let scope = client.endpoint().tenant_scope().clone();
         (client, scope)
@@ -78,6 +79,10 @@ pub(super) fn update(app: &mut App, source: Source, message: GitMessage) -> Task
         })
     });
     let mut tasks = vec![task];
+    if show_changes {
+        tasks.push(Task::done(source.message(GitMessage::RefreshChangedFiles)));
+        tasks.push(Task::done(source.message(GitMessage::RefreshDiffFileMetas)));
+    }
     for effect in effects {
         let task = match effect {
             Effect::CopyCode(content) => Task::done(Message::CopyCode(content)),

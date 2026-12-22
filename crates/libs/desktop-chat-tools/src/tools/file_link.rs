@@ -5,6 +5,7 @@ use iced::widget::{container, rich_text, span, text};
 use iced::{Background, Border, Color, Element, Theme};
 
 use crate::card_input::Message;
+use crate::card_style::{chat_accent_color, is_dark_theme};
 
 pub fn file_name_only(path: &str) -> String {
     Path::new(path).file_name().and_then(|value| value.to_str()).unwrap_or(path).to_string()
@@ -15,8 +16,9 @@ pub fn file_name_link<'a, Host: Clone + 'static>(display_path: &str, full_path: 
     let open_path = full_path.to_string();
     let link = rich_text([span(file_name).underline(true).link(open_path)])
         .size(14)
-        .style(|theme: &Theme| iced::widget::text::Style {
-            color: Some(theme.extended_palette().primary.base.color.scale_alpha(0.92)),
+        .style(|theme: &Theme| {
+            let alpha = if is_dark_theme(theme) { 1.0 } else { 0.92 };
+            iced::widget::text::Style { color: Some(chat_accent_color(theme).scale_alpha(alpha)) }
         })
         .on_link_click(|path| Message::OpenPreview(path));
 

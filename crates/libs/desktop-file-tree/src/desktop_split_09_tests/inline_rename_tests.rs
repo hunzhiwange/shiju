@@ -21,10 +21,7 @@ async fn inline_editor_renders_chinese_and_submits_without_row_actions() {
                 &mut renderer,
             );
             ui.operate(&renderer, &mut operation::focusable::focus(INPUT_ID.into()));
-            ui.operate(
-                &renderer,
-                &mut operation::text_input::select_range(INPUT_ID.into(), 0, 5),
-            );
+            ui.operate(&renderer, &mut operation::text_input::select_range(INPUT_ID.into(), 0, 5));
             ui.draw(
                 &mut renderer,
                 &theme,
@@ -168,6 +165,123 @@ async fn tree_gutter_remains_continuous_through_inline_rename() {
                     }
                 }
             }
+        }
+    }
+}
+
+#[tokio::test]
+async fn rename_context_menu_edits_only_the_draft_without_row_actions() {
+    #[derive(Default)]
+    struct Clipboard(Option<String>);
+
+    impl iced::advanced::Clipboard for Clipboard {
+        fn read(&self, _: clipboard::Kind) -> Option<String> {
+            self.0.clone()
+        }
+
+        fn write(&mut self, kind: clipboard::Kind, text: String) {
+            assert_eq!(kind, clipboard::Kind::Standard);
+            self.0 = Some(text);
+        }
+    }
+
+    let mut renderer = super::renderer().await;
+    let app =
+        ViewState { file_tree_rename_value: "原始视频.mov".into(), ..ViewState::default() };
+    const COPY: f32 = 29.0;
+    const CUT: f32 = COPY + 26.0;
+    const PASTE: f32 = CUT + 26.0;
+    const SELECT_ALL: f32 = PASTE + 26.0;
+    for directory in [false, true] {
+        for (start, end, actions, expected_clipboard, expected_change) in [
+            (2, 4, &[COPY][..], "视频", None),
+            (2, 4, &[CUT][..], "视频", Some("原始.mov")),
+            (4, 2, &[PASTE][..], "新\n", Some("原始新.mov")),
+            (2, 2, &[PASTE][..], "新\n", Some("原始新视频.mov")),
+            (2, 2, &[SELECT_ALL, COPY][..], "原始视频.mov", None),
+        ] {
+            let mut ui = UserInterface::build(
+                view(app.inputs(), 0, directory, false),
+                Size::new(320.0, 200.0),
+                Cache::new(),
+                &mut renderer,
+            );
+            ui.operate(&renderer, &mut operation::focusable::focus(INPUT_ID.into()));
+            ui.operate(
+                &renderer,
+                &mut operation::text_input::select_range(INPUT_ID.into(), start, end),
+            );
+            let mut clipboard = Clipboard(Some("新\n".into()));
+            let mut messages = Vec::new();
+            for &action_y in actions {
+                for (event, x, y) in [
+                    (mouse::Event::ButtonPressed(mouse::Button::Right), 55.0, 10.0),
+                    (mouse::Event::ButtonReleased(mouse::Button::Right), 55.0, 10.0),
+                    (mouse::Event::ButtonPressed(mouse::Button::Left), 75.0, action_y),
+                    (mouse::Event::ButtonReleased(mouse::Button::Left), 75.0, action_y),
+                ] {
+                    let _ = ui.update(
+                        &[Event::Mouse(event)],
+                        mouse::Cursor::Available(iced::Point::new(x, y)),
+                        &mut renderer,
+                        &mut clipboard,
+                        &mut messages,
+                    );
+                }
+            }
+            assert_eq!(clipboard.0.as_deref(), Some(expected_clipboard));
+            match messages.as_slice() {
+                [] => assert_eq!(expected_change, None),
+                [Message::Project(ProjectMessage::FileTreeRenameChanged(value))] => {
+                    assert_eq!(Some(value.as_str()), expected_change);
+                }
+                _ => panic!("unexpected file tree action"),
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn rename_submits_once_on_outside_press_and_leaves_click_available() {
+    let mut renderer = super::renderer().await;
+    let app = ViewState { file_tree_rename_value: "新名称.txt".into(), ..ViewState::default() };
+    for directory in [false, true] {
+        for button in [mouse::Button::Left, mouse::Button::Right] {
+            let mut ui = UserInterface::build(
+                view(app.inputs(), 0, directory, false),
+                Size::new(320.0, 120.0),
+                Cache::new(),
+                &mut renderer,
+            );
+            ui.operate(&renderer, &mut operation::focusable::focus(INPUT_ID.into()));
+            let mut messages = Vec::new();
+            let _ = ui.update(
+                &[
+                    Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+                    Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+                ],
+                mouse::Cursor::Available(iced::Point::new(55.0, 10.0)),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            assert!(messages.is_empty());
+            let (_, statuses) = ui.update(
+                &[
+                    Event::Mouse(mouse::Event::ButtonPressed(button)),
+                    Event::Mouse(mouse::Event::ButtonReleased(button)),
+                    Event::Mouse(mouse::Event::ButtonPressed(button)),
+                ],
+                mouse::Cursor::Available(iced::Point::new(55.0, 80.0)),
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut messages,
+            );
+            assert_eq!(statuses[0], iced::event::Status::Ignored);
+            assert!(matches!(
+                messages.as_slice(),
+                [Message::Project(ProjectMessage::FileTreeRenameSave)]
+            ));
         }
     }
 }

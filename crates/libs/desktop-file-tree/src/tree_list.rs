@@ -160,6 +160,10 @@ fn directory_drop_area<'a>(
 }
 
 pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
+    file_tree_rows(app, &mut 0.0)
+}
+
+pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Element<'a, Message> {
     fn render_dir<'a>(
         app: FileTreeView<'a>,
         node: &FileTreeNode,
@@ -167,6 +171,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         depth: usize,
         project_root: &'a str,
         filtering: bool,
+        width: &mut f32,
     ) -> Element<'a, Message> {
         let mut col = column![].spacing(0).width(Length::Fill);
         if let Some(draft) = app.file_tree_create.filter(|draft| draft.root == project_root) {
@@ -176,6 +181,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 std::path::Path::new(project_root).join(&prefix)
             };
             if std::path::Path::new(&draft.parent) == parent {
+                row_layout::include_editor(width, depth);
                 col = col.push(super::inline_rename::create_view(app, draft, depth));
             }
         }
@@ -186,16 +192,19 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             let expanded = filtering || app.file_tree_expanded_set.contains(&full);
             let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
+                row_layout::include_editor(width, depth);
                 col = col.push(super::inline_rename::view(app, depth, true, expanded));
                 if expanded {
-                    col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering));
+                    col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, width));
                 }
                 continue;
             }
+            let name = full.rsplit('/').next().unwrap_or(&full);
+            row_layout::include_name(width, depth, name, false);
             let header_row = row_layout::content(
                 depth,
                 themed_icon_svg(row_layout::folder_icon(expanded)),
-                text(full.split('/').next_back().unwrap_or(&full).to_string()).size(13),
+                text(name.to_owned()).size(13).wrapping(text::Wrapping::None),
             );
             let header_btn = button(container(header_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
@@ -270,7 +279,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
 
             col = col.push(item);
             if expanded {
-                col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering));
+                col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, width));
             }
         }
 
@@ -282,14 +291,16 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 .to_string();
             let abs = std::path::Path::new(project_root).join(rel).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
+                row_layout::include_editor(width, depth);
                 col = col.push(super::inline_rename::view(app, depth, false, false));
                 continue;
             }
             let selected = app.file_tree_selection.contains(project_root, &abs);
+            row_layout::include_name(width, depth, &file_name, false);
             let content_row = row_layout::content(
                 depth,
                 file_name_icon_svg(&file_name),
-                text(file_name).size(13),
+                text(file_name).size(13).wrapping(text::Wrapping::None),
             );
             let btn = button(container(content_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
@@ -360,7 +371,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     let query = normalize_file_filter(app.file_filter);
     let filtering = !query.is_empty();
     let collapsed = !filtering && app.collapsed_project_roots.contains(root);
-    let mut list = column![project_directory_row(app, root, collapsed)].width(Length::Fill);
+    let mut list = column![project_directory_row(app, root, collapsed, width)].width(Length::Fill);
     if collapsed {
         return list.into();
     }
@@ -383,7 +394,7 @@ pub fn build_file_tree_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     let creating_at_root =
         app.file_tree_create.is_some_and(|draft| draft.root == root && draft.parent == root);
     if tree.has_entries() || creating_at_root {
-        list = list.push(render_dir(app, tree, String::new(), 1, root, filtering));
+        list = list.push(render_dir(app, tree, String::new(), 1, root, filtering, width));
     } else if filtering {
         list = list.push(no_matching_files(app));
     } else {
@@ -399,6 +410,7 @@ fn project_directory_row<'a>(
     app: FileTreeView<'a>,
     root: &'a str,
     collapsed: bool,
+    width: &mut f32,
 ) -> Element<'a, Message> {
     let name = root
         .trim_end_matches(['/', '\\'])
@@ -406,6 +418,7 @@ fn project_directory_row<'a>(
         .next()
         .filter(|name| !name.is_empty())
         .unwrap_or(root);
+    row_layout::include_name(width, 0, name, true);
     let selected = app.file_tree_selection.contains(root, root);
     let targeted = app.file_tree_drop_target.as_deref() == Some(root);
     let accent_icon = |icon| {
@@ -492,12 +505,13 @@ fn project_directory_row<'a>(
 }
 
 pub fn build_changes_list(app: FileTreeView<'_>) -> Element<'_, Message> {
-    build_changes_list_for(app, app.git_changed_files)
+    build_changes_list_for(app, app.git_changed_files, &mut 0.0)
 }
 
 pub(crate) fn build_changes_list_for<'a>(
     app: FileTreeView<'a>,
     files: &[String],
+    width: &mut f32,
 ) -> Element<'a, Message> {
     if files.is_empty() {
         if app.git_changed_files_loading {
@@ -517,6 +531,7 @@ pub(crate) fn build_changes_list_for<'a>(
         depth: usize,
         project_root: &'a str,
         filtering: bool,
+        width: &mut f32,
     ) -> Element<'a, Message> {
         let mut col = column![].spacing(0).width(Length::Fill);
 
@@ -526,16 +541,19 @@ pub(crate) fn build_changes_list_for<'a>(
             let expanded = filtering || app.file_tree_expanded_set.contains(&key);
             let abs = std::path::Path::new(project_root).join(&full).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&abs) {
+                row_layout::include_editor(width, depth);
                 col = col.push(super::inline_rename::view(app, depth, true, expanded));
                 if expanded {
-                    col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering));
+                    col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering, width));
                 }
                 continue;
             }
+            let name = full.rsplit('/').next().unwrap_or(&full);
+            row_layout::include_name(width, depth, name, false);
             let header_row = row_layout::content(
                 depth,
                 themed_icon_svg(row_layout::folder_icon(expanded)),
-                text(full.split('/').next_back().unwrap_or(&full).to_string()).size(13),
+                text(name.to_owned()).size(13).wrapping(text::Wrapping::None),
             );
             let header_btn = button(container(header_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
@@ -578,7 +596,7 @@ pub(crate) fn build_changes_list_for<'a>(
 
             col = col.push(item);
             if expanded {
-                col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering));
+                col = col.push(render_dir(app, child, full, depth + 1, project_root, filtering, width));
             }
         }
 
@@ -591,14 +609,16 @@ pub(crate) fn build_changes_list_for<'a>(
             let rename_path =
                 std::path::Path::new(project_root).join(&rel).to_string_lossy().to_string();
             if app.file_tree_rename_path.as_deref() == Some(&rename_path) {
+                row_layout::include_editor(width, depth);
                 col = col.push(super::inline_rename::view(app, depth, false, false));
                 continue;
             }
             let selected = app.git_focused_file.as_deref() == Some(rel.as_str());
+            row_layout::include_name(width, depth, &file_name, false);
             let content_row = row_layout::content(
                 depth,
                 file_name_icon_svg(&file_name),
-                text(file_name).size(13),
+                text(file_name).size(13).wrapping(text::Wrapping::None),
             );
             let abs = std::path::Path::new(project_root).join(&rel).to_string_lossy().to_string();
             let rel_for_open = rel.clone();
@@ -651,7 +671,7 @@ pub(crate) fn build_changes_list_for<'a>(
         return no_matching_files(app);
     }
 
-    render_dir(app, tree, String::new(), 0, root, !query.is_empty())
+    render_dir(app, tree, String::new(), 0, root, !query.is_empty(), width)
 }
 
 fn no_matching_files(app: FileTreeView<'_>) -> Element<'_, Message> {

@@ -20,6 +20,7 @@ pub enum UiMessage<External> {
     SelectHistoryCommit(String),
     History(history::Message),
     ShowHistory(bool),
+    ResizeHistory(iced::widget::pane_grid::ResizeEvent),
     ToggleFilterOptions(bool),
     ToggleFullscreen,
     ToggleGitWorktreeMenu(bool),

@@ -375,7 +375,9 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             Message::ChatImagePreview(event) => crate::app::chat_image_preview::update(self, event),
             #[cfg(not(target_arch = "wasm32"))]
-            Message::WorkbenchProjects(event) => crate::app::workbench_projects::update(self, event),
+            Message::WorkbenchProjects(event) => {
+                crate::app::workbench_projects::update(self, event)
+            }
             Message::ProjectOrdering(event) => crate::app::project_order::update(self, event),
             #[cfg(not(target_arch = "wasm32"))]
             message @ Message::CliWorkbench(_) => {

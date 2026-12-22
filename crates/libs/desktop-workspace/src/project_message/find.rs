@@ -13,6 +13,10 @@ pub enum FindMessage {
     FileTreeFindCaseSensitiveToggled(String, bool),
     FileTreeFindWholeWordToggled(String, bool),
     FileTreeFindRegexToggled(String, bool),
+    FileTreeFindQueryChanged(String, String),
+    FileTreeFindReplacementChanged(String, String),
+    FileTreeFindToggleReplace(String),
+    FileTreeFindToggleMultiline(String),
     FileTreeFindCaseSensitiveShortcut,
     FileTreeFindWholeWordShortcut,
     FileTreeFindRegexShortcut,
@@ -178,6 +182,30 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             Some(FindEffect::None)
         }
 
+        FindMessage::FileTreeFindQueryChanged(id, value) => {
+            if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == id)
+                && tab.query_input != value
+            {
+                invalidate_results(tab, &mut app.searches);
+                tab.query_editor = text_editor::Content::with_text(&value);
+                tab.query_input = value;
+                tab.error = None;
+                tab.localized_error = None;
+            }
+            Some(FindEffect::None)
+        }
+        FindMessage::FileTreeFindReplacementChanged(id, value) => {
+            if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == id)
+                && tab.replace_input != value
+            {
+                if tab.replace_state == ReplaceState::Confirming {
+                    tab.replace_state = ReplaceState::Ready;
+                }
+                tab.replace_editor = text_editor::Content::with_text(&value);
+                tab.replace_input = value;
+            }
+            Some(FindEffect::None)
+        }
         FindMessage::FileTreeFindQueryEditorAction(tab_id, action) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
                 tab.query_editor.perform(action);
@@ -220,6 +248,21 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
             Some(FindEffect::None)
         }
 
+        FindMessage::FileTreeFindToggleReplace(id) => {
+            if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == id) {
+                tab.show_replace = !tab.show_replace;
+                if !tab.show_replace && tab.replace_state == ReplaceState::Confirming {
+                    tab.replace_state = ReplaceState::Ready;
+                }
+            }
+            Some(FindEffect::None)
+        }
+        FindMessage::FileTreeFindToggleMultiline(id) => {
+            if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == id) {
+                tab.multiline = !tab.multiline;
+            }
+            Some(FindEffect::None)
+        }
         FindMessage::FileTreeFindRegexToggled(tab_id, v) => {
             if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id) {
                 invalidate_results(tab, &mut app.searches);
@@ -306,6 +349,17 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 return Some(FindEffect::None);
             };
             match action {
+                ReplaceAction::Request if tab.needs_replace_search() => {
+                    let effect = update(
+                        app, project_path, files, FindMessage::FileTreeFindRun(tab_id.clone()),
+                    );
+                    if let Some(tab) = app.find_results_tabs.iter_mut().find(|t| t.id == tab_id)
+                        && tab.running
+                    {
+                        tab.replace_state = ReplaceState::Searching;
+                    }
+                    return effect;
+                }
                 ReplaceAction::Request if tab.can_replace() => {
                     tab.replace_state = ReplaceState::Confirming;
                 }
@@ -409,6 +463,10 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                 if tab.replace_state == ReplaceState::Running {
                     return Some(FindEffect::None);
                 }
+                let confirm_after_search = tab.replace_state == ReplaceState::Searching
+                    && tab.show_replace
+                    && tab.replace_input == replace_text
+                    && app.active_find_results_tab_id.as_deref() == Some(tab_id.as_str());
                 if error.is_some() {
                     tab.replace_state = ReplaceState::Unavailable;
                 } else if !matches!(tab.replace_state, ReplaceState::Completed(_)) {
@@ -429,6 +487,9 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
 
                 if tab.error.is_none() {
                     tab.matches = matches;
+                    if confirm_after_search && tab.can_replace() {
+                        tab.replace_state = ReplaceState::Confirming;
+                    }
                 }
             } else {
                 app.find_results_tabs.push(FindInFolderTab {
@@ -437,6 +498,8 @@ fn update(app: &mut FindState, project_path: Option<&str>, files: Vec<String>, m
                     scope_path,
                     query_input: query.clone(),
                     replace_input: replace_text.clone(),
+                    show_replace: true,
+                    multiline: true,
                     query_editor: text_editor::Content::with_text(&query),
                     replace_editor: text_editor::Content::with_text(&replace_text),
                     query,
@@ -577,6 +640,8 @@ impl FindState {
                 scope_path,
                 query_input: String::new(),
                 replace_input: String::new(),
+                show_replace: true,
+                multiline: true,
                 query_editor: text_editor::Content::new(),
                 replace_editor: text_editor::Content::new(),
                 query: String::new(),
@@ -617,6 +682,10 @@ impl<P, H, U> TryFrom<super::message::ProjectMessage<P, H, U>> for FindMessage {
         super::message::ProjectMessage::FileTreeFindWholeWordToggled(v0, v1) => {
             FindMessage::FileTreeFindWholeWordToggled(v0, v1)
         }
+        super::message::ProjectMessage::FileTreeFindQueryChanged(id, value) => FindMessage::FileTreeFindQueryChanged(id, value),
+        super::message::ProjectMessage::FileTreeFindReplacementChanged(id, value) => FindMessage::FileTreeFindReplacementChanged(id, value),
+        super::message::ProjectMessage::FileTreeFindToggleReplace(id) => FindMessage::FileTreeFindToggleReplace(id),
+        super::message::ProjectMessage::FileTreeFindToggleMultiline(id) => FindMessage::FileTreeFindToggleMultiline(id),
         super::message::ProjectMessage::FileTreeFindRegexToggled(v0, v1) => {
             FindMessage::FileTreeFindRegexToggled(v0, v1)
         }

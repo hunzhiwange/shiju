@@ -170,7 +170,10 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     dispatch(&mut app, select_tree_file());
     let first = app.git_workbench.files.active_preview().unwrap().id;
     render(&app);
-    dispatch(&mut app, files::Event::Opened(first, Ok(("fn main() {}".into(), false))));
+    dispatch(
+        &mut app,
+        files::Event::Opened(first, Ok(files::LoadedPreview::Text("fn main() {}".into(), false))),
+    );
     let preview = app.git_workbench.files.active_preview().unwrap();
     assert_eq!(preview.editor().unwrap().editor.content(), "fn main() {}");
     render(&app);
@@ -239,7 +242,10 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     render(&app);
     dispatch(&mut app, files::Event::Opened(second, Err("Stale request".into())));
     assert!(app.git_workbench.files.active_preview().unwrap().content.is_none());
-    dispatch(&mut app, files::Event::Opened(second + 1, Ok(("# 说明\n".into(), false))));
+    dispatch(
+        &mut app,
+        files::Event::Opened(second + 1, Ok(files::LoadedPreview::Text("# 说明\n".into(), false))),
+    );
     assert!(matches!(app.git_workbench.files.active_preview().unwrap().content, Some(Ok(_))));
     render(&app);
     dispatch(&mut app, files::Event::EditorTool(second, Tool::ToggleMarkdownPreview));
@@ -261,6 +267,15 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     dispatch(&mut app, files::Event::ClosePreview(second));
     assert_eq!(app.git_workbench.files.active_preview().unwrap().id, first);
     render(&app);
+    let _ = files::open_file(&mut app.git_workbench, "details/target.PNG".into(), None);
+    let image_id = app.git_workbench.files.active_preview().unwrap().id;
+    let handle = iced::widget::image::Handle::from_rgba(1, 1, vec![255u8; 4]);
+    dispatch(&mut app, files::Event::Opened(image_id, Ok(files::LoadedPreview::Image(handle))));
+    let image = app.git_workbench.files.active_preview().unwrap();
+    assert!(matches!(image.content, Some(Ok(files::PreviewContent::Image(_)))));
+    assert!(image.editor().is_none());
+    render(&app);
+    dispatch(&mut app, files::Event::ClosePreview(image_id));
     dispatch(&mut app, files::Event::ClosePreview(first));
     assert_eq!(app.git_workbench.files.closing_preview_id, Some(first));
     dispatch(&mut app, files::Event::ConfirmClosePreview(true));
@@ -284,4 +299,56 @@ async fn file_preview_reconciles_loading_content_errors_and_tab_switches() {
     assert!(content.markdown_preview().is_some());
     assert!(snapshot.editor().is_none());
     render(&app);
+}
+
+#[test]
+fn unified_header_supports_project_dropdown_branch_state_and_bottom_terminal_toggle() {
+    let dir = tempfile::tempdir().expect("temp repo");
+    let _repo = git2::Repository::init(dir.path()).expect("init git repo");
+    let repo_dir = dir.path().to_string_lossy().into_owned();
+
+    let mut app = App::new().0;
+    app.navigation_tabs.screen = crate::app::Screen::GitWorkbench;
+    app.git_workbench.projects = vec![Project {
+        id: "p1".into(),
+        name: "DemoRepo".into(),
+        directory: repo_dir.clone(),
+    }];
+    app.git_workbench.selected = Some("p1".into());
+
+    let _ = update(&mut app, Event::ProjectPickerChanged(true));
+    assert!(app.git_workbench.project_picker_open());
+    let _ = super::view(&app);
+
+    let _ = update(&mut app, Event::ToggleBottomTerminal(Some(repo_dir.clone())));
+    assert!(app.terminal.is_visible);
+    assert_eq!(app.terminal_project_path(), Some(repo_dir.as_str()));
+    assert!(super::super::bottom_terminal_visible_for(&app, Some(repo_dir.as_str())));
+
+    let _ = update(&mut app, Event::ToggleBottomTerminal(Some(repo_dir.clone())));
+    assert!(!app.terminal.is_visible);
+
+    app.navigation_tabs.screen = crate::app::Screen::Project;
+    app.navigation_tabs.project_path = Some(repo_dir.clone());
+    app.navigation_mode.workspace_mode = crate::app::state::WorkspaceMode::Work;
+    app.navigation_workspace.work_resource_fullscreen = true;
+
+    let _ = update(
+        &mut app,
+        Event::InlineBranchesReady(
+            repo_dir.clone(),
+            Ok((Some("main".into()), vec!["main".into(), "dev".into()])),
+        ),
+    );
+    assert_eq!(app.git.selected_branch.as_deref(), Some("main"));
+    assert_eq!(app.git.branches, vec!["main".to_string(), "dev".to_string()]);
+
+    let _ = update(&mut app, Event::ToggleBottomTerminal(Some(repo_dir.clone())));
+    assert!(!app.navigation_workspace.work_resource_fullscreen);
+    assert!(app.terminal.is_visible);
+    assert!(super::super::bottom_terminal_visible_for(&app, Some(repo_dir.as_str())));
+
+    let _ = crate::app::components::git_panel::view(&app);
+    app.git.switching_branch = true;
+    let _ = crate::app::components::git_panel::view(&app);
 }

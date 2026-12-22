@@ -1,7 +1,7 @@
 use crate::find_results::*;
 use crate::{Message, ProjectMessage};
 use crate::state::{FIND_RESULTS_PAGE_SIZE, find_results_page_bounds};
-use iced::{Color, Theme};
+use iced::Theme;
 #[test]
 fn to_relative_path_strips_project_root() {
     assert_eq!(to_relative_path("/tmp/project", "/tmp/project/src/main.rs"), "src/main.rs");
@@ -22,7 +22,7 @@ fn find_match_highlight_bg_is_visible() {
 
 #[test]
 fn find_option_buttons_are_tooltip_wrapped_and_highlight_active_state() {
-    let button = find_option_button("Aa", "区分大小写", FIND_CASE_SHORTCUT, false, Message::None);
+    let button = search_button(Symbol::Case, "区分大小写", FIND_CASE_SHORTCUT, false, Some(Message::None));
     assert_eq!(button.as_widget().children().len(), 2);
 
     for theme in [Theme::Dark, Theme::Light] {
@@ -30,7 +30,7 @@ fn find_option_buttons_are_tooltip_wrapped_and_highlight_active_state() {
         let inactive =
             find_option_button_style(&theme, iced::widget::button::Status::Active, false);
         assert_ne!(active.background, inactive.background);
-        assert_ne!(active.text_color, inactive.text_color);
+        assert_eq!(active.text_color, theme.extended_palette().background.base.text);
     }
 }
 
@@ -99,23 +99,13 @@ fn find_tab_menu_messages_preserve_id_and_action_order() {
 }
 
 #[test]
-fn find_run_button_uses_white_text_in_all_themes() {
+fn search_fields_share_compact_corners_in_light_and_dark_themes() {
     for theme in [Theme::Dark, Theme::Light] {
-        for status in [
-            iced::widget::button::Status::Active,
-            iced::widget::button::Status::Hovered,
-            iced::widget::button::Status::Pressed,
-        ] {
-            assert_eq!(find_run_button_style(&theme, status).text_color, Color::WHITE);
-        }
-    }
-}
-
-#[test]
-fn find_scope_input_uses_pill_shaped_border_in_light_and_dark_themes() {
-    for theme in [Theme::Dark, Theme::Light] {
-        let style = find_scope_input_style(&theme, iced::widget::text_input::Status::Active);
-        assert_eq!(style.border.radius, 999.0.into());
+        let field = search_field_style(&theme);
+        let scope = find_scope_input_style(&theme, iced::widget::text_input::Status::Active);
+        assert_eq!(field.border.radius, 5.0.into());
+        assert_eq!(scope.border.radius, field.border.radius);
+        assert!(field.background.is_some());
     }
 }
 

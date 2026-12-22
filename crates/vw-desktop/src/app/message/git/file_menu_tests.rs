@@ -72,3 +72,58 @@ fn history_targets_the_selected_snapshot_and_cannot_offer_revert() {
     state.git_repository.file_menu = Some(1);
     assert!(target(&state).is_none());
 }
+
+#[test]
+fn open_editor_opens_working_tree_file_and_history_snapshot_in_standalone_editor() {
+    use crate::app::Screen;
+    use desktop_navigation::panel::tabs::EDITOR_TAB_ID;
+
+    let mut app = App::new().0;
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.git.selected_git_worktree_directory = Some("/checkout".into());
+    let _ = update(&mut app, GitMessage::OpenDiffFileMenu("src/lib.rs".into()));
+    let _ = update(&mut app, GitMessage::DiffFileAction(Action::OpenEditor));
+
+    let expected_path = std::path::Path::new("/checkout").join("src/lib.rs");
+    let expected_path = expected_path.to_string_lossy();
+    assert!(target(&app.git).is_none());
+    assert_eq!(app.navigation_tabs.screen, Screen::Preview);
+    assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some(EDITOR_TAB_ID));
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(expected_path.as_ref()));
+    let tab = app
+        .navigation_tabs
+        .preview_tabs
+        .iter()
+        .find(|tab| tab.path == expected_path.as_ref())
+        .unwrap();
+    assert!(!tab.read_only);
+    assert_eq!(tab.standalone_project_root.as_deref(), Some("/checkout"));
+
+    app.git.git_repository.history = true;
+    app.git.git_repository.repo_path = Some("/checkout".into());
+    app.git.git_repository.selected = Some("1234567890abcdef".into());
+    app.git.git_repository.detail = Some(vw_api_git::GitHistoryDetailDto {
+        message: String::new(),
+        files: vec![vw_api_git::GitHistoryFileDto {
+            path: "old.md".into(),
+            old_path: None,
+            status: vw_api_git::GitFileStatus::Deleted,
+            old_content: Some("historical snapshot".into()),
+            new_content: None,
+            notice: None,
+            insertions: 0,
+            deletions: 1,
+        }],
+    });
+    anchor(&mut app, Source::Inline);
+    app.git.git_repository.file_menu = Some(0);
+    let _ = update(&mut app, GitMessage::DiffFileAction(Action::OpenEditor));
+
+    let snapshot_key = "git-history:///checkout/1234567890abcdef/old.md";
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(snapshot_key));
+    let snapshot_tab =
+        app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == snapshot_key).unwrap();
+    assert!(snapshot_tab.read_only);
+    assert_eq!(snapshot_tab.content, "historical snapshot");
+}

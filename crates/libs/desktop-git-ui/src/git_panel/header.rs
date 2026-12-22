@@ -225,81 +225,73 @@ fn worktree_menu<'a, External: Clone + 'static>(app: &Input<'_>) -> Element<'a, 
 pub(crate) fn view<'a, External: Clone + 'static>(
     app: &Input<'_>,
     selection: Option<(FileLineSelectionState, Vec<String>)>,
-    project_picker: Option<Element<'a, Message<External>>>,
+    leading_override: Option<Element<'a, Message<External>>>,
 ) -> Element<'a, Message<External>> {
-    let full_branch_name = app.selected_branch.clone().unwrap_or_else(|| "-".to_string());
-    let branch_name = truncate_label(&full_branch_name, HEADER_BRANCH_LABEL_CHARS);
-
-    let branch_button = button(
-        text(branch_name)
-            .size(13)
-            .height(Length::Fill)
-            .align_y(Vertical::Center)
-            .wrapping(iced::widget::text::Wrapping::None),
-    )
-    .on_press_maybe(
-        (!cfg!(target_arch = "wasm32"))
-            .then_some(Message::OpenTerminal),
-    )
-    .height(Length::Fixed(21.0))
-    .padding([0, 10])
-    .style(|theme: &iced::Theme, status| {
-        let palette = theme.extended_palette();
-        let bg = match status {
-            iced::widget::button::Status::Hovered => Some(palette.background.weak.color.into()),
-            iced::widget::button::Status::Pressed => Some(palette.background.strong.color.into()),
-            _ => None,
-        };
-        iced::widget::button::Style {
-            background: bg,
-            border: Border { width: 0.0, color: iced::Color::TRANSPARENT, radius: 8.0.into() },
-            text_color: theme.palette().text,
-            ..Default::default()
-        }
-    });
-    let branch: Element<'_, Message<External>> =
-        Tooltip::new(branch_button, tooltip_content(full_branch_name), TooltipPosition::Top)
-            .gap(6)
-            .into();
-
-    let worktree_picker: Option<Element<'_, Message<External>>> =
-        (app.git_worktree_options.len() > 1).then(|| {
-            let selected_label = selected_worktree_trigger_label(app);
-            let trigger = button(
-                container(
-                    row![
-                        text(selected_label)
-                            .size(12)
-                            .height(Length::Fill)
-                            .align_y(Vertical::Center)
-                            .width(Length::Fill),
-                        icon_svg(Icon::ChevronDown, 11.0).style(|theme: &iced::Theme, _| {
-                            iced::widget::svg::Style { color: Some(theme.palette().text) }
-                        })
-                    ]
-                    .spacing(4)
-                    .align_y(iced::Alignment::Center),
-                )
+    let leading: Element<'a, Message<External>> = if let Some(leading) = leading_override {
+        leading
+    } else {
+        let full_branch_name = app.selected_branch.clone().unwrap_or_else(|| "-".to_string());
+        let branch_name = truncate_label(&full_branch_name, HEADER_BRANCH_LABEL_CHARS);
+        let branch_label = container(
+            text(branch_name)
+                .size(13)
                 .height(Length::Fill)
-                .center_y(Length::Fill),
-            )
-            .on_press(worktree_menu_toggle_message(app.git_worktree_menu_open))
-            .height(Length::Fixed(26.0))
-            .width(Length::Fixed(WORKTREE_TRIGGER_WIDTH))
-            .padding([0, 7])
-            .style(worktree_button_style);
+                .align_y(Vertical::Center)
+                .wrapping(iced::widget::text::Wrapping::None),
+        )
+        .height(Length::Fixed(21.0))
+        .padding([0, 6]);
+        let branch: Element<'_, Message<External>> =
+            Tooltip::new(branch_label, tooltip_content(full_branch_name), TooltipPosition::Top)
+                .gap(6)
+                .into();
 
-            PointBelowOverlay::new(trigger, worktree_menu(app))
-                .show(app.git_worktree_menu_open)
-                .anchor(Point::new(0.0, 28.0))
-                .gap(2.0)
-                .on_close(Message::ToggleGitWorktreeMenu(false))
-                .into()
-        });
+        let worktree_picker: Option<Element<'_, Message<External>>> =
+            (app.git_worktree_options.len() > 1).then(|| {
+                let selected_label = selected_worktree_trigger_label(app);
+                let trigger = button(
+                    container(
+                        row![
+                            text(selected_label)
+                                .size(12)
+                                .height(Length::Fill)
+                                .align_y(Vertical::Center)
+                                .width(Length::Fill),
+                            icon_svg(Icon::ChevronDown, 11.0).style(|theme: &iced::Theme, _| {
+                                iced::widget::svg::Style { color: Some(theme.palette().text) }
+                            })
+                        ]
+                        .spacing(4)
+                        .align_y(iced::Alignment::Center),
+                    )
+                    .height(Length::Fill)
+                    .center_y(Length::Fill),
+                )
+                .on_press(worktree_menu_toggle_message(app.git_worktree_menu_open))
+                .height(Length::Fixed(26.0))
+                .width(Length::Fixed(WORKTREE_TRIGGER_WIDTH))
+                .padding([0, 7])
+                .style(worktree_button_style);
 
-    let leading = row![project_picker, worktree_picker, branch]
-        .spacing(8)
-        .align_y(iced::Alignment::Center);
+                PointBelowOverlay::new(trigger, worktree_menu(app))
+                    .show(app.git_worktree_menu_open)
+                    .anchor(Point::new(0.0, 28.0))
+                    .gap(2.0)
+                    .on_close(Message::ToggleGitWorktreeMenu(false))
+                    .into()
+            });
+
+        let terminal_btn = small_plain_icon_button_maybe(
+            Some(Icon::Terminal),
+            desktop_i18n::I18n::new(app.desktop_locale).__("切换终端").to_owned(),
+            (!cfg!(target_arch = "wasm32")).then_some(Message::OpenTerminal),
+        );
+
+        row![worktree_picker, branch, terminal_btn]
+            .spacing(8)
+            .align_y(iced::Alignment::Center)
+            .into()
+    };
     let actions = action_buttons(app, selection);
     let content = row![leading, Space::new().width(Length::Fill), actions]
         .spacing(10)

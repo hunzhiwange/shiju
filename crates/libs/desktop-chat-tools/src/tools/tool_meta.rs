@@ -159,7 +159,7 @@ fn tool_header_title_with_badge<'a, Message: 'static>(
         text(title).size(13).font(bold_font()).wrapping(Wrapping::None).style(
             move |theme: &Theme| iced::widget::text::Style {
                 color: Some(if visual.state == ToolVisualState::Failed {
-                    theme.extended_palette().danger.base.color
+                    visual.color(theme)
                 } else {
                     chat_secondary_text_color(theme)
                 }),

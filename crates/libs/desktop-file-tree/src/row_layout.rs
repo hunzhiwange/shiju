@@ -27,3 +27,32 @@ pub fn content<'a, Message: 'a>(
     .align_y(Alignment::Center)
     .width(Length::Fill)
 }
+
+fn row_chrome(depth: usize) -> f32 {
+    2.0 * f32::from(ROW_PADDING[1]) + depth as f32 * INDENT + ICON_SLOT + NAME_GAP
+}
+
+pub(super) fn include_editor(width: &mut f32, depth: usize) {
+    *width = width.max(row_chrome(depth) + 100.0);
+}
+
+pub(super) fn include_name(width: &mut f32, depth: usize, name: &str, project: bool) {
+    use iced::advanced::text::{Paragraph as _, Shaping, Wrapping};
+    let mut font = iced::Font::DEFAULT;
+    if project {
+        font.weight = iced::font::Weight::Semibold;
+    }
+    let label = iced::advanced::graphics::text::Paragraph::with_text(iced::advanced::text::Text {
+        content: name,
+        bounds: iced::Size::INFINITE,
+        size: 13.0.into(),
+        line_height: Default::default(),
+        font,
+        align_x: Default::default(),
+        align_y: iced::alignment::Vertical::Top,
+        shaping: if project { Shaping::Advanced } else { Shaping::default() },
+        wrapping: Wrapping::None,
+    });
+    let chevron = if project { ICON_SLOT + NAME_GAP } else { 0.0 };
+    *width = width.max(row_chrome(depth) + label.min_width() + chevron);
+}

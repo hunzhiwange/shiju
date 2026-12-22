@@ -3,7 +3,7 @@ use iced::widget::{button, container, row, svg, text, tooltip};
 use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use desktop_assets::assets::{self, Icon};
 use crate::card_input::{CardInput, Message};
-use crate::card_style::{bold_font, icon_svg};
+use crate::card_style::{bold_font, chat_danger_color, chat_success_color, icon_svg};
 use super::types::ChangeFile;
 use super::apply_patch_preview::find_apply_patch_change;
 #[cfg(not(target_arch = "wasm32"))]
@@ -120,10 +120,10 @@ pub(crate) fn apply_patch_secondary_text(
 pub(crate) fn apply_patch_change_totals<'a, Host: Clone + 'static>(adds: usize, dels: usize) -> Element<'a, Message<Host>> {
     row![
         text(format!("+{}", adds)).size(14).font(bold_font()).style(|theme: &Theme| {
-            iced::widget::text::Style { color: Some(theme.extended_palette().success.base.color) }
+            iced::widget::text::Style { color: Some(chat_success_color(theme)) }
         }),
         text(format!("-{}", dels)).size(14).font(bold_font()).style(|theme: &Theme| {
-            iced::widget::text::Style { color: Some(theme.extended_palette().danger.base.color) }
+            iced::widget::text::Style { color: Some(chat_danger_color(theme)) }
         })
     ]
     .spacing(8)

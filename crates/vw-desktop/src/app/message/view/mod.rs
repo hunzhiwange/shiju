@@ -539,7 +539,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             if app.navigation_tabs.screen == crate::app::Screen::GitWorkbench
                 && !app.navigation_panels.show_system_settings
             {
-                return if app.main_window_id == Some(window) && app.git_workbench.commit_form_visible() {
+                return if app.main_window_id == Some(window)
+                    && app.git_workbench.commit_form_visible()
+                {
                     crate::app::components::git_panel::traverse_commit_focus(reverse)
                 } else {
                     Task::none()

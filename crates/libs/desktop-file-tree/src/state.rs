@@ -25,6 +25,7 @@ pub fn find_results_page_bounds(
 pub enum ReplaceState {
     #[default]
     Unavailable,
+    Searching,
     Ready,
     Confirming,
     Running,
@@ -46,6 +47,8 @@ pub struct FindInFolderTab {
     pub scope_path: String,
     pub query_input: String,
     pub replace_input: String,
+    pub show_replace: bool,
+    pub multiline: bool,
     pub query_editor: text_editor::Content,
     pub replace_editor: text_editor::Content,
     pub query: String,
@@ -63,6 +66,13 @@ pub struct FindInFolderTab {
 }
 
 impl FindInFolderTab {
+    pub fn needs_replace_search(&self) -> bool {
+        self.replace_state == ReplaceState::Unavailable
+            && !self.running
+            && self.error.is_none()
+            && !self.query_input.trim().is_empty()
+    }
+
     pub fn can_replace(&self) -> bool {
         !self.running
             && self.error.is_none()

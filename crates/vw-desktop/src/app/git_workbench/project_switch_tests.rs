@@ -40,7 +40,10 @@ fn file_event(app: &mut App, event: files::Event) {
 fn open_loaded_file(app: &mut App, path: &str) -> u64 {
     let _ = files::open_file(&mut app.git_workbench, path.into(), None);
     let id = app.git_workbench.files.active_preview().unwrap().id;
-    file_event(app, files::Event::Opened(id, Ok(("fn main() {}".into(), false))));
+    file_event(
+        app,
+        files::Event::Opened(id, Ok(files::LoadedPreview::Text("fn main() {}".into(), false))),
+    );
     id
 }
 
@@ -121,7 +124,10 @@ async fn preview_read_can_finish_while_its_project_is_inactive() {
     let _ = update(&mut app, Event::SelectProject("other".into()));
     let _ = update(
         &mut app,
-        Event::Files(epoch, files::Event::Opened(id, Ok(("ready".into(), false)))),
+        Event::Files(
+            epoch,
+            files::Event::Opened(id, Ok(files::LoadedPreview::Text("ready".into(), false))),
+        ),
     );
     assert!(app.git_workbench.files.active_preview().is_none());
 
@@ -183,4 +189,48 @@ async fn save_completion_updates_the_editor_in_the_previous_project() {
     assert_eq!(demo.id, demo_id);
     assert_eq!(demo.editor().unwrap().editor.content(), saved_content);
     assert!(!app.git_workbench.files.has_unsaved());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn showing_changes_reloads_both_sides_of_external_directory_rename() {
+    use super::GitMessage;
+    use crate::app::Message;
+    use iced_runtime::futures::futures::StreamExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let repo = git2::Repository::init(root).unwrap();
+    std::fs::create_dir_all(root.join("old/docs")).unwrap();
+    std::fs::write(root.join("old/docs/file.md"), "line\n").unwrap();
+    let mut index = repo.index().unwrap();
+    index.add_path(std::path::Path::new("old/docs/file.md")).unwrap();
+    index.write().unwrap();
+    let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
+    let author = git2::Signature::now("Test", "test@example.com").unwrap();
+    repo.commit(Some("HEAD"), &author, &author, "initial", &tree, &[]).unwrap();
+
+    let mut app = workbench_app();
+    let path = root.to_str().unwrap().to_owned();
+    app.git_workbench.repo = Some(path.clone());
+    app.git_workbench.git.git_repository.repo_path = Some(path);
+    std::fs::rename(root.join("old"), root.join("new")).unwrap();
+
+    let mut tasks = vec![super::update_git(&mut app, GitMessage::ShowHistory(false))];
+    while let Some(task) = tasks.pop() {
+        let Some(mut stream) = iced_runtime::task::into_stream(task) else { continue };
+        while let Some(action) = stream.next().await {
+            if let iced_runtime::Action::Output(Message::GitWorkbench(Event::Git(epoch, msg))) = action
+                && !matches!(*msg, GitMessage::RefreshRepository)
+            {
+                tasks.push(update(&mut app, Event::Git(epoch, msg)));
+            }
+        }
+    }
+    let git = &app.git_workbench.git;
+    assert_eq!(git.git_changed_files, ["new/docs/file.md", "old/docs/file.md"]);
+    assert_eq!(git.git_diff_file_metas.len(), 2);
+    for (path, counts) in [("old/docs/file.md", (0, 1)), ("new/docs/file.md", (1, 0))] {
+        let meta = git.git_diff_file_metas.iter().find(|meta| meta.path == path).unwrap();
+        assert_eq!((meta.insertions, meta.deletions), counts);
+    }
 }

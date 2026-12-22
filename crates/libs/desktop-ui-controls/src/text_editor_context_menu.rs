@@ -225,6 +225,54 @@ pub(super) fn context_menu<'a, Message: Clone + 'a>(
     container(actions).padding(6).style(popover_style).into()
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum InputAction {
+    Copy,
+    Cut,
+    Paste,
+    SelectAll,
+}
+
+pub(crate) fn input_menu(
+    i18n: desktop_i18n::I18n,
+    selected: bool,
+) -> Element<'static, InputAction> {
+    let item = |label: &'static str, shortcut: &'static str, action| {
+        button(
+            row![
+                text(label).size(12),
+                Space::new().width(Length::Fill),
+                text(shortcut).size(11).style(shortcut_text_style),
+            ]
+            .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .height(26)
+        .padding([4, 8])
+        .style(|theme, status| {
+            let mut style = menu_button_style(theme, status);
+            if matches!(status, button::Status::Disabled) {
+                style.text_color = style.text_color.scale_alpha(0.4);
+            }
+            style
+        })
+        .on_press_maybe(action)
+    };
+    let select_all = if cfg!(target_os = "macos") { "⌘A" } else { "Ctrl+A" };
+    container(
+        column![
+            item(i18n.__("复制"), copy_shortcut(), selected.then_some(InputAction::Copy)),
+            item(i18n.__("剪切"), cut_shortcut(), selected.then_some(InputAction::Cut)),
+            item(i18n.__("粘贴"), paste_shortcut(), Some(InputAction::Paste)),
+            item(i18n.__("全选"), select_all, Some(InputAction::SelectAll)),
+        ]
+        .width(Length::Fixed(176.0)),
+    )
+    .padding(6)
+    .style(popover_style)
+    .into()
+}
+
 fn copy_context_menu<'a, Message: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     copy: Message,

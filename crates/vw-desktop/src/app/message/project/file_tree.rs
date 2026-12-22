@@ -631,7 +631,17 @@ pub(crate) fn reveal_file(app: &mut App, path: &str) -> iced::Task<Message> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn open_terminal_at(app: &mut App, directory: std::path::PathBuf) -> iced::Task<Message> {
-    if !app.terminal.add_terminal(Some(directory.clone())) {
+    open_terminal_in_pane(app, app.terminal.panes.focused, directory, true)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_terminal_in_pane(
+    app: &mut App,
+    pane: iced::widget::pane_grid::Pane,
+    directory: std::path::PathBuf,
+    show_dock: bool,
+) -> iced::Task<Message> {
+    if !app.terminal.add_terminal_to_pane(pane, Some(directory.clone())) {
         return app.show_localized_toast(
             crate::app::state::ToastKind::Error,
             "无法打开终端：%s",
@@ -639,7 +649,9 @@ pub(crate) fn open_terminal_at(app: &mut App, directory: std::path::PathBuf) -> 
         );
     }
     app.terminal.apply_app_theme(&app.appearance.app_theme);
-    app.terminal.set_visible(true);
+    if show_dock {
+        app.terminal.set_visible(true);
+    }
     iced::Task::batch([
         crate::app::message::terminal::reap_retired_task(app),
         crate::app::message::terminal::event::focus_active_terminal(app),

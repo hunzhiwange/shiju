@@ -52,6 +52,19 @@ pub(crate) fn execute(
                 absolute,
             )));
         }
+        Action::OpenEditor => {
+            if file.directory.is_empty() && !Path::new(&absolute).is_absolute() {
+                return app.show_localized_toast(
+                    ToastKind::Error,
+                    "无法确定本地路径的绝对位置",
+                    vec![],
+                );
+            }
+            let root = (!file.directory.is_empty()).then_some(file.directory);
+            return crate::app::message::preview::tab::open_standalone(
+                app, absolute, None, None, root,
+            );
+        }
         Action::AddToChat => {
             let mention = join_drop_mentions(&[reference]);
             return file_tree::append_file_references(app, mention);
@@ -86,7 +99,9 @@ async fn run(
         Action::SaveAs => Format::Base64,
         Action::GitHub => Format::GitHubUrl,
         Action::Open(_) | Action::Reveal => Format::AbsolutePath,
-        Action::Preview | Action::AddToChat | Action::CopyPath => unreachable!(),
+        Action::Preview | Action::OpenEditor | Action::AddToChat | Action::CopyPath => {
+            unreachable!()
+        }
     };
     let context = desktop_workspace::project_message::gateway::resolve_gateway_file_context(
         client,
@@ -131,7 +146,9 @@ async fn run(
                 .map_err(|_| "无法在文件夹中显示文件")?;
             Ok(Outcome::Done)
         }
-        Action::Preview | Action::AddToChat | Action::CopyPath => unreachable!(),
+        Action::Preview | Action::OpenEditor | Action::AddToChat | Action::CopyPath => {
+            unreachable!()
+        }
     }
 }
 

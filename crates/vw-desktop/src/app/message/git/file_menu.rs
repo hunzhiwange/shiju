@@ -96,8 +96,9 @@ pub(super) fn apply(app: &mut App, source: Source, action: Action) -> Task<Messa
         };
         return super::update_from(app, source, message);
     }
-    if matches!(action, Action::CopyContents | Action::SaveAs) {
+    if matches!(action, Action::OpenEditor | Action::CopyContents | Action::SaveAs) {
         let state = source.state_mut(app);
+        let selected = state.git_repository.selected.clone();
         // Never substitute the working copy for a selected commit or a deleted file.
         let snapshot = if let Some(index) = index {
             let file =
@@ -117,17 +118,47 @@ pub(super) fn apply(app: &mut App, source: Source, action: Action) -> Task<Messa
             Some(state.git_diff_contents.get(&path).map(|(before, _)| before))
         } else {
             None
-        };
+        }
+        .map(|content| content.cloned());
         if let Some(snapshot) = snapshot {
-            let Some(text) = snapshot.cloned() else {
+            let Some(text) = snapshot else {
                 return app.show_localized_toast(ToastKind::Error, "文件内容暂不可用", vec![]);
             };
-            return if action == Action::CopyContents {
-                iced::clipboard::write(text)
-            } else {
-                files::save_snapshot(app, path, text)
+            return match action {
+                Action::OpenEditor => {
+                    let name = std::path::Path::new(&path)
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy();
+                    let (key, title) = if index.is_some() {
+                        let sha = selected.as_deref().unwrap_or_default();
+                        let short: String = sha.chars().take(8).collect();
+                        (
+                            format!("git-history://{directory}/{sha}/{path}"),
+                            format!("{name} @ {short}"),
+                        )
+                    } else {
+                        (format!("git-deleted://{directory}/{path}"), name.into_owned())
+                    };
+                    crate::app::message::preview::snapshot::open_standalone(
+                        app, key, path, title, text,
+                    )
+                }
+                Action::CopyContents => iced::clipboard::write(text),
+                Action::SaveAs => files::save_snapshot(app, path, text),
+                _ => unreachable!(),
             };
         }
+    }
+    if action == Action::OpenEditor {
+        let absolute = std::path::Path::new(&directory).join(&path).to_string_lossy().into_owned();
+        return crate::app::message::preview::tab::open_standalone(
+            app,
+            absolute,
+            None,
+            None,
+            Some(directory),
+        );
     }
     if action == Action::AddToChat {
         let absolute = std::path::Path::new(&directory).join(&path).to_string_lossy().into_owned();

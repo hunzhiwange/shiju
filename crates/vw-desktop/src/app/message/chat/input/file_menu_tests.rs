@@ -45,3 +45,26 @@ fn file_events_omit_contents_and_paths_from_debug_logs() {
     let request = FileMenuRequest { path: "private path".into(), point: Point::ORIGIN };
     assert!(!format!("{request:?}").contains("private path"));
 }
+
+#[test]
+fn open_editor_switches_to_standalone_editor_and_preserves_project_root() {
+    use crate::app::Screen;
+    use desktop_navigation::panel::tabs::EDITOR_TAB_ID;
+
+    let mut app = App::new().0;
+    let root = std::env::temp_dir().join("menu-open-editor");
+    let root_str = root.to_string_lossy().into_owned();
+    let target = root.join("src/main.rs").to_string_lossy().into_owned();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some(root_str.clone());
+
+    let _ = open(&mut app, FileMenuRequest { path: "src/main.rs".into(), point: Point::ORIGIN });
+    let _ = apply(&mut app, Action::OpenEditor);
+
+    assert!(app.session_state.chat_context_menu.file.is_none());
+    assert_eq!(app.navigation_tabs.screen, Screen::Preview);
+    assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some(EDITOR_TAB_ID));
+    assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(target.as_str()));
+    let tab = app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == target).unwrap();
+    assert_eq!(tab.standalone_project_root.as_deref(), Some(root_str.as_str()));
+}

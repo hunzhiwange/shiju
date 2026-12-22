@@ -191,6 +191,20 @@ fn view_layout<'a, E: Clone + 'static>(
     workbench: bool,
     map: fn(Message) -> E,
 ) -> (Option<Element<'a, E>>, Element<'a, E>) {
+    if !workbench && app.git.switching_branch {
+        let label = desktop_i18n::I18n::new(app.desktop_locale).__("正在切换分支…");
+        let status = iced::widget::container(
+            iced::widget::text(label)
+                .size(13)
+                .style(desktop_ui_controls::system_settings_common::settings_muted_text_style),
+        )
+        .center(Length::Fill)
+        .padding(10);
+        let body = column![header::view(app, None, project_picker, map), status]
+            .spacing(10)
+            .height(Length::Fill);
+        return (None, with_git_overlays(app, body.into(), map));
+    }
     if app.git.git_repository.history && git_repo_path_for_app(app).is_some() {
         let body = column![
             (!workbench).then(|| header::view(app, None, project_picker, map)),

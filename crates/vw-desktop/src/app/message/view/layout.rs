@@ -56,7 +56,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         refresh,
                         crate::app::desktop_lifecycle::windows_title_bar_insets(window_id),
                     ]);
-                    return refresh;
+                    return Task::batch([
+                        refresh,
+                        crate::app::git_workbench::refresh_visible_changes(app),
+                    ]);
                 }
             }
             Task::none()

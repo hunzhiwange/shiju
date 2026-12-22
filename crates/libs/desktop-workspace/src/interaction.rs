@@ -158,7 +158,7 @@ impl InteractionState {
 
     pub fn select(&mut self, root: &str, path: &str, command: bool, shift: bool, visible: &[String]) -> bool {
         if !visible.iter().any(|item| item == path) { return false; }
-        self.cancel_inline_edit();
+        self.file_tree_create = None;
         self.file_tree_selection.select(root, path.to_string(), command, shift, visible);
         !command && !shift
     }

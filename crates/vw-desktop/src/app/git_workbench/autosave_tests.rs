@@ -19,7 +19,7 @@ fn app(mode: PreviewAutoSaveMode) -> App {
 fn open(app: &mut App, path: &str) -> u64 {
     let _ = open_file(&mut app.git_workbench, path.into(), None);
     let id = app.git_workbench.files.active_preview().unwrap().id;
-    let _ = update(app, Event::Opened(id, Ok((String::new(), false))));
+    let _ = update(app, Event::Opened(id, Ok(LoadedPreview::Text(String::new(), false))));
     id
 }
 

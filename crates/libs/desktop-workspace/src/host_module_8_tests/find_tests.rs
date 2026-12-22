@@ -7,6 +7,8 @@ fn find_tab(id: &str) -> desktop_file_tree::state::FindInFolderTab {
         scope_path: "/tmp/project".to_string(),
         query_input: String::new(),
         replace_input: String::new(),
+        show_replace: true,
+        multiline: true,
         query_editor: iced::widget::text_editor::Content::new(),
         replace_editor: iced::widget::text_editor::Content::new(),
         query: String::new(),

@@ -1,16 +1,22 @@
-use iced::widget::scrollable::{Direction, Scrollbar};
+#[path = "search_icons.rs"]
+mod search_icons;
+pub(crate) use search_icons::Symbol;
+
 use iced::widget::tooltip::{Position as TooltipPosition, Tooltip};
 use iced::widget::{
-    Space, button, column, container, rich_text, row, scrollable, span, text, text_editor, text_input,
+    Space, button, column, container, rich_text, row, span, text, text_editor,
 };
-use iced::{Background, Color, Element, Font, Length, Theme};
+use iced::{Background, Color, Element, Length, Theme};
 
 use desktop_assets::assets::Icon;
 use crate::icons::{file_name_icon_svg, themed_icon_svg};
 use crate::menu::file_tree_menu_overlay;
 use crate::widgets::RightClickArea;
 use desktop_ui_controls::overlays::PointBelowOverlay;
-use desktop_ui_controls::system_settings_common::{primary_action_btn_style, rounded_action_btn_style};
+use desktop_ui_controls::system_settings_common::{
+    primary_action_btn_style, rounded_action_btn_style, settings_select, settings_text_input,
+    settings_text_input_style, SETTINGS_CONTROL_TEXT_SIZE,
+};
 use crate::ProjectMessage;
 use crate::state::{FindInFolderMatch, ReplaceAction, ReplaceState, find_results_page_bounds};
 use crate::{FileTreeView, Message};
@@ -132,50 +138,6 @@ pub(super) fn find_preview_fragments(item: &FindInFolderMatch) -> [String; 3] {
     compact
 }
 
-fn find_tab_button_style(
-    theme: &Theme,
-    status: iced::widget::button::Status,
-    active: bool,
-) -> iced::widget::button::Style {
-    let palette = theme.extended_palette();
-    let base_background = palette.background.base.color;
-    let luma = 0.2126 * base_background.r + 0.7152 * base_background.g + 0.0722 * base_background.b;
-    let is_dark = luma < 0.5;
-    let hover_background = if is_dark {
-        palette.background.strong.color.scale_alpha(0.8)
-    } else {
-        Color::from_rgba(
-            palette.primary.base.color.r,
-            palette.primary.base.color.g,
-            palette.primary.base.color.b,
-            0.10,
-        )
-    };
-    let selected_background = if is_dark {
-        palette.background.strong.color.scale_alpha(0.95)
-    } else {
-        Color::from_rgba(
-            palette.primary.base.color.r,
-            palette.primary.base.color.g,
-            palette.primary.base.color.b,
-            0.18,
-        )
-    };
-    let background = match (active, status) {
-        (true, _) => Some(selected_background),
-        (false, iced::widget::button::Status::Hovered) => Some(hover_background),
-        (false, iced::widget::button::Status::Pressed) => Some(selected_background),
-        _ => None,
-    };
-
-    iced::widget::button::Style {
-        background: background.map(Background::Color),
-        text_color: theme.palette().text,
-        border: iced::Border { radius: 4.0.into(), ..Default::default() },
-        ..Default::default()
-    }
-}
-
 fn find_tab_close_button_style(
     theme: &Theme,
     status: iced::widget::button::Status,
@@ -265,8 +227,8 @@ fn build_find_tab_menu<'a>(app: FileTreeView<'_>, tab_id: &str) -> Element<'a, M
     let content = column![
         menu_button("关闭", close),
         separator(),
-        menu_button("关闭左侧", close_left),
-        menu_button("关闭右侧", close_right),
+        menu_button("关闭上方", close_left),
+        menu_button("关闭下方", close_right),
         separator(),
         menu_button("关闭所有", close_all),
     ]
@@ -296,52 +258,37 @@ fn build_find_tab_menu<'a>(app: FileTreeView<'_>, tab_id: &str) -> Element<'a, M
 }
 
 pub fn build_find_results_tabs(app: FileTreeView<'_>) -> Element<'_, Message> {
-    let mut tabs = row![].spacing(4).width(Length::Fill).height(Length::Fixed(28.0));
-    let selection_locked = app.find_results_tabs.iter().any(|tab| {
-        tab.running && app.active_find_results_tab_id.as_deref() == Some(tab.id.as_str())
+    let tabs = app.find_results_tabs;
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let active = tabs.iter().position(|tab| {
+        app.active_find_results_tab_id.as_deref() == Some(tab.id.as_str())
     });
+    let picker = settings_select(0..tabs.len(), active, move |index| {
+        Message::Project(ProjectMessage::FileTreeFindTabSelected(tabs[index].id.clone()))
+    })
+    .format_labels(|&index| {
+        let query = tabs[index].query_input.trim();
+        let title = query.lines().next().unwrap_or_else(|| i18n.__("搜索"));
+        format!("{}. {}", index + 1, title)
+    })
+    .placeholder(i18n.__("搜索"))
+    .toolbar_icon(Icon::Search)
+    .on_option_close(move |&index| {
+        Message::Project(ProjectMessage::FileTreeFindTabClosed(tabs[index].id.clone()))
+    })
+    .compact_tab_menu()
+    .option_tooltips_at(TooltipPosition::Left)
+    .width(Length::Fill)
+    .height(28.0)
+    .disabled(active.is_some_and(|index| tabs[index].running));
 
-    for tab in app.find_results_tabs {
-        let active = app.active_find_results_tab_id.as_deref() == Some(tab.id.as_str());
-        let tab_id = tab.id.clone();
-        let close_id = tab.id.clone();
-        let menu_id = tab.id.clone();
-        let title = if tab.query_input.trim().is_empty() {
-            desktop_i18n::I18n::new(app.desktop_locale).__("搜索").to_owned()
-        } else {
-            find_results_tab_title(&tab.query_input)
-        };
-
-        let close = button(themed_icon_svg(Icon::X))
-            .on_press(Message::Project(ProjectMessage::FileTreeFindTabClosed(close_id)))
-            .padding(2)
-            .style(find_tab_close_button_style);
-        let tab_content = row![
-            container(themed_icon_svg(Icon::Search)).width(Length::Fixed(16.0)),
-            container(text(title).size(13))
-                .width(Length::Fill)
-                .align_y(iced::alignment::Vertical::Center),
-            container(close).width(Length::Shrink),
-        ]
-        .spacing(6)
-        .align_y(iced::Alignment::Center)
-        .width(Length::Fill);
-        let tab_button: Element<'_, Message> = button(
-            container(tab_content).padding([4, 6]).height(Length::Fixed(28.0)).width(Length::Fill),
-        )
-        .on_press_maybe(
-            (!selection_locked)
-                .then_some(Message::Project(ProjectMessage::FileTreeFindTabSelected(tab_id))),
-        )
-        .style(move |theme, status| find_tab_button_style(theme, status, active))
-        .padding(0)
-        .width(Length::Fill)
-        .into();
-        let right_click = Element::new(RightClickArea::new(
-            tab_button,
+    let picker: Element<'_, Message> = if let Some(index) = active {
+        let id = &tabs[index].id;
+        let trigger = Element::new(RightClickArea::new(
+            picker.into(),
             Box::new(move |position| {
                 Message::Project(ProjectMessage::FileTreeFindTabRightClicked(
-                    menu_id.clone(),
+                    id.clone(),
                     position.x,
                     position.y,
                 ))
@@ -349,19 +296,19 @@ pub fn build_find_results_tabs(app: FileTreeView<'_>) -> Element<'_, Message> {
             None,
             None,
         ));
-        let tab_item = if app.find_results_tab_menu_id.as_deref() == Some(tab.id.as_str()) {
-            PointBelowOverlay::new(right_click, build_find_tab_menu(app, &tab.id))
+        if app.find_results_tab_menu_id.as_ref() == Some(id) {
+            PointBelowOverlay::new(trigger, build_find_tab_menu(app, id))
                 .show(true)
                 .anchor(app.find_results_tab_menu_pos.unwrap_or(iced::Point::ORIGIN))
                 .on_close(Message::Project(ProjectMessage::FileTreeFindTabMenuClose))
-                .capture_outside_click(false)
+                .capture_outside_click(true)
                 .into()
         } else {
-            right_click
-        };
-
-        tabs = tabs.push(tab_item);
-    }
+            trigger
+        }
+    } else {
+        picker.into()
+    };
 
     let add_tab = button(
         container(themed_icon_svg(Icon::Plus))
@@ -373,158 +320,116 @@ pub fn build_find_results_tabs(app: FileTreeView<'_>) -> Element<'_, Message> {
     .on_press(find_results_tab_add_message())
     .padding(0)
     .style(find_tab_close_button_style);
-    tabs = tabs.push(add_tab);
-
-    super::scroll_surface(
-        scrollable(container(tabs).width(Length::Fill).padding([0, 2]))
-            .direction(Direction::Horizontal(Scrollbar::new().width(4).scroller_width(4)))
-            .height(Length::Fixed(FIND_RESULTS_TAB_HEIGHT)),
-        false,
-    )
+    row![picker, add_tab]
+        .width(Length::Fill)
+        .height(FIND_RESULTS_TAB_HEIGHT)
+        .padding([0, 7])
+        .spacing(4)
+        .align_y(iced::Alignment::Center)
+        .into()
 }
 
-pub fn find_run_button_style(
-    theme: &Theme,
-    status: iced::widget::button::Status,
-) -> iced::widget::button::Style {
-    let p = theme.extended_palette();
-    let background = match status {
-        iced::widget::button::Status::Hovered => Some(p.primary.strong.color),
-        iced::widget::button::Status::Pressed => Some(p.primary.base.color),
-        _ => Some(p.primary.base.color),
-    };
-    iced::widget::button::Style {
-        background: background.map(Background::Color),
-        text_color: Color::WHITE,
-        border: iced::Border { radius: 999.0.into(), ..Default::default() },
-        ..Default::default()
-    }
-}
-
-fn find_page_button(
-    icon: Icon,
+fn toolbar_button(
+    symbol: Symbol,
     label: &'static str,
     message: Option<Message>,
 ) -> Element<'static, Message> {
-    let glyph = container(themed_icon_svg(icon))
-        .width(Length::Fixed(22.0))
-        .height(Length::Fixed(22.0))
-        .align_x(iced::alignment::Horizontal::Center)
-        .align_y(iced::alignment::Vertical::Center);
-    let trigger = button(glyph)
-        .on_press_maybe(message)
-        .padding(0)
-        .style(|theme, status| find_tab_button_style(theme, status, false));
-    let tip = container(text(label).size(12)).padding([6, 8]).style(find_option_tooltip_style);
-
-    Tooltip::new(trigger, tip, TooltipPosition::Bottom).gap(6).into()
+    search_button(symbol, label, "", false, message)
 }
 
-pub fn find_option_button_style(
+pub(crate) fn find_option_button_style(
     theme: &Theme,
-    status: iced::widget::button::Status,
+    status: button::Status,
     active: bool,
-) -> iced::widget::button::Style {
+) -> button::Style {
     let palette = theme.extended_palette();
-    let primary = theme.palette().primary;
-    let background = if active {
-        primary.scale_alpha(match status {
-            iced::widget::button::Status::Hovered => 0.28,
-            iced::widget::button::Status::Pressed => 0.34,
-            _ => 0.20,
-        })
-    } else {
-        match status {
-            iced::widget::button::Status::Hovered => palette.background.strong.color,
-            iced::widget::button::Status::Pressed => palette.background.weak.color,
-            _ => Color::TRANSPARENT,
-        }
-    };
-
-    iced::widget::button::Style {
-        background: Some(Background::Color(background)),
-        text_color: if active { primary } else { palette.background.strong.text },
-        border: iced::Border {
-            width: 1.0,
-            color: if active { primary.scale_alpha(0.68) } else { palette.background.strong.color },
-            radius: 7.0.into(),
-        },
-        ..Default::default()
+    let mut style = button::text(theme, status);
+    style.border.radius = 4.into();
+    if active || matches!(status, button::Status::Hovered) {
+        style.background = Some(palette.background.strong.color.into());
     }
+    if active {
+        style.text_color = palette.background.base.text;
+    }
+    style
 }
 
 pub fn find_scope_input_style(
     theme: &Theme,
     status: iced::widget::text_input::Status,
 ) -> iced::widget::text_input::Style {
-    let palette = theme.extended_palette();
-    let focused = matches!(status, iced::widget::text_input::Status::Focused { .. });
-    let hovered = matches!(status, iced::widget::text_input::Status::Hovered)
-        || matches!(status, iced::widget::text_input::Status::Focused { is_hovered: true });
-    let border_color = if focused {
-        palette.primary.base.color
-    } else if hovered {
-        palette.background.strong.color
-    } else {
-        palette.background.weak.color
-    };
-
-    iced::widget::text_input::Style {
-        background: Background::Color(palette.background.base.color),
-        border: iced::Border { width: 1.0, color: border_color, radius: 999.0.into() },
-        icon: palette.background.base.text.scale_alpha(0.65),
-        placeholder: palette.background.strong.text.scale_alpha(0.70),
-        value: palette.background.base.text,
-        selection: palette.primary.base.color.scale_alpha(0.30),
-    }
+    let mut style = settings_text_input_style(theme, status);
+    style.border.radius = 5.0.into();
+    style
 }
 
-fn find_option_tooltip_style(_theme: &Theme) -> iced::widget::container::Style {
-    iced::widget::container::Style {
-        background: Some(Background::Color(Color::from_rgba8(12, 13, 15, 0.97))),
-        text_color: Some(Color::WHITE),
+pub(crate) fn search_field_style(theme: &Theme) -> container::Style {
+    let palette = theme.extended_palette();
+    container::Style {
+        background: Some(palette.background.base.color.into()),
         border: iced::Border {
+            color: palette.background.strong.color,
             width: 1.0,
-            color: Color::WHITE.scale_alpha(0.08),
-            radius: 10.0.into(),
-        },
-        shadow: iced::Shadow {
-            color: Color::BLACK.scale_alpha(0.32),
-            offset: iced::Vector::new(0.0, 6.0),
-            blur_radius: 20.0,
+            radius: 5.0.into(),
         },
         ..Default::default()
     }
 }
 
-pub fn find_option_button<Message: Clone + 'static>(
-    glyph: &'static str,
+fn editor_style(theme: &Theme, status: text_editor::Status) -> text_editor::Style {
+    let mut style = text_editor::default(theme, status);
+    style.background = Color::TRANSPARENT.into();
+    style.border.width = 0.0;
+    style.placeholder = theme.palette().text.scale_alpha(0.55);
+    style
+}
+
+fn find_option_tooltip_style(theme: &Theme) -> container::Style {
+    let palette = theme.extended_palette();
+    container::Style {
+        background: Some(palette.background.weak.color.into()),
+        text_color: Some(palette.background.base.text),
+        border: iced::Border {
+            width: 1.0,
+            color: palette.background.strong.color,
+            radius: 8.0.into(),
+        },
+        shadow: iced::Shadow {
+            color: Color::BLACK.scale_alpha(0.14),
+            offset: iced::Vector::new(0.0, 2.0),
+            blur_radius: 8.0,
+        },
+        ..Default::default()
+    }
+}
+
+pub(crate) fn search_button(
+    symbol: Symbol,
     label: &'static str,
     shortcut: &'static str,
     active: bool,
-    message: Message,
+    message: Option<Message>,
 ) -> Element<'static, Message> {
-    let glyph = container(text(glyph).size(14).font(Font::MONOSPACE))
-        .width(Length::Fixed(34.0))
-        .height(Length::Fixed(32.0))
-        .align_x(iced::alignment::Horizontal::Center)
-        .align_y(iced::alignment::Vertical::Center);
-    let trigger = button(glyph)
-        .on_press(message)
-        .padding(0)
-        .style(move |theme, status| find_option_button_style(theme, status, active));
-    let tip = container(
-        row![
-            text(label).size(13),
-            Space::new().width(Length::Fixed(14.0)),
-            text(shortcut).size(12),
-        ]
-        .align_y(iced::Alignment::Center),
-    )
-    .padding([8, 10])
-    .style(find_option_tooltip_style);
-
-    Tooltip::new(trigger, tip, TooltipPosition::Bottom).gap(6).into()
+    let inline = matches!(symbol, Symbol::Case | Symbol::Word | Symbol::Regex);
+    let size = if inline { 20 } else { 24 };
+    let glyph = search_icons::view(symbol, active, message.is_some());
+    let trigger = button(container(glyph).center(Length::Fill))
+        .on_press_maybe(message)
+        .width(size)
+        .height(size)
+        .padding(if inline { 2 } else { 3 })
+        .style(move |theme, status| find_option_button_style(theme, status, inline && active));
+    let hint = (!shortcut.is_empty()).then(|| {
+        text(shortcut).size(12).style(|theme: &Theme| text::Style {
+            color: Some(theme.extended_palette().background.base.text.scale_alpha(0.65)),
+        })
+    });
+    let tip = row![text(label).size(12), hint].spacing(24).align_y(iced::Alignment::Center);
+    Tooltip::new(trigger, tip, TooltipPosition::Bottom)
+        .gap(6)
+        .padding(8)
+        .style(find_option_tooltip_style)
+        .into()
 }
 
 pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
@@ -546,125 +451,145 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
     let root = app.project_path.as_deref().unwrap_or("");
     let active_id = tab.id.clone();
 
-    let query_input = text_editor(&tab.query_editor)
-        .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("搜索关键字"))
-        .on_action({
-            let active_id = active_id.clone();
-            move |a| {
-                Message::Project(ProjectMessage::FileTreeFindQueryEditorAction(
-                    active_id.clone(),
-                    a,
-                ))
-            }
-        })
-        .key_binding({
-            let active_id = active_id.clone();
-            move |kp| {
-                if matches!(
-                    kp.key,
-                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
-                ) || matches!(kp.key, iced::keyboard::Key::Character(ref c) if c == "\n" || c == "\r")
-                {
-                    if !kp.modifiers.shift()
-                        && !kp.modifiers.control()
-                        && !kp.modifiers.alt()
-                        && !kp.modifiers.command()
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let field_height = if tab.multiline { 80.0 } else { 28.0 };
+    let (query_input, replace_input): (Element<'_, Message>, Element<'_, Message>) = if tab.multiline {
+        let query_input = text_editor(&tab.query_editor)
+            .placeholder(i18n.__("搜索..."))
+            .on_action({
+                let active_id = active_id.clone();
+                move |a| {
+                    Message::Project(ProjectMessage::FileTreeFindQueryEditorAction(
+                        active_id.clone(),
+                        a,
+                    ))
+                }
+            })
+            .key_binding({
+                let active_id = active_id.clone();
+                move |kp| {
+                    if matches!(
+                        kp.key,
+                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Enter)
+                    ) || matches!(kp.key, iced::keyboard::Key::Character(ref c) if c == "\n" || c == "\r")
                     {
-                        Some(iced::widget::text_editor::Binding::Custom(Message::Project(
-                            ProjectMessage::FileTreeFindRun(active_id.clone()),
-                        )))
+                        if !kp.modifiers.shift()
+                            && !kp.modifiers.control()
+                            && !kp.modifiers.alt()
+                            && !kp.modifiers.command()
+                        {
+                            Some(iced::widget::text_editor::Binding::Custom(Message::Project(
+                                ProjectMessage::FileTreeFindRun(active_id.clone()),
+                            )))
+                        } else {
+                            iced::widget::text_editor::Binding::from_key_press(kp)
+                        }
                     } else {
                         iced::widget::text_editor::Binding::from_key_press(kp)
                     }
-                } else {
-                    iced::widget::text_editor::Binding::from_key_press(kp)
                 }
-            }
-        })
-        .size(13)
-        .padding([6, 8])
-        .height(Length::Fixed(64.0))
-        .style(|theme: &Theme, _status: text_editor::Status| {
-            let p = theme.extended_palette();
-            iced::widget::text_editor::Style {
-                background: Background::Color(p.background.base.color),
-                border: iced::Border {
-                    width: 1.0,
-                    color: p.background.strong.color,
-                    radius: 6.0.into(),
-                },
-                value: theme.palette().text,
-                selection: theme.palette().primary.scale_alpha(0.30),
-                placeholder: p.background.strong.text.scale_alpha(0.8),
-            }
-        });
+            })
+            .size(12)
+            .padding(8)
+            .height(76)
+            .style(editor_style);
 
-    let replace_input = text_editor(&tab.replace_editor)
-        .placeholder(desktop_i18n::I18n::new(app.desktop_locale).__("替换词语（可选）"))
-        .on_action({
-            let active_id = active_id.clone();
-            move |a| {
-                Message::Project(ProjectMessage::FileTreeFindReplaceEditorAction(
-                    active_id.clone(),
-                    a,
-                ))
-            }
-        })
-        .size(13)
-        .padding([6, 8])
-        .height(Length::Fixed(64.0))
-        .style(|theme: &Theme, _status: text_editor::Status| {
-            let p = theme.extended_palette();
-            iced::widget::text_editor::Style {
-                background: Background::Color(p.background.base.color),
-                border: iced::Border {
-                    width: 1.0,
-                    color: p.background.strong.color,
-                    radius: 6.0.into(),
-                },
-                value: theme.palette().text,
-                selection: theme.palette().primary.scale_alpha(0.30),
-                placeholder: p.background.strong.text.scale_alpha(0.8),
-            }
-        });
+        let replace_input = text_editor(&tab.replace_editor)
+            .placeholder(i18n.__("替换..."))
+            .on_action({
+                let active_id = active_id.clone();
+                move |a| {
+                    Message::Project(ProjectMessage::FileTreeFindReplaceEditorAction(
+                        active_id.clone(),
+                        a,
+                    ))
+                }
+            })
+            .size(12)
+            .padding(8)
+            .height(76)
+            .style(editor_style);
+
+        (query_input.into(), replace_input.into())
+    } else {
+        let input = |placeholder: &str, value: &str| {
+            settings_text_input(placeholder, value)
+                .size(SETTINGS_CONTROL_TEXT_SIZE - 2.0)
+                .padding([4, 8])
+                .style(|theme, status| {
+                    let mut style = settings_text_input_style(theme, status);
+                    style.border.width = 0.0;
+                    style.background = Color::TRANSPARENT.into();
+                    style.placeholder = theme.extended_palette().background.base.text.scale_alpha(0.55);
+                    style
+                })
+        };
+        let query = input(i18n.__("搜索..."), &tab.query_input)
+            .on_input(move |value| {
+                Message::Project(ProjectMessage::FileTreeFindQueryChanged(tab.id.clone(), value))
+            })
+            .on_submit(Message::Project(ProjectMessage::FileTreeFindRun(tab.id.clone())));
+        let replacement = input(i18n.__("替换..."), &tab.replace_input)
+            .on_input(move |value| {
+                Message::Project(ProjectMessage::FileTreeFindReplacementChanged(tab.id.clone(), value))
+            });
+        (query.into(), replacement.into())
+    };
 
     let options = row![
-        find_option_button(
-            "Aa",
+        search_button(
+            Symbol::Case,
             desktop_i18n::I18n::new(app.desktop_locale).__("区分大小写"),
             FIND_CASE_SHORTCUT,
             tab.case_sensitive,
-            Message::Project(ProjectMessage::FileTreeFindCaseSensitiveToggled(
+            Some(Message::Project(ProjectMessage::FileTreeFindCaseSensitiveToggled(
                 active_id.clone(),
                 !tab.case_sensitive,
-            )),
+            ))),
         ),
-        find_option_button(
-            "wd",
+        search_button(
+            Symbol::Word,
             desktop_i18n::I18n::new(app.desktop_locale).__("全词匹配"),
             FIND_WHOLE_WORD_SHORTCUT,
             tab.whole_word,
-            Message::Project(ProjectMessage::FileTreeFindWholeWordToggled(
+            Some(Message::Project(ProjectMessage::FileTreeFindWholeWordToggled(
                 active_id.clone(),
                 !tab.whole_word,
-            )),
+            ))),
         ),
-        find_option_button(
-            ".*",
+        search_button(
+            Symbol::Regex,
             desktop_i18n::I18n::new(app.desktop_locale).__("使用正则"),
             FIND_REGEX_SHORTCUT,
             tab.use_regex,
-            Message::Project(ProjectMessage::FileTreeFindRegexToggled(
+            Some(Message::Project(ProjectMessage::FileTreeFindRegexToggled(
                 active_id.clone(),
                 !tab.use_regex,
-            )),
+            ))),
         ),
     ]
-    .spacing(4)
+    .spacing(3)
     .align_y(iced::Alignment::Center);
 
+    let query_input = container(
+        row![
+            container(query_input).width(Length::Fill).center_y(field_height),
+            container(options).center_y(28).padding(iced::Padding::ZERO.right(3)),
+        ]
+        .spacing(4)
+        .align_y(iced::Alignment::Start),
+    )
+    .width(Length::Fill)
+    .padding([0, 3])
+    .style(search_field_style);
+    let replace_input = container(replace_input)
+        .width(Length::Fill)
+        .center_y(field_height)
+        .padding([0, 3])
+        .style(search_field_style);
+
     let scope_value = find_scope_input_value(root, &tab.scope_path);
-    let scope_input = text_input(
+    let scope_input = settings_text_input(
         desktop_i18n::I18n::new(app.desktop_locale).__("作用域（相对路径，留空为项目根目录）"),
         &scope_value,
     )
@@ -674,27 +599,26 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             Message::Project(ProjectMessage::FileTreeFindScopeChanged(active_id.clone(), value))
         }
     })
-    .padding([7, 8])
-    .size(12)
+    .padding([5, 8])
+    .size(SETTINGS_CONTROL_TEXT_SIZE - 2.0)
     .width(Length::Fill)
     .style(find_scope_input_style);
 
-    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let replace = |action| {
         Message::Project(ProjectMessage::FileTreeFindReplace(active_id.clone(), action))
     };
     let can_replace = tab.can_replace() && !app.file_tree_operation_in_progress;
+    let can_request = can_replace
+        || (tab.needs_replace_search() && !app.file_tree_operation_in_progress);
     let action_button = |label: &'static str| {
-        button(text(label).size(14).width(Length::Fill).align_x(iced::alignment::Horizontal::Center))
-            .padding([10, 8])
-            .width(Length::Fill)
+        button(text(label).size(12)).padding([4, 8])
     };
     let secondary = |label: &'static str, action: Option<Message>| {
         action_button(label)
             .on_press_maybe(action)
             .style(|theme, status| {
                 let mut style = rounded_action_btn_style(theme, status);
-                style.border.radius = 999.0.into();
+                style.border.radius = 5.0.into();
                 style
             })
     };
@@ -711,21 +635,27 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
                 .on_press_maybe(can_replace.then(|| replace(ReplaceAction::Confirm)))
                 .style(|theme, status| {
                     let mut style = primary_action_btn_style(theme, status);
-                    style.border.radius = 999.0.into();
+                    style.border.radius = 5.0.into();
                     style
                 }),
             secondary(i18n.__("取消"), Some(replace(ReplaceAction::Cancel))),
         ]
     } else {
         row![
-            action_button(i18n.__("搜索"))
-                .on_press(Message::Project(ProjectMessage::FileTreeFindRun(active_id.clone())))
-                .style(find_run_button_style),
-            secondary(i18n.__("全部替换"), can_replace.then(|| replace(ReplaceAction::Request))),
+            toolbar_button(
+                Symbol::Search,
+                i18n.__("搜索"),
+                Some(Message::Project(ProjectMessage::FileTreeFindRun(active_id.clone()))),
+            ),
+            tab.show_replace.then(|| toolbar_button(
+                Symbol::ReplaceAll,
+                i18n.__("全部替换"),
+                can_request.then(|| replace(ReplaceAction::Request)),
+            )),
         ]
     }
-    .spacing(6)
-    .width(Length::Fill);
+    .spacing(4)
+    .align_y(iced::Alignment::Center);
 
     let error_line: Element<'_, Message> = if let Some(err) = &tab.error {
         text(desktop_i18n::project::search_error(
@@ -753,14 +683,10 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         Space::new().height(Length::Fixed(2.0)).into()
     };
 
-    let controls = column![query_input, replace_input, options, scope_input, actions, error_line]
-        .spacing(6)
-        .width(Length::Fill);
-
     let (visible_range, current_page, page_count) =
         find_results_page_bounds(tab.matches.len(), tab.results_page);
-    let previous = find_page_button(
-        Icon::ChevronLeft,
+    let previous = toolbar_button(
+        Symbol::Previous,
         desktop_i18n::I18n::new(app.desktop_locale).__("上一页"),
         (current_page > 0).then_some(Message::Project(
             ProjectMessage::FileTreeFindResultsPageChanged(
@@ -769,8 +695,8 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             ),
         )),
     );
-    let next = find_page_button(
-        Icon::ChevronRight,
+    let next = toolbar_button(
+        Symbol::Next,
         desktop_i18n::I18n::new(app.desktop_locale).__("下一页"),
         (current_page < page_count.saturating_sub(1)).then_some(Message::Project(
             ProjectMessage::FileTreeFindResultsPageChanged(
@@ -789,27 +715,45 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
             )
             .expect("valid result count template")
     };
-    let results_header = container(
-        row![
-            text(desktop_i18n::I18n::new(app.desktop_locale).__("搜索结果")).size(13),
-            Space::new().width(Length::Fill),
-            text(page_summary).size(11),
-            previous,
-            next,
-        ]
+    let pagination = row![previous, next, text(page_summary).size(11)]
         .spacing(4)
-        .width(Length::Fill)
-        .align_y(iced::Alignment::Center),
+        .align_y(iced::Alignment::Center);
+    let modes = row![
+        search_button(
+            Symbol::ReplaceToggle, i18n.__("切换替换栏"), "", tab.show_replace,
+            Some(Message::Project(ProjectMessage::FileTreeFindToggleReplace(active_id.clone()))),
+        ),
+        search_button(
+            Symbol::Multiline, i18n.__("切换多行输入"), "", tab.multiline,
+            Some(Message::Project(ProjectMessage::FileTreeFindToggleMultiline(active_id.clone()))),
+        ),
+    ].spacing(4);
+    let close = toolbar_button(
+        Symbol::Close,
+        i18n.__("关闭"),
+        Some(Message::Project(ProjectMessage::FileTreeFindTabClosed(active_id.clone()))),
+    );
+    let toolbar = row![
+        modes, actions, container(iced::widget::rule::vertical(1)).height(16), pagination, close,
+    ]
+    .spacing(4)
+    .align_y(iced::Alignment::Center)
+    .wrap();
+    let controls = container(
+        column![query_input, tab.show_replace.then_some(replace_input), scope_input, toolbar, error_line]
+            .spacing(6)
+            .width(Length::Fill),
     )
-    .width(Length::Fill)
-    .padding(iced::Padding {
-        top: 0.0,
-        right: FIND_RESULTS_SCROLLBAR_GUTTER,
-        bottom: 0.0,
-        left: 0.0,
+    .padding([6, 8])
+    .style(|theme| {
+        let mut style = search_field_style(theme);
+        style.border.radius = 0.into();
+        style
     });
 
-    let mut results_status = column![results_header].spacing(4).width(Length::Fill);
+    let mut results_status = column![text(i18n.__("搜索结果")).size(13)]
+        .spacing(4)
+        .width(Length::Fill);
     if tab.running {
         results_status = results_status.push(text(i18n.__("搜索中...")).size(12));
     }
@@ -817,7 +761,7 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         results_status = results_status.push(
             text(
                 desktop_i18n::I18n::new(app.desktop_locale)
-                    .format("结果已达上限 %u 条，已停止搜索。", &[FIND_RESULTS_LIMIT.into()])
+                    .format("匹配超过 %u 条，无法全部替换。请缩小搜索范围。", &[FIND_RESULTS_LIMIT.into()])
                     .expect("valid result limit template"),
             )
             .size(12)
@@ -955,7 +899,7 @@ pub fn build_find_results_list(app: FileTreeView<'_>) -> Element<'_, Message> {
         )
     ]
     .spacing(8)
-    .padding([8, 12])
+    .padding([4, 7])
     .width(Length::Fill)
     .height(Length::Fill)
     .into()

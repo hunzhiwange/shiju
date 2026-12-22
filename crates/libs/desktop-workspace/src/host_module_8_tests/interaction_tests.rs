@@ -73,3 +73,15 @@ fn file_tree_right_click_and_close_manage_menu_state() {
     assert!(app.file_tree_menu_source.is_none());
     assert!(app.file_tree_menu_anchor.is_none());
 }
+
+#[test]
+fn selecting_another_row_preserves_rejected_rename_for_correction() {
+    let mut state = InteractionState::default();
+    state.begin_rename("/project/a.txt".into());
+    state.file_tree_rename_value = "../invalid".into();
+    assert!(state.prepare_rename(Some("/project"), &[]).is_err());
+    let visible = ["/project/a.txt".into(), "/project/b.txt".into()];
+    assert!(state.select("/project", &visible[1], false, false, &visible));
+    assert_eq!(state.file_tree_rename_path.as_deref(), Some("/project/a.txt"));
+    assert_eq!(state.file_tree_rename_value, "../invalid");
+}

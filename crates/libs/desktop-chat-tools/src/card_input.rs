@@ -46,6 +46,7 @@ pub enum Message<Host = std::convert::Infallible> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileMenuAction {
     Preview,
+    OpenEditor,
     Open(&'static str),
     GitHub,
     SaveAs,

@@ -88,18 +88,20 @@ pub fn view(
     } else {
         file_name_icon_svg(app.file_tree_rename_value)
     };
-    let content = row_layout::content(
-        depth,
-        icon,
-        settings_text_input("", app.file_tree_rename_value)
-            .padding(0)
-            .size(13)
-            .style(input_style)
-            .id(INPUT_ID)
-            .on_input(|value| Message::Project(ProjectMessage::FileTreeRenameChanged(value)))
-            .on_submit(Message::Project(ProjectMessage::FileTreeRenameSave))
-            .width(Length::Fill),
+    let input = settings_text_input("", app.file_tree_rename_value)
+        .padding(0)
+        .size(13)
+        .style(input_style)
+        .id(INPUT_ID)
+        .width(Length::Fill);
+    let input = desktop_ui_controls::selectable_text::with_text_input_menu(
+        input,
+        app.file_tree_rename_value,
+        |value| Message::Project(ProjectMessage::FileTreeRenameChanged(value)),
+        Message::Project(ProjectMessage::FileTreeRenameSave),
+        desktop_i18n::I18n::new(app.desktop_locale),
     );
+    let content = row_layout::content(depth, icon, input);
     tree_gutter::view(
         depth,
         container(content).padding(row_layout::ROW_PADDING).width(Length::Fill).into(),

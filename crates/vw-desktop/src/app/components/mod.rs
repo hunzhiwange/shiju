@@ -31,6 +31,7 @@ pub mod file_tree;
 
 pub mod git_panel;
 
+pub(super) mod reveal_row;
 pub(crate) mod sidebar_divider;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod workbench_sidebar;

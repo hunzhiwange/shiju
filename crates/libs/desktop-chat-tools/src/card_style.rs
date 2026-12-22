@@ -30,6 +30,31 @@ pub fn chat_secondary_muted_text_color(theme: &Theme) -> Color {
         theme.extended_palette().secondary.base.text.scale_alpha(0.72)
     }
 }
+
+pub(crate) fn chat_success_color(theme: &Theme) -> Color {
+    if is_dark_theme(theme) {
+        Color::from_rgb8(134, 239, 172)
+    } else {
+        theme.extended_palette().success.base.color
+    }
+}
+
+pub(crate) fn chat_danger_color(theme: &Theme) -> Color {
+    if is_dark_theme(theme) {
+        Color::from_rgb8(252, 165, 165)
+    } else {
+        theme.extended_palette().danger.base.color
+    }
+}
+
+pub(crate) fn chat_accent_color(theme: &Theme) -> Color {
+    if is_dark_theme(theme) {
+        Color::from_rgb8(147, 197, 253)
+    } else {
+        theme.extended_palette().primary.base.color
+    }
+}
+
 pub fn chat_scroll_direction() -> Direction {
     Direction::Vertical(Scrollbar::new().width(4).scroller_width(4))
 }
@@ -98,9 +123,8 @@ pub fn additions_pill<'a, Message: 'static>(count: usize) -> Element<'a, Message
     iced::widget::container(text(label).size(11))
         .padding([2, 8])
         .style(|theme: &Theme| {
-            let ext = theme.extended_palette();
-            let fg = ext.success.base.color;
-            let bg = fg.scale_alpha(0.16);
+            let fg = chat_success_color(theme);
+            let bg = theme.extended_palette().success.base.color.scale_alpha(0.16);
             iced::widget::container::Style {
                 background: Some(Background::Color(bg)),
                 border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 999.0.into() },
@@ -115,9 +139,8 @@ pub fn deletions_pill<'a, Message: 'static>(count: usize) -> Element<'a, Message
     iced::widget::container(text(label).size(11))
         .padding([2, 8])
         .style(|theme: &Theme| {
-            let ext = theme.extended_palette();
-            let fg = ext.danger.base.color;
-            let bg = fg.scale_alpha(0.14);
+            let fg = chat_danger_color(theme);
+            let bg = theme.extended_palette().danger.base.color.scale_alpha(0.14);
             iced::widget::container::Style {
                 background: Some(Background::Color(bg)),
                 border: Border { width: 0.0, color: Color::TRANSPARENT, radius: 999.0.into() },

@@ -23,6 +23,8 @@ pub(crate) enum ProjectList {
     TaskSettings,
     #[cfg(not(target_arch = "wasm32"))]
     WorkspacePicker,
+    #[cfg(not(target_arch = "wasm32"))]
+    GitWorkbenchPicker,
 }
 
 impl ProjectList {
@@ -55,6 +57,11 @@ impl ProjectList {
             }
             #[cfg(not(target_arch = "wasm32"))]
             Self::WorkspacePicker => super::workbench_projects::workspace_picker_open(app),
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::GitWorkbenchPicker => {
+                Self::Page(Screen::GitWorkbench).is_visible(app)
+                    && app.git_workbench.project_picker_open()
+            }
         }
     }
 }
@@ -166,6 +173,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 match result {
                     Ok(order) => {
                         state.orders.insert(scope, order);
+                        #[cfg(not(target_arch = "wasm32"))]
+                        if super::workbench_projects::workspace_picker_open(app)
+                            && app.workbench_projects.search(ProjectList::WorkspacePicker).is_none()
+                        {
+                            return super::components::workbench_sidebar::reveal_workspace_project();
+                        }
                     }
                     Err(_) => tracing::debug!("failed to load project order preferences"),
                 }
@@ -360,7 +373,9 @@ fn workbench_entries<'a>(app: &'a App, list: ProjectList, query: &str) -> Vec<(&
             .map(|project| (project.directory.as_str(), project.name.as_str()))
             .collect(),
         ProjectList::Page(Screen::CliWorkbench) => app.cli_workbench.project_names().collect(),
-        ProjectList::Page(Screen::GitWorkbench) => app.git_workbench.project_names().collect(),
+        ProjectList::Page(Screen::GitWorkbench) | ProjectList::GitWorkbenchPicker => {
+            app.git_workbench.project_names().collect()
+        }
         ProjectList::TaskSettings => {
             use super::components::system_settings::task_settings;
 

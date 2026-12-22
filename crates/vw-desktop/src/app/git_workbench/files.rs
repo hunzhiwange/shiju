@@ -35,9 +35,10 @@ pub(crate) enum Event {
     FolderReady(u64, String, Result<Vec<FileNodeDto>, String>),
     FilterIndexReady(u64, Result<FileTreeNode, String>),
     RemoteChangesReady(Result<Vec<String>, String>),
-    Opened(u64, Result<(String, bool), String>),
+    Opened(u64, Result<LoadedPreview, String>),
     Editor(u64, iced_code_editor::Message),
     EditorTool(u64, EditorTool),
+    ToggleMarkdownTask(u64, desktop_editor::components::markdown_editor::TaskToggle),
     PickFile,
     FindFiles(String),
     FilesFound(String, Result<Vec<String>, String>),
@@ -98,7 +99,14 @@ pub(super) struct Preview {
     request: u64,
 }
 
+#[derive(Clone)]
+pub(crate) enum LoadedPreview {
+    Text(String, bool),
+    Image(iced::widget::image::Handle),
+}
+
 pub(super) enum PreviewContent {
+    Image(iced::widget::image::Handle),
     Editor(Document),
     ReadOnly {
         text: String,
@@ -119,6 +127,7 @@ impl PreviewContent {
 
     pub(super) fn markdown_preview_mode(&self) -> Option<bool> {
         match self {
+            Self::Image(_) => None,
             Self::Editor(document) => document
                 .editor
                 .supports_markdown_preview()
@@ -131,6 +140,7 @@ impl PreviewContent {
 
     pub(super) fn markdown_preview(&self) -> Option<(&str, &PreviewDocument)> {
         match self {
+            Self::Image(_) => None,
             Self::Editor(document) => document.editor.markdown_preview(),
             Self::ReadOnly { text, markdown_preview, .. } => {
                 markdown_preview.as_ref().map(|document| (text.as_str(), document))
@@ -146,7 +156,7 @@ impl PreviewContent {
                     *markdown_preview = Some(parse_preview(text));
                 }
             }
-            Self::ReadOnly { .. } => {}
+            Self::Image(_) | Self::ReadOnly { .. } => {}
         }
     }
 }
@@ -515,6 +525,15 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             return save(state, id, SaveKind::Manual, None);
         }
         Event::Editor(id, event) => return editor_update(app, id, event),
+        Event::ToggleMarkdownTask(id, toggle) => {
+            if state.show_editor && !state.switching_branch && state.files.active_preview_id == Some(id)
+                && let Some(document) = state.files.previews.iter_mut()
+                    .find(|tab| tab.id == id).and_then(Preview::document)
+                && document.editor.toggle_markdown_task(toggle)
+            {
+                return track_edit(document, id, mode, None);
+            }
+        }
         Event::EditorTool(id, action) => return editor_tool(app, id, action),
         Event::PickFile if state.show_editor && !state.switching_branch => {
             state.files.preview_menu = None;
@@ -702,7 +721,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             Task::none()
         }
         ProjectMessage::ToggleTreeDir(path) => {
-            state.files.interaction.cancel_inline_edit();
+            state.files.interaction.file_tree_create = None;
             state.files.reveal_path = None;
             toggle_directory(state, path)
         }
@@ -717,7 +736,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             let command = modifiers.command();
             let shift = modifiers.shift();
             let visible = state.files.visible_paths(&root);
-            state.files.interaction.cancel_inline_edit();
+            state.files.interaction.file_tree_create = None;
             state.files.interaction.file_tree_selection.select(
                 &root,
                 path.clone(),
@@ -743,7 +762,7 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
             }
         }
         ProjectMessage::OpenChangedFile(path) => {
-            state.files.interaction.cancel_inline_edit();
+            state.files.interaction.file_tree_create = None;
             open_changed(app, path)
         }
         ProjectMessage::FileTreeRightClicked(path, source, x, y) => {
@@ -751,7 +770,6 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
                 .is_some_and(|path| !path.is_empty() || source == "tree-root")
             {
                 let visible = state.files.visible_paths(&root);
-                state.files.interaction.cancel_rename();
                 state.files.interaction.right_click(
                     Some(&root),
                     path,
@@ -919,7 +937,7 @@ pub(super) fn refresh_remote_changes(state: &mut Workbench) -> Task<Message> {
     )
 }
 
-fn refresh_changes_after_edit(state: &mut Workbench) -> Task<Message> {
+pub(super) fn refresh_changes_after_edit(state: &mut Workbench) -> Task<Message> {
     let changes = if state.git.git_changed_files_loading {
         state.files.changes_refresh_pending = true;
         Task::none()
@@ -1106,14 +1124,38 @@ fn read_preview(
     let epoch = state.epoch;
     Task::perform(
         async move {
-            let file = client?.file_read_in_directory(Some(&directory), None, &path).await?;
+            let client = client?;
+            if desktop_ui_controls::selectable_text::markdown_links::is_raster_image_path(&path) {
+                use desktop_workspace::project_message::gateway::resolve_gateway_file_context;
+                use vw_api_file::file::{FileExportFormat, FileExportRequest};
+
+                let context = resolve_gateway_file_context(
+                    &client,
+                    client.endpoint().tenant_scope(),
+                    &directory,
+                )
+                .await?;
+                let encoded = gateway_files::GatewayFilesClient::new(client.transport().clone())
+                    .file_export(&FileExportRequest {
+                        project_id: context.project_id,
+                        worktree_id: context.worktree_id,
+                        path,
+                        format: FileExportFormat::Base64,
+                        github_commit: None,
+                    })
+                    .await?;
+                return crate::app::chat_image_preview::storage::decode_exported_image(encoded)
+                    .await
+                    .map(LoadedPreview::Image);
+            }
+            let file = client.file_read_in_directory(Some(&directory), None, &path).await?;
             if file.content.len() > preview_content::PREVIEW_MAX_BYTES {
                 let excerpt =
                     preview_from_line(&file.content, location.map_or(1, |(line, _)| line));
                 let (text, _) = preview_content::format_text_preview_content(excerpt);
-                Ok((text, true))
+                Ok(LoadedPreview::Text(text, true))
             } else {
-                Ok((file.content, false))
+                Ok(LoadedPreview::Text(file.content, false))
             }
         },
         move |result| message(super::Event::Files(epoch, Event::Opened(request, result))),
@@ -1123,7 +1165,7 @@ fn read_preview(
 fn finish_open(
     app: &mut App,
     request: u64,
-    result: Result<(String, bool), String>,
+    result: Result<LoadedPreview, String>,
 ) -> Task<Message> {
     let theme = app.effective_editor_theme();
     let state = &mut app.git_workbench;
@@ -1141,7 +1183,11 @@ fn finish_open(
     else {
         return Task::none();
     };
-    tab.content = Some(result.map(|(text, truncated)| {
+    tab.content = Some(result.map(|loaded| {
+        let (text, truncated) = match loaded {
+            LoadedPreview::Image(handle) => return PreviewContent::Image(handle),
+            LoadedPreview::Text(text, truncated) => (text, truncated),
+        };
         if truncated {
             return PreviewContent::read_only(&tab.title, text, truncated);
         }
@@ -1226,33 +1272,45 @@ fn editor_update(app: &mut App, id: u64, event: iced_code_editor::Message) -> Ta
     let before =
         (may_edit && mode == PreviewAutoSaveMode::AfterDelay).then(|| document.editor.content());
     let response = document.editor.update_input(&event);
-    let mut auto_save = Task::none();
-    if may_edit {
-        let content = document.editor.content();
-        document.dirty = content != document.saved_content;
-        if before.as_ref().is_none_or(|before| before != &content) {
-            document.auto_save_revision = document.auto_save_revision.wrapping_add(1);
-            if mode == PreviewAutoSaveMode::AfterDelay {
-                if document.pending_save == Some(SaveKind::Automatic) {
-                    document.pending_save = None;
-                }
-                if document.dirty || document.saving.is_some() {
-                    auto_save = crate::app::message::after(
-                        Duration::from_millis(700),
-                        message(super::Event::AutoSaveDelayElapsed(
-                            id,
-                            document.auto_save_revision,
-                        )),
-                    );
-                }
-            }
-        }
-    }
+    let auto_save = if may_edit {
+        track_edit(document, id, mode, before)
+    } else {
+        Task::none()
+    };
     let epoch = app.git_workbench.epoch;
     Task::batch([
         response.map(move |event| message(super::Event::Files(epoch, Event::Editor(id, event)))),
         auto_save,
     ])
+}
+
+fn track_edit(
+    document: &mut Document,
+    id: u64,
+    mode: PreviewAutoSaveMode,
+    before: Option<String>,
+) -> Task<Message> {
+    let mut auto_save = Task::none();
+    let content = document.editor.content();
+    document.dirty = content != document.saved_content;
+    if before.as_ref().is_none_or(|before| before != &content) {
+        document.auto_save_revision = document.auto_save_revision.wrapping_add(1);
+        if mode == PreviewAutoSaveMode::AfterDelay {
+            if document.pending_save == Some(SaveKind::Automatic) {
+                document.pending_save = None;
+            }
+            if document.dirty || document.saving.is_some() {
+                auto_save = crate::app::message::after(
+                    Duration::from_millis(700),
+                    message(super::Event::AutoSaveDelayElapsed(
+                        id,
+                        document.auto_save_revision,
+                    )),
+                );
+            }
+        }
+    }
+    auto_save
 }
 
 fn editor_tool(app: &mut App, id: u64, action: EditorTool) -> Task<Message> {

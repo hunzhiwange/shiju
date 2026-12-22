@@ -19,7 +19,7 @@ pub(crate) use files::{
     clipboard_shortcut, focus_context_changed, preview_diff_file, preview_snapshot, save_active,
     visible_editor, window_unfocused,
 };
-pub(crate) use view::{view, with_overlays};
+pub(crate) use view::{inline_header_leading, view, with_overlays};
 
 pub(crate) const TAB_ID: &str = "git_workbench";
 
@@ -28,6 +28,7 @@ pub(crate) enum Event {
     Open,
     RefreshProjects,
     ProjectsReady(u64, Result<Vec<Project>, String>),
+    ProjectPickerChanged(bool),
     SelectProject(String),
     Resize(pane_grid::ResizeEvent),
     RefreshCheckout,
@@ -35,6 +36,12 @@ pub(crate) enum Event {
     SwitchBranch(String),
     BranchesReady(u64, Result<Vec<String>, String>),
     BranchSwitched(u64, Result<(), String>),
+    RefreshInlineCheckout,
+    InlineBranchesReady(String, Result<(Option<String>, Vec<String>), String>),
+    SwitchInlineBranch(String),
+    InlineBranchSwitched(String, Result<(), String>),
+    SelectInlineWorktree(desktop_git_ui::git_panel::types::GitWorktreeOption),
+    ToggleBottomTerminal(Option<String>),
     ToggleSummary,
     Git(u64, Box<GitMessage>),
     Files(u64, files::Event),
@@ -69,6 +76,7 @@ pub(crate) struct Workbench {
     projects_dirty: bool,
     projects_error: Option<String>,
     selected: Option<String>,
+    project_picker_open: bool,
     layout: pane_grid::State<bool>,
     show_editor: bool,
     files: files::State,
@@ -104,6 +112,7 @@ impl Default for Workbench {
             projects_dirty: false,
             projects_error: None,
             selected: None,
+            project_picker_open: false,
             layout,
             show_editor: false,
             files: Default::default(),
@@ -121,6 +130,14 @@ impl Default for Workbench {
 impl Workbench {
     pub(super) fn project_names(&self) -> impl Iterator<Item = (&str, &str)> {
         self.projects.iter().map(|project| (project.directory.as_str(), project.name.as_str()))
+    }
+
+    pub(crate) fn project_picker_open(&self) -> bool {
+        self.project_picker_open && !self.busy() && self.project().is_some()
+    }
+
+    pub(crate) fn set_project_picker_open(&mut self, open: bool) {
+        self.project_picker_open = open;
     }
 
     fn project(&self) -> Option<&Project> {
@@ -200,6 +217,7 @@ impl Workbench {
     }
 
     fn reset_project(&mut self, previous_directory: Option<String>) {
+        self.project_picker_open = false;
         if let Some(directory) = previous_directory {
             self.files.park();
             let workspace = ProjectWorkspace {
@@ -247,7 +265,7 @@ impl Workbench {
 }
 
 pub(super) fn git_busy(git: &GitState) -> bool {
-    git.git_commit_in_progress || git.git_repository.remote_busy
+    git.switching_branch || git.git_commit_in_progress || git.git_repository.remote_busy
 }
 
 fn same_endpoint(left: &GatewayEndpoint, right: &GatewayEndpoint) -> bool {
@@ -271,7 +289,17 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::RefreshProjects => load_projects(app),
         Event::ProjectsReady(request, result) => apply_projects(app, request, result),
+        Event::ProjectPickerChanged(open) => {
+            if !open || app.git_workbench.busy() || app.git_workbench.project().is_none() {
+                close_project_picker(app);
+                return Task::none();
+            }
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            app.git_workbench.project_picker_open = true;
+            super::project_order::ensure_loaded(app, endpoint)
+        }
         Event::SelectProject(id) => {
+            close_project_picker(app);
             let state = &app.git_workbench;
             if !state.endpoint.as_ref().is_some_and(|endpoint| {
                 same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint())
@@ -293,8 +321,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::none()
         }
         Event::RefreshCheckout => {
-            let activation = activate(app);
-            Task::batch([activation, refresh_checkout(&mut app.git_workbench)])
+            close_project_picker(app);
+            if needs_project_reload(app) {
+                load_projects(app)
+            } else {
+                refresh_checkout(&mut app.git_workbench)
+            }
         }
         Event::RepositoryReady(epoch, repo) if epoch == app.git_workbench.epoch => {
             let state = &mut app.git_workbench;
@@ -321,7 +353,10 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             );
             Task::batch([refresh, branches])
         }
-        Event::SwitchBranch(branch) => switch_branch(app, branch),
+        Event::SwitchBranch(branch) => {
+            close_project_picker(app);
+            switch_branch(app, branch)
+        }
         Event::BranchesReady(epoch, result) if epoch == app.git_workbench.epoch => {
             match result {
                 Ok(branches) => app.git_workbench.git.branches = branches,
@@ -338,6 +373,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         Event::BranchSwitched(epoch, result) if epoch == app.git_workbench.epoch => {
             let state = &mut app.git_workbench;
             state.switching_branch = false;
+            state.git.switching_branch = false;
             match result {
                 Ok(()) => {
                     state.reset_checkout(true);
@@ -350,6 +386,52 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 ),
             }
         }
+        Event::RefreshInlineCheckout => refresh_inline_checkout(app),
+        Event::InlineBranchesReady(repo_path, result) => {
+            if crate::app::components::git_panel::git_repo_path_for_app(app).as_deref()
+                != Some(repo_path.as_str())
+            {
+                return Task::none();
+            }
+            match result {
+                Ok((selected_branch, branches)) => {
+                    app.git.selected_branch = selected_branch;
+                    app.git.branches = branches;
+                    Task::none()
+                }
+                Err(error) => app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "读取 Git 分支失败：%s",
+                    vec![error.into()],
+                ),
+            }
+        }
+        Event::SwitchInlineBranch(branch) => switch_inline_branch(app, branch),
+        Event::InlineBranchSwitched(repo_path, result) => {
+            app.git.switching_branch = false;
+            if crate::app::components::git_panel::git_repo_path_for_app(app).as_deref()
+                != Some(repo_path.as_str())
+            {
+                return Task::none();
+            }
+            match result {
+                Ok(()) => {
+                    reset_inline_checkout(&mut app.git);
+                    Task::batch([
+                        load_inline_branches(app),
+                        Task::done(Message::Git(GitMessage::RefreshGitPanelData)),
+                        crate::app::message::project::helpers::refresh_file_index(app),
+                    ])
+                }
+                Err(error) => app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "切换 Git 分支失败：%s",
+                    vec![error.into()],
+                ),
+            }
+        }
+        Event::SelectInlineWorktree(option) => select_inline_worktree(app, option),
+        Event::ToggleBottomTerminal(directory) => toggle_bottom_terminal(app, directory),
         Event::ToggleSummary => {
             let git = &mut app.git_workbench.git;
             git.show_git_diff_summary = !git.show_git_diff_summary;
@@ -423,20 +505,41 @@ pub(super) fn select_directory(app: &mut App, directory: &str) -> Task<Message> 
     load_projects(app)
 }
 
-pub(crate) fn activate(app: &mut App) -> Task<Message> {
+fn needs_project_reload(app: &App) -> bool {
     let state = &app.git_workbench;
     let awaiting_linked_project = app.workbench_projects.linked_directory()
         .is_some_and(|directory| state.project_directory() != Some(directory));
-    if state.projects_dirty
+    state.projects_dirty
         || awaiting_linked_project
         || state.endpoint.as_ref().is_none_or(|endpoint| {
             !same_endpoint(endpoint, &crate::app::config::gateway_client_endpoint())
         })
-    {
+}
+
+pub(crate) fn activate(app: &mut App) -> Task<Message> {
+    if needs_project_reload(app) {
         load_projects(app)
     } else {
-        Task::none()
+        refresh_visible_changes(app)
     }
+}
+
+pub(crate) fn refresh_visible_changes(app: &mut App) -> Task<Message> {
+    let state = &mut app.git_workbench;
+    if app.navigation_tabs.screen != Screen::GitWorkbench
+        || !state.local()
+        || state.checked_endpoint().is_err()
+        || state.repo.is_none()
+        || state.repo_loading
+        || state.busy()
+        || state.git.git_repository.history
+        || state.git.git_diff_comment_draft.is_some()
+        || state.git.git_diff_selected_range.is_some()
+        || !state.git.git_diff_selected_lines.is_empty()
+    {
+        return Task::none();
+    }
+    files::refresh_changes_after_edit(state)
 }
 
 pub(super) fn projects_changed(app: &mut App) -> Task<Message> {
@@ -468,9 +571,11 @@ fn load_projects(app: &mut App) -> Task<Message> {
     let endpoint = crate::app::config::gateway_client_endpoint();
     if state.endpoint.as_ref().is_none_or(|previous| !same_endpoint(previous, &endpoint)) {
         state.selected = None;
+        state.project_picker_open = false;
         state.projects.clear();
         state.projects_loading = false;
         state.switching_branch = false;
+        state.git.switching_branch = false;
         state.project_workspaces.clear();
         state.reset_checkout(false);
         state.endpoint = Some(endpoint.clone());
@@ -792,6 +897,7 @@ fn switch_branch(app: &mut App, branch: String) -> Task<Message> {
     }
     let client = state.client();
     state.switching_branch = true;
+    state.git.switching_branch = true;
     let epoch = state.epoch;
     Task::perform(
         async move {
@@ -816,4 +922,206 @@ fn switch_branch(app: &mut App, branch: String) -> Task<Message> {
 
 fn unsaved_toast(app: &mut App) -> Task<Message> {
     app.show_localized_toast(crate::app::state::ToastKind::Error, "有未保存的修改", vec![])
+}
+
+fn close_project_picker(app: &mut App) {
+    app.git_workbench.project_picker_open = false;
+    super::workbench_projects::close_list_controls(
+        app,
+        crate::app::project_order::ProjectList::GitWorkbenchPicker,
+    );
+}
+
+fn inline_has_unsaved(app: &App) -> bool {
+    app.navigation_tabs.preview_tabs.iter().any(|tab| tab.is_dirty)
+}
+
+fn reset_inline_checkout(git: &mut GitState) {
+    let mut fresh = GitState::new(git.show_git_diff_summary, git.show_git_diff_highlight);
+    fresh.diff_theme = git.diff_theme;
+    fresh.merge_view = git.merge_view;
+    fresh.git_diff_fullscreen = git.git_diff_fullscreen;
+    fresh.git_diff_half_fullscreen = git.git_diff_half_fullscreen;
+    fresh.git_worktree_options = std::mem::take(&mut git.git_worktree_options);
+    fresh.git_worktree_options_project_path = git.git_worktree_options_project_path.take();
+    fresh.selected_git_worktree_directory = git.selected_git_worktree_directory.take();
+    fresh.selected_branch = git.selected_branch.take();
+    fresh.branches = std::mem::take(&mut git.branches);
+    fresh.git_repository.history = git.git_repository.history;
+    fresh.git_repository.generation = git.git_repository.generation.wrapping_add(1);
+    fresh.git_diff_scroll_id = iced::widget::Id::unique();
+    *git = fresh;
+}
+
+fn load_inline_branches(app: &App) -> Task<Message> {
+    let Some(repo_path) = crate::app::components::git_panel::git_repo_path_for_app(app) else {
+        return Task::none();
+    };
+    let target = repo_path.clone();
+    Task::perform(
+        crate::app::message::spawn_blocking_opt(move || {
+            let selected = desktop_git_ui::git_panel::ops::current_branch(&target);
+            Some(
+                desktop_git_ui::git_panel::ops::list_branches(&target)
+                    .map(|branches| (selected, branches))
+                    .map_err(|error| error.to_string()),
+            )
+        }),
+        move |result| {
+            message(Event::InlineBranchesReady(
+                repo_path,
+                result.unwrap_or_else(|| Err("无法读取本地分支".into())),
+            ))
+        },
+    )
+}
+
+fn refresh_inline_checkout(app: &mut App) -> Task<Message> {
+    if git_busy(&app.git) {
+        return Task::none();
+    }
+    let mut tasks = vec![
+        load_inline_branches(app),
+        Task::done(Message::Git(GitMessage::RefreshGitPanelData)),
+    ];
+    if !app.file_manager.file_manager_show_changes {
+        tasks.push(crate::app::message::project::helpers::refresh_file_index(app));
+    }
+    Task::batch(tasks)
+}
+
+fn switch_inline_branch(app: &mut App, branch: String) -> Task<Message> {
+    if git_busy(&app.git)
+        || app.git.selected_branch.as_deref() == Some(&branch)
+        || !app.git.branches.contains(&branch)
+    {
+        return Task::none();
+    }
+    let Some(directory) = crate::app::components::git_panel::git_repo_path_for_app(app) else {
+        return Task::none();
+    };
+    if inline_has_unsaved(app) {
+        return unsaved_toast(app);
+    }
+    let client = crate::app::gateway_client();
+    app.git.switching_branch = true;
+    super::workbench_projects::close_hidden_pickers(app);
+    let repo_path = directory.clone();
+    Task::perform(
+        async move {
+            let response = client?
+                .git_command(&vw_api_git::GitCommandRequest {
+                    directory,
+                    args: vec![
+                        "switch".into(),
+                        "--no-guess".into(),
+                        "--no-overwrite-ignore".into(),
+                        "--".into(),
+                        branch,
+                    ],
+                    timeout_secs: None,
+                })
+                .await?;
+            if response.success { Ok(()) } else { Err(response.stderr.trim().to_owned()) }
+        },
+        move |result| message(Event::InlineBranchSwitched(repo_path, result)),
+    )
+}
+
+fn select_inline_worktree(
+    app: &mut App,
+    option: desktop_git_ui::git_panel::types::GitWorktreeOption,
+) -> Task<Message> {
+    if git_busy(&app.git)
+        || crate::app::components::git_panel::git_repo_path_for_app(app).as_deref()
+            == Some(option.directory.as_str())
+        || !app.git.git_worktree_options.iter().any(|item| item.directory == option.directory)
+    {
+        return Task::none();
+    }
+    if inline_has_unsaved(app) {
+        return unsaved_toast(app);
+    }
+    let switch = git::update(app, GitMessage::SelectGitWorktree(option));
+    Task::batch([switch, load_inline_branches(app)])
+}
+
+pub(crate) fn bottom_terminal_visible_for(app: &App, directory: Option<&str>) -> bool {
+    if !super::cli_workbench::terminal_dock_visible(app) || app.terminal.is_fullscreen {
+        return false;
+    }
+    if app.navigation_tabs.screen == Screen::Project {
+        let obscured = match app.navigation_mode.workspace_mode {
+            crate::app::state::WorkspaceMode::Work => {
+                app.navigation_workspace.work_chat_fullscreen
+                    || app.navigation_workspace.work_resource_fullscreen
+            }
+            crate::app::state::WorkspaceMode::Code => {
+                app.chat_interaction.chat_panel_fullscreen || app.git.git_diff_fullscreen
+            }
+        };
+        if obscured {
+            return false;
+        }
+    }
+    directory.is_none_or(|dir| app.terminal_project_path() == Some(dir))
+}
+
+fn toggle_bottom_terminal(app: &mut App, directory: Option<String>) -> Task<Message> {
+    if !super::project_switcher::surface_idle(app) {
+        return Task::none();
+    }
+    let directory = directory.or_else(|| match app.navigation_tabs.screen {
+        Screen::GitWorkbench => app.git_workbench.project_directory().map(str::to_owned),
+        _ => app.navigation_tabs.project_path.clone(),
+    });
+    if bottom_terminal_visible_for(app, directory.as_deref()) {
+        return crate::app::message::view::update(
+            app,
+            crate::app::message::ViewMessage::ToggleTerminalPanel,
+        );
+    }
+    if app.terminal.is_fullscreen {
+        app.terminal.set_fullscreen(false);
+    }
+    if app.navigation_tabs.screen == Screen::Project {
+        match app.navigation_mode.workspace_mode {
+            crate::app::state::WorkspaceMode::Work => {
+                app.navigation_workspace.work_chat_fullscreen = false;
+                app.navigation_workspace.work_resource_fullscreen = false;
+            }
+            crate::app::state::WorkspaceMode::Code => {
+                app.chat_interaction.chat_panel_fullscreen = false;
+                app.git.git_diff_fullscreen = false;
+            }
+        }
+    }
+    if let Some(dir) = directory {
+        if crate::app::config::gateway_client_endpoint().is_loopback()
+            && !super::project_switcher::terminal_directory_available(app, &dir)
+        {
+            return app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "项目目录不存在或不可访问",
+                vec![],
+            );
+        }
+        app.select_terminal_project(dir.clone());
+        if app.terminal.is_visible && crate::app::config::gateway_client_endpoint().is_loopback() {
+            app.terminal.ensure_default_terminal(Some(std::path::PathBuf::from(&dir)));
+            app.terminal.apply_app_theme(&app.appearance.app_theme);
+        }
+    }
+    let show = super::project_switcher::show_project_terminal_panel(app);
+    #[cfg(not(target_arch = "wasm32"))]
+    let sync = if app.navigation_tabs.screen == Screen::Project
+        && app.navigation_mode.workspace_mode == crate::app::state::WorkspaceMode::Work
+    {
+        crate::app::message::view::panel::sync_work_browser(app)
+    } else {
+        Task::none()
+    };
+    #[cfg(target_arch = "wasm32")]
+    let sync = Task::none();
+    Task::batch([show, sync])
 }

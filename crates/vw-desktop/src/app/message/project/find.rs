@@ -15,7 +15,12 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
         }
         _ => {}
     }
-    let files = if matches!(
+    let needs_search = matches!(
+        &message,
+        FindMessage::FileTreeFindReplace(id, ReplaceAction::Request)
+            if app.project_find.find_results_tabs.iter().any(|tab| &tab.id == id && tab.needs_replace_search())
+    );
+    let files = if needs_search || matches!(
         &message,
         FindMessage::FileTreeFindRun(_) | FindMessage::FileTreeFindRefreshActive
             | FindMessage::FileTreeFindReplace(_, ReplaceAction::Finished(Ok(_)))

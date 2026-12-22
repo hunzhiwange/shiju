@@ -109,7 +109,11 @@ where
     }
     let cleanup = cancel.clone();
     let delegated_context = tool_context::context::current_tool_use_context::<H>();
-    let worker = std::thread::spawn(move || {
+    const PROMPT_WORKER_STACK_SIZE: usize = 8 * 1024 * 1024;
+    let worker = std::thread::Builder::new()
+        .name("vw-prompt-worker".to_string())
+        .stack_size(PROMPT_WORKER_STACK_SIZE)
+        .spawn(move || {
         let _completion = WorkerCompletion(finished);
         #[cfg(not(target_arch = "wasm32"))]
         let _worktree_use = match request
@@ -195,7 +199,8 @@ where
             );
         }
         Ok(())
-    });
+    })
+    .expect("failed to spawn prompt worker thread");
 
     PromptTurn { events: events_rx, cancel, worker }
 }

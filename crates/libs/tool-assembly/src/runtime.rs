@@ -291,7 +291,7 @@ fn execute_scoped<H: RuntimeHost>(
     input: Value,
     context: Arc<ToolUseContext<H>>,
 ) -> Result<ExecutedToolCall, ToolCallError> {
-    let call = execute_tool_from_registry(tools, requested_name, input, context);
+    let call = Box::pin(execute_tool_from_registry(tools, requested_name, input, context));
     match ctx.delta_scope() {
         Some(scope) => H::block_on(scope.scope(call)),
         None => H::block_on(call),

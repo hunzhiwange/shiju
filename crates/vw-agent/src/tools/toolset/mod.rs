@@ -49,42 +49,55 @@ where
     F::Output: Send,
 {
     #[cfg(target_arch = "wasm32")]
-    panic!("block_on not supported on WASM");
+    {
+        let _ = fut;
+        panic!("block_on not supported on WASM");
+    }
 
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let context = super::current_tool_use_context();
-        let tenant = crate::session::ui_store::current_tenant_scope();
-        let fut = crate::session::ui_store::with_tenant_scope(tenant, async move {
+        block_on_erased(Box::pin(fut))
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[inline(never)]
+fn block_on_erased<'a, T: Send + 'a>(
+    fut: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>,
+) -> T {
+    let context = super::current_tool_use_context();
+    let tenant = crate::session::ui_store::current_tenant_scope();
+    let fut: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> =
+        Box::pin(crate::session::ui_store::with_tenant_scope(tenant, async move {
             match context {
                 Some(context) => super::scope_tool_use_context(context, fut).await,
                 None => fut.await,
             }
+        }));
+    if tokio::runtime::Handle::try_current().is_ok() {
+        use crate::provider::connections::chatgpt;
+        let fut: std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>> =
+            Box::pin(chatgpt::with_local(chatgpt::local(), fut));
+        return std::thread::scope(|scope| {
+            scope
+                .spawn(move || {
+                    tokio::runtime::Builder::new_multi_thread()
+                        .worker_threads(1)
+                        .enable_all()
+                        .build()
+                        .expect("failed to build tokio runtime")
+                        .block_on(fut)
+                })
+                .join()
+                .expect("tokio bridge thread panicked")
         });
-        if tokio::runtime::Handle::try_current().is_ok() {
-            use crate::provider::connections::chatgpt;
-            let fut = chatgpt::with_local(chatgpt::local(), fut);
-            return std::thread::scope(|scope| {
-                scope
-                    .spawn(move || {
-                        tokio::runtime::Builder::new_multi_thread()
-                            .worker_threads(1)
-                            .enable_all()
-                            .build()
-                            .expect("failed to build tokio runtime")
-                            .block_on(fut)
-                    })
-                    .join()
-                    .expect("tokio bridge thread panicked")
-            });
-        }
-
-        tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .expect("failed to build tokio runtime")
-            .block_on(fut)
     }
+
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("failed to build tokio runtime")
+        .block_on(fut)
 }
 
 #[cfg(test)]

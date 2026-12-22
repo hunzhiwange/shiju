@@ -370,6 +370,40 @@ async fn codex_plugin_compat_t57_toolset_bridge_preserves_turn_and_tenant() {
 }
 
 #[test]
+fn execute_tool_call_with_file_delta_scope_fits_in_small_worker_stack() {
+    let dir = tempfile::tempdir().unwrap();
+    let sample = dir.path().join("README.md");
+    std::fs::write(&sample, "hello shiju\n").unwrap();
+    let root = dir.path().to_string_lossy().to_string();
+    let config = test_config(dir.path());
+    let use_ctx = ToolUseContext::new("small-stack-session", Some(root.clone()))
+        .with_tool_call_id("call-small-stack".to_string());
+    let ctx = ToolRuntimeContext::new("small-stack-session", Some(root))
+        .with_tool_use_context(use_ctx)
+        .with_file_delta_sink(|_| {})
+        .with_test_config(config);
+
+    // Must comfortably succeed well below macOS's default 2 MiB thread stack.
+    let result = std::thread::Builder::new()
+        .name("small-stack-tool-test".to_string())
+        .stack_size(768 * 1024)
+        .spawn(move || {
+            execute_tool_call(
+                "file_read",
+                &json!({"path": sample.to_string_lossy()}).to_string(),
+                &ctx,
+            )
+        })
+        .unwrap()
+        .join()
+        .expect("tool execution should not overflow worker stack")
+        .expect("file_read should succeed");
+
+    assert!(result.is_success());
+    assert!(result.model_text().contains("hello shiju"));
+}
+
+#[test]
 fn default_tools_include_native_capability_tools() {
     let runtime: Arc<dyn RuntimeAdapter> = Arc::new(NativeRuntime::new());
     let tools = default_tools_with_runtime(Arc::new(SecurityPolicy::default()), runtime);

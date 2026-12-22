@@ -1104,6 +1104,8 @@ async fn run_turn(
         .map_or_else(|| cancel.clone(), |auth| auth.revoked.child_token());
     let abort = producer_cancel.clone();
     let deadline = tokio::time::Instant::now() + TURN_TIMEOUT;
+    #[cfg(test)]
+    let replay = acp_activity_tests::take_stream(&session_id);
     let start = Host::with_tenant_instance(tenant.clone(), root.clone(), move || {
         Box::pin(async move {
             if agent_project::instance::project()
@@ -1113,6 +1115,10 @@ async fn run_turn(
                     .is_ok_and(|actual| actual.as_path() == FsPath::new(&root))
             {
                 return Err(gateway_types::ApiError::not_found("project context changed"));
+            }
+            #[cfg(test)]
+            if let Some(events) = replay {
+                return Ok(events);
             }
             if let Some(auth) = authorization {
                 return gateway_session::stream::start_employee_chat_stream::<Host>(
@@ -1364,3 +1370,6 @@ fn finish_turn(
 #[cfg(test)]
 #[path = "cli_workbench/native_tests.rs"]
 mod native_tests;
+
+#[cfg(test)]
+mod acp_activity_tests;

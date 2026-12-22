@@ -1,5 +1,5 @@
 use super::*;
-use super::super::cli_workbench_tests::request;
+use super::super::cli_workbench_tests::{assert_acp_projection, request};
 use std::collections::BTreeSet;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
@@ -23,7 +23,13 @@ impl Peer<'_> {
         assert_eq!(status, StatusCode::OK);
         let session = list.as_array().unwrap().iter().find(|s| s["id"] == self.id).unwrap();
         assert_eq!(session["state"], state);
-        assert!(session["agent_activity"].is_null());
+        let project = session["project_id"].as_str().unwrap();
+        for _ in 0..2 {
+            let (status, catalog) =
+                request(self.tenant, "GET", "/v1/cli-workbench/projects", Value::Null).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_acp_projection(&catalog, project, &list);
+        }
     }
 
     async fn begin(&self) -> (CliWorkbenchMessage, UnboundedSender<Value>) {
@@ -34,13 +40,16 @@ impl Peer<'_> {
         let (status, body) = request(self.tenant, "POST", &path,
             json!({"request_id": key, "text": "fixture"})).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let accepted: CliWorkbenchMessage = serde_json::from_value(body).unwrap();
+        let mut accepted: CliWorkbenchMessage = serde_json::from_value(body).unwrap();
         assert_eq!(accepted.id.request_id, key);
         assert_eq!(accepted.id.target_session_id, self.id);
+        assert_eq!(accepted.id.sender_user_id.as_str(), self.tenant.user_id().as_ref());
         assert_eq!(accepted.state, MessageState::Accepted);
         self.message(&accepted, MessageState::Submitted).await;
         let assistant = uuid::Uuid::new_v4().to_string();
         bind_assistant_message(self.tenant, self.id, &accepted.turn_id, &assistant);
+        // The accepted response predates binding. Expect the new identity on subsequent reads.
+        accepted.assistant_message_id = Some(assistant.clone());
         let bound = self.message(&accepted, MessageState::Submitted).await;
         assert_eq!(bound.assistant_message_id.as_deref(), Some(assistant.as_str()));
         self.listed("running").await;
@@ -59,6 +68,13 @@ impl Peer<'_> {
         let path = format!("{}/{}/messages/{}", self.sessions, self.id, sent.id.request_id);
         let (status, body) = request(self.tenant, "GET", &path, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
+        #[cfg(unix)]
+        {
+            let event = super::super::cli_workbench_tests::wait_for_state(
+                self.tenant, &path, |value| value["state"] == body["state"],
+            ).await;
+            assert_eq!(event, body);
+        }
         let message: CliWorkbenchMessage = serde_json::from_value(body).unwrap();
         assert_eq!(message.id, sent.id);
         assert_eq!(message.turn_id, sent.turn_id);
@@ -120,6 +136,7 @@ impl Peer<'_> {
     }
 
     async fn cancel_pending(&self) {
+        self.listed("ready").await;
         let (pending, tx) = self.begin().await;
         self.approval(&pending, "cancel", true);
         self.listed("waiting_for_approval").await;
@@ -183,6 +200,7 @@ async fn cli_workbench_acp_external_activity_by_backend() {
         .collect::<serde_json::Map<_, _>>();
     crate::config::update_global_for_tenant(&tenant, json!({"agents": agents})).await.unwrap();
 
+    let mut replayed = 0;
     let mut covered = BTreeSet::new();
     let mut unavailable = Vec::new();
     eprintln!("platform | backend | source | gateway replay (no vendor CLI)");
@@ -206,18 +224,21 @@ async fn cli_workbench_acp_external_activity_by_backend() {
                 let (status, next) = request(&tenant, "POST", &sessions,
                     json!({"target":target,"acp":{"model_source":source}})).await;
                 assert_eq!(status, StatusCode::CREATED, "{row}");
+                assert_eq!(next["target"], target);
+                assert_eq!(next["acp_model_source"], json!(source));
                 let next_id = next["id"].as_str().unwrap();
                 assert_ne!(next_id, id);
                 let peer = Peer { tenant: &tenant, sessions: &sessions, id: next_id };
                 peer.cancel_pending().await;
                 peer.cleanup();
                 positive = true;
-                eprintln!("{row} | replayed");
+                replayed += 1;
+                eprintln!("ACP snapshot | {row} | replayed");
             } else {
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{row}");
                 assert_eq!(body["code"], "invalid_request", "{row}");
                 assert_eq!(body["message"], "ACP model source unavailable", "{row}");
-                eprintln!("{row} | rejected");
+                eprintln!("ACP snapshot | {row} | rejected");
             }
         }
         if !positive {
@@ -226,5 +247,5 @@ async fn cli_workbench_acp_external_activity_by_backend() {
         assert!(covered.insert(key));
     }
     assert_eq!(covered, expected);
-    eprintln!("No positive replay on this platform: {unavailable:?}");
+    eprintln!("ACP snapshot | external | ready/running/waiting={} completed/disconnected/exited={replayed} each | no positive replay={unavailable:?}", replayed * 2);
 }

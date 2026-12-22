@@ -358,6 +358,11 @@ pub(super) async fn run_isolated_acp_peer_test(test: &str) -> bool {
         "{stdout}\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    for line in String::from_utf8_lossy(&output.stderr).lines() {
+        if line.starts_with("ACP snapshot | ") {
+            eprintln!("{line}");
+        }
+    }
     true
 }
 
@@ -613,6 +618,16 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
         request(&tenant, "POST", &send, json!({"request_id": "fourth", "text": "fourth turn"})).await;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(closed["code"], "closed");
+    for (path, expected_id) in [
+        (&sessions, id),
+        (&foreign_sessions, foreign_id),
+    ] {
+        let (status, list) = request(&tenant, "GET", path, Value::Null).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(list.as_array().unwrap().len(), 1);
+        assert_eq!(list[0]["id"], expected_id);
+        // The stopped session may still be closing. Compare stable snapshots below.
+    }
     let foreign_send = format!("{foreign_route}/messages");
     let (status, reply) = request(
         &tenant,
@@ -637,6 +652,11 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
             let (_, list) = request(&tenant, "GET", &sessions, Value::Null).await;
             let (_, foreign_list) = request(&tenant, "GET", &foreign_sessions, Value::Null).await;
             if list[0]["state"] == "exited" && foreign_list[0]["state"] == "exited" {
+                let (status, catalog) =
+                    request(&tenant, "GET", "/v1/cli-workbench/projects", Value::Null).await;
+                assert_eq!(status, StatusCode::OK);
+                assert_acp_projection(&catalog, project.id.as_str(), &list);
+                assert_acp_projection(&catalog, other.id.as_str(), &foreign_list);
                 break;
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -645,4 +665,42 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     .await
     .expect("ACP process did not exit");
     assert_eq!(std::fs::read_to_string(calls).unwrap(), "first turn\nsecond turn\nsecond turn\n");
+}
+
+// Compare the entire sorted list, including visibility and request history.
+// A second catalog read models a client reattaching without sending a prompt.
+pub(super) fn assert_acp_projection(catalog: &Value, project: &str, list: &Value) {
+    let mut matches = catalog["projects"].as_array().unwrap().iter()
+        .filter(|row| row["id"] == project);
+    assert_eq!(&matches.next().unwrap()["sessions"], list);
+    assert!(matches.next().is_none());
+    for session in list.as_array().unwrap() {
+        assert_eq!(session["project_id"], project);
+        assert_eq!(session["target"]["kind"], "acp");
+        assert!(session["agent_activity"].is_null());
+        for other in catalog["projects"].as_array().unwrap().iter().filter(|p| p["id"] != project) {
+            assert!(other["sessions"].as_array().unwrap().iter().all(|s| s["id"] != session["id"]));
+        }
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn cli_workbench_acp_activity_snapshot_all_profiles() {
+    let keys = acp_agent_registry::agent_registry::built_in_agent_labels()
+        .map(|(key, _)| key)
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(keys.len(), 43);
+    assert!(keys.contains(acp_agent_registry::EMPLOYEE_ACP_BACKEND));
+
+    // Each fixture owns process-wide config and a fresh gateway. Require one
+    // successful test per exact filter, including the two-project wire peer.
+    let handlers = module_path!().rsplit_once("::").unwrap().0;
+    for test in [
+        "cli_workbench::acp_activity_tests::cli_workbench_acp_external_activity_by_backend",
+        "cli_workbench::employee::employee_activity_tests::cli_workbench_employee_activity_is_scoped_between_turns",
+        "cli_workbench_tests::cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns",
+    ] {
+        assert!(run_isolated_acp_peer_test(&format!("{handlers}::{test}")).await);
+    }
 }

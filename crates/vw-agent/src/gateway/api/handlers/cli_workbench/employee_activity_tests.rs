@@ -1,5 +1,5 @@
 use super::*;
-use crate::gateway::api::handlers::cli_workbench_tests::run_isolated_acp_peer_test;
+use crate::gateway::api::handlers::cli_workbench_tests::{assert_acp_projection, run_isolated_acp_peer_test};
 use crate::session::llm::employee_context::TEST_EXECUTABLE;
 use acp_agent_registry::EMPLOYEE_ACP_PROFILE;
 use axum::{
@@ -78,6 +78,18 @@ async fn call(
 async fn state(app: &Router, sessions: &str, id: &str, key: Option<&str>) -> Value {
     let list = call(app, "GET", sessions, key, Value::Null, StatusCode::OK).await;
     list.as_array().unwrap().iter().find(|s| s["id"] == id).unwrap()["state"].clone()
+}
+
+async fn employee_snapshot(app: &Router, sessions: &str, id: &str, expected: &str) {
+    let list = call(app, "GET", sessions, OWNER, Value::Null, StatusCode::OK).await;
+    let row = list.as_array().unwrap().iter().find(|s| s["id"] == id).unwrap();
+    assert_eq!(row["state"], expected);
+    assert_eq!(row["target"]["agent"], EMPLOYEE_ACP_PROFILE);
+    assert_eq!(row["acp_model_source"], "cli_local");
+    for _ in 0..2 {
+        let catalog = call(app, "GET", "/cli-workbench/projects", OWNER, Value::Null, StatusCode::OK).await;
+        assert_acp_projection(&catalog, row["project_id"].as_str().unwrap(), &list);
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -191,6 +203,7 @@ async fn exercise(app: &Router, tenant: &TenantScope, root: &FsPath, sessions: &
     }
     let created = call(app, "POST", sessions, OWNER, employee.clone(), Code::CREATED).await;
     let id = created["id"].as_str().unwrap();
+    employee_snapshot(app, sessions, id, "ready").await;
     let mut changed = employee["acp"].clone();
     changed["employee_target"]["kind"] = json!("shared");
     let options: CliWorkbenchAcpOptions = serde_json::from_value(changed).unwrap();
@@ -245,16 +258,27 @@ async fn exercise(app: &Router, tenant: &TenantScope, root: &FsPath, sessions: &
             assert_ne!(old_assistant, assistant);
             approval_changed(tenant, id, Some(old_assistant), "stale", true);
         }
-        assert_eq!(state(app, sessions, id, OWNER).await, "running");
+        employee_snapshot(app, sessions, id, "running").await;
         approval_changed(tenant, id, Some(assistant), "approval", true);
-        assert_eq!(state(app, sessions, id, OWNER).await, "waiting_for_approval");
+        employee_snapshot(app, sessions, id, "waiting_for_approval").await;
         let waiting = call(app, "GET", &read, OWNER, Value::Null, Code::OK).await;
+        let events = format!("{read}/events?after_revision=0");
+        let event = call(app, "GET", &events, OWNER, Value::Null, Code::OK).await;
+        assert_eq!(event, waiting);
         assert_eq!(waiting["state"], "waiting_for_approval");
         assert_eq!(waiting["turn_id"], accepted["turn_id"]);
         assert_eq!(waiting["approval_request_id"], "approval");
         for (path, key) in [(sessions, OTHER), (sessions, None), (other, OWNER)] {
             let hidden = call(app, "GET", path, key, Value::Null, Code::OK).await;
             assert_eq!(hidden, json!([]));
+            let catalog = call(app, "GET", "/cli-workbench/projects", key, Value::Null, Code::OK).await;
+            let project_id = path.split('/').nth(2).unwrap();
+            assert_acp_projection(&catalog, project_id, &hidden);
+            if key != OWNER {
+                assert!(catalog["projects"].as_array().unwrap().iter().all(|project| {
+                    project["sessions"].as_array().unwrap().iter().all(|s| s["id"] != id)
+                }));
+            }
             call(
                 app,
                 "GET",
@@ -268,9 +292,9 @@ async fn exercise(app: &Router, tenant: &TenantScope, root: &FsPath, sessions: &
                 .await;
         }
         approval_changed(tenant, id, Some(assistant), "approval", false);
-        assert_eq!(state(app, sessions, id, OWNER).await, "running");
+        employee_snapshot(app, sessions, id, "running").await;
         complete(app, root, &read, OWNER, turn, &accepted).await;
-        assert_eq!(state(app, sessions, id, OWNER).await, "ready");
+        employee_snapshot(app, sessions, id, "ready").await;
         previous = Some((accepted["turn_id"].clone(), assistant.to_owned()));
     }
     assert_eq!(fs::read_to_string(root.join("launches")).unwrap(), "start\nstart\n");
@@ -291,7 +315,19 @@ async fn exercise(app: &Router, tenant: &TenantScope, root: &FsPath, sessions: &
     })
     .await
     .expect("external ACP exit");
-    assert_eq!(state(app, sessions, id, OWNER).await, "ready");
+    employee_snapshot(app, sessions, id, "ready").await;
+    let stop = format!("{sessions}/{id}/stop");
+    let stopped = call(app, "POST", &stop, OWNER, Value::Null, Code::OK).await;
+    assert_eq!(stopped["state"], "stopping");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while state(app, sessions, id, OWNER).await != "exited" {
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }).await.expect("employee ACP exit");
+    let (_, assistant) = previous.unwrap();
+    approval_changed(tenant, id, Some(&assistant), "late", true);
+    employee_snapshot(app, sessions, id, "exited").await;
+    eprintln!("ACP snapshot | employee-acp | running/waiting/completed/exited=1 session, 2 turns");
 }
 
 async fn wait_for_prompt(root: &FsPath, turn: &str) {

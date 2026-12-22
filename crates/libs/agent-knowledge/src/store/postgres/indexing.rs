@@ -42,9 +42,31 @@ impl PostgresKnowledgeStore {
         let mut transaction =
             connection.transaction().context("begin PostgreSQL knowledge import enqueue")?;
         ensure_dataset_exists(&mut transaction, tenant, dataset_id)?;
-        transaction
-            .execute(
-                "INSERT INTO knowledge_documents
+        transaction.query_one("SELECT id FROM knowledge_datasets WHERE platform_id=$1 AND company_id=$2 AND id=$3 FOR UPDATE",
+            &[&tenant.platform_id().as_ref(),&tenant.company_id().as_ref(),&dataset_id])?;
+        let fingerprint = content_hash(&payload_json);
+        let existing = transaction.query_opt(
+            "SELECT j.document_id, j.id FROM knowledge_index_jobs j JOIN knowledge_documents
+             d ON j.platform_id=d.platform_id AND j.company_id=d.company_id AND
+             j.document_id=d.id AND j.dataset_id=d.dataset_id WHERE j.platform_id=$1 AND
+             j.company_id=$2 AND j.dataset_id=$3 AND j.import_hash=$4 AND j.status IN
+             ('queued', 'processing', 'completed') AND d.status IN ('pending', 'processing',
+             'completed') AND d.name=$5 AND d.enabled=$6 LIMIT 1",
+            &[
+                &tenant.platform_id().as_ref(),
+                &tenant.company_id().as_ref(),
+                &dataset_id,
+                &fingerprint,
+                &filename,
+                &body.enabled,
+            ],
+        )?;
+        let (document_id, job_id) = if let Some(row) = existing {
+            (row.get::<_, String>(0), row.get::<_, String>(1))
+        } else {
+            transaction
+                .execute(
+                    "INSERT INTO knowledge_documents
                  (platform_id, company_id, id, dataset_id, name, content, metadata_json, enabled,
                   status, error_message, content_hash, char_count, recall_count, archived_at_ms,
                   created_at_ms, updated_at_ms)
@@ -67,9 +89,9 @@ impl PostgresKnowledgeStore {
             .execute(
                 "INSERT INTO knowledge_index_jobs
                  (platform_id, company_id, id, dataset_id, document_id, status, error_message,
-                  payload_kind, payload_json, created_at_ms, updated_at_ms, started_at_ms,
+                  payload_kind, payload_json, import_hash, created_at_ms, updated_at_ms, started_at_ms,
                   finished_at_ms)
-                 VALUES ($1, $2, $3, $4, $5, $6, '', 'import', $7, $8, $9, NULL, NULL)",
+                 VALUES ($1, $2, $3, $4, $5, $6, '', 'import', $7, $10, $8, $9, NULL, NULL)",
                 &[
                     &tenant.platform_id().as_ref(),
                     &tenant.company_id().as_ref(),
@@ -80,9 +102,12 @@ impl PostgresKnowledgeStore {
                     &payload_json,
                     &now,
                     &now,
+                    &fingerprint,
                 ],
             )
             .context("create tenant PostgreSQL knowledge index job")?;
+            (document_id, job_id)
+        };
         transaction.commit().context("commit PostgreSQL knowledge import enqueue")?;
         let document = self
             .get_document(tenant, &document_id)?

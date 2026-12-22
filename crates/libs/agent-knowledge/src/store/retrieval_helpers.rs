@@ -67,11 +67,11 @@ pub fn lexical_match_score(query: &str, chunk: &KnowledgeChunkDto) -> f64 {
     if haystack.contains(&query) {
         return 1.0;
     }
-    let terms = query.split_whitespace().filter(|term| !term.is_empty()).collect::<Vec<_>>();
+    let terms = search_terms(&query);
     if terms.is_empty() {
         return 0.0;
     }
-    let matched = terms.iter().filter(|term| haystack.contains(**term)).count();
+    let matched = terms.iter().filter(|term| haystack.contains(term.as_str())).count();
     matched as f64 / terms.len() as f64
 }
 
@@ -167,4 +167,140 @@ pub fn index_chars(haystack: &[char], needle: &[char], max_start: usize) -> Opti
 
 pub fn non_empty_context(context: String) -> Option<String> {
     (!context.is_empty()).then_some(context)
+}
+
+pub(crate) fn han(c: char) -> bool {
+    matches!(c, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}' | '\u{20000}'..='\u{323af}')
+}
+
+// Keep original tokens for exact phrases and add overlapping pairs for unsegmented Chinese.
+pub(crate) fn indexed_text(title: &str, content: &str) -> String {
+    let mut result = content.to_owned();
+    for text in [title, content] {
+        for run in text.split(|c| !han(c)) {
+            for (a, b) in run.chars().zip(run.chars().skip(1)) {
+                result.extend([' ', a, b]);
+            }
+        }
+    }
+    result
+}
+
+pub(crate) fn search_terms(query: &str) -> Vec<String> {
+    if !query.chars().any(han) {
+        return query.split_whitespace().map(str::to_owned).collect();
+    }
+    let mut terms = Vec::new();
+    for word in query.split(|c: char| !c.is_alphanumeric()) {
+        for part in word.split(han).filter(|p| !p.is_empty()) {
+            terms.push(part.to_owned());
+        }
+        for run in word.split(|c| !han(c)).filter(|p| !p.is_empty()) {
+            for (a, b) in run.chars().zip(run.chars().skip(1)) {
+                let pair = format!("{a}{b}");
+                if !matches!(
+                    pair.as_str(),
+                    "怎么" | "如何" | "什么" | "请问" | "可以" | "是否" | "一下" | "哪些" | "需要"
+                ) && !terms.contains(&pair)
+                {
+                    terms.push(pair);
+                }
+                if terms.len() >= 48 {
+                    return terms;
+                }
+            }
+        }
+        if terms.len() >= 48 {
+            break;
+        }
+    }
+    if terms.is_empty() {
+        return query.split_whitespace().map(str::to_owned).collect();
+    }
+    terms.truncate(48);
+    terms
+}
+
+struct Hit(f32, String);
+impl PartialEq for Hit {
+    fn eq(&self, other: &Self) -> bool {
+        self.cmp(other).is_eq()
+    }
+}
+impl Eq for Hit {}
+impl PartialOrd for Hit {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+impl Ord for Hit {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        other.0.total_cmp(&self.0).then_with(|| self.1.cmp(&other.1))
+    }
+}
+
+#[derive(Default)]
+pub(crate) struct VectorHits(std::collections::BinaryHeap<Hit>);
+impl VectorHits {
+    pub(crate) fn insert(&mut self, id: String, score: f32, limit: usize) {
+        if score.is_finite() && score > 0.0 {
+            let hit = Hit(score, id);
+            if self.0.len() < limit {
+                self.0.push(hit);
+            } else if let Some(mut worst) = self.0.peek_mut()
+                && hit < *worst
+            {
+                *worst = hit;
+            }
+        }
+    }
+    pub(crate) fn finish(self) -> Vec<RetrievedCandidate> {
+        self.0
+            .into_sorted_vec()
+            .into_iter()
+            .map(|Hit(score, id)| RetrievedCandidate {
+                id,
+                score,
+                source: crate::fusion::RetrievalSource::Vector,
+            })
+            .collect()
+    }
+}
+
+pub(crate) fn ranked_chunks(
+    request: &vw_api_knowledge::KnowledgeRetrieveRequest,
+    rerank_ids: &[String],
+    merged: Vec<FusedCandidate>,
+    mut loaded: std::collections::BTreeMap<String, KnowledgeChunkDto>,
+    keyword: &[RetrievedCandidate],
+    vector: &[RetrievedCandidate],
+    top_k: usize,
+) -> Vec<KnowledgeChunkDto> {
+    let keyword: std::collections::HashMap<_, _> =
+        keyword.iter().map(|hit| (hit.id.as_str(), hit.score)).collect();
+    let vector: std::collections::HashMap<_, _> =
+        vector.iter().map(|hit| (hit.id.as_str(), hit.score)).collect();
+    let mut chunks: Vec<_> = merged
+        .into_iter()
+        .filter_map(|hit| {
+            let mut chunk = loaded.remove(&hit.id)?;
+            if !super::metadata_matches(&chunk.metadata, &request.metadata_filter) {
+                return None;
+            }
+            chunk.score = Some(f64::from(hit.score));
+            chunk.match_type = hit.match_type;
+            chunk.keyword_score = keyword.get(hit.id.as_str()).copied();
+            chunk.vector_score = vector.get(hit.id.as_str()).copied();
+            chunk.fusion_score = Some(hit.score);
+            Some(chunk)
+        })
+        .collect();
+    if !rerank_ids.is_empty() {
+        rerank_chunks(&request.query, rerank_ids, &mut chunks);
+    }
+    if let Some(min) = request.score_threshold {
+        chunks.retain(|chunk| chunk.score.unwrap_or_default() >= min);
+    }
+    chunks.truncate(top_k);
+    chunks
 }

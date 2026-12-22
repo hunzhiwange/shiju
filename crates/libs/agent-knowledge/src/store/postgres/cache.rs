@@ -47,28 +47,38 @@ impl PostgresKnowledgeStore {
         embedding: Vec<u8>,
         cache_size: usize,
     ) -> Result<()> {
+        self.write_embeddings(tenant, vec![(content_hash.to_owned(), embedding)], cache_size)
+    }
+
+    pub(crate) fn write_embeddings(
+        &self,
+        tenant: &TenantScope,
+        updates: Vec<(String, Vec<u8>)>,
+        cache_size: usize,
+    ) -> Result<()> {
         let mut connection = self.database.connect_postgres()?;
-        let mut transaction =
-            connection.transaction().context("begin PostgreSQL knowledge embedding cache write")?;
+        let mut transaction = connection.transaction()?;
         let now = i64_from_u64(now_ms());
-        transaction
-            .execute(
-                "INSERT INTO knowledge_embedding_cache
+        for (content_hash, embedding) in updates {
+            transaction
+                .execute(
+                    "INSERT INTO knowledge_embedding_cache
                  (platform_id, company_id, content_hash, embedding, created_at_ms, accessed_at_ms)
                  VALUES ($1, $2, $3, $4, $5, $6)
                  ON CONFLICT (platform_id, company_id, content_hash) DO UPDATE
                  SET embedding = EXCLUDED.embedding, created_at_ms = EXCLUDED.created_at_ms,
                      accessed_at_ms = EXCLUDED.accessed_at_ms",
-                &[
-                    &tenant.platform_id().as_ref(),
-                    &tenant.company_id().as_ref(),
-                    &content_hash,
-                    &embedding,
-                    &now,
-                    &now,
-                ],
-            )
-            .context("write tenant PostgreSQL knowledge embedding cache")?;
+                    &[
+                        &tenant.platform_id().as_ref(),
+                        &tenant.company_id().as_ref(),
+                        &content_hash,
+                        &embedding,
+                        &now,
+                        &now,
+                    ],
+                )
+                .context("write tenant PostgreSQL knowledge embedding cache")?;
+        }
         let cache_size = i64::try_from(cache_size).unwrap_or(i64::MAX);
         transaction
             .execute(

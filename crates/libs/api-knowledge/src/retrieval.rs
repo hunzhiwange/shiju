@@ -63,6 +63,13 @@ pub struct KnowledgeChunkDto {
     pub metadata: Value,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keyword_score: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub vector_score: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fusion_score: Option<f32>,
+
     #[serde(default)]
     pub ordinal: usize,
     #[serde(default = "default_chunk_type")]

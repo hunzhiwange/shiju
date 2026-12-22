@@ -26,6 +26,8 @@ fn input(app: &App) -> domain::QuickInput<'_> {
             .is_none_or(|runtime| runtime.acp_agent.is_none() && !runtime.is_employee_chat())
             .then_some(app.session_state.input_popovers.media_shortcuts),
         #[cfg(not(target_arch = "wasm32"))]
+        knowledge_open: app.popover_visibility.knowledge,
+        #[cfg(not(target_arch = "wasm32"))]
         workbench_task_scheduler: app.session_state.input_popovers.workbench_task_scheduler.as_ref().map(|page| {
             desktop_chat_input::input_panel::workbench_task_shortcut::Scheduler {
                 page,
@@ -57,6 +59,8 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
             Message::Chat(message::ChatMessage::EmployeeCommandSelected { input, needs_argument }),
         #[cfg(not(target_arch = "wasm32"))]
         Local::MediaShortcutMenuChanged(open) => Message::Chat(message::ChatMessage::MediaShortcutMenuChanged(open)),
+        #[cfg(not(target_arch = "wasm32"))]
+        Local::Knowledge(event) => Message::Chat(message::ChatMessage::SessionKnowledge(event)),
         #[cfg(not(target_arch = "wasm32"))]
         Local::SelectComputerControl => Message::Chat(message::ChatMessage::SelectComputerControl),
         #[cfg(not(target_arch = "wasm32"))]

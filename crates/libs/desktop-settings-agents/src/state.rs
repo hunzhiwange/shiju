@@ -57,6 +57,14 @@ impl DelegateAgentSettingsEntry {
         self.kind == AgentSettingsEntryKind::Butler && self.allowed_tools.is_empty()
     }
 
+    pub fn tool_selected(&self, id: &str) -> bool {
+        if self.uses_live_tool_catalog() {
+            !id.starts_with("knowledge_")
+        } else {
+            self.allowed_tools.iter().any(|tool| tool == id)
+        }
+    }
+
     pub fn inherits_mcp_tools(&self) -> bool {
         matches!(self.runtime, config_agent_profile::AgentRuntime::Native)
             && !self.allowed_tools.iter().any(|id| is_mcp_dynamic_tool_id(id.trim()))

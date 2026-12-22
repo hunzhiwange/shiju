@@ -110,7 +110,7 @@ impl EmbeddingProvider for OpenAiEmbedding {
 
         let mut embeddings = Vec::with_capacity(data.len());
 
-        for item in data {
+        for item in ordered_items(data)? {
             let embedding = item
                 .get("embedding")
                 .and_then(|e| e.as_array())
@@ -172,3 +172,17 @@ pub fn create_embedding_provider(
 #[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
+
+fn ordered_items(data: &[serde_json::Value]) -> anyhow::Result<Vec<&serde_json::Value>> {
+    let mut items: Vec<_> = data.iter().collect();
+    if items.iter().any(|item| item.get("index").is_some()) {
+        items.sort_by_key(|item| item["index"].as_u64());
+        for (position, item) in items.iter().enumerate() {
+            anyhow::ensure!(
+                item["index"].as_u64() == Some(position as u64),
+                "invalid embedding response index"
+            );
+        }
+    }
+    Ok(items)
+}

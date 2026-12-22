@@ -351,6 +351,7 @@ impl App {
             app_view_modals::with_account_details(self, root_content)
         } else { root_content };
         let root_content = app_view_modals::with_chat_reset_dialog(self, root_content);
+        let root_content = app_view_modals::with_knowledge_source(self, root_content);
         let root_content = app_view_modals::with_chat_fork_dialog(self, root_content);
         #[cfg(not(target_arch = "wasm32"))]
         let root_content = if desktop_ui_controls::shiju_cloud_enabled() {

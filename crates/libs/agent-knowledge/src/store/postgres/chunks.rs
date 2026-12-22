@@ -143,6 +143,59 @@ impl PostgresKnowledgeStore {
         Ok(Some(ReindexKnowledgeDocument { document, dataset }))
     }
 
+    pub(crate) fn refresh_import(
+        &self,
+        tenant: &TenantScope,
+        previous: &KnowledgeDocumentDto,
+        body: &KnowledgeDocumentCreateRequest,
+        chunks: Vec<PreparedKnowledgeChunk>,
+    ) -> Result<()> {
+        let mut conn = self.database.connect_postgres()?;
+        let mut tx = conn.transaction()?;
+        let now = i64_from_u64(now_ms());
+        let changed = tx.execute(
+            "UPDATE knowledge_documents SET content=$1, metadata_json=$2, content_hash=$3,
+             char_count=$4, updated_at_ms=$5 WHERE platform_id=$6 AND company_id=$7 AND
+             dataset_id=$8 AND id=$9 AND updated_at_ms=$10 AND content_hash=$11 AND enabled
+             AND status='completed' AND name=$12",
+            &[
+                &body.content,
+                &body.metadata.to_string(),
+                &content_hash(&body.content),
+                &i64::try_from(body.content.chars().count())?,
+                &now,
+                &tenant.platform_id().as_ref(),
+                &tenant.company_id().as_ref(),
+                &previous.dataset_id,
+                &previous.id,
+                &i64_from_u64(previous.updated_at_ms),
+                &previous.content_hash,
+                &body.name,
+            ],
+        )?;
+        if changed != 1 {
+            bail!("knowledge document changed before sync")
+        }
+        tx.execute(
+            "UPDATE knowledge_index_jobs SET import_hash=NULL
+            WHERE platform_id=$1 AND company_id=$2 AND document_id=$3",
+            &[&tenant.platform_id().as_ref(), &tenant.company_id().as_ref(), &previous.id],
+        )?;
+        replace_document_chunks(
+            &mut tx,
+            tenant,
+            &previous.dataset_id,
+            &previous.id,
+            &body.name,
+            &body.metadata,
+            true,
+            chunks,
+            now,
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn reindex_document(
         &self,
         tenant: &TenantScope,
@@ -316,7 +369,7 @@ pub(super) fn replace_document_chunks(
                         &dataset_id,
                         &document_id,
                         &chunk.title,
-                        &chunk.index_content,
+                        &super::super::indexed_text(&chunk.title, &chunk.index_content),
                     ],
                 )
                 .context("insert tenant PostgreSQL knowledge full-text chunk")?;
@@ -382,6 +435,9 @@ fn chunk_from_row(row: &Row) -> Result<KnowledgeChunkDto> {
     let metadata = serde_json::from_str(&metadata_json).unwrap_or(Value::Null);
     let matched_content = super::super::matched_content_from_metadata(&metadata);
     Ok(KnowledgeChunkDto {
+        keyword_score: None,
+        vector_score: None,
+        fusion_score: None,
         id: row.try_get(0).context("read knowledge chunk id")?,
         dataset_id: row.try_get(1).context("read knowledge chunk dataset id")?,
         document_id: row.try_get(2).context("read knowledge chunk document id")?,

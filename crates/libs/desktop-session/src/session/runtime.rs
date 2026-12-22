@@ -259,7 +259,12 @@ pub fn selected_static_allowed_tools<R>(
 ) -> Option<Vec<String>> {
     let key = runtime.agent.as_deref().unwrap_or(MAIN_AGENT_KEY);
     let entry = settings.entries.iter().find(|entry| entry.key == key)?;
-    (!entry.uses_live_tool_catalog()).then(|| sorted_unique_tools(entry.allowed_tools.clone()))
+    if !entry.uses_live_tool_catalog() {
+        return Some(sorted_unique_tools(entry.allowed_tools.clone()));
+    }
+    let catalog = settings.registered_tools.as_ref().unwrap_or(&settings.available_tools);
+    let selected: Vec<_> = catalog.iter().filter(|id| entry.tool_selected(id)).cloned().collect();
+    (selected.len() != catalog.len()).then(|| sorted_unique_tools(selected))
 }
 pub fn tool_inventory<R>(
     settings: &AgentsSettingsState,

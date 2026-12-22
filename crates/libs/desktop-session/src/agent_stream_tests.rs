@@ -2635,6 +2635,9 @@ async fn chat_knowledge_request_queue_and_retry() {
             description: "private content".into(),
         }]),
     );
+    let snapshot = selection.validated_snapshot().unwrap();
+    let _ = selection.confirm_draft(snapshot, "Use the selected knowledge base.".into());
+    assert!(selection.snapshot().is_empty());
     runtime.input_editor = iced::widget::text_editor::Content::with_text("first");
     let SendInputEffect::Send(item) = prepare_send_input(
         &mut runtime,
@@ -2647,7 +2650,7 @@ async fn chat_knowledge_request_queue_and_retry() {
     ) else {
         panic!("expected queued turn")
     };
-    runtime.tool_selector.knowledge.clear();
+    assert!(runtime.tool_selector.knowledge.take_draft().is_none());
     runtime.tool_selector.knowledge.restore(&scope, "other", vec!["other-id".into()]);
     let query = item.query.clone();
     assert_eq!(query, "first");

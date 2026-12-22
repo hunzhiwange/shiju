@@ -154,6 +154,7 @@ pub struct KnowledgeSelection {
     session: String,
     pending: Option<KnowledgeRequest>,
     selected: Vec<String>,
+    draft: Option<(KnowledgeSnapshot, String)>,
     recent: Vec<String>,
     entries: Vec<KnowledgeEntry>,
     pub query: String,
@@ -172,15 +173,6 @@ impl KnowledgeSelection {
         };
     }
 
-    pub fn bound_session(&self) -> &str {
-        &self.session
-    }
-
-    pub fn publish_draft(&mut self, session: &str) {
-        self.session = session.into();
-        self.pending = None;
-    }
-
     pub fn refreshing(&self) -> bool {
         self.pending.is_some()
     }
@@ -195,6 +187,19 @@ impl KnowledgeSelection {
             session: self.session.clone(),
             ids: self.snapshot(),
         })
+    }
+
+    pub fn can_confirm(&self) -> bool {
+        self.validated && !self.refreshing() && !self.refresh_failed && !self.selected.is_empty()
+    }
+
+    pub fn confirm_draft(&mut self, snapshot: KnowledgeSnapshot, prompt: String) -> Option<String> {
+        self.clear();
+        self.draft.replace((snapshot, prompt)).map(|(_, previous)| previous)
+    }
+
+    pub fn take_draft(&mut self) -> Option<KnowledgeSnapshot> {
+        self.draft.take().map(|(snapshot, _)| snapshot)
     }
 
     pub fn snapshot(&self) -> Vec<String> {
@@ -226,6 +231,52 @@ impl KnowledgeSelection {
 
     pub fn recent(&self, id: &str) -> bool {
         self.recent.iter().any(|item| item == id)
+    }
+
+    // Rank only the current tenant's loaded labels. Draft text stays local.
+    pub fn suggested(&self, draft: &str) -> Option<&str> {
+        if !self.validated
+            || self.refreshing()
+            || self.refresh_failed
+            || !self.query.trim().is_empty()
+            || draft.trim().is_empty()
+        {
+            return None;
+        }
+        let question = draft.chars().take(512).collect::<String>().to_lowercase();
+        let pairs: BTreeSet<_> = question
+            .chars()
+            .zip(question.chars().skip(1))
+            .filter(|(a, b)| matches!(*a, '一'..='鿿') && matches!(*b, '一'..='鿿'))
+            .collect();
+        let words: BTreeSet<_> = question
+            .split(|c: char| !c.is_alphanumeric())
+            .filter(|w| w.len() > 2 && w.is_ascii())
+            .filter(|w| !matches!(*w, "how" | "can" | "the" | "please" | "and" | "for" | "what"))
+            .collect();
+        self.entries
+            .iter()
+            .filter(|entry| entry.chunk_count > 0 && !self.is_selected(&entry.id))
+            .filter_map(|entry| {
+                let name = entry.name.trim().to_lowercase();
+                let text = format!("{name} {}", entry.description.to_lowercase());
+                let exact = name.chars().count() >= 2 && question.contains(&name);
+                let overlap = text
+                    .chars()
+                    .zip(text.chars().skip(1))
+                    .filter(|pair| pairs.contains(pair))
+                    .collect::<BTreeSet<_>>()
+                    .len();
+                let matches = text
+                    .split(|c: char| !c.is_alphanumeric())
+                    .filter(|word| words.contains(*word))
+                    .collect::<BTreeSet<_>>()
+                    .len();
+                let score = usize::from(exact) * 1000 + overlap + matches;
+                (score > 0).then_some((score, entry.id.as_str()))
+            })
+            .max_by_key(|(score, _)| *score)
+            .map(|(_, id)| id)
     }
 
     pub fn visible(&self) -> Vec<&KnowledgeEntry> {

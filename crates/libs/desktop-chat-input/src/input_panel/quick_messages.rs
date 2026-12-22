@@ -1352,6 +1352,8 @@ pub struct QuickInput<'a> {
     #[cfg(not(target_arch = "wasm32"))]
     pub media_shortcuts: Option<bool>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub knowledge_open: bool,
+    #[cfg(not(target_arch = "wasm32"))]
     pub workbench_task_scheduler: Option<super::workbench_task_shortcut::Scheduler<'a>>,
     #[cfg(not(target_arch = "wasm32"))]
     pub media_models: Option<super::media_shortcuts::MediaModelPicker<'a>>,

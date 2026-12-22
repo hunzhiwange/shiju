@@ -171,3 +171,45 @@ async fn chat_knowledge_write_partial_job_receipt() {
     assert_eq!(checked["warning"], UNKNOWN);
     assert_eq!(scope.store.list_documents(id).await.unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn sync_requires_explicit_update_and_preserves_document_id() {
+    let (dir, mut scope) = fixture();
+    let path = dir.path().join("guide.md");
+    fs::write(&path, "new version").unwrap();
+    let id = scope
+        .store
+        .create_dataset(serde_json::from_value(json!({"name":"Docs"})).unwrap())
+        .await
+        .unwrap()
+        .id;
+    let source = content_hash(scope.checked("guide.md").unwrap().to_str().unwrap());
+    let original = scope
+        .store
+        .create_document(
+            id.clone(),
+            vw_api_knowledge::KnowledgeDocumentCreateRequest {
+                name: "guide.md".into(),
+                content: "old version".into(),
+                enabled: true,
+                metadata: json!({"workspace_source":source,"workspace_digest":"old"}),
+            },
+        )
+        .await
+        .unwrap();
+    let mut args = json!({"dataset_id":id,"paths":["guide.md"]});
+    let first = run(&scope, KnowledgeWriteAction::Import, args.clone()).await;
+    assert_eq!(serde_json::from_str::<Value>(&first.output).unwrap()["failed"], 1);
+    args["sync"] = json!(true);
+    for field in ["updated", "unchanged"] {
+        scope.receipt = dir.path().join("receipts").join(field);
+        let result = run(&scope, KnowledgeWriteAction::Import, args.clone()).await;
+        let response: Value = serde_json::from_str(&result.output).unwrap();
+        assert_eq!(response["items"][0][field], true);
+        assert_eq!(response["queued"], 0);
+        assert_eq!(response["items"][0]["document_id"], original.id);
+    }
+    let docs = scope.store.list_documents(id).await.unwrap();
+    assert_eq!(docs.len(), 1);
+    assert_eq!(docs[0].content_hash, content_hash("new version"));
+}

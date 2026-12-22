@@ -798,7 +798,7 @@ async fn help_rollout_08_identity_and_tools_keep_controls_visible() {
         );
         assert_help_dismissed(&mut tools, &mut renderer, &theme);
         for (title, description) in
-            [("执行", "运行命令、补丁和版本控制操作。"), ("联网", "浏览页面、联网请求与外部检索。")]
+            [("执行", "运行命令和版本控制操作。"), ("联网", "浏览页面、联网请求与外部检索。")]
         {
             assert_contextual_help(&mut tools, &mut renderer, &theme, locale, title, description);
             assert_help_dismissed(&mut tools, &mut renderer, &theme);

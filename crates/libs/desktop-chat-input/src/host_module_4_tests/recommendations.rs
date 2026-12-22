@@ -26,6 +26,7 @@ impl Fixture {
             workspace_query: "",
             shiju_skill: false,
             media_shortcuts: None,
+            knowledge_open: false,
             workbench_task_scheduler: None,
             media_models: None,
             selected_media_model: None,

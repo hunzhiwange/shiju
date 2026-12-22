@@ -626,3 +626,18 @@ fn chat_knowledge_selection_refresh() {
         KnowledgeRefresh::Stale
     );
 }
+
+#[test]
+fn local_knowledge_suggestions_do_not_change_selection() {
+    let mut state = SessionToolSelectorState::default().knowledge;
+    state.restore("tenant", "chat", vec![]);
+    let request = state.begin_refresh();
+    let mut entry = knowledge_entry("manual");
+    entry.name = "财务报销".into();
+    entry.chunk_count = 10;
+    let _ = state.finish_refresh(&request, Some(vec![entry]));
+    assert_eq!(state.suggested("住宿费如何报销？"), Some("manual"));
+    assert!(state.snapshot().is_empty());
+    state.toggle("manual");
+    assert_eq!(state.suggested("住宿费如何报销？"), None);
+}

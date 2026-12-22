@@ -20,6 +20,7 @@ use config_tools::is_builtin_required_tool_id;
 pub enum ToolGroup {
     Files,
     Search,
+    Knowledge,
     Execute,
     Web,
     Collaboration,
@@ -108,9 +109,14 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
                 group, label: "搜索", description: "查找文件、文本和代码位置。"
             }
         }
+        ToolGroup::Knowledge => ToolGroupMeta {
+            group,
+            label: "本地知识库",
+            description: "检索本地资料，管理知识库和索引。",
+        },
         ToolGroup::Execute => {
             ToolGroupMeta {
-                group, label: "执行", description: "运行命令、补丁和版本控制操作。"
+                group, label: "执行", description: "运行命令和版本控制操作。"
             }
         }
         ToolGroup::Web => {
@@ -136,10 +142,11 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
     }
 }
 
-pub fn tool_group_order() -> [ToolGroup; 7] {
+pub fn tool_group_order() -> [ToolGroup; 8] {
     [
         ToolGroup::Files,
         ToolGroup::Search,
+        ToolGroup::Knowledge,
         ToolGroup::Execute,
         ToolGroup::Web,
         ToolGroup::Collaboration,
@@ -299,6 +306,46 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "按路径读取文件，返回带行号的内容片段与元数据；支持分页，PDF 会抽取文本。",
             group: ToolGroup::Files,
         },
+        "knowledge_list" => ToolMeta {
+            name: "列出知识库",
+            description: "查看本地知识库及本轮选择状态。",
+            group: ToolGroup::Knowledge,
+        },
+        "knowledge_documents" => ToolMeta {
+            name: "列出知识库文档",
+            description: "查看所选知识库中的文档名称和标识。",
+            group: ToolGroup::Knowledge,
+        },
+        "knowledge_search" => ToolMeta {
+            name: "搜索知识库",
+            description: "在所选知识库中检索相关片段。",
+            group: ToolGroup::Knowledge,
+        },
+        "knowledge_read" => ToolMeta {
+            name: "读取知识片段",
+            description: "读取知识库搜索结果中的指定片段。",
+            group: ToolGroup::Knowledge,
+        },
+        "knowledge_create" => ToolMeta {
+            name: "创建知识库",
+            description: "按用户要求新建本地知识库。",
+            group: ToolGroup::Knowledge,
+        },
+        "knowledge_import" => ToolMeta {
+            name: "导入知识库资料",
+            description: "将草稿或工作区文件导入知识库。",
+            group: ToolGroup::Knowledge,
+        },
+        "knowledge_status" => ToolMeta {
+            name: "查看索引状态",
+            description: "查询知识库索引任务的进度。",
+            group: ToolGroup::Knowledge,
+        },
+        "knowledge_reindex" => ToolMeta {
+            name: "重建知识库索引",
+            description: "为指定知识库重新建立索引。",
+            group: ToolGroup::Knowledge,
+        },
         "pdf_read" => ToolMeta {
             name: "读取文档",
             description: "从工作区 PDF 中提取纯文本，可限制返回字符数；纯图片或加密 PDF 可能为空。",
@@ -312,7 +359,7 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
         "apply_patch" => ToolMeta {
             name: "补丁编辑",
             description: "按补丁块原子地新增、更新或删除文件，并校验路径、格式和安全策略。",
-            group: ToolGroup::Execute,
+            group: ToolGroup::Files,
         },
         "grep" => ToolMeta {
             name: "文本搜索",
@@ -639,11 +686,10 @@ pub fn view<'a>(
     let i18n = I18n::new(input.locale);
     let active_tab = settings.active_tools_list_tab;
     let is_builtin_tab = active_tab == AGENT_TOOLS_BUILTIN_TAB;
-    let visible_tool_ids = tools_for_list_tab(settings.available_tools, active_tab);
+    let mut visible_tool_ids = tools_for_list_tab(settings.available_tools, active_tab);
+    visible_tool_ids.sort_by_key(|id| *id == "apply_patch");
     let visible_tools: Vec<String> = visible_tool_ids.iter().map(|id| (*id).to_string()).collect();
-    let is_selected = |tool_id: &String| {
-        entry.uses_live_tool_catalog() || entry.allowed_tools.contains(tool_id)
-    };
+    let is_selected = |tool_id: &String| entry.tool_selected(tool_id);
 
     let tools_list: Element<'_, Message> = if settings.available_tools.is_empty() {
         text(tr(input.locale, "暂无可用工具列表"))

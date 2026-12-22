@@ -166,6 +166,42 @@ pub(super) fn initialize_schema(database: &GlobalDatabase) -> Result<()> {
         transaction
             .batch_execute(KNOWLEDGE_SCHEMA)
             .context("initialize PostgreSQL knowledge schema")?;
+        let migrated: bool = transaction
+            .query_one("SELECT to_regclass('knowledge_han_v1') IS NOT NULL", &[])?
+            .get(0);
+        if !migrated {
+            transaction.batch_execute(
+                "ALTER TABLE knowledge_index_jobs ADD COLUMN IF NOT EXISTS import_hash TEXT;
+                 CREATE INDEX IF NOT EXISTS knowledge_import_lookup
+                 ON knowledge_index_jobs(platform_id,company_id,dataset_id,import_hash);",
+            )?;
+            let mut cursor = [String::new(), String::new(), String::new()];
+            loop {
+                let rows = transaction.query(
+                    "SELECT platform_id, company_id, chunk_id, title, content
+                     FROM knowledge_chunks_fts
+                     WHERE (platform_id,company_id,chunk_id) > ($1,$2,$3)
+                     ORDER BY platform_id,company_id,chunk_id LIMIT 256",
+                    &[&cursor[0], &cursor[1], &cursor[2]],
+                )?;
+                if rows.is_empty() {
+                    break;
+                }
+                for row in rows {
+                    cursor = [row.get(0), row.get(1), row.get(2)];
+                    let content: &str = row.get(4);
+                    let text = super::super::indexed_text(row.get(3), content);
+                    if text != content {
+                        transaction.execute(
+                            "UPDATE knowledge_chunks_fts SET content=$4
+                             WHERE platform_id=$1 AND company_id=$2 AND chunk_id=$3",
+                            &[&cursor[0], &cursor[1], &cursor[2], &text],
+                        )?;
+                    }
+                }
+            }
+            transaction.batch_execute("CREATE TABLE knowledge_han_v1(version INTEGER)")?;
+        }
         Ok(())
     })
 }

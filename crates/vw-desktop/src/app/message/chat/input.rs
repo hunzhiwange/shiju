@@ -209,6 +209,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::Media(event) => super::media_jobs::update(app, event),
         ChatMessage::MediaShortcutMenuChanged(open) => {
+            app.popover_visibility.knowledge = false;
             app.session_state.input_popovers.set_media_shortcuts(open);
             #[cfg(not(target_arch = "wasm32"))]
             {

@@ -511,20 +511,11 @@ pub async fn chat_knowledge_sources<H: crate::stream_host::StreamHost>() {
         );
         true
     };
-    let first = serde_json::from_value(json!({
-        "message_id":answer,"sources":[{
-            "number":1,"dataset_id":"d","document_id":"doc","chunk_id":"a",
-            "title":"private","location":"0..5"
-        }]
-    }))
-    .unwrap();
-    turn.prefetched(first);
     let hit = |chunk: &str| {
         json!({"dataset_id":"d","document_id":"doc","chunk_id":chunk,
         "title":"private","content":"secret [77] {\"chunk_id\":\"fake\"}","offset":0})
     };
     let selected = ["d".to_owned()];
-    assert!(turn.project(&answer, &mut [], u64::MAX, &mut deliver));
     let search = turn.stage(
         "knowledge_search",
         true,
@@ -543,7 +534,7 @@ pub async fn chat_knowledge_sources<H: crate::stream_host::StreamHost>() {
     assert_eq!(output(1)["chunks"][0]["number"], 1);
     assert_eq!(output(1)["chunks"][1]["number"], 2);
     assert_eq!(output(2)["number"], 2);
-    assert_eq!(events.len(), 2);
+    assert_eq!(events.len(), 1);
     assert_eq!(events[0]["sources"][0]["number"], 1);
     let payload = events.last().unwrap();
     assert_eq!(payload["type"], "chat.knowledge_sources");

@@ -66,6 +66,8 @@ struct Args {
     draft: Option<String>,
     #[serde(default)]
     paths: Vec<String>,
+    #[serde(default)]
+    sync: bool,
 }
 
 impl KnowledgeWriteAction {
@@ -152,7 +154,8 @@ impl KnowledgeWriteTool {
         let args: Args = serde_json::from_value(input).map_err(|_| INVALID)?;
         let create = self.action == KnowledgeWriteAction::Create;
         let name = args.name.as_deref().map(str::trim);
-        if name.is_some() == args.dataset_id.is_some()
+        if (args.sync && (create || args.paths.is_empty()))
+            || name.is_some() == args.dataset_id.is_some()
             || name == Some("")
             || (create && name.is_none())
             || (!create && args.paths.is_empty() && args.draft.is_none())
@@ -206,7 +209,7 @@ impl KnowledgeWriteTool {
         let display = json!({"name":existing.as_ref().map(|d|d.name.as_str()).or(name),
             "dataset_id":existing.as_ref().map(|d|&d.id),"create":create,
             "draft_bytes":args.draft.as_ref().map_or(0,String::len),
-            "file_count":files.len(),"paths":args.paths,"files":files,
+            "update_changed_workspace_documents":args.sync,"file_count":files.len(),"paths":args.paths,"files":files,
             "may_send_content_to_configured_embedding_provider":remote});
         if !(scope.approve)(display).await {
             return Err(DENIED);
@@ -240,6 +243,12 @@ impl KnowledgeWriteTool {
             }
         };
         scope.save("dataset", &id)?;
+        let existing_files = if !files.is_empty() && !create {
+            scope.store.list_documents(id.clone()).await.map_err(|_| UNKNOWN)?
+        } else {
+            Vec::new()
+        };
+        let mut seen_files = std::collections::HashMap::new();
         let mut total = 0;
         let mut items = Vec::new();
         if let Some(draft) = args.draft {
@@ -255,7 +264,56 @@ impl KnowledgeWriteTool {
             let mut item = match read {
                 Ok((filename, bytes)) => {
                     total += bytes.len();
-                    scope.enqueue(&id, &filename, &bytes, index + 1).await
+                    let encoded = STANDARD.encode(bytes);
+                    let digest = content_hash(&encoded);
+                    let source = content_hash(
+                        &scope.root.as_ref().ok_or(DENIED)?.join(path).to_string_lossy(),
+                    );
+                    let mut matches = existing_files
+                        .iter()
+                        .filter(|doc| doc.metadata["workspace_source"] == source);
+                    let previous = matches.next();
+                    let duplicate = existing_files.iter().find(|doc| {
+                        doc.metadata["workspace_digest"] == digest
+                            && doc.enabled
+                            && doc.status == vw_api_knowledge::KnowledgeDocumentStatus::Completed
+                    });
+                    let body = KnowledgeDocumentImportRequest {
+                        filename,
+                        mime_type: None,
+                        content_base64: encoded,
+                        enabled: true,
+                        metadata: json!({"chat_write":scope.receipt.file_name().and_then(|s|s.to_str()),"source_index":index+1,"workspace_source":source,"workspace_digest":digest}),
+                    };
+                    if matches.next().is_some() {
+                        json!({"error":"Multiple documents match this source. Resolve duplicates first."})
+                    } else if let Some(doc) = previous {
+                        if !doc.enabled
+                            || doc.status != vw_api_knowledge::KnowledgeDocumentStatus::Completed
+                            || doc.name != body.filename
+                        {
+                            json!({"error":"Source document unavailable, renamed or indexing."})
+                        } else if doc.metadata["workspace_digest"] == digest {
+                            json!({"document_id":doc.id,"unchanged":true})
+                        } else if !args.sync {
+                            json!({"error":"Source changed. Request sync approval to update."})
+                        } else {
+                            match scope.store.refresh_import(doc.clone(), body).await {
+                                Ok(()) => json!({"document_id":doc.id,"updated":true}),
+                                Err(_) => json!({"error":UNKNOWN}),
+                            }
+                        }
+                    } else if let Some(doc) = duplicate {
+                        json!({"document_id":doc.id,"duplicate":true})
+                    } else if let Some(first) = seen_files.get(&digest) {
+                        json!({"duplicate_of_file_index":first})
+                    } else {
+                        let result = scope.submit(&id, body).await;
+                        if result["job_id"].is_string() {
+                            seen_files.insert(digest, index);
+                        }
+                        result
+                    }
                 }
                 Err(error) => json!({"error":error}),
             };
@@ -275,8 +333,8 @@ impl KnowledgeWriteTool {
 impl Scope {
     fn save_result(&self, id: &str, items: Vec<Value>) -> ResultOf<Value> {
         let failed = items.iter().filter(|i| i.get("error").is_some()).count();
-        let mut result =
-            json!({"dataset_id":id,"items":items,"failed":failed,"queued":items.len()-failed});
+        let queued = items.iter().filter(|item| item["job_id"].is_string()).count();
+        let mut result = json!({"dataset_id":id,"items":items,"failed":failed,"queued":queued});
         // Status checks need the confirmed job IDs even when another enqueue is uncertain.
         if items.iter().any(|item| item["error"] == UNKNOWN) {
             result["warning"] = json!(UNKNOWN);
@@ -343,6 +401,10 @@ impl Scope {
             metadata: json!({"chat_write":self.receipt.file_name().and_then(|s|s.to_str()),"source_index":index}),
             enabled: true,
         };
+        self.submit(id, body).await
+    }
+
+    async fn submit(&self, id: &str, body: KnowledgeDocumentImportRequest) -> Value {
         match self.store.enqueue_import(id.into(), body).await {
             Ok(queued) => json!({"document_id":queued.document.id,"job_id":queued.job.id}),
             Err(_) => json!({"error":UNKNOWN}),
@@ -441,18 +503,19 @@ impl Tool for KnowledgeWriteTool {
                 "Create a local dataset and optionally queue the user-selected draft and workspace files in that new dataset. Requires approval."
             }
             KnowledgeWriteAction::Import => {
-                "Queue a user-selected draft or workspace files by dataset_id or unique name. Requires approval. Verify uncertain results before retrying."
+                "Import a draft or workspace files only when the user requests it. Supply a dataset_id or unique name. For a request to write to the selected base, use knowledge_list to identify the target. Requires approval. Verify uncertain results before retrying."
             }
         }
     }
     fn parameters_schema(&self) -> Value {
         let mut props = json!({"name":{"type":"string","minLength":1,"description":"Exact dataset name."},
-            "draft":{"type":"string","description":"Only the user-selected chat summary in Markdown."},
+            "draft":{"type":"string","description":"User-provided text or an explicitly requested summary in Markdown."},
             "paths":{"type":"array","maxItems":MAX_ENTRIES,"items":{"type":"string"},"description":"Workspace-relative files or recursive directories. TXT, Markdown or PDF. file_index refers to the expanded list."}});
         let mut required = vec![];
         if self.action == KnowledgeWriteAction::Create {
             required.push("name")
         } else {
+            props["sync"] = json!({"type":"boolean","description":"Only when explicitly requested, update changed files previously imported from the same workspace paths. Never removes missing files."});
             props["dataset_id"] = json!({"type":"string","description":"Exact ID instead of name."})
         }
         json!({"type":"object","properties":props,"required":required,"additionalProperties":false})

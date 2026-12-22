@@ -7,6 +7,8 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  MediaShortcutMenuChanged(bool),
  #[cfg(not(target_arch = "wasm32"))]
+ Knowledge(desktop_session::message::chat::selection::KnowledgeMessage),
+ #[cfg(not(target_arch = "wasm32"))]
  SelectComputerControl,
  #[cfg(not(target_arch = "wasm32"))]
  CreateTaskPlan,

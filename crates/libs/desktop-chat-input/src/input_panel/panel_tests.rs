@@ -34,12 +34,14 @@ fn bottom_bar_round_toggle_builds_tooltip_wrapped_icon_button() {
     assert_eq!(element.as_widget().children().len(), 2);
 }
 
-use super::knowledge::apply_edit;
+use super::knowledge::{apply_edit, confirm_draft};
 use desktop_chat_tools::state::{KnowledgeEntry, KnowledgeRefresh, KnowledgeSelection};
 use desktop_session::message::chat::selection::KnowledgeMessage;
 
 #[test]
-fn chat_knowledge_picker_search_keeps_tags_and_recent_order() {
+fn chat_knowledge_picker_confirms_once_and_clears_selection() {
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+    let mut editor = iced::widget::text_editor::Content::with_text("已有草稿");
     let mut state = KnowledgeSelection::default();
     let request = state.begin_refresh();
     let entries = ["alpha", "beta"].map(|name| KnowledgeEntry {
@@ -61,7 +63,18 @@ fn chat_knowledge_picker_search_keeps_tags_and_recent_order() {
     assert_eq!(state.visible()[0].id, "beta");
     assert_eq!(state.snapshot(), ["alpha"]);
     apply_edit(&mut state, KnowledgeMessage::Clear);
+    apply_edit(&mut state, KnowledgeMessage::Toggle("alpha".into()));
+    apply_edit(&mut state, KnowledgeMessage::Toggle("beta".into()));
+    assert_eq!(editor.text(), "已有草稿");
+    assert!(confirm_draft(&mut state, &mut editor, i18n));
+    assert_eq!(editor.text(), "已有草稿\n请按需使用本地知识库：\"Library beta\", \"Library alpha\"。");
     assert!(state.snapshot().is_empty());
+    assert!(!confirm_draft(&mut state, &mut editor, i18n));
+    apply_edit(&mut state, KnowledgeMessage::Toggle("alpha".into()));
+    assert!(confirm_draft(&mut state, &mut editor, i18n));
+    assert_eq!(editor.text(), "已有草稿\n请按需使用本地知识库：\"Library alpha\"。");
+    assert_eq!(state.take_draft().unwrap().ids, ["alpha"]);
+    assert!(state.take_draft().is_none());
 }
 
 #[test]

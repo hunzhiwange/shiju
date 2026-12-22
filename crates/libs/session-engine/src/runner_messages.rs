@@ -69,78 +69,6 @@ pub fn assistant_message_with_reasoning(content: &str, reasoning_content: &str) 
 #[path = "message_format_tests.rs"]
 mod message_format_tests;
 
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn retrieve_knowledge(
-    store: &agent_knowledge::store::SqliteKnowledgeStore,
-    ids: &[String],
-    query: &str,
-    budget: u64,
-) -> Option<
-    Result<
-        (Value, Vec<vw_api_chat::chat::KnowledgeSourceDto>),
-        vw_api_chat::chat::KnowledgeRetrievalStatus,
-    >,
-> {
-    let query = knowledge_question(query);
-    if ids.is_empty() || query.is_empty() {
-        return None;
-    }
-    let request = vw_api_knowledge::KnowledgeRetrieveRequest {
-        query,
-        dataset_ids: ids.to_vec(),
-        top_k: 5,
-        score_threshold: None,
-        metadata_filter: None,
-        include_context: false,
-    };
-    Some(match agent_knowledge::chat::retrieve(store, request).await {
-        Ok(result) => crate::context_injection::knowledge_reference(result.chunks, budget),
-        Err(_) => Err(vw_api_chat::chat::KnowledgeRetrievalStatus::Failed),
-    })
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn knowledge_question(query: &str) -> String {
-    let text = query.split("<session_control_selection>").next().unwrap_or_default();
-    let text = text.split("[Resource: ").next().unwrap_or_default();
-    agent_multimodal::parse_image_markers(text).0
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn prefetch_knowledge(
-    config: &agent_config::runtime_schema::Config,
-    tenant: vw_api_transport::TenantScope,
-    ids: &[String],
-    question: &str,
-    budget: u64,
-    assistant: &str,
-    cancel: &tokio_util::sync::CancellationToken,
-) -> Option<(Option<Value>, crate::processor_events::StreamEvent)> {
-    let result = tokio::select! {
-        biased;
-        _ = cancel.cancelled() => return None,
-        outcome = async {
-            let store = agent_knowledge::runtime_store::knowledge_store_from_config(
-                config.clone(), &agent_paths::paths().home, tenant,
-            );
-            match store {
-                Ok(store) => retrieve_knowledge(&store, ids, question, budget).await,
-                Err(_) => Some(Err(KnowledgeRetrievalStatus::Failed)),
-            }
-        } => outcome?,
-    };
-    let message_id = assistant.into();
-    Some(match result {
-        Ok((message, sources)) => (
-            Some(message),
-            StreamEvent::KnowledgeSources(KnowledgeSourcesEvent { message_id, sources }),
-        ),
-        Err(status) => {
-            (None, StreamEvent::KnowledgeRetrieval(KnowledgeRetrievalEvent { message_id, status }))
-        }
-    })
-}
-
 /// Owned by one runner invocation. Only opaque handles enter checkpoints and raw history.
 #[derive(Default)]
 pub struct KnowledgeTurn {
@@ -151,10 +79,6 @@ pub struct KnowledgeTurn {
 }
 
 impl KnowledgeTurn {
-    pub fn prefetched(&mut self, event: KnowledgeSourcesEvent) {
-        self.sources = event.sources;
-    }
-
     pub fn stage(
         &mut self,
         name: &str,

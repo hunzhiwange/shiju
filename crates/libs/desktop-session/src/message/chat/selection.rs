@@ -70,6 +70,7 @@ pub enum KnowledgeMessage {
     },
     Search(String),
     Toggle(String),
+    Confirm,
     Clear,
 }
 

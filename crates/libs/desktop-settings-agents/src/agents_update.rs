@@ -1102,10 +1102,10 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             }
             edit_allowed_tools(app, &agent_key, |available_tools, entry| {
                 let mut tools = if entry.uses_live_tool_catalog() {
-                    if enabled {
+                    if entry.tool_selected(&tool_id) == enabled {
                         return None;
                     }
-                    available_tools.to_vec()
+                    available_tools.iter().filter(|id| entry.tool_selected(id)).cloned().collect()
                 } else {
                     entry.allowed_tools.clone()
                 };
@@ -1130,9 +1130,7 @@ pub fn update(app: &mut Update<'_>, message: SettingsMessage) -> Task<Message> {
             edit_allowed_tools(app, &agent_key, |available_tools, entry| {
                 let inverted = available_tools
                     .iter()
-                    .filter(|tool| {
-                        !entry.uses_live_tool_catalog() && !entry.allowed_tools.contains(tool)
-                    })
+                    .filter(|tool| !entry.tool_selected(tool))
                     .cloned()
                     .collect::<Vec<_>>();
                 Some(crate::state::merge_builtin_required_tools(&inverted, available_tools))

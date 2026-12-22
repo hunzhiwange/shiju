@@ -115,6 +115,9 @@ fn document(id: &str) -> KnowledgeDocumentDto {
 
 fn chunk(id: &str, score: Option<f64>) -> KnowledgeChunkDto {
     KnowledgeChunkDto {
+        keyword_score: None,
+        vector_score: None,
+        fusion_score: None,
         id: id.to_string(),
         dataset_id: "dataset-a".to_string(),
         document_id: "document-a".to_string(),

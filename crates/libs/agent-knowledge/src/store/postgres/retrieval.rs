@@ -11,8 +11,7 @@ use vw_api_knowledge::{
 use super::super::{
     KeywordRetrievalDataset, MAX_CANDIDATES, MAX_TOP_K, RetrievalScope, database_error,
     keyword_limit, like_pattern, like_score, matched_content_from_metadata, merge_retrieval_scores,
-    merge_text_chunks, metadata_matches, non_empty_context, now_ms, parse_chunk_type,
-    parse_retrieval_mode, rerank_chunks, validate_id,
+    merge_text_chunks, non_empty_context, parse_chunk_type, parse_retrieval_mode, validate_id,
 };
 use super::PostgresKnowledgeStore;
 use gateway_error::ApiError;
@@ -111,20 +110,24 @@ impl PostgresKnowledgeStore {
         let mut connection = self.database.connect_postgres().map_err(database_error)?;
         let top_k = request.top_k.clamp(1, MAX_TOP_K);
         let candidate_limit = (top_k * 5).clamp(top_k, MAX_CANDIDATES);
-        let mut keyword_results =
-            retrieve_fts_candidates(&mut *connection, tenant, &request, &scope.keyword_datasets)?;
-        if keyword_results.is_empty() {
-            keyword_results = retrieve_like_candidates(
-                &mut *connection,
-                tenant,
-                &request,
-                &scope.keyword_datasets,
-            )?;
+        let mut keyword_results = Vec::new();
+        for dataset in &scope.keyword_datasets {
+            let one = std::slice::from_ref(dataset);
+            let mut hits = retrieve_fts_candidates(&mut *connection, tenant, &request, one)?;
+            if hits.is_empty() {
+                hits = retrieve_like_candidates(&mut *connection, tenant, &request, one)?;
+            }
+            keyword_results.extend(hits);
         }
         let mut vector_results = Vec::new();
         for (datasets, embedding) in queries {
             vector_results.extend(retrieve_vector_candidates(
-                &mut *connection, tenant, &datasets, &embedding, candidate_limit,
+                &mut *connection,
+                tenant,
+                &datasets,
+                &embedding,
+                candidate_limit,
+                &request.metadata_filter,
             )?);
         }
         vector_results.sort_by(|a, b| b.score.total_cmp(&a.score).then_with(|| a.id.cmp(&b.id)));
@@ -136,36 +139,17 @@ impl PostgresKnowledgeStore {
             keyword_weight,
             candidate_limit,
         );
-        let mut chunks = Vec::new();
-        for scored in merged {
-            let Some(chunk) = query_chunk(
-                &mut *connection,
-                tenant,
-                &scored.id,
-                Some(f64::from(scored.score)),
-                scored.match_type,
-            )?
-            else {
-                continue;
-            };
-            if !metadata_matches(&chunk.metadata, &request.metadata_filter) {
-                continue;
-            }
-            if request
-                .score_threshold
-                .is_some_and(|threshold| chunk.score.unwrap_or_default() < threshold)
-            {
-                continue;
-            }
-            chunks.push(chunk);
-            if chunks.len() >= candidate_limit {
-                break;
-            }
-        }
-        if !scope.rerank_dataset_ids.is_empty() {
-            rerank_chunks(&request.query, &scope.rerank_dataset_ids, &mut chunks);
-        }
-        chunks.truncate(top_k);
+        let ids = merged.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>();
+        let loaded = load_candidates(&mut *connection, tenant, &ids)?;
+        let mut chunks = super::super::ranked_chunks(
+            &request,
+            &scope.rerank_dataset_ids,
+            merged,
+            loaded,
+            &keyword_results,
+            &vector_results,
+            top_k,
+        );
         if request.include_context {
             enrich_chunk_contexts(&mut *connection, tenant, &mut chunks)?;
         }
@@ -181,7 +165,12 @@ fn retrieve_fts_candidates(
     request: &KnowledgeRetrieveRequest,
     datasets: &[KeywordRetrievalDataset],
 ) -> Result<Vec<RetrievedCandidate>, ApiError> {
-    if datasets.is_empty() || !tsquery_has_terms(connection, &request.query)? {
+    let query = if request.query.chars().any(super::super::retrieval_helpers::han) {
+        super::super::search_terms(&request.query).join(" OR ")
+    } else {
+        request.query.clone()
+    };
+    if datasets.is_empty() || !tsquery_has_terms(connection, &query)? {
         return Ok(Vec::new());
     }
 
@@ -201,16 +190,20 @@ fn retrieve_fts_candidates(
                   AND d.id = c.document_id
                  WHERE f.platform_id = $1 AND f.company_id = $2
                    AND f.search_vector @@ websearch_to_tsquery('simple'::regconfig, $3)
-                   AND c.enabled = TRUE AND d.enabled = TRUE AND d.status = 'completed'
+                   AND c.enabled = TRUE AND d.enabled = TRUE AND d.status = 'completed' AND ($6::text IS NULL OR CASE
+                        WHEN jsonb_typeof($6::text::jsonb) = 'object' AND jsonb_typeof(c.metadata_json::jsonb)='object'
+                        THEN NOT EXISTS (SELECT 1 FROM jsonb_each($6::text::jsonb) kv
+                            WHERE (c.metadata_json::jsonb -> kv.key) IS DISTINCT FROM kv.value)
+                        ELSE c.metadata_json::jsonb = $6::text::jsonb END)
                    AND c.dataset_id = $4
                  ORDER BY rank DESC, c.updated_at_ms DESC, c.id ASC
                  LIMIT $5",
                 &[
                     &tenant.platform_id().as_ref(),
                     &tenant.company_id().as_ref(),
-                    &request.query,
+                    &query,
                     &dataset.id,
-                    &limit,
+                    &limit,&request.metadata_filter.as_ref().filter(|v|!v.is_null()).map(Value::to_string),
                 ],
             )
             .context("retrieve tenant PostgreSQL knowledge full-text candidates")
@@ -264,7 +257,11 @@ fn retrieve_like_candidates(
                    ON d.platform_id = c.platform_id AND d.company_id = c.company_id
                   AND d.id = c.document_id
                  WHERE c.platform_id = $1 AND c.company_id = $2
-                   AND c.enabled = TRUE AND d.enabled = TRUE AND d.status = 'completed'
+                   AND c.enabled = TRUE AND d.enabled = TRUE AND d.status = 'completed' AND ($6::text IS NULL OR CASE
+                        WHEN jsonb_typeof($6::text::jsonb) = 'object' AND jsonb_typeof(c.metadata_json::jsonb)='object'
+                        THEN NOT EXISTS (SELECT 1 FROM jsonb_each($6::text::jsonb) kv
+                            WHERE (c.metadata_json::jsonb -> kv.key) IS DISTINCT FROM kv.value)
+                        ELSE c.metadata_json::jsonb = $6::text::jsonb END)
                    AND c.chunk_type != 'parent_text' AND c.dataset_id = $3
                    AND (c.title ILIKE $4 ESCAPE E'\\\\' OR c.content ILIKE $4 ESCAPE E'\\\\')
                  ORDER BY c.updated_at_ms DESC, c.id ASC
@@ -274,7 +271,7 @@ fn retrieve_like_candidates(
                     &tenant.company_id().as_ref(),
                     &dataset.id,
                     &pattern,
-                    &limit,
+                    &limit,&request.metadata_filter.as_ref().filter(|v|!v.is_null()).map(Value::to_string),
                 ],
             )
             .context("retrieve tenant PostgreSQL knowledge ILIKE candidates")
@@ -297,10 +294,13 @@ fn retrieve_vector_candidates(
     dataset_ids: &[String],
     query_embedding: &[f32],
     limit: usize,
+    filter: &Option<Value>,
 ) -> Result<Vec<RetrievedCandidate>, ApiError> {
-    let mut scored = Vec::new();
+    let mut scored = super::super::VectorHits::default();
     for dataset_id in dataset_ids {
-        let rows = connection
+        let mut cursor = String::new();
+        loop {
+            let rows = connection
             .query(
                 "SELECT c.id, c.embedding
                  FROM knowledge_chunks c
@@ -309,36 +309,62 @@ fn retrieve_vector_candidates(
                   AND d.id = c.document_id
                  WHERE c.platform_id = $1 AND c.company_id = $2 AND c.dataset_id = $3
                    AND c.embedding IS NOT NULL AND c.enabled = TRUE AND d.enabled = TRUE
-                   AND d.status = 'completed'",
-                &[&tenant.platform_id().as_ref(), &tenant.company_id().as_ref(), &dataset_id],
+                   AND d.status = 'completed' AND ($4::text IS NULL OR CASE
+                        WHEN jsonb_typeof($4::text::jsonb) = 'object' AND jsonb_typeof(c.metadata_json::jsonb)='object'
+                        THEN NOT EXISTS (SELECT 1 FROM jsonb_each($4::text::jsonb) kv
+                            WHERE (c.metadata_json::jsonb -> kv.key) IS DISTINCT FROM kv.value)
+                        ELSE c.metadata_json::jsonb = $4::text::jsonb END) AND c.id > $5 ORDER BY c.id LIMIT 512",
+                &[&tenant.platform_id().as_ref(), &tenant.company_id().as_ref(), &dataset_id,&filter.as_ref().filter(|v|!v.is_null()).map(Value::to_string),&cursor],
             )
             .context("retrieve tenant PostgreSQL knowledge vector candidates")
             .map_err(database_error)?;
-        for row in rows {
-            let id: String = row
-                .try_get(0)
-                .context("read PostgreSQL knowledge vector chunk id")
-                .map_err(database_error)?;
-            let embedding = vector::bytes_to_vec(
-                &row.try_get::<_, Vec<u8>>(1)
-                    .context("read PostgreSQL knowledge vector embedding")
-                    .map_err(database_error)?,
-            );
-            let score = vector::cosine_similarity(query_embedding, &embedding);
-            if score > 0.0 {
-                scored.push(RetrievedCandidate { id, score, source: RetrievalSource::Vector });
+            let last = rows.len() < 512;
+            for row in rows {
+                let id: String = row
+                    .try_get(0)
+                    .context("read PostgreSQL knowledge vector chunk id")
+                    .map_err(database_error)?;
+                let embedding = vector::bytes_to_vec(
+                    &row.try_get::<_, Vec<u8>>(1)
+                        .context("read PostgreSQL knowledge vector embedding")
+                        .map_err(database_error)?,
+                );
+                let score = vector::cosine_similarity(query_embedding, &embedding);
+                cursor.clone_from(&id);
+                scored.insert(id, score, limit);
+            }
+            if last {
+                break;
             }
         }
     }
-    scored.sort_by(|left, right| {
-        right
-            .score
-            .partial_cmp(&left.score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    scored.truncate(limit);
-    Ok(scored)
+    Ok(scored.finish())
+}
+
+fn load_candidates(
+    connection: &mut impl GenericClient,
+    tenant: &TenantScope,
+    ids: &[String],
+) -> Result<BTreeMap<String, KnowledgeChunkDto>, ApiError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows = connection
+        .query(
+            "SELECT id, dataset_id, document_id, title, content, metadata_json, ordinal,
+             chunk_type, start_at, end_at, parent_chunk_id, prev_chunk_id, next_chunk_id FROM
+             knowledge_chunks WHERE platform_id=$1 AND company_id=$2 AND enabled AND
+             id=ANY($3)",
+            &[&tenant.platform_id().as_ref(), &tenant.company_id().as_ref(), &ids],
+        )
+        .context("load knowledge candidates")
+        .map_err(database_error)?;
+    rows.iter()
+        .map(|row| {
+            let chunk = chunk_from_row(row, None, KnowledgeMatchType::FullText)?;
+            Ok((chunk.id.clone(), chunk))
+        })
+        .collect()
 }
 
 fn query_chunk(
@@ -375,6 +401,9 @@ fn chunk_from_row(
     let metadata = serde_json::from_str(&metadata_json).unwrap_or(Value::Null);
     let matched_content = matched_content_from_metadata(&metadata);
     Ok(KnowledgeChunkDto {
+        keyword_score: None,
+        vector_score: None,
+        fusion_score: None,
         id: row.try_get(0).context("read PostgreSQL knowledge chunk id").map_err(database_error)?,
         dataset_id: row
             .try_get(1)
@@ -483,24 +512,11 @@ fn increment_recall_counts(
     for chunk in chunks {
         *counts.entry(chunk.document_id.as_str()).or_default() += 1;
     }
-    for (document_id, count) in counts {
-        let count = i64::try_from(count).unwrap_or(i64::MAX);
-        let now = i64::try_from(now_ms()).unwrap_or(i64::MAX);
-        connection
-            .execute(
-                "UPDATE knowledge_documents
-                 SET recall_count = recall_count + $1, updated_at_ms = $2
-                 WHERE platform_id = $3 AND company_id = $4 AND id = $5",
-                &[
-                    &count,
-                    &now,
-                    &tenant.platform_id().as_ref(),
-                    &tenant.company_id().as_ref(),
-                    &document_id,
-                ],
-            )
-            .context("increment tenant PostgreSQL knowledge recall count")
-            .map_err(database_error)?;
+    if !counts.is_empty() {
+        let payload = serde_json::json!(counts).to_string();
+        connection.execute("UPDATE knowledge_documents d SET recall_count=d.recall_count+hits.value::bigint
+            FROM jsonb_each_text($3::text::jsonb) hits WHERE d.platform_id=$1 AND d.company_id=$2 AND d.id=hits.key",
+            &[&tenant.platform_id().as_ref(),&tenant.company_id().as_ref(),&payload]).context("increment tenant PostgreSQL knowledge recall counts").map_err(database_error)?;
     }
     Ok(())
 }

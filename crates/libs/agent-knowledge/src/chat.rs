@@ -55,5 +55,39 @@ pub async fn retrieve(
     if request.dataset_ids.is_empty() {
         return Ok(KnowledgeRetrieveResponse { chunks: Vec::new() });
     }
-    store.retrieve(request).await
+    let first = store.retrieve(request.clone()).await?;
+    if !first.chunks.is_empty() {
+        return Ok(first);
+    }
+    // One bounded retry, with the same selection, metadata and threshold.
+    let query = request
+        .query
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|term| {
+            !term.is_empty()
+                && !matches!(
+                    term.to_ascii_lowercase().as_str(),
+                    "what"
+                        | "how"
+                        | "does"
+                        | "the"
+                        | "are"
+                        | "please"
+                        | "can"
+                        | "you"
+                        | "is"
+                        | "do"
+                )
+        })
+        .map(|term| {
+            term.trim_start_matches("请问").trim_start_matches("如何").trim_end_matches('吗')
+        })
+        .filter(|term| !term.is_empty())
+        .take(16)
+        .collect::<Vec<_>>()
+        .join(" ");
+    if query.is_empty() || query == request.query.trim() {
+        return Ok(first);
+    }
+    store.retrieve(KnowledgeRetrieveRequest { query, ..request }).await
 }

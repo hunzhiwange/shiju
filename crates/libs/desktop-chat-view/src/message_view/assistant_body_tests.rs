@@ -119,8 +119,12 @@ fn chat_knowledge_display_source_button_and_status() {
         {"number":2,"dataset_id":"d","document_id":"first","chunk_id":"c","title":"Same","location":"p2"},
         {"number":7,"dataset_id":"d","document_id":"second","chunk_id":"c","title":"Same","location":"p2"}
     ]}).as_object().unwrap());
-    let (label, target) = source_button("m", &answer.sources[1]);
-    assert!(label.starts_with("[7]"));
+    let (label, target) = super::knowledge_sources::source_row(
+        desktop_i18n::I18n::new(config_ui::DesktopLocale::English),
+        "m",
+        &answer.sources[1],
+    );
+    assert_eq!(label, "[7] Same");
     assert_eq!(target.answer, "m");
     assert!(target.source.matches("d", "second", "c"));
     assert!(!target.source.matches("d", "first", "c"));

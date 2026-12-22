@@ -315,3 +315,11 @@ fn http_request_is_complete(request: &[u8]) -> bool {
 
     request.len() >= body_start + content_length
 }
+
+#[test]
+fn indexed_batch_reorders_and_rejects_duplicate_positions() {
+    let data = serde_json::json!([{"index":1},{"index":0}]);
+    assert_eq!(ordered_items(data.as_array().unwrap()).unwrap()[0]["index"], 0);
+    let duplicate = serde_json::json!([{"index":0},{"index":0}]);
+    assert!(ordered_items(duplicate.as_array().unwrap()).is_err());
+}

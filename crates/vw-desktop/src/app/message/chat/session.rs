@@ -1644,7 +1644,6 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         }
         app.reset_draft_full_access();
         app.session_state.active_session_id = Some(id);
-        save_tasks.push(super::knowledge::publish_draft(app));
         save_tasks.push(persist_session_reasoning_effort(app));
     }
 

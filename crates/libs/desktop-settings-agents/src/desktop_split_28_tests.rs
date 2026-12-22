@@ -665,6 +665,30 @@ fn config_loaded_after_tool_catalog_removes_stale_selections_without_creating_us
 }
 
 #[test]
+fn knowledge_tools_require_individual_opt_in() {
+    let mut app = test_app();
+    let key = config_agent::SHIJU_BUTLER_AGENT_KEY;
+    app.available_tools = vec!["Config".into(), "knowledge_search".into(), "knowledge_import".into()];
+    for agent in ["main", key] {
+        assert!(!entry(&app, agent).tool_selected("knowledge_search"));
+        assert!(!entry(&app, agent).tool_selected("knowledge_import"));
+    }
+    app.profile_modal = Some(entry(&app, key).clone());
+    let _ = update(
+        &mut app,
+        SettingsMessage::Agents(AgentsMessage::AllowedToolToggled(
+            key.into(),
+            "knowledge_search".into(),
+            true,
+        )),
+    );
+    let draft = app.profile_modal.as_ref().unwrap();
+    assert!(draft.tool_selected("Config"));
+    assert!(draft.tool_selected("knowledge_search"));
+    assert!(!draft.tool_selected("knowledge_import"));
+}
+
+#[test]
 fn butler_can_uncheck_default_tools_and_save_the_selection() {
     let mut app = test_app();
     let key = config_agent::SHIJU_BUTLER_AGENT_KEY;

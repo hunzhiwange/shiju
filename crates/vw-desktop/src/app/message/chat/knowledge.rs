@@ -1,41 +1,13 @@
 use crate::app::{App, Message, config::gateway_client_endpoint, session::EMPTY_SESSION_ID};
-use desktop_chat_tools::state::{KnowledgeEntry, KnowledgeRefresh};
-use desktop_config::config_desktop::SESSION_KNOWLEDGE;
+use desktop_chat_tools::state::KnowledgeEntry;
 use desktop_session::{
     message::chat::selection::KnowledgeMessage,
-    session::runtime::{knowledge_key, knowledge_scope},
+    session::runtime::knowledge_scope,
 };
 use iced::Task;
 
 fn active(app: &App) -> &str {
     app.session_state.active_session_id.as_deref().unwrap_or(EMPTY_SESSION_ID)
-}
-
-fn persist(app: &mut App, session: &str) -> Task<Message> {
-    if session == EMPTY_SESSION_ID {
-        return Task::none();
-    }
-    let scope = knowledge_scope(&gateway_client_endpoint());
-    let selection = &app.get_session_runtime_mut(session).tool_selector.knowledge;
-    if !selection.matches_scope(&scope, session) {
-        return Task::none();
-    }
-    let ids = selection.snapshot();
-    let key = knowledge_key(&scope, session);
-    app.session_state.session_knowledge.insert(key.clone(), ids.clone());
-    app.save_desktop_preference(SESSION_KNOWLEDGE, serde_json::json!({key: ids}))
-}
-
-pub(super) fn publish_draft(app: &mut App) -> Task<Message> {
-    let session = active(app).to_owned();
-    let scope = knowledge_scope(&gateway_client_endpoint());
-    let selection = &mut app.current_session_runtime_mut().tool_selector.knowledge;
-    if !selection.matches_scope(&scope, EMPTY_SESSION_ID) {
-        return Task::none();
-    }
-    selection.publish_draft(&session);
-    app.get_session_runtime_mut(EMPTY_SESSION_ID).tool_selector.knowledge = Default::default();
-    persist(app, &session)
 }
 
 pub(crate) fn restore(app: &mut App) -> Task<Message> {
@@ -45,25 +17,7 @@ pub(crate) fn restore(app: &mut App) -> Task<Message> {
         app.current_session_runtime_mut().tool_selector.knowledge.refresh_on_return = false;
         return update(app, KnowledgeMessage::Refresh);
     }
-    if app.session_state.session_knowledge.is_empty()
-        || app.session_state.active_session_id.is_none()
-    {
-        return Task::none();
-    }
-    let session = active(app);
-    if app
-        .current_session_runtime_ref()
-        .is_some_and(|runtime| runtime.tool_selector.knowledge.bound_session() == session)
-    {
-        return Task::none();
-    }
-    let session = session.to_owned();
-    let scope = knowledge_scope(&gateway_client_endpoint());
-    let key = knowledge_key(&scope, &session);
-    let ids = app.session_state.session_knowledge.get(&key).cloned().unwrap_or_default();
-    let refresh = !ids.is_empty();
-    app.current_session_runtime_mut().tool_selector.knowledge.restore(&scope, &session, ids);
-    if refresh { update(app, KnowledgeMessage::Refresh) } else { Task::none() }
+    Task::none()
 }
 
 pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> {
@@ -72,21 +26,19 @@ pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> 
             app.popover_visibility = desktop_chat_input::popovers::Visibility {
                 knowledge: true, ..Default::default()
             };
-            app.session_state.input_popovers.set_media_shortcuts(false);
+            app.session_state.input_popovers.set_media_shortcuts(true);
             let refresh = update(app, KnowledgeMessage::Refresh);
             app.current_session_runtime_mut().tool_selector.knowledge.query.clear();
-            let focus = iced::widget::operation::focus(
-                desktop_chat_input::input_panel::knowledge::SEARCH_ID,
-            );
-            return Task::batch([refresh, focus]);
+            return refresh;
         }
         KnowledgeMessage::Close => {
             app.popover_visibility.knowledge = false;
-            return super::input::focus_after_picker(app);
+            return Task::none();
         }
         KnowledgeMessage::Manage | KnowledgeMessage::Create => {
             use crate::app::message::{knowledge_tool, view, ViewMessage};
             app.popover_visibility.knowledge = false;
+            app.session_state.input_popovers.set_media_shortcuts(false);
             app.current_session_runtime_mut().tool_selector.knowledge.refresh_on_return = true;
             let open = view::update(app, ViewMessage::OpenKnowledge);
             if matches!(message, KnowledgeMessage::Create) {
@@ -106,21 +58,18 @@ pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> 
             return Task::none();
         };
         let selection = &mut runtime.tool_selector.knowledge;
-        if selection.matches_scope(&scope, &session)
-            && let KnowledgeRefresh::Updated(removed) = selection.finish_refresh(&request, entries)
-            && !removed.is_empty()
-        {
-            return persist(app, &session);
+        if selection.matches_scope(&scope, &session) {
+            selection.finish_refresh(&request, entries);
         }
         return Task::none();
     }
 
     let session = active(app).to_owned();
-    let key = knowledge_key(&scope, &session);
-    let ids = app.session_state.session_knowledge.get(&key).cloned().unwrap_or_default();
-    let selection = &mut app.current_session_runtime_mut().tool_selector.knowledge;
+    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    let runtime = app.current_session_runtime_mut();
+    let selection = &mut runtime.tool_selector.knowledge;
     if !selection.matches_scope(&scope, &session) {
-        selection.restore(&scope, &session, ids);
+        selection.restore(&scope, &session, Vec::new());
     }
     match message {
         KnowledgeMessage::Refresh => {
@@ -151,11 +100,25 @@ pub(super) fn update(app: &mut App, message: KnowledgeMessage) -> Task<Message> 
                 },
             );
         }
-        edit => {
-            if desktop_chat_input::input_panel::knowledge::apply_edit(selection, edit) {
-                return persist(app, &session);
+        KnowledgeMessage::Confirm => {
+            if desktop_chat_input::input_panel::knowledge::confirm_draft(
+                selection,
+                &mut runtime.input_editor,
+                i18n,
+            ) {
+                let editor = &runtime.input_editor;
+                let draft = editor.text();
+                let empty_session_editor = (session == EMPTY_SESSION_ID).then(|| editor.clone());
+                app.session_state.input_text = draft;
+                if let Some(editor) = empty_session_editor {
+                    app.session_state.input_editor = editor;
+                }
+                app.popover_visibility.knowledge = false;
+                app.session_state.input_popovers.set_media_shortcuts(false);
+                return super::input::focus_after_picker(app);
             }
         }
+        edit => desktop_chat_input::input_panel::knowledge::apply_edit(selection, edit),
     }
     Task::none()
 }

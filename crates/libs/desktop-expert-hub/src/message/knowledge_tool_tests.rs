@@ -136,6 +136,9 @@ fn queued_response(
 
 fn chunk(id: &str) -> KnowledgeChunkDto {
     KnowledgeChunkDto {
+        keyword_score: None,
+        vector_score: None,
+        fusion_score: None,
         id: id.to_string(),
         dataset_id: "ds".to_string(),
         document_id: "doc".to_string(),

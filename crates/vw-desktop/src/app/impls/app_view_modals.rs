@@ -27,3 +27,29 @@ pub(crate) use rename::with_session_rename;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use crate::app::components::voice_chat::with_voice_chat;
+
+pub(crate) fn with_knowledge_source<'a>(
+    app: &'a App,
+    root: iced::Element<'a, Message>,
+) -> iced::Element<'a, Message> {
+    use desktop_session::knowledge::{Action, Operation};
+
+    let Some((context, target, content)) = app.session_state.knowledge_answers.preview.as_ref()
+    else {
+        return root;
+    };
+    if message::chat::stream::changes::context(app).as_ref() != Some(context) {
+        return root;
+    }
+    let close = Message::Chat(message::ChatMessage::KnowledgeDisplay(Action(
+        context.clone(),
+        Operation::Close,
+    )));
+    desktop_chat_view::message_view::knowledge_sources::with_preview(
+        root,
+        desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+        &target.source,
+        content.as_deref(),
+        close,
+    )
+}

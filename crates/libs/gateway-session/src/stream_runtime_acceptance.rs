@@ -449,6 +449,7 @@ pub async fn chat_knowledge_roundtrip<H: RuntimeAcceptanceHost>(
         "knowledge_search".to_string(),
         "knowledge_status".to_string(),
     ];
+    let restrict_tools = call.is_some();
     if let Some((name, args)) = call {
         if approved_write == Some(name) {
             tools.push(name.into());
@@ -468,7 +469,7 @@ pub async fn chat_knowledge_roundtrip<H: RuntimeAcceptanceHost>(
         ]);
     }
     H::enqueue(vec![
-        StreamEvent::Delta(if selected.is_empty() { "done" } else { "answer [1]" }.into()),
+        StreamEvent::Delta("done".into()),
         StreamEvent::Done { usage: Default::default(), finish_reason: Some("stop".into()) },
     ]);
     let request = GatewayChatStreamRequest {
@@ -476,7 +477,7 @@ pub async fn chat_knowledge_roundtrip<H: RuntimeAcceptanceHost>(
         messages: vec![json!({"role":"user","content":question})],
         model: Some("model-recovery/original".into()),
         agent: Some("main".into()),
-        allowed_tools: Some(tools),
+        allowed_tools: restrict_tools.then_some(tools),
         options: Some(json!({"knowledge_dataset_ids":selected})),
         ..Default::default()
     };

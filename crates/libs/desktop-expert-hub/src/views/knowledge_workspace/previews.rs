@@ -289,6 +289,18 @@ pub(super) fn build_settings_tab<'a>(app: ViewInput<'a>, dataset: &'a KnowledgeD
 pub(super) fn chunk_card(i18n: desktop_i18n::I18n, chunk: &KnowledgeChunkDto) -> Element<'_, Message> {
     let score = chunk.score.map(|value| format!("{value:.3}")).unwrap_or_else(|| "-".to_string());
     let mut details = column![text(&chunk.content).size(13)].spacing(8);
+    let breakdown = [
+        (i18n.__("关键词得分"), chunk.keyword_score),
+        (i18n.__("向量得分"), chunk.vector_score),
+        (i18n.__("重排前得分"), chunk.fusion_score),
+    ]
+    .into_iter()
+    .filter_map(|(label, value)| value.map(|score| format!("{label} {score:.6}")))
+    .collect::<Vec<_>>();
+    if !breakdown.is_empty() {
+        details =
+            details.push(text(breakdown.join(" · ")).size(12).style(settings_muted_text_style));
+    }
     if let Some(matched) = chunk.matched_content.as_deref().filter(|value| !value.trim().is_empty())
     {
         details = details.push(

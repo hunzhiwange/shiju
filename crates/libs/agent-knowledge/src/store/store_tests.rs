@@ -793,6 +793,9 @@ fn dataset_dto(chunking_mode: KnowledgeChunkingMode) -> KnowledgeDatasetDto {
 
 fn chunk(id: &str, dataset_id: &str, title: &str, content: &str, score: f64) -> KnowledgeChunkDto {
     KnowledgeChunkDto {
+        keyword_score: None,
+        vector_score: None,
+        fusion_score: None,
         id: id.to_string(),
         dataset_id: dataset_id.to_string(),
         document_id: uuid::Uuid::new_v4().to_string(),
@@ -824,6 +827,7 @@ fn assert_api_error(error: ApiError, status: StatusCode, needle: &str) {
 
 #[derive(Default)]
 struct CountingEmbedding {
+    requests: AtomicUsize,
     calls: AtomicUsize,
 }
 
@@ -838,6 +842,7 @@ impl EmbeddingProvider for CountingEmbedding {
     }
 
     async fn embed(&self, texts: &[&str]) -> anyhow::Result<Vec<Vec<f32>>> {
+        self.requests.fetch_add(1, Ordering::SeqCst);
         self.calls.fetch_add(texts.len(), Ordering::SeqCst);
         Ok(texts.iter().map(|text| fake_vector(text)).collect())
     }
@@ -1543,6 +1548,9 @@ fn metadata_query_and_score_helpers_handle_edge_cases() {
     assert_eq!(like_pattern(r#"50%_done\ok"#), r#"%50\%\_done\\ok%"#);
 
     let scored = KnowledgeChunkDto {
+        keyword_score: None,
+        vector_score: None,
+        fusion_score: None,
         id: "id".into(),
         dataset_id: "dataset".into(),
         document_id: "doc".into(),
@@ -3242,4 +3250,80 @@ async fn chat_knowledge_scope_embedding_error_is_not_a_miss() {
     )
     .await;
     assert_api_error(result.unwrap_err(), StatusCode::BAD_REQUEST, "embedding failed");
+}
+
+#[test]
+fn negative_bm25_ranks_and_vector_ties_keep_best_first() {
+    assert!(fts_score(-10.0) > fts_score(-2.0));
+    assert!(fts_score(-0.000002) > fts_score(-0.000001));
+    let mut hits = VectorHits::default();
+    for (id, score) in [("z", 0.4), ("c", 0.8), ("b", 0.8), ("a", 0.9)] {
+        hits.insert(id.into(), score, 2);
+    }
+    assert_eq!(hits.finish().into_iter().map(|h| h.id).collect::<Vec<_>>(), ["a", "b"]);
+}
+
+#[tokio::test]
+async fn chinese_retrieval_filters_before_keyword_limit() {
+    let store = store();
+    let mut settings = dataset_request("旅行");
+    settings.keyword_count = 1;
+    let id = store.create_dataset(settings).await.unwrap().id;
+    for (text, visible) in
+        [("员工出差住宿费用报销标准为每天五百元。", true), ("出差住宿怎么报销", false)]
+    {
+        store
+            .create_document(id.clone(), document_request("指南", text, json!({"visible":visible})))
+            .await
+            .unwrap();
+    }
+    let result = store
+        .retrieve(KnowledgeRetrieveRequest {
+            query: "出差住宿怎么报销？".into(),
+            dataset_ids: vec![id],
+            top_k: 1,
+            metadata_filter: Some(json!({"visible":true})),
+            score_threshold: None,
+            include_context: false,
+        })
+        .await
+        .unwrap();
+    assert_eq!(result.chunks.len(), 1);
+    assert!(result.chunks[0].content.contains("五百元"));
+    assert!(result.chunks[0].keyword_score.is_some());
+    assert!(result.chunks[0].vector_score.is_none());
+}
+
+#[tokio::test]
+async fn repeated_import_reuses_job_before_and_after_indexing() {
+    let store = store();
+    let id = store.create_dataset(dataset_request("Imports")).await.unwrap().id;
+    let body = KnowledgeDocumentImportRequest {
+        filename: "guide.md".into(),
+        mime_type: None,
+        content_base64: "UmVmdW5kIHBvbGljeQ==".into(),
+        metadata: json!({}),
+        enabled: true,
+    };
+    let first = store.enqueue_import(id.clone(), body.clone()).await.unwrap();
+    assert_eq!(store.enqueue_import(id.clone(), body.clone()).await.unwrap().job.id, first.job.id);
+    store.process_next_index_job().await.unwrap();
+    assert_eq!(
+        store.enqueue_import(id.clone(), body).await.unwrap().document.id,
+        first.document.id
+    );
+    assert_eq!(store.list_documents(id).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn batch_embeddings_preserve_positions_and_skip_cached_duplicates() {
+    let provider = Arc::new(CountingEmbedding::default());
+    let store = vector_store(provider.clone(), db_path());
+    let values = store.embedding_batch(&["refund", "image", "refund"]).await.unwrap();
+    assert_eq!(values[0], values[2]);
+    assert_eq!(values[1], vector::vec_to_bytes(&fake_vector("image")));
+    let cached = store.embedding_batch(&["image", "refund"]).await.unwrap();
+    assert_eq!(cached, [values[1].clone(), values[0].clone()]);
+    assert_eq!(provider.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(provider.requests.load(Ordering::SeqCst), 1);
 }

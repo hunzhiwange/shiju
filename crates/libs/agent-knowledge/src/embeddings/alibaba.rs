@@ -80,7 +80,7 @@ impl EmbeddingProvider for AlibabaEmbedding {
             .ok_or_else(|| anyhow::anyhow!("Invalid Alibaba embedding response: missing 'data'"))?;
 
         let mut embeddings = Vec::with_capacity(data.len());
-        for item in data {
+        for item in super::ordered_items(data)? {
             let embedding = item
                 .get("embedding")
                 .and_then(|embedding| embedding.as_array())

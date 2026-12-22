@@ -1,8 +1,11 @@
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage;
+use desktop_session::message::chat::selection::KnowledgeMessage;
 use desktop_skill_hub::skill_hub::LoadState;
-use desktop_ui_controls::system_settings_common::settings_muted_text_style;
+use desktop_ui_controls::system_settings_common::{
+    primary_action_btn_style, settings_muted_text_style,
+};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Space, button, column, container, row, scrollable, svg, text};
 use iced::{Alignment, Border, Color, Element, Length, Theme};
@@ -54,6 +57,9 @@ pub(super) fn menu(app: QuickInput<'_>, open: bool) -> Element<'_, Message> {
     }
 
     let close = Message::MediaShortcutMenuChanged(false);
+    if app.knowledge_open {
+        return shortcut_menu(trigger, knowledge_list(app), close);
+    }
     if let Some(picker) = app.media_models {
         return shortcut_menu(trigger, model_list(app.i18n, picker, true), close);
     }
@@ -150,7 +156,7 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     ];
     let rows = media_actions.len().div_ceil(ACTION_TILE_COLUMNS)
         + ability_count.div_ceil(ACTION_TILE_COLUMNS)
-        + bundled_actions.len().div_ceil(ACTION_TILE_COLUMNS);
+        + (bundled_actions.len() + 1).div_ceil(ACTION_TILE_COLUMNS);
     let mut bundled_skills = bundled_actions
         .into_iter()
         .filter_map(|(label, icon, colors, message)| {
@@ -158,6 +164,15 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             matches(label).then(|| action_tile(label, icon, colors, Some(message)))
         })
         .collect::<Vec<_>>();
+    let knowledge_label = app.i18n.__("本地知识库");
+    if matches(knowledge_label) {
+        bundled_skills.push(action_tile(
+            knowledge_label,
+            Icon::Journals,
+            BLUE_BADGE,
+            Some(Message::Knowledge(KnowledgeMessage::Open)),
+        ));
+    }
     if !query.is_empty() {
         abilities.append(&mut bundled_skills);
     }
@@ -181,6 +196,72 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
         .height(rows as f32 * (ACTION_TILE_HEIGHT + ACTION_TILE_SPACING) + 26.0)
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4).spacing(7)));
     column![header, results].spacing(ACTION_TILE_SPACING).into()
+}
+
+fn knowledge_list(app: QuickInput<'_>) -> Element<'_, Message> {
+    let i18n = app.i18n;
+    let header = submenu_header(
+        i18n.__("本地知识库"),
+        Some(Message::Knowledge(KnowledgeMessage::Close)),
+    );
+    let state = app.tool_selector.map(|selector| &selector.knowledge);
+    let entries = state.map_or_else(Vec::new, |state| state.visible());
+    let loading = state.is_none_or(|state| state.refreshing());
+    let failed = state.is_some_and(|state| state.refresh_failed);
+    let mut rows = column![].spacing(3);
+    if loading || failed || entries.is_empty() {
+        let label = if loading {
+            "加载中…"
+        } else if failed {
+            "知识库列表加载失败"
+        } else {
+            "暂无知识库"
+        };
+        rows = rows.push(text(i18n.__(label)).size(12).style(settings_muted_text_style));
+    }
+    let count = entries.len();
+    for entry in entries {
+        let selected = state.is_some_and(|state| state.is_selected(&entry.id));
+        rows = rows.push(item(
+            &entry.name,
+            if selected { Icon::Check } else { Icon::Journals },
+            Some(Message::Knowledge(KnowledgeMessage::Toggle(entry.id.clone()))),
+        ));
+    }
+    let mut menu = column![header, container(shortcut_menu_items(rows, count)).max_height(224)]
+        .spacing(5)
+        .width(Length::Fill);
+    if failed {
+        menu = menu.push(item(
+            i18n.__("重试"),
+            Icon::Journals,
+            Some(Message::Knowledge(KnowledgeMessage::Refresh)),
+        ));
+    }
+    if state.is_some_and(|state| !state.snapshot().is_empty()) {
+        menu = menu.push(item(
+            i18n.__("清空"),
+            Icon::X,
+            Some(Message::Knowledge(KnowledgeMessage::Clear)),
+        ));
+    }
+    menu.push(item(
+        i18n.__("管理"),
+        Icon::Gear,
+        Some(Message::Knowledge(KnowledgeMessage::Manage)),
+    ))
+    .push(
+        button(text(i18n.__("确定")).size(13))
+            .width(Length::Fill)
+            .padding([8, 12])
+            .style(primary_action_btn_style)
+            .on_press_maybe(
+                state
+                    .is_some_and(|state| state.can_confirm())
+                    .then_some(Message::Knowledge(KnowledgeMessage::Confirm)),
+            ),
+    )
+    .into()
 }
 
 fn tile_grid(tiles: Vec<Element<'static, Message>>) -> Element<'static, Message> {

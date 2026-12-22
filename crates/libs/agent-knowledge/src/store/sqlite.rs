@@ -198,6 +198,24 @@ impl SqliteKnowledgeStore {
                 reject_unscoped_knowledge_schema(connection)?;
                 connection.execute_batch(KNOWLEDGE_SCHEMA)?;
                 migrate_schema(connection, &tenant)?;
+                if !connection.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='knowledge_han_v1')",
+                    [],
+                    |row| row.get::<_, bool>(0),
+                )? {
+                    connection.create_scalar_function(
+                        "knowledge_index_text",
+                        2,
+                        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+                        |ctx| Ok(indexed_text(&ctx.get::<String>(0)?, &ctx.get::<String>(1)?)),
+                    )?;
+                    connection.execute_batch(
+                        "SAVEPOINT han_index;
+                        UPDATE knowledge_chunks_fts SET content=knowledge_index_text(title,content);
+                        CREATE TABLE knowledge_han_v1(version INTEGER);
+                        RELEASE han_index;",
+                    )?;
+                }
                 Ok(())
             }),
             DatabaseProvider::Postgres => agent_database::global_database::run_sync_database(|| {
@@ -349,6 +367,77 @@ impl SqliteKnowledgeStore {
         let database = self.database.clone();
         spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
             create_document_blocking(path, &tenant, &dataset_id, body, prepared_chunks)
+        })
+        .await
+    }
+
+    /// Prepare outside the write transaction. Preserve the old index if parsing,
+    /// embedding, or the optimistic version check fails.
+    pub async fn refresh_import(
+        &self,
+        previous: KnowledgeDocumentDto,
+        import: KnowledgeDocumentImportRequest,
+    ) -> Result<(), ApiError> {
+        validate_import_enqueue_request(&import)?;
+        let dataset = self.get_dataset(previous.dataset_id.clone()).await?;
+        let body =
+            tokio::task::spawn_blocking(move || crate::import::parse_document_import(import))
+                .await
+                .map_err(|_| ApiError::internal("knowledge import parser failed"))??
+                .create;
+        let chunks = self.prepare_index_chunks(&dataset, &body).await?;
+        spawn_store_task(self.database.clone(), self.tenant.clone(), move |db, tenant| {
+            if db.provider() == DatabaseProvider::Postgres {
+                return PostgresKnowledgeStore::new(db)
+                    .and_then(|store| store.refresh_import(&tenant, &previous, &body, chunks))
+                    .map_err(database_error);
+            }
+            let mut conn = db.connect().map_err(database_error)?;
+            let tx = conn.transaction().map_err(sql_error)?;
+            let now = now_ms();
+            let changed = tx
+                .execute(
+                    "UPDATE knowledge_documents SET content=?1, metadata_json=?2, content_hash=?3,
+             char_count=?4, updated_at_ms=?5 WHERE platform_id=?6 AND company_id=?7 AND
+             dataset_id=?8 AND id=?9 AND updated_at_ms=?10 AND content_hash=?11 AND enabled=1
+             AND status='completed' AND name=?12",
+                    params![
+                        body.content,
+                        body.metadata.to_string(),
+                        content_hash(&body.content),
+                        unicode_char_count(&body.content),
+                        now,
+                        tenant.platform_id().as_ref(),
+                        tenant.company_id().as_ref(),
+                        previous.dataset_id,
+                        previous.id,
+                        previous.updated_at_ms,
+                        previous.content_hash,
+                        body.name
+                    ],
+                )
+                .map_err(sql_error)?;
+            if changed != 1 {
+                return Err(ApiError::bad_request("knowledge document changed before sync"));
+            }
+            tx.execute(
+                "UPDATE knowledge_index_jobs SET import_hash=NULL
+                WHERE platform_id=?1 AND company_id=?2 AND document_id=?3",
+                params![tenant.platform_id().as_ref(), tenant.company_id().as_ref(), previous.id],
+            )
+            .map_err(sql_error)?;
+            replace_document_chunks_tx(
+                &tx,
+                &tenant,
+                &previous.dataset_id,
+                &previous.id,
+                &body.name,
+                &body.metadata,
+                true,
+                chunks,
+                now,
+            )?;
+            tx.commit().map_err(sql_error)
         })
         .await
     }
@@ -602,41 +691,71 @@ impl SqliteKnowledgeStore {
             return Ok(None);
         }
 
-        let hash = content_hash(&format!(
-            "{:?}:{}:{}:{text}", self.embedding_model, self.embedder.name(), self.embedder.dimensions()
-        ));
-        let cached = {
-            let database = self.database.clone();
-            let hash = hash.clone();
-            spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
-                read_embedding_cache_blocking(path, &tenant, &hash)
+        let mut bytes = self.embedding_batch(&[text]).await?;
+        Ok(bytes.pop().map(|v| vector::bytes_to_vec(&v)))
+    }
+
+    async fn embedding_batch(&self, texts: &[&str]) -> Result<Vec<Vec<u8>>, ApiError> {
+        let hashes: Vec<_> = texts
+            .iter()
+            .map(|text| {
+                content_hash(&format!(
+                    "{:?}:{}:{}:{text}",
+                    self.embedding_model,
+                    self.embedder.name(),
+                    self.embedder.dimensions()
+                ))
             })
-            .await?
-        };
-        if cached.is_some() {
-            return Ok(cached);
-        }
-
-        self.wait_for_embedding_request_slot().await;
-        let embedding = self.embedder.embed_one(text).await.map_err(|error| {
-            if self.embedding_model.as_deref().is_some_and(|id| id.starts_with("catalog:")) {
-                ApiError::bad_request("knowledge embedding request failed")
-            } else {
-                ApiError::bad_request(format!("knowledge embedding failed: {error}"))
-            }
-        })?;
-        if embedding.is_empty() {
-            return Ok(None);
-        }
-
-        let database = self.database.clone();
-        let bytes = vector::vec_to_bytes(&embedding);
-        let cache_size = self.embedding_cache_size;
-        spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
-            write_embedding_cache_blocking(path, &tenant, &hash, bytes, cache_size)
-        })
+            .collect();
+        let keys = hashes.clone();
+        let mut found = spawn_store_task(
+            self.database.clone(),
+            self.tenant.clone(),
+            move |database, tenant| read_cached_vectors(database, &tenant, &keys),
+        )
         .await?;
-        Ok(Some(embedding))
+        let mut missing = Vec::new();
+        let mut inputs = Vec::new();
+        for (key, text) in hashes.iter().zip(texts) {
+            if !found.contains_key(key) && !missing.contains(key) {
+                missing.push(key.clone());
+                inputs.push(*text);
+            }
+        }
+        if !inputs.is_empty() {
+            self.wait_for_embedding_request_slot().await;
+            let vectors = self
+                .embedder
+                .embed(&inputs)
+                .await
+                .map_err(|_| ApiError::bad_request("knowledge embedding failed"))?;
+            if vectors.len() != inputs.len()
+                || vectors.iter().any(|v| {
+                    v.is_empty() || v.len() != vectors[0].len() || v.iter().any(|x| !x.is_finite())
+                })
+            {
+                return Err(ApiError::bad_request("invalid knowledge embedding batch"));
+            }
+            let updates: Vec<_> =
+                missing.into_iter().zip(vectors.iter().map(|v| vector::vec_to_bytes(v))).collect();
+            found.extend(updates.iter().cloned());
+            let size = self.embedding_cache_size;
+            spawn_store_task(
+                self.database.clone(),
+                self.tenant.clone(),
+                move |database, tenant| write_cached_vectors(database, &tenant, updates, size),
+            )
+            .await?;
+        }
+        hashes
+            .iter()
+            .map(|key| {
+                found
+                    .get(key)
+                    .cloned()
+                    .ok_or_else(|| ApiError::internal("missing knowledge embedding"))
+            })
+            .collect()
     }
 
     async fn wait_for_embedding_request_slot(&self) {
@@ -668,7 +787,10 @@ impl SqliteKnowledgeStore {
             .map_err(|error| {
                 ApiError::bad_request(format!("knowledge index job payload is invalid: {error}"))
             })?;
-        let parsed = crate::import::parse_document_import(import)?;
+        let parsed =
+            tokio::task::spawn_blocking(move || crate::import::parse_document_import(import))
+                .await
+                .map_err(|_| ApiError::internal("knowledge import parser failed"))??;
         let dataset_id = job.dataset_id.clone();
         let database = self.database.clone();
         let dataset = spawn_store_task(database, self.tenant.clone(), move |path, tenant| {
@@ -702,18 +824,21 @@ impl SqliteKnowledgeStore {
             ));
         }
 
-        let mut prepared_chunks = Vec::with_capacity(chunks.len());
-        for mut chunk in chunks {
-            chunk.embedding = if needs_embedding && chunk.indexed {
-                store.get_or_compute_embedding(&chunk.index_content)
-                    .await?
-                    .map(|embedding| vector::vec_to_bytes(&embedding))
-            } else {
-                None
-            };
-            prepared_chunks.push(chunk);
+        let mut chunks = chunks;
+        if needs_embedding {
+            for batch in chunks.chunks_mut(8) {
+                let texts: Vec<_> =
+                    batch.iter().filter(|c| c.indexed).map(|c| c.index_content.as_str()).collect();
+                if texts.is_empty() {
+                    continue;
+                }
+                let vectors = store.embedding_batch(&texts).await?;
+                for (chunk, bytes) in batch.iter_mut().filter(|c| c.indexed).zip(vectors) {
+                    chunk.embedding = Some(bytes);
+                }
+            }
         }
-        Ok(prepared_chunks)
+        Ok(chunks)
     }
 }
 
@@ -1313,8 +1438,32 @@ fn enqueue_import_blocking(
     let job_id = Uuid::new_v4().to_string();
     let now = now_ms();
 
-    let tx = conn.transaction().map_err(sql_error)?;
-    tx.execute(
+    let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate).map_err(sql_error)?;
+    let fingerprint = content_hash(&payload_json);
+    let existing = tx
+        .query_row(
+            "SELECT j.document_id, j.id FROM knowledge_index_jobs j JOIN knowledge_documents
+             d ON j.platform_id=d.platform_id AND j.company_id=d.company_id AND
+             j.document_id=d.id AND j.dataset_id=d.dataset_id WHERE j.platform_id=?1 AND
+             j.company_id=?2 AND j.dataset_id=?3 AND j.import_hash=?4 AND j.status IN
+             ('queued', 'processing', 'completed') AND d.status IN ('pending', 'processing',
+             'completed') AND d.name=?5 AND d.enabled=?6 LIMIT 1",
+            params![
+                tenant.platform_id().as_ref(),
+                tenant.company_id().as_ref(),
+                dataset_id,
+                fingerprint,
+                filename,
+                body.enabled
+            ],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )
+        .optional()
+        .map_err(sql_error)?;
+    let (document_id, job_id) = if let Some(pair) = existing {
+        pair
+    } else {
+        tx.execute(
         "INSERT INTO knowledge_documents \
          (platform_id, company_id, id, dataset_id, name, content, metadata_json, enabled, status, error_message, \
           content_hash, char_count, recall_count, archived_at_ms, created_at_ms, updated_at_ms) \
@@ -1335,9 +1484,9 @@ fn enqueue_import_blocking(
     .map_err(sql_error)?;
     tx.execute(
         "INSERT INTO knowledge_index_jobs \
-         (platform_id, company_id, id, dataset_id, document_id, status, error_message, payload_kind, payload_json, \
+         (platform_id, company_id, id, dataset_id, document_id, status, error_message, payload_kind, payload_json, import_hash, \
           created_at_ms, updated_at_ms, started_at_ms, finished_at_ms) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', 'import', ?7, ?8, ?9, NULL, NULL)",
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', 'import', ?7, ?10, ?8, ?9, NULL, NULL)",
         params![
             tenant.platform_id().as_ref(),
             tenant.company_id().as_ref(),
@@ -1348,9 +1497,12 @@ fn enqueue_import_blocking(
             payload_json,
             now,
             now,
+            fingerprint,
         ],
     )
     .map_err(sql_error)?;
+        (document_id, job_id)
+    };
     tx.commit().map_err(sql_error)?;
 
     let document = query_document(&conn, tenant, &document_id)?
@@ -2070,7 +2222,7 @@ fn replace_document_chunks_tx(
                     dataset_id,
                     document_id,
                     chunk.title.as_str(),
-                    chunk.index_content.as_str(),
+                    indexed_text(&chunk.title, &chunk.index_content),
                 ],
             )
             .map_err(sql_error)?;
@@ -2247,13 +2399,30 @@ fn retrieve_blocking(
         );
     }
     let conn = database.connect().map_err(database_error)?;
+    let filter = request.metadata_filter.clone();
+    conn.create_scalar_function(
+        "knowledge_matches",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+        move |ctx| {
+            if filter.is_none() {
+                return Ok(true);
+            }
+            let metadata = serde_json::from_str(&ctx.get::<String>(0)?).unwrap_or(Value::Null);
+            Ok(metadata_matches(&metadata, &filter))
+        },
+    )
+    .map_err(sql_error)?;
     let top_k = request.top_k.clamp(1, MAX_TOP_K);
     let candidate_limit = (top_k * 5).clamp(top_k, MAX_CANDIDATES);
-    let mut keyword_results =
-        retrieve_fts_candidates(&conn, tenant, &request, &scope.keyword_datasets)?;
-    if keyword_results.is_empty() {
-        keyword_results =
-            retrieve_like_candidates(&conn, tenant, &request, &scope.keyword_datasets)?;
+    let mut keyword_results = Vec::new();
+    for dataset in &scope.keyword_datasets {
+        let one = std::slice::from_ref(dataset);
+        let mut hits = retrieve_fts_candidates(&conn, tenant, &request, one)?;
+        if hits.is_empty() {
+            hits = retrieve_like_candidates(&conn, tenant, &request, one)?;
+        }
+        keyword_results.extend(hits);
     }
     let mut vector_results = Vec::new();
     for (datasets, embedding) in queries {
@@ -2270,36 +2439,17 @@ fn retrieve_blocking(
         keyword_weight,
         candidate_limit,
     );
-    let mut chunks = Vec::new();
-    for scored in merged {
-        let Some(chunk) = query_chunk(
-            &conn,
-            tenant,
-            &scored.id,
-            Some(f64::from(scored.score)),
-            scored.match_type,
-        )?
-        else {
-            continue;
-        };
-        if !metadata_matches(&chunk.metadata, &request.metadata_filter) {
-            continue;
-        }
-        if request
-            .score_threshold
-            .is_some_and(|threshold| chunk.score.unwrap_or_default() < threshold)
-        {
-            continue;
-        }
-        chunks.push(chunk);
-        if chunks.len() >= candidate_limit {
-            break;
-        }
-    }
-    if !scope.rerank_dataset_ids.is_empty() {
-        rerank_chunks(&request.query, &scope.rerank_dataset_ids, &mut chunks);
-    }
-    chunks.truncate(top_k);
+    let ids = merged.iter().map(|hit| hit.id.clone()).collect::<Vec<_>>();
+    let loaded = load_candidates(&conn, tenant, &ids)?;
+    let mut chunks = ranked_chunks(
+        &request,
+        &scope.rerank_dataset_ids,
+        merged,
+        loaded,
+        &keyword_results,
+        &vector_results,
+        top_k,
+    );
     if request.include_context {
         enrich_chunk_contexts(&conn, tenant, &mut chunks)?;
     }
@@ -2339,7 +2489,7 @@ fn retrieve_fts_candidates(
 	         WHERE knowledge_chunks_fts.platform_id = ?1 \
 	           AND knowledge_chunks_fts.company_id = ?2 \
 	           AND knowledge_chunks_fts MATCH ?3 AND c.enabled = 1 AND d.enabled = 1 \
-	           AND d.status = 'completed' AND c.dataset_id = ?4 \
+	           AND d.status = 'completed' AND knowledge_matches(c.metadata_json) AND c.dataset_id = ?4 \
 	         ORDER BY rank ASC, c.updated_at_ms DESC, c.id ASC LIMIT ?5",
             )
             .map_err(sql_error)?;
@@ -2394,7 +2544,7 @@ fn retrieve_like_candidates(
 	           ON d.platform_id = c.platform_id AND d.company_id = c.company_id \
 	          AND d.id = c.document_id \
 	         WHERE c.platform_id = ?1 AND c.company_id = ?2 \
-	         AND c.enabled = 1 AND d.enabled = 1 AND d.status = 'completed' \
+	         AND c.enabled = 1 AND d.enabled = 1 AND d.status = 'completed' AND knowledge_matches(c.metadata_json) \
 	         AND c.chunk_type != 'parent_text' AND c.dataset_id = ?3 \
 	         AND (c.title LIKE ?4 ESCAPE '\\' OR c.content LIKE ?5 ESCAPE '\\') \
 	         ORDER BY c.updated_at_ms DESC, c.id ASC LIMIT ?6",
@@ -2426,6 +2576,15 @@ fn retrieve_like_candidates(
     Ok(candidates)
 }
 
+// Chunk UUIDs change whenever indexing replaces vectors. Only reuse decoded
+// values after the current query has rechecked tenant, filters and document state.
+#[derive(Default)]
+struct VectorSnapshot {
+    scope: (String, String, String),
+    vectors: std::collections::HashMap<String, Arc<[f32]>>,
+}
+static LAST_VECTORS: std::sync::Mutex<Option<Arc<VectorSnapshot>>> = std::sync::Mutex::new(None);
+
 fn retrieve_vector_candidates(
     conn: &Connection,
     tenant: &TenantScope,
@@ -2437,15 +2596,35 @@ fn retrieve_vector_candidates(
         return Ok(Vec::new());
     }
     let dataset_filter = dataset_filter_sql("c", dataset_ids.len());
+    let scope = (
+        conn.path().unwrap_or_default().to_owned(),
+        tenant.platform_id().as_ref().to_owned(),
+        tenant.company_id().as_ref().to_owned(),
+    );
+    let previous = LAST_VECTORS
+        .lock()
+        .ok()
+        .and_then(|slot| slot.as_ref().filter(|v| !scope.0.is_empty() && v.scope == scope).cloned())
+        .unwrap_or_default();
+    let lookup = previous.clone();
+    conn.create_scalar_function(
+        "knowledge_cached",
+        1,
+        rusqlite::functions::FunctionFlags::SQLITE_UTF8,
+        move |ctx| Ok(lookup.vectors.contains_key(&ctx.get::<String>(0)?)),
+    )
+    .map_err(sql_error)?;
+    let mut next = VectorSnapshot { scope, ..Default::default() };
+    let mut remaining = 32 * 1024 * 1024usize;
     let sql = format!(
-        "SELECT c.id, c.embedding \
+        "SELECT c.id, CASE WHEN knowledge_cached(c.id) THEN NULL ELSE c.embedding END \
          FROM knowledge_chunks c \
 	         JOIN knowledge_documents d \
 	           ON d.platform_id = c.platform_id AND d.company_id = c.company_id \
 	          AND d.id = c.document_id \
 	         WHERE c.platform_id = ? AND c.company_id = ? \
 	         AND c.embedding IS NOT NULL AND c.enabled = 1 AND d.enabled = 1 \
-	         AND d.status = 'completed'{dataset_filter}",
+	         AND d.status = 'completed' AND knowledge_matches(c.metadata_json){dataset_filter}",
     );
     let mut params_vec = Vec::<&dyn rusqlite::ToSql>::new();
     let platform_id: &str = tenant.platform_id().as_ref();
@@ -2459,29 +2638,30 @@ fn retrieve_vector_candidates(
     let rows = stmt
         .query_map(params_from_iter(params_vec), |row| {
             let id: String = row.get(0)?;
-            let blob: Vec<u8> = row.get(1)?;
-            Ok((id, blob))
+            let embedding = match previous.vectors.get(&id) {
+                Some(vector) => vector.clone(),
+                None => Arc::<[f32]>::from(vector::bytes_to_vec(
+                    row.get_ref(1)?.as_blob().map_err(|_| rusqlite::Error::InvalidQuery)?,
+                )),
+            };
+            Ok((id, embedding))
         })
         .map_err(sql_error)?;
-
-    let mut scored = Vec::new();
+    let mut scored = super::VectorHits::default();
     for row in rows {
-        let (id, blob) = row.map_err(sql_error)?;
-        let embedding = vector::bytes_to_vec(&blob);
+        let (id, embedding) = row.map_err(sql_error)?;
         let score = vector::cosine_similarity(query_embedding, &embedding);
-        if score > 0.0 {
-            scored.push(RetrievedCandidate { id, score, source: RetrievalSource::Vector });
+        let cost = std::mem::size_of_val(embedding.as_ref()) + id.len() + 96;
+        if cost <= remaining && !next.scope.0.is_empty() {
+            remaining -= cost;
+            next.vectors.insert(id.clone(), embedding);
         }
+        scored.insert(id, score, limit);
     }
-    scored.sort_by(|left, right| {
-        right
-            .score
-            .partial_cmp(&left.score)
-            .unwrap_or(std::cmp::Ordering::Equal)
-            .then_with(|| left.id.cmp(&right.id))
-    });
-    scored.truncate(limit);
-    Ok(scored)
+    if let Ok(mut slot) = LAST_VECTORS.lock() {
+        *slot = Some(Arc::new(next));
+    }
+    Ok(scored.finish())
 }
 
 fn query_dataset(
@@ -2533,6 +2713,38 @@ fn query_document_tx(
         |row| document_from_row(tx, tenant, row),
     )
     .optional()
+    .map_err(sql_error)
+}
+
+fn load_candidates(
+    conn: &Connection,
+    tenant: &TenantScope,
+    ids: &[String],
+) -> Result<BTreeMap<String, KnowledgeChunkDto>, ApiError> {
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, dataset_id, document_id, title, content, metadata_json, ordinal,
+             chunk_type, start_at, end_at, parent_chunk_id, prev_chunk_id, next_chunk_id,
+             context_header FROM knowledge_chunks WHERE platform_id=?1 AND company_id=?2 AND
+             enabled=1 AND id IN (SELECT value FROM json_each(?3))",
+        )
+        .map_err(sql_error)?;
+    stmt.query_map(
+        params![
+            tenant.platform_id().as_ref(),
+            tenant.company_id().as_ref(),
+            json!(ids).to_string()
+        ],
+        |row| {
+            let chunk = chunk_from_row(row, None, KnowledgeMatchType::FullText)?;
+            Ok((chunk.id.clone(), chunk))
+        },
+    )
+    .map_err(sql_error)?
+    .collect::<rusqlite::Result<_>>()
     .map_err(sql_error)
 }
 
@@ -2673,6 +2885,9 @@ fn chunk_from_row(
     let metadata = serde_json::from_str(&metadata_json).unwrap_or(Value::Null);
     let matched_content = matched_content_from_metadata(&metadata);
     Ok(KnowledgeChunkDto {
+        keyword_score: None,
+        vector_score: None,
+        fusion_score: None,
         id: row.get(0)?,
         dataset_id: row.get(1)?,
         document_id: row.get(2)?,
@@ -2853,17 +3068,15 @@ fn increment_recall_counts(
     for chunk in chunks {
         *counts.entry(chunk.document_id.as_str()).or_default() += 1;
     }
-    for (document_id, count) in counts {
+    if !counts.is_empty() {
         conn.execute(
-            "UPDATE knowledge_documents \
-	             SET recall_count = recall_count + ?1, updated_at_ms = ?2 \
-             WHERE platform_id = ?3 AND company_id = ?4 AND id = ?5",
+            "UPDATE knowledge_documents SET recall_count=recall_count+hits.value FROM
+             json_each(?3) hits WHERE platform_id=?1 AND company_id=?2 AND
+             knowledge_documents.id=hits.key",
             params![
-                i64::try_from(count).unwrap_or(i64::MAX),
-                now_ms(),
                 tenant.platform_id().as_ref(),
                 tenant.company_id().as_ref(),
-                document_id,
+                json!(counts).to_string()
             ],
         )
         .map_err(sql_error)?;
@@ -3214,6 +3427,13 @@ fn migrate_schema(conn: &Connection, tenant: &TenantScope) -> Result<(), ApiErro
         "index_content_hash",
         "ALTER TABLE knowledge_chunks ADD COLUMN index_content_hash TEXT NOT NULL DEFAULT ''",
     )?;
+    add_column_if_missing(
+        conn,
+        "knowledge_index_jobs",
+        "import_hash",
+        "ALTER TABLE knowledge_index_jobs ADD COLUMN import_hash TEXT",
+    )?;
+    conn.execute("CREATE INDEX IF NOT EXISTS knowledge_import_lookup ON knowledge_index_jobs(platform_id,company_id,dataset_id,import_hash)",[]).map_err(sql_error)?;
     if !column_exists(conn, "knowledge_chunks", "embedding")? {
         conn.execute("ALTER TABLE knowledge_chunks ADD COLUMN embedding BLOB", [])
             .map_err(sql_error)?;
@@ -3279,9 +3499,9 @@ fn dataset_filter_sql(alias: &str, dataset_count: usize) -> String {
 }
 
 fn fts_query_from_text(query: &str) -> String {
-    query
-        .split_whitespace()
-        .map(quote_fts_term)
+    search_terms(query)
+        .iter()
+        .map(|term| quote_fts_term(term))
         .filter(|term| !term.is_empty())
         .collect::<Vec<_>>()
         .join(" OR ")
@@ -3294,43 +3514,65 @@ fn quote_fts_term(term: &str) -> String {
 
 fn fts_score(rank: f64) -> f32 {
     #[allow(clippy::cast_possible_truncation)]
-    let score = 1.0 / (1.0 + rank.abs());
+    let score = 0.5 - rank / (2.0 * (0.001 + rank.abs()));
     score as f32
 }
 
+#[cfg(test)]
 fn read_embedding_cache_blocking(
     database: GlobalDatabase,
     tenant: &TenantScope,
     hash: &str,
 ) -> Result<Option<Vec<f32>>, ApiError> {
-    if database.provider() == DatabaseProvider::Postgres {
-        return PostgresKnowledgeStore::new(database)
-            .and_then(|store| store.read_embedding_cache(tenant, hash))
-            .map(|embedding| embedding.map(|bytes| vector::bytes_to_vec(&bytes)))
-            .map_err(database_error);
-    }
-    let conn = database.connect().map_err(database_error)?;
-    let blob = conn
-        .query_row(
-            "SELECT embedding FROM knowledge_embedding_cache \
-             WHERE platform_id = ?1 AND company_id = ?2 AND content_hash = ?3",
-            params![tenant.platform_id().as_ref(), tenant.company_id().as_ref(), hash],
-            |row| row.get::<_, Vec<u8>>(0),
-        )
-        .optional()
-        .map_err(sql_error)?;
-    if let Some(blob) = blob {
-        conn.execute(
-            "UPDATE knowledge_embedding_cache SET accessed_at_ms = ?1 \
-             WHERE platform_id = ?2 AND company_id = ?3 AND content_hash = ?4",
-            params![now_ms(), tenant.platform_id().as_ref(), tenant.company_id().as_ref(), hash,],
-        )
-        .map_err(sql_error)?;
-        return Ok(Some(vector::bytes_to_vec(&blob)));
-    }
-    Ok(None)
+    Ok(read_cached_vectors(database, tenant, &[hash.to_owned()])?
+        .remove(hash)
+        .map(|v| vector::bytes_to_vec(&v)))
 }
 
+fn read_cached_vectors(
+    database: GlobalDatabase,
+    tenant: &TenantScope,
+    keys: &[String],
+) -> Result<BTreeMap<String, Vec<u8>>, ApiError> {
+    if database.provider() == DatabaseProvider::Postgres {
+        let mut conn = database.connect_postgres().map_err(database_error)?;
+        let rows = conn
+            .query(
+                "UPDATE knowledge_embedding_cache SET accessed_at_ms=$4 WHERE platform_id=$1 AND
+             company_id=$2 AND content_hash=ANY($3) RETURNING content_hash, embedding",
+                &[
+                    &tenant.platform_id().as_ref(),
+                    &tenant.company_id().as_ref(),
+                    &keys,
+                    &i64::try_from(now_ms()).unwrap_or(i64::MAX),
+                ],
+            )
+            .map_err(|error| database_error(error.into()))?;
+        return Ok(rows.iter().map(|row| (row.get(0), row.get(1))).collect());
+    }
+    let conn = database.connect().map_err(database_error)?;
+    let mut stmt = conn
+        .prepare(
+            "UPDATE knowledge_embedding_cache SET accessed_at_ms=?4 WHERE platform_id=?1 AND
+             company_id=?2 AND content_hash IN (SELECT value FROM json_each(?3)) RETURNING
+             content_hash, embedding",
+        )
+        .map_err(sql_error)?;
+    stmt.query_map(
+        params![
+            tenant.platform_id().as_ref(),
+            tenant.company_id().as_ref(),
+            json!(keys).to_string(),
+            now_ms()
+        ],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )
+    .map_err(sql_error)?
+    .collect::<rusqlite::Result<_>>()
+    .map_err(sql_error)
+}
+
+#[cfg(test)]
 fn write_embedding_cache_blocking(
     database: GlobalDatabase,
     tenant: &TenantScope,
@@ -3338,27 +3580,42 @@ fn write_embedding_cache_blocking(
     embedding: Vec<u8>,
     cache_size: usize,
 ) -> Result<(), ApiError> {
+    write_cached_vectors(database, tenant, vec![(hash.to_owned(), embedding)], cache_size)
+}
+
+fn write_cached_vectors(
+    database: GlobalDatabase,
+    tenant: &TenantScope,
+    updates: Vec<(String, Vec<u8>)>,
+    cache_size: usize,
+) -> Result<(), ApiError> {
     if database.provider() == DatabaseProvider::Postgres {
         return PostgresKnowledgeStore::new(database)
-            .and_then(|store| store.write_embedding_cache(tenant, hash, embedding, cache_size))
+            .and_then(|store| store.write_embeddings(tenant, updates, cache_size))
             .map_err(database_error);
     }
-    let conn = database.connect().map_err(database_error)?;
+    let mut db = database.connect().map_err(database_error)?;
+    let conn = db.transaction().map_err(sql_error)?;
     let now = now_ms();
-    conn.execute(
-        "INSERT OR REPLACE INTO knowledge_embedding_cache \
-	         (platform_id, company_id, content_hash, embedding, created_at_ms, accessed_at_ms) \
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-        params![
-            tenant.platform_id().as_ref(),
-            tenant.company_id().as_ref(),
-            hash,
-            embedding,
-            now,
-            now,
-        ],
-    )
-    .map_err(sql_error)?;
+    {
+        let mut stmt = conn
+            .prepare(
+                "INSERT OR REPLACE INTO knowledge_embedding_cache (platform_id, company_id,
+             content_hash, embedding, created_at_ms, accessed_at_ms) VALUES (?1, ?2, ?3, ?4,
+             ?5, ?5)",
+            )
+            .map_err(sql_error)?;
+        for (hash, embedding) in updates {
+            stmt.execute(params![
+                tenant.platform_id().as_ref(),
+                tenant.company_id().as_ref(),
+                hash,
+                embedding,
+                now
+            ])
+            .map_err(sql_error)?;
+        }
+    }
     let cache_size = i64::try_from(cache_size).unwrap_or(i64::MAX);
     conn.execute(
         "DELETE FROM knowledge_embedding_cache \
@@ -3374,7 +3631,7 @@ fn write_embedding_cache_blocking(
         params![tenant.platform_id().as_ref(), tenant.company_id().as_ref(), cache_size],
     )
     .map_err(sql_error)?;
-    Ok(())
+    conn.commit().map_err(sql_error)
 }
 
 fn unicode_char_count(text: &str) -> u64 {

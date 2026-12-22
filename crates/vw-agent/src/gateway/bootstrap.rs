@@ -154,8 +154,9 @@ async fn serve_gateway(
     let _computer_control =
         tools::computer_control::NativeControlRuntime::start(config.computer_control.clone())?;
 
+    let tool_config = Arc::new(config.clone());
     let tools_registry_exec: Arc<Vec<Box<dyn Tool>>> = Arc::new(tools::all_tools_with_runtime(
-        Arc::new(config.clone()),
+        tool_config.clone(),
         &security,
         runtime,
         &config.browser,
@@ -167,8 +168,27 @@ async fn serve_gateway(
         &config,
         None,
     ));
-    let tools_registry: Arc<Vec<ToolSpec>> =
-        Arc::new(tools_registry_exec.iter().map(|t| t.spec()).collect());
+    let tools_registry = {
+        use tool_services::knowledge::{
+            KnowledgeIndexAction as Index, KnowledgeIndexTool, KnowledgeReadAction as Read,
+            KnowledgeReadTool, KnowledgeWriteAction as Write, KnowledgeWriteTool,
+        };
+        use tools::context::AgentContextHost;
+
+        // Settings need the schemas even before a chat turn grants knowledge access.
+        // Keep these tools out of the gateway's executable registry.
+        let mut specs: Vec<ToolSpec> = tools_registry_exec.iter().map(|t| t.spec()).collect();
+        for action in [Read::List, Read::Documents, Read::Search, Read::Read] {
+            specs.push(KnowledgeReadTool::new::<AgentContextHost>(action, tool_config.clone()).spec());
+        }
+        for action in [Write::Create, Write::Import] {
+            specs.push(KnowledgeWriteTool::new::<AgentContextHost>(action, tool_config.clone()).spec());
+        }
+        for action in [Index::Status, Index::Reindex] {
+            specs.push(KnowledgeIndexTool::new::<AgentContextHost>(action, tool_config.clone()).spec());
+        }
+        Arc::new(specs)
+    };
     let max_iterations =
         config_agent::effective_main_agent_config(&config.agents).max_iterations;
     let multimodal_config = config.multimodal.clone();
@@ -323,6 +343,12 @@ async fn serve_gateway(
     #[cfg(not(target_arch = "wasm32"))]
     let _worktree_cleanup = crate::worktree::cleanup_host::HostCleanup::start()
         .map_err(|error| anyhow::anyhow!(error.to_string()))?;
+    let listener = {
+        use axum::serve::ListenerExt as _;
+        listener.tap_io(|tcp_stream| {
+            let _ = tcp_stream.set_nodelay(true);
+        })
+    };
     let usage_scans = gateway_external_sessions::usage_scan::run();
     tokio::select! {
         () = usage_scans => {}

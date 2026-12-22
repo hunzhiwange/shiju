@@ -251,9 +251,7 @@ pub(super) fn final_assistant_turn_start(
 
 use super::render_snapshot::{Action, MessageViewSnapshot};
 use config_ui::DesktopLocale;
-use desktop_session::knowledge::{
-    Action as KnowledgeAction, Index, Operation, ResultSummary, Retrieval, Source,
-};
+use desktop_session::knowledge::{Action as KnowledgeAction, Index, ResultSummary, Retrieval};
 
 fn localized(
     locale: DesktopLocale,
@@ -277,23 +275,12 @@ pub(super) fn retrieval_label(locale: DesktopLocale, status: &Retrieval) -> &'st
         }
     }
 }
-pub(super) fn source_button(
-    answer: &str,
-    source: &Source,
-) -> (String, desktop_session::knowledge::Target) {
-    (
-        format!("[{}] {} {}", source.number, source.title, source.location),
-        desktop_session::knowledge::Target { answer: answer.to_owned(), source: source.clone() },
-    )
-}
-
 pub(super) fn knowledge_view<'a, M: Clone + 'static>(
     app: &MessageViewSnapshot<'a, M>,
     id: Option<&str>,
     live: bool,
 ) -> Option<iced::Element<'a, M>> {
-    use desktop_ui_controls::system_settings_common::rounded_action_btn_style;
-    use iced::widget::{button, column, text};
+    use iced::widget::{column, text};
     let (ctx, cache, request) = app.knowledge.as_ref()?;
     let cache = *cache;
     let session = cache.get(ctx)?;
@@ -301,37 +288,16 @@ pub(super) fn knowledge_view<'a, M: Clone + 'static>(
         .and_then(|id| session.answers.get(id).map(|answer| (id, answer)))
         .or_else(|| if live { session.live((*request)?) } else { None })?;
     let l = |zh, tw, en| localized(app.desktop_locale, zh, tw, en);
-    let send = |op| (app.emit)(Action::Knowledge(KnowledgeAction(ctx.clone(), op)));
     let mut body = column![].spacing(4);
     if let Some(status) = &answer.status {
         body = body.push(text(retrieval_label(app.desktop_locale, status)).size(13));
     }
     if !answer.sources.is_empty() {
-        body = body.push(text(l("参考资料", "參考資料", "Sources")).size(13));
-    }
-    for source in &answer.sources {
-        let (label, target) = source_button(answer_id, source);
-        let preview = cache.preview.as_ref().filter(|(key, s, _)| key == ctx && s == &target);
-        let op = if preview.is_some() { Operation::Close } else { Operation::Open(target) };
-        body = body.push(
-            button(text(label).size(13))
-                .padding([4, 8])
-                .style(rounded_action_btn_style)
-                .on_press(send(op)),
-        );
-        if let Some((_, _, content)) = preview {
-            body = body
-                .push(
-                    text(content.as_deref().unwrap_or_else(|| l("加载中…", "載入中…", "Loading…")))
-                        .size(14),
-                )
-                .push(
-                    button(text(l("收起", "收合", "Close")).size(13))
-                        .padding([4, 8])
-                        .style(rounded_action_btn_style)
-                        .on_press(send(Operation::Close)),
-                );
-        }
+        let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+        let sources = super::knowledge_sources::card(i18n, answer_id, &answer.sources, |op| {
+            (app.emit)(Action::Knowledge(KnowledgeAction(ctx.clone(), op)))
+        });
+        body = body.push(sources);
     }
     let status = |s: &Index| match s {
         Index::Queued => l("排队中", "排隊中", "Queued"),

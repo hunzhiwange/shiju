@@ -27,6 +27,7 @@ pub fn apply_inline_mode_command<R>(
     runtime.input_editor = iced::widget::text_editor::Content::new();
     runtime.draft_media_prompt = None;
     runtime.pending_media_model = None;
+    let _ = runtime.tool_selector.knowledge.take_draft();
 }
 
 pub fn prepare_send_input<R>(
@@ -43,6 +44,7 @@ pub fn prepare_send_input<R>(
         if query.trim().is_empty() {
             return SendInputEffect::None;
         }
+        let _ = runtime.tool_selector.knowledge.take_draft();
         let stop_current_turn = query.trim() == "/stop" && runtime.request_lifecycle.is_requesting;
         return SendInputEffect::Send(QueueItem {
             knowledge: None,
@@ -92,6 +94,7 @@ pub fn prepare_send_input<R>(
         return SendInputEffect::InlineMode;
     }
     runtime.draft_media_prompt = None;
+    let knowledge = runtime.tool_selector.knowledge.take_draft();
     let media_model = runtime.pending_media_model.take()
         .filter(|_| runtime.acp_agent.is_none());
     let workflow_mode_enabled = runtime.supports_workflow_mode()
@@ -206,7 +209,7 @@ pub fn prepare_send_input<R>(
         {
             None
         } else {
-            runtime.tool_selector.knowledge.validated_snapshot()
+            knowledge
         },
         media_model,
         created_ms,

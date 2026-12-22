@@ -9,6 +9,8 @@ mod titles;
 
 #[cfg(test)]
 mod screen_tests;
+#[cfg(test)]
+mod stability_tests;
 
 const MAX_TAIL_ROWS: u16 = 32;
 
@@ -108,17 +110,24 @@ impl ActivityTracker {
     }
 
     pub(super) fn observe(&mut self, output: &[u8], size: PtySize) {
+        self.observe_at(output, size, Instant::now());
+    }
+
+    fn observe_at(&mut self, output: &[u8], size: PtySize, now: Instant) {
         if output.is_empty() {
             return;
         }
         self.detected.fill(None);
+        self.stability.invalidate(now);
         self.osc.observe(output);
         self.screen.observe(output, size);
     }
 
     pub(super) fn resize(&mut self, size: PtySize) {
         self.detected.fill(None);
-        if !screen::supported_size(size) {
+        if screen::supported_size(size) {
+            self.stability.invalidate(Instant::now());
+        } else {
             self.stability = stability::StabilityTable::default();
         }
         self.screen.resize(size);

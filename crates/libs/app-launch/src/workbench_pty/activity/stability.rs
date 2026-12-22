@@ -47,6 +47,7 @@ impl KnownApp {
 #[derive(Clone, Copy)]
 struct WorkingHold {
     observed_at: Instant,
+    changed_at: Option<Instant>,
     osc_epoch: u64,
 }
 
@@ -61,6 +62,16 @@ pub(super) struct StabilityTable {
 }
 
 impl StabilityTable {
+    // Start once on the first invalidation after positive evidence. Neither
+    // additional fragments nor late readers can move the deadline.
+    pub(super) fn invalidate(&mut self, now: Instant) {
+        for slot in &mut self.entries {
+            if let Some(hold) = &mut slot.weak_working {
+                hold.changed_at.get_or_insert(now.max(hold.observed_at));
+            }
+        }
+    }
+
     pub(super) fn resolve(
         &mut self,
         app: KnownApp,
@@ -75,7 +86,11 @@ impl StabilityTable {
                 if strong_working {
                     slot.weak_working = None;
                 } else {
-                    slot.weak_working = Some(WorkingHold { observed_at: now, osc_epoch });
+                    slot.weak_working = Some(WorkingHold {
+                        observed_at: now,
+                        changed_at: None,
+                        osc_epoch,
+                    });
                 }
                 Some(ProgramStatus::Working)
             }
@@ -85,8 +100,9 @@ impl StabilityTable {
             }
             None => {
                 let hold = slot.weak_working?;
+                let since = hold.changed_at.unwrap_or(hold.observed_at);
                 if hold.osc_epoch != osc_epoch
-                    || now.saturating_duration_since(hold.observed_at) >= WORKING_HOLD_WINDOW
+                    || now.saturating_duration_since(since) >= WORKING_HOLD_WINDOW
                 {
                     slot.weak_working = None;
                     None

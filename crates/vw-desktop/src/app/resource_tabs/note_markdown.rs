@@ -2,7 +2,7 @@
 // come from the parser, so a checkbox in a fenced code sample stays literal.
 use super::{Event as TabEvent, Message, memos, message, note_files, stickies};
 pub use crate::app::components::markdown_editor::MarkdownFormat as Format;
-use crate::app::components::markdown_editor::{InlineStyles, Script};
+use crate::app::components::markdown_editor::{InlineStyles, Script, source_editor};
 use desktop_ui_controls::text_editor_context_menu as context;
 use iced::widget::{text, text_editor};
 use iced::{Color, Font, font, window};
@@ -101,17 +101,17 @@ impl Target {
         })
     }
 
-    pub fn editor(
+    pub fn editor<'a>(
         self,
-        content: &text_editor::Content,
+        content: &'a text_editor::Content,
         index: usize,
-    ) -> iced::widget::TextEditor<'_, iced::advanced::text::highlighter::PlainText, Message> {
-        use crate::app::components::system_settings_common::settings_text_editor;
+        theme: &iced::Theme,
+    ) -> iced::widget::TextEditor<'a, iced::highlighter::Highlighter, Message> {
         use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor_binding;
         use iced::keyboard::{Key, key::Named};
         use text_editor::{Action, Binding, Edit, Status};
         let cursor = content.cursor();
-        settings_text_editor(content)
+        source_editor(content, theme, None)
             .key_binding(repeatable_text_editor_binding(content, move |key| {
                 if note_files::inline::paste(&key) {
                     return Some(Binding::Custom(self.paste(index, cursor)));

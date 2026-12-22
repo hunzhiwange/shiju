@@ -546,7 +546,7 @@ fn editor<'a>(
                 let tools = row![toolbar, count].align_y(Alignment::Center).spacing(8);
                 second = Some(container(tools).padding([4, 18]).width(Length::Fill));
                 let field = markdown::Target::Memo
-                    .editor(&pane.editor, pane.selected)
+                    .editor(&pane.editor, pane.selected, theme)
                     .id(pane.id("memo-body"))
                     .height(Length::Fill)
                     .padding([18, 24])

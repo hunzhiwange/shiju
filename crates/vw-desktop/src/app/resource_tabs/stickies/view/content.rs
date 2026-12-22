@@ -182,7 +182,7 @@ fn note_content<'a>(
     let ink = paper::ink(note.ink);
     let content: View<'a> = if let Some(editor) = editor {
         let field = markdown::Target::Sticky(window)
-            .editor(editor, index)
+            .editor(editor, index, &iced::Theme::Light)
             .placeholder(i18n.__("写点什么…"))
             .height(Length::Fill)
             .padding(0)

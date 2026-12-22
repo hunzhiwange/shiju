@@ -215,17 +215,9 @@ fn cli_workbench_native_activity_admission() {
 #[cfg(target_os = "macos")]
 #[test]
 fn cli_workbench_native_manifest_candidates_admission() {
-    use isolated_launch::{workbench_command, workbench_native_apps, workbench_selection};
-    use axum::http::StatusCode;
-    use std::{fs, os::unix::fs::PermissionsExt};
-    use vw_agent_apps::apps::acp_projection::catalog_with_acp;
-    use vw_api_app_identity::{AppId, AppRuntimeKind};
-    use vw_api_transport::id::TenantScope;
-    use vw_api_types::cli_workbench::CliWorkbenchTarget;
+    use vw_api_app_identity::AppId;
 
-    let tenant = TenantScope::new("p", "c").unwrap();
-    let home = access::HOME.with(|dir| dir.path().canonicalize().unwrap());
-    let candidates = [
+    assert_restricted_native_candidates(&[
         (AppId::Amp, "amp", "amp"),
         (AppId::Copilot, "copilot", "copilot"),
         (AppId::Cursor, "cursor", "cursor-agent"),
@@ -234,8 +226,39 @@ fn cli_workbench_native_manifest_candidates_admission() {
         (AppId::Kiro, "kiro", "kiro-cli"),
         (AppId::Qoder, "qoder", "qoder"),
         (AppId::Qwen, "qwen", "qwen"),
-    ];
-    for (_, _, name) in candidates {
+    ]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn cli_workbench_native_commands_admission() {
+    use vw_api_app_identity::AppId;
+
+    assert_restricted_native_candidates(&[
+        (AppId::Auggie, "auggie", "auggie"),
+        (AppId::Autohand, "autohand", "autohand"),
+        (AppId::DimCode, "dimcode", "dim"),
+        (AppId::Sigit, "sigit", "sigit"),
+        (AppId::Snow, "snow", "snow"),
+        (AppId::CodeBuddy, "codebuddy", "codebuddy"),
+        (AppId::Iflow, "iflow", "iflow"),
+        (AppId::Trae, "trae", "traecli"),
+    ]);
+}
+
+#[cfg(target_os = "macos")]
+fn assert_restricted_native_candidates(candidates: &[(vw_api_app_identity::AppId, &str, &str)]) {
+    use isolated_launch::{workbench_command, workbench_native_apps, workbench_selection};
+    use axum::http::StatusCode;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    use vw_agent_apps::apps::acp_projection::catalog_with_acp;
+    use vw_api_app_identity::AppRuntimeKind;
+    use vw_api_transport::id::TenantScope;
+    use vw_api_types::cli_workbench::CliWorkbenchTarget;
+
+    let tenant = TenantScope::new("p", "c").unwrap();
+    let home = access::HOME.with(|dir| dir.path().canonicalize().unwrap());
+    for &(_, _, name) in candidates {
         let path = home.join(name);
         fs::write(&path, "#!/bin/sh\n[ \"$1\" = --version ] || exit 1\necho 1.0.0\n").unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
@@ -243,7 +266,7 @@ fn cli_workbench_native_manifest_candidates_admission() {
 
     let projected = catalog_with_acp();
     let listed = workbench_native_apps(&tenant);
-    for (app, id, _) in candidates {
+    for &(app, id, _) in candidates {
         assert_eq!(serde_json::to_value(app).unwrap(), id, "{id}");
         assert!(projected.iter().any(|entry| {
             entry.metadata.id == app

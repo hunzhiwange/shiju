@@ -70,29 +70,22 @@ pub(super) fn detect(app_id: &str, snapshot: &Snapshot<'_>) -> Option<ProgramSta
         return reported.status();
     }
 
-    let osc_progress = (app_id == "grokbuild").then(|| snapshot.osc9_4()).flatten();
-    if matches!(osc_progress, Some(OscProgress::Paused)) {
-        return Some(ProgramStatus::Blocked);
-    }
-
+    // progress_for exposes only Grok's observed 9;4;1;-1 busy signal.
+    let busy = snapshot.osc9_4() == Some(OscProgress::InProgress);
     let title_status = snapshot.title().and_then(|title| detect_title(app_id, title));
     if title_status == Some(ProgramStatus::Blocked) {
         return Some(ProgramStatus::Blocked);
     }
 
     if !has_screen_content(snapshot) {
-        return title_status.or(match osc_progress {
-            Some(OscProgress::InProgress) => Some(ProgramStatus::Working),
-            Some(OscProgress::Error) => Some(ProgramStatus::Idle),
-            None | Some(OscProgress::Paused) => None,
-        });
+        return if busy { Some(ProgramStatus::Working) } else { title_status };
     }
 
     let screen_status = detect_screen(app_id, snapshot);
     if screen_status == Some(ProgramStatus::Blocked) {
         return Some(ProgramStatus::Blocked);
     }
-    if matches!(osc_progress, Some(OscProgress::InProgress))
+    if busy
         || title_status == Some(ProgramStatus::Working)
         || screen_status == Some(ProgramStatus::Working)
     {
@@ -100,7 +93,6 @@ pub(super) fn detect(app_id: &str, snapshot: &Snapshot<'_>) -> Option<ProgramSta
     }
     if title_status == Some(ProgramStatus::Idle)
         || screen_status == Some(ProgramStatus::Idle)
-        || matches!(osc_progress, Some(OscProgress::Error))
     {
         return Some(ProgramStatus::Idle);
     }
@@ -182,7 +174,7 @@ fn detect_grokbuild_title(title: &str) -> Option<ProgramStatus> {
     let has_braille = title
         .split_whitespace()
         .any(|part| part.chars().count() == 1 && part.starts_with(is_braille_spinner));
-    if has_activity || (has_grok_brand && has_braille) {
+    if (has_grok_brand && (has_activity || has_braille)) || (has_braille && has_activity) {
         return Some(ProgramStatus::Working);
     }
 
@@ -310,6 +302,15 @@ fn is_standalone_gemini_cancel_timer(trimmed: &str) -> bool {
 
 fn is_gemini_confirmation_tail(tail: &[String]) -> bool {
     let last_two = &tail[tail.len().saturating_sub(2)..];
+    let change_panel = tail.iter().any(|row| {
+        let t = row.trim_start();
+        t.starts_with("│ Apply this change") || t.starts_with("│ Allow execution")
+    });
+    if change_panel && tail.iter().any(|row| {
+        is_option_item_row(row, "Yes") || is_option_item_row(row, "Allow")
+    }) {
+        return true;
+    }
     let has_dialog_footer = last_two.iter().any(|row| {
         let t = row.trim();
         (t.contains("Enter to submit") || t.contains("Enter to select"))
@@ -366,7 +367,25 @@ fn detect_grokbuild_screen(active: &[String], alt_screen: bool) -> Option<Progra
         (None, None) => None,
     };
 
-    if bottom_four.iter().any(|row| row.trim().contains("Waiting on answers for")) {
+    // A current shortcuts footer supersedes dialog rows left above the prompt.
+    let footer = active.last()?.trim();
+    if footer.ends_with("Ctrl+.:shortcuts")
+        && footer.split_whitespace().next().is_some_and(|key| key.contains(':'))
+    {
+        let cancelling = footer.split_whitespace().any(|key| {
+            matches!(key, "Esc:cancel" | "Ctrl+c:cancel")
+        });
+        if cancelling || bottom_four.iter().any(|row| is_grok_working_row(row.trim())) {
+            return Some(ProgramStatus::Working);
+        }
+        return Some(ProgramStatus::Idle);
+    }
+    if footer.starts_with("Ctrl+c:cancel") && footer.contains("Ctrl+Enter:interject")
+        && bottom_four.iter().any(|row| row.trim_start().starts_with("Waiting"))
+    {
+        return Some(ProgramStatus::Working);
+    }
+    if bottom_four.iter().any(|row| row.trim().starts_with("Waiting on answers for")) {
         return Some(ProgramStatus::Blocked);
     }
 
@@ -418,6 +437,9 @@ fn is_grok_working_row(trimmed: &str) -> bool {
     {
         return true;
     }
+    if starts_with_braille_label(trimmed) && trimmed.ends_with("[stop]") {
+        return true;
+    }
     let has_phase = [
         "Responding\u{2026}",
         "Running\u{2026}",
@@ -441,6 +463,24 @@ fn is_grok_working_row(trimmed: &str) -> bool {
 
 fn is_grok_blocked_modal(tail: &[String]) -> bool {
     let last_three = &tail[tail.len().saturating_sub(3)..];
+    let footer = tail.last().map_or("", |row| row.trim());
+    if (footer.split_whitespace().next().is_some_and(|key| {
+        key.strip_suffix(":select").is_some_and(|range| {
+            !range.is_empty() && range.bytes().all(|b| b.is_ascii_digit() || b == b'/')
+        })
+    }) && footer.contains("Ctrl+o:yolo") && footer.ends_with("Ctrl+c:cancel"))
+        || ((footer.starts_with("Esc:unselect") || footer.starts_with("Tab:scrollback"))
+            && footer.contains("Tab:scrollback") && footer.ends_with("Shift+x:dismiss"))
+    {
+        return true;
+    }
+    if (footer.starts_with("←/→:scope")
+        || footer.starts_with("Use ← → to choose permission whitelist scope"))
+        && tail.iter().any(|r| r.contains("Yes, proceed"))
+        && tail.iter().any(|r| r.contains("No, reject"))
+    {
+        return true;
+    }
     let has_nav_bar = last_three.iter().any(|row| {
         let t = row.trim();
         t.contains("\u{2191}/\u{2193} navigate")
@@ -530,13 +570,19 @@ fn detect_hermes_screen(active: &[String], alt_screen: bool) -> Option<ProgramSt
     }
 
     if let Some(c_idx) = tui_composer_idx {
-        if active[c_idx].contains("Ctrl+C to interrupt") {
+        if matches!(
+            active[c_idx].trim().strip_prefix('❯').map(str::trim),
+            Some("Ctrl+C to interrupt…" | "Ctrl+C to interrupt")
+        ) {
             return Some(ProgramStatus::Working);
         }
     }
 
     if let Some((_, slot)) = status_rule {
-        if matches!(slot, "ready" | "interrupted" | "setup required") {
+        if slot == "setup required" {
+            return None;
+        }
+        if matches!(slot, "ready" | "interrupted") {
             return Some(ProgramStatus::Idle);
         }
         if is_hermes_working_status_slot(slot) {

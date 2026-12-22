@@ -190,7 +190,7 @@ impl OscTracker {
 
     pub(super) fn progress_for(&self, app_id: &str) -> Option<OscProgress> {
         match app_id {
-            "grokbuild" => self.osc9_4,
+            "grokbuild" if self.grok_indeterminate => self.osc9_4,
             "pi" | "kimi" | "omp" if !self.grok_indeterminate => self.osc9_4,
             _ => None,
         }

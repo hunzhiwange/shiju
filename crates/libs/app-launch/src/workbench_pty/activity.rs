@@ -15,13 +15,15 @@ mod stability_tests;
 const MAX_TAIL_ROWS: u16 = 32;
 
 mod claude_codex;
-mod gemini_grok_hermes;
+mod interrupt;
 mod mcode_dsh;
 mod omp_openclaw;
 mod pi_kimi;
 
 #[cfg(test)]
 mod base_tests;
+#[cfg(test)]
+mod interrupt_tests;
 
 pub(super) use osc::{Osc7501State, OscProgress};
 use stability::KnownApp;
@@ -178,7 +180,7 @@ impl ActivityTracker {
                 KnownApp::OpenCode => opencode::detect(&snapshot),
                 KnownApp::Claude | KnownApp::Codex => claude_codex::detect(app_id, &snapshot),
                 KnownApp::Gemini | KnownApp::GrokBuild | KnownApp::Hermes => {
-                    gemini_grok_hermes::detect(app_id, &snapshot)
+                    interrupt::detect(app_id, &snapshot)
                 }
                 KnownApp::Pi | KnownApp::Kimi => pi_kimi::detect(app_id, &snapshot),
                 KnownApp::Omp | KnownApp::OpenClaw => omp_openclaw::detect(app_id, &snapshot),

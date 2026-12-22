@@ -13,15 +13,15 @@ use super::{ActivityTracker, Osc7501State, OscProgress};
 
 const DEFAULT_SIZE: PtySize = PtySize { rows: 24, cols: 80 };
 
-struct Harness {
-    tracker: ActivityTracker,
+pub(super) struct Harness {
+    pub(super) tracker: ActivityTracker,
     size: PtySize,
     replay: VecDeque<u8>,
     next: u64,
 }
 
 impl Harness {
-    fn new(size: PtySize) -> Self {
+    pub(super) fn new(size: PtySize) -> Self {
         Self {
             tracker: ActivityTracker::default(),
             size,
@@ -30,28 +30,25 @@ impl Harness {
         }
     }
 
-    fn feed(&mut self, bytes: &[u8]) {
+    pub(super) fn feed(&mut self, bytes: &[u8]) {
         for chunk in bytes.chunks(8192) {
-            self.tracker.observe(chunk, self.size);
-            let discard = (self.replay.len() + chunk.len()).saturating_sub(REPLAY_CAPACITY);
-            self.replay.drain(..discard);
-            self.replay.extend(chunk);
+            self.tracker.append_output(chunk, self.size, &mut self.replay);
             self.next += chunk.len() as u64;
         }
     }
 
-    fn feed_split(&mut self, bytes: &[u8], chunk_size: usize) {
+    pub(super) fn feed_split(&mut self, bytes: &[u8], chunk_size: usize) {
         for chunk in bytes.chunks(chunk_size.max(1)) {
             self.feed(chunk);
         }
     }
 
-    fn resize(&mut self, size: PtySize) {
+    pub(super) fn resize(&mut self, size: PtySize) {
         self.size = size;
         self.tracker.resize(size);
     }
 
-    fn status_at(&mut self, app_id: &str, now: Instant) -> Option<ProgramStatus> {
+    pub(super) fn status_at(&mut self, app_id: &str, now: Instant) -> Option<ProgramStatus> {
         self.tracker.status_at(app_id, self.size, &self.replay, self.next, now)
     }
 }
@@ -238,8 +235,12 @@ fn cli_workbench_activity_base_is_bounded_and_debounce_safe() {
     let t3 = t2 + Duration::from_secs(2);
     debounce.feed(b"\x1b[2J\x1b[24;1Hesc to interrupt");
     assert_eq!(debounce.status_at("opencode", t3), Some(Working));
-    debounce.feed(b"\x1b[2J\x1b]9;4;0\x07");
-    assert_eq!(debounce.status_at("opencode", t3 + Duration::from_millis(50)), None);
+    debounce.feed(b"\x1b]2;Responding - grok\x07");
+    assert_eq!(debounce.status_at("grokbuild", t3), Some(Working));
+    debounce.feed(b"\x1b[2J\x1b]2;workspace\x07\x1b]9;4;0\x07");
+    assert_eq!(debounce.status_at("grokbuild", t3 + Duration::from_millis(50)), None);
+    // Progress clears apply only to products that consume progress.
+    assert_eq!(debounce.status_at("opencode", t3 + Duration::from_millis(50)), Some(Working));
 
     let t4 = t3 + Duration::from_secs(2);
     debounce.feed(b"\x1b[2J\x1b[24;1Hesc to interrupt");

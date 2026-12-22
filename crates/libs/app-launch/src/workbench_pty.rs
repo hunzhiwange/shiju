@@ -226,8 +226,10 @@ impl WorkbenchPty {
         if unsafe { libc::ioctl(master.as_raw_fd(), libc::TIOCSWINSZ as _, &winsize) } < 0 {
             return Err(closed_terminal(io::Error::last_os_error()));
         }
-        state.size = size;
-        state.metadata.activity.resize(size);
+        if state.size.rows != size.rows || state.size.cols != size.cols {
+            state.size = size;
+            state.metadata.activity.resize(size);
+        }
         Ok(())
     }
 
@@ -375,10 +377,7 @@ fn drain(master: &mut File, state: &mut State) -> io::Result<bool> {
             Err(error) => return Err(error),
         };
         let output = &bytes[..count];
-        state.metadata.activity.observe(output, state.size);
-        let discard = (state.replay.len() + count).saturating_sub(REPLAY_CAPACITY);
-        state.replay.drain(..discard);
-        state.replay.extend(output);
+        state.metadata.activity.append_output(output, state.size, &mut state.replay);
         state.next += count as u64;
     }
     Ok(true)

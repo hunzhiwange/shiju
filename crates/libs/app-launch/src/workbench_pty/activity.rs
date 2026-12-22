@@ -5,6 +5,12 @@ use super::{ProgramStatus, PtySize, opencode};
 mod osc;
 mod screen;
 mod stability;
+mod titles;
+
+#[cfg(test)]
+mod screen_tests;
+
+const MAX_TAIL_ROWS: u16 = 32;
 
 mod claude_codex;
 mod gemini_grok_hermes;
@@ -23,6 +29,8 @@ pub(super) struct ActivityTracker {
     osc: osc::OscTracker,
     screen: screen::ScreenTracker,
     stability: stability::StabilityTable,
+    // The outer option distinguishes a cached unknown from an unread snapshot.
+    detected: [Option<Option<ProgramStatus>>; KnownApp::COUNT],
 }
 
 pub(super) struct Snapshot<'a> {
@@ -47,7 +55,7 @@ impl<'a> Snapshot<'a> {
 
     #[cfg_attr(not(test), allow(dead_code))]
     pub(super) fn osc9_4(&self) -> Option<OscProgress> {
-        self.osc.osc9_4()
+        self.osc.progress_for(self.app_id)
     }
 
     pub(super) fn screen(&self) -> Option<&vt100::Screen> {
@@ -64,7 +72,8 @@ impl<'a> Snapshot<'a> {
             return Some(String::new());
         }
         let (rows, cols) = screen.size();
-        Some(screen.contents_between(rows.saturating_sub(max_rows), 0, rows - 1, cols))
+        let start = rows.saturating_sub(max_rows.min(MAX_TAIL_ROWS));
+        Some(screen.contents_between(start, 0, rows - 1, cols))
     }
 
     #[cfg_attr(not(test), allow(dead_code))]
@@ -74,7 +83,7 @@ impl<'a> Snapshot<'a> {
             return Some(Vec::new());
         }
         let (rows, cols) = screen.size();
-        let skip = rows.saturating_sub(max_rows) as usize;
+        let skip = rows.saturating_sub(max_rows.min(MAX_TAIL_ROWS)) as usize;
         Some(
             screen
                 .rows(0, cols)
@@ -86,12 +95,32 @@ impl<'a> Snapshot<'a> {
 }
 
 impl ActivityTracker {
+    pub(super) fn append_output(&mut self, output: &[u8], size: PtySize, replay: &mut VecDeque<u8>) {
+        self.observe(output, size);
+        for chunk in output.chunks(super::REPLAY_CAPACITY) {
+            let discard = (replay.len() + chunk.len()).saturating_sub(super::REPLAY_CAPACITY);
+            if discard > 0 {
+                self.screen.evict(replay, discard);
+                replay.drain(..discard);
+            }
+            replay.extend(chunk);
+        }
+    }
+
     pub(super) fn observe(&mut self, output: &[u8], size: PtySize) {
+        if output.is_empty() {
+            return;
+        }
+        self.detected.fill(None);
         self.osc.observe(output);
         self.screen.observe(output, size);
     }
 
     pub(super) fn resize(&mut self, size: PtySize) {
+        self.detected.fill(None);
+        if !screen::supported_size(size) {
+            self.stability = stability::StabilityTable::default();
+        }
         self.screen.resize(size);
     }
 
@@ -108,7 +137,27 @@ impl ActivityTracker {
         now: Instant,
     ) -> Option<ProgramStatus> {
         let known = KnownApp::from_id(app_id)?;
-        let raw = if known == KnownApp::Agy {
+        let raw = if let Some(cached) = self.detected[known as usize] {
+            cached
+        } else {
+            let detected = self.detect(known, app_id, size, replay, next);
+            self.detected[known as usize] = Some(detected);
+            detected
+        };
+        let strong_working = self.osc.has_strong_working(app_id);
+        let osc_epoch = self.osc.settle_epoch_for(app_id);
+        self.stability.resolve(known, raw, strong_working, osc_epoch, now)
+    }
+
+    fn detect(
+        &mut self,
+        known: KnownApp,
+        app_id: &str,
+        size: PtySize,
+        replay: &VecDeque<u8>,
+        next: u64,
+    ) -> Option<ProgramStatus> {
+        if known == KnownApp::Agy {
             self.osc.osc7501_for_app_id("agy").and_then(Osc7501State::status)
         } else {
             let snapshot = Snapshot {
@@ -130,11 +179,7 @@ impl ActivityTracker {
             let lazy = snapshot.screen.take_lazy();
             self.screen.commit(lazy);
             detected
-        };
-
-        let strong_working = self.osc.has_strong_working(app_id);
-        let osc_epoch = self.osc.settle_epoch_for(app_id);
-        self.stability.resolve(known, raw, strong_working, osc_epoch, now)
+        }
     }
 
     #[cfg(test)]

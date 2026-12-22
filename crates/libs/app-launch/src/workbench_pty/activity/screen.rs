@@ -86,18 +86,87 @@ fn is_boundary(seq: &[u8]) -> bool {
     false
 }
 
-#[derive(Default)]
-pub(super) enum ScreenTracker {
+// vte can grow its OSC buffer until termination. Metadata is parsed separately,
+// so keep control strings out of both the redraw matcher and vt100 entirely.
+#[derive(Clone, Copy, Default)]
+pub(super) enum Input {
     #[default]
-    Uninit,
-    AwaitingBoundary(BoundaryMatcher),
-    Ready(Box<vt100::Parser>),
+    Text,
+    Escape,
+    String { osc: bool, escape: bool },
 }
 
-pub(super) enum LazyOutcome {
-    Unavailable,
-    AwaitingBoundary(BoundaryMatcher),
-    Ready(Box<vt100::Parser>),
+impl Input {
+    fn filter(&mut self, bytes: &[u8], mut emit: impl FnMut(&[u8])) {
+        if matches!(self, Self::Text) && !bytes.contains(&0x1b) {
+            emit(bytes);
+            return;
+        }
+        let mut start = 0;
+        for (i, &byte) in bytes.iter().enumerate() {
+            match self {
+                Self::Text if byte == 0x1b => {
+                    emit(&bytes[start..i]);
+                    *self = Self::Escape;
+                }
+                Self::Text => continue,
+                Self::Escape => match byte {
+                    b']' | b'P' | b'X' | b'^' | b'_' => {
+                        *self = Self::String { osc: byte == b']', escape: false };
+                    }
+                    0x1b => {}
+                    _ => {
+                        emit(&[0x1b, byte]);
+                        *self = Self::Text;
+                    }
+                },
+                Self::String { osc, escape } => {
+                    if matches!(byte, 0x18 | 0x1a) || (*osc && byte == 7)
+                        || (*escape && byte == b'\\')
+                    {
+                        *self = Self::Text;
+                    } else {
+                        *escape = byte == 0x1b;
+                    }
+                }
+            }
+            start = i + 1;
+        }
+        if start < bytes.len() && matches!(self, Self::Text) {
+            emit(&bytes[start..]);
+        }
+    }
+}
+
+#[derive(Default)]
+pub(super) struct ScreenTracker {
+    live: Option<LiveScreen>,
+    replay_input: Input,
+    // Once geometry was invalid, even a complete ring contains stale redraws.
+    valid_tail: Option<usize>,
+}
+
+#[derive(Default)]
+pub(super) struct LiveScreen {
+    input: Input,
+    boundary: BoundaryMatcher,
+    parser: Option<Box<vt100::Parser>>,
+}
+
+impl LiveScreen {
+    fn process(&mut self, bytes: &[u8], size: PtySize) {
+        let Self { input, boundary, parser } = self;
+        input.filter(bytes, |chunk| {
+            if let Some(parser) = parser {
+                parser.process(chunk);
+            } else if let Some((prefix, after)) = boundary.scan(chunk) {
+                let mut ready = vt100::Parser::new(size.rows, size.cols, 0);
+                ready.process(&prefix);
+                ready.process(&chunk[after..]);
+                *parser = Some(Box::new(ready));
+            }
+        });
+    }
 }
 
 pub(super) enum ScreenHandle<'a> {
@@ -107,7 +176,9 @@ pub(super) enum ScreenHandle<'a> {
         size: PtySize,
         replay: &'a VecDeque<u8>,
         next: u64,
-        cell: OnceCell<LazyOutcome>,
+        valid_tail: Option<usize>,
+        replay_input: Input,
+        cell: OnceCell<LiveScreen>,
     },
 }
 
@@ -116,51 +187,49 @@ impl<'a> ScreenHandle<'a> {
         match self {
             Self::Unavailable => None,
             Self::Existing(screen) => Some(*screen),
-            Self::Lazy { size, replay, next, cell } => {
-                match cell.get_or_init(|| build_from_replay(*size, replay, *next)) {
-                    LazyOutcome::Ready(parser) => Some(parser.screen()),
-                    LazyOutcome::AwaitingBoundary(_) | LazyOutcome::Unavailable => None,
-                }
+            Self::Lazy { size, replay, next, valid_tail, replay_input, cell } => {
+                cell.get_or_init(|| {
+                    build_from_replay(*size, replay, *next, *valid_tail, *replay_input)
+                })
+                .parser
+                .as_ref()
+                .map(|parser| parser.screen())
             }
         }
     }
 
-    pub(super) fn take_lazy(self) -> Option<LazyOutcome> {
+    pub(super) fn take_lazy(self) -> Option<LiveScreen> {
         match self {
             Self::Lazy { cell, .. } => cell.into_inner(),
-            Self::Unavailable | Self::Existing(_) => None,
+            _ => None,
         }
     }
 }
 
 impl ScreenTracker {
+    // Track only string framing at the ring head. An evicted OSC introducer
+    // must not expose a fake clear-screen sequence in the retained payload.
+    pub(super) fn evict(&mut self, replay: &VecDeque<u8>, count: usize) {
+        let (first, second) = replay.as_slices();
+        self.replay_input.filter(&first[..count.min(first.len())], |_| {});
+        self.replay_input.filter(&second[..count.saturating_sub(first.len())], |_| {});
+    }
+
     pub(super) fn observe(&mut self, output: &[u8], size: PtySize) {
         if !supported_size(size) {
-            *self = Self::Uninit;
-            return;
-        }
-        match self {
-            Self::Uninit => {}
-            Self::Ready(parser) => {
-                parser.process(output);
-            }
-            Self::AwaitingBoundary(matcher) => {
-                if let Some((prefix, after)) = matcher.scan(output) {
-                    let mut parser = vt100::Parser::new(size.rows, size.cols, 0);
-                    parser.process(&prefix);
-                    parser.process(&output[after..]);
-                    *self = Self::Ready(Box::new(parser));
-                }
-            }
+            self.resize(size);
+        } else if let Some(live) = &mut self.live {
+            live.process(output, size);
+        } else if let Some(len) = &mut self.valid_tail {
+            *len = len.saturating_add(output.len());
         }
     }
 
     pub(super) fn resize(&mut self, size: PtySize) {
         if !supported_size(size) {
-            *self = Self::Uninit;
-            return;
-        }
-        if let Self::Ready(parser) = self {
+            self.live = None;
+            self.valid_tail = Some(0);
+        } else if let Some(parser) = self.live.as_mut().and_then(|live| live.parser.as_mut()) {
             parser.screen_mut().set_size(size.rows, size.cols);
         }
     }
@@ -174,54 +243,53 @@ impl ScreenTracker {
         if !supported_size(size) {
             return ScreenHandle::Unavailable;
         }
-        match self {
-            Self::Ready(parser) => ScreenHandle::Existing(parser.screen()),
-            Self::AwaitingBoundary(_) => ScreenHandle::Unavailable,
-            Self::Uninit => ScreenHandle::Lazy { size, replay, next, cell: OnceCell::new() },
+        if let Some(live) = &self.live {
+            return match &live.parser {
+                Some(parser) => ScreenHandle::Existing(parser.screen()),
+                None => ScreenHandle::Unavailable,
+            };
+        }
+        if replay.is_empty() || self.valid_tail == Some(0) {
+            return ScreenHandle::Unavailable;
+        }
+        ScreenHandle::Lazy {
+            size,
+            replay,
+            next,
+            valid_tail: self.valid_tail,
+            replay_input: self.replay_input,
+            cell: OnceCell::new(),
         }
     }
 
-    pub(super) fn commit(&mut self, outcome: Option<LazyOutcome>) {
-        if let Some(outcome) = outcome {
-            match outcome {
-                LazyOutcome::Ready(parser) => *self = Self::Ready(parser),
-                LazyOutcome::AwaitingBoundary(matcher) => *self = Self::AwaitingBoundary(matcher),
-                LazyOutcome::Unavailable => {}
-            }
+    pub(super) fn commit(&mut self, outcome: Option<LiveScreen>) {
+        if outcome.is_some() {
+            self.live = outcome;
         }
     }
 
     #[cfg(test)]
     pub(super) fn has_parser(&self) -> bool {
-        matches!(self, Self::Ready(_))
+        self.live.as_ref().is_some_and(|live| live.parser.is_some())
     }
 }
 
-fn build_from_replay(size: PtySize, replay: &VecDeque<u8>, next: u64) -> LazyOutcome {
-    if !supported_size(size) || replay.is_empty() {
-        return LazyOutcome::Unavailable;
+fn build_from_replay(
+    size: PtySize,
+    replay: &VecDeque<u8>,
+    next: u64,
+    valid_tail: Option<usize>,
+    replay_input: Input,
+) -> LiveScreen {
+    let mut live = LiveScreen { input: replay_input, ..LiveScreen::default() };
+    if valid_tail.is_none() && next <= replay.len() as u64 {
+        live.parser = Some(Box::new(vt100::Parser::new(size.rows, size.cols, 0)));
     }
+    let skip = replay.len().saturating_sub(valid_tail.unwrap_or(replay.len()));
     let (first, second) = replay.as_slices();
-    if next <= replay.len() as u64 {
-        let mut parser = vt100::Parser::new(size.rows, size.cols, 0);
-        parser.process(first);
-        parser.process(second);
-        return LazyOutcome::Ready(Box::new(parser));
-    }
-
-    let mut matcher = BoundaryMatcher::default();
-    if let Some((prefix, after)) = matcher.scan(first) {
-        let mut parser = vt100::Parser::new(size.rows, size.cols, 0);
-        parser.process(&prefix);
-        parser.process(&first[after..]);
-        parser.process(second);
-        LazyOutcome::Ready(Box::new(parser))
-    } else if let Some((prefix, after)) = matcher.scan(second) {
-        let mut parser = vt100::Parser::new(size.rows, size.cols, 0);
-        parser.process(&prefix);
-        parser.process(&second[after..]);
-        LazyOutcome::Ready(Box::new(parser))
-    } else {
-        LazyOutcome::AwaitingBoundary(matcher)
-    }
+    live.input.filter(&first[..skip.min(first.len())], |_| {});
+    live.input.filter(&second[..skip.saturating_sub(first.len())], |_| {});
+    live.process(&first[skip.min(first.len())..], size);
+    live.process(&second[skip.saturating_sub(first.len())..], size);
+    live
 }

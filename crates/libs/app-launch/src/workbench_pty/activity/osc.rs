@@ -70,6 +70,8 @@ pub(super) struct OscTracker {
     title: Option<String>,
     apps: Vec<AppEntry>,
     osc9_4: Option<OscProgress>,
+    grok_indeterminate: bool,
+    progress_epoch: u64,
     next_epoch: u64,
     global_settle_epoch: u64,
     sequence: Sequence,
@@ -181,13 +183,22 @@ impl OscTracker {
         self.apps.iter().find(|entry| entry.app == osc_app).map(|entry| entry.state)
     }
 
+    #[cfg(test)]
     pub(super) fn osc9_4(&self) -> Option<OscProgress> {
         self.osc9_4
     }
 
+    pub(super) fn progress_for(&self, app_id: &str) -> Option<OscProgress> {
+        match app_id {
+            "grokbuild" => self.osc9_4,
+            "pi" | "kimi" | "omp" if !self.grok_indeterminate => self.osc9_4,
+            _ => None,
+        }
+    }
+
     pub(super) fn has_strong_working(&self, app_id: &str) -> bool {
         matches!(self.osc7501_for_app_id(app_id), Some(Osc7501State::Reported(ProgramStatus::Working)))
-            || matches!(self.osc9_4, Some(OscProgress::InProgress))
+            || matches!(self.progress_for(app_id), Some(OscProgress::InProgress))
     }
 
     pub(super) fn settle_epoch_for(&self, app_id: &str) -> u64 {
@@ -196,7 +207,11 @@ impl OscTracker {
             "kimi" => self.entry_epoch("kimi-code").max(self.entry_epoch("kimi")),
             _ => self.entry_epoch(app_id),
         };
-        self.global_settle_epoch.max(app_epoch)
+        let epoch = self.global_settle_epoch.max(app_epoch);
+        match app_id {
+            "grokbuild" | "pi" | "kimi" | "omp" => epoch.max(self.progress_epoch),
+            _ => epoch,
+        }
     }
 
     fn entry_epoch(&self, osc_app: &str) -> u64 {
@@ -289,31 +304,28 @@ impl OscTracker {
     }
 
     fn report_9_4(&mut self, payload: &str) {
-        let (state, progress) = match payload.split_once(';') {
-            Some((state, progress)) => (state.trim(), Some(progress.trim())),
-            None => (payload.trim(), None),
-        };
-        if progress.is_some_and(|p| !p.is_empty() && !p.bytes().all(|b| b.is_ascii_digit())) {
+        let (state, progress) = payload.split_once(';').unwrap_or((payload, ""));
+        // GrokBuild emits -1 for indeterminate progress on supported terminals.
+        let indeterminate = state == "1" && progress == "-1";
+        if !indeterminate && !progress.is_empty()
+            && (!progress.bytes().all(|b| b.is_ascii_digit())
+                || !matches!(progress.parse::<u8>(), Ok(0..=100)))
+        {
             return;
         }
-        match state {
-            "0" => {
-                self.osc9_4 = None;
-                self.global_settle_epoch = self.bump_epoch();
-            }
-            "1" | "3" => {
-                self.osc9_4 = Some(OscProgress::InProgress);
-            }
-            "2" => {
-                self.osc9_4 = Some(OscProgress::Error);
-                self.global_settle_epoch = self.bump_epoch();
-            }
-            "4" => {
-                self.osc9_4 = Some(OscProgress::Paused);
-                self.global_settle_epoch = self.bump_epoch();
-            }
-            _ => {}
+        let value = match state {
+            "0" => None,
+            "1" if progress.is_empty() => return,
+            "1" | "3" => Some(OscProgress::InProgress),
+            "2" => Some(OscProgress::Error),
+            "4" => Some(OscProgress::Paused),
+            _ => return,
+        };
+        if value != Some(OscProgress::InProgress) {
+            self.progress_epoch = self.bump_epoch();
         }
+        self.grok_indeterminate = indeterminate;
+        self.osc9_4 = value;
     }
 }
 

@@ -387,3 +387,24 @@ fn cli_workbench_pty_tracks_terminal_title_across_split_osc_sequences() {
     read_until(&process, &mut reader, b"step2");
     assert_eq!(process.terminal_title().as_deref(), Some("second title"));
 }
+
+#[test]
+fn cli_workbench_pty_tracks_activity_without_changing_either_cursor() {
+    use crate::workbench_pty::ProgramStatus::Working;
+
+    let root = tempfile::tempdir().unwrap();
+    let command = shell(&root, r"printf '\033]2;project\007\033[2J\033[24;1Hesc to interrupt'");
+    let process = WorkbenchPty::spawn(command, root.path(), SIZE).unwrap();
+    let mut first = process.attach(0).unwrap();
+    let mut second = process.attach(0).unwrap();
+    let expected = b"\x1b]2;project\x07\x1b[2J\x1b[24;1Hesc to interrupt";
+    assert_eq!(read_until(&process, &mut first, b"interrupt"), expected.as_slice());
+    assert_eq!(process.terminal_title().as_deref(), Some("project"));
+    assert_eq!(process.program_status("shell"), None);
+    assert_eq!(process.opencode_status(), Some(Working));
+    assert_eq!(process.program_status("opencode"), Some(Working));
+    assert_eq!(second.cursor(), 0);
+    assert_eq!(read_until(&process, &mut second, b"interrupt"), expected.as_slice());
+    assert_eq!(first.cursor(), expected.len() as u64);
+    assert_eq!(second.cursor(), first.cursor());
+}

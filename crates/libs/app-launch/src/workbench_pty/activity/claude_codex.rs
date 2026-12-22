@@ -20,6 +20,7 @@
 
 use std::collections::VecDeque;
 
+use super::titles::{claude_title_status, codex_title_status};
 use super::{ProgramStatus, Snapshot, screen::ScreenHandle};
 
 const MAX_TAIL_LINES: usize = 16;
@@ -89,7 +90,7 @@ fn detect_codex(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     if (!history_or_menu
         && composer.is_none()
         && lines.as_deref().is_some_and(codex_screen_blocked))
-        || snapshot.title().is_some_and(|title| title.contains("Action Required"))
+        || snapshot.title().and_then(codex_title_status) == Some(ProgramStatus::Blocked)
     {
         return Some(ProgramStatus::Blocked);
     }
@@ -109,34 +110,6 @@ fn detect_codex(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
         return Some(ProgramStatus::Working);
     }
     composer.map(|_| ProgramStatus::Idle)
-}
-
-fn claude_title_status(title: &str) -> Option<ProgramStatus> {
-    let marker = title.split_whitespace().next()?;
-    if marker == "✳" {
-        return Some(ProgramStatus::Idle);
-    }
-    if marker.chars().count() == 1
-        && marker.starts_with(|ch| matches!(ch, '\u{2800}'..='\u{28ff}' | '◐'..='◓'))
-    {
-        return Some(ProgramStatus::Working);
-    }
-    None
-}
-
-fn codex_title_status(title: &str) -> Option<ProgramStatus> {
-    if title.contains("Action Required") {
-        return Some(ProgramStatus::Blocked);
-    }
-    if title.split_whitespace().any(|part| {
-        matches!(part, "⠋" | "⠙" | "⠹" | "⠸" | "⠼" | "⠴" | "⠦" | "⠧" | "⠇" | "⠏")
-    }) {
-        return Some(ProgramStatus::Working);
-    }
-    if title.split_whitespace().next() == Some("✳") {
-        return Some(ProgramStatus::Idle);
-    }
-    None
 }
 
 fn rendered_tail_lines(snapshot: &Snapshot<'_>) -> Option<Vec<String>> {

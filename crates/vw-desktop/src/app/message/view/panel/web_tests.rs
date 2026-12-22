@@ -1,6 +1,6 @@
+use super::{ViewMessage, update};
 use crate::app::{App, CookieConfig, WebBookmark};
 use iced::widget::text_editor;
-use super::{ViewMessage, update};
 
 fn app() -> App {
     let mut app = App::new().0;

@@ -35,7 +35,8 @@ fn apply_project_chat_preferences_preserves_active_session_and_updates_draft() {
     assert_eq!(app.session_state.acp_agent.as_deref(), Some("session-agent"));
     assert_eq!(app.current_session_runtime().model, "session-model");
 
-    let runtime = app.session_state.session_runtime_states.get("__empty__").expect("empty runtime state");
+    let runtime =
+        app.session_state.session_runtime_states.get("__empty__").expect("empty runtime state");
     assert_eq!(runtime.model, "gpt-test");
 
     assert_eq!(runtime.acp_agent.as_deref(), Some("codex"));
@@ -352,7 +353,8 @@ fn failed_bootstrap_results_preserve_existing_state() {
     let mut app = test_app();
     app.session_state.model = "existing-model".to_string();
     app.session_state.acp_agents = vec!["existing-agent".to_string()];
-    app.session_state.archived_session_ids = std::collections::HashSet::from(["existing-session".to_string()]);
+    app.session_state.archived_session_ids =
+        std::collections::HashSet::from(["existing-session".to_string()]);
     app.external_navigation.open_external_app = ExternalOpenApp::Cursor;
 
     let _ = app.update(Message::BootstrapAppConfig(Err("app config unavailable".to_string())));
@@ -394,10 +396,12 @@ fn update_handles_external_apps_and_session_preview_errors() {
     app.session_state.session_previews =
         std::collections::HashMap::from([("session".to_string(), "preview".to_string())]);
 
-    let _ = app.update(Message::ExternalAppsLoaded(Ok(gateway_desktop_settings::ExternalAppsStateDto {
-        platform: Some("windows".to_string()),
-        apps: vec![("powershell".to_string(), true)],
-    })));
+    let _ = app.update(Message::ExternalAppsLoaded(Ok(
+        gateway_desktop_settings::ExternalAppsStateDto {
+            platform: Some("windows".to_string()),
+            apps: vec![("powershell".to_string(), true)],
+        },
+    )));
     assert_eq!(app.open_external_platform, Some(RuntimePlatform::Windows));
     assert_eq!(app.external_navigation.open_external_app, ExternalOpenApp::PowerShell);
 
@@ -441,7 +445,10 @@ fn session_previews_loaded_builds_only_non_empty_content() {
     let _ = app.update(Message::SessionPreviewsLoaded(Ok(previews)));
 
     assert_eq!(app.session_state.session_previews.len(), 1);
-    assert_eq!(app.session_state.session_previews.get("kept").map(String::as_str), Some("first line"));
+    assert_eq!(
+        app.session_state.session_previews.get("kept").map(String::as_str),
+        Some("first line")
+    );
 }
 
 #[test]
@@ -521,8 +528,8 @@ fn copy_code_records_content_hash_without_executing_clipboard_task() {
 fn copy_file_missing_path_preserves_clipboard_feedback() {
     let mut app = test_app();
     app.clipboard_state.last_copied_code_hash = Some(42);
-    let missing_path = std::env::temp_dir()
-        .join(format!("vibe-window-missing-copy-file-{}", std::process::id()));
+    let missing_path =
+        std::env::temp_dir().join(format!("vibe-window-missing-copy-file-{}", std::process::id()));
     let _ = app.update(Message::CopyFile(missing_path.to_string_lossy().into_owned()));
     assert_eq!(app.clipboard_state.last_copied_code_hash, Some(42));
 }
@@ -658,7 +665,16 @@ fn native_startup_rejects_an_old_snapshot_after_switching_tenants_and_back() {
         };
         let _ = app.update(Message::StartupGatewaySnapshotLoaded(1, Box::new(stale)));
         assert!(app.session_state.model.is_empty());
-        assert!(into_stream(app.startup_configuration.load(crate::app::config::gateway_client_endpoint()).map(|(generation, snapshot)| Message::StartupGatewaySnapshotLoaded(generation, snapshot))).is_some());
+        assert!(
+            into_stream(
+                app.startup_configuration.load(crate::app::config::gateway_client_endpoint()).map(
+                    |(generation, snapshot)| Message::StartupGatewaySnapshotLoaded(
+                        generation, snapshot
+                    )
+                )
+            )
+            .is_some()
+        );
         crate::app::config::update_gateway_client_config(|config| *config = original).unwrap();
     });
 }

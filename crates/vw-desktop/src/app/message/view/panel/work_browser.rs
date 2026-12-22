@@ -200,7 +200,9 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let message = match message {
         ViewMessage::DynamicWorkBrowser(id, message) => return update_dynamic(app, id, message),
         #[cfg(not(target_arch = "wasm32"))]
-        ViewMessage::OpenWebviewDownloads => return crate::app::webview_runtime::open_downloads(app),
+        ViewMessage::OpenWebviewDownloads => {
+            return crate::app::webview_runtime::open_downloads(app);
+        }
         #[cfg(not(target_arch = "wasm32"))]
         ViewMessage::WorkBrowserRuntimeTick => {
             poll_runtimes(app);

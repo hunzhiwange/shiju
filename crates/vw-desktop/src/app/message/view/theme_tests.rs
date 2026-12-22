@@ -154,7 +154,8 @@ fn app_theme_selected_replaces_previous_custom_skin_and_persists_new_id() {
     set_test_themes_root(Some(temp.path().to_path_buf()));
 
     with_editor_settings_gateway(|mut app, requests, responses| {
-        app.appearance.app_theme = to_iced_theme(&light_definition).expect("convert previous theme");
+        app.appearance.app_theme =
+            to_iced_theme(&light_definition).expect("convert previous theme");
         app.appearance.active_custom_theme_id = Some(light_definition.id.clone());
         crate::app::theme_catalog::sync_active_theme_skin(&mut app);
         let save = app.update(Message::View(ViewMessage::AppThemeSelected(theme.clone())));

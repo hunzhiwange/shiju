@@ -1,7 +1,7 @@
 use super::ViewMessage;
 use crate::app::{App, Message};
-use iced::Task;
 use desktop_navigation::panel::work_sidebar as domain;
+use iced::Task;
 
 pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     if matches!(message, ViewMessage::WorkProjectHome) {
@@ -11,7 +11,12 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 None => super::tabs::update(app, ViewMessage::GoHome),
             };
         }
-        if domain::project_home(app.navigation_tabs.screen, app.navigation_tabs.project_path.is_some(), app.session_state.active_session_id.is_some(), &mut app.navigation_workspace) {
+        if domain::project_home(
+            app.navigation_tabs.screen,
+            app.navigation_tabs.project_path.is_some(),
+            app.session_state.active_session_id.is_some(),
+            &mut app.navigation_workspace,
+        ) {
             app.stash_active_session_view();
             app.session_state.active_session_id = None;
             app.chat_view.chat.clear();
@@ -29,19 +34,29 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkSidebarFilterClosed => domain::Message::WorkSidebarFilterClosed,
         ViewMessage::WorkSidebarMoreOpened => domain::Message::WorkSidebarMoreOpened,
         ViewMessage::WorkSidebarMoreClosed => domain::Message::WorkSidebarMoreClosed,
-        ViewMessage::WorkSidebarProjectNavHovered(hovered) => domain::Message::WorkSidebarProjectNavHovered(hovered),
-        ViewMessage::WorkSidebarFilterScopeSelected(scope) => domain::Message::WorkSidebarFilterScopeSelected(scope),
-        ViewMessage::WorkSidebarFilterStatusSelected(status) => domain::Message::WorkSidebarFilterStatusSelected(status),
-        ViewMessage::WorkSidebarFilterTimeSelected(time) => domain::Message::WorkSidebarFilterTimeSelected(time),
+        ViewMessage::WorkSidebarProjectNavHovered(hovered) => {
+            domain::Message::WorkSidebarProjectNavHovered(hovered)
+        }
+        ViewMessage::WorkSidebarFilterScopeSelected(scope) => {
+            domain::Message::WorkSidebarFilterScopeSelected(scope)
+        }
+        ViewMessage::WorkSidebarFilterStatusSelected(status) => {
+            domain::Message::WorkSidebarFilterStatusSelected(status)
+        }
+        ViewMessage::WorkSidebarFilterTimeSelected(time) => {
+            domain::Message::WorkSidebarFilterTimeSelected(time)
+        }
         ViewMessage::WorkSidebarFilterReset => domain::Message::WorkSidebarFilterReset,
         ViewMessage::WorkSidebarTabSelected(tab) => domain::Message::WorkSidebarTabSelected(tab),
         ViewMessage::WorkSidebarLoadMorePressed => domain::Message::WorkSidebarLoadMorePressed,
-        ViewMessage::WorkSidebarSpaceTasksLoadMorePressed(project_path) => domain::Message::WorkSidebarSpaceTasksLoadMorePressed(project_path),
+        ViewMessage::WorkSidebarSpaceTasksLoadMorePressed(project_path) => {
+            domain::Message::WorkSidebarSpaceTasksLoadMorePressed(project_path)
+        }
         ViewMessage::WorkSpacePickerToggled => domain::Message::WorkSpacePickerToggled,
         ViewMessage::WorkSpacePickerClosed => domain::Message::WorkSpacePickerClosed,
         ViewMessage::WorkSpacePickerQueryChanged(query) => {
             domain::Message::WorkSpacePickerQueryChanged(query)
-        },
+        }
         _ => return Task::none(),
     };
     let opening_picker = matches!(&message, domain::Message::WorkSpacePickerToggled);
@@ -57,7 +72,10 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             return operation::focus(quick_messages::workspace_search_id());
         }
         if query_changed {
-            return operation::snap_to(quick_messages::workspace_results_id(), operation::RelativeOffset::START);
+            return operation::snap_to(
+                quick_messages::workspace_results_id(),
+                operation::RelativeOffset::START,
+            );
         }
     }
     Task::none()

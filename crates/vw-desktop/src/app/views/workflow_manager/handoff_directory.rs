@@ -1,5 +1,5 @@
 use super::{App, Message, Task, WorkflowManagerMessage, active_drawer_path, domain};
-use config_agent::{DelegateAgentConfig, DelegateCapabilityPolicy};
+use config_agent::DelegateAgentConfig;
 use config_agent_profile::{AgentDefault, AgentRuntime};
 use domain::{
     HandoffDirectory, HandoffDirectoryRequest, HandoffDirectoryScope, HandoffModelAgent,
@@ -142,11 +142,8 @@ pub(crate) async fn load_agent_directory(
     }
     match skills {
         Ok(skills) => references.extend(skills.into_iter().filter_map(|skill| {
-            let allowed = agent.skill_policy == DelegateCapabilityPolicy::Unrestricted
-                || agent.allowed_skills.contains(&skill.id)
-                || matches!(&agent.defaults.skills, AgentDefault::Fixed(ids) if ids.contains(&skill.id));
             let in_scope = project.is_some() || matches!(skill.source.as_str(), "global" | "bundled");
-            (skill.installed && skill.enabled && allowed && in_scope).then(|| HandoffReference {
+            (skill.installed && skill.enabled && in_scope).then(|| HandoffReference {
                 kind: ReferenceKind::Skill,
                 id: skill.id,
                 label: skill.title,

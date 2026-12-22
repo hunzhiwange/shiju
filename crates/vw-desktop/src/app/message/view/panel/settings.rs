@@ -47,7 +47,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             result,
         } => {
             if gateway_user_generation != app.session_state.gateway_user_generation
-                || navigation_generation != app.session_state.session_view_cache.navigation_generation
+                || navigation_generation
+                    != app.session_state.session_view_cache.navigation_generation
                 || screen != app.navigation_tabs.screen
                 || app.navigation_tabs.project_path.is_some()
                 || app.workspace_state.new_session_creating
@@ -69,12 +70,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::RestartApp => {
             app.navigation_panels.close_menu();
             #[cfg(not(target_arch = "wasm32"))]
-            let (
-                editor_commit,
-                editor_saves,
-                worktree_saves,
-                preference_saves,
-            ) = {
+            let (editor_commit, editor_saves, worktree_saves, preference_saves) = {
                 if !begin_shutdown(&mut app.shutdown_requested) {
                     return Task::none();
                 }
@@ -215,21 +211,31 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let save = crate::app::message::terminal::save_panel_visibility(app);
             #[cfg(not(target_arch = "wasm32"))]
             if app.terminal.is_visible {
-                let focus = if app.terminal_ssh.terminal_ssh_visible(
-                    app.terminal_project_path(), app.terminal.active_group(),
-                ) {
+                let focus = if app
+                    .terminal_ssh
+                    .terminal_ssh_visible(app.terminal_project_path(), app.terminal.active_group())
+                {
                     app.terminal_ssh.focus_terminal_ssh()
                 } else {
                     crate::app::message::terminal::event::focus_active_terminal(app)
                 };
-                return Task::batch([save, focus, crate::app::workbench_projects::ensure_project_catalog(app)]);
+                return Task::batch([
+                    save,
+                    focus,
+                    crate::app::workbench_projects::ensure_project_catalog(app),
+                ]);
             }
             #[cfg(not(target_arch = "wasm32"))]
-            if app.workbench_projects.menu(crate::app::project_order::ProjectList::Terminal).is_some() {
+            if app
+                .workbench_projects
+                .menu(crate::app::project_order::ProjectList::Terminal)
+                .is_some()
+            {
                 app.workbench_projects.menu = None;
             }
             #[cfg(not(target_arch = "wasm32"))]
-            let resource_focused = app.terminal.resource_group() == Some(app.terminal.active_group());
+            let resource_focused =
+                app.terminal.resource_group() == Some(app.terminal.active_group());
             #[cfg(target_arch = "wasm32")]
             let resource_focused = false;
             if !resource_focused && app.focus_area == crate::app::FocusArea::Terminal {
@@ -247,11 +253,17 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             }
             if let Some(path) = crate::app::components::git_panel::git_repo_path_for_app(app) {
                 let endpoint = crate::app::config::gateway_client_endpoint();
-                return Task::perform(async move {
-                    desktop_config::config_file_manager::open_gateway_path(
-                        &endpoint, &path, gateway_desktop_settings::FileManagerAction::OpenTerminal,
-                    ).await
-                }, |result| Message::View(ViewMessage::ExternalTerminalOpened(result)));
+                return Task::perform(
+                    async move {
+                        desktop_config::config_file_manager::open_gateway_path(
+                            &endpoint,
+                            &path,
+                            gateway_desktop_settings::FileManagerAction::OpenTerminal,
+                        )
+                        .await
+                    },
+                    |result| Message::View(ViewMessage::ExternalTerminalOpened(result)),
+                );
             } else {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Error,
@@ -262,11 +274,23 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         ViewMessage::ExternalTerminalOpened(result) => match result {
             Ok(()) => Task::none(),
-            Err(error) => app.show_localized_toast(crate::app::state::ToastKind::Error, "无法打开终端：%s", vec![error.into()]),
+            Err(error) => app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "无法打开终端：%s",
+                vec![error.into()],
+            ),
         },
         ViewMessage::SkillDirectoryOpened(result) => match result {
-            Ok(()) => app.show_localized_toast(crate::app::state::ToastKind::Info, "已打开识矩技能目录", vec![]),
-            Err(_) => app.show_localized_toast(crate::app::state::ToastKind::Error, "无法打开识矩技能目录", vec![]),
+            Ok(()) => app.show_localized_toast(
+                crate::app::state::ToastKind::Info,
+                "已打开识矩技能目录",
+                vec![],
+            ),
+            Err(_) => app.show_localized_toast(
+                crate::app::state::ToastKind::Error,
+                "无法打开识矩技能目录",
+                vec![],
+            ),
         },
         ViewMessage::MenuAction(msg) => {
             let _ = update_navigation(
@@ -408,7 +432,9 @@ fn arm_shutdown_exit_watchdog() {}
 
 #[cfg(not(target_arch = "wasm32"))]
 fn take_shutdown_stream_requests(app: &mut App) -> Vec<ShutdownStreamRequest> {
-    let requests = app.session_state.session_runtime_states
+    let requests = app
+        .session_state
+        .session_runtime_states
         .values_mut()
         .filter_map(|runtime| runtime.request_lifecycle.active_agent_request.take())
         .map(|request| ShutdownStreamRequest {
@@ -513,26 +539,35 @@ fn update_panel(app: &mut App, message: PanelMessage) -> Task<Message> {
             #[cfg(not(target_arch = "wasm32"))]
             Effect::RevealInstaller(ready) => {
                 let endpoint = crate::app::config::gateway_client_endpoint();
-                Task::perform(async move {
-                    let path = tokio::task::spawn_blocking(move || {
-                        desktop_update::app::installer_update::verify_ready(&ready)?;
-                        Ok::<_, anyhow::Error>(ready.path().to_owned())
-                    }).await.map_err(|error| error.to_string())?.map_err(|error| error.to_string())?;
-                    desktop_config::config_file_manager::reveal_gateway_path(
-                        &endpoint, path.to_str().ok_or("无效的本机文件路径")?,
-                    ).await
-                }, |result| Message::View(ViewMessage::AppInstallerDirectoryOpened(result)))
+                Task::perform(
+                    async move {
+                        let path = tokio::task::spawn_blocking(move || {
+                            desktop_update::app::installer_update::verify_ready(&ready)?;
+                            Ok::<_, anyhow::Error>(ready.path().to_owned())
+                        })
+                        .await
+                        .map_err(|error| error.to_string())?
+                        .map_err(|error| error.to_string())?;
+                        desktop_config::config_file_manager::reveal_gateway_path(
+                            &endpoint,
+                            path.to_str().ok_or("无效的本机文件路径")?,
+                        )
+                        .await
+                    },
+                    |result| Message::View(ViewMessage::AppInstallerDirectoryOpened(result)),
+                )
             }
             #[cfg(not(target_arch = "wasm32"))]
             Effect::CheckWebUpdate => {
                 crate::app::web_install::update(app, crate::app::web_install::Event::CheckUpdate)
             }
-            Effect::SaveDownloadPolicy(patch) => Task::perform(
-                crate::app::config::save_app_config_async(patch),
-                |result| Message::View(ViewMessage::AppUpdateAutomation(
-                    PanelMessage::DownloadPolicySaved(result),
-                )),
-            ),
+            Effect::SaveDownloadPolicy(patch) => {
+                Task::perform(crate::app::config::save_app_config_async(patch), |result| {
+                    Message::View(ViewMessage::AppUpdateAutomation(
+                        PanelMessage::DownloadPolicySaved(result),
+                    ))
+                })
+            }
             Effect::LocalizedError(source, arguments) => {
                 app.show_localized_toast(crate::app::state::ToastKind::Error, source, arguments)
             }
@@ -550,16 +585,15 @@ fn update_panel(app: &mut App, message: PanelMessage) -> Task<Message> {
 }
 fn panel_message(message: PanelMessage) -> ViewMessage {
     match message {
-        message @ (PanelMessage::DownloadPolicyChanged(_) | PanelMessage::DownloadPolicySaved(_)) => {
-            ViewMessage::AppUpdateAutomation(message)
-        }
+        message @ (PanelMessage::DownloadPolicyChanged(_)
+        | PanelMessage::DownloadPolicySaved(_)) => ViewMessage::AppUpdateAutomation(message),
         #[cfg(not(target_arch = "wasm32"))]
         message @ (PanelMessage::AutomaticDownloadTick(_)
-            | PanelMessage::AutomaticConditionsChecked(..)
-            | PanelMessage::CachedInstallerChecked(..)
-            | PanelMessage::SetAppDownloadPaused(_)
-            | PanelMessage::RequestAppInstallerConfirmation
-            | PanelMessage::ResolveAppInstallerConfirmation { .. }) => {
+        | PanelMessage::AutomaticConditionsChecked(..)
+        | PanelMessage::CachedInstallerChecked(..)
+        | PanelMessage::SetAppDownloadPaused(_)
+        | PanelMessage::RequestAppInstallerConfirmation
+        | PanelMessage::ResolveAppInstallerConfirmation { .. }) => {
             ViewMessage::AppUpdateAutomation(message)
         }
         PanelMessage::InstallCliTool => ViewMessage::InstallCliTool,
@@ -646,9 +680,8 @@ fn update_navigation(
         return Task::perform(
             async move {
                 let client = client?;
-                let response = client
-                    .project_resolve_workspace(client.endpoint().tenant_scope())
-                    .await?;
+                let response =
+                    client.project_resolve_workspace(client.endpoint().tenant_scope()).await?;
                 Ok(response.project.directory)
             },
             move |result| {
@@ -715,10 +748,12 @@ fn update_navigation(
         Some(domain::Effect::NewProject) => {
             #[cfg(not(target_arch = "wasm32"))]
             {
-                let list = crate::app::project_order::ProjectList::Page(crate::app::Screen::TaskBoard);
+                let list =
+                    crate::app::project_order::ProjectList::Page(crate::app::Screen::TaskBoard);
                 if list.is_visible(app) {
                     return crate::app::workbench_projects::update(
-                        app, crate::app::workbench_projects::Event::Add(list),
+                        app,
+                        crate::app::workbench_projects::Event::Add(list),
                     );
                 }
             }
@@ -729,7 +764,9 @@ fn update_navigation(
             crate::app::message::preview::tab::save_all(app)
         }
         Some(domain::Effect::SystemSettingsVisibilityChanged(visible)) => {
-            if !visible { crate::app::components::third_party_settings::invalidate(app); }
+            if !visible {
+                crate::app::components::third_party_settings::invalidate(app);
+            }
             app.workspace_state.project_tools_menu_path = None;
             if visible {
                 let tab = app.navigation_panels.system_settings_tab;

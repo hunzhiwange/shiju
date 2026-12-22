@@ -1,9 +1,9 @@
 use crate::app::{
     App, Message,
     state::{
-        ChatSendBehavior, ExternalOpenApp, ModelPopoverHover, TopBarGatewayTab,
-        WorkResourceMode, WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime,
-        WorkSidebarTab, WorkspaceMode,
+        ChatSendBehavior, ExternalOpenApp, ModelPopoverHover, TopBarGatewayTab, WorkResourceMode,
+        WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime, WorkSidebarTab,
+        WorkspaceMode,
     },
 };
 use iced::{Task, Theme};
@@ -28,9 +28,8 @@ pub(crate) fn sync_task_pet_window(app: &mut App) -> Task<Message> {
     match (app.companion_navigation.task_pet_visible, app.task_pet_window_id) {
         (true, None) => {
             let size = app.task_pet_window_size();
-            let (id, open) = iced::window::open(task_pet_window_settings(
-                size, app.pet_state.task_pet_position,
-            ));
+            let (id, open) =
+                iced::window::open(task_pet_window_settings(size, app.pet_state.task_pet_position));
             app.pet_state.controls.native_size = Some(size);
             app.task_pet_window_id = Some(id);
             open.map(|_| Message::None)
@@ -117,7 +116,10 @@ pub enum ViewMessage {
     #[cfg(not(target_arch = "wasm32"))]
     AppUpdatePrepared(Result<crate::app::installer_update::PreparedDesktopUpdate, String>),
     #[cfg(not(target_arch = "wasm32"))]
-    AppUpdateDownloadPrepared(u64, Result<crate::app::installer_update::PreparedDesktopUpdate, String>),
+    AppUpdateDownloadPrepared(
+        u64,
+        Result<crate::app::installer_update::PreparedDesktopUpdate, String>,
+    ),
     CancelAppUpdate,
     OpenAppInstaller,
     OpenAppInstallerDirectory,
@@ -125,7 +127,9 @@ pub enum ViewMessage {
     RunAppUpdate,
     AppUpdateProgressTick,
     AppUpdateFinished(Result<String, String>),
-    InstallCliToolFinished(Result<desktop_i18n::format::Message, desktop_update::cli_install::InstallError>),
+    InstallCliToolFinished(
+        Result<desktop_i18n::format::Message, desktop_update::cli_install::InstallError>,
+    ),
     CloseInstallCliModal,
     OpenUsage,
     ActivityAnimationTick,
@@ -353,14 +357,25 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     {
         app.navigation_panels.tab_context_menu = None;
     }
-    if matches!(&message,
-        ViewMessage::WorkspaceModeSelected(_) | ViewMessage::WorkProjectHome
-        | ViewMessage::ToggleSystemSettings | ViewMessage::TaskPetOpenSettings
-        | ViewMessage::OpenAcpSettings | ViewMessage::OpenAgentManagement(_) | ViewMessage::OpenCron | ViewMessage::OpenProjects | ViewMessage::OpenSystemSettingsTab(_)
-        | ViewMessage::OpenSystemSettingsTarget(_)
-        | ViewMessage::OpenSystemSettingsModelDetail(_, _)
-        | ViewMessage::GoHome | ViewMessage::TabSelected(_) | ViewMessage::TabClosed(_)
-        | ViewMessage::CloseTabs(..) | ViewMessage::MoveResourceTabToPanel(_)) {
+    if matches!(
+        &message,
+        ViewMessage::WorkspaceModeSelected(_)
+            | ViewMessage::WorkProjectHome
+            | ViewMessage::ToggleSystemSettings
+            | ViewMessage::TaskPetOpenSettings
+            | ViewMessage::OpenAcpSettings
+            | ViewMessage::OpenAgentManagement(_)
+            | ViewMessage::OpenCron
+            | ViewMessage::OpenProjects
+            | ViewMessage::OpenSystemSettingsTab(_)
+            | ViewMessage::OpenSystemSettingsTarget(_)
+            | ViewMessage::OpenSystemSettingsModelDetail(_, _)
+            | ViewMessage::GoHome
+            | ViewMessage::TabSelected(_)
+            | ViewMessage::TabClosed(_)
+            | ViewMessage::CloseTabs(..)
+            | ViewMessage::MoveResourceTabToPanel(_)
+    ) {
         app.usage_center.close();
         app.apps_catalog.external_sessions.cancel_reader();
         app.navigation_tabs.home_recent_project_menu = None;
@@ -403,7 +418,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkspaceModeSelected(_)
             | ViewMessage::WorkResourceModeSelected(_)
             | ViewMessage::ResourceTab(crate::app::resource_tabs::Event::Promote(_))
-            | ViewMessage::Subagents(crate::app::subagents::Event::Open(_) | crate::app::subagents::Event::OpenRoster)
+            | ViewMessage::Subagents(
+                crate::app::subagents::Event::Open(_) | crate::app::subagents::Event::OpenRoster
+            )
             | ViewMessage::ToggleWorkspacePanel
             | ViewMessage::WorkSidebarToggled
             | ViewMessage::WorkProjectHome
@@ -511,7 +528,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         ProjectMenuAction::OpenDirectory => {
                             super::ProjectMessage::RecentRevealPressed(path)
                         }
-                        ProjectMenuAction::Delete => super::ProjectMessage::RecentRemovePressed(path),
+                        ProjectMenuAction::Delete => {
+                            super::ProjectMessage::RecentRemovePressed(path)
+                        }
                         ProjectMenuAction::TogglePin => {
                             use crate::app::project_order::{self, ProjectList};
                             return project_order::toggle_pin(
@@ -533,7 +552,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         msg @ ViewMessage::AppUpdateDownloadPrepared(_, _) => panel::update(app, msg),
         ViewMessage::GlobalKeyPressed(key, modifiers) => handle_global_key(app, key, modifiers),
         ViewMessage::CreateProjectTaskShortcut(window) => create_project_task_shortcut(app, window),
-        ViewMessage::NavigateHistory(direction, _) => crate::app::page_history::navigate(app, direction),
+        ViewMessage::NavigateHistory(direction, _) => {
+            crate::app::page_history::navigate(app, direction)
+        }
         ViewMessage::TraverseFormFocus(window, reverse) => {
             #[cfg(not(target_arch = "wasm32"))]
             if app.navigation_tabs.screen == crate::app::Screen::GitWorkbench
@@ -581,11 +602,18 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::TaskPetShowWindow => {
             #[cfg(target_arch = "wasm32")]
             {
-                return app.show_localized_toast(crate::app::state::ToastKind::Error, "当前平台不支持独立伙伴窗口", vec![]);
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Error,
+                    "当前平台不支持独立伙伴窗口",
+                    vec![],
+                );
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                desktop_navigation::panel::companion::update(&mut app.companion_navigation, desktop_navigation::panel::companion::Message::Show);
+                desktop_navigation::panel::companion::update(
+                    &mut app.companion_navigation,
+                    desktop_navigation::panel::companion::Message::Show,
+                );
                 let open = sync_task_pet_window(app);
                 let focus =
                     app.task_pet_window_id.map_or_else(Task::none, iced::window::gain_focus);
@@ -593,7 +621,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             }
         }
         ViewMessage::TaskPetHideWindow => {
-            desktop_navigation::panel::companion::update(&mut app.companion_navigation, desktop_navigation::panel::companion::Message::Hide);
+            desktop_navigation::panel::companion::update(
+                &mut app.companion_navigation,
+                desktop_navigation::panel::companion::Message::Hide,
+            );
             let stop = companion::hide(app);
             Task::batch([stop, sync_task_pet_window(app), app.save_task_pet_preferences()])
         }
@@ -636,15 +667,24 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Task::none()
         }
         ViewMessage::TaskPetContextMenuOpened(x, y) => {
-            desktop_navigation::panel::companion::update(&mut app.companion_navigation, desktop_navigation::panel::companion::Message::OpenContext(x, y));
+            desktop_navigation::panel::companion::update(
+                &mut app.companion_navigation,
+                desktop_navigation::panel::companion::Message::OpenContext(x, y),
+            );
             Task::none()
         }
         ViewMessage::TaskPetContextMenuClosed => {
-            desktop_navigation::panel::companion::update(&mut app.companion_navigation, desktop_navigation::panel::companion::Message::CloseContext);
+            desktop_navigation::panel::companion::update(
+                &mut app.companion_navigation,
+                desktop_navigation::panel::companion::Message::CloseContext,
+            );
             Task::none()
         }
         ViewMessage::TaskPetToggleCollapsed => {
-            desktop_navigation::panel::companion::update(&mut app.companion_navigation, desktop_navigation::panel::companion::Message::CloseContext);
+            desktop_navigation::panel::companion::update(
+                &mut app.companion_navigation,
+                desktop_navigation::panel::companion::Message::CloseContext,
+            );
             app.toggle_task_pet_collapsed();
             app.pet_state.controls.reminders_open = !app.pet_state.task_pet_collapsed;
             Task::none()
@@ -664,8 +704,12 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Task::none()
         }
         ViewMessage::TaskPetOpenSettings => {
-            desktop_navigation::panel::companion::update(&mut app.companion_navigation, desktop_navigation::panel::companion::Message::CloseContext);
-            app.general_settings.general_settings_tab = crate::app::state::GeneralSettingsTab::Companion;
+            desktop_navigation::panel::companion::update(
+                &mut app.companion_navigation,
+                desktop_navigation::panel::companion::Message::CloseContext,
+            );
+            app.general_settings.general_settings_tab =
+                crate::app::state::GeneralSettingsTab::Companion;
             app.navigation_panels.prepare_companion_settings();
             let open = update(
                 app,
@@ -681,14 +725,20 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         ViewMessage::TaskPetSizeOpen => {
             if !desktop_task_board::task_pet::window::open_size(
-                &mut app.pet_state.task_pet_size_draft, &mut app.pet_state.task_pet_dragging, app.pet_state.task_pet_scale,
-            ) { return Task::none(); }
+                &mut app.pet_state.task_pet_size_draft,
+                &mut app.pet_state.task_pet_dragging,
+                app.pet_state.task_pet_scale,
+            ) {
+                return Task::none();
+            }
             update(app, ViewMessage::TaskPetOpenSettings)
         }
         ViewMessage::TaskPetSizePreview(scale) => {
             match desktop_task_board::task_pet::window::preview_size(
-                &mut app.pet_state.task_pet_size_draft, app.task_pet_size_pending.is_some(),
-                app.pet_state.task_pet_avatar_kind, scale,
+                &mut app.pet_state.task_pet_size_draft,
+                app.task_pet_size_pending.is_some(),
+                app.pet_state.task_pet_avatar_kind,
+                scale,
             ) {
                 Ok(true) => app.refresh_task_pet_window(),
                 Ok(false) => Task::none(),
@@ -698,13 +748,20 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::TaskPetSizeReset => update(app, ViewMessage::TaskPetSizePreview(1.0)),
         ViewMessage::TaskPetSizeCancel => {
             if !desktop_task_board::task_pet::window::cancel_size(
-                &mut app.pet_state.task_pet_size_draft, app.task_pet_size_pending.is_some(),
-            ) { return Task::none(); }
+                &mut app.pet_state.task_pet_size_draft,
+                app.task_pet_size_pending.is_some(),
+            ) {
+                return Task::none();
+            }
             app.refresh_task_pet_window()
         }
         ViewMessage::TaskPetSizeSave => {
-            use desktop_task_board::task_pet::window::{size_save, SizeSave};
-            match size_save(app.pet_state.task_pet_size_draft, app.task_pet_size_pending.is_some(), app.pet_state.task_pet_scale) {
+            use desktop_task_board::task_pet::window::{SizeSave, size_save};
+            match size_save(
+                app.pet_state.task_pet_size_draft,
+                app.task_pet_size_pending.is_some(),
+                app.pet_state.task_pet_scale,
+            ) {
                 SizeSave::Idle => Task::none(),
                 SizeSave::Cancel => update(app, ViewMessage::TaskPetSizeCancel),
                 SizeSave::Save(scale) => app.save_task_pet_size(scale),
@@ -713,7 +770,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::TaskPetSizeSaved(scope, result) => {
             if app.task_pet_size_pending.as_ref() == Some(&scope) {
                 app.task_pet_size_pending = None;
-                desktop_task_board::task_pet::window::commit_size(&mut app.pet_state.task_pet_size_draft, &mut app.pet_state.task_pet_scale, result.is_ok());
+                desktop_task_board::task_pet::window::commit_size(
+                    &mut app.pet_state.task_pet_size_draft,
+                    &mut app.pet_state.task_pet_scale,
+                    result.is_ok(),
+                );
             }
             app.desktop_preferences_saved(scope, result)
         }
@@ -812,13 +873,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             ])
         }
         ViewMessage::OpenCron => crate::app::message::settings::open_cron_page(app),
-        ViewMessage::OpenAgentManagement(page) =>
-            crate::app::message::settings::open_agent_management(app, page),
-        ViewMessage::OpenAcpSettings =>
-            crate::app::message::settings::open_agent_management(
-                app,
-                Some(desktop_ui_controls::settings_navigation::AgentManagementPage::Acp),
-            ),
+        ViewMessage::OpenAgentManagement(page) => {
+            crate::app::message::settings::open_agent_management(app, page)
+        }
+        ViewMessage::OpenAcpSettings => crate::app::message::settings::open_agent_management(
+            app,
+            Some(desktop_ui_controls::settings_navigation::AgentManagementPage::Acp),
+        ),
         ViewMessage::ToggleSettingsPanel
         | ViewMessage::ProjectFileNewSession
         | ViewMessage::NewSessionWorkspaceResolved { .. }
@@ -1190,7 +1251,8 @@ fn handle_global_key(
             }
             #[cfg(not(target_arch = "wasm32"))]
             if app.workbench_projects.new_project.is_some()
-                && crate::app::project_order::ProjectList::Page(crate::app::Screen::TaskBoard).is_visible(app)
+                && crate::app::project_order::ProjectList::Page(crate::app::Screen::TaskBoard)
+                    .is_visible(app)
             {
                 return Task::none();
             }

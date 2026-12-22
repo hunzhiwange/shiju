@@ -1,7 +1,7 @@
 use super::ViewMessage;
 use crate::app::{App, Message};
-use iced::Task;
 use desktop_navigation::panel::workspace_mode as domain;
+use iced::Task;
 
 #[cfg(test)]
 fn select_workspace_mode(app: &mut App, mode: crate::app::state::WorkspaceMode) {
@@ -15,7 +15,9 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         _ => return Task::none(),
     };
     let result = domain::update(&mut app.navigation_mode, &mut app.navigation_panels, message);
-    if let Some(mode) = result { return app.save_desktop_preference("workspace_mode", mode.as_str().into()); }
+    if let Some(mode) = result {
+        return app.save_desktop_preference("workspace_mode", mode.as_str().into());
+    }
     Task::none()
 }
 

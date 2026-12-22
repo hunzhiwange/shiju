@@ -16,14 +16,14 @@ fn test_module_is_wired() {
     assert!(module.ends_with("external_tests"));
 }
 
-
-
 #[test]
 fn preferred_open_without_project_closes_menu_without_scheduling_action() {
     let mut app = new_app();
     app.navigation_panels.active_menu = Some(MenuType::OpenExternal);
     app.navigation_tabs.project_path = None;
-    app.external_navigation.open_external_exists.insert(app.external_navigation.open_external_app, true);
+    app.external_navigation
+        .open_external_exists
+        .insert(app.external_navigation.open_external_app, true);
 
     let task = super::update(&mut app, super::ViewMessage::OpenProjectInExternalPreferred);
 
@@ -36,7 +36,9 @@ fn preferred_open_rejects_unavailable_target() {
     let mut app = new_app();
     app.navigation_panels.active_menu = Some(MenuType::OpenExternal);
     app.navigation_tabs.project_path = Some("/workspace/project".to_string());
-    app.external_navigation.open_external_exists.insert(app.external_navigation.open_external_app, false);
+    app.external_navigation
+        .open_external_exists
+        .insert(app.external_navigation.open_external_app, false);
 
     let task = super::update(&mut app, super::ViewMessage::OpenProjectInExternalPreferred);
 

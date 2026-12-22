@@ -302,7 +302,8 @@ impl App {
         } else {
             task
         };
-        if local_skills_visible && !crate::app::components::system_settings_skills::is_visible(self) {
+        if local_skills_visible && !crate::app::components::system_settings_skills::is_visible(self)
+        {
             crate::app::components::system_settings_skills::invalidate(self);
         }
         let task = if let Some(history) = crate::app::page_history::after_update(self) {
@@ -405,7 +406,11 @@ impl App {
                 }
             }
             Message::ScopedBootstrapAppConfig(scope, result) => {
-                if scope != crate::app::config::preferences_scope(&crate::app::config::gateway_client_endpoint()) {
+                if scope
+                    != crate::app::config::preferences_scope(
+                        &crate::app::config::gateway_client_endpoint(),
+                    )
+                {
                     return Task::none();
                 }
                 #[cfg(target_arch = "wasm32")]
@@ -439,9 +444,9 @@ impl App {
             Message::SessionPreviewsLoaded(result) => {
                 match result {
                     Ok(previews) => {
-                        self.session_state.session_previews.extend(
-                            crate::app::session::build_session_previews(previews),
-                        );
+                        self.session_state
+                            .session_previews
+                            .extend(crate::app::session::build_session_previews(previews));
                     }
                     Err(error) => {
                         self.push_notification(format!(
@@ -473,7 +478,9 @@ impl App {
             Message::Account(msg) => {
                 #[cfg(not(target_arch = "wasm32"))]
                 let repository_loaded = match &msg {
-                    message::account::AccountMessage::RepositoryLoaded(result) => Some(result.is_ok()),
+                    message::account::AccountMessage::RepositoryLoaded(result) => {
+                        Some(result.is_ok())
+                    }
                     _ => None,
                 };
                 #[cfg(not(target_arch = "wasm32"))]
@@ -481,7 +488,8 @@ impl App {
                     &msg,
                     message::account::AccountMessage::RepositoryLoaded(_)
                         | message::account::AccountMessage::RepositoryPersisted { .. }
-                ).then(|| self.account.repository().active_account_id().map(str::to_owned));
+                )
+                .then(|| self.account.repository().active_account_id().map(str::to_owned));
                 let account = message::account::update(self, msg);
                 #[cfg(not(target_arch = "wasm32"))]
                 let account = {
@@ -489,9 +497,14 @@ impl App {
                         previous.as_deref() != self.account.repository().active_account_id()
                     });
                     if repository_loaded.is_some() || identity_changed {
-                        Task::batch([account, crate::app::cli_workbench::recovery::account_updated(
-                            self, repository_loaded, identity_changed,
-                        )])
+                        Task::batch([
+                            account,
+                            crate::app::cli_workbench::recovery::account_updated(
+                                self,
+                                repository_loaded,
+                                identity_changed,
+                            ),
+                        ])
                     } else {
                         account
                     }
@@ -719,9 +732,7 @@ impl App {
 
         #[cfg(target_os = "macos")]
         {
-            crate::app::native_menu::install_or_sync(
-                crate::app::native_menu::snapshot(self),
-            );
+            crate::app::native_menu::install_or_sync(crate::app::native_menu::snapshot(self));
         }
 
         message::agent_apps_diagnostics::model::invalidate(self);
@@ -733,7 +744,10 @@ impl App {
         let leave = crate::app::message::app_providers::leave::resume(self);
         let usage_is_visible = crate::app::views::usage::center::is_visible(self);
         let usage_activity = if usage_was_visible && !usage_is_visible {
-            crate::app::views::usage::center::update(self, crate::app::views::usage::center::Event::ActivityChanged)
+            crate::app::views::usage::center::update(
+                self,
+                crate::app::views::usage::center::Event::ActivityChanged,
+            )
         } else {
             Task::none()
         };
@@ -748,7 +762,8 @@ impl App {
             Task::none()
         };
         let companion = self.refresh_task_pet_window();
-        let task = Task::batch([task, cron_history, leave, usage_activity, model_catalog, companion]);
+        let task =
+            Task::batch([task, cron_history, leave, usage_activity, model_catalog, companion]);
         if refresh_pins { Task::batch([task, self.refresh_session_pins_task()]) } else { task }
     }
 }

@@ -1,6 +1,9 @@
 use super::super::{ViewMessage, update as update_panel};
-use crate::app::{App, state::{WorkResourceMode, WorkspaceMode}};
 use crate::app::views::project::work_resources;
+use crate::app::{
+    App,
+    state::{WorkResourceMode, WorkspaceMode},
+};
 
 #[derive(Debug, PartialEq)]
 struct CodeLayoutSnapshot {

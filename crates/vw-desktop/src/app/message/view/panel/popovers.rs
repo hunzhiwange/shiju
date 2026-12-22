@@ -11,7 +11,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let message = match message {
         ViewMessage::SelectChatSendBehavior(behavior) => {
             app.session_state.chat_send_behavior = behavior;
-            app.popover_visibility = desktop_chat_input::popovers::close(app.popover_visibility, Popover::SendMode);
+            app.popover_visibility =
+                desktop_chat_input::popovers::close(app.popover_visibility, Popover::SendMode);
             let save_task = app.save_desktop_preferences(serde_json::Map::from_iter([
                 ("chat_send_behavior".to_owned(), serde_json::json!(behavior.as_str())),
                 ("dialogue_flow_follow_up_behavior".to_owned(), serde_json::Value::Null),
@@ -39,11 +40,16 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             let tab = match section {
                 Some(FileMenuSection::Agent) => SessionToolSelectorTab::Agent,
                 Some(FileMenuSection::Tools) => SessionToolSelectorTab::Tools,
-                Some(FileMenuSection::Experts | FileMenuSection::Skills) => SessionToolSelectorTab::Skills,
+                Some(FileMenuSection::Experts | FileMenuSection::Skills) => {
+                    SessionToolSelectorTab::Skills
+                }
                 _ => return Task::none(),
             };
             app.current_session_runtime_mut().tool_selector.set_query(String::new());
-            return crate::app::message::chat::update(app, crate::app::message::ChatMessage::SessionToolSelectorTabSelected(tab));
+            return crate::app::message::chat::update(
+                app,
+                crate::app::message::ChatMessage::SessionToolSelectorTabSelected(tab),
+            );
         }
         ViewMessage::ToggleAcpPopover => domain::Message::Toggle(Popover::Acp),
         ViewMessage::ToggleUsagePopover => domain::Message::Toggle(Popover::Usage),
@@ -72,9 +78,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         requesting: app.current_session_is_requesting(),
         models_need_refresh: stale_catalog
             || app.model_settings.providers.is_empty()
-            || app.model_settings.providers.iter().any(
-                desktop_settings_providers::state::ProviderModelsSummary::catalog_unavailable,
-            ),
+            || app
+                .model_settings
+                .providers
+                .iter()
+                .any(desktop_settings_providers::state::ProviderModelsSummary::catalog_unavailable),
         models_loading: app.model_settings.saving || (app.model_settings.loading && !stale_catalog),
         acp_agents_empty: app.session_state.acp_agents.is_empty(),
     };
@@ -95,11 +103,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         Some(domain::Effect::RefreshModelSources { load_models }) => {
             let source =
                 Task::done(Message::Chat(crate::app::message::ChatMessage::AcpSourceRefresh));
-            if load_models {
-                Task::batch([source, models_refresh_task(app)])
-            } else {
-                source
-            }
+            if load_models { Task::batch([source, models_refresh_task(app)]) } else { source }
         }
         Some(domain::Effect::LoadAcpAgents) => Task::perform(
             async {

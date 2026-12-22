@@ -1628,6 +1628,7 @@
   "搜索": "Search",
   "查找文件、文本和代码位置。": "Find files, text and code locations.",
   "执行": "Execute",
+  "运行命令和版本控制操作。": "Run commands and version control operations.",
   "运行命令、补丁和版本控制操作。": "Run commands, patches and version control operations.",
   "联网": "Web",
   "浏览页面、联网请求与外部检索。": "Browse pages, make web requests and search external sources.",
@@ -3457,6 +3458,8 @@
   "没有匹配项": "No matches",
   "左移": "Move left",
   "右移": "Move right",
+  "关闭上方": "Close above",
+  "关闭下方": "Close below",
   "关闭左侧": "Close to the left",
   "关闭右侧": "Close to the right",
   "关闭所有": "Close all",
@@ -11570,5 +11573,6 @@
   "无文本差异": "No text differences",
   "已变更 1 个文件": "1 file changed",
   "已变更 %u 个文件": "%u files changed",
-  "expected a date in YYYY-MM-DD format": "Enter a date in YYYY-MM-DD format"
+  "expected a date in YYYY-MM-DD format": "Enter a date in YYYY-MM-DD format",
+  "清除自定义名称": "Clear custom name"
 }

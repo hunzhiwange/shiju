@@ -74,8 +74,15 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::HomeAppsBarScrollChanged(x) => domain::Message::HomeAppsBarScrollChanged(x),
         ViewMessage::HomeAppsBarPrev => domain::Message::HomeAppsBarPrev,
         ViewMessage::HomeAppsBarNext => domain::Message::HomeAppsBarNext,
-        ViewMessage::TabSelected(id) if app.navigation_tabs.open_tabs.iter()
-            .any(|tab| tab.id == id && !tab.screen.visible()) => domain::Message::GoHome,
+        ViewMessage::TabSelected(id)
+            if app
+                .navigation_tabs
+                .open_tabs
+                .iter()
+                .any(|tab| tab.id == id && !tab.screen.visible()) =>
+        {
+            domain::Message::GoHome
+        }
         ViewMessage::TabSelected(id) => domain::Message::TabSelected(id),
         ViewMessage::TabClosed(id) => domain::Message::TabClosed(id),
         ViewMessage::CloseTabs(id, scope) => domain::Message::CloseTabs(id, scope),
@@ -114,7 +121,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     );
     let mut close_tasks = Vec::new();
     for resource_id in resource_ids {
-        if !app.navigation_tabs
+        if !app
+            .navigation_tabs
             .open_tabs
             .iter()
             .any(|tab| domain::parse_work_resource_tab_id(&tab.id) == Some(resource_id))
@@ -133,7 +141,9 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     let closes_task_board = closes_task_board_directly
         || (had_task_board_tab
             && !app.navigation_tabs.open_tabs.iter().any(|tab| tab.id == task_board::TAB_ID));
-    if app.navigation_tabs.screen != previous_screen || app.navigation_tabs.active_tab_id != previous_tab {
+    if app.navigation_tabs.screen != previous_screen
+        || app.navigation_tabs.active_tab_id != previous_tab
+    {
         app.session_state.session_view_cache.navigation_generation += 1;
     }
     let task_board_active = app.navigation_tabs.screen == Screen::TaskBoard;
@@ -155,9 +165,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 && let Some(path) = previous_project_path
                 && let Some(id) = app.session_state.active_session_id.clone()
             {
-                app.session_state
-                    .parked_project_tab_sessions
-                    .insert(path.clone(), id);
+                app.session_state.parked_project_tab_sessions.insert(path.clone(), id);
                 app.stash_active_session_view();
             }
             if selects_tab
@@ -174,14 +182,15 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         _ => false,
     };
-    let restore_tab_at_generation = (selects_tab
-        && app.navigation_tabs.screen == Screen::Project
-        && active_work_resource_tab(app).is_none()
-        && app.session_state.active_session_id.is_none()
-        && app.navigation_tabs.project_path.as_ref().is_some_and(|path| {
-            app.session_state.parked_project_tab_sessions.contains_key(path)
-        }))
-    .then_some(app.session_state.session_view_cache.navigation_generation);
+    let restore_tab_at_generation =
+        (selects_tab
+            && app.navigation_tabs.screen == Screen::Project
+            && active_work_resource_tab(app).is_none()
+            && app.session_state.active_session_id.is_none()
+            && app.navigation_tabs.project_path.as_ref().is_some_and(|path| {
+                app.session_state.parked_project_tab_sessions.contains_key(path)
+            }))
+        .then_some(app.session_state.session_view_cache.navigation_generation);
     let reload = if project_changed
         || restore_tab_at_generation.is_some()
         || matches!(&update.effect, Some(domain::Effect::GoHome { .. }))
@@ -257,11 +266,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         Task::none()
     };
     let effect = Task::batch([reload, effect, resources]);
-    let activate = if selects_tab {
-        activate_page(app, project_changed)
-    } else {
-        Task::none()
-    };
+    let activate = if selects_tab { activate_page(app, project_changed) } else { Task::none() };
     Task::batch([task, effect, activate])
 }
 

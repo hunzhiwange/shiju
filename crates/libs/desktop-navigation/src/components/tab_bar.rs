@@ -128,6 +128,66 @@ pub fn view(app: &State<'_>) -> Element<'static, Message> {
     }
 }
 
+struct TabMenuIcon {
+    base: Svg<'static>,
+    hovered: Svg<'static>,
+    enabled: bool,
+}
+
+impl TabMenuIcon {
+    fn new(icon: Icon, enabled: bool) -> Self {
+        Self {
+            base: widgets::icon_svg(icon)
+                .style(move |theme, _| widgets::icon_svg_style(theme, enabled)),
+            hovered: widgets::icon_svg(icon).style(|_, _| iced::widget::svg::Style {
+                color: Some(iced::Color::WHITE),
+            }),
+            enabled,
+        }
+    }
+}
+
+impl iced::advanced::Widget<Message, Theme, Renderer> for TabMenuIcon {
+    fn size(&self) -> iced::Size<Length> {
+        <Svg<'static> as iced::advanced::Widget<Message, Theme, Renderer>>::size(&self.base)
+    }
+
+    fn layout(
+        &mut self,
+        tree: &mut iced::advanced::widget::Tree,
+        renderer: &Renderer,
+        limits: &iced::advanced::layout::Limits,
+    ) -> iced::advanced::layout::Node {
+        <Svg<'static> as iced::advanced::Widget<Message, Theme, Renderer>>::layout(
+            &mut self.base,
+            tree,
+            renderer,
+            limits,
+        )
+    }
+
+    fn draw(
+        &self,
+        tree: &iced::advanced::widget::Tree,
+        renderer: &mut Renderer,
+        theme: &Theme,
+        style: &iced::advanced::renderer::Style,
+        layout: iced::advanced::Layout<'_>,
+        cursor: iced::advanced::mouse::Cursor,
+        viewport: &Rectangle,
+    ) {
+        let icon =
+            if !is_dark_theme(theme) && self.enabled && style.text_color == iced::Color::WHITE {
+                &self.hovered
+            } else {
+                &self.base
+            };
+        <Svg<'static> as iced::advanced::Widget<Message, Theme, Renderer>>::draw(
+            icon, tree, renderer, theme, style, layout, cursor, viewport,
+        );
+    }
+}
+
 fn tab_menu(app: &State<'_>, index: usize) -> Element<'static, Message> {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let tab = &app.open_tabs[index];
@@ -136,10 +196,8 @@ fn tab_menu(app: &State<'_>, index: usize) -> Element<'static, Message> {
     let right = app.open_tabs[index + 1..].iter().find(|tab| is_closable_main_tab(&tab.id));
     let action = |icon, label: &'static str, message: Option<Message>| {
         let enabled = message.is_some();
-        let icon =
-            widgets::icon_svg(icon).style(move |theme, _| widgets::icon_svg_style(theme, enabled));
         widgets::menu_item_icon_btn_with_action(
-            icon.into(),
+            Element::new(TabMenuIcon::new(icon, enabled)),
             i18n.__(label),
             None,
             message,
@@ -230,7 +288,12 @@ impl Program<Message> for CloseCornerTriangle {
 
 fn tab_icon_svg(icon: Icon) -> Svg<'static> {
     match icon {
-        Icon::Plus | Icon::Terminal | Icon::Globe | Icon::BarChartFill => {
+        Icon::Plus
+        | Icon::Terminal
+        | Icon::Globe
+        | Icon::BarChartFill
+        | Icon::PencilSquare
+        | Icon::Sticky => {
             desktop_ui_controls::icons::icon_svg(icon, 14.0)
         }
         _ => file_tab_icon_svg(icon),

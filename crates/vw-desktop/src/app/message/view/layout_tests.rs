@@ -41,7 +41,6 @@ fn task_pet_window_moved_updates_pet_position_without_moving_main_window() {
     assert_eq!(app.window_position, (4.0, 8.0));
 }
 
-
 #[test]
 fn settings_drag_anchors_then_clamps_panel_width() {
     let mut app = test_app();
@@ -57,9 +56,6 @@ fn settings_drag_anchors_then_clamps_panel_width() {
     assert_eq!(app.layout_drag.settings_panel_width, 800.0);
 }
 
-
-
-
 #[test]
 fn global_release_resets_active_drag_state_without_file_manager_persistence() {
     let mut app = test_app();
@@ -74,7 +70,8 @@ fn global_release_resets_active_drag_state_without_file_manager_persistence() {
     app.terminal.drag_anchor_y = Some(20.0);
     app.task_board.task_board_drag_pending =
         Some(("pending".to_owned(), crate::app::task::TaskStatus::Pending, iced::Point::ORIGIN));
-    app.task_board.task_board_dragging = Some(("dragging".to_owned(), crate::app::task::TaskStatus::Running));
+    app.task_board.task_board_dragging =
+        Some(("dragging".to_owned(), crate::app::task::TaskStatus::Running));
 
     let _task = super::update(&mut app, super::ViewMessage::GlobalMouseReleased);
 
@@ -217,11 +214,9 @@ fn unclaimed_external_drop_opens_only_the_dropped_file_in_preview() {
     app.navigation_tabs.screen = crate::app::Screen::Project;
     app.navigation_tabs.project_path = Some("/project".into());
     app.file_tree_interaction.dragging_file_paths = vec!["/stale-internal-drag".into()];
-    for message in [
-        V::HoveredFilePath("/tmp/hover-only".into()),
-        V::HoveredFilesLeft,
-        V::GlobalMouseReleased,
-    ] {
+    for message in
+        [V::HoveredFilePath("/tmp/hover-only".into()), V::HoveredFilesLeft, V::GlobalMouseReleased]
+    {
         let _ = super::update(&mut app, message);
     }
     assert!(app.navigation_tabs.preview_tabs.is_empty());
@@ -371,22 +366,15 @@ fn shutdown_waits_for_pending_layout_preferences() {
     });
 }
 
-
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn mobile_layout_window_restores_original_dimensions_on_exit() {
     use crate::app::state::LayoutPreference;
     let mut app = crate::app::App::new().0;
     app.window_size = (1920.0, 1080.0);
-    assert_eq!(
-        super::layout_window_size(&mut app, LayoutPreference::Mobile),
-        Some((430.0, 932.0))
-    );
+    assert_eq!(super::layout_window_size(&mut app, LayoutPreference::Mobile), Some((430.0, 932.0)));
     app.window_size = (430.0, 932.0);
-    assert_eq!(
-        super::layout_window_size(&mut app, LayoutPreference::Mobile),
-        Some((430.0, 932.0))
-    );
+    assert_eq!(super::layout_window_size(&mut app, LayoutPreference::Mobile), Some((430.0, 932.0)));
     assert_eq!(
         super::layout_window_size(&mut app, LayoutPreference::Desktop),
         Some((1920.0, 1080.0))
@@ -399,5 +387,8 @@ fn mobile_layout_window_restores_original_dimensions_on_exit() {
 fn mobile_layout_window_does_not_enlarge_already_narrow_window() {
     let mut app = crate::app::App::new().0;
     app.window_size = (360.0, 740.0);
-    assert_eq!(super::layout_window_size(&mut app, crate::app::state::LayoutPreference::Mobile), Some((360.0, 740.0)));
+    assert_eq!(
+        super::layout_window_size(&mut app, crate::app::state::LayoutPreference::Mobile),
+        Some((360.0, 740.0))
+    );
 }

@@ -636,3 +636,88 @@ async fn view_draws_unicode_tabs_and_selects_home_in_both_themes() {
         assert!(pixels.as_chunks::<4>().0.iter().any(|pixel| pixel[3] > 0));
     }
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tab_menu_hover_icon_adapts_only_in_non_dark_themes() {
+    {
+        let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
+        for font in desktop_assets::fonts::load_all() {
+            fonts.load_font(font);
+        }
+    }
+    let mut renderer = <iced::Renderer as Headless>::new(
+        Font::with_name("Noto Sans CJK SC"),
+        Pixels(16.0),
+        Some("tiny-skia"),
+    )
+    .await
+    .unwrap();
+    let tabs = [
+        tab("home", "Home", Screen::Home),
+        tab("a", "First", Screen::Project),
+        tab("b", "Second", Screen::Project),
+    ];
+    let app = State { open_tabs: &tabs, ..test_app() };
+    let size = Size::new(220, 260);
+    let bounds = Size::new(size.width as f32, size.height as f32);
+    let rgb_sum = |px: [u8; 4]| px[0] as u16 + px[1] as u16 + px[2] as u16;
+
+    for theme in [Theme::Light, Theme::CatppuccinLatte] {
+        let mut render = |cursor| {
+            let mut ui = UserInterface::build(tab_menu(&app, 1), bounds, Cache::new(), &mut renderer);
+            let _ = ui.update(
+                &[Event::Window(iced::window::Event::RedrawRequested(iced::time::Instant::now()))],
+                cursor,
+                &mut renderer,
+                &mut clipboard::Null,
+                &mut Vec::new(),
+            );
+            ui.draw(
+                &mut renderer,
+                &theme,
+                &iced::advanced::renderer::Style { text_color: theme.palette().text },
+                cursor,
+            );
+            renderer.screenshot(size, 1.0, theme.palette().background)
+        };
+
+        let idle_bytes = render(mouse::Cursor::Unavailable);
+        let idle = idle_bytes.as_chunks::<4>().0;
+        let idle_bg = idle[79 * size.width as usize + 8];
+
+        let hovered_bytes = render(mouse::Cursor::Available(Point::new(110.0, 79.0)));
+        let hovered = hovered_bytes.as_chunks::<4>().0;
+        let hover_bg = hovered[79 * size.width as usize + 8];
+        assert_ne!(hover_bg, idle_bg, "row 2 should paint hover background in {theme:?}");
+        let brightest_icon_pixel = (72..86)
+            .flat_map(|y| (16..30).map(move |x| hovered[y * size.width as usize + x]))
+            .max_by_key(|&px| rgb_sum(px))
+            .unwrap();
+        assert!(
+            rgb_sum(brightest_icon_pixel) > rgb_sum(hover_bg) + 150,
+            "hovered icon should render white over primary fill in {theme:?}, got {brightest_icon_pixel:?} on {hover_bg:?}"
+        );
+    }
+
+    for theme in [Theme::Dark, Theme::CatppuccinMocha] {
+        let icon_bounds = Size::new(14.0, 14.0);
+        let icon_shot = Size::new(14, 14);
+        let mut draw_icon = |element: Element<'static, Message>| {
+            let mut ui = UserInterface::build(element, icon_bounds, Cache::new(), &mut renderer);
+            ui.draw(
+                &mut renderer,
+                &theme,
+                &iced::advanced::renderer::Style { text_color: Color::WHITE },
+                mouse::Cursor::Unavailable,
+            );
+            renderer.screenshot(icon_shot, 1.0, Color::BLACK)
+        };
+        let actual = draw_icon(Element::new(TabMenuIcon::new(Icon::ArrowRight, true)));
+        let expected = draw_icon(
+            widgets::icon_svg(Icon::ArrowRight)
+                .style(|theme, _| widgets::icon_svg_style(theme, true))
+                .into(),
+        );
+        assert_eq!(actual, expected, "dark theme icon must remain unchanged in {theme:?}");
+    }
+}

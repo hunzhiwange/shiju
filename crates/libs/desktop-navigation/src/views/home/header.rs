@@ -15,6 +15,10 @@ pub enum Message {
     #[cfg(not(target_arch = "wasm32"))]
     OpenFileEditor,
     #[cfg(not(target_arch = "wasm32"))]
+    OpenStickies,
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenMemos,
+    #[cfg(not(target_arch = "wasm32"))]
     OpenShijuKnowledge,
     #[cfg(not(target_arch = "wasm32"))]
     OpenExperts,
@@ -47,6 +51,8 @@ pub fn render(i18n: desktop_i18n::I18n, scroll_id: iced::widget::Id) -> Element<
                 iced::color!(0x6563c9),
                 Message::OpenFileEditor,
             ),
+            (Icon::Sticky, i18n.__("便签"), iced::color!(0xd59223), Message::OpenStickies),
+            (Icon::PencilSquare, i18n.__("备忘录"), iced::color!(0x27856c), Message::OpenMemos),
             (
                 Icon::Journals,
                 i18n.__("识矩知识库"),

@@ -1,6 +1,6 @@
 use super::update;
-use crate::app::message::ViewMessage;
 use crate::app::message::PreviewMessage;
+use crate::app::message::ViewMessage;
 use crate::app::state::AppTab;
 use crate::app::{App, Message, Screen};
 use desktop_navigation::panel::tabs::EDITOR_TAB_ID;
@@ -31,7 +31,10 @@ fn restored_projects_are_lazy_and_closed_tabs_ignore_late_preferences() {
     assert_eq!(app.navigation_tabs.screen, Screen::Home);
     assert!(app.navigation_tabs.project_path.is_none());
     assert!(app.workspace_state.project_sessions_loading.is_empty());
-    assert_eq!(app.navigation_tabs.open_project_paths().collect::<Vec<_>>(), ["/repo/b", "/repo/a"]);
+    assert_eq!(
+        app.navigation_tabs.open_project_paths().collect::<Vec<_>>(),
+        ["/repo/b", "/repo/a"]
+    );
     assert_eq!(app.navigation_tabs.deferred_project_tabs.len(), 2);
 
     let _ = update(&mut app, ViewMessage::TabSelected("project_/repo/a".into()));
@@ -73,7 +76,6 @@ fn downloads_reuses_the_tab_and_preserves_the_browser_tab() {
     assert_eq!(app.navigation_tabs.active_tab_id.as_deref(), Some("browser-project"));
 }
 
-
 #[test]
 fn go_home_archives_project_preview_and_clears_project_context() {
     let mut app = test_app();
@@ -99,7 +101,6 @@ fn go_home_archives_project_preview_and_clears_project_context() {
     assert_eq!(app.navigation_tabs.preview_tab_menu_path, None);
     assert_eq!(app.navigation_tabs.preview_tab_menu_pos, None);
 }
-
 
 #[test]
 fn tab_selected_knowledge_initializes_knowledge_without_project_switch() {
@@ -151,10 +152,7 @@ fn selecting_task_board_from_another_project_starts_loading_tasks() {
         let _ = update(&mut app, ViewMessage::TabSelected(TAB_ID.into()));
 
         assert_eq!(app.navigation_tabs.screen, Screen::TaskBoard);
-        assert_eq!(
-            app.navigation_tabs.project_path.as_deref(),
-            Some("/project-b")
-        );
+        assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/project-b"));
         assert!(app.task_board.task_board_loading, "file index cached: {cached}");
     }
 }
@@ -193,12 +191,14 @@ fn dropped_file_tabs_restore_their_editors_after_switching_home_and_project() {
     let _ = update(&mut app, ViewMessage::TabSelected(EDITOR_TAB_ID.into()));
     assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(second));
 
-    for (path, content) in [(second, "second file"), (first, "first file"), (second, "second file")] {
+    for (path, content) in [(second, "second file"), (first, "first file"), (second, "second file")]
+    {
         assert_eq!(app.navigation_tabs.screen, Screen::Preview);
         assert_eq!(app.navigation_tabs.project_path, None);
         let _ = app.update(Message::Preview(PreviewMessage::Select(path.into())));
         assert_eq!(app.navigation_tabs.active_preview_path.as_deref(), Some(path));
-        let editor = &app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == path).unwrap().editor;
+        let editor =
+            &app.navigation_tabs.preview_tabs.iter().find(|tab| tab.path == path).unwrap().editor;
         assert_eq!(editor.content(), content);
         let _ = update(&mut app, ViewMessage::TabSelected("home".into()));
         let _ = update(&mut app, ViewMessage::TabSelected(EDITOR_TAB_ID.into()));

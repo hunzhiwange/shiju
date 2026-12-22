@@ -52,7 +52,10 @@ fn gateway_plugins_tab_selection_starts_plugin_refresh() {
         ),
     );
 
-    assert_eq!(app.navigation_panels.top_bar_gateway_tab, crate::app::state::TopBarGatewayTab::Plugins);
+    assert_eq!(
+        app.navigation_panels.top_bar_gateway_tab,
+        crate::app::state::TopBarGatewayTab::Plugins
+    );
     assert!(app.skills_settings.plugin_loading);
 }
 
@@ -250,7 +253,6 @@ fn app_update_finish_clears_receiver_and_sets_success_or_failure_state() {
     assert!(app.toast_state.active_toast.is_some());
     assert_eq!(app.update_panel.cli_install_modal_message, "replace failed");
 }
-
 
 #[test]
 fn app_update_save_failure_keeps_selection_and_shows_unsaved_toast() {

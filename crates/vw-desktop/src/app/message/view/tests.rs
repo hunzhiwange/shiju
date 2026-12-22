@@ -45,8 +45,6 @@ fn task_pet_view_messages_update_interaction_state() {
     assert_eq!(app.pet_state.task_pet_hovered_request_id, None);
 }
 
-
-
 #[test]
 fn update_routes_panel_layout_theme_and_activity_messages() {
     use crate::app::message::view::ViewMessage;
@@ -166,12 +164,12 @@ impl crate::app::webview_runtime::BrowserProcess for WorkBrowserMemoryProcess {
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
 fn system_settings_messages_hide_and_restore_running_work_browser() {
-    use crate::app::{Message, Screen};
     use crate::app::components::system_settings::SystemTab;
     use crate::app::message::SearchMessage;
     use crate::app::message::view::ViewMessage;
     use crate::app::state::{WorkResourceMode, WorkspaceMode};
     use crate::app::webview_runtime::WebviewBounds;
+    use crate::app::{Message, Screen};
 
     let mut app = crate::app::App::new().0;
     app.navigation_tabs.screen = Screen::Project;

@@ -115,15 +115,20 @@ fn code_browser_follows_the_measured_viewport_and_hides_when_switching_tabs() {
         )
         .expect("controlled browser");
 
-    let _ = super::update(&mut app, super::ViewMessage::WorkBrowserViewportChanged(iced::Rectangle {
-        x: 501.0,
-        y: 151.0,
-        width: 490.0,
-        height: 310.0,
-    }));
+    let _ = super::update(
+        &mut app,
+        super::ViewMessage::WorkBrowserViewportChanged(iced::Rectangle {
+            x: 501.0,
+            y: 151.0,
+            width: 490.0,
+            height: 310.0,
+        }),
+    );
     assert!(commands.lock().unwrap().iter().any(|command| command == "resize 490 310\n"));
 
-    let _ = app.update(Message::View(super::ViewMessage::WorkResourceModeSelected(WorkResourceMode::Overview)));
+    let _ = app.update(Message::View(super::ViewMessage::WorkResourceModeSelected(
+        WorkResourceMode::Overview,
+    )));
     assert_eq!(commands.lock().unwrap().last().map(String::as_str), Some("hide\n"));
     assert_eq!(app.work_browser.code_viewport, None);
 }

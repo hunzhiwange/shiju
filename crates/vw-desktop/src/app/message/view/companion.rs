@@ -9,7 +9,8 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::TaskPetWriteMessage => {
             app.companion_navigation.task_pet_context_menu_pos = None;
             let controls = &mut app.pet_state.controls;
-            if !controls.composer && (controls.draft.is_empty() || controls.project_path.is_none()) {
+            if !controls.composer && (controls.draft.is_empty() || controls.project_path.is_none())
+            {
                 controls.project_path = app.navigation_tabs.project_path.clone();
             }
             controls.composer = true;
@@ -31,7 +32,9 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 controls.project_path = app.navigation_tabs.project_path.clone();
             }
             controls.project_query = Some(String::new());
-            return iced::widget::operation::focus(desktop_task_board::task_pet::project_search_id());
+            return iced::widget::operation::focus(
+                desktop_task_board::task_pet::project_search_id(),
+            );
         }
         ViewMessage::TaskPetProjectMenuClose => return close_project_menu(app),
         ViewMessage::TaskPetProjectQueryChanged(query) => {
@@ -40,7 +43,8 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             }
         }
         ViewMessage::TaskPetProjectSelected(path)
-            if app.pet_state.controls.composer && app.pet_state.controls.project_query.is_some() =>
+            if app.pet_state.controls.composer
+                && app.pet_state.controls.project_query.is_some() =>
         {
             if app.workspace_state.recent_projects.contains(&path)
                 || app.pet_state.controls.project_path.as_ref() == Some(&path)
@@ -123,7 +127,11 @@ fn submit(app: &mut App) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
         let current = app.navigation_tabs.project_path.clone();
-        let Some(project) = app.pet_state.controls.project_path.clone()
+        let Some(project) = app
+            .pet_state
+            .controls
+            .project_path
+            .clone()
             .or_else(|| current.clone())
             .or_else(desktop_workspace::basic::pick_folder)
         else {

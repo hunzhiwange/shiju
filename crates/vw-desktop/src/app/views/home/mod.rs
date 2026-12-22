@@ -4,7 +4,7 @@ pub(in crate::app) use common::{parse_hex_color, project_avatar};
 use crate::app::{App, Message, message};
 
 #[cfg(not(target_arch = "wasm32"))]
-use crate::app::skill_hub::ExpertHubSection;
+use crate::app::{resource_tabs, skill_hub::ExpertHubSection};
 
 pub fn view(app: &App) -> iced::Element<'_, Message> {
     let state = desktop_navigation::views::home::recent::State {
@@ -35,6 +35,12 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
                 #[cfg(not(target_arch = "wasm32"))]
                 Home::Header(header::Message::OpenFileEditor) =>
                     Message::View(message::ViewMessage::OpenFileEditor),
+                #[cfg(not(target_arch = "wasm32"))]
+                Home::Header(header::Message::OpenStickies) =>
+                    resource_tabs::message(resource_tabs::Event::ShowStickies),
+                #[cfg(not(target_arch = "wasm32"))]
+                Home::Header(header::Message::OpenMemos) =>
+                    resource_tabs::message(resource_tabs::Event::ShowMemos),
                 Home::Recent(recent::Message::OpenThirdPartyAgents) =>
                     Message::View(message::ViewMessage::OpenThirdPartyAgents),
                 Home::Recent(recent::Message::OpenAgentSettings) =>

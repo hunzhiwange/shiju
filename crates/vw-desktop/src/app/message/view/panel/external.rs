@@ -9,7 +9,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::OpenChatPath(path) => Task::perform(
             async move {
                 let result = match crate::app::gateway_client() {
-                    Ok(client) => gateway_desktop_settings::GatewayDesktopSettingsClient::new(client.transport().clone()).desktop_external_path_kind(&path).await,
+                    Ok(client) => {
+                        gateway_desktop_settings::GatewayDesktopSettingsClient::new(
+                            client.transport().clone(),
+                        )
+                        .desktop_external_path_kind(&path)
+                        .await
+                    }
                     Err(error) => Err(error),
                 };
                 ViewMessage::ChatPathKindResolved { path, result }
@@ -75,7 +81,12 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             ),
         },
         ViewMessage::OpenProjectInExternalPreferred => {
-            let Some(desktop_navigation::panel::external::OpenProject { path, target }) = app.external_navigation.preferred(&mut app.navigation_panels, app.navigation_tabs.project_path.as_deref()) else { return Task::none(); };
+            let Some(desktop_navigation::panel::external::OpenProject { path, target }) = app
+                .external_navigation
+                .preferred(&mut app.navigation_panels, app.navigation_tabs.project_path.as_deref())
+            else {
+                return Task::none();
+            };
             Task::perform(
                 async move {
                     let result = open_project_external(&path, target).await;
@@ -85,9 +96,16 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             )
         }
         ViewMessage::OpenProjectInExternalWith(target) => {
-            let open = app.external_navigation.select(&mut app.navigation_panels, app.navigation_tabs.project_path.as_deref(), target);
+            let open = app.external_navigation.select(
+                &mut app.navigation_panels,
+                app.navigation_tabs.project_path.as_deref(),
+                target,
+            );
             let save = app.save_desktop_preference("open_external_app", target.as_str().into());
-            let Some(desktop_navigation::panel::external::OpenProject { path, target }) = open else { return save; };
+            let Some(desktop_navigation::panel::external::OpenProject { path, target }) = open
+            else {
+                return save;
+            };
             let open = Task::perform(
                 async move {
                     let result = open_project_external(&path, target).await;
@@ -115,8 +133,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 
 async fn open_project_external(path: &str, target: ExternalOpenApp) -> Result<(), String> {
     desktop_session::external_open::open_project(
-        crate::app::config::gateway_client_endpoint(), path, target.as_str(),
-    ).await
+        crate::app::config::gateway_client_endpoint(),
+        path,
+        target.as_str(),
+    )
+    .await
 }
 
 #[cfg(test)]

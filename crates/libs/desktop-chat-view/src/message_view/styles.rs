@@ -147,11 +147,6 @@ pub fn thinking_status_text<'a>(
     let char_count = label.chars().count().max(1);
     let spinner = activity_spinner(animation_frame, THINK_STATUS_TEXT_SIZE)
         .style(|theme: &Theme, _status| svg::Style { color: Some(think_block_text_color(theme)) });
-    // The visible glyphs sit slightly above the center of the text line.
-    let spinner = iced::widget::pin(spinner)
-        .width(Length::Shrink)
-        .height(THINK_STATUS_TEXT_SIZE)
-        .y(-1.0);
     let mut content = row![spinner].spacing(4).align_y(Alignment::Center);
 
     for (char_idx, character) in label.chars().enumerate() {

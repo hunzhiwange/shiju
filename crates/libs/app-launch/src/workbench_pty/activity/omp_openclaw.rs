@@ -84,61 +84,61 @@ fn detect_omp_title(title: &str) -> Option<ProgramStatus> {
 }
 
 fn omp_screen_is_blocked(tail: &[String]) -> bool {
-    let recent = &tail[tail.len().saturating_sub(6)..];
-    if recent.iter().any(|line| {
-        let trimmed = line.trim();
-        (trimmed.contains(" approve · ") && trimmed.contains(" deny"))
-            || (trimmed.starts_with("Ask")
-                && trimmed.contains("hidden:")
-                && trimmed.contains(" show")
-                && trimmed.contains(" cancel"))
-    }) {
-        return true;
+    let Some(last) = tail.last().map(|line| line.trim()) else {
+        return false;
+    };
+    if last.starts_with("Ask hidden:") && last.contains(" show") && last.ends_with(" cancel") {
+        return tail.iter().rev().skip(1).take(2).any(|line| {
+            omp_status_line_is_idle_brand(line) || omp_status_line_has_turn_timer(line)
+        });
     }
 
-    let has_panel_border = tail.iter().any(|line| {
-        let trimmed = line.trim_start();
-        trimmed.starts_with("╭─")
-            || trimmed.starts_with("┌─")
-            || trimmed.starts_with("╰─")
-            || trimmed.starts_with("└─")
-    });
-    has_panel_border
-        && recent.iter().any(|line| {
-            let trimmed = line.trim();
-            trimmed.contains(" cancel")
+    // A quoted shortcut in the transcript is not an active dialog.
+    let panel = if matches!(last, "╰─" | "└─" | "❯") {
+        &tail[..tail.len() - 1]
+    } else {
+        tail
+    };
+    let Some((bottom, rows)) = panel.split_last() else {
+        return false;
+    };
+    if !bottom.trim().ends_with('╯') && !bottom.trim().ends_with('┘') {
+        return false;
+    }
+    let Some(start) = rows.iter().rposition(|line| {
+        line.trim_start().starts_with("╭─") || line.trim_start().starts_with("┌─")
+    }) else {
+        return false;
+    };
+    rows[start..].iter().any(|line| {
+        let hint = line.trim();
+        (hint.contains(" approve · ") && hint.contains(" deny"))
+            || (hint.contains(" cancel")
                 && [" select · ", " toggle · ", " submit · ", " choose · ", " save · ", " move"]
                     .iter()
-                    .any(|marker| trimmed.contains(marker))
-        })
+                    .any(|marker| hint.contains(marker)))
+    })
 }
 
 fn detect_omp_screen_turn(tail: &[String]) -> Option<ProgramStatus> {
     let dock = &tail[tail.len().saturating_sub(6)..];
-    let has_idle_brand_status = dock.iter().any(|line| omp_status_line_is_idle_brand(line));
-    let has_active_brand_timer = dock.iter().any(|line| omp_status_line_has_turn_timer(line));
-
-    if has_active_brand_timer {
-        return Some(ProgramStatus::Working);
-    }
-
-    if !has_idle_brand_status && dock.iter().any(|line| is_omp_working_loader_row(line)) {
-        return Some(ProgramStatus::Working);
-    }
-
-    let has_composer_prompt = dock.iter().any(|line| {
+    let prompt = dock.iter().rposition(|line| {
         let trimmed = line.trim_start();
         trimmed.starts_with("╰─")
             || trimmed.starts_with("└─")
-            || trimmed.starts_with("❯")
+            || trimmed.starts_with('❯')
             || trimmed.ends_with("─╯")
             || trimmed.ends_with("─┘")
-    });
-    if has_composer_prompt && (has_idle_brand_status || dock.iter().any(|l| omp_has_box_status(l)))
-    {
-        return Some(ProgramStatus::Idle);
+    })?;
+    // Only the nearest model strip belongs to this composer.
+    for line in dock[..prompt].iter().rev() {
+        if omp_status_line_is_idle_brand(line) || omp_has_box_status(line) {
+            return Some(ProgramStatus::Idle);
+        }
+        if omp_status_line_has_turn_timer(line) || is_omp_working_loader_row(line) {
+            return Some(ProgramStatus::Working);
+        }
     }
-
     None
 }
 
@@ -264,11 +264,6 @@ fn detect_openclaw(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     }
 
     let lines = active_screen_lines(snapshot)?;
-    let viewport = &lines[lines.len().saturating_sub(24)..];
-    if openclaw_overlay_is_blocked(viewport) {
-        return Some(ProgramStatus::Blocked);
-    }
-
     let dock_offset = lines.len().saturating_sub(16);
     let dock = &lines[dock_offset..];
     if let Some((top_border_idx, _bottom_border_idx)) = find_openclaw_editor_borders(dock) {
@@ -301,12 +296,16 @@ fn detect_openclaw(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
         if !is_openclaw_tui_footer(&footer_text) {
             return None;
         }
-        if has_pending_question {
+        let abs_footer_idx = dock_offset + footer_start;
+        let above = &lines[..abs_footer_idx];
+        let (status, status_start) = detect_openclaw_status_above_footer(above)?;
+        let overlay = &above[status_start.saturating_sub(24)..status_start];
+        if has_pending_question
+            || (status == ProgramStatus::Working && openclaw_overlay_is_blocked(overlay))
+        {
             return Some(ProgramStatus::Blocked);
         }
-
-        let abs_footer_idx = dock_offset + footer_start;
-        return detect_openclaw_status_above_footer(&lines[..abs_footer_idx]);
+        return Some(status);
     }
 
     if openclaw_onboarding_is_blocked(&lines[lines.len().saturating_sub(8)..]) {
@@ -317,11 +316,14 @@ fn detect_openclaw(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
 }
 
 fn openclaw_overlay_is_blocked(viewport: &[String]) -> bool {
+    let Some(last) = viewport.iter().rev().map(|row| row.trim()).find(|row| !row.is_empty()) else {
+        return false;
+    };
     let joined = join_trimmed(viewport);
     let question_overlay = joined.contains("Question ")
         && joined.contains(" · ")
         && joined.contains("Expires in ")
-        && joined.contains("Esc collapse")
+        && last.ends_with("Esc collapse")
         && (joined.contains("Enter confirm") || joined.contains("Enter next/submit"));
     if question_overlay {
         return true;
@@ -331,10 +333,9 @@ fn openclaw_overlay_is_blocked(viewport: &[String]) -> bool {
         && (joined.contains("Severity: Warning")
             || joined.contains("Severity: Critical")
             || joined.contains("Severity: Info"))
-        && (joined.contains("Allow once")
-            || joined.contains("Always allow")
-            || joined.contains("Do not apply this change")
-            || joined.contains("Press Enter again to confirm "))
+        && ((last.contains("Do not apply this change")
+            && viewport.iter().any(|row| row.trim_start().starts_with("→ ")))
+            || last.contains("Press Enter again to confirm "))
 }
 
 fn openclaw_onboarding_is_blocked(tail: &[String]) -> bool {
@@ -347,6 +348,7 @@ fn openclaw_onboarding_is_blocked(tail: &[String]) -> bool {
     let has_guide = tail.iter().any(|line| line.trim_start().starts_with('│'));
     let joined = join_trimmed(tail);
     has_guide
+        && joined.contains("OpenClaw Onboarding")
         && (joined.contains("↑/↓ option")
             || (joined.contains("↑/↓ to ") && joined.contains("Enter: confirm")))
 }
@@ -380,70 +382,55 @@ fn is_openclaw_tui_footer(footer: &str) -> bool {
         && footer.contains("| tokens ")
 }
 
-fn detect_openclaw_status_above_footer(above_footer: &[String]) -> Option<ProgramStatus> {
-    let line1 = above_footer.last()?.trim();
-    if line1.is_empty() {
-        return None;
-    }
-    if let Some(status) = classify_openclaw_status_line(line1) {
-        return Some(status);
-    }
-    if line1.contains(" | ") {
-        return None;
-    }
-
-    let mut combined = line1.to_owned();
-    for prev in above_footer[..above_footer.len() - 1].iter().rev().take(2) {
-        let trimmed = prev.trim();
+fn detect_openclaw_status_above_footer(
+    above_footer: &[String],
+) -> Option<(ProgramStatus, usize)> {
+    let mut combined = String::new();
+    for (idx, row) in above_footer.iter().enumerate().rev().take(3) {
+        let trimmed = row.trim();
         if trimmed.is_empty() {
             break;
         }
         combined = format!("{trimmed} {combined}");
-        if let Some(status) = classify_openclaw_status_line(&combined) {
-            return Some(status);
+        if let Some(status) = classify_openclaw_status_line(combined.trim_end()) {
+            return Some((status, idx));
         }
-        if combined.contains(" | ") && (combined.contains(" • ") || !starts_with_braille(&combined))
-        {
+        if starts_with_braille(trimmed) {
             break;
         }
     }
     None
 }
 
+fn openclaw_ready(connection: &str) -> bool {
+    matches!(
+        connection.trim(),
+        "connected" | "gateway connected" | "gateway reconnected" | "local ready"
+    )
+}
+
 fn classify_openclaw_status_line(line: &str) -> Option<ProgramStatus> {
     if let Some(rest) = strip_leading_braille_spinner(line) {
         let (activity, tail) = rest.split_once(" • ")?;
-        let (elapsed, _connection) = tail.split_once(" | ")?;
-        if !is_openclaw_elapsed(elapsed.trim()) {
+        let (elapsed, connection) = tail.split_once(" | ")?;
+        if !is_openclaw_elapsed(elapsed.trim()) || !openclaw_ready(connection) {
             return None;
         }
-        let activity = activity.trim();
-        if activity == "starting up" {
-            return None;
-        }
-        if matches!(activity, "sending" | "running" | "streaming" | "finishing context")
-            || activity.ends_with('…')
-        {
-            return Some(ProgramStatus::Working);
-        }
-        return None;
+        return matches!(
+            activity.trim(),
+            "sending"
+                | "running"
+                | "streaming"
+                | "finishing context"
+                | "pondering…"
+                | "twiddling thumbs…"
+        )
+        .then_some(ProgramStatus::Working);
     }
 
     let (connection, activity) = line.split_once(" | ")?;
-    let connection = connection.trim();
-    let activity = activity.trim();
-    let ready_connection = matches!(
-        connection,
-        "connected" | "gateway connected" | "gateway reconnected" | "local ready"
-    ) || connection.starts_with("event gap: ");
-    if !ready_connection {
-        return None;
-    }
-    matches!(
-        activity,
-        "idle" | "aborted" | "error" | "abort failed" | "tools expanded" | "tools collapsed"
-    )
-    .then_some(ProgramStatus::Idle)
+    (openclaw_ready(connection) && matches!(activity.trim(), "idle" | "aborted"))
+        .then_some(ProgramStatus::Idle)
 }
 
 fn starts_with_braille(text: &str) -> bool {

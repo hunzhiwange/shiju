@@ -66,7 +66,7 @@ fn rule(cols: usize) -> String {
 }
 
 #[test]
-fn cli_workbench_activity_omp_and_openclaw_live_turns() {
+fn cli_workbench_activity_omp_openclaw_live_turns() {
     use ProgramStatus::{Blocked, Idle, Working};
 
     let root = tempfile::tempdir().unwrap();
@@ -499,7 +499,7 @@ impl TrackerHarness {
 }
 
 #[test]
-fn cli_workbench_activity_omp_and_openclaw_fallbacks_redraw_and_isolation() {
+fn cli_workbench_activity_omp_openclaw_live_turns_fallbacks_redraw_and_isolation() {
     use ProgramStatus::{Blocked, Idle, Working};
 
     let t0 = Instant::now();
@@ -671,4 +671,56 @@ fn cli_workbench_activity_omp_and_openclaw_fallbacks_redraw_and_isolation() {
         .as_bytes(),
     );
     assert_eq!(oc_h.status_at("openclaw", t6 + Duration::from_millis(200)), Some(Idle));
+}
+
+#[test]
+fn cli_workbench_activity_omp_openclaw_live_turns_current_dock_only() {
+    use ProgramStatus::{Blocked, Idle, Working};
+
+    let now = Instant::now();
+    let mut omp = TrackerHarness::new(DEFAULT_SIZE);
+    for body in [
+        "  Esc Working...",
+        "  ⠋ 3s / model",
+        "assistant: y approve · ⎋ deny",
+        "Ask hidden: old question · ↵ show · ⎋ cancel",
+    ] {
+        omp.feed(format!("\x1b[2J\x1b[H{body}").as_bytes());
+        assert_eq!(omp.status_at("omp", now), None, "{body}");
+        omp.feed("\r\n π / model / main\r\n╰─ ".as_bytes());
+        assert_eq!(omp.status_at("omp", now), Some(Idle), "{body}");
+    }
+    for (state, expected) in [("working", Working), ("blocked", Blocked), ("idle", Idle)] {
+        for part in format!("\x1b]7501;state={state}:app=omp\x1b\\").as_bytes().chunks(3) {
+            omp.feed(part);
+        }
+        assert_eq!(omp.status_at("omp", now), Some(expected));
+        assert_eq!(omp.status_at("openclaw", now), None);
+    }
+
+    let mut oc = TrackerHarness::new(DEFAULT_SIZE);
+    oc.feed("gateway log\r\n│  ↑/↓ option\r\n└".as_bytes());
+    assert_eq!(oc.status_at("openclaw", now), None);
+    let border = rule(80);
+    let quote = "plugin approval: old request\r\nSeverity: Warning\r\n→ Allow once";
+    for (status, expected) in [
+        ("⠋ queued… • 1s | connected", None),
+        ("⠋ running • 1s | connecting", None),
+        ("⠋ streaming • 2s | disconnected", None),
+        ("connected | abort failed", None),
+        ("connected | idle", Some(Idle)),
+        ("⠋ running • 3s | connected", Some(Working)),
+        ("connected | aborted", Some(Idle)),
+    ] {
+        let frame = format!(
+            "\x1b[2J\x1b[H openclaw tui - local\r\n{quote}\r\nassistant: resolved\r\n\
+             {status}\r\n agent main | session main | gpt-5 | deliver:off | tokens ?\r\n\
+             {border}\r\n{quote}\r\n{border}"
+        );
+        for part in frame.as_bytes().chunks(17) {
+            oc.feed(part);
+        }
+        assert_eq!(oc.status_at("openclaw", now), expected, "{status}");
+        assert_eq!(oc.status_at("omp", now), None);
+    }
 }

@@ -104,8 +104,14 @@ pub fn apply_runtime_event_at(
             state.runtime.active_plan_run_task_id = None;
         }
         UiRuntimeEvent::PostToolRound
+        | UiRuntimeEvent::NoOp
         | UiRuntimeEvent::TaskStateChanged { .. }
         | UiRuntimeEvent::UsageUpdated { .. } => {}
+        UiRuntimeEvent::TurnPersisted { session_id, message_id, parent_message_id, .. } => {
+            if runtime_event_targets_current_session(state, session_id.as_deref()) {
+                state.runtime.persisted_turn_ids = Some((message_id, parent_message_id));
+            }
+        }
         UiRuntimeEvent::SessionMetadataChanged { session_id, title } => {
             if runtime_event_targets_current_session(state, session_id.as_deref())
                 && let Some(title) = title
@@ -341,13 +347,15 @@ fn runtime_text_value(value: Option<&Value>) -> Option<String> {
 }
 
 fn apply_runtime_terminal(state: &mut TuiState, terminal: UiRuntimeTerminalEvent) {
+    let (persisted_message_id, persisted_parent_id) =
+        state.runtime.persisted_turn_ids.take().unwrap_or((None, None));
     reduce_tui_state(
         state,
         TuiAction::AssistantTerminalUpdated(TuiTerminalUpdate {
             terminal: ui_turn_terminal_from_runtime(&terminal),
             usage: terminal_usage(&terminal),
-            message_id: terminal_message_id(&terminal),
-            parent_message_id: terminal_parent_message_id(&terminal),
+            message_id: terminal_message_id(&terminal).or(persisted_message_id),
+            parent_message_id: terminal_parent_message_id(&terminal).or(persisted_parent_id),
         }),
     );
 

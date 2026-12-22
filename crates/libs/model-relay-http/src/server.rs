@@ -1,4 +1,4 @@
-use model_protocol::responses::UpstreamBadRequest;
+use model_protocol::responses::{UpstreamBadRequest, UpstreamConnectionFailed};
 use model_protocols::ModelProtocol as GenerationProtocol;
 use model_transport::{RelayBinding, RelayIdentity, upstream::REQUEST_TIMEOUT};
 use axum::{
@@ -355,6 +355,8 @@ async fn handle_responses(state: State<Arc<ServerState>>, request: Request) -> R
         && let Some(reason) = response.extensions().get::<UpstreamBadRequest>()
     {
         reason.response()
+    } else if let Some(reason) = response.extensions().get::<UpstreamConnectionFailed>() {
+        reason.response()
     } else if response.status().is_success() {
         response
     } else {
@@ -639,8 +641,9 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             usage.fail(response.status());
         }
         if path == "/v1/responses"
-            && response.status() == StatusCode::BAD_REQUEST
-            && response.extensions().get::<UpstreamBadRequest>().is_some()
+            && (response.extensions().get::<UpstreamConnectionFailed>().is_some()
+                || (response.status() == StatusCode::BAD_REQUEST
+                    && response.extensions().get::<UpstreamBadRequest>().is_some()))
         {
             return response;
         }

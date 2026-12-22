@@ -704,6 +704,22 @@ impl UpstreamBadRequest {
     }
 }
 
+#[derive(Clone, Copy)]
+pub struct UpstreamConnectionFailed;
+
+impl UpstreamConnectionFailed {
+    pub const CODE: &str = "upstream_connection_failed";
+
+    pub fn response(self) -> axum::response::Response {
+        error_response(
+            StatusCode::BAD_GATEWAY,
+            "api_error",
+            Self::CODE,
+            "Could not connect to the upstream model service",
+        )
+    }
+}
+
 pub fn error(status: StatusCode) -> axum::response::Response {
     let kind = match status.as_u16() {
         400 | 413 | 422 => "invalid_request_error",

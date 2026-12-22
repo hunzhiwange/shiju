@@ -91,6 +91,10 @@ pub struct GatewayModelRecoveryEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GatewayTypedChatStreamEvent {
+    Started {
+        session_id: Option<String>,
+        message_id: Option<String>,
+    },
     ModelRecovery(GatewayModelRecoveryEvent),
     Delta(String),
     ContextLoaded {
@@ -99,6 +103,12 @@ pub enum GatewayTypedChatStreamEvent {
     StepStart(GatewayChatStepStartEvent),
     StepFinish(GatewayChatStepFinishEvent),
     PostToolRound(GatewayChatPostToolRoundEvent),
+    ToolCalls,
+    TodoContinuation,
+    Compaction {
+        phase: Option<String>,
+    },
+    Knowledge,
     TodoUpdated {
         session_id: Option<String>,
     },
@@ -119,6 +129,15 @@ pub enum GatewayTypedChatStreamEvent {
     SessionUpdated {
         session_id: Option<String>,
         title: Option<String>,
+    },
+    SessionChangeUpdated {
+        session_id: Option<String>,
+    },
+    TurnPersisted {
+        session_id: Option<String>,
+        message_id: Option<String>,
+        parent_message_id: Option<String>,
+        cancelled: bool,
     },
     Done {
         finish_reason: Option<String>,

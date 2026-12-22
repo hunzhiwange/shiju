@@ -14,7 +14,7 @@ pub(super) async fn send(
     cancel: &CancellationToken,
     credential: CredentialSource<'_>,
     identity: &crate::RelayIdentity,
-) -> Result<reqwest::Response, StatusCode> {
+) -> Result<reqwest::Response, upstream::ExecuteError> {
     for (name, value) in model_headers {
         let name = header::HeaderName::from_bytes(name.as_bytes())
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -30,7 +30,7 @@ pub(super) async fn send(
                 | "x-goog-api-key"
                 | "api-key"
         ) {
-            return Err(StatusCode::UNPROCESSABLE_ENTITY);
+            return Err(StatusCode::UNPROCESSABLE_ENTITY.into());
         }
         let value = header::HeaderValue::from_str(value)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -48,13 +48,14 @@ pub(super) async fn send(
     let request = request.json(body);
     let outgoing = request.build().map_err(|_| StatusCode::BAD_GATEWAY)?;
     use crate::relay_diagnostics::{self, Phase, Rejection};
-    let response = upstream::execute(client, &url, outgoing, cancel).await.inspect_err(|status| {
-        let reason = if *status == StatusCode::FORBIDDEN {
+    let response = upstream::execute_classified(client, &url, outgoing, cancel).await.inspect_err(|error| {
+        let status = (*error).status();
+        let reason = if status == StatusCode::FORBIDDEN {
             Rejection::UpstreamTarget
         } else {
             Rejection::Send
         };
-        relay_diagnostics::reject(identity, Phase::Request, reason, *status);
+        relay_diagnostics::reject(identity, Phase::Request, reason, status);
     })?;
     if !response.status().is_success() {
         relay_diagnostics::reject(identity, Phase::Request, Rejection::UpstreamHttp, response.status());

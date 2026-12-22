@@ -16,17 +16,53 @@ pub async fn execute(
     request: reqwest::Request,
     cancel: &CancellationToken,
 ) -> Result<reqwest::Response, StatusCode> {
+    execute_classified(client, authorized_target, request, cancel).await.map_err(ExecuteError::status)
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum ExecuteError {
+    Status(StatusCode),
+    #[cfg(not(target_arch = "wasm32"))]
+    ConnectionFailed,
+}
+
+impl ExecuteError {
+    pub(super) fn status(self) -> StatusCode {
+        match self {
+            Self::Status(status) => status,
+            #[cfg(not(target_arch = "wasm32"))]
+            Self::ConnectionFailed => StatusCode::BAD_GATEWAY,
+        }
+    }
+}
+
+impl From<StatusCode> for ExecuteError {
+    fn from(status: StatusCode) -> Self {
+        Self::Status(status)
+    }
+}
+
+pub(super) async fn execute_classified(
+    client: &reqwest::Client,
+    authorized_target: &reqwest::Url,
+    request: reqwest::Request,
+    cancel: &CancellationToken,
+) -> Result<reqwest::Response, ExecuteError> {
     validate_target(authorized_target, &request)?;
     tokio::select! {
         biased;
-        () = cancel.cancelled() => Err(StatusCode::REQUEST_TIMEOUT),
+        () = cancel.cancelled() => Err(StatusCode::REQUEST_TIMEOUT.into()),
         response = client.execute(request) => response.map_err(|error| {
             tracing::warn!(
                 timeout = error.is_timeout(),
                 request = error.is_request(),
                 "Model upstream transport failed before response headers"
             );
-            StatusCode::BAD_GATEWAY
+            #[cfg(not(target_arch = "wasm32"))]
+            if error.is_connect() {
+                return ExecuteError::ConnectionFailed;
+            }
+            StatusCode::BAD_GATEWAY.into()
         }),
     }
 }

@@ -1,6 +1,5 @@
-use cli_interaction_model::UiRuntimeEvent;
-use super::stream_adapter::adapt_gateway_stream_event;
-use cli_interaction_model::UiMessage;
+use cli_interaction_model::{UiMessage, UiRuntimeEvent, UiRuntimeTerminalEvent};
+use super::stream_adapter::{adapt_gateway_stream_event, terminal_from_error_message};
 use serde_json::json;
 use vw_gateway_client::GatewayChatStreamEvent;
 
@@ -24,4 +23,78 @@ fn model_recovery_reports_progress_without_ending_the_turn() {
         assert_eq!(progress.total, Some(3));
         assert!(progress.label.contains("检查模型配置"));
     }
+}
+
+#[test]
+fn known_gateway_chat_lifecycle_events_do_not_produce_unknown_runtime_events() {
+    let persisted = adapt_gateway_stream_event(GatewayChatStreamEvent::Other(json!({
+        "type": "chat.failed_turn_persisted",
+        "session_id": "ses-1",
+        "message_id": "msg-assistant",
+        "parent_message_id": "msg-user"
+    })));
+    assert_eq!(
+        persisted,
+        UiRuntimeEvent::TurnPersisted {
+            session_id: Some("ses-1".into()),
+            message_id: Some("msg-assistant".into()),
+            parent_message_id: Some("msg-user".into()),
+            cancelled: false,
+        }
+    );
+
+    for event_type in [
+        "chat.started",
+        "chat.tool_calls",
+        "chat.todo_continuation",
+        "chat.compaction",
+        "chat.knowledge_sources",
+        "chat.knowledge_retrieval",
+        "chat.knowledge_index",
+        "chat.session_change_updated",
+    ] {
+        assert_eq!(
+            adapt_gateway_stream_event(GatewayChatStreamEvent::Other(json!({
+                "type": event_type,
+                "session_id": "ses-1"
+            }))),
+            UiRuntimeEvent::NoOp,
+            "{event_type}"
+        );
+    }
+}
+
+#[test]
+fn assistant_error_json_unwraps_human_readable_message() {
+    let api_error = json!({
+        "name": "APIError",
+        "message": "Invalid status code: 403 Forbidden",
+        "status_code": 403,
+        "is_retryable": false,
+        "response_body": "API error: Some(403) - Invalid status code: 403 Forbidden (subscription cancelled)",
+        "metadata": {
+            "source": "aisdk",
+            "raw_error": "API error: Some(403) - Invalid status code: 403 Forbidden"
+        }
+    })
+    .to_string();
+    assert_eq!(
+        terminal_from_error_message(api_error),
+        UiRuntimeTerminalEvent::Error("Invalid status code: 403 Forbidden".into())
+    );
+
+    let aborted = json!({
+        "name": "MessageAbortedError",
+        "message": "aborted"
+    })
+    .to_string();
+    assert_eq!(
+        terminal_from_error_message(aborted),
+        UiRuntimeTerminalEvent::Cancelled {
+            reason: Some("aborted".into()),
+            usage: None,
+            message_id: None,
+            parent_message_id: None,
+        }
+    );
 }

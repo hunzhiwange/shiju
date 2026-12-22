@@ -28,7 +28,7 @@ use tool_types as tools;
 use vw_api_usage::{UsageInputSemantics, UsageReasoningSemantics, UsageTokens};
 
 #[cfg(not(target_arch = "wasm32"))]
-use super::error::{aisdk_assistant_error_log_fields, assistant_error_from_aisdk};
+use super::error::{aisdk_assistant_error_log_fields, assistant_error_from_stream};
 #[cfg(not(target_arch = "wasm32"))]
 use super::util::{
     normalize_strict_object_required, should_abort, stop_sequences_from_value,
@@ -352,8 +352,9 @@ pub async fn do_stream_request_aisdk_with_model<
         }),
     );
 
+    let via_session_relay = host.relay_token().is_some();
     let mut stream = model.stream_text(options).await.map_err(|e| {
-        let assistant_error = assistant_error_from_aisdk(&provider_id, e);
+        let assistant_error = assistant_error_from_stream(&provider_id, e, via_session_relay);
         LOGGER.clone_logger().tag("providerID", &provider_id).error(
             "aisdk.stream.open_failed",
             Some({
@@ -394,7 +395,7 @@ pub async fn do_stream_request_aisdk_with_model<
         let chunks = match item {
             Ok(chunks) => chunks,
             Err(e) => {
-                let assistant_error = assistant_error_from_aisdk(&provider_id, e);
+                let assistant_error = assistant_error_from_stream(&provider_id, e, via_session_relay);
                 LOGGER.clone_logger().tag("providerID", &provider_id).error(
                     "aisdk.stream.read_failed",
                     Some({

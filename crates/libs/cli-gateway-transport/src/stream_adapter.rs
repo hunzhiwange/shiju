@@ -15,6 +15,48 @@ pub fn terminal_from_error_message(error: String) -> UiRuntimeTerminalEvent {
     let message = normalize_optional_string(Some(error))
         .unwrap_or_else(|| "gateway stream failed".to_string());
 
+    if let Ok(parsed) = serde_json::from_str::<message_types::AssistantError>(&message) {
+        return terminal_from_assistant_error(parsed);
+    }
+
+    terminal_from_plain_error(message)
+}
+
+fn terminal_from_assistant_error(error: message_types::AssistantError) -> UiRuntimeTerminalEvent {
+    use message_types::AssistantError;
+
+    match error {
+        AssistantError::MessageAbortedError { message } => UiRuntimeTerminalEvent::Cancelled {
+            reason: normalize_optional_string(Some(message)),
+            usage: None,
+            message_id: None,
+            parent_message_id: None,
+        },
+        AssistantError::MessageOutputLengthError => {
+            UiRuntimeTerminalEvent::Error("Model output length exceeded".to_string())
+        }
+        AssistantError::Unknown { message } => {
+            let message = normalize_optional_string(Some(message))
+                .unwrap_or_else(|| "gateway stream failed".to_string());
+            terminal_from_plain_error(message)
+        }
+        AssistantError::ProviderAuthError { provider_id, message } => {
+            let message = normalize_optional_string(Some(message)).unwrap_or_else(|| {
+                normalize_optional_string(Some(provider_id))
+                    .map(|provider_id| format!("{provider_id} authentication failed"))
+                    .unwrap_or_else(|| "provider authentication failed".to_string())
+            });
+            UiRuntimeTerminalEvent::Error(message)
+        }
+        AssistantError::ContextOverflowError { message, .. }
+        | AssistantError::APIError { message, .. } => UiRuntimeTerminalEvent::Error(
+            normalize_optional_string(Some(message))
+                .unwrap_or_else(|| "gateway stream failed".to_string()),
+        ),
+    }
+}
+
+fn terminal_from_plain_error(message: String) -> UiRuntimeTerminalEvent {
     match classify_terminal_marker(Some(&message)) {
         TerminalMarker::Done => UiRuntimeTerminalEvent::Error(message),
         TerminalMarker::Cancelled => UiRuntimeTerminalEvent::Cancelled {
@@ -23,11 +65,12 @@ pub fn terminal_from_error_message(error: String) -> UiRuntimeTerminalEvent {
             message_id: None,
             parent_message_id: None,
         },
-        TerminalMarker::TimedOut => {
-            UiRuntimeTerminalEvent::TimedOut {
-                message, usage: None, message_id: None, parent_message_id: None,
-            }
-        }
+        TerminalMarker::TimedOut => UiRuntimeTerminalEvent::TimedOut {
+            message,
+            usage: None,
+            message_id: None,
+            parent_message_id: None,
+        },
     }
 }
 
@@ -411,6 +454,23 @@ pub fn adapt_gateway_stream_event(event: GatewayChatStreamEvent) -> UiRuntimeEve
             model: event.model,
         },
         GatewayTypedChatStreamEvent::PostToolRound(_) => UiRuntimeEvent::PostToolRound,
+        GatewayTypedChatStreamEvent::Started { .. }
+        | GatewayTypedChatStreamEvent::ToolCalls
+        | GatewayTypedChatStreamEvent::TodoContinuation
+        | GatewayTypedChatStreamEvent::Compaction { .. }
+        | GatewayTypedChatStreamEvent::Knowledge
+        | GatewayTypedChatStreamEvent::SessionChangeUpdated { .. } => UiRuntimeEvent::NoOp,
+        GatewayTypedChatStreamEvent::TurnPersisted {
+            session_id,
+            message_id,
+            parent_message_id,
+            cancelled,
+        } => UiRuntimeEvent::TurnPersisted {
+            session_id,
+            message_id,
+            parent_message_id,
+            cancelled,
+        },
         GatewayTypedChatStreamEvent::Done {
             finish_reason,
             usage,

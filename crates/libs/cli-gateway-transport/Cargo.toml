@@ -24,6 +24,7 @@ gateway-project = { path = "../gateway-project" }
 gateway-config = { path = "../gateway-config" }
 vw-api-transport = { path = "../api-transport" }
 cli-interaction-model = { path = "../cli-interaction-model" }
+message-types = { path = "../message-types" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "sync", "time", "macros"] }

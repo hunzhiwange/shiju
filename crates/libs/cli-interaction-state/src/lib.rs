@@ -344,6 +344,7 @@ impl TuiModelCatalogEntry {
 pub struct TuiRuntimeState {
     pub active_plan_run_request_id: Option<String>,
     pub active_plan_run_task_id: Option<String>,
+    pub persisted_turn_ids: Option<(Option<String>, Option<String>)>,
     pub thinking_open: bool,
     pub thinking_depth: u32,
     pub thinking_redacted: bool,

@@ -1361,9 +1361,19 @@ impl ProviderTransport {
         if vertex.is_some() {
             url = crate::vertex::fixture_url(url);
         }
-        let mut response = crate::execution::send(
+        let mut response = match crate::execution::send(
             &self.client, url, headers, &body, streaming, model_headers, &cancel, credential, identity,
-        ).await?;
+        ).await {
+            Ok(response) => response,
+            #[cfg(not(target_arch = "wasm32"))]
+            Err(crate::upstream::ExecuteError::ConnectionFailed) if responses_request => {
+                use axum::response::IntoResponse;
+                let mut response = StatusCode::BAD_GATEWAY.into_response();
+                response.extensions_mut().insert(model_protocol::responses::UpstreamConnectionFailed);
+                return Ok(response);
+            }
+            Err(error) => return Err(error.status()),
+        };
         if messages_responses && let Some(subscription) = credential.responses_subscription() {
             tracing::debug!(
                 subscription,

@@ -51,6 +51,16 @@ pub fn normalize_chat_stream_event(event: GatewayChatStreamEvent) -> GatewayType
         GatewayChatStreamEvent::Error(error) => GatewayTypedChatStreamEvent::Error(error),
         GatewayChatStreamEvent::Other(payload) => {
             match payload.get("type").and_then(serde_json::Value::as_str) {
+                Some("chat.started") => GatewayTypedChatStreamEvent::Started {
+                    session_id: payload
+                        .get("session_id")
+                        .and_then(serde_json::Value::as_str)
+                        .map(ToOwned::to_owned),
+                    message_id: payload
+                        .get("message_id")
+                        .and_then(serde_json::Value::as_str)
+                        .map(ToOwned::to_owned),
+                },
                 Some("chat.model_recovery") => {
                     match serde_json::from_value::<GatewayModelRecoveryEvent>(payload.clone()) {
                         Ok(state) => GatewayTypedChatStreamEvent::ModelRecovery(state),
@@ -80,6 +90,17 @@ pub fn normalize_chat_stream_event(event: GatewayChatStreamEvent) -> GatewayType
                 Some("chat.post_tool_round") => GatewayTypedChatStreamEvent::PostToolRound(
                     parse_post_tool_round_payload(&payload),
                 ),
+                Some("chat.tool_calls") => GatewayTypedChatStreamEvent::ToolCalls,
+                Some("chat.todo_continuation") => GatewayTypedChatStreamEvent::TodoContinuation,
+                Some("chat.compaction") => GatewayTypedChatStreamEvent::Compaction {
+                    phase: payload
+                        .get("phase")
+                        .and_then(serde_json::Value::as_str)
+                        .map(ToOwned::to_owned),
+                },
+                Some(
+                    "chat.knowledge_sources" | "chat.knowledge_retrieval" | "chat.knowledge_index",
+                ) => GatewayTypedChatStreamEvent::Knowledge,
                 Some("chat.todo_updated") => GatewayTypedChatStreamEvent::TodoUpdated {
                     session_id: payload
                         .get("session_id")
@@ -131,6 +152,32 @@ pub fn normalize_chat_stream_event(event: GatewayChatStreamEvent) -> GatewayType
                         .and_then(serde_json::Value::as_str)
                         .map(ToOwned::to_owned),
                 },
+                Some("chat.session_change_updated") => {
+                    GatewayTypedChatStreamEvent::SessionChangeUpdated {
+                        session_id: payload
+                            .get("session_id")
+                            .or_else(|| payload.get("sessionID"))
+                            .and_then(serde_json::Value::as_str)
+                            .map(ToOwned::to_owned),
+                    }
+                }
+                Some(event_type @ ("chat.failed_turn_persisted" | "chat.cancelled_turn_persisted")) => {
+                    GatewayTypedChatStreamEvent::TurnPersisted {
+                        session_id: payload
+                            .get("session_id")
+                            .and_then(serde_json::Value::as_str)
+                            .map(ToOwned::to_owned),
+                        message_id: payload
+                            .get("message_id")
+                            .and_then(serde_json::Value::as_str)
+                            .map(ToOwned::to_owned),
+                        parent_message_id: payload
+                            .get("parent_message_id")
+                            .and_then(serde_json::Value::as_str)
+                            .map(ToOwned::to_owned),
+                        cancelled: event_type == "chat.cancelled_turn_persisted",
+                    }
+                }
                 other => GatewayTypedChatStreamEvent::Unknown {
                     event_type: other.map(ToOwned::to_owned),
                 },

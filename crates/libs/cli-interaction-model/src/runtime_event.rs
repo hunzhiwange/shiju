@@ -40,6 +40,13 @@ pub enum UiRuntimeEvent {
         model: Option<String>,
     },
     PostToolRound,
+    NoOp,
+    TurnPersisted {
+        session_id: Option<String>,
+        message_id: Option<String>,
+        parent_message_id: Option<String>,
+        cancelled: bool,
+    },
     Terminal(UiRuntimeTerminalEvent),
     TaskStateChanged { session_id: Option<String> },
     SessionMetadataChanged { session_id: Option<String>, title: Option<String> },

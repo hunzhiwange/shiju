@@ -487,6 +487,41 @@ fn normalize_chat_stream_event_maps_title_session_and_unknown_events() {
     );
     assert_eq!(
         super::normalize_chat_stream_event(GatewayChatStreamEvent::Other(json!({
+            "type": "chat.failed_turn_persisted",
+            "session_id": "s7",
+            "message_id": "msg-assistant",
+            "parent_message_id": "msg-user"
+        }))),
+        GatewayTypedChatStreamEvent::TurnPersisted {
+            session_id: Some("s7".to_string()),
+            message_id: Some("msg-assistant".to_string()),
+            parent_message_id: Some("msg-user".to_string()),
+            cancelled: false,
+        }
+    );
+    assert_eq!(
+        super::normalize_chat_stream_event(GatewayChatStreamEvent::Other(json!({
+            "type": "chat.cancelled_turn_persisted",
+            "session_id": "s7",
+            "message_id": "msg-cancelled",
+            "parent_message_id": "msg-user"
+        }))),
+        GatewayTypedChatStreamEvent::TurnPersisted {
+            session_id: Some("s7".to_string()),
+            message_id: Some("msg-cancelled".to_string()),
+            parent_message_id: Some("msg-user".to_string()),
+            cancelled: true,
+        }
+    );
+    assert_eq!(
+        super::normalize_chat_stream_event(GatewayChatStreamEvent::Other(json!({
+            "type": "chat.session_change_updated",
+            "sessionID": "s8"
+        }))),
+        GatewayTypedChatStreamEvent::SessionChangeUpdated { session_id: Some("s8".to_string()) }
+    );
+    assert_eq!(
+        super::normalize_chat_stream_event(GatewayChatStreamEvent::Other(json!({
             "type": "chat.future"
         }))),
         GatewayTypedChatStreamEvent::Unknown { event_type: Some("chat.future".to_string()) }

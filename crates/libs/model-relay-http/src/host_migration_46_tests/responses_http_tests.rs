@@ -79,7 +79,13 @@ async fn aggregation_t25_authorized_codex_chat_replays_compaction_over_http() {
             },"finish_reason":"stop"}],"usage":{"prompt_tokens":2,"completion_tokens":1}}))
         }),
     );
-    let upstream = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let stop = CancellationToken::new();
+    let upstream = tokio::spawn({
+        let stop = stop.clone();
+        async move {
+            axum::serve(listener, router).with_graceful_shutdown(stop.cancelled_owned()).await.unwrap();
+        }
+    });
     let tenant = vw_api_transport::TenantScope::new("compaction", "fixture").unwrap();
     let root = dir.path().join("project");
     std::fs::create_dir(&root).unwrap();
@@ -144,9 +150,16 @@ async fn aggregation_t25_authorized_codex_chat_replays_compaction_over_http() {
     assert!(sent["messages"][0]["content"].as_str().unwrap().ends_with("\n已保存"));
     assert!(sent["messages"][1]["content"].as_str().unwrap().contains("cannot read"));
     assert!(!sent.to_string().contains("foreign-fixture"));
+    stop.cancel();
+    upstream.await.unwrap();
+    let response =
+        client.post(&url).bearer_auth(binding.bearer_token()).json(&body).send().await.unwrap();
+    assert_eq!(response.status(), 502);
+    assert_eq!(
+        response.json::<Value>().await.unwrap()["error"]["code"],
+        "upstream_connection_failed"
+    );
     server.shutdown().await.unwrap();
-    upstream.abort();
-    assert!(upstream.await.unwrap_err().is_cancelled());
 }
 
 #[tokio::test]
@@ -360,7 +373,7 @@ async fn model_protocol_017_responses_http_roundtrip_stream_errors_cancel_and_ow
     assert_eq!(response.status(), 502);
     let error = response.text().await.unwrap();
     assert!(!error.contains("private"));
-    assert!(error.contains("error"));
+    assert_eq!(serde_json::from_str::<Value>(&error).unwrap()["error"]["code"], "relay_error");
     body["input"] = json!("length");
     let result: Value = client
         .post(&url)

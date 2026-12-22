@@ -89,6 +89,27 @@ pub fn aisdk_assistant_error_log_fields(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(super) fn assistant_error_from_stream(
+    provider_id: &str,
+    error: AiError,
+    via_session_relay: bool,
+) -> message_types::AssistantError {
+    let mut error = assistant_error_from_aisdk(provider_id, error);
+    if via_session_relay
+        && let message_types::AssistantError::APIError {
+            status_code: Some(502), message, metadata: Some(metadata), ..
+        } = &mut error
+        && let Some(body) = message.strip_prefix("HTTP 502: ")
+        && let Ok(body) = serde_json::from_str::<Value>(body)
+        && body["error"]["code"].as_str()
+            == Some(model_protocol::responses::UpstreamConnectionFailed::CODE)
+    {
+        metadata.insert("connection_failure".into(), "true".into());
+    }
+    error
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub fn assistant_error_from_aisdk(
     provider_id: &str,
     e: AiError,

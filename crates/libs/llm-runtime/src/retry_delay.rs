@@ -26,26 +26,36 @@ pub fn header_value_case_insensitive<'a>(
     headers.iter().find(|(k, _)| k.to_ascii_lowercase() == key_lower).map(|(_, v)| v.as_str())
 }
 
+pub fn retry_after_ms(error: &message::AssistantError) -> Option<u64> {
+    let message::AssistantError::APIError { response_headers: Some(headers), .. } = error else {
+        return None;
+    };
+
+    if let Some(value) = header_value_case_insensitive(headers, "retry-after-ms")
+        && let Ok(ms) = value.trim().parse::<f64>()
+        && ms.is_finite() && ms >= 0.0
+    {
+        return Some(ms.ceil() as u64);
+    }
+
+    if let Some(value) = header_value_case_insensitive(headers, "retry-after")
+        && let Ok(seconds) = value.trim().parse::<f64>()
+        && seconds.is_finite() && seconds >= 0.0
+    {
+        return Some((seconds * 1000.0).ceil() as u64);
+    }
+
+    None
+}
+
 pub fn delay(attempt: u64, error: Option<&message::AssistantError>) -> u64 {
+    if let Some(wait_ms) = error.and_then(retry_after_ms) {
+        return wait_ms;
+    }
     let attempt = attempt.max(1);
-
-    if let Some(message::AssistantError::APIError { response_headers, .. }) = error
-        && let Some(headers) = response_headers {
-            if let Some(v) = header_value_case_insensitive(headers, "retry-after-ms")
-                && let Ok(parsed) = v.trim().parse::<f64>()
-                    && parsed.is_finite() && parsed >= 0.0 {
-                        return parsed.ceil() as u64;
-                    }
-
-            if let Some(v) = header_value_case_insensitive(headers, "retry-after")
-                && let Ok(parsed) = v.trim().parse::<f64>()
-                    && parsed.is_finite() && parsed >= 0.0 {
-                        return (parsed * 1000.0).ceil() as u64;
-                    }
-
-            return RETRY_INITIAL_DELAY.saturating_mul(pow_u64(RETRY_BACKOFF_FACTOR, attempt - 1));
-        }
-
     let computed = RETRY_INITIAL_DELAY.saturating_mul(pow_u64(RETRY_BACKOFF_FACTOR, attempt - 1));
+    if matches!(error, Some(message::AssistantError::APIError { response_headers: Some(_), .. })) {
+        return computed;
+    }
     computed.min(RETRY_MAX_DELAY_NO_HEADERS)
 }

@@ -173,6 +173,8 @@ pub(crate) async fn run_gateway_runtime_for_cli(
                 | UiRuntimeEvent::SessionMetadataChanged { .. }
                 | UiRuntimeEvent::UsageUpdated { .. }
                 | UiRuntimeEvent::PostToolRound
+                | UiRuntimeEvent::NoOp
+                | UiRuntimeEvent::TurnPersisted { .. }
                 | UiRuntimeEvent::Terminal(_)
                 | UiRuntimeEvent::Unknown { .. } => {}
                 UiRuntimeEvent::StepFinish { .. } => {

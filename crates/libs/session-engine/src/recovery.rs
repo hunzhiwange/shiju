@@ -34,7 +34,7 @@ pub struct RetryBudget {
 
 impl Default for RetryBudget {
     fn default() -> Self {
-        Self::new(3, 500)
+        Self::new(5, 500)
     }
 }
 
@@ -122,7 +122,7 @@ impl RetryBudget {
                         && transient
                         && matches!(
                             &parsed,
-                            Some(AssistantError::APIError { status_code: None, metadata: Some(metadata), .. })
+                            Some(AssistantError::APIError { metadata: Some(metadata), .. })
                                 if metadata.get("connection_failure").is_some_and(|value| value == "true")
                         );
                     let exhausted = !connection_failure && self.failures + 1 >= self.max_attempts;
@@ -182,12 +182,7 @@ impl RetryBudget {
                         );
                         parsed
                             .as_ref()
-                            .and_then(|error| match error {
-                                AssistantError::APIError { response_headers: Some(_), .. } => Some(
-                                    crate::retry_delay::delay(self.failures + 1, Some(error)),
-                                ),
-                                _ => None,
-                            })
+                            .and_then(crate::retry_delay::retry_after_ms)
                             .unwrap_or(local)
                             .min(crate::retry_delay::RETRY_MAX_DELAY)
                     };

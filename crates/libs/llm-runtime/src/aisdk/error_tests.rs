@@ -6,8 +6,36 @@ use message_types::AssistantError;
 
 use super::{
     aisdk_assistant_error_log_fields, aisdk_error_source_chain, assistant_error_from_aisdk,
-    is_retryable_transport_error,
+    assistant_error_from_stream, is_retryable_transport_error,
 };
+
+#[test]
+fn only_session_relay_connection_error_marks_502_as_connection_failure() {
+    for (via_session_relay, code, expected) in [
+        (true, "upstream_connection_failed", true),
+        (true, "relay_error", false),
+        (false, "upstream_connection_failed", false),
+    ] {
+        let body = serde_json::json!({"error": {"code": code}});
+        let error = assistant_error_from_stream(
+            "openai",
+            AiError::ApiError {
+                details: format!("HTTP 502: {body}"),
+                status_code: Some(StatusCode::BAD_GATEWAY),
+            },
+            via_session_relay,
+        );
+        let AssistantError::APIError {
+            status_code: Some(502),
+            is_retryable: true,
+            metadata: Some(metadata),
+            ..
+        } = error else {
+            panic!("expected a retryable HTTP 502");
+        };
+        assert_eq!(metadata.contains_key("connection_failure"), expected);
+    }
+}
 
 #[test]
 fn missing_field_maps_to_provider_auth_error() {

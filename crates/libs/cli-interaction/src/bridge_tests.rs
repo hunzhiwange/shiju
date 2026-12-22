@@ -305,6 +305,63 @@ fn tui_projects_typed_tools_and_hides_known_gateway_lifecycle_events() {
 }
 
 #[test]
+fn tui_failed_turn_persisted_and_api_error_json_render_cleanly_without_unknown_event() {
+    let endpoint = GatewayEndpoint::new("127.0.0.1", 9);
+    let client = GatewayClient::new(endpoint).expect("test gateway client");
+    let runtime =
+        GatewayUiRuntime::new(client, GatewaySessionSeed::new(PathBuf::from("/workspace")));
+    let mut state = TuiState::default();
+    state.session.session_id = Some("ses-failed".into());
+    let mut app = V3GatewayApp::new(runtime, state);
+
+    let started = app.accept_gateway_event(GatewayChatStreamEvent::Other(json!({
+        "type": "chat.step_start",
+        "step_index": 0,
+        "created_ms": 100,
+        "model": "alibaba-token-plan-cn/deepseek-v4.1-flash-1017"
+    })));
+    assert!(matches!(started.as_slice(), [V3Event::TurnStarted { .. }]));
+
+    let persisted = app.accept_gateway_event(GatewayChatStreamEvent::Other(json!({
+        "type": "chat.failed_turn_persisted",
+        "session_id": "ses-failed",
+        "message_id": "msg-assistant-403",
+        "parent_message_id": "msg-user-403"
+    })));
+    assert!(persisted.is_empty(), "persisted turn event must not emit unknown_gateway_event");
+
+    let failed = app.accept_gateway_event(GatewayChatStreamEvent::Error(
+        json!({
+            "name": "APIError",
+            "message": "Invalid status code: 403 Forbidden",
+            "status_code": 403,
+            "is_retryable": false,
+            "response_body": "API error: Some(403) - Invalid status code: 403 Forbidden",
+            "metadata": {
+                "source": "aisdk",
+                "raw_error": "API error: Some(403) - Invalid status code: 403 Forbidden"
+            }
+        })
+        .to_string(),
+    ));
+    assert!(matches!(
+        failed.as_slice(),
+        [V3Event::TurnFailed { message, .. }] if message == "Invalid status code: 403 Forbidden"
+    ));
+    let assistant = app
+        .state()
+        .messages
+        .iter()
+        .find_map(|msg| match msg {
+            cli_interaction_model::UiMessage::Assistant(assistant) => Some(assistant),
+            _ => None,
+        })
+        .expect("assistant message created for failed turn");
+    assert_eq!(assistant.base.id.as_str(), "msg-assistant-403");
+    assert_eq!(assistant.base.parent_id.as_ref().map(|id| id.as_str()), Some("msg-user-403"));
+}
+
+#[test]
 fn tui_synthesizes_tool_start_for_terminal_only_gateway_event() {
     let endpoint = GatewayEndpoint::new("127.0.0.1", 9);
     let client = GatewayClient::new(endpoint).expect("test gateway client");

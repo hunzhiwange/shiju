@@ -870,7 +870,7 @@ async fn cli_workbench_native_standard_catalog_activity_matrix() {
                     "\x1b[?1049h\x1b[2J\x1b[24;1H■■■■ thinking · esc to interrupt".into(),
                     "\x1b[2J\x1b[22;1H△ Permission required\x1b[24;1H⇆ select  enter confirm"
                         .into(),
-                    "\x1b[2J\x1b[24;1Hopencode ready".into(),
+                    OPENCODE_READY.into(),
                 ],
             },
         ),
@@ -1346,5 +1346,244 @@ async fn cli_workbench_native_standard_catalog_activity_matrix() {
             (ProcessState::Exited, None),
             "exited session `{app_key}` must clear agent_activity to None",
         );
+    }
+}
+
+#[cfg(target_os = "macos")]
+const OPENCODE_READY: &str = "\x1b[2J\x1b[21;1H┃ Build\x1b[22;1H┃ \
+    \x1b[23;1H╹▀▀▀▀▀▀▀▀\x1b[24;1Htab agents  ctrl+p commands";
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn cli_workbench_activity_mixed_background_sessions() {
+    use super::super::cli_workbench_tests::request;
+    use vw_agent_apps::apps::launch::workbench_pty::{PtySize, WorkbenchPty};
+    use vw_api_types::cli_workbench::{
+        CliWorkbenchAgentActivity::{Idle, NeedsInput, Working},
+        CliWorkbenchProject, CliWorkbenchTerminalOutput,
+    };
+
+    let _guard = crate::test_support::global_async_env_lock().lock().await;
+    let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
+        "https://example.test/v1", None,
+    ).await;
+    let tenant = TenantScope::new("workbench-fixture", "mixed-activity").unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let cwd = root.path().canonicalize().unwrap();
+    let pty_dir = cwd.join("pty");
+    std::fs::create_dir(&pty_dir).unwrap();
+    let (record, _) = crate::project::from_directory(&tenant, &cwd).await.unwrap();
+    let project = record.id.to_string();
+    let other = "mixed-other";
+    let path = format!("/v1/projects/{project}/cli-workbench/sessions");
+
+    struct Cleanup(TenantScope);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let mut workbench = WORKBENCH.lock();
+            let ids = workbench.sessions.iter()
+                .filter(|(_, s)| s.scope.tenant_scope() == &self.0)
+                .map(|(id, _)| id.clone()).collect::<Vec<_>>();
+            let removed = ids.iter().filter_map(|id| workbench.sessions.remove(id)).collect::<Vec<_>>();
+            drop(workbench);
+            drop(removed);
+        }
+    }
+    let _cleanup = Cleanup(tenant.clone());
+    crate::config::update_global_for_tenant(&tenant, json!({
+        "agents":{"acp-claude":{"enabled":true,"defaults":{"full_access":false}}}
+    })).await.unwrap();
+    let (status, acp) = request(&tenant, "POST", &path, json!({
+        "target":{"kind":"acp","agent":"acp-claude"}, "acp":{"model_source":"cli_local"}
+    })).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let acp_id = acp["id"].as_str().unwrap();
+
+    // Each newline releases one frame. No echo, sleeps or product binaries.
+    let spawn = |project: &str, id: &str, app: Option<&str>, frames: &[&str]| {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.current_dir(&cwd).args(["-c",
+            r#"stty -echo || exit 1
+               for frame in "$@"; do
+                   printf '%s' "$frame"
+                   IFS= read -r line || exit 1
+               done"#, "fixture"]).args(frames);
+        let process = WorkbenchPty::spawn(command, &pty_dir, PtySize { rows: 24, cols: 80 }).unwrap();
+        let target = match app {
+            Some(app_id) => CliWorkbenchTarget::NativeCli { app_id: app_id.into() },
+            None => CliWorkbenchTarget::Shell,
+        };
+        let _ = insert_session(Session {
+            scope: project_scope(tenant.clone(), project.into()).ok().unwrap(),
+            acp: None,
+            info: CliWorkbenchSession {
+                id: id.into(), project_id: project.into(), directory: cwd.to_string_lossy().into_owned(),
+                state: ProcessState::Running, capabilities: capabilities(&target), target,
+                agent_activity: None, acp_model_source: None, acp_model: None,
+                reasoning_effort: None, ssh_surface: None, recent_request_ids: Vec::new(),
+            },
+            turn: None, terminal: Some(terminal::fixture_pty(process)), child_access: None,
+        }, None).ok().unwrap();
+    };
+    let boot = "\x1b]0;opencode\x07OpenCode booting";
+    let work = "\x1b[2J\x1b[24;1H■■■■ thinking · esc to interrupt";
+    let ask = "\x1b[2J\x1b[22;1H△ Permission required\x1b[24;1H⇆ select  enter confirm";
+    let redraw = format!("\x1b[2J\x1b[H{work}");
+    let frames = [boot, work, ask, &redraw, OPENCODE_READY, work];
+    let claude = ["\x1b]0;⠋ claude\x07", "\x1b]0;✳ claude\x07"];
+    let reports = [
+        "\x1b]7501;app=opencode:state=working\x07",
+        "\x1b]7501;app=opencode:state=blocked\x07",
+        "\x1b]7501;app=opencode:state=working\x07",
+        "\x1b]7501;app=opencode:state=idle\x07",
+    ];
+    let mini = [
+        "\x1b]7501;state=working:app=mcode\x1b\\",
+        "\x1b]7501;state=blocked:kind=permission:app=mcode\x1b\\",
+        "\x1b]7501;state=done:app=mcode\x1b\\",
+    ];
+    spawn(&project, "mixed-open", Some("opencode"), &frames);
+    spawn(&project, "mixed-claude", Some("claude"), &claude);
+    spawn(&project, "mixed-shell", None, &reports[..1]);
+    spawn(&project, "mixed-mini", Some("mcode"), &mini);
+    spawn(other, "mixed-root", Some("opencode"), &reports);
+
+    let app = router::<()>()
+        .layer(Extension(tenant.clone()))
+        .layer(Extension(LocalWorkbenchGateway::default()));
+    let peer = ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 1234)));
+    let advance = |project: &str, id: &str, cols: u16| {
+        let uri = format!("/projects/{project}/cli-workbench/sessions/{id}/terminal");
+        let app = app.clone();
+        async move {
+            let body = json!({"bytes":[10],"size":{"rows":24,"cols":cols}});
+            let response = app.oneshot(Request::builder().method("POST").uri(uri)
+                .extension(peer).header("content-type", "application/json")
+                .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK);
+        }
+    };
+    let read = |project: &str, id: &str, offset: usize, frame: &str| {
+        let uri = format!("/projects/{project}/cli-workbench/sessions/{id}/terminal");
+        let app = app.clone();
+        let expected = frame.as_bytes().to_vec();
+        async move {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let mut cursor = offset;
+                loop {
+                    let response = app.clone().oneshot(Request::builder()
+                        .uri(format!("{uri}?cursor={cursor}&wait_ms=500"))
+                        .extension(peer).body(Body::empty()).unwrap()).await.unwrap();
+                    assert_eq!(response.status(), StatusCode::OK);
+                    let bytes = to_bytes(response.into_body(), 32768).await.unwrap();
+                    let out: CliWorkbenchTerminalOutput = serde_json::from_slice(&bytes).unwrap();
+                    assert!(!out.truncated);
+                    assert_eq!(out.start, cursor as u64);
+                    let begin = cursor - offset;
+                    cursor += out.bytes.len();
+                    assert_eq!(out.next, cursor as u64);
+                    assert_eq!(out.bytes.as_slice(), &expected[begin..cursor - offset]);
+                    if expected.is_empty() {
+                        if out.finished {
+                            break;
+                        }
+                    } else {
+                        assert!(!out.finished);
+                        if cursor - offset == expected.len() {
+                            break;
+                        }
+                    }
+                }
+            }).await.unwrap();
+        }
+    };
+
+    read(&project, "mixed-shell", 0, reports[0]).await;
+    let mut history = String::new();
+    let mut root_cursor = 0;
+    let mut mini_cursor = 0;
+    for (step, activity) in [
+        None, Some(Working), Some(NeedsInput), Some(Working), Some(Idle), Some(Working), None,
+    ].into_iter().enumerate() {
+        if step > 0 {
+            advance(&project, "mixed-open", if step == 2 { 100 } else { 80 }).await;
+            if step < reports.len() {
+                advance(other, "mixed-root", 80).await;
+            }
+            if step < mini.len() {
+                advance(&project, "mixed-mini", 80).await;
+            }
+        }
+        if step == 2 {
+            advance(&project, "mixed-claude", 80).await;
+        }
+        if step == 0 || step == 2 {
+            read(&project, "mixed-claude", if step == 0 { 0 } else { claude[0].len() },
+                claude[step / 2]).await;
+        }
+        if let Some(frame) = reports.get(step) {
+            read(other, "mixed-root", root_cursor, frame).await;
+            root_cursor += frame.len();
+        }
+        if let Some(frame) = mini.get(step) {
+            read(&project, "mixed-mini", mini_cursor, frame).await;
+            mini_cursor += frame.len();
+        }
+        // A background tab has no terminal reader to drive status refresh.
+        if matches!(step, 1 | 2 | 4) {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let (status, list) = request(&tenant, "GET", &path, Value::Null).await;
+                    assert_eq!(status, StatusCode::OK);
+                    let open = list.as_array().unwrap().iter()
+                        .find(|session| session["id"] == "mixed-open").unwrap();
+                    if open["agent_activity"] == json!(activity) {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+            }).await.unwrap();
+        }
+        let frame = frames.get(step).copied().unwrap_or("");
+        read(&project, "mixed-open", history.len(), frame).await;
+        history.push_str(frame);
+        let exited = step == frames.len();
+        if exited {
+            spawn(&project, "mixed-new", Some("opencode"), &[boot]);
+            read(&project, "mixed-new", 0, boot).await;
+        }
+
+        for reconnect in [false, true] {
+            if reconnect && !exited {
+                read(&project, "mixed-open", 0, &history).await;
+            }
+            let (status, list) = request(&tenant, "GET", &path, Value::Null).await;
+            assert_eq!(status, StatusCode::OK);
+            let mut projects = [project.as_str(), other].map(|id| CliWorkbenchProject {
+                id: id.into(), name: "Mixed".into(), directory: cwd.to_string_lossy().into_owned(),
+                sessions: Vec::new(),
+            });
+            attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, None);
+            assert_eq!(json!(projects[0].sessions), list);
+            assert_eq!(projects[1].sessions.len(), 1);
+            let remote = &projects[1].sessions[0];
+            assert_eq!(remote.id, "mixed-root");
+            assert_eq!(remote.agent_activity, Some([Working, NeedsInput, Working, Idle][step.min(3)]));
+            let sessions = &projects[0].sessions;
+            assert_eq!(sessions.len(), if exited { 6 } else { 5 });
+            let check = |id: &str, state, expected| {
+                let session = sessions.iter().find(|s| s.id == id).unwrap();
+                assert_eq!(session.project_id, project);
+                assert_eq!((session.state, session.agent_activity), (state, expected), "{id} step {step}");
+            };
+            check(acp_id, ProcessState::Ready, None);
+            check("mixed-shell", ProcessState::Running, None);
+            check("mixed-claude", ProcessState::Running, Some(if step < 2 { Working } else { Idle }));
+            check("mixed-mini", ProcessState::Running, Some([Working, NeedsInput, Idle][step.min(2)]));
+            check("mixed-open", if exited { ProcessState::Exited } else { ProcessState::Running }, activity);
+            if exited {
+                check("mixed-new", ProcessState::Running, None);
+            }
+        }
     }
 }

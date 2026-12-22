@@ -24,6 +24,9 @@ mod pi_kimi;
 #[cfg(test)]
 mod base_tests;
 #[cfg(test)]
+#[path = "activity/native_only_tests.rs"]
+mod native_only_tests;
+#[cfg(test)]
 mod interrupt_tests;
 #[cfg(test)]
 #[path = "activity/indicators_tests.rs"]

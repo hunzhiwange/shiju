@@ -28,7 +28,7 @@ pub fn validate_launch_request(
     if request.app_id == vw_api_app_identity::AppId::ClaudeDesktop {
         return Err("desktop application is not a terminal launch target".into());
     }
-    if !request.app_id.is_standard_catalog_app() {
+    if !request.app_id.is_workbench_catalog_cli() {
         return Err("application is not a terminal launch target".into());
     }
     let local_environment = match installation.environment {

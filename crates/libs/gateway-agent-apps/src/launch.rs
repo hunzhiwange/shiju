@@ -55,7 +55,7 @@ fn authorize_native_login(
     use vw_api_app_auth::AuthService;
     use vw_api_app_identity::AppId;
 
-    if !app_id.is_standard_catalog_app() {
+    if !app_id.is_workbench_catalog_cli() {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
     let service = match app_id {
@@ -77,14 +77,29 @@ fn discover_installations(
     search_paths: &[PathBuf],
     applications: PathBuf,
 ) -> Result<vw_api_app_identity::AppInstallationReport, StatusCode> {
-    use vw_agent_apps::apps::discovery::read::{LocalReadEnvironment, read};
+    use vw_agent_apps::apps::{
+        discovery::read::{LocalReadEnvironment, native_cli_entry, read, read_native_cli},
+        lifecycle::native_cli::{HostPlatform, registered},
+    };
 
-    read(app_id, &LocalReadEnvironment {
+    if !app_id.is_workbench_catalog_cli() {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let env = LocalReadEnvironment {
         host_id: host_id.to_owned(),
         home: home.to_owned(),
         search_paths: search_paths.to_vec(),
         applications,
-    }).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+    };
+    if app_id.is_standard_catalog_app() {
+        return read(app_id, &env).map_err(|_| StatusCode::SERVICE_UNAVAILABLE);
+    }
+    let mut entry = native_cli_entry(app_id).ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    let recipe = HostPlatform::current()
+        .and_then(|platform| registered(app_id, platform))
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    entry.cli_command = Some(recipe.executable.into());
+    read_native_cli(&entry, &env, search_paths, true).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
 #[cfg(target_os = "macos")]
@@ -152,9 +167,10 @@ pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_work
         name: "ShiJu CLI".into(),
         supports_initial_prompt: false,
     });
-    let apps = vw_agent_apps::apps::catalog::catalog().into_iter().filter_map(|app| {
+    let apps = vw_agent_apps::apps::acp_projection::catalog_with_acp().into_iter().filter_map(|app| {
         let entry = app.metadata;
-        if !entry.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
+        if !entry.id.is_workbench_catalog_cli()
+            || !entry.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
             || authorize_native_login(&authorization, entry.id).is_err()
         {
             return None;
@@ -257,8 +273,9 @@ fn workbench_command_inner(
         CliWorkbenchTarget::NativeCli { app_id } => {
             let app_id: AppId = serde_json::from_value(serde_json::Value::String(app_id.clone()))
                 .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-            if !vw_agent_apps::apps::catalog::catalog().iter().any(|app| {
+            if !vw_agent_apps::apps::acp_projection::catalog_with_acp().iter().any(|app| {
                 app.metadata.id == app_id
+                    && app_id.is_workbench_catalog_cli()
                     && app.metadata.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
             }) {
                 return Err(StatusCode::UNPROCESSABLE_ENTITY);

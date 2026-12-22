@@ -21,6 +21,7 @@ fn cc_apps_catalog_roundtrip_all_public_ids() {
     ] {
         let parsed: AppId = serde_json::from_value(json!(id)).unwrap();
         assert!(parsed.is_standard_catalog_app(), "{id}");
+        assert_eq!(parsed.is_workbench_catalog_cli(), id != "claude-desktop", "{id}");
         assert_eq!(serde_json::to_value(parsed).unwrap(), json!(id));
     }
 }
@@ -62,6 +63,11 @@ fn cc_apps_catalog_roundtrip_acp_only_public_ids() {
     ] {
         let parsed: AppId = serde_json::from_value(json!(id)).unwrap();
         assert!(!parsed.is_standard_catalog_app(), "{id}");
+        assert_eq!(
+            parsed.is_workbench_catalog_cli(),
+            !matches!(id, "shiju" | "corust-agent" | "deepagents" | "glm-agent"),
+            "{id}",
+        );
         assert_eq!(serde_json::to_value(parsed).unwrap(), json!(id));
     }
 }

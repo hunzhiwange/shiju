@@ -210,7 +210,7 @@ fn cc_apps_launch_request_validation_rejects_nonexecutable_program() {
 }
 
 #[test]
-fn cc_apps_launch_activity_rejects_unapproved_entries() {
+fn cc_apps_launch_request_validation_checks_catalog_and_instance_boundaries() {
     let root = tempfile::tempdir().unwrap();
     let outside = tempfile::tempdir().unwrap();
     let (request, installation) = fixture(root.path());
@@ -249,11 +249,21 @@ fn cc_apps_launch_activity_rejects_unapproved_entries() {
         "observed launch program changed; rediscovery required"
     );
 
+    for app in [AppId::Copilot, AppId::Cursor, AppId::MiMoCode] {
+        let mut candidate = installation.clone();
+        candidate.app_id = app;
+        let mut req = request.clone();
+        req.app_id = app;
+        assert!(validate(&req, &[candidate]).is_ok(), "{app:?}");
+    }
+
     // Match both identities so the catalog check itself must reject the entry.
     for (app, reason) in [
         (AppId::ClaudeDesktop, "desktop application is not a terminal launch target"),
         (AppId::ShiJu, "application is not a terminal launch target"),
-        (AppId::MiMoCode, "application is not a terminal launch target"),
+        (AppId::CorustAgent, "application is not a terminal launch target"),
+        (AppId::DeepAgents, "application is not a terminal launch target"),
+        (AppId::GlmAgent, "application is not a terminal launch target"),
     ] {
         let mut candidate = installation.clone();
         candidate.app_id = app;

@@ -57,6 +57,14 @@ pub enum AppId {
 }
 
 impl AppId {
+    /// ShiJu requires its own agent subcommand. The three ACP bridges only speak stdio.
+    pub const fn is_workbench_catalog_cli(self) -> bool {
+        !matches!(
+            self,
+            Self::ClaudeDesktop | Self::ShiJu | Self::CorustAgent | Self::DeepAgents | Self::GlmAgent
+        )
+    }
+
     pub const fn is_standard_catalog_app(self) -> bool {
         use AppId::*;
 

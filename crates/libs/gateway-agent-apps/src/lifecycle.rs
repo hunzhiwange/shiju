@@ -175,7 +175,7 @@ async fn read_native_cli_status(
         #[cfg(target_os = "macos")]
         if state.policy.is_none()
             && env.host_id == local_app_auth::HOST_ID
-            && app.is_standard_catalog_app()
+            && app.is_workbench_catalog_cli()
             && !status.installations.is_empty()
         {
             status.workbench_installation = super::launch::workbench_selection(&tenant, app)

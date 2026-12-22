@@ -266,6 +266,20 @@ fn cli_workbench_native_binaries_admission() {
 }
 
 #[cfg(target_os = "macos")]
+#[test]
+fn cli_workbench_native_adapters_admission() {
+    use vw_api_app_identity::AppId;
+
+    assert_restricted_native_candidates(&[
+        (AppId::Aionrs, "aionrs", "aionrs"),
+        (AppId::CorustAgent, "corust-agent", "corust-agent-acp"),
+        (AppId::DeepAgents, "deepagents", "deepagents-acp"),
+        (AppId::Dirac, "dirac", "dirac"),
+        (AppId::GlmAgent, "glm-agent", "glm-acp-agent"),
+    ]);
+}
+
+#[cfg(target_os = "macos")]
 fn assert_restricted_native_candidates(candidates: &[(vw_api_app_identity::AppId, &str, &str)]) {
     use isolated_launch::{workbench_command, workbench_native_apps, workbench_selection};
     use axum::http::StatusCode;

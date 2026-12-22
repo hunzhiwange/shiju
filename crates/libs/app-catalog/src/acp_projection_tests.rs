@@ -1,14 +1,15 @@
 use super::acp_projection::*;
 use crate::catalog::{Operation, SupportState, catalog};
-use acp_agent_registry::agent_registry::{built_in_agent_key, built_in_agent_labels};
+use acp_agent_registry::agent_registry::{
+    built_in_agent_key, built_in_agent_labels, built_in_backend_for_profile,
+};
 use std::collections::{BTreeMap, HashSet};
 use vw_api_app_identity::{AppId, AppRuntimeKind};
 
-#[test]
-fn cc_apps_acp_projection_native_cli_identity_matches_all_builtins() {
+fn expected_acp_identities() -> BTreeMap<&'static str, AppId> {
     use AppId::*;
 
-    let expected = BTreeMap::from([
+    BTreeMap::from([
         ("aionrs", Aionrs),
         ("amp-acp", Amp),
         ("antigravity", Agy),
@@ -52,7 +53,104 @@ fn cc_apps_acp_projection_native_cli_identity_matches_all_builtins() {
         ("trae", Trae),
         ("vibe", Vibe),
         ("vtcode", VtCode),
+    ])
+}
+
+#[test]
+fn cc_apps_workbench_activity_identity_sets_are_exact() {
+    use AppId::*;
+
+    fn assert_members<T: Eq + std::hash::Hash + std::fmt::Debug>(
+        actual: &HashSet<T>,
+        expected: &HashSet<T>,
+    ) {
+        assert!(
+            actual == expected,
+            "missing: {:?}, unexpected: {:?}",
+            expected.difference(actual).collect::<Vec<_>>(),
+            actual.difference(expected).collect::<Vec<_>>()
+        );
+    }
+
+    let expected = expected_acp_identities();
+    let keys: HashSet<_> = built_in_agent_labels().map(|(key, _)| key).collect();
+    assert_members(&keys, &expected.keys().copied().collect());
+    let mut acp = HashSet::new();
+    for key in keys {
+        let id = native_cli_app_id(key).unwrap_or_else(|| panic!("missing mapping for {key}"));
+        assert_eq!(id, expected[key], "{key}");
+        assert!(acp.insert(id), "duplicate product for {key}");
+        let public_id = match key {
+            "amp-acp" => "amp",
+            "antigravity" => "agy",
+            "employee-acp" => "shiju",
+            "glm-acp-agent" => "glm-agent",
+            "grok" => "grokbuild",
+            _ => key,
+        };
+        assert_eq!(serde_json::to_value(id).unwrap(), public_id, "{key}");
+        assert_eq!(built_in_backend_for_profile(&format!("acp-{key}")), Some(key));
+        if public_id != key {
+            assert_eq!(built_in_backend_for_profile(&format!("acp-{public_id}")), None);
+        }
+    }
+    assert_eq!(acp.len(), 43);
+    for alias in ["Auggie-CLI", "codex cli", "claude-legacy", "mcode", "dsh"] {
+        assert_eq!(built_in_backend_for_profile(&format!("acp-{alias}")), None, "{alias}");
+    }
+
+    // Only the standard catalog supplies native entries. ACP projection also marks
+    // adapter-only products as NativeCli, including the protected ShiJu command.
+    let native: HashSet<_> = catalog()
+        .iter()
+        .filter(|app| app.metadata.runtime_kinds.contains(&AppRuntimeKind::NativeCli))
+        .map(|app| app.metadata.id)
+        .collect();
+    let shared = HashSet::from([
+        Claude, Codex, Gemini, GrokBuild, OpenCode, OpenClaw, Hermes, Pi, Kimi, Agy, Omp,
     ]);
+    let native_only = HashSet::from([Mcode, Dsh]);
+    assert_eq!(serde_json::to_value(Mcode).unwrap(), "mcode");
+    assert_eq!(serde_json::to_value(Dsh).unwrap(), "dsh");
+    assert_members(&native, &shared.union(&native_only).copied().collect());
+    assert_members(&native.intersection(&acp).copied().collect(), &shared);
+    assert_members(&native.difference(&acp).copied().collect(), &native_only);
+
+    let acp_only = HashSet::from([
+        // Protected employee session (4).
+        ShiJu,
+        // Reference list (7).
+        Amp, Copilot, Cursor, Droid, KiloCode, Kiro, Qoder, Qwen,
+        // CLI and editor entry points (8).
+        Auggie, Autohand, CodeBuddy, DimCode, Iflow, Sigit, Snow, Trae,
+        // Standalone distributions (9).
+        CortexCode, Goose, Harn, Junie, MiMoCode, Nova, Poolside, Stakpak, Vibe, VtCode,
+        // Protocol adapters (10).
+        Aionrs, CorustAgent, DeepAgents, Dirac, GlmAgent,
+    ]);
+    assert_members(&acp.difference(&native).copied().collect(), &acp_only);
+
+    let products: HashSet<_> = native.union(&acp).copied().collect();
+    assert_members(&products, &expected.values().copied().chain(native_only).collect());
+    assert_eq!(products.len(), 45);
+    let apps = catalog_with_acp();
+    assert_eq!(apps.len(), 46);
+    for (kind, ids) in [(AppRuntimeKind::AcpAdapter, &acp), (AppRuntimeKind::NativeCli, &products)] {
+        let projected = apps
+            .iter()
+            .filter(|app| app.metadata.runtime_kinds.contains(&kind))
+            .map(|app| app.metadata.id)
+            .collect();
+        assert_members(&projected, ids);
+    }
+    assert!(apps.iter().any(|app| app.metadata.id == ClaudeDesktop));
+}
+
+#[test]
+fn cc_apps_acp_projection_native_cli_identity_matches_all_builtins() {
+    use AppId::*;
+
+    let expected = expected_acp_identities();
     let registered: Vec<_> = built_in_agent_labels().collect();
     assert_eq!(registered.len(), 43);
     assert_eq!(

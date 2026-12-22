@@ -352,8 +352,8 @@ class WebViewPopups(unittest.TestCase):
         link("/child", f"{unknown}:synthetic")
         self.launch("/opener")
         self.request("/child-ready")
-        self.click("Vibe Window WebView", "/child")
-        dialog = confirmation("Vibe Window WebView")
+        self.click("识矩浏览器", "/child")
+        dialog = confirmation("识矩浏览器")
         self.send_keys(dialog, "Tab", "Return")
         failure = self.visible_window("无法打开外部应用")
         self.send_keys(failure, "Return")
@@ -407,7 +407,7 @@ class WebViewPopups(unittest.TestCase):
                 self.launch("/start", stdout=output)
             if self.linux:
                 self.request("/popup-ready")
-                self.click("Vibe Window WebView", "/popup")
+                self.click("识矩浏览器", "/popup")
             else:
                 self.request("/popup")
             self.assert_download(b"generated")

@@ -3,7 +3,7 @@ use webview_external_protocol::dialog::show_error_dialog;
 
 use webview_core::events::UserEvent;
 use webview_init_script::build_init_script;
-use webview_launch::{DEFAULT_TARGET, launch_log_summary, parse_launch_options};
+use webview_launch::{DEFAULT_TARGET, default_window_title, launch_log_summary, parse_launch_options};
 use webview_local_content::{StartTarget, normalize_url, percent_encode_url_path, resolve_target};
 
 use webview_storage::{append_log, webview_data_dir};
@@ -13,7 +13,6 @@ use webview_runtime_cookie::{
 };
 
 #[cfg(unix)]
-const DEFAULT_TITLE: &str = "Vibe Window WebView";
 pub(crate) const SAFARI_USER_AGENT: &str = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.3 Safari/605.1.15";
 
 pub fn run(args: Vec<String>) {
@@ -149,8 +148,7 @@ pub fn run(args: Vec<String>) {
         external.clone(),
         #[cfg(any(target_os = "macos", windows))]
         downloads.clone(),
-        #[cfg(unix)]
-        DEFAULT_TITLE,
+        default_window_title(locale),
         #[cfg(target_os = "macos")]
         SAFARI_USER_AGENT,
         #[cfg(windows)]

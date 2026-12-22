@@ -38,7 +38,6 @@ pub struct PopupWindows {
     log_path: PathBuf,
     #[cfg(any(target_os = "macos", windows))]
     downloads: webview_downloads::Downloads,
-    #[cfg(unix)]
     title: &'static str,
     #[cfg(target_os = "macos")]
     user_agent: &'static str,
@@ -52,7 +51,7 @@ impl PopupWindows {
         log_path: PathBuf,
         external: ExternalProtocols,
         #[cfg(any(target_os = "macos", windows))] downloads: webview_downloads::Downloads,
-        #[cfg(unix)] title: &'static str,
+        title: &'static str,
         #[cfg(target_os = "macos")] user_agent: &'static str,
         #[cfg(windows)] owner: &tao::window::Window,
     ) -> Rc<Self> {
@@ -65,7 +64,6 @@ impl PopupWindows {
             log_path,
             #[cfg(any(target_os = "macos", windows))]
             downloads,
-            #[cfg(unix)]
             title,
             #[cfg(target_os = "macos")]
             user_agent,
@@ -133,7 +131,6 @@ impl PopupWindows {
             builder,
             features,
             on_close,
-            #[cfg(unix)]
             self.title,
             #[cfg(all(unix, not(target_os = "macos")))]
             self.i18n.clone(),

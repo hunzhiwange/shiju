@@ -537,7 +537,6 @@ fn embedded_launch_args(launch: &WorkBrowserLaunch) -> Vec<String> {
     vec![
         launch.target.clone(),
         "--mode=embedded".to_string(),
-        "--title=VibeWindow Browser".to_string(),
         format!("--width={}", launch.bounds.width),
         format!("--height={}", launch.bounds.height),
         format!("--x={}", launch.bounds.x),

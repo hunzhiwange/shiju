@@ -63,5 +63,7 @@ fn work_browser_protocol_redacts_cookie_arguments() {
 #[test]
 fn constants_keep_expected_defaults() {
     assert_eq!(DEFAULT_TARGET, "about:blank");
-    assert_eq!(DEFAULT_TITLE, "Vibe Window WebView");
+    assert_eq!(LaunchOptions::default().window_title, "识矩浏览器");
+    assert_eq!(parse_launch_options(&["--locale=zh-TW".into()]).window_title, "識矩瀏覽器");
+    assert_eq!(parse_launch_options(&["--locale=en".into()]).window_title, "ShiJu Browser");
 }

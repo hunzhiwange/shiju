@@ -1,7 +1,16 @@
 #![cfg(not(target_arch = "wasm32"))]
 
+use config_ui::DesktopLocale;
+
 pub const DEFAULT_TARGET: &str = "about:blank";
-const DEFAULT_TITLE: &str = "Vibe Window WebView";
+
+pub fn default_window_title(locale: DesktopLocale) -> &'static str {
+    match locale {
+        DesktopLocale::SimplifiedChinese => "识矩浏览器",
+        DesktopLocale::TraditionalChinese => "識矩瀏覽器",
+        DesktopLocale::English => "ShiJu Browser",
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct LaunchOptions {
@@ -19,7 +28,7 @@ impl Default for LaunchOptions {
     fn default() -> Self {
         Self {
             mode: "window".to_string(),
-            window_title: DEFAULT_TITLE.to_string(),
+            window_title: default_window_title(DesktopLocale::default()).to_string(),
             width: None,
             height: None,
             pos_x: None,
@@ -31,7 +40,10 @@ impl Default for LaunchOptions {
 }
 
 pub fn parse_launch_options(args: &[String]) -> LaunchOptions {
-    let mut options = LaunchOptions::default();
+    let mut options = LaunchOptions {
+        window_title: default_window_title(launch_locale(args)).to_string(),
+        ..LaunchOptions::default()
+    };
     for a in args {
         if let Some(v) = a.strip_prefix("--mode=") {
             options.mode = v.to_string();
@@ -84,12 +96,12 @@ pub fn launch_log_summary(target: &str, options: &LaunchOptions) -> String {
 #[cfg(test)]
 mod launch_tests;
 
-pub fn launch_locale(args: &[String]) -> config_ui::DesktopLocale {
+pub fn launch_locale(args: &[String]) -> DesktopLocale {
     args.iter()
         .find_map(|arg| match arg.as_str() {
-            "--locale=zh-CN" => Some(config_ui::DesktopLocale::SimplifiedChinese),
-            "--locale=zh-TW" => Some(config_ui::DesktopLocale::TraditionalChinese),
-            "--locale=en" => Some(config_ui::DesktopLocale::English),
+            "--locale=zh-CN" => Some(DesktopLocale::SimplifiedChinese),
+            "--locale=zh-TW" => Some(DesktopLocale::TraditionalChinese),
+            "--locale=en" => Some(DesktopLocale::English),
             _ => None,
         })
         .unwrap_or_default()

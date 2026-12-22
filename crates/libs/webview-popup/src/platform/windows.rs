@@ -7,7 +7,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CW_USEDEFAULT, CreateWindowExW, DestroyWindow, IsWindow, SW_SHOW, ShowWindow, WM_NCDESTROY,
     WS_CLIPCHILDREN, WS_OVERLAPPEDWINDOW,
 };
-use windows::core::{Error, w};
+use windows::core::{Error, PCWSTR, w};
 use wry::raw_window_handle::{HandleError, HasWindowHandle, Win32WindowHandle, WindowHandle};
 use wry::{
     NewWindowFeatures, NewWindowResponse, WebView, WebViewBuilder, WebViewBuilderExtWindows,
@@ -37,16 +37,18 @@ impl Host {
         builder: WebViewBuilder<'_>,
         features: NewWindowFeatures,
         on_close: F,
+        title: &str,
         owner: Owner,
     ) -> wry::Result<(WebView, Self)> {
         let (width, height) = features.size.map_or((960, 720), |size| {
             (size.width.max(320.0) as i32, size.height.max(240.0) as i32)
         });
+        let title: Vec<u16> = title.encode_utf16().chain(std::iter::once(0)).collect();
         let host = Self(unsafe {
             CreateWindowExW(
                 Default::default(),
                 w!("STATIC"),
-                w!("Vibe Window WebView"),
+                PCWSTR(title.as_ptr()),
                 WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
                 CW_USEDEFAULT,
                 CW_USEDEFAULT,

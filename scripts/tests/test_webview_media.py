@@ -228,7 +228,7 @@ class WebViewMediaTests(unittest.TestCase):
     def test_related_popup(self):
         process = self.launch("/popup")
         self.open_popup(process)
-        self.start_media(process, "Vibe Window WebView")
+        self.start_media(process, "识矩浏览器")
         self.assert_results()
         self.event("/popup-closed")
         self.assertIsNone(process.poll())

@@ -18,6 +18,50 @@ const SESSION_ID: &str = "session-a";
 const REQUEST_ID: &str = "review-01";
 
 #[tokio::test(flavor = "current_thread")]
+async fn cli_workbench_command_list_preserves_native_activity() {
+    let native = |id: &str, state: &str, activity: Option<&str>| {
+        let mut session = json!({
+            "id": id,
+            "project_id": "demo",
+            "directory": "/demo",
+            "target": {"kind": "native_cli", "app_id": "codex"},
+            "state": state,
+            "capabilities": {"available": true, "terminal": true, "delivery": "draft"}
+        });
+        if let Some(activity) = activity {
+            session["agent_activity"] = json!(activity);
+        }
+        session
+    };
+    let acp = |id: &str, state: &str| {
+        json!({
+            "id": id,
+            "project_id": "demo",
+            "directory": "/demo",
+            "target": {"kind": "acp", "agent": "acp-claude"},
+            "state": state,
+            "capabilities": {"available": true, "terminal": false, "delivery": "structured"}
+        })
+    };
+    let sessions = json!([
+        native("native-a", "running", Some("working")),
+        native("native-b", "running", Some("needs_input")),
+        native("native-c", "running", Some("idle")),
+        native("native-d", "running", None),
+        native("native-e", "exited", None),
+        acp("acp-a", "running"),
+        acp("acp-b", "ready"),
+    ]);
+    let (port, requests) = serve([Reply::json("200 OK", sessions.clone())]);
+    let child = json!({"port": port, "project_id": "demo", "token": "fixture-token"});
+
+    let (result, output) = run(0, &["list"], b"", Some(child.to_string().into())).await;
+    result.unwrap();
+    assert_eq!(next_request(&requests).path, SESSIONS);
+    assert_eq!(output, json!({"ok": true, "result": sessions}));
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn cli_workbench_command_lists_starts_and_reads_the_same_delivery() {
     let accepted = message("accepted", 1, "");
     let completed = message("completed", 3, "review complete");

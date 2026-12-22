@@ -88,7 +88,7 @@ impl OscTracker {
         for &byte in output {
             self.sequence = match (self.sequence, byte) {
                 (Payload(command), 0x07) | (PayloadEscape(command), b'\\') => {
-                    self.finish(command);
+                    self.finish(command, byte);
                     self.payload.clear();
                     Text
                 }
@@ -223,7 +223,7 @@ impl OscTracker {
         self.next_epoch
     }
 
-    fn finish(&mut self, command: OscCommand) {
+    fn finish(&mut self, command: OscCommand, terminator: u8) {
         let Some(payload) = std::str::from_utf8(&self.payload).ok() else {
             return;
         };
@@ -233,7 +233,7 @@ impl OscTracker {
             }
             OscCommand::ProgramStatus => {
                 let payload = payload.to_owned();
-                self.report_7501(&payload);
+                self.report_7501(&payload, terminator);
             }
             OscCommand::Progress => {
                 let payload = payload.to_owned();
@@ -242,7 +242,7 @@ impl OscTracker {
         }
     }
 
-    fn report_7501(&mut self, payload: &str) {
+    fn report_7501(&mut self, payload: &str, terminator: u8) {
         let mut app = "";
         let mut state = "";
         for field in payload.split(':') {
@@ -267,6 +267,9 @@ impl OscTracker {
             return;
         }
 
+        if app == "mcode" && !super::native_only::mcode_report(payload, terminator) {
+            return;
+        }
         if !valid_app_name(app) {
             return;
         }

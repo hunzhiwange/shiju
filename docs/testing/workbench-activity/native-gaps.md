@@ -26,16 +26,13 @@
 
 - **入口依据**　MiniMax Code 使用 `mcode`。`app-lifecycle/src/npm.rs` 对应 `@minimax-ai/code` 的 cli.js，另有 `native_grok_mcode.rs` 安装配方。仅原生，不计入 ACP。
 - **版本与平台**　独立样本 `docs/shiju/agent-apps/macos/mcode.md` 与同目录 `mcode-registry.json`，macOS 27.0 arm64，npm 0.7.4 → 0.7.6。可复核的是版本输出与安装实例，交互屏幕尺寸及结构未知。
-- **工作信号**　终端目录 `mcode_dsh.rs` 记录既往发现路径、包缓存及本地配置调查。没有可归属该版本的活动帧，检测返回 None。
-- **交互与结束**　未取得权限选择、问答、继续或恢复输入的正样本。安装操作 completed 和版本命令退出 0 仅对应各自操作。
-- **反例**　`mcode_dsh_tests.rs` 中 80×24、36×20 均为模拟负例。小米 `mimo` 的审批框、静态品牌、旧 Working 文本及模拟 app=mcode 标签均不采信。
-- **结论**　尚缺证据。任务 23 单独采集 MiniMax Code 0.7.6 原生终端，从初始输入到工具执行、允许或拒绝、恢复输入及再次提交，记录当前选择框与历史回显的区别。
+- **工作信号**　[官方 npm 0.7.6 发布包](https://registry.npmjs.org/@minimax-ai/code/-/code-0.7.6.tgz) 的 `chunks/launcher-YPJKYUCJ.js` 中，映射表 `ay` 和报告器 `bh` 在活动 TTY 且 `tui.programStatus` 未禁用时发送 `ESC ] 7501 ; state=working:app=mcode ESC \`。只接受该版本的完整报告，关闭上报或尚未收到报告时不从标题、进度条或屏幕推断。
+- **交互与结束**　`perm/plan`、`ask`、`auth` 分别发出带 permission、question、auth 的 blocked。继续执行恢复 working，ready/cancel 发出 idle。done/error 沿用公共 OSC 结束映射 Idle，仅表示工作终止，不能区分成功失败或证明输入框可用。停用报告器也可能发送 idle。
+- **回放**　`native_only_tests.rs` 按上游编码重建分包，第一轮就绪、工作、审批、继续、问答、继续、结束，第二轮窄屏工作、审批、取消，另含认证和错误。80×24 与 36×20 为模拟尺寸。MiMo、BEL 结尾的模拟标签、历史正文和其他应用均为反例。尚未实机采集或运行测试。
 
 ## dsh
 
 - **入口依据**　DeepSeek Harness 使用 `dsh`。`app-lifecycle/src/npm.rs` 对应 `@deepseek-ai/dsh@latest --engine-strict`，入口 lib/bin.js。仅原生，不计入 ShiJu 内置 ACP。
 - **版本与平台**　独立样本 `docs/shiju/agent-apps/macos/dsh.md` 与同目录 `dsh-registry.json`，macOS 27.0 arm64，0.2.1-rc.5 → 0.2.2-rc.1。已有版本探测与实例发现，交互屏幕尺寸及结构未知。
-- **工作信号**　终端目录 `mcode_dsh.rs` 记录既往包缓存、发现目录、`app-session-native/src/dsh.rs` 与 MCP 适配器调查。没有可归属交互 CLI 的状态帧，检测返回 None。
-- **交互与结束**　web、acp、headless 模式和会话文件均无法说明当前输入框、待答问题、批准后续跑或轮次结束。未确定该版本提供哪些交互等待。
-- **反例**　`mcode_dsh_tests.rs` 的 80×24、36×20 为负例尺寸。服务日志中的历史提示、静态图标、通用进度及构造的 app=dsh blocked 不能证明等待。
-- **结论**　尚缺证据。任务 23 独立采集 0.2.2-rc.1 直接进入终端的首屏、工作、可触发的交互等待、继续、取消及下一轮输入。若无交互入口或等待能力，保存对应版本的模式分支依据。
+- **入口边界**　[固定版本启动参数](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/apps/cli/src/args.ts) 中 `parseDshArgs` 要求配置名。裸 `dsh` 报缺少 profile，首个位置参数可指定配置。[内置配置清单](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/apps/cli/README.md) 仅含 web、headless、sdk、sdk-minimal、acp。headless 单次输出后退出，其他模式服务于网页或协议客户端。
+- **结论**　[上游终端快照记录](https://github.com/deepseek-ai/deepseek-harness/blob/dsh-v0.2.2-rc.1/.agents/notes/archived/testing/2026-07-18-tui-terminal-state-snapshots.md) 说明产品级 TUI 组合和 PTY 套件已移除。该版本无内置交互式终端，不支持从 PTY 判定工作、等待或恢复输入。自定义配置无统一信号，保持 None。启动错误、服务日志、多行历史与模拟 OSC 均为负例，未运行实机或测试。

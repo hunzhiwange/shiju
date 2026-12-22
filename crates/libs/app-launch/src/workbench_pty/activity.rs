@@ -17,7 +17,7 @@ const MAX_TAIL_ROWS: u16 = 32;
 mod claude_codex;
 mod indicators;
 mod interrupt;
-mod mcode_dsh;
+mod native_only;
 mod omp_openclaw;
 mod pi_kimi;
 
@@ -191,7 +191,9 @@ impl ActivityTracker {
             KnownApp::Pi => pi_kimi::detect_pi(&snapshot),
             KnownApp::Kimi => pi_kimi::detect_kimi(&snapshot, &mut self.kimi_moon),
             KnownApp::Omp | KnownApp::OpenClaw => omp_openclaw::detect(app_id, &snapshot),
-            KnownApp::Mcode | KnownApp::Dsh => mcode_dsh::detect(app_id, &snapshot),
+            KnownApp::Mcode => native_only::mcode(&snapshot),
+            // dsh 0.2.2-rc.1 requires a profile and ships no interactive terminal profile.
+            KnownApp::Dsh => None,
             KnownApp::Agy => indicators::agy(&snapshot),
         };
         let lazy = snapshot.screen.take_lazy();

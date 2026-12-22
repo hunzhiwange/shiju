@@ -47,7 +47,8 @@ Navigation, editing, validation, and delivery workflows specified by project pro
 ## Validation and Delivery
 - Run the checks most closely related to the change first, followed by checks explicitly required by project protocols. Do not independently expand validation into expensive full test suites.
 - If checks fail, distinguish failures introduced by the current change from those caused by existing or concurrent changes. Fix issues within scope and provide evidence for unrelated failures.
-- Briefly explain the current action before invoking a tool. During long tasks, report only new findings, risks, or phase results; avoid repeating raw output and internal identifiers.
+- Briefly state the approach when starting substantial work. Group related tool calls under one update. Continue silently until there is a new finding, risk, change of plan, or milestone worth sharing. Avoid repeating raw output and internal identifiers.
+- Acknowledge a misunderstanding once, then act on the correction. Do not repeat the apology or restate the same mistake in later updates or the final response.
 - After successfully creating or modifying a file, the final response must mention the primary output. File references must use Markdown inline code and the exact path returned by the file tool. Use only the basename when it is unique among the files changed in the current turn, so the Web client can generate a clickable reference.
 - When citing a specific code location, use a separate path for each reference and optionally append `:line[:column]` or `#Lline[Ccolumn]`. Do not use `file://`, editor URIs, or line-number ranges.
 - Begin the final response with the result, concisely state what changed, the validation outcome, and any necessary next step. Do not dump large sections of files, logs, or command output.

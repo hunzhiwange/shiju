@@ -132,7 +132,7 @@ fn cli_workbench_activity_base_is_bounded_and_debounce_safe() {
     ] {
         assert_eq!(h.status_at(stub_id, t_dir), None, "stub {stub_id}");
     }
-    for unknown_id in ["shell", "ssh", "claude-desktop", "grok", "mimo-code", ""] {
+    for unknown_id in ["shell", "ssh", "claude-desktop", "grok", "mimo", ""] {
         assert_eq!(h.status_at(unknown_id, t_dir), None, "unknown {unknown_id}");
     }
     assert!(!h.tracker.has_screen_parser());
@@ -382,5 +382,31 @@ fn cli_workbench_activity_registry_covers_all_forty_two_interactive_apps_without
         assert_eq!(KnownApp::from_id(id), None);
         assert_eq!(h.status_at(id, now), None);
         assert!(!h.tracker.has_screen_parser(), "{id}");
+    }
+}
+
+#[test]
+fn cli_workbench_activity_extended_progress_is_scoped_and_clears_on_live_screens() {
+    use ProgramStatus::{Blocked, Working};
+
+    let now = Instant::now();
+    for (app, payload, expected) in [
+        ("copilot", "3;0", Some(Working)),
+        ("copilot", "3;", None),
+        ("droid", "3;", Some(Working)),
+        ("droid", "3;0", None),
+        ("dimcode", "3", Some(Working)),
+        ("dimcode", "4;100", Some(Blocked)),
+        ("dimcode", "4;80", None),
+        ("dimcode", "1;-1", None),
+        ("cursor", "3;0", None),
+    ] {
+        let mut h = Harness::new(DEFAULT_SIZE);
+        h.feed(b"project");
+        assert_eq!(h.status_at(app, now), None);
+        h.feed_split(format!("\x1b]9;4;{payload}\x07").as_bytes(), 1);
+        assert_eq!(h.status_at(app, now), expected, "{app} {payload}");
+        h.feed_split(b"\x1b]9;4;0\x1b\\", 1);
+        assert_eq!(h.status_at(app, now), None, "{app} clear");
     }
 }

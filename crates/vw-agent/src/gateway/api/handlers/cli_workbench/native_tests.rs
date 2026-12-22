@@ -813,17 +813,18 @@ async fn cli_workbench_native_activity_is_for_display_only() {
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn cli_workbench_native_standard_catalog_activity_matrix() {
+async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
     use std::{
-        collections::{BTreeMap, BTreeSet, HashMap},
+        collections::{BTreeMap, BTreeSet, HashMap, HashSet},
         io::Write,
     };
     use uuid::Uuid;
     use vw_agent_apps::apps::{
+        acp_projection::catalog_with_acp,
         catalog::{app_id_key, catalog},
         launch::workbench_pty::{PtySize, WorkbenchPty},
     };
-    use vw_api_app_identity::AppRuntimeKind;
+    use vw_api_app_identity::{AppId, AppRuntimeKind};
     use vw_api_types::cli_workbench::{
         CliWorkbenchAgentActivity::{self, Idle, NeedsInput, Working},
         CliWorkbenchProject, CliWorkbenchTerminalOutput,
@@ -834,20 +835,38 @@ async fn cli_workbench_native_standard_catalog_activity_matrix() {
         stages: [String; 4],
     }
 
-    let catalog_keys: Vec<String> = catalog()
-        .into_iter()
-        .filter(|app| app.metadata.runtime_kinds.contains(&AppRuntimeKind::NativeCli))
-        .map(|app| app_id_key(app.metadata.id))
+    let projected = catalog_with_acp();
+    let adapters: HashSet<_> = projected.iter()
+        .filter(|app| app.metadata.runtime_kinds.contains(&AppRuntimeKind::AcpAdapter))
+        .map(|app| app.metadata.id)
         .collect();
-    assert_eq!(catalog_keys.len(), 13);
-    let catalog_set: BTreeSet<String> = catalog_keys.iter().cloned().collect();
-    assert_eq!(catalog_set.len(), 13);
+    assert_eq!(adapters.len(), 43);
+    let ids: HashSet<_> = projected.into_iter().chain(catalog()).map(|app| app.metadata.id).collect();
+    assert_eq!(ids.len(), 46);
+    assert_eq!(ids.iter().filter(|id| id.is_workbench_catalog_cli()).count(), 41);
+    let (interactive, excluded): (HashSet<_>, HashSet<_>) = ids.into_iter()
+        .partition(|id| id.is_workbench_catalog_cli() || *id == AppId::ShiJu);
+    assert_eq!(excluded, HashSet::from([
+        AppId::ClaudeDesktop, AppId::CorustAgent, AppId::DeepAgents, AppId::GlmAgent,
+    ]));
+    for &id in interactive.iter().filter(|&&id| id != AppId::ShiJu) {
+        assert_eq!(gateway_agent_apps::launch::workbench_catalog_cli(&app_id_key(id)), Ok(id));
+    }
+    for &id in &excluded {
+        assert_eq!(
+            gateway_agent_apps::launch::workbench_catalog_cli(&app_id_key(id)),
+            Err(StatusCode::UNPROCESSABLE_ENTITY),
+        );
+    }
+    let catalog_keys: BTreeSet<_> = interactive.into_iter().map(app_id_key).collect();
+    assert_eq!(catalog_keys.len(), 42);
+    assert!(catalog_keys.contains("shiju"));
 
     let oc_border = "─".repeat(40);
     let oc_footer =
         " agent main | session wb-1 | claude-sonnet-4-6 | deliver:off | tokens 1k/200k";
 
-    let specs: BTreeMap<&str, AppMatrixSpec> = BTreeMap::from([
+    let mut specs: BTreeMap<&str, AppMatrixSpec> = BTreeMap::from([
         (
             "agy",
             AppMatrixSpec {
@@ -1072,8 +1091,119 @@ async fn cli_workbench_native_standard_catalog_activity_matrix() {
         ),
     ]);
 
-    let spec_keys: BTreeSet<String> = specs.keys().map(|key| (*key).to_owned()).collect();
-    assert_eq!(spec_keys, catalog_set, "matrix must cover all 13 standard NativeCli catalog keys");
+    assert_eq!(specs.len(), 13);
+    let report = |key: &str, state: &str| format!("\x1b]7501;state={state}:app={key}\x07");
+    let redraw = |text: &str| format!("\x1b[2J\x1b[18;1H{text}");
+    let dirac = |activity: &str, status: &str| {
+        format!(
+            "\x1b[2J\x1b[H{activity}\r\n╭──────────────────╮\r\n│                  │\r\n╰──────────────────╯\r\n\
+             Act · Ctrl+↑↓ prompts\r\np: m  {status}\r\nrepo\r\nAuto-approve all disabled"
+        )
+    };
+    for (key, working, blocked, idle) in [
+        (
+            "shiju",
+            redraw("• ⠋ Working (0s • esc to interrupt)\r\n\r\n› Compose a ShiJu task\r\n  esc interrupt"),
+            redraw("Command\r\n$ echo ok\r\nRun command?\r\n› 1. Allow\r\n  2. Deny\r\n  3. Cancel"),
+            redraw("› Compose a ShiJu task\r\n  ? shortcuts"),
+        ),
+        (
+            "copilot",
+            "\x1b]9;4;3;0\x07".into(),
+            redraw("\x1b]9;4;0\x071. Yes\r\n2. No, and tell Copilot what to do differently\r\nenter to select · esc to cancel"),
+            redraw("/ commands · ? help"),
+        ),
+        (
+            "cursor",
+            redraw("Add a follow-up    ctrl+c to stop"),
+            redraw("Read this file?\r\nAllow once (y)\r\nSkip (esc or n)"),
+            redraw("Plan, search, build anything"),
+        ),
+        (
+            "droid",
+            "\x1b]9;4;3;\x07".into(),
+            redraw("\x1b]9;4;0\x07Trust this folder?\r\n1. Trust this folder\r\n2. Exit without trusting\r\nEnter to confirm · Esc to exit"),
+            redraw("Try \"Write unit tests for this file\""),
+        ),
+        (
+            "auggie",
+            redraw("⠋ Working (2s • esc to interrupt)"),
+            redraw("● Yes, submit answers\r\n  No, edit answers"),
+            redraw("› Try 'how do I log an error?' or type / for commands\r\n? to show shortcuts"),
+        ),
+        (
+            "autohand",
+            "\x1b]0;⠙ demo · Autohand\x07".into(),
+            "\x1b]0;◐ demo · Autohand\x07".into(),
+            "\x1b]0;✓ Autohand Code\x07".into(),
+        ),
+        (
+            "mimo-code",
+            "\x1b[?1049h\x1b[2J\x1b[18;1H🛸              esc interrupt".into(),
+            redraw("△ Permission required\r\nAllow once  Allow always  Reject"),
+            redraw("@ attach file  $ subagent  / commands"),
+        ),
+        (
+            "qoder",
+            "\x1b]0;✦ demo | Working   \x07".into(),
+            "\x1b]2;▲ demo | Action Required\x07".into(),
+            "\x1b]0;◇ demo | Ready\x07".into(),
+        ),
+        (
+            "trae",
+            report("traecli", "working"),
+            redraw(
+                "\x1b]7501;state=clear:app=traecli\x07Ready to submit your answers?\r\n\
+                 1. Submit answers\r\n2. Cancel\r\nEnter to select · Tab/Arrow keys to navigate · Esc to cancel",
+            ),
+            report("traecli", "idle"),
+        ),
+        (
+            "nova",
+            redraw("● Running tool... (2 seconds)"),
+            redraw("Press Enter to finish\r\nEsc cancel & stop • ←/→ steps • ↑/↓ focus"),
+            report("nova", "idle"),
+        ),
+        (
+            "dimcode",
+            "\x1b]9;4;3;0\x07".into(),
+            "\x1b]9;4;4;100\x07".into(),
+            report("dim", "idle"),
+        ),
+        (
+            "dirac",
+            dirac("⠋ Acting... (1s · esc to interrupt)", ""),
+            dirac("│ Permission required │\r\n│ y approve  n deny │\r\n╰──────────────────╯", "Needs input"),
+            dirac("Earlier: Needs input", "Done"),
+        ),
+    ] {
+        assert!(specs.insert(key, AppMatrixSpec {
+            supported: true,
+            stages: ["booting".into(), working, blocked, idle],
+        }).is_none());
+    }
+    assert_eq!(specs.values().filter(|spec| spec.supported).count(), 23);
+    let protocol_only: Vec<_> = catalog_keys.iter()
+        .map(String::as_str)
+        .filter(|key| !specs.contains_key(key))
+        .collect();
+    assert_eq!(protocol_only.len(), 17);
+    for &key in &protocol_only {
+        specs.insert(key, AppMatrixSpec {
+            supported: true,
+            stages: [
+                "\x1b]0;✦ demo | Working\x07\x1b]9;4;3;0\x07\x1b]7501;state=working:app=codex\x07\
+                 ⠋ Working (2s • esc to interrupt)\r\nPermission required".into(),
+                report(key, "working"),
+                report(key, "blocked"),
+                report(key, "idle"),
+            ],
+        });
+    }
+    assert_eq!(
+        specs.keys().copied().collect::<BTreeSet<_>>(),
+        catalog_keys.iter().map(String::as_str).collect::<BTreeSet<_>>(),
+    );
 
     let root = tempfile::tempdir().unwrap();
     let cwd = root.path().canonicalize().unwrap();
@@ -1257,13 +1387,36 @@ async fn cli_workbench_native_standard_catalog_activity_matrix() {
             sessions: Vec::new(),
         }];
         attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, None);
-        assert_eq!(projects[0].sessions.len(), 13);
+        assert_eq!(projects[0].sessions.len(), 42);
         projects[0]
             .sessions
             .iter()
             .map(|session| (session.id.clone(), (session.state, session.agent_activity)))
             .collect()
     };
+
+    // Even a matching OSC report must not give a desktop or stdio bridge an activity slot.
+    let mut rejected_reports = String::new();
+    for id in &excluded {
+        rejected_reports.push_str(&report(&app_id_key(*id), "working"));
+    }
+    let sentinel = emit_stage("shiju", &rejected_reports, "excluded", &mut writers);
+    wait_for_sentinel(
+        &app,
+        peer,
+        project,
+        "matrix-shiju",
+        cursors.get_mut("matrix-shiju").unwrap(),
+        &sentinel,
+    )
+    .await;
+    {
+        let workbench = WORKBENCH.lock();
+        let pty = workbench.sessions["matrix-shiju"].terminal.as_ref().unwrap();
+        for id in &excluded {
+            assert_eq!(pty.agent_activity(&app_id_key(*id)), None, "{id:?}");
+        }
+    }
 
     let stage_expectations = [None, Some(Working), Some(NeedsInput), Some(Idle)];
     for (stage_idx, expected_supported) in stage_expectations.into_iter().enumerate() {
@@ -1298,6 +1451,16 @@ async fn cli_workbench_native_standard_catalog_activity_matrix() {
         }
     }
 
+    for &key in &protocol_only {
+        let id = format!("matrix-{key}");
+        let sentinel = emit_stage(key, &report(key, "clear"), "clear", &mut writers);
+        wait_for_sentinel(&app, peer, project, &id, cursors.get_mut(&id).unwrap(), &sentinel).await;
+    }
+    let cleared = snapshot();
+    for key in protocol_only {
+        assert_eq!(cleared[&format!("matrix-{key}")], (ProcessState::Running, None), "{key}");
+    }
+
     // Verify strong-protocol Working -> per-app clear on Kimi (`app=kimi-code`) settles immediately
     // while the child process is still running, without a 700ms weak-working hold.
     let kimi_session = "matrix-kimi".to_owned();
@@ -1313,7 +1476,12 @@ async fn cli_workbench_native_standard_catalog_activity_matrix() {
     for app_key in &catalog_keys {
         if specs[app_key.as_str()].supported {
             let spec = &specs[app_key.as_str()];
-            let sentinel = emit_stage(app_key, &spec.stages[1], "preexit", &mut writers);
+            let working = match app_key.as_str() {
+                "nova" => report("nova", "working"),
+                "dimcode" => report("dim", "working"),
+                _ => spec.stages[1].clone(),
+            };
+            let sentinel = emit_stage(app_key, &working, "preexit", &mut writers);
             let session_id = format!("matrix-{app_key}");
             wait_for_sentinel(
                 &app,

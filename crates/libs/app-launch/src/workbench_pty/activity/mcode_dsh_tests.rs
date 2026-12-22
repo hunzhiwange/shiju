@@ -122,7 +122,7 @@ fn cli_workbench_activity_mcode_and_dsh_live_turns() {
     let mut live = LivePtyHarness::spawn(DEFAULT_SIZE);
 
     // 1. Xiaomi MiMoCode (`@mimo-ai/cli` v0.1.17, binary `mimo`, ACP key `mimo-code`) frames:
-    //    must never trigger `mcode` (MiniMax Code) or `dsh`, nor leak through `mimo-code`.
+    //    must never trigger `mcode` (MiniMax Code) or `dsh`.
     live.send(
         "\x1b]2;\u{280b} MiMo Code: Where Models and Agents Co-Evolve\x07\
          \x1b]7501;state=working:app=mimo\x07\
@@ -135,7 +135,7 @@ fn cli_workbench_activity_mcode_and_dsh_live_turns() {
     );
     assert_eq!(live.status("mcode"), None);
     assert_eq!(live.status("dsh"), None);
-    assert_eq!(live.status("mimo-code"), None);
+    assert_eq!(live.status("mimo-code"), Some(Working));
     assert_eq!(live.status("mimo"), None);
     assert_eq!(live.status("shell"), None);
 
@@ -151,7 +151,7 @@ fn cli_workbench_activity_mcode_and_dsh_live_turns() {
     );
     assert_eq!(live.status("mcode"), None);
     assert_eq!(live.status("dsh"), None);
-    assert_eq!(live.status("mimo-code"), None);
+    assert_eq!(live.status("mimo-code"), Some(Blocked));
     assert_eq!(live.status("shell"), None);
     // Meanwhile, the exact same OpenCode-shaped permission frame DOES match `opencode`,
     // proving the real PTY captured and parsed the frame while isolating `mcode` and `dsh`.
@@ -215,7 +215,7 @@ fn cli_workbench_activity_mcode_and_dsh_no_pseudo_protocol_or_lazy_screen_alloca
 
     // Split stream containing unverified `app=mcode` / `app=dsh` OSC 7501 tags, `app=mimo-code`,
     // generic OSC 9;4 progress, spinner OSC 2 title, and screen footer payloads:
-    // querying `mcode`, `dsh`, `mimo-code`, `shell`, or `ssh` must NEVER fabricate status from
+    // querying `mcode`, `dsh`, `shell`, or `ssh` must NEVER fabricate status from
     // unverified protocol tags AND must NEVER allocate a `vt100::Parser`.
     h.feed_split(
         "\x1b]2;\u{280b} MiniMax Code & DeepSeek Harness\x07\
@@ -229,7 +229,8 @@ fn cli_workbench_activity_mcode_and_dsh_no_pseudo_protocol_or_lazy_screen_alloca
         5,
     );
 
-    for isolated_id in ["mcode", "dsh", "mimo-code", "mimo", "shell", "ssh", ""] {
+    assert_eq!(h.status_at("mimo-code", t0), Some(Working));
+    for isolated_id in ["mcode", "dsh", "mimo", "shell", "ssh", ""] {
         assert_eq!(h.status_at(isolated_id, t0), None, "expected None for {isolated_id}");
     }
     assert_eq!(h.status_at("agy", t0), Some(Blocked));

@@ -1,8 +1,7 @@
 //! dimcode 0.5.28 (dimcode-darwin-arm64/bin/dimcode, embedded TUI):
 //! createProgramStatusReporter sends OSC 7501 app=dim by default. Respect
 //! DIM_TERMINAL_STATUS=off. DIM_TERMINAL_PROGRESS=on enables optional OSC 9;4
-//! (3 running, 4;100 waiting, 0 clear), task 9 must allow dimcode in
-//! OscTracker::progress_for before this optional fallback can reach detect.
+//! (3 running, 4;100 waiting, 0 clear), filtered by OscTracker::progress_for.
 //! No environment injection needed. OSC 0/2 carries the session name.
 //! dirac-cli 0.5.24 (dist/source/cli/src): ChatView sets OSC 0 from user input.
 //! No 7501, 9;4 or status opt-in found. ChatFooter uses shared/taskStatusProjection.

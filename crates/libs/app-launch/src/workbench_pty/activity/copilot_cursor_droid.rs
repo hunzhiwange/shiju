@@ -6,20 +6,22 @@
 //! capability probe, Ghostty progress uses 9;4;3; (GHOSTTY_ENABLE_ST only
 //! duplicates the terminator). Yd1, folderTrust, askUser and placeholders
 //! supply the grid signals. Titles name sessions, not activity. No environment
-//! opt-in needed for task 9. Shared progress_for currently excludes these IDs,
-//! so only consume exact progress records in metadata-only replay.
+//! opt-in needed. OscTracker filters the exact progress records.
 
-use super::{ProgramStatus, Snapshot, screen::ScreenHandle};
+use super::{OscProgress, ProgramStatus, Snapshot, screen::ScreenHandle};
 use ProgramStatus::{Blocked, Idle, Working};
 
 pub(super) fn detect(app_id: &str, snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     if let Some(report) = snapshot.osc7501() {
         return report.status();
     }
+    if snapshot.osc9_4() == Some(OscProgress::InProgress) {
+        return Some(Working);
+    }
     if let ScreenHandle::Lazy { replay, .. } = &snapshot.screen
-        && let Some(progress) = metadata_only(app_id, replay)
+        && metadata_only(replay)
     {
-        return progress.then_some(Working);
+        return None;
     }
     let text = snapshot.bottom_text(24)?;
     let mut rows =
@@ -143,30 +145,26 @@ pub(super) fn detect(app_id: &str, snapshot: &Snapshot<'_>) -> Option<ProgramSta
     }
 }
 
-// None means the replay contains non-OSC bytes and needs the grid. Do not
-// allocate a parser for titles, foreign reporters or a split last sequence.
-fn metadata_only(app: &str, replay: &std::collections::VecDeque<u8>) -> Option<bool> {
-    let mut working = false;
+// Do not allocate a parser for titles, foreign reporters or a split last sequence.
+fn metadata_only(replay: &std::collections::VecDeque<u8>) -> bool {
     let mut i = 0;
     while i < replay.len() {
         if replay[i] != 0x1b {
-            return None;
+            return false;
         }
         if i + 1 == replay.len() {
             break;
         }
         if replay[i + 1] != b']' {
-            return None;
+            return false;
         }
         i += 2;
-        let start = i;
         while i < replay.len() && !matches!(replay[i], 7 | 0x1b) {
             i += 1;
         }
         if i == replay.len() {
             break;
         }
-        let end = i;
         if replay[i] == 0x1b {
             if replay.get(i + 1) != Some(&b'\\') {
                 continue;
@@ -174,16 +172,8 @@ fn metadata_only(app: &str, replay: &std::collections::VecDeque<u8>) -> Option<b
             i += 1;
         }
         i += 1;
-        let payload = replay.range(start..end).copied();
-        if payload.clone().take(4).eq(*b"9;4;") {
-            working = match app {
-                "copilot" => payload.eq(*b"9;4;3;0"),
-                "droid" => payload.eq(*b"9;4;3;"),
-                _ => false,
-            };
-        }
     }
-    Some(working)
+    true
 }
 
 #[cfg(test)]

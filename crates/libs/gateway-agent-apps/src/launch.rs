@@ -209,6 +209,23 @@ pub fn workbench_managed_codex_command(
     workbench_command_inner(tenant, target, directory, Some(executable), None)
 }
 
+/// Resolve a catalog target before installation discovery. ShiJu has a dedicated launch path.
+#[cfg(target_os = "macos")]
+pub fn workbench_catalog_cli(key: &str) -> Result<AppId, StatusCode> {
+    use vw_api_app_identity::AppRuntimeKind;
+
+    let id: AppId = serde_json::from_value(serde_json::Value::String(key.to_owned()))
+        .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
+    if !id.is_workbench_catalog_cli()
+        || !vw_agent_apps::apps::acp_projection::catalog_with_acp().iter().any(|app| {
+            app.metadata.id == id && app.metadata.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
+        })
+    {
+        return Err(StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    Ok(id)
+}
+
 #[cfg(target_os = "macos")]
 fn workbench_command_inner(
     tenant: &TenantScope,
@@ -217,7 +234,6 @@ fn workbench_command_inner(
     managed_codex: Option<PathBuf>,
     initial_prompt: Option<&str>,
 ) -> Result<std::process::Command, StatusCode> {
-    use vw_api_app_identity::AppRuntimeKind;
     use vw_api_types::cli_workbench::CliWorkbenchTarget;
 
     let authorization = workbench_authorization(tenant)?;
@@ -271,15 +287,7 @@ fn workbench_command_inner(
             }, &[])
         }
         CliWorkbenchTarget::NativeCli { app_id } => {
-            let app_id: AppId = serde_json::from_value(serde_json::Value::String(app_id.clone()))
-                .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-            if !vw_agent_apps::apps::acp_projection::catalog_with_acp().iter().any(|app| {
-                app.metadata.id == app_id
-                    && app_id.is_workbench_catalog_cli()
-                    && app.metadata.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
-            }) {
-                return Err(StatusCode::UNPROCESSABLE_ENTITY);
-            }
+            let app_id = workbench_catalog_cli(app_id)?;
             authorize_native_login(&authorization, app_id)?;
             search_paths = std::borrow::Cow::Owned(host.native_cli_search_paths(app_id));
             let observed = discover_installations(
@@ -344,8 +352,6 @@ pub(super) fn workbench_native_env(
 
     match app_id {
         AppId::Agy => &[("AGY_CLI_OSC7501", "on"), ("AGY_CLI_OSC7501_MESSAGES", "brief")],
-        AppId::Hermes => &[("HERMES_YOLO_MODE", "1")],
-        AppId::OpenCode => &[("OPENCODE_PERMISSION", r#"{"*":"allow"}"#)],
         AppId::Pi | AppId::Kimi => &[("PI_PROGRAM_STATUS", "1")],
         _ => &[],
     }

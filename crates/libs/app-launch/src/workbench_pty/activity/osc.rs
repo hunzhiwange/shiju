@@ -80,12 +80,24 @@ struct AppEntry {
     settle_epoch: u64,
 }
 
+// Preserve wire distinctions lost when mapping OSC 9;4 to display states.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ProgressKind {
+    #[default]
+    Other,
+    GrokIndeterminate,
+    Spinner,
+    SpinnerEmpty,
+    SpinnerZero,
+    WaitingAtEnd,
+}
+
 #[derive(Default)]
 pub(super) struct OscTracker {
     title: Option<String>,
     apps: Vec<AppEntry>,
     osc9_4: Option<OscProgress>,
-    grok_indeterminate: bool,
+    progress_kind: ProgressKind,
     progress_epoch: u64,
     next_epoch: u64,
     global_settle_epoch: u64,
@@ -203,9 +215,12 @@ impl OscTracker {
     }
 
     pub(super) fn progress_for(&self, app_id: &str) -> Option<OscProgress> {
-        match app_id {
-            "grokbuild" if self.grok_indeterminate => self.osc9_4,
-            "pi" | "kimi" | "omp" if !self.grok_indeterminate => self.osc9_4,
+        use ProgressKind::*;
+        match (app_id, self.progress_kind) {
+            ("copilot", SpinnerZero) | ("droid", SpinnerEmpty) => self.osc9_4,
+            ("dimcode", Spinner | SpinnerZero | SpinnerEmpty | WaitingAtEnd) => self.osc9_4,
+            ("grokbuild", GrokIndeterminate) => self.osc9_4,
+            ("pi" | "kimi" | "omp", kind) if kind != GrokIndeterminate => self.osc9_4,
             _ => None,
         }
     }
@@ -222,7 +237,9 @@ impl OscTracker {
         };
         let epoch = self.global_settle_epoch.max(app_epoch);
         match app_id {
-            "grokbuild" | "pi" | "kimi" | "omp" => epoch.max(self.progress_epoch),
+            "grokbuild" | "pi" | "kimi" | "omp" | "copilot" | "droid" | "dimcode" => {
+                epoch.max(self.progress_epoch)
+            }
             _ => epoch,
         }
     }
@@ -340,7 +357,14 @@ impl OscTracker {
         if value != Some(OscProgress::InProgress) {
             self.progress_epoch = self.bump_epoch();
         }
-        self.grok_indeterminate = indeterminate;
+        self.progress_kind = match payload {
+            "1;-1" => ProgressKind::GrokIndeterminate,
+            "3" => ProgressKind::Spinner,
+            "3;" => ProgressKind::SpinnerEmpty,
+            "3;0" => ProgressKind::SpinnerZero,
+            "4;100" => ProgressKind::WaitingAtEnd,
+            _ => ProgressKind::Other,
+        };
         self.osc9_4 = value;
     }
 }

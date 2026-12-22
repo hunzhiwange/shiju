@@ -7,6 +7,24 @@ fn unix_shell_identifiers_and_labels_are_stable() {
     assert_eq!(crate::TerminalTheme::System.to_string(), "跟随系统");
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn dropped_paths_are_shell_arguments_without_terminal_control_characters() {
+    use crate::Shell;
+    use std::path::PathBuf;
+
+    let paths = [PathBuf::from("/tmp/文 件's"), PathBuf::from("/tmp/line\nbreak")];
+    assert_eq!(Shell::Zsh.format_paste_paths(&paths), "'/tmp/文 件'\\''s' ");
+
+    let paths = [PathBuf::from(r"C:\Work\文 件's")];
+    assert_eq!(Shell::PowerShell.format_paste_paths(&paths), r"'C:\Work\文 件''s' ");
+    assert_eq!(
+        Shell::Cmd.format_paste_paths(&paths),
+        "\"C:\\Work\\文 件's\" ",
+    );
+    assert!(Shell::Cmd.format_paste_paths(&[PathBuf::from(r"C:\Work\%VAR%")]).is_empty());
+}
+
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 #[test]
 fn interactive_bash_loads_the_login_profile_before_its_rc() {

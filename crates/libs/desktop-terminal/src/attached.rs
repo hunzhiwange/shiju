@@ -42,6 +42,10 @@ impl AttachedTerminal {
         self.cursor
     }
 
+    pub fn sync_timeout(&self) -> Option<std::time::Instant> {
+        self.terminal.sync_timeout()
+    }
+
     pub fn apply_output(
         &mut self,
         requested: u64,

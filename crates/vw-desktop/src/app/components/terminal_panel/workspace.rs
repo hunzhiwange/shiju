@@ -145,6 +145,7 @@ fn group_bar(app: &App, group: u64, resource_tab: bool) -> Element<'_, Message> 
                     id,
                     group_title(app, id).to_owned(),
                 )),
+                Some(Message::Terminal(TerminalMessage::DuplicateGroup(id))),
                 can_close.then_some(Message::Terminal(TerminalMessage::CloseGroup(id))),
                 &group_ids,
                 id,

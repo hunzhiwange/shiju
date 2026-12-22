@@ -325,6 +325,24 @@ pub(super) fn link_project(app: &mut App, directory: &str) -> Task<Message> {
     ])
 }
 
+pub(super) fn select_project_from_terminal(app: &mut App, path: &str) -> Task<Message> {
+    if let Some(rejection) = project_switch_rejection(app, path) {
+        return rejection;
+    }
+    let linked = link_project(app, path);
+    let chat = if app.navigation_tabs.screen == Screen::Project
+        && !app.navigation_panels.show_system_settings
+        && super::message::view::panel::tabs::active_work_resource_tab(app).is_none()
+        && app.navigation_tabs.project_path.as_deref() != Some(path)
+    {
+        close_workspace_picker(app);
+        project::update(app, ProjectMessage::OpenRecentPressed(path.to_owned()))
+    } else {
+        Task::none()
+    };
+    Task::batch([linked, chat, super::project_switcher::show_project_terminal_panel(app)])
+}
+
 pub(super) fn workspace_picker_target(app: &App, inline: bool) -> Option<&str> {
     let path = app.navigation_tabs.project_path.as_deref()?;
     if app.navigation_tabs.screen != Screen::Project

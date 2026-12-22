@@ -189,3 +189,44 @@ fn project_workspace_restores_active_and_parked_groups() {
     assert_eq!(restored.tabs.len(), 2);
     assert_eq!(restored.groups().collect::<Vec<_>>(), [(1, true)]);
 }
+
+#[test]
+fn duplicate_group_clones_split_panes_custom_titles_and_inserts_adjacent_group() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().canonicalize().unwrap();
+    let mut state = new_state();
+
+    assert!(state.add_terminal(Some(project.clone())));
+    let first_tab = state.active_id.unwrap();
+    if let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == first_tab) {
+        tab.title = "主终端".into();
+        tab.default_title = false;
+    }
+    state.split_terminal(state.panes.focused, Direction::Right, Some(project.clone())).unwrap();
+    let split_tab = state.active_id.unwrap();
+    state.rename_group(1, "Backend");
+
+    assert!(state.new_group());
+    assert!(state.ensure_default_terminal(Some(project.clone())));
+    state.rename_group(2, "Worker");
+
+    assert!(state.duplicate_group(1, Some(project)));
+    assert_eq!(state.groups().collect::<Vec<_>>(), [(1, false), (3, true), (2, false)]);
+    assert_eq!(state.group_name(3), Some("Backend"));
+    assert_eq!(state.panes.grid.len(), 2);
+    let duplicated_ids: Vec<u64> = state
+        .panes
+        .grid
+        .iter()
+        .flat_map(|(_, pane)| pane.tabs.iter().copied())
+        .collect();
+    assert_eq!(duplicated_ids.len(), 2);
+    assert!(!duplicated_ids.contains(&first_tab));
+    assert!(!duplicated_ids.contains(&split_tab));
+    assert!(
+        duplicated_ids
+            .iter()
+            .filter_map(|id| state.tabs.iter().find(|tab| tab.id == *id))
+            .any(|tab| tab.title == "主终端" && !tab.default_title)
+    );
+}

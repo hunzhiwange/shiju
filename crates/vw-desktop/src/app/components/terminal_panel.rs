@@ -5,6 +5,8 @@ use desktop_assets::assets::Icon;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_terminal::terminal_panel::{TAB_HEIGHT, TAB_TOOLBAR_BUTTON_WIDTH};
 #[cfg(not(target_arch = "wasm32"))]
+use crate::app::message::TerminalMessage;
+#[cfg(not(target_arch = "wasm32"))]
 use desktop_ui_controls::single_line_label::SingleLineLabel;
 #[cfg(not(target_arch = "wasm32"))]
 use desktop_ui_controls::system_settings_common::{icon_svg, icons::icon_btn_style};
@@ -20,6 +22,8 @@ use iced::{
 mod workspace;
 #[cfg(not(target_arch = "wasm32"))]
 mod group_strip;
+#[cfg(all(test, unix, not(target_arch = "wasm32")))]
+mod drop_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use group_strip::group_strip;
 
@@ -86,6 +90,24 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
                 !resource_tab,
                 map_message,
                 move |pane| crate::app::cli_workbench::terminal_launch_menu(app, group, pane),
+                move |pane, tab, (header, body)| {
+                    let header = file_drop_target(app, header, move |paths| {
+                        Message::Terminal(TerminalMessage::OpenDroppedPaths(
+                            panes.instance.clone(),
+                            pane,
+                            paths,
+                        ))
+                    });
+                    let body = match tab {
+                        Some(id) => file_drop_target(app, body, move |paths| {
+                            Message::Terminal(TerminalMessage::PasteDroppedPaths(
+                                id, paths,
+                            ))
+                        }),
+                        None => body,
+                    };
+                    (header, body)
+                },
             )
         });
         let content = terminal_panel::with_rename_overlay(input, content, map_message);
@@ -96,6 +118,42 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
         };
     }
     terminal_panel::view(input).map(map_message)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn file_drop_target<'a>(
+    app: &App,
+    content: Element<'a, Message>,
+    message: impl Fn(Vec<std::path::PathBuf>) -> Message + 'a,
+) -> Element<'a, Message> {
+    use desktop_chat_input::input_panel::drop_area::DropArea;
+
+    let paths = &app.file_tree_interaction.dragging_file_paths;
+    let on_release = (!paths.is_empty()).then(|| message(paths.iter().map(Into::into).collect()));
+    let area = DropArea::new(content, on_release, None, false)
+        .on_native_drop(move |path| message(vec![path]))
+        .capture_release();
+    #[cfg(target_os = "macos")]
+    let area = area.with_native_cursor(desktop_file_tree::native_drop::cursor_position);
+    Element::new(area)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn terminal_header_drop_target<'a>(
+    app: &App,
+    header: Element<'a, Message>,
+    group: u64,
+) -> Element<'a, Message> {
+    let Some(panes) = app.terminal.group_panes(group) else {
+        return header;
+    };
+    let instance = panes.instance.clone();
+    let pane = panes.focused;
+    file_drop_target(app, header, move |paths| {
+        Message::Terminal(TerminalMessage::OpenDroppedPaths(
+            instance.clone(), pane, paths,
+        ))
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]

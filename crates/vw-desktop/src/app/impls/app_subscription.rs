@@ -333,7 +333,12 @@ impl App {
                     .with(surface)
                     .map(|(surface, _)| surface.message(Event::Tick))
             }).chain(terminals.map(|surface| {
-                iced::time::every(std::time::Duration::from_millis(80))
+                let interval = if surface.needs_terminal_poll(self) {
+                    std::time::Duration::from_millis(16)
+                } else {
+                    std::time::Duration::from_millis(500)
+                };
+                iced::time::every(interval)
                     .with(surface)
                     .map(|(surface, _)| surface.message(Event::TerminalTick))
             })))

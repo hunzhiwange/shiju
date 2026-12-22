@@ -26,6 +26,7 @@ pub const OPEN_PROJECT_TABS_PREF_KEY: &str = "open_project_tabs";
 pub const TASK_DETAIL_COMMENT_ONLY_PREF_KEY: &str = "task_detail_comment_only";
 pub const TASK_DETAIL_REPLY_AGENT_PREF_KEY: &str = "task_detail_reply_agent";
 pub const TASK_DETAIL_REPLY_MODEL_PREF_KEY: &str = "task_detail_reply_model";
+pub const WORKBENCH_AGENT_LAUNCH_PREF_KEY: &str = "workbench_agent_launch";
 
 #[derive(Debug, Clone)]
 pub struct GatewayDesktopSettingsClient {

@@ -793,6 +793,7 @@ fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
     use gateway_desktop_settings::{
         TASK_DETAIL_COMMENT_ONLY_PREF_KEY as COMMENT_ONLY, TASK_DETAIL_REPLY_AGENT_PREF_KEY as AGENT,
         TASK_DETAIL_REPLY_MODEL_PREF_KEY as MODEL,
+        WORKBENCH_AGENT_LAUNCH_PREF_KEY as WORKBENCH_LAUNCH,
     };
     use vw_api_transport::id::UserId;
 
@@ -806,6 +807,10 @@ fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
         "agent": "profile:worker",
         "selection": {"model": "fixture/model"},
     });
+    let workbench_launch = json!({
+        "default": {"mode": "client_acp", "client_model": {"model": "deepseek/deepseek-flash"}},
+        "agents": {"acp-codex": {"mode": "tui"}},
+    });
 
     let Json(_) = preferences_patch_in_store(
         &store,
@@ -813,6 +818,7 @@ fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
         Json(json!({
             "theme": "dark", (create): "advanced", (COMMENT_ONLY): true,
             (AGENT): "profile:worker", (MODEL): selected_model,
+            (WORKBENCH_LAUNCH): workbench_launch,
         })),
     )
     .unwrap();
@@ -834,11 +840,14 @@ fn task_composer_mode_preferences_are_isolated_by_authenticated_user() {
         json!({
             "theme": "dark", (create): "simple", (COMMENT_ONLY): true,
             (AGENT): "profile:worker", (MODEL): selected_model,
+            (WORKBENCH_LAUNCH): workbench_launch,
         })
     );
     assert_eq!(second_value, json!({"theme": "dark", (reply): "advanced"}));
     let Json(_) = preferences_patch_in_store(
-        &store, &first, Json(json!({(create): null, (AGENT): null, (MODEL): null})),
+        &store,
+        &first,
+        Json(json!({(create): null, (AGENT): null, (MODEL): null, (WORKBENCH_LAUNCH): null})),
     )
     .unwrap();
     assert_eq!(

@@ -848,11 +848,13 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         replace_session: None,
         epoch: 1,
         mode: WorkbenchTaskMode::Tui,
+        mode_edited: false,
         recovery_targets: Some(vec![]),
         auto_resume: true,
         employee: None,
         models: Some(Ok(launch_catalog(&model))),
         model_picker: Default::default(),
+        model_edited: false,
     };
     let mut workbench = Workbench {
         terminal_available: true,
@@ -1461,9 +1463,11 @@ fn recovery_snapshot(record: Record, live: Vec<CliWorkbenchSession>) -> recovery
 }
 
 #[test]
-fn disconnected_agent_menu_removes_visible_agents_and_survives_rediscovery() {
+fn agent_menu_closes_running_and_disconnected_agents_and_survives_rediscovery() {
     let temp = tempfile::tempdir().unwrap();
-    for hidden in [false, true] {
+    for (index, (disconnected, hidden)) in
+        [(false, false), (true, false), (true, true)].into_iter().enumerate()
+    {
         let mut app = App::new().0;
         let main = window::Id::unique();
         app.register_window_ids(main, None);
@@ -1471,22 +1475,36 @@ fn disconnected_agent_menu_removes_visible_agents_and_survives_rediscovery() {
         let action = |action| Surface::Workbench.message(Event::Window(main, action));
         let native = native_recovery_session();
         let other = session("a", "other", Process::Ready);
-        let path = temp.path().join(format!("{hidden}.json"));
+        let mut shell = session("a", "shell", Process::Running);
+        shell.target = CliWorkbenchTarget::Shell;
+        let mut exited = session("a", "exited", Process::Exited);
+        exited.target = update::native_codex_target();
+        let path = temp.path().join(format!("{index}.json"));
         let state = &mut app.cli_workbench;
         state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
         let mut project = Project::new("A".into(), "/projects/a".into());
-        state.workspace.merge_sessions("a", &mut project, vec![native.clone(), other.clone()]);
+        state.workspace.merge_sessions(
+            "a",
+            &mut project,
+            vec![native.clone(), other.clone(), shell, exited],
+        );
         project.select("native");
         let original_tab = project.tabs["native"].view_id;
         state.projects.insert("a".into(), project);
         state.selected = Some("a".into());
 
+        for non_visible in ["shell", "exited"] {
+            let _ = app.update(action(Action::OpenAgentMenu(key("a", non_visible), iced::Point::ORIGIN)));
+            assert!(app.cli_workbench.agent_menu.is_none());
+        }
+
         let open_menu = || action(Action::OpenAgentMenu(key("a", "native"), iced::Point::ORIGIN));
-        let _ = app.update(open_menu());
-        assert!(app.cli_workbench.agent_menu.is_none());
-        let project = app.cli_workbench.projects.get_mut("a").unwrap();
-        project.merge_sessions(vec![other.clone()]);
+        if disconnected {
+            let project = app.cli_workbench.projects.get_mut("a").unwrap();
+            project.merge_sessions(vec![other.clone()]);
+        }
         if hidden {
+            let project = app.cli_workbench.projects.get_mut("a").unwrap();
             project.hide("native");
             let _ = app.update(open_menu());
             assert!(app.cli_workbench.agent_menu.is_none());
@@ -1494,11 +1512,12 @@ fn disconnected_agent_menu_removes_visible_agents_and_survives_rediscovery() {
         }
         let _ = app.update(open_menu());
         assert!(app.cli_workbench.agent_menu.is_some());
-        let _ = app.update(action(Action::DeleteDisconnectedAgent(key("a", "native"))));
+        let _ = app.update(action(Action::CloseAgent(key("a", "native"))));
         let project = &app.cli_workbench.projects["a"];
         assert!(!project.tabs.contains_key("native"));
         assert!(project.layout_with_tab(original_tab).is_none());
         assert_eq!(project.active_tab().unwrap().session.id, "other");
+        assert!(app.cli_workbench.agent_menu.is_none());
 
         let mut restored = Workbench { workspace: workspace::Store::load(path, Surface::Workbench), ..Default::default() };
         let mut project = Project::new("A".into(), "/projects/a".into());
@@ -2326,4 +2345,487 @@ fn workbench_recovery_project_terminal_preserves_stable_id_and_project_layout() 
     assert_eq!(tab.name.as_deref(), Some("Build"));
     assert!(!tab.missing);
     assert_eq!(project.tabs.len(), 1);
+}
+
+#[tokio::test]
+async fn cli_workbench_agent_launch_remembers_mode_and_client_model_across_agents_and_bootstrap() {
+    use gateway_desktop_settings::WORKBENCH_AGENT_LAUNCH_PREF_KEY;
+    use launch_models::Action as Picker;
+    use serde_json::json;
+    use vw_api_acp_model::acp_model_source::{AcpModelSource as Source, AcpModelSourceCapability};
+    use vw_api_types::cli_workbench::StartCliWorkbenchSession;
+
+    let configure_catalog = |state: &mut Workbench| {
+        state.terminal_available = true;
+        state.native_apps = vec![
+            CliWorkbenchNativeApp {
+                id: "codex".into(),
+                name: "Codex".into(),
+                supports_initial_prompt: true,
+            },
+            CliWorkbenchNativeApp {
+                id: "claude".into(),
+                name: "Claude".into(),
+                supports_initial_prompt: true,
+            },
+        ];
+        state.agents = serde_json::from_value(json!([
+            {"key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}},
+            {"key": "acp-claude", "label": "Claude", "runtime": {"kind": "acp", "backend": "claude-code"}}
+        ]))
+        .unwrap();
+        let capabilities: Vec<_> = [Source::CliLocal, Source::SessionModel]
+            .into_iter()
+            .map(|source| AcpModelSourceCapability::Supported { source })
+            .collect();
+        state.agents[0].sources.clone_from(&capabilities);
+        state.agents[1].sources = capabilities;
+    };
+
+    let mut app = App::new().0;
+    let main = setup_agent_launch(&mut app, Surface::Workbench);
+    configure_catalog(&mut app.cli_workbench);
+    let generation = app.cli_workbench.scope_generation;
+    let layout = app.cli_workbench.projects["a"].active_layout;
+    let pane = app.cli_workbench.projects["a"].panes.focused;
+    let codex = CliWorkbenchTarget::Acp { agent: "acp-codex".into() };
+    let claude = CliWorkbenchTarget::Acp { agent: "acp-claude".into() };
+    let model = "deepseek/deepseek-flash";
+    let event = |action| Surface::Workbench.message(Event::Window(main, action));
+    let response = |action| Surface::Workbench.message(Event::Response(main, generation, action));
+
+    let mut codex_client_session = session("a", "codex-client", Process::Ready);
+    codex_client_session.acp_model_source = Some(Source::SessionModel);
+    codex_client_session.acp_model = Some(model.into());
+    codex_client_session.reasoning_effort = Some(vw_api_types::ReasoningEffortDto::High);
+    let mut codex_tui_session = session("a", "codex-tui", Process::Running);
+    codex_tui_session.target = update::native_codex_target();
+    codex_tui_session.capabilities.terminal = true;
+    let mut claude_native_acp = session("a", "claude-acp", Process::Ready);
+    claude_native_acp.target = claude.clone();
+    claude_native_acp.acp_model_source = Some(Source::CliLocal);
+
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!(codex_client_session)),
+        ("200 OK", json!(codex_tui_session)),
+        ("200 OK", json!(claude_native_acp)),
+    ]);
+    app.cli_workbench.client = Some(client);
+
+    // 1. Launch Codex with CLIENT_ACP + client model + High reasoning effort.
+    let _ = app.update(event(Action::Start("a".into(), layout, codex.clone(), pane)));
+    let epoch = app.cli_workbench.agent_launch_epoch;
+    let _ = app.update(response(Action::LaunchRecoveryTargets(epoch, vec![])));
+    let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+    let _ = app.update(event(Action::LaunchModel(Picker::Open)));
+    let _ = app.update(event(Action::LaunchModel(Picker::Model {
+        provider_id: "deepseek".into(),
+        model: "deepseek-flash".into(),
+    })));
+    let _ = app.update(event(Action::LaunchModel(Picker::Reasoning(Some(
+        vw_api_types::ReasoningEffortDto::High,
+    )))));
+    let _ = app.update(event(Action::LaunchModel(Picker::Close)));
+    let start = app.update(event(Action::Confirm));
+    apply_launch_outputs(&mut app, start).await;
+
+    // 2. Open Codex again: mode & client model are remembered; cancelling does not overwrite.
+    let _ = app.update(event(Action::Start("a".into(), layout, codex.clone(), pane)));
+    let epoch = app.cli_workbench.agent_launch_epoch;
+    let _ = app.update(response(Action::LaunchRecoveryTargets(epoch, vec![])));
+    let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+    let Some(Dialog::LaunchAgent(dialog)) = &app.cli_workbench.dialog else {
+        panic!("expected launch dialog");
+    };
+    assert_eq!(dialog.mode, WorkbenchTaskMode::CLIENT_ACP);
+    let (resolved_target, resolved_acp) =
+        update::agent_launch_options(&app.cli_workbench, dialog).unwrap();
+    assert_eq!(resolved_target, codex);
+    let resolved_acp = resolved_acp.unwrap();
+    assert_eq!(resolved_acp.model_source, Source::SessionModel);
+    assert_eq!(resolved_acp.model.as_deref(), Some(model));
+    assert_eq!(resolved_acp.reasoning_effort, Some(vw_api_types::ReasoningEffortDto::High));
+    let _ = app.update(event(Action::LaunchMode(WorkbenchTaskMode::NATIVE_ACP)));
+    let _ = app.update(event(Action::Dismiss));
+
+    // 3. Reopen Codex: still remembers CLIENT_ACP; switch to TUI and confirm.
+    let _ = app.update(event(Action::Start("a".into(), layout, codex.clone(), pane)));
+    let epoch = app.cli_workbench.agent_launch_epoch;
+    let _ = app.update(response(Action::LaunchRecoveryTargets(epoch, vec![])));
+    let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+    assert!(matches!(
+        &app.cli_workbench.dialog,
+        Some(Dialog::LaunchAgent(dialog)) if dialog.mode == WorkbenchTaskMode::CLIENT_ACP
+    ));
+    let _ = app.update(event(Action::LaunchMode(WorkbenchTaskMode::Tui)));
+    let start = app.update(event(Action::Confirm));
+    apply_launch_outputs(&mut app, start).await;
+
+    // 4. Reopen Codex: remembers TUI, and switching back to CLIENT_ACP still remembers client model.
+    let _ = app.update(event(Action::Start("a".into(), layout, codex.clone(), pane)));
+    let epoch = app.cli_workbench.agent_launch_epoch;
+    let _ = app.update(response(Action::LaunchRecoveryTargets(epoch, vec![])));
+    let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+    assert!(matches!(
+        &app.cli_workbench.dialog,
+        Some(Dialog::LaunchAgent(dialog)) if dialog.mode == WorkbenchTaskMode::Tui
+    ));
+    let _ = app.update(event(Action::LaunchMode(WorkbenchTaskMode::CLIENT_ACP)));
+    let Some(Dialog::LaunchAgent(dialog)) = &app.cli_workbench.dialog else {
+        panic!("expected launch dialog");
+    };
+    let (_, resolved_acp) = update::agent_launch_options(&app.cli_workbench, dialog).unwrap();
+    assert_eq!(resolved_acp.unwrap().model.as_deref(), Some(model));
+    let _ = app.update(event(Action::Dismiss));
+
+    // 5. Open Claude for the first time: falls back to last mode (TUI), then save NATIVE_ACP for Claude.
+    let _ = app.update(event(Action::Start("a".into(), layout, claude.clone(), pane)));
+    let epoch = app.cli_workbench.agent_launch_epoch;
+    let _ = app.update(response(Action::LaunchRecoveryTargets(epoch, vec![])));
+    let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+    assert!(matches!(
+        &app.cli_workbench.dialog,
+        Some(Dialog::LaunchAgent(dialog)) if dialog.mode == WorkbenchTaskMode::Tui
+    ));
+    let _ = app.update(event(Action::LaunchMode(WorkbenchTaskMode::NATIVE_ACP)));
+    let start = app.update(event(Action::Confirm));
+    apply_launch_outputs(&mut app, start).await;
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    let first_req: StartCliWorkbenchSession = serde_json::from_str(&requests[0].1).unwrap();
+    assert_eq!(first_req.target, codex);
+    assert_eq!(first_req.acp.as_ref().unwrap().model.as_deref(), Some(model));
+    let second_req: StartCliWorkbenchSession = serde_json::from_str(&requests[1].1).unwrap();
+    assert_eq!(second_req.target, update::native_codex_target());
+    let third_req: StartCliWorkbenchSession = serde_json::from_str(&requests[2].1).unwrap();
+    assert_eq!(third_req.target, claude);
+    assert_eq!(third_req.acp.as_ref().unwrap().model_source, Source::CliLocal);
+
+    // 6. Codex keeps TUI while Claude keeps NATIVE_ACP, and bootstrap config restores both.
+    let scope = crate::app::config::preferences_scope(&crate::app::config::gateway_client_endpoint());
+    let saved = serde_json::to_value(&app.cli_workbench.launch_preferences[&scope]).unwrap();
+
+    let mut restored = App::new().0;
+    restored.apply_bootstrap_app_config(json!({ (WORKBENCH_AGENT_LAUNCH_PREF_KEY): saved }));
+    let restored_main = setup_agent_launch(&mut restored, Surface::Workbench);
+    configure_catalog(&mut restored.cli_workbench);
+    let restored_gen = restored.cli_workbench.scope_generation;
+    let restored_event = |action| Surface::Workbench.message(Event::Window(restored_main, action));
+    let restored_resp =
+        |action| Surface::Workbench.message(Event::Response(restored_main, restored_gen, action));
+
+    let _ = restored.update(restored_event(Action::Start("a".into(), layout, codex.clone(), pane)));
+    let epoch = restored.cli_workbench.agent_launch_epoch;
+    let _ = restored.update(restored_resp(Action::LaunchRecoveryTargets(epoch, vec![])));
+    let _ = restored.update(restored_resp(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+    assert!(matches!(
+        &restored.cli_workbench.dialog,
+        Some(Dialog::LaunchAgent(dialog)) if dialog.mode == WorkbenchTaskMode::Tui
+    ));
+    let _ = restored.update(restored_event(Action::LaunchMode(WorkbenchTaskMode::CLIENT_ACP)));
+    let Some(Dialog::LaunchAgent(dialog)) = &restored.cli_workbench.dialog else {
+        panic!("expected restored codex dialog");
+    };
+    let (_, acp) = update::agent_launch_options(&restored.cli_workbench, dialog).unwrap();
+    assert_eq!(acp.unwrap().model.as_deref(), Some(model));
+    let _ = restored.update(restored_event(Action::Dismiss));
+
+    let _ = restored.update(restored_event(Action::Start("a".into(), layout, claude, pane)));
+    assert!(matches!(
+        &restored.cli_workbench.dialog,
+        Some(Dialog::LaunchAgent(dialog)) if dialog.mode == WorkbenchTaskMode::NATIVE_ACP
+    ));
+}
+
+#[tokio::test]
+async fn duplicate_tab_and_layout_clone_configs_without_dialog_and_insert_adjacently() {
+    use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
+    use iced::widget::pane_grid::Direction;
+    use serde_json::json;
+    use vw_api_acp_model::acp_model_source::{AcpModelSource as Source, AcpModelSourceCapability};
+    use vw_api_types::cli_workbench::{CliWorkbenchRecovery, StartCliWorkbenchSession};
+
+    let mut app = App::new().0;
+    let main = setup_agent_launch(&mut app, Surface::Workbench);
+    app.cli_workbench.terminal_available = true;
+    app.cli_workbench.native_apps = vec![CliWorkbenchNativeApp {
+        id: "agy".into(),
+        name: "Antigravity".into(),
+        supports_initial_prompt: false,
+    }];
+    app.cli_workbench.agents = serde_json::from_value(json!([
+        {"key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}}
+    ]))
+    .unwrap();
+    app.cli_workbench.agents[0].sources = [Source::CliLocal, Source::SessionModel]
+        .into_iter()
+        .map(|source| AcpModelSourceCapability::Supported { source })
+        .collect();
+
+    let generation = app.cli_workbench.scope_generation;
+    let event = |action| Surface::Workbench.message(Event::Window(main, action));
+    let model = "deepseek/deepseek-flash";
+
+    let mut shell_orig = session("a", "shell-1", Process::Running);
+    shell_orig.target = CliWorkbenchTarget::Shell;
+    shell_orig.capabilities.terminal = true;
+
+    let mut agy_orig = session("a", "agy-1", Process::Running);
+    agy_orig.target = CliWorkbenchTarget::NativeCli { app_id: "agy".into() };
+    agy_orig.capabilities.terminal = true;
+
+    let mut codex_orig = session("a", "codex-1", Process::Ready);
+    codex_orig.target = CliWorkbenchTarget::Acp { agent: "acp-codex".into() };
+    codex_orig.acp_model_source = Some(Source::SessionModel);
+    codex_orig.acp_model = Some(model.into());
+    codex_orig.reasoning_effort = Some(vw_api_types::ReasoningEffortDto::High);
+
+    let (shell_view, agy_view, left_pane) = {
+        let project = app.cli_workbench.projects.get_mut("a").unwrap();
+        let left_pane = project.panes.focused;
+        project.place_started(shell_orig.clone(), 1, left_pane, None);
+        project.tabs.get_mut("shell-1").unwrap().name = Some("后端终端".into());
+        project.place_started(agy_orig.clone(), 1, left_pane, None);
+        project.place_started(codex_orig.clone(), 1, left_pane, Some(Direction::Right));
+        project.layout_names.insert(1, "主分屏组".into());
+        assert!(project.new_layout());
+        assert!(project.select_layout(1));
+        (
+            project.tabs["shell-1"].view_id,
+            project.tabs["agy-1"].view_id,
+            left_pane,
+        )
+    };
+
+    let mut shell_dup = shell_orig.clone();
+    shell_dup.id = "shell-dup".into();
+
+    let mut layout_shell = shell_orig.clone();
+    layout_shell.id = "layout-shell-1".into();
+    let mut layout_shell_2 = shell_orig.clone();
+    layout_shell_2.id = "layout-shell-2".into();
+    let mut layout_agy = agy_orig.clone();
+    layout_agy.id = "layout-agy".into();
+    let mut layout_codex = codex_orig.clone();
+    layout_codex.id = "layout-codex".into();
+
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!(shell_dup)),
+        (
+            "200 OK",
+            json!(CliWorkbenchRecovery {
+                supported_targets: vec![codex_orig.target.clone()],
+                sessions: vec![],
+            }),
+        ),
+        ("200 OK", json!(layout_shell)),
+        ("200 OK", json!(layout_shell_2)),
+        ("200 OK", json!(layout_agy)),
+        ("200 OK", json!(layout_codex)),
+    ]);
+    app.cli_workbench.client = Some(client);
+
+    let dup_tab_task = app.update(event(Action::Panel(
+        "a".into(),
+        1,
+        Panel::Terminal(Term::Duplicate(shell_view)),
+    )));
+    assert!(app.cli_workbench.dialog.is_none());
+    apply_launch_outputs(&mut app, dup_tab_task).await;
+
+    {
+        let project = &app.cli_workbench.projects["a"];
+        let shell_dup_view = project.tabs["shell-dup"].view_id;
+        assert_eq!(
+            project.panes.grid.get(left_pane).unwrap().tabs,
+            vec![shell_view, shell_dup_view, agy_view]
+        );
+        assert_eq!(project.panes.grid.get(left_pane).unwrap().active_id, Some(shell_dup_view));
+        assert_eq!(project.tabs["shell-dup"].name.as_deref(), Some("后端终端"));
+    }
+
+    let dup_layout_task = app.update(event(Action::DuplicateLayout("a".into(), 1)));
+    assert!(app.cli_workbench.dialog.is_none());
+    {
+        let project = &app.cli_workbench.projects["a"];
+        assert_eq!(project.layout_order, vec![1, 3, 2]);
+        assert_eq!(project.active_layout, 3);
+        assert_eq!(project.layout_names.get(&3).map(String::as_str), Some("主分屏组"));
+    }
+    apply_launch_outputs(&mut app, dup_layout_task).await;
+
+    {
+        let project = &app.cli_workbench.projects["a"];
+        assert_eq!(project.active_layout, 3);
+        assert_eq!(project.panes.grid.len(), 2);
+        assert_eq!(project.tabs["layout-shell-1"].name.as_deref(), Some("后端终端"));
+        assert_eq!(project.tabs["layout-shell-2"].name.as_deref(), Some("后端终端"));
+    }
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 6);
+    let first_req: StartCliWorkbenchSession = serde_json::from_str(&requests[0].1).unwrap();
+    assert_eq!(first_req.target, CliWorkbenchTarget::Shell);
+    let agy_req: StartCliWorkbenchSession = serde_json::from_str(&requests[4].1).unwrap();
+    assert_eq!(agy_req.target, CliWorkbenchTarget::NativeCli { app_id: "agy".into() });
+    let codex_req: StartCliWorkbenchSession = serde_json::from_str(&requests[5].1).unwrap();
+    assert_eq!(codex_req.target, codex_orig.target);
+    assert!(codex_req.auto_resume);
+    assert_eq!(codex_req.acp.as_ref().unwrap().model_source, Source::SessionModel);
+    assert_eq!(codex_req.acp.as_ref().unwrap().model.as_deref(), Some(model));
+    assert_eq!(
+        codex_req.acp.as_ref().unwrap().reasoning_effort,
+        Some(vw_api_types::ReasoningEffortDto::High)
+    );
+    let _ = generation;
+}
+
+#[tokio::test]
+async fn agent_menu_close_stops_running_agent_sessions_across_projects() {
+    use iced::futures::StreamExt;
+    use serde_json::json;
+
+    let mut app = App::new().0;
+    let main = setup_agent_launch(&mut app, Surface::Workbench);
+    app.cli_workbench.terminal_available = true;
+    let event = |action| Surface::Workbench.message(Event::Window(main, action));
+
+    let running_native = native_recovery_session();
+    let keep = session("a", "keep", Process::Ready);
+    let mut other_running = session("b", "acp-running", Process::Running);
+    other_running.project_id = "b".into();
+    other_running.directory = "/projects/b".into();
+
+    app.cli_workbench
+        .workspace
+        .merge_sessions("a", app.cli_workbench.projects.get_mut("a").unwrap(), vec![running_native.clone(), keep]);
+    let mut project_b = Project::new("B".into(), "/projects/b".into());
+    app.cli_workbench.workspace.merge_sessions("b", &mut project_b, vec![other_running.clone()]);
+    app.cli_workbench.projects.insert("b".into(), project_b);
+
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!(CliWorkbenchSession { state: Process::Stopping, ..running_native })),
+        ("200 OK", json!(CliWorkbenchSession { state: Process::Stopping, ..other_running })),
+    ]);
+    app.cli_workbench.client = Some(client);
+
+    let _ = app.update(event(Action::OpenAgentMenu(key("a", "native"), iced::Point::ORIGIN)));
+    assert!(app.cli_workbench.agent_menu.is_some());
+    let close_a = app.update(event(Action::CloseAgent(key("a", "native"))));
+    if let Some(mut stream) = iced_runtime::task::into_stream(close_a) {
+        while stream.next().await.is_some() {}
+    }
+
+    let _ = app.update(event(Action::OpenAgentMenu(key("b", "acp-running"), iced::Point::ORIGIN)));
+    assert!(app.cli_workbench.agent_menu.is_some());
+    let close_b = app.update(event(Action::CloseAgent(key("b", "acp-running"))));
+    if let Some(mut stream) = iced_runtime::task::into_stream(close_b) {
+        while stream.next().await.is_some() {}
+    }
+
+    assert!(!app.cli_workbench.projects["a"].tabs.contains_key("native"));
+    assert!(!app.cli_workbench.projects["b"].tabs.contains_key("acp-running"));
+    assert_eq!(app.cli_workbench.selected.as_deref(), Some("a"));
+
+    let requests: Vec<_> = server.join().unwrap().into_iter().map(|(req, _)| req).collect();
+    assert_eq!(
+        requests,
+        [
+            "POST /v1/projects/a/cli-workbench/sessions/native/stop HTTP/1.1\r\n",
+            "POST /v1/projects/b/cli-workbench/sessions/acp-running/stop HTTP/1.1\r\n",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn agent_menu_supports_rename_clear_name_duplicate_copy_path_and_stop() {
+    use serde_json::json;
+    use vw_api_types::cli_workbench::{CliWorkbenchNativeApp, StartCliWorkbenchSession};
+
+    let mut app = App::new().0;
+    let main = setup_agent_launch(&mut app, Surface::Workbench);
+    app.cli_workbench.terminal_available = true;
+    app.cli_workbench.native_apps = vec![CliWorkbenchNativeApp {
+        id: "agy".into(),
+        name: "Antigravity".into(),
+        supports_initial_prompt: false,
+    }];
+    let event = |action| Surface::Workbench.message(Event::Window(main, action));
+
+    let mut agy = session("a", "agy-1", Process::Running);
+    agy.target = CliWorkbenchTarget::NativeCli { app_id: "agy".into() };
+    agy.capabilities.terminal = true;
+    agy.directory = "/projects/a".into();
+    app.cli_workbench
+        .workspace
+        .merge_sessions("a", app.cli_workbench.projects.get_mut("a").unwrap(), vec![agy.clone()]);
+
+    let mut agy_dup = agy.clone();
+    agy_dup.id = "agy-dup".into();
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!({"supported_targets": [], "sessions": []})),
+        ("200 OK", json!(agy_dup)),
+        ("200 OK", json!(CliWorkbenchSession { state: Process::Stopping, ..agy })),
+    ]);
+    app.cli_workbench.client = Some(client);
+
+    // 1. RenameAgent -> Draft -> Confirm
+    let _ = app.update(event(Action::OpenAgentMenu(key("a", "agy-1"), iced::Point::ORIGIN)));
+    assert!(app.cli_workbench.agent_menu.is_some());
+    let _ = app.update(event(Action::RenameAgent(key("a", "agy-1"))));
+    assert!(app.cli_workbench.agent_menu.is_none());
+    assert!(matches!(
+        &app.cli_workbench.dialog,
+        Some(Dialog::Rename(target, _)) if target == &key("a", "agy-1")
+    ));
+    let _ = app.update(event(Action::Draft("自定义智能体".into())));
+    let _ = app.update(event(Action::Confirm));
+    assert!(app.cli_workbench.dialog.is_none());
+    assert_eq!(
+        app.cli_workbench.projects["a"].tabs["agy-1"].name.as_deref(),
+        Some("自定义智能体")
+    );
+
+    // 2. DuplicateAgent preserves custom name
+    let _ = app.update(event(Action::OpenAgentMenu(key("a", "agy-1"), iced::Point::ORIGIN)));
+    let dup_task = app.update(event(Action::DuplicateAgent(key("a", "agy-1"))));
+    assert!(app.cli_workbench.agent_menu.is_none());
+    apply_launch_outputs(&mut app, dup_task).await;
+    assert_eq!(
+        app.cli_workbench.projects["a"].tabs["agy-dup"].name.as_deref(),
+        Some("自定义智能体")
+    );
+
+    // 3. ClearAgentName
+    let _ = app.update(event(Action::OpenAgentMenu(key("a", "agy-1"), iced::Point::ORIGIN)));
+    let _ = app.update(event(Action::ClearAgentName(key("a", "agy-1"))));
+    assert!(app.cli_workbench.agent_menu.is_none());
+    assert!(app.cli_workbench.projects["a"].tabs["agy-1"].name.is_none());
+
+    // 4. CopyAgentPath closes menu and emits clipboard task
+    let _ = app.update(event(Action::OpenAgentMenu(key("a", "agy-1"), iced::Point::ORIGIN)));
+    let copy_task = app.update(event(Action::CopyAgentPath(key("a", "agy-1"))));
+    assert!(app.cli_workbench.agent_menu.is_none());
+    assert_eq!(copy_task.units(), 1);
+
+    // 5. StopAgent stops session without removing tab
+    let _ = app.update(event(Action::OpenAgentMenu(key("a", "agy-1"), iced::Point::ORIGIN)));
+    let stop_task = app.update(event(Action::StopAgent(key("a", "agy-1"))));
+    assert!(app.cli_workbench.agent_menu.is_none());
+    apply_launch_outputs(&mut app, stop_task).await;
+    assert!(app.cli_workbench.projects["a"].tabs.contains_key("agy-1"));
+    assert_eq!(
+        app.cli_workbench.projects["a"].tabs["agy-1"].session.state,
+        Process::Stopping
+    );
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 3);
+    let start_req: StartCliWorkbenchSession = serde_json::from_str(&requests[1].1).unwrap();
+    assert_eq!(start_req.target, CliWorkbenchTarget::NativeCli { app_id: "agy".into() });
+    assert_eq!(
+        requests[2].0,
+        "POST /v1/projects/a/cli-workbench/sessions/agy-1/stop HTTP/1.1\r\n"
+    );
 }

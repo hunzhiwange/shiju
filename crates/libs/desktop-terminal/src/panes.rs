@@ -45,6 +45,31 @@ impl TerminalPanes {
         self.focused = pane;
     }
 
+    pub fn insert_after(&mut self, anchor: u64, id: u64) -> bool {
+        if anchor == id {
+            return self.select(id);
+        }
+        let Some((pane, _)) = self.tab_position(anchor) else {
+            return false;
+        };
+        self.remove(id);
+        let Some(pane_state) = self.grid.get_mut(pane) else {
+            return false;
+        };
+        let insert_at = pane_state
+            .tabs
+            .iter()
+            .position(|&tab| tab == anchor)
+            .map_or(pane_state.tabs.len(), |pos| pos + 1);
+        pane_state.tabs.insert(insert_at, id);
+        pane_state.active_id = Some(id);
+        self.focused = pane;
+        if self.grid.maximized().is_some_and(|maximized| maximized != pane) {
+            self.grid.restore();
+        }
+        true
+    }
+
     fn tab_position(&self, id: u64) -> Option<(Pane, usize)> {
         self.grid.iter().find_map(|(&pane, state)| {
             state.tabs.iter().position(|&tab| tab == id).map(|index| (pane, index))

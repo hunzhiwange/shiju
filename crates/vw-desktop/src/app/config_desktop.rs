@@ -113,6 +113,25 @@ impl App {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn restore_workbench_preferences(&mut self, cfg: &Value) {
+        let scope = preferences_scope(&gateway_client_endpoint());
+        if !self.desktop_preference_edited(
+            &scope,
+            crate::app::cli_workbench::WORKBENCH_SIDEBAR_COLLAPSED,
+        ) {
+            self.cli_workbench.restore_sidebar_preference(cfg);
+        }
+        if !self.desktop_preference_edited(
+            &scope,
+            gateway_desktop_settings::WORKBENCH_AGENT_LAUNCH_PREF_KEY,
+        ) {
+            let preferences = crate::app::cli_workbench::LaunchPreferences::from_config(cfg);
+            self.cli_workbench.set_launch_preferences(scope.clone(), preferences.clone());
+            self.terminal_ssh.set_launch_preferences(scope, preferences);
+        }
+    }
+
     pub(crate) fn save_desktop_preferences(&mut self, fields: Map<String, Value>) -> Task<Message> {
         if fields.is_empty() {
             return Task::none();

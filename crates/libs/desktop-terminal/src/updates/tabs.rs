@@ -109,6 +109,24 @@ pub(super) fn update(
             terminal.tab_context_menu_pos = None;
             Task::none()
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        TerminalMessage::Duplicate(id) => {
+            terminal.tab_context_menu_id = None;
+            terminal.tab_context_menu_pos = None;
+            terminal.content_menu = None;
+            terminal.panes.split_menu = None;
+            if terminal.duplicate_terminal(id, project_path.map(std::path::PathBuf::from)) {
+                terminal.apply_app_theme(theme);
+                return super::event::focus_active_terminal(terminal, focused, effects);
+            }
+            Task::none()
+        }
+        #[cfg(target_arch = "wasm32")]
+        TerminalMessage::Duplicate(_) => {
+            terminal.tab_context_menu_id = None;
+            terminal.tab_context_menu_pos = None;
+            Task::none()
+        }
         TerminalMessage::Select(id) => {
             terminal.tab_context_menu_id = None;
             terminal.tab_context_menu_pos = None;

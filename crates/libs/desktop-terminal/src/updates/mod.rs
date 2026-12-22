@@ -37,17 +37,23 @@ pub fn update(
         #[cfg(not(target_arch = "wasm32"))]
         TerminalMessage::CheckpointWorkspace
         | TerminalMessage::SelectProject(_)
+        | TerminalMessage::OpenDroppedPaths(..)
         | TerminalMessage::ToggleProjects => Task::none(),
         #[cfg(not(target_arch = "wasm32"))]
         TerminalMessage::NewGroup
+        | TerminalMessage::DuplicateGroup(_)
         | TerminalMessage::SelectGroup(_)
         | TerminalMessage::CloseGroup(_)
         | TerminalMessage::CloseGroups(..) => {
             let fullscreen = terminal.is_fullscreen;
+            let is_duplicate = matches!(message, TerminalMessage::DuplicateGroup(_));
             let replace_local_terminal = !matches!(message, TerminalMessage::CloseGroups(..))
                 || !terminal.tabs.is_empty();
             let changed = match message {
                 TerminalMessage::NewGroup => terminal.new_group(),
+                TerminalMessage::DuplicateGroup(id) => {
+                    terminal.duplicate_group(id, project_path.map(std::path::PathBuf::from))
+                }
                 TerminalMessage::SelectGroup(id) => {
                     terminal.group_resource(id) == terminal.group_resource(terminal.active_group())
                         && terminal.select_group(id)
@@ -58,6 +64,9 @@ pub fn update(
             };
             if !changed {
                 return Task::none();
+            }
+            if is_duplicate {
+                terminal.apply_app_theme(theme);
             }
             if replace_local_terminal
                 && terminal.ensure_default_terminal(project_path.map(std::path::PathBuf::from))
@@ -125,6 +134,7 @@ pub fn update(
             event::update(terminal, cursor_y, focused, effects, TerminalMessage::Event(pty_event))
         }
         TerminalMessage::Add
+        | TerminalMessage::Duplicate(_)
         | TerminalMessage::Select(_)
         | TerminalMessage::Close(_)
         | TerminalMessage::CloseTabs(..)
@@ -164,6 +174,7 @@ pub fn update(
         | TerminalMessage::ContentMenuClose
         | TerminalMessage::ContentMenuAction(..)
         | TerminalMessage::ClipboardShortcut(..)
+        | TerminalMessage::PasteDroppedPaths(..)
         | TerminalMessage::PasteResolved(..) => content_menu::update(terminal, theme, project_path, locale, focused, effects, message),
     }
 

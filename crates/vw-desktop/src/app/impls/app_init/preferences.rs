@@ -38,7 +38,7 @@ impl App {
         #[cfg(not(target_arch = "wasm32"))]
         {
             crate::app::resource_tabs::restore(self, &cfg);
-            self.cli_workbench.restore_sidebar_preference(&cfg);
+            self.restore_workbench_preferences(&cfg);
             if let Some(collapsed) = cfg.get("terminal_projects_collapsed").and_then(|v| v.as_bool()) {
                 self.terminal_projects_collapsed = collapsed;
             }

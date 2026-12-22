@@ -194,7 +194,24 @@ impl GatewayClient {
         session_id: &str,
         cursor: u64,
     ) -> Result<CliWorkbenchTerminalOutput, CliWorkbenchError> {
-        let path = format!("{}/terminal?cursor={cursor}", session_path(project_id, session_id));
+        self.cli_workbench_terminal_poll(project_id, session_id, cursor, 0).await
+    }
+
+    pub async fn cli_workbench_terminal_poll(
+        &self,
+        project_id: &str,
+        session_id: &str,
+        cursor: u64,
+        wait_ms: u64,
+    ) -> Result<CliWorkbenchTerminalOutput, CliWorkbenchError> {
+        let path = if wait_ms == 0 {
+            format!("{}/terminal?cursor={cursor}", session_path(project_id, session_id))
+        } else {
+            format!(
+                "{}/terminal?cursor={cursor}&wait_ms={wait_ms}",
+                session_path(project_id, session_id)
+            )
+        };
         self.cli_workbench_request(reqwest::Method::GET, &path, None::<&()>).await
     }
 

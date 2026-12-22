@@ -124,18 +124,24 @@ pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_
     if tabs.is_empty() {
         return None;
     }
-    Some(pane_header(
+    let menu_tab = project.tab_menu.filter(|_| project.active_layout == layout);
+    let can_duplicate_menu_tab = menu_tab
+        .and_then(|(id, _, _)| project.tab_for_view(id))
+        .is_some_and(|tab| super::update::can_duplicate_tab(state, project, tab));
+    let header = pane_header(
         &panes.instance,
         tabs,
         Some(0),
+        can_duplicate_menu_tab,
         true,
-        project.tab_menu.filter(|_| project.active_layout == layout).map(|(id, _, _)| id),
-        project.tab_menu.filter(|_| project.active_layout == layout).map(|(_, x, y)| (x, y)),
+        menu_tab.map(|(id, _, _)| id),
+        menu_tab.map(|(_, x, y)| (x, y)),
         ui.locale,
         row![local_terminal_tab(ui, true)].align_y(Alignment::Center),
         Some(ui.msg(Action::NewLocalShell)),
         move |message| ui.msg(Action::Panel(project_id.into(), layout, message)),
-    ))
+    );
+    Some(crate::app::components::terminal_panel::terminal_header_drop_target(app, header, layout))
 }
 
 fn tab_indicator(
@@ -618,16 +624,12 @@ fn agent_sessions<'a>(
             .gap(8)
             .padding(10)
             .style(tooltip_dark_style);
-        let item: Element<'_, Message> = if disconnected {
-            RightClickArea::new(
-                item.into(),
-                Box::new(move |point| ui.msg(Action::OpenAgentMenu(key.clone(), point))),
-            )
-            .use_global_position()
-            .into()
-        } else {
-            item.into()
-        };
+        let item: Element<'_, Message> = RightClickArea::new(
+            item.into(),
+            Box::new(move |point| ui.msg(Action::OpenAgentMenu(key.clone(), point))),
+        )
+        .use_global_position()
+        .into();
         list = list.push(item);
     }
     list
@@ -681,13 +683,81 @@ fn with_agent_menu<'a>(
     let Some((key, point)) = &state.agent_menu else {
         return PointBelowOverlay::new(base, Space::new()).into();
     };
-    let icon = icon_svg(Icon::Trash, 15.0).style(icon_btn_svg_style);
-    let delete = sidebar_button(
-        row![icon, text(ui.label("删除")).size(13)].spacing(9).align_y(Alignment::Center),
-        Some(ui.msg(Action::DeleteDisconnectedAgent(key.clone()))),
-        false,
-    );
-    let menu = container(delete).width(140).padding(5).style(settings_panel_style);
+    let Some(project) = state.projects.get(&key.project) else {
+        return PointBelowOverlay::new(base, Space::new()).into();
+    };
+    let Some(tab) = project.tabs.get(&key.session) else {
+        return PointBelowOverlay::new(base, Space::new()).into();
+    };
+    let menu_item = |icon: Icon, label: &'static str, action: Option<Message>| {
+        let enabled = action.is_some();
+        let icon = icon_svg(icon, 15.0).style(move |theme: &Theme, status| {
+            let mut style = icon_btn_svg_style(theme, status);
+            if !enabled {
+                style.color = Some(theme.palette().text.scale_alpha(0.4));
+            }
+            style
+        });
+        let label = text(label).size(13).style(move |theme: &Theme| text::Style {
+            color: (!enabled).then(|| theme.palette().text.scale_alpha(0.4)),
+        });
+        sidebar_button(
+            row![icon, label].spacing(9).align_y(Alignment::Center),
+            action,
+            false,
+        )
+    };
+    let can_duplicate = super::update::can_duplicate_agent(state, &key.project, project, tab);
+    let can_clear_name =
+        tab.name.is_some() && !super::update::employee_target(&tab.session.target);
+    let can_stop = !project.disconnected
+        && tab.can_stop()
+        && (!tab.session.capabilities.terminal || state.pty_available(&tab.session.target));
+    let has_directory = !tab.session.directory.is_empty();
+
+    let mut items = column![
+        menu_item(
+            Icon::Pencil,
+            ui.label("重命名"),
+            Some(ui.msg(Action::RenameAgent(key.clone()))),
+        ),
+    ]
+    .spacing(3);
+    if can_clear_name {
+        items = items.push(menu_item(
+            Icon::Eraser,
+            ui.label("清除自定义名称"),
+            Some(ui.msg(Action::ClearAgentName(key.clone()))),
+        ));
+    }
+    items = items
+        .push(menu_item(
+            Icon::Copy,
+            ui.label("复制"),
+            can_duplicate.then(|| ui.msg(Action::DuplicateAgent(key.clone()))),
+        ))
+        .push(menu_item(
+            Icon::Clipboard,
+            ui.label("复制路径"),
+            has_directory.then(|| ui.msg(Action::CopyAgentPath(key.clone()))),
+        ));
+    if can_stop {
+        items = items
+            .push(settings_divider())
+            .push(menu_item(
+                Icon::Square,
+                ui.label("停止会话"),
+                Some(ui.msg(Action::StopAgent(key.clone()))),
+            ));
+    }
+    items = items
+        .push(settings_divider())
+        .push(menu_item(
+            Icon::Trash,
+            ui.label("关闭"),
+            Some(ui.msg(Action::CloseAgent(key.clone()))),
+        ));
+    let menu = container(items).width(168).padding(5).style(settings_panel_style);
     PointBelowOverlay::new(base, menu)
         .show(true)
         .global_anchor(*point)
@@ -917,6 +987,10 @@ fn workspace<'a>(
                 (can_start && super::update::launch_target_available(state, &target))
                     .then(|| ui.msg(Action::Start(project_id.into(), layout, target, pane)))
             };
+            let menu_tab = project.tab_menu.filter(|_| active_layout);
+            let can_duplicate_menu_tab = menu_tab
+                .and_then(|(id, _, _)| project.tab_for_view(id))
+                .is_some_and(|tab| super::update::can_duplicate_tab(state, project, tab));
             let header = terminal_panel::pane_header(
                 &panes.instance,
                 pane_state.tabs.iter().filter_map(|&id| {
@@ -925,14 +999,20 @@ fn workspace<'a>(
                     Some((id, title, move || tab_indicator(ui, project, tab)))
                 }),
                 pane_state.active_id,
+                can_duplicate_menu_tab,
                 true,
-                project.tab_menu.filter(|_| active_layout).map(|(id, _, _)| id),
-                project.tab_menu.filter(|_| active_layout).map(|(_, x, y)| (x, y)),
+                menu_tab.map(|(id, _, _)| id),
+                menu_tab.map(|(_, x, y)| (x, y)),
                 ui.locale,
                 controls,
                 new_shell,
                 on_panel,
             );
+            let header = if ui.surface == Surface::Terminal {
+                crate::app::components::terminal_panel::terminal_header_drop_target(app, header, layout)
+            } else {
+                header
+            };
             let body = if let Some(tab) = current {
                 let key = SessionKey { project: project_id.into(), session: tab.session.id.clone() };
                 session_content(
@@ -955,7 +1035,13 @@ fn workspace<'a>(
         return grid.into();
     }
     let mut workspace = column![
-        layout_tabs(ui, project_id, project, workbench_navigation(ui, state, return_to_project)),
+        layout_tabs(
+            ui,
+            project_id,
+            project,
+            can_start && state.dialog.is_none(),
+            workbench_navigation(ui, state, return_to_project),
+        ),
         settings_divider()
     ];
     if let Some(label) = empty_label {
@@ -971,6 +1057,7 @@ fn layout_tabs<'a>(
     ui: View,
     project_id: &str,
     project: &Project,
+    can_duplicate: bool,
     navigation: Element<'a, Message>,
 ) -> Element<'a, Message> {
     let layout_ids: Vec<_> = project.layout_ids().collect();
@@ -1041,6 +1128,7 @@ fn layout_tabs<'a>(
             tab_context_menu(
                 ui.locale,
                 ui.msg(Action::RenameLayout(project_id.into(), id, layout_label(project, id))),
+                can_duplicate.then(|| ui.msg(Action::DuplicateLayout(project_id.into(), id))),
                 can_close.then(|| ui.msg(Action::CloseLayout(project_id.into(), id))),
                 &layout_ids,
                 id,
@@ -1135,12 +1223,27 @@ fn session_content<'a>(
         let terminal = if let Some(view) = &tab.terminal.view {
             use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
             let key = key.clone();
-            desktop_terminal::terminal_panel::terminal_content(
+            let content = desktop_terminal::terminal_panel::terminal_content(
                 view.terminal(), tab.view_id, ui.locale, content_menu, false,
-            ).map(move |message| match message {
-                Panel::Terminal(Term::Event(event)) => ui.msg(Action::TerminalEvent(key.clone(), event)),
-                message => ui.msg(Action::Panel(key.project.clone(), layout, message)),
-            })
+            ).map({
+                let key = key.clone();
+                move |message| match message {
+                    Panel::Terminal(Term::Event(event)) => ui.msg(Action::TerminalEvent(key.clone(), event)),
+                    message => ui.msg(Action::Panel(key.project.clone(), layout, message)),
+                }
+            });
+            if ui.surface == Surface::Terminal && !disconnected && tab.session.state == Process::Running {
+                let view_id = tab.view_id;
+                crate::app::components::terminal_panel::file_drop_target(app, content, move |paths| {
+                    ui.msg(Action::Panel(
+                        key.project.clone(),
+                        layout,
+                        Panel::Terminal(Term::PasteDroppedPaths(view_id, paths)),
+                    ))
+                })
+            } else {
+                content
+            }
         } else {
             let label = if !disconnected && tab.session.state == Process::Running {
                 "正在连接终端…"

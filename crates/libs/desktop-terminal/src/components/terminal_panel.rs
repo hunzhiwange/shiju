@@ -209,6 +209,7 @@ fn pane_view<'a, M: Clone + 'a>(
             (tab.id, title, || None)
         }),
         active_id,
+        cfg!(not(target_arch = "wasm32")),
         can_close_tabs,
         app.tab_context_menu_id,
         app.tab_context_menu_pos,
@@ -249,6 +250,7 @@ pub fn pane_header<'a, M: Clone + 'a, I: Fn() -> Option<Element<'a, Message>> + 
     #[cfg(not(target_arch = "wasm32"))] instance: &iced::widget::Id,
     tabs: impl IntoIterator<Item = (u64, String, I)>,
     active_id: Option<u64>,
+    can_duplicate_menu_tab: bool,
     can_close_tabs: bool,
     tab_context_menu_id: Option<u64>,
     tab_context_menu_pos: Option<(f32, f32)>,
@@ -313,6 +315,8 @@ pub fn pane_header<'a, M: Clone + 'a, I: Fn() -> Option<Element<'a, Message>> + 
     let menu = tab_context_menu(
         locale,
         on_message(Message::Terminal(TerminalMessage::RenameStart(tab_id))),
+        can_duplicate_menu_tab
+            .then(|| on_message(Message::Terminal(TerminalMessage::Duplicate(tab_id)))),
         can_close_tabs.then(|| on_message(Message::Terminal(TerminalMessage::Close(tab_id)))),
         &tab_ids,
         tab_id,
@@ -431,6 +435,7 @@ fn tab_neighbors(tabs: &[u64], anchor: u64) -> [Option<u64>; 2] {
 pub fn tab_context_menu<'a, M: Clone + 'a>(
     locale: config_ui::DesktopLocale,
     rename: M,
+    duplicate: Option<M>,
     close: Option<M>,
     tab_ids: &[u64],
     anchor: u64,
@@ -466,7 +471,10 @@ pub fn tab_context_menu<'a, M: Clone + 'a>(
         let action = (!scope.targets(tab_ids, anchor).is_empty()).then(|| close_tabs(scope));
         menu_item(icon, i18n.__(label), action, true)
     };
-    let mut items = column![menu_item(Icon::Pencil, i18n.__("重命名"), Some(rename), false)];
+    let mut items = column![
+        menu_item(Icon::Pencil, i18n.__("重命名"), Some(rename), false),
+        menu_item(Icon::Copy, i18n.__("复制"), duplicate, false),
+    ];
     if let Some(move_to) = move_to {
         let [left, right] = tab_neighbors(tab_ids, anchor);
         items = items
@@ -534,12 +542,19 @@ pub fn panes_view_with_launch<'a, M: Clone + 'a>(
     show_dock_controls: bool,
     on_message: impl Fn(Message) -> M + Clone + 'a,
     launch: impl Fn(iced::widget::pane_grid::Pane) -> Element<'a, M> + 'a,
+    wrap_pane: impl Fn(
+        iced::widget::pane_grid::Pane,
+        Option<u64>,
+        (Element<'a, M>, Element<'a, M>),
+    ) -> (Element<'a, M>, Element<'a, M>) + 'a,
 ) -> Element<'a, M> {
     if !app.is_visible {
         return container(column![]).into();
     }
 
-    panes_surface(pane_grid::view(app, chat_actions, show_dock_controls, on_message, launch))
+    panes_surface(pane_grid::view(
+        app, chat_actions, show_dock_controls, on_message, launch, wrap_pane,
+    ))
 }
 
 pub fn panes_view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
@@ -554,7 +569,7 @@ pub fn panes_view<'a>(app: ViewInput<'a>) -> Element<'a, Message> {
                 ),
                 i18n.__("新建终端"),
             )
-        })
+        }, |_, _, parts| parts)
     }
 
     #[cfg(target_arch = "wasm32")]

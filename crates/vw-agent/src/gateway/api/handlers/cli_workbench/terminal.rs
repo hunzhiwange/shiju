@@ -164,6 +164,8 @@ pub(super) use native::{CodexConfirmation, process_identity, start_codex_recover
 
 #[cfg(all(test, target_os = "macos"))]
 pub(super) use native::recovery_fixture_pty;
+#[cfg(all(test, unix))]
+pub(super) use native::fixture_pty;
 
 #[cfg(not(unix))]
 pub(super) async fn start(

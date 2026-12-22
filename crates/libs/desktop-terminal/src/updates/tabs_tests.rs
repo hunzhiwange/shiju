@@ -193,3 +193,30 @@ fn unrelated_message_is_ignored_without_mutating_terminal_state() {
     assert_eq!(app.terminal.tab_context_menu_id, Some(5));
     assert_eq!(app.terminal.tab_context_menu_pos, Some((1.0, 2.0)));
 }
+
+#[cfg(all(unix, not(target_arch = "wasm32")))]
+#[test]
+fn duplicate_inserts_new_terminal_after_source_tab_and_preserves_custom_title() {
+    let mut app = test_app_with_blank_terminal();
+    assert!(app.terminal.add_terminal(Some(std::env::temp_dir())));
+    let first = app.terminal.active_id.unwrap();
+    assert!(app.terminal.add_terminal(Some(std::env::temp_dir())));
+    let second = app.terminal.active_id.unwrap();
+    let first_tab = app.terminal.tabs.iter_mut().find(|tab| tab.id == first).unwrap();
+    first_tab.title = "编译服务".to_string();
+    first_tab.default_title = false;
+    app.terminal.tab_context_menu_id = Some(first);
+    app.terminal.tab_context_menu_pos = Some((20.0, 40.0));
+
+    let _ = update(&mut app, TerminalMessage::Duplicate(first));
+
+    assert_eq!(app.terminal.tab_context_menu_id, None);
+    assert_eq!(app.terminal.tab_context_menu_pos, None);
+    let duplicated = app.terminal.active_id.unwrap();
+    assert_ne!(duplicated, first);
+    assert_ne!(duplicated, second);
+    assert_eq!(app.terminal.panes.tabs_containing(first), [first, duplicated, second]);
+    let dup_tab = app.terminal.tabs.iter().find(|tab| tab.id == duplicated).unwrap();
+    assert_eq!(dup_tab.title, "编译服务");
+    assert!(!dup_tab.default_title);
+}

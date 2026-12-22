@@ -1,3 +1,5 @@
+use std::time::{Duration, Instant};
+
 use desktop_terminal::attached::AttachedTerminal;
 use iced::{Task, Theme, widget, window};
 use vw_api_types::cli_workbench::{
@@ -10,6 +12,9 @@ use super::{
     update::{Action, client, current_scope, response},
 };
 
+const POLL_WAIT_MS: u64 = 5_000;
+const BURST_FRAME_INTERVAL: Duration = Duration::from_millis(8);
+
 #[derive(Default)]
 pub(super) struct Attachment {
     pub(super) view: Option<AttachedTerminal>,
@@ -17,11 +22,13 @@ pub(super) struct Attachment {
     pub(super) truncated: bool,
     pub(super) fresh: bool,
     pub(super) suppress_initial_focus: bool,
+    pub(super) reading: bool,
+    pub(super) finished: bool,
     pending_paste: Option<String>,
-    reading: bool,
     writing: bool,
     connected: bool,
-    finished: bool,
+    last_output_at: Option<Instant>,
+    burst_frames: u8,
     size: Option<CliWorkbenchTerminalSize>,
     size_pending: bool,
 }
@@ -38,6 +45,8 @@ impl Attachment {
     fn disconnect(&mut self) {
         self.connected = false;
         self.pending_paste = None;
+        self.last_output_at = None;
+        self.burst_frames = 0;
         self.size_pending = self.size.is_some();
         if let Some(view) = &mut self.view {
             view.take_input();
@@ -170,20 +179,60 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups:
         terminal.reading = true;
         let cursor = view.cursor();
         let widget = view.widget_id();
-        let gateway = gateway.clone();
+        let wait_ms = poll_wait_ms(terminal.connected, view);
         let key = SessionKey { project: project.clone(), session: session.clone() };
-        tasks.push(Task::perform(
-            async move {
-                let result =
-                    gateway.cli_workbench_terminal_read(&key.project, &key.session, cursor).await;
-                (key, result)
-            },
-            move |(key, result)| {
-                response(id, generation, Action::TerminalOutput(key, widget.clone(), cursor, result))
-            },
+        tasks.push(spawn_poll(
+            gateway.clone(),
+            id,
+            generation,
+            key,
+            widget,
+            cursor,
+            wait_ms,
+            Duration::ZERO,
         ));
     }
     Task::batch(tasks)
+}
+
+fn poll_wait_ms(connected: bool, view: &AttachedTerminal) -> u64 {
+    if !connected {
+        return 0;
+    }
+    match view.sync_timeout() {
+        Some(deadline) => deadline
+            .saturating_duration_since(Instant::now())
+            .as_millis()
+            .clamp(1, u128::from(POLL_WAIT_MS)) as u64,
+        None => POLL_WAIT_MS,
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn spawn_poll(
+    gateway: vw_gateway_client::GatewayClient,
+    id: window::Id,
+    generation: u64,
+    key: SessionKey,
+    widget: widget::Id,
+    cursor: u64,
+    wait_ms: u64,
+    delay: Duration,
+) -> Task<Message> {
+    Task::perform(
+        async move {
+            if !delay.is_zero() {
+                tokio::time::sleep(delay).await;
+            }
+            let result = gateway
+                .cli_workbench_terminal_poll(&key.project, &key.session, cursor, wait_ms)
+                .await;
+            (key, result)
+        },
+        move |(key, result)| {
+            response(id, generation, Action::TerminalOutput(key, widget.clone(), cursor, result))
+        },
+    )
 }
 
 pub(super) fn output(
@@ -220,6 +269,20 @@ pub(super) fn output(
                 terminal.error = Some("终端输出无效");
                 return Task::none();
             }
+            let now = Instant::now();
+            if !output.bytes.is_empty() {
+                if terminal
+                    .last_output_at
+                    .is_some_and(|prev| now.saturating_duration_since(prev) < BURST_FRAME_INTERVAL)
+                {
+                    terminal.burst_frames = terminal.burst_frames.saturating_add(1);
+                } else {
+                    terminal.burst_frames = 1;
+                }
+                terminal.last_output_at = Some(now);
+            } else {
+                terminal.burst_frames = 0;
+            }
             terminal.connected = reply && !output.finished;
             terminal.finished = output.finished;
             terminal.truncated |= output.truncated;
@@ -248,10 +311,56 @@ pub(super) fn output(
         state.epoch = state.epoch.wrapping_add(1);
     }
     if surface_visible {
-        flush(state, id, key)
+        let write = flush(state, id, key.clone());
+        let read = continue_reading(state, id, key);
+        Task::batch([write, read])
     } else {
         Task::none()
     }
+}
+
+fn continue_reading(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
+    let tab_visible = match state.surface {
+        super::Surface::Workbench => visible(state, &key),
+        super::Surface::Terminal => state.selected.as_ref() == Some(&key.project),
+    };
+    if !tab_visible {
+        return Task::none();
+    }
+    let Some(gateway) = client(state) else { return Task::none() };
+    let generation = state.scope_generation;
+    let native_available = state.terminal_available;
+    let ssh_available = state.ssh.catalog.is_some();
+    let Some(project) = state.projects.get_mut(&key.project) else { return Task::none() };
+    if project.disconnected {
+        return Task::none();
+    }
+    let Some(tab) = project.tabs.get_mut(&key.session) else { return Task::none() };
+    let available = if matches!(tab.session.target, CliWorkbenchTarget::Ssh { .. }) {
+        ssh_available
+    } else {
+        native_available
+    };
+    if !available
+        || tab.missing
+        || !tab.session.capabilities.terminal
+        || tab.session.state == Process::Disconnected
+        || tab.terminal.reading
+        || tab.terminal.finished
+    {
+        return Task::none();
+    }
+    let Some(view) = tab.terminal.view.as_ref() else { return Task::none() };
+    let cursor = view.cursor();
+    let widget = view.widget_id();
+    let wait_ms = poll_wait_ms(tab.terminal.connected, view);
+    let delay = if tab.terminal.burst_frames >= 3 {
+        BURST_FRAME_INTERVAL
+    } else {
+        Duration::ZERO
+    };
+    tab.terminal.reading = true;
+    spawn_poll(gateway, id, generation, key, widget, cursor, wait_ms, delay)
 }
 
 pub(super) fn event(

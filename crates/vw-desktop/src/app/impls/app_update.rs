@@ -57,7 +57,9 @@ fn terminal_clipboard_shortcuts(
     if !terminal_panel_visible(app) {
         return shortcuts;
     }
-    if app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), app.terminal.active_group())
+    if app
+        .terminal_ssh
+        .terminal_ssh_visible(app.terminal_project_path(), app.terminal.active_group())
         && let Some(shortcut) = Surface::Terminal.clipboard_shortcut(app, action)
     {
         shortcuts.push(shortcut);
@@ -68,7 +70,8 @@ fn terminal_clipboard_shortcuts(
             && tab.edit_title.is_none()
     }) {
         let widget_id = tab.term.widget_id().clone();
-        let message = Message::Terminal(TerminalMessage::ClipboardShortcut(widget_id.clone(), action));
+        let message =
+            Message::Terminal(TerminalMessage::ClipboardShortcut(widget_id.clone(), action));
         shortcuts.push((widget_id, message));
     }
     shortcuts
@@ -319,6 +322,7 @@ impl App {
                     if let Ok(cfg) = result {
                         self.restore_main_tabs(&cfg);
                         crate::app::resource_tabs::restore(self, &cfg);
+                        self.restore_workbench_preferences(&cfg);
                         self.restore_task_comment_preferences(&cfg);
                     }
                     Task::none()
@@ -454,10 +458,7 @@ impl App {
             Message::Terminal(
                 message::TerminalMessage::ClipboardShortcut(..)
                 | message::TerminalMessage::PasteResolved(..),
-            ) if !crate::app::cli_workbench::terminal_panel_visible(self) =>
-            {
-                Task::none()
-            }
+            ) if !crate::app::cli_workbench::terminal_panel_visible(self) => Task::none(),
             Message::Terminal(msg) => message::terminal::update(self, msg),
             #[cfg(not(target_arch = "wasm32"))]
             Message::TerminalGroup(group, message) => {

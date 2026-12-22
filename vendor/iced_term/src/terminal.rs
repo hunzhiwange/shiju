@@ -157,6 +157,10 @@ impl Terminal {
         self.backend.renderable_content().terminal_mode.contains(crate::TermMode::BRACKETED_PASTE)
     }
 
+    pub fn sync_timeout(&self) -> Option<std::time::Instant> {
+        self.backend.sync_timeout()
+    }
+
     /// The latest known shell directory, falling back to its launch directory.
     pub fn working_directory(&self) -> Option<std::path::PathBuf> {
         self.backend.working_directory()

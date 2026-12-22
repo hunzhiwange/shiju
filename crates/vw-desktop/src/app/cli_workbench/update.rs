@@ -24,7 +24,8 @@ use vw_gateway_client::GatewayClient;
 use vw_api_project::ResolveProjectRequest;
 
 use super::{
-    composer_context, conversation, launch_models, ssh, WORKBENCH_SIDEBAR_COLLAPSED,
+    composer_context, conversation, launch_models,
+    launch_preferences::ClientModelPreference, ssh, WORKBENCH_SIDEBAR_COLLAPSED,
     App, AgentLaunch, Dialog, Message, Project, ProviderModelsSummary, SessionKey, Surface,
     Tab, Turn, Workbench, WorkbenchTaskMode,
 };
@@ -113,7 +114,7 @@ pub(super) fn agent_launch_profile<'a>(
     launch_profile(&state.agents, target)
 }
 
-fn launch_profile<'a>(agents: &'a [Agent], target: &CliWorkbenchTarget) -> Option<&'a Agent> {
+pub(super) fn launch_profile<'a>(agents: &'a [Agent], target: &CliWorkbenchTarget) -> Option<&'a Agent> {
     match target {
         CliWorkbenchTarget::Acp { agent } => agents.iter().find(|profile| &profile.key == agent),
         CliWorkbenchTarget::NativeCli { app_id } => {
@@ -151,6 +152,15 @@ pub(crate) enum Event {
 }
 
 #[derive(Clone)]
+pub(crate) struct DuplicateOutcome {
+    target: CliWorkbenchTarget,
+    custom_name: Option<String>,
+    employee: Option<(String, desktop_session::session::agent::EmployeeTarget)>,
+    auto_resume: bool,
+    result: Result<CliWorkbenchSession, CliWorkbenchError>,
+}
+
+#[derive(Clone)]
 pub(crate) enum Action {
     Ssh(ssh::Action),
     Refresh,
@@ -164,7 +174,12 @@ pub(crate) enum Action {
     SelectSession(SessionKey),
     OpenAgentMenu(SessionKey, iced::Point),
     CloseAgentMenu,
-    DeleteDisconnectedAgent(SessionKey),
+    RenameAgent(SessionKey),
+    ClearAgentName(SessionKey),
+    DuplicateAgent(SessionKey),
+    CopyAgentPath(SessionKey),
+    StopAgent(SessionKey),
+    CloseAgent(SessionKey),
     ClearDisconnectedAgents,
     ShowLocalTerminal,
     NewLocalShell,
@@ -178,6 +193,8 @@ pub(crate) enum Action {
     LaunchModel(launch_models::Action),
     LaunchModelsLoaded(u64, Result<Vec<ProviderModelsSummary>, ()>),
     Started(String, u64, CliWorkbenchTarget, pane_grid::Pane, Option<pane_grid::Direction>, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
+    TabDuplicated(String, u64, CliWorkbenchTarget, pane_grid::Pane, u64, Option<String>, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
+    LayoutDuplicated(String, u64, bool, desktop_terminal::workspace::SavedLayout<Option<usize>>, Vec<DuplicateOutcome>),
     Reopen(SessionKey),
     Reopened(SessionKey, CliWorkbenchTarget, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
     CloseTab(SessionKey),
@@ -210,6 +227,7 @@ pub(crate) enum Action {
     ResizeSidebarWidth(iced::widget::pane_grid::ResizeEvent),
     ResizeSidebarSections(iced::widget::pane_grid::ResizeEvent),
     NewLayout(String),
+    DuplicateLayout(String, u64),
     SelectLayout(String, u64),
     MoveLayout(String, u64, u64),
     CloseLayout(String, u64),
@@ -457,6 +475,14 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
             app.save_desktop_preference(WORKBENCH_SIDEBAR_COLLAPSED, collapsed.into())
         }
         Event::Window(_, action) | Event::Response(_, _, action) => {
+            if matches!(
+                &action,
+                Action::Panel(_, _, desktop_terminal::message::Message::Terminal(
+                    desktop_terminal::message::TerminalMessage::PasteDroppedPaths(..)
+                ))
+            ) {
+                app.file_tree_interaction.clear_drag();
+            }
             if matches!(&action, Action::OpenAgentMenu(..)) {
                 app.workbench_projects.close_menu(crate::app::project_order::ProjectList::Page(
                     super::super::Screen::CliWorkbench,
@@ -508,7 +534,12 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 );
                 return Task::batch([switch, add]);
             }
-            let show_start_error = embedded && visible && matches!(&action, Action::Started(..));
+            let show_start_error = embedded
+                && visible
+                && matches!(
+                    &action,
+                    Action::Started(..) | Action::TabDuplicated(..) | Action::LayoutDuplicated(..)
+                );
             let close_dialog = matches!(&action, Action::Dismiss | Action::Confirm);
             let sync_group = embedded
                 && matches!(
@@ -523,6 +554,16 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                     Action::SelectSession(key) if state.selected.as_ref() != Some(&key.project) => {
                         state.projects.get(&key.project)
                             .filter(|project| project.tabs.contains_key(&key.session))
+                    }
+                    Action::DuplicateAgent(key)
+                        if state.selected.as_ref() != Some(&key.project)
+                            && state.agent_menu.as_ref().is_some_and(|(target, _)| target == key) =>
+                    {
+                        state.projects.get(&key.project).filter(|project| {
+                            project.tabs.get(&key.session).is_some_and(|tab| {
+                                can_duplicate_agent(state, &key.project, project, tab)
+                            })
+                        })
                     }
                     Action::ShowDraft(key, request)
                         if state.selected.as_ref() != Some(&key.project)
@@ -546,25 +587,43 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 return Task::batch([task, workbench_projects::link_project(app, &directory)]);
             }
             let launch_epoch = state.agent_launch_epoch;
-            let task = update_window(state, id, action, visible);
+            let mut task = update_window(state, id, action, visible);
             state.close_stale_agent_menu();
-            if state.agent_launch_epoch != launch_epoch && state.employee_launch().is_some() {
-                return Task::batch([task, crate::app::digital_employees::chat_picker::open_workbench(app, surface)]);
-            }
+            let pending_save = state.pending_launch_preference_save.take();
+            let open_employee_picker =
+                state.agent_launch_epoch != launch_epoch && state.employee_launch().is_some();
             if sync_group {
                 state.sync_terminal_group(terminal_directory, &app.terminal, None);
             }
-            if show_start_error && let Some(error) = state.error {
+            let start_error = show_start_error.then_some(state.error).flatten();
+            let focus_local_terminal = embedded
+                && visible
+                && (close_dialog || terminal_visible)
+                && state.dialog.is_none()
+                && !state.terminal_ssh_visible(terminal_directory, terminal_group);
+            if let Some((scope, prefs, persist_remote)) = pending_save {
+                app.cli_workbench.set_launch_preferences(scope.clone(), prefs.clone());
+                app.terminal_ssh.set_launch_preferences(scope, prefs.clone());
+                if persist_remote {
+                    task = Task::batch([
+                        task,
+                        app.save_desktop_preference(
+                            gateway_desktop_settings::WORKBENCH_AGENT_LAUNCH_PREF_KEY,
+                            serde_json::json!(prefs),
+                        ),
+                    ]);
+                }
+            }
+            if open_employee_picker {
+                return Task::batch([task, crate::app::digital_employees::chat_picker::open_workbench(app, surface)]);
+            }
+            if let Some(error) = start_error {
                 return Task::batch([
                     task,
                     app.show_localized_toast(crate::app::state::ToastKind::Error, error, vec![]),
                 ]);
             }
-            if embedded && visible
-                && (close_dialog || terminal_visible)
-                && state.dialog.is_none()
-                && !state.terminal_ssh_visible(terminal_directory, terminal_group)
-            {
+            if focus_local_terminal {
                 return Task::batch([
                     task,
                     crate::app::message::terminal::event::focus_active_terminal(app),
@@ -1219,7 +1278,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::OpenAgentMenu(key, point)
             if state.surface == Surface::Workbench && state.dialog.is_none()
-                && state.disconnected_agent(&key).is_some() =>
+                && state.visible_agent(&key).is_some() =>
         {
             if let Some(project) = state.selected.as_ref().and_then(|id| state.projects.get_mut(id)) {
                 project.layout_menu = None;
@@ -1230,10 +1289,52 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             state.agent_menu = Some((key, point));
         }
         Action::CloseAgentMenu => state.agent_menu = None,
-        Action::DeleteDisconnectedAgent(key)
-            if state.agent_menu.take().is_some_and(|(target, _)| target == key) =>
+        Action::RenameAgent(key)
+            if state.agent_menu.take().is_some_and(|(target, _)| target == key)
+                && state.visible_agent(&key).is_some() =>
         {
-            return delete_disconnected_agents(state, id, [key], visible);
+            return update_window(state, id, Action::Rename(key), visible);
+        }
+        Action::ClearAgentName(key)
+            if state.agent_menu.take().is_some_and(|(target, _)| target == key)
+                && state.visible_agent(&key).is_some() =>
+        {
+            if let Some(tab) =
+                state.tab_mut(&key).filter(|tab| !employee_target(&tab.session.target))
+            {
+                tab.name = None;
+                state.checkpoint_layout();
+            }
+        }
+        Action::DuplicateAgent(key)
+            if state.agent_menu.take().is_some_and(|(target, _)| target == key)
+                && state.visible_agent(&key).is_some() =>
+        {
+            return duplicate_agent_session(state, id, key);
+        }
+        Action::CopyAgentPath(key)
+            if state.agent_menu.take().is_some_and(|(target, _)| target == key)
+                && state.visible_agent(&key).is_some() =>
+        {
+            if let Some(path) = state
+                .visible_agent(&key)
+                .map(|tab| tab.session.directory.clone())
+                .filter(|path| !path.is_empty())
+            {
+                return iced::clipboard::write(path);
+            }
+        }
+        Action::StopAgent(key)
+            if state.agent_menu.take().is_some_and(|(target, _)| target == key)
+                && state.visible_agent(&key).is_some() =>
+        {
+            return stop(state, id, key);
+        }
+        Action::CloseAgent(key)
+            if state.agent_menu.take().is_some_and(|(target, _)| target == key)
+                && state.visible_agent(&key).is_some() =>
+        {
+            return close_tabs(state, id, &key.project, std::slice::from_ref(&key.session), visible);
         }
         Action::ClearDisconnectedAgents
             if state.surface == Surface::Workbench && state.dialog.is_none() =>
@@ -1255,6 +1356,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             match result {
                 Ok(agents) => {
                     state.agents = agents;
+                    reconcile_agent_launch(state);
                 }
                 Err(()) => state.error = Some("无法读取可用的 ACP 智能体"),
             }
@@ -1281,6 +1383,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             {
                 dialog.model_picker.open = false;
                 dialog.mode = mode;
+                dialog.mode_edited = true;
             }
         }
         Action::LaunchAutoResume(enabled) => {
@@ -1325,6 +1428,15 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                         crate::app::components::input_panel::model_settings_action(settings),
                     ));
                 }
+                if matches!(
+                    &action,
+                    launch_models::Action::Model { .. }
+                        | launch_models::Action::Reasoning(_)
+                        | launch_models::Action::DefaultModel
+                        | launch_models::Action::Source(_),
+                ) {
+                    dialog.model_edited = true;
+                }
                 let backend = launch_profile(&state.agents, &dialog.target)
                     .and_then(|agent| agent.matching_backend(None))
                     .unwrap_or_default();
@@ -1340,6 +1452,7 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 && dialog.epoch == epoch
             {
                 dialog.models = Some(result);
+                reconcile_agent_launch(state);
             }
         }
         Action::TerminalEvent(key, event) => return super::terminal::event(state, id, key, event),
@@ -1351,8 +1464,8 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::Started(project_id, layout, target, pane, direction, auto_resume, result) => {
             state.starting = false;
-            let employee_name = state.starting_employee.take();
-            if employee_target(&target) && employee_name.is_none() {
+            let employee = state.starting_employee.take();
+            if employee_target(&target) && employee.is_none() {
                 return Task::none();
             }
             state.epoch += 1;
@@ -1368,11 +1481,15 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                         let session_id = session.id.clone();
                         let terminal = project.place_started(session, layout, pane, direction);
                         if state.surface == Surface::Workbench && project.tabs[&session_id].hidden {
-                            state.finish_tab_close(&project_id);
-                            return start_default_shell(state, id, visible);
+                            let stop_task = close_dismissed_sessions(state, &project_id);
+                            return Task::batch([stop_task, start_default_shell(state, id, visible)]);
                         }
-                        if employee_target(&target) && let Some(tab) = project.tabs.get_mut(&session_id) {
-                            tab.name = employee_name;
+                        if employee_target(&target)
+                            && let Some((name, emp_target)) = employee
+                            && let Some(tab) = project.tabs.get_mut(&session_id)
+                        {
+                            tab.name = Some(name);
+                            tab.employee_target = Some(emp_target);
                         }
                         if auto_resume {
                             track = Task::done(Message::CliWorkbench(Event::Recovery(super::recovery::Event::Track(
@@ -1397,11 +1514,198 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
             }
             return Task::batch([tick, track, start_default_shell(state, id, visible)]);
         }
+        Action::TabDuplicated(
+            project_id,
+            layout,
+            target,
+            pane,
+            after_view_id,
+            custom_name,
+            auto_resume,
+            result,
+        ) => {
+            state.starting = false;
+            let employee = state.starting_employee.take();
+            if employee_target(&target)
+                && (employee.is_none() || state.employee_credential.is_none())
+            {
+                return Task::none();
+            }
+            state.epoch += 1;
+            let mut tick = Task::none();
+            let mut track = Task::none();
+            match result {
+                Ok(session)
+                    if session.project_id == project_id
+                        && session.target == target
+                        && state.surface.includes_session(&session) =>
+                {
+                    if !state.workspace.is_dismissed(&project_id, &session.id)
+                        && let Some(project) = state.projects.get_mut(&project_id)
+                    {
+                        let session_id = session.id.clone();
+                        let terminal =
+                            project.place_duplicated_tab(session, layout, pane, after_view_id);
+                        if state.surface == Surface::Workbench && project.tabs[&session_id].hidden {
+                            let stop_task = close_dismissed_sessions(state, &project_id);
+                            return Task::batch([stop_task, start_default_shell(state, id, visible)]);
+                        }
+                        if let Some(tab) = project.tabs.get_mut(&session_id) {
+                            if let Some((name, emp_target)) = employee {
+                                tab.name = Some(name);
+                                tab.employee_target = Some(emp_target);
+                            } else if let Some(name) = custom_name {
+                                tab.name = Some(name);
+                            }
+                        }
+                        if auto_resume {
+                            track = Task::done(Message::CliWorkbench(Event::Recovery(
+                                super::recovery::Event::Track(
+                                    state.surface,
+                                    state.scope_generation,
+                                    project_id.clone(),
+                                ),
+                            )));
+                        }
+                        if state.surface == Surface::Terminal
+                            && project.layout_with_tab(project.tabs[&session_id].view_id)
+                                == Some(layout)
+                        {
+                            project.selected_gateway_layouts.insert(layout);
+                        }
+                        if terminal && state.selected.as_ref() == Some(&project_id) {
+                            tick = Task::done(Message::CliWorkbench(Event::TerminalTick));
+                        }
+                    }
+                }
+                Ok(_) => state.error = Some("网关返回无效的工作台会话"),
+                Err(error) => state.error = Some(session_error_label(&target, error.code)),
+            }
+            state.checkpoint_layout();
+            return Task::batch([tick, track, start_default_shell(state, id, visible)]);
+        }
+        Action::LayoutDuplicated(project_id, layout, select_gateway, template, outcomes) => {
+            state.starting = false;
+            state.starting_employee = None;
+            state.epoch += 1;
+            let mut tick = Task::none();
+            let mut any_auto_resume = false;
+            let mut any_placed = false;
+            let mut slot_views = std::collections::HashMap::with_capacity(outcomes.len());
+            let mut remaining = std::collections::HashSet::with_capacity(outcomes.len());
+            let layout_exists = state.projects.get(&project_id).is_some_and(|project| {
+                project.active_layout == layout || project.parked_layouts.contains_key(&layout)
+            });
+            for (slot, outcome) in outcomes.into_iter().enumerate() {
+                if employee_target(&outcome.target) && state.employee_credential.is_none() {
+                    continue;
+                }
+                match outcome.result {
+                    Ok(session)
+                        if session.project_id == project_id
+                            && session.target == outcome.target
+                            && state.surface.includes_session(&session) =>
+                    {
+                        if state.workspace.is_dismissed(&project_id, &session.id) {
+                            continue;
+                        }
+                        let Some(project) = state.projects.get_mut(&project_id) else {
+                            continue;
+                        };
+                        let session_id = session.id.clone();
+                        let view_id = project
+                            .tabs
+                            .entry(session_id.clone())
+                            .or_insert_with(|| super::Tab::new(session))
+                            .view_id;
+                        if !layout_exists {
+                            project.hide(&session_id);
+                            continue;
+                        }
+                        if let Some(owner) = project.layout_with_tab(view_id)
+                            && let Some(panes) = project.layout_mut(owner)
+                        {
+                            panes.remove(view_id);
+                        }
+                        if let Some(tab) = project.tabs.get_mut(&session_id) {
+                            if tab.session.capabilities.terminal && tab.terminal.view.is_none() {
+                                tab.terminal.fresh = true;
+                                tab.terminal.suppress_initial_focus = false;
+                            }
+                            tab.hidden = false;
+                            if let Some((name, emp_target)) = outcome.employee {
+                                tab.name = Some(name);
+                                tab.employee_target = Some(emp_target);
+                            } else if let Some(name) = outcome.custom_name {
+                                tab.name = Some(name);
+                            }
+                            if tab.session.capabilities.terminal
+                                && project.active_layout == layout
+                                && state.selected.as_ref() == Some(&project_id)
+                            {
+                                tick = Task::done(Message::CliWorkbench(Event::TerminalTick));
+                            }
+                        }
+                        if outcome.auto_resume {
+                            any_auto_resume = true;
+                        }
+                        slot_views.insert(slot, view_id);
+                        remaining.insert(view_id);
+                        any_placed = true;
+                    }
+                    Ok(_) => state.error = Some("网关返回无效的工作台会话"),
+                    Err(error) => {
+                        state.error = Some(session_error_label(&outcome.target, error.code));
+                    }
+                }
+            }
+            if !layout_exists {
+                let stop_task = close_dismissed_sessions(state, &project_id);
+                return Task::batch([stop_task, start_default_shell(state, id, visible)]);
+            }
+            if any_placed && let Some(project) = state.projects.get_mut(&project_id) {
+                let restored = template.restore(
+                    |slot| slot.and_then(|index| slot_views.get(&index).copied()),
+                    &mut remaining,
+                );
+                if let Some(panes) = project.layout_mut(layout) {
+                    *panes = restored;
+                }
+                if state.surface == Surface::Terminal && select_gateway {
+                    project.selected_gateway_layouts.insert(layout);
+                }
+            }
+            state.checkpoint_layout();
+            let track = if any_auto_resume {
+                Task::done(Message::CliWorkbench(Event::Recovery(
+                    super::recovery::Event::Track(
+                        state.surface,
+                        state.scope_generation,
+                        project_id.clone(),
+                    ),
+                )))
+            } else {
+                Task::none()
+            };
+            let fallback = if !any_placed
+                && state.surface == Surface::Workbench
+                && state.selected.as_ref() == Some(&project_id)
+                && state
+                    .projects
+                    .get(&project_id)
+                    .is_some_and(|p| p.active_layout == layout && p.panes.is_empty())
+            {
+                fill_empty_layout(state, id, visible)
+            } else {
+                start_default_shell(state, id, visible)
+            };
+            return Task::batch([tick, track, fallback]);
+        }
         Action::Reopen(key) => return reopen(state, id, key),
         Action::Reopened(key, target, auto_resume, result) => {
             state.starting = false;
-            let employee_name = state.starting_employee.take();
-            if employee_target(&target) && employee_name.is_none() {
+            let employee = state.starting_employee.take();
+            if employee_target(&target) && employee.is_none() {
                 return Task::none();
             }
             state.epoch += 1;
@@ -1418,12 +1722,16 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                             project.tabs.entry(session_id.clone()).or_insert_with(|| super::Tab::new(session));
                             project.hide(&session_id);
                             if state.surface == Surface::Workbench {
-                                state.finish_tab_close(&key.project);
-                                return start_default_shell(state, id, visible);
+                                let stop_task = close_dismissed_sessions(state, &key.project);
+                                return Task::batch([stop_task, start_default_shell(state, id, visible)]);
                             }
                         }
-                        if employee_target(&target) && let Some(tab) = project.tabs.get_mut(&session_id) {
-                            tab.name = employee_name;
+                        if employee_target(&target)
+                            && let Some((name, emp_target)) = employee
+                            && let Some(tab) = project.tabs.get_mut(&session_id)
+                        {
+                            tab.name = Some(name);
+                            tab.employee_target = Some(emp_target);
                         }
                         if auto_resume {
                             track = Task::done(Message::CliWorkbench(Event::Recovery(super::recovery::Event::Track(
@@ -1560,6 +1868,31 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
                 return fill_empty_layout(state, id, visible);
             }
         }
+        Action::DuplicateLayout(project, source_layout)
+            if state.selected.as_ref() == Some(&project)
+                && state.dialog.is_none()
+                && !state.starting =>
+        {
+            let new_layout = state
+                .projects
+                .get_mut(&project)
+                .filter(|p| !p.disconnected)
+                .and_then(|p| {
+                    p.layout_menu = None;
+                    p.duplicate_layout_slot(source_layout)
+                });
+            if let Some(new_layout) = new_layout {
+                return duplicate_existing_layout(
+                    state,
+                    id,
+                    &project,
+                    source_layout,
+                    new_layout,
+                    false,
+                    visible,
+                );
+            }
+        }
         Action::SelectLayout(project, layout) if state.selected.as_ref() == Some(&project) => {
             if state.projects.get_mut(&project).is_some_and(|project| project.select_layout(layout)) {
                 return fill_empty_layout(state, id, visible);
@@ -1574,16 +1907,16 @@ fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible:
         }
         Action::CloseLayout(project, layout) if state.selected.as_ref() == Some(&project) => {
             if state.projects.get_mut(&project).is_some_and(|project| project.close_layout(layout)) {
-                state.finish_tab_close(&project);
-                return fill_empty_layout(state, id, visible);
+                let stop_task = close_dismissed_sessions(state, &project);
+                return Task::batch([stop_task, fill_empty_layout(state, id, visible)]);
             }
         }
         Action::CloseLayouts(project, layout, scope) if state.selected.as_ref() == Some(&project) => {
             if state.projects.get_mut(&project)
                 .is_some_and(|project| project.close_layouts(layout, scope))
             {
-                state.finish_tab_close(&project);
-                return fill_empty_layout(state, id, visible);
+                let stop_task = close_dismissed_sessions(state, &project);
+                return Task::batch([stop_task, fill_empty_layout(state, id, visible)]);
             }
         }
         Action::OpenLayoutMenu(project, layout, point)
@@ -1655,6 +1988,7 @@ fn panel(
         && !matches!(
             &event,
             Term::Select(_) | Term::Close(_) | Term::CloseTabs(..) | Term::SwapTabs(..)
+                | Term::Duplicate(_)
                 | Term::RenameStart(_)
                 | Term::TabContextOpen(..) | Term::TabContextClose
         )
@@ -1699,6 +2033,12 @@ fn panel(
                 return update_window(state, id, Action::Rename(key), true);
             }
         }
+        Term::Duplicate(view_id) => {
+            project.tab_menu = None;
+            project.content_menu = None;
+            project.panes.split_menu = None;
+            return start_duplicated_tab(state, id, project_id, layout, view_id);
+        }
         Term::TabContextOpen(view_id, x, y) => {
             state.agent_menu = None;
             project.layout_menu = None;
@@ -1707,6 +2047,22 @@ fn panel(
             project.tab_menu = Some((view_id, x, y));
         }
         Term::TabContextClose => project.tab_menu = None,
+        Term::PasteDroppedPaths(view_id, paths) => {
+            let Some(key) = key(view_id).filter(|_| project.panes.is_visible_tab(view_id)) else {
+                return Task::none();
+            };
+            let text = desktop_terminal::Shell::Sh.format_paste_paths(&paths);
+            if text.is_empty() {
+                return Task::none();
+            }
+            project.panes.select(view_id);
+            return Task::batch([
+                super::terminal::backend_action(
+                    state, id, key, iced_term::BackendCommand::Paste(text),
+                ),
+                super::terminal::focus(state),
+            ]);
+        }
         Term::ContentMenuOpen(view_id, position) => {
             state.agent_menu = None;
             project.panes.select(view_id);
@@ -1875,6 +2231,30 @@ pub(super) fn managed_codex_available(state: &Workbench) -> bool {
             .is_some_and(|agent| agent.supports(AcpModelSource::SessionModel))
 }
 
+fn close_dismissed_sessions(state: &mut Workbench, project_id: &str) -> Task<Message> {
+    let stop_targets = state.finish_tab_close(project_id);
+    let Some(base_client) = client(state) else {
+        return Task::none();
+    };
+    let tasks: Vec<_> = stop_targets
+        .into_iter()
+        .filter(|(_, target)| !target_uses_pty(target) || state.pty_available(target))
+        .map(|(session_id, target)| {
+            let client = for_target(base_client.clone(), state, &target);
+            let project = project_id.to_owned();
+            Task::future(async move {
+                let _ = client.cli_workbench_stop(&project, &session_id).await;
+            })
+            .discard()
+        })
+        .collect();
+    if tasks.is_empty() { Task::none() } else { Task::batch(tasks) }
+}
+
+fn target_uses_pty(target: &CliWorkbenchTarget) -> bool {
+    !matches!(target, CliWorkbenchTarget::Acp { .. })
+}
+
 fn close_tabs(
     state: &mut Workbench,
     id: window::Id,
@@ -1883,21 +2263,33 @@ fn close_tabs(
     visible: bool,
 ) -> Task<Message> {
     let mut emptied_layout = false;
+    let mut affected_selected_active = false;
+    let is_selected = state.selected.as_deref() == Some(project_id);
     if let Some(project) = state.projects.get_mut(project_id) {
         let was_empty = project.panes.is_empty();
         for session in sessions {
+            if is_selected
+                && let Some(view_id) = project.tabs.get(session).map(|tab| tab.view_id)
+                && project.layout_with_tab(view_id) == Some(project.active_layout)
+            {
+                affected_selected_active = true;
+            }
             project.hide(session);
         }
         if project.panes.is_empty() {
             project.selected_gateway_layouts.remove(&project.active_layout);
-            emptied_layout = !was_empty && state.selected.as_deref() == Some(project_id);
+            emptied_layout = !was_empty && is_selected;
         }
     }
-    state.finish_tab_close(project_id);
-    if emptied_layout {
-        return fill_empty_layout(state, id, visible);
-    }
-    super::terminal::focus(state)
+    let stop_task = close_dismissed_sessions(state, project_id);
+    let next_task = if emptied_layout {
+        fill_empty_layout(state, id, visible)
+    } else if is_selected && affected_selected_active {
+        super::terminal::focus(state)
+    } else {
+        Task::none()
+    };
+    Task::batch([stop_task, next_task])
 }
 
 fn delete_disconnected_agents(
@@ -2019,16 +2411,17 @@ fn open_agent_launch(
     if employee_target(&target) {
         state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
             target, project, layout, pane, direction, replace_session: None,
-            epoch, mode: WorkbenchTaskMode::NATIVE_ACP, recovery_targets: Some(Vec::new()),
-            auto_resume: false, employee: None, models: None, model_picker: Default::default(),
+            epoch, mode: WorkbenchTaskMode::NATIVE_ACP, mode_edited: false,
+            recovery_targets: Some(Vec::new()), auto_resume: false, employee: None,
+            models: None, model_picker: Default::default(), model_edited: false,
         }));
         return Task::none();
     }
     let modes = agent_launch_modes(state, &target, false);
-    let mode = match &target {
-        CliWorkbenchTarget::NativeCli { .. } => WorkbenchTaskMode::Tui,
-        _ => *modes.first().unwrap_or(&WorkbenchTaskMode::NATIVE_ACP),
-    };
+    let mode = default_agent_launch_mode(state, &target, &modes);
+    let model_picker = state
+        .preferred_client_model(&target)
+        .map_or_else(Default::default, ClientModelPreference::into_picker);
     let load_models = modes.contains(&WorkbenchTaskMode::CLIENT_ACP) || state.agents_loading;
     let recovery = {
         let client = client.clone();
@@ -2040,8 +2433,8 @@ fn open_agent_launch(
     };
     state.dialog = Some(Dialog::LaunchAgent(AgentLaunch {
         target, project, layout, pane, direction, replace_session: None,
-        epoch, mode, recovery_targets: None, auto_resume: true, employee: None,
-        models: None, model_picker: Default::default(),
+        epoch, mode, mode_edited: false, recovery_targets: None, auto_resume: true, employee: None,
+        models: None, model_picker, model_edited: false,
     }));
     if !load_models {
         return recovery;
@@ -2158,6 +2551,333 @@ pub(super) fn start(
     )
 }
 
+#[derive(Clone)]
+struct DuplicateTabSpec {
+    request: StartCliWorkbenchSession,
+    check_recovery: bool,
+    custom_name: Option<String>,
+    employee: Option<(String, desktop_session::session::agent::EmployeeTarget)>,
+}
+
+pub(super) fn can_duplicate_agent(
+    state: &Workbench,
+    project_id: &str,
+    project: &Project,
+    tab: &super::Tab,
+) -> bool {
+    (state.selected.as_deref() == Some(project_id)
+        || !matches!(
+            tab.session.target,
+            CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::ManagedCodex { .. }
+        ))
+        && can_duplicate_tab(state, project, tab)
+}
+
+pub(super) fn can_duplicate_tab(
+    state: &Workbench,
+    project: &Project,
+    tab: &super::Tab,
+) -> bool {
+    !state.starting
+        && state.dialog.is_none()
+        && !project.disconnected
+        && client(state).is_some()
+        && duplicate_tab_spec(state, tab).is_some()
+}
+
+fn duplicate_tab_spec(state: &Workbench, tab: &super::Tab) -> Option<DuplicateTabSpec> {
+    let target = tab.session.target.clone();
+    if !launch_target_available(state, &target) {
+        return None;
+    }
+    let (acp, employee) = match &target {
+        CliWorkbenchTarget::Acp { agent } if employee_target(&target) => {
+            state.employee_credential.as_ref()?;
+            let emp_target = tab.employee_target.clone()?;
+            let emp_name = tab.name.clone()?;
+            if !state
+                .agents
+                .iter()
+                .any(|profile| &profile.key == agent && profile.supports_workbench(AcpModelSource::CliLocal))
+            {
+                return None;
+            }
+            (
+                Some(CliWorkbenchAcpOptions {
+                    model_source: AcpModelSource::CliLocal,
+                    model: None,
+                    reasoning_effort: None,
+                    employee_target: Some(emp_target.clone()),
+                }),
+                Some((emp_name, emp_target)),
+            )
+        }
+        CliWorkbenchTarget::Acp { agent } => {
+            let model_source = tab.session.acp_model_source.unwrap_or(AcpModelSource::CliLocal);
+            if !state
+                .agents
+                .iter()
+                .any(|profile| &profile.key == agent && profile.supports_workbench(model_source))
+            {
+                return None;
+            }
+            let (model, reasoning_effort) = match model_source {
+                AcpModelSource::CliLocal => (None, None),
+                AcpModelSource::SessionModel => {
+                    (Some(tab.session.acp_model.clone()?), tab.session.reasoning_effort)
+                }
+            };
+            (
+                Some(CliWorkbenchAcpOptions {
+                    model_source,
+                    model,
+                    reasoning_effort,
+                    employee_target: None,
+                }),
+                None,
+            )
+        }
+        _ => (None, None),
+    };
+    let (auto_resume, check_recovery) = if employee.is_some()
+        || matches!(&target, CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. })
+        || matches!(
+            &target,
+            CliWorkbenchTarget::NativeCli { app_id }
+                if app_id == vw_api_types::cli_workbench::SHIJU_CLI_APP_ID
+        )
+    {
+        (false, false)
+    } else if let Some(record) = &tab.recovery {
+        (record.auto_resume, false)
+    } else {
+        (false, true)
+    };
+    let directory =
+        (!tab.session.directory.trim().is_empty()).then(|| tab.session.directory.clone());
+    let ssh_surface =
+        matches!(&target, CliWorkbenchTarget::Ssh { .. }).then(|| state.surface.ssh_surface());
+    let custom_name = if employee.is_some() { None } else { tab.name.clone() };
+    Some(DuplicateTabSpec {
+        request: StartCliWorkbenchSession {
+            target,
+            directory,
+            ssh_surface,
+            acp,
+            auto_resume,
+            initial_prompt: None,
+        },
+        check_recovery,
+        custom_name,
+        employee,
+    })
+}
+
+fn duplicate_agent_session(
+    state: &mut Workbench,
+    id: window::Id,
+    key: SessionKey,
+) -> Task<Message> {
+    let can_duplicate = state
+        .projects
+        .get(&key.project)
+        .and_then(|project| {
+            project
+                .tabs
+                .get(&key.session)
+                .map(|tab| can_duplicate_agent(state, &key.project, project, tab))
+        })
+        .unwrap_or(false);
+    if !can_duplicate {
+        return Task::none();
+    }
+    let changed = state.selected.as_ref() != Some(&key.project);
+    if !state.locate(&key) {
+        return Task::none();
+    }
+    if state.require_preferred_project {
+        state.require_preferred_project = false;
+        state.preferred_directory = None;
+        if state.error == Some(SWITCHER_PROJECT_MISSING) {
+            state.error = None;
+        }
+    }
+    state.default_shell_pending = false;
+    let project = &state.projects[&key.project];
+    let layout = project.active_layout;
+    let view_id = project.tabs[&key.session].view_id;
+    let dup = start_duplicated_tab(state, id, &key.project, layout, view_id);
+    if changed {
+        return Task::batch([dup, load_agents(state, id)]);
+    }
+    dup
+}
+
+fn start_duplicated_tab(
+    state: &mut Workbench,
+    id: window::Id,
+    project_id: &str,
+    layout: u64,
+    view_id: u64,
+) -> Task<Message> {
+    let Some(base_client) = client(state) else {
+        return Task::none();
+    };
+    let Some(project_state) = state.projects.get(project_id) else {
+        return Task::none();
+    };
+    if project_state.active_layout != layout {
+        return Task::none();
+    }
+    let Some(pane) = project_state
+        .panes
+        .grid
+        .iter()
+        .find_map(|(&pane, item)| item.tabs.contains(&view_id).then_some(pane))
+    else {
+        return Task::none();
+    };
+    let Some(tab) = project_state.tab_for_view(view_id) else {
+        return Task::none();
+    };
+    if !can_duplicate_tab(state, project_state, tab) {
+        return Task::none();
+    }
+    let Some(mut spec) = duplicate_tab_spec(state, tab) else {
+        return Task::none();
+    };
+    let project = project_id.to_owned();
+    let generation = state.scope_generation;
+    let target_client = for_target(base_client.clone(), state, &spec.request.target);
+    state.starting = true;
+    state.starting_employee = spec.employee.clone();
+    state.error = None;
+    Task::perform(
+        async move {
+            if spec.check_recovery {
+                spec.request.auto_resume = super::recovery::supported_targets(&base_client, &project)
+                    .await
+                    .contains(&spec.request.target);
+            }
+            let result = target_client.cli_workbench_start(&project, &spec.request).await;
+            (project, spec.request.target, spec.custom_name, spec.request.auto_resume, result)
+        },
+        move |(project, target, custom_name, auto_resume, result)| {
+            response(
+                id,
+                generation,
+                Action::TabDuplicated(
+                    project,
+                    layout,
+                    target,
+                    pane,
+                    view_id,
+                    custom_name,
+                    auto_resume,
+                    result,
+                ),
+            )
+        },
+    )
+}
+
+pub(super) fn duplicate_existing_layout(
+    state: &mut Workbench,
+    id: window::Id,
+    project_id: &str,
+    source_layout: u64,
+    new_layout: u64,
+    select_gateway: bool,
+    visible: bool,
+) -> Task<Message> {
+    let (template, specs) = {
+        let Some(project_state) = state.projects.get(project_id) else {
+            return Task::none();
+        };
+        if project_state.disconnected || state.starting || state.dialog.is_some() {
+            return Task::none();
+        }
+        let Some(source_panes) = project_state.layout_panes(source_layout) else {
+            return Task::none();
+        };
+        let mut specs = Vec::new();
+        let mut slot_by_view = std::collections::HashMap::new();
+        for view_id in source_panes.grid.iter().flat_map(|(_, pane)| pane.tabs.iter().copied()) {
+            if slot_by_view.contains_key(&view_id) {
+                continue;
+            }
+            if let Some(spec) = project_state
+                .tab_for_view(view_id)
+                .and_then(|tab| duplicate_tab_spec(state, tab))
+            {
+                let slot = specs.len();
+                specs.push(spec);
+                slot_by_view.insert(view_id, slot);
+            }
+        }
+        let template = desktop_terminal::workspace::SavedLayout::capture(source_panes, |view_id| {
+            slot_by_view.get(&view_id).copied()
+        });
+        (template, specs)
+    };
+    if specs.is_empty() {
+        if state.surface == Surface::Terminal {
+            return Task::none();
+        }
+        state.checkpoint_layout();
+        return fill_empty_layout(state, id, visible);
+    }
+    let Some(base_client) = client(state) else {
+        if state.surface == Surface::Workbench {
+            state.checkpoint_layout();
+            return fill_empty_layout(state, id, visible);
+        }
+        return Task::none();
+    };
+    let tasks: Vec<_> = specs
+        .into_iter()
+        .map(|spec| {
+            let client = for_target(base_client.clone(), state, &spec.request.target);
+            (client, spec)
+        })
+        .collect();
+    let project = project_id.to_owned();
+    let generation = state.scope_generation;
+    state.starting = true;
+    state.error = None;
+    Task::perform(
+        async move {
+            let supported = if tasks.iter().any(|(_, spec)| spec.check_recovery) {
+                super::recovery::supported_targets(&base_client, &project).await
+            } else {
+                Vec::new()
+            };
+            let mut outcomes = Vec::with_capacity(tasks.len());
+            for (client, mut spec) in tasks {
+                if spec.check_recovery {
+                    spec.request.auto_resume = supported.contains(&spec.request.target);
+                }
+                let result = client.cli_workbench_start(&project, &spec.request).await;
+                outcomes.push(DuplicateOutcome {
+                    target: spec.request.target,
+                    custom_name: spec.custom_name,
+                    employee: spec.employee,
+                    auto_resume: spec.request.auto_resume,
+                    result,
+                });
+            }
+            (project, outcomes)
+        },
+        move |(project, outcomes)| {
+            response(
+                id,
+                generation,
+                Action::LayoutDuplicated(project, new_layout, select_gateway, template, outcomes),
+            )
+        },
+    )
+}
+
 fn stop(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message> {
     let Some(client) = session_client(state, &key) else { return Task::none() };
     let generation = state.scope_generation;
@@ -2240,9 +2960,13 @@ fn reopen(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Messag
     };
     let target = tab.session.target.clone();
     if matches!(&target, CliWorkbenchTarget::Acp { .. }) {
+        let modes = agent_launch_modes(state, &target, true);
         let saved_mode = tab.session.acp_model_source.and_then(|source| {
-            agent_launch_modes(state, &target, true).into_iter()
-                .find(|mode| mode.model_source() == Some(source))
+            modes.iter().copied().find(|mode| mode.model_source() == Some(source))
+        });
+        let saved_model = tab.session.acp_model.clone().map(|model| ClientModelPreference {
+            model,
+            reasoning_effort: tab.session.reasoning_effort,
         });
         let task = open_agent_launch(
             state, id, key.project.clone(), project.active_layout, pane, None, target,
@@ -2251,6 +2975,13 @@ fn reopen(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Messag
             dialog.replace_session = Some(key);
             if let Some(mode) = saved_mode {
                 dialog.mode = mode;
+                dialog.mode_edited = true;
+            } else if !modes.contains(&dialog.mode) {
+                dialog.mode = *modes.first().unwrap_or(&WorkbenchTaskMode::NATIVE_ACP);
+            }
+            if let Some(client_model) = saved_model {
+                dialog.model_picker = client_model.into_picker();
+                dialog.model_edited = true;
             }
         }
         return task;
@@ -2312,6 +3043,59 @@ fn reopen_saved_session(
     )
 }
 
+fn default_agent_launch_mode(
+    state: &Workbench,
+    target: &CliWorkbenchTarget,
+    modes: &[WorkbenchTaskMode],
+) -> WorkbenchTaskMode {
+    let fallback = match target {
+        CliWorkbenchTarget::NativeCli { .. } if modes.contains(&WorkbenchTaskMode::Tui) => {
+            WorkbenchTaskMode::Tui
+        }
+        _ => *modes.first().unwrap_or(&WorkbenchTaskMode::NATIVE_ACP),
+    };
+    state.preferred_launch_mode(target, modes).unwrap_or(fallback)
+}
+
+fn reconcile_agent_launch(state: &mut Workbench) {
+    let Some((target, replace_session, is_employee, mode_edited, model_edited, has_model)) =
+        state.dialog.as_ref().and_then(|dialog| match dialog {
+            Dialog::LaunchAgent(dialog) => Some((
+                dialog.target.clone(),
+                dialog.replace_session.is_some(),
+                dialog.is_employee(),
+                dialog.mode_edited,
+                dialog.model_edited,
+                dialog.model_picker.model.is_some(),
+            )),
+            _ => None,
+        })
+    else {
+        return;
+    };
+    if is_employee {
+        return;
+    }
+    let modes = agent_launch_modes(state, &target, replace_session);
+    let next_mode = (!mode_edited).then(|| default_agent_launch_mode(state, &target, &modes));
+    let next_picker = (!replace_session && !model_edited && !has_model)
+        .then(|| state.preferred_client_model(&target).map(ClientModelPreference::into_picker))
+        .flatten();
+    let backend = launch_profile(&state.agents, &target)
+        .and_then(|agent| agent.matching_backend(None))
+        .map(str::to_owned);
+    let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut() else { return };
+    if let Some(mode) = next_mode {
+        dialog.mode = mode;
+    }
+    if let Some(picker) = next_picker {
+        dialog.model_picker = picker;
+    }
+    if let (Some(Ok(models)), Some(backend)) = (&dialog.models, backend.as_deref()) {
+        dialog.model_picker.reconcile(AgentLaunch::model_context(models, backend));
+    }
+}
+
 fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
     match state.dialog.as_ref() {
         Some(Dialog::LaunchAgent(dialog)) => {
@@ -2320,8 +3104,42 @@ fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
             let direction = dialog.direction;
             let replace = dialog.replace_session.clone();
             let auto_resume = dialog.auto_resume && dialog.supports_auto_resume(&target);
-            state.starting_employee = dialog.employee.as_ref().map(|employee| employee.name.clone());
+            let dialog_target = dialog.target.clone();
+            let mode = dialog.mode;
+            let edited_client_model = dialog.model_edited.then(|| {
+                let models = dialog.models.as_ref()?.as_ref().ok()?;
+                let agent = agent_launch_profile(state, &dialog.target)?;
+                let context = AgentLaunch::model_context(models, agent.matching_backend(None)?);
+                if !dialog.model_picker.can_submit(context) {
+                    return None;
+                }
+                Some(ClientModelPreference {
+                    model: dialog.model_picker.model.as_ref()?.model.clone()?,
+                    reasoning_effort: dialog.model_picker.reasoning_effort,
+                })
+            }).flatten();
+            state.starting_employee = dialog
+                .employee
+                .as_ref()
+                .map(|employee| (employee.name.clone(), employee.target.clone()));
             state.dialog = None;
+            if !employee_target(&dialog_target) {
+                let update_mode = replace.is_none().then_some(mode);
+                let client_model = acp
+                    .as_ref()
+                    .and_then(|options| {
+                        (options.model_source == AcpModelSource::SessionModel)
+                            .then(|| {
+                                options.model.as_ref().map(|model| ClientModelPreference {
+                                    model: model.clone(),
+                                    reasoning_effort: options.reasoning_effort,
+                                })
+                            })
+                            .flatten()
+                    })
+                    .or(edited_client_model);
+                state.record_launch_preference(&dialog_target, update_mode, client_model);
+            }
             if let Some(key) = replace {
                 return reopen_saved_session(state, id, key, target, acp, Some(auto_resume));
             }
@@ -2332,7 +3150,9 @@ fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
                 && let Some(tab) = state.tab_mut(&key)
             {
                 tab.name = Some(draft.trim().chars().take(80).collect());
+                state.checkpoint_layout();
             }
+            return super::terminal::focus(state);
         }
         Some(Dialog::RenameLayout(_, _, draft)) if !draft.trim().is_empty() => {
             if let Some(Dialog::RenameLayout(project, layout, draft)) = state.dialog.take()

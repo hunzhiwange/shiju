@@ -27,6 +27,7 @@ const USER_PREFERENCE_KEYS: &[&str] = &[
     gateway_desktop_settings::TASK_DETAIL_COMMENT_ONLY_PREF_KEY,
     gateway_desktop_settings::TASK_DETAIL_REPLY_AGENT_PREF_KEY,
     gateway_desktop_settings::TASK_DETAIL_REPLY_MODEL_PREF_KEY,
+    gateway_desktop_settings::WORKBENCH_AGENT_LAUNCH_PREF_KEY,
 ];
 const DESKTOP_PROJECT_PREFERENCES_NAMESPACE: &str = "desktop.project_preferences";
 const DEFAULT_CONFIG_KEY: &str = "default";

@@ -59,6 +59,43 @@ impl Shell {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    pub fn format_paste_paths(self, paths: &[PathBuf]) -> String {
+        let mut text = String::new();
+        for path in paths {
+            let Some(path) = path.to_str().filter(|path| !path.chars().any(char::is_control)) else {
+                continue;
+            };
+            match self {
+                Self::Bash | Self::Zsh | Self::Sh => {
+                    text.push('\'');
+                    text.push_str(&path.replace('\'', "'\\''"));
+                    text.push('\'');
+                }
+                Self::WindowsPowerShell | Self::PowerShell => {
+                    text.push('\'');
+                    for ch in path.chars() {
+                        if matches!(ch, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+                            text.push(ch);
+                        }
+                        text.push(ch);
+                    }
+                    text.push('\'');
+                }
+                Self::Cmd => {
+                    if path.contains(['%', '!', '"']) {
+                        continue;
+                    }
+                    text.push('"');
+                    text.push_str(path);
+                    text.push('"');
+                }
+            }
+            text.push(' ');
+        }
+        text
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn command_flag(self) -> &'static str {
         match self {
             Self::Bash | Self::Zsh | Self::Sh => "-lc",

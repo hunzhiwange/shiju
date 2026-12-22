@@ -52,6 +52,25 @@ pub(super) fn update(
             run_action(terminal, theme, project_path, locale, focused, effects, id, action)
         }
         TerminalMessage::ClipboardShortcut(..) => Task::none(),
+        TerminalMessage::PasteDroppedPaths(id, paths) => {
+            if !terminal.is_displayed() || !terminal.panes.is_visible_tab(id) {
+                return Task::none();
+            }
+            let Some(tab) = terminal.tabs.iter_mut().find(|tab| tab.id == id && tab.edit_title.is_none())
+            else {
+                return Task::none();
+            };
+            let shell = Shell::resolve(tab.shell_program).map_or(terminal.shell, |(shell, _)| shell);
+            let text = shell.format_paste_paths(&paths);
+            if text.is_empty() {
+                return Task::none();
+            }
+            tab.term.handle(iced_term::Command::ProxyToBackend(
+                iced_term::BackendCommand::Paste(text),
+            ));
+            terminal.activate_visible_tab(id);
+            super::event::focus_active_terminal(terminal, focused, effects)
+        }
         TerminalMessage::PasteResolved(widget_id, text) => {
             if let Some(text) = text.filter(|text| !text.is_empty())
                 && terminal.is_displayed()
@@ -145,14 +164,5 @@ fn clipboard_file_paths() -> Option<String> {
     if paths.is_empty() {
         return None;
     }
-    let mut text = String::new();
-    for path in &paths {
-        let Some(path) = path.to_str().filter(|path| !path.chars().any(char::is_control)) else {
-            continue;
-        };
-        text.push('\'');
-        text.push_str(&path.replace('\'', "'\\''"));
-        text.push_str("' ");
-    }
-    Some(text)
+    Some(Shell::Sh.format_paste_paths(&paths))
 }

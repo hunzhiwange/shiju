@@ -365,6 +365,58 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn spawn_duplicate_of(
+        &mut self,
+        source_id: u64,
+        fallback_cwd: Option<std::path::PathBuf>,
+    ) -> Option<TerminalTab> {
+        let source = self.tabs.iter().find(|tab| tab.id == source_id)?;
+        let shell_program = source.shell_program;
+        let custom_title = (!source.default_title).then(|| source.title.clone());
+        let cwd = source
+            .term
+            .working_directory()
+            .filter(|dir| dir.is_absolute() && dir.is_dir())
+            .or(fallback_cwd);
+        let id = self.next_id;
+        self.next_id = self.next_id.wrapping_add(1);
+        let tab = self.spawn_interactive_tab(id, shell_program, cwd.clone()).or_else(|| {
+            let default_shell = self.shell.into();
+            (shell_program != default_shell)
+                .then(|| self.spawn_interactive_tab(id, default_shell, cwd))
+                .flatten()
+        })?;
+        Some(if let Some(title) = custom_title {
+            TerminalTab { title, default_title: false, ..tab }
+        } else {
+            tab
+        })
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn duplicate_terminal(
+        &mut self,
+        source_id: u64,
+        fallback_cwd: Option<std::path::PathBuf>,
+    ) -> bool {
+        if self.panes.tabs_containing(source_id).is_empty() {
+            return false;
+        }
+        let Some(tab) = self.spawn_duplicate_of(source_id, fallback_cwd) else {
+            return false;
+        };
+        let id = tab.id;
+        if !self.panes.insert_after(source_id, id) {
+            self.retiring.push(tab.term);
+            return false;
+        }
+        self.panes.split_menu = None;
+        self.active_id = Some(id);
+        self.tabs.push(tab);
+        true
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn push_tab(&mut self, pane: Pane, tab: TerminalTab) {
         self.panes.add(pane, tab.id);
         self.panes.split_menu = None;

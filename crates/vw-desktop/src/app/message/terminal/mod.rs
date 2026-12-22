@@ -4,6 +4,8 @@ pub use desktop_terminal::message::ContentAction;
 pub use desktop_terminal::message::TerminalMessage;
 use iced::Task;
 pub mod config;
+#[cfg(not(target_arch = "wasm32"))]
+mod drop_paths;
 pub mod event;
 pub mod tabs;
 #[cfg(not(target_arch = "wasm32"))]
@@ -32,8 +34,10 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
     if matches!(
         &message,
         TerminalMessage::Add
+            | TerminalMessage::Duplicate(_)
             | TerminalMessage::AddToPane(_)
             | TerminalMessage::NewGroup
+            | TerminalMessage::DuplicateGroup(_)
             | TerminalMessage::Split(..)
             | TerminalMessage::ContentMenuAction(_, ContentAction::NewTerminal | ContentAction::Split(_))
     ) && !crate::app::config::gateway_client_endpoint().is_loopback()
@@ -47,6 +51,10 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
 
     #[cfg(not(target_arch = "wasm32"))]
     match &message {
+        TerminalMessage::OpenDroppedPaths(instance, pane, paths) => {
+            return drop_paths::open(app, instance, *pane, paths);
+        }
+        TerminalMessage::PasteDroppedPaths(..) => app.file_tree_interaction.clear_drag(),
         TerminalMessage::ToggleProjects => {
             app.terminal_projects_collapsed = !app.terminal_projects_collapsed;
             let save = app.save_desktop_preference(
@@ -71,13 +79,7 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
                     vec![],
                 );
             }
-            if let Some(rejection) = crate::app::workbench_projects::project_switch_rejection(app, path) {
-                return rejection;
-            }
-            return Task::batch([
-                crate::app::workbench_projects::link_project(app, path),
-                crate::app::project_switcher::show_project_terminal_panel(app),
-            ]);
+            return crate::app::workbench_projects::select_project_from_terminal(app, path);
         }
         _ => {}
     }
@@ -86,15 +88,24 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     let checkpoint = matches!(
         message,
-        TerminalMessage::DockTab(..)
+        TerminalMessage::Duplicate(_)
+            | TerminalMessage::DuplicateGroup(_)
+            | TerminalMessage::DockTab(..)
             | TerminalMessage::SwapTabs(..)
             | TerminalMessage::CloseTabs(..)
             | TerminalMessage::CloseGroups(..)
             | TerminalMessage::MoveGroup(..)
     );
     #[cfg(not(target_arch = "wasm32"))]
+    let duplicate_source = match &message {
+        TerminalMessage::DuplicateGroup(id) => Some(*id),
+        _ => None,
+    };
+    #[cfg(not(target_arch = "wasm32"))]
     let group_change = match &message {
-        TerminalMessage::NewGroup | TerminalMessage::SelectGroup(_) => Some(Vec::new()),
+        TerminalMessage::NewGroup
+        | TerminalMessage::DuplicateGroup(_)
+        | TerminalMessage::SelectGroup(_) => Some(Vec::new()),
         TerminalMessage::CloseGroup(id) => Some(vec![*id]),
         TerminalMessage::CloseGroups(..) => Some(app.terminal.groups().map(|(id, _)| id).collect()),
         _ => None,
@@ -141,6 +152,17 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
             &app.terminal,
             closed,
         );
+        if let Some(source_group) = duplicate_source
+            && app.terminal.active_group() != source_group
+        {
+            tasks.push(app.terminal_ssh.duplicate_synced_terminal_group(
+                app.main_window_id,
+                directory.as_deref(),
+                source_group,
+                app.terminal.active_group(),
+                crate::app::cli_workbench::terminal_panel_visible(app),
+            ));
+        }
         if app.terminal_ssh.terminal_ssh_visible(directory.as_deref(), app.terminal.active_group()) {
             tasks.push(app.terminal_ssh.focus_terminal_ssh());
         }

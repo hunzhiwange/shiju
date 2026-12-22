@@ -49,6 +49,11 @@ pub enum TerminalMessage {
     ConfigSaved(Result<(), String>),
     Add,
     #[cfg(not(target_arch = "wasm32"))]
+    OpenDroppedPaths(Id, Pane, Vec<std::path::PathBuf>),
+    #[cfg(not(target_arch = "wasm32"))]
+    PasteDroppedPaths(u64, Vec<std::path::PathBuf>),
+    Duplicate(u64),
+    #[cfg(not(target_arch = "wasm32"))]
     AddToPane(Pane),
     #[cfg(not(target_arch = "wasm32"))]
     ToggleSplitMenu(Pane),
@@ -76,6 +81,8 @@ pub enum TerminalMessage {
     ToggleProjects,
     #[cfg(not(target_arch = "wasm32"))]
     NewGroup,
+    #[cfg(not(target_arch = "wasm32"))]
+    DuplicateGroup(u64),
     #[cfg(not(target_arch = "wasm32"))]
     SelectGroup(u64),
     #[cfg(not(target_arch = "wasm32"))]

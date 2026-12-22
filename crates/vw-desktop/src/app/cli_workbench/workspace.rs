@@ -168,20 +168,26 @@ impl Store {
 }
 
 impl Workbench {
-    pub(super) fn finish_tab_close(&mut self, project_id: &str) {
+    pub(super) fn finish_tab_close(&mut self, project_id: &str) -> Vec<(String, CliWorkbenchTarget)> {
         // The embedded terminal can still detach a running session from its group.
-        let Some(project) = self.projects.get_mut(project_id) else { return };
+        let Some(project) = self.projects.get_mut(project_id) else { return Vec::new() };
+        let mut stop_targets = Vec::new();
         if self.surface == Surface::Terminal {
             project.discard_missing_detached_tabs();
         } else {
+            let disconnected = project.disconnected;
             project.tabs.retain(|id, tab| {
                 if tab.hidden {
                     self.workspace.dismiss_session(project_id.to_owned(), id.clone());
+                    if !disconnected && !tab.missing && tab.can_stop() {
+                        stop_targets.push((id.clone(), tab.session.target.clone()));
+                    }
                 }
                 !tab.hidden
             });
         }
         self.checkpoint_layout();
+        stop_targets
     }
 
     pub(in crate::app) fn checkpoint_layout(&mut self) {

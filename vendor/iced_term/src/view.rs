@@ -735,15 +735,19 @@ impl<'a> TerminalView<'a> {
         match event {
             iced::keyboard::Event::ModifiersChanged(m) => {
                 state.keyboard_modifiers = *m;
-                let action = if state.keyboard_modifiers == Modifiers::COMMAND {
-                    LinkAction::Hover
-                } else {
-                    LinkAction::Clear
-                };
-                return Some(Command::ProcessLink(
-                    action,
-                    state.mouse_position_on_grid,
-                ));
+                if state.keyboard_modifiers == Modifiers::COMMAND {
+                    return Some(Command::ProcessLink(
+                        LinkAction::Hover,
+                        state.mouse_position_on_grid,
+                    ));
+                }
+                if last_content.hovered_hyperlink.is_some() {
+                    return Some(Command::ProcessLink(
+                        LinkAction::Clear,
+                        state.mouse_position_on_grid,
+                    ));
+                }
+                return None;
             },
             iced::keyboard::Event::KeyPressed {
                 key,

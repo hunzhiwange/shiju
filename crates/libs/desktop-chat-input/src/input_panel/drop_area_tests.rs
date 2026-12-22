@@ -441,3 +441,35 @@ fn file_tree_external_drop_existing_native_zone_uses_actual_payload_without_hove
         vec![TestMessage::Hovered, TestMessage::Dropped, TestMessage::ChildUpdated]
     );
 }
+
+#[test]
+fn native_drop_uses_the_platform_cursor_without_passing_through_overlays() {
+    let mut area = DropArea::new(TestContent::default().into(), None, None, false)
+        .on_native_drop(|_| TestMessage::Dropped)
+        .with_native_cursor(|| Some(Point::new(20.0, 30.0)));
+    let mut tree = tree_for_drop_area();
+    let drop = || Event::Window(iced::window::Event::FileDropped("/tmp/folder".into()));
+
+    assert_eq!(
+        update_with(&mut area, &mut tree, drop(), mouse::Cursor::Unavailable),
+        vec![TestMessage::Dropped, TestMessage::ChildUpdated],
+    );
+    assert_eq!(
+        update_with(
+            &mut area,
+            &mut tree,
+            drop(),
+            mouse::Cursor::Levitating(Point::new(20.0, 30.0)),
+        ),
+        vec![TestMessage::ChildUpdated],
+    );
+    assert_eq!(
+        update_with(
+            &mut area,
+            &mut tree,
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+            mouse::Cursor::Available(Point::new(20.0, 30.0)),
+        ),
+        vec![TestMessage::ChildUpdated],
+    );
+}

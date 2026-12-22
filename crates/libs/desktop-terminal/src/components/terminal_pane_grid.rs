@@ -22,6 +22,8 @@ pub(super) fn view<'a, M: Clone + 'a>(
     show_dock_controls: bool,
     on_message: impl Fn(Message) -> M + Clone + 'a,
     launch: impl Fn(Pane) -> Element<'a, M> + 'a,
+    wrap_pane: impl Fn(Pane, Option<u64>, (Element<'a, M>, Element<'a, M>))
+        -> (Element<'a, M>, Element<'a, M>) + 'a,
 ) -> Element<'a, M> {
     let shortcut_focus = app.focused
             .then(|| {
@@ -61,7 +63,10 @@ pub(super) fn view<'a, M: Clone + 'a>(
                     .push(fullscreen_button(app).map(on_message.clone()));
             }
 
-            pane_view(app, tabs, state.active_id, controls, new_shell, chat_actions, on_message.clone())
+            let parts = pane_view(
+                app, tabs, state.active_id, controls, new_shell, chat_actions, on_message.clone(),
+            );
+            wrap_pane(pane, state.active_id, parts)
         },
     )
 }

@@ -65,6 +65,57 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         self.select_group(id)
     }
 
+    pub fn duplicate_group(
+        &mut self,
+        source_id: u64,
+        fallback_cwd: Option<std::path::PathBuf>,
+    ) -> bool {
+        let resource = self.group_resource(self.active_group);
+        if !self.has_group(source_id) || self.group_resource(source_id) != resource {
+            return false;
+        }
+        let last = self.parked_groups.last_key_value().map_or(0, |(&id, _)| id);
+        let Some(id) = last.max(self.active_group).checked_add(1) else {
+            return false;
+        };
+        let Some(source_panes) = self.group_panes(source_id) else {
+            return false;
+        };
+        let template = crate::workspace::SavedLayout::capture(source_panes, |tab_id| tab_id);
+        let source_tab_ids: Vec<u64> = source_panes
+            .grid
+            .iter()
+            .flat_map(|(_, pane)| pane.tabs.iter().copied())
+            .collect();
+        let mut id_map = std::collections::HashMap::with_capacity(source_tab_ids.len());
+        let mut remaining = std::collections::HashSet::with_capacity(source_tab_ids.len());
+        for old_id in source_tab_ids {
+            if id_map.contains_key(&old_id) {
+                continue;
+            }
+            if let Some(tab) = self.spawn_duplicate_of(old_id, fallback_cwd.clone()) {
+                let new_id = tab.id;
+                self.tabs.push(tab);
+                id_map.insert(old_id, new_id);
+                remaining.insert(new_id);
+            }
+        }
+        let panes = template.restore(|old_id| id_map.get(old_id).copied(), &mut remaining);
+        self.parked_groups.insert(id, panes);
+        if let Some(pos) = self.group_order.iter().position(|&group| group == source_id) {
+            self.group_order.insert(pos + 1, id);
+        } else {
+            self.group_order.push(id);
+        }
+        if let Some(name) = self.group_names.get(&source_id).cloned() {
+            self.group_names.insert(id, name);
+        }
+        if let Some(resource) = resource {
+            self.group_resources.insert(id, resource);
+        }
+        self.select_group(id)
+    }
+
     pub(crate) fn move_group(&mut self, source: u64, target: u64) -> bool {
         self.group_menu = None;
         let resource = self.group_resource(self.active_group);

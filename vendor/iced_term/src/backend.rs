@@ -327,6 +327,15 @@ impl Backend {
         reset || !bytes.is_empty()
     }
 
+    pub(crate) fn sync_timeout(&self) -> Option<std::time::Instant> {
+        match &self.transport {
+            Transport::Attached(attached) => {
+                attached.parser.sync_timeout().sync_timeout()
+            },
+            Transport::Local(_) => None,
+        }
+    }
+
     pub(crate) fn take_attached_input(
         &mut self,
     ) -> (Vec<u8>, Option<WindowSize>, bool) {

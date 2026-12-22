@@ -275,8 +275,28 @@ impl ChildGroup {
     }
 
     pub(crate) fn terminate(&self) {
-        unsafe {
-            libc::kill(-(self.id() as libc::pid_t), libc::SIGKILL);
+        let child_pid = self.id();
+        if child_pid == 0 {
+            return;
+        }
+        let mut pids = session_processes(child_pid);
+        if pids.is_empty() {
+            pids.push(child_pid);
+        }
+        pids.sort_unstable();
+        pids.dedup();
+
+        let grace = Duration::from_millis(250);
+        for signal in [libc::SIGHUP, libc::SIGTERM, libc::SIGKILL] {
+            signal_processes(&pids, child_pid, signal);
+            if wait_for_processes_to_exit(
+                &pids,
+                child_pid,
+                || self.has_exited().unwrap_or(false),
+                grace,
+            ) {
+                return;
+            }
         }
     }
 
@@ -294,4 +314,144 @@ impl Drop for ChildGroup {
             let _ = self.reap();
         }
     }
+}
+
+fn signal_processes(pids: &[u32], leader_pid: u32, signal: libc::c_int) {
+    if leader_pid > 1 {
+        unsafe {
+            libc::kill(-(leader_pid as libc::pid_t), signal);
+        }
+    }
+    for &pid in pids {
+        if pid == 0 {
+            continue;
+        }
+        unsafe {
+            libc::kill(pid as libc::pid_t, signal);
+        }
+    }
+}
+
+fn wait_for_processes_to_exit(
+    pids: &[u32],
+    child_pid: u32,
+    mut child_exited: impl FnMut() -> bool,
+    timeout: Duration,
+) -> bool {
+    let deadline = Instant::now() + timeout;
+    loop {
+        let exited = child_exited();
+        if pids.iter().all(|&pid| {
+            if pid == child_pid && exited {
+                true
+            } else {
+                !process_exists(pid)
+            }
+        }) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn process_exists(pid: u32) -> bool {
+    if pid == 0 {
+        return false;
+    }
+    #[cfg(target_os = "linux")]
+    if linux_process_is_zombie(pid) {
+        return false;
+    }
+    let result = unsafe { libc::kill(pid as libc::pid_t, 0) };
+    if result == 0 {
+        true
+    } else {
+        io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn linux_process_is_zombie(pid: u32) -> bool {
+    let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+        return false;
+    };
+    let Some(close) = stat.rfind(')') else {
+        return false;
+    };
+    stat.get(close + 2..)
+        .and_then(|rest| rest.split_whitespace().next())
+        .is_some_and(|state| matches!(state, "Z" | "X" | "x"))
+}
+
+fn session_processes(child_pid: u32) -> Vec<u32> {
+    if child_pid == 0 {
+        return Vec::new();
+    }
+    let target_session = unsafe { libc::getsid(child_pid as libc::pid_t) };
+    let target_session = if target_session > 0 {
+        target_session
+    } else {
+        child_pid as libc::pid_t
+    };
+
+    #[cfg(target_os = "macos")]
+    {
+        macos_all_pids()
+            .into_iter()
+            .filter(|&pid| unsafe { libc::getsid(pid as libc::pid_t) } == target_session)
+            .collect()
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let mut pids = Vec::new();
+        for entry in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let file_name = entry.file_name();
+            let Some(pid_str) = file_name.to_str() else { continue };
+            if !pid_str.bytes().all(|b| b.is_ascii_digit()) {
+                continue;
+            }
+            let Ok(pid) = pid_str.parse::<u32>() else { continue };
+            if unsafe { libc::getsid(pid as libc::pid_t) } == target_session {
+                pids.push(pid);
+            }
+        }
+        pids
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+        let _ = target_session;
+        vec![child_pid]
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_all_pids() -> Vec<u32> {
+    let initial_count = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) };
+    let mut capacity = if initial_count > 0 { initial_count as usize + 128 } else { 4096 };
+    for _ in 0..8 {
+        let mut pids = vec![0 as libc::pid_t; capacity];
+        let count = unsafe {
+            libc::proc_listallpids(
+                pids.as_mut_ptr().cast(),
+                (pids.len() * std::mem::size_of::<libc::pid_t>()) as libc::c_int,
+            )
+        };
+        if count <= 0 {
+            return Vec::new();
+        }
+        let count = count as usize;
+        if count < capacity {
+            return pids
+                .into_iter()
+                .take(count)
+                .filter(|&pid| pid > 0)
+                .map(|pid| pid as u32)
+                .collect();
+        }
+        capacity = capacity.saturating_mul(2);
+    }
+    Vec::new()
 }

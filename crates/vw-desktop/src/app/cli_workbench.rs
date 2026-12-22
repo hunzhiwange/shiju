@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use desktop_chat_input::input_panel::execution_model_picker as launch_models;
 use desktop_settings_providers::state::ProviderModelsSummary;
@@ -24,6 +24,7 @@ mod composer;
 mod composer_context;
 mod conversation;
 pub(crate) mod history;
+mod launch_preferences;
 pub(in crate::app) mod recovery;
 mod ssh;
 mod terminal;
@@ -33,6 +34,7 @@ mod view;
 pub(in crate::app) mod voice;
 pub(in crate::app) mod workspace;
 
+pub(crate) use launch_preferences::LaunchPreferences;
 pub(super) use update::select_directory;
 pub(crate) use update::{Action, Event, load_agent_profiles};
 pub(crate) use view::{
@@ -40,7 +42,7 @@ pub(crate) use view::{
 };
 
 const CODEX_APP_ID: &str = "codex";
-const WORKBENCH_SIDEBAR_COLLAPSED: &str = "workbench_sidebar_collapsed";
+pub(crate) const WORKBENCH_SIDEBAR_COLLAPSED: &str = "workbench_sidebar_collapsed";
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Surface {
@@ -113,6 +115,32 @@ impl Surface {
                         !tab.missing && tab.session.capabilities.terminal
                             && state.pty_available(&tab.session.target)
                             && panes.is_visible_tab(tab.view_id)
+                    })
+                })
+            })
+        })
+    }
+
+    pub(super) fn needs_terminal_poll(self, app: &App) -> bool {
+        let state = self.state(app);
+        if update::client(state).is_none() {
+            return false;
+        }
+        let Some((_, project)) = state.selected_project() else { return false };
+        if project.disconnected {
+            return false;
+        }
+        self.visible_groups(app).any(|group| {
+            project.layout_panes(group).is_some_and(|panes| {
+                panes.grid.iter().any(|(_, pane)| {
+                    pane.active_id.and_then(|id| project.tab_for_view(id)).is_some_and(|tab| {
+                        !tab.missing
+                            && tab.session.capabilities.terminal
+                            && tab.session.state != Process::Disconnected
+                            && state.pty_available(&tab.session.target)
+                            && panes.is_visible_tab(tab.view_id)
+                            && !tab.terminal.reading
+                            && !tab.terminal.finished
                     })
                 })
             })
@@ -205,7 +233,7 @@ pub(crate) struct Workbench {
     recovery_discovering: bool,
     client: Option<vw_gateway_client::GatewayClient>,
     employee_credential: Option<gateway_shiju_account::ShijuCredential>,
-    starting_employee: Option<String>,
+    starting_employee: Option<(String, desktop_session::session::agent::EmployeeTarget)>,
     selected: Option<String>,
     preferred_directory: Option<String>,
     require_preferred_project: bool,
@@ -237,6 +265,9 @@ pub(crate) struct Workbench {
     agents_epoch: u64,
     agents_loading: bool,
     agent_launch_epoch: u64,
+    launch_preferences: HashMap<crate::app::config::PreferencesScope, LaunchPreferences>,
+    pending_launch_preference_save:
+        Option<(crate::app::config::PreferencesScope, LaunchPreferences, bool)>,
 }
 
 struct SidebarLayout {
@@ -323,6 +354,7 @@ struct Tab {
     view_id: u64,
     session: CliWorkbenchSession,
     name: Option<String>,
+    employee_target: Option<desktop_session::session::agent::EmployeeTarget>,
     hidden: bool,
     missing: bool,
     stopping: bool,
@@ -366,11 +398,13 @@ struct AgentLaunch {
     replace_session: Option<SessionKey>,
     epoch: u64,
     mode: WorkbenchTaskMode,
+    mode_edited: bool,
     recovery_targets: Option<Vec<CliWorkbenchTarget>>,
     auto_resume: bool,
     employee: Option<super::digital_employees::chat::Selection>,
     models: Option<Result<Vec<ProviderModelsSummary>, ()>>,
     model_picker: launch_models::Picker,
+    model_edited: bool,
 }
 
 impl AgentLaunch {
@@ -421,6 +455,7 @@ impl Tab {
             view_id: NEXT_VIEW_ID.fetch_add(1, Ordering::Relaxed),
             session,
             name: None,
+            employee_target: None,
             hidden: false,
             missing: false,
             stopping: false,
@@ -603,6 +638,26 @@ impl Project {
         self.select_layout(id)
     }
 
+    fn duplicate_layout_slot(&mut self, source_id: u64) -> Option<u64> {
+        if self.active_layout != source_id && !self.parked_layouts.contains_key(&source_id) {
+            return None;
+        }
+        let id = self.next_layout;
+        let next = id.checked_add(1)?;
+        self.next_layout = next;
+        self.parked_layouts.insert(id, TerminalPanes::default());
+        if let Some(pos) = self.layout_order.iter().position(|&layout| layout == source_id) {
+            self.layout_order.insert(pos + 1, id);
+        } else {
+            self.layout_order.push(id);
+        }
+        if let Some(name) = self.layout_names.get(&source_id).cloned() {
+            self.layout_names.insert(id, name);
+        }
+        self.select_layout(id);
+        Some(id)
+    }
+
     fn move_layout(&mut self, source: u64, target: u64) -> bool {
         self.layout_menu = None;
         group_order::move_to(&mut self.layout_order, source, target, |_| true)
@@ -713,6 +768,7 @@ impl Project {
         let mut tab = Tab::new(session);
         tab.view_id = old.view_id;
         tab.name.clone_from(&old.name);
+        tab.employee_target.clone_from(&old.employee_target);
         tab.terminal.fresh = tab.session.capabilities.terminal;
         let session_id = tab.session.id.clone();
         if session_id != id {
@@ -762,6 +818,41 @@ impl Project {
             panes.split(pane, direction)
         }).unwrap_or(pane);
         panes.place(destination, view_id);
+        terminal && visible
+    }
+
+    fn place_duplicated_tab(
+        &mut self,
+        session: CliWorkbenchSession,
+        layout: u64,
+        pane: iced::widget::pane_grid::Pane,
+        after_view_id: u64,
+    ) -> bool {
+        let session_id = session.id.clone();
+        let view_id = self.tabs.entry(session_id.clone()).or_insert_with(|| Tab::new(session)).view_id;
+        if self.active_layout != layout && !self.parked_layouts.contains_key(&layout) {
+            self.hide(&session_id);
+            return false;
+        }
+        if let Some(owner) = self.layout_with_tab(view_id)
+            && owner != layout
+            && let Some(panes) = self.layout_mut(owner)
+        {
+            panes.remove(view_id);
+        }
+        let Some(tab) = self.tabs.get_mut(&session_id) else { return false };
+        let terminal = tab.session.capabilities.terminal;
+        if terminal && tab.terminal.view.is_none() {
+            tab.terminal.fresh = true;
+            tab.terminal.suppress_initial_focus = false;
+        }
+        tab.hidden = false;
+        let visible = self.active_layout == layout;
+        let Some(panes) = self.layout_mut(layout) else { return false };
+        if !panes.insert_after(after_view_id, view_id) {
+            let destination = if panes.grid.get(pane).is_some() { pane } else { panes.focused };
+            panes.place(destination, view_id);
+        }
         terminal && visible
     }
 
@@ -973,6 +1064,32 @@ impl Workbench {
         }
     }
 
+    pub(crate) fn duplicate_synced_terminal_group(
+        &mut self,
+        window: Option<window::Id>,
+        directory: Option<&str>,
+        source_group: u64,
+        new_group: u64,
+        visible: bool,
+    ) -> Task<Message> {
+        let Some(id) = window else { return Task::none() };
+        let Some((project_id, project)) = self.terminal_ssh_project(directory, new_group) else {
+            return Task::none();
+        };
+        let project_id = project_id.to_owned();
+        let select_gateway = project.selected_gateway_layouts.contains(&source_group);
+        update::duplicate_existing_layout(
+            self,
+            id,
+            &project_id,
+            source_group,
+            new_group,
+            select_gateway,
+            visible,
+        )
+        .map(|message| Surface::Terminal.route_message(message))
+    }
+
     fn selected_project(&self) -> Option<(&str, &Project)> {
         let id = self.selected.as_deref()?;
         Some((id, self.projects.get(id)?))
@@ -1000,6 +1117,69 @@ impl Workbench {
         }
     }
 
+    pub(crate) fn set_launch_preferences(
+        &mut self,
+        scope: crate::app::config::PreferencesScope,
+        preferences: LaunchPreferences,
+    ) {
+        self.launch_preferences.insert(scope, preferences);
+    }
+
+    fn preference_scope(&self) -> crate::app::config::PreferencesScope {
+        let endpoint = self
+            .scope
+            .as_ref()
+            .map(|scope| scope.0.clone())
+            .unwrap_or_else(super::config::gateway_client_endpoint);
+        super::config::preferences_scope(&endpoint)
+    }
+
+    pub(super) fn preferred_launch_mode(
+        &self,
+        target: &CliWorkbenchTarget,
+        available_modes: &[WorkbenchTaskMode],
+    ) -> Option<WorkbenchTaskMode> {
+        let scope = self.preference_scope();
+        self.launch_preferences
+            .get(&scope)
+            .and_then(|prefs| prefs.preferred_mode(&self.agents, target, available_modes))
+    }
+
+    pub(super) fn preferred_client_model(
+        &self,
+        target: &CliWorkbenchTarget,
+    ) -> Option<launch_preferences::ClientModelPreference> {
+        let scope = self.preference_scope();
+        self.launch_preferences
+            .get(&scope)
+            .and_then(|prefs| prefs.preferred_client_model(&self.agents, target))
+    }
+
+    pub(super) fn record_launch_preference(
+        &mut self,
+        target: &CliWorkbenchTarget,
+        update_mode: Option<WorkbenchTaskMode>,
+        client_model: Option<launch_preferences::ClientModelPreference>,
+    ) {
+        let scope = self.preference_scope();
+        let changed = self
+            .launch_preferences
+            .entry(scope.clone())
+            .or_default()
+            .record_launch(&self.agents, target, update_mode, client_model);
+        if changed {
+            let prefs = self.launch_preferences[&scope].clone();
+            let persist_remote = self.scope.as_ref().is_some_and(|bound| {
+                bound == &update::Scope(super::config::gateway_client_endpoint())
+                    && self
+                        .client
+                        .as_ref()
+                        .is_some_and(|client| &update::Scope(client.endpoint().clone()) == bound)
+            });
+            self.pending_launch_preference_save = Some((scope, prefs, persist_remote));
+        }
+    }
+
     fn pty_available(&self, target: &CliWorkbenchTarget) -> bool {
         if matches!(target, CliWorkbenchTarget::Ssh { .. }) {
             self.ssh.catalog.is_some()
@@ -1010,6 +1190,12 @@ impl Workbench {
 
     fn tab_mut(&mut self, key: &SessionKey) -> Option<&mut Tab> {
         self.projects.get_mut(&key.project)?.tabs.get_mut(&key.session)
+    }
+
+    fn visible_agent(&self, key: &SessionKey) -> Option<&Tab> {
+        let project = self.projects.get(&key.project)?;
+        let tab = project.tabs.get(&key.session)?;
+        view::AgentStatus::for_tab(project, tab).map(|_| tab)
     }
 
     fn disconnected_agent(&self, key: &SessionKey) -> Option<&Tab> {
@@ -1034,7 +1220,7 @@ impl Workbench {
 
     fn close_stale_agent_menu(&mut self) {
         if self.dialog.is_some()
-            || self.agent_menu.as_ref().is_some_and(|(key, _)| self.disconnected_agent(key).is_none())
+            || self.agent_menu.as_ref().is_some_and(|(key, _)| self.visible_agent(key).is_none())
         {
             self.close_agent_menu();
         }

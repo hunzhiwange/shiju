@@ -150,7 +150,7 @@ fn cli_workbench_pty_stop_and_drop_clean_only_owned_sessions() {
     assert_eq!(second.write(&attachment, b"x").unwrap_err().kind(), io::ErrorKind::InvalidInput);
     assert_eq!(second.resize(&attachment, SIZE).unwrap_err().kind(), io::ErrorKind::InvalidInput);
     let status = first.stop().unwrap();
-    assert_eq!(status.signal(), Some(libc::SIGKILL));
+    assert!(matches!(status.signal(), Some(libc::SIGHUP | libc::SIGTERM | libc::SIGKILL)));
     assert_eq!(first.stop().unwrap(), status);
     drop(other);
     assert_eq!(second.exit_status().unwrap(), None);
@@ -159,6 +159,34 @@ fn cli_workbench_pty_stop_and_drop_clean_only_owned_sessions() {
     drop(second);
     assert_clean(&root, second_pid);
     assert_clean(&root, first.pid());
+}
+
+#[test]
+fn cli_workbench_pty_stop_escalates_and_terminates_detached_session_descendants() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let script = r#"
+        trap '' HUP TERM
+        python3 -c '
+import os, signal, time
+os.setpgrp()
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+print("child:" + str(os.getpid()), flush=True)
+time.sleep(60)
+' &
+        wait
+    "#;
+    let pty = WorkbenchPty::spawn(shell(&home, script), root.path(), SIZE).unwrap();
+    let mut reader = pty.attach(0).unwrap();
+    let output = String::from_utf8(read_until(&pty, &mut reader, b"\r\n")).unwrap();
+    let child_pid: u32 = output.trim().strip_prefix("child:").unwrap().parse().unwrap();
+    assert_eq!(unsafe { libc::kill(child_pid as libc::pid_t, 0) }, 0);
+
+    let status = pty.stop().unwrap();
+    assert_eq!(status.signal(), Some(libc::SIGKILL));
+    assert_eq!(unsafe { libc::kill(child_pid as libc::pid_t, 0) }, -1);
+    assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    assert_clean(&root, pty.pid());
 }
 
 #[test]

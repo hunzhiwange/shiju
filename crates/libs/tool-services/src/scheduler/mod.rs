@@ -1,4 +1,4 @@
-use tool_types::Tool;
+use tool_types::{Tool, find_registered_tool};
 use serde_json::Value;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -59,29 +59,16 @@ fn flush_parallel_batch(
 }
 
 fn can_run_in_parallel(tool_name: &str, tools_registry: &[Box<dyn Tool>]) -> bool {
-    let Some(tool) = find_tool_by_name(tools_registry, tool_name) else {
+    let Some(tool) = find_registered_tool(tools_registry, tool_name) else {
         return false;
     };
 
     let spec = tool.spec();
-    spec.concurrency_safe && (spec.read_only || is_isolated_agent_tool(tool_name))
+    spec.concurrency_safe && (spec.read_only || is_isolated_agent_tool(&spec.id))
 }
 
 fn is_isolated_agent_tool(tool_name: &str) -> bool {
     matches!(tool_name.trim().to_ascii_lowercase().as_str(), "agenttool" | "agent_tool" | "agent")
-}
-
-fn find_tool_by_name<'a>(
-    tools_registry: &'a [Box<dyn Tool>],
-    requested_name: &str,
-) -> Option<&'a dyn Tool> {
-    tools_registry
-        .iter()
-        .find(|tool| {
-            let spec = tool.spec();
-            spec.id == requested_name || spec.aliases.iter().any(|alias| alias == requested_name)
-        })
-        .map(|tool| tool.as_ref())
 }
 
 #[cfg(test)]

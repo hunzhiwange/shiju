@@ -33,8 +33,16 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
     }
     crate::runner_todos::maybe_mark_todo_in_progress::<H>(session, ctx, tool_state);
 
-    let step_has_todowrite = step_out
-        .tool_calls
+    let mut calls = std::borrow::Cow::Borrowed(step_out.tool_calls.as_slice());
+    for (index, call) in step_out.tool_calls.iter().enumerate() {
+        if call.kind == model_types::ToolCallKind::Function
+            && call.namespace.is_none()
+            && let Some(id) = crate::tools_exec::resolve_qualified_tool_id(ctx, &call.name)
+        {
+            calls.to_mut()[index].name = id;
+        }
+    }
+    let step_has_todowrite = calls
         .iter()
         .any(|call| tool_types::todo_ids::is_todo_write_tool_id(&call.name));
     let non_todo_runs_before = tool_state.non_todo_tool_runs;
@@ -64,8 +72,8 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
     };
 
     let mut call_index = 0;
-    while call_index < step_out.tool_calls.len() {
-        let call = &step_out.tool_calls[call_index];
+    while call_index < calls.len() {
+        let call = &calls[call_index];
         if call.kind == model_types::ToolCallKind::Search {
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -132,8 +140,8 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
             format!("tool denied: {}", call.name)
         } else if crate::tools_exec::is_agent_tool(&call.name) {
             let group_start = call_index;
-            while call_index < step_out.tool_calls.len() {
-                let grouped_call = &step_out.tool_calls[call_index];
+            while call_index < calls.len() {
+                let grouped_call = &calls[call_index];
                 if !crate::tools_exec::is_agent_tool(&grouped_call.name)
                     || !allowed_tools.contains(grouped_call.name.as_str())
                 {
@@ -141,7 +149,7 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
                 }
                 call_index += 1;
             }
-            let grouped_calls = &step_out.tool_calls[group_start..call_index];
+            let grouped_calls = &calls[group_start..call_index];
             let coordinator = crate::child_agent::coordinator::global_child_agent_coordinator();
             let paused = max_parallel_subagent_calls > 1
                 && grouped_calls.len() > 1

@@ -6,6 +6,7 @@ use crate::tool_output::{
 };
 use tool_assembly::{self as tools, ToolCallError};
 use tool_assembly::runtime::{ToolRuntimeContext, RuntimeHost};
+use tool_types::find_registered_tool;
 use tool_types::todo_ids::{is_todo_read_tool_id, is_todo_write_tool_id};
 use crate::tool_file_links::maybe_inject_file_link;
 use crate::processor_clock::now_ms;
@@ -41,6 +42,19 @@ pub fn with_request_tool_catalog<H: ToolExecutionHost>(
 const FULL_SESSION_OUTPUT_TOOLS: &[&str] = &["apply_patch", "write", "file_write", "file_edit"];
 
 pub use crate::runner_types::ToolProtocolOutput;
+
+pub(crate) fn resolve_qualified_tool_id<H: ToolExecutionHost>(
+    ctx: &ToolRuntimeContext<H>,
+    name: &str,
+) -> Option<String> {
+    name.strip_prefix("functions.")?;
+    if ctx.session_tools().is_empty() {
+        let tools = tools::runtime::execution_tools_for_context(ctx);
+        find_registered_tool(&tools, name).map(|tool| tool.spec().id)
+    } else {
+        find_registered_tool(ctx.session_tools().tools(), name).map(|tool| tool.spec().id)
+    }
+}
 
 pub(crate) fn string_value(value: &str) -> serde_json::Value {
     serde_json::Value::String(value.to_string())
@@ -288,9 +302,9 @@ pub fn agent_tool_session_payload(
     serde_json::Value::Object(payload)
 }
 
-pub(crate) fn completed_batch_payload(input: &str, output: &str) -> serde_json::Value {
+pub(crate) fn batch_summary_payload(status: &str, input: &str, output: &str) -> serde_json::Value {
     let mut payload = serde_json::Map::new();
-    payload.insert("status".to_string(), string_value("completed"));
+    payload.insert("status".to_string(), string_value(status));
     payload.insert("input".to_string(), string_value(input));
     payload.insert("title".to_string(), string_value("batch"));
     payload.insert("metadata".to_string(), metadata_not_truncated());
@@ -408,18 +422,16 @@ pub(crate) struct BatchSummaryRecord {
     pub session_message: String,
 }
 
-pub(crate) fn completed_batch_summary_record(input: &str, output_ui: &str) -> BatchSummaryRecord {
+pub(crate) fn batch_summary_record(status: &str, input: &str, output_ui: &str) -> BatchSummaryRecord {
     let input_sanitized = sanitize_tool_input("batch", input);
     let input_ui = sanitize_tool_input_for_ui("batch", input);
+    let mut session_payload = completed_session_payload(&input_ui, output_ui);
+    session_payload["status"] = string_value(status);
     BatchSummaryRecord {
         call_id: fallback_tool_call_id("batch", &input_sanitized),
         input_sanitized,
-        ui_payload: completed_batch_payload(&input_ui, output_ui),
-        session_message: format!(
-            "tool {}\n{}\n",
-            "batch",
-            completed_session_payload(&input_ui, output_ui)
-        ),
+        ui_payload: batch_summary_payload(status, &input_ui, output_ui),
+        session_message: format!("tool batch\n{session_payload}\n"),
     }
 }
 
@@ -1309,6 +1321,8 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
         let Some(tool) = call.get("tool").and_then(|x| x.as_str()) else {
             continue;
         };
+        let resolved_id = resolve_qualified_tool_id(ctx, tool);
+        let tool = resolved_id.as_deref().unwrap_or(tool);
 
         if tool == "batch" {
             let error = "Recursive batch calls are not allowed".to_string();
@@ -1456,7 +1470,12 @@ pub fn run_batch_tool_and_record<H: ToolExecutionHost>(
     let output_for_model = batch_model_output(ran, &computed_results);
 
     let output_ui = batch_ui_output(ran, &ran_list);
-    let summary_record = completed_batch_summary_record(input, &output_ui);
+    let status = if ran > 0 && !computed_results.iter().any(|result| result.success) {
+        "failed"
+    } else {
+        "completed"
+    };
+    let summary_record = batch_summary_record(status, input, &output_ui);
 
     if emit_ui {
         on_event(tool_stream_event(

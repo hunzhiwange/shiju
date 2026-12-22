@@ -95,18 +95,19 @@ async fn batch_executes_calls() {
 
 #[tokio::test]
 async fn batch_rejects_recursive_call() {
-    let tool = build_tool();
+    let tool = BatchTool::new(Arc::new(vec![Arc::new(build_tool())]));
     let result = tool
         .execute(json!({
             "tool_calls": [
-                {"tool": "batch", "args": {}}
+                {"tool": "batch", "args": {}},
+                {"tool": "functions.batch", "args": {}}
             ]
         }))
         .await
         .unwrap();
 
-    assert!(result.success);
-    assert!(result.output.contains("不允许在 batch 中调用"));
+    assert!(!result.success);
+    assert_eq!(result.output.matches("不允许在 batch 中调用").count(), 2);
 }
 
 #[test]
@@ -160,7 +161,7 @@ async fn batch_reports_invalid_empty_unknown_and_failed_calls() {
         .await
         .unwrap();
 
-    assert!(mixed.success);
+    assert!(!mixed.success);
     assert!(mixed.output.contains("已成功执行 0/3 个工具"));
     assert!(mixed.output.contains("不在注册表中"));
     assert!(mixed.output.contains("fallback failure"));
@@ -198,6 +199,13 @@ async fn batch_documented_example_executes_with_registered_tool_ids() {
     let result = tool.execute(args).await.unwrap();
     assert!(result.success);
     assert!(result.output.contains("全部 1 个工具均执行成功"));
+
+    let qualified = tool
+        .execute(json!({"tool_calls": [{"tool": "functions.file_read", "args": {"path": "Cargo.toml"}}]}))
+        .await
+        .unwrap();
+    assert!(qualified.success);
+    assert!(qualified.output.contains("example manifest"));
 }
 
 #[test]

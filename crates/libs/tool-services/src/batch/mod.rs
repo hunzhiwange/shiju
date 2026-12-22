@@ -1,8 +1,7 @@
-use tool_types::{Tool, ToolResult};
+use tool_types::{Tool, ToolResult, find_registered_tool};
 use async_trait::async_trait;
 use serde::Deserialize;
 use serde_json::json;
-use std::collections::HashSet;
 use std::sync::Arc;
 
 pub const MAX_CALLS: usize = 25;
@@ -72,7 +71,7 @@ impl<H: crate::BatchHost> BatchTool<H> {
     }
 
     pub fn find_tool(&self, name: &str) -> Option<Arc<dyn Tool>> {
-        self.tools.iter().find(|tool| tool.spec().id == name).cloned()
+        find_registered_tool(self.tools.as_slice(), name).cloned()
     }
 }
 
@@ -114,7 +113,6 @@ impl<H: crate::BatchHost> Tool for BatchTool<H> {
             });
         }
 
-        let disallowed: HashSet<&'static str> = HashSet::from(["batch"]);
         let mut all_calls = args.tool_calls;
         let discarded_calls =
             if all_calls.len() > MAX_CALLS { all_calls.split_off(MAX_CALLS) } else { Vec::new() };
@@ -123,26 +121,24 @@ impl<H: crate::BatchHost> Tool for BatchTool<H> {
         let semaphore = Arc::new(tokio::sync::Semaphore::new(MAX_PARALLEL_CALLS));
         let futures = all_calls.into_iter().map(|call| {
             let semaphore = Arc::clone(&semaphore);
-            let disallowed = disallowed.clone();
             let available_tools = available_tools.clone();
             async move {
                 let _permit = semaphore.acquire_owned().await.ok();
                 let ToolCall { tool, args } = call;
 
-                if disallowed.contains(tool.as_str()) {
+                let target = self.find_tool(&tool);
+                if tool == "batch"
+                    || target.as_ref().is_some_and(|target| target.spec().id == "batch")
+                {
                     return CallResult {
                         tool: tool.clone(),
                         success: false,
                         output: None,
-                        error: Some(format!(
-                            "工具 '{}' 不允许在 batch 中调用。禁用工具：{}",
-                            tool,
-                            disallowed.iter().copied().collect::<Vec<_>>().join(", ")
-                        )),
+                        error: Some(format!("工具 '{tool}' 不允许在 batch 中调用。禁用工具：batch")),
                     };
                 }
 
-                let Some(target) = self.find_tool(&tool) else {
+                let Some(target) = target else {
                     return CallResult {
                         tool: tool.clone(),
                         success: false,
@@ -247,6 +243,6 @@ impl<H: crate::BatchHost> Tool for BatchTool<H> {
             }
         }
 
-        Ok(ToolResult { success: true, output: out.join("\n\n"), error: None })
+        Ok(ToolResult { success: successful > 0, output: out.join("\n\n"), error: None })
     }
 }

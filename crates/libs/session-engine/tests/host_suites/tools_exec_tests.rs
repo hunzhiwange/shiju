@@ -566,7 +566,11 @@ fn run_batch_tool_and_record_records_failed_subtool_and_summary() {
     assert!(session.messages.iter().any(|message| message.content.contains("tool batch")));
     assert_eq!(state.non_todo_tool_runs, 1);
     assert!(delta_texts(&events).iter().any(|text| text.contains("Unknown tool")));
-    assert!(delta_texts(&events).iter().any(|text| text.contains("已执行 1 个子任务")));
+    assert!(delta_texts(&events).iter().any(|text| {
+        text.contains("tool batch")
+            && text.contains("已执行 1 个子任务")
+            && text.contains("\"status\":\"failed\"")
+    }));
 }
 
 #[test]
@@ -614,10 +618,14 @@ fn run_batch_tool_and_record_passes_schema_args_and_legacy_parameters() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("input.txt");
     std::fs::write(&file, "batch argument fixture").unwrap();
-    for key in ["args", "parameters"] {
+    for (tool, key) in [
+        ("file_read", "args"),
+        ("file_read", "parameters"),
+        ("functions.file_read", "args"),
+    ] {
         let session_id = unique_session("batch-schema-args");
         let mut session = Session::new(session_id.clone());
-        let mut call = json!({"tool":"file_read"});
+        let mut call = json!({"tool":tool});
         call[key] = json!({"path":file});
         let output = super::run_batch_tool_and_record(
             &mut session,
@@ -627,7 +635,7 @@ fn run_batch_tool_and_record_passes_schema_args_and_legacy_parameters() {
             &mut |_| true,
             &mut new_state(),
         );
-        assert!(output.contains("batch argument fixture"), "{key}: {output}");
+        assert!(output.contains("batch argument fixture"), "{tool} {key}: {output}");
         assert!(output.contains("全部 1 个工具均执行成功"));
     }
 }
@@ -850,7 +858,7 @@ fn run_batch_tool_and_record_records_denied_subtool_with_permission_request() {
         &mut session,
         &json!({
             "tool_calls": [
-                { "tool": "bash", "parameters": { "command": "touch denied-batch" } }
+                { "tool": "functions.bash", "parameters": { "command": "touch denied-batch" } }
             ]
         })
         .to_string(),

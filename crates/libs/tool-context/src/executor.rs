@@ -2,7 +2,7 @@ use crate::context::{ToolUseContext, scope_tool_use_context};
 use crate::host::ContextHost;
 use crate::decision::finalize_tool_input;
 
-use tool_types::{Tool, ToolCallResult, ToolRenderHint, ToolSpec};
+use tool_types::{Tool, ToolCallResult, ToolRenderHint, ToolSpec, find_registered_tool};
 use model_types::{ChatMessage, ToolCall};
 use crate::read_state::FileSnapshot;
 use serde_json::Value;
@@ -106,7 +106,7 @@ pub async fn execute_tool_from_registry<H: ContextHost>(
                     .await?
                 };
 
-            let Some(tool) = find_tool_by_name(tools, final_name.as_str()) else {
+            let Some(tool) = find_registered_tool(tools, final_name.as_str()) else {
                 return Err(ToolCallError::Failed(format!("Unknown tool: {final_name}")));
             };
             let external = matches!(
@@ -137,7 +137,7 @@ pub async fn execute_tool_from_registry<H: ContextHost>(
     )
     .await;
 
-    let Some(tool) = find_tool_by_name(tools, tool_name.as_str()) else {
+    let Some(tool) = find_registered_tool(tools, tool_name.as_str()) else {
         return Err(ToolCallError::Failed(format!("Unknown tool: {tool_name}")));
     };
     let spec = tool.spec();
@@ -214,7 +214,7 @@ async fn prepare_tool_input<H: ContextHost>(
     input: Value,
     context: &ToolUseContext<H>,
 ) -> Result<(String, Value), ToolCallError> {
-    let Some(tool) = find_tool_by_name(tools, requested_name) else {
+    let Some(tool) = find_registered_tool(tools, requested_name) else {
         return Err(ToolCallError::Failed(format!("Unknown tool: {requested_name}")));
     };
 
@@ -227,18 +227,8 @@ async fn prepare_tool_input<H: ContextHost>(
     }
     let normalized = normalize_tool_args(spec.id.as_str(), input);
     let validated = tool.validate_input(normalized).map_err(classify_anyhow_error)?;
-    let approved_input = finalize_tool_input(tool, validated, context).await?;
+    let approved_input = finalize_tool_input(tool.as_ref(), validated, context).await?;
     Ok((spec.id, approved_input))
-}
-
-fn find_tool_by_name<'a>(tools: &'a [Box<dyn Tool>], requested_name: &str) -> Option<&'a dyn Tool> {
-    tools
-        .iter()
-        .find(|tool| {
-            let spec = tool.spec();
-            spec.id == requested_name || spec.aliases.iter().any(|alias| alias == requested_name)
-        })
-        .map(|tool| tool.as_ref())
 }
 
 fn normalize_tool_args(tool_id: &str, args: Value) -> Value {

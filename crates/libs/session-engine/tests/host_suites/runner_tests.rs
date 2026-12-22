@@ -712,6 +712,66 @@ fn handle_structured_tool_calls_records_denied_result_for_unallowed_tool() {
 }
 
 #[test]
+fn handle_structured_tool_calls_resolves_qualified_builtins_before_allowlist_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("fixture.txt");
+    std::fs::write(&path, "qualified tool fixture").unwrap();
+    let session_id = unique_session_id("structured-qualified");
+    let req = request_with_session(&session_id);
+    let ctx = ToolRuntimeContext::new(
+        session_id.clone(),
+        Some(dir.path().to_string_lossy().into_owned()),
+    );
+    let mut session = super::Session::new(session_id);
+    let mut llm_messages = Vec::new();
+    let mut tool_state = super::ToolSessionState::default();
+    let mut session_protocol = super::DesktopSessionProtocol::default();
+    let step_out = super::llm_runner::LlmStep {
+        tool_calls: vec![
+            llm::ToolCall {
+                kind: Default::default(),
+                namespace: None,
+                id: "call-read".to_string(),
+                name: "functions.file_read".to_string(),
+                arguments: serde_json::json!({"path": &path}).to_string(),
+            },
+            llm::ToolCall {
+                kind: Default::default(),
+                namespace: None,
+                id: "call-write".to_string(),
+                name: "functions.file_write".to_string(),
+                arguments: serde_json::json!({"path": &path, "content": "blocked"}).to_string(),
+            },
+        ],
+        ..llm_step("")
+    };
+
+    session_engine::runner::handle_structured_tool_calls::<super::AgentRunnerHost>(
+        &req,
+        &mut session,
+        &ctx,
+        &HashSet::from(["file_read".to_string()]),
+        "base system",
+        &mut llm_messages,
+        &mut models::TokenUsage::default(),
+        &mut |_| true,
+        &mut tool_state,
+        &mut session_protocol,
+        &step_out,
+        "",
+        1,
+        false,
+        1,
+    );
+
+    assert!(
+        llm_messages[1]["content"].as_str().unwrap().contains("qualified tool fixture")
+    );
+    assert_eq!(llm_messages[2]["content"].as_str(), Some("tool denied: file_write"));
+    assert_eq!(std::fs::read_to_string(path).unwrap(), "qualified tool fixture");
+}
+
+#[test]
 fn handle_structured_tool_calls_denies_allowed_tool_on_last_step() {
     let session_id = unique_session_id("structured-last-step-denied");
     let req = request_with_session(&session_id);

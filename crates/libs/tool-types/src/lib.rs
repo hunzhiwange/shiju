@@ -673,6 +673,28 @@ pub trait Tool: ToolBounds {
     }
 }
 
+pub fn find_registered_tool<'a, T: AsRef<dyn Tool>>(
+    tools: &'a [T],
+    requested_name: &str,
+) -> Option<&'a T> {
+    let matches_name = |spec: &ToolSpec, name: &str| {
+        spec.id == name || spec.aliases.iter().any(|alias| alias == name)
+    };
+    tools
+        .iter()
+        .find(|tool| matches_name(&tool.as_ref().spec(), requested_name))
+        .or_else(|| {
+            // Some model responses qualify flat built-in tool names with "functions.".
+            let name = requested_name.strip_prefix("functions.")?;
+            tools.iter().find(|tool| {
+                let spec = tool.as_ref().spec();
+                spec.source == ToolSource::Builtin
+                    && spec.identity.namespace.is_none()
+                    && matches_name(&spec, name)
+            })
+        })
+}
+
 fn default_tool_aliases(tool_id: &str) -> Vec<String> {
     match tool_id {
         "shell" => vec!["bash".to_string()],

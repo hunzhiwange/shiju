@@ -2,7 +2,7 @@ use std::{sync::Arc, collections::HashSet, time::Duration};
 use anyhow::Result;
 use model_types::{ChatMessage, ToolCall};
 use agent_observability::{Observer, runtime_trace};
-use tool_types::Tool;
+use tool_types::{Tool, find_registered_tool};
 use tool_context::{context::ToolUseContext, host::ContextHost, ToolResultHistoryEntry};
 use tool_context::executor::build_tool_result_history_messages;
 use tokio::sync::mpsc::Sender;
@@ -112,7 +112,11 @@ pub async fn execute_tool_calls_and_update_history<C: ContextHost, T, P, O, N>(
         let tool_name = call.name.to_string();
         let tool_args = call.arguments.clone();
 
-        if excluded_tools.iter().any(|excluded| excluded == &tool_name) {
+        if excluded_tools.contains(&tool_name)
+            || (!excluded_tools.is_empty()
+                && find_registered_tool(tools_registry, &tool_name)
+                    .is_some_and(|tool| excluded_tools.contains(&tool.spec().id)))
+        {
             let blocked = format!("Tool '{tool_name}' is not available in this channel.");
             runtime_trace::record_event(
                 "tool_call_result",

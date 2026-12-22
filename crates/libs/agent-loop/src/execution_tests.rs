@@ -306,6 +306,37 @@ async fn execution_error_and_permission_denial_become_failed_outcomes() {
 }
 
 #[tokio::test]
+async fn qualified_builtin_calls_use_registered_ids_and_exposure() {
+    let shell_calls = Arc::new(AtomicUsize::new(0));
+    let read_calls = Arc::new(AtomicUsize::new(0));
+    let tools = registry(vec![
+        Testcov0093Tool::new("shell", shell_calls.clone()),
+        Testcov0093Tool::new("file_read", read_calls.clone()),
+    ]);
+    let context = Arc::new(ToolUseContext::default().with_tool_exposure_snapshot(["shell".to_string()]));
+
+    let outcomes = execute_tools_sequential(
+        &[
+            pending("functions.bash", "ok", Some("call-shell")),
+            pending("functions.file_read", "blocked", Some("call-read")),
+        ],
+        &tools,
+        &NoopObserver,
+        context,
+        None,
+    )
+    .await
+    .unwrap();
+
+    assert!(outcomes[0].success);
+    assert_eq!(outcomes[0].tool_name, "shell");
+    assert_eq!(shell_calls.load(Ordering::SeqCst), 1);
+    assert!(!outcomes[1].success);
+    assert!(outcomes[1].output.contains("tool not exposed in this model request: file_read"));
+    assert_eq!(read_calls.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
 async fn unknown_tool_becomes_failed_outcome_with_dto() {
     let tools = registry(Vec::new());
 

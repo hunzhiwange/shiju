@@ -25,11 +25,12 @@ pub fn handle_structured_tool_calls<H: RunnerHost>(
         .filter(|call| call.kind == model_types::ToolCallKind::Function)
         .cloned()
         .collect::<Vec<_>>();
-    if !ordinary_calls.is_empty() {
-        llm_messages.push(crate::runner_messages::tool_calls_to_assistant_message(
-            &ordinary_calls,
-            &step_out.reasoning_content,
-        ));
+    if let Some(message) = crate::runner_messages::tool_step_assistant_message(
+        &ordinary_calls,
+        &step_out.text,
+        &step_out.reasoning_content,
+    ) {
+        llm_messages.push(message);
     }
     crate::runner_todos::maybe_mark_todo_in_progress::<H>(session, ctx, tool_state);
 

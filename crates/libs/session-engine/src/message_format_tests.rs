@@ -180,3 +180,33 @@ fn native_tool_search_history_function_namespace_survives_history_write() {
     assert_eq!(message["tool_calls"][0]["namespace"], "ledger");
     assert_eq!(message["tool_calls"][0]["id"], "read-id");
 }
+
+#[test]
+fn tool_step_preserves_progress_alongside_calls_without_changing_silent_steps() {
+    let calls = [llm::ToolCall {
+        kind: Default::default(),
+        namespace: None,
+        id: "call-1".into(),
+        name: "file_read".into(),
+        arguments: "{}".into(),
+    }];
+    let mut expected = super::tool_calls_to_assistant_message(&calls, "thinking");
+    assert_eq!(
+        super::tool_step_assistant_message(&calls, "  ", "thinking").as_ref(),
+        Some(&expected)
+    );
+    expected["content"] = serde_json::json!("已确认项目归属。");
+    assert_eq!(
+        super::tool_step_assistant_message(&calls, "已确认项目归属。", "thinking"),
+        Some(expected)
+    );
+}
+
+#[test]
+fn native_search_replays_only_visible_progress_before_native_items() {
+    assert_eq!(super::tool_step_assistant_message(&[], "", "thinking"), None);
+    assert_eq!(
+        super::tool_step_assistant_message(&[], "正在核对入口。", "thinking"),
+        Some(serde_json::json!({"role": "assistant", "content": "正在核对入口。"}))
+    );
+}

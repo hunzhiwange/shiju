@@ -8,6 +8,26 @@ use serde_json::Value;
 
 pub use crate::processor_clock::now_ms;
 
+pub(crate) fn tool_step_assistant_message(
+    ordinary_calls: &[llm::ToolCall],
+    text: &str,
+    reasoning_content: &str,
+) -> Option<Value> {
+    // Native search calls are recorded separately after the visible progress message.
+    let mut message = if ordinary_calls.is_empty() {
+        if text.trim().is_empty() {
+            return None;
+        }
+        serde_json::json!({ "role": "assistant" })
+    } else {
+        tool_calls_to_assistant_message(ordinary_calls, reasoning_content)
+    };
+    if !text.trim().is_empty() {
+        message["content"] = Value::String(text.to_owned());
+    }
+    Some(message)
+}
+
 pub fn tool_calls_to_assistant_message(
     tool_calls: &[llm::ToolCall],
     reasoning_content: &str,

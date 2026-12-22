@@ -370,7 +370,7 @@ async fn cli_workbench_terminal_long_poll_wakes_immediately_on_input_echo() {
 
 #[cfg(target_os = "macos")]
 #[tokio::test]
-async fn cli_workbench_native_display_activity_delegates_without_polluting_recovery() {
+async fn cli_workbench_native_activity_is_for_display_only() {
     use std::{collections::HashMap, sync::Arc};
     use uuid::Uuid;
     use vw_agent_apps::apps::launch::workbench_pty::{PtySize, WorkbenchPty};
@@ -428,6 +428,11 @@ async fn cli_workbench_native_display_activity_delegates_without_polluting_recov
         "printf '\\033]0;Codex - Action Required\\007@4'\n",
         "IFS= read -r _ || exit 0\n",
         "printf '\\033]0;my-repo\\007@5'\n",
+        "IFS= read -r _ || exit 0\n",
+        "printf '\\033]0;\\007@6'\n",
+        "IFS= read -r _ || exit 0\n",
+        "printf '\\033]0;my-repo\\007\\033[2J\\033[H\\033[3;1H• Working (2s • esc to interrupt)'\n",
+        "printf '\\033[5;1H› Ask Codex to do anything\\033[7;1H  ? for shortcuts  94%% context left@7'\n",
         "IFS= read -r _ || exit 0\n",
     );
     let claude_script = concat!(
@@ -681,7 +686,13 @@ async fn cli_workbench_native_display_activity_delegates_without_polluting_recov
             directory: cwd.to_string_lossy().into_owned(),
             sessions: Vec::new(),
         }];
-        attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, None);
+        let mut workbench = WORKBENCH.lock();
+        attach_project_sessions(&mut workbench, &tenant, &mut projects, None);
+        let listed = list_project_sessions(&mut workbench, &scope, None);
+        let activity = |session: &CliWorkbenchSession| {
+            (session.id.clone(), session.state, session.agent_activity)
+        };
+        assert!(projects[0].sessions.iter().map(activity).eq(listed.iter().map(activity)));
         projects[0]
             .sessions
             .iter()
@@ -701,7 +712,13 @@ async fn cli_workbench_native_display_activity_delegates_without_polluting_recov
     assert_eq!(state[shell_id], (ProcessState::Running, None));
     assert_eq!(state[ssh_id], (ProcessState::Running, None));
 
-    for id in [codex_id, managed_id, claude_id, agy_id, opencode_id] {
+    advance(codex_id).await;
+    wait_marker(codex_id, b"@2").await;
+    let state = snapshot();
+    assert_eq!(state[codex_id], (ProcessState::Running, Some(Working)));
+    assert_eq!(state[managed_id], (ProcessState::Running, None));
+
+    for id in [managed_id, claude_id, agy_id, opencode_id] {
         advance(id).await;
         wait_marker(id, b"@2").await;
     }
@@ -750,6 +767,36 @@ async fn cli_workbench_native_display_activity_delegates_without_polluting_recov
     let state = snapshot();
     assert_eq!(state[codex_id], (ProcessState::Running, None));
     assert_eq!(state[managed_id], (ProcessState::Running, None));
+
+    for id in [codex_id, managed_id] {
+        advance(id).await;
+        wait_marker(id, b"@6").await;
+    }
+    let state = snapshot();
+    assert_eq!(state[codex_id], (ProcessState::Running, None));
+    assert_eq!(state[managed_id], (ProcessState::Running, None));
+
+    // The screen says Working, but shutdown must still observe only the project title.
+    for id in [codex_id, managed_id] {
+        advance(id).await;
+        wait_marker(id, b"@7").await;
+    }
+    let state = snapshot();
+    assert_eq!(state[codex_id], (ProcessState::Running, Some(Working)));
+    assert_eq!(state[managed_id], (ProcessState::Running, Some(Working)));
+
+    for process_state in [ProcessState::Stopping, ProcessState::Disconnected] {
+        {
+            let mut workbench = WORKBENCH.lock();
+            let session = workbench.sessions.get_mut(managed_id).unwrap();
+            session.info.state = process_state;
+            session.info.agent_activity = Some(Working);
+        }
+        let state = snapshot();
+        assert_eq!(state[managed_id], (process_state, None));
+        assert_eq!(state[codex_id], (ProcessState::Running, Some(Working)));
+    }
+    WORKBENCH.lock().sessions.get_mut(managed_id).unwrap().info.state = ProcessState::Running;
 
     let stop_pty = codex_pty.clone();
     tokio::task::spawn_blocking(move || terminal::stop_recovery_pty(&stop_pty, true))

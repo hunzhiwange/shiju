@@ -383,18 +383,25 @@ async fn list(
     let scope = project_scope(tenant, project)?;
     gateway_project::load_project(&scope).await.map_err(|_| not_found())?;
     let account = employee.active_scope(scope.tenant_scope());
-    let mut sessions: Vec<_> = WORKBENCH
-        .lock()
+    Ok(Json(list_project_sessions(&mut WORKBENCH.lock(), &scope, account.as_deref())))
+}
+
+fn list_project_sessions(
+    workbench: &mut Workbench,
+    scope: &ProjectScope,
+    account: Option<&str>,
+) -> Vec<CliWorkbenchSession> {
+    let mut sessions: Vec<_> = workbench
         .sessions
         .values_mut()
-        .filter(|session| session.scope == scope && session.visible_to(account.as_deref()))
+        .filter(|session| &session.scope == scope && session.visible_to(account))
         .map(|session| {
             session.refresh_process_state();
             session.info.clone()
         })
         .collect();
     sessions.sort_unstable_by(|a, b| a.id.cmp(&b.id));
-    Ok(Json(sessions))
+    sessions
 }
 
 fn capabilities(target: &CliWorkbenchTarget) -> CliWorkbenchCapabilities {

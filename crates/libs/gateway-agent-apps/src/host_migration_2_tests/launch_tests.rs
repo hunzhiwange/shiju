@@ -247,6 +247,25 @@ fn cli_workbench_native_commands_admission() {
 }
 
 #[cfg(target_os = "macos")]
+#[test]
+fn cli_workbench_native_binaries_admission() {
+    use vw_api_app_identity::AppId;
+
+    assert_restricted_native_candidates(&[
+        (AppId::Goose, "goose", "goose"),
+        (AppId::Junie, "junie", "junie"),
+        (AppId::Poolside, "poolside", "pool"),
+        (AppId::Stakpak, "stakpak", "stakpak"),
+        (AppId::VtCode, "vtcode", "vtcode"),
+        (AppId::CortexCode, "cortex-code", "cortex"),
+        (AppId::MiMoCode, "mimo-code", "mimo"),
+        (AppId::Vibe, "vibe", "vibe"),
+        (AppId::Harn, "harn", "harn"),
+        (AppId::Nova, "nova", "nova"),
+    ]);
+}
+
+#[cfg(target_os = "macos")]
 fn assert_restricted_native_candidates(candidates: &[(vw_api_app_identity::AppId, &str, &str)]) {
     use isolated_launch::{workbench_command, workbench_native_apps, workbench_selection};
     use axum::http::StatusCode;

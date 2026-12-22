@@ -15,6 +15,7 @@ mod stability_tests;
 const MAX_TAIL_ROWS: u16 = 32;
 
 mod claude_codex;
+mod indicators;
 mod interrupt;
 mod mcode_dsh;
 mod omp_openclaw;
@@ -24,6 +25,9 @@ mod pi_kimi;
 mod base_tests;
 #[cfg(test)]
 mod interrupt_tests;
+#[cfg(test)]
+#[path = "activity/indicators_tests.rs"]
+mod indicators_tests;
 
 pub(super) use osc::{Osc7501State, OscProgress};
 use stability::KnownApp;
@@ -31,6 +35,7 @@ use stability::KnownApp;
 #[derive(Default)]
 pub(super) struct ActivityTracker {
     osc: osc::OscTracker,
+    kimi_moon: Option<char>,
     screen: screen::ScreenTracker,
     stability: stability::StabilityTable,
     // The outer option distinguishes a cached unknown from an unread snapshot.
@@ -132,6 +137,7 @@ impl ActivityTracker {
         } else {
             self.stability = stability::StabilityTable::default();
         }
+        self.kimi_moon = None;
         self.screen.resize(size);
     }
 
@@ -168,29 +174,26 @@ impl ActivityTracker {
         replay: &VecDeque<u8>,
         next: u64,
     ) -> Option<ProgramStatus> {
-        if known == KnownApp::Agy {
-            self.osc.osc7501_for_app_id("agy").and_then(Osc7501State::status)
-        } else {
-            let snapshot = Snapshot {
-                app_id,
-                osc: &self.osc,
-                screen: self.screen.handle(size, replay, next),
-            };
-            let detected = match known {
-                KnownApp::OpenCode => opencode::detect(&snapshot),
-                KnownApp::Claude | KnownApp::Codex => claude_codex::detect(app_id, &snapshot),
-                KnownApp::Gemini | KnownApp::GrokBuild | KnownApp::Hermes => {
-                    interrupt::detect(app_id, &snapshot)
-                }
-                KnownApp::Pi | KnownApp::Kimi => pi_kimi::detect(app_id, &snapshot),
-                KnownApp::Omp | KnownApp::OpenClaw => omp_openclaw::detect(app_id, &snapshot),
-                KnownApp::Mcode | KnownApp::Dsh => mcode_dsh::detect(app_id, &snapshot),
-                KnownApp::Agy => unreachable!(),
-            };
-            let lazy = snapshot.screen.take_lazy();
-            self.screen.commit(lazy);
-            detected
-        }
+        let snapshot = Snapshot {
+            app_id,
+            osc: &self.osc,
+            screen: self.screen.handle(size, replay, next),
+        };
+        let detected = match known {
+            KnownApp::OpenCode => opencode::detect(&snapshot),
+            KnownApp::Claude | KnownApp::Codex => claude_codex::detect(app_id, &snapshot),
+            KnownApp::Gemini | KnownApp::GrokBuild | KnownApp::Hermes => {
+                interrupt::detect(app_id, &snapshot)
+            }
+            KnownApp::Pi => pi_kimi::detect_pi(&snapshot),
+            KnownApp::Kimi => pi_kimi::detect_kimi(&snapshot, &mut self.kimi_moon),
+            KnownApp::Omp | KnownApp::OpenClaw => omp_openclaw::detect(app_id, &snapshot),
+            KnownApp::Mcode | KnownApp::Dsh => mcode_dsh::detect(app_id, &snapshot),
+            KnownApp::Agy => indicators::agy(&snapshot),
+        };
+        let lazy = snapshot.screen.take_lazy();
+        self.screen.commit(lazy);
+        detected
     }
 
     #[cfg(test)]

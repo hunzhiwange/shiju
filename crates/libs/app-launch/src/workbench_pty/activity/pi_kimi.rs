@@ -10,19 +10,11 @@
 //!   `app=kimi-code` (subagent child records carry `id=agent-...` and are already
 //!   filtered out by `osc.rs`).
 
-use super::{OscProgress, ProgramStatus, Snapshot};
+use super::{OscProgress, ProgramStatus, Snapshot, indicators};
 
 const MAX_ACTIVE_DOCK_ROWS: usize = 28;
 
-pub(super) fn detect(app_id: &str, snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
-    match app_id {
-        "pi" => detect_pi(snapshot),
-        "kimi" => detect_kimi(snapshot),
-        _ => None,
-    }
-}
-
-fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
+pub(super) fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     if let Some(reported) = snapshot.osc7501() {
         return reported.status();
     }
@@ -92,6 +84,9 @@ fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
             if is_any_border(trimmed) {
                 break;
             }
+            if trimmed == "Working..." && idx + 1 == top && has_pi_footer {
+                return Some(ProgramStatus::Working);
+            }
             if is_pi_standalone_working_line(trimmed)
                 && (has_pi_footer
                     || has_pi_title
@@ -118,7 +113,8 @@ fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     None
 }
 
-fn detect_kimi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
+pub(super) fn detect_kimi(snapshot: &Snapshot<'_>, moon: &mut Option<char>) -> Option<ProgramStatus> {
+    let previous_moon = moon.take();
     if let Some(reported) = snapshot.osc7501() {
         return reported.status();
     }
@@ -179,6 +175,14 @@ fn detect_kimi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
                 if has_active_kimi_oauth_wait(&rows[..box_top]) {
                     return Some(ProgramStatus::Blocked);
                 }
+                if rows[box_bottom + 1..]
+                    .iter()
+                    .rev()
+                    .take(3)
+                    .any(|line| indicators::kimi_agents(line))
+                {
+                    return Some(ProgramStatus::Working);
+                }
                 for idx in (box_top.saturating_sub(6)..box_top).rev() {
                     let trimmed = rows[idx].trim();
                     if trimmed.is_empty() {
@@ -186,6 +190,20 @@ fn detect_kimi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
                     }
                     if is_any_border(trimmed) {
                         break;
+                    }
+                    // A lone moon needs a phase change or the compact turn layout.
+                    if idx + 1 == box_top && has_kimi_footer
+                        && let Some(phase) = trimmed.chars().next().filter(|ch| is_kimi_moon_frame(*ch))
+                        && trimmed.len() == phase.len_utf8()
+                    {
+                        *moon = Some(phase);
+                        let compact_turn = snapshot.screen().is_some_and(|screen| screen.size().1 <= 30)
+                            && rows[..idx].iter().rev().find(|line| !line.trim().is_empty())
+                                .is_some_and(|line| line.trim_start().starts_with("❯ "));
+                        if compact_turn || previous_moon.is_some_and(|old| old != phase) {
+                            return Some(ProgramStatus::Working);
+                        }
+                        return osc_in_progress(snapshot);
                     }
                     if is_kimi_working_activity_line(trimmed) {
                         return Some(ProgramStatus::Working);
@@ -528,8 +546,7 @@ fn is_kimi_working_activity_line(trimmed: &str) -> bool {
     };
     let rest = trimmed[first.len_utf8()..].trim_start();
     if is_kimi_moon_frame(first) {
-        if rest.is_empty()
-            || rest.starts_with("· Tip:")
+        if rest.starts_with("· Tip:")
             || rest.starts_with("· Press Ctrl+B")
             || rest.starts_with("Working")
             || rest.starts_with("Thinking")
@@ -545,7 +562,10 @@ fn is_kimi_working_activity_line(trimmed: &str) -> bool {
     }
 
     if is_braille_spinner(first) {
-        if rest == "Working"
+        let rest = trimmed.trim_start_matches(is_braille_spinner).trim_start();
+        if rest.starts_with("Using ")
+            || rest.starts_with("using ")
+            || rest == "Working"
             || rest.starts_with("Working…")
             || rest.starts_with("Working...")
             || rest.starts_with("Working for ")
@@ -569,6 +589,9 @@ fn is_kimi_rule_blocking_panel(inner: &[String]) -> bool {
     let body = inner.join("\n");
     let lower = body.to_ascii_lowercase();
 
+    if indicators::kimi_panel(inner) {
+        return true;
+    }
     let is_approval = (lower.contains("↑/↓ select")
         || lower.contains("type feedback ·")
         || lower.contains("esc back to approval"))

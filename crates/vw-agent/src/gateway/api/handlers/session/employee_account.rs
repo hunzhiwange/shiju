@@ -81,7 +81,7 @@ fn fingerprint(credential: &ShijuCredential) -> Fingerprint {
 
 #[cfg(test)]
 tokio::task_local! {
-    pub(super) static TEST_CLIENT: ShijuAccountClient;
+    pub(in crate::gateway::api::handlers) static TEST_CLIENT: ShijuAccountClient;
 }
 
 pub(super) async fn authorize(

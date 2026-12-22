@@ -66,3 +66,7 @@ impl EmployeeRequest {
 pub(super) fn unauthorized() -> WorkbenchError {
     error(StatusCode::UNAUTHORIZED, ErrorCode::Unauthorized, "employee account required")
 }
+
+#[cfg(all(test, unix))]
+#[path = "employee_activity_tests.rs"]
+mod employee_activity_tests;

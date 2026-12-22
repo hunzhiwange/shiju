@@ -24,6 +24,10 @@ const MAX_OUTPUT_WAIT_MS: u64 = 15_000;
 
 pub(in super::super) struct Pty {
     process: WorkbenchPty,
+    #[cfg(all(test, target_os = "macos"))]
+    pub(in super::super) supervision_cycle: tokio::sync::Notify,
+    #[cfg(all(test, target_os = "macos"))]
+    pub(in super::super) input_writes: std::sync::atomic::AtomicUsize,
     updates: watch::Sender<u64>,
     input: tokio::sync::Mutex<()>,
     #[cfg(target_os = "macos")]
@@ -45,6 +49,10 @@ impl Pty {
         });
         Arc::new(Self {
             process,
+            #[cfg(all(test, target_os = "macos"))]
+            supervision_cycle: Default::default(),
+            #[cfg(all(test, target_os = "macos"))]
+            input_writes: Default::default(),
             updates,
             input: Default::default(),
             #[cfg(target_os = "macos")]
@@ -360,6 +368,8 @@ fn supervise(pty: Arc<Pty>) {
     tokio::spawn(async move {
         let mut previous_activity = None;
         loop {
+            #[cfg(test)]
+            pty.supervision_cycle.notify_one();
             tokio::time::sleep(Duration::from_millis(500)).await;
             let Ok(exit) = pty.exit_status() else { break };
             let activity = pty
@@ -612,7 +622,11 @@ pub(super) async fn input(
         while !remaining.is_empty() {
             match pty.process.write(&attachment, remaining) {
                 Ok(0) => return Err(io_error(io::ErrorKind::WriteZero.into())),
-                Ok(written) => remaining = &remaining[written..],
+                Ok(written) => {
+                    #[cfg(all(test, target_os = "macos"))]
+                    pty.input_writes.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    remaining = &remaining[written..];
+                }
                 Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
                     tokio::time::sleep(Duration::from_millis(5)).await;

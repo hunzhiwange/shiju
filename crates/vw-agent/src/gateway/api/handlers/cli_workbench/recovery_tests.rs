@@ -27,6 +27,7 @@ struct Fixture {
     id: String,
     reference: NativeSessionRef,
     launches: AtomicUsize,
+    initial_output: &'static str,
 }
 
 impl Fixture {
@@ -47,6 +48,7 @@ impl Fixture {
                 installation_id: "fixture-codex".into(),
             },
             launches: AtomicUsize::new(0),
+            initial_output: "",
         }
     }
 
@@ -116,7 +118,13 @@ impl Fixture {
                 || fs::create_dir(self.runtime.join("pty-spawn")).is_ok()
         );
         self.launches.fetch_add(1, Ordering::SeqCst);
-        let mut command = Command::new("/bin/cat");
+        let mut command = if attempt.generation == 1 && !self.initial_output.is_empty() {
+            let mut command = Command::new("/bin/sh");
+            command.args(["-c", r#"printf '%s' "$1"; exec /bin/cat"#, "fixture", self.initial_output]);
+            command
+        } else {
+            Command::new("/bin/cat")
+        };
         command.current_dir(&self.directory);
         let process = WorkbenchPty::spawn(
             command,
@@ -488,4 +496,124 @@ async fn workbench_recovery_gateway_forwarded_and_child_routes_cannot_launch() {
         .await
         .unwrap();
     assert_eq!(child.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn workbench_recovery_screen_activity_never_controls_reopen() {
+    const PANEL: &str = "\x1b[2J\x1b[1;1H▌ check workbench status fallback\n\
+                         \x1b[3;1H• Working (2s • esc to interrupt)\n\
+                         \x1b[5;1H› Ask Codex to do anything\n\
+                         \x1b[7;1H  ? for shortcuts                                             94% context left";
+    const TITLE: &str = "\x1b]2;Action Required\x07";
+
+    // A plain PTY can display the same panel without enrolling in recovery.
+    let plain = Fixture::new();
+    let gateway = plain.gateway(Uuid::new_v4());
+    let mut command = Command::new("/usr/bin/printf");
+    command.current_dir(&plain.directory).args(["%s", PANEL]);
+    let process = WorkbenchPty::spawn(
+        command,
+        &plain.runtime,
+        PtySize { rows: 24, cols: 80 },
+    )
+    .unwrap();
+    let untracked = terminal::fixture_pty(process);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while untracked.agent_activity("codex") != Some(Activity::Working) {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(untracked.recovery_generation(), None);
+    assert_eq!(untracked.codex_confirmation(), None);
+    assert!(gateway.records(&plain.scope).await.unwrap().is_empty());
+
+    for (output, trusted) in [
+        ("", None),
+        ("Quoted example: Action Required, press enter to approve", None),
+        (PANEL, None),
+        (TITLE, Some(Activity::NeedsInput)),
+    ] {
+        for automatic in [true, false] {
+            let mut fixture = Fixture::new();
+            fixture.initial_output = output;
+            let boot = Uuid::new_v4();
+            let first = fixture.gateway(boot);
+            let store = first.journal().await.unwrap();
+            let seed = fixture.seed(&first);
+            let pty = fixture.launch(&first, store.clone(), seed).await.unwrap();
+            if !automatic {
+                store.disable_auto_resume(&fixture.scope, &fixture.id).unwrap();
+            }
+            let mut expected = fixture.record(&first);
+            let generation = expected.attempt.unwrap().generation;
+            expected.activity = trusted;
+            tokio::time::timeout(Duration::from_secs(5), async {
+                if !output.is_empty() {
+                    let tail = output.rsplit('\n').next().unwrap().as_bytes();
+                    while !fixture.terminal_bytes().await.ends_with(tail) {
+                        tokio::time::sleep(Duration::from_millis(10)).await;
+                    }
+                }
+                if output == PANEL {
+                    assert_eq!(pty.agent_activity("codex"), Some(Activity::Working));
+                }
+                // Discard any pending notification and wait for a full observation cycle.
+                pty.supervision_cycle.notified().await;
+                pty.supervision_cycle.notified().await;
+            })
+            .await
+            .unwrap();
+            assert_eq!(fixture.record(&first), expected);
+            assert_eq!(pty.codex_confirmation(), None);
+            let request = RecoveryRequest::Automatic { round: first.identity().unwrap().round };
+            fixture.dispatch(&first, request, fixture.directories()).await;
+            assert_eq!(fixture.launches.load(Ordering::SeqCst), 1);
+            assert_eq!(fixture.status(&first), (Status::Attached, None));
+            assert_eq!(fixture.record(&first), expected);
+
+            // The supervisor deduplicates unchanged titles. Only the shutdown read
+            // can restore this title after the persisted value changes.
+            if trusted.is_some() {
+                store
+                    .observe_activity(&fixture.scope, &fixture.id, generation, Activity::Idle)
+                    .unwrap();
+            }
+            fixture.detach(true).await;
+            expected.state = RecoveryState::Interrupted;
+            expected.attempt = None;
+            assert_eq!(fixture.record(&first), expected);
+            assert_eq!(expected.can_recover_automatically(), automatic);
+            assert_eq!(pty.input_writes.load(Ordering::Relaxed), 0);
+
+            let next = fixture.gateway(boot);
+            let request = RecoveryRequest::Automatic { round: next.identity().unwrap().round };
+            fixture.dispatch(&next, request, fixture.directories()).await;
+            let reopened = fixture.record(&next);
+            if !automatic {
+                assert_eq!(reopened, expected);
+                assert_eq!(fixture.launches.load(Ordering::SeqCst), 1);
+                continue;
+            }
+            assert_eq!(fixture.status(&next), (Status::Reopened, None));
+            assert_eq!(reopened.previous_turn_interrupted, trusted.is_some());
+            assert_eq!(reopened.activity, None);
+            assert_eq!(reopened.reference, expected.reference);
+            assert!(matches!(
+                store.observe_activity(&fixture.scope, &fixture.id, generation, Activity::Working),
+                Err(RecoveryStoreError::StaleAttempt)
+            ));
+            assert_eq!(fixture.record(&next), reopened);
+            let current = live_pty(&fixture.scope, &reopened).unwrap();
+            assert!(fixture.terminal_bytes().await.is_empty());
+            let authority = Authority::recovery_fixture(next.clone());
+            assert!(stop(&authority, &fixture.scope, &fixture.id).await.unwrap().is_some());
+            fixture.detach(true).await;
+            assert_eq!(current.input_writes.load(Ordering::Relaxed), 0);
+            fixture.dispatch(&next, RecoveryRequest::Manual, fixture.directories()).await;
+            assert_eq!(fixture.status(&next), (Status::Stopped, None));
+            assert_eq!(fixture.launches.load(Ordering::SeqCst), 2);
+        }
+    }
 }

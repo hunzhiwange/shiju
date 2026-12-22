@@ -267,7 +267,7 @@ fn cli_workbench_opencode_follows_the_live_footer_until_native_status_arrives() 
     let root = tempfile::tempdir().unwrap();
     let script = r#"
         stty -echo
-        printf '\033[?1049h\033[2J\033[19;1Hesc to interrupt\033[24;1H~/project'
+        printf '\033[?1049h\033[2J\033[19;1Hesc to interrupt\033[20;1H┃\033[21;1H┃ Build  Model\033[22;1H┃\033[23;1H╹▀▀▀▀▀▀\033[24;1H~/project  shift+tab agents  ctrl+p commands'
         read -r line
         printf '\033[30;1H\033[2Kesc \033[34mto interrupt\033[0m'
         read -r line
@@ -275,9 +275,9 @@ fn cli_workbench_opencode_follows_the_live_footer_until_native_status_arrives() 
         read -r line
         printf '\r\033[2K■■⬝⬝'
         read -r line
-        printf '\033[28;1H△ Permission required'
+        printf '\033[28;1H\033[J┃ △ Permission required'
         read -r line
-        printf '\033[28;1H\033[J\033[30;1H~/ready'
+        printf '\033[26;1H\033[J┃\033[27;1H┃ Build  Model\033[28;1H┃\033[29;1H╹▀▀▀▀▀▀\033[30;1H~/ready  shift+tab agents  ctrl+p commands'
         read -r line
         printf '\r\033[2KOpenCode  esc again to interrupt'
         read -r line
@@ -288,7 +288,7 @@ fn cli_workbench_opencode_follows_the_live_footer_until_native_status_arrives() 
     "#;
     let process = WorkbenchPty::spawn(shell(&root, script), root.path(), SIZE).unwrap();
     let mut reader = process.attach(0).unwrap();
-    read_until(&process, &mut reader, b"~/project");
+    read_until(&process, &mut reader, b"ctrl+p commands");
     assert_eq!(process.opencode_status(), Some(Idle));
     process.resize(&reader, PtySize { rows: 30, cols: 90 }).unwrap();
     for (marker, expected) in [
@@ -296,7 +296,7 @@ fn cli_workbench_opencode_follows_the_live_footer_until_native_status_arrives() 
         ("esc dismiss", Some(Blocked)),
         ("■■⬝⬝", Some(Working)),
         ("Permission required", Some(Blocked)),
-        ("~/ready", Some(Idle)),
+        ("~/ready  shift+tab agents  ctrl+p commands", Some(Idle)),
         ("again to interrupt", Some(Working)),
         ("app=other\x07", Some(Idle)),
         ("state=clear\x07", None),

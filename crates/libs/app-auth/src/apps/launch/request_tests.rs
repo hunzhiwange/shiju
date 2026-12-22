@@ -208,3 +208,67 @@ fn cc_apps_launch_request_validation_rejects_nonexecutable_program() {
             .is_err()
     );
 }
+
+#[test]
+fn cc_apps_launch_activity_rejects_unapproved_entries() {
+    let root = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let (request, installation) = fixture(root.path());
+    let validate = |req: &LaunchRequest, items: &[AppInstallation]| {
+        validate_launch_request(req, "host", items, &[root.path().into()], false)
+    };
+    let observed = std::slice::from_ref(&installation);
+    assert!(validate(&request, observed).is_ok());
+
+    let mut forged = request.clone();
+    forged.app_id = AppId::Claude;
+    assert_eq!(
+        validate(&forged, observed).unwrap_err(),
+        "launch instance not found on authorized host"
+    );
+    let mut foreign = installation.clone();
+    foreign.target_host_id = "remote".into();
+    assert_eq!(
+        validate(&request, &[foreign]).unwrap_err(),
+        "launch instance not found on authorized host"
+    );
+    forged = request.clone();
+    forged.cwd = outside.path().display().to_string();
+    assert_eq!(
+        validate(&forged, observed).unwrap_err(),
+        "launch directory is outside authorized directories"
+    );
+    assert_eq!(
+        validate(&request, &[installation.clone(), installation.clone()]).unwrap_err(),
+        "ambiguous launch instance"
+    );
+    let mut stale = installation.clone();
+    stale.real_path = Some(root.path().join("previous").display().to_string());
+    assert_eq!(
+        validate(&request, &[stale]).unwrap_err(),
+        "observed launch program changed; rediscovery required"
+    );
+
+    // Match both identities so the catalog check itself must reject the entry.
+    for (app, reason) in [
+        (AppId::ClaudeDesktop, "desktop application is not a terminal launch target"),
+        (AppId::ShiJu, "application is not a terminal launch target"),
+        (AppId::MiMoCode, "application is not a terminal launch target"),
+    ] {
+        let mut candidate = installation.clone();
+        candidate.app_id = app;
+        let mut req = request.clone();
+        req.app_id = app;
+        assert_eq!(validate(&req, &[candidate]).unwrap_err(), reason, "{app:?}");
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&installation.path, fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(
+            validate(&request, observed).unwrap_err(),
+            "observed launch program is not executable"
+        );
+    }
+}

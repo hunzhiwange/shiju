@@ -79,3 +79,135 @@ fn cli_workbench_native_environment_covers_all_standard_cli_contracts() {
         );
     }
 }
+
+// Compile the same entry points with an isolated host. The live gateway adds system
+// search paths and probes every installation, even when PATH contains only fixtures.
+#[cfg(target_os = "macos")]
+#[allow(dead_code)]
+#[path = "../launch.rs"]
+mod isolated_launch;
+
+#[cfg(target_os = "macos")]
+mod access {
+    pub use crate::access::{
+        ExternalHistoryInstance, ExternalResumeHost, authorize_external_history_resume,
+    };
+    use axum::http::{HeaderMap, StatusCode};
+    use std::path::{Path, PathBuf};
+    use vw_api_app_auth::AuthService;
+    use vw_api_app_identity::AppId;
+    use vw_api_transport::id::TenantScope;
+
+    thread_local! {
+        pub static HOME: tempfile::TempDir = tempfile::tempdir().unwrap();
+    }
+
+    pub struct Host {
+        pub id: String,
+        pub home: PathBuf,
+        pub applications: PathBuf,
+        pub search_paths: Vec<PathBuf>,
+    }
+
+    impl Host {
+        pub fn native_cli_search_paths(&self, _: AppId) -> Vec<PathBuf> {
+            self.search_paths.clone()
+        }
+    }
+
+    pub struct Authorization {
+        pub host: Host,
+    }
+
+    impl Authorization {
+        pub fn native_login_owner(&self, service: AuthService) -> Option<bool> {
+            match service {
+                AuthService::ClaudeOfficial | AuthService::AgyOauth => Some(false),
+                _ => None,
+            }
+        }
+    }
+
+    pub fn authorize_identity_launch(
+        _: Option<&Path>,
+        _: &HeaderMap,
+        _: &TenantScope,
+        target: &str,
+    ) -> Result<Authorization, StatusCode> {
+        assert_eq!(target, local_app_auth::HOST_ID);
+        let home = HOME.with(|dir| dir.path().canonicalize().unwrap());
+        Ok(Authorization {
+            host: Host {
+                id: target.into(),
+                applications: home.join("Applications"),
+                search_paths: vec![home.clone()],
+                home,
+            },
+        })
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn cli_workbench_native_activity_admission() {
+    use isolated_launch::{workbench_command, workbench_native_apps, workbench_selection};
+    use axum::http::StatusCode;
+    use std::{fs, os::unix::fs::PermissionsExt};
+    use vw_agent_apps::apps::acp_projection::catalog_with_acp;
+    use vw_api_app_identity::{AppId, AppRuntimeKind};
+    use vw_api_transport::id::TenantScope;
+    use vw_api_types::cli_workbench::CliWorkbenchTarget;
+
+    let tenant = TenantScope::new("p", "c").unwrap();
+    let home = access::HOME.with(|dir| dir.path().canonicalize().unwrap());
+    let cwd = home.to_str().unwrap();
+    let native = |id: &str| CliWorkbenchTarget::NativeCli { app_id: id.into() };
+    let command = |id: &str, prompt: Option<&str>| {
+        workbench_command(&tenant, &native(id), cwd, prompt)
+    };
+    let fixture = |name: &str, mode| {
+        let path = home.join(name);
+        fs::write(&path, "#!/bin/sh\n[ \"$1\" = --version ] || exit 1\necho 0.150.0\n").unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    for name in ["codex", "claude", "agy", "mimo-code", "kimi"] {
+        fixture(name, 0o700);
+    }
+    fixture("gemini", 0o600);
+
+    assert!(catalog_with_acp().iter().any(|app| {
+        app.metadata.id == AppId::MiMoCode
+            && app.metadata.runtime_kinds.contains(&AppRuntimeKind::NativeCli)
+    }));
+    let apps = workbench_native_apps(&tenant);
+    let listed = |id: &str| apps.iter().find(|app| app.id == id);
+    assert!(listed("codex").unwrap().supports_initial_prompt);
+    assert!(workbench_selection(&tenant, AppId::Codex).is_some());
+    let codex = command("codex", Some("hello")).unwrap();
+    assert_eq!(codex.get_program(), home.join("codex").as_os_str());
+    assert_eq!(
+        codex.get_args().map(|arg| arg.to_str().unwrap()).collect::<Vec<_>>(),
+        ["--no-alt-screen", "--dangerously-bypass-approvals-and-sandbox", "--", "hello"]
+    );
+    assert!(!listed("kimi").unwrap().supports_initial_prompt);
+    assert!(command("kimi", None).is_ok());
+    assert_eq!(command("kimi", Some("hello")).unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
+
+    for (app, id, status) in [
+        (AppId::Claude, "claude", StatusCode::FORBIDDEN),
+        (AppId::Agy, "agy", StatusCode::FORBIDDEN),
+        (AppId::Gemini, "gemini", StatusCode::SERVICE_UNAVAILABLE),
+        (AppId::Pi, "pi", StatusCode::SERVICE_UNAVAILABLE),
+        (AppId::ClaudeDesktop, "claude-desktop", StatusCode::UNPROCESSABLE_ENTITY),
+        (AppId::MiMoCode, "mimo-code", StatusCode::UNPROCESSABLE_ENTITY),
+    ] {
+        assert!(listed(id).is_none(), "{id}");
+        assert!(workbench_selection(&tenant, app).is_none(), "{id}");
+        assert_eq!(command(id, None).unwrap_err(), status, "{id}");
+    }
+    let remote = CliWorkbenchTarget::Ssh { connection_id: "remote".into() };
+    assert_eq!(
+        workbench_command(&tenant, &remote, cwd, None).unwrap_err(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+}

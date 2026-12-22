@@ -1108,7 +1108,7 @@ fn apply_projects_updates(
     Task::batch(tasks)
 }
 
-fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible: bool) -> Task<Message> {
+pub(super) fn update_window(state: &mut Workbench, id: window::Id, action: Action, visible: bool) -> Task<Message> {
     match action {
         Action::Ssh(action) => return ssh::update(state, id, action),
         Action::Refresh if !state.discovering => return reload_projects(state, id),

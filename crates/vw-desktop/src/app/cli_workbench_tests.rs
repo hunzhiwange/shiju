@@ -134,6 +134,127 @@ fn cli_workbench_sidebar_shows_new_and_untracked_agents() {
 }
 
 #[test]
+fn cli_workbench_sidebar_activity_follows_gateway_snapshots() {
+    use update::Action;
+    use view::AgentStatus as Status;
+    use vw_api_types::cli_workbench::{
+        CliWorkbenchAgentActivity as Activity, CliWorkbenchProject, CliWorkbenchProjects,
+    };
+
+    let native = |project: &str, app: &str, activity| {
+        let mut live = session(project, app, Process::Running);
+        live.target = CliWorkbenchTarget::NativeCli { app_id: app.into() };
+        live.capabilities.terminal = true;
+        live.capabilities.delivery = CliWorkbenchDeliveryCapability::Draft;
+        live.agent_activity = activity;
+        live
+    };
+    let mut shell = session("a", "shell", Process::Running);
+    shell.target = CliWorkbenchTarget::Shell;
+    shell.capabilities.terminal = true;
+    let mut sessions = vec![
+        shell,
+        native("a", "opencode", Some(Activity::Idle)),
+        native("a", "claude", Some(Activity::NeedsInput)),
+        native("a", "codex", Some(Activity::Working)),
+        native("a", "mcode", None),
+        session("a", "acp", Process::Running),
+    ];
+    let snapshot = |selected: &str, sessions| CliWorkbenchProjects {
+        preferred_project: Some(selected.into()),
+        terminal_available: true,
+        projects: vec![
+            CliWorkbenchProject {
+                id: "a".into(), name: "A".into(), directory: "/projects/a".into(), sessions,
+            },
+            CliWorkbenchProject {
+                id: "b".into(), name: "B".into(), directory: "/projects/b".into(),
+                sessions: vec![native("b", "codex", Some(Activity::Idle))],
+            },
+        ],
+    };
+    let mut state = Workbench::default();
+    let window = window::Id::unique();
+    let refresh = |state: &mut Workbench, result| {
+        let action = Action::SessionsLoaded(state.epoch, state.projects_epoch, result);
+        let _ = update::update_window(state, window, action, false);
+    };
+    let status = |state: &Workbench, project: &str, id: &str| {
+        let project = &state.projects[project];
+        Status::for_tab(project, &project.tabs[id])
+    };
+    state.group_agents_by_project = false;
+    refresh(&mut state, Ok(snapshot("a", sessions.clone())));
+    state.projects.get_mut("a").unwrap().select("shell");
+    let view_id = state.projects["a"].tabs["codex"].view_id;
+    let order = |state: &Workbench| {
+        view::sidebar_agents(state).into_iter()
+            .map(|(status, project, _, tab)| (format!("{project}/{}", tab.session.id), status))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&state), vec![
+        ("a/claude".into(), Status::NeedsInput),
+        ("a/acp".into(), Status::Working),
+        ("a/codex".into(), Status::Working),
+        ("a/opencode".into(), Status::Idle),
+        ("b/codex".into(), Status::Idle),
+        ("a/mcode".into(), Status::Running),
+    ]);
+    assert!(!Status::NeedsInput.show_attention_dot(false));
+    state.group_agents_by_project = true;
+    for (activity, expected, process, acp, dot) in [
+        (Activity::Working, Status::Working, Process::Running, Status::Working, false),
+        (Activity::NeedsInput, Status::NeedsInput, Process::WaitingForApproval, Status::NeedsInput, true),
+        (Activity::Idle, Status::Idle, Process::Ready, Status::Ready, false),
+    ] {
+        sessions[2].agent_activity = None;
+        sessions[3].agent_activity = Some(activity);
+        sessions[5].state = process;
+        refresh(&mut state, Ok(snapshot("b", sessions.clone())));
+        assert_eq!(state.selected.as_deref(), Some("b"));
+        assert_eq!(state.projects["a"].active_tab().unwrap().session.id, "shell");
+        assert_eq!(status(&state, "b", "codex"), Some(Status::Idle));
+        assert_eq!(order(&state).last().unwrap().0, "b/codex");
+        for (id, group) in [("codex", expected), ("acp", acp)] {
+            let actual = status(&state, "a", id).unwrap();
+            assert_eq!(actual, group);
+            assert_eq!(actual.show_attention_dot(state.group_agents_by_project), dot);
+        }
+        assert_eq!(state.has_working_agent(), expected == Status::Working);
+    }
+
+    refresh(&mut state, Err(()));
+    assert_eq!(status(&state, "a", "codex"), Some(Status::Disconnected));
+    sessions[3].agent_activity = Some(Activity::Working);
+    let mut missing = sessions.clone();
+    missing.retain(|session| session.id != "codex");
+    refresh(&mut state, Ok(snapshot("a", missing)));
+    assert!(state.projects["a"].tabs["codex"].missing);
+    refresh(&mut state, Ok(snapshot("a", sessions.clone())));
+    let project = &state.projects["a"];
+    assert_eq!(project.tabs["codex"].view_id, view_id);
+    assert!(!project.tabs["codex"].missing);
+    assert_eq!(status(&state, "a", "codex"), Some(Status::Working));
+    assert_eq!(order(&state)[0], ("a/codex".into(), Status::Working));
+
+    let project = state.projects.get_mut("a").unwrap();
+    project.tabs.get_mut("acp").unwrap().hidden = true;
+    assert!(project.tabs.get_mut("codex").unwrap().begin_stop());
+    refresh(&mut state, Ok(snapshot("a", sessions.clone())));
+    assert_eq!(status(&state, "a", "acp"), None);
+    assert_eq!(status(&state, "a", "codex"), Some(Status::Stopping));
+    let stale = Action::SessionsLoaded(state.epoch, state.projects_epoch, Ok(snapshot("b", sessions.clone())));
+    let exited = CliWorkbenchSession { state: Process::Exited, ..sessions[3].clone() };
+    let stopped = Action::Stopped(key("a", "codex"), Ok(exited));
+    let _ = update::update_window(&mut state, window, stopped, false);
+    let _ = update::update_window(&mut state, window, stale, false);
+    assert_eq!(state.selected.as_deref(), Some("a"));
+    assert_eq!(state.projects["a"].tabs["codex"].session.state, Process::Exited);
+    assert_eq!(status(&state, "a", "codex"), None);
+    assert!(!state.has_working_agent());
+}
+
+#[test]
 fn cli_workbench_sidebar_hides_confirmed_exits_and_preserves_the_tab_and_history() {
     use view::AgentStatus;
 

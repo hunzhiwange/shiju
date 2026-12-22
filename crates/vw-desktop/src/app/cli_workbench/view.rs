@@ -480,6 +480,10 @@ impl AgentStatus {
         })
     }
 
+    pub(super) fn show_attention_dot(self, grouped: bool) -> bool {
+        grouped && self == Self::NeedsInput
+    }
+
     fn label(self) -> &'static str {
         match self {
             Self::NeedsInput => "需要处理",
@@ -538,13 +542,8 @@ fn agent_status_heading(ui: View, status: AgentStatus) -> Element<'static, Messa
     .into()
 }
 
-fn agent_sessions<'a>(
-    ui: View,
-    state: &'a Workbench,
-    tooltip_position: tooltip::Position,
-) -> Column<'a, Message> {
+pub(super) fn sidebar_agents(state: &Workbench) -> Vec<(AgentStatus, &String, &Project, &Tab)> {
     let grouped = state.group_agents_by_project;
-    let mut list = column![].spacing(3);
     let mut sessions = Vec::new();
     for (project_id, project) in &state.projects {
         for tab in project.tabs.values() {
@@ -553,9 +552,6 @@ fn agent_sessions<'a>(
             }
         }
     }
-    if sessions.is_empty() {
-        return list.push(sidebar_note(ui.label("暂无智能体")));
-    }
     sessions.sort_by(|left, right| {
         if grouped {
             left.2.name.cmp(&right.2.name).then(left.1.cmp(right.1)).then(left.0.cmp(&right.0))
@@ -563,6 +559,20 @@ fn agent_sessions<'a>(
             left.0.cmp(&right.0).then(left.2.name.cmp(&right.2.name))
         }
     });
+    sessions
+}
+
+fn agent_sessions<'a>(
+    ui: View,
+    state: &'a Workbench,
+    tooltip_position: tooltip::Position,
+) -> Column<'a, Message> {
+    let grouped = state.group_agents_by_project;
+    let mut list = column![].spacing(3);
+    let sessions = sidebar_agents(state);
+    if sessions.is_empty() {
+        return list.push(sidebar_note(ui.label("暂无智能体")));
+    }
     let mut previous = None;
     for (status, project_id, project, tab) in sessions {
         let section = if grouped { project_id.as_str() } else { status.label() };
@@ -610,7 +620,7 @@ fn agent_sessions<'a>(
                 &tab.session.id,
                 ui.status_animation_frame,
             ));
-        } else if grouped && status == AgentStatus::NeedsInput {
+        } else if status.show_attention_dot(grouped) {
             content = content.push(agent_attention_dot());
         }
         let key = SessionKey { project: project_id.clone(), session: tab.session.id.clone() };

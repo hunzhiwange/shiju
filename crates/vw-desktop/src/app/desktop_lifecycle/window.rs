@@ -127,12 +127,29 @@ impl crate::app::App {
 
         let target_task = match (project, session) {
             (Some(proj), Some(sid)) => {
-                let open_proj = self.open_project_and_index(proj.clone());
-                let open_session = crate::app::message::project::update(
-                    self,
-                    crate::app::message::ProjectMessage::OpenProjectSessionPressed(proj, sid),
-                );
-                Task::batch([open_proj, open_session])
+                let cached_info = self
+                    .session_state
+                    .sessions
+                    .iter()
+                    .chain(self.workspace_state.project_sessions.values().flatten())
+                    .find(|info| info.id == sid && info.is_user_navigable())
+                    .cloned();
+                if let Some(info) = cached_info {
+                    crate::app::message::project::open_project_session(
+                        self,
+                        proj,
+                        sid,
+                        Some(info),
+                        None,
+                    )
+                } else {
+                    let open_proj = self.open_project_and_index(proj.clone());
+                    let open_session = crate::app::message::project::update(
+                        self,
+                        crate::app::message::ProjectMessage::OpenProjectSessionPressed(proj, sid),
+                    );
+                    Task::batch([open_proj, open_session])
+                }
             }
             (Some(proj), None) => crate::app::message::project::update(
                 self,

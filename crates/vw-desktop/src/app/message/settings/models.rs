@@ -107,6 +107,12 @@ fn load_models_task(app: &mut App, refresh: bool) -> Task<Message> {
             app.model_settings.catalog_directory.clone_from(&directory);
             app.model_settings.loading = true;
         }
+    } else if app.model_settings.providers.is_empty()
+        && let Some((providers, default_model)) = cached_catalog(&directory)
+    {
+        app.model_settings.providers = providers;
+        app.model_settings.default_model = default_model;
+        app.model_settings.loading = false;
     } else if refresh || app.model_settings.providers.is_empty() {
         app.model_settings.loading = true;
     }

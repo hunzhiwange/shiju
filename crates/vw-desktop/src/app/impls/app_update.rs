@@ -467,8 +467,9 @@ impl App {
                         let routed = wrap_for_window(target_id, item);
                         self.update(routed)
                     })
+                    .filter(|task| task.units() > 0)
                     .collect();
-                return Task::batch(tasks);
+                return if tasks.is_empty() { Task::none() } else { Task::batch(tasks) };
             }
             other if !is_window_scoped_message(&other) => return self.update(other),
             other => other,
@@ -1003,7 +1004,7 @@ impl App {
                 Task::batch(tasks)
             }
 
-            Message::ForWindow(window, inner) => self.update_for_window(window, *inner),
+            Message::ForWindow(window, inner) => return self.update_for_window(window, *inner),
 
             #[cfg(target_os = "macos")]
             Message::NativeMenu(action) => {

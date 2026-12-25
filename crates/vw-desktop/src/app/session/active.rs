@@ -188,6 +188,21 @@ impl App {
         self.chat_view.active_session_view_state.sync_from_chat(&self.chat_view.chat, updated_ms);
     }
 
+    pub(crate) fn store_active_session_chat(&mut self) {
+        let Some(id) = self.session_state.active_session_id.clone() else {
+            return;
+        };
+        cache::store_snapshot(
+            Some(id.as_str()),
+            id.clone(),
+            std::sync::Arc::from(self.chat_view.chat.clone()),
+            self.chat_view.chat_message_ids.clone(),
+            &mut self.session_state.session_chat_cache,
+            &mut self.session_state.session_chat_message_id_cache,
+            &mut self.session_state.session_view_cache,
+        );
+    }
+
     pub fn cache_active_session_chat(&mut self) {
         cache::cache_active_snapshot(
             self.session_state.active_session_id.as_deref(),

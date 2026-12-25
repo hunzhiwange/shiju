@@ -105,9 +105,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             };
             if switched {
                 app.work_browser.window_focused = false;
-                app.cache_active_session_chat();
+                app.store_active_session_chat();
                 app.swap_in_window(window_id);
                 app.sync_active_window_session_cache();
+                app.prune_inactive_session_chat_cache();
             }
             if app.main_windows.active_id().or(app.main_window_id) == Some(window_id) {
                 app.work_browser.window_focused = true;

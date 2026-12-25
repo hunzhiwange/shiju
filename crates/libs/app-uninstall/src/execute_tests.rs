@@ -1,12 +1,8 @@
 static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 use super::execute::*;
 use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 fn fixture(script: &str) -> (tempfile::TempDir, AppInstallation, Vec<String>) {
@@ -114,4 +110,21 @@ async fn cc_apps_uninstall_revalidates_plan_native_and_stale_fingerprint() {
     let plan = preview(&inst, &[], None).unwrap();
     uninstall(plan, true, move || Ok((inst, vec![], None))).await.unwrap();
     assert!(std::fs::symlink_metadata(path).is_err());
+}
+
+#[tokio::test]
+async fn cc_apps_uninstall_in_host_runs_in_real_home_without_private_npm_prefix() {
+    let _guard = TEST_LOCK.lock().await;
+    let (temp, inst, managers) = fixture(
+        "printf 'HOME=%s\\nPREFIX=%s\\n' \"$HOME\" \"${npm_config_prefix:-UNSET}\" > \"$0.env\"; rm \"${0%/*}/gemini\"",
+    );
+    let root = std::fs::canonicalize(temp.path()).unwrap();
+    let plan = preview(&inst, &managers, None).unwrap();
+    assert_eq!(plan.installation(), &inst);
+    let host_env =
+        app_lifecycle::process::HostProcessEnvironment::new(root.clone(), vec![root.join("bin")]);
+    uninstall_in_host(plan, true, move || Ok((inst, managers, None)), host_env).await.unwrap();
+    let recorded = std::fs::read_to_string(root.join("bin/npm.env")).unwrap();
+    assert!(recorded.contains(&format!("HOME={}", root.display())), "{recorded}");
+    assert!(recorded.contains("PREFIX=UNSET"), "{recorded}");
 }

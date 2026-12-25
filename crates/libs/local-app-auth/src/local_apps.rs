@@ -129,15 +129,7 @@ pub fn initialize(home: &Path, platform: &str, company: &str) -> anyhow::Result<
     let directory = policy.parent().ok_or_else(|| anyhow::anyhow!("授权目录缺失"))?;
     let staging = tempfile::Builder::new().prefix(".initialize-").tempdir_in(root)?;
     std::fs::set_permissions(staging.path(), std::fs::Permissions::from_mode(0o700))?;
-    let prefix = config_runtime_paths::home_config_dir(home).join("apps");
-    create_private_directory(&prefix)?;
-    check_directory(&prefix)?;
-    let prefix = prefix.canonicalize()?;
-    let paths = search_paths(home, &prefix);
-    let npm = paths
-        .iter()
-        .map(|p| p.join("npm"))
-        .find(|p| p.is_file() && p.with_file_name("node").is_file());
+    let paths = search_paths(home);
     let mut entropy = [0u8; 32];
     getrandom::fill(&mut entropy).map_err(|_| anyhow::anyhow!("无法生成安全的本机授权"))?;
     let token = hex::encode(entropy);
@@ -146,8 +138,7 @@ pub fn initialize(home: &Path, platform: &str, company: &str) -> anyhow::Result<
             "grants": [{"platform_id": platform, "company_id": company, "host_id": HOST_ID,
                 "actions": ["install", "update", "uninstall"], "launch": true}]}],
         "hosts": [{"id": HOST_ID, "online": true, "binding": "local", "home": home,
-            "search_paths": paths, "applications": if cfg!(target_os = "macos") { PathBuf::from("/Applications") } else { home.join(".local/share/applications") },
-            "lifecycle": npm.map(|npm| serde_json::json!({"prefix": prefix, "npm": npm}))}]
+            "search_paths": paths, "applications": if cfg!(target_os = "macos") { PathBuf::from("/Applications") } else { home.join(".local/share/applications") }}]
     });
     for (name, bytes) in [
         ("credential", token.as_bytes().to_vec()),
@@ -173,8 +164,8 @@ pub fn initialize(home: &Path, platform: &str, company: &str) -> anyhow::Result<
 }
 
 #[cfg(unix)]
-fn search_paths(home: &Path, prefix: &Path) -> Vec<PathBuf> {
-    let mut paths = vec![prefix.join("bin")];
+fn search_paths(home: &Path) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
     for relative in [
         ".local/bin",
         ".npm-global/bin",
@@ -190,8 +181,7 @@ fn search_paths(home: &Path, prefix: &Path) -> Vec<PathBuf> {
         "Library/pnpm",
         ".local/share/pnpm",
     ] {
-        let path = home.join(relative);
-        paths.push(path);
+        paths.push(home.join(relative));
     }
     for relative in [".nvm/versions/node", ".local/share/mise/installs/node"] {
         let mut entries: Vec<_> = std::fs::read_dir(home.join(relative))
@@ -217,7 +207,11 @@ fn search_paths(home: &Path, prefix: &Path) -> Vec<PathBuf> {
     }
     if let Some(value) = std::env::var_os("PATH") {
         for path in std::env::split_paths(&value) {
-            if path.is_absolute() && path.is_dir() && !paths.contains(&path) {
+            if path.is_absolute()
+                && !is_legacy_managed_apps_path(&path)
+                && path.is_dir()
+                && !paths.contains(&path)
+            {
                 paths.push(path);
             }
         }
@@ -233,6 +227,32 @@ fn search_paths(home: &Path, prefix: &Path) -> Vec<PathBuf> {
     }
     paths.truncate(64);
     paths
+}
+
+#[cfg(unix)]
+fn is_legacy_managed_apps_path(path: &Path) -> bool {
+    if path.components().any(|part| part.as_os_str().eq_ignore_ascii_case("acp-runtime")) {
+        return true;
+    }
+    let Some(bin) = path.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let Some(apps_dir) = path.parent() else {
+        return false;
+    };
+    let Some(owner_dir) = apps_dir.parent().and_then(Path::file_name).and_then(|s| s.to_str())
+    else {
+        return false;
+    };
+    bin == "bin"
+        && apps_dir.file_name().and_then(|s| s.to_str()) == Some("apps")
+        && matches!(
+            owner_dir,
+            config_runtime_paths::PROD_HOME_CONFIG_DIR_NAME
+                | config_runtime_paths::DEV_HOME_CONFIG_DIR_NAME
+                | config_runtime_paths::PROD_APP_DIR_NAME
+                | config_runtime_paths::DEV_APP_DIR_NAME
+        )
 }
 
 #[cfg(not(unix))]

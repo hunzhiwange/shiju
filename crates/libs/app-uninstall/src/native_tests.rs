@@ -1,12 +1,8 @@
 use super::native::*;
 use std::path::Path;
 use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 fn installation(path: &Path) -> AppInstallation {
@@ -67,6 +63,17 @@ fn cc_apps_native_uninstall_scope_rejects_unverified_and_scripts() {
     let path = root.join("custom/claude");
     binary(&path);
     assert!(preview(&installation(&path)).is_err());
+
+    for (app, legacy) in [
+        (AppId::Agy, ".shiju-agy/releases/1.0.0/agy"),
+        (AppId::Omp, ".shiju-omp/releases/1.0.0/omp"),
+    ] {
+        let legacy_path = root.join(legacy);
+        binary(&legacy_path);
+        let mut inst = installation(&legacy_path);
+        inst.app_id = app;
+        assert!(preview(&inst).is_err());
+    }
 }
 
 #[test]

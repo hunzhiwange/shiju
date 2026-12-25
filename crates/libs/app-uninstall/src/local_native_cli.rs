@@ -1,134 +1,65 @@
-use super::{LocalReadEnvironment, WriteEnvironment, validate};
-use app_discovery::{read, version};
-use app_lifecycle::{
-    native_cli::{self, Channel, HostPlatform},
-    process,
+use super::{HostExecutionEnvironment, LocalReadEnvironment, validate_environments};
+use app_discovery::{
+    native_cli::parse_version,
+    read,
+    registry::{NativeCliRegistry, RegistryError},
+    version,
 };
-use app_versions::latest::{self, NpmReleaseSource, UnknownReason};
+use app_lifecycle::{
+    manual_commands::{self, ManualAction, ManualMethod, ManualPlatform},
+    native_cli::{self, HostPlatform, InstallEnvironment},
+    npm, update,
+};
+use app_versions::latest::UnknownReason;
 use std::{
     fs,
     io::Read,
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     time::Duration,
 };
-
-#[path = "local_native_cli_channels.rs"]
-mod channels;
-#[path = "local_native_cli_employee.rs"]
-pub(super) mod employee;
-#[cfg(test)]
-pub(super) use channels::apply_archive_fixture;
 use vw_api_app_identity::{
-    AppCatalogEntry, AppId, AppInstallation, AppInstallationEnvironment,
-    AppInstallationRuntimeStatus, AppInstallationSource,
+    AppCatalogEntry, AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppInstallationReport, AppInstallationRuntimeStatus, AppInstallationSource,
 };
 use vw_api_app_operations::{
-    AppActionPreviewRequest, AppActionTarget, AppLifecycleAction, NativeCliManualGuidance,
-    NativeCliStatus, NativeCliVersionMode,
+    AppLifecycleAction, NativeCliManualGuidance, NativeCliStatus, NativeCliVersionMode,
 };
 
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum Plan {
-    Npm {
-        source: NpmReleaseSource,
-        command: String,
-        version: String,
-        previous: Option<AppInstallation>,
-    },
-    Reviewed(channels::Plan),
-}
+#[path = "local_native_cli_employee.rs"]
+pub(super) mod employee;
 
-impl Plan {
-    pub(super) fn source(&self) -> AppInstallationSource {
-        match self {
-            Self::Npm { .. } => AppInstallationSource::System,
-            Self::Reviewed(plan) => plan.source,
-        }
-    }
-}
-
-fn entry(app: AppId) -> Result<AppCatalogEntry, String> {
-    let mut entry = read::native_cli_entry(app).ok_or("unknown native CLI application")?;
-    if let Some(recipe) =
-        HostPlatform::current().and_then(|platform| native_cli::registered(app, platform))
-    {
-        entry.cli_command = Some(recipe.executable.into());
-    }
+pub(super) fn entry(app: AppId) -> Result<AppCatalogEntry, String> {
+    let command = native_cli::executable(app).ok_or("unknown native CLI application")?;
+    let mut entry = read::native_cli_entry(app).unwrap_or_else(|| AppCatalogEntry {
+        id: app,
+        name: match app {
+            AppId::Mcode => "MiniMax Code".into(),
+            AppId::Dsh => "DeepSeek CLI".into(),
+            _ => command.into(),
+        },
+        cli_command: Some(command.into()),
+        runtime_kinds: Vec::new(),
+    });
+    entry.cli_command = Some(command.into());
     Ok(entry)
-}
-
-fn platform_npm_source(app: AppId) -> Option<NpmReleaseSource> {
-    native_cli::npm_source(app, HostPlatform::current()?)
 }
 
 pub async fn native_cli_releases(
     client: &reqwest::Client,
     app: AppId,
 ) -> Result<Vec<String>, UnknownReason> {
-    let platform = HostPlatform::current().ok_or(UnknownReason::Unsupported)?;
+    let _platform = HostPlatform::current().ok_or(UnknownReason::Unsupported)?;
     if app == AppId::ShiJu {
         return employee::releases(client, employee::OFFICIAL_RELEASE_API).await;
     }
-    if let Some(recipe) = native_cli::registered(app, platform)
-        && let Channel::ExistingNative { releases } = recipe.channel
-        && !releases.is_empty()
-    {
-        return Ok(releases.iter().map(|version| (*version).into()).collect());
-    }
-    if let Some(recipe) = native_cli::registered(app, platform)
-        && let Some(archives) = recipe.channel.archives()
-    {
-        return if archives.is_empty() {
-            Err(UnknownReason::NoSuitableRelease)
-        } else {
-            Ok(archives.iter().map(|release| release.version.into()).collect())
-        };
-    }
-    latest::npm_source_releases(client, platform_npm_source(app).ok_or(UnknownReason::Unsupported)?)
-        .await
-}
-
-fn tool_paths(prefix: &Path, write: &WriteEnvironment) -> [PathBuf; 4] {
-    [
-        prefix.join("bin"),
-        write.npm.parent().expect("validated absolute npm path").into(),
-        "/usr/bin".into(),
-        "/bin".into(),
-    ]
-}
-
-fn isolated(env: &LocalReadEnvironment, write: &WriteEnvironment) -> LocalReadEnvironment {
-    LocalReadEnvironment {
-        host_id: env.host_id.clone(),
-        home: write.prefix.clone(),
-        search_paths: vec![write.prefix.join("bin")],
-        applications: write.prefix.join("Applications"),
-    }
+    Err(UnknownReason::Unsupported)
 }
 
 pub(super) fn probe_adapter(
-    recipe: &native_cli::Recipe,
+    app: AppId,
     path: &Path,
     search_path: &std::ffi::OsStr,
 ) -> std::io::Result<version::VersionProbe> {
-    let corust_release = if recipe.app == AppId::CorustAgent {
-        let release =
-            path.canonicalize().ok().and_then(|real| channels::digest(&real).ok()).and_then(
-                |digest| recipe.channel.archives()?.iter().find(|a| a.executable_sha256 == digest),
-            );
-        let Some(release) = release else {
-            return Ok(version::VersionProbe {
-                installed: true,
-                version: None,
-                runtime_status: AppInstallationRuntimeStatus::ProbeFailed {
-                    reason: vw_api_app_identity::AppInstallationProbeFailure::InvalidVersionOutput,
-                },
-            });
-        };
-        Some(release.version)
-    } else {
-        None
-    };
     version::probe_acp_initialize(path, search_path, |output| {
         let reply: serde_json::Value = serde_json::from_str(output).ok()?;
         let result = reply.get("result")?;
@@ -140,73 +71,20 @@ pub(super) fn probe_adapter(
             return None;
         }
         let info = result.get("agentInfo")?;
+        let name = info["name"].as_str()?;
         let reported = info["version"].as_str()?;
-        match (&recipe.channel, info["name"].as_str()?) {
-            (Channel::Npm { source, .. }, "glm-acp-agent") if recipe.app == AppId::GlmAgent => {
-                source.version(reported).map(|version| version.to_string())
+        let matched = match app {
+            AppId::GlmAgent => name == "glm-acp-agent",
+            AppId::CorustAgent => {
+                matches!(name, "corust-acp" | "corust-agent" | "corust-agent-acp")
             }
-            (Channel::Archive(_), "corust-acp") if reported == "0.1.0" => {
-                corust_release.map(str::to_owned)
-            }
-            _ => None,
-        }
+            _ => false,
+        };
+        matched.then(|| parse_version(reported)).flatten()
     })
 }
 
-fn observed(
-    entry: &AppCatalogEntry,
-    env: &LocalReadEnvironment,
-    paths: &[PathBuf],
-    include_applications: bool,
-) -> Result<Vec<AppInstallation>, String> {
-    let result = if matches!(entry.id, AppId::GlmAgent | AppId::CorustAgent) {
-        let recipe = HostPlatform::current()
-            .and_then(|host| native_cli::registered(entry.id, host))
-            .ok_or("adapter recipe unavailable on this host")?;
-        let search_path =
-            read::native_cli_probe_path(entry.id, paths).map_err(|_| "invalid probe PATH")?;
-        read::read_native_cli_with_probe(
-            entry,
-            env,
-            include_applications,
-            |_| true,
-            |path| probe_adapter(recipe, path, &search_path),
-        )
-    } else {
-        read::read_native_cli_where(entry, env, paths, include_applications, |path| {
-            accepts_native_entry(entry.id, path)
-        })
-    };
-    let mut installations = result
-        .map(|result| result.installations)
-        .map_err(|_| "native CLI discovery unavailable".to_owned())?;
-    if entry.id == AppId::Hermes {
-        for inst in &mut installations {
-            let path = Path::new(&inst.path);
-            if path
-                .parent()
-                .and_then(Path::parent)
-                .is_some_and(|prefix| channels::owns_hermes(prefix, path))
-            {
-                inst.source = AppInstallationSource::Native;
-            }
-        }
-    }
-    Ok(installations)
-}
-
-pub(super) fn discover_existing(
-    app: AppId,
-    env: &LocalReadEnvironment,
-    write: &WriteEnvironment,
-) -> Result<Vec<AppInstallation>, String> {
-    let mut paths = env.search_paths.clone();
-    paths.extend(write.npm.parent().map(Path::to_owned));
-    paths.extend(["/usr/bin".into(), "/bin".into()]);
-    observed(&entry(app)?, env, &paths, true)
-}
-
-fn accepts_native_entry(app: AppId, path: &Path) -> bool {
+pub(super) fn accepts_native_entry(app: AppId, path: &Path) -> bool {
     if !matches!(app, AppId::Harn | AppId::Nova) {
         return true;
     }
@@ -215,98 +93,283 @@ fn accepts_native_entry(app: AppId, path: &Path) -> bool {
         return false;
     }
     if app == AppId::Harn {
-        return real.file_name().is_some_and(|name| name == "harn")
-            && real.parent().is_some_and(|root| {
-                !root.join("harn-native").exists() && !root.join("shiju_stdio.py").exists()
-            });
+        return real.parent().is_some_and(|root| {
+            !root.join("harn-native").exists() && !root.join("shiju_stdio.py").exists()
+        });
     }
-
-    const NOVA_PACKAGE: &str = "@compass-ai/nova";
-    const NOVA_BIN: &str = "scripts/bin-wrapper.mjs";
-    let Some(package) = real.ancestors().nth(2) else { return false };
-    package.ends_with(Path::new("node_modules").join(NOVA_PACKAGE))
-        && real == package.join(NOVA_BIN)
-        && !package.join("dist/shiju-session-model.mjs").exists()
-        && !package.join("dist/shiju-session-mcp.mjs").exists()
-        && read_manifest(&package.join("package.json")).is_some_and(|manifest| {
-            manifest["name"].as_str() == Some(NOVA_PACKAGE)
-                && manifest["bin"]["nova"].as_str() == Some(NOVA_BIN)
-        })
+    !real.ancestors().skip(1).take(3).any(|ancestor| {
+        ancestor.join("shiju-session-model.mjs").exists()
+            || ancestor.join("shiju-session-mcp.mjs").exists()
+            || ancestor.join("dist/shiju-session-model.mjs").exists()
+            || ancestor.join("dist/shiju-session-mcp.mjs").exists()
+    })
 }
 
-fn owned_npm_installation(
-    entry: &AppCatalogEntry,
-    isolated: &LocalReadEnvironment,
-    write: &WriteEnvironment,
-    source: NpmReleaseSource,
-    command: &str,
-) -> Result<Option<AppInstallation>, String> {
-    if owned_package(&write.prefix, source, command).is_none() {
-        return Ok(None);
+fn build_probe_paths(env: &LocalReadEnvironment, registered: Option<&Path>) -> Vec<PathBuf> {
+    let mut paths = Vec::new();
+    let mut push = |dir: PathBuf| {
+        if dir.is_absolute() && !paths.contains(&dir) {
+            paths.push(dir);
+        }
+    };
+    if let Some(parent) = registered.and_then(Path::parent) {
+        push(parent.to_path_buf());
     }
-    Ok(observed(entry, isolated, &tool_paths(&write.prefix, write), false)?
-        .into_iter()
-        .find(|inst| owns(inst, &write.prefix, source, command)))
+    for dir in &env.search_paths {
+        push(dir.clone());
+    }
+    for base in ["/usr/bin", "/bin"] {
+        push(PathBuf::from(base));
+    }
+    paths
 }
 
-fn observed_reviewed(
-    recipe: &native_cli::Recipe,
+fn observed_registered(
     entry: &AppCatalogEntry,
-    isolated: &LocalReadEnvironment,
-    write: &WriteEnvironment,
+    env: &LocalReadEnvironment,
+    shell_paths: &[PathBuf],
+    registered: Option<&Path>,
+    include_applications: bool,
 ) -> Result<Vec<AppInstallation>, String> {
-    if !channels::owns_path(recipe, &write.prefix) {
-        return Ok(Vec::new());
+    let probe_paths = build_probe_paths(env, registered);
+    let result = if matches!(entry.id, AppId::GlmAgent | AppId::CorustAgent) {
+        let search_path = read::native_cli_probe_path(entry.id, &probe_paths)
+            .map_err(|_| "invalid probe PATH")?;
+        let app = entry.id;
+        read::read_native_cli_registered_with_probe(
+            entry,
+            env,
+            shell_paths,
+            registered,
+            include_applications,
+            |path| accepts_native_entry(app, path),
+            |path| probe_adapter(app, path, &search_path),
+        )
+    } else {
+        let app = entry.id;
+        read::read_native_cli_registered_where(
+            entry,
+            env,
+            shell_paths,
+            registered,
+            &probe_paths,
+            include_applications,
+            |path| accepts_native_entry(app, path),
+        )
+    };
+    let mut installations = result
+        .map(|report| report.installations)
+        .map_err(|_| "native CLI discovery unavailable".to_owned())?;
+    promote_verified_npm_sources(&mut installations);
+    Ok(installations)
+}
+
+fn active_registered_candidate(
+    registry: &NativeCliRegistry,
+    host_id: &str,
+    app: AppId,
+    command: &str,
+) -> Result<Option<PathBuf>, String> {
+    let stored = match registry.get(host_id, app) {
+        Ok(Some(path)) => path,
+        Ok(None) => return Ok(None),
+        Err(RegistryError::CommandMismatch | RegistryError::ManagedAcpRuntime) => {
+            let _ = registry.remove(host_id, app);
+            return Ok(None);
+        }
+        Err(err) => return Err(err.to_string()),
+    };
+    match NativeCliRegistry::resolve_candidate_executable(&stored, command) {
+        Ok(resolved) if accepts_native_entry(app, &resolved) => Ok(Some(resolved)),
+        _ => {
+            let _ = registry.remove(host_id, app);
+            Ok(None)
+        }
     }
-    observed(entry, isolated, &tool_paths(&write.prefix, write), false)
+}
+
+pub(super) fn discover_report(
+    app: AppId,
+    env: &LocalReadEnvironment,
+    exec: &HostExecutionEnvironment,
+) -> Result<AppInstallationReport, String> {
+    let entry = entry(app)?;
+    let command = entry.cli_command.as_deref().ok_or("native CLI executable unavailable")?;
+    let registry = NativeCliRegistry::new(&exec.registry_path);
+    let active = active_registered_candidate(&registry, &env.host_id, app, command)?;
+    let installations =
+        observed_registered(&entry, env, &exec.shell_paths, active.as_deref(), true)?;
+    Ok(AppInstallationReport { installations })
+}
+
+pub(super) fn postflight_read_environment(env: &LocalReadEnvironment) -> LocalReadEnvironment {
+    let mut search_paths = env.search_paths.clone();
+    for relative in [
+        ".local/bin",
+        ".npm-global/bin",
+        ".cargo/bin",
+        ".bun/bin",
+        "bin",
+        ".opencode/bin",
+        ".kimi-code/bin",
+        ".kimi/bin",
+        ".grok/bin",
+        ".minimax-code/bin",
+        ".hermes/bin",
+        ".trae-cli/bin",
+        ".cursor/bin",
+        ".volta/bin",
+        ".local/share/pnpm",
+        "Library/pnpm",
+    ] {
+        if search_paths.len() >= 64 {
+            break;
+        }
+        let candidate = env.home.join(relative);
+        if candidate.is_dir() && !search_paths.contains(&candidate) {
+            search_paths.push(candidate);
+        }
+    }
+    LocalReadEnvironment {
+        host_id: env.host_id.clone(),
+        home: env.home.clone(),
+        search_paths,
+        applications: env.applications.clone(),
+    }
+}
+
+fn find_matching_installation<'a>(
+    installations: &'a [AppInstallation],
+    candidate: &Path,
+) -> Option<&'a AppInstallation> {
+    let candidate_str = candidate.to_string_lossy();
+    let candidate_real = candidate.canonicalize().ok().map(|p| p.to_string_lossy().into_owned());
+    installations.iter().find(|inst| {
+        inst.path == candidate_str.as_ref()
+            || (candidate_real.is_some() && inst.real_path.as_deref() == candidate_real.as_deref())
+    })
 }
 
 pub fn native_cli_status(
     app: AppId,
     env: &LocalReadEnvironment,
-    write: Option<&WriteEnvironment>,
+    exec: &HostExecutionEnvironment,
 ) -> Result<NativeCliStatus, String> {
+    validate_environments(env, exec)?;
     let entry = entry(app)?;
     if app == AppId::ShiJu {
         return employee::status(entry, env, acp_agent_registry::employee_acp_executable());
     }
-    let mut search_paths = env.search_paths.clone();
-    search_paths.extend(["/usr/bin".into(), "/bin".into()]);
-    let mut installations = observed(&entry, env, &search_paths, true)?;
-    let write_env = write
-        .map(|write| (write, isolated(env, write)))
-        .filter(|(write, host)| validate(write, host).is_ok());
-    let source = platform_npm_source(app);
-    let reviewed =
-        HostPlatform::current().and_then(|platform| native_cli::registered(app, platform));
-    let mut can_install = false;
-    let mut managed_installation = None;
-    let mut can_update = false;
-    if let (Some(source), Some((write, host)), Some(command)) =
-        (source, write_env.as_ref(), entry.cli_command.as_deref())
-    {
-        let managed = owned_npm_installation(&entry, host, write, source, command)?;
-        let npm_available = verify_npm_script_policy(app, write).is_ok();
-        if let Some(mut inst) = managed {
-            inst.source = AppInstallationSource::System;
-            managed_installation = Some(inst.id.clone());
-            can_update =
-                npm_available && comparable(&inst, &write.prefix, source, command).is_some();
-            merge_managed(&mut installations, inst);
+    let command = entry.cli_command.as_deref().ok_or("native CLI executable unavailable")?;
+    let registry = NativeCliRegistry::new(&exec.registry_path);
+    let active = active_registered_candidate(&registry, &env.host_id, app, command)?;
+    let installations =
+        observed_registered(&entry, env, &exec.shell_paths, active.as_deref(), true)?;
+
+    let mut registered_path = None;
+    let mut registered_installation = None;
+    if let Some(candidate) = active.as_ref() {
+        if let Some(matched) = find_matching_installation(&installations, candidate)
+            .filter(|inst| inst.runtime_status == AppInstallationRuntimeStatus::Runnable)
+        {
+            registered_path = Some(matched.path.clone());
+            registered_installation = Some(matched.id.clone());
+        } else {
+            let _ = registry.remove(&env.host_id, app);
         }
-        can_install = npm_available
-            && installations.is_empty()
-            && install_slot(&write.prefix, source, command).is_ok();
-    } else if let (Some(recipe), Some((write, host))) = (reviewed, write_env.as_ref()) {
-        let managed = observed_reviewed(recipe, &entry, host, write)?;
-        let (known, may_install, may_update) = channels::status(recipe, &write.prefix, managed);
-        if let Some(inst) = known {
-            managed_installation = Some(inst.id.clone());
-            merge_managed(&mut installations, inst);
-        }
-        can_install = installations.is_empty() && may_install;
-        can_update = may_update;
     }
+    if registered_installation.is_none()
+        && let Some(preferred) = installations
+            .iter()
+            .find(|inst| inst.runtime_status == AppInstallationRuntimeStatus::Runnable)
+    {
+        registry.set(&env.host_id, app, Path::new(&preferred.path)).map_err(|e| e.to_string())?;
+        registered_path = Some(preferred.path.clone());
+        registered_installation = Some(preferred.id.clone());
+    }
+
+    Ok(build_status(entry, env, exec, installations, registered_path, registered_installation))
+}
+
+pub fn register_native_cli(
+    app: AppId,
+    env: &LocalReadEnvironment,
+    exec: &HostExecutionEnvironment,
+    path: Option<&str>,
+) -> Result<NativeCliStatus, String> {
+    validate_environments(env, exec)?;
+    if app == AppId::ShiJu {
+        return Err(employee::OFFICIAL_UPDATER_REQUIRED.into());
+    }
+    let entry = entry(app)?;
+    let command = entry.cli_command.as_deref().ok_or("native CLI executable unavailable")?;
+    let registry = NativeCliRegistry::new(&exec.registry_path);
+    let Some(raw) = path.map(str::trim).filter(|s| !s.is_empty()) else {
+        registry.remove(&env.host_id, app).map_err(|e| e.to_string())?;
+        return native_cli_status(app, env, exec);
+    };
+
+    let candidate = NativeCliRegistry::resolve_candidate_executable(Path::new(raw), command)
+        .map_err(|e| e.to_string())?;
+    if !accepts_native_entry(app, &candidate) {
+        return Err("managed runtime shim cannot be registered".into());
+    }
+    let installations =
+        observed_registered(&entry, env, &exec.shell_paths, Some(&candidate), true)?;
+    let matched = find_matching_installation(&installations, &candidate)
+        .filter(|inst| inst.runtime_status == AppInstallationRuntimeStatus::Runnable)
+        .ok_or("target CLI executable failed version probe")?;
+    let reg_path = matched.path.clone();
+    let reg_id = matched.id.clone();
+    registry.set(&env.host_id, app, &candidate).map_err(|e| e.to_string())?;
+    Ok(build_status(entry, env, exec, installations, Some(reg_path), Some(reg_id)))
+}
+
+fn build_status(
+    entry: AppCatalogEntry,
+    env: &LocalReadEnvironment,
+    exec: &HostExecutionEnvironment,
+    installations: Vec<AppInstallation>,
+    registered_path: Option<String>,
+    registered_installation: Option<AppInstallationId>,
+) -> NativeCliStatus {
+    let app = entry.id;
+    let install_recipe = native_cli::official_install_command(app, InstallEnvironment::Posix);
+    let install_tool_ready = install_recipe
+        .as_ref()
+        .is_some_and(|recipe| resolve_install_program(recipe.program, env).is_ok());
+
+    let companions = collect_companions(env, &installations);
+    let report = AppInstallationReport { installations: installations.clone() };
+    let target_installation = registered_installation
+        .as_ref()
+        .and_then(|id| {
+            installations.iter().find(|inst| {
+                &inst.id == id && inst.runtime_status == AppInstallationRuntimeStatus::Runnable
+            })
+        })
+        .or_else(|| {
+            installations
+                .iter()
+                .find(|inst| inst.runtime_status == AppInstallationRuntimeStatus::Runnable)
+        });
+    let target_update = target_installation.and_then(|target| {
+        (target.source != AppInstallationSource::Unknown)
+            .then(|| update::plan(&report, &target.id, &companions).ok())
+            .flatten()
+    });
+
+    let can_install = installations.is_empty() && exec.may_install && install_tool_ready;
+    let (can_update, managed_installation) = match (target_installation, target_update.is_some()) {
+        (Some(target), true) if exec.may_update => (true, Some(target.id.clone())),
+        _ => (false, None),
+    };
+    let version_mode = if install_recipe.is_some() || target_update.is_some() {
+        NativeCliVersionMode::InPlace
+    } else {
+        NativeCliVersionMode::Unavailable
+    };
+
     let mut manual_guidance: Vec<_> = installations
         .iter()
         .filter(|inst| Some(&inst.id) != managed_installation.as_ref() || !can_update)
@@ -314,62 +377,35 @@ pub fn native_cli_status(
             installation_id: Some(inst.id.clone()),
             action: AppLifecycleAction::Update,
             source: inst.source,
-            command: if Some(&inst.id) == managed_installation.as_ref() {
-                None
-            } else {
-                manual_update(inst, env)
-            },
+            command: manual_update(inst, &companions),
         })
         .collect();
     if installations.is_empty() && !can_install {
-        let command = latest::native_cli_npm_source(app).map(|release| {
-            app_lifecycle::manual_commands::posix_argv(
-                "npm",
-                &["install".into(), "--global".into(), release.package.into()],
-            )
-        });
+        let (source, command) = manual_install(app, install_recipe.as_ref());
         manual_guidance.push(NativeCliManualGuidance {
             installation_id: None,
             action: AppLifecycleAction::Install,
-            source: if command.is_some() {
-                AppInstallationSource::System
-            } else {
-                AppInstallationSource::Unknown
-            },
+            source,
             command,
         });
     }
-    Ok(NativeCliStatus {
+
+    NativeCliStatus {
         entry,
-        workbench_installation: None,
         installations,
         managed_installation,
+        registered_path,
+        registered_installation,
+        workbench_installation: None,
         environment: local_environment(),
-        version_mode: if source.is_some() {
-            NativeCliVersionMode::Selectable
-        } else {
-            match reviewed.map(|recipe| &recipe.channel) {
-                Some(channel)
-                    if channel.archives().is_some_and(|releases| !releases.is_empty()) =>
-                {
-                    NativeCliVersionMode::FixedRelease
-                }
-                Some(Channel::ExistingNative { releases }) if !releases.is_empty() => {
-                    NativeCliVersionMode::FixedRelease
-                }
-                Some(Channel::Official(_) | Channel::ExistingNative { .. }) => {
-                    NativeCliVersionMode::InPlace
-                }
-                _ => NativeCliVersionMode::Unavailable,
-            }
-        },
+        version_mode,
         can_install,
         can_update,
         manual_guidance,
-    })
+    }
 }
 
-fn local_environment() -> AppInstallationEnvironment {
+pub(super) fn local_environment() -> AppInstallationEnvironment {
     if cfg!(target_os = "macos") {
         AppInstallationEnvironment::Macos
     } else {
@@ -377,121 +413,138 @@ fn local_environment() -> AppInstallationEnvironment {
     }
 }
 
-fn merge_managed(installations: &mut Vec<AppInstallation>, mut inst: AppInstallation) {
-    if let Some(current) = installations.iter_mut().find(|current| current.id == inst.id) {
-        inst.is_path_default = current.is_path_default;
-        *current = inst;
-    } else {
-        inst.is_path_default = installations.is_empty();
-        installations.push(inst);
-    }
+fn is_executable_file(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0)
 }
 
-fn verify_npm_script_policy(app: AppId, write: &WriteEnvironment) -> Result<(), String> {
-    let platform = HostPlatform::current().ok_or("unsupported native CLI host")?;
-    if !native_cli::npm_allows_scripts(app, platform) {
-        return Ok(());
-    }
-    let search_path =
-        std::env::join_paths(tool_paths(&write.prefix, write)).map_err(|_| "invalid probe PATH")?;
-    let version = version::probe_host_version(
-        &write.npm,
-        Duration::from_secs(5),
-        &write.prefix,
-        &search_path,
-    )
-    .ok()
-    .and_then(|probe| probe.version)
-    .and_then(|version| NpmReleaseSource { package: "", minimum_major: 0 }.version(&version));
-    if !version.is_some_and(|version| (version.major, version.minor, version.patch) >= (11, 19, 1))
-    {
-        return Err("npm 11.19.1 or newer required for the lifecycle script allowlist".into());
-    }
-    Ok(())
-}
-
-fn manual_update(inst: &AppInstallation, env: &LocalReadEnvironment) -> Option<String> {
-    use AppInstallationSource::*;
-    if matches!(inst.source, Unknown | System)
-        && let Some(real) = inst.real_path.as_deref()
-        && let Some(parent) = Path::new(real).ancestors().skip(1).find(|path| {
-            path.parent().is_some_and(|parent| {
-                parent.ends_with("node_modules")
-                    || (parent
-                        .file_name()
-                        .and_then(|name| name.to_str())
-                        .is_some_and(|name| name.starts_with('@'))
-                        && parent.parent().is_some_and(|dir| dir.ends_with("node_modules")))
-            })
-        })
-        && let Some(manifest) = read_manifest(&parent.join("package.json"))
-        && let Some(package) = manifest["name"].as_str()
-        && (latest::native_cli_npm_source(inst.app_id)
-            .is_some_and(|source| source.package == package)
-            || (inst.app_id == AppId::OpenCode && package == "opencode-ai"))
-    {
-        let npm = Path::new(&inst.path).with_file_name("npm");
-        return npm.is_file().then(|| {
-            app_lifecycle::manual_commands::posix_argv(
-                &npm.to_string_lossy(),
-                &["install".into(), "--global".into(), package.into()],
-            )
-        });
-    }
-    if matches!(inst.source, Unknown) {
-        return None;
-    }
-    let companions: Vec<_> = env
-        .search_paths
-        .iter()
-        .flat_map(|dir| ["brew", "npm", "bun", "pnpm", "volta"].map(|name| dir.join(name)))
-        .filter(|path| path.is_file())
-        .filter_map(|path| path.into_os_string().into_string().ok())
-        .collect();
-    let report = vw_api_app_identity::AppInstallationReport { installations: vec![inst.clone()] };
-    let command = app_lifecycle::update::plan(&report, &inst.id, &companions).ok()?.command;
-    Some(app_lifecycle::manual_commands::posix_argv(&command.program, &command.args))
-}
-
-fn package_path(prefix: &Path, source: NpmReleaseSource) -> PathBuf {
-    prefix.join("lib/node_modules").join(source.package)
-}
-
-fn absent(path: &Path) -> bool {
-    path.symlink_metadata().is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-}
-
-fn protected_directories(
-    prefix: &Path,
-    source: NpmReleaseSource,
-    create: bool,
-) -> Result<(), String> {
-    let package = package_path(prefix, source);
-    let parent = package.parent().ok_or("invalid native CLI package path")?;
-    let mut paths = std::iter::once(prefix.join("bin"))
-        .chain(parent.ancestors().take_while(|path| *path != prefix).map(Path::to_owned))
-        .collect::<Vec<_>>();
-    paths.reverse();
-    for path in paths {
-        if absent(&path) {
-            if !create {
-                continue;
+pub(super) fn resolve_install_program(
+    program: &'static str,
+    env: &LocalReadEnvironment,
+) -> Result<String, String> {
+    match program {
+        "bash" => {
+            if !is_executable_file(Path::new("/bin/bash")) {
+                return Err("host /bin/bash interpreter unavailable".into());
             }
-            fs::create_dir(&path).map_err(|_| "cannot create managed CLI directory")?;
+            let has_curl = env
+                .search_paths
+                .iter()
+                .map(PathBuf::as_path)
+                .chain([Path::new("/usr/bin"), Path::new("/bin")])
+                .any(|dir| is_executable_file(&dir.join("curl")));
+            if !has_curl {
+                return Err("host curl executable unavailable".into());
+            }
+            Ok("bash".into())
         }
-        if !path.symlink_metadata().is_ok_and(|metadata| metadata.is_dir()) {
-            return Err("unsafe managed CLI directory".into());
-        }
+        "npm" | "uv" => env
+            .search_paths
+            .iter()
+            .map(|dir| dir.join(program))
+            .find(|candidate| is_executable_file(candidate))
+            .and_then(|path| path.into_os_string().into_string().ok())
+            .ok_or_else(|| format!("host {program} executable required")),
+        _ => Err("unsupported official installer program".into()),
     }
-    Ok(())
 }
 
-fn install_slot(prefix: &Path, source: NpmReleaseSource, command: &str) -> Result<(), String> {
-    protected_directories(prefix, source, false)?;
-    if !absent(&prefix.join("bin").join(command)) || !absent(&package_path(prefix, source)) {
-        return Err("managed CLI installation slot is occupied".into());
+pub(super) fn collect_companions(
+    env: &LocalReadEnvironment,
+    installations: &[AppInstallation],
+) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut push_dir = |dir: PathBuf| {
+        if dir.is_absolute() && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    for inst in installations {
+        if let Some(parent) = Path::new(&inst.path).parent() {
+            push_dir(parent.to_path_buf());
+        }
     }
-    Ok(())
+    for dir in &env.search_paths {
+        push_dir(dir.clone());
+    }
+    for base in ["/usr/bin", "/bin"] {
+        push_dir(PathBuf::from(base));
+    }
+
+    let mut companions = Vec::new();
+    for dir in dirs {
+        for tool in ["brew", "npm", "bun", "pnpm", "volta", "uv"] {
+            let candidate = dir.join(tool);
+            if is_executable_file(&candidate)
+                && let Ok(text) = candidate.into_os_string().into_string()
+                && !companions.contains(&text)
+            {
+                companions.push(text);
+            }
+        }
+    }
+    companions
+}
+
+fn manual_install(
+    app: AppId,
+    recipe: Option<&native_cli::InstallCommand>,
+) -> (AppInstallationSource, Option<String>) {
+    let platform =
+        if cfg!(target_os = "macos") { ManualPlatform::MacOs } else { ManualPlatform::Linux };
+    let command =
+        manual_commands::commands_for(app, platform, ManualMethod::Native, ManualAction::Install)
+            .into_iter()
+            .next()
+            .or_else(|| {
+                manual_commands::commands_for(
+                    app,
+                    platform,
+                    ManualMethod::Npm,
+                    ManualAction::Install,
+                )
+                .into_iter()
+                .next()
+            })
+            .map(|cmd| cmd.text);
+    let source = match recipe.map(|r| r.program) {
+        Some("npm" | "uv") => AppInstallationSource::System,
+        Some(_) => AppInstallationSource::Native,
+        None if command.is_some() => AppInstallationSource::System,
+        None => AppInstallationSource::Unknown,
+    };
+    (source, command)
+}
+
+fn manual_update(inst: &AppInstallation, companions: &[String]) -> Option<String> {
+    if inst.source != AppInstallationSource::Unknown {
+        let single = AppInstallationReport { installations: vec![inst.clone()] };
+        if let Ok(plan) = update::plan(&single, &inst.id, companions) {
+            return Some(manual_commands::posix_argv(&plan.command.program, &plan.command.args));
+        }
+    }
+    if let Some(package) = expected_npm_package(inst.app_id)
+        && inst
+            .real_path
+            .as_deref()
+            .is_some_and(|real| verified_node_modules_package(Path::new(real), package))
+    {
+        let npm_bin = Path::new(&inst.path).with_file_name("npm");
+        let program = if is_executable_file(&npm_bin) {
+            npm_bin.to_string_lossy().into_owned()
+        } else {
+            "npm".into()
+        };
+        return Some(manual_commands::posix_argv(
+            &program,
+            &["install".into(), "--global".into(), package.into()],
+        ));
+    }
+    None
+}
+
+fn expected_npm_package(app: AppId) -> Option<&'static str> {
+    if app == AppId::Omp { Some("@oh-my-pi/pi-coding-agent") } else { npm::package_name(app) }
 }
 
 fn read_manifest(path: &Path) -> Option<serde_json::Value> {
@@ -509,241 +562,35 @@ fn read_manifest(path: &Path) -> Option<serde_json::Value> {
     serde_json::from_reader(file.take(LIMIT)).ok()
 }
 
-struct OwnedPackage {
-    relative_bin: PathBuf,
-    version: String,
+fn verified_node_modules_package(real: &Path, expected_package: &str) -> bool {
+    real.ancestors().skip(1).any(|dir| {
+        let in_node_modules = dir.parent().is_some_and(|parent| {
+            parent.ends_with("node_modules")
+                || (parent
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .is_some_and(|name| name.starts_with('@'))
+                    && parent.parent().is_some_and(|grand| grand.ends_with("node_modules")))
+        });
+        in_node_modules
+            && read_manifest(&dir.join("package.json"))
+                .is_some_and(|manifest| manifest["name"].as_str() == Some(expected_package))
+    })
 }
 
-fn owned_package(prefix: &Path, source: NpmReleaseSource, command: &str) -> Option<OwnedPackage> {
-    use std::os::unix::fs::PermissionsExt;
-    let package = package_path(prefix, source);
-    if package.canonicalize().ok()? != package {
-        return None;
-    }
-    let manifest = read_manifest(&package.join("package.json"))?;
-    if manifest["name"].as_str()? != source.package {
-        return None;
-    }
-    let bin = &manifest["bin"];
-    let bin = bin.get(command).and_then(serde_json::Value::as_str).or_else(|| {
-        (source.package.rsplit('/').next() == Some(command)).then(|| bin.as_str()).flatten()
-    })?;
-    let relative_bin = PathBuf::from(bin);
-    if relative_bin.as_os_str().is_empty()
-        || relative_bin
-            .components()
-            .any(|part| !matches!(part, Component::Normal(_) | Component::CurDir))
-    {
-        return None;
-    }
-    let real = package.join(&relative_bin).canonicalize().ok()?;
-    let entry = prefix.join("bin").join(command);
-    let metadata = real.metadata().ok()?;
-    if !real.starts_with(&package)
-        || !metadata.is_file()
-        || metadata.permissions().mode() & 0o111 == 0
-        || !entry.symlink_metadata().ok()?.is_symlink()
-        || entry.canonicalize().ok()? != real
-        || protected_directories(prefix, source, false).is_err()
-    {
-        return None;
-    }
-    Some(OwnedPackage { relative_bin, version: manifest["version"].as_str()?.into() })
-}
-
-fn owns(inst: &AppInstallation, prefix: &Path, source: NpmReleaseSource, command: &str) -> bool {
-    let entry = prefix.join("bin").join(command);
-    Path::new(&inst.path) == entry
-        && entry.canonicalize().ok().as_deref() == inst.real_path.as_deref().map(Path::new)
-        && owned_package(prefix, source, command).is_some()
-}
-
-fn comparable(
-    inst: &AppInstallation,
-    prefix: &Path,
-    source: NpmReleaseSource,
-    command: &str,
-) -> Option<String> {
-    let installed = inst.version.as_ref()?;
-    let package = owned_package(prefix, source, command)?;
-    (inst.runtime_status == AppInstallationRuntimeStatus::Runnable
-        && source.version(installed).is_some()
-        && *installed == package.version)
-        .then(|| installed.clone())
-}
-
-pub(super) fn preview(
-    request: &AppActionPreviewRequest,
-    env: &LocalReadEnvironment,
-    write: &WriteEnvironment,
-) -> Result<Option<Plan>, String> {
-    if request.app_id == AppId::ShiJu {
-        return Err(employee::OFFICIAL_UPDATER_REQUIRED.into());
-    }
-    if matches!(request.target, AppActionTarget::OpenCodeCliVersion { .. })
-        && request.app_id != AppId::OpenCode
-    {
-        return Err("legacy OpenCode target requires OpenCode".into());
-    }
-    if request.action != AppLifecycleAction::Uninstall
-        && let Some(recipe) = HostPlatform::current()
-            .and_then(|platform| native_cli::registered(request.app_id, platform))
-        && !matches!(recipe.channel, Channel::Npm { .. })
-    {
-        let entry = entry(request.app_id)?;
-        let host = isolated(env, write);
-        let installations = observed_reviewed(recipe, &entry, &host, write)?;
-        return channels::preview(recipe, request, &write.prefix, installations)
-            .map(|plan| Some(Plan::Reviewed(plan)));
-    }
-    let Some((version, installation_id)) = request.target.cli_version() else {
-        return Ok(None);
-    };
-    let source =
-        platform_npm_source(request.app_id).ok_or("fixed versions unavailable on this host")?;
-    let selected = source.version(version).ok_or("invalid fixed native CLI version")?;
-    verify_npm_script_policy(request.app_id, write)?;
-    let entry = entry(request.app_id)?;
-    let command = entry.cli_command.as_deref().ok_or("native CLI executable unavailable")?;
-    let host = isolated(env, write);
-    let previous = match (request.action, installation_id) {
-        (AppLifecycleAction::Install, None) => {
-            install_slot(&write.prefix, source, command)?;
-            None
-        }
-        (AppLifecycleAction::Update, Some(id)) => {
-            let inst = owned_npm_installation(&entry, &host, write, source, command)?
-                .filter(|inst| &inst.id == id)
-                .ok_or("managed native CLI installation not found")?;
-            let installed = comparable(&inst, &write.prefix, source, command)
-                .and_then(|version| source.version(&version))
-                .ok_or("installed native CLI version unavailable")?;
-            if installed >= selected {
-                return Err("select a newer native CLI version".into());
-            }
-            Some(inst)
-        }
-        _ => return Err("incompatible native CLI target".into()),
-    };
-    Ok(Some(Plan::Npm { source, command: command.into(), version: selected.to_string(), previous }))
-}
-
-fn probe_expected(
-    app: AppId,
-    prefix: &Path,
-    write: &WriteEnvironment,
-    source: NpmReleaseSource,
-    command: &str,
-    expected: &str,
-) -> Result<OwnedPackage, String> {
-    let entry = prefix.join("bin").join(command);
-    let owned = owned_package(prefix, source, command)
-        .filter(|owned| owned.version == expected && accepts_native_entry(app, &entry))
-        .ok_or("native CLI package or entry did not match the requested release")?;
-    let search_path =
-        std::env::join_paths(tool_paths(prefix, write)).map_err(|_| "invalid probe PATH")?;
-    let timeout = read::copilot_probe_timeout(app).unwrap_or(Duration::from_secs(5));
-    let run = if app == AppId::GlmAgent {
-        let recipe = HostPlatform::current()
-            .and_then(|host| native_cli::registered(app, host))
-            .ok_or("adapter recipe unavailable on this host")?;
-        probe_adapter(recipe, &entry, &search_path)
-    } else {
-        version::probe_host_version(&entry, timeout, prefix, &search_path)
-    }
-    .map_err(|_| "native CLI version probe failed")?;
-    if run.runtime_status != AppInstallationRuntimeStatus::Runnable
-        || run.version.as_deref() != Some(expected)
-    {
-        return Err("requested native CLI version was not installed".into());
-    }
-    Ok(owned)
-}
-
-pub(super) fn run(
-    plan: &Plan,
-    request: &AppActionPreviewRequest,
-    env: &LocalReadEnvironment,
-    write: &WriteEnvironment,
-) -> Result<(), String> {
-    let Plan::Npm { source, command, version, previous } = plan else {
-        let Plan::Reviewed(reviewed) = plan else { unreachable!() };
-        return channels::run(reviewed, request, write);
-    };
-    let source = *source;
-    let scratch = tempfile::Builder::new()
-        .prefix(".native-cli-")
-        .tempdir_in(&write.prefix)
-        .map_err(|_| "private native CLI staging directory unavailable")?;
-    let stage = scratch.path().join("prefix");
-    fs::create_dir(&stage).map_err(|_| "native CLI staging prefix unavailable")?;
-    let platform = HostPlatform::current().ok_or("unsupported native CLI host")?;
-    let args = native_cli::npm_install_args(request.app_id, platform, version)?;
-    let mut process =
-        process::command(write.npm.to_str().ok_or("invalid npm path")?, &args, &[], None)?;
-    let _config = process::WriteProcessEnvironment::new(
-        stage.clone(),
-        stage.clone(),
-        write.npm.parent().ok_or("npm parent missing")?.into(),
-    )
-    .apply(&mut process)?;
-    process::run_command(process)?;
-    let owned = probe_expected(request.app_id, &stage, write, source, command, version)?;
-
-    if preview(request, env, write)?.as_ref() != Some(plan) {
-        return Err("installation changed during preparation".into());
-    }
-    check_cancellation()?;
-    protected_directories(&write.prefix, source, true)?;
-    let package = package_path(&write.prefix, source);
-    let backup_package = scratch.path().join("previous-package");
-    let entry = write.prefix.join("bin").join(command);
-    let relative_link =
-        Path::new("../lib/node_modules").join(source.package).join(owned.relative_bin);
-    let new_link = scratch.path().join("new-entry");
-    std::os::unix::fs::symlink(&relative_link, &new_link)
-        .map_err(|_| "native CLI link preparation failed")?;
-    let backup_link = scratch.path().join("previous-entry");
-    if previous.is_some() {
-        let link = fs::read_link(&entry).map_err(|_| "managed CLI entry changed")?;
-        std::os::unix::fs::symlink(link, &backup_link)
-            .map_err(|_| "native CLI entry backup failed")?;
-        fs::rename(&package, &backup_package).map_err(|_| "native CLI package backup failed")?;
-    }
-    let result = fs::rename(package_path(&stage, source), &package)
-        .map_err(|_| "native CLI package activation failed".to_owned());
-    let package_activated = result.is_ok();
-    let result = result.and_then(|()| {
-        if previous.is_some() {
-            fs::rename(&new_link, &entry)
-        } else {
-            std::os::unix::fs::symlink(&relative_link, &entry)
-        }
-        .map_err(|_| "native CLI entry activation failed".to_owned())
-    });
-    let entry_activated = result.is_ok();
-    let result = result.and_then(|()| {
-        probe_expected(request.app_id, &write.prefix, write, source, command, version).map(|_| ())
-    });
-    if result.is_err() {
-        let restored_package = (!package_activated
-            || fs::rename(&package, package_path(&stage, source)).is_ok())
-            && (previous.is_none() || fs::rename(&backup_package, &package).is_ok());
-        let restored_entry = !entry_activated
-            || if previous.is_some() {
-                fs::rename(&backup_link, &entry).is_ok()
-            } else {
-                fs::remove_file(&entry).is_ok()
-            };
-        if !restored_package || !restored_entry {
-            let _preserved = scratch.keep();
-            return Err("native CLI rollback failed; backup retained in managed prefix".into());
+pub(super) fn promote_verified_npm_sources(installations: &mut [AppInstallation]) {
+    for inst in installations {
+        if inst.source == AppInstallationSource::Unknown
+            && let Some(package) = expected_npm_package(inst.app_id)
+            && let Some(real) = inst.real_path.as_deref()
+            && verified_node_modules_package(Path::new(real), package)
+        {
+            inst.source = AppInstallationSource::System;
         }
     }
-    result
 }
 
-fn check_cancellation() -> Result<(), String> {
+pub(super) fn check_cancellation() -> Result<(), String> {
     if app_lifecycle::operations::current().is_some_and(|operation| operation.is_cancelled()) {
         return Err("operation cancelled".into());
     }

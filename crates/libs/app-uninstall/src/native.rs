@@ -147,14 +147,10 @@ fn known_native_install(tool: AppId, real: &Path) -> bool {
                 || normalized.ends_with("/.opencode/bin/opencode.exe")
         }
         AppId::Agy => {
-            normalized.ends_with("/.local/bin/agy")
-                || normalized.ends_with("/agy/bin/agy.exe")
-                || app_discovery::local_agy::owns(real)
+            normalized.ends_with("/.local/bin/agy") || normalized.ends_with("/agy/bin/agy.exe")
         }
         AppId::Omp => {
-            normalized.ends_with("/.local/bin/omp")
-                || normalized.ends_with("/omp/omp.exe")
-                || app_discovery::local_omp::owns(real)
+            normalized.ends_with("/.local/bin/omp") || normalized.ends_with("/omp/omp.exe")
         }
         _ => false,
     }

@@ -55,17 +55,21 @@ async fn native_cli_employee_resolves_authenticated_host_executable_and_release(
     let fixture = Fixture::new();
     let host = host_fixture(&fixture);
     let mut running = RunningHost::new(&host);
-    let decoy = fixture.write.prefix.join("bin/shiju");
+    let decoy = fixture.shell_bin().join("shiju");
     executable(&decoy, "#!/bin/sh\nprintf 'shiju 99.0.0\\n'\nexit 66\n");
 
     let unavailable = fixture.status(AppId::ShiJu);
     assert!(unavailable.installations.is_empty());
+    assert!(unavailable.registered_path.is_none());
+    assert!(unavailable.registered_installation.is_none());
     assert_eq!(unavailable.manual_guidance[0].action, AppLifecycleAction::Install);
     assert!(
         unavailable.manual_guidance[0].command.as_deref().unwrap().contains("/shiju/releases/")
     );
     let observed = status(&fixture, &host);
     assert_eq!(observed.version_mode, NativeCliVersionMode::InPlace);
+    assert!(observed.registered_path.is_none());
+    assert!(observed.registered_installation.is_none());
     assert_eq!(observed.installations.len(), 1);
     let installation = &observed.installations[0];
     assert_eq!(installation.target_host_id, fixture.env.host_id);
@@ -75,6 +79,15 @@ async fn native_cli_employee_resolves_authenticated_host_executable_and_release(
     assert_eq!(installation.source, AppInstallationSource::Native);
     assert!(!installation.is_path_default);
     assert!(running.0.try_wait().unwrap().is_none());
+    assert!(
+        register_native_cli(
+            AppId::ShiJu,
+            &fixture.env,
+            &fixture.exec,
+            Some(host.to_str().unwrap()),
+        )
+        .is_err()
+    );
 
     #[cfg(target_os = "macos")]
     let os = "apple-darwin";
@@ -89,7 +102,8 @@ async fn native_cli_employee_resolves_authenticated_host_executable_and_release(
               "browser_download_url": format!("https://github.com/hunzhiwange/shiju/releases/download/v0.9.1/shiju-{target}.tar.gz"),
               "digest": format!("sha256:{}", "a".repeat(64)) }
         ]
-    }).to_string();
+    })
+    .to_string();
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = format!("http://{}/latest", listener.local_addr().unwrap());
     let server = std::thread::spawn(move || {
@@ -98,7 +112,13 @@ async fn native_cli_employee_resolves_authenticated_host_executable_and_release(
         let mut request = [0; 4096];
         let count = socket.read(&mut request).unwrap();
         assert!(request[..count].starts_with(b"GET /latest HTTP/1.1\r\n"));
-        write!(socket, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", release.len(), release).unwrap();
+        write!(
+            socket,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            release.len(),
+            release
+        )
+        .unwrap();
     });
     let client = reqwest::Client::builder().no_proxy().build().unwrap();
     assert_eq!(employee::releases(&client, &endpoint).await.unwrap(), ["0.9.1"]);
@@ -139,11 +159,10 @@ fn native_cli_employee_active_host_update_requires_official_confirmation() {
         ),
     ] {
         let request = AppActionPreviewRequest { app_id: AppId::ShiJu, action, target };
-        let error = preview(request, &fixture.env, &fixture.write).unwrap_err();
+        let error = preview(request, &fixture.env, &fixture.exec).unwrap_err();
         assert_eq!(error, "ShiJu CLI changes require the official host updater");
     }
     assert_eq!(fs::read(&host).unwrap(), before);
-    assert!(!fixture.write.prefix.join("bin/shiju").exists());
 }
 
 #[tokio::test]

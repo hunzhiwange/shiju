@@ -1,5 +1,5 @@
 use super::{native, packages};
-use app_lifecycle::coordinator::ToolLifecycleCoordinator;
+use app_lifecycle::{coordinator::ToolLifecycleCoordinator, process::HostProcessEnvironment};
 use vw_api_app_identity::{AppInstallation, AppInstallationEnvironment};
 
 #[derive(Debug, PartialEq, Eq)]
@@ -12,6 +12,12 @@ enum Action {
 pub struct UninstallPlan {
     installation: AppInstallation,
     action: Action,
+}
+
+impl UninstallPlan {
+    pub fn installation(&self) -> &AppInstallation {
+        &self.installation
+    }
 }
 
 pub fn preview(
@@ -35,11 +41,11 @@ where
     uninstall_inner(plan, confirmed, refresh, None).await
 }
 
-pub async fn uninstall_isolated<R>(
+pub async fn uninstall_in_host<R>(
     plan: UninstallPlan,
     confirmed: bool,
     refresh: R,
-    environment: app_lifecycle::process::WriteProcessEnvironment,
+    environment: HostProcessEnvironment,
 ) -> Result<(), String>
 where
     R: FnOnce() -> Result<(AppInstallation, Vec<String>, Option<packages::BrewOwnership>), String>
@@ -53,7 +59,7 @@ async fn uninstall_inner<R>(
     plan: UninstallPlan,
     confirmed: bool,
     refresh: R,
-    environment: Option<app_lifecycle::process::WriteProcessEnvironment>,
+    environment: Option<HostProcessEnvironment>,
 ) -> Result<(), String>
 where
     R: FnOnce() -> Result<(AppInstallation, Vec<String>, Option<packages::BrewOwnership>), String>
@@ -89,13 +95,9 @@ where
                         &action.env,
                         Some(&action.path_prefix),
                     )?;
-                    let _npm_config = if let Some(environment) = &environment {
-                        let config = environment.apply(&mut command)?;
-                        command.envs(action.env.iter().cloned());
-                        Some(config)
-                    } else {
-                        None
-                    };
+                    if let Some(environment) = &environment {
+                        environment.apply(&mut command)?;
+                    }
                     app_lifecycle::process::run_command(command)?;
                 }
             }

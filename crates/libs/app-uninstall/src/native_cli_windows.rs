@@ -1,80 +1,68 @@
-use crate::native_cli_windows_contract::{executable, package_bin, pe_matches, selection};
 use app_discovery::{
     native_cli::{self as identity, LocalReadEnvironment},
-    windows,
+    registry::{NativeCliRegistry, RegistryError},
+    report, windows,
 };
 use app_lifecycle::{
-    native_cli::{self, HostPlatform},
-    operations,
+    manual_commands::{self, ManualAction, ManualMethod, ManualPlatform},
+    native_cli::{self, HostPlatform, InstallEnvironment},
+    npm, operations, update,
 };
-use app_versions::latest::{self, UnknownReason};
-use config_runtime_paths::windows_private_dir::{self as private, DirectoryGuard};
-use sha2::{Digest, Sha256};
+use app_versions::latest::UnknownReason;
 use std::{
+    collections::HashSet,
     fs,
     io::{self, Read},
     path::{Path, PathBuf},
 };
 use vw_api_app_identity::{
-    AppId, AppInstallation, AppInstallationEnvironment as Env,
-    AppInstallationProbeFailure as Failure, AppInstallationRuntimeStatus as Status,
-    AppInstallationSource as Source,
+    AppCatalogEntry, AppId, AppInstallation, AppInstallationEnvironment as Env, AppInstallationId,
+    AppInstallationProbeFailure as Failure, AppInstallationReport,
+    AppInstallationRuntimeStatus as Status, AppInstallationSource as Source,
 };
 use vw_api_app_operations::{
-    AppActionPreviewRequest, AppLifecycleAction as Action, NativeCliManualGuidance,
-    NativeCliStatus, NativeCliVersionMode as Mode,
+    AppActionPreviewRequest, AppActionTarget, AppLifecycleAction as Action,
+    NativeCliManualGuidance, NativeCliStatus, NativeCliVersionMode as Mode, OpenCodeCliStatus,
 };
-#[path = "native_cli_windows_assets.rs"]
-mod assets;
+
 #[path = "native_cli_windows_process.rs"]
 pub(crate) mod process;
 
+const OFFICIAL_UPDATER_REQUIRED: &str = "ShiJu CLI changes require the official host updater";
+
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct WriteEnvironment {
-    pub prefix: PathBuf,
-    pub npm: Option<PathBuf>,
-    pub tools: Vec<PathBuf>,
+pub struct HostExecutionEnvironment {
+    pub shell_paths: Vec<PathBuf>,
+    pub registry_path: PathBuf,
+    pub may_install: bool,
+    pub may_update: bool,
 }
 
-impl WriteEnvironment {
-    fn tool(&self, name: &str) -> Result<PathBuf, String> {
-        let dirs = self
-            .tools
-            .iter()
-            .filter(|dir| windows::local_path(dir) && DirectoryGuard::open(dir).is_ok())
-            .cloned()
-            .collect::<Vec<_>>();
-        windows::find_executable(name, &dirs, Some(".EXE"))
-            .filter(|p| is_host_pe(p))
-            .ok_or_else(|| format!("matching Windows {name} required"))
+impl HostExecutionEnvironment {
+    pub fn new(shell_paths: Vec<PathBuf>, registry_path: PathBuf) -> Self {
+        Self { shell_paths, registry_path, may_install: true, may_update: true }
+    }
+
+    pub fn with_permissions(mut self, may_install: bool, may_update: bool) -> Self {
+        self.may_install = may_install;
+        self.may_update = may_update;
+        self
     }
 }
+
+pub type WriteEnvironment = HostExecutionEnvironment;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Plan {
     pub request: AppActionPreviewRequest,
     pub source: Source,
-    host: String,
-    root: Vec<(u32, u32, u32)>,
-    previous: Option<Installed>,
-    installer: Option<(String, String)>,
-    helper: Option<String>,
+    action: PlanAction,
 }
 
 #[derive(Debug, PartialEq, Eq)]
-struct Installed {
-    instance: AppInstallation,
-    release: String,
-    directory: Vec<(u32, u32, u32)>,
-    digest: String,
-}
-
-fn platform() -> HostPlatform {
-    HostPlatform::current().expect("checked Windows host architecture")
-}
-
-fn is_host_pe(path: &Path) -> bool {
-    regular(path) && fs::File::open(path).is_ok_and(|file| pe_matches(file, platform()))
+enum PlanAction {
+    Install { program: String, args: Vec<String> },
+    Update(update::UpdatePlan),
 }
 
 fn outside_acp(path: &Path) -> bool {
@@ -98,304 +86,68 @@ fn absent(path: &Path) -> bool {
     path.symlink_metadata().is_err_and(|e| e.kind() == io::ErrorKind::NotFound)
 }
 
-fn digest(path: &Path) -> Result<String, String> {
-    hash_file::<Sha256>(path)
-}
-
-fn hash_file<D: Digest>(path: &Path) -> Result<String, String> {
-    let mut file = fs::File::open(path).map_err(|_| "CLI file unavailable")?;
-    let mut hash = D::new();
-    let mut buffer = [0; 65536];
-    loop {
-        check_cancelled()?;
-        let count = file.read(&mut buffer).map_err(|_| "CLI file read failed")?;
-        if count == 0 {
-            break;
-        }
-        hash.update(&buffer[..count]);
-    }
-    Ok(hex::encode(&hash.finalize()[..]))
-}
-
-fn private_file(path: &Path) -> Result<fs::File, String> {
-    let _parent = DirectoryGuard::open(path.parent().ok_or("missing parent")?)
-        .map_err(|_| "unsafe CLI parent")?;
-    private::open_credential_file(path, false).map_err(|_| "unsafe CLI file".into())
-}
-
-fn read_json(file: fs::File) -> Option<serde_json::Value> {
-    if file.metadata().ok()?.len() > 1024 * 1024 {
-        return None;
-    }
-    serde_json::from_reader(file.take(1024 * 1024)).ok()
-}
-
-struct Npm {
-    node: PathBuf,
-    script: PathBuf,
-}
-
-impl Npm {
-    fn resolve(write: &WriteEnvironment) -> Result<Self, String> {
-        let npm = write
-            .npm
-            .as_deref()
-            .filter(|p| p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("npm.cmd")))
-            .ok_or("trusted npm.cmd required")?;
-        let dir = npm.parent().ok_or("missing npm parent")?;
-        let node = dir.join("node.exe");
-        let script = dir.join("node_modules/npm/bin/npm-cli.js");
-        let _parent =
-            DirectoryGuard::open(script.parent().unwrap()).map_err(|_| "unsafe npm directory")?;
-        if !regular(npm) || !is_host_pe(&node) || !regular(&script) {
-            return Err("matching Windows Node and npm required".into());
-        }
-        Ok(Self { node, script })
-    }
-
-    fn check(&self, app: AppId) -> Result<(), String> {
-        if native_cli::npm_allows_scripts(app, platform()) {
-            let temp = private::PrivateTempDir::new_in(&std::env::temp_dir(), "shiju-npm-")
-                .map_err(|_| "private npm home unavailable")?;
-            let mut cmd =
-                process::isolated(&self.node, temp.path(), &[self.node.parent().unwrap().into()])?;
-            cmd.arg(&self.script).arg("--version");
-            let value = process::execute(cmd, false, false)?;
-            let source = native_cli::npm_source(app, platform()).ok_or("missing npm source")?;
-            if !source
-                .version(value.trim())
-                .is_some_and(|v| (v.major, v.minor, v.patch) >= (11, 19, 1))
-            {
-                return Err("npm 11.19.1 required for lifecycle script policy".into());
-            }
-        }
-        Ok(())
-    }
-
-    fn install(
-        &self,
-        app: AppId,
-        version: &str,
-        home: &Path,
-        destination: &Path,
-    ) -> Result<(), String> {
-        let mut cmd = process::isolated(&self.node, home, &[self.node.parent().unwrap().into()])?;
-        cmd.arg(&self.script)
-            .args(native_cli::npm_install_args(app, platform(), version)?)
-            .env("npm_config_prefix", destination)
-            .env("npm_config_cache", home.join("cache"))
-            .env("npm_config_userconfig", home.join("user.npmrc"))
-            .env("npm_config_globalconfig", home.join("global.npmrc"))
-            .env("npm_config_audit", "false")
-            .env("npm_config_fund", "false");
-        process::execute(cmd, true, false).map(|_| ())
-    }
-}
-
-fn npm_entry(app: AppId, tool: &str, root: &Path, managed: bool) -> Option<(PathBuf, String)> {
-    let source = native_cli::npm_source(app, platform())?;
-    let package = root.join("node_modules").join(source.package);
-    let _parent = DirectoryGuard::open(&package).ok()?;
-    let file = |path: &Path| {
-        if managed {
-            private_file(path).ok()
-        } else if regular(path) {
-            fs::File::open(path).ok()
-        } else {
-            None
-        }
-    };
-    let manifest = read_json(file(&package.join("package.json"))?)?;
-    let version = source.version(manifest["version"].as_str()?)?.to_string();
-    let entry = package.join(package_bin(&manifest, source.package, tool)?);
-    let _bin = DirectoryGuard::open(entry.parent()?).ok()?;
-    file(&entry)?;
-    if app == AppId::Nova
-        && (entry != package.join("scripts/bin-wrapper.mjs")
-            || !absent(&package.join("dist/shiju-session-model.mjs"))
-            || !absent(&package.join("dist/shiju-session-mcp.mjs")))
-    {
-        return None;
-    }
-    let shim = file(&root.join(format!("{tool}.cmd")))?;
-    if shim.metadata().ok()?.len() > 16384 {
-        return None;
-    }
-    let mut content = String::new();
-    shim.take(16384).read_to_string(&mut content).ok()?;
-    let relative = entry.strip_prefix(root).ok()?.to_str()?.replace('/', "\\");
-    if !content.replace('/', "\\").contains(&format!("\\{relative}\"")) {
-        return None;
-    }
-    Some((entry, version))
-}
-
-fn observation(
-    app: AppId,
-    host: &str,
-    path: &Path,
-    real: &Path,
-    source: Source,
-    version: Option<String>,
-) -> AppInstallation {
-    let entry = path.to_string_lossy().to_string();
-    AppInstallation {
-        id: identity::installation_id(host, app, &path_key(path)),
-        target_host_id: host.into(),
-        app_id: app,
-        environment: Env::Windows,
-        path: entry,
-        real_path: Some(real.to_string_lossy().into_owned()),
-        source,
-        is_path_default: false,
-        runtime_status: if version.is_some() {
-            Status::Runnable
-        } else {
-            Status::ProbeFailed { reason: Failure::InvalidVersionOutput }
-        },
-        version,
-    }
-}
-
-fn external(
-    app: AppId,
-    tool: &str,
+fn validate_environments(
     env: &LocalReadEnvironment,
-    write: Option<&WriteEnvironment>,
-) -> Vec<AppInstallation> {
-    let mut found = vec![];
-    if app == AppId::ShiJu {
-        if let Ok(path) = acp_agent_registry::employee_acp_executable()
-            && is_host_pe(&path)
-        {
-            let version = process::probe(app, &path, None, None).ok();
-            found.push(observation(app, &env.host_id, &path, &path, Source::Native, version));
-        }
-        return found;
+    exec: &HostExecutionEnvironment,
+) -> Result<(), String> {
+    HostPlatform::current().ok_or("unsupported Windows host")?;
+    if env.host_id.trim().is_empty() || env.host_id.contains('\0') {
+        return Err("valid Windows host identifier required".into());
     }
-    let private_root = write.map(|w| path_key(&w.prefix));
-    let paths: Vec<_> = env
-        .search_paths
-        .iter()
-        .filter(|p| {
-            windows::local_path(p)
-                && outside_acp(p)
-                && !private_root
-                    .as_ref()
-                    .is_some_and(|root| Path::new(&path_key(p)).starts_with(root))
-                && DirectoryGuard::open(p).is_ok()
-        })
-        .cloned()
-        .collect();
-    let node = windows::find_executable("node", &paths, Some(".EXE")).filter(|n| is_host_pe(n));
-    for directory in &paths {
-        let dirs = std::slice::from_ref(directory);
-        let Some(path) = windows::find_executable(tool, dirs, Some(".EXE;.CMD")).or_else(|| {
-            (app == AppId::Trae)
-                .then(|| windows::find_executable("trae-cli", dirs, Some(".EXE")))
-                .flatten()
-        }) else {
-            continue;
-        };
-        if !regular(&path) || DirectoryGuard::open(path.parent().unwrap()).is_err() {
-            continue;
-        }
-        let (real, source, expected) =
-            if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("cmd")) {
-                if app == AppId::Cursor
-                    && is_host_pe(&directory.join("node.exe"))
-                    && regular(&directory.join("index.js"))
-                {
-                    (directory.join("index.js"), Source::Native, None)
-                } else if let Some((bin, v)) = npm_entry(app, tool, directory, false) {
-                    (bin, Source::System, Some(v))
-                } else {
-                    continue;
-                }
-            } else if app != AppId::Nova && is_host_pe(&path) {
-                (path.clone(), Source::Native, None)
-            } else {
-                continue;
-            };
-        if app == AppId::Junie && assets::identify(app, &real).is_none() {
-            continue;
-        }
-        if app == AppId::Harn
-            && (!absent(&directory.join("harn-native.exe"))
-                || !absent(&directory.join("shiju_stdio.py")))
-        {
-            continue;
-        }
-        let sibling = directory.join("node.exe");
-        let runtime = if is_host_pe(&sibling) { Some(sibling.as_path()) } else { node.as_deref() };
-        let version = if app == AppId::CorustAgent {
-            assets::identify(app, &real)
-                .and_then(|v| process::probe(app, &real, None, Some(v)).ok())
-        } else {
-            process::probe(app, &real, runtime, expected.as_deref()).ok()
-        };
-        let mut inst = observation(app, &env.host_id, &path, &real, source, version);
-        if !found.iter().any(|i| i.id == inst.id) {
-            inst.is_path_default = found.is_empty();
-            found.push(inst);
-        }
+    if !windows::local_path(&env.home)
+        || !env.home.is_dir()
+        || !windows::local_path(&env.applications)
+        || !windows::local_path(&exec.registry_path)
+        || !outside_acp(&exec.registry_path)
+    {
+        return Err("local Windows host paths required".into());
     }
-    found
+    if env.search_paths.len() > 64
+        || env.search_paths.iter().any(|p| !windows::local_path(p))
+        || exec.shell_paths.iter().any(|p| !windows::local_path(p))
+    {
+        return Err("local Windows search paths required".into());
+    }
+    Ok(())
 }
 
-fn owned(
-    app: AppId,
-    host: &str,
-    tool: &str,
-    root: &Path,
-    write: &WriteEnvironment,
-) -> Result<Option<Installed>, String> {
-    if absent(root) {
-        return Ok(None);
-    }
-    let guard =
-        DirectoryGuard::open_private(root, false).map_err(|_| "untrusted Windows installation")?;
-    let receipt =
-        read_json(private_file(&root.join(".shiju-native.json"))?).ok_or("invalid CLI receipt")?;
-    let version = receipt["version"].as_str().ok_or("missing CLI version")?;
-    let (path, real, node, source) = if app == AppId::Vibe
-        && assets::versions(app).contains(&version)
-    {
-        let path = root.join("Scripts/vibe.exe");
-        private_file(&path)?;
-        private_file(&root.join("pyvenv.cfg"))?;
-        if !is_host_pe(&path) {
-            return Err("invalid Vibe launcher".into());
-        }
-        (path.clone(), path, None, Source::System)
-    } else if native_cli::npm_source(app, platform()).is_some() {
-        let (entry, actual) =
-            npm_entry(app, tool, root, true).ok_or("npm entry ownership mismatch")?;
-        if actual != version {
-            return Err("package version changed".into());
-        }
-        (root.join(format!("{tool}.cmd")), entry, Some(Npm::resolve(write)?.node), Source::System)
-    } else {
-        let asset = assets::find(app, version).ok_or("unreviewed Windows binary")?;
-        let (entry, real, node) = assets::resolve(asset, root)?;
-        (entry, real, node, Source::Native)
-    };
-    let hash = digest(&real)?;
-    if receipt["app"] != serde_json::to_value(app).unwrap()
-        || receipt["sha256"] != hash
-        || receipt["entry"] != digest(&path)?
-    {
-        return Err("Windows CLI identity changed".into());
-    }
-    let observed = process::probe(app, &real, node.as_deref(), Some(version))?;
-    let mut instance = observation(app, host, &path, &real, source, Some(observed));
-    instance.id = identity::installation_id(host, app, &path_key(root));
-    Ok(Some(Installed {
-        instance,
-        release: version.to_owned(),
-        directory: guard.identity().map_err(|_| "CLI directory changed")?,
-        digest: hash,
-    }))
+fn entry(app: AppId) -> Result<AppCatalogEntry, String> {
+    let command = native_cli::executable(app).ok_or("unknown native CLI")?;
+    let mut entry = identity::native_cli_entry(app).unwrap_or_else(|| AppCatalogEntry {
+        id: app,
+        name: match app {
+            AppId::Mcode => "MiniMax Code".into(),
+            AppId::Dsh => "DeepSeek CLI".into(),
+            _ => command.into(),
+        },
+        cli_command: Some(command.into()),
+        runtime_kinds: Vec::new(),
+    });
+    entry.cli_command = Some(command.into());
+    Ok(entry)
+}
+
+pub fn discover(app: AppId, env: &LocalReadEnvironment) -> Result<AppInstallationReport, String> {
+    let exec = HostExecutionEnvironment::new(
+        env.search_paths.clone(),
+        env.home.join("native-cli-registry.json"),
+    );
+    let entry = entry(app)?;
+    let tool = entry.cli_command.as_deref().ok_or("unknown native command")?;
+    let installations = observe_all(app, tool, env, &exec.shell_paths, None)?;
+    Ok(AppInstallationReport { installations })
+}
+
+pub fn open_code_cli_status(
+    env: &LocalReadEnvironment,
+    exec: &HostExecutionEnvironment,
+) -> Result<OpenCodeCliStatus, String> {
+    let status = native_cli_status(AppId::OpenCode, env, exec)?;
+    Ok(OpenCodeCliStatus {
+        installations: status.installations,
+        managed_installation: status.managed_installation,
+        can_install: status.can_install,
+    })
 }
 
 pub async fn native_cli_releases(
@@ -413,161 +165,605 @@ pub async fn native_cli_releases(
         .map(|r| vec![r.version().to_string()])
         .ok_or(UnknownReason::NoSuitableRelease);
     }
-    if let Some(source) = native_cli::npm_source(app, platform()) {
-        return latest::npm_source_releases(client, source).await;
+    Err(UnknownReason::Unsupported)
+}
+
+fn read_json(path: &Path) -> Option<serde_json::Value> {
+    let file = fs::File::open(path).ok()?;
+    if file.metadata().ok()?.len() > 1024 * 1024 {
+        return None;
     }
-    let releases = assets::versions(app);
-    if releases.is_empty() {
-        return Err(UnknownReason::Unsupported);
+    serde_json::from_reader(file.take(1024 * 1024)).ok()
+}
+
+fn expected_npm_package(app: AppId) -> Option<&'static str> {
+    if app == AppId::Omp { Some("@oh-my-pi/pi-coding-agent") } else { npm::package_name(app) }
+}
+
+fn npm_shim_target(app: AppId, tool: &str, directory: &Path) -> Option<PathBuf> {
+    let package_name = expected_npm_package(app)?;
+    let package = directory.join("node_modules").join(package_name);
+    let manifest = read_json(&package.join("package.json"))?;
+    if manifest["name"].as_str()? != package_name {
+        return None;
     }
-    Ok(releases.into_iter().map(str::to_owned).collect())
+    let bin = &manifest["bin"];
+    let rel = bin.get(tool).and_then(|v| v.as_str()).or_else(|| bin.as_str())?;
+    let target = package.join(rel);
+    if !regular(&target) {
+        return None;
+    }
+    if app == AppId::Nova
+        && (!absent(&package.join("dist/shiju-session-model.mjs"))
+            || !absent(&package.join("dist/shiju-session-mcp.mjs")))
+    {
+        return None;
+    }
+    Some(target)
+}
+
+fn accepts_windows_entry(app: AppId, path: &Path) -> bool {
+    if !regular(path) {
+        return false;
+    }
+    let Some(directory) = path.parent() else { return false };
+    if app == AppId::Harn
+        && (!absent(&directory.join("harn-native.exe"))
+            || !absent(&directory.join("shiju_stdio.py")))
+    {
+        return false;
+    }
+    if app == AppId::Nova
+        && directory.ancestors().take(3).any(|dir| {
+            !absent(&dir.join("shiju-session-model.mjs"))
+                || !absent(&dir.join("dist/shiju-session-model.mjs"))
+        })
+    {
+        return false;
+    }
+    true
+}
+
+fn observation(
+    app: AppId,
+    host: &str,
+    path: &Path,
+    real: &Path,
+    source: Source,
+    is_path_default: bool,
+    version: Option<String>,
+) -> AppInstallation {
+    AppInstallation {
+        id: identity::installation_id(host, app, &path_key(path)),
+        target_host_id: host.into(),
+        app_id: app,
+        environment: Env::Windows,
+        path: path.to_string_lossy().into_owned(),
+        real_path: Some(real.to_string_lossy().into_owned()),
+        source,
+        is_path_default,
+        runtime_status: if version.is_some() {
+            Status::Runnable
+        } else {
+            Status::ProbeFailed { reason: Failure::InvalidVersionOutput }
+        },
+        version,
+    }
+}
+
+fn observe_candidate(
+    app: AppId,
+    tool: &str,
+    host: &str,
+    path: &Path,
+    node: Option<&Path>,
+    shell_default_key: Option<&str>,
+) -> Option<AppInstallation> {
+    if !accepts_windows_entry(app, path) {
+        return None;
+    }
+    let directory = path.parent()?;
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or_default();
+    let (real, source) = if ext.eq_ignore_ascii_case("cmd") || ext.eq_ignore_ascii_case("bat") {
+        if app == AppId::Cursor
+            && regular(&directory.join("node.exe"))
+            && regular(&directory.join("index.js"))
+        {
+            (directory.join("index.js"), Source::Native)
+        } else if let Some(bin) = npm_shim_target(app, tool, directory) {
+            (bin, Source::System)
+        } else {
+            (path.to_path_buf(), Source::System)
+        }
+    } else {
+        (path.to_path_buf(), Source::Native)
+    };
+    let sibling_node = directory.join("node.exe");
+    let runtime = if regular(&sibling_node) { Some(sibling_node.as_path()) } else { node };
+    let version = process::probe(app, path, &real, runtime).ok();
+    let is_default = shell_default_key
+        .is_some_and(|default_key| path_key(path) == default_key || path_key(&real) == default_key);
+    Some(observation(app, host, path, &real, source, is_default, version))
+}
+
+fn observe_all(
+    app: AppId,
+    tool: &str,
+    env: &LocalReadEnvironment,
+    shell_paths: &[PathBuf],
+    registered: Option<&Path>,
+) -> Result<Vec<AppInstallation>, String> {
+    if app == AppId::ShiJu {
+        let mut found = Vec::new();
+        if let Ok(path) = acp_agent_registry::employee_acp_executable()
+            && regular(&path)
+        {
+            let version = process::probe(app, &path, &path, None).ok();
+            found.push(observation(
+                app,
+                &env.host_id,
+                &path,
+                &path,
+                Source::Native,
+                false,
+                version,
+            ));
+        }
+        return Ok(found);
+    }
+
+    let valid_shell: Vec<_> =
+        shell_paths.iter().filter(|p| windows::local_path(p) && outside_acp(p)).cloned().collect();
+    let shell_default_key = windows::find_executable(tool, &valid_shell, Some(".EXE;.CMD;.BAT"))
+        .filter(|p| accepts_windows_entry(app, p))
+        .map(|p| path_key(&p));
+
+    let valid_search: Vec<_> = env
+        .search_paths
+        .iter()
+        .filter(|p| windows::local_path(p) && outside_acp(p))
+        .cloned()
+        .collect();
+    let node = windows::find_executable("node", &valid_search, Some(".EXE")).filter(|n| regular(n));
+
+    let mut candidates = Vec::new();
+    if let Some(reg) = registered {
+        candidates.push(reg.to_path_buf());
+    }
+    for dir in &valid_search {
+        let slice = std::slice::from_ref(dir);
+        if let Some(found) = windows::find_executable(tool, slice, Some(".EXE;.CMD;.BAT")) {
+            candidates.push(found);
+        }
+    }
+
+    let mut seen = HashSet::new();
+    let mut raw = Vec::new();
+    for candidate in candidates {
+        let key = path_key(&candidate);
+        if !seen.insert(key) {
+            continue;
+        }
+        if let Some(inst) = observe_candidate(
+            app,
+            tool,
+            &env.host_id,
+            &candidate,
+            node.as_deref(),
+            shell_default_key.as_deref(),
+        ) {
+            raw.push(inst);
+        }
+    }
+    let mut built = report::build(raw).map_err(str::to_owned)?;
+    if let Some(reg) = registered {
+        let reg_key = path_key(reg);
+        if let Some(index) = built.installations.iter().position(|inst| {
+            inst.runtime_status == Status::Runnable && path_key(Path::new(&inst.path)) == reg_key
+        }) && index > 0
+        {
+            let top = built.installations.remove(index);
+            built.installations.insert(0, top);
+        }
+    }
+    Ok(built.installations)
+}
+
+fn active_registered_candidate(
+    registry: &NativeCliRegistry,
+    host_id: &str,
+    app: AppId,
+    command: &str,
+) -> Result<Option<PathBuf>, String> {
+    let stored = match registry.get(host_id, app) {
+        Ok(Some(path)) => path,
+        Ok(None) => return Ok(None),
+        Err(RegistryError::CommandMismatch | RegistryError::ManagedAcpRuntime) => {
+            let _ = registry.remove(host_id, app);
+            return Ok(None);
+        }
+        Err(err) => return Err(err.to_string()),
+    };
+    match NativeCliRegistry::resolve_candidate_executable(&stored, command) {
+        Ok(resolved) if accepts_windows_entry(app, &resolved) => Ok(Some(resolved)),
+        _ => {
+            let _ = registry.remove(host_id, app);
+            Ok(None)
+        }
+    }
+}
+
+fn find_matching_installation<'a>(
+    installations: &'a [AppInstallation],
+    candidate: &Path,
+) -> Option<&'a AppInstallation> {
+    let key = path_key(candidate);
+    installations.iter().find(|inst| {
+        path_key(Path::new(&inst.path)) == key
+            || inst.real_path.as_deref().is_some_and(|real| path_key(Path::new(real)) == key)
+    })
 }
 
 pub fn native_cli_status(
     app: AppId,
     env: &LocalReadEnvironment,
-    write: Option<&WriteEnvironment>,
+    exec: &HostExecutionEnvironment,
 ) -> Result<NativeCliStatus, String> {
-    HostPlatform::current().ok_or("unsupported Windows host")?;
-    let mut entry = identity::native_cli_entry(app).ok_or("unknown native CLI")?;
-    let tool = executable(app, platform()).ok_or("unknown native command")?;
-    entry.cli_command = Some(tool.clone());
-    let mut installations = external(app, &tool, env, write);
-    let mut managed_installation = None;
-    let mut can_install = false;
-    let mut can_update = false;
-    let versions = assets::versions(app);
-    let version_mode = if app == AppId::ShiJu {
+    validate_environments(env, exec)?;
+    let entry = entry(app)?;
+    let tool = entry.cli_command.clone().ok_or("unknown native command")?;
+    if app == AppId::ShiJu {
+        let installations = observe_all(app, &tool, env, &exec.shell_paths, None)?;
+        let guidance = NativeCliManualGuidance {
+            installation_id: installations.first().map(|i| i.id.clone()),
+            action: if installations.is_empty() { Action::Install } else { Action::Update },
+            source: Source::Native,
+            command: Some(
+                "Start-Process 'https://github.com/hunzhiwange/shiju/releases/latest'".into(),
+            ),
+        };
+        return Ok(NativeCliStatus {
+            entry,
+            installations,
+            managed_installation: None,
+            registered_path: None,
+            registered_installation: None,
+            workbench_installation: None,
+            environment: Env::Windows,
+            version_mode: Mode::InPlace,
+            can_install: false,
+            can_update: false,
+            manual_guidance: vec![guidance],
+        });
+    }
+
+    let registry = NativeCliRegistry::new(&exec.registry_path);
+    let active = active_registered_candidate(&registry, &env.host_id, app, &tool)?;
+    let installations = observe_all(app, &tool, env, &exec.shell_paths, active.as_deref())?;
+
+    let mut registered_path = None;
+    let mut registered_installation = None;
+    if let Some(candidate) = active.as_ref() {
+        if let Some(matched) = find_matching_installation(&installations, candidate)
+            .filter(|inst| inst.runtime_status == Status::Runnable)
+        {
+            registered_path = Some(matched.path.clone());
+            registered_installation = Some(matched.id.clone());
+        } else {
+            let _ = registry.remove(&env.host_id, app);
+        }
+    }
+    if registered_installation.is_none()
+        && let Some(preferred) = installations.iter().find(|i| i.runtime_status == Status::Runnable)
+    {
+        registry.set(&env.host_id, app, Path::new(&preferred.path)).map_err(|e| e.to_string())?;
+        registered_path = Some(preferred.path.clone());
+        registered_installation = Some(preferred.id.clone());
+    }
+
+    Ok(build_status(entry, env, exec, installations, registered_path, registered_installation))
+}
+
+pub fn register_native_cli(
+    app: AppId,
+    env: &LocalReadEnvironment,
+    exec: &HostExecutionEnvironment,
+    path: Option<&str>,
+) -> Result<NativeCliStatus, String> {
+    validate_environments(env, exec)?;
+    if app == AppId::ShiJu {
+        return Err(OFFICIAL_UPDATER_REQUIRED.into());
+    }
+    let entry = entry(app)?;
+    let tool = entry.cli_command.as_deref().ok_or("unknown native command")?;
+    let registry = NativeCliRegistry::new(&exec.registry_path);
+    let Some(raw) = path.map(str::trim).filter(|s| !s.is_empty()) else {
+        registry.remove(&env.host_id, app).map_err(|e| e.to_string())?;
+        return native_cli_status(app, env, exec);
+    };
+
+    let candidate = NativeCliRegistry::resolve_candidate_executable(Path::new(raw), tool)
+        .map_err(|e| e.to_string())?;
+    if !accepts_windows_entry(app, &candidate) {
+        return Err("managed runtime shim cannot be registered".into());
+    }
+    let installations = observe_all(app, tool, env, &exec.shell_paths, Some(&candidate))?;
+    let matched = find_matching_installation(&installations, &candidate)
+        .filter(|inst| inst.runtime_status == Status::Runnable)
+        .ok_or("target CLI executable failed version probe")?;
+    let reg_path = matched.path.clone();
+    let reg_id = matched.id.clone();
+    registry.set(&env.host_id, app, &candidate).map_err(|e| e.to_string())?;
+    Ok(build_status(entry, env, exec, installations, Some(reg_path), Some(reg_id)))
+}
+
+fn system_powershell_dirs() -> Vec<PathBuf> {
+    std::env::var_os("SystemRoot")
+        .or_else(|| std::env::var_os("SYSTEMROOT"))
+        .map(PathBuf::from)
+        .filter(|p| windows::local_path(p))
+        .into_iter()
+        .flat_map(|root| [root.join("System32\\WindowsPowerShell\\v1.0"), root.join("System32")])
+        .collect()
+}
+
+fn resolve_install_program(
+    program: &'static str,
+    env: &LocalReadEnvironment,
+) -> Result<String, String> {
+    let search: Vec<_> = env
+        .search_paths
+        .iter()
+        .filter(|p| windows::local_path(p) && outside_acp(p))
+        .cloned()
+        .collect();
+    let found = match program {
+        "npm" => windows::find_executable("npm", &search, Some(".CMD;.EXE")),
+        "uv" => windows::find_executable("uv", &search, Some(".EXE")),
+        "powershell" => {
+            let mut dirs = search;
+            dirs.extend(system_powershell_dirs());
+            windows::find_executable("powershell", &dirs, Some(".EXE"))
+        }
+        _ => None,
+    };
+    found
+        .filter(|p| regular(p))
+        .and_then(|p| p.into_os_string().into_string().ok())
+        .ok_or_else(|| format!("host Windows {program} executable required"))
+}
+
+fn collect_companions(
+    env: &LocalReadEnvironment,
+    installations: &[AppInstallation],
+) -> Vec<String> {
+    let mut dirs = Vec::new();
+    let mut push_dir = |dir: PathBuf| {
+        if windows::local_path(&dir) && outside_acp(&dir) && !dirs.contains(&dir) {
+            dirs.push(dir);
+        }
+    };
+    for inst in installations {
+        if let Some(parent) = Path::new(&inst.path).parent() {
+            push_dir(parent.to_path_buf());
+        }
+    }
+    for dir in &env.search_paths {
+        push_dir(dir.clone());
+    }
+    for sys in system_powershell_dirs() {
+        push_dir(sys);
+    }
+
+    let mut companions = Vec::new();
+    for dir in &dirs {
+        let slice = std::slice::from_ref(dir);
+        for (tool, pathext) in [
+            ("npm", ".CMD;.EXE"),
+            ("bun", ".EXE;.CMD"),
+            ("pnpm", ".CMD;.EXE"),
+            ("volta", ".EXE;.CMD"),
+            ("uv", ".EXE"),
+            ("powershell", ".EXE"),
+        ] {
+            if let Some(found) = windows::find_executable(tool, slice, Some(pathext))
+                && regular(&found)
+                && let Ok(text) = found.into_os_string().into_string()
+                && !companions.contains(&text)
+            {
+                companions.push(text);
+            }
+        }
+    }
+    companions
+}
+
+fn build_status(
+    entry: AppCatalogEntry,
+    env: &LocalReadEnvironment,
+    exec: &HostExecutionEnvironment,
+    installations: Vec<AppInstallation>,
+    registered_path: Option<String>,
+    registered_installation: Option<AppInstallationId>,
+) -> NativeCliStatus {
+    let app = entry.id;
+    let install_recipe = native_cli::official_install_command(app, InstallEnvironment::Windows);
+    let install_tool_ready = install_recipe
+        .as_ref()
+        .is_some_and(|recipe| resolve_install_program(recipe.program, env).is_ok());
+    let companions = collect_companions(env, &installations);
+    let report = AppInstallationReport { installations: installations.clone() };
+    let target_installation = registered_installation
+        .as_ref()
+        .and_then(|id| {
+            installations
+                .iter()
+                .find(|inst| &inst.id == id && inst.runtime_status == Status::Runnable)
+        })
+        .or_else(|| installations.iter().find(|inst| inst.runtime_status == Status::Runnable));
+    let target_update = target_installation.and_then(|target| {
+        (target.source != Source::Unknown)
+            .then(|| update::plan(&report, &target.id, &companions).ok())
+            .flatten()
+    });
+
+    let can_install = installations.is_empty() && exec.may_install && install_tool_ready;
+    let (can_update, managed_installation) = match (target_installation, target_update.is_some()) {
+        (Some(target), true) if exec.may_update => (true, Some(target.id.clone())),
+        _ => (false, None),
+    };
+    let version_mode = if install_recipe.is_some() || target_update.is_some() {
         Mode::InPlace
-    } else if native_cli::npm_source(app, platform()).is_some() {
-        Mode::Selectable
-    } else if !versions.is_empty() {
-        Mode::FixedRelease
     } else {
         Mode::Unavailable
     };
-    if let Some(write) = write
-        && outside_acp(&write.prefix)
-        && let Ok(_guard) = DirectoryGuard::open_private(&write.prefix, false)
-        && matches!(version_mode, Mode::Selectable | Mode::FixedRelease)
-    {
-        let ready = absent(&write.prefix.join(format!(".previous-{tool}")))
-            && if app == AppId::Vibe {
-                write.tool("uv").is_ok() && write.tool("python").is_ok()
-            } else if app == AppId::Kiro {
-                write.tool("python").is_ok()
-            } else {
-                version_mode == Mode::FixedRelease
-                    || Npm::resolve(write).and_then(|n| n.check(app)).is_ok()
-            };
-        let root = write.prefix.join(&tool);
-        if let Ok(Some(installed)) = owned(app, &env.host_id, &tool, &root, write) {
-            let inst = installed.instance;
-            can_update = ready
-                && (version_mode == Mode::Selectable
-                    || versions.first().copied() != Some(installed.release.as_str()));
-            managed_installation = Some(inst.id.clone());
-            installations.push(inst);
-        }
-        can_install = ready && installations.is_empty() && absent(&root);
-    }
-    let official = match app {
-        AppId::ShiJu => Some("https://github.com/hunzhiwange/shiju/releases/latest"),
-        AppId::Poolside => Some("https://github.com/poolsideai/pool#install"),
-        AppId::Hermes => {
-            Some("https://hermes-agent.nousresearch.com/docs/getting-started/installation")
-        }
-        AppId::Vibe => Some("https://docs.mistral.ai/vibe/code/cli/"),
-        AppId::Kiro => Some("https://kiro.dev/docs/getting-started/installation/"),
-        AppId::Trae => Some("https://docs.trae.cn/cli_agent-client-protocol"),
-        AppId::Agy => Some("https://antigravity.google/cli"),
-        _ => None,
-    };
-    let command = official.map(|url| format!("Start-Process '{url}'")).or_else(|| {
-        let source = native_cli::npm_source(app, platform())?;
-        Some(format!("Start-Process 'https://www.npmjs.com/package/{}'", source.package))
-    });
+
+    let fallback_doc =
+        manual_commands::native_cli_documentation(app).map(|url| format!("Start-Process '{url}'"));
     let mut manual_guidance: Vec<_> = installations
         .iter()
-        .filter(|inst| !can_update || Some(&inst.id) != managed_installation.as_ref())
-        .map(|inst| NativeCliManualGuidance {
-            installation_id: Some(inst.id.clone()),
-            action: Action::Update,
-            source: inst.source,
-            command: command.clone(),
+        .filter(|inst| Some(&inst.id) != managed_installation.as_ref() || !can_update)
+        .map(|inst| {
+            let single = AppInstallationReport { installations: vec![inst.clone()] };
+            let cmd = update::plan(&single, &inst.id, &companions)
+                .ok()
+                .map(|plan| {
+                    let quoted_prog = plan.command.program.replace('\'', "''");
+                    let args = plan
+                        .command
+                        .args
+                        .iter()
+                        .map(|a| format!("'{}'", a.replace('\'', "''")))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    if args.is_empty() {
+                        format!("& '{quoted_prog}'")
+                    } else {
+                        format!("& '{quoted_prog}' {args}")
+                    }
+                })
+                .or_else(|| fallback_doc.clone());
+            NativeCliManualGuidance {
+                installation_id: Some(inst.id.clone()),
+                action: Action::Update,
+                source: inst.source,
+                command: cmd,
+            }
         })
         .collect();
     if installations.is_empty() && !can_install {
+        let cmd = manual_commands::commands_for(
+            app,
+            ManualPlatform::Windows,
+            ManualMethod::Native,
+            ManualAction::Install,
+        )
+        .into_iter()
+        .next()
+        .or_else(|| {
+            manual_commands::commands_for(
+                app,
+                ManualPlatform::Windows,
+                ManualMethod::Npm,
+                ManualAction::Install,
+            )
+            .into_iter()
+            .next()
+        })
+        .map(|c| c.text)
+        .or(fallback_doc);
         manual_guidance.push(NativeCliManualGuidance {
             installation_id: None,
             action: Action::Install,
-            source: Source::Unknown,
-            command,
+            source: if cmd.is_some() { Source::System } else { Source::Unknown },
+            command: cmd,
         });
     }
-    Ok(NativeCliStatus {
+
+    NativeCliStatus {
         entry,
-        workbench_installation: None,
         installations,
         managed_installation,
+        registered_path,
+        registered_installation,
+        workbench_installation: None,
         environment: Env::Windows,
         version_mode,
         can_install,
         can_update,
         manual_guidance,
-    })
+    }
+}
+
+fn discover_report(
+    app: AppId,
+    env: &LocalReadEnvironment,
+    exec: &HostExecutionEnvironment,
+) -> Result<AppInstallationReport, String> {
+    let entry = entry(app)?;
+    let tool = entry.cli_command.as_deref().ok_or("unknown native command")?;
+    let registry = NativeCliRegistry::new(&exec.registry_path);
+    let active = active_registered_candidate(&registry, &env.host_id, app, tool)?;
+    let installations = observe_all(app, tool, env, &exec.shell_paths, active.as_deref())?;
+    Ok(AppInstallationReport { installations })
 }
 
 pub fn preview(
     request: AppActionPreviewRequest,
     env: &LocalReadEnvironment,
-    write: &WriteEnvironment,
+    exec: &HostExecutionEnvironment,
 ) -> Result<Plan, String> {
-    HostPlatform::current().ok_or("unsupported Windows host")?;
+    validate_environments(env, exec)?;
     let app = request.app_id;
-    if !outside_acp(&write.prefix)
-        || env.host_id.is_empty()
-        || !windows::local_path(&env.home)
-        || env.search_paths != [write.prefix.join("bin")]
-    {
-        return Err("isolated Windows host required".into());
+    if app == AppId::ShiJu {
+        return Err(OFFICIAL_UPDATER_REQUIRED.into());
     }
-    let tool = executable(app, platform()).ok_or("unknown Windows native CLI")?;
-    let guard = DirectoryGuard::open_private(&write.prefix, false)
-        .map_err(|_| "private Windows prefix required")?;
-    if !absent(&write.prefix.join(format!(".previous-{tool}"))) {
-        return Err("previous Windows installation pending recovery".into());
+    let _entry = entry(app)?;
+    if request.target.cli_version().is_some() {
+        return Err("fixed native CLI version selection is no longer supported".into());
     }
-    let previous = owned(app, &env.host_id, &tool, &write.prefix.join(&tool), write)?;
-    let current = previous.as_ref().map(|old| (old.instance.id.0.as_str(), old.release.as_str()));
-    selection(&request, current, platform(), &assets::versions(app))?;
-    let installer = if native_cli::npm_source(app, platform()).is_some() {
-        let npm = Npm::resolve(write)?;
-        npm.check(app)?;
-        Some((digest(&npm.node)?, digest(&npm.script)?))
-    } else {
-        None
-    };
-    let helper = match app {
-        AppId::Kiro => Some(digest(&write.tool("python")?)?),
-        AppId::Vibe => {
-            Some(format!("{}:{}", digest(&write.tool("uv")?)?, digest(&write.tool("python")?)?))
+    let report = discover_report(app, env, exec)?;
+    let companions = collect_companions(env, &report.installations);
+    let (source, action) = match (&request.action, &request.target) {
+        (Action::Install, AppActionTarget::Environment { environment }) => {
+            if !exec.may_install {
+                return Err("install permission required".into());
+            }
+            if *environment != Env::Windows {
+                return Err("Windows environment executor required".into());
+            }
+            if !report.installations.is_empty() {
+                return Err("installation already exists".into());
+            }
+            let recipe = native_cli::official_install_command(app, InstallEnvironment::Windows)
+                .ok_or("application has no reviewed official Windows installation recipe")?;
+            let program = resolve_install_program(recipe.program, env)?;
+            let source = if matches!(recipe.program, "npm" | "uv") {
+                Source::System
+            } else {
+                Source::Native
+            };
+            (source, PlanAction::Install { program, args: recipe.args })
         }
-        _ => None,
+        (Action::Update, AppActionTarget::Installation { installation_id }) => {
+            if !exec.may_update {
+                return Err("update permission required".into());
+            }
+            let inst = report
+                .installations
+                .iter()
+                .find(|i| &i.id == installation_id)
+                .ok_or("installation not found")?;
+            if inst.source == Source::Unknown {
+                return Err("unverified installation source".into());
+            }
+            let plan =
+                update::plan(&report, installation_id, &companions).map_err(str::to_owned)?;
+            (inst.source, PlanAction::Update(plan))
+        }
+        _ => return Err("incompatible Windows lifecycle target".into()),
     };
-    Ok(Plan {
-        request,
-        helper,
-        source: if installer.is_some() || app == AppId::Vibe {
-            Source::System
-        } else {
-            Source::Native
-        },
-        host: env.host_id.clone(),
-        root: guard.identity().map_err(|_| "Windows prefix unavailable")?,
-        previous,
-        installer,
-    })
+    Ok(Plan { request, source, action })
 }
 
 fn check_cancelled() -> Result<(), String> {
@@ -577,107 +773,73 @@ fn check_cancelled() -> Result<(), String> {
     Ok(())
 }
 
-pub fn run(plan: Plan, env: LocalReadEnvironment, write: WriteEnvironment) -> Result<(), String> {
+fn postflight_read_environment(env: &LocalReadEnvironment) -> LocalReadEnvironment {
+    let mut search_paths = env.search_paths.clone();
+    for candidate in [
+        env.home.join(".local\\bin"),
+        env.home.join(".cargo\\bin"),
+        env.home.join(".bun\\bin"),
+        env.home.join("AppData\\Roaming\\npm"),
+        env.home.join("AppData\\Local\\pnpm"),
+        env.home.join("scoop\\shims"),
+    ] {
+        if search_paths.len() >= 64 {
+            break;
+        }
+        if windows::local_path(&candidate)
+            && candidate.is_dir()
+            && !search_paths.contains(&candidate)
+        {
+            search_paths.push(candidate);
+        }
+    }
+    LocalReadEnvironment {
+        host_id: env.host_id.clone(),
+        home: env.home.clone(),
+        search_paths,
+        applications: env.applications.clone(),
+    }
+}
+
+pub fn run(
+    plan: Plan,
+    env: LocalReadEnvironment,
+    exec: HostExecutionEnvironment,
+) -> Result<(), String> {
     check_cancelled()?;
-    let _prefix = DirectoryGuard::open_private(&write.prefix, false)
-        .map_err(|_| "private Windows prefix required")?;
-    let revalidate = || {
-        check_cancelled()?;
-        if preview(plan.request.clone(), &env, &write)? != plan {
-            return Err("installation changed since preview".to_owned());
-        }
-        Ok(())
+    let fresh = preview(plan.request.clone(), &env, &exec)?;
+    if fresh != plan {
+        return Err("installation changed since preview".into());
+    }
+    let (program, args, extra_env, path_prefix) = match &plan.action {
+        PlanAction::Install { program, args } => (program.clone(), args.clone(), Vec::new(), None),
+        PlanAction::Update(p) => (
+            p.command.program.clone(),
+            p.command.args.clone(),
+            p.command.env.clone(),
+            Some(p.command.path_prefix.as_str()),
+        ),
     };
-    revalidate()?;
-    let app = plan.request.app_id;
-    let tool = executable(app, platform()).ok_or("unknown Windows command")?;
-    let version = plan.request.target.cli_version().ok_or("version required")?.0;
-    let root = write.prefix.join(&tool);
-    let stage = private::PrivateTempDir::new_in(&write.prefix, "stage-")
-        .map_err(|_| "private staging unavailable")?;
-    let destination = stage.path().join("payload");
-    private::create_or_verify(&destination).map_err(|_| "private CLI directory required")?;
-    let (path, real) = if app == AppId::Vibe {
-        let uv = write.tool("uv")?;
-        let python = write.tool("python")?;
-        let home = stage.path();
-        let command = || {
-            let mut cmd = process::isolated(&uv, home, &[python.parent().unwrap().into()])?;
-            cmd.env("UV_CACHE_DIR", home.join("cache"))
-                .env("UV_LINK_MODE", "copy")
-                .env("UV_PYTHON_DOWNLOADS", "never")
-                .arg("--no-config");
-            Ok::<_, String>(cmd)
-        };
-        let mut venv = command()?;
-        venv.args(["venv", "--relocatable", "--python"]).arg(&python).arg(&destination);
-        process::execute(venv, true, false)?;
-        let mut install = command()?;
-        install
-            .args([
-                "pip",
-                "install",
-                "--no-build",
-                "--default-index",
-                "https://pypi.org/simple",
-                "--python",
-            ])
-            .arg(destination.join("Scripts/python.exe"))
-            .arg(format!("mistral-vibe=={version}"));
-        process::execute(install, true, false)?;
-        let path = destination.join("Scripts/vibe.exe");
-        private_file(&path)?;
-        (path.clone(), path)
-    } else if plan.installer.is_some() {
-        Npm::resolve(&write)?.install(app, version, stage.path(), &destination)?;
-        let (entry, actual) =
-            npm_entry(app, &tool, &destination, true).ok_or("invalid installed npm package")?;
-        if actual != version {
-            return Err("unexpected npm version".into());
-        }
-        (destination.join(format!("{tool}.cmd")), entry)
-    } else {
-        let asset = assets::find(app, version).ok_or("unreviewed Windows asset")?;
-        assets::install(asset, stage.path(), &destination, &write)?;
-        let (entry, real, _) = assets::resolve(asset, &destination)?;
-        (entry, real)
-    };
-    let receipt = serde_json::json!({"app":app,"version":version,"entry":digest(&path)?,"sha256":digest(&real)?});
-    let file = fs::File::create_new(destination.join(".shiju-native.json"))
-        .map_err(|_| "cannot create CLI receipt")?;
-    serde_json::to_writer(file, &receipt).map_err(|_| "cannot write CLI receipt")?;
-    owned(app, &env.host_id, &tool, &destination, &write)?.ok_or("staging probe failed")?;
-    revalidate()?;
-    check_cancelled()?;
-    let backup = write.prefix.join(format!(".previous-{tool}"));
-    if !absent(&backup) {
-        return Err("previous Windows installation pending recovery".into());
+    process::run_host_command(&program, &args, &extra_env, path_prefix, &env)?;
+
+    let postflight_env = postflight_read_environment(&env);
+    let result = discover_report(plan.request.app_id, &postflight_env, &exec)?;
+    if let PlanAction::Update(preview) = &plan.action
+        && !preview.verify_result(&result)
+    {
+        return Err("selected installation postcondition failed".into());
     }
-    if plan.previous.is_some() {
-        fs::rename(&root, &backup).map_err(|_| "Windows CLI in use or changed")?;
+    let registered_target = match &plan.request.target {
+        AppActionTarget::Installation { installation_id } => result
+            .installations
+            .iter()
+            .find(|i| &i.id == installation_id && i.runtime_status == Status::Runnable)
+            .or_else(|| result.installations.iter().find(|i| i.runtime_status == Status::Runnable)),
+        _ => result.installations.iter().find(|i| i.runtime_status == Status::Runnable),
     }
-    let publish = fs::rename(&destination, &root);
-    let activated = publish.is_ok();
-    let result = publish.map_err(|_| "Windows CLI activation failed".to_owned()).and_then(|_| {
-        let installed = owned(app, &env.host_id, &tool, &root, &write)?
-            .ok_or("Windows CLI postflight failed")?;
-        if plan.previous.as_ref().is_some_and(|old| old.instance.id != installed.instance.id) {
-            return Err("Windows installation identity changed".into());
-        }
-        check_cancelled()
-    });
-    if let Err(error) = result {
-        if activated {
-            fs::rename(&root, &destination).map_err(|_| "Windows activation rollback failed")?;
-        }
-        if plan.previous.is_some() {
-            fs::rename(&backup, &root).map_err(|_| "Windows installation recovery required")?;
-        }
-        check_cancelled()?;
-        return Err(error);
-    }
-    if plan.previous.is_some() {
-        fs::remove_dir_all(backup).map_err(|_| "previous installation cleanup failed")?;
-    }
+    .ok_or("Windows installation postcondition failed")?;
+    NativeCliRegistry::new(&exec.registry_path)
+        .set(&env.host_id, plan.request.app_id, Path::new(&registered_target.path))
+        .map_err(|e| e.to_string())?;
     Ok(())
 }

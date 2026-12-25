@@ -1,29 +1,19 @@
 use super::*;
+use app_discovery::registry::NativeCliRegistry;
+use app_versions::latest::UnknownReason;
 use std::{
     fs,
     os::unix::fs::{PermissionsExt, symlink},
 };
+use vw_api_app_operations::{NativeCliStatus, NativeCliVersionMode};
 
-#[path = "local_native_cli_tests/agents_adapters.rs"]
-mod agents_adapters;
-#[path = "local_native_cli_tests/agents_binary.rs"]
-mod agents_binary;
-#[path = "local_native_cli_tests/agents_commands.rs"]
-mod agents_commands;
-#[path = "local_native_cli_tests/agents_editor.rs"]
-mod agents_editor;
-#[path = "local_native_cli_tests/agents_experimental.rs"]
-mod agents_experimental;
-#[path = "local_native_cli_tests/agents_vendor.rs"]
-mod agents_vendor;
-#[path = "local_native_cli_tests/copilot_cursor.rs"]
-mod copilot_cursor;
 #[path = "local_native_cli_tests/employee.rs"]
 mod employee;
-#[path = "local_native_cli_tests/existing_native.rs"]
-mod existing_native;
 
 fn executable(path: &Path, contents: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).unwrap();
+    }
     fs::write(path, contents).unwrap();
     fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
 }
@@ -31,295 +21,510 @@ fn executable(path: &Path, contents: &str) {
 struct Fixture {
     root: tempfile::TempDir,
     env: LocalReadEnvironment,
-    write: WriteEnvironment,
+    exec: HostExecutionEnvironment,
 }
 
 impl Fixture {
-    fn with_npm(npm: PathBuf) -> Self {
+    fn new() -> Self {
         let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
-        let prefix = root.path().join("managed");
-        fs::create_dir_all(prefix.join("bin")).unwrap();
+        let home = root.path().join("home");
+        let shell_bin = home.join("shell-bin");
+        let extra_bin = home.join(".npm-global/bin");
+        let tools_bin = root.path().join("tools");
+        for dir in [&home, &shell_bin, &extra_bin, &tools_bin] {
+            fs::create_dir_all(dir).unwrap();
+        }
+        let registry_path = root.path().join("config/native-cli-registry.json");
         let env = LocalReadEnvironment {
             host_id: "native-cli-fixture".into(),
-            home: root.path().into(),
-            search_paths: vec![prefix.join("bin")],
+            home: home.clone(),
+            search_paths: vec![shell_bin.clone(), extra_bin, tools_bin],
             applications: root.path().join("Applications"),
         };
-        let write = WriteEnvironment { prefix, npm };
-        Self { root, env, write }
+        let exec = HostExecutionEnvironment::new(vec![shell_bin], registry_path);
+        Self { root, env, exec }
     }
 
-    fn new() -> Self {
-        let mut fixture = Self::with_npm(PathBuf::new());
-        let tools = fixture.root.path().join("tools");
-        fs::create_dir(&tools).unwrap();
-        executable(&tools.join("node"), "#!/bin/sh\nprintf 'v24.22.3\\n'\n");
-        fixture.write.npm = tools.join("npm");
-        fixture.npm_fixture("printf 'echo %s\\n' \"$version\"");
-        fixture
+    fn shell_bin(&self) -> PathBuf {
+        self.exec.shell_paths[0].clone()
     }
 
-    fn npm_fixture(&self, output: &str) {
-        executable(
-            &self.write.npm,
-            &format!(
-                r#"#!/bin/sh
-set -eu
-[ "$1 $2" = "install --global" ]
-[ "$4" = "--registry=https://registry.npmjs.org" ]
-[ "$5" = "--engine-strict" ]
-package=${{3%@*}}
-version=${{3##*@}}
-case "$package" in
-    @openai/codex) cli=codex ;;
-    @google/gemini-cli) cli=gemini ;;
-    *) exit 2 ;;
-esac
-dir="$npm_config_prefix/lib/node_modules/$package"
-mkdir -p "$dir" "$npm_config_prefix/bin"
-printf '{{"name":"%s","version":"%s","bin":{{"%s":"cli"}}}}\n' "$package" "$version" "$cli" > "$dir/package.json"
-{{
-printf '#!/bin/sh\n'
-{output}
-}} > "$dir/cli"
-chmod 700 "$dir/cli"
-ln -s "../lib/node_modules/$package/cli" "$npm_config_prefix/bin/$cli"
-"#
-            ),
-        );
+    fn extra_bin(&self) -> PathBuf {
+        self.env.search_paths[1].clone()
+    }
+
+    fn tools_bin(&self) -> PathBuf {
+        self.env.search_paths[2].clone()
+    }
+
+    fn registry(&self) -> NativeCliRegistry {
+        NativeCliRegistry::new(&self.exec.registry_path)
     }
 
     fn status(&self, app: AppId) -> NativeCliStatus {
-        native_cli_status(app, &self.env, Some(&self.write)).unwrap()
-    }
-
-    fn request(
-        app_id: AppId,
-        version: &str,
-        installation_id: Option<AppInstallationId>,
-    ) -> AppActionPreviewRequest {
-        AppActionPreviewRequest {
-            app_id,
-            action: if installation_id.is_some() {
-                AppLifecycleAction::Update
-            } else {
-                AppLifecycleAction::Install
-            },
-            target: AppActionTarget::NativeCliVersion { version: version.into(), installation_id },
-        }
-    }
-
-    fn apply(&self, request: AppActionPreviewRequest) -> Result<(), String> {
-        let plan = preview(request, &self.env, &self.write)?;
-        run(
-            plan,
-            LocalReadEnvironment {
-                host_id: self.env.host_id.clone(),
-                home: self.env.home.clone(),
-                search_paths: self.env.search_paths.clone(),
-                applications: self.env.applications.clone(),
-            },
-            self.write.clone(),
-        )
-    }
-
-    fn assert_version(&self, app: AppId, expected: &str) -> AppInstallationId {
-        let status = self.status(app);
-        let inst = &status.installations[0];
-        assert_eq!(inst.version.as_deref(), Some(expected));
-        assert!(inst.is_path_default);
-        assert_eq!(inst.runtime_status, AppInstallationRuntimeStatus::Runnable);
-        assert!(status.can_update);
-        assert!(!status.can_install);
-        assert_eq!(status.managed_installation.as_ref(), Some(&inst.id));
-        inst.id.clone()
+        native_cli_status(app, &self.env, &self.exec).unwrap()
     }
 }
 
-use vw_api_app_operations::NativeCliStatus;
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[test]
-fn native_cli_codex_installs_and_upgrades_twice() {
+fn native_cli_auto_registers_discovered_official_binary_and_respects_manual_override() {
     let fixture = Fixture::new();
-    let app = AppId::Codex;
-    let status = fixture.status(app);
-    assert!(status.installations.is_empty());
-    assert!(status.can_install);
-    let mut id = None;
-    for version in ["0.99.9", "0.100.0", "1.2.3"] {
-        fixture.apply(Fixture::request(app, version, id)).unwrap();
-        id = Some(fixture.assert_version(app, version));
-    }
-    for invalid in ["1.2.3", "0.99.0", "2.0.0-beta", "https://invalid.test/pkg", "--force"] {
-        assert!(fixture.apply(Fixture::request(app, invalid, id.clone())).is_err());
-    }
-    assert_eq!(fixture.assert_version(app, "1.2.3"), id.unwrap());
-}
+    let extra_claude = fixture.extra_bin().join("claude");
+    executable(&extra_claude, "#!/bin/sh\nprintf 'claude 2.1.0\\n'\n");
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[test]
-fn native_cli_gemini_rejects_external_and_foreign_ownership() {
-    let fixture = Fixture::new();
-    let app = AppId::Gemini;
-    let external = fixture.root.path().join("external");
-    fs::create_dir(&external).unwrap();
-    executable(&external.join("gemini"), "#!/bin/sh\necho 0.1.0\n");
-    let mut full = LocalReadEnvironment {
-        host_id: fixture.env.host_id.clone(),
-        home: fixture.env.home.clone(),
-        search_paths: vec![external.clone(), fixture.write.prefix.join("bin")],
-        applications: fixture.env.applications.clone(),
-    };
-    let status = native_cli_status(app, &full, Some(&fixture.write)).unwrap();
-    let inst = &status.installations[0];
-    assert!(inst.is_path_default);
-    assert!(!status.can_install);
-    assert!(!status.can_update);
-    assert!(fixture.apply(Fixture::request(app, "0.2.0", Some(inst.id.clone()))).is_err());
-
-    let link = fixture.write.prefix.join("bin/gemini");
-    symlink(external.join("gemini"), &link).unwrap();
-    assert!(fixture.apply(Fixture::request(app, "0.2.0", None)).is_err());
-    fs::remove_file(&link).unwrap();
-    symlink(external.join("missing"), &link).unwrap();
-    assert!(fixture.apply(Fixture::request(app, "0.2.0", None)).is_err());
-    fs::remove_file(&link).unwrap();
-
-    fixture.apply(Fixture::request(app, "0.2.0", None)).unwrap();
-    let id = fixture.assert_version(app, "0.2.0");
-    let status = native_cli_status(app, &full, Some(&fixture.write)).unwrap();
-    assert!(status.installations[0].is_path_default);
-    assert_eq!(status.managed_installation.as_ref(), Some(&id));
-    assert!(!native_cli_status(app, &full, None).unwrap().can_update);
-    full.search_paths.remove(0);
-    assert!(native_cli_status(app, &full, Some(&fixture.write)).unwrap().can_update);
-    let manifest = fixture.write.prefix.join("lib/node_modules/@google/gemini-cli/package.json");
-    fs::write(manifest, r#"{"name":"@openai/codex","version":"0.2.0","bin":{"gemini":"cli"}}"#)
-        .unwrap();
-    assert!(fixture.apply(Fixture::request(app, "0.3.0", Some(id))).is_err());
-    assert!(fixture.status(app).managed_installation.is_none());
-}
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[test]
-fn native_cli_preserves_existing_package_when_written_version_is_wrong() {
-    let fixture = Fixture::new();
-    let app = AppId::Gemini;
-    fixture.apply(Fixture::request(app, "0.1.0", None)).unwrap();
-    let id = fixture.assert_version(app, "0.1.0");
-    fixture.npm_fixture("printf 'echo %s\\n' '0.1.0'");
-    assert!(fixture.apply(Fixture::request(app, "0.2.0", Some(id.clone()))).is_err());
-    assert_eq!(fixture.assert_version(app, "0.1.0"), id);
-}
-
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[test]
-fn native_cli_restores_previous_entry_when_activation_changes_version() {
-    let fixture = Fixture::new();
-    let app = AppId::Gemini;
-    fixture.apply(Fixture::request(app, "0.1.0", None)).unwrap();
-    let id = fixture.assert_version(app, "0.1.0");
-    fixture.npm_fixture(
-        r#"printf 'case "$0" in */.native-cli-*/prefix/bin/*) echo %s ;; *) echo 0.1.0 ;; esac\n' "$version""#,
+    // 1. Auto-registers discovered Runnable installation when registry is empty.
+    // Because extra_bin is NOT in shell_paths, is_path_default must be false.
+    let initial = fixture.status(AppId::Claude);
+    assert_eq!(initial.installations.len(), 1);
+    let extra_inst = &initial.installations[0];
+    assert!(!extra_inst.is_path_default);
+    assert_eq!(extra_inst.version.as_deref(), Some("2.1.0"));
+    assert_eq!(initial.registered_path.as_deref(), Some(extra_inst.path.as_str()));
+    assert_eq!(initial.registered_installation.as_ref(), Some(&extra_inst.id));
+    assert_eq!(
+        fixture.registry().get(&fixture.env.host_id, AppId::Claude).unwrap(),
+        Some(PathBuf::from(&extra_inst.path))
     );
-    assert!(fixture.apply(Fixture::request(app, "0.2.0", Some(id.clone()))).is_err());
-    assert_eq!(fixture.assert_version(app, "0.1.0"), id);
-}
+    assert_eq!(initial.version_mode, NativeCliVersionMode::InPlace);
 
-#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-#[test]
-fn native_cli_refuses_unavailable_prefix_and_symlinked_package_parents() {
-    let fixture = Fixture::new();
-    let app = AppId::Codex;
-    let outside = fixture.root.path().join("outside");
-    fs::create_dir(&outside).unwrap();
-    symlink(&outside, fixture.write.prefix.join("lib")).unwrap();
-    assert!(!fixture.status(app).can_install);
-    assert!(fixture.apply(Fixture::request(app, "0.88.0", None)).is_err());
-    assert_eq!(fs::read_dir(outside).unwrap().count(), 0);
-    let missing =
-        WriteEnvironment { prefix: fixture.root.path().join("missing"), ..fixture.write.clone() };
-    assert!(!native_cli_status(app, &fixture.env, Some(&missing)).unwrap().can_install);
-    assert!(preview(Fixture::request(app, "0.88.0", None), &fixture.env, &missing).is_err());
-}
+    // 2. Adding a PATH-default binary does not clobber existing valid registration,
+    // while accurately reporting is_path_default only for shell_paths first match.
+    let shell_claude = fixture.shell_bin().join("claude");
+    executable(&shell_claude, "#!/bin/sh\nprintf 'claude 2.0.0\\n'\n");
+    let second = fixture.status(AppId::Claude);
+    assert_eq!(second.installations.len(), 2);
+    assert_eq!(second.registered_path.as_deref(), Some(extra_inst.path.as_str()));
+    assert_eq!(second.installations[0].id, extra_inst.id);
+    assert!(!second.installations[0].is_path_default);
+    assert!(second.installations[1].is_path_default);
 
-fn official_npm_fixture() -> Fixture {
-    let path = std::env::var_os("PATH").unwrap();
-    let npm = std::env::split_paths(&path)
-        .map(|dir| dir.join("npm"))
-        .find(|path| path.is_absolute() && path.is_file() && path.with_file_name("node").is_file())
-        .expect("approved npm and sibling Node on PATH");
-    Fixture::with_npm(npm)
-}
-
-fn official_npm(app: AppId, first: &str, second: &str) {
-    let fixture = official_npm_fixture();
-    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-    let client =
-        reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
-    let releases = runtime.block_on(native_cli_releases(&client, app)).unwrap();
-    assert!(releases.iter().any(|version| version == first));
-    assert!(releases.iter().any(|version| version == second));
-    assert!(fixture.status(app).can_install);
-    fixture.apply(Fixture::request(app, first, None)).expect("official first install");
-    let id = fixture.assert_version(app, first);
-    assert!(
-        preview(Fixture::request(app, first, Some(id.clone())), &fixture.env, &fixture.write)
-            .is_err()
+    // 3. Manual override accepts directory or file outside search_paths, rejects invalid inputs.
+    let custom_dir = fixture.root.path().join("custom-claude");
+    let custom_claude = custom_dir.join("claude");
+    executable(
+        &custom_claude,
+        "#!/bin/sh\nif [ \"$1\" = \"update\" ]; then exit 0; fi\nprintf 'claude 2.2.0\\n'\n",
     );
-    assert!(!native_cli_status(app, &fixture.env, None).unwrap().can_update);
-    let command = fixture.status(app).entry.cli_command.unwrap();
-    let outside = fixture.root.path().join("external");
-    fs::create_dir(&outside).unwrap();
-    symlink(fixture.write.prefix.join("bin").join(&command), outside.join(command)).unwrap();
-    let external_env = LocalReadEnvironment {
-        host_id: fixture.env.host_id.clone(),
-        home: fixture.env.home.clone(),
-        search_paths: vec![
-            outside,
-            fixture.write.prefix.join("bin"),
-            fixture.write.npm.parent().unwrap().into(),
-        ],
-        applications: fixture.env.applications.clone(),
-    };
-    let status = native_cli_status(app, &external_env, Some(&fixture.write)).unwrap();
-    let external = &status.installations[0];
-    let external_id = &external.id;
-    assert!(external.is_path_default);
-    assert_eq!(external.version.as_deref(), Some(first));
-    assert_ne!(&id, external_id);
-    assert_eq!(status.managed_installation.as_ref(), Some(&id));
+
+    let overridden = register_native_cli(
+        AppId::Claude,
+        &fixture.env,
+        &fixture.exec,
+        Some(custom_dir.to_str().unwrap()),
+    )
+    .unwrap();
+    let expected_custom = custom_claude.to_string_lossy().into_owned();
+    assert_eq!(overridden.registered_path.as_deref(), Some(expected_custom.as_str()));
+    assert_eq!(overridden.installations[0].path, expected_custom);
+    assert_eq!(overridden.installations[0].version.as_deref(), Some("2.2.0"));
+    assert!(!overridden.installations[0].is_path_default);
+    assert_eq!(overridden.registered_installation.as_ref(), Some(&overridden.installations[0].id));
+
+    // Reject command mismatch, managed acp-runtime path, and failing probe without altering registry.
+    let wrong_name = custom_dir.join("codex");
+    executable(&wrong_name, "#!/bin/sh\nprintf 'codex 1.0.0\\n'\n");
     assert!(
-        preview(
-            Fixture::request(app, second, Some(external_id.clone())),
+        register_native_cli(
+            AppId::Claude,
             &fixture.env,
-            &fixture.write
+            &fixture.exec,
+            Some(wrong_name.to_str().unwrap()),
         )
         .is_err()
     );
-    fixture
-        .apply(Fixture::request(app, second, Some(id.clone())))
-        .expect("official fixed version update");
-    assert_eq!(fixture.assert_version(app, second), id);
+
+    let acp_runtime_bin = fixture.root.path().join("acp-runtime/claude");
+    executable(&acp_runtime_bin, "#!/bin/sh\nprintf 'claude 9.9.9\\n'\n");
+    assert!(
+        register_native_cli(
+            AppId::Claude,
+            &fixture.env,
+            &fixture.exec,
+            Some(acp_runtime_bin.to_str().unwrap()),
+        )
+        .is_err()
+    );
+
+    let broken_dir = fixture.root.path().join("broken");
+    let broken_claude = broken_dir.join("claude");
+    executable(&broken_claude, "#!/bin/sh\nexit 1\n");
+    assert!(
+        register_native_cli(
+            AppId::Claude,
+            &fixture.env,
+            &fixture.exec,
+            Some(broken_claude.to_str().unwrap()),
+        )
+        .is_err()
+    );
+    assert_eq!(
+        fixture.registry().get(&fixture.env.host_id, AppId::Claude).unwrap(),
+        Some(custom_claude)
+    );
+
+    // 4. Passing None or whitespace clears manual override and re-auto-locates PATH default.
+    let reset =
+        register_native_cli(AppId::Claude, &fixture.env, &fixture.exec, Some("   ")).unwrap();
+    let expected_shell = shell_claude.to_string_lossy().into_owned();
+    assert_eq!(reset.registered_path.as_deref(), Some(expected_shell.as_str()));
+    assert!(reset.installations[0].is_path_default);
+
+    // 5. If registered binary disappears on disk, status clears stale entry and auto-registers fallback.
+    fs::remove_file(&shell_claude).unwrap();
+    let recovered = fixture.status(AppId::Claude);
+    assert_eq!(recovered.registered_path.as_deref(), Some(extra_inst.path.as_str()));
 }
 
-macro_rules! official_test {
-    ($test:ident, $app:ident, $first:literal, $second:literal) => {
-        #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-        #[test]
-        #[ignore = "downloads official packages and executes them in a temporary prefix"]
-        fn $test() {
-            official_npm(AppId::$app, $first, $second);
-        }
+#[test]
+fn native_cli_registers_acp_initialize_adapters_glm_and_corust() {
+    let fixture = Fixture::new();
+    let custom = fixture.root.path().join("adapters");
+    let glm = custom.join("glm-acp-agent");
+    executable(
+        &glm,
+        r#"#!/bin/sh
+read -r line
+case "$line" in
+    *'"method":"initialize"'*)
+        printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"glm-acp-agent","version":"0.4.2"}}}\n'
+        ;;
+    *) exit 1 ;;
+esac
+"#,
+    );
+    let corust = custom.join("corust-agent-acp");
+    executable(
+        &corust,
+        r#"#!/bin/sh
+read -r line
+case "$line" in
+    *'"method":"initialize"'*)
+        printf '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"agentInfo":{"name":"corust-acp","version":"0.1.0"}}}\n'
+        ;;
+    *) exit 1 ;;
+esac
+"#,
+    );
+
+    let glm_status = register_native_cli(
+        AppId::GlmAgent,
+        &fixture.env,
+        &fixture.exec,
+        Some(glm.to_str().unwrap()),
+    )
+    .unwrap();
+    assert_eq!(glm_status.installations[0].version.as_deref(), Some("0.4.2"));
+    assert_eq!(glm_status.installations[0].runtime_status, AppInstallationRuntimeStatus::Runnable);
+    assert_eq!(glm_status.registered_installation.as_ref(), Some(&glm_status.installations[0].id));
+
+    let corust_status = register_native_cli(
+        AppId::CorustAgent,
+        &fixture.env,
+        &fixture.exec,
+        Some(custom.to_str().unwrap()),
+    )
+    .unwrap();
+    assert_eq!(corust_status.installations[0].version.as_deref(), Some("0.1.0"));
+    assert_eq!(
+        corust_status.registered_installation.as_ref(),
+        Some(&corust_status.installations[0].id)
+    );
+    assert_eq!(corust_status.version_mode, NativeCliVersionMode::Unavailable);
+}
+
+#[tokio::test]
+async fn native_cli_install_and_update_run_in_real_home_and_update_registry() {
+    let fixture = Fixture::new();
+
+    // Without npm/uv in search_paths, npm/uv recipes report can_install == false,
+    // while bash+curl official script recipes (e.g., Agy) do not require node/npm!
+    let without_npm = fixture.status(AppId::Codex);
+    assert!(!without_npm.can_install);
+    assert_eq!(without_npm.version_mode, NativeCliVersionMode::InPlace);
+    assert!(!without_npm.manual_guidance.is_empty());
+
+    let agy_without_npm = fixture.status(AppId::Agy);
+    assert!(agy_without_npm.can_install);
+    assert_eq!(agy_without_npm.version_mode, NativeCliVersionMode::InPlace);
+
+    // Provide mock npm in tools_bin that verifies execution in real HOME with no isolated npm_config_prefix.
+    let npm_prefix = fixture.env.home.join(".npm-global");
+    let npm_bin = npm_prefix.join("bin");
+    let npm_script = npm_bin.join("npm");
+    let state_file = fixture.root.path().join("codex-next-version");
+    fs::write(&state_file, "1.0.0").unwrap();
+    let env_record = fixture.root.path().join("npm-env-record");
+    executable(&npm_bin.join("node"), "#!/bin/sh\nprintf 'v24.0.0\\n'\n");
+    executable(
+        &npm_script,
+        &format!(
+            r#"#!/bin/sh
+set -eu
+printf 'HOME=%s\nPWD=%s\nPREFIX=%s\nARGS=%s\n' "$HOME" "$PWD" "${{npm_config_prefix:-UNSET}}" "$*" >> '{record}'
+if [ "$1" = "i" ] && [ "$2" = "-g" ] && [ "$3" = "@openai/codex@latest" ]; then
+    ver=$(cat '{state}')
+    pkg="$HOME/.npm-global/lib/node_modules/@openai/codex"
+    mkdir -p "$pkg" "$HOME/.npm-global/bin"
+    printf '{{"name":"@openai/codex","version":"%s","bin":{{"codex":"cli.js"}}}}\n' "$ver" > "$pkg/package.json"
+    printf '#!/bin/sh\nprintf "codex %s\\n"\n' "$ver" > "$pkg/cli.js"
+    chmod 700 "$pkg/cli.js"
+    ln -sf "../lib/node_modules/@openai/codex/cli.js" "$HOME/.npm-global/bin/codex"
+    exit 0
+fi
+if [ "$1" = "uninstall" ] && [ "$2" = "-g" ]; then
+    rm -f "$HOME/.npm-global/bin/codex"
+    rm -rf "$HOME/.npm-global/lib/node_modules/@openai/codex"
+    exit 0
+fi
+exit 2
+"#,
+            record = env_record.display(),
+            state = state_file.display(),
+        ),
+    );
+
+    let before_install = fixture.status(AppId::Codex);
+    assert!(before_install.can_install);
+    assert_eq!(before_install.version_mode, NativeCliVersionMode::InPlace);
+
+    // 1. Install in real HOME and verify auto-registration.
+    let install_req = AppActionPreviewRequest {
+        app_id: AppId::Codex,
+        action: AppLifecycleAction::Install,
+        target: AppActionTarget::Environment { environment: before_install.environment.clone() },
     };
+    let install_plan = preview(install_req, &fixture.env, &fixture.exec).unwrap();
+    run(
+        install_plan,
+        LocalReadEnvironment {
+            host_id: fixture.env.host_id.clone(),
+            home: fixture.env.home.clone(),
+            search_paths: fixture.env.search_paths.clone(),
+            applications: fixture.env.applications.clone(),
+        },
+        fixture.exec.clone(),
+    )
+    .unwrap();
+
+    let expected_codex = npm_bin.join("codex");
+    assert_eq!(
+        fixture.registry().get(&fixture.env.host_id, AppId::Codex).unwrap(),
+        Some(expected_codex.clone())
+    );
+    let installed = fixture.status(AppId::Codex);
+    assert!(!installed.can_install);
+    assert!(installed.can_update);
+    let inst_id = installed.managed_installation.clone().expect("managed installation id");
+    assert_eq!(installed.registered_installation.as_ref(), Some(&inst_id));
+    assert_eq!(installed.installations[0].version.as_deref(), Some("1.0.0"));
+
+    // 2. Update in place in real HOME and verify version & registry stay consistent.
+    fs::write(&state_file, "1.1.0").unwrap();
+    let update_req = AppActionPreviewRequest {
+        app_id: AppId::Codex,
+        action: AppLifecycleAction::Update,
+        target: AppActionTarget::Installation { installation_id: inst_id.clone() },
+    };
+    let update_plan = preview(update_req, &fixture.env, &fixture.exec).unwrap();
+    run(
+        update_plan,
+        LocalReadEnvironment {
+            host_id: fixture.env.host_id.clone(),
+            home: fixture.env.home.clone(),
+            search_paths: fixture.env.search_paths.clone(),
+            applications: fixture.env.applications.clone(),
+        },
+        fixture.exec.clone(),
+    )
+    .unwrap();
+
+    let updated = fixture.status(AppId::Codex);
+    assert_eq!(updated.installations[0].version.as_deref(), Some("1.1.0"));
+    assert_eq!(
+        fixture.registry().get(&fixture.env.host_id, AppId::Codex).unwrap(),
+        Some(expected_codex)
+    );
+
+    let recorded = fs::read_to_string(&env_record).unwrap();
+    let real_home = format!("HOME={}", fixture.env.home.display());
+    assert!(recorded.contains(&real_home), "{recorded}");
+    assert!(recorded.contains("PREFIX=UNSET"), "{recorded}");
+
+    // 3. Uninstall removes binary and clears matching registered entry from NativeCliRegistry.
+    let uninstall_req = AppActionPreviewRequest {
+        app_id: AppId::Codex,
+        action: AppLifecycleAction::Uninstall,
+        target: AppActionTarget::Installation { installation_id: inst_id },
+    };
+    let uninstall_plan = preview(uninstall_req, &fixture.env, &fixture.exec).unwrap();
+    uninstall(
+        uninstall_plan,
+        LocalReadEnvironment {
+            host_id: fixture.env.host_id.clone(),
+            home: fixture.env.home.clone(),
+            search_paths: fixture.env.search_paths.clone(),
+            applications: fixture.env.applications.clone(),
+        },
+        fixture.exec.clone(),
+        || Ok(()),
+    )
+    .await
+    .unwrap();
+    assert_eq!(fixture.registry().get(&fixture.env.host_id, AppId::Codex).unwrap(), None);
+    assert!(fixture.status(AppId::Codex).installations.is_empty());
 }
 
-official_test!(official_native_cli_existing_npm_opencode, OpenCode, "2.5.0", "2.5.1");
-official_test!(official_native_cli_existing_npm_claude, Claude, "2.1.340", "2.1.341");
-official_test!(official_native_cli_existing_npm_codex, Codex, "0.174.0", "0.175.0");
-official_test!(official_native_cli_existing_npm_gemini, Gemini, "0.72.1", "0.73.0");
-official_test!(official_native_cli_existing_npm_grok_build, GrokBuild, "1.0.105", "1.0.106");
-official_test!(official_native_cli_existing_npm_openclaw, OpenClaw, "2026.12.6", "2026.12.7");
-official_test!(official_native_cli_existing_npm_pi, Pi, "1.8.0", "1.9.0");
-official_test!(official_native_cli_existing_npm_kimi, Kimi, "2.9.1", "2.10.0");
+#[tokio::test]
+async fn native_cli_uv_companion_and_permissions_and_unsupported_releases() {
+    let fixture = Fixture::new();
+
+    // Vibe requires uv for install and update.
+    assert!(!fixture.status(AppId::Vibe).can_install);
+    let uv = fixture.tools_bin().join("uv");
+    let vibe_bin = fixture.env.home.join(".local/bin/vibe");
+    let vibe_real = fixture.env.home.join(".local/share/uv/tools/mistral-vibe/bin/vibe");
+    executable(
+        &uv,
+        &format!(
+            r#"#!/bin/sh
+set -eu
+if [ "$1 $2 $3" = "tool install mistral-vibe" ]; then
+    mkdir -p '{real_dir}' '{bin_dir}'
+    printf '#!/bin/sh\nprintf "vibe 0.5.0\\n"\n' > '{real}'
+    chmod 700 '{real}'
+    ln -sf '{real}' '{bin}'
+    exit 0
+fi
+if [ "$1 $2 $3" = "tool upgrade mistral-vibe" ]; then
+    printf '#!/bin/sh\nprintf "vibe 0.6.0\\n"\n' > '{real}'
+    chmod 700 '{real}'
+    exit 0
+fi
+exit 1
+"#,
+            real_dir = vibe_real.parent().unwrap().display(),
+            bin_dir = vibe_bin.parent().unwrap().display(),
+            real = vibe_real.display(),
+            bin = vibe_bin.display(),
+        ),
+    );
+    assert!(fixture.status(AppId::Vibe).can_install);
+
+    let read_only = fixture.exec.clone().with_permissions(false, false);
+    let denied_status = native_cli_status(AppId::Vibe, &fixture.env, &read_only).unwrap();
+    assert!(!denied_status.can_install);
+    assert!(
+        preview(
+            AppActionPreviewRequest {
+                app_id: AppId::Vibe,
+                action: AppLifecycleAction::Install,
+                target: AppActionTarget::Environment {
+                    environment: denied_status.environment.clone()
+                },
+            },
+            &fixture.env,
+            &read_only,
+        )
+        .is_err()
+    );
+
+    let install_plan = preview(
+        AppActionPreviewRequest {
+            app_id: AppId::Vibe,
+            action: AppLifecycleAction::Install,
+            target: AppActionTarget::Environment { environment: denied_status.environment },
+        },
+        &fixture.env,
+        &fixture.exec,
+    )
+    .unwrap();
+    run(
+        install_plan,
+        LocalReadEnvironment {
+            host_id: fixture.env.host_id.clone(),
+            home: fixture.env.home.clone(),
+            search_paths: fixture.env.search_paths.clone(),
+            applications: fixture.env.applications.clone(),
+        },
+        fixture.exec.clone(),
+    )
+    .unwrap();
+
+    let installed = fixture.status(AppId::Vibe);
+    assert!(installed.can_update);
+    assert_eq!(
+        fixture.registry().get(&fixture.env.host_id, AppId::Vibe).unwrap(),
+        Some(vibe_bin.clone())
+    );
+    let read_only_installed = native_cli_status(AppId::Vibe, &fixture.env, &read_only).unwrap();
+    assert!(!read_only_installed.can_update);
+    assert!(read_only_installed.managed_installation.is_none());
+
+    let update_plan = preview(
+        AppActionPreviewRequest {
+            app_id: AppId::Vibe,
+            action: AppLifecycleAction::Update,
+            target: AppActionTarget::Installation {
+                installation_id: installed.managed_installation.unwrap(),
+            },
+        },
+        &fixture.env,
+        &fixture.exec,
+    )
+    .unwrap();
+    run(
+        update_plan,
+        LocalReadEnvironment {
+            host_id: fixture.env.host_id.clone(),
+            home: fixture.env.home.clone(),
+            search_paths: fixture.env.search_paths.clone(),
+            applications: fixture.env.applications.clone(),
+        },
+        fixture.exec.clone(),
+    )
+    .unwrap();
+    assert_eq!(fixture.status(AppId::Vibe).installations[0].version.as_deref(), Some("0.6.0"));
+
+    // Fixed release list is unsupported for third-party CLIs.
+    let client = reqwest::Client::builder().no_proxy().build().unwrap();
+    for app in [AppId::Codex, AppId::OpenCode, AppId::Agy, AppId::Vibe] {
+        assert_eq!(
+            native_cli_releases(&client, app).await.unwrap_err(),
+            UnknownReason::Unsupported
+        );
+    }
+}
+
+#[test]
+fn native_cli_harn_and_nova_reject_internal_acp_runtime_markers() {
+    let fixture = Fixture::new();
+    let harn_dir = fixture.root.path().join("patched-harn");
+    executable(&harn_dir.join("harn"), "#!/bin/sh\nprintf 'harn 1.0.0\\n'\n");
+    fs::write(harn_dir.join("shiju_stdio.py"), "").unwrap();
+    assert!(
+        register_native_cli(
+            AppId::Harn,
+            &fixture.env,
+            &fixture.exec,
+            Some(harn_dir.to_str().unwrap()),
+        )
+        .is_err()
+    );
+
+    let nova_pkg = fixture.root.path().join("node_modules/@compass-ai/nova");
+    executable(&nova_pkg.join("scripts/bin-wrapper.mjs"), "#!/bin/sh\nprintf 'nova 1.0.0\\n'\n");
+    fs::create_dir_all(nova_pkg.join("dist")).unwrap();
+    fs::write(nova_pkg.join("dist/shiju-session-model.mjs"), "").unwrap();
+    let nova_bin = fixture.root.path().join("nova-bin/nova");
+    fs::create_dir_all(nova_bin.parent().unwrap()).unwrap();
+    symlink(nova_pkg.join("scripts/bin-wrapper.mjs"), &nova_bin).unwrap();
+    assert!(
+        register_native_cli(
+            AppId::Nova,
+            &fixture.env,
+            &fixture.exec,
+            Some(nova_bin.to_str().unwrap()),
+        )
+        .is_err()
+    );
+}

@@ -2,7 +2,7 @@ use super::*;
 use sha2::{Digest, Sha256};
 use vw_api_app_identity::AppInstallationId;
 
-pub(super) const OFFICIAL_UPDATER_REQUIRED: &str =
+pub(in crate::local) const OFFICIAL_UPDATER_REQUIRED: &str =
     "ShiJu CLI changes require the official host updater";
 pub(super) use app_self_update::OFFICIAL_RELEASE_API;
 const RELEASES_PAGE: &str = "https://github.com/hunzhiwange/shiju/releases/latest";
@@ -76,6 +76,8 @@ pub(in crate::local) fn status(
     };
     Ok(NativeCliStatus {
         entry,
+        registered_path: None,
+        registered_installation: None,
         workbench_installation: None,
         installations: installation.into_iter().collect(),
         managed_installation: None,

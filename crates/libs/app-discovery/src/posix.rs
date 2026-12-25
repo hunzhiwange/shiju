@@ -46,6 +46,10 @@ pub fn build_tool_search_paths(tool: &str, env: &PosixEnvironment) -> Vec<PathBu
     for relative in [
         "bin",
         ".local/bin",
+        ".hermes/bin",
+        ".trae-cli/bin",
+        ".trae/bin",
+        ".cursor/bin",
         ".cargo/bin",
         ".npm-global/bin",
         "n/bin",
@@ -66,9 +70,13 @@ pub fn build_tool_search_paths(tool: &str, env: &PosixEnvironment) -> Vec<PathBu
             });
         }
     }
-    for path in
-        ["/opt/homebrew/bin", "/opt/local/bin", "/home/linuxbrew/.linuxbrew/bin", "/usr/local/bin", "/usr/bin"]
-    {
+    for path in [
+        "/opt/homebrew/bin",
+        "/opt/local/bin",
+        "/home/linuxbrew/.linuxbrew/bin",
+        "/usr/local/bin",
+        "/usr/bin",
+    ] {
         push(PathBuf::from(path));
     }
     for relative in

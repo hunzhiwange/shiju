@@ -1,13 +1,21 @@
-use super::{report, version};
 pub use super::native_cli::{LocalReadEnvironment, native_cli_entry};
-use super::native_cli::installation_id;
+use super::{
+    native_cli::installation_id,
+    registry::{
+        has_acp_runtime_component, matches_command_name, valid_command_token, validate_lexical_path,
+    },
+    report, version,
+};
 use std::{
+    collections::HashSet,
+    ffi::OsStr,
     io,
     path::{Path, PathBuf},
     time::Duration,
 };
 use vw_api_app_identity::{
-    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationReport, AppInstallationSource,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationReport,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 fn validate_roots(env: &LocalReadEnvironment) -> io::Result<()> {
@@ -49,7 +57,8 @@ fn cli_entries<'a>(
     env.search_paths.iter().cloned().chain(bundles).filter_map(move |directory| {
         let path = directory.join(command);
         match path.symlink_metadata() {
-            Ok(_) => Some(Ok(path)),
+            Ok(metadata) if !metadata.is_dir() => Some(Ok(path)),
+            Ok(_) => None,
             Err(error) if error.kind() == io::ErrorKind::NotFound => None,
             Err(error) => Some(Err(error)),
         }
@@ -100,10 +109,12 @@ pub fn resolve_cli_installation(
 pub fn read(app: AppId, env: &LocalReadEnvironment) -> io::Result<AppInstallationReport> {
     validate_roots(env)?;
     let command = cli_command(app)?;
-    read_cli(
+    read_cli_registered(
         app,
         &command,
         env,
+        &env.search_paths,
+        None,
         true,
         |_| true,
         |path| version::probe_local_version(path, PROBE_TIMEOUT),
@@ -153,6 +164,40 @@ pub const fn cursor_probe_timeout() -> Option<Duration> {
     }
 }
 
+fn default_host_probe(
+    app: AppId,
+    home: &Path,
+    paths: &OsStr,
+    path: &Path,
+) -> io::Result<version::VersionProbe> {
+    if app == AppId::Junie {
+        version::probe_junie_version(path, Duration::from_secs(5), home, paths)
+    } else if let Some(timeout) = vendor_probe_timeout(app).or_else(|| copilot_probe_timeout(app)) {
+        version::probe_host_version(path, timeout, home, paths)
+    } else if app == AppId::Cursor
+        && let Some(timeout) = cursor_probe_timeout()
+    {
+        version::probe_host_version(path, timeout, home, paths)
+    } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
+        let timeout = match app {
+            AppId::Harn => HARN_INTEL_PROBE_TIMEOUT,
+            AppId::Aionrs
+            | AppId::Goose
+            | AppId::Kiro
+            | AppId::VtCode
+            | AppId::Stakpak
+            | AppId::Poolside
+            | AppId::Agy
+            | AppId::Omp
+            | AppId::Hermes => Duration::from_secs(20),
+            _ => PROBE_TIMEOUT,
+        };
+        version::probe_host_version(path, timeout, home, paths)
+    } else {
+        version::probe_host_version(path, PROBE_TIMEOUT, home, paths)
+    }
+}
+
 pub fn read_native_cli(
     entry: &vw_api_app_identity::AppCatalogEntry,
     env: &LocalReadEnvironment,
@@ -169,37 +214,15 @@ pub fn read_native_cli_where(
     include_applications: bool,
     accepts: impl Fn(&Path) -> bool,
 ) -> io::Result<AppInstallationReport> {
-    let paths = native_cli_probe_path(entry.id, probe_path).map_err(io::Error::other)?;
-    read_native_cli_with_probe(entry, env, include_applications, accepts, |path| {
-        if entry.id == AppId::Junie {
-            version::probe_junie_version(path, Duration::from_secs(5), &env.home, &paths)
-        } else if let Some(timeout) =
-            vendor_probe_timeout(entry.id).or_else(|| copilot_probe_timeout(entry.id))
-        {
-            version::probe_host_version(path, timeout, &env.home, &paths)
-        } else if entry.id == AppId::Cursor
-            && let Some(timeout) = cursor_probe_timeout()
-        {
-            version::probe_host_version(path, timeout, &env.home, &paths)
-        } else if cfg!(all(target_os = "macos", target_arch = "x86_64")) {
-            let timeout = match entry.id {
-                AppId::Harn => HARN_INTEL_PROBE_TIMEOUT,
-                AppId::Aionrs
-                | AppId::Goose
-                | AppId::Kiro
-                | AppId::VtCode
-                | AppId::Stakpak
-                | AppId::Poolside
-                | AppId::Agy
-                | AppId::Omp
-                | AppId::Hermes => Duration::from_secs(20),
-                _ => PROBE_TIMEOUT,
-            };
-            version::probe_host_version(path, timeout, &env.home, &paths)
-        } else {
-            version::probe_host_version(path, PROBE_TIMEOUT, &env.home, &paths)
-        }
-    })
+    read_native_cli_registered_where(
+        entry,
+        env,
+        &env.search_paths,
+        None,
+        probe_path,
+        include_applications,
+        accepts,
+    )
 }
 
 pub fn read_native_cli_with_probe(
@@ -209,36 +232,162 @@ pub fn read_native_cli_with_probe(
     accepts: impl Fn(&Path) -> bool,
     probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
 ) -> io::Result<AppInstallationReport> {
-    validate_roots(env)?;
-    let Some(command) = entry.cli_command.as_deref() else {
-        return Ok(AppInstallationReport { installations: vec![] });
-    };
-    if command.is_empty()
-        || !command.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
-        || matches!(command, "." | "..")
-    {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native CLI command"));
-    }
-    read_cli(entry.id, command, env, include_applications, accepts, probe)
+    read_native_cli_registered_with_probe(
+        entry,
+        env,
+        &env.search_paths,
+        None,
+        include_applications,
+        accepts,
+        probe,
+    )
 }
 
-fn read_cli(
-    app: AppId,
-    command: &str,
+pub fn read_native_cli_registered(
+    entry: &vw_api_app_identity::AppCatalogEntry,
     env: &LocalReadEnvironment,
+    shell_path_dirs: &[PathBuf],
+    registered_path: Option<&Path>,
+    probe_path: &[PathBuf],
+    include_applications: bool,
+) -> io::Result<AppInstallationReport> {
+    read_native_cli_registered_where(
+        entry,
+        env,
+        shell_path_dirs,
+        registered_path,
+        probe_path,
+        include_applications,
+        |_| true,
+    )
+}
+
+pub fn read_native_cli_registered_where(
+    entry: &vw_api_app_identity::AppCatalogEntry,
+    env: &LocalReadEnvironment,
+    shell_path_dirs: &[PathBuf],
+    registered_path: Option<&Path>,
+    probe_path: &[PathBuf],
+    include_applications: bool,
+    accepts: impl Fn(&Path) -> bool,
+) -> io::Result<AppInstallationReport> {
+    let paths = native_cli_probe_path(entry.id, probe_path).map_err(io::Error::other)?;
+    read_native_cli_registered_with_probe(
+        entry,
+        env,
+        shell_path_dirs,
+        registered_path,
+        include_applications,
+        accepts,
+        |path| default_host_probe(entry.id, &env.home, &paths, path),
+    )
+}
+
+pub fn read_native_cli_registered_with_probe(
+    entry: &vw_api_app_identity::AppCatalogEntry,
+    env: &LocalReadEnvironment,
+    shell_path_dirs: &[PathBuf],
+    registered_path: Option<&Path>,
     include_applications: bool,
     accepts: impl Fn(&Path) -> bool,
     probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
 ) -> io::Result<AppInstallationReport> {
+    validate_roots(env)?;
+    let Some(command) = entry.cli_command.as_deref() else {
+        return Ok(AppInstallationReport { installations: vec![] });
+    };
+    if !valid_command_token(command) {
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid native CLI command"));
+    }
+    read_cli_registered(
+        entry.id,
+        command,
+        env,
+        shell_path_dirs,
+        registered_path,
+        include_applications,
+        accepts,
+        probe,
+    )
+}
+
+fn usable_registered_entry(registered_path: Option<&Path>, command: &str) -> Option<PathBuf> {
+    let raw = registered_path?;
+    let clean = validate_lexical_path(raw).ok()?;
+    let candidate = if clean.metadata().is_ok_and(|meta| meta.is_dir()) {
+        clean.join(command)
+    } else {
+        let file_name = clean.file_name()?;
+        if !matches_command_name(file_name, command) {
+            return None;
+        }
+        clean
+    };
+    if has_acp_runtime_component(&candidate) {
+        return None;
+    }
+    if !candidate.symlink_metadata().is_ok_and(|meta| !meta.is_dir()) {
+        return None;
+    }
+    if candidate.canonicalize().ok().is_some_and(|real| has_acp_runtime_component(&real)) {
+        return None;
+    }
+    Some(candidate)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn read_cli_registered(
+    app: AppId,
+    command: &str,
+    env: &LocalReadEnvironment,
+    shell_path_dirs: &[PathBuf],
+    registered_path: Option<&Path>,
+    include_applications: bool,
+    accepts: impl Fn(&Path) -> bool,
+    probe: impl Fn(&Path) -> io::Result<version::VersionProbe>,
+) -> io::Result<AppInstallationReport> {
+    let shell_default_entry =
+        shell_path_dirs.iter().filter(|dir| dir.is_absolute()).map(|dir| dir.join(command)).find(
+            |path| {
+                !has_acp_runtime_component(path)
+                    && path.symlink_metadata().is_ok_and(|meta| !meta.is_dir())
+                    && accepts(path)
+            },
+        );
+    let shell_default_real = shell_default_entry.as_ref().and_then(|path| path.canonicalize().ok());
+
+    let registered_entry =
+        usable_registered_entry(registered_path, command).filter(|path| accepts(path));
+    let registered_real = registered_entry.as_ref().and_then(|path| path.canonicalize().ok());
+
+    let mut seen_identities = HashSet::new();
     let mut installations = Vec::new();
-    for path in cli_entries(app, command, env, include_applications) {
+    let candidates = registered_entry.iter().cloned().map(Ok).chain(cli_entries(
+        app,
+        command,
+        env,
+        include_applications,
+    ));
+
+    for path in candidates {
         let path = path?;
-        if !accepts(&path) {
+        if has_acp_runtime_component(&path) || !accepts(&path) {
+            continue;
+        }
+        let real_path = path.canonicalize().ok();
+        if real_path.as_ref().is_some_and(|real| has_acp_runtime_component(real)) {
+            continue;
+        }
+        let identity = real_path.clone().unwrap_or_else(|| path.components().collect());
+        if !seen_identities.insert(identity) {
             continue;
         }
         let probe = probe(&path)?;
         let entry = path.to_string_lossy().into_owned();
-        let is_path_default = installations.is_empty();
+        let is_path_default = shell_default_entry.as_ref().is_some_and(|default_entry| {
+            &path == default_entry
+                || (real_path.is_some() && real_path.as_ref() == shell_default_real.as_ref())
+        });
         installations.push(AppInstallation {
             id: installation_id(&env.host_id, app, &entry),
             app_id: app,
@@ -249,22 +398,32 @@ fn read_cli(
                 AppInstallationEnvironment::Linux
             },
             path: entry,
-            real_path: path.canonicalize().ok().map(|p| p.to_string_lossy().into_owned()),
-            source: if (app == AppId::Agy && crate::local_agy::owns(&path))
-                || (app == AppId::Omp && crate::local_omp::owns(&path))
-            {
-                AppInstallationSource::System
-            } else {
-                AppInstallationSource::Unknown
-            },
+            real_path: real_path.map(|p| p.to_string_lossy().into_owned()),
+            source: AppInstallationSource::Unknown,
             is_path_default,
             version: probe.version,
             runtime_status: probe.runtime_status,
         });
     }
-    report::build(installations).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))
+    let mut built =
+        report::build(installations).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    if let Some(reg_entry) = registered_entry.as_ref() {
+        let reg_entry_str = reg_entry.to_string_lossy();
+        let reg_real_str = registered_real.as_ref().map(|p| p.to_string_lossy());
+        if let Some(index) = built.installations.iter().position(|inst| {
+            matches!(inst.runtime_status, AppInstallationRuntimeStatus::Runnable)
+                && (inst.path == reg_entry_str.as_ref()
+                    || (reg_real_str.is_some()
+                        && inst.real_path.as_deref() == reg_real_str.as_deref()))
+        }) && index > 0
+        {
+            let top = built.installations.remove(index);
+            built.installations.insert(0, top);
+        }
+    }
+    Ok(built)
 }
 
-#[cfg(all(test, target_os = "macos"))]
+#[cfg(all(test, unix))]
 #[path = "read_tests.rs"]
 mod tests;

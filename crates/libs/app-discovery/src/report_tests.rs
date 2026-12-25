@@ -1,12 +1,7 @@
 use super::report::*;
 use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationProbeFailure,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppInstallationProbeFailure, AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 fn installation(path: &str, real: &str) -> AppInstallation {
@@ -129,4 +124,28 @@ fn cc_apps_installation_conflicts_real_symlinks_are_read_only() {
     assert_eq!(std::fs::read(&real).unwrap(), b"installation fixture");
     assert_eq!(std::fs::read_link(&alias).unwrap(), real);
     assert_eq!(std::fs::read_dir(temp.path()).unwrap().count(), 2);
+}
+
+#[test]
+fn native_cli_default_directories_infer_native_source_except_node_modules() {
+    for (path, real) in [
+        ("/Users/demo/.local/bin/agy", "/Users/demo/.local/bin/agy"),
+        ("/Users/demo/.opencode/bin/opencode", "/Users/demo/.opencode/bin/opencode"),
+        ("/Users/demo/.kimi-code/bin/kimi", "/Users/demo/.kimi-code/bin/kimi"),
+        ("/Users/demo/.grok/bin/grok", "/Users/demo/.grok/downloads/grok-1.0"),
+        ("/Users/demo/.minimax-code/bin/mcode", "/Users/demo/.minimax-code/bin/mcode"),
+        ("/Users/demo/.hermes/bin/hermes", "/Users/demo/.hermes/hermes-agent/hermes"),
+        ("/Users/demo/.trae-cli/bin/traecli", "/Users/demo/.trae-cli/bin/traecli"),
+        ("/Users/demo/.cursor/bin/cursor-agent", "/Users/demo/.cursor/bin/cursor-agent"),
+    ] {
+        let report = build(vec![installation(path, real)]).unwrap();
+        assert_eq!(report.installations[0].source, AppInstallationSource::Native, "{path}");
+    }
+
+    let npm_in_local = installation(
+        "/Users/demo/.local/bin/claude",
+        "/Users/demo/.local/lib/node_modules/@anthropic-ai/claude-code/cli.js",
+    );
+    let report = build(vec![npm_in_local]).unwrap();
+    assert_eq!(report.installations[0].source, AppInstallationSource::Unknown);
 }

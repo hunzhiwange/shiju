@@ -1,8 +1,11 @@
+pub mod native_cli;
 #[cfg(unix)]
 pub mod posix;
 #[cfg(all(test, unix))]
 mod posix_tests;
-pub mod native_cli;
+pub mod registry;
+#[cfg(test)]
+mod registry_tests;
 pub mod windows;
 #[cfg(test)]
 mod windows_tests;
@@ -20,8 +23,6 @@ mod version_tests;
 #[cfg(unix)]
 pub mod read;
 
-pub mod local_agy;
-pub mod local_omp;
 pub mod native;
 #[cfg(all(test, unix))]
 mod node_probe_tests;

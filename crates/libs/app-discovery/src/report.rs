@@ -1,9 +1,6 @@
 use vw_api_app_identity::{
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationReport,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
+    AppInstallation, AppInstallationEnvironment, AppInstallationReport,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 pub fn build(installations: Vec<AppInstallation>) -> Result<AppInstallationReport, &'static str> {
@@ -101,6 +98,31 @@ fn infer_source(installation: &AppInstallation) -> AppInstallationSource {
         if path.contains(fragment) {
             return source;
         }
+    }
+    if !real.contains("/node_modules/")
+        && !path.contains("/node_modules/")
+        && [
+            "/.local/bin/",
+            "/.local/share/",
+            "/.opencode/",
+            "/.kimi-code/",
+            "/.kimi/",
+            "/.grok/",
+            "/.minimax-code/",
+            "/.hermes/",
+            "/.trae-cli/",
+            "/.trae/",
+            "/.cursor/",
+            "/.cargo/bin/",
+            "/go/bin/",
+            "/packages/standalone/",
+            "/codex.app/contents/",
+            "/chatgpt.app/contents/",
+        ]
+        .iter()
+        .any(|fragment| path.contains(fragment) || real.contains(fragment))
+    {
+        return Native;
     }
     Unknown
 }

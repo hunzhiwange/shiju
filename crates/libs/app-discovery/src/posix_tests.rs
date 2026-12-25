@@ -9,6 +9,10 @@ fn cc_apps_posix_discovery_paths_managers_and_login_order() {
     let root = tempfile::tempdir().unwrap();
     let dirs = [
         ".local/bin",
+        ".hermes/bin",
+        ".trae-cli/bin",
+        ".trae/bin",
+        ".cursor/bin",
         ".npm-global/bin",
         "n/bin",
         ".volta/bin",

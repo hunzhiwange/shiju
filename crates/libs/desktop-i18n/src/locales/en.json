@@ -11682,5 +11682,6 @@
   "确定将分区「%s」中的 1 个聊天归档吗？归档后可在「已归档的聊天」中查看和恢复。": "Archive 1 chat in section \"%s\"? You can view and restore it in \"Archived chats\".",
   "确定将分区「%s」中的 %u 个聊天归档吗？归档后可在「已归档的聊天」中查看和恢复。": "Archive %2$u chats in section \"%1$s\"? You can view and restore them in \"Archived chats\".",
   "打开链接": "Open link",
-  "复制链接": "Copy link"
+  "复制链接": "Copy link",
+  "点击激活此窗口": "Click to activate this window"
 }

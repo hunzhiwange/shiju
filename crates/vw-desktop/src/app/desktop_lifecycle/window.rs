@@ -1,7 +1,76 @@
 use iced::advanced::graphics::futures::MaybeSend;
 use iced::{Task, window};
 
+const MAIN_WINDOW_SIZE: iced::Size = iced::Size { width: 1720.0, height: 1000.0 };
+const CASCADE_WINDOW_OFFSET: f32 = 28.0;
+const CASCADE_MIN_COORD: f32 = -4096.0;
+const CASCADE_MAX_COORD: f32 = 4096.0;
+
+fn main_window_platform_settings() -> window::settings::PlatformSpecific {
+    #[cfg(target_os = "macos")]
+    {
+        window::settings::PlatformSpecific {
+            title_hidden: true,
+            titlebar_transparent: true,
+            fullsize_content_view: true,
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        window::settings::PlatformSpecific::default()
+    }
+}
+
+pub fn main_window_settings(is_primary: bool) -> window::Settings {
+    main_window_settings_with_position(is_primary, window::Position::Centered)
+}
+
+fn main_window_settings_with_position(
+    is_primary: bool,
+    position: window::Position,
+) -> window::Settings {
+    let window = window::Settings {
+        size: MAIN_WINDOW_SIZE,
+        #[cfg(not(target_arch = "wasm32"))]
+        min_size: Some(iced::Size::new(420.0, 480.0)),
+        maximized: is_primary
+            && cfg!(all(not(target_arch = "wasm32"), not(target_os = "macos"), not(windows))),
+        position,
+        platform_specific: main_window_platform_settings(),
+        exit_on_close_request: false,
+        visible: !cfg!(windows),
+        ..Default::default()
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    let window = {
+        let mut window = window;
+        window.platform_specific.target = Some("vibe-window-app-container".to_string());
+        window
+    };
+
+    window
+}
+
 impl crate::app::App {
+    pub(crate) fn next_main_window_position(
+        is_primary: bool,
+        current_position: (f32, f32),
+    ) -> window::Position {
+        if is_primary || current_position == (0.0, 0.0) {
+            return window::Position::Centered;
+        }
+        let (x, y) = current_position;
+        if !x.is_finite() || !y.is_finite() {
+            return window::Position::Centered;
+        }
+        window::Position::Specific(iced::Point::new(
+            (x + CASCADE_WINDOW_OFFSET).clamp(CASCADE_MIN_COORD, CASCADE_MAX_COORD),
+            (y + CASCADE_WINDOW_OFFSET).clamp(CASCADE_MIN_COORD, CASCADE_MAX_COORD),
+        ))
+    }
+
     #[cfg(windows)]
     pub fn prepare_windows_main_window(id: window::Id) -> Task<crate::app::Message> {
         window::run(id, |handle| {
@@ -17,16 +86,70 @@ impl crate::app::App {
 
     #[cfg(target_os = "macos")]
     pub(crate) fn release_main_window(&mut self) -> Task<crate::app::Message> {
-        let Some(id) = self.main_window_id.take() else {
+        let Some(id) = self.main_windows.active_id().or(self.main_window_id) else {
             return Task::none();
         };
+        let _ = self.remove_main_window(id);
+        if self.main_window_id == Some(id) {
+            self.main_window_id = None;
+        }
         crate::app::deep_links::take_reopen_request();
         self.released_main_windows.push(id);
         window::close(id)
     }
 
+    pub(crate) fn open_new_main_window(
+        &mut self,
+        project: Option<String>,
+        session: Option<String>,
+    ) -> Task<crate::app::Message> {
+        if self.shutdown_requested {
+            return Task::none();
+        }
+        let is_primary = self.main_windows.is_empty();
+        let position = Self::next_main_window_position(is_primary, self.window_position);
+        let (new_id, open) = window::open(main_window_settings_with_position(is_primary, position));
+        let mut state = crate::app::state::window_state::MainWindowState::for_new_window(self);
+        if let window::Position::Specific(point) = position {
+            state.window_position = (point.x, point.y);
+        }
+        let project = project.filter(|value| !value.trim().is_empty());
+        let session = session.filter(|value| !value.trim().is_empty());
+        self.insert_secondary_window(new_id, state);
+        self.swap_in_window(new_id);
+
+        #[cfg(windows)]
+        let prepare = Self::prepare_windows_main_window(new_id);
+        #[cfg(target_os = "macos")]
+        let prepare = self.restore_main_window_state_for(new_id, is_primary);
+        #[cfg(not(any(windows, target_os = "macos")))]
+        let prepare = Task::none();
+
+        let target_task = match (project, session) {
+            (Some(proj), Some(sid)) => {
+                let open_proj = self.open_project_and_index(proj.clone());
+                let open_session = crate::app::message::project::update(
+                    self,
+                    crate::app::message::ProjectMessage::OpenProjectSessionPressed(proj, sid),
+                );
+                Task::batch([open_proj, open_session])
+            }
+            (Some(proj), None) => crate::app::message::project::update(
+                self,
+                crate::app::message::ProjectMessage::OpenRecentPressed(proj),
+            ),
+            (None, None) | (None, Some(_)) => self.open_first_recent_project_or_home(),
+        }
+        .map(move |msg| crate::app::impls::wrap_for_window(new_id, msg));
+
+        Task::batch([
+            open.discard().chain(prepare).chain(show_main_window(new_id)),
+            target_task,
+        ])
+    }
+
     pub(crate) fn reopen_main_window(&mut self) -> Task<crate::app::Message> {
-        if let Some(id) = self.main_window_id {
+        if let Some(id) = self.main_windows.active_id().or(self.main_window_id) {
             return show_main_window(id);
         }
         #[cfg(target_os = "macos")]
@@ -34,19 +157,9 @@ impl crate::app::App {
             if self.shutdown_requested {
                 return Task::none();
             }
-            let (id, open) = window::open(window::Settings {
-                size: iced::Size::new(1720.0, 1000.0),
-                position: window::Position::Centered,
-                exit_on_close_request: false,
-                platform_specific: window::settings::PlatformSpecific {
-                    title_hidden: true,
-                    titlebar_transparent: true,
-                    fullsize_content_view: true,
-                },
-                ..Default::default()
-            });
-            self.main_window_id = Some(id);
-            let restore = self.restore_main_window_state();
+            let (id, open) = window::open(main_window_settings(true));
+            self.register_primary_window(id);
+            let restore = self.restore_main_window_state_for(id, true);
             return open.discard().chain(restore).chain(show_main_window(id));
         }
         #[cfg(not(target_os = "macos"))]
@@ -54,21 +167,36 @@ impl crate::app::App {
     }
 
     pub fn restore_main_window_state(&mut self) -> Task<crate::app::Message> {
+        let Some(id) = self.main_windows.active_id().or(self.main_window_id) else {
+            return Task::none();
+        };
+        let is_primary = self.main_windows.ordered_ids().first().copied() == Some(id)
+            || self.main_windows.is_empty();
+        self.restore_main_window_state_for(id, is_primary)
+    }
+
+    pub(crate) fn restore_main_window_state_for(
+        &mut self,
+        id: window::Id,
+        autosave: bool,
+    ) -> Task<crate::app::Message> {
         #[cfg(target_os = "macos")]
         {
-            let Some(id) = self.main_window_id else {
-                return Task::none();
-            };
             self.startup_resize_checked = true;
-            window::run(id, |handle| {
-                if let Err(error) = desktop_platform::window::restore_native_frame(handle) {
+            window::run(id, move |handle| {
+                if let Err(error) =
+                    desktop_platform::window::restore_native_frame_with_autosave(handle, autosave)
+                {
                     tracing::warn!(%error, "恢复主窗口位置失败");
                 }
             })
             .discard()
         }
         #[cfg(not(target_os = "macos"))]
-        Task::none()
+        {
+            let _ = (id, autosave);
+            Task::none()
+        }
     }
 }
 

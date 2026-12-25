@@ -3,9 +3,29 @@ use crate::app::i18n::I18n;
 use session_info::Info;
 use desktop_workspace::views::project::components::session_row as domain;
 pub use domain::SessionRowStatus;
+pub(crate) fn session_needs_confirmation(app: &App, id: &str) -> bool {
+    app.session_state
+        .pending_question_tool_calls
+        .get(id)
+        .is_some_and(|calls| !calls.is_empty())
+        || app.session_state.question_modal_requests.iter().any(|req| req.session_id == id)
+        || app
+            .session_state
+            .question_modal_request
+            .as_ref()
+            .is_some_and(|req| req.session_id == id)
+        || app.session_state.permission_modal_requests.iter().any(|req| req.session_id == id)
+        || app
+            .session_state
+            .permission_modal_request
+            .as_ref()
+            .is_some_and(|req| req.session_id == id)
+}
+
 pub(in crate::app::views::project) fn status_for_session(app: &App, id: &str) -> SessionRowStatus {
  let runtime = app.session_state.session_runtime_states.get(id);
- domain::SessionRowStatus::from_activity(
+ domain::SessionRowStatus::from_activity_with_confirmation(
+ session_needs_confirmation(app, id),
  runtime.is_some_and(|r| r.request_lifecycle.is_requesting),
  runtime.map_or(0, |r| r.request_lifecycle.queue.len()),
  runtime.is_some_and(|r| r.has_unseen_success),

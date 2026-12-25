@@ -43,7 +43,7 @@ fn navigation_initial_state_preserves_home_tab_and_panel_geometry() {
     );
     assert_eq!(
         sidebar.work_sidebar_visible_spaces,
-        crate::presentation::WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS
+        crate::presentation::WORK_SIDEBAR_INITIAL_VISIBLE_SPACES
     );
     assert!(sidebar.work_sidebar_space_task_visible.is_empty());
 }

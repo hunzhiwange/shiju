@@ -1,5 +1,7 @@
+use super::super::session_row::{
+    queued_status_color, running_status_color, session_row_button_style,
+};
 use super::*;
-use super::super::session_row::{queued_status_color, running_status_color, session_row_button_style};
 use iced::widget::{button, svg};
 use session_info::{Info, Summary, TimeInfo};
 fn keep_element(element: Element<'_, Message>) {
@@ -190,6 +192,42 @@ fn menu_builders_return_elements() {
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         "s1".to_string(),
     ));
+    let sections = vec![
+        super::super::custom_sections::CustomSection::new("sec-1", "你好"),
+        super::super::custom_sections::CustomSection::new("sec-2", "音频核心"),
+    ];
+    for locale in [
+        config_ui::DesktopLocale::SimplifiedChinese,
+        config_ui::DesktopLocale::TraditionalChinese,
+        config_ui::DesktopLocale::English,
+    ] {
+        for (pinned, unread, current_sec) in [(false, false, None), (true, true, Some("sec-1"))] {
+            keep_element(build_session_menu_with_spec(
+                desktop_i18n::I18n::new(locale),
+                SessionMenuSpec {
+                    project_id: "proj-1".into(),
+                    session_id: "s1".into(),
+                    directory: "/tmp/project".into(),
+                    pinned,
+                    unread,
+                    projects: vec![
+                        SessionMenuProjectTarget {
+                            path: "/tmp/project".into(),
+                            label: "project".into(),
+                            is_current: true,
+                        },
+                        SessionMenuProjectTarget {
+                            path: "/tmp/other".into(),
+                            label: "other".into(),
+                            is_current: false,
+                        },
+                    ],
+                    custom_sections: &sections,
+                    current_section_id: current_sec,
+                },
+            ));
+        }
+    }
     keep_element(build_project_tools_menu(
         desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         "/tmp/project".to_string(),
@@ -304,7 +342,6 @@ fn session_tree_hides_every_child_even_when_parent_is_missing_or_cyclic() {
     );
     assert_eq!(projection.total_roots, 1);
 }
-
 
 #[test]
 fn standalone_panel_fragments_build_inactive_and_pressed_variants() {

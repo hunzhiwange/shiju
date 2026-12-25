@@ -166,6 +166,10 @@ fn git_workbench_file_pane_widens_to_the_left_and_keeps_its_own_width() {
         update(&mut app, Message::PointerMoved(x, 10.0));
         assert_eq!(app.layout_drag.git_workbench_file_manager_width, Some(width));
     }
+    assert!(app.layout_drag.dragging_horizontal_pane(HorizontalPane::GitWorkbench));
+    assert!(!app.layout_drag.dragging_horizontal_pane(HorizontalPane::WorkResources));
+    assert_eq!(drag::finish(&mut app.layout_drag, &mut app.navigation_workspace), None);
+    assert!(!app.layout_drag.dragging_horizontal_pane(HorizontalPane::GitWorkbench));
     assert_eq!(app.layout_drag.work_file_manager_width, Some(286.0));
 }
 

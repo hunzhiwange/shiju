@@ -33,7 +33,96 @@ pub(super) fn space_tools_menu_action(
     .into()
 }
 
-pub(super) fn space_tools_menu(i18n: desktop_i18n::I18n, path: String) -> Element<'static, Message> {
+pub(super) fn space_tools_menu_dynamic_action(
+    label: String,
+    icon: Icon,
+    message: Message,
+) -> Element<'static, Message> {
+    const MENU_ICON_SIZE: f32 = 15.0;
+    button(
+        row![
+            container(
+                navigation_icon(icon)
+                    .width(Length::Fixed(MENU_ICON_SIZE))
+                    .height(Length::Fixed(MENU_ICON_SIZE)),
+            )
+            .width(Length::Fixed(28.0)),
+            text(label).size(15),
+            Space::new().width(Length::Fill),
+        ]
+        .spacing(10)
+        .align_y(iced::Alignment::Center)
+        .width(Length::Fill),
+    )
+    .on_press(Message::Batch(vec![
+        Message::Project(ProjectMessage::ProjectToolsMenuClosed),
+        message,
+    ]))
+    .padding([11, 12])
+    .width(Length::Fill)
+    .style(navigation_button_style)
+    .into()
+}
+
+pub(super) fn space_tools_menu(
+    i18n: desktop_i18n::I18n,
+    path: String,
+    custom_sections: &CustomSectionsCatalog,
+) -> Element<'static, Message> {
+    let current_section = custom_sections.section_id_for_project(&path);
+    let mut section_actions = column![space_tools_menu_action(
+        i18n,
+        "新建分区…",
+        Icon::Plus,
+        Message::View(ViewMessage::CreateCustomSectionForProject(path.clone())),
+    )]
+    .spacing(3);
+    if !custom_sections.sections.is_empty() {
+        let mut choices = column![].spacing(3);
+        for sec in &custom_sections.sections {
+            let is_current = current_section == Some(sec.id.as_str());
+            let (label, icon) = if is_current {
+                (sec.name.clone(), Icon::Check)
+            } else {
+                (
+                    i18n.format("移至「%s」", &[sec.name.as_str().into()])
+                        .unwrap_or_else(|_| sec.name.clone()),
+                    Icon::FolderOpen,
+                )
+            };
+            let next = (!is_current).then(|| sec.id.clone());
+            choices = choices.push(space_tools_menu_dynamic_action(
+                label,
+                icon,
+                Message::View(ViewMessage::AssignProjectCustomSection(path.clone(), next)),
+            ));
+        }
+        let choices_el: Element<'static, Message> = if custom_sections.sections.len() > 4 {
+            container(
+                scrollable(container(choices).padding([0, 4]).width(Length::Fill))
+                    .direction(Direction::Vertical(
+                        Scrollbar::new()
+                            .width(WORK_SIDEBAR_SCROLLBAR_WIDTH)
+                            .scroller_width(WORK_SIDEBAR_SCROLLBAR_WIDTH),
+                    ))
+                    .width(Length::Fill),
+            )
+            .max_height(176.0)
+            .into()
+        } else {
+            choices.into()
+        };
+        section_actions = section_actions.push(choices_el);
+    }
+    if current_section.is_some() {
+        section_actions = section_actions.push(space_tools_menu_action(
+            i18n,
+            "移出分区",
+            Icon::X,
+            Message::View(ViewMessage::AssignProjectCustomSection(path.clone(), None)),
+        ));
+    }
+
     let mut menu = column![
         space_tools_menu_action(
             i18n,
@@ -47,6 +136,8 @@ pub(super) fn space_tools_menu(i18n: desktop_i18n::I18n, path: String) -> Elemen
             Icon::Sliders,
             Message::Project(ProjectMessage::ProjectEditOpened(path.clone())),
         ),
+        more_menu_divider(),
+        section_actions,
         more_menu_divider(),
     ]
     .spacing(3);
@@ -83,8 +174,12 @@ pub(super) fn space_row_style(selected: bool) -> impl Fn(&Theme) -> container::S
     }
 }
 
-pub(super) fn space_button(i18n: desktop_i18n::I18n, space: &WorkSpaceItem) -> Element<'static, Message> {
-    const SPACE_FOLDER_ICON_SIZE: f32 = 16.0;
+pub(super) fn space_button(
+    app: &ViewInput<'_>,
+    i18n: desktop_i18n::I18n,
+    space: &WorkSpaceItem,
+    icon: Element<'static, Message>,
+) -> Element<'static, Message> {
     const SPACE_ACTION_ICON_SIZE: f32 = 14.0;
     let action_icon = |icon| {
         header_icon(icon)
@@ -94,9 +189,7 @@ pub(super) fn space_button(i18n: desktop_i18n::I18n, space: &WorkSpaceItem) -> E
 
     let switch = button(
         row![
-            navigation_icon(Icon::FolderOpen)
-                .width(Length::Fixed(SPACE_FOLDER_ICON_SIZE))
-                .height(Length::Fixed(SPACE_FOLDER_ICON_SIZE)),
+            icon,
             text(space.label.clone()).size(14).wrapping(text::Wrapping::None),
         ]
         .spacing(9)
@@ -125,11 +218,14 @@ pub(super) fn space_button(i18n: desktop_i18n::I18n, space: &WorkSpaceItem) -> E
             space.tools_open,
             30.0,
         );
-        BelowOverlay::new(tools_trigger, space_tools_menu(i18n, space.path.clone()))
-            .show(space.tools_open)
-            .gap(6.0)
-            .on_close(Message::Project(ProjectMessage::ProjectToolsMenuClosed))
-            .into()
+        BelowOverlay::new(
+            tools_trigger,
+            space_tools_menu(i18n, space.path.clone(), app.custom_sections),
+        )
+        .show(space.tools_open)
+        .gap(6.0)
+        .on_close(Message::Project(ProjectMessage::ProjectToolsMenuClosed))
+        .into()
     } else {
         Space::new().width(Length::Fixed(30.0)).into()
     };
@@ -308,24 +404,501 @@ pub(super) fn load_more_button(
     .into()
 }
 
-pub(super) fn tasks_section(app: &ViewInput<'_>, model: &WorkSidebarModel, render: &dyn Fn(&WorkTaskItem) -> TaskPresentation) -> Element<'static, Message> {
+#[allow(clippy::too_many_arguments)]
+fn render_custom_section_header(
+    app: &ViewInput<'_>,
+    i18n: desktop_i18n::I18n,
+    scope: String,
+    id: String,
+    name: String,
+    collapsed: bool,
+    has_unread: bool,
+    has_chats: bool,
+    project_path: Option<String>,
+    on_toggle: Message,
+) -> Element<'static, Message> {
+    use crate::views::project::components::task_status_group::{
+        CustomSectionHeaderSpec, custom_section_group_header,
+    };
+
+    let menu_key = CustomSectionMenuKey { scope, section_id: id.clone() };
+    let menu_open = app.custom_section_menu == Some(&menu_key);
+    let sort_mode = app.custom_sections.sort_mode(&id);
+    custom_section_group_header(
+        i18n,
+        CustomSectionHeaderSpec {
+            name,
+            collapsed,
+            sort_mode,
+            has_unread,
+            has_chats,
+            menu_open,
+            on_toggle,
+            on_toggle_menu: Message::View(ViewMessage::CustomSectionMenuToggled(menu_key)),
+            on_close_menu: Message::View(ViewMessage::CustomSectionMenuClosed),
+            on_new_chat: Message::View(ViewMessage::CreateNewChatInSection {
+                placement: NewSessionPlacement::CustomSection(id.clone()),
+                project_path,
+            }),
+            on_rename: Message::View(ViewMessage::OpenRenameCustomSectionModal(id.clone())),
+            on_sort_updated: Message::View(ViewMessage::SetCustomSectionSortMode(
+                id.clone(),
+                CustomSectionSortMode::Updated,
+            )),
+            on_sort_manual: Message::View(ViewMessage::SetCustomSectionSortMode(
+                id.clone(),
+                CustomSectionSortMode::Manual,
+            )),
+            on_mark_all_read: Message::View(ViewMessage::MarkCustomSectionAllRead(id.clone())),
+            on_archive_chats: Message::View(ViewMessage::ArchiveCustomSectionChats(id.clone())),
+            on_create_section: Message::View(ViewMessage::OpenCreateCustomSectionModal),
+            on_delete_section: Message::View(ViewMessage::DeleteCustomSection(id)),
+        },
+    )
+}
+
+fn wrap_manual_section_item(
+    app: &ViewInput<'_>,
+    i18n: desktop_i18n::I18n,
+    row_el: Element<'static, Message>,
+    scope: &str,
+    section_id: &str,
+    kind: CustomSectionItemKind,
+    item_id: &str,
+    visible: &[String],
+    handle_size: f32,
+) -> Element<'static, Message> {
+    use crate::project_order::view::{DragView, drop_target, with_handle};
+
+    if app.custom_sections.sort_mode(section_id) != CustomSectionSortMode::Manual {
+        return row_el;
+    }
+    let active_drag = app
+        .custom_section_drag
+        .filter(|drag| {
+            drag.scope == scope && drag.section_id == section_id && drag.kind == kind
+        })
+        .map(|drag| DragView { source: &drag.source, target: drag.target.as_deref() });
+
+    let scope_owned = scope.to_owned();
+    let sec_owned = section_id.to_owned();
+    let visible_owned = visible.to_vec();
+    let with_grip = with_handle(
+        row_el,
+        handle_size,
+        4,
+        i18n,
+        item_id,
+        active_drag.as_ref(),
+        {
+            let scope = scope_owned.clone();
+            let section_id = sec_owned.clone();
+            let visible = visible_owned.clone();
+            move |event| {
+                Message::View(ViewMessage::CustomSectionDrag {
+                    scope: scope.clone(),
+                    section_id: section_id.clone(),
+                    kind,
+                    visible: visible.clone(),
+                    event,
+                })
+            }
+        },
+    );
+    drop_target(
+        with_grip,
+        item_id,
+        active_drag.as_ref(),
+        true,
+        move |event| {
+            Message::View(ViewMessage::CustomSectionDrag {
+                scope: scope_owned.clone(),
+                section_id: sec_owned.clone(),
+                kind,
+                visible: visible_owned.clone(),
+                event,
+            })
+        },
+    )
+}
+
+fn render_pinned_section_header(
+    app: &ViewInput<'_>,
+    i18n: desktop_i18n::I18n,
+    scope: String,
+    collapsed: bool,
+    project_path: Option<String>,
+    on_toggle: Message,
+) -> Element<'static, Message> {
+    use crate::views::project::components::task_status_group::{
+        PinnedSectionHeaderSpec, pinned_section_group_header_with_sort,
+    };
+
+    let menu_key = CustomSectionMenuKey {
+        scope,
+        section_id: SPACE_GROUP_PINNED_KEY.to_owned(),
+    };
+    let menu_open = app.custom_section_menu == Some(&menu_key);
+    let sort_mode = app.custom_sections.sort_mode(SPACE_GROUP_PINNED_KEY);
+    pinned_section_group_header_with_sort(
+        i18n,
+        PinnedSectionHeaderSpec {
+            collapsed,
+            sort_mode,
+            menu_open,
+            on_toggle,
+            on_toggle_menu: Message::View(ViewMessage::CustomSectionMenuToggled(menu_key)),
+            on_close_menu: Message::View(ViewMessage::CustomSectionMenuClosed),
+            on_new_chat: Message::View(ViewMessage::CreateNewChatInSection {
+                placement: NewSessionPlacement::Pinned,
+                project_path,
+            }),
+            on_sort_updated: Message::View(ViewMessage::SetCustomSectionSortMode(
+                SPACE_GROUP_PINNED_KEY.to_owned(),
+                CustomSectionSortMode::Updated,
+            )),
+            on_sort_manual: Message::View(ViewMessage::SetCustomSectionSortMode(
+                SPACE_GROUP_PINNED_KEY.to_owned(),
+                CustomSectionSortMode::Manual,
+            )),
+        },
+    )
+}
+
+fn wrap_session_group_header_drop_target(
+    app: &ViewInput<'_>,
+    header: Element<'static, Message>,
+    scope: &str,
+    group_section_id: &str,
+    header_target_id: &str,
+    is_status_group: bool,
+) -> Element<'static, Message> {
+    use crate::project_order::view::{DragEvent, SectionDropZoneSpec, section_drop_zone};
+
+    let header = if is_status_group {
+        container(header).width(Length::Fill).into()
+    } else {
+        header
+    };
+    let Some(drag) = app
+        .custom_section_drag
+        .filter(|drag| drag.kind == CustomSectionItemKind::Session)
+    else {
+        return header;
+    };
+    let can_drop = app.custom_sections.can_accept_session_drop(
+        drag,
+        group_section_id,
+        Some(header_target_id),
+    );
+    let highlighted = can_drop
+        && (drag.target.as_deref() == Some(header_target_id)
+            || (!is_status_group
+                && drag.section_id != group_section_id
+                && drag.target_section_id.as_deref() == Some(group_section_id)));
+    let on_hover = can_drop.then(|| {
+        let scope = scope.to_owned();
+        let section_id = group_section_id.to_owned();
+        let target = header_target_id.to_owned();
+        Box::new(move || {
+            Message::View(ViewMessage::CustomSectionDrag {
+                scope: scope.clone(),
+                section_id: section_id.clone(),
+                kind: CustomSectionItemKind::Session,
+                visible: Vec::new(),
+                event: DragEvent::Hover(target.clone()),
+            })
+        }) as Box<dyn Fn() -> Message>
+    });
+    let on_leave = can_drop.then(|| {
+        let scope = scope.to_owned();
+        let section_id = group_section_id.to_owned();
+        let target = header_target_id.to_owned();
+        Box::new(move || {
+            Message::View(ViewMessage::CustomSectionDrag {
+                scope: scope.clone(),
+                section_id: section_id.clone(),
+                kind: CustomSectionItemKind::Session,
+                visible: Vec::new(),
+                event: DragEvent::Leave(target.clone()),
+            })
+        }) as Box<dyn Fn() -> Message>
+    });
+    section_drop_zone(
+        header,
+        true,
+        SectionDropZoneSpec {
+            can_drop,
+            highlighted,
+            radius: 6.0,
+            fill_bg: true,
+            on_hover,
+            on_leave,
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn wrap_session_item_drag_and_drop(
+    app: &ViewInput<'_>,
+    i18n: desktop_i18n::I18n,
+    mut row_el: Element<'static, Message>,
+    scope: &str,
+    group_section_id: &str,
+    session_id: &str,
+    visible: &[String],
+    can_start_drag: bool,
+) -> Element<'static, Message> {
+    use crate::project_order::view::{
+        DragEvent, DragView, SectionDropZoneSpec, row_drag_source, section_drop_zone, with_handle,
+    };
+
+    let session_drag = app
+        .custom_section_drag
+        .filter(|drag| drag.kind == CustomSectionItemKind::Session);
+    let any_drag_active = app.custom_section_drag.is_some();
+    let is_drag_source = session_drag.is_some_and(|drag| drag.source == session_id);
+
+    let is_manual_section = (group_section_id == SPACE_GROUP_PINNED_KEY
+        || app.custom_sections.has_section(group_section_id))
+        && app.custom_sections.sort_mode(group_section_id) == CustomSectionSortMode::Manual;
+    if is_manual_section && (!any_drag_active || is_drag_source) {
+        let active_view = session_drag
+            .filter(|drag| drag.scope == scope && drag.section_id == group_section_id)
+            .map(|drag| DragView { source: &drag.source, target: drag.target.as_deref() });
+        let scope_owned = scope.to_owned();
+        let sec_owned = group_section_id.to_owned();
+        let visible_owned = visible.to_vec();
+        row_el = with_handle(
+            row_el,
+            20.0,
+            4,
+            i18n,
+            session_id,
+            active_view.as_ref(),
+            move |event| {
+                Message::View(ViewMessage::CustomSectionDrag {
+                    scope: scope_owned.clone(),
+                    section_id: sec_owned.clone(),
+                    kind: CustomSectionItemKind::Session,
+                    visible: visible_owned.clone(),
+                    event,
+                })
+            },
+        );
+    }
+
+    let on_start = (can_start_drag && !any_drag_active).then(|| {
+        let scope = scope.to_owned();
+        let section_id = group_section_id.to_owned();
+        let visible = visible.to_vec();
+        let source = session_id.to_owned();
+        Box::new(move || {
+            Message::View(ViewMessage::CustomSectionDrag {
+                scope: scope.clone(),
+                section_id: section_id.clone(),
+                kind: CustomSectionItemKind::Session,
+                visible: visible.clone(),
+                event: DragEvent::Start(source.clone()),
+            })
+        }) as Box<dyn Fn() -> Message>
+    });
+
+    let row_el = row_drag_source(row_el, on_start, is_drag_source, any_drag_active);
+    let Some(drag) = session_drag else {
+        return row_el;
+    };
+    if is_drag_source {
+        return row_el;
+    }
+
+    let can_drop = app.custom_sections.can_accept_session_drop(
+        drag,
+        group_section_id,
+        Some(session_id),
+    );
+    let highlighted = can_drop
+        && drag.target.as_deref() == Some(session_id)
+        && drag.target_section_id.as_deref() == Some(group_section_id);
+    let on_hover = can_drop.then(|| {
+        let scope = scope.to_owned();
+        let section_id = group_section_id.to_owned();
+        let visible = visible.to_vec();
+        let target = session_id.to_owned();
+        Box::new(move || {
+            Message::View(ViewMessage::CustomSectionDrag {
+                scope: scope.clone(),
+                section_id: section_id.clone(),
+                kind: CustomSectionItemKind::Session,
+                visible: visible.clone(),
+                event: DragEvent::Hover(target.clone()),
+            })
+        }) as Box<dyn Fn() -> Message>
+    });
+    let on_leave = can_drop.then(|| {
+        let scope = scope.to_owned();
+        let section_id = group_section_id.to_owned();
+        let visible = visible.to_vec();
+        let target = session_id.to_owned();
+        Box::new(move || {
+            Message::View(ViewMessage::CustomSectionDrag {
+                scope: scope.clone(),
+                section_id: section_id.clone(),
+                kind: CustomSectionItemKind::Session,
+                visible: visible.clone(),
+                event: DragEvent::Leave(target.clone()),
+            })
+        }) as Box<dyn Fn() -> Message>
+    });
+    section_drop_zone(
+        row_el,
+        true,
+        SectionDropZoneSpec {
+            can_drop,
+            highlighted,
+            radius: 8.0,
+            fill_bg: drag.section_id != group_section_id && !is_manual_section,
+            on_hover,
+            on_leave,
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn push_grouped_tasks(
+    app: &ViewInput<'_>,
+    mut list: iced::widget::Column<'static, Message>,
+    i18n: desktop_i18n::I18n,
+    scope: &str,
+    project_path: Option<&str>,
+    groups: &[WorkTaskGroup],
+    render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+    toggle_status: impl Fn(TaskStatusGroup) -> Message,
+    toggle_custom: impl Fn(String) -> Message,
+) -> iced::widget::Column<'static, Message> {
+    use crate::views::project::components::task_status_group::task_status_group_header;
+
+    let can_start_drag = !app.custom_sections.sections.is_empty()
+        || groups
+            .iter()
+            .any(|g| matches!(g.key, TaskGroupKey::Status(TaskStatusGroup::Pinned)));
+
+    for (index, group) in groups.iter().enumerate() {
+        if index > 0 {
+            list = list.push(Space::new().height(Length::Fixed(4.0)));
+        }
+        let (group_sec_id, header_target_id, is_status_group, header) = match &group.key {
+            TaskGroupKey::Status(TaskStatusGroup::Pinned) => (
+                SPACE_GROUP_PINNED_KEY,
+                format!("{SECTION_HEADER_DROP_PREFIX}{SPACE_GROUP_PINNED_KEY}"),
+                false,
+                render_pinned_section_header(
+                    app,
+                    i18n,
+                    scope.to_owned(),
+                    group.collapsed,
+                    project_path.map(str::to_owned),
+                    toggle_status(TaskStatusGroup::Pinned),
+                ),
+            ),
+            TaskGroupKey::Status(status) => (
+                SPACE_GROUP_UNSECTIONED_KEY,
+                format!("{SECTION_HEADER_DROP_PREFIX}status:{}", status.as_str()),
+                true,
+                task_status_group_header(i18n, *status, group.collapsed, toggle_status(*status)),
+            ),
+            TaskGroupKey::Custom { id, name } => (
+                id.as_str(),
+                format!("{SECTION_HEADER_DROP_PREFIX}{id}"),
+                false,
+                render_custom_section_header(
+                    app,
+                    i18n,
+                    scope.to_owned(),
+                    id.clone(),
+                    name.clone(),
+                    group.collapsed,
+                    group.has_unread,
+                    group.total > 0,
+                    project_path.map(str::to_owned),
+                    toggle_custom(id.clone()),
+                ),
+            ),
+        };
+        let header = wrap_session_group_header_drop_target(
+            app,
+            header,
+            scope,
+            group_sec_id,
+            &header_target_id,
+            is_status_group,
+        );
+        list = list.push(header);
+        if !group.collapsed {
+            let visible_ids: Vec<String> = group
+                .items
+                .iter()
+                .filter(|task| !task.details.pending)
+                .map(|task| task.id.clone())
+                .collect();
+            for task in &group.items {
+                let row_el = task_button(app, task, render);
+                let row_el = if task.details.pending {
+                    row_el
+                } else {
+                    wrap_session_item_drag_and_drop(
+                        app,
+                        i18n,
+                        row_el,
+                        scope,
+                        group_sec_id,
+                        &task.id,
+                        &visible_ids,
+                        can_start_drag,
+                    )
+                };
+                list = list.push(row_el);
+            }
+        }
+    }
+    list
+}
+
+pub(super) fn tasks_section(
+    app: &ViewInput<'_>,
+    model: &WorkSidebarModel,
+    render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+) -> Element<'static, Message> {
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let mut tasks = column![].spacing(3);
-    if model.tasks.is_empty() {
+    if model.task_total == 0 && model.task_groups.is_empty() {
         tasks = tasks.push(
-            container(
-                text(desktop_i18n::I18n::new(app.desktop_locale).__("暂无任务")).size(12),
-            )
-            .padding([7, 9])
-            .width(Length::Fill),
+            container(text(i18n.__("暂无任务")).size(12))
+                .padding([7, 9])
+                .width(Length::Fill),
         );
     } else {
-        for task in &model.tasks {
-            tasks = tasks.push(task_button(task, render));
-        }
-        if model.tasks.len() < model.task_total {
+        tasks = push_grouped_tasks(
+            app,
+            tasks,
+            i18n,
+            "work_tasks",
+            None,
+            &model.task_groups,
+            render,
+            |group| Message::View(ViewMessage::WorkTaskGroupToggled(group)),
+            |sec_id| Message::View(ViewMessage::WorkCustomSectionToggled(sec_id)),
+        );
+        if model.task_total == 0 {
+            tasks = tasks.push(
+                container(text(i18n.__("暂无任务")).size(12))
+                    .padding([7, 9])
+                    .width(Length::Fill),
+            );
+        } else if model.task_hidden_count > 0 {
             tasks = tasks.push(load_more_button(
-                desktop_i18n::I18n::new(app.desktop_locale),
-                model.task_total - model.tasks.len(),
+                i18n,
+                model.task_hidden_count,
                 Message::View(ViewMessage::WorkSidebarLoadMorePressed),
             ));
         }
@@ -333,36 +906,158 @@ pub(super) fn tasks_section(app: &ViewInput<'_>, model: &WorkSidebarModel, rende
     tasks.into()
 }
 
-pub(super) fn spaces_section(app: &ViewInput<'_>, model: &WorkSidebarModel, render: &dyn Fn(&WorkTaskItem) -> TaskPresentation) -> Element<'static, Message> {
+pub(super) fn spaces_section(
+    app: &ViewInput<'_>,
+    model: &WorkSidebarModel,
+    render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+    space_icon: &dyn Fn(&WorkSpaceItem) -> Element<'static, Message>,
+) -> Element<'static, Message> {
+    use crate::views::project::components::task_status_group::section_group_header;
+
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let mut spaces = column![].spacing(2);
-    if model.spaces.is_empty() {
+    if model.spaces.is_empty() && model.space_groups.is_empty() {
         spaces = spaces.push(
-            container(
-                text(desktop_i18n::I18n::new(app.desktop_locale).__("暂无空间")).size(12),
-            )
-            .padding([7, 9])
-            .width(Length::Fill),
+            container(text(i18n.__("暂无空间")).size(12))
+                .padding([7, 9])
+                .width(Length::Fill),
         );
     } else {
-        for space in &model.spaces {
-            spaces =
-                spaces.push(space_button(desktop_i18n::I18n::new(app.desktop_locale), space));
-            for session in &space.sessions {
-                spaces = spaces.push(task_button(session, render));
+        for (group_index, space_group) in model.space_groups.iter().enumerate() {
+            if group_index > 0 {
+                spaces = spaces.push(Space::new().height(Length::Fixed(4.0)));
             }
-            if space.expanded && space.sessions.len() < space.session_total {
-                spaces = spaces.push(load_more_button(
-                    desktop_i18n::I18n::new(app.desktop_locale),
-                    space.session_total - space.sessions.len(),
-                    Message::View(ViewMessage::WorkSidebarSpaceTasksLoadMorePressed(
-                        space.path.clone(),
-                    )),
-                ));
+            let collapse_key = space_group.key.collapse_key().to_owned();
+            let toggle = Message::View(ViewMessage::WorkSpaceSectionToggled(collapse_key));
+            let header = match &space_group.key {
+                SpaceGroupKey::Pinned => {
+                    let header_target_id =
+                        format!("{SECTION_HEADER_DROP_PREFIX}space:{SPACE_GROUP_PINNED_KEY}");
+                    wrap_session_group_header_drop_target(
+                        app,
+                        render_pinned_section_header(
+                            app,
+                            i18n,
+                            "work_spaces".to_owned(),
+                            space_group.collapsed,
+                            space_group.default_project_path.clone(),
+                            toggle,
+                        ),
+                        "work_spaces",
+                        SPACE_GROUP_PINNED_KEY,
+                        &header_target_id,
+                        false,
+                    )
+                }
+                SpaceGroupKey::Projects => {
+                    section_group_header(i18n.__("项目").to_owned(), space_group.collapsed, toggle)
+                }
+                SpaceGroupKey::Custom { id, name } => {
+                    let header_target_id = format!("{SECTION_HEADER_DROP_PREFIX}space:{id}");
+                    wrap_session_group_header_drop_target(
+                        app,
+                        render_custom_section_header(
+                            app,
+                            i18n,
+                            "work_spaces".to_owned(),
+                            id.clone(),
+                            name.clone(),
+                            space_group.collapsed,
+                            space_group.has_unread,
+                            space_group.has_chats,
+                            space_group.default_project_path.clone(),
+                            toggle,
+                        ),
+                        "work_spaces",
+                        id.as_str(),
+                        &header_target_id,
+                        false,
+                    )
+                }
+            };
+            spaces = spaces.push(header);
+            if !space_group.collapsed {
+                let custom_space_sec_id = match &space_group.key {
+                    SpaceGroupKey::Custom { id, .. } => Some(id.as_str()),
+                    _ => None,
+                };
+                let visible_paths: Vec<String> = if custom_space_sec_id.is_some() {
+                    space_group
+                        .spaces
+                        .iter()
+                        .filter_map(|&idx| model.spaces.get(idx).map(|s| s.path.clone()))
+                        .collect()
+                } else {
+                    Vec::new()
+                };
+                for &space_idx in &space_group.spaces {
+                    let Some(space) = model.spaces.get(space_idx) else {
+                        continue;
+                    };
+                    let space_row = space_button(app, i18n, space, space_icon(space));
+                    let space_row = if let Some(sec_id) = custom_space_sec_id {
+                        wrap_manual_section_item(
+                            app,
+                            i18n,
+                            space_row,
+                            "work_spaces",
+                            sec_id,
+                            CustomSectionItemKind::Project,
+                            &space.path,
+                            &visible_paths,
+                            22.0,
+                        )
+                    } else {
+                        space_row
+                    };
+                    spaces = spaces.push(space_row);
+                    if space.expanded {
+                        let space_path = space.path.clone();
+                        let inner_path = space.path.clone();
+                        let inner_scope = format!("work_space:{}", space.path);
+                        spaces = push_grouped_tasks(
+                            app,
+                            spaces,
+                            i18n,
+                            &inner_scope,
+                            Some(&space.path),
+                            &space.session_groups,
+                            render,
+                            move |group| {
+                                Message::View(ViewMessage::WorkSpaceTaskGroupToggled(
+                                    space_path.clone(),
+                                    group,
+                                ))
+                            },
+                            move |sec_id| {
+                                Message::View(ViewMessage::WorkSpaceInnerCustomSectionToggled(
+                                    inner_path.clone(),
+                                    sec_id,
+                                ))
+                            },
+                        );
+                        if space.session_hidden_count > 0 {
+                            spaces = spaces.push(load_more_button(
+                                i18n,
+                                space.session_hidden_count,
+                                Message::View(ViewMessage::WorkSidebarSpaceTasksLoadMorePressed(
+                                    space.path.clone(),
+                                )),
+                            ));
+                        }
+                    }
+                }
             }
         }
-        if model.spaces.len() < model.space_total {
+        if model.spaces.is_empty() {
+            spaces = spaces.push(
+                container(text(i18n.__("暂无空间")).size(12))
+                    .padding([7, 9])
+                    .width(Length::Fill),
+            );
+        } else if model.spaces.len() < model.space_total {
             spaces = spaces.push(load_more_button(
-                desktop_i18n::I18n::new(app.desktop_locale),
+                i18n,
                 model.space_total - model.spaces.len(),
                 Message::View(ViewMessage::WorkSidebarLoadMorePressed),
             ));

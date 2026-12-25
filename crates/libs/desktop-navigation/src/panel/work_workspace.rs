@@ -1,5 +1,8 @@
 use crate::presentation::WorkResourceMode;
 use std::collections::HashSet;
+
+pub const WORK_EXPANDED_SPACES_PREF_KEY: &str = "work_expanded_spaces";
+
 #[derive(Debug, Clone)]
 pub enum Message {
     WorkResourceModeSelected(WorkResourceMode),
@@ -30,6 +33,28 @@ const MIN_WORK_SPLIT_RATIO: f32 = 0.25;
 const MAX_WORK_SPLIT_RATIO: f32 = 0.75;
 
 impl State {
+    pub fn apply_expanded_spaces_config(&mut self, cfg: &serde_json::Value) {
+        let Some(spaces) =
+            cfg.get(WORK_EXPANDED_SPACES_PREF_KEY).and_then(serde_json::Value::as_array)
+        else {
+            return;
+        };
+        self.work_expanded_spaces = spaces
+            .iter()
+            .filter_map(serde_json::Value::as_str)
+            .filter(|path| !path.trim().is_empty())
+            .map(str::to_owned)
+            .collect();
+    }
+
+    pub fn expanded_spaces_json(&self) -> serde_json::Value {
+        let mut sorted: Vec<&str> = self.work_expanded_spaces.iter().map(String::as_str).collect();
+        sorted.sort_unstable();
+        serde_json::Value::Array(
+            sorted.into_iter().map(|path| serde_json::Value::String(path.to_owned())).collect(),
+        )
+    }
+
     pub fn resources_showing(&self) -> bool {
         self.work_resources_visible && !self.work_chat_fullscreen && !self.work_chat_half_fullscreen
     }

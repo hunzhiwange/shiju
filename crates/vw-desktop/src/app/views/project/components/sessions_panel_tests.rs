@@ -283,3 +283,71 @@ fn plan_run_live_children_integrate_with_session_visibility() {
     }
     assert!(app.get_session_runtime(MAIN_ID).request_lifecycle.active_agent_request.is_some());
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn code_mode_session_list_groups_without_indent_and_persists_collapsed_state() {
+    use crate::app::state::TaskStatusGroup;
+    use iced::advanced::renderer::Headless;
+    use iced::advanced::{Layout, Shell, clipboard, layout, mouse, widget::Tree};
+    use iced::{Event, Font, Pixels, Rectangle, Size};
+
+    let renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .expect("headless renderer");
+    let mut app = test_app();
+    let path = "/tmp/project";
+    app.session_ui_projection.pinned.insert(("project".into(), "pinned".into()));
+    app.get_session_runtime_mut("running").request_lifecycle.is_requesting = true;
+    app.get_session_runtime_mut("unread").has_unseen_success = true;
+    let sessions = vec![
+        session("pinned", "置顶会话", path, false),
+        session("running", "执行中会话", path, false),
+        session("unread", "待读取会话", path, false),
+        session("done", "已完成会话", path, false),
+    ];
+
+    let limits = layout::Limits::new(Size::ZERO, Size::new(260.0, 600.0));
+    let mut list = session_items_list(&app, path, Some(&sessions), "Project", 10, false);
+    let mut tree = Tree::new(list.as_widget());
+    let node = list.as_widget_mut().layout(&mut tree, &renderer, &limits);
+    let root = Layout::new(&node);
+    let pinned_header = root.child(0);
+    let pinned_row = root.child(1);
+    assert_eq!(pinned_header.bounds().x, pinned_row.bounds().x);
+
+    let cursor = mouse::Cursor::Available(pinned_header.bounds().center());
+    let mut messages = Vec::new();
+    for event in [
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+    ] {
+        list.as_widget_mut().update(
+            &mut tree,
+            &event,
+            root,
+            cursor,
+            &renderer,
+            &mut clipboard::Null,
+            &mut Shell::new(&mut messages),
+            &Rectangle::INFINITE,
+        );
+    }
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::View(message::ViewMessage::CodeTaskGroupToggled(TaskStatusGroup::Pinned))]
+    ));
+    drop(list);
+
+    let _ = crate::app::message::view::update(
+        &mut app,
+        message::ViewMessage::CodeTaskGroupToggled(TaskStatusGroup::Pinned),
+    );
+    assert!(app.navigation_sidebar.code_task_collapsed_groups.contains(&TaskStatusGroup::Pinned));
+
+    let mut collapsed_list = session_items_list(&app, path, Some(&sessions), "Project", 10, false);
+    let mut collapsed_tree = Tree::new(collapsed_list.as_widget());
+    let collapsed_node =
+        collapsed_list.as_widget_mut().layout(&mut collapsed_tree, &renderer, &limits);
+    assert!(collapsed_node.bounds().height < node.bounds().height);
+}

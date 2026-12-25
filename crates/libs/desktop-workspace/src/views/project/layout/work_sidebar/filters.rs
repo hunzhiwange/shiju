@@ -95,6 +95,14 @@ pub(super) fn filter_popover(app: &ViewInput<'_>) -> Element<'static, Message> {
         ),
         filter_option(
             desktop_i18n::I18n::new(app.desktop_locale),
+            desktop_i18n::I18n::new(app.desktop_locale).__("需要确认"),
+            status == WorkSidebarFilterStatus::NeedsConfirmation,
+            Message::View(ViewMessage::WorkSidebarFilterStatusSelected(
+                WorkSidebarFilterStatus::NeedsConfirmation,
+            )),
+        ),
+        filter_option(
+            desktop_i18n::I18n::new(app.desktop_locale),
             desktop_i18n::I18n::new(app.desktop_locale).__("进行中"),
             status == WorkSidebarFilterStatus::InProgress,
             Message::View(ViewMessage::WorkSidebarFilterStatusSelected(

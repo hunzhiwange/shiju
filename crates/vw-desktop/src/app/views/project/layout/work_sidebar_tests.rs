@@ -5,7 +5,7 @@ use session_info::{Info, TimeInfo};
 
 use crate::app::message::{ProjectMessage, ShijuAppsMessage, SkillHubMessage, ViewMessage};
 use crate::app::state::{
-    WorkSidebarFilterStatus, WorkSidebarTab,
+    TaskStatusGroup, WorkSidebarFilterStatus, WorkSidebarTab,
 };
 use crate::app::{App, Message};
 
@@ -650,7 +650,14 @@ async fn work_sidebar_collapsed_keeps_session_list_and_one_new_task() {
         click(&mut sidebar, &mut tree, sessions.child(1).child(1)).as_slice(),
         [Message::View(ViewMessage::WorkSidebarTabSelected(WorkSidebarTab::Spaces))]
     ));
-    let task = sessions.child(2).child(0).child(0).child(0);
+    let task_list = sessions.child(2).child(0).child(0);
+    let group_header = task_list.child(0);
+    let task = task_list.child(1);
+    assert_eq!(group_header.bounds().x, task.bounds().x);
+    assert!(matches!(
+        click(&mut sidebar, &mut tree, group_header).as_slice(),
+        [Message::View(ViewMessage::WorkTaskGroupToggled(TaskStatusGroup::Completed))]
+    ));
     assert!(click(&mut sidebar, &mut tree, task).iter().any(|message| matches!(
         message,
         Message::Project(ProjectMessage::OpenProjectSessionPressed(path, id))
@@ -1048,4 +1055,610 @@ fn sidebar_navigation_hover_and_menus_reuse_session_projection() {
     assert!(!app.navigation_sidebar.work_sidebar_project_nav_hovered);
     assert!(!app.navigation_sidebar.work_sidebar_filter_open);
     assert!(!app.navigation_sidebar.work_sidebar_more_open);
+}
+
+#[test]
+fn work_sidebar_groups_tasks_and_spaces_with_custom_sections_and_persists_collapse() {
+    use crate::app::state::{CustomSectionTarget, SIDEBAR_CUSTOM_SECTIONS_PREF_KEY, TaskGroupKey};
+    use desktop_navigation::panel::work_sidebar::TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY;
+    use desktop_navigation::panel::work_workspace::WORK_EXPANDED_SPACES_PREF_KEY;
+    use work_sidebar::domain::SpaceGroupKey;
+
+    let mut app = App::new().0;
+    let alpha = "/workspace/alpha";
+    let beta = "/workspace/beta";
+    app.workspace_state.recent_projects = vec![alpha.into(), beta.into()];
+    app.workspace_state.project_sessions.insert(
+        alpha.into(),
+        vec![
+            session("pinned-running", "置顶执行中", alpha, 10),
+            session("running", "正在执行任务", alpha, 20),
+            session("unread", "待读取任务", alpha, 30),
+            session("completed", "已完成任务", alpha, 40),
+        ],
+    );
+    app.workspace_state.project_sessions.insert(
+        beta.into(),
+        vec![session("beta-done", "Beta 已完成", beta, 50)],
+    );
+    app.session_ui_projection.pinned.insert(("project".into(), "pinned-running".into()));
+    app.get_session_runtime_mut("pinned-running").request_lifecycle.is_requesting = true;
+    app.get_session_runtime_mut("running").request_lifecycle.is_requesting = true;
+    app.get_session_runtime_mut("unread").has_unseen_success = true;
+
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::WorkSpaceToggled(alpha.into()),
+    );
+
+    let initial = work_sidebar::model(&app);
+    assert_eq!(
+        initial.task_groups.iter().map(|group| group.key.clone()).collect::<Vec<_>>(),
+        vec![
+            TaskGroupKey::Status(TaskStatusGroup::Pinned),
+            TaskGroupKey::Status(TaskStatusGroup::Running),
+            TaskGroupKey::Status(TaskStatusGroup::Unread),
+            TaskGroupKey::Status(TaskStatusGroup::Completed),
+        ],
+        "Pending group has 0 items and must be omitted; pinned running task stays in Pinned",
+    );
+    assert!(initial.task_groups.iter().all(|group| !group.collapsed));
+    assert_eq!(initial.task_groups[0].items[0].id, "pinned-running");
+    assert_eq!(
+        initial.spaces[0].session_groups.iter().map(|group| group.key.clone()).collect::<Vec<_>>(),
+        vec![
+            TaskGroupKey::Status(TaskStatusGroup::Pinned),
+            TaskGroupKey::Status(TaskStatusGroup::Running),
+            TaskGroupKey::Status(TaskStatusGroup::Unread),
+            TaskGroupKey::Status(TaskStatusGroup::Completed),
+        ],
+    );
+
+    // Create an empty custom section ("空分区") and a populated custom section ("你好")
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::OpenCreateCustomSectionModal(None),
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionModalNameChanged("空分区".into()),
+    );
+    let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalSubmitted);
+
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::OpenCreateCustomSectionModal(Some(CustomSectionTarget::Session {
+            project_id: "project".into(),
+            session_id: "completed".into(),
+        })),
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionModalNameChanged("你好".into()),
+    );
+    let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalSubmitted);
+    let populated_sec_id = app.navigation_sidebar.custom_sections.sections[1].id.clone();
+
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::AssignProjectCustomSection {
+            path: beta.into(),
+            section_id: Some(populated_sec_id.clone()),
+        },
+    );
+
+    let with_custom = work_sidebar::model(&app);
+    assert_eq!(
+        with_custom.task_groups.iter().map(|group| group.key.clone()).collect::<Vec<_>>(),
+        vec![
+            TaskGroupKey::Status(TaskStatusGroup::Pinned),
+            TaskGroupKey::Custom {
+                id: app.navigation_sidebar.custom_sections.sections[0].id.clone(),
+                name: "空分区".into(),
+            },
+            TaskGroupKey::Custom { id: populated_sec_id.clone(), name: "你好".into() },
+            TaskGroupKey::Status(TaskStatusGroup::Running),
+            TaskGroupKey::Status(TaskStatusGroup::Unread),
+            TaskGroupKey::Status(TaskStatusGroup::Completed),
+        ],
+    );
+    assert!(with_custom.task_groups[1].items.is_empty());
+    assert_eq!(with_custom.task_groups[2].items[0].id, "completed");
+    assert_eq!(
+        with_custom.space_groups.iter().map(|group| group.key.clone()).collect::<Vec<_>>(),
+        vec![
+            SpaceGroupKey::Custom {
+                id: app.navigation_sidebar.custom_sections.sections[0].id.clone(),
+                name: "空分区".into(),
+            },
+            SpaceGroupKey::Custom { id: populated_sec_id.clone(), name: "你好".into() },
+            SpaceGroupKey::Projects,
+        ],
+    );
+
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::WorkTaskGroupToggled(TaskStatusGroup::Completed),
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::WorkSpaceTaskGroupToggled(alpha.into(), TaskStatusGroup::Unread),
+    );
+
+    let collapsed = work_sidebar::model(&app);
+    let completed_group = collapsed
+        .task_groups
+        .iter()
+        .find(|group| group.key == TaskGroupKey::Status(TaskStatusGroup::Completed))
+        .expect("non-empty collapsed group header remains visible");
+    assert!(completed_group.collapsed);
+    assert!(completed_group.items.is_empty());
+    assert_eq!(completed_group.total, 1);
+
+    let space_unread = collapsed.spaces[0]
+        .session_groups
+        .iter()
+        .find(|group| group.key == TaskGroupKey::Status(TaskStatusGroup::Unread))
+        .expect("space unread group header remains visible when collapsed");
+    assert!(space_unread.collapsed);
+    assert!(space_unread.items.is_empty());
+
+    let cfg = serde_json::json!({
+        (TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY): app.navigation_sidebar.collapsed_groups_json(),
+        (WORK_EXPANDED_SPACES_PREF_KEY): app.navigation_workspace.expanded_spaces_json(),
+        (SIDEBAR_CUSTOM_SECTIONS_PREF_KEY): app.navigation_sidebar.custom_sections.to_json(),
+    });
+    let mut restored = App::new().0;
+    restored.apply_bootstrap_app_config(cfg);
+    assert!(
+        restored
+            .navigation_sidebar
+            .work_task_collapsed_groups
+            .contains(&TaskStatusGroup::Completed)
+    );
+    assert!(
+        restored
+            .navigation_sidebar
+            .work_space_collapsed_groups
+            .get(alpha)
+            .is_some_and(|groups| groups.contains(&TaskStatusGroup::Unread))
+    );
+    assert!(restored.navigation_workspace.work_expanded_spaces.contains(alpha));
+    assert_eq!(restored.navigation_sidebar.custom_sections.sections.len(), 2);
+    assert_eq!(
+        restored.navigation_sidebar.custom_sections.section_id_for_session("completed"),
+        Some(populated_sec_id.as_str())
+    );
+    assert_eq!(
+        restored.navigation_sidebar.custom_sections.section_id_for_project(beta),
+        Some(populated_sec_id.as_str())
+    );
+}
+
+#[test]
+fn custom_section_codex_actions_support_new_chat_placement_mark_read_archive_and_manual_sort() {
+    use crate::app::state::{
+        CustomSectionItemKind, CustomSectionSortMode, NewSessionPlacement, TaskGroupKey,
+    };
+    use desktop_workspace::project_order::view::DragEvent;
+
+    let mut app = App::new().0;
+    let alpha = "/workspace/alpha";
+    app.workspace_state.recent_projects = vec![alpha.into()];
+    app.navigation_tabs.project_path = Some(alpha.into());
+    app.workspace_state.project_sessions.insert(
+        alpha.into(),
+        vec![
+            session("s-old", "较早聊天", alpha, 10),
+            session("s-new", "较新聊天", alpha, 30),
+            session("s-outside", "分区外聊天", alpha, 50),
+        ],
+    );
+
+    let sec_id = app
+        .navigation_sidebar
+        .custom_sections
+        .create_section("你好")
+        .expect("section created");
+    app.navigation_sidebar.custom_sections.assign_session("s-old", Some(&sec_id));
+    app.navigation_sidebar.custom_sections.assign_session("s-new", Some(&sec_id));
+    app.get_session_runtime_mut("s-new").has_unseen_success = true;
+    app.get_session_runtime_mut("s-outside").has_unseen_success = true;
+    app.navigation_sidebar.custom_sections.collapsed_work_task_sections.insert(sec_id.clone());
+
+    // 1. New chat in custom section expands collapsed section, opens draft, and assigns new session
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CreateNewChatInSection {
+            placement: NewSessionPlacement::CustomSection(sec_id.clone()),
+            project_path: Some(alpha.into()),
+        },
+    );
+    assert!(!app.navigation_sidebar.custom_sections.collapsed_work_task_sections.contains(&sec_id));
+    assert_eq!(
+        app.navigation_sidebar.pending_new_session_placement,
+        Some(NewSessionPlacement::CustomSection(sec_id.clone()))
+    );
+    let created = session("s-created-in-sec", "在分区中新建", alpha, 40);
+    let _ = crate::app::message::project::update(
+        &mut app,
+        ProjectMessage::SessionCreated(created),
+    );
+    assert!(app.navigation_sidebar.pending_new_session_placement.is_none());
+    assert_eq!(
+        app.navigation_sidebar.custom_sections.section_id_for_session("s-created-in-sec"),
+        Some(sec_id.as_str())
+    );
+
+    // 2. New chat in Pinned pins the created session
+    app.navigation_sidebar.work_task_collapsed_groups.insert(TaskStatusGroup::Pinned);
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CreateNewChatInSection {
+            placement: NewSessionPlacement::Pinned,
+            project_path: Some(alpha.into()),
+        },
+    );
+    assert!(!app.navigation_sidebar.work_task_collapsed_groups.contains(&TaskStatusGroup::Pinned));
+    assert_eq!(
+        app.navigation_sidebar.pending_new_session_placement,
+        Some(NewSessionPlacement::Pinned)
+    );
+    let pinned_created = session("s-created-pinned", "置顶新建", alpha, 45);
+    let _ = crate::app::message::project::update(
+        &mut app,
+        ProjectMessage::SessionCreated(pinned_created),
+    );
+    assert!(
+        app.session_ui_projection
+            .pinned
+            .contains(&("project".to_owned(), "s-created-pinned".to_owned()))
+    );
+
+    // 3. Manual sort & drag reordering within custom section
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::SetCustomSectionSortMode(sec_id.clone(), CustomSectionSortMode::Manual),
+    );
+    let visible = vec![
+        "s-created-in-sec".to_owned(),
+        "s-new".to_owned(),
+        "s-old".to_owned(),
+    ];
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_id.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible: visible.clone(),
+            event: DragEvent::Start("s-old".into()),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_id.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible,
+            event: DragEvent::Hover("s-created-in-sec".into()),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionFinishDrag(DragEvent::Drop),
+    );
+    let sorted_model = work_sidebar::model(&app);
+    let custom_group = sorted_model
+        .task_groups
+        .iter()
+        .find(|g| matches!(&g.key, TaskGroupKey::Custom { id, .. } if id == &sec_id))
+        .expect("custom group exists");
+    assert_eq!(
+        custom_group.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+        vec!["s-old", "s-created-in-sec", "s-new"]
+    );
+    assert!(custom_group.has_unread);
+
+    // 4. Mark all as read clears unread inside the section without clearing outside section
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::MarkCustomSectionAllRead(sec_id.clone()),
+    );
+    assert!(!app.get_session_runtime("s-new").has_unseen_success);
+    assert!(app.get_session_runtime("s-outside").has_unseen_success);
+
+    // 5. Archive chats opens confirmation modal first; cancelling keeps chats, confirming archives them
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::ArchiveCustomSectionChats(sec_id.clone()),
+    );
+    assert_eq!(
+        app.navigation_sidebar.custom_section_modal.as_ref().map(|modal| &modal.mode),
+        Some(&crate::app::state::CustomSectionModalMode::ArchiveChats {
+            section_id: sec_id.clone(),
+            chat_count: 3,
+        })
+    );
+    let before_confirm = work_sidebar::model(&app);
+    let pending_group = before_confirm
+        .task_groups
+        .iter()
+        .find(|g| matches!(&g.key, TaskGroupKey::Custom { id, .. } if id == &sec_id))
+        .expect("custom group still has chats before confirmation");
+    assert_eq!(pending_group.total, 3);
+
+    let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalCancelled);
+    assert!(app.navigation_sidebar.custom_section_modal.is_none());
+    assert_eq!(
+        work_sidebar::model(&app)
+            .task_groups
+            .iter()
+            .find(|g| matches!(&g.key, TaskGroupKey::Custom { id, .. } if id == &sec_id))
+            .expect("custom group remains after cancel")
+            .total,
+        3
+    );
+
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::ArchiveCustomSectionChats(sec_id.clone()),
+    );
+    let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalSubmitted);
+    assert!(app.navigation_sidebar.custom_section_modal.is_none());
+    let after_archive = work_sidebar::model(&app);
+    let archived_group = after_archive
+        .task_groups
+        .iter()
+        .find(|g| matches!(&g.key, TaskGroupKey::Custom { id, .. } if id == &sec_id))
+        .expect("empty custom section header still shown");
+    assert!(archived_group.items.is_empty());
+    assert_eq!(archived_group.total, 0);
+    assert!(after_archive.tasks.iter().any(|t| t.id == "s-outside"));
+    assert!(after_archive.tasks.iter().any(|t| t.id == "s-created-pinned"));
+
+    // 6. Drag conversations across sections (unsectioned -> custom section -> pinned -> custom section)
+    use desktop_workspace::views::project::components::custom_sections::{
+        SECTION_HEADER_DROP_PREFIX, SPACE_GROUP_PINNED_KEY, SPACE_GROUP_UNSECTIONED_KEY,
+    };
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::OpenCreateCustomSectionModal(None),
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionModalNameChanged("高级分区".into()),
+    );
+    let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalSubmitted);
+    let sec_advanced = app.navigation_sidebar.custom_sections.sections[1].id.clone();
+
+    // Drag unsectioned "s-outside" onto collapsed/empty "高级分区" header
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: SPACE_GROUP_UNSECTIONED_KEY.into(),
+            kind: CustomSectionItemKind::Session,
+            visible: vec!["s-outside".into()],
+            event: DragEvent::Start("s-outside".into()),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_advanced.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible: Vec::new(),
+            event: DragEvent::Hover(format!("{SECTION_HEADER_DROP_PREFIX}{sec_advanced}")),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionFinishDrag(DragEvent::Drop),
+    );
+    assert_eq!(
+        app.navigation_sidebar.custom_sections.section_id_for_session("s-outside"),
+        Some(sec_advanced.as_str())
+    );
+
+    // Drag "s-outside" from "高级分区" onto "置顶" header -> unassigns custom section & pins session
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_advanced.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible: vec!["s-outside".into()],
+            event: DragEvent::Start("s-outside".into()),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: SPACE_GROUP_PINNED_KEY.into(),
+            kind: CustomSectionItemKind::Session,
+            visible: Vec::new(),
+            event: DragEvent::Hover(format!("{SECTION_HEADER_DROP_PREFIX}{SPACE_GROUP_PINNED_KEY}")),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionFinishDrag(DragEvent::Drop),
+    );
+    assert_eq!(
+        app.navigation_sidebar.custom_sections.section_id_for_session("s-outside"),
+        None
+    );
+    assert!(
+        app.session_ui_projection
+            .pinned
+            .contains(&("project".to_owned(), "s-outside".to_owned()))
+    );
+
+    // Drag pinned "s-created-pinned" onto "高级分区" header -> unpins & assigns to "高级分区"
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: SPACE_GROUP_PINNED_KEY.into(),
+            kind: CustomSectionItemKind::Session,
+            visible: vec!["s-created-pinned".into()],
+            event: DragEvent::Start("s-created-pinned".into()),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_advanced.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible: Vec::new(),
+            event: DragEvent::Hover(format!("{SECTION_HEADER_DROP_PREFIX}{sec_advanced}")),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionFinishDrag(DragEvent::Drop),
+    );
+    assert!(
+        !app.session_ui_projection
+            .pinned
+            .contains(&("project".to_owned(), "s-created-pinned".to_owned()))
+    );
+    assert_eq!(
+        app.navigation_sidebar.custom_sections.section_id_for_session("s-created-pinned"),
+        Some(sec_advanced.as_str())
+    );
+}
+
+#[test]
+fn sessions_with_pending_questions_or_permissions_group_under_needs_confirmation_and_filter() {
+    use crate::app::message::ChatMessage;
+    use crate::app::state::TaskGroupKey;
+
+    let mut app = App::new().0;
+    let alpha = "/workspace/alpha";
+    app.workspace_state.recent_projects = vec![alpha.into()];
+    app.workspace_state.project_sessions.insert(
+        alpha.into(),
+        vec![
+            session("s-ask", "弹出问答会话", alpha, 30),
+            session("s-run", "后台执行会话", alpha, 20),
+            session("s-done", "已完成会话", alpha, 10),
+        ],
+    );
+    app.get_session_runtime_mut("s-ask").request_lifecycle.is_requesting = true;
+    app.get_session_runtime_mut("s-run").request_lifecycle.is_requesting = true;
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::WorkSpaceToggled(alpha.into()),
+    );
+
+    let before = work_sidebar::cached_model(&app);
+    assert_eq!(
+        before.task_groups.iter().map(|group| group.key.clone()).collect::<Vec<_>>(),
+        vec![
+            TaskGroupKey::Status(TaskStatusGroup::Running),
+            TaskGroupKey::Status(TaskStatusGroup::Completed),
+        ],
+    );
+
+    // 1. Question popup moves "s-ask" from Running into NeedsConfirmation and invalidates cache
+    let question_req = question_types::Request {
+        mcp_form: None,
+        id: "q-1".into(),
+        session_id: "s-ask".into(),
+        questions: vec![question_types::Info {
+            question: "是否继续部署？".into(),
+            header: "部署确认".into(),
+            options: vec![question_types::OptionInfo {
+                label: "继续".into(),
+                description: "确认执行".into(),
+                preview: None,
+            }],
+            multiple: None,
+            custom: None,
+        }],
+        tool: None,
+    };
+    let loaded = ChatMessage::QuestionListLoaded(Ok(vec![question_req]));
+    app.prepare_session_ui_projection(&Message::Chat(loaded.clone()));
+    let _ = crate::app::message::chat::update(&mut app, loaded);
+
+    let with_question = work_sidebar::cached_model(&app);
+    assert!(!std::sync::Arc::ptr_eq(&before, &with_question));
+    assert_eq!(
+        with_question.task_groups.iter().map(|group| group.key.clone()).collect::<Vec<_>>(),
+        vec![
+            TaskGroupKey::Status(TaskStatusGroup::NeedsConfirmation),
+            TaskGroupKey::Status(TaskStatusGroup::Running),
+            TaskGroupKey::Status(TaskStatusGroup::Completed),
+        ],
+    );
+    assert_eq!(with_question.task_groups[0].items[0].id, "s-ask");
+    assert_eq!(
+        with_question.task_groups[0].items[0].status,
+        super::super::components::SessionRowStatus::NeedsConfirmation
+    );
+    assert_eq!(with_question.task_groups[1].items[0].id, "s-run");
+    assert_eq!(
+        with_question.spaces[0]
+            .session_groups
+            .iter()
+            .map(|group| group.key.clone())
+            .collect::<Vec<_>>(),
+        vec![
+            TaskGroupKey::Status(TaskStatusGroup::NeedsConfirmation),
+            TaskGroupKey::Status(TaskStatusGroup::Running),
+            TaskGroupKey::Status(TaskStatusGroup::Completed),
+        ],
+    );
+
+    // 2. Status filter distinguishes NeedsConfirmation vs InProgress
+    app.navigation_sidebar.work_sidebar_filter_status = WorkSidebarFilterStatus::NeedsConfirmation;
+    let confirm_only = work_sidebar::model(&app);
+    assert_eq!(confirm_only.tasks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["s-ask"]);
+
+    app.navigation_sidebar.work_sidebar_filter_status = WorkSidebarFilterStatus::InProgress;
+    let running_only = work_sidebar::model(&app);
+    assert_eq!(running_only.tasks.iter().map(|t| t.id.as_str()).collect::<Vec<_>>(), vec!["s-run"]);
+    app.navigation_sidebar.work_sidebar_filter_status = WorkSidebarFilterStatus::All;
+
+    // 3. Rejecting/submitting the question immediately returns "s-ask" to Running
+    let _ = crate::app::message::chat::update(&mut app, ChatMessage::QuestionReject);
+    let after_question = work_sidebar::cached_model(&app);
+    assert_eq!(
+        after_question.task_groups.iter().map(|group| group.key.clone()).collect::<Vec<_>>(),
+        vec![
+            TaskGroupKey::Status(TaskStatusGroup::Running),
+            TaskGroupKey::Status(TaskStatusGroup::Completed),
+        ],
+    );
+
+    // 4. Pending permission approval also places session into NeedsConfirmation until resolved
+    let perm_req = gateway_interaction::PendingPermissionRequestDto {
+        id: "perm-1".into(),
+        session_id: "s-ask".into(),
+        permission: "shell".into(),
+        patterns: Vec::new(),
+        metadata: serde_json::Map::new(),
+        always: Vec::new(),
+        tool: None,
+    };
+    let perm_loaded = ChatMessage::PermissionListLoaded(Ok(vec![perm_req]));
+    app.prepare_session_ui_projection(&Message::Chat(perm_loaded.clone()));
+    let _ = crate::app::message::chat::update(&mut app, perm_loaded);
+    let with_perm = work_sidebar::cached_model(&app);
+    assert_eq!(
+        with_perm.task_groups[0].key,
+        TaskGroupKey::Status(TaskStatusGroup::NeedsConfirmation)
+    );
+    assert_eq!(with_perm.task_groups[0].items[0].id, "s-ask");
+
+    let _ = crate::app::message::chat::update(&mut app, ChatMessage::PermissionReject);
+    let after_perm = work_sidebar::cached_model(&app);
+    assert_eq!(after_perm.task_groups[0].key, TaskGroupKey::Status(TaskStatusGroup::Running));
 }

@@ -1,9 +1,9 @@
 use crate::app::{
     App, Message,
     state::{
-        ChatSendBehavior, ExternalOpenApp, ModelPopoverHover, TopBarGatewayTab, WorkResourceMode,
-        WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime, WorkSidebarTab,
-        WorkspaceMode,
+        ChatSendBehavior, CustomSectionTarget, ExternalOpenApp, ModelPopoverHover, TaskStatusGroup,
+        TopBarGatewayTab, WorkResourceMode, WorkSidebarFilterScope, WorkSidebarFilterStatus,
+        WorkSidebarFilterTime, WorkSidebarTab, WorkspaceMode,
     },
 };
 use iced::{Task, Theme};
@@ -41,6 +41,8 @@ pub(crate) fn sync_task_pet_window(app: &mut App) -> Task<Message> {
 
 fn open_task_pet_session(app: &mut App, session_id: String) -> Task<Message> {
     if app.session_state.active_session_id.as_deref() == Some(session_id.as_str()) {
+        app.navigation_tabs.show_project();
+        app.navigation_panels.focus_chat();
         return Task::none();
     }
 
@@ -217,6 +219,95 @@ pub enum ViewMessage {
     WorkResourceFullscreenToggled,
     WorkResourceHalfFullscreenToggled,
     WorkSpaceToggled(String),
+    WorkTaskGroupToggled(TaskStatusGroup),
+    WorkSpaceTaskGroupToggled(String, TaskStatusGroup),
+    CodeTaskGroupToggled(TaskStatusGroup),
+    WorkCustomSectionToggled(String),
+    CodeCustomSectionToggled(String),
+    WorkSpaceSectionToggled(String),
+    WorkSpaceInnerCustomSectionToggled(String, String),
+    CustomSectionMenuToggled(crate::app::state::CustomSectionMenuKey),
+    CustomSectionMenuClosed,
+    OpenCreateCustomSectionModal(Option<CustomSectionTarget>),
+    OpenRenameCustomSectionModal(String),
+    CustomSectionModalNameChanged(String),
+    CustomSectionModalCancelled,
+    CustomSectionModalSubmitted,
+    DeleteCustomSection(String),
+    SetCustomSectionSortMode(String, crate::app::state::CustomSectionSortMode),
+    MarkCustomSectionAllRead(String),
+    ArchiveCustomSectionChats(String),
+    CreateNewChatInSection {
+        placement: crate::app::state::NewSessionPlacement,
+        project_path: Option<String>,
+    },
+    CustomSectionDrag {
+        scope: String,
+        section_id: String,
+        kind: crate::app::state::CustomSectionItemKind,
+        visible: Vec<String>,
+        event: desktop_workspace::project_order::view::DragEvent,
+    },
+    CustomSectionFinishDrag(desktop_workspace::project_order::view::DragEvent),
+    AssignSessionCustomSection {
+        project_id: String,
+        session_id: String,
+        section_id: Option<String>,
+    },
+    AssignProjectCustomSection {
+        path: String,
+        section_id: Option<String>,
+    },
+    OpenNewWindow,
+    OpenSessionInNewWindow {
+        session_id: String,
+        directory: String,
+    },
+    ShareSession {
+        session_id: String,
+        directory: String,
+    },
+    SessionShareFinished(Result<bool, String>),
+    CopySessionMarkdown {
+        session_id: String,
+        directory: String,
+    },
+    SessionMarkdownCopyLoaded(Result<String, String>),
+    CopySessionDirectory(String),
+    ToggleSessionUnread {
+        session_id: String,
+        unread: bool,
+    },
+    MoveSessionToProject {
+        session_id: String,
+        source_directory: String,
+        target_directory: String,
+    },
+    SessionMovedToProjectFinished {
+        session_id: String,
+        old_project_id: String,
+        target_directory: String,
+        result: Result<session_info::Info, String>,
+    },
+    ForkSessionFromMenu {
+        session_id: String,
+        directory: String,
+        mode: desktop_workspace::views::project::components::sessions_panel::SessionForkMode,
+    },
+    SessionForkFromMenuFinished {
+        owner_project_path: String,
+        result: Result<session_info::Info, String>,
+    },
+    OpenCreateProjectModal,
+    CreateProjectNameChanged(String),
+    CreateProjectParentChanged(String),
+    CreateProjectBrowseParent,
+    CreateProjectParentPicked(Option<String>),
+    CreateProjectInitGitToggled(bool),
+    CreateProjectOpenExistingFolder,
+    CreateProjectCancelled,
+    CreateProjectSubmitted,
+    CreateProjectFinished(Result<String, String>),
     WorkBrowserAddressChanged(String),
     WorkBrowserNavigate,
     WorkBrowserBack,
@@ -970,6 +1061,51 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkResourceFullscreenToggled
         | ViewMessage::WorkResourceHalfFullscreenToggled
         | ViewMessage::WorkSpaceToggled(_)
+        | ViewMessage::WorkTaskGroupToggled(_)
+        | ViewMessage::WorkSpaceTaskGroupToggled(..)
+        | ViewMessage::CodeTaskGroupToggled(_)
+        | ViewMessage::WorkCustomSectionToggled(_)
+        | ViewMessage::CodeCustomSectionToggled(_)
+        | ViewMessage::WorkSpaceSectionToggled(_)
+        | ViewMessage::WorkSpaceInnerCustomSectionToggled(..)
+        | ViewMessage::CustomSectionMenuToggled(_)
+        | ViewMessage::CustomSectionMenuClosed
+        | ViewMessage::OpenCreateCustomSectionModal(_)
+        | ViewMessage::OpenRenameCustomSectionModal(_)
+        | ViewMessage::CustomSectionModalNameChanged(_)
+        | ViewMessage::CustomSectionModalCancelled
+        | ViewMessage::CustomSectionModalSubmitted
+        | ViewMessage::DeleteCustomSection(_)
+        | ViewMessage::SetCustomSectionSortMode(..)
+        | ViewMessage::MarkCustomSectionAllRead(_)
+        | ViewMessage::ArchiveCustomSectionChats(_)
+        | ViewMessage::CreateNewChatInSection { .. }
+        | ViewMessage::CustomSectionDrag { .. }
+        | ViewMessage::CustomSectionFinishDrag(_)
+        | ViewMessage::AssignSessionCustomSection { .. }
+        | ViewMessage::AssignProjectCustomSection { .. }
+        | ViewMessage::OpenNewWindow
+        | ViewMessage::OpenSessionInNewWindow { .. }
+        | ViewMessage::ShareSession { .. }
+        | ViewMessage::SessionShareFinished(_)
+        | ViewMessage::CopySessionMarkdown { .. }
+        | ViewMessage::SessionMarkdownCopyLoaded(_)
+        | ViewMessage::CopySessionDirectory(_)
+        | ViewMessage::ToggleSessionUnread { .. }
+        | ViewMessage::MoveSessionToProject { .. }
+        | ViewMessage::SessionMovedToProjectFinished { .. }
+        | ViewMessage::ForkSessionFromMenu { .. }
+        | ViewMessage::SessionForkFromMenuFinished { .. }
+        | ViewMessage::OpenCreateProjectModal
+        | ViewMessage::CreateProjectNameChanged(_)
+        | ViewMessage::CreateProjectParentChanged(_)
+        | ViewMessage::CreateProjectBrowseParent
+        | ViewMessage::CreateProjectParentPicked(_)
+        | ViewMessage::CreateProjectInitGitToggled(_)
+        | ViewMessage::CreateProjectOpenExistingFolder
+        | ViewMessage::CreateProjectCancelled
+        | ViewMessage::CreateProjectSubmitted
+        | ViewMessage::CreateProjectFinished(_)
         | ViewMessage::WorkBrowserAddressChanged(_)
         | ViewMessage::WorkBrowserNavigate
         | ViewMessage::WorkBrowserBack

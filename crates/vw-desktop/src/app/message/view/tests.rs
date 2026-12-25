@@ -388,6 +388,35 @@ async fn mini_companion_reply_route_preserves_target_session() {
 }
 
 #[test]
+fn mini_companion_single_completed_card_click_opens_session_directly() {
+    use crate::app::{
+        App,
+        message::ViewMessage,
+        state::{TaskPetItem, TaskPetStatus},
+    };
+    let mut app = App::new().0;
+    app.session_state.active_session_id = Some("target".into());
+    app.navigation_tabs.screen = crate::app::Screen::Home;
+    app.pet_state.task_pet_items.push(TaskPetItem {
+        request_id: 7,
+        session_id: "target".into(),
+        title: "你是谁".into(),
+        detail: "已完成".into(),
+        detail_feedback: None,
+        project: None,
+        status: TaskPetStatus::Completed,
+        last_click_at: None,
+    });
+    let _ = super::update(&mut app, ViewMessage::TaskPetToggleReminders);
+    assert!(app.pet_state.controls.reminders_open);
+    assert!(app.pet_state.task_pet_collapsed);
+
+    let _ = super::update(&mut app, ViewMessage::TaskPetExpandReminders);
+    assert!(!app.pet_state.controls.reminders_open);
+    assert_eq!(app.navigation_tabs.screen, crate::app::Screen::Project);
+}
+
+#[test]
 fn mini_companion_composer_retains_draft_and_project_after_focus_loss() {
     use super::{ViewMessage, update};
     let mut app = crate::app::App::new().0;

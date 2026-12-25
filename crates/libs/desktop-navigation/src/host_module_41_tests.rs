@@ -23,15 +23,30 @@ fn snapshot_with(tabs: Vec<WindowTabEntry>) -> NativeMenuSnapshot {
 
 #[test]
 fn resolve_project_file_actions_match_topbar_messages() {
-    let app = test_app(Screen::Project);
-    assert!(matches!(
-        resolve_native_menu_action(&app, NativeMenuAction::FileNewSession),
-        Some(Message::ProjectFileNewSession)
-    ));
-    assert!(matches!(
-        resolve_native_menu_action(&app, NativeMenuAction::FileSave),
-        Some(Message::SaveFile)
-    ));
+    for screen in [Screen::Project, Screen::Home, Screen::Preview] {
+        let app = test_app(screen);
+        #[cfg(not(target_arch = "wasm32"))]
+        assert!(matches!(
+            resolve_native_menu_action(&app, NativeMenuAction::FileNewWindow),
+            Some(Message::FileNewWindow)
+        ));
+        assert!(matches!(
+            resolve_native_menu_action(&app, NativeMenuAction::FileNewSession),
+            Some(Message::ProjectFileNewSession)
+        ));
+        assert!(matches!(
+            resolve_native_menu_action(&app, NativeMenuAction::FileNewProject),
+            Some(Message::ProjectFileNewProject)
+        ));
+        assert!(matches!(
+            resolve_native_menu_action(&app, NativeMenuAction::FileOpenFolder),
+            Some(Message::FileOpenFolder)
+        ));
+        assert!(matches!(
+            resolve_native_menu_action(&app, NativeMenuAction::FileSave),
+            Some(Message::SaveFile)
+        ));
+    }
 }
 
 #[test]

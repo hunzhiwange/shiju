@@ -69,15 +69,16 @@ impl State {
         }
     }
 
+    pub fn dragging_horizontal_pane(&self, pane: HorizontalPane) -> bool {
+        self.horizontal_pane_drag.as_ref().is_some_and(|drag| drag.pane == pane)
+    }
+
     pub(crate) fn file_manager_dragging(&self) -> bool {
-        self.dragging_file_manager
-            || self.horizontal_pane_drag.as_ref().is_some_and(|drag| {
-                matches!(drag.pane, HorizontalPane::CodeResources)
-            })
+        self.dragging_file_manager || self.dragging_horizontal_pane(HorizontalPane::CodeResources)
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HorizontalPane {
     CodeResources,
     WorkResources,

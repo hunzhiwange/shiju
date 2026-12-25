@@ -2,6 +2,7 @@ mod apps;
 pub(crate) use apps::reset_usage_page;
 mod external;
 mod popovers;
+mod session_context_actions;
 mod settings;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use settings::shutdown;
@@ -58,7 +59,53 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::WorkSidebarSpaceTasksLoadMorePressed(_)
         | ViewMessage::WorkSpacePickerToggled
         | ViewMessage::WorkSpacePickerClosed
-        | ViewMessage::WorkSpacePickerQueryChanged(_) => work_sidebar::update(app, message),
+        | ViewMessage::WorkSpacePickerQueryChanged(_)
+        | ViewMessage::WorkTaskGroupToggled(_)
+        | ViewMessage::WorkSpaceTaskGroupToggled(..)
+        | ViewMessage::CodeTaskGroupToggled(_)
+        | ViewMessage::WorkCustomSectionToggled(_)
+        | ViewMessage::CodeCustomSectionToggled(_)
+        | ViewMessage::WorkSpaceSectionToggled(_)
+        | ViewMessage::WorkSpaceInnerCustomSectionToggled(..)
+        | ViewMessage::CustomSectionMenuToggled(_)
+        | ViewMessage::CustomSectionMenuClosed
+        | ViewMessage::OpenCreateCustomSectionModal(_)
+        | ViewMessage::OpenRenameCustomSectionModal(_)
+        | ViewMessage::CustomSectionModalNameChanged(_)
+        | ViewMessage::CustomSectionModalCancelled
+        | ViewMessage::CustomSectionModalSubmitted
+        | ViewMessage::DeleteCustomSection(_)
+        | ViewMessage::SetCustomSectionSortMode(..)
+        | ViewMessage::MarkCustomSectionAllRead(_)
+        | ViewMessage::ArchiveCustomSectionChats(_)
+        | ViewMessage::CreateNewChatInSection { .. }
+        | ViewMessage::CustomSectionDrag { .. }
+        | ViewMessage::CustomSectionFinishDrag(_)
+        | ViewMessage::AssignSessionCustomSection { .. }
+        | ViewMessage::AssignProjectCustomSection { .. } => work_sidebar::update(app, message),
+
+        ViewMessage::OpenNewWindow
+        | ViewMessage::OpenSessionInNewWindow { .. }
+        | ViewMessage::ShareSession { .. }
+        | ViewMessage::SessionShareFinished(_)
+        | ViewMessage::CopySessionMarkdown { .. }
+        | ViewMessage::SessionMarkdownCopyLoaded(_)
+        | ViewMessage::CopySessionDirectory(_)
+        | ViewMessage::ToggleSessionUnread { .. }
+        | ViewMessage::MoveSessionToProject { .. }
+        | ViewMessage::SessionMovedToProjectFinished { .. }
+        | ViewMessage::ForkSessionFromMenu { .. }
+        | ViewMessage::SessionForkFromMenuFinished { .. }
+        | ViewMessage::OpenCreateProjectModal
+        | ViewMessage::CreateProjectNameChanged(_)
+        | ViewMessage::CreateProjectParentChanged(_)
+        | ViewMessage::CreateProjectBrowseParent
+        | ViewMessage::CreateProjectParentPicked(_)
+        | ViewMessage::CreateProjectInitGitToggled(_)
+        | ViewMessage::CreateProjectOpenExistingFolder
+        | ViewMessage::CreateProjectCancelled
+        | ViewMessage::CreateProjectSubmitted
+        | ViewMessage::CreateProjectFinished(_) => session_context_actions::update(app, message),
 
         ViewMessage::WorkBrowserAddressChanged(_)
         | ViewMessage::WorkBrowserNavigate

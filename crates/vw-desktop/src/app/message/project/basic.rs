@@ -256,7 +256,10 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             let Some(refresh) = app.file_manager.begin_tree_refresh() else {
                 return Some(iced::Task::none());
             };
-            let mut tasks = vec![crate::app::message::project::helpers::refresh_file_index(app)];
+            let mut tasks = vec![
+                crate::app::message::project::helpers::refresh_file_index(app),
+                iced::Task::done(Message::Git(crate::app::message::GitMessage::RefreshChangedFiles)),
+            ];
             if refresh.schedule_tick {
                 tasks.push(schedule_file_manager_refresh_tick());
             }
@@ -269,6 +272,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Some(schedule_file_manager_refresh_tick())
         }
         ProjectMessage::OpenChangedFile(path) => {
+            app.file_tree_interaction.close_menu();
             if crate::app::message::git::diff::panel(app).is_some() {
                 return Some(iced::Task::none());
             }

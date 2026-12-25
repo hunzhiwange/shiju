@@ -84,6 +84,7 @@ pub(crate) fn open_project_session(
     {
         return app.show_localized_toast(crate::app::state::ToastKind::Error, "请登录识矩并连接本机网关后重开会话", vec![]);
     }
+    app.navigation_sidebar.pending_new_session_placement = None;
     app.session_state.parked_project_tab_sessions.remove(&project_path);
     app.session_state.session_view_cache.navigation_generation += 1;
     app.session_state.agent_stream_id = app.session_state.agent_stream_id.wrapping_add(1);
@@ -117,6 +118,7 @@ pub(crate) fn open_project_session(
     }
     app.session_state.chat_fork_dialog = None;
     app.session_state.active_session_id = Some(id.clone());
+    crate::app::message::chat::stream::focus_pending_confirmation_for_session(app, &id);
     app.session_state.files = app
         .get_session_runtime_mut(&id)
         .parked_input_files
@@ -545,6 +547,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             Some(update_lists(app, ListEvent::More(path)))
         }
         ProjectMessage::ProjectCreateSession(project_path) => {
+            app.navigation_sidebar.pending_new_session_placement = None;
             let worktree_enabled =
                 app.workspace_state.project_worktree_enabled.get(&project_path).copied().unwrap_or(false);
             let creation = session_open::creation(app.workspace_state.new_session_creating, worktree_enabled);

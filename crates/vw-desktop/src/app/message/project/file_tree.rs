@@ -451,10 +451,13 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 FileTreeAction::Paste => {
                     return Some(batch::paste(app, &path));
                 }
-                FileTreeAction::CopyPath => {
-                    return Some(
-                        iced::clipboard::write(paths.join("\n")).map(|_: ()| Message::None),
-                    );
+                FileTreeAction::CopyName
+                | FileTreeAction::CopyParentDirectory
+                | FileTreeAction::CopyPath => {
+                    return Some(action.clipboard_text(&paths).map_or_else(
+                        iced::Task::none,
+                        |text| iced::clipboard::write(text).map(|_: ()| Message::None),
+                    ));
                 }
                 FileTreeAction::CopyRelativePath => {
                     if let Some(root) = &app.navigation_tabs.project_path {

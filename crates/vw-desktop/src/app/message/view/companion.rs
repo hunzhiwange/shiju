@@ -65,6 +65,12 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         ViewMessage::TaskPetExpandReminders if app.pet_state.controls.reminders_open => {
             app.pet_state.controls.close_composer();
+            if let [item] = app.pet_state.task_pet_items.as_slice() {
+                let session = item.session_id.clone();
+                close_reminders(app);
+                let open = super::open_task_pet_session(app, session);
+                return app.reopen_main_window().chain(open);
+            }
             app.pet_state.task_pet_collapsed = false;
         }
         ViewMessage::TaskPetOpenReminder(id) if !app.pet_state.task_pet_collapsed => {

@@ -1,10 +1,12 @@
 use crate::views::project::components::{
+    custom_sections::CustomSectionsCatalog,
     session_row,
     sessions_panel::{self as domain, Message, session_tree_projection},
+    task_status_group::TaskStatusGroup,
 };
 use iced::{Element, Point};
 use session_info::{Info, Summary, TimeInfo};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 #[derive(Default)]
 struct PanelFixture {
     recent_projects: Vec<String>,
@@ -16,6 +18,8 @@ struct PanelFixture {
     project_tools_menu_path: Option<String>,
     session_menu_id: Option<String>,
     session_menu_anchor: Option<Point>,
+    collapsed_groups: BTreeSet<TaskStatusGroup>,
+    custom_sections: CustomSectionsCatalog,
 }
 impl PanelFixture {
     fn input(&self, sessions: Option<&Vec<Info>>) -> domain::Input<'_> {
@@ -47,6 +51,10 @@ impl PanelFixture {
         domain::Input {
             desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
             pinned: &EMPTY_PINNED,
+            collapsed_groups: &self.collapsed_groups,
+            custom_sections: &self.custom_sections,
+            custom_section_menu: None,
+            custom_section_drag: None,
             session_menu_id: &self.session_menu_id,
             session_menu_anchor: self.session_menu_anchor,
             rows,

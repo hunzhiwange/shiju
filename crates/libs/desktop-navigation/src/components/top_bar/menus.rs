@@ -52,20 +52,37 @@ fn menu_entries(
 }
 
 pub fn file_menu_entries(screen: Screen) -> Vec<MenuEntry> {
+    let mut entries = vec![
+        #[cfg(not(target_arch = "wasm32"))]
+        MenuEntry::item(
+            NativeMenuAction::FileNewWindow,
+            "新建窗口",
+            Some("⇧⌘N"),
+            Message::FileNewWindow,
+        ),
+        MenuEntry::item(
+            NativeMenuAction::FileNewSession,
+            "新建会话",
+            Some("⌘N"),
+            Message::ProjectFileNewSession,
+        ),
+        MenuEntry::item(
+            NativeMenuAction::FileNewProject,
+            "新建项目…",
+            None,
+            Message::ProjectFileNewProject,
+        ),
+        MenuEntry::Separator,
+        MenuEntry::item(
+            NativeMenuAction::FileOpenFolder,
+            "打开文件夹",
+            Some("⌘O"),
+            Message::FileOpenFolder,
+        ),
+        MenuEntry::Separator,
+    ];
     if screen == Screen::Project {
-        vec![
-            MenuEntry::item(
-                NativeMenuAction::FileNewSession,
-                "新建会话",
-                None,
-                Message::ProjectFileNewSession,
-            ),
-            MenuEntry::item(
-                NativeMenuAction::FileNewProject,
-                "新建项目",
-                None,
-                Message::ProjectFileNewProject,
-            ),
+        entries.extend([
             MenuEntry::item(
                 NativeMenuAction::FileShowSessions,
                 "查看会话",
@@ -91,15 +108,15 @@ pub fn file_menu_entries(screen: Screen) -> Vec<MenuEntry> {
                 Some("⌥⌘S"),
                 Message::ProjectFileSaveAll,
             ),
-        ]
+        ]);
     } else {
         let is_preview = screen == Screen::Preview;
-        let mut entries = vec![MenuEntry::item(
+        entries.push(MenuEntry::item(
             NativeMenuAction::FileSave,
             if is_preview { "保存文件" } else { "保存代码" },
             Some("⌘S"),
             Message::SaveFile,
-        )];
+        ));
         if is_preview {
             entries.extend(undo_redo_entries());
             entries.push(MenuEntry::Separator);
@@ -110,8 +127,8 @@ pub fn file_menu_entries(screen: Screen) -> Vec<MenuEntry> {
             None,
             Message::GoHome,
         ));
-        entries
     }
+    entries
 }
 
 fn undo_redo_entries() -> [MenuEntry; 2] {
@@ -403,8 +420,10 @@ pub struct Inputs<'a> {
 }
 #[derive(Debug, Clone)]
 pub enum Message {
+ FileNewWindow,
  ProjectFileNewSession,
  ProjectFileNewProject,
+ FileOpenFolder,
  ProjectFileShowSessions,
  ProjectFileShowProjects,
  ProjectFileSaveAll,

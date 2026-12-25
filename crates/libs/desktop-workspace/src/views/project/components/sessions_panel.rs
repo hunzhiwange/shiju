@@ -1,11 +1,11 @@
 use std::collections::HashSet;
 
 use iced::widget::tooltip::{Position, Tooltip};
-use iced::widget::{button, column, container, row, scrollable, text};
-use iced::{Background, Color, Element, Length, Point, Theme};
+use iced::widget::{Space, button, column, container, row, scrollable, svg, text};
+use iced::{Alignment, Background, Color, Element, Length, Point, Theme};
 
-use desktop_assets::assets::Icon;
-use desktop_ui_controls::overlays::PointBelowOverlay;
+use desktop_assets::assets::{self, Icon};
+use desktop_ui_controls::overlays::{PointBelowOverlay, SideOverlay};
 use desktop_ui_controls::system_settings_common::icons::icon_btn_svg_style;
 use desktop_ui_controls::system_settings_common::{
     icon_svg, round_icon_btn_style, rounded_action_btn_style, settings_muted_text_style,
@@ -16,13 +16,62 @@ use desktop_ui_controls::{right_click_area::RightClickArea, single_line_label::S
 use self::events as message;
 use session_info as session;
 
+use crate::project_order::view::{
+    DragEvent, DragView, SectionDropZoneSpec, row_drag_source, section_drop_zone, with_handle,
+};
+
 use super::super::row_styles::{is_dark_theme, tooltip_bubble};
 use super::super::utils::mix_color;
+use super::custom_sections::{
+    CustomSection, CustomSectionDragState, CustomSectionItemKind, CustomSectionMenuKey,
+    CustomSectionSortMode, CustomSectionsCatalog, NewSessionPlacement, SECTION_HEADER_DROP_PREFIX,
+    SPACE_GROUP_PINNED_KEY, SPACE_GROUP_UNSECTIONED_KEY,
+};
 use super::new_session::new_session_button;
 use super::projects_list::title_tooltip;
-use super::session_row::{
-    SessionRowDetails, SessionRowStatus, session_row,
+use super::session_row::{SessionRowDetails, SessionRowStatus, session_row};
+use super::task_status_group::{
+    CustomSectionHeaderSpec, PinnedSectionHeaderSpec, TaskGroupKey, TaskStatusGroup,
+    custom_section_group_header, partition_unified_task_groups_sorted_with_pinned_order,
+    pinned_section_group_header_with_sort, task_status_group_header,
 };
+
+const MENU_PIN_SVG: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../assets/icons/bootstrap/pin-angle.svg"
+));
+const MENU_PINNED_SVG: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../assets/icons/bootstrap/pin-angle-fill.svg"
+));
+const MENU_SHARE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M3.5 6a.5.5 0 0 0-.5.5v8a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5v-8a.5.5 0 0 0-.5-.5h-2a.5.5 0 0 1 0-1h2A1.5 1.5 0 0 1 14 6.5v8a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 2 14.5v-8A1.5 1.5 0 0 1 3.5 5h2a.5.5 0 0 1 0 1z"/><path fill-rule="evenodd" d="M7.646.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 1.707V10.5a.5.5 0 0 1-1 0V1.707L5.354 3.854a.5.5 0 1 1-.708-.708z"/></svg>"#;
+const MENU_FOLDER_MOVE_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M.5 3l.04.87a2 2 0 0 0-.342 1.311l.637 7A2 2 0 0 0 2.826 14H9.5a.5.5 0 0 0 0-1H2.826a1 1 0 0 1-.995-.91l-.637-7A1 1 0 0 1 2.19 4h11.62a1 1 0 0 1 .996 1.09L14.54 8a.5.5 0 0 0 .996.09l.265-2.91A2 2 0 0 0 13.81 3H9.828a2 2 0 0 1-1.414-.586l-.828-.828A2 2 0 0 0 6.172 1H2.5a2 2 0 0 0-2 2"/><path fill-rule="evenodd" d="M11.146 9.146a.5.5 0 0 1 .708 0l2 2a.5.5 0 0 1 0 .708l-2 2a.5.5 0 0 1-.708-.708L12.293 12H8.5a.5.5 0 0 1 0-1h3.793l-1.147-1.146a.5.5 0 0 1 0-.708"/></svg>"#;
+const MENU_FORK_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path fill-rule="evenodd" d="M11 2.5a.5.5 0 0 1 .5-.5h3a.5.5 0 0 1 .5.5v3a.5.5 0 0 1-1 0V3.707l-3.646 3.647A1.5 1.5 0 0 1 9.293 7.8H2.5a.5.5 0 0 1 0-1h6.793a.5.5 0 0 0 .353-.146L13.293 3H11.5a.5.5 0 0 1-.5-.5m0 11a.5.5 0 0 0 .5.5h3a.5.5 0 0 0 .5-.5v-3a.5.5 0 0 0-1 0v1.793L10.354 8.646A1.5 1.5 0 0 0 9.293 8.2H6.5a.5.5 0 0 0 0 1h2.793a.5.5 0 0 1 .353.146L13.293 13H11.5a.5.5 0 0 0-.5.5"/></svg>"#;
+const MENU_NEW_WINDOW_SVG: &[u8] = br#"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" fill="currentColor"><path d="M2.5 2A1.5 1.5 0 0 0 1 3.5v8A1.5 1.5 0 0 0 2.5 13H9a.5.5 0 0 0 0-1H2.5a.5.5 0 0 1-.5-.5V6h12v2.5a.5.5 0 0 0 1 0v-5A1.5 1.5 0 0 0 13.5 2zM2 5V3.5a.5.5 0 0 1 .5-.5h11a.5.5 0 0 1 .5.5V5z"/><path d="M12.5 10a.5.5 0 0 1 .5.5V12h1.5a.5.5 0 0 1 0 1H13v1.5a.5.5 0 0 1-1 0V13h-1.5a.5.5 0 0 1 0-1H12v-1.5a.5.5 0 0 1 .5-.5"/></svg>"#;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SessionMenuProjectTarget {
+    pub path: String,
+    pub label: String,
+    pub is_current: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionForkMode {
+    Local,
+    NewWorktree,
+}
+
+pub struct SessionMenuSpec<'a> {
+    pub project_id: String,
+    pub session_id: String,
+    pub directory: String,
+    pub pinned: bool,
+    pub unread: bool,
+    pub projects: Vec<SessionMenuProjectTarget>,
+    pub custom_sections: &'a [CustomSection],
+    pub current_section_id: Option<&'a str>,
+}
 
 fn icon_action_button_style(
     theme: &Theme,
@@ -215,39 +264,424 @@ pub fn session_menu_button<'a>(label: &str, msg: Message) -> Element<'a, Message
         .into()
 }
 
-pub fn build_session_menu<'a>(
+fn session_menu_item_style(
+    enabled: bool,
+) -> impl Fn(&Theme, iced::widget::button::Status) -> iced::widget::button::Style + Copy {
+    move |theme, status| {
+        if !enabled {
+            return iced::widget::button::Style {
+                background: Some(Background::Color(Color::TRANSPARENT)),
+                text_color: theme.palette().text.scale_alpha(0.38),
+                border: iced::Border { radius: 10.0.into(), ..Default::default() },
+                ..Default::default()
+            };
+        }
+        session_menu_button_style(theme, status)
+    }
+}
+
+fn session_menu_icon_cell<'a>(handle: svg::Handle, enabled: bool) -> Element<'a, Message> {
+    container(svg(handle).width(Length::Fixed(14.0)).height(Length::Fixed(14.0)).style(
+        move |theme: &Theme, _| svg::Style {
+            color: Some(theme.palette().text.scale_alpha(if enabled { 0.88 } else { 0.36 })),
+        },
+    ))
+    .width(Length::Fixed(18.0))
+    .align_x(Alignment::Center)
+    .align_y(Alignment::Center)
+    .into()
+}
+
+fn session_menu_icon_row<'a>(
+    icon: Option<svg::Handle>,
+    label: String,
+    shortcut: Option<&'static str>,
+    trailing_icon: Option<svg::Handle>,
+    msg: Option<Message>,
+) -> Element<'a, Message> {
+    let enabled = msg.is_some();
+    let mut line = row![].spacing(10).align_y(Alignment::Center).width(Length::Fill);
+    if let Some(handle) = icon {
+        line = line.push(session_menu_icon_cell(handle, enabled));
+    }
+    line = line.push(
+        container(SingleLineLabel::new(label, 13.0)).width(Length::Fill).align_y(Alignment::Center),
+    );
+    if let Some(hint) = shortcut {
+        line = line.push(text(hint).size(11).style(settings_muted_text_style));
+    }
+    if let Some(trailing) = trailing_icon {
+        line =
+            line.push(svg(trailing).width(Length::Fixed(12.0)).height(Length::Fixed(12.0)).style(
+                move |theme: &Theme, _| svg::Style {
+                    color: Some(theme.palette().text.scale_alpha(if enabled {
+                        0.68
+                    } else {
+                        0.36
+                    })),
+                },
+            ));
+    }
+    button(container(line).width(Length::Fill).padding([4, 7]))
+        .on_press_maybe(msg)
+        .style(session_menu_item_style(enabled))
+        .width(Length::Fill)
+        .into()
+}
+
+fn session_submenu_trigger<'a>(
+    icon: svg::Handle,
+    label: &str,
+    enabled: bool,
+) -> Element<'a, Message> {
+    let line = row![
+        session_menu_icon_cell(icon, enabled),
+        text(label.to_owned()).size(13),
+        Space::new().width(Length::Fill),
+        svg(assets::get_icon(Icon::ChevronRight))
+            .width(Length::Fixed(12.0))
+            .height(Length::Fixed(12.0))
+            .style(move |theme: &Theme, _| svg::Style {
+                color: Some(theme.palette().text.scale_alpha(if enabled { 0.68 } else { 0.36 })),
+            }),
+    ]
+    .spacing(10)
+    .align_y(Alignment::Center)
+    .width(Length::Fill);
+
+    button(container(line).width(Length::Fill).padding([4, 7]))
+        .style(session_menu_item_style(enabled))
+        .width(Length::Fill)
+        .into()
+}
+
+pub fn build_session_menu<'a>(i18n: desktop_i18n::I18n, id: String) -> Element<'a, Message> {
+    build_session_menu_with_sections(i18n, String::new(), id, &[], None)
+}
+
+pub fn build_session_menu_with_sections<'a>(
     i18n: desktop_i18n::I18n,
+    project_id: String,
     id: String,
+    custom_sections: &[CustomSection],
+    current_section_id: Option<&str>,
+) -> Element<'a, Message> {
+    build_session_menu_with_spec(
+        i18n,
+        SessionMenuSpec {
+            project_id,
+            session_id: id,
+            directory: String::new(),
+            pinned: false,
+            unread: false,
+            projects: Vec::new(),
+            custom_sections,
+            current_section_id,
+        },
+    )
+}
+
+pub fn build_session_menu_with_spec<'a>(
+    i18n: desktop_i18n::I18n,
+    spec: SessionMenuSpec<'_>,
 ) -> Element<'a, Message> {
     let separator = || -> Element<'a, Message> {
-        container(iced::widget::Space::new())
+        container(Space::new())
             .width(Length::Fill)
             .height(Length::Fixed(1.0))
             .style(menu_separator_style)
             .into()
     };
 
+    // 1. Copy submenu (WITHOUT Copy deep link!)
+    let copy_submenu = container(
+        column![
+            session_menu_icon_row(
+                Some(assets::get_icon(Icon::Copy)),
+                i18n.__("复制为 Markdown").to_owned(),
+                Some("M"),
+                None,
+                Some(Message::CopySessionMarkdown {
+                    session_id: spec.session_id.clone(),
+                    directory: spec.directory.clone(),
+                }),
+            ),
+            session_menu_icon_row(
+                Some(assets::get_icon(Icon::Copy)),
+                i18n.__("复制工作目录").to_owned(),
+                Some("D"),
+                None,
+                (!spec.directory.trim().is_empty())
+                    .then(|| Message::CopySessionDirectory(spec.directory.clone())),
+            ),
+        ]
+        .spacing(3),
+    )
+    .padding([7, 8])
+    .width(Length::Fixed(198.0))
+    .style(floating_menu_panel_style);
+
+    let copy_item: Element<'a, Message> = SideOverlay::new(
+        session_submenu_trigger(assets::get_icon(Icon::Copy), i18n.__("复制"), true),
+        copy_submenu,
+    )
+    .hover_and_click()
+    .gap(6.0)
+    .into();
+
+    // 2. Move to project submenu
+    let target_projects: Vec<&SessionMenuProjectTarget> =
+        spec.projects.iter().filter(|p| !p.is_current).collect();
+    let move_project_item: Element<'a, Message> = if target_projects.is_empty() {
+        session_submenu_trigger(
+            svg::Handle::from_memory(MENU_FOLDER_MOVE_SVG),
+            i18n.__("移至项目"),
+            false,
+        )
+    } else {
+        let mut project_rows = column![].spacing(3);
+        for target in &target_projects {
+            project_rows = project_rows.push(session_menu_icon_row(
+                None,
+                target.label.clone(),
+                None,
+                None,
+                Some(Message::MoveSessionToProject {
+                    session_id: spec.session_id.clone(),
+                    source_directory: spec.directory.clone(),
+                    target_directory: target.path.clone(),
+                }),
+            ));
+        }
+        let body: Element<'a, Message> = if target_projects.len() > 8 {
+            container(
+                scrollable(container(project_rows).padding([0, 4]).width(Length::Fill))
+                    .direction(iced::widget::scrollable::Direction::Vertical(
+                        iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
+                    ))
+                    .width(Length::Fill),
+            )
+            .max_height(248.0)
+            .into()
+        } else {
+            project_rows.into()
+        };
+        let move_project_submenu = container(body)
+            .padding([7, 8])
+            .width(Length::Fixed(216.0))
+            .style(floating_menu_panel_style);
+        SideOverlay::new(
+            session_submenu_trigger(
+                svg::Handle::from_memory(MENU_FOLDER_MOVE_SVG),
+                i18n.__("移至项目"),
+                true,
+            ),
+            move_project_submenu,
+        )
+        .hover_and_click()
+        .gap(6.0)
+        .into()
+    };
+
+    // 3. Move to section submenu
+    let mut section_rows = column![].spacing(3);
+    if !spec.custom_sections.is_empty() {
+        let mut choices = column![].spacing(3);
+        for sec in spec.custom_sections {
+            let is_current = spec.current_section_id == Some(sec.id.as_str());
+            let next = (!is_current).then(|| sec.id.clone());
+            choices = choices.push(session_menu_icon_row(
+                Some(assets::get_icon(Icon::ListUl)),
+                sec.name.clone(),
+                None,
+                is_current.then(|| assets::get_icon(Icon::Check)),
+                Some(Message::AssignSessionSection {
+                    project_id: spec.project_id.clone(),
+                    session_id: spec.session_id.clone(),
+                    section_id: next,
+                }),
+            ));
+        }
+        let choices_el: Element<'a, Message> = if spec.custom_sections.len() > 6 {
+            container(
+                scrollable(container(choices).padding([0, 4]).width(Length::Fill))
+                    .direction(iced::widget::scrollable::Direction::Vertical(
+                        iced::widget::scrollable::Scrollbar::new().width(4).scroller_width(4),
+                    ))
+                    .width(Length::Fill),
+            )
+            .max_height(184.0)
+            .into()
+        } else {
+            choices.into()
+        };
+        section_rows = section_rows.push(choices_el);
+        if spec.current_section_id.is_some() {
+            section_rows = section_rows.push(session_menu_icon_row(
+                Some(assets::get_icon(Icon::X)),
+                i18n.__("移出分区").to_owned(),
+                None,
+                None,
+                Some(Message::AssignSessionSection {
+                    project_id: spec.project_id.clone(),
+                    session_id: spec.session_id.clone(),
+                    section_id: None,
+                }),
+            ));
+        }
+        section_rows = section_rows.push(separator());
+    }
+    section_rows = section_rows.push(session_menu_icon_row(
+        Some(assets::get_icon(Icon::Plus)),
+        i18n.__("新建分区…").to_owned(),
+        None,
+        None,
+        Some(Message::CreateCustomSectionForSession {
+            project_id: spec.project_id.clone(),
+            session_id: spec.session_id.clone(),
+        }),
+    ));
+    let move_section_submenu = container(section_rows)
+        .padding([7, 8])
+        .width(Length::Fixed(186.0))
+        .style(floating_menu_panel_style);
+    let move_section_item: Element<'a, Message> = SideOverlay::new(
+        session_submenu_trigger(assets::get_icon(Icon::ListUl), i18n.__("移至分区"), true),
+        move_section_submenu,
+    )
+    .hover_and_click()
+    .gap(6.0)
+    .into();
+
+    // 4. Fork submenu
+    let fork_submenu = container(
+        column![
+            session_menu_icon_row(
+                Some(assets::get_icon(Icon::Monitor)),
+                i18n.__("创建聊天分支").to_owned(),
+                None,
+                None,
+                Some(Message::ForkSession {
+                    session_id: spec.session_id.clone(),
+                    directory: spec.directory.clone(),
+                    mode: SessionForkMode::Local,
+                }),
+            ),
+            session_menu_icon_row(
+                Some(svg::Handle::from_memory(MENU_FORK_SVG)),
+                i18n.__("在新工作树中创建聊天分支").to_owned(),
+                None,
+                None,
+                Some(Message::ForkSession {
+                    session_id: spec.session_id.clone(),
+                    directory: spec.directory.clone(),
+                    mode: SessionForkMode::NewWorktree,
+                }),
+            ),
+        ]
+        .spacing(3),
+    )
+    .padding([7, 8])
+    .width(Length::Fixed(234.0))
+    .style(floating_menu_panel_style);
+    let fork_item: Element<'a, Message> = SideOverlay::new(
+        session_submenu_trigger(svg::Handle::from_memory(MENU_FORK_SVG), i18n.__("分叉"), true),
+        fork_submenu,
+    )
+    .hover_and_click()
+    .gap(6.0)
+    .into();
+
+    let pin_icon = if spec.pinned { MENU_PINNED_SVG } else { MENU_PIN_SVG };
+    let pin_label = if spec.pinned { i18n.__("取消置顶") } else { i18n.__("置顶") };
+    let unread_icon = if spec.unread { Icon::EyeSlash } else { Icon::Eye };
+    let unread_label =
+        if spec.unread { i18n.__("标记为已读") } else { i18n.__("标记为未读") };
+
     let content = column![
-        session_menu_button(
-            i18n.__("重命名"),
-            Message::Project(message::ProjectMessage::SessionRenamePressed(id.clone())),
+        session_menu_icon_row(
+            Some(svg::Handle::from_memory(pin_icon)),
+            pin_label.to_owned(),
+            Some("P"),
+            None,
+            (!spec.project_id.trim().is_empty()).then(|| {
+                Message::Project(message::ProjectMessage::SessionPinPressed(
+                    spec.project_id.clone(),
+                    spec.session_id.clone(),
+                    !spec.pinned,
+                ))
+            }),
+        ),
+        session_menu_icon_row(
+            Some(assets::get_icon(Icon::Pencil)),
+            i18n.__("重命名").to_owned(),
+            Some("R"),
+            None,
+            Some(Message::Project(message::ProjectMessage::SessionRenamePressed(
+                spec.session_id.clone(),
+            ))),
+        ),
+        session_menu_icon_row(
+            Some(svg::Handle::from_memory(MENU_SHARE_SVG)),
+            i18n.__("分享").to_owned(),
+            None,
+            None,
+            Some(Message::ShareSession {
+                session_id: spec.session_id.clone(),
+                directory: spec.directory.clone(),
+            }),
+        ),
+        copy_item,
+        separator(),
+        session_menu_icon_row(
+            Some(assets::get_icon(unread_icon)),
+            unread_label.to_owned(),
+            Some("U"),
+            None,
+            Some(Message::ToggleSessionUnread {
+                session_id: spec.session_id.clone(),
+                unread: !spec.unread,
+            }),
+        ),
+        move_project_item,
+        move_section_item,
+        separator(),
+        fork_item,
+        separator(),
+        session_menu_icon_row(
+            Some(svg::Handle::from_memory(MENU_NEW_WINDOW_SVG)),
+            i18n.__("在新窗口中打开").to_owned(),
+            Some("W"),
+            None,
+            Some(Message::OpenSessionInNewWindow {
+                session_id: spec.session_id.clone(),
+                directory: spec.directory,
+            }),
         ),
         separator(),
-        session_menu_button(
-            i18n.__("归档"),
-            Message::Project(message::ProjectMessage::SessionArchivePressed(id.clone())),
+        session_menu_icon_row(
+            Some(assets::get_icon(Icon::Archive)),
+            i18n.__("归档").to_owned(),
+            Some("A"),
+            None,
+            Some(Message::Project(message::ProjectMessage::SessionArchivePressed(
+                spec.session_id.clone(),
+            ))),
         ),
-        session_menu_button(
-            i18n.__("删除"),
-            Message::Project(message::ProjectMessage::SessionDeletePressed(id.clone())),
-        )
+        session_menu_icon_row(
+            Some(assets::get_icon(Icon::Trash)),
+            i18n.__("删除").to_owned(),
+            None,
+            None,
+            Some(Message::Project(message::ProjectMessage::SessionDeletePressed(spec.session_id,))),
+        ),
     ]
-    .spacing(4);
+    .spacing(3);
 
     container(content)
-        .padding([6, 8])
+        .padding([8, 8])
         .style(floating_menu_panel_style)
-        .width(Length::Fixed(120.0))
+        .width(Length::Fixed(204.0))
         .into()
 }
 
@@ -444,13 +878,9 @@ fn compare_session_recency(
     })
 }
 
-pub fn session_tree_projection<'a>(
-    sessions: &'a [session::Info],
-    load_count: usize,
-    pinned: &HashSet<(String, String)>,
-) -> SessionTreeProjection<'a> {
+fn navigable_session_roots<'a>(sessions: &'a [session::Info]) -> Vec<&'a session::Info> {
     let mut seen_ids = HashSet::new();
-    let mut roots = sessions
+    sessions
         .iter()
         .filter(|session| {
             session.time.archived.is_none()
@@ -459,7 +889,15 @@ pub fn session_tree_projection<'a>(
                     || session.is_visible_task())
                 && seen_ids.insert(session.id.as_str())
         })
-        .collect::<Vec<_>>();
+        .collect()
+}
+
+pub fn session_tree_projection<'a>(
+    sessions: &'a [session::Info],
+    load_count: usize,
+    pinned: &HashSet<(String, String)>,
+) -> SessionTreeProjection<'a> {
+    let mut roots = navigable_session_roots(sessions);
     roots.sort_by(|left, right| compare_session_recency(left, right, pinned));
     let total_roots = roots.len();
     let rows =
@@ -470,14 +908,17 @@ pub fn session_tree_projection<'a>(
 
 fn session_tree_row(
     app: &Input<'_>,
+    project_path: &str,
     tree_row: SessionTreeRow<'_>,
     project_title: &str,
 ) -> Element<'static, Message> {
     let s = tree_row.session;
     let id = s.id.clone();
-    let status = app.rows.get(id.as_str()).map(|row| row.1).unwrap_or(SessionRowStatus::Idle);
+    let row_entry = app.rows.get(id.as_str());
+    let status = row_entry.map(|row| row.1).unwrap_or(SessionRowStatus::Idle);
+    let pinned = row_entry.is_some_and(|row| row.0.pinned);
     let session_button = session_row(
-        &app.rows.get(id.as_str()).expect("session row projection").0,
+        &row_entry.expect("session row projection").0,
         &id,
         &SessionRowDetails::new(s, project_title.to_owned()),
         status,
@@ -502,17 +943,348 @@ fn session_tree_row(
     ));
 
     if app.session_menu_id.as_deref() == Some(id.as_str()) {
+        let projects = app
+            .recent_projects
+            .iter()
+            .map(|candidate| SessionMenuProjectTarget {
+                path: candidate.clone(),
+                label: super::super::layout::work_sidebar::project_label(
+                    app.recent_projects,
+                    app.recent_projects_edits,
+                    candidate,
+                ),
+                is_current: candidate == project_path,
+            })
+            .collect();
         PointBelowOverlay::new(
             right_click,
-            build_session_menu(desktop_i18n::I18n::new(app.desktop_locale), id),
+            build_session_menu_with_spec(
+                desktop_i18n::I18n::new(app.desktop_locale),
+                SessionMenuSpec {
+                    project_id: s.project_id.clone(),
+                    session_id: id.clone(),
+                    directory: s.directory.clone(),
+                    pinned,
+                    unread: status == SessionRowStatus::Updated,
+                    projects,
+                    custom_sections: &app.custom_sections.sections,
+                    current_section_id: app.custom_sections.section_id_for_session(&id),
+                },
+            ),
         )
         .show(true)
         .anchor(app.session_menu_anchor.unwrap_or(Point::ORIGIN))
+        .within_window()
+        .capture_keyboard()
         .on_close(Message::Project(message::ProjectMessage::SessionMenuClose))
         .into()
     } else {
         right_click
     }
+}
+
+fn push_grouped_session_rows<'a>(
+    mut session_items: iced::widget::Column<'static, Message>,
+    app: &Input<'a>,
+    project_path: &str,
+    candidates: impl IntoIterator<Item = &'a session::Info>,
+    visible_limit: usize,
+    project_title: &str,
+    show_empty_custom_sections: bool,
+) -> (iced::widget::Column<'static, Message>, usize) {
+    let i18n = desktop_i18n::I18n::new(app.desktop_locale);
+    let scope = format!("code_tasks:{project_path}");
+    let partition = partition_unified_task_groups_sorted_with_pinned_order(
+        candidates,
+        visible_limit,
+        app.collapsed_groups,
+        &app.custom_sections.collapsed_code_task_sections,
+        app.custom_sections.pinned_manual_order_when_active(),
+        &app.custom_sections.sections,
+        show_empty_custom_sections,
+        |session| app.custom_sections.section_id_for_session(&session.id),
+        |session| session.id.as_str(),
+        |session| {
+            app.rows.get(session.id.as_str()).map(|row| row.1).unwrap_or(SessionRowStatus::Idle)
+                == SessionRowStatus::Updated
+        },
+        |session| {
+            let status = app
+                .rows
+                .get(session.id.as_str())
+                .map(|row| row.1)
+                .unwrap_or(SessionRowStatus::Idle);
+            let is_pinned = !app.pinned.is_empty()
+                && app.pinned.contains(&(session.project_id.clone(), session.id.clone()));
+            TaskStatusGroup::classify(is_pinned, session.is_first_response_pending(), status)
+        },
+        |left, right| compare_session_recency(left, right, app.pinned),
+    );
+
+    let can_start_drag = !app.custom_sections.sections.is_empty()
+        || partition
+            .sections
+            .iter()
+            .any(|s| matches!(s.key, TaskGroupKey::Status(TaskStatusGroup::Pinned)));
+    let session_drag =
+        app.custom_section_drag.filter(|drag| drag.kind == CustomSectionItemKind::Session);
+    let any_drag_active = app.custom_section_drag.is_some();
+
+    for (index, section) in partition.sections.into_iter().enumerate() {
+        if index > 0 {
+            session_items =
+                session_items.push(iced::widget::Space::new().height(Length::Fixed(2.0)));
+        }
+        let (group_sec_id, header_target_id, is_status_group) = match &section.key {
+            TaskGroupKey::Status(TaskStatusGroup::Pinned) => (
+                SPACE_GROUP_PINNED_KEY.to_owned(),
+                format!("{SECTION_HEADER_DROP_PREFIX}{SPACE_GROUP_PINNED_KEY}"),
+                false,
+            ),
+            TaskGroupKey::Custom { id, .. } => {
+                (id.clone(), format!("{SECTION_HEADER_DROP_PREFIX}{id}"), false)
+            }
+            TaskGroupKey::Status(group) => (
+                SPACE_GROUP_UNSECTIONED_KEY.to_owned(),
+                format!("{SECTION_HEADER_DROP_PREFIX}status:{}", group.as_str()),
+                true,
+            ),
+        };
+        let header = match section.key {
+            TaskGroupKey::Status(TaskStatusGroup::Pinned) => {
+                let menu_key = CustomSectionMenuKey {
+                    scope: scope.clone(),
+                    section_id: SPACE_GROUP_PINNED_KEY.to_owned(),
+                };
+                let menu_open = app.custom_section_menu == Some(&menu_key);
+                let sort_mode = app.custom_sections.sort_mode(SPACE_GROUP_PINNED_KEY);
+                pinned_section_group_header_with_sort(
+                    i18n,
+                    PinnedSectionHeaderSpec {
+                        collapsed: section.collapsed,
+                        sort_mode,
+                        menu_open,
+                        on_toggle: Message::TaskGroupToggled(TaskStatusGroup::Pinned),
+                        on_toggle_menu: Message::CustomSectionMenuToggled(menu_key),
+                        on_close_menu: Message::CustomSectionMenuClosed,
+                        on_new_chat: Message::CreateNewChatInSection {
+                            placement: NewSessionPlacement::Pinned,
+                            project_path: project_path.to_owned(),
+                        },
+                        on_sort_updated: Message::SetCustomSectionSortMode(
+                            SPACE_GROUP_PINNED_KEY.to_owned(),
+                            CustomSectionSortMode::Updated,
+                        ),
+                        on_sort_manual: Message::SetCustomSectionSortMode(
+                            SPACE_GROUP_PINNED_KEY.to_owned(),
+                            CustomSectionSortMode::Manual,
+                        ),
+                    },
+                )
+            }
+            TaskGroupKey::Status(group) => task_status_group_header(
+                i18n,
+                group,
+                section.collapsed,
+                Message::TaskGroupToggled(group),
+            ),
+            TaskGroupKey::Custom { id, name } => {
+                let menu_key =
+                    CustomSectionMenuKey { scope: scope.clone(), section_id: id.clone() };
+                let menu_open = app.custom_section_menu == Some(&menu_key);
+                let sort_mode = app.custom_sections.sort_mode(&id);
+                custom_section_group_header(
+                    i18n,
+                    CustomSectionHeaderSpec {
+                        name,
+                        collapsed: section.collapsed,
+                        sort_mode,
+                        has_unread: section.has_unread,
+                        has_chats: section.total > 0,
+                        menu_open,
+                        on_toggle: Message::CustomSectionToggled(id.clone()),
+                        on_toggle_menu: Message::CustomSectionMenuToggled(menu_key),
+                        on_close_menu: Message::CustomSectionMenuClosed,
+                        on_new_chat: Message::CreateNewChatInSection {
+                            placement: NewSessionPlacement::CustomSection(id.clone()),
+                            project_path: project_path.to_owned(),
+                        },
+                        on_rename: Message::OpenRenameCustomSectionModal(id.clone()),
+                        on_sort_updated: Message::SetCustomSectionSortMode(
+                            id.clone(),
+                            CustomSectionSortMode::Updated,
+                        ),
+                        on_sort_manual: Message::SetCustomSectionSortMode(
+                            id.clone(),
+                            CustomSectionSortMode::Manual,
+                        ),
+                        on_mark_all_read: Message::MarkCustomSectionAllRead(id.clone()),
+                        on_archive_chats: Message::ArchiveCustomSectionChats(id.clone()),
+                        on_create_section: Message::OpenCreateCustomSectionModal,
+                        on_delete_section: Message::DeleteCustomSection(id),
+                    },
+                )
+            }
+        };
+        let header: Element<'static, Message> =
+            if is_status_group { container(header).width(Length::Fill).into() } else { header };
+        let header = if let Some(drag) = session_drag {
+            let can_drop = app.custom_sections.can_accept_session_drop(
+                drag,
+                &group_sec_id,
+                Some(&header_target_id),
+            );
+            let highlighted = can_drop
+                && (drag.target.as_deref() == Some(header_target_id.as_str())
+                    || (!is_status_group
+                        && drag.section_id != group_sec_id
+                        && drag.target_section_id.as_deref() == Some(group_sec_id.as_str())));
+            let on_hover = can_drop.then(|| {
+                let scope = scope.clone();
+                let section_id = group_sec_id.clone();
+                let target = header_target_id.clone();
+                Box::new(move || Message::CustomSectionDrag {
+                    scope: scope.clone(),
+                    section_id: section_id.clone(),
+                    visible: Vec::new(),
+                    event: DragEvent::Hover(target.clone()),
+                }) as Box<dyn Fn() -> Message>
+            });
+            let on_leave = can_drop.then(|| {
+                let scope = scope.clone();
+                let section_id = group_sec_id.clone();
+                let target = header_target_id.clone();
+                Box::new(move || Message::CustomSectionDrag {
+                    scope: scope.clone(),
+                    section_id: section_id.clone(),
+                    visible: Vec::new(),
+                    event: DragEvent::Leave(target.clone()),
+                }) as Box<dyn Fn() -> Message>
+            });
+            section_drop_zone(
+                header,
+                true,
+                SectionDropZoneSpec {
+                    can_drop,
+                    highlighted,
+                    radius: 6.0,
+                    fill_bg: true,
+                    on_hover,
+                    on_leave,
+                },
+            )
+        } else {
+            header
+        };
+        session_items = session_items.push(header);
+        if !section.collapsed {
+            let visible_ids: Vec<String> = section
+                .items
+                .iter()
+                .filter(|s| !s.is_first_response_pending())
+                .map(|s| s.id.clone())
+                .collect();
+            let is_manual_section = (group_sec_id == SPACE_GROUP_PINNED_KEY
+                || app.custom_sections.has_section(&group_sec_id))
+                && app.custom_sections.sort_mode(&group_sec_id) == CustomSectionSortMode::Manual;
+            for session in section.items {
+                let mut row_el =
+                    session_tree_row(app, project_path, SessionTreeRow { session }, project_title);
+                if !session.is_first_response_pending() {
+                    let is_drag_source = session_drag.is_some_and(|drag| drag.source == session.id);
+                    if is_manual_section && (!any_drag_active || is_drag_source) {
+                        let active_drag = session_drag
+                            .filter(|drag| drag.scope == scope && drag.section_id == group_sec_id)
+                            .map(|drag| DragView {
+                                source: &drag.source,
+                                target: drag.target.as_deref(),
+                            });
+                        let scope_owned = scope.clone();
+                        let sec_owned = group_sec_id.clone();
+                        let vis_owned = visible_ids.clone();
+                        row_el = with_handle(
+                            row_el,
+                            20.0,
+                            4,
+                            i18n,
+                            &session.id,
+                            active_drag.as_ref(),
+                            move |event| Message::CustomSectionDrag {
+                                scope: scope_owned.clone(),
+                                section_id: sec_owned.clone(),
+                                visible: vis_owned.clone(),
+                                event,
+                            },
+                        );
+                    }
+                    let on_start = (can_start_drag && !any_drag_active).then(|| {
+                        let scope = scope.clone();
+                        let section_id = group_sec_id.clone();
+                        let visible = visible_ids.clone();
+                        let source = session.id.clone();
+                        Box::new(move || Message::CustomSectionDrag {
+                            scope: scope.clone(),
+                            section_id: section_id.clone(),
+                            visible: visible.clone(),
+                            event: DragEvent::Start(source.clone()),
+                        }) as Box<dyn Fn() -> Message>
+                    });
+                    row_el = row_drag_source(row_el, on_start, is_drag_source, any_drag_active);
+                    if let Some(drag) = session_drag
+                        && !is_drag_source
+                    {
+                        let can_drop = app.custom_sections.can_accept_session_drop(
+                            drag,
+                            &group_sec_id,
+                            Some(session.id.as_str()),
+                        );
+                        let highlighted = can_drop
+                            && drag.target.as_deref() == Some(session.id.as_str())
+                            && drag.target_section_id.as_deref() == Some(group_sec_id.as_str());
+                        let on_hover = can_drop.then(|| {
+                            let scope = scope.clone();
+                            let section_id = group_sec_id.clone();
+                            let visible = visible_ids.clone();
+                            let target = session.id.clone();
+                            Box::new(move || Message::CustomSectionDrag {
+                                scope: scope.clone(),
+                                section_id: section_id.clone(),
+                                visible: visible.clone(),
+                                event: DragEvent::Hover(target.clone()),
+                            }) as Box<dyn Fn() -> Message>
+                        });
+                        let on_leave = can_drop.then(|| {
+                            let scope = scope.clone();
+                            let section_id = group_sec_id.clone();
+                            let visible = visible_ids.clone();
+                            let target = session.id.clone();
+                            Box::new(move || Message::CustomSectionDrag {
+                                scope: scope.clone(),
+                                section_id: section_id.clone(),
+                                visible: visible.clone(),
+                                event: DragEvent::Leave(target.clone()),
+                            }) as Box<dyn Fn() -> Message>
+                        });
+                        row_el = section_drop_zone(
+                            row_el,
+                            true,
+                            SectionDropZoneSpec {
+                                can_drop,
+                                highlighted,
+                                radius: 8.0,
+                                fill_bg: drag.section_id != group_sec_id && !is_manual_section,
+                                on_hover,
+                                on_leave,
+                            },
+                        );
+                    }
+                }
+                session_items = session_items.push(row_el);
+            }
+        }
+    }
+
+    (session_items, partition.hidden_count)
 }
 
 pub fn session_items_list<'a>(
@@ -523,9 +1295,11 @@ pub fn session_items_list<'a>(
     load_count: usize,
     is_loading: bool,
 ) -> Element<'static, Message> {
-    let mut session_items = column![].spacing(5);
-    let pinned = &app.pinned;
-    let mut drafts = app.drafts.iter().map(|(path, info)| (path.as_str(), info))
+    let mut session_items = column![].spacing(4);
+    let drafts = app
+        .drafts
+        .iter()
+        .map(|(path, info)| (path.as_str(), info))
         .filter(|(project_path, draft)| {
             *project_path == path
                 && !sessions.into_iter().flatten().any(|session| {
@@ -536,29 +1310,38 @@ pub fn session_items_list<'a>(
         })
         .map(|(_, draft)| draft)
         .collect::<Vec<_>>();
-    drafts.sort_unstable_by(|left, right| compare_session_recency(left, right, pinned));
-    for session in &drafts {
-        session_items =
-            session_items.push(session_tree_row(app, SessionTreeRow { session }, project_title));
-    }
 
     if is_loading {
+        if !drafts.is_empty() {
+            (session_items, _) = push_grouped_session_rows(
+                session_items,
+                app,
+                path,
+                drafts,
+                usize::MAX,
+                project_title,
+                false,
+            );
+        }
         session_items = session_items.push(
-            container(
-                text(desktop_i18n::I18n::new(app.desktop_locale).__("加载中...")).size(12),
-            )
-            .padding([8, 4])
-            .width(Length::Fill),
+            container(text(desktop_i18n::I18n::new(app.desktop_locale).__("加载中...")).size(12))
+                .padding([8, 4])
+                .width(Length::Fill),
         );
     } else if let Some(sessions) = sessions {
-        let projection =
-            session_tree_projection(sessions, load_count, app.pinned);
-        let total_visible = projection.total_roots;
-        for tree_row in projection.rows {
-            session_items = session_items.push(session_tree_row(app, tree_row, project_title));
-        }
-
-        if total_visible == 0 && drafts.is_empty() {
+        let roots = navigable_session_roots(sessions);
+        if roots.is_empty() && drafts.is_empty() {
+            if !app.custom_sections.sections.is_empty() {
+                (session_items, _) = push_grouped_session_rows(
+                    session_items,
+                    app,
+                    path,
+                    std::iter::empty(),
+                    0,
+                    project_title,
+                    true,
+                );
+            }
             session_items = session_items.push(
                 container(
                     text(desktop_i18n::I18n::new(app.desktop_locale).__("没有会话")).size(12),
@@ -566,41 +1349,61 @@ pub fn session_items_list<'a>(
                 .padding([8, 4])
                 .width(Length::Fill),
             );
-        }
+        } else {
+            let visible_limit = drafts.len().saturating_add(load_count);
+            let remaining;
+            (session_items, remaining) = push_grouped_session_rows(
+                session_items,
+                app,
+                path,
+                drafts.into_iter().chain(roots),
+                visible_limit,
+                project_title,
+                true,
+            );
 
-        if total_visible > load_count {
-            let remaining = total_visible.saturating_sub(load_count);
-            let load_more_btn = button(
-                container(
-                    text(
-                        desktop_i18n::__!(
-                            desktop_i18n::I18n::new(app.desktop_locale),
-                            "加载更多 (剩余 %s)",
-                            format!("{}", remaining)
+            if remaining > 0 {
+                let load_more_btn = button(
+                    container(
+                        text(
+                            desktop_i18n::__!(
+                                desktop_i18n::I18n::new(app.desktop_locale),
+                                "加载更多 (剩余 %s)",
+                                format!("{}", remaining)
+                            )
+                            .expect("valid input display template"),
                         )
-                        .expect("valid input display template"),
+                        .size(11),
                     )
-                    .size(11),
+                    .padding([6, 4])
+                    .width(Length::Fill)
+                    .align_x(iced::alignment::Horizontal::Center),
                 )
+                .on_press(Message::Project(message::ProjectMessage::ProjectLoadMoreSessions(
+                    path.to_string(),
+                )))
+                .width(Length::Fill)
+                .style(load_more_button_style);
+                session_items = session_items.push(load_more_btn);
+            }
+        }
+    } else {
+        if !drafts.is_empty() {
+            (session_items, _) = push_grouped_session_rows(
+                session_items,
+                app,
+                path,
+                drafts,
+                usize::MAX,
+                project_title,
+                false,
+            );
+        }
+        let load_btn = button(
+            container(text(desktop_i18n::I18n::new(app.desktop_locale).__("加载会话")).size(12))
                 .padding([6, 4])
                 .width(Length::Fill)
                 .align_x(iced::alignment::Horizontal::Center),
-            )
-            .on_press(Message::Project(message::ProjectMessage::ProjectLoadMoreSessions(
-                path.to_string(),
-            )))
-            .width(Length::Fill)
-            .style(load_more_button_style);
-            session_items = session_items.push(load_more_btn);
-        }
-    } else {
-        let load_btn = button(
-            container(
-                text(desktop_i18n::I18n::new(app.desktop_locale).__("加载会话")).size(12),
-            )
-            .padding([6, 4])
-            .width(Length::Fill)
-            .align_x(iced::alignment::Horizontal::Center),
         )
         .on_press(Message::Project(message::ProjectMessage::ProjectLoadSessions(path.to_string())))
         .width(Length::Fill)
@@ -650,6 +1453,26 @@ pub fn project_sessions_panel_with_header<'a, M: Clone + 'a>(
         let header = header(title.clone(), &path);
         let new_session_btn = new_session_button(&app.new_session, path.clone())
             .map(move |event| map(Message::NewSession(event)));
+        let new_section_btn: Element<'_, Message> = Tooltip::new(
+            button(
+                container(icon_svg(Icon::FolderOpen, 13.0).style(icon_btn_svg_style))
+                    .width(Length::Fixed(36.0))
+                    .height(Length::Fixed(36.0))
+                    .align_x(iced::alignment::Horizontal::Center)
+                    .align_y(iced::alignment::Vertical::Center),
+            )
+            .on_press(Message::OpenCreateCustomSectionModal)
+            .padding(0)
+            .style(task_pool_button_style),
+            tooltip_bubble(desktop_i18n::I18n::new(app.desktop_locale).__("新建分区").to_string()),
+            Position::Top,
+        )
+        .gap(8)
+        .into();
+        let new_controls =
+            row![container(new_session_btn).width(Length::Fill), new_section_btn.map(map),]
+                .spacing(6)
+                .align_y(iced::Alignment::Center);
         let session_items =
             session_items_list(app, &path, sessions, &title, load_count, is_loading).map(map);
         let task_pool_btn = button(
@@ -678,7 +1501,7 @@ pub fn project_sessions_panel_with_header<'a, M: Clone + 'a>(
             iced::widget::Space::new().height(Length::Fixed(6.0)),
             task_pool_btn,
             iced::widget::Space::new().height(Length::Fixed(6.0)),
-            new_session_btn,
+            new_controls,
             iced::widget::Space::new().height(Length::Fixed(6.0)),
         ]
         .spacing(0)
@@ -737,31 +1560,55 @@ pub fn project_sessions_panel_with_header<'a, M: Clone + 'a>(
         .into()
 }
 
-
 #[derive(Debug, Clone)]
 pub enum Message {
- Open,
- HeaderToolsToggle,
- Project(message::ProjectMessage),
- ToggleBoard,
- NewSession(super::new_session::Message),
- SessionDetailsHovered { session_id: String, project_id: String, directory: String },
+    Open,
+    HeaderToolsToggle,
+    Project(message::ProjectMessage),
+    ToggleBoard,
+    NewSession(super::new_session::Message),
+    TaskGroupToggled(TaskStatusGroup),
+    CustomSectionToggled(String),
+    CustomSectionMenuToggled(CustomSectionMenuKey),
+    CustomSectionMenuClosed,
+    OpenCreateCustomSectionModal,
+    OpenRenameCustomSectionModal(String),
+    DeleteCustomSection(String),
+    SetCustomSectionSortMode(String, CustomSectionSortMode),
+    MarkCustomSectionAllRead(String),
+    ArchiveCustomSectionChats(String),
+    CreateNewChatInSection { placement: NewSessionPlacement, project_path: String },
+    CustomSectionDrag { scope: String, section_id: String, visible: Vec<String>, event: DragEvent },
+    CreateCustomSectionForSession { project_id: String, session_id: String },
+    AssignSessionSection { project_id: String, session_id: String, section_id: Option<String> },
+    ShareSession { session_id: String, directory: String },
+    CopySessionMarkdown { session_id: String, directory: String },
+    CopySessionDirectory(String),
+    ToggleSessionUnread { session_id: String, unread: bool },
+    MoveSessionToProject { session_id: String, source_directory: String, target_directory: String },
+    ForkSession { session_id: String, directory: String, mode: SessionForkMode },
+    OpenSessionInNewWindow { session_id: String, directory: String },
+    SessionDetailsHovered { session_id: String, project_id: String, directory: String },
 }
 pub struct Input<'a> {
- pub desktop_locale: config_ui::DesktopLocale,
- pub pinned: &'a HashSet<(String, String)>,
- pub session_menu_id: &'a Option<String>,
- pub session_menu_anchor: Option<Point>,
- pub rows: std::collections::HashMap<String, (super::session_row::Input, SessionRowStatus)>,
- pub drafts: Vec<(String, session::Info)>,
- pub recent_projects: &'a Vec<String>,
- pub recent_projects_edits: &'a Vec<String>,
- pub project_sessions_loading: &'a HashSet<String>,
- pub project_session_load_counts: &'a std::collections::HashMap<String, usize>,
- pub project_session_has_vertical_scrollbar: &'a std::collections::HashMap<String, bool>,
- pub project_sessions: &'a std::collections::HashMap<String, Vec<session::Info>>,
- pub project_tools_menu_path: &'a Option<String>,
- pub new_session: super::new_session::Input,
+    pub desktop_locale: config_ui::DesktopLocale,
+    pub pinned: &'a HashSet<(String, String)>,
+    pub collapsed_groups: &'a std::collections::BTreeSet<TaskStatusGroup>,
+    pub custom_sections: &'a CustomSectionsCatalog,
+    pub custom_section_menu: Option<&'a CustomSectionMenuKey>,
+    pub custom_section_drag: Option<&'a CustomSectionDragState>,
+    pub session_menu_id: &'a Option<String>,
+    pub session_menu_anchor: Option<Point>,
+    pub rows: std::collections::HashMap<String, (super::session_row::Input, SessionRowStatus)>,
+    pub drafts: Vec<(String, session::Info)>,
+    pub recent_projects: &'a Vec<String>,
+    pub recent_projects_edits: &'a Vec<String>,
+    pub project_sessions_loading: &'a HashSet<String>,
+    pub project_session_load_counts: &'a std::collections::HashMap<String, usize>,
+    pub project_session_has_vertical_scrollbar: &'a std::collections::HashMap<String, bool>,
+    pub project_sessions: &'a std::collections::HashMap<String, Vec<session::Info>>,
+    pub project_tools_menu_path: &'a Option<String>,
+    pub new_session: super::new_session::Input,
 }
 
 #[cfg(test)]
@@ -769,14 +1616,24 @@ pub struct Input<'a> {
 mod sessions_panel_tests;
 
 pub mod events {
- #[derive(Debug, Clone)]
- pub enum ProjectMessage {
- OpenRecentPressed(String), OpenProjectSessionPressed(String, String),
- ProjectToolsMenuToggled(String), ProjectToolsMenuClosed, ProjectEditOpened(String),
- ProjectCopyPathPressed(String), RecentRevealPressed(String), RecentRemovePressed(String), ProjectLoadSessions(String),
- ProjectLoadMoreSessions(String), SessionRenamePressed(String),
- SessionArchivePressed(String), SessionDeletePressed(String), SessionMenuClose,
- SessionRightClicked(String, f32, f32), SessionPinPressed(String, String, bool),
- ProjectSessionListScrollChanged { project_path: String, has_vertical_scrollbar: bool },
- }
+    #[derive(Debug, Clone)]
+    pub enum ProjectMessage {
+        OpenRecentPressed(String),
+        OpenProjectSessionPressed(String, String),
+        ProjectToolsMenuToggled(String),
+        ProjectToolsMenuClosed,
+        ProjectEditOpened(String),
+        ProjectCopyPathPressed(String),
+        RecentRevealPressed(String),
+        RecentRemovePressed(String),
+        ProjectLoadSessions(String),
+        ProjectLoadMoreSessions(String),
+        SessionRenamePressed(String),
+        SessionArchivePressed(String),
+        SessionDeletePressed(String),
+        SessionMenuClose,
+        SessionRightClicked(String, f32, f32),
+        SessionPinPressed(String, String, bool),
+        ProjectSessionListScrollChanged { project_path: String, has_vertical_scrollbar: bool },
+    }
 }

@@ -1,5 +1,11 @@
 pub mod views {
-    pub mod modals { pub mod file_tree_delete; pub mod recent_project_remove; pub mod rename; }
+    pub mod modals {
+        pub mod create_project;
+        pub mod custom_section;
+        pub mod file_tree_delete;
+        pub mod recent_project_remove;
+        pub mod rename;
+    }
     pub mod project {
         pub mod handles;
         pub mod layout;
@@ -8,8 +14,10 @@ pub mod views {
         pub mod badge_styles;
         pub mod composition;
         pub mod components {
+            pub mod custom_sections;
             pub mod session_row;
             pub mod sessions_panel;
+            pub mod task_status_group;
             pub mod new_session;
             pub mod projects_list;
         }

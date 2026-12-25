@@ -57,13 +57,280 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         ViewMessage::WorkSpacePickerQueryChanged(query) => {
             domain::Message::WorkSpacePickerQueryChanged(query)
         }
+        ViewMessage::WorkTaskGroupToggled(group) => domain::Message::WorkTaskGroupToggled(group),
+        ViewMessage::WorkSpaceTaskGroupToggled(project_path, group) => {
+            domain::Message::WorkSpaceTaskGroupToggled(project_path, group)
+        }
+        ViewMessage::CodeTaskGroupToggled(group) => domain::Message::CodeTaskGroupToggled(group),
+        ViewMessage::WorkCustomSectionToggled(section_id) => {
+            domain::Message::WorkCustomSectionToggled(section_id)
+        }
+        ViewMessage::CodeCustomSectionToggled(section_id) => {
+            domain::Message::CodeCustomSectionToggled(section_id)
+        }
+        ViewMessage::WorkSpaceSectionToggled(group_key) => {
+            domain::Message::WorkSpaceSectionToggled(group_key)
+        }
+        ViewMessage::WorkSpaceInnerCustomSectionToggled(project_path, section_id) => {
+            domain::Message::WorkSpaceInnerCustomSectionToggled(project_path, section_id)
+        }
+        ViewMessage::CustomSectionMenuToggled(key) => {
+            app.workspace_state.session_menu_id = None;
+            app.workspace_state.session_menu_anchor = None;
+            app.workspace_state.project_tools_menu_path = None;
+            domain::Message::CustomSectionMenuToggled(key)
+        }
+        ViewMessage::CustomSectionMenuClosed => domain::Message::CustomSectionMenuClosed,
+        ViewMessage::OpenCreateCustomSectionModal(target) => {
+            app.workspace_state.session_menu_id = None;
+            app.workspace_state.session_menu_anchor = None;
+            app.workspace_state.project_tools_menu_path = None;
+            domain::Message::OpenCreateCustomSectionModal(target)
+        }
+        ViewMessage::OpenRenameCustomSectionModal(section_id) => {
+            app.workspace_state.session_menu_id = None;
+            app.workspace_state.session_menu_anchor = None;
+            app.workspace_state.project_tools_menu_path = None;
+            domain::Message::OpenRenameCustomSectionModal(section_id)
+        }
+        ViewMessage::CustomSectionModalNameChanged(name) => {
+            domain::Message::CustomSectionModalNameChanged(name)
+        }
+        ViewMessage::CustomSectionModalCancelled => domain::Message::CustomSectionModalCancelled,
+        ViewMessage::CustomSectionModalSubmitted => {
+            if let Some(crate::app::state::CustomSectionModalMode::ArchiveChats {
+                section_id,
+                ..
+            }) = app
+                .navigation_sidebar
+                .custom_section_modal
+                .as_ref()
+                .map(|modal| modal.mode.clone())
+            {
+                app.navigation_sidebar.custom_section_modal = None;
+                let ids = collect_custom_section_archivable_session_ids(app, &section_id);
+                return crate::app::message::project::archive_sessions_batch(app, ids);
+            }
+            domain::Message::CustomSectionModalSubmitted
+        }
+        ViewMessage::DeleteCustomSection(section_id) => {
+            domain::Message::DeleteCustomSection(section_id)
+        }
+        ViewMessage::SetCustomSectionSortMode(section_id, sort_mode) => {
+            let is_pinned_group =
+                section_id == desktop_workspace::views::project::components::custom_sections::SPACE_GROUP_PINNED_KEY;
+            let mut assigned_sessions: Vec<(u64, String)> = Vec::new();
+            let mut seen_sessions = std::collections::HashSet::new();
+            for session in app
+                .session_state
+                .sessions
+                .iter()
+                .chain(app.workspace_state.project_sessions.values().flatten())
+            {
+                let belongs = if is_pinned_group {
+                    app.session_ui_projection
+                        .pinned
+                        .contains(&(session.project_id.clone(), session.id.clone()))
+                } else {
+                    app.navigation_sidebar.custom_sections.section_id_for_session(&session.id)
+                        == Some(section_id.as_str())
+                };
+                if session.time.archived.is_none()
+                    && session.is_user_navigable()
+                    && belongs
+                    && seen_sessions.insert(session.id.clone())
+                {
+                    assigned_sessions.push((session.time.updated, session.id.clone()));
+                }
+            }
+            assigned_sessions.sort_by(|left, right| {
+                right.0.cmp(&left.0).then_with(|| left.1.cmp(&right.1))
+            });
+            let seed_sessions: Vec<String> =
+                assigned_sessions.into_iter().map(|(_, id)| id).collect();
+
+            let mut seed_projects: Vec<String> = app
+                .workspace_state
+                .recent_projects
+                .iter()
+                .filter(|path| {
+                    app.navigation_sidebar.custom_sections.section_id_for_project(path)
+                        == Some(section_id.as_str())
+                })
+                .cloned()
+                .collect();
+            app.project_order.sort(&mut seed_projects, |path| path.as_str());
+
+            domain::Message::SetCustomSectionSortMode {
+                section_id,
+                sort_mode,
+                seed_sessions,
+                seed_projects,
+            }
+        }
+        ViewMessage::MarkCustomSectionAllRead(section_id) => {
+            app.navigation_sidebar.custom_section_menu = None;
+            let mut target_sessions = std::collections::HashSet::new();
+            for (sid, sec_id) in &app.navigation_sidebar.custom_sections.session_sections {
+                if sec_id == &section_id {
+                    target_sessions.insert(sid.clone());
+                }
+            }
+            for (project_path, sessions) in &app.workspace_state.project_sessions {
+                if app.navigation_sidebar.custom_sections.section_id_for_project(project_path)
+                    == Some(section_id.as_str())
+                {
+                    for session in sessions {
+                        if session.time.archived.is_none() && session.is_user_navigable() {
+                            target_sessions.insert(session.id.clone());
+                        }
+                    }
+                }
+            }
+            for sid in target_sessions {
+                if app
+                    .session_state
+                    .session_runtime_states
+                    .get(&sid)
+                    .is_some_and(|runtime| runtime.has_unseen_success)
+                {
+                    app.mark_session_viewed(&sid);
+                }
+            }
+            return Task::none();
+        }
+        ViewMessage::ArchiveCustomSectionChats(section_id) => {
+            app.workspace_state.session_menu_id = None;
+            app.workspace_state.session_menu_anchor = None;
+            app.workspace_state.project_tools_menu_path = None;
+            let chat_count = collect_custom_section_archivable_session_ids(app, &section_id).len();
+            domain::Message::OpenArchiveCustomSectionChatsModal { section_id, chat_count }
+        }
+        ViewMessage::CreateNewChatInSection { placement, project_path } => {
+            return create_new_chat_in_section(app, placement, project_path);
+        }
+        ViewMessage::CustomSectionDrag { scope, section_id, kind, visible, event } => {
+            if matches!(event, desktop_workspace::project_order::view::DragEvent::Start(_)) {
+                app.workspace_state.session_menu_id = None;
+                app.workspace_state.session_menu_anchor = None;
+                app.workspace_state.project_tools_menu_path = None;
+            }
+            let pin_task =
+                if matches!(event, desktop_workspace::project_order::view::DragEvent::Drop) {
+                    sync_pin_on_session_drop(app)
+                } else {
+                    Task::none()
+                };
+            let result = domain::update(
+                &mut app.navigation_sidebar,
+                domain::Message::CustomSectionDrag { scope, section_id, kind, visible, event },
+            );
+            let save_task = result
+                .map_or_else(Task::none, |(key, value)| app.save_desktop_preference(key, value));
+            return Task::batch([pin_task, save_task]);
+        }
+        ViewMessage::CustomSectionFinishDrag(event) => {
+            let pin_task =
+                if matches!(event, desktop_workspace::project_order::view::DragEvent::Drop) {
+                    sync_pin_on_session_drop(app)
+                } else {
+                    Task::none()
+                };
+            let result = domain::update(
+                &mut app.navigation_sidebar,
+                domain::Message::CustomSectionFinishDrag(event),
+            );
+            let save_task = result
+                .map_or_else(Task::none, |(key, value)| app.save_desktop_preference(key, value));
+            return Task::batch([pin_task, save_task]);
+        }
+        ViewMessage::AssignSessionCustomSection { project_id, session_id, section_id } => {
+            app.workspace_state.session_menu_id = None;
+            app.workspace_state.session_menu_anchor = None;
+            let unpin_task = if section_id.is_some()
+                && !project_id.is_empty()
+                && app
+                    .session_ui_projection
+                    .pinned
+                    .contains(&(project_id.clone(), session_id.clone()))
+            {
+                app.session_ui_projection
+                    .apply_pin((project_id.clone(), session_id.clone()), false);
+                app.set_session_pin(project_id, session_id.clone(), false)
+            } else {
+                Task::none()
+            };
+            let result = domain::update(
+                &mut app.navigation_sidebar,
+                domain::Message::AssignSessionCustomSection { session_id, section_id },
+            );
+            let save_task = result
+                .map_or_else(Task::none, |(key, value)| app.save_desktop_preference(key, value));
+            return Task::batch([unpin_task, save_task]);
+        }
+        ViewMessage::AssignProjectCustomSection { path, section_id } => {
+            app.workspace_state.project_tools_menu_path = None;
+            let unpin_task = if section_id.is_some() {
+                crate::app::project_order::unpin_if_pinned(app, &path)
+            } else {
+                Task::none()
+            };
+            let result = domain::update(
+                &mut app.navigation_sidebar,
+                domain::Message::AssignProjectCustomSection { path, section_id },
+            );
+            let save_task = result
+                .map_or_else(Task::none, |(key, value)| app.save_desktop_preference(key, value));
+            return Task::batch([unpin_task, save_task]);
+        }
         _ => return Task::none(),
     };
     let opening_picker = matches!(&message, domain::Message::WorkSpacePickerToggled);
     let query_changed = matches!(&message, domain::Message::WorkSpacePickerQueryChanged(_));
+    let opening_section_modal = matches!(
+        &message,
+        domain::Message::OpenCreateCustomSectionModal(_)
+            | domain::Message::OpenRenameCustomSectionModal(_)
+    );
+    let pending_submit_target = matches!(&message, domain::Message::CustomSectionModalSubmitted)
+        .then(|| {
+            app.navigation_sidebar.custom_section_modal.as_ref().and_then(|modal| {
+                match &modal.mode {
+                    crate::app::state::CustomSectionModalMode::Create { assign_to } => {
+                        assign_to.clone()
+                    }
+                    crate::app::state::CustomSectionModalMode::Rename { .. }
+                    | crate::app::state::CustomSectionModalMode::ArchiveChats { .. } => None,
+                }
+            })
+        })
+        .flatten();
     let result = domain::update(&mut app.navigation_sidebar, message);
-    if let Some(collapsed) = result {
-        return app.save_desktop_preference("work_sidebar_collapsed", collapsed.into());
+    if opening_section_modal && app.navigation_sidebar.custom_section_modal.is_some() {
+        return iced::widget::operation::focus(
+            desktop_workspace::views::modals::custom_section::custom_section_input_id(),
+        );
+    }
+    if let Some((key, value)) = result {
+        let save_task = app.save_desktop_preference(key, value);
+        let unpin_task = match pending_submit_target {
+            Some(crate::app::state::CustomSectionTarget::Session { project_id, session_id })
+                if !project_id.is_empty()
+                    && app
+                        .session_ui_projection
+                        .pinned
+                        .contains(&(project_id.clone(), session_id.clone())) =>
+            {
+                app.session_ui_projection
+                    .apply_pin((project_id.clone(), session_id.clone()), false);
+                app.set_session_pin(project_id, session_id, false)
+            }
+            Some(crate::app::state::CustomSectionTarget::Project { path }) => {
+                crate::app::project_order::unpin_if_pinned(app, &path)
+            }
+            _ => Task::none(),
+        };
+        return Task::batch([unpin_task, save_task]);
     }
     if app.navigation_sidebar.work_space_picker_open {
         use desktop_chat_input::input_panel::quick_messages;
@@ -79,6 +346,205 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
     }
     Task::none()
+}
+
+fn resolve_section_new_chat_project(
+    app: &App,
+    placement: &crate::app::state::NewSessionPlacement,
+    explicit_project_path: Option<String>,
+) -> Option<String> {
+    if let Some(path) = explicit_project_path.filter(|path| !path.trim().is_empty()) {
+        return Some(path);
+    }
+    if let Some(active_path) =
+        app.navigation_tabs.project_path.clone().filter(|path| !path.trim().is_empty())
+    {
+        return Some(active_path);
+    }
+    if let crate::app::state::NewSessionPlacement::CustomSection(sec_id) = placement {
+        let mut best_session: Option<(u64, &str)> = None;
+        for (path, sessions) in &app.workspace_state.project_sessions {
+            for session in sessions {
+                if session.time.archived.is_none()
+                    && session.is_user_navigable()
+                    && app.navigation_sidebar.custom_sections.section_id_for_session(&session.id)
+                        == Some(sec_id.as_str())
+                    && best_session.is_none_or(|(best_ts, _)| session.time.updated > best_ts)
+                {
+                    best_session = Some((session.time.updated, path.as_str()));
+                }
+            }
+        }
+        if let Some((_, path)) = best_session {
+            return Some(path.to_owned());
+        }
+        if let Some(path) = app.workspace_state.recent_projects.iter().find(|path| {
+            app.navigation_sidebar.custom_sections.section_id_for_project(path)
+                == Some(sec_id.as_str())
+        }) {
+            return Some(path.clone());
+        }
+    }
+    None
+}
+
+fn create_new_chat_in_section(
+    app: &mut App,
+    placement: crate::app::state::NewSessionPlacement,
+    explicit_project_path: Option<String>,
+) -> Task<Message> {
+    app.navigation_sidebar.custom_section_menu = None;
+    app.workspace_state.session_menu_id = None;
+    app.workspace_state.session_menu_anchor = None;
+    app.workspace_state.project_tools_menu_path = None;
+
+    let mut expand_tasks = Vec::new();
+    match &placement {
+        crate::app::state::NewSessionPlacement::Pinned => {
+            let mut collapsed_changed = false;
+            if app
+                .navigation_sidebar
+                .work_task_collapsed_groups
+                .remove(&crate::app::state::TaskStatusGroup::Pinned)
+            {
+                collapsed_changed = true;
+            }
+            if app
+                .navigation_sidebar
+                .code_task_collapsed_groups
+                .remove(&crate::app::state::TaskStatusGroup::Pinned)
+            {
+                collapsed_changed = true;
+            }
+            if collapsed_changed {
+                expand_tasks.push(app.save_desktop_preference(
+                    domain::TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY,
+                    app.navigation_sidebar.collapsed_groups_json(),
+                ));
+            }
+        }
+        crate::app::state::NewSessionPlacement::CustomSection(sec_id) => {
+            if !app.navigation_sidebar.custom_sections.has_section(sec_id) {
+                return Task::none();
+            }
+            let mut custom_changed = false;
+            if app.navigation_sidebar.custom_sections.collapsed_work_task_sections.remove(sec_id) {
+                custom_changed = true;
+            }
+            if app.navigation_sidebar.custom_sections.collapsed_code_task_sections.remove(sec_id) {
+                custom_changed = true;
+            }
+            if custom_changed {
+                expand_tasks.push(app.save_desktop_preference(
+                    crate::app::state::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
+                    app.navigation_sidebar.custom_sections.to_json(),
+                ));
+            }
+        }
+    }
+
+    if app.workspace_state.new_session_creating {
+        return Task::batch(expand_tasks);
+    }
+
+    if let Some(target_path) = resolve_section_new_chat_project(app, &placement, explicit_project_path)
+    {
+        let create_task = crate::app::message::project::update(
+            app,
+            crate::app::message::ProjectMessage::ProjectCreateSession(target_path),
+        );
+        app.navigation_sidebar.pending_new_session_placement = Some(placement);
+        expand_tasks.push(create_task);
+        return Task::batch(expand_tasks);
+    }
+
+    let resolve_task =
+        super::settings::update(app, ViewMessage::ProjectFileNewSession);
+    app.navigation_sidebar.pending_new_session_placement = Some(placement);
+    expand_tasks.push(resolve_task);
+    Task::batch(expand_tasks)
+}
+
+fn find_session_project_id(app: &App, session_id: &str) -> Option<String> {
+    if let Some((project_id, _)) = app
+        .session_ui_projection
+        .pinned
+        .iter()
+        .find(|(_, sid)| sid == session_id)
+    {
+        return Some(project_id.clone());
+    }
+    app.session_state
+        .sessions
+        .iter()
+        .chain(app.workspace_state.project_sessions.values().flatten())
+        .find(|session| session.id == session_id && !session.project_id.trim().is_empty())
+        .map(|session| session.project_id.clone())
+}
+
+fn sync_pin_on_session_drop(app: &mut App) -> Task<Message> {
+    use desktop_workspace::views::project::components::custom_sections::{
+        CustomSectionItemKind, SPACE_GROUP_PINNED_KEY,
+    };
+
+    let Some(drag) = app.navigation_sidebar.custom_section_drag.as_ref() else {
+        return Task::none();
+    };
+    if drag.kind != CustomSectionItemKind::Session {
+        return Task::none();
+    }
+    let Some(target) = drag.target.as_deref() else {
+        return Task::none();
+    };
+    let Some(target_sec) = drag.target_section_id.as_deref() else {
+        return Task::none();
+    };
+    if target_sec == drag.section_id
+        || !app
+            .navigation_sidebar
+            .custom_sections
+            .can_accept_session_drop(drag, target_sec, Some(target))
+    {
+        return Task::none();
+    }
+    let session_id = drag.source.clone();
+    let Some(project_id) = find_session_project_id(app, &session_id) else {
+        return Task::none();
+    };
+    let key = (project_id.clone(), session_id.clone());
+    let currently_pinned = app.session_ui_projection.pinned.contains(&key);
+    if target_sec == SPACE_GROUP_PINNED_KEY {
+        if !currently_pinned {
+            app.session_ui_projection.apply_pin(key, true);
+            return app.set_session_pin(project_id, session_id, true);
+        }
+    } else if currently_pinned {
+        app.session_ui_projection.apply_pin(key, false);
+        return app.set_session_pin(project_id, session_id, false);
+    }
+    Task::none()
+}
+
+fn collect_custom_section_archivable_session_ids(app: &App, section_id: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    for session in app
+        .session_state
+        .sessions
+        .iter()
+        .chain(app.workspace_state.project_sessions.values().flatten())
+    {
+        if session.time.archived.is_none()
+            && session.is_user_navigable()
+            && !session.is_first_response_pending()
+            && app.navigation_sidebar.custom_sections.section_id_for_session(&session.id)
+                == Some(section_id)
+            && seen.insert(session.id.clone())
+        {
+            ids.push(session.id.clone());
+        }
+    }
+    ids
 }
 
 #[cfg(test)]

@@ -1,12 +1,49 @@
 use super::*;
+use crate::views::project::components::custom_sections::{
+    CustomSection, CustomSectionsCatalog, SPACE_GROUP_PINNED_KEY, SPACE_GROUP_PROJECTS_KEY,
+};
+use crate::views::project::components::task_status_group::{
+    TaskGroupKey, TaskStatusGroup, UnifiedTaskSection,
+    partition_unified_task_groups_sorted_with_pinned_order,
+};
 
+#[derive(Clone)]
 pub struct WorkTaskItem {
     pub id: String,
+    pub project_path: String,
     pub thread_parent: Option<String>,
     pub project_icon_path: Option<String>,
     pub details: SessionRowDetails,
     pub status: WorkTaskStatus,
     pub message: Message,
+}
+
+pub type WorkTaskGroup = UnifiedTaskSection<WorkTaskItem>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SpaceGroupKey {
+    Pinned,
+    Custom { id: String, name: String },
+    Projects,
+}
+
+impl SpaceGroupKey {
+    pub fn collapse_key(&self) -> &str {
+        match self {
+            Self::Pinned => SPACE_GROUP_PINNED_KEY,
+            Self::Custom { id, .. } => id.as_str(),
+            Self::Projects => SPACE_GROUP_PROJECTS_KEY,
+        }
+    }
+}
+
+pub struct WorkSpaceGroup {
+    pub key: SpaceGroupKey,
+    pub collapsed: bool,
+    pub spaces: Vec<usize>,
+    pub default_project_path: Option<String>,
+    pub has_unread: bool,
+    pub has_chats: bool,
 }
 
 pub struct WorkSpaceItem {
@@ -17,16 +54,27 @@ pub struct WorkSpaceItem {
     pub hovered: bool,
     pub tools_open: bool,
     pub sessions: Vec<WorkTaskItem>,
+    pub session_groups: Vec<WorkTaskGroup>,
+    pub session_hidden_count: usize,
     pub session_total: usize,
     pub message: Message,
     pub toggle_message: Message,
     pub tools_message: Message,
 }
 
+impl WorkSpaceItem {
+    pub fn path(&self) -> &str {
+        &self.path
+    }
+}
+
 pub struct WorkSidebarModel {
     pub tasks: Vec<WorkTaskItem>,
+    pub task_groups: Vec<WorkTaskGroup>,
+    pub task_hidden_count: usize,
     pub task_total: usize,
     pub spaces: Vec<WorkSpaceItem>,
+    pub space_groups: Vec<WorkSpaceGroup>,
     pub space_total: usize,
 }
 
@@ -143,21 +191,170 @@ pub fn compare_sessions(
         })
 }
 
-fn sort_and_truncate_sessions(
-    sessions: &mut Vec<SessionRef<'_>>,
+#[allow(clippy::too_many_arguments)]
+fn build_grouped_tasks<'a>(
+    sessions: Vec<SessionRef<'a>>,
     limit: usize,
     pinned: &std::collections::HashSet<(String, String)>,
-) {
-    if limit == 0 {
-        sessions.clear();
-        return;
+    collapsed_status: &std::collections::BTreeSet<TaskStatusGroup>,
+    collapsed_custom: &std::collections::BTreeSet<String>,
+    custom_sections: &CustomSectionsCatalog,
+    show_empty_custom_sections: bool,
+    activity: &dyn Fn(&str) -> (bool, bool, WorkTaskStatus),
+    mut to_item: impl FnMut(SessionRef<'a>, WorkTaskStatus) -> WorkTaskItem,
+) -> (Vec<WorkTaskItem>, Vec<WorkTaskGroup>, usize) {
+    let classify_entry = |&((_, session), status): &(SessionRef<'a>, WorkTaskStatus)| {
+        let is_pinned =
+            !pinned.is_empty() && pinned.contains(&(session.project_id.clone(), session.id.clone()));
+        TaskStatusGroup::classify(is_pinned, session.is_first_response_pending(), status)
+    };
+    let partition = partition_unified_task_groups_sorted_with_pinned_order(
+        sessions.into_iter().map(|entry| {
+            let status = activity(&entry.1.id).2;
+            (entry, status)
+        }),
+        limit,
+        collapsed_status,
+        collapsed_custom,
+        custom_sections.pinned_manual_order_when_active(),
+        &custom_sections.sections,
+        show_empty_custom_sections,
+        |&((_, session), _)| custom_sections.section_id_for_session(&session.id),
+        |&((_, session), _)| session.id.as_str(),
+        |&(_, status)| status == WorkTaskStatus::Updated,
+        classify_entry,
+        |left, right| compare_sessions(&left.0, &right.0, pinned),
+    );
+
+    let mut flat = Vec::new();
+    let groups = partition
+        .sections
+        .into_iter()
+        .map(|section| {
+            let items: Vec<WorkTaskItem> = section
+                .items
+                .into_iter()
+                .map(|(entry, status)| to_item(entry, status))
+                .collect();
+            flat.extend(items.iter().cloned());
+            WorkTaskGroup {
+                key: section.key,
+                collapsed: section.collapsed,
+                items,
+                total: section.total,
+                has_unread: section.has_unread,
+            }
+        })
+        .collect();
+
+    (flat, groups, partition.hidden_count)
+}
+
+fn build_space_groups(
+    spaces: &[WorkSpaceItem],
+    active_project_path: Option<&str>,
+    project_order: Option<&crate::project_order::ProjectOrder>,
+    custom_sections: &CustomSectionsCatalog,
+    section_chat_counts: &std::collections::HashMap<&str, (usize, bool)>,
+    project_has_unread: &std::collections::HashSet<&str>,
+    show_empty_custom_sections: bool,
+) -> Vec<WorkSpaceGroup> {
+    let mut pinned_indices = Vec::new();
+    let mut custom_buckets: Vec<Vec<usize>> = vec![Vec::new(); custom_sections.sections.len()];
+    let mut project_indices = Vec::new();
+
+    for (idx, space) in spaces.iter().enumerate() {
+        if let Some(sec_id) = custom_sections.section_id_for_project(&space.path)
+            && let Some(pos) = custom_sections.sections.iter().position(|sec| sec.id == sec_id)
+        {
+            custom_buckets[pos].push(idx);
+        } else if project_order.is_some_and(|order| order.is_pinned(&space.path)) {
+            pinned_indices.push(idx);
+        } else {
+            project_indices.push(idx);
+        }
     }
 
-    if sessions.len() > limit {
-        sessions.select_nth_unstable_by(limit, |left, right| compare_sessions(left, right, pinned));
-        sessions.truncate(limit);
+    let preferred_path = |indices: &[usize]| -> Option<String> {
+        if let Some(active) = active_project_path
+            && indices.iter().any(|&idx| spaces[idx].path == active)
+        {
+            return Some(active.to_owned());
+        }
+        indices.first().map(|&idx| spaces[idx].path.clone())
+    };
+
+    let mut groups = Vec::new();
+    let is_collapsed =
+        |key: &str| custom_sections.collapsed_work_space_sections.contains(key);
+
+    if !pinned_indices.is_empty() {
+        if custom_sections.sort_mode(SPACE_GROUP_PINNED_KEY) == CustomSectionSortMode::Updated {
+            pinned_indices.sort_by(|&left_idx, &right_idx| {
+                let left_max = spaces[left_idx]
+                    .sessions
+                    .iter()
+                    .map(|s| s.details.updated)
+                    .max()
+                    .unwrap_or(0);
+                let right_max = spaces[right_idx]
+                    .sessions
+                    .iter()
+                    .map(|s| s.details.updated)
+                    .max()
+                    .unwrap_or(0);
+                right_max.cmp(&left_max).then_with(|| left_idx.cmp(&right_idx))
+            });
+        }
+        let collapsed = is_collapsed(SPACE_GROUP_PINNED_KEY);
+        let default_project_path = preferred_path(&pinned_indices);
+        groups.push(WorkSpaceGroup {
+            key: SpaceGroupKey::Pinned,
+            collapsed,
+            spaces: if collapsed { Vec::new() } else { pinned_indices },
+            default_project_path,
+            has_unread: false,
+            has_chats: false,
+        });
     }
-    sessions.sort_unstable_by(|left, right| compare_sessions(left, right, pinned));
+
+    for (CustomSection { id, name, .. }, mut bucket) in
+        custom_sections.sections.iter().zip(custom_buckets)
+    {
+        if bucket.is_empty() && !show_empty_custom_sections {
+            continue;
+        }
+        custom_sections.sort_projects_in_section(id, &mut bucket, |&idx| spaces[idx].path.as_str());
+        let default_project_path = preferred_path(&bucket);
+        let (chat_count, section_sessions_unread) =
+            section_chat_counts.get(id.as_str()).copied().unwrap_or((0, false));
+        let space_unread =
+            bucket.iter().any(|&idx| project_has_unread.contains(spaces[idx].path.as_str()));
+        let collapsed = is_collapsed(id);
+        groups.push(WorkSpaceGroup {
+            key: SpaceGroupKey::Custom { id: id.clone(), name: name.clone() },
+            collapsed,
+            spaces: if collapsed { Vec::new() } else { bucket },
+            default_project_path,
+            has_unread: section_sessions_unread || space_unread,
+            has_chats: chat_count > 0,
+        });
+    }
+
+    if !project_indices.is_empty() {
+        let collapsed = is_collapsed(SPACE_GROUP_PROJECTS_KEY);
+        let default_project_path = preferred_path(&project_indices);
+        groups.push(WorkSpaceGroup {
+            key: SpaceGroupKey::Projects,
+            collapsed,
+            spaces: if collapsed { Vec::new() } else { project_indices },
+            default_project_path,
+            has_unread: false,
+            has_chats: false,
+        });
+    }
+
+    groups
 }
 
 fn project_matches_filter(app: &ModelInput<'_>, path: &str) -> bool {
@@ -179,18 +376,29 @@ fn session_matches_time_filter(app: &ModelInput<'_>, updated: u64) -> bool {
 }
 
 fn session_matches_status_filter(app: &ModelInput<'_>, session_id: &str) -> bool {
-    let (is_requesting, has_pending, _) = (app.activity)(session_id);
+    let (is_requesting, has_pending, status) = (app.activity)(session_id);
+    let needs_confirmation = status == WorkTaskStatus::NeedsConfirmation;
     match app.work_sidebar_filter_status {
         WorkSidebarFilterStatus::All => true,
-        WorkSidebarFilterStatus::InProgress => is_requesting,
-        WorkSidebarFilterStatus::Completed => !is_requesting && !has_pending,
-        WorkSidebarFilterStatus::Pending => !is_requesting && has_pending,
+        WorkSidebarFilterStatus::NeedsConfirmation => needs_confirmation,
+        WorkSidebarFilterStatus::InProgress => is_requesting && !needs_confirmation,
+        WorkSidebarFilterStatus::Completed => {
+            !is_requesting && !has_pending && !needs_confirmation
+        }
+        WorkSidebarFilterStatus::Pending => {
+            !is_requesting && has_pending && !needs_confirmation
+        }
     }
 }
 
 pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
-    use std::collections::HashMap;
+    use std::collections::{BTreeSet, HashMap};
 
+    let empty_collapsed = BTreeSet::new();
+    let empty_custom_collapsed = BTreeSet::new();
+    let filtering = app.work_sidebar_filter_scope != WorkSidebarFilterScope::All
+        || app.work_sidebar_filter_status != WorkSidebarFilterStatus::All
+        || app.work_sidebar_filter_time != WorkSidebarFilterTime::All;
     let pinned = app.pinned;
     let mut drafts_by_project = HashMap::<_, Vec<_>>::new();
     for (path, draft) in app.drafts.iter().map(|(path, info)| (*path, info)) {
@@ -241,7 +449,22 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
     }
     let mut sessions_by_project = HashMap::<_, Vec<_>>::new();
     let mut task_sessions = Vec::new();
+    let mut section_chat_counts = HashMap::<&str, (usize, bool)>::new();
+    let mut project_has_unread = std::collections::HashSet::<&str>::new();
     for entry @ (path, session) in sessions_by_id.into_values() {
+        let is_unread = (app.activity)(&session.id).2 == WorkTaskStatus::Updated;
+        if is_unread {
+            project_has_unread.insert(path);
+        }
+        if let Some(sec_id) = app.custom_sections.section_id_for_session(&session.id) {
+            let slot = section_chat_counts.entry(sec_id).or_insert((0, false));
+            if !session.is_first_response_pending() {
+                slot.0 += 1;
+            }
+            if is_unread {
+                slot.1 = true;
+            }
+        }
         if session_matches_status_filter(app, &session.id)
             && session_matches_time_filter(app, session.time.updated)
         {
@@ -259,28 +482,38 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
         details
     };
     let task_total = task_sessions.len();
-    sort_and_truncate_sessions(&mut task_sessions, app.work_sidebar_visible_tasks, pinned);
-    let tasks = task_sessions
-        .into_iter()
-        .map(|(path, session)| WorkTaskItem {
+    let (tasks, task_groups, task_hidden_count) = build_grouped_tasks(
+        task_sessions,
+        app.work_sidebar_visible_tasks,
+        pinned,
+        app.work_task_collapsed_groups,
+        &app.custom_sections.collapsed_work_task_sections,
+        app.custom_sections,
+        !filtering,
+        app.activity,
+        |(path, session), status| WorkTaskItem {
             id: session.id.clone(),
+            project_path: path.to_owned(),
             thread_parent: session.parent_id.clone().filter(|_| session.is_visible_task()),
             project_icon_path: Some(path.to_owned()),
-            details: row_details(session, project_label(app.recent_projects, app.recent_projects_edits, path)),
-            status: (app.activity)(&session.id).2,
+            details: row_details(
+                session,
+                project_label(app.recent_projects, app.recent_projects_edits, path),
+            ),
+            status,
             message: Message::Project(ProjectMessage::OpenProjectSessionPressed(
                 session.directory.clone(),
                 session.id.clone(),
             )),
-        })
-        .collect::<Vec<_>>();
+        },
+    );
 
     let mut spaces = app
         .recent_projects
         .iter()
         .filter(|path| project_matches_filter(app, path))
         .filter_map(|path| {
-            let mut filtered_sessions =
+            let filtered_sessions =
                 sessions_by_project.remove(path.as_str()).unwrap_or_default();
             if (app.work_sidebar_filter_status != WorkSidebarFilterStatus::All
                 || app.work_sidebar_filter_time != WorkSidebarFilterTime::All)
@@ -292,29 +525,46 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
             let label = project_label(app.recent_projects, app.recent_projects_edits, path);
             let expanded = app.work_expanded_spaces.contains(path);
             let session_total = filtered_sessions.len();
-            let sessions = if expanded {
+            let (sessions, session_groups, session_hidden_count) = if expanded {
                 let visible = app
                     .work_sidebar_space_task_visible
                     .get(path)
                     .copied()
                     .unwrap_or(WORK_SIDEBAR_SPACE_TASKS_INITIAL_VISIBLE);
-                sort_and_truncate_sessions(&mut filtered_sessions, visible, pinned);
-                filtered_sessions
-                    .into_iter()
-                    .map(|(_, session)| WorkTaskItem {
+                let space_collapsed =
+                    app.work_space_collapsed_groups.get(path).unwrap_or(&empty_collapsed);
+                let space_custom_collapsed = app
+                    .custom_sections
+                    .collapsed_space_inner_sections
+                    .get(path)
+                    .unwrap_or(&empty_custom_collapsed);
+                build_grouped_tasks(
+                    filtered_sessions,
+                    visible,
+                    pinned,
+                    space_collapsed,
+                    space_custom_collapsed,
+                    app.custom_sections,
+                    false,
+                    app.activity,
+                    |(space_path, session), status| WorkTaskItem {
                         id: session.id.clone(),
-                        thread_parent: session.parent_id.clone().filter(|_| session.is_visible_task()),
+                        project_path: space_path.to_owned(),
+                        thread_parent: session
+                            .parent_id
+                            .clone()
+                            .filter(|_| session.is_visible_task()),
                         project_icon_path: None,
                         details: row_details(session, label.clone()),
-                        status: (app.activity)(&session.id).2,
+                        status,
                         message: Message::Project(ProjectMessage::OpenProjectSessionPressed(
                             session.directory.clone(),
                             session.id.clone(),
                         )),
-                    })
-                    .collect()
+                    },
+                )
             } else {
-                Vec::new()
+                (Vec::new(), Vec::new(), 0)
             };
 
             Some(WorkSpaceItem {
@@ -325,6 +575,8 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
                 hovered: app.hovered_recent_project.as_deref() == Some(path.as_str()),
                 tools_open: app.project_tools_menu_path.as_deref() == Some(path.as_str()),
                 sessions,
+                session_groups,
+                session_hidden_count,
                 session_total,
                 message: Message::Project(ProjectMessage::SwitchWorkSpacePressed(path.clone())),
                 toggle_message: Message::View(ViewMessage::WorkSpaceToggled(path.clone())),
@@ -335,12 +587,33 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
         })
         .collect::<Vec<_>>();
     let space_total = spaces.len();
+    if let Some(order) = app.project_order {
+        order.sort(&mut spaces, |space| &space.path);
+    }
     spaces.truncate(app.work_sidebar_visible_spaces);
+    let space_groups = build_space_groups(
+        &spaces,
+        app.project_path.as_deref(),
+        app.project_order,
+        app.custom_sections,
+        &section_chat_counts,
+        &project_has_unread,
+        !filtering,
+    );
 
-    WorkSidebarModel { tasks, task_total, spaces, space_total }
+    WorkSidebarModel {
+        tasks,
+        task_groups,
+        task_hidden_count,
+        task_total,
+        spaces,
+        space_groups,
+        space_total,
+    }
 }
 
 pub struct ModelInput<'a> {
+ pub project_order: Option<&'a crate::project_order::ProjectOrder>,
  pub recent_projects: &'a [String],
  pub recent_projects_edits: &'a [String],
  pub project_path: &'a Option<String>,
@@ -355,6 +628,10 @@ pub struct ModelInput<'a> {
  pub work_sidebar_visible_spaces: usize,
  pub work_expanded_spaces: &'a std::collections::HashSet<String>,
  pub work_sidebar_space_task_visible: &'a std::collections::HashMap<String, usize>,
+ pub work_task_collapsed_groups: &'a std::collections::BTreeSet<TaskStatusGroup>,
+ pub work_space_collapsed_groups:
+  &'a std::collections::BTreeMap<String, std::collections::BTreeSet<TaskStatusGroup>>,
+ pub custom_sections: &'a CustomSectionsCatalog,
  pub hovered_recent_project: &'a Option<String>,
  pub project_tools_menu_path: &'a Option<String>,
 }

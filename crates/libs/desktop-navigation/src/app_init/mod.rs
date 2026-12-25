@@ -31,6 +31,19 @@ pub fn work_workspace() -> crate::panel::work_workspace::State {
     }
 }
 
+pub fn work_workspace_from_config(cfg: &serde_json::Value) -> crate::panel::work_workspace::State {
+    let mut state = work_workspace();
+    state.apply_expanded_spaces_config(cfg);
+    state
+}
+
+pub fn apply_work_workspace_preferences(
+    navigation_workspace: &mut crate::panel::work_workspace::State,
+    cfg: &serde_json::Value,
+) {
+    navigation_workspace.apply_expanded_spaces_config(cfg);
+}
+
 pub fn workspace_mode(cfg: &serde_json::Value) -> crate::panel::workspace_mode::State {
     crate::panel::workspace_mode::State {
         workspace_mode: crate::components::top_bar::types::WorkspaceMode::from_config(
@@ -126,10 +139,19 @@ pub fn tabs() -> crate::panel::tabs::State {
 }
 
 pub fn sidebar(cfg: &serde_json::Value) -> crate::panel::work_sidebar::State {
-    crate::panel::work_sidebar::State {
+    let mut state = crate::panel::work_sidebar::State {
         work_sidebar_visible_tasks: crate::presentation::WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS,
-        work_sidebar_visible_spaces: crate::presentation::WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS,
+        work_sidebar_visible_spaces: crate::presentation::WORK_SIDEBAR_INITIAL_VISIBLE_SPACES,
         work_sidebar_space_task_visible: HashMap::new(),
+        work_task_collapsed_groups: Default::default(),
+        code_task_collapsed_groups: Default::default(),
+        work_space_collapsed_groups: Default::default(),
+        custom_sections: Default::default(),
+        custom_section_modal: None,
+        create_project_modal: None,
+        custom_section_menu: None,
+        custom_section_drag: None,
+        pending_new_session_placement: None,
         work_sidebar_project_nav_hovered: false,
         work_sidebar_filter_open: false,
         work_sidebar_more_open: false,
@@ -143,7 +165,10 @@ pub fn sidebar(cfg: &serde_json::Value) -> crate::panel::work_sidebar::State {
         work_sidebar_tab: crate::presentation::WorkSidebarTab::default(),
         work_space_picker_open: false,
         work_space_picker_query: String::new(),
-    }
+    };
+    state.apply_collapsed_groups_config(cfg);
+    state.apply_custom_sections_config(cfg);
+    state
 }
 
 pub fn apply_preferences(
@@ -168,6 +193,8 @@ pub fn apply_preferences(
     if let Some(collapsed) = cfg.get("work_sidebar_collapsed").and_then(|v| v.as_bool()) {
         navigation_sidebar.work_sidebar_collapsed = collapsed;
     }
+    navigation_sidebar.apply_collapsed_groups_config(cfg);
+    navigation_sidebar.apply_custom_sections_config(cfg);
     navigation_panels.show_settings = cfg
         .get("show_settings")
         .and_then(|v| v.as_bool())

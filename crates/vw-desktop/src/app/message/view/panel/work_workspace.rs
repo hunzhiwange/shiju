@@ -88,11 +88,18 @@ pub(crate) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         _ => return Task::none(),
     };
     let refresh_subagents = matches!(message, domain::Message::WorkResourceModeSelected(_));
+    let save_expanded_spaces = matches!(message, domain::Message::WorkSpaceToggled(_));
     if matches!(message, domain::Message::WorkResourceModeSelected(WorkResourceMode::Dynamic(_))) {
         app.navigation_workspace.work_chat_fullscreen = false;
         app.navigation_workspace.work_chat_half_fullscreen = false;
     }
     domain::update(&mut app.navigation_workspace, message);
+    if save_expanded_spaces {
+        return app.save_desktop_preference(
+            domain::WORK_EXPANDED_SPACES_PREF_KEY,
+            app.navigation_workspace.expanded_spaces_json(),
+        );
+    }
     if refresh_subagents { crate::app::subagents::refresh_visible(app) } else { Task::none() }
 }
 

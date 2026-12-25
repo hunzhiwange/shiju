@@ -124,3 +124,76 @@ async fn session_hover_details_shape_chinese_workspace_and_agents_in_both_themes
         }
     }
 }
+
+#[tokio::test]
+async fn needs_confirmation_takes_precedence_over_running_and_renders_indicator_and_details() {
+    assert_eq!(
+        SessionRowStatus::from_activity_with_confirmation(true, true, 3, true),
+        SessionRowStatus::NeedsConfirmation
+    );
+    assert_eq!(
+        SessionRowStatus::from_activity_with_confirmation(true, false, 0, false),
+        SessionRowStatus::NeedsConfirmation
+    );
+    assert_eq!(
+        SessionRowStatus::from_activity_with_confirmation(false, true, 0, false),
+        SessionRowStatus::Running
+    );
+
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+    let details = SessionRowDetails {
+        title: "等待问答确认".into(),
+        directory: "/项目/工作区".into(),
+        updated: 0,
+        project: "示例项目".into(),
+        project_id: "project".into(),
+        created: 0,
+        changes: None,
+        pending: false,
+    };
+    let size = Size::new(320.0, 360.0);
+    let mut renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .unwrap();
+    for theme in [Theme::Light, Theme::Dark] {
+        let mut indicator = super::confirmation_indicator::<Message>(0.5);
+        let mut ind_tree = Tree::new(indicator.as_widget());
+        let ind_node = indicator.as_widget_mut().layout(
+            &mut ind_tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, Size::new(STATUS_SIZE, STATUS_SIZE)),
+        );
+        assert_eq!(ind_node.size(), Size::new(STATUS_SIZE, STATUS_SIZE));
+
+        let mut card = super::details_card(
+            i18n,
+            Some(true),
+            "识矩原生".into(),
+            details.title.clone(),
+            &details,
+            SessionRowStatus::NeedsConfirmation,
+            "刚刚",
+        );
+        let mut tree = Tree::new(card.as_widget());
+        let node = card.as_widget_mut().layout(
+            &mut tree,
+            &renderer,
+            &layout::Limits::new(Size::ZERO, size),
+        );
+        card.as_widget().draw(
+            &tree,
+            &mut renderer,
+            &theme,
+            &iced::advanced::renderer::Style { text_color: theme.palette().text },
+            Layout::new(&node),
+            mouse::Cursor::Unavailable,
+            &iced::Rectangle::with_size(size),
+        );
+        assert!(
+            !renderer
+                .screenshot(Size::new(320, 360), 1.0, theme.palette().background)
+                .is_empty()
+        );
+    }
+}

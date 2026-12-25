@@ -12,6 +12,136 @@ pub(crate) fn cache_external_session(app: &mut App, info: session_info::Info) {
     cache_project_session(app, info.directory.clone(), info);
 }
 
+pub(crate) fn apply_new_session_placement(
+    app: &mut App,
+    project_id: String,
+    session_id: &str,
+    placement: crate::app::state::NewSessionPlacement,
+) -> iced::Task<Message> {
+    match placement {
+        crate::app::state::NewSessionPlacement::Pinned => {
+            if project_id.trim().is_empty() {
+                return iced::Task::none();
+            }
+            app.session_ui_projection
+                .apply_pin((project_id.clone(), session_id.to_owned()), true);
+            let order_task = if app
+                .navigation_sidebar
+                .custom_sections
+                .record_pinned_session(session_id, true)
+            {
+                app.save_desktop_preference(
+                    crate::app::state::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
+                    app.navigation_sidebar.custom_sections.to_json(),
+                )
+            } else {
+                iced::Task::none()
+            };
+            iced::Task::batch([
+                app.set_session_pin(project_id, session_id.to_owned(), true),
+                order_task,
+            ])
+        }
+        crate::app::state::NewSessionPlacement::CustomSection(section_id) => {
+            if app
+                .navigation_sidebar
+                .custom_sections
+                .assign_session(session_id, Some(&section_id))
+            {
+                app.save_desktop_preference(
+                    crate::app::state::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
+                    app.navigation_sidebar.custom_sections.to_json(),
+                )
+            } else {
+                iced::Task::none()
+            }
+        }
+    }
+}
+
+pub(crate) fn archive_sessions_batch(app: &mut App, ids: Vec<String>) -> iced::Task<Message> {
+    if ids.is_empty() {
+        return iced::Task::none();
+    }
+    app.workspace_state.session_menu_id = None;
+    app.workspace_state.session_menu_anchor = None;
+    app.popover_visibility.session_actions = false;
+
+    let mut persist_tasks = Vec::with_capacity(ids.len() + 1);
+    let mut active_archived = None;
+    for id in ids {
+        app.session_state.parked_project_tab_sessions.retain(|_, session| session != &id);
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(runtime) = app.session_state.session_runtime_states.get_mut(&id) {
+            for panel in runtime.mcp_app_panels.drain(..) {
+                panel.cancel();
+            }
+        }
+        let project_path = find_session_project_path(app, &id);
+        desktop_workspace::project_message::session::lifecycle::SessionMembership {
+            sessions: &mut app.session_state.sessions,
+            projects: &mut app.workspace_state.project_sessions,
+        }
+        .archive(&id, now_ms);
+        if app.session_state.active_session_id.as_ref() == Some(&id) {
+            active_archived = Some(id.clone());
+        }
+        persist_tasks.push(iced::Task::perform(
+            async move {
+                let client = match crate::app::gateway_client() {
+                    Ok(client) => client,
+                    Err(err) => return Err(err.to_string()),
+                };
+                desktop_session::session::loading::persist_session_mutation(
+                    &client,
+                    project_path.as_deref(),
+                    desktop_session::session::loading::SessionMutation::Archive { id },
+                )
+                .await
+            },
+            |_| Message::None,
+        ));
+    }
+
+    if let Some(archived_id) = active_archived {
+        let next = desktop_workspace::project_message::session::lifecycle::SessionMembership {
+            sessions: &mut app.session_state.sessions,
+            projects: &mut app.workspace_state.project_sessions,
+        }
+        .replacement(Some(&archived_id));
+
+        if let Some(next_id) = next {
+            app.prepare_historical_session_model(&next_id);
+            app.session_state.active_session_id = Some(next_id.clone());
+            app.mark_active_session_viewed();
+            app.sync_active_session_preferences();
+            let load_permissions = app.load_session_full_access(&next_id);
+            let load_messages = iced::Task::perform(
+                async move {
+                    let client = match crate::app::gateway_client() {
+                        Ok(client) => client,
+                        Err(err) => return Err(err),
+                    };
+                    desktop_session::session::loading::load_replacement_history(
+                        &client,
+                        next_id,
+                        desktop_session::session::loading::ReplacementHistory::Archived,
+                    )
+                    .await
+                },
+                |res| Message::Project(ProjectMessage::SessionMessagesLoaded(res)),
+            );
+            persist_tasks.push(iced::Task::batch([load_messages, load_permissions]));
+        } else {
+            app.session_state.active_session_id = None;
+            history_state(app).close();
+            app.invalidate_chat_ui_state();
+        }
+    }
+
+    iced::Task::batch(persist_tasks)
+}
+
 pub(super) fn cache_project_session(app: &mut App, project_path: String, info: session_info::Info) {
     desktop_workspace::project_message::session::lifecycle::cache_project_session(
         &mut app.session_state.sessions,
@@ -155,86 +285,40 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             ))
         }
         ProjectMessage::SessionPinPressed(project_id, id, pinned) => {
-            Some(app.set_session_pin(project_id, id, pinned))
+            app.workspace_state.session_menu_id = None;
+            app.workspace_state.session_menu_anchor = None;
+            let mut section_changed =
+                app.navigation_sidebar.custom_sections.record_pinned_session(&id, pinned);
+            if pinned && app.navigation_sidebar.custom_sections.assign_session(&id, None) {
+                section_changed = true;
+            }
+            let unsection_task = if section_changed {
+                app.save_desktop_preference(
+                    crate::app::state::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
+                    app.navigation_sidebar.custom_sections.to_json(),
+                )
+            } else {
+                iced::Task::none()
+            };
+            Some(iced::Task::batch([
+                app.set_session_pin(project_id, id, pinned),
+                unsection_task,
+            ]))
         }
         ProjectMessage::SessionPinSaved(key, result) => Some(app.apply_session_pin(key, result)),
         ProjectMessage::SessionArchivePressed(id) => {
-            app.session_state.parked_project_tab_sessions.retain(|_, session| session != &id);
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Some(runtime) = app.session_state.session_runtime_states.get_mut(&id) {
-                for panel in runtime.mcp_app_panels.drain(..) {
-                    panel.cancel();
-                }
-            }
-            app.workspace_state.session_menu_id = None;
-            app.workspace_state.session_menu_anchor = None;
-            app.popover_visibility.session_actions = false;
-
-            desktop_workspace::project_message::session::lifecycle::SessionMembership {
-                sessions: &mut app.session_state.sessions,
-                projects: &mut app.workspace_state.project_sessions,
-            }
-            .archive(&id, now_ms);
-
-            let mut switch_task = iced::Task::none();
-            if app.session_state.active_session_id.as_ref() == Some(&id) {
-                let next =
-                    desktop_workspace::project_message::session::lifecycle::SessionMembership {
-                        sessions: &mut app.session_state.sessions,
-                        projects: &mut app.workspace_state.project_sessions,
-                    }
-                    .replacement(Some(&id));
-
-                if let Some(next_id) = next {
-                    app.prepare_historical_session_model(&next_id);
-                    app.session_state.active_session_id = Some(next_id.clone());
-                    app.mark_active_session_viewed();
-                    app.sync_active_session_preferences();
-                    let load_permissions = app.load_session_full_access(&next_id);
-                    let load_messages = iced::Task::perform(
-                        async move {
-                            let client = match crate::app::gateway_client() {
-                                Ok(client) => client,
-                                Err(err) => return Err(err),
-                            };
-                            desktop_session::session::loading::load_replacement_history(
-                                &client,
-                                next_id,
-                                desktop_session::session::loading::ReplacementHistory::Archived,
-                            )
-                            .await
-                        },
-                        |res| Message::Project(ProjectMessage::SessionMessagesLoaded(res)),
-                    );
-                    switch_task = iced::Task::batch([load_messages, load_permissions]);
-                } else {
-                    app.session_state.active_session_id = None;
-                    history_state(app).close();
-                    app.invalidate_chat_ui_state();
-                }
-            }
-
-            let project_path = find_session_project_path(app, &id);
-            Some(iced::Task::batch(vec![
-                iced::Task::perform(
-                    async move {
-                        let client = match crate::app::gateway_client() {
-                            Ok(client) => client,
-                            Err(err) => return Err(err.to_string()),
-                        };
-                        desktop_session::session::loading::persist_session_mutation(
-                            &client,
-                            project_path.as_deref(),
-                            desktop_session::session::loading::SessionMutation::Archive { id },
-                        )
-                        .await
-                    },
-                    |_| Message::None,
-                ),
-                switch_task,
-            ]))
+            Some(archive_sessions_batch(app, vec![id]))
         }
         ProjectMessage::SessionDeletePressed(id) => {
+            let unsection_task =
+                if app.navigation_sidebar.custom_sections.assign_session(&id, None) {
+                    app.save_desktop_preference(
+                        crate::app::state::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
+                        app.navigation_sidebar.custom_sections.to_json(),
+                    )
+                } else {
+                    iced::Task::none()
+                };
             app.session_state.parked_project_tab_sessions.retain(|_, session| session != &id);
             app.workspace_state.session_menu_id = None;
             app.workspace_state.session_menu_anchor = None;
@@ -315,6 +399,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                     |_| Message::None,
                 ),
                 switch_task,
+                unsection_task,
             ]))
         }
         ProjectMessage::SessionCopyPressed(id) => {
@@ -365,6 +450,13 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
                 "new_session_last_directory",
                 serde_json::Value::String(info.directory.clone()),
             );
+            let placement_task = app
+                .navigation_sidebar
+                .pending_new_session_placement
+                .take()
+                .map_or_else(iced::Task::none, |placement| {
+                    apply_new_session_placement(app, info.project_id.clone(), &info.id, placement)
+                });
             app.session_state.active_session_id = Some(info.id.clone());
             app.chat_view.chat_scroll_id = iced::widget::Id::unique();
             app.mark_active_session_viewed();
@@ -378,6 +470,7 @@ pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Tas
             app.sync_active_session_preferences();
             Some(iced::Task::batch([
                 save_last_directory_task,
+                placement_task,
                 app.load_session_full_access(&info.id),
             ]))
         }

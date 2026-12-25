@@ -13,7 +13,8 @@ pub(crate) use helpers::{
     prepare_session_ui_chunks_task, prepare_session_ui_task, prepare_stream_message_ui_task,
 };
 pub(crate) use session::{
-    cache_external_session, open_existing_checkout, open_project_session, open_session_draft,
+    apply_new_session_placement, archive_sessions_batch, cache_external_session,
+    open_existing_checkout, open_project_session, open_session_draft,
 };
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use session::open_employee_session_draft;

@@ -103,6 +103,13 @@ pub(super) fn overview_model(app: &App) -> resources::OverviewModel {
         app.general_settings.desktop_locale,
     )
 }
+fn horizontal_pane(mode: WorkspaceMode) -> HorizontalPane {
+    match mode {
+        WorkspaceMode::Work => HorizontalPane::WorkResources,
+        WorkspaceMode::Code => HorizontalPane::CodeResources,
+    }
+}
+
 fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Message {
     Message::View(match resource_event {
         resources::ResourceEvent::ModeSelected(tab) => {
@@ -116,10 +123,7 @@ fn event(resource_event: resources::ResourceEvent, mode: WorkspaceMode) -> Messa
         }
         resources::ResourceEvent::FileManagerDragStarted { width, min_width, max_width } => {
             ViewMessage::HorizontalPaneDragStarted {
-                pane: match mode {
-                    WorkspaceMode::Work => HorizontalPane::WorkResources,
-                    WorkspaceMode::Code => HorizontalPane::CodeResources,
-                },
+                pane: horizontal_pane(mode),
                 width,
                 min_width,
                 max_width,
@@ -155,6 +159,7 @@ pub(super) fn float_files<'a>(
     base: Element<'a, Message>,
     files: Element<'a, Message>,
 ) -> Element<'a, Message> {
+    let pane = horizontal_pane(mode);
     let keep_open = floating_files::interacting(&app.file_tree_interaction)
         || app.project_find.find_results_tab_menu_id.is_some()
         || app.session_state.chat_context_menu.file.is_some();
@@ -164,6 +169,15 @@ pub(super) fn float_files<'a>(
         file_width(app, mode),
         app.layout_drag.file_tree_left,
         keep_open,
+        app.layout_drag.dragging_horizontal_pane(pane),
+        move |width, min_width, max_width| {
+            Message::View(ViewMessage::HorizontalPaneDragStarted {
+                pane,
+                width,
+                min_width,
+                max_width,
+            })
+        },
     )
 }
 

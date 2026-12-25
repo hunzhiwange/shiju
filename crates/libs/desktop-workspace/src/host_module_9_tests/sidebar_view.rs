@@ -15,11 +15,13 @@ impl Default for SidebarViewFixture {
 }
 impl SidebarViewFixture {
     fn view(&self) -> iced::Element<'static, work_sidebar::events::Message> {
+        let custom_sections = CustomSectionsCatalog::default();
         work_sidebar::view(
             &work_sidebar::ViewInput {
                 navigation_page: None,
                 desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
                 recent_projects: &[],
+                recent_projects_edits: &[],
                 project_sessions_loading: &Default::default(),
                 work_sidebar_collapsed: false,
                 work_sidebar_more_open: false,
@@ -31,10 +33,22 @@ impl SidebarViewFixture {
                 work_sidebar_tab: self.tab,
                 work_sidebar_width: self.width,
                 new_session_creating: false,
+                custom_sections: &custom_sections,
+                custom_section_menu: None,
+                custom_section_drag: None,
             },
-            &WorkSidebarModel { tasks: vec![], spaces: vec![], task_total: 0, space_total: 0 },
+            &WorkSidebarModel {
+                tasks: vec![],
+                task_groups: vec![],
+                task_hidden_count: 0,
+                spaces: vec![],
+                space_groups: vec![],
+                task_total: 0,
+                space_total: 0,
+            },
             None,
             &|_| unreachable!("empty sidebar has no task rows"),
+            &|_| unreachable!("empty sidebar has no space rows"),
             |message| message,
         )
     }

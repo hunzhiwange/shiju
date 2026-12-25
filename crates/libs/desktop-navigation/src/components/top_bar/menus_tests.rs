@@ -17,59 +17,104 @@ fn assert_separator(entry: &MenuEntry) {
 fn project_file_menu_entries_preserve_order_shortcuts_and_actions() {
     let entries = file_menu_entries(Screen::Project);
 
-    assert_eq!(entries.len(), 7);
-    let expected = [("新建会话", None), ("新建项目", None), ("查看会话", None), ("查看项目", None)];
-    for (entry, expected) in entries[..4].iter().zip(expected) {
-        let (label, shortcut, _) = item(entry);
-        assert_eq!((label, shortcut), expected);
-    }
-    assert_separator(&entries[4]);
-    assert_eq!(item(&entries[5]).0, "保存文件");
-    assert_eq!(item(&entries[5]).1, Some("⌘S"));
-    assert_eq!(item(&entries[6]).0, "保存所有文件");
-    assert_eq!(item(&entries[6]).1, Some("⌥⌘S"));
+    #[cfg(not(target_arch = "wasm32"))]
+    let offset = {
+        assert_eq!(entries.len(), 11);
+        assert_eq!((item(&entries[0]).0, item(&entries[0]).1), ("新建窗口", Some("⇧⌘N")));
+        assert!(matches!(item(&entries[0]).2, Message::FileNewWindow));
+        1usize
+    };
+    #[cfg(target_arch = "wasm32")]
+    let offset = {
+        assert_eq!(entries.len(), 10);
+        0usize
+    };
 
-    assert!(matches!(
-        item(&entries[0]).2,
-        Message::ProjectFileNewSession
-    ));
-    assert!(matches!(
-        item(&entries[1]).2,
-        Message::ProjectFileNewProject
-    ));
-    assert!(matches!(
-        item(&entries[2]).2,
-        Message::ProjectFileShowSessions
-    ));
-    assert!(matches!(
-        item(&entries[3]).2,
-        Message::ProjectFileShowProjects
-    ));
-    assert!(matches!(item(&entries[5]).2, Message::SaveFile));
-    assert!(matches!(item(&entries[6]).2, Message::ProjectFileSaveAll));
+    assert_eq!((item(&entries[offset]).0, item(&entries[offset]).1), ("新建会话", Some("⌘N")));
+    assert!(matches!(item(&entries[offset]).2, Message::ProjectFileNewSession));
+    assert_eq!((item(&entries[offset + 1]).0, item(&entries[offset + 1]).1), ("新建项目…", None));
+    assert!(matches!(item(&entries[offset + 1]).2, Message::ProjectFileNewProject));
+    assert_separator(&entries[offset + 2]);
+    assert_eq!(
+        (item(&entries[offset + 3]).0, item(&entries[offset + 3]).1),
+        ("打开文件夹", Some("⌘O"))
+    );
+    assert!(matches!(item(&entries[offset + 3]).2, Message::FileOpenFolder));
+    assert_separator(&entries[offset + 4]);
+    assert_eq!((item(&entries[offset + 5]).0, item(&entries[offset + 5]).1), ("查看会话", None));
+    assert!(matches!(item(&entries[offset + 5]).2, Message::ProjectFileShowSessions));
+    assert_eq!((item(&entries[offset + 6]).0, item(&entries[offset + 6]).1), ("查看项目", None));
+    assert!(matches!(item(&entries[offset + 6]).2, Message::ProjectFileShowProjects));
+    assert_separator(&entries[offset + 7]);
+    assert_eq!(
+        (item(&entries[offset + 8]).0, item(&entries[offset + 8]).1),
+        ("保存文件", Some("⌘S"))
+    );
+    assert!(matches!(item(&entries[offset + 8]).2, Message::SaveFile));
+    assert_eq!(
+        (item(&entries[offset + 9]).0, item(&entries[offset + 9]).1),
+        ("保存所有文件", Some("⌥⌘S"))
+    );
+    assert!(matches!(item(&entries[offset + 9]).2, Message::ProjectFileSaveAll));
 }
 
 #[test]
 fn non_project_file_menu_entries_offer_save_and_home_actions() {
     let entries = file_menu_entries(Screen::Home);
 
-    assert_eq!(entries.len(), 2);
-    assert_eq!((item(&entries[0]).0, item(&entries[0]).1), ("保存代码", Some("⌘S")));
-    assert!(matches!(item(&entries[0]).2, Message::SaveFile));
-    assert_eq!((item(&entries[1]).0, item(&entries[1]).1), ("返回首页", None));
-    assert!(matches!(item(&entries[1]).2, Message::GoHome));
+    #[cfg(not(target_arch = "wasm32"))]
+    let offset = {
+        assert_eq!(entries.len(), 8);
+        assert!(matches!(item(&entries[0]), ("新建窗口", Some("⇧⌘N"), Message::FileNewWindow)));
+        1usize
+    };
+    #[cfg(target_arch = "wasm32")]
+    let offset = {
+        assert_eq!(entries.len(), 7);
+        0usize
+    };
+
+    assert!(matches!(
+        item(&entries[offset]),
+        ("新建会话", Some("⌘N"), Message::ProjectFileNewSession)
+    ));
+    assert!(matches!(
+        item(&entries[offset + 1]),
+        ("新建项目…", None, Message::ProjectFileNewProject)
+    ));
+    assert_separator(&entries[offset + 2]);
+    assert!(matches!(
+        item(&entries[offset + 3]),
+        ("打开文件夹", Some("⌘O"), Message::FileOpenFolder)
+    ));
+    assert_separator(&entries[offset + 4]);
+    assert_eq!((item(&entries[offset + 5]).0, item(&entries[offset + 5]).1), ("保存代码", Some("⌘S")));
+    assert!(matches!(item(&entries[offset + 5]).2, Message::SaveFile));
+    assert_eq!((item(&entries[offset + 6]).0, item(&entries[offset + 6]).1), ("返回首页", None));
+    assert!(matches!(item(&entries[offset + 6]).2, Message::GoHome));
 }
 
 #[test]
 fn preview_file_menu_contains_the_editor_toolbar_actions() {
     let entries = file_menu_entries(Screen::Preview);
 
-    assert_eq!(entries.len(), 5);
-    assert!(matches!(item(&entries[0]), ("保存文件", Some("⌘S"), Message::SaveFile)));
-    assert!(matches!(item(&entries[1]), ("撤销", Some("⌘Z"), Message::Undo)));
-    assert!(matches!(item(&entries[2]), ("重做", Some("⇧⌘Z"), Message::Redo)));
-    assert_separator(&entries[3]);
-    assert!(matches!(item(&entries[4]).2, Message::GoHome));
+    #[cfg(not(target_arch = "wasm32"))]
+    let offset = {
+        assert_eq!(entries.len(), 11);
+        1usize
+    };
+    #[cfg(target_arch = "wasm32")]
+    let offset = {
+        assert_eq!(entries.len(), 10);
+        0usize
+    };
+
+    assert_separator(&entries[offset + 4]);
+    assert!(matches!(item(&entries[offset + 5]), ("保存文件", Some("⌘S"), Message::SaveFile)));
+    assert!(matches!(item(&entries[offset + 6]), ("撤销", Some("⌘Z"), Message::Undo)));
+    assert!(matches!(item(&entries[offset + 7]), ("重做", Some("⇧⌘Z"), Message::Redo)));
+    assert_separator(&entries[offset + 8]);
+    assert!(matches!(item(&entries[offset + 9]).2, Message::GoHome));
 }
 
 #[test]

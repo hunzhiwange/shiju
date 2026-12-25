@@ -51,7 +51,12 @@ const ARCHIVE: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../../assets/icons/bootstrap/archive.svg"
 ));
+const CONFIRMATION: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../assets/icons/bootstrap/question-circle-fill.svg"
+));
 
+#[derive(Clone)]
 pub struct SessionRowDetails {
     pub title: String,
     pub directory: String,
@@ -81,6 +86,7 @@ impl SessionRowDetails {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SessionRowStatus {
     Idle,
+    NeedsConfirmation,
     Running,
     Queued(usize),
     Updated,
@@ -90,7 +96,9 @@ impl SessionRowStatus {
     fn indicator_width(self) -> f32 {
         match self {
             Self::Idle => 0.0,
-            Self::Running | Self::Queued(_) | Self::Updated => STATUS_SIZE,
+            Self::NeedsConfirmation | Self::Running | Self::Queued(_) | Self::Updated => {
+                STATUS_SIZE
+            }
         }
     }
 }
@@ -129,6 +137,22 @@ pub(super) fn queued_status_color(breathe: f32) -> Color {
     running_status_color(breathe * 0.75)
 }
 
+pub(super) fn confirmation_status_color(breathe: f32) -> Color {
+    mix_color(Color::from_rgb8(245, 158, 11), Color::from_rgb8(234, 88, 12), breathe)
+}
+
+fn confirmation_indicator<Message: 'static>(breathe: f32) -> Element<'static, Message> {
+    let color = confirmation_status_color(breathe);
+    container(
+        svg(svg::Handle::from_memory(CONFIRMATION))
+            .width(13)
+            .height(13)
+            .style(move |_, _| svg::Style { color: Some(color) }),
+    )
+    .center(STATUS_SIZE)
+    .into()
+}
+
 fn running_indicator<Message: 'static>(frame: usize, breathe: f32) -> Element<'static, Message> {
     let ring = svg(RUNNING_RING_ICONS[frame % RUNNING_RING_FRAMES].clone())
         .width(STATUS_SIZE)
@@ -165,6 +189,9 @@ fn status_breathing_phase(id: &str) -> f32 {
 
 fn status_icon(id: &str, status: SessionRowStatus, frame: usize) -> Element<'static, Message> {
     let indicator: Element<'static, Message> = match status {
+        SessionRowStatus::NeedsConfirmation => {
+            confirmation_indicator(status_breathing_phase(id))
+        }
         SessionRowStatus::Running => running_session_indicator(id, frame),
         SessionRowStatus::Queued(_) => {
             text("●").size(8.5).color(queued_status_color(status_breathing_phase(id))).into()
@@ -292,6 +319,7 @@ fn details_card(
     ]
     .spacing(6);
     let status_label = match status {
+        SessionRowStatus::NeedsConfirmation => Some(i18n.__("需要确认").to_owned()),
         SessionRowStatus::Running => Some(i18n.__("运行中").to_owned()),
         SessionRowStatus::Queued(count) => i18n.format("排队 %u", &[count.into()]).ok(),
         SessionRowStatus::Updated => Some(i18n.__("有更新").to_owned()),
@@ -429,6 +457,19 @@ impl SessionRowStatus {
    (_, count, _) if count > 0 => Self::Queued(count),
    (_, _, true) => Self::Updated,
    _ => Self::Idle,
+  }
+ }
+
+ pub fn from_activity_with_confirmation(
+  needs_confirmation: bool,
+  requesting: bool,
+  queued: usize,
+  unseen: bool,
+ ) -> Self {
+  if needs_confirmation {
+   Self::NeedsConfirmation
+  } else {
+   Self::from_activity(requesting, queued, unseen)
   }
  }
 }

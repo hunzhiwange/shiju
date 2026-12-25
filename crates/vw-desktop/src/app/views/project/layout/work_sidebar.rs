@@ -53,6 +53,23 @@ e::ViewMessage::WorkSidebarSpaceTasksLoadMorePressed(v0) => crate::app::message:
 e::ViewMessage::WorkSidebarTabSelected(v0) => crate::app::message::ViewMessage::WorkSidebarTabSelected(v0),
 e::ViewMessage::WorkSidebarToggled => crate::app::message::ViewMessage::WorkSidebarToggled,
 e::ViewMessage::WorkSpaceToggled(v0) => crate::app::message::ViewMessage::WorkSpaceToggled(v0),
+e::ViewMessage::WorkTaskGroupToggled(v0) => crate::app::message::ViewMessage::WorkTaskGroupToggled(v0),
+e::ViewMessage::WorkSpaceTaskGroupToggled(v0, v1) => crate::app::message::ViewMessage::WorkSpaceTaskGroupToggled(v0, v1),
+e::ViewMessage::WorkCustomSectionToggled(v0) => crate::app::message::ViewMessage::WorkCustomSectionToggled(v0),
+e::ViewMessage::WorkSpaceSectionToggled(v0) => crate::app::message::ViewMessage::WorkSpaceSectionToggled(v0),
+e::ViewMessage::WorkSpaceInnerCustomSectionToggled(v0, v1) => crate::app::message::ViewMessage::WorkSpaceInnerCustomSectionToggled(v0, v1),
+e::ViewMessage::CustomSectionMenuToggled(v0) => crate::app::message::ViewMessage::CustomSectionMenuToggled(v0),
+e::ViewMessage::CustomSectionMenuClosed => crate::app::message::ViewMessage::CustomSectionMenuClosed,
+e::ViewMessage::OpenCreateCustomSectionModal => crate::app::message::ViewMessage::OpenCreateCustomSectionModal(None),
+e::ViewMessage::OpenRenameCustomSectionModal(v0) => crate::app::message::ViewMessage::OpenRenameCustomSectionModal(v0),
+e::ViewMessage::DeleteCustomSection(v0) => crate::app::message::ViewMessage::DeleteCustomSection(v0),
+e::ViewMessage::SetCustomSectionSortMode(id, mode) => crate::app::message::ViewMessage::SetCustomSectionSortMode(id, mode),
+e::ViewMessage::MarkCustomSectionAllRead(id) => crate::app::message::ViewMessage::MarkCustomSectionAllRead(id),
+e::ViewMessage::ArchiveCustomSectionChats(id) => crate::app::message::ViewMessage::ArchiveCustomSectionChats(id),
+e::ViewMessage::CreateNewChatInSection { placement, project_path } => crate::app::message::ViewMessage::CreateNewChatInSection { placement, project_path },
+e::ViewMessage::CustomSectionDrag { scope, section_id, kind, visible, event } => crate::app::message::ViewMessage::CustomSectionDrag { scope, section_id, kind, visible, event },
+e::ViewMessage::CreateCustomSectionForProject(path) => crate::app::message::ViewMessage::OpenCreateCustomSectionModal(Some(crate::app::state::CustomSectionTarget::Project { path })),
+e::ViewMessage::AssignProjectCustomSection(path, section_id) => crate::app::message::ViewMessage::AssignProjectCustomSection { path, section_id },
 }),
 #[cfg(not(target_arch = "wasm32"))]
 e::Message::SkillHub(event) => Message::SkillHub(match event {
@@ -85,12 +102,16 @@ pub(super) fn model(app: &App) -> WorkSidebarModel {
  (runtime.is_some_and(|r| r.request_lifecycle.is_requesting), runtime.is_some_and(|r| !r.request_lifecycle.queue.is_empty()), super::super::components::session_row::status_for_session(app, id))
  };
  domain::model(&domain::ModelInput {
+project_order: app.project_order.order(),
 recent_projects: &app.workspace_state.recent_projects,
 recent_projects_edits: &app.workspace_state.recent_projects_edits,
 project_path: &app.navigation_tabs.project_path,
 project_sessions: &app.workspace_state.project_sessions,
 work_expanded_spaces: &app.navigation_workspace.work_expanded_spaces,
 work_sidebar_space_task_visible: &app.navigation_sidebar.work_sidebar_space_task_visible,
+work_task_collapsed_groups: &app.navigation_sidebar.work_task_collapsed_groups,
+work_space_collapsed_groups: &app.navigation_sidebar.work_space_collapsed_groups,
+custom_sections: &app.navigation_sidebar.custom_sections,
 hovered_recent_project: &app.workspace_state.hovered_recent_project,
 project_tools_menu_path: &app.workspace_state.project_tools_menu_path,
 work_sidebar_filter_scope: app.navigation_sidebar.work_sidebar_filter_scope,
@@ -128,6 +149,7 @@ fn input(app: &App) -> domain::ViewInput<'_> {
  domain::ViewInput {
 navigation_page,
 recent_projects: &app.workspace_state.recent_projects,
+recent_projects_edits: &app.workspace_state.recent_projects_edits,
 project_sessions_loading: &app.workspace_state.project_sessions_loading,
 desktop_locale: app.general_settings.desktop_locale,
 work_sidebar_collapsed: app.navigation_sidebar.work_sidebar_collapsed,
@@ -140,6 +162,9 @@ work_sidebar_filter_time: app.navigation_sidebar.work_sidebar_filter_time,
 work_sidebar_tab: app.navigation_sidebar.work_sidebar_tab,
 work_sidebar_width: app.layout_drag.work_sidebar_width,
 new_session_creating: app.workspace_state.new_session_creating,
+custom_sections: &app.navigation_sidebar.custom_sections,
+custom_section_menu: app.navigation_sidebar.custom_section_menu.as_ref(),
+custom_section_drag: app.navigation_sidebar.custom_section_drag.as_ref(),
 }}
 pub(super) fn view(app: &App) -> Element<'_, Message> {
  let model = cached_model(app);
@@ -175,7 +200,12 @@ pub(super) fn view(app: &App) -> Element<'_, Message> {
  });
  domain::TaskPresentation { row, thread_icon, project_icon, menu_anchor }
  };
- domain::view(&input(app), &model, card, &render, map)
+ let space_icon = |space: &domain::WorkSpaceItem| {
+     crate::app::components::system_settings_projects::project_avatar_for_path(
+         app, &space.label, space.path(), 18.0,
+     )
+ };
+ domain::view(&input(app), &model, card, &render, &space_icon, map)
 }
 #[cfg(test)]
 pub(super) fn refresh_all_message(app: &App) -> Message { map(domain::refresh_all_message(&input(app))) }

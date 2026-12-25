@@ -1,3 +1,13 @@
+pub use crate::views::modals::create_project::CreateProjectModalState;
+pub use crate::views::project::components::custom_sections::{
+    CustomSection, CustomSectionDragState, CustomSectionItemKind, CustomSectionMenuKey,
+    CustomSectionModalMode, CustomSectionModalState, CustomSectionSortMode, CustomSectionTarget,
+    CustomSectionsCatalog, NewSessionPlacement, SECTION_HEADER_DROP_PREFIX,
+    SIDEBAR_CUSTOM_SECTIONS_PREF_KEY, SPACE_GROUP_PINNED_KEY, SPACE_GROUP_PROJECTS_KEY,
+    SPACE_GROUP_UNSECTIONED_KEY, is_section_header_drop_target,
+};
+pub use crate::views::project::components::task_status_group::{TaskGroupKey, TaskStatusGroup};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum WorkSidebarFilterScope {
     #[default]
@@ -9,6 +19,7 @@ pub enum WorkSidebarFilterScope {
 pub enum WorkSidebarFilterStatus {
     #[default]
     All,
+    NeedsConfirmation,
     InProgress,
     Completed,
     Pending,
@@ -25,6 +36,7 @@ pub enum WorkSidebarFilterTime {
 
 pub const WORK_SIDEBAR_RAIL_WIDTH: f32 = 54.0;
 pub const WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS: usize = 10;
+pub const WORK_SIDEBAR_INITIAL_VISIBLE_SPACES: usize = 100;
 pub const WORK_SIDEBAR_LOAD_MORE_STEP: usize = 5;
 pub const WORK_SIDEBAR_SPACE_TASKS_INITIAL_VISIBLE: usize = 20;
 pub const WORK_SIDEBAR_SPACE_TASKS_LOAD_MORE_STEP: usize = 20;

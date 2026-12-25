@@ -121,6 +121,7 @@ pub(crate) fn ensure_loaded(app: &mut App, endpoint: GatewayEndpoint) -> Task<Me
     let state = &mut app.project_order;
     if state.scope.as_ref() != Some(&scope) {
         state.scope = Some(scope);
+        app.session_ui_projection.sidebar.get_mut().take();
         state.loading = false;
         state.request = state.request.wrapping_add(1);
         state.drag = None;
@@ -173,6 +174,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 match result {
                     Ok(order) => {
                         state.orders.insert(scope, order);
+                        app.session_ui_projection.sidebar.get_mut().take();
                         #[cfg(not(target_arch = "wasm32"))]
                         if super::workbench_projects::workspace_picker_open(app)
                             && app.workbench_projects.search(ProjectList::WorkspacePicker).is_none()
@@ -212,7 +214,27 @@ pub(super) fn toggle_pin(app: &mut App, list: ProjectList, path: &str) -> Task<M
     if !project_paths(app, list, false).contains(&path) {
         return Task::none();
     }
-    edit(app, |order| order.toggle_pin(path))
+    let was_pinned = app.project_order.order().is_some_and(|order| order.is_pinned(path));
+    let pin_task = edit(app, |order| order.toggle_pin(path));
+    if !was_pinned && app.navigation_sidebar.custom_sections.assign_project(path, None) {
+        let save_section = app.save_desktop_preference(
+            crate::app::state::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
+            app.navigation_sidebar.custom_sections.to_json(),
+        );
+        return Task::batch([pin_task, save_section]);
+    }
+    pin_task
+}
+
+pub(crate) fn unpin_if_pinned(app: &mut App, path: &str) -> Task<Message> {
+    if !app.project_order.order().is_some_and(|order| order.is_pinned(path)) {
+        return Task::none();
+    }
+    edit(app, |order| {
+        if order.is_pinned(path) {
+            order.toggle_pin(path);
+        }
+    })
 }
 
 fn sort_by_name(app: &mut App, list: ProjectList) -> Task<Message> {
@@ -240,6 +262,7 @@ fn edit(app: &mut App, update: impl FnOnce(&mut ProjectOrder)) -> Task<Message> 
     }
     let Some(order) = state.orders.get_mut(&scope) else { return Task::none() };
     update(order);
+    app.session_ui_projection.sidebar.get_mut().take();
     let value = serde_json::json!(order);
     app.save_desktop_preference(PREFERENCE, value)
 }

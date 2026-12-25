@@ -10,7 +10,10 @@ fn error_field(field: ErrorField) -> crate::app::i18n::input::ErrorField {
 pub(crate) fn handle(app: &mut App, message: ProjectMessage) -> Option<iced::Task<Message>> {
     let event = match message {
         ProjectMessage::ProjectCreateSessionPickerLoaded { project_path, options } => Event::Loaded { project_path, options },
-        ProjectMessage::ProjectCreateSessionPickerClose => Event::Close,
+        ProjectMessage::ProjectCreateSessionPickerClose => {
+            app.navigation_sidebar.pending_new_session_placement = None;
+            Event::Close
+        }
         ProjectMessage::ProjectCreateSessionWorktreeNameChanged(name) => Event::Name(name),
         ProjectMessage::ProjectCreateSessionPicked { project_path, directory } => Event::Picked { project_path, directory },
         ProjectMessage::ProjectCreateSessionWorktree(path) => Event::Create(path),

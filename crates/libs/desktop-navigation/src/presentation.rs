@@ -9,9 +9,15 @@ pub enum WorkResourceMode {
 }
 
 pub use desktop_workspace::views::project::layout::work_sidebar::presentation::{
-    WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS, WORK_SIDEBAR_LOAD_MORE_STEP, WORK_SIDEBAR_RAIL_WIDTH,
-    WORK_SIDEBAR_SPACE_TASKS_INITIAL_VISIBLE, WORK_SIDEBAR_SPACE_TASKS_LOAD_MORE_STEP,
-    WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime, WorkSidebarTab,
+    CreateProjectModalState, CustomSection, CustomSectionDragState, CustomSectionItemKind, CustomSectionMenuKey,
+    CustomSectionModalMode, CustomSectionModalState, CustomSectionSortMode, CustomSectionTarget,
+    CustomSectionsCatalog, NewSessionPlacement, SECTION_HEADER_DROP_PREFIX,
+    SIDEBAR_CUSTOM_SECTIONS_PREF_KEY, SPACE_GROUP_PINNED_KEY, SPACE_GROUP_PROJECTS_KEY,
+    SPACE_GROUP_UNSECTIONED_KEY, TaskGroupKey, TaskStatusGroup,
+    WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS, WORK_SIDEBAR_INITIAL_VISIBLE_SPACES,
+    WORK_SIDEBAR_LOAD_MORE_STEP, WORK_SIDEBAR_RAIL_WIDTH, WORK_SIDEBAR_SPACE_TASKS_INITIAL_VISIBLE,
+    WORK_SIDEBAR_SPACE_TASKS_LOAD_MORE_STEP, WorkSidebarFilterScope, WorkSidebarFilterStatus,
+    WorkSidebarFilterTime, WorkSidebarTab, is_section_header_drop_target,
 };
 
 #[cfg(test)]

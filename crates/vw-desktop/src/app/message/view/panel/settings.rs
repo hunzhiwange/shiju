@@ -56,15 +56,24 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 return Task::none();
             }
             match result {
-                Ok(path) => crate::app::message::project::update(
-                    app,
-                    ProjectMessage::ProjectCreateSession(path),
-                ),
-                Err(_) => app.show_localized_toast(
-                    crate::app::state::ToastKind::Error,
-                    "无法打开默认工作区项目",
-                    vec![],
-                ),
+                Ok(path) => {
+                    let saved_placement =
+                        app.navigation_sidebar.pending_new_session_placement.take();
+                    let task = crate::app::message::project::update(
+                        app,
+                        ProjectMessage::ProjectCreateSession(path),
+                    );
+                    app.navigation_sidebar.pending_new_session_placement = saved_placement;
+                    task
+                }
+                Err(_) => {
+                    app.navigation_sidebar.pending_new_session_placement = None;
+                    app.show_localized_toast(
+                        crate::app::state::ToastKind::Error,
+                        "无法打开默认工作区项目",
+                        vec![],
+                    )
+                }
             }
         }
         ViewMessage::RestartApp => {
@@ -667,6 +676,9 @@ fn update_navigation(
     target: Option<SystemSettingsSearchTarget>,
 ) -> Task<Message> {
     use desktop_navigation::panel::settings as domain;
+    if matches!(message, domain::Message::ProjectFileNewSession) {
+        app.navigation_sidebar.pending_new_session_placement = None;
+    }
     if matches!(message, domain::Message::ProjectFileNewSession)
         && app.navigation_tabs.project_path.is_none()
     {
@@ -757,7 +769,7 @@ fn update_navigation(
                     );
                 }
             }
-            Task::done(Message::Project(ProjectMessage::OpenFolderPressed))
+            super::session_context_actions::open_create_project_modal(app)
         }
         Some(domain::Effect::SaveAllFiles) => {
             app.preview_state.show_preview_context_menu = false;

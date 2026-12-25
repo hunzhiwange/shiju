@@ -38,20 +38,20 @@ fn work_sidebar_tabs_and_load_more_keep_independent_limits() {
     let mut app = State::default();
     assert_eq!(app.work_sidebar_tab, WorkSidebarTab::Tasks);
     assert_eq!(app.work_sidebar_visible_tasks, WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS);
-    assert_eq!(app.work_sidebar_visible_spaces, WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS);
+    assert_eq!(app.work_sidebar_visible_spaces, 100);
 
     let _task = update(&mut app, Message::WorkSidebarLoadMorePressed);
     assert_eq!(
         app.work_sidebar_visible_tasks,
         WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS + WORK_SIDEBAR_LOAD_MORE_STEP
     );
-    assert_eq!(app.work_sidebar_visible_spaces, WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS);
+    assert_eq!(app.work_sidebar_visible_spaces, 100);
 
     let _task = update(&mut app, Message::WorkSidebarTabSelected(WorkSidebarTab::Spaces));
     let _task = update(&mut app, Message::WorkSidebarLoadMorePressed);
     assert_eq!(
         app.work_sidebar_visible_spaces,
-        WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS + WORK_SIDEBAR_LOAD_MORE_STEP
+        100 + WORK_SIDEBAR_LOAD_MORE_STEP
     );
 
     let _task = update(
@@ -59,7 +59,7 @@ fn work_sidebar_tabs_and_load_more_keep_independent_limits() {
         Message::WorkSidebarFilterStatusSelected(WorkSidebarFilterStatus::Completed),
     );
     assert_eq!(app.work_sidebar_visible_tasks, WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS);
-    assert_eq!(app.work_sidebar_visible_spaces, WORK_SIDEBAR_INITIAL_VISIBLE_ITEMS);
+    assert_eq!(app.work_sidebar_visible_spaces, 100);
 }
 
 #[test]
@@ -146,6 +146,215 @@ fn work_sidebar_project_nav_hover_shows_create_entry_and_clears_on_collapse() {
     let _task = update(&mut app, Message::WorkSidebarToggled);
     assert!(app.work_sidebar_collapsed);
     assert!(!app.work_sidebar_project_nav_hovered);
+}
+
+#[test]
+fn task_status_collapsed_groups_and_expanded_spaces_round_trip_through_config() {
+    use crate::panel::work_sidebar::TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY;
+    use crate::panel::work_workspace::{
+        Message as WorkspaceMessage, WORK_EXPANDED_SPACES_PREF_KEY, update as update_workspace,
+    };
+
+    let mut sidebar = State::default();
+    assert!(sidebar.work_task_collapsed_groups.is_empty());
+    assert!(sidebar.code_task_collapsed_groups.is_empty());
+    assert!(sidebar.work_space_collapsed_groups.is_empty());
+
+    let saved = update(&mut sidebar, Message::WorkTaskGroupToggled(TaskStatusGroup::Completed))
+        .expect("toggling work task group should emit preference patch");
+    assert_eq!(saved.0, TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY);
+    assert!(sidebar.work_task_collapsed_groups.contains(&TaskStatusGroup::Completed));
+
+    let _ = update(
+        &mut sidebar,
+        Message::WorkSpaceTaskGroupToggled("/workspace/a".into(), TaskStatusGroup::Unread),
+    );
+    let saved = update(&mut sidebar, Message::CodeTaskGroupToggled(TaskStatusGroup::Pinned))
+        .expect("toggling code task group should emit preference patch");
+
+    let mut workspace = crate::app_init::work_workspace();
+    update_workspace(&mut workspace, WorkspaceMessage::WorkSpaceToggled("/workspace/a".into()));
+    let cfg = serde_json::json!({
+        (TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY): saved.1,
+        (WORK_EXPANDED_SPACES_PREF_KEY): workspace.expanded_spaces_json(),
+    });
+
+    let restored_sidebar = crate::app_init::sidebar(&cfg);
+    assert!(restored_sidebar.work_task_collapsed_groups.contains(&TaskStatusGroup::Completed));
+    assert!(restored_sidebar.code_task_collapsed_groups.contains(&TaskStatusGroup::Pinned));
+    assert!(
+        restored_sidebar
+            .work_space_collapsed_groups
+            .get("/workspace/a")
+            .is_some_and(|groups| groups.contains(&TaskStatusGroup::Unread))
+    );
+
+    let restored_workspace = crate::app_init::work_workspace_from_config(&cfg);
+    assert!(restored_workspace.work_expanded_spaces.contains("/workspace/a"));
+
+    let _ = update(
+        &mut sidebar,
+        Message::WorkSpaceTaskGroupToggled("/workspace/a".into(), TaskStatusGroup::Unread),
+    );
+    assert!(!sidebar.work_space_collapsed_groups.contains_key("/workspace/a"));
+
+    let _ = update(
+        &mut sidebar,
+        Message::OpenCreateCustomSectionModal(Some(CustomSectionTarget::Project {
+            path: "/workspace/a".into(),
+        })),
+    );
+    let _ = update(&mut sidebar, Message::CustomSectionModalNameChanged("你好222".into()));
+    let custom_saved = update(&mut sidebar, Message::CustomSectionModalSubmitted)
+        .expect("submitting custom section modal should emit preference patch");
+    assert_eq!(custom_saved.0, SIDEBAR_CUSTOM_SECTIONS_PREF_KEY);
+    let sec_id = sidebar.custom_sections.sections[0].id.clone();
+    assert_eq!(sidebar.custom_sections.section_id_for_project("/workspace/a"), Some(sec_id.as_str()));
+
+    let restored_custom = crate::app_init::sidebar(&serde_json::json!({
+        (SIDEBAR_CUSTOM_SECTIONS_PREF_KEY): custom_saved.1,
+    }));
+    assert_eq!(restored_custom.custom_sections.sections[0].name, "你好222");
+    assert_eq!(
+        restored_custom.custom_sections.section_id_for_project("/workspace/a"),
+        Some(sec_id.as_str())
+    );
+
+    let menu_key = CustomSectionMenuKey {
+        scope: "work_tasks".into(),
+        section_id: sec_id.clone(),
+    };
+    let _ = update(&mut sidebar, Message::CustomSectionMenuToggled(menu_key.clone()));
+    assert_eq!(sidebar.custom_section_menu.as_ref(), Some(&menu_key));
+    let _ = update(&mut sidebar, Message::CustomSectionMenuToggled(menu_key.clone()));
+    assert!(sidebar.custom_section_menu.is_none());
+
+    let _ = update(
+        &mut sidebar,
+        Message::OpenArchiveCustomSectionChatsModal { section_id: sec_id.clone(), chat_count: 0 },
+    );
+    assert!(sidebar.custom_section_modal.is_none());
+
+    let _ = update(&mut sidebar, Message::CustomSectionMenuToggled(menu_key));
+    let _ = update(
+        &mut sidebar,
+        Message::OpenArchiveCustomSectionChatsModal { section_id: sec_id.clone(), chat_count: 2 },
+    );
+    assert!(sidebar.custom_section_menu.is_none());
+    assert_eq!(
+        sidebar.custom_section_modal,
+        Some(crate::presentation::CustomSectionModalState {
+            mode: crate::presentation::CustomSectionModalMode::ArchiveChats {
+                section_id: sec_id.clone(),
+                chat_count: 2,
+            },
+            name: "你好222".into(),
+        })
+    );
+    let _ = update(&mut sidebar, Message::CustomSectionModalCancelled);
+    assert!(sidebar.custom_section_modal.is_none());
+
+    let _ = update(
+        &mut sidebar,
+        Message::AssignSessionCustomSection {
+            session_id: "s-a".into(),
+            section_id: Some(sec_id.clone()),
+        },
+    );
+    let _ = update(
+        &mut sidebar,
+        Message::AssignSessionCustomSection {
+            session_id: "s-b".into(),
+            section_id: Some(sec_id.clone()),
+        },
+    );
+    let sort_saved = update(
+        &mut sidebar,
+        Message::SetCustomSectionSortMode {
+            section_id: sec_id.clone(),
+            sort_mode: CustomSectionSortMode::Manual,
+            seed_sessions: vec!["s-a".into(), "s-b".into()],
+            seed_projects: vec!["/workspace/a".into()],
+        },
+    );
+    assert!(sort_saved.is_some());
+    assert_eq!(sidebar.custom_sections.sort_mode(&sec_id), CustomSectionSortMode::Manual);
+
+    let _ = update(
+        &mut sidebar,
+        Message::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_id.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible: vec!["s-a".into(), "s-b".into()],
+            event: desktop_workspace::project_order::view::DragEvent::Start("s-b".into()),
+        },
+    );
+    let _ = update(
+        &mut sidebar,
+        Message::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_id.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible: vec!["s-a".into(), "s-b".into()],
+            event: desktop_workspace::project_order::view::DragEvent::Hover("s-a".into()),
+        },
+    );
+    let drop_saved = update(
+        &mut sidebar,
+        Message::CustomSectionFinishDrag(desktop_workspace::project_order::view::DragEvent::Drop),
+    );
+    assert!(drop_saved.is_some());
+    assert_eq!(
+        sidebar.custom_sections.section(&sec_id).unwrap().manual_session_order,
+        vec!["s-b", "s-a"]
+    );
+
+    // Dragging an unsectioned conversation onto another custom section header works without manual sort
+    update(
+        &mut sidebar,
+        Message::OpenCreateCustomSectionModal(None),
+    );
+    update(
+        &mut sidebar,
+        Message::CustomSectionModalNameChanged("高级分区".into()),
+    );
+    let _ = update(&mut sidebar, Message::CustomSectionModalSubmitted);
+    let sec_advanced = sidebar.custom_sections.sections[1].id.clone();
+    assert_eq!(sidebar.custom_sections.sort_mode(&sec_advanced), CustomSectionSortMode::Updated);
+
+    let _ = update(
+        &mut sidebar,
+        Message::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: crate::presentation::SPACE_GROUP_UNSECTIONED_KEY.into(),
+            kind: CustomSectionItemKind::Session,
+            visible: vec!["s-free".into()],
+            event: desktop_workspace::project_order::view::DragEvent::Start("s-free".into()),
+        },
+    );
+    let _ = update(
+        &mut sidebar,
+        Message::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: sec_advanced.clone(),
+            kind: CustomSectionItemKind::Session,
+            visible: Vec::new(),
+            event: desktop_workspace::project_order::view::DragEvent::Hover(format!(
+                "{}{sec_advanced}",
+                crate::presentation::SECTION_HEADER_DROP_PREFIX
+            )),
+        },
+    );
+    let cross_drop_saved = update(
+        &mut sidebar,
+        Message::CustomSectionFinishDrag(desktop_workspace::project_order::view::DragEvent::Drop),
+    );
+    assert!(cross_drop_saved.is_some());
+    assert_eq!(
+        sidebar.custom_sections.section_id_for_session("s-free"),
+        Some(sec_advanced.as_str())
+    );
 }
 
 mod layout;

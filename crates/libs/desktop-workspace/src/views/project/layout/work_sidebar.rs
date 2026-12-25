@@ -10,7 +10,9 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_ui_controls::overlays::{BelowOverlay, PointBelowOverlay, SideOverlay};
 use desktop_ui_controls::right_click_area::RightClickArea;
 use super::super::components::session_row::{SessionRowDetails, SessionRowStatus as WorkTaskStatus};
-use super::super::components::sessions_panel::{self, build_session_menu};
+use super::super::components::sessions_panel::{
+    self, SessionMenuProjectTarget, SessionMenuSpec, build_session_menu_with_spec,
+};
 use super::styles::work_surface_style;
 pub mod presentation;
 pub mod events;
@@ -27,7 +29,7 @@ const WORK_FILTER_CONTROL_SIZE: f32 = 30.0;
 const MILLIS_PER_DAY: u64 = 24 * 60 * 60 * 1_000;
 
 mod model;
-pub use model::{WorkTaskItem, WorkSpaceItem, WorkSidebarModel, ModelInput, model, compare_sessions, project_label, navigation_specs, more_menu_item_specs, header_icon_specs};
+pub use model::{WorkTaskItem, WorkTaskGroup, SpaceGroupKey, WorkSpaceGroup, WorkSpaceItem, WorkSidebarModel, ModelInput, model, compare_sessions, project_label, navigation_specs, more_menu_item_specs, header_icon_specs};
 
 #[cfg(not(target_arch = "wasm32"))]
 fn expert_hub_message(section: ExpertHubSection) -> Message {
@@ -93,7 +95,11 @@ fn muted_project_icon(
     Stack::new().push(icon).push(tint).into()
 }
 
-fn task_button(task: &WorkTaskItem, render: &dyn Fn(&WorkTaskItem) -> TaskPresentation) -> Element<'static, Message> {
+fn task_button(
+    app: &ViewInput<'_>,
+    task: &WorkTaskItem,
+    render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+) -> Element<'static, Message> {
     let presentation = render(task);
     let open = task.message.clone();
     let content = super::super::components::session_row::session_row_with_project_icon(
@@ -105,9 +111,34 @@ fn task_button(task: &WorkTaskItem, render: &dyn Fn(&WorkTaskItem) -> TaskPresen
     });
     if task.details.pending { return content; }
     let id = task.id.clone();
-    let menu = presentation.menu_anchor.map(|anchor| (
-        build_session_menu(desktop_i18n::I18n::new(presentation.row.desktop_locale), task.id.clone()).map(Message::Session), anchor,
-    ));
+    let menu = presentation.menu_anchor.map(|anchor| {
+        let projects = app
+            .recent_projects
+            .iter()
+            .map(|candidate| SessionMenuProjectTarget {
+                path: candidate.clone(),
+                label: project_label(app.recent_projects, app.recent_projects_edits, candidate),
+                is_current: candidate == &task.project_path,
+            })
+            .collect();
+        (
+            build_session_menu_with_spec(
+                desktop_i18n::I18n::new(presentation.row.desktop_locale),
+                SessionMenuSpec {
+                    project_id: task.details.project_id().to_owned(),
+                    session_id: task.id.clone(),
+                    directory: task.details.directory.clone(),
+                    pinned: presentation.row.pinned,
+                    unread: task.status == WorkTaskStatus::Updated,
+                    projects,
+                    custom_sections: &app.custom_sections.sections,
+                    current_section_id: app.custom_sections.section_id_for_session(&task.id),
+                },
+            )
+            .map(Message::Session),
+            anchor,
+        )
+    });
     session_context_menu(content, move |position| Message::Project(ProjectMessage::SessionRightClicked(id.clone(), position.x, position.y)), menu, Message::Project(ProjectMessage::SessionMenuClose))
 }
 
@@ -117,7 +148,13 @@ pub fn session_context_menu<'a, M: Clone + 'static>(
 ) -> Element<'a, M> {
     let content: Element<'a, M> = RightClickArea::new(content, Box::new(right_click)).into();
     if let Some((menu, anchor)) = menu {
-        PointBelowOverlay::new(content, menu).show(true).anchor(anchor).on_close(close).into()
+        PointBelowOverlay::new(content, menu)
+            .show(true)
+            .anchor(anchor)
+            .within_window()
+            .capture_keyboard()
+            .on_close(close)
+            .into()
     } else { content }
 }
 
@@ -187,8 +224,17 @@ fn tabs(
             WorkSidebarTab::Spaces,
             selected == WorkSidebarTab::Spaces,
         ),
+        header_icon_button_sized(
+            i18n,
+            header_icon(Icon::Plus),
+            i18n.__("新建分区"),
+            Message::View(ViewMessage::OpenCreateCustomSectionModal),
+            false,
+            WORK_HEADER_CONTROL_SIZE,
+        ),
     ]
     .spacing(6)
+    .align_y(iced::Alignment::Center)
     .width(Length::Fill)
     .into()
 }
@@ -198,11 +244,12 @@ pub fn view<'a, M: Clone + 'static>(
     model: &WorkSidebarModel,
     current_project: Option<Element<'a, M>>,
     render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
+    space_icon: &dyn Fn(&WorkSpaceItem) -> Element<'static, Message>,
     map: fn(Message) -> M,
 ) -> Element<'a, M> {
     let active_list = match app.work_sidebar_tab {
         WorkSidebarTab::Tasks => tasks_section(app, model, render),
-        WorkSidebarTab::Spaces => spaces_section(app, model, render),
+        WorkSidebarTab::Spaces => spaces_section(app, model, render, space_icon),
     };
     let scroll = scrollable(
         container(active_list.map(map))
@@ -269,6 +316,7 @@ pub struct ViewInput<'a> {
  pub navigation_page: Option<NavigationPage>,
  pub desktop_locale: config_ui::DesktopLocale,
  pub recent_projects: &'a [String],
+ pub recent_projects_edits: &'a [String],
  pub project_sessions_loading: &'a std::collections::HashSet<String>,
  pub work_sidebar_collapsed: bool,
  pub work_sidebar_more_open: bool,
@@ -280,6 +328,9 @@ pub struct ViewInput<'a> {
  pub work_sidebar_tab: WorkSidebarTab,
  pub work_sidebar_width: f32,
  pub new_session_creating: bool,
+ pub custom_sections: &'a CustomSectionsCatalog,
+ pub custom_section_menu: Option<&'a CustomSectionMenuKey>,
+ pub custom_section_drag: Option<&'a CustomSectionDragState>,
 }
 
 #[cfg(test)]

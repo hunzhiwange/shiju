@@ -2,18 +2,23 @@ use crate::views::project::layout::work_sidebar::{
     self, ModelInput, WorkSidebarModel, events as sidebar_events,
 };
 use session_info::{Info, TimeInfo};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use work_sidebar::presentation::{
-    WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime,
+    CustomSectionsCatalog, TaskStatusGroup, WorkSidebarFilterScope, WorkSidebarFilterStatus,
+    WorkSidebarFilterTime,
 };
 
 struct SidebarFixture {
+    project_order: crate::project_order::ProjectOrder,
     recent_projects: Vec<String>,
     recent_projects_edits: Vec<String>,
     project_path: Option<String>,
     project_sessions: HashMap<String, Vec<Info>>,
     work_expanded_spaces: HashSet<String>,
     work_sidebar_space_task_visible: HashMap<String, usize>,
+    work_task_collapsed_groups: BTreeSet<TaskStatusGroup>,
+    work_space_collapsed_groups: BTreeMap<String, BTreeSet<TaskStatusGroup>>,
+    custom_sections: CustomSectionsCatalog,
     hovered_recent_project: Option<String>,
     project_tools_menu_path: Option<String>,
     work_sidebar_filter_scope: WorkSidebarFilterScope,
@@ -24,18 +29,22 @@ struct SidebarFixture {
 impl Default for SidebarFixture {
     fn default() -> Self {
         Self {
+            project_order: Default::default(),
             recent_projects: vec![],
             recent_projects_edits: vec![],
             project_path: None,
             project_sessions: HashMap::new(),
             work_expanded_spaces: HashSet::new(),
             work_sidebar_space_task_visible: HashMap::new(),
+            work_task_collapsed_groups: BTreeSet::new(),
+            work_space_collapsed_groups: BTreeMap::new(),
+            custom_sections: CustomSectionsCatalog::default(),
             hovered_recent_project: None,
             project_tools_menu_path: None,
             work_sidebar_filter_scope: WorkSidebarFilterScope::All,
             work_sidebar_filter_time: WorkSidebarFilterTime::All,
             work_sidebar_visible_tasks: 10,
-            work_sidebar_visible_spaces: 10,
+            work_sidebar_visible_spaces: work_sidebar::presentation::WORK_SIDEBAR_INITIAL_VISIBLE_SPACES,
         }
     }
 }
@@ -46,6 +55,7 @@ impl SidebarFixture {
 
     fn model_with_drafts(&self, drafts: &[(&str, Info)]) -> WorkSidebarModel {
         work_sidebar::model(&ModelInput {
+            project_order: Some(&self.project_order),
             recent_projects: &self.recent_projects,
             recent_projects_edits: &self.recent_projects_edits,
             project_path: &self.project_path,
@@ -66,6 +76,9 @@ impl SidebarFixture {
             work_sidebar_visible_spaces: self.work_sidebar_visible_spaces,
             work_expanded_spaces: &self.work_expanded_spaces,
             work_sidebar_space_task_visible: &self.work_sidebar_space_task_visible,
+            work_task_collapsed_groups: &self.work_task_collapsed_groups,
+            work_space_collapsed_groups: &self.work_space_collapsed_groups,
+            custom_sections: &self.custom_sections,
             hovered_recent_project: &self.hovered_recent_project,
             project_tools_menu_path: &self.project_tools_menu_path,
         })
@@ -341,7 +354,7 @@ fn work_sidebar_builds_workbuddy_sections_from_real_projects() {
 }
 
 #[test]
-fn work_sidebar_paginates_tasks_and_spaces_from_ten_in_steps_of_five() {
+fn work_sidebar_paginates_tasks_and_spaces_independently() {
     let mut app = SidebarFixture::default();
     app.recent_projects.clear();
     app.recent_projects_edits.clear();
@@ -360,17 +373,27 @@ fn work_sidebar_paginates_tasks_and_spaces_from_ten_in_steps_of_five() {
         );
     }
 
+    app.recent_projects.extend((13..100).map(|i| format!("/workspace/project-{i}")));
+    let full = app.model();
+    assert_eq!(full.spaces.len(), 100);
+    assert_eq!(full.space_total, 100);
+
+    app.recent_projects.push("/workspace/project-100".into());
+    app.project_order.toggle_pin("/workspace/project-100");
     let initial = app.model();
+    assert_eq!(initial.spaces[0].path, "/workspace/project-100");
+    assert_eq!(initial.tasks[0].id, "session-12");
     assert_eq!(initial.tasks.len(), 10);
     assert_eq!(initial.task_total, 13);
-    assert_eq!(initial.spaces.len(), 10);
-    assert_eq!(initial.space_total, 13);
+    assert_eq!(initial.spaces.len(), 100);
+    assert_eq!(initial.space_total, 101);
 
     app.work_sidebar_visible_tasks += 5;
     app.work_sidebar_visible_spaces += 5;
     let loaded = app.model();
     assert_eq!(loaded.tasks.len(), 13);
-    assert_eq!(loaded.spaces.len(), 13);
+    assert_eq!(loaded.spaces.len(), 101);
+    assert_eq!(loaded.spaces[0].path, "/workspace/project-100");
 }
 
 #[test]

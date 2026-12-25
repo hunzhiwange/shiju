@@ -71,12 +71,23 @@ pub struct NativeCliStatus {
     pub installations: Vec<vw_api_app_identity::AppInstallation>,
     pub managed_installation: Option<AppInstallationId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registered_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub registered_installation: Option<AppInstallationId>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub workbench_installation: Option<AppInstallationId>,
     pub environment: AppInstallationEnvironment,
     pub version_mode: NativeCliVersionMode,
     pub can_install: bool,
     pub can_update: bool,
     pub manual_guidance: Vec<NativeCliManualGuidance>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct NativeCliRegistrationRequest {
+    #[serde(default)]
+    pub path: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -83,3 +83,55 @@ fn cc_apps_action_contract_roundtrip_native_cli_versions() {
         assert!(serde_json::from_value::<AppActionPreviewRequest>(extra).is_err());
     }
 }
+
+#[test]
+fn native_cli_registration_contract_round_trips() {
+    let with_path =
+        NativeCliRegistrationRequest { path: Some("/Users/demo/.local/bin/agy".into()) };
+    let wire = json!({"path": "/Users/demo/.local/bin/agy"});
+    assert_eq!(serde_json::to_value(&with_path).unwrap(), wire);
+    assert_eq!(serde_json::from_value::<NativeCliRegistrationRequest>(wire).unwrap(), with_path);
+
+    let reset = NativeCliRegistrationRequest { path: None };
+    let reset_wire = json!({"path": null});
+    assert_eq!(serde_json::to_value(&reset).unwrap(), reset_wire);
+    assert_eq!(serde_json::from_value::<NativeCliRegistrationRequest>(reset_wire).unwrap(), reset);
+    assert_eq!(serde_json::from_value::<NativeCliRegistrationRequest>(json!({})).unwrap(), reset);
+
+    for field in ["command", "argv", "cwd", "env", "installationId", "extra"] {
+        let mut bad = json!({"path": "/Users/demo/.local/bin/agy"});
+        bad[field] = json!("untrusted");
+        assert!(serde_json::from_value::<NativeCliRegistrationRequest>(bad).is_err(), "{field}");
+    }
+
+    let base_status = json!({
+        "entry": {
+            "id": "agy",
+            "name": "Antigravity",
+            "cliCommand": "agy",
+            "runtimeKinds": ["native_cli"]
+        },
+        "installations": [],
+        "managedInstallation": null,
+        "environment": {"kind": "macos"},
+        "versionMode": "in_place",
+        "canInstall": true,
+        "canUpdate": false,
+        "manualGuidance": []
+    });
+    let omitted: NativeCliStatus = serde_json::from_value(base_status.clone()).unwrap();
+    assert_eq!(omitted.registered_path, None);
+    assert_eq!(omitted.registered_installation, None);
+    assert_eq!(serde_json::to_value(&omitted).unwrap(), base_status);
+
+    let mut registered_wire = base_status;
+    registered_wire["registeredPath"] = json!("/Users/demo/.local/bin/agy");
+    registered_wire["registeredInstallation"] = json!("inst-agy-1");
+    let registered: NativeCliStatus = serde_json::from_value(registered_wire.clone()).unwrap();
+    assert_eq!(registered.registered_path.as_deref(), Some("/Users/demo/.local/bin/agy"));
+    assert_eq!(
+        registered.registered_installation,
+        Some(vw_api_app_identity::AppInstallationId("inst-agy-1".into()))
+    );
+    assert_eq!(serde_json::to_value(&registered).unwrap(), registered_wire);
+}

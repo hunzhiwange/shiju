@@ -120,3 +120,40 @@ fn desktop_gettext_catalog_embedded_translations_preserve_format_signatures() {
         }
     }
 }
+
+#[test]
+fn desktop_gettext_catalog_covers_native_cli_registration_keys() {
+    const KEYS: [&str; 11] = [
+        "可执行文件路径",
+        "输入原生 CLI 可执行文件或所在目录的绝对路径",
+        "注册路径",
+        "自动定位",
+        "设为使用路径",
+        "已注册",
+        "未加入系统 PATH",
+        "已保存原生 CLI 路径注册。",
+        "已清除手动路径并重新自动定位。",
+        "路径无效或与当前原生 CLI 不匹配，请检查可执行文件路径。",
+        "将在网关主机的官方默认目录中安装或升级，完成后自动记录可执行文件位置。",
+    ];
+    let en: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("locales/en.json")).unwrap();
+    let tw: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(include_str!("locales/zh-TW.json")).unwrap();
+    let i18n_en = I18n::new(DesktopLocale::English);
+    let i18n_tw = I18n::new(DesktopLocale::TraditionalChinese);
+    for key in KEYS {
+        let en_val = en
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("missing en.json key: {key}"));
+        let tw_val = tw
+            .get(key)
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_else(|| panic!("missing zh-TW.json key: {key}"));
+        assert!(!en_val.trim().is_empty(), "empty en.json translation: {key}");
+        assert!(!tw_val.trim().is_empty(), "empty zh-TW.json translation: {key}");
+        assert_eq!(i18n_en.__(key), en_val);
+        assert_eq!(i18n_tw.__(key), tw_val);
+    }
+}

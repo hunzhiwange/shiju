@@ -2,7 +2,7 @@ use super::GatewayAppLifecycleClient;
 use serde::{Serialize, de::DeserializeOwned};
 use vw_api_app_operations::{
     AppActionExecutionResult, AppActionPreview, AppActionPreviewRequest, AppActionSubmitRequest,
-    AppOperationStatus, NativeCliStatus,
+    AppOperationStatus, NativeCliRegistrationRequest, NativeCliStatus,
 };
 use vw_api_transport::id::TaskId;
 use vw_api_types::agent_apps::AppId;
@@ -58,6 +58,25 @@ impl GatewayAppLifecycleClient {
         self.native_cli_read(host, app, "/releases", Some(token)).await
     }
 
+    pub async fn register_native_cli(
+        &self,
+        host: &str,
+        app: AppId,
+        request: &NativeCliRegistrationRequest,
+    ) -> Result<NativeCliStatus, AgentAppsLifecycleError> {
+        self.native_cli_write(host, app, "/registration", request, None).await
+    }
+
+    pub async fn register_native_cli_authorized(
+        &self,
+        host: &str,
+        app: AppId,
+        request: &NativeCliRegistrationRequest,
+        token: &str,
+    ) -> Result<NativeCliStatus, AgentAppsLifecycleError> {
+        self.native_cli_write(host, app, "/registration", request, Some(token)).await
+    }
+
     async fn native_cli_read<T: DeserializeOwned>(
         &self,
         host: &str,
@@ -65,16 +84,29 @@ impl GatewayAppLifecycleClient {
         suffix: &str,
         token: Option<&str>,
     ) -> Result<T, AgentAppsLifecycleError> {
-        let serde_json::Value::String(app) =
-            serde_json::to_value(app).expect("AppId serialization")
-        else {
-            unreachable!("AppId is a string");
-        };
         self.agent_apps_lifecycle_request::<(), _>(
             reqwest::Method::GET,
-            &format!("native-cli/{app}{suffix}"),
+            &native_cli_resource(app, suffix),
             host,
             None,
+            token,
+        )
+        .await
+    }
+
+    async fn native_cli_write<B: Serialize, T: DeserializeOwned>(
+        &self,
+        host: &str,
+        app: AppId,
+        suffix: &str,
+        body: &B,
+        token: Option<&str>,
+    ) -> Result<T, AgentAppsLifecycleError> {
+        self.agent_apps_lifecycle_request(
+            reqwest::Method::PUT,
+            &native_cli_resource(app, suffix),
+            host,
+            Some(body),
             token,
         )
         .await
@@ -308,6 +340,14 @@ impl GatewayAppLifecycleClient {
         }
     }
 }
+fn native_cli_resource(app: AppId, suffix: &str) -> String {
+    let serde_json::Value::String(app) = serde_json::to_value(app).expect("AppId serialization")
+    else {
+        unreachable!("AppId is a string");
+    };
+    format!("native-cli/{app}{suffix}")
+}
+
 pub fn operation_path(id: &TaskId, events: bool) -> String {
     let mut encoded = String::new();
     for byte in id.0.bytes() {

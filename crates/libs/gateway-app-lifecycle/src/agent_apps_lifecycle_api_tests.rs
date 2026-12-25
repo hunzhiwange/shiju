@@ -1,6 +1,8 @@
-use vw_api_app_operations::{AppActionPreviewId, AppActionPreviewRequest, AppActionSubmitRequest, AppOperationPhase};
 use super::{AgentAppsLifecycleError, test_support};
 use serde_json::json;
+use vw_api_app_operations::{
+    AppActionPreviewId, AppActionPreviewRequest, AppActionSubmitRequest, AppOperationPhase,
+};
 use vw_api_transport::id::TaskId;
 
 #[tokio::test]
@@ -20,7 +22,8 @@ async fn cc_apps_lifecycle_sdk_roundtrip_preserves_ids_and_recovers_by_reading()
     let client = test_support::client(
         server
             .client()
-            .transport.endpoint()
+            .transport
+            .endpoint()
             .clone()
             .with_auth(gateway_endpoint::GatewayAuth { skey: Some("lifecycle-token".into()) }),
     )
@@ -143,7 +146,8 @@ async fn cc_apps_lifecycle_sdk_roundtrip_dropped_reply_and_redirect_never_repeat
             count
         });
         let client =
-            test_support::client(gateway_endpoint::GatewayEndpoint::new("127.0.0.1", port)).unwrap();
+            test_support::client(gateway_endpoint::GatewayEndpoint::new("127.0.0.1", port))
+                .unwrap();
         let result = client
             .agent_apps_action_submit(
                 "h",
@@ -241,4 +245,81 @@ async fn cc_apps_lifecycle_sdk_roundtrip_native_cli() {
         client.native_cli_status(host, AppId::GrokBuild).await,
         Err(AgentAppsLifecycleError::Transport(_))
     ));
+}
+
+#[tokio::test]
+async fn register_native_cli_sends_put_and_decodes_status() {
+    use vw_api_app_operations::{NativeCliRegistrationRequest, NativeCliVersionMode};
+    use vw_api_types::agent_apps::{AppId, AppInstallationId};
+
+    let server = test_support::server(vec![
+        (
+            200,
+            json!({
+                "entry": {"id":"agy","name":"Antigravity","cliCommand":"agy","runtimeKinds":["native_cli"]},
+                "installations":[],
+                "managedInstallation":"inst-agy-1",
+                "registeredPath":"/Users/demo/.local/bin/agy",
+                "registeredInstallation":"inst-agy-1",
+                "environment":{"kind":"macos"},
+                "versionMode":"in_place",
+                "canInstall":false,
+                "canUpdate":true,
+                "manualGuidance":[]
+            }),
+        ),
+        (
+            200,
+            json!({
+                "entry": {"id":"mimo-code","name":"MiMo Code","cliCommand":"mimo","runtimeKinds":["native_cli"]},
+                "installations":[],
+                "managedInstallation":null,
+                "environment":{"kind":"macos"},
+                "versionMode":"in_place",
+                "canInstall":true,
+                "canUpdate":false,
+                "manualGuidance":[]
+            }),
+        ),
+        (422, json!({"code":"invalid_path"})),
+    ]);
+    let host = "host /";
+    let token = "fixture-native-cli-grant";
+    let client = server.client();
+
+    let set_request =
+        NativeCliRegistrationRequest { path: Some("/Users/demo/.local/bin/agy".into()) };
+    let status = client.register_native_cli(host, AppId::Agy, &set_request).await.unwrap();
+    assert_eq!(status.entry.id, AppId::Agy);
+    assert_eq!(status.version_mode, NativeCliVersionMode::InPlace);
+    assert_eq!(status.registered_path.as_deref(), Some("/Users/demo/.local/bin/agy"));
+    assert_eq!(status.registered_installation, Some(AppInstallationId("inst-agy-1".into())));
+
+    let reset_request = NativeCliRegistrationRequest { path: None };
+    let reset_status = client
+        .register_native_cli_authorized(host, AppId::MiMoCode, &reset_request, token)
+        .await
+        .unwrap();
+    assert_eq!(reset_status.entry.id, AppId::MiMoCode);
+    assert_eq!(reset_status.registered_path, None);
+    assert_eq!(reset_status.registered_installation, None);
+
+    let invalid = NativeCliRegistrationRequest { path: Some("/bin/sh".into()) };
+    assert_eq!(
+        client.register_native_cli(host, AppId::Agy, &invalid).await.unwrap_err(),
+        AgentAppsLifecycleError::Http { status: 422, body: json!({"code":"invalid_path"}) }
+    );
+
+    for (path, expected_body, expected_token) in [
+        ("native-cli/agy/registration", json!({"path":"/Users/demo/.local/bin/agy"}), None),
+        ("native-cli/mimo-code/registration", json!({"path":null}), Some(token)),
+        ("native-cli/agy/registration", json!({"path":"/bin/sh"}), None),
+    ] {
+        let recorded = server.take_request();
+        assert_eq!(recorded.method, "PUT");
+        assert_eq!(recorded.path, format!("/v1/agent-apps/{path}?targetHostId=host+%2F"));
+        assert_eq!(recorded.body, expected_body);
+        assert_eq!(recorded.header("x-agent-apps-token"), expected_token);
+    }
+    server.join();
 }

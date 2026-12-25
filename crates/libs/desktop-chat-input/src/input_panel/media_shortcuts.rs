@@ -156,7 +156,7 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
     ];
     let rows = media_actions.len().div_ceil(ACTION_TILE_COLUMNS)
         + ability_count.div_ceil(ACTION_TILE_COLUMNS)
-        + (bundled_actions.len() + 1).div_ceil(ACTION_TILE_COLUMNS);
+        + (bundled_actions.len() + 3).div_ceil(ACTION_TILE_COLUMNS);
     let mut bundled_skills = bundled_actions
         .into_iter()
         .filter_map(|(label, icon, colors, message)| {
@@ -171,6 +171,24 @@ fn operations(app: QuickInput<'_>) -> Element<'_, Message> {
             Icon::Journals,
             BLUE_BADGE,
             Some(Message::Knowledge(KnowledgeMessage::Open)),
+        ));
+    }
+    let memo_label = app.i18n.__("新建备忘录");
+    if matches(memo_label) {
+        bundled_skills.push(action_tile(
+            memo_label,
+            Icon::PencilSquare,
+            TEAL_BADGE,
+            Some(Message::SelectMemoCreate),
+        ));
+    }
+    let sticky_label = app.i18n.__("新建便签");
+    if matches(sticky_label) || matches("便笺") {
+        bundled_skills.push(action_tile(
+            sticky_label,
+            Icon::Sticky,
+            AMBER_BADGE,
+            Some(Message::SelectStickyCreate),
         ));
     }
     if !query.is_empty() {

@@ -7,7 +7,13 @@ use std::sync::OnceLock;
 static REQUESTS: OnceLock<PathBuf> = OnceLock::new();
 
 pub struct InstanceGuard {
-    _lock: File,
+    _lock: Option<File>,
+}
+
+impl InstanceGuard {
+    pub(super) fn secondary() -> Self {
+        Self { _lock: None }
+    }
 }
 
 pub(super) fn acquire_or_forward(args: Vec<String>) -> io::Result<Option<InstanceGuard>> {
@@ -27,7 +33,7 @@ pub(super) fn acquire_or_forward(args: Vec<String>) -> io::Result<Option<Instanc
         Ok(()) => {
             super::receive_arguments(args)?;
             REQUESTS.set(requests).map_err(|_| io::Error::other("实例已初始化"))?;
-            Ok(Some(InstanceGuard { _lock: lock }))
+            Ok(Some(InstanceGuard { _lock: Some(lock) }))
         }
         Err(TryLockError::WouldBlock) => {
             let files: Vec<_> =

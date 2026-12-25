@@ -34,14 +34,48 @@ fn window_tab_title_prefers_project_and_title() {
 #[test]
 fn native_menu_action_ids_are_unique() {
     let ids = [
+        NativeMenuAction::FileNewWindow.id(),
         NativeMenuAction::FileNewSession.id(),
+        NativeMenuAction::FileNewProject.id(),
+        NativeMenuAction::FileOpenFolder.id(),
         NativeMenuAction::FileSave.id(),
         NativeMenuAction::EditCopy.id(),
         NativeMenuAction::ViewWorkBrowser.id(),
         NativeMenuAction::HelpAbout.id(),
     ];
+    for action in [
+        NativeMenuAction::FileNewWindow,
+        NativeMenuAction::FileNewProject,
+        NativeMenuAction::FileOpenFolder,
+    ] {
+        assert_eq!(NativeMenuAction::from_id(action.id()), Some(action));
+    }
     let mut sorted = ids.to_vec();
     sorted.sort_unstable();
     sorted.dedup();
     assert_eq!(sorted.len(), ids.len());
+}
+
+#[test]
+fn parse_secondary_window_args_extracts_project_and_session_targets() {
+    use crate::single_instance::{SecondaryWindowTarget, parse_secondary_window_args};
+
+    assert_eq!(parse_secondary_window_args(&["/workspace/alpha".into()]), None);
+    assert_eq!(
+        parse_secondary_window_args(&["--new-window".into()]),
+        Some(SecondaryWindowTarget { project: None, session: None })
+    );
+    assert_eq!(
+        parse_secondary_window_args(&[
+            "--new-window".into(),
+            "--open-project".into(),
+            "/workspace/shiju".into(),
+            "--open-session".into(),
+            "sess-42".into(),
+        ]),
+        Some(SecondaryWindowTarget {
+            project: Some("/workspace/shiju".into()),
+            session: Some("sess-42".into()),
+        })
+    );
 }

@@ -11,7 +11,10 @@ pub enum AgentSettingsEntryKind {
     Custom,
 }
 
-use config_tools::{COMPUTER_CONTROL_TOOL_ID, is_builtin_required_tool_id, is_mcp_dynamic_tool_id};
+use config_tools::{
+    COMPUTER_CONTROL_TOOL_ID, MEMO_CREATE_TOOL_ID, STICKY_CREATE_TOOL_ID,
+    is_builtin_required_tool_id, is_mcp_dynamic_tool_id,
+};
 #[derive(Debug, Clone)]
 pub struct DelegateAgentSettingsEntry {
     pub key: String,
@@ -59,6 +62,7 @@ impl DelegateAgentSettingsEntry {
     pub fn tool_selected(&self, id: &str) -> bool {
         if self.uses_live_tool_catalog() {
             !id.starts_with("knowledge_")
+                && !matches!(id, MEMO_CREATE_TOOL_ID | STICKY_CREATE_TOOL_ID)
         } else {
             self.allowed_tools.iter().any(|tool| tool == id)
         }

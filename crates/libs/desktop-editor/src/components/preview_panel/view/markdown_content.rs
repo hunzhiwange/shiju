@@ -13,16 +13,18 @@ pub fn render_preview<'a, Message: SelectionMessage + 'a>(
     i18n: I18n,
     theme: &Theme,
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
+    on_path: impl Fn(String) -> Message + 'a,
     on_toggle: Option<impl Fn(TaskToggle) -> Message + 'a>,
 ) -> Scrollable<'a, Message> {
     let body = selectable_preview(
         document,
         source,
-        markdown::Settings::with_text_size(14, theme),
+        theme,
         iced::widget::text::LineHeight::default(),
         i18n,
         |_| None,
         on_link,
+        on_path,
         on_toggle,
     );
     scrollable(container(body).padding([12, 14]).width(Length::Fill))

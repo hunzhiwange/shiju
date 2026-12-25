@@ -48,13 +48,33 @@ static BARE_LINK: LazyLock<Regex> = LazyLock::new(|| {
         r#""(?:~/|\.\.?/|/|[\w.-]+/)[^"\r\n]+"|'(?:~/|\.\.?/|/|[\w.-]+/)[^'\r\n]+'|"#,
         r#""[\w. -]+\.\p{L}[\w-]*"|'[\w. -]+\.\p{L}[\w-]*'|"#,
         r#"(?:(?-u:\b)(?:https?://|file://|www\.)|(?:~/|\.\.?/|/))"#,
-        r#"[^\s<>"`|，。；：！？、（）【】《》“”‘’]+|"#,
+        r#"[^\s\p{Cc}<>"`|，。；：！？、（）【】《》〈〉「」『』〔〕〖〗〘〙〚〛〝〞〟“”‘’—…⟨⟩［］｛｝＜＞＂｀｜＼｡｢｣､･]+|"#,
         r#"(?:[\w.-]+/)*[\w.-]+\.[\p{L}][\w-]*(?:#L\d+(?:-L\d+)?|:\d+(?::\d+)?)?"#,
     ))
     .expect("link and path pattern")
 });
 
+fn first_unmatched_open_delimiter(candidate: &str) -> Option<usize> {
+    [('(', ')'), ('[', ']'), ('{', '}')]
+        .into_iter()
+        .filter_map(|(open, close)| {
+            let mut stack = Vec::new();
+            for (idx, ch) in candidate.char_indices() {
+                if ch == open {
+                    stack.push(idx);
+                } else if ch == close {
+                    stack.pop();
+                }
+            }
+            stack.into_iter().next()
+        })
+        .min()
+}
+
 fn trim_url_punctuation(mut candidate: &str) -> &str {
+    if let Some(unclosed) = first_unmatched_open_delimiter(candidate) {
+        candidate = &candidate[..unclosed];
+    }
     let mut balances = [('(', ')'), ('[', ']'), ('{', '}')].map(|(open, close)| {
         (close, candidate.matches(close).count().saturating_sub(candidate.matches(open).count()))
     });
@@ -122,7 +142,8 @@ impl InlineBuilder {
             return;
         }
         let mut offset = 0;
-        for matched in BARE_LINK.find_iter(text) {
+        let mut search_from = 0;
+        while let Some(matched) = BARE_LINK.find_at(text, search_from) {
             let shown = matched.as_str();
             let quoted = shown.starts_with(['"', '\'']);
             let candidate =
@@ -137,6 +158,7 @@ impl InlineBuilder {
                     && !url && !www
                     && preceding.is_some_and(|ch| ch.is_alphanumeric() || "/:_.-<\\".contains(ch)))
             {
+                search_from = matched.end();
                 continue;
             }
             let target =
@@ -147,11 +169,16 @@ impl InlineBuilder {
                 } else {
                     LinkTarget::inferred_file_path(candidate)
                 };
-            if let Some(target) = target {
+            let shown = if quoted { shown } else { candidate };
+            if let Some(target) = target
+                && !shown.is_empty()
+            {
                 self.push(&text[offset..matched.start()], None);
-                let shown = if quoted { shown } else { candidate };
                 self.push(shown, Some(target));
                 offset = matched.start() + shown.len();
+                search_from = offset;
+            } else {
+                search_from = matched.end();
             }
         }
         self.push(&text[offset..], None);
@@ -318,7 +345,10 @@ pub fn inline_spans<'a>(
         .map(|part| {
             let style = part.style;
             let mut value = span(part.text.as_str()).strikethrough(style.strike);
-            if style.code {
+            let target = part.target.as_ref().and_then(&visible_target);
+            if style.code && matches!(&target, Some(LinkTarget::File(_))) {
+                value = value.font(chat_text_font());
+            } else if style.code {
                 let font = if part.text.is_ascii() { Font::MONOSPACE } else { chat_text_font() };
                 value = value
                     .font(font)
@@ -342,9 +372,7 @@ pub fn inline_spans<'a>(
                 }
                 value = value.font(font);
             }
-            if let Some(target) =
-                part.target.as_ref().and_then(&visible_target)
-            {
+            if let Some(target) = target {
                 value = value.link(target).underline(true).color(link_color);
             }
             value

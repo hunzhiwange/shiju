@@ -142,6 +142,31 @@ async fn mini_companion_stack_has_bounded_depth() {
 }
 
 #[tokio::test]
+async fn mini_companion_collapsed_completed_card_allows_followup_reply() {
+    let mut app = test_app();
+    app.task_pet_collapsed = true;
+    app.task_pet_items = vec![task_item(1, TaskPetStatus::Completed)];
+    app.task_pet_hovered_request_id = Some(1);
+
+    let reply = iced::Point::new(310.0, 39.0);
+    let messages = mini_click(&app, reply).await;
+    assert!(messages.iter().any(|m| matches!(m, Message::TaskPetReplyPressed(1))));
+    assert!(!messages.iter().any(|m| matches!(m, Message::TaskPetExpandReminders)));
+
+    let messages = mini_click(&app, iced::Point::new(24.0, 18.0)).await;
+    assert!(messages.iter().any(|m| matches!(m, Message::TaskPetRemove(1))));
+
+    app.task_pet_reply_request_id = Some(1);
+    app.task_pet_hovered_request_id = None;
+    app.task_pet_reply_input = "继续追问修改".into();
+    let messages = mini_click(&app, iced::Point::new(320.0, 92.0)).await;
+    assert!(messages.iter().any(|m| matches!(m, Message::TaskPetReplySubmit)));
+
+    let messages = mini_click(&app, reply).await;
+    assert!(messages.iter().any(|m| matches!(m, Message::TaskPetReplyClose)));
+}
+
+#[tokio::test]
 async fn mini_companion_expanded_cards_keep_actions_and_scroll() {
     use iced::{Event, mouse};
     let mut app = test_app();

@@ -1,5 +1,5 @@
 use crate::message::knowledge::KnowledgeMessage;
-use super::{Message, ViewInput};
+use super::{ViewInput, workspace::Message};
 use desktop_account::SecretSkey;
 use desktop_skill_hub::skill_hub::{ExpertHubSection, LoadState};
 pub(super) struct App {

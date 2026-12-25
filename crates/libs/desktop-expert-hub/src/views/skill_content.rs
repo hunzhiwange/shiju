@@ -19,9 +19,10 @@ pub(super) fn view<'a>(
         selectable_markdown(
             items,
             text,
-            markdown::Settings::with_text_size(14, theme),
+            theme,
             i18n,
             |_| Message::None,
+            Message::OpenMarkdownPath,
         )
     }
 }

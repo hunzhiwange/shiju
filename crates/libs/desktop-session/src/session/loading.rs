@@ -295,10 +295,12 @@ pub async fn persist_session_mutation(client: &vw_gateway_client::GatewayClient,
     let session = gateway_session::GatewaySessionClient::new(client.transport().clone());
     match mutation {
         SessionMutation::Rename { id, title } => session.session_update::<session_info::Info>(
-            &id, project_path, &GatewaySessionPatchBody { title: Some(title), time: None }).await.map(|_| ()),
+            &id, project_path, &GatewaySessionPatchBody { title: Some(title), ..Default::default() }).await.map(|_| ()),
         SessionMutation::Archive { id } => session.session_update::<session_info::Info>(
-            &id, project_path, &GatewaySessionPatchBody { title: None,
-                time: Some(GatewaySessionPatchTime { archived: Some(runtime_time::now_ms()) }) }).await.map(|_| ()),
+            &id, project_path, &GatewaySessionPatchBody {
+                time: Some(GatewaySessionPatchTime { archived: Some(runtime_time::now_ms()) }),
+                ..Default::default()
+            }).await.map(|_| ()),
         SessionMutation::Delete { id } => session.session_delete(&id, project_path).await.map(|_| ()),
     }
 }

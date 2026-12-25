@@ -13,6 +13,15 @@ fn parse_blocks_splits_heading_paragraph_list() {
 }
 
 #[test]
+fn mermaid_waits_for_the_matching_closing_fence() {
+    let source = "~~~~mermaid\nflowchart TD\n A --> B";
+    assert_eq!(parse_markdown_blocks(source)[0].kind, MarkdownBlockKind::CodeBlock(None));
+    let blocks = parse_markdown_blocks(&format!("{source}\n~~~~"));
+    assert_eq!(blocks[0].kind, MarkdownBlockKind::CodeBlock(Some("mermaid".into())));
+    assert_eq!(blocks[0].text, "flowchart TD\n A --> B");
+}
+
+#[test]
 fn parse_blocks_keeps_code_block_verbatim() {
     let blocks = parse_markdown_blocks("说明\n\n```rust\nfn main() {}\n```");
     assert_eq!(blocks.len(), 2);
@@ -355,6 +364,33 @@ fn markdown_preserves_local_path_candidates_and_explicit_file_links() {
             "assets/diagram.jpg",
         ]
     );
+}
+
+#[test]
+fn bare_urls_stop_before_cjk_remarks_and_unclosed_parentheses() {
+    for line in [
+        "仓库：https://github.com/openclaw/openclaw（直接拿里面的 apps/ios 和 apps/android 两个目录）",
+        "仓库：https://github.com/openclaw/openclaw(直接拿里面的 apps/ios 和 apps/android 两个目录)",
+        "仓库：https://github.com/openclaw/openclaw「直接拿里面的 apps/ios 和 apps/android 两个目录」",
+    ] {
+        let blocks = parse_markdown_blocks(line);
+        let links: Vec<_> = blocks[0]
+            .inline
+            .iter()
+            .filter_map(|span| match &span.target {
+                Some(LinkTarget::Web(url)) => Some((span.text.as_str(), url.as_str())),
+                Some(LinkTarget::File(path) | LinkTarget::InferredFile(path)) => {
+                    panic!("unexpected local path: {path}")
+                }
+                None => None,
+            })
+            .collect();
+        assert_eq!(
+            links,
+            [("https://github.com/openclaw/openclaw", "https://github.com/openclaw/openclaw")],
+            "{line}",
+        );
+    }
 }
 
 #[test]

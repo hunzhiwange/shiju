@@ -8,6 +8,7 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+mermaid-svg = "0.8.0"
 iced = { version = "0.14", features = ["image", "svg", "advanced", "canvas"] }
 serde = { version = "1", features = ["derive"] }
 desktop-assets = { path = "../desktop-assets" }

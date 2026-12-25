@@ -98,3 +98,36 @@ fn task_pet_avatar_next_cycles_all_variants() {
     assert_eq!(TaskPetAvatarKind::Beauty.next(), TaskPetAvatarKind::Handsome);
     assert_eq!(TaskPetAvatarKind::Handsome.next(), TaskPetAvatarKind::Robot);
 }
+
+#[test]
+fn sync_items_replaces_thinking_placeholder_on_complete_and_resets_on_followup() {
+    let mut items = Vec::new();
+    sync_items(
+        &mut items,
+        vec![(
+            1,
+            "s1".to_string(),
+            None,
+            TaskPetSnapshot { title: "你是谁".to_string(), detail: None },
+        )],
+    );
+    assert_eq!(items[0].status, TaskPetStatus::Running);
+    assert_eq!(items[0].detail, "思考中...");
+
+    sync_items(&mut items, Vec::new());
+    assert_eq!(items[0].status, TaskPetStatus::Completed);
+    assert_eq!(items[0].detail, "已完成");
+
+    sync_items(
+        &mut items,
+        vec![(
+            2,
+            "s1".to_string(),
+            None,
+            TaskPetSnapshot { title: "你是谁".to_string(), detail: None },
+        )],
+    );
+    assert_eq!(items[0].request_id, 2);
+    assert_eq!(items[0].status, TaskPetStatus::Running);
+    assert_eq!(items[0].detail, "思考中...");
+}

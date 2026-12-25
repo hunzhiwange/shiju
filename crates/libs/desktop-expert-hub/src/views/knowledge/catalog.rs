@@ -7,7 +7,7 @@ use crate::message::knowledge::KnowledgeMessage;
 use super::message;
 use desktop_i18n::I18n;
 use desktop_skill_hub::skill_hub::{LoadState, knowledge::KnowledgePage};
-use crate::views::{ViewInput, Message};
+use crate::views::{ViewInput, workspace::Message};
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{button, column, container, row, scrollable, text, text_input};
 use iced::{Element, Length};

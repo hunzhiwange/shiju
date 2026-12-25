@@ -27,10 +27,12 @@ pub struct CopyTextContextMenuMessages<Message> {
     pub copy: Message,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TextContextAction {
     Copy,
     Append,
+    AddToMemos,
+    AddToStickies,
     Baidu,
     Google,
     Bing,
@@ -51,6 +53,7 @@ impl TextContextAction {
         let base_url = match self {
             Self::Copy => return Some(TextContextEffect::Copy(text)),
             Self::Append => return Some(TextContextEffect::Append(text)),
+            Self::AddToMemos | Self::AddToStickies => return None,
             Self::Baidu => "https://www.baidu.com/s?wd=",
             Self::Google => "https://www.google.com/search?q=",
             Self::Bing => "https://www.bing.com/search?q=",

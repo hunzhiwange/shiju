@@ -21,6 +21,12 @@ pub struct DraggableArea<'a, MessageT, ThemeT = Theme, RendererT = iced::Rendere
     content: Element<'a, MessageT, ThemeT, RendererT>,
     on_drag_start: MessageT,
     on_drag_end: MessageT,
+    reorder: Option<TabReorder<'a, MessageT>>,
+}
+
+struct TabReorder<'a, M> {
+    target: Box<dyn Fn(Rectangle, Point) -> Option<(usize, f32)> + 'a>,
+    message: Box<dyn Fn(usize) -> M + 'a>,
 }
 
 impl<'a, MessageT, ThemeT, RendererT> DraggableArea<'a, MessageT, ThemeT, RendererT> {
@@ -29,7 +35,16 @@ impl<'a, MessageT, ThemeT, RendererT> DraggableArea<'a, MessageT, ThemeT, Render
         on_drag_start: MessageT,
         on_drag_end: MessageT,
     ) -> Self {
-        Self { content, on_drag_start, on_drag_end }
+        Self { content, on_drag_start, on_drag_end, reorder: None }
+    }
+
+    pub(super) fn reorder(
+        mut self,
+        target: impl Fn(Rectangle, Point) -> Option<(usize, f32)> + 'a,
+        message: impl Fn(usize) -> MessageT + 'a,
+    ) -> Self {
+        self.reorder = Some(TabReorder { target: Box::new(target), message: Box::new(message) });
+        self
     }
 }
 
@@ -87,6 +102,14 @@ where
             cursor,
             viewport,
         );
+        if tree.state.downcast_ref::<DraggableAreaState>().dragging_started
+            && let Some(reorder) = &self.reorder
+            && let Some(point) = cursor.position()
+            && let Some((_, x)) = (reorder.target)(layout.bounds(), point)
+        {
+            let bounds = Rectangle { x: x - 1.0, width: 2.0, ..layout.bounds() };
+            renderer.fill_quad(renderer::Quad { bounds, ..Default::default() }, style.text_color);
+        }
     }
 
     fn update(
@@ -126,11 +149,35 @@ where
             }
         }
 
+        if self.reorder.is_some() && state.dragging_started {
+            match event {
+                Event::Mouse(mouse::Event::CursorMoved { .. } | mouse::Event::ButtonReleased(_)) => {
+                    shell.request_redraw();
+                }
+                Event::Window(iced::window::Event::Unfocused) => {
+                    shell.publish(self.on_drag_end.clone());
+                    *state = DraggableAreaState::default();
+                    shell.request_redraw();
+                }
+                _ => {}
+            }
+        }
+
+        let mut cursor = cursor;
         if let Event::Mouse(mouse::Event::ButtonReleased(button)) = event
             && matches!(button, mouse::Button::Left)
         {
             if state.dragging_started {
                 shell.publish(self.on_drag_end.clone());
+                if let Some(reorder) = &self.reorder {
+                    if let Some(point) = cursor.position()
+                        && let Some((to, _)) = (reorder.target)(layout.bounds(), point)
+                    {
+                        shell.publish((reorder.message)(to));
+                    }
+                    // Reset the pressed button without selecting or closing the dragged tab.
+                    cursor = mouse::Cursor::Unavailable;
+                }
             }
             state.left_down_inside = false;
             state.press_pos = None;
@@ -149,6 +196,22 @@ where
         );
     }
 
+    fn overlay<'b>(
+        &'b mut self,
+        tree: &'b mut widget::Tree,
+        layout: Layout<'b>,
+        renderer: &RendererT,
+        viewport: &Rectangle,
+        translation: iced::Vector,
+    ) -> Option<iced::advanced::overlay::Element<'b, MessageT, ThemeT, RendererT>> {
+        if tree.state.downcast_ref::<DraggableAreaState>().dragging_started {
+            return None;
+        }
+        self.content.as_widget_mut().overlay(
+            &mut tree.children[0], layout, renderer, viewport, translation,
+        )
+    }
+
     fn mouse_interaction(
         &self,
         tree: &widget::Tree,
@@ -157,6 +220,9 @@ where
         viewport: &Rectangle,
         renderer: &RendererT,
     ) -> mouse::Interaction {
+        if self.reorder.is_some() && tree.state.downcast_ref::<DraggableAreaState>().dragging_started {
+            return mouse::Interaction::Grabbing;
+        }
         self.content.as_widget().mouse_interaction(
             &tree.children[0],
             layout,

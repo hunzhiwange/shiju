@@ -54,7 +54,7 @@ fn is_dark_theme(theme: &Theme) -> bool {
 pub fn source_editor<'a, Message: Clone + 'a>(
     content: &'a text_editor::Content,
     theme: &Theme,
-    id: Option<&'static str>,
+    id: Option<iced::widget::Id>,
 ) -> TextEditor<'a, highlighter::Highlighter, Message> {
     let highlight_theme = if is_dark_theme(theme) {
         highlighter::Theme::Base16Ocean

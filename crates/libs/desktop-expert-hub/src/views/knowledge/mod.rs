@@ -3,7 +3,7 @@ use crate::message::knowledge::KnowledgeMessage;
 use desktop_skill_hub::skill_hub::knowledge::KnowledgeSearchMode;
 use desktop_i18n::I18n;
 use desktop_skill_hub::skill_hub::LoadState;
-use crate::views::{ViewInput, Message};
+use crate::views::{ViewInput, workspace::Message};
 use iced::widget::{column, container, row, text};
 use iced::{Element, Length};
 mod catalog;

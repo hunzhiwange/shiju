@@ -2,6 +2,7 @@ use crate::preview::message::TabFileAction;
 
 #[derive(Debug, Clone)]
 pub enum Message {
+    MoveTab { path: String, to: usize },
     Close(String),
     TabMenuCloseLeft(String),
     TabMenuCloseRight(String),
@@ -89,18 +90,36 @@ pub fn build_preview_tab_menu<'a>(
     has_file: bool,
     can_reveal_in_tree: bool,
 ) -> Element<'a, Message> {
+    build_tab_menu_at(i18n, path, has_file, can_reveal_in_tree, 0, 1)
+}
+
+pub(super) fn build_tab_menu_at<'a>(
+    i18n: desktop_i18n::I18n,
+    path: &str,
+    has_file: bool,
+    can_reveal_in_tree: bool,
+    index: usize,
+    count: usize,
+) -> Element<'a, Message> {
+    let move_to = |to| Message::MoveTab { path: path.to_owned(), to };
     let file_action = |action| Message::FileAction { path: path.to_owned(), action };
     preview_tab_menu(
         i18n,
         preview_tab_menu_messages(path),
+        move_actions(index, count, move_to),
         has_file.then_some(&file_action),
         can_reveal_in_tree,
     )
 }
 
+pub fn move_actions<M>(index: usize, count: usize, move_to: impl Fn(usize) -> M) -> [Option<M>; 2] {
+    [index.checked_sub(1).map(&move_to), (index + 1 < count).then(|| move_to(index + 1))]
+}
+
 pub fn preview_tab_menu<'a, M: Clone + 'a>(
     i18n: desktop_i18n::I18n,
     [close, close_left, close_right, close_all]: [M; 4],
+    [left, right]: [Option<M>; 2],
     file_action: Option<&dyn Fn(TabFileAction) -> M>,
     can_reveal_in_tree: bool,
 ) -> Element<'a, M> {
@@ -120,14 +139,35 @@ pub fn preview_tab_menu<'a, M: Clone + 'a>(
             .into()
     };
 
-    let mut content = column![
+    let mut content = column![];
+    use desktop_assets::assets::Icon;
+    for (icon, label, action) in [(Icon::ChevronLeft, "左移", left), (Icon::ChevronRight, "右移", right)] {
+        let label = text(i18n.__(label).to_string()).size(13);
+        let row = iced::widget::row![super::styles::small_icon_svg(icon), label]
+            .spacing(8)
+            .align_y(iced::Alignment::Center);
+        content = content.push(
+            button(container(row).width(Length::Fill).padding([2, 8]))
+                .on_press_maybe(action)
+                .style(|theme, status| {
+                    let mut style = preview_tab_menu_button_style(theme, status);
+                    if matches!(status, button::Status::Disabled) {
+                        style.text_color = style.text_color.scale_alpha(0.4);
+                    }
+                    style
+                })
+                .width(Length::Fill),
+        );
+    }
+    content = content.push(separator());
+    let mut content = content.extend([
         menu_btn(i18n.__("关闭").to_string(), close),
         separator(),
         menu_btn(i18n.__("关闭左侧").to_string(), close_left),
         menu_btn(i18n.__("关闭右侧").to_string(), close_right),
         separator(),
         menu_btn(i18n.__("关闭所有").to_string(), close_all),
-    ]
+    ])
     .width(Length::Fixed(if file_action.is_some() { 216.0 } else { 140.0 }))
     .padding(2)
     .spacing(1);

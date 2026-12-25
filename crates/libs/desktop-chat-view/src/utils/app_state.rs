@@ -39,5 +39,5 @@ pub fn is_recent_copy(last_copied_code_hash: Option<u64>, last_copy_time: Option
     WebSystemTime::now()
         .duration_since(last_time)
         .ok()
-        .is_some_and(|d| d <= WebDuration::from_millis(1500))
+        .is_some_and(|d| d < WebDuration::from_secs(2))
 }

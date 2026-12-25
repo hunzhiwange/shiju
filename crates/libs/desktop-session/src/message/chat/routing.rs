@@ -21,6 +21,8 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::AcpOptionsLoaded { .. } => Route::AcpOptions,
             #[cfg(not(target_arch = "wasm32"))]
             ChatMessage::SelectComputerControl
+            | ChatMessage::SelectMemoCreate
+            | ChatMessage::SelectStickyCreate
             | ChatMessage::CreateTaskPlan
             | ChatMessage::RunTaskPlan
             | ChatMessage::GitCommitChinese
@@ -92,6 +94,8 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::CloseMessageContextMenu
             | ChatMessage::CopyContextMenuText
             | ChatMessage::AppendContextMenuText
+            | ChatMessage::AddContextMenuTextToMemos
+            | ChatMessage::AddContextMenuTextToStickies
             | ChatMessage::SearchContextMenuWithBaidu
             | ChatMessage::SearchContextMenuWithGoogle
             | ChatMessage::SearchContextMenuWithBing

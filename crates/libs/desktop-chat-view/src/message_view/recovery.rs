@@ -1,6 +1,10 @@
 pub fn model_recovery_text(event: &gateway_chat_stream::GatewayModelRecoveryEvent) -> String {
     use gateway_chat_stream::GatewayModelRecoveryPhase;
     match event.phase {
+        GatewayModelRecoveryPhase::Waiting if event.max_attempts == 0 => format!(
+            "模型连接中断，{} 秒后第 {} 次重连，可随时取消",
+            event.wait_ms.div_ceil(1000), event.attempt
+        ),
         GatewayModelRecoveryPhase::Waiting => format!(
             "正在重试 {}/{}，等待 {}ms，原因：{}",
             event.attempt, event.max_attempts, event.wait_ms, event.reason
@@ -24,6 +28,12 @@ pub fn localized_model_recovery_text(
 ) -> String {
     use gateway_chat_stream::GatewayModelRecoveryPhase;
     match event.phase {
+        GatewayModelRecoveryPhase::Waiting if event.max_attempts == 0 => i18n
+            .format(
+                "模型连接中断，%u 秒后第 %u 次重连，可随时取消",
+                &[event.wait_ms.div_ceil(1000).into(), event.attempt.into()],
+            )
+            .expect("valid reconnect template"),
         GatewayModelRecoveryPhase::Waiting => i18n
             .format(
                 "正在重试 %u/%u，等待 %ums，原因：%s",

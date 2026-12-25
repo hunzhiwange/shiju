@@ -173,6 +173,8 @@ pub enum PreviewMessage {
 
     TabMenuClose,
 
+    MoveTab { path: String, to: usize },
+
     TabMenuCloseLeft(String),
 
     TabMenuCloseRight(String),

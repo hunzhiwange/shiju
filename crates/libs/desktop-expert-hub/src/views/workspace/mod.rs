@@ -117,6 +117,7 @@ pub enum Message {
     Account(AccountMessage),
     View(ViewMessage),
     CopyCode(String),
+    OpenMarkdownPath(String),
     AppendToInput(String),
     Selection { session_id: String, message_idx: usize, text_idx: usize, text: Option<String> },
     None,

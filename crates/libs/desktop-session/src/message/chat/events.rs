@@ -25,6 +25,10 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     #[cfg(not(target_arch = "wasm32"))]
     SelectComputerControl,
     #[cfg(not(target_arch = "wasm32"))]
+    SelectMemoCreate,
+    #[cfg(not(target_arch = "wasm32"))]
+    SelectStickyCreate,
+    #[cfg(not(target_arch = "wasm32"))]
     CreateTaskPlan,
     #[cfg(not(target_arch = "wasm32"))]
     RunTaskPlan,
@@ -550,6 +554,10 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     CopyContextMenuText,
 
     AppendContextMenuText,
+
+    AddContextMenuTextToMemos,
+
+    AddContextMenuTextToStickies,
 
     SearchContextMenuWithBaidu,
 

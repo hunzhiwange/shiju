@@ -207,3 +207,27 @@ fn preview_toggle_edits_the_draft_in_place() {
     assert!(!preview.is_empty());
     assert_eq!(body.text(), "标题\n\n- [ ] 同名\n- [x] 同名");
 }
+
+#[cfg(unix)]
+#[test]
+fn inline_paths_keep_their_text_and_do_not_override_explicit_links() {
+    let source = "`/Users/test/中文 目录/` `~/skills/` `src/lib.rs` [文档](inline-path:0) [`/tmp/x`](docs)";
+    let markdown::Item::Paragraph(body) = markdown::parse(source).next().unwrap() else {
+        panic!("expected paragraph");
+    };
+    for theme in [Theme::Light, Theme::Dark] {
+        let style = preview_settings(theme).style;
+        let mut spans = body.spans(style);
+        let paths = preview::link_inline_paths(&mut spans, style);
+        assert_eq!(paths.len(), 2);
+        for path in ["/Users/test/中文 目录/", "~/skills/"] {
+            let span = spans.iter().find(|span| span.text == path).unwrap();
+            assert_eq!(paths[span.link.as_ref().unwrap()], path);
+            assert!(span.underline && span.highlight.is_none());
+            assert_eq!(span.color, Some(style.link_color));
+        }
+        assert!(!paths.contains_key("inline-path:0"));
+        assert!(spans.iter().any(|span| span.text == "src/lib.rs" && span.link.is_none()));
+        assert!(spans.iter().any(|span| span.text == "/tmp/x" && span.link.as_deref() == Some("docs")));
+    }
+}

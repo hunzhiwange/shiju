@@ -113,11 +113,8 @@ pub(super) fn task_card<'a>(app: PetView<'a>, item: &'a TaskPetItem) -> Element<
     let request_id = item.request_id;
     let hovered = app.task_pet_hovered_request_id == Some(request_id);
     let replying = app.task_pet_reply_request_id == Some(request_id);
-    let expanded = !app.render_collapsed;
     let can_stop = item.status == TaskPetStatus::Running;
-    let can_remove = expanded || can_stop;
-    let can_reply = can_remove || replying;
-    let action_count = u8::from(can_reply) + u8::from(can_stop);
+    let action_count = 1 + u8::from(can_stop);
     let right_padding = 16.0
         + f32::from(action_count) * CARD_ACTION_SIZE
         + f32::from(action_count.saturating_sub(1)) * CARD_ACTION_GAP;
@@ -151,7 +148,7 @@ pub(super) fn task_card<'a>(app: PetView<'a>, item: &'a TaskPetItem) -> Element<
                 iced::Padding::default()
                     .top(10)
                     .bottom(10)
-                    .left(if can_remove { 26.0 } else { 16.0 })
+                    .left(26.0)
                     .right(right_padding),
             )
             .clip(true)
@@ -168,7 +165,7 @@ pub(super) fn task_card<'a>(app: PetView<'a>, item: &'a TaskPetItem) -> Element<
     .style(|_, _| button::Style::default())
     .on_press(action);
     let mut card = iced::widget::stack![face];
-    if can_remove && hovered {
+    if hovered {
         let remove = icon_action(
             super::controls::vector(assets::get_icon(Icon::X), 11.0, 1.0),
             i18n.__("移除提醒"),
@@ -178,11 +175,8 @@ pub(super) fn task_card<'a>(app: PetView<'a>, item: &'a TaskPetItem) -> Element<
         );
         card = card.push(container(remove));
     }
-    if action_count > 0 && hovered {
-        let mut actions = row![].spacing(CARD_ACTION_GAP);
-        if can_reply {
-            actions = actions.push(reply_button(i18n, request_id, replying));
-        }
+    if hovered || replying {
+        let mut actions = row![reply_button(i18n, request_id, replying)].spacing(CARD_ACTION_GAP);
         if can_stop {
             actions = actions.push(icon_action(
                 super::controls::vector((*STOP_ICON).clone(), 14.0, 1.0),
@@ -219,7 +213,9 @@ pub(super) fn task_card<'a>(app: PetView<'a>, item: &'a TaskPetItem) -> Element<
     if hovered {
         area.into()
     } else {
-        area.on_move(move |_| Message::TaskPetHover(Some(request_id))).into()
+        area.on_enter(Message::TaskPetHover(Some(request_id)))
+            .on_move(move |_| Message::TaskPetHover(Some(request_id)))
+            .into()
     }
 }
 

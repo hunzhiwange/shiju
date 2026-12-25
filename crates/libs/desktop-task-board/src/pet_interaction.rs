@@ -283,15 +283,11 @@ pub fn sync_items(items: &mut Vec<TaskPetItem>, active: Vec<(u64, String, Option
     for item in items.iter_mut() {
         if item.status == TaskPetStatus::Running && !active_ids.contains(&item.request_id) {
             item.status = TaskPetStatus::Completed;
-            if item.detail.trim().is_empty() {
+            if item.detail.trim().is_empty() || item.detail == "思考中..." {
                 item.detail_feedback =
-                Some(desktop_i18n::input::Feedback::new("已完成", vec![]));
+                    Some(desktop_i18n::input::Feedback::new("已完成", vec![]));
+                item.detail = "已完成".to_string();
             }
-            item.detail = if item.detail.trim().is_empty() {
-                "已完成".to_string()
-            } else {
-                item.detail.clone()
-            };
         }
     }
 
@@ -305,6 +301,10 @@ pub fn sync_items(items: &mut Vec<TaskPetItem>, active: Vec<(u64, String, Option
             if let Some(detail) = snapshot.detail {
                 existing.detail_feedback = None;
                 existing.detail = detail;
+            } else if existing.status == TaskPetStatus::Completed {
+                existing.detail_feedback =
+                    Some(desktop_i18n::input::Feedback::new("思考中...", vec![]));
+                existing.detail = "思考中...".to_string();
             }
             existing.project = task_pet_project_label(root.as_deref());
             existing.status = TaskPetStatus::Running;

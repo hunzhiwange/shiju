@@ -88,7 +88,16 @@ impl LinkTarget {
             }
             return Self::parse(text);
         }
-        Self::inferred_file_path(text)
+        Self::inline_local_path(text).map(Self::File).or_else(|| Self::inferred_file_path(text))
+    }
+
+    pub fn inline_local_path(text: &str) -> Option<String> {
+        let path = text.trim();
+        if !Path::new(path).is_absolute() && !path.starts_with("~/") {
+            return None;
+        }
+        let Self::File(path) = Self::local_path(path)? else { return None };
+        Some(path)
     }
 
     pub fn inferred_file_path(path: &str) -> Option<Self> {

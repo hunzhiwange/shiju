@@ -6,10 +6,10 @@ use crate::message::knowledge::KnowledgeMessage;
 use super::message;
 use desktop_i18n::I18n;
 use desktop_skill_hub::skill_hub::LoadState;
-use crate::views::{ViewInput, Message};
+use crate::views::{ViewInput, workspace::Message};
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{button, column, container, markdown, row, scrollable, text};
-use iced::{Element, Font, Length};
+use iced::widget::{button, column, container, row, scrollable, text};
+use iced::{Element, Length};
 
 pub(crate) fn with_reader<'a>(app: &ViewInput<'a>, base: Element<'a, Message>) -> Element<'a, Message> {
     if app.expert_hub.knowledge.reader.is_none() {
@@ -42,12 +42,14 @@ fn body<'a>(app: &ViewInput<'a>) -> Element<'a, Message> {
     let i18n = I18n::new(app.desktop_locale);
     let close = message(KnowledgeMessage::CloseReader);
     let busy = matches!(reader.status, LoadState::Loading { .. });
-    let mut style = markdown::Style::from(app.app_theme);
-    style.inline_code_font = Font::default();
-    style.code_block_font = Font::default();
-    let body =
-        markdown::view(reader.markdown_items.iter(), markdown::Settings::with_text_size(14, style))
-            .map(|_| Message::None);
+    let body = desktop_editor::components::markdown_editor::selectable_markdown(
+        &reader.markdown_items,
+        &reader.content,
+        app.app_theme,
+        i18n,
+        |_| Message::None,
+        Message::OpenMarkdownPath,
+    );
     let mut footer = row![
         button(text(i18n.__("关闭")))
             .padding([7, 12])

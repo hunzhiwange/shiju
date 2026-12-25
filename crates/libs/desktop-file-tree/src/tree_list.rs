@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use iced::widget::{button, column, container, row, svg, text, tooltip};
 use iced::{Background, Color, Element, Font, Length, Theme};
@@ -55,6 +55,27 @@ where
         }
     }
     keys
+}
+
+pub(super) fn changed_tree_paths(files: &[String]) -> HashSet<String> {
+    let mut paths = HashSet::with_capacity(files.len());
+    for file in files {
+        let normalized = file.replace('\\', "/");
+        let mut path = normalized.trim_start_matches("./").trim_end_matches('/');
+        while !path.is_empty() && paths.insert(path.to_owned()) {
+            let Some((parent, _)) = path.rsplit_once('/') else { break };
+            path = parent;
+        }
+    }
+    paths
+}
+
+fn change_color(theme: &Theme) -> Color {
+    if theme.extended_palette().is_dark {
+        Color::from_rgb8(235, 193, 123)
+    } else {
+        Color::from_rgb8(135, 78, 8)
+    }
 }
 
 fn primary_background(theme: &Theme, alpha: f32) -> Background {
@@ -171,6 +192,7 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
         depth: usize,
         project_root: &'a str,
         filtering: bool,
+        changed: &HashSet<String>,
         width: &mut f32,
     ) -> Element<'a, Message> {
         let mut col = column![].spacing(0).width(Length::Fill);
@@ -195,15 +217,20 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
                 row_layout::include_editor(width, depth);
                 col = col.push(super::inline_rename::view(app, depth, true, expanded));
                 if expanded {
-                    col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, width));
+                    col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, changed, width));
                 }
                 continue;
             }
             let name = full.rsplit('/').next().unwrap_or(&full);
             row_layout::include_name(width, depth, name, false);
+            let modified = changed.contains(&full);
+            let mut folder = themed_icon_svg(row_layout::folder_icon(expanded));
+            if modified {
+                folder = folder.style(|theme, _| svg::Style { color: Some(change_color(theme)) });
+            }
             let header_row = row_layout::content(
                 depth,
-                themed_icon_svg(row_layout::folder_icon(expanded)),
+                folder,
                 text(name.to_owned()).size(13).wrapping(text::Wrapping::None),
             );
             let header_btn = button(container(header_row).width(Length::Fill))
@@ -222,11 +249,15 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
                         &std::path::Path::new(project_root).join(&full).to_string_lossy(),
                     );
                     move |theme, status| {
-                        if selected && !targeted {
+                        let mut style = if selected && !targeted {
                             tree_file_button_style(theme, status, true)
                         } else {
                             file_tree_drop_directory_style(theme, status, targeted)
+                        };
+                        if modified {
+                            style.text_color = change_color(theme);
                         }
+                        style
                     }
                 })
                 .width(Length::Fill);
@@ -279,7 +310,7 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
 
             col = col.push(item);
             if expanded {
-                col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, width));
+                col = col.push(render_dir(app, child_node, full, depth + 1, project_root, filtering, changed, width));
             }
         }
 
@@ -297,6 +328,7 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
             }
             let selected = app.file_tree_selection.contains(project_root, &abs);
             row_layout::include_name(width, depth, &file_name, false);
+            let modified = changed.contains(rel);
             let content_row = row_layout::content(
                 depth,
                 file_name_icon_svg(&file_name),
@@ -305,7 +337,13 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
             let btn = button(container(content_row).width(Length::Fill))
                 .padding(row_layout::ROW_PADDING)
                 .on_press(Message::None)
-                .style(move |theme, status| tree_file_button_style(theme, status, selected))
+                .style(move |theme, status| {
+                    let mut style = tree_file_button_style(theme, status, selected);
+                    if modified {
+                        style.text_color = change_color(theme);
+                    }
+                    style
+                })
                 .width(Length::Fill);
 
             let abs_for_right_click = abs.clone();
@@ -394,7 +432,8 @@ pub(crate) fn file_tree_rows<'a>(app: FileTreeView<'a>, width: &mut f32) -> Elem
     let creating_at_root =
         app.file_tree_create.is_some_and(|draft| draft.root == root && draft.parent == root);
     if tree.has_entries() || creating_at_root {
-        list = list.push(render_dir(app, tree, String::new(), 1, root, filtering, width));
+        let changed = changed_tree_paths(app.git_changed_files);
+        list = list.push(render_dir(app, tree, String::new(), 1, root, filtering, &changed, width));
     } else if filtering {
         list = list.push(no_matching_files(app));
     } else {
@@ -421,9 +460,14 @@ fn project_directory_row<'a>(
     row_layout::include_name(width, 0, name, true);
     let selected = app.file_tree_selection.contains(root, root);
     let targeted = app.file_tree_drop_target.as_deref() == Some(root);
-    let accent_icon = |icon| {
-        themed_icon_svg(icon).style(|theme: &Theme, _| svg::Style {
-            color: Some(theme.extended_palette().primary.strong.color),
+    let modified = !app.git_changed_files.is_empty();
+    let accent_icon = move |icon| {
+        themed_icon_svg(icon).style(move |theme: &Theme, _| svg::Style {
+            color: Some(if modified {
+                change_color(theme)
+            } else {
+                theme.extended_palette().primary.strong.color
+            }),
         })
     };
     let label = row_layout::content(
@@ -455,7 +499,11 @@ fn project_directory_row<'a>(
                 button_style(theme, Some(primary_background(theme, alpha)))
             };
             let palette = theme.palette();
-            style.text_color = iced::theme::palette::readable(palette.background, palette.primary);
+            style.text_color = if modified {
+                change_color(theme)
+            } else {
+                iced::theme::palette::readable(palette.background, palette.primary)
+            };
             style
         });
     let header = if app.file_tree_menu_path.is_none() && !targeted {

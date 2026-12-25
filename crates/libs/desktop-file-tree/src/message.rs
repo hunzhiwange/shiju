@@ -12,6 +12,8 @@ pub enum FileTreeAction {
     Copy,
     Duplicate,
     Paste,
+    CopyName,
+    CopyParentDirectory,
     CopyPath,
     CopyRelativePath,
     Rename,
@@ -19,6 +21,23 @@ pub enum FileTreeAction {
 }
 
 impl FileTreeAction {
+    pub fn clipboard_text(&self, paths: &[String]) -> Option<String> {
+        let values = paths
+            .iter()
+            .filter_map(|path| {
+                let path = std::path::Path::new(path);
+                match self {
+                    Self::CopyName => path.file_name()?.to_str(),
+                    Self::CopyParentDirectory => path.parent()?.to_str(),
+                    Self::CopyPath => path.to_str(),
+                    _ => None,
+                }
+            })
+            .filter(|value| !value.is_empty())
+            .collect::<Vec<_>>();
+        (!values.is_empty()).then(|| values.join("\n"))
+    }
+
     pub fn available_in(&self, source: &str) -> bool {
         match self {
             Self::Create(_) => matches!(source, "tree-root" | "tree-dir" | "tree-file"),
@@ -28,6 +47,8 @@ impl FileTreeAction {
                     | Self::OpenInTerminal
                     | Self::FindInFolder
                     | Self::Paste
+                    | Self::CopyName
+                    | Self::CopyParentDirectory
                     | Self::CopyPath
                     | Self::CopyRelativePath
             ),

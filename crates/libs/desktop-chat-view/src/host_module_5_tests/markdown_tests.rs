@@ -381,6 +381,34 @@ fn markdown_auto_links_indexed_paths_and_keeps_explicit_links() {
     ));
 }
 
+#[cfg(unix)]
+#[test]
+fn inline_skill_paths_open_without_a_project_index() {
+    let links = WorkspaceLinks::default();
+    let blocks = parse_markdown_blocks(concat!(
+        "`/Users/example/.shiju/instances/123/skills/`，",
+        "`/Users/example/中文 目录/SKILL.md:12`，`~/.shiju-harness/skills/`，",
+        "`src/missing.rs`，`//remote/share`，/api/v1",
+    ));
+    for theme in [iced::Theme::Light, iced::Theme::Dark] {
+        let spans = super::markdown_rich::inline_spans(&blocks[0].inline, &theme, &links);
+        let targets = spans.into_iter().filter_map(|span| span.link).collect::<Vec<_>>();
+        assert_eq!(
+            targets,
+            [
+                LinkTarget::File("/Users/example/.shiju/instances/123/skills/".into()),
+                LinkTarget::File("/Users/example/中文 目录/SKILL.md".into()),
+                LinkTarget::File("~/.shiju-harness/skills/".into()),
+            ]
+        );
+        assert!(matches!(
+            links.open(targets[0].clone()),
+            Message::View(ViewMessage::OpenChatPath(path))
+                if path == "/Users/example/.shiju/instances/123/skills/"
+        ));
+    }
+}
+
 #[test]
 fn markdown_renders_padded_inline_code_in_both_themes() {
     use iced::advanced::renderer::{Headless, Style};

@@ -555,7 +555,13 @@ impl<Message: SelectionMessage> Widget<Message, Theme, Renderer> for Area<'_, Me
             let offset = *offset;
             let media = self.media.as_ref().filter(|_| !selected.images.is_empty());
             let content = config.content.get_or_insert_with(|| {
-                selectable_menu(config.i18n, config.allow_append, media.is_some(), |action| action)
+                selectable_menu(
+                    config.i18n,
+                    config.allow_append,
+                    false,
+                    media.is_some(),
+                    |action| action,
+                )
             });
             let tree = state.tree.get_or_insert_with(|| Tree::new(&*content));
             return Some(overlay::Element::new(Box::new(TextMenuOverlay {

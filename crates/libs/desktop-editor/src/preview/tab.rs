@@ -649,6 +649,17 @@ pub fn update(app: &mut TabState<'_>, appearance: Appearance, actions: &mut Vec<
             (*app.preview_tab_menu_pos) = None;
             Task::none()
         }
+        PreviewMessage::MoveTab { path, to } => {
+            dismiss_preview_popup_menus(app);
+            if to < app.preview_tabs.len()
+                && let Some(from) = app.preview_tabs.iter().position(|tab| tab.path == path)
+                && from != to
+            {
+                let tab = app.preview_tabs.remove(from);
+                app.preview_tabs.insert(to, tab);
+            }
+            Task::none()
+        }
         PreviewMessage::TabMenuCloseLeft(path) => {
             let mut tasks = Vec::new();
             if let Some(pos) = app.preview_tabs.iter().position(|t| t.path == path) {

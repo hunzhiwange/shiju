@@ -16,8 +16,8 @@ pub async fn roundtrip(
             &row.id,
             Some(&row.directory),
             &vw_api_session::GatewaySessionPatchBody {
-                title: None,
                 time: Some(vw_api_session::GatewaySessionPatchTime { archived: Some(10) }),
+                ..Default::default()
             },
         )
         .await

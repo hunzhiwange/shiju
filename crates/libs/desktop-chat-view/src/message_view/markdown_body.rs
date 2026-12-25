@@ -112,7 +112,13 @@ fn markdown_block_view<'a, M: SelectionMessage + 'static>(
         block,
         editor,
         body_color,
-        |language, code, editor| (view.code_block)(language, code, editor),
+        |language, code, editor| {
+            let body = desktop_ui_controls::mermaid::preview(
+                language, code, view.theme.extended_palette().is_dark,
+            )
+            .unwrap_or(editor);
+            (view.code_block)(language, code, body)
+        },
     )
 }
 

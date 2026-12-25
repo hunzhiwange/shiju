@@ -278,6 +278,10 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
             {
                 i += 1;
             }
+            // Wait for the closing fence before laying out a streaming diagram.
+            let language = language.filter(|lang| {
+                i < lines.len() || !desktop_ui_controls::mermaid::is_mermaid(lang)
+            });
             blocks.push(MarkdownBlock {
                 kind: MarkdownBlockKind::CodeBlock(language),
                 text: lines[start..i].iter().map(|(_, line)| *line).collect::<Vec<_>>().join("\n"),

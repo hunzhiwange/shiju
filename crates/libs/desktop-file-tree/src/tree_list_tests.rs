@@ -125,3 +125,29 @@ fn file_tree_drop_directory_highlight_supports_both_themes() {
         );
     }
 }
+
+#[test]
+fn changed_tree_paths_include_each_ancestor_and_only_affected_files() {
+    let paths = changed_tree_paths(&[
+        "src/models/user.rs".into(),
+        r"src\models\team.rs".into(),
+        "./README.md".into(),
+        "old/deleted.rs".into(),
+    ]);
+
+    assert_eq!(paths.len(), 7);
+    for path in [
+        "src",
+        "src/models",
+        "src/models/user.rs",
+        "src/models/team.rs",
+        "README.md",
+        "old",
+        "old/deleted.rs",
+    ] {
+        assert!(paths.contains(path), "{path}");
+    }
+    assert!(!paths.contains("src/model"));
+    assert!(!paths.contains("src/models/other.rs"));
+    assert!(changed_tree_paths(&[]).is_empty());
+}

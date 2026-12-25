@@ -21,6 +21,7 @@ pub enum ToolGroup {
     Files,
     Search,
     Knowledge,
+    Notes,
     Execute,
     Web,
     Collaboration,
@@ -114,6 +115,11 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
             label: "本地知识库",
             description: "检索本地资料，管理知识库和索引。",
         },
+        ToolGroup::Notes => ToolGroupMeta {
+            group,
+            label: "备忘录与便签",
+            description: "按用户要求新建备忘录和便签。",
+        },
         ToolGroup::Execute => {
             ToolGroupMeta {
                 group, label: "执行", description: "运行命令和版本控制操作。"
@@ -142,11 +148,12 @@ pub fn tool_group_meta(group: ToolGroup) -> ToolGroupMeta {
     }
 }
 
-pub fn tool_group_order() -> [ToolGroup; 8] {
+pub fn tool_group_order() -> [ToolGroup; 9] {
     [
         ToolGroup::Files,
         ToolGroup::Search,
         ToolGroup::Knowledge,
+        ToolGroup::Notes,
         ToolGroup::Execute,
         ToolGroup::Web,
         ToolGroup::Collaboration,
@@ -326,11 +333,6 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             description: "读取知识库搜索结果中的指定片段。",
             group: ToolGroup::Knowledge,
         },
-        "knowledge_create" => ToolMeta {
-            name: "创建知识库",
-            description: "按用户要求新建本地知识库。",
-            group: ToolGroup::Knowledge,
-        },
         "knowledge_import" => ToolMeta {
             name: "导入知识库资料",
             description: "将草稿或工作区文件导入知识库。",
@@ -345,6 +347,16 @@ pub fn tool_meta(tool_id: &str) -> ToolMeta {
             name: "重建知识库索引",
             description: "为指定知识库重新建立索引。",
             group: ToolGroup::Knowledge,
+        },
+        config_tools::MEMO_CREATE_TOOL_ID => ToolMeta {
+            name: "新建备忘录",
+            description: "按用户要求新建文字备忘录。",
+            group: ToolGroup::Notes,
+        },
+        config_tools::STICKY_CREATE_TOOL_ID => ToolMeta {
+            name: "新建便签",
+            description: "按用户要求新建便签。",
+            group: ToolGroup::Notes,
         },
         "pdf_read" => ToolMeta {
             name: "读取文档",

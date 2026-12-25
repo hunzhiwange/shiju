@@ -1,7 +1,9 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NativeMenuAction {
+    FileNewWindow,
     FileNewSession,
     FileNewProject,
+    FileOpenFolder,
     FileShowSessions,
     FileShowProjects,
     FileSave,
@@ -38,8 +40,10 @@ pub enum NativeMenuAction {
 impl NativeMenuAction {
     pub const fn id(self) -> &'static str {
         match self {
+            Self::FileNewWindow => "native.file.new_window",
             Self::FileNewSession => "native.file.new_session",
             Self::FileNewProject => "native.file.new_project",
+            Self::FileOpenFolder => "native.file.open_folder",
             Self::FileShowSessions => "native.file.show_sessions",
             Self::FileShowProjects => "native.file.show_projects",
             Self::FileSave => "native.file.save",
@@ -76,8 +80,10 @@ impl NativeMenuAction {
 
     pub fn from_id(id: &str) -> Option<Self> {
         Some(match id {
+            "native.file.new_window" => Self::FileNewWindow,
             "native.file.new_session" => Self::FileNewSession,
             "native.file.new_project" => Self::FileNewProject,
+            "native.file.open_folder" => Self::FileOpenFolder,
             "native.file.show_sessions" => Self::FileShowSessions,
             "native.file.show_projects" => Self::FileShowProjects,
             "native.file.save" => Self::FileSave,

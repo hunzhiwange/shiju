@@ -7,7 +7,7 @@ use iced::widget::image::{Handle as ImageHandle, Image};
 use iced::widget::mouse_area;
 use iced::widget::svg::{Handle as SvgHandle, Svg};
 use iced::widget::{container, scrollable, text};
-use iced::{Element, Length};
+use iced::{Element, Length, Padding};
 
 pub fn preview_unavailable<'a, M: 'a>(label: String) -> Element<'a, M> {
     container(
@@ -61,9 +61,10 @@ pub fn build_content_base<'a, External: Clone + 'static>(
             } else {
                 if let Some(message) = tab.message {
                     return container(text(message))
-                    .width(Length::Fill)
-                    .height(Length::Fill)
-                    .into();
+                        .padding(Padding { left: 10.0, ..Padding::ZERO })
+                        .width(Length::Fill)
+                        .height(Length::Fill)
+                        .into();
                 }
                 if let Some(preview) = tab.markdown_preview {
                     let preview = preview.map(Message::External);

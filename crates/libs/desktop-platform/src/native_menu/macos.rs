@@ -211,6 +211,8 @@ pub fn parse_shortcut(shortcut: &str) -> Option<Accelerator> {
         "A" | "a" => Code::KeyA,
         "C" | "c" => Code::KeyC,
         "F" | "f" => Code::KeyF,
+        "N" | "n" => Code::KeyN,
+        "O" | "o" => Code::KeyO,
         "R" | "r" => Code::KeyR,
         "S" | "s" => Code::KeyS,
         "V" | "v" => Code::KeyV,

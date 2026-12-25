@@ -630,10 +630,18 @@ fn config_loaded_after_tool_catalog_removes_stale_selections_without_creating_us
 fn knowledge_tools_require_individual_opt_in() {
     let mut app = test_app();
     let key = config_agent::SHIJU_BUTLER_AGENT_KEY;
-    app.available_tools = vec!["Config".into(), "knowledge_search".into(), "knowledge_import".into()];
+    app.available_tools = vec![
+        "Config".into(),
+        "knowledge_search".into(),
+        "knowledge_import".into(),
+        "memo_create".into(),
+        "sticky_create".into(),
+    ];
     for agent in ["main", key] {
         assert!(!entry(&app, agent).tool_selected("knowledge_search"));
         assert!(!entry(&app, agent).tool_selected("knowledge_import"));
+        assert!(!entry(&app, agent).tool_selected("memo_create"));
+        assert!(!entry(&app, agent).tool_selected("sticky_create"));
     }
     app.profile_modal = Some(entry(&app, key).clone());
     let _ = update(
@@ -648,6 +656,8 @@ fn knowledge_tools_require_individual_opt_in() {
     assert!(draft.tool_selected("Config"));
     assert!(draft.tool_selected("knowledge_search"));
     assert!(!draft.tool_selected("knowledge_import"));
+    assert!(!draft.tool_selected("memo_create"));
+    assert!(!draft.tool_selected("sticky_create"));
 }
 
 #[test]

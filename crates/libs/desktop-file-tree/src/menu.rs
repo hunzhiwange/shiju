@@ -163,23 +163,40 @@ pub fn file_tree_menu_container_style(theme: &Theme) -> container::Style {
     }
 }
 
+fn changed_menu_file(app: FileTreeView<'_>) -> Option<String> {
+    let root = app.project_path.as_deref()?;
+    let path = std::path::Path::new(app.file_tree_menu_path.as_deref()?);
+    let relative = path.strip_prefix(root).ok()?.to_str()?.replace('\\', "/");
+    app.git_changed_files
+        .iter()
+        .find(|file| {
+            file.trim_start_matches("./") == relative
+                || (file.contains('\\') && file.replace('\\', "/").trim_start_matches("./") == relative)
+        })
+        .cloned()
+}
+
 pub fn build_file_tree_menu<'a>(
     app: FileTreeView<'a>,
     include_find_in_folder: bool,
 ) -> Element<'a, Message> {
-    let menu_btn = |label: &str, action: FileTreeAction| -> Element<'a, Message> {
+    let menu_item = |label: &str, message: ProjectMessage| -> Element<'a, Message> {
         let label = desktop_i18n::I18n::new(app.desktop_locale).__(label).to_string();
         let mut content =
             row![text(label).size(13).width(Length::Fill)].align_y(iced::Center).spacing(12);
-        if let Some(shortcut) = MENU_SHORTCUTS.iter().find(|shortcut| shortcut.action == action) {
+        if let ProjectMessage::FileTreeAction(action) = &message
+            && let Some(shortcut) = MENU_SHORTCUTS.iter().find(|shortcut| &shortcut.action == action)
+        {
             content = content.push(text(shortcut.label).size(12));
         }
         button(container(content).width(Length::Fill).padding([2, 8]))
-            .on_press(Message::Project(ProjectMessage::FileTreeAction(action)))
+            .on_press(Message::Project(message))
             .style(file_tree_menu_button_style)
             .width(Length::Fill)
             .into()
     };
+
+    let menu_btn = |label: &str, action| menu_item(label, ProjectMessage::FileTreeAction(action));
 
     let separator = || -> Element<'a, Message> {
         container(Space::new())
@@ -199,7 +216,11 @@ pub fn build_file_tree_menu<'a>(
             .push(separator());
     }
     if !root {
-        content = content.push(menu_btn("打开", FileTreeAction::Open)).push(separator());
+        content = content.push(menu_btn("打开", FileTreeAction::Open));
+        if source == "tree-file" && let Some(path) = changed_menu_file(app) {
+            content = content.push(menu_item("查看变更", ProjectMessage::OpenChangedFile(path)));
+        }
+        content = content.push(separator());
     }
     let content = content.push(menu_btn(
         desktop_i18n::file_manager::reveal_label(),
@@ -232,6 +253,15 @@ pub fn build_file_tree_menu<'a>(
 
     content = content
         .push(separator())
+        .push(menu_btn(
+            if matches!(source, "tree-root" | "tree-dir" | "changes-dir") {
+                "复制目录名"
+            } else {
+                "复制文件名"
+            },
+            FileTreeAction::CopyName,
+        ))
+        .push(menu_btn("复制上级目录", FileTreeAction::CopyParentDirectory))
         .push(menu_btn("复制路径", FileTreeAction::CopyPath))
         .push(menu_btn("复制相对路径", FileTreeAction::CopyRelativePath));
     if !root {

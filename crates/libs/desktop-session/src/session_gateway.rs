@@ -352,7 +352,7 @@ pub async fn gateway_save_agent_session_scoped_async(endpoint: gateway_endpoint:
             scope,
             &vw_api_session::GatewaySessionPatchBody {
                 title: Some(info.title.clone()),
-                time: None,
+                ..Default::default()
             },
         )
         .await?;

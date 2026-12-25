@@ -248,10 +248,10 @@ pub fn restore_task(
                     &row.id,
                     Some(&row.directory),
                     &vw_api_session::GatewaySessionPatchBody {
-                        title: None,
                         time: Some(vw_api_session::GatewaySessionPatchTime {
                             archived: Some(0),
                         }),
+                        ..Default::default()
                     },
                 )
                 .await

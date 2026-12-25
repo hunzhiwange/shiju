@@ -109,6 +109,22 @@ pub fn apply_permission_request(
     apply_current_permission_request(app, selected_request_id);
 }
 
+pub fn select_permission_for_session(app: &mut PermissionState<'_>, session_id: &str) -> bool {
+    if app.permission_modal_request.as_ref().is_some_and(|req| req.session_id == session_id) {
+        return false;
+    }
+    let Some(request_id) = app
+        .permission_modal_requests
+        .iter()
+        .find(|req| req.session_id == session_id)
+        .map(|req| req.id.clone())
+    else {
+        return false;
+    };
+    apply_current_permission_request(app, Some(request_id));
+    true
+}
+
 pub struct FullAccessState<'a> {
     pub enabled: &'a mut bool,
     pub overridden: &'a mut bool,

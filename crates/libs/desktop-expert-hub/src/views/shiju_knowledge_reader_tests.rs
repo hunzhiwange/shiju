@@ -1,7 +1,7 @@
 use super::shiju_knowledge_view_tests::inspect;
 use crate::message::{skill_hub::SkillHubMessage, knowledge::KnowledgeMessage};
 use super::shiju_knowledge_view_tests::{App, view};
-use super::Message;
+use super::workspace::Message;
 use desktop_account::SecretSkey;
 use desktop_skill_hub::skill_hub::{ExpertHubSection, LoadState};
 use iced::Theme;

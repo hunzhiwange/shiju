@@ -174,7 +174,7 @@ pub fn lifecycle_style(theme: &Theme, status: &str) -> container::Style {
     if status == "已发布" {
         let mut style = surface(theme, iced::color!(0xebf2e8), 32.0, true);
         let success = theme.extended_palette().success.weak;
-        style.text_color = Some(color(theme, iced::color!(0x466a37), success.text));
+        style.text_color = Some(color(theme, iced::color!(0x466a37), theme.palette().text));
         style.border.color = color(theme, iced::color!(0xcbd9c1), success.color);
         style
     } else if status == "审核中" {

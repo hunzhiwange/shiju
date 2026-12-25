@@ -124,7 +124,7 @@ fn file_tree_menu_without_optional_items_has_base_structure() {
 
     let menu = build_file_tree_menu(app.inputs(), false);
 
-    assert_eq!(menu_item_count(&menu), 16);
+    assert_eq!(menu_item_count(&menu), 18);
 }
 
 #[test]
@@ -134,8 +134,8 @@ fn file_tree_menu_find_option_adds_one_item() {
     let without_find = build_file_tree_menu(app.inputs(), false);
     let with_find = build_file_tree_menu(app.inputs(), true);
 
-    assert_eq!(menu_item_count(&without_find), 16);
-    assert_eq!(menu_item_count(&with_find), 17);
+    assert_eq!(menu_item_count(&without_find), 18);
+    assert_eq!(menu_item_count(&with_find), 19);
 }
 
 #[test]
@@ -148,9 +148,9 @@ fn file_tree_menu_clipboard_adds_paste_for_copy_and_cut_modes() {
     let with_copy = build_file_tree_menu(copy_app.inputs(), false);
     let with_cut = build_file_tree_menu(cut_app.inputs(), false);
 
-    assert_eq!(menu_item_count(&without_clipboard), 16);
-    assert_eq!(menu_item_count(&with_copy), 17);
-    assert_eq!(menu_item_count(&with_cut), 17);
+    assert_eq!(menu_item_count(&without_clipboard), 18);
+    assert_eq!(menu_item_count(&with_copy), 19);
+    assert_eq!(menu_item_count(&with_cut), 19);
 }
 
 #[test]
@@ -159,7 +159,28 @@ fn file_tree_menu_combines_find_and_paste_options() {
 
     let menu = build_file_tree_menu(app.inputs(), true);
 
-    assert_eq!(menu_item_count(&menu), 18);
+    assert_eq!(menu_item_count(&menu), 20);
+}
+
+#[test]
+fn view_changes_only_appears_for_the_changed_file_in_the_full_tree() {
+    let mut app = ViewState {
+        project_path: Some("/project".into()),
+        file_tree_menu_path: Some("/project/src/lib.rs".into()),
+        file_tree_menu_source: Some("tree-file".into()),
+        git_changed_files: vec!["other/lib.rs".into()],
+        ..ViewState::default()
+    };
+    let count = |app: &ViewState| menu_item_count(&build_file_tree_menu(app.inputs(), false));
+    let base = count(&app);
+    app.git_changed_files.push("src/lib.rs".into());
+    assert_eq!(count(&app), base + 1);
+    app.file_tree_menu_source = Some("tree-dir".into());
+    assert_eq!(count(&app), base);
+    app.file_tree_menu_source = Some("changes-file".into());
+    let changes_count = count(&app);
+    app.git_changed_files.clear();
+    assert_eq!(count(&app), changes_count);
 }
 
 #[test]
@@ -168,8 +189,8 @@ fn disabling_drag_keeps_all_file_menu_items() {
     let mut inputs = app.inputs();
     inputs.drag_enabled = false;
 
-    assert_eq!(menu_item_count(&build_file_tree_menu(inputs, false)), 17);
-    assert_eq!(menu_item_count(&build_file_tree_menu(inputs, true)), 18);
+    assert_eq!(menu_item_count(&build_file_tree_menu(inputs, false)), 19);
+    assert_eq!(menu_item_count(&build_file_tree_menu(inputs, true)), 20);
 }
 
 #[test]
@@ -214,4 +235,17 @@ fn file_tree_menu_container_style_keeps_theme_surface_and_geometry() {
         assert_eq!(style.shadow.offset, Vector::new(0.0, 4.0));
         assert_eq!(style.shadow.blur_radius, 12.0);
     }
+}
+
+#[test]
+fn copy_names_and_parent_directories_keep_selection_order() {
+    let paths = vec!["/repo/src/Login.php".to_owned(), "/repo/文档".to_owned()];
+    assert_eq!(FileTreeAction::CopyName.clipboard_text(&paths).as_deref(), Some("Login.php\n文档"));
+    assert_eq!(
+        FileTreeAction::CopyParentDirectory.clipboard_text(&paths).as_deref(),
+        Some("/repo/src\n/repo")
+    );
+    assert!(FileTreeAction::CopyParentDirectory.clipboard_text(&["/".into()]).is_none());
+    assert!(FileTreeAction::CopyName.available_in("tree-root"));
+    assert!(FileTreeAction::CopyParentDirectory.available_in("tree-root"));
 }

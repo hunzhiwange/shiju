@@ -11,6 +11,10 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  SelectComputerControl,
  #[cfg(not(target_arch = "wasm32"))]
+ SelectMemoCreate,
+ #[cfg(not(target_arch = "wasm32"))]
+ SelectStickyCreate,
+ #[cfg(not(target_arch = "wasm32"))]
  CreateTaskPlan,
  #[cfg(not(target_arch = "wasm32"))]
  RunTaskPlan,

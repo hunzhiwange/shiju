@@ -1,4 +1,4 @@
-use std::{collections::HashMap, fmt};
+use std::{collections::HashMap, fmt, rc::Rc};
 
 use desktop_assets::assets::Icon;
 use desktop_ui_controls::overlays::PointBelowOverlay;
@@ -12,7 +12,7 @@ use iced::{Background, Color, Element, Length, Point, alignment};
 use super::super::styles::{
     estimate_tab_width_px, file_icon_for, file_tab_icon_svg, small_icon_svg,
 };
-use super::super::tabs::build_preview_tab_menu;
+use super::super::tabs::{self, build_tab_menu_at};
 use super::super::widgets::DraggableArea;
 use super::HeaderMessage as Message;
 
@@ -229,17 +229,55 @@ where
     Key: Clone + PartialEq + 'static,
     M: Clone + 'static,
 {
+    tab_strip_with_layout(tabs, open_file, i18n, move |key, tab, _, _| decorate(key, tab))
+}
+
+pub fn reorderable_file_tab_strip<'a, Key, M>(
+    tabs: Vec<FileTab<'a, Key, M>>,
+    open_file: Option<M>,
+    i18n: desktop_i18n::I18n,
+    drag_messages: impl Fn(&Key) -> (M, M) + 'a,
+    move_to: impl Fn(&Key, usize) -> M + 'a,
+    decorate: impl Fn(&Key, Element<'a, M>, usize, usize) -> Element<'a, M> + 'a,
+) -> Element<'a, M>
+where
+    Key: Clone + PartialEq + 'static,
+    M: Clone + 'static,
+{
+    let move_to = Rc::new(move_to);
+    tab_strip_with_layout(tabs, open_file, i18n, move |key, tab, index, widths| {
+        let source = key.clone();
+        let move_to = Rc::clone(&move_to);
+        let (start, end) = drag_messages(key);
+        let draggable = draggable_tab(tab, (start, end), index, Rc::clone(widths), TAB_SPACING, move |to| {
+            move_to(&source, to)
+        });
+        decorate(key, draggable, index, widths.len())
+    })
+}
+
+fn tab_strip_with_layout<'a, Key, M>(
+    tabs: Vec<FileTab<'a, Key, M>>,
+    open_file: Option<M>,
+    i18n: desktop_i18n::I18n,
+    decorate: impl Fn(&Key, Element<'a, M>, usize, &Rc<[Option<f32>]>) -> Element<'a, M> + 'a,
+) -> Element<'a, M>
+where
+    Key: Clone + PartialEq + 'static,
+    M: Clone + 'static,
+{
     let widths: Vec<_> =
         tabs.iter().map(|tab| estimate_tab_width_px(tab.title).min(MAX_TAB_WIDTH)).collect();
     let active = tabs.iter().position(|tab| tab.selected);
     responsive(move |size| {
         let (visible, show_open_file) =
             visible_tab_widths(&widths, active, size.width, open_file.is_some());
-        let mut strip = row(tabs.iter().zip(&visible).filter_map(|(tab, width)| {
-            let width = (*width)?;
+        let visible: Rc<[Option<f32>]> = visible.into();
+        let mut strip = row(tabs.iter().enumerate().filter_map(|(index, tab)| {
+            let width = visible[index]?;
             let button =
                 preview_tab(tab.title, tab.selected, tab.select.clone(), tab.close.clone());
-            Some(container(decorate(&tab.key, button)).width(width).into())
+            Some(container(decorate(&tab.key, button, index, &visible)).width(width).into())
         }))
         .spacing(TAB_SPACING)
         .align_y(iced::Alignment::Center)
@@ -333,6 +371,55 @@ where
         .into()
 }
 
+pub fn draggable_tab<'a, M: Clone + 'a>(
+    tab: Element<'a, M>,
+    (start, end): (M, M),
+    index: usize,
+    widths: Rc<[Option<f32>]>,
+    spacing: f32,
+    move_to: impl Fn(usize) -> M + 'a,
+) -> Element<'a, M> {
+    Element::new(DraggableArea::new(tab, start, end).reorder(
+        move |bounds, point| drag_target(&widths, spacing, index, bounds, point),
+        move_to,
+    ))
+}
+
+fn drag_target(
+    widths: &[Option<f32>],
+    spacing: f32,
+    from: usize,
+    bounds: iced::Rectangle,
+    point: Point,
+) -> Option<(usize, f32)> {
+    if point.y < bounds.y || point.y > bounds.y + bounds.height {
+        return None;
+    }
+    // Hidden tabs keep their document indices but occupy no space in the strip.
+    let mut x = bounds.x;
+    let mut target = None;
+    if point.x < bounds.x {
+        for (index, width) in widths[..from].iter().enumerate().rev() {
+            let Some(width) = *width else { continue };
+            x -= width + spacing;
+            if point.x <= x + width / 2.0 {
+                target = Some((index, x));
+            }
+        }
+        target.filter(|_| point.x >= x)
+    } else {
+        x += bounds.width;
+        for (index, width) in widths.iter().enumerate().skip(from + 1) {
+            let Some(width) = *width else { continue };
+            x += spacing + width;
+            if point.x >= x - width / 2.0 {
+                target = Some((index, x));
+            }
+        }
+        target.filter(|_| point.x <= x)
+    }
+}
+
 pub fn build_header_tabs<'a>(
     tabs_data: impl IntoIterator<Item = (&'a str, &'a str)>,
     active_path: Option<&str>,
@@ -354,30 +441,32 @@ pub fn build_header_tabs<'a>(
         })
         .collect();
 
-    file_tab_strip(tabs, Some(open_file_message()), i18n, move |path, tab| {
-        let draggable = Element::new(DraggableArea::new(
-            tab,
-            tab_drag_start_message(path),
-            tab_drag_end_message(),
-        ));
-        let menu_target = path.clone();
-        let tab = RightClickArea::new(
-            draggable,
-            Box::new(move |position| tab_right_click_message(&menu_target, position)),
-        );
+    reorderable_file_tab_strip(
+        tabs,
+        Some(open_file_message()),
+        i18n,
+        |path| (tab_drag_start_message(path), tab_drag_end_message()),
+        |path, to| Message::TabMenu(tabs::Message::MoveTab { path: path.clone(), to }),
+        move |path, draggable, index, count| {
+            let menu_target = path.clone();
+            let tab = RightClickArea::new(
+                draggable,
+                Box::new(move |position| tab_right_click_message(&menu_target, position)),
+            );
 
-        if tab_context_menu_matches(menu_path, path) {
-            let menu = build_preview_tab_menu(i18n, path, has_file, can_reveal_in_tree)
-                .map(Message::TabMenu);
-            PointBelowOverlay::new(tab, menu)
-                .show(true)
-                .anchor(tab_menu_anchor(menu_pos))
-                .on_close(Message::MenuClose)
-                .close_on_target_click(true)
-                .capture_keyboard()
-                .into()
-        } else {
-            tab.into()
-        }
-    })
+            if tab_context_menu_matches(menu_path, path) {
+                let menu = build_tab_menu_at(i18n, path, has_file, can_reveal_in_tree, index, count)
+                    .map(Message::TabMenu);
+                PointBelowOverlay::new(tab, menu)
+                    .show(true)
+                    .anchor(tab_menu_anchor(menu_pos))
+                    .on_close(Message::MenuClose)
+                    .close_on_target_click(true)
+                    .capture_keyboard()
+                    .into()
+            } else {
+                tab.into()
+            }
+        },
+    )
 }

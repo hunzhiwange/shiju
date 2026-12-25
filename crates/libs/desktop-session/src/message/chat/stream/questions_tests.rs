@@ -164,3 +164,48 @@ fn custom_changed_ignores_out_of_range_indexes() {
 
     assert_eq!(app.question_modal_custom, vec!["new".to_string()]);
 }
+
+#[test]
+fn queue_sync_prefers_active_session_and_advances_across_multiple_sessions() {
+    let mut app = Fixture::default();
+    let mut queue = Vec::new();
+    let mut req_a = request("a", vec![question("first", vec!["once", "always"], None, None)]);
+    req_a.session_id = "session-a".to_string();
+    let mut req_b = request("b", vec![question("second", vec!["yes", "no"], None, None)]);
+    req_b.session_id = "session-b".to_string();
+
+    super::apply_question_requests_with_queue(
+        &mut app.state(),
+        &mut queue,
+        vec![req_b.clone(), req_a.clone()],
+        Some("session-b"),
+    );
+    assert_eq!(queue.len(), 2);
+    assert_eq!(app.question_modal_request_id.as_deref(), Some("b"));
+
+    assert!(super::select_question_for_session(&mut app.state(), &queue, "session-a"));
+    assert_eq!(app.question_modal_request_id.as_deref(), Some("a"));
+    assert!(!super::select_question_for_session(&mut app.state(), &queue, "session-a"));
+
+    let (replied_id, replied_session, answers) = super::prepare_reply_with_queue(
+        &mut app.state(),
+        &mut queue,
+        Some("session-b"),
+        |_, _| true,
+    )
+    .expect("valid")
+    .expect("has request");
+    assert_eq!(replied_id, "a");
+    assert_eq!(replied_session, "session-a");
+    assert_eq!(answers, vec![vec!["once".to_string()]]);
+    assert_eq!(queue.len(), 1);
+    assert_eq!(app.question_modal_request_id.as_deref(), Some("b"));
+
+    let (rejected_id, rejected_session) =
+        super::reject_request_with_queue(&mut app.state(), &mut queue, None).expect("remaining");
+    assert_eq!(rejected_id, "b");
+    assert_eq!(rejected_session, "session-b");
+    assert!(queue.is_empty());
+    assert!(app.question_modal_request_id.is_none());
+    assert!(app.question_modal_request.is_none());
+}

@@ -29,6 +29,15 @@ fn parse_shortcut_maps_command_and_shift_combinations() {
     assert!(save_all.modifiers().contains(Modifiers::SUPER));
     assert!(save_all.modifiers().contains(Modifiers::ALT));
 
+    let new_window = parse_shortcut("⇧⌘N").expect("new window");
+    assert_eq!(new_window.key(), Code::KeyN);
+    assert!(new_window.modifiers().contains(Modifiers::SUPER));
+    assert!(new_window.modifiers().contains(Modifiers::SHIFT));
+
+    let open_folder = parse_shortcut("⌘O").expect("open folder");
+    assert_eq!(open_folder.key(), Code::KeyO);
+    assert_eq!(open_folder.modifiers(), Modifiers::SUPER);
+
     let reload = parse_shortcut("⌘R").expect("reload");
     assert_eq!(reload.key(), Code::KeyR);
     assert!(reload.modifiers().contains(Modifiers::SUPER));

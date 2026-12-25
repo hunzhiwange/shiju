@@ -1,6 +1,6 @@
 use std::borrow::Cow;
 use std::cell::Cell;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::preview_settings;
@@ -55,13 +55,14 @@ impl TaskToggle {
 #[derive(Clone)]
 enum PreviewAction {
     Link(markdown::Uri),
+    LocalPath(String),
     Toggle(TaskToggle),
 }
 
 impl PreviewAction {
     fn link(self) -> markdown::Uri {
         match self {
-            Self::Link(url) => url,
+            Self::Link(url) | Self::LocalPath(url) => url,
             Self::Toggle(_) => unreachable!("read-only preview has no toggle handler"),
         }
     }
@@ -123,8 +124,10 @@ pub fn preview<'a>(
         &document.items,
         document.markers.as_ref(),
         settings,
+        false,
         LineHeight::default(),
         image_handle,
+        I18n::new(Default::default()),
         None,
         false,
     )
@@ -134,25 +137,29 @@ pub fn preview<'a>(
 pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
     document: &'a PreviewDocument,
     source: impl Into<Cow<'a, str>>,
-    settings: impl Into<markdown::Settings>,
+    theme: &Theme,
     paragraph_height: LineHeight,
     i18n: I18n,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
+    on_path: impl Fn(String) -> Message + 'a,
     on_toggle: Option<impl Fn(TaskToggle) -> Message + 'a>,
 ) -> Element<'a, Message> {
     let selection = Selection::default();
     let body = preview_content(
         &document.items,
         document.markers.as_ref(),
-        settings,
+        markdown::Settings::with_text_size(14, theme),
+        theme.extended_palette().is_dark,
         paragraph_height,
         image_handle,
+        i18n,
         Some(selection.clone()),
         on_toggle.is_some(),
     )
     .map(move |action| match action {
         PreviewAction::Link(url) => on_link(url),
+        PreviewAction::LocalPath(path) => on_path(path),
         PreviewAction::Toggle(toggle) => {
             on_toggle.as_ref().map_or_else(Message::none, |send| send(toggle))
         }
@@ -163,21 +170,27 @@ pub fn selectable_preview<'a, Message: SelectionMessage + 'a>(
 pub fn selectable_markdown<'a, Message: SelectionMessage + 'a>(
     items: &'a [markdown::Item],
     source: &'a str,
-    settings: impl Into<markdown::Settings>,
+    theme: &Theme,
     i18n: I18n,
     on_link: impl Fn(markdown::Uri) -> Message + 'a,
+    on_path: impl Fn(String) -> Message + 'a,
 ) -> Element<'a, Message> {
     let selection = Selection::default();
     let body = preview_content(
         items,
         None,
-        settings,
+        markdown::Settings::with_text_size(14, theme),
+        theme.extended_palette().is_dark,
         LineHeight::default(),
         |_| None,
+        i18n,
         Some(selection.clone()),
         false,
     )
-    .map(move |action| on_link(action.link()));
+    .map(move |action| match action {
+        PreviewAction::LocalPath(path) => on_path(path),
+        action => on_link(action.link()),
+    });
     read_only_area(body, selection, source, i18n, None)
 }
 
@@ -185,8 +198,10 @@ fn preview_content<'a>(
     items: &'a [markdown::Item],
     markers: Option<&'a InlineMarkers>,
     settings: impl Into<markdown::Settings>,
+    dark: bool,
     paragraph_height: LineHeight,
     image_handle: impl Fn(&str) -> Option<Handle> + 'a,
+    i18n: I18n,
     selection: Option<Selection>,
     editable: bool,
 ) -> Element<'a, PreviewAction> {
@@ -194,6 +209,8 @@ fn preview_content<'a>(
         items,
         preview_settings(settings),
         &PreviewViewer {
+            dark,
+            i18n,
             markers,
             paragraph_height,
             image_handle,
@@ -238,7 +255,39 @@ fn render_spans<'a>(
         .into()
 }
 
+// Iced marks inline code with a highlight. Fenced code and images use separate views.
+pub(super) fn link_inline_paths(
+    spans: &mut Arc<[Span<'static, markdown::Uri>]>,
+    style: markdown::Style,
+) -> HashMap<String, String> {
+    use desktop_ui_controls::selectable_text::markdown_links::LinkTarget;
+
+    let mut paths = HashMap::new();
+    for index in 0..spans.len() {
+        let part = &spans[index];
+        if part.highlight.is_none() || part.link.is_some() {
+            continue;
+        }
+        let Some(path) = LinkTarget::inline_local_path(&part.text) else { continue };
+        // Keep generated click targets distinct from author-supplied Markdown destinations.
+        let mut key = format!("inline-path:{index}");
+        while spans.iter().any(|span| span.link.as_ref() == Some(&key)) {
+            key.push('_');
+        }
+        let part = &mut Arc::make_mut(spans)[index];
+        part.highlight = None;
+        part.padding = Default::default();
+        part.color = Some(style.link_color);
+        part.underline = true;
+        part.link = Some(key.clone());
+        paths.insert(key, path);
+    }
+    paths
+}
+
 struct PreviewViewer<'a, ResolveImage> {
+    dark: bool,
+    i18n: I18n,
     markers: Option<&'a InlineMarkers>,
     paragraph_height: LineHeight,
     image_handle: ResolveImage,
@@ -250,6 +299,24 @@ struct PreviewViewer<'a, ResolveImage> {
 impl<ResolveImage: Fn(&str) -> Option<Handle>> PreviewViewer<'_, ResolveImage> {
     fn text(&self, body: &markdown::Text, style: markdown::Style) -> PreviewText {
         PreviewText::new(body.spans(style), self.markers)
+    }
+
+    fn inline_view<'a>(
+        &self,
+        body: &markdown::Text,
+        style: markdown::Style,
+        size: Pixels,
+        height: LineHeight,
+    ) -> Element<'a, PreviewAction> {
+        let mut text = self.text(body, style);
+        let paths = link_inline_paths(&mut text.spans, style);
+        text.view(size, height, self.next_fragment()).map(move |url| {
+            if let Some(path) = paths.get(&url) {
+                PreviewAction::LocalPath(path.clone())
+            } else {
+                PreviewAction::Link(url)
+            }
+        })
     }
 
     fn next_fragment(&self) -> Option<(Selection, FragmentId)> {
@@ -332,9 +399,7 @@ where
         settings: markdown::Settings,
         body: &markdown::Text,
     ) -> Element<'a, PreviewAction> {
-        self.text(body, settings.style)
-            .view(settings.text_size, self.paragraph_height, self.next_fragment())
-            .map(PreviewAction::Link)
+        self.inline_view(body, settings.style, settings.text_size, self.paragraph_height)
     }
 
     fn heading(
@@ -354,9 +419,7 @@ where
         };
         let top = if index > 0 { settings.text_size / 2.0 } else { Pixels::ZERO };
         container(
-            self.text(body, settings.style)
-                .view(size, LineHeight::default(), self.next_fragment())
-                .map(PreviewAction::Link),
+            self.inline_view(body, settings.style, size, LineHeight::default()),
         )
         .padding(iced::padding::top(top))
         .into()
@@ -428,10 +491,20 @@ where
     fn code_block(
         &self,
         settings: markdown::Settings,
-        _language: Option<&'a str>,
+        language: Option<&'a str>,
         code: &'a str,
         lines: &'a [markdown::Text],
     ) -> Element<'a, PreviewAction> {
+        if let Some(diagram) = desktop_ui_controls::mermaid::preview(language, code, self.dark) {
+            return container(column![
+                desktop_ui_controls::code_copy::code_copy(code, self.i18n),
+                diagram,
+            ])
+            .width(Length::Fill)
+            .padding(settings.code_size / 4)
+            .class(<Theme as markdown::Catalog>::code_block())
+            .into();
+        }
         let font = settings.style.code_block_font;
         let spans = if lines.is_empty() {
             vec![span(code.strip_suffix('\n').unwrap_or(code).to_owned())]
@@ -458,12 +531,14 @@ where
             Wrapping::None,
             self.next_fragment(),
         );
-        container(
-            scrollable(container(content.map(PreviewAction::Link)).padding(settings.code_size))
-                .direction(Direction::Horizontal(
-                    scrollable::Scrollbar::new().width(4).scroller_width(4),
-                )),
-        )
+        let body = scrollable(container(content.map(PreviewAction::Link)).padding(settings.code_size))
+            .direction(Direction::Horizontal(
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            ));
+        container(column![
+            desktop_ui_controls::code_copy::code_copy(code, self.i18n),
+            body,
+        ])
         .width(Length::Fill)
         .padding(settings.code_size / 4)
         .class(<Theme as markdown::Catalog>::code_block())

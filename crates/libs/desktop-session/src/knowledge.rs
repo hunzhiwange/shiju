@@ -156,16 +156,13 @@ impl Session {
             .collect()
     }
     pub fn tool(&mut self, id: u64, name: &str, call: &str, output: &str) {
-        if !matches!(
-            name,
-            "knowledge_import" | "knowledge_create" | "knowledge_reindex" | "knowledge_status"
-        ) {
+        if !matches!(name, "knowledge_import" | "knowledge_reindex" | "knowledge_status") {
             return;
         }
         let Ok(v) = serde_json::from_str::<Value>(output) else { return };
         let count = |key: &str| v[key].as_u64().unwrap_or_default();
         let result = match name {
-            "knowledge_import" | "knowledge_create" if v["items"].is_array() => {
+            "knowledge_import" if v["items"].is_array() => {
                 for item in v["items"].as_array().into_iter().flatten() {
                     if let Some(job) = item["job_id"].as_str().filter(|s| !s.trim().is_empty()) {
                         self.pending.entry(id).or_default().1.job(job);

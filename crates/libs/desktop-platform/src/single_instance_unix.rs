@@ -11,7 +11,13 @@ use super::MAX_REQUEST;
 static REQUESTS: Mutex<Option<UnixDatagram>> = Mutex::new(None);
 
 pub struct InstanceGuard {
-    _lock: File,
+    _lock: Option<File>,
+}
+
+impl InstanceGuard {
+    pub(super) fn secondary() -> Self {
+        Self { _lock: None }
+    }
 }
 
 pub(super) fn acquire_or_forward(args: Vec<String>) -> io::Result<Option<InstanceGuard>> {
@@ -72,7 +78,7 @@ fn acquire_at(directory: &Path, args: Vec<String>) -> io::Result<Option<Instance
     receiver.set_nonblocking(true)?;
     *REQUESTS.lock().map_err(|_| io::Error::other("实例接收锁不可用"))? = Some(receiver);
     super::receive_arguments(args)?;
-    Ok(Some(InstanceGuard { _lock: lock }))
+    Ok(Some(InstanceGuard { _lock: Some(lock) }))
 }
 
 pub(super) fn poll() -> Vec<Vec<String>> {

@@ -3,7 +3,7 @@ use web_time::{Duration as WebDuration, SystemTime as WebSystemTime};
 #[test]
 fn is_recent_copy_requires_matching_hash_and_fresh_timestamp() {
     let last_copied_code_hash = Some(42);
-    let mut last_copy_time = Some(WebSystemTime::now() - WebDuration::from_millis(500));
+    let mut last_copy_time = Some(WebSystemTime::now() - WebDuration::from_millis(1_650));
 
     assert!(is_recent_copy(last_copied_code_hash, last_copy_time, 42));
     assert!(!is_recent_copy(last_copied_code_hash, last_copy_time, 7));

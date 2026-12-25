@@ -10,14 +10,7 @@ pub fn clear_question_modal(app: &mut QuestionState<'_>) {
     app.question_modal_answers.clear();
     app.question_modal_custom.clear();
 }
-pub fn apply_question_request(app: &mut QuestionState<'_>, requests: Vec<question_types::Request>) {
-    let mut pending = requests;
-    if pending.is_empty() {
-        clear_question_modal(app);
-        return;
-    }
-    pending.sort_by(|a, b| a.id.cmp(&b.id));
-    let req = pending[0].clone();
+fn select_and_apply_question(app: &mut QuestionState<'_>, req: question_types::Request) {
     let reset = app.question_modal_request_id.as_deref() != Some(req.id.as_str());
     *app.question_modal_request = Some(req.clone());
     if reset {
@@ -46,6 +39,60 @@ pub fn apply_question_request(app: &mut QuestionState<'_>, requests: Vec<questio
             app.question_modal_custom.resize_with(qlen, String::new);
         }
     }
+}
+
+pub fn apply_question_request(app: &mut QuestionState<'_>, requests: Vec<question_types::Request>) {
+    let mut pending = requests;
+    if pending.is_empty() {
+        clear_question_modal(app);
+        return;
+    }
+    pending.sort_by(|a, b| a.id.cmp(&b.id));
+    select_and_apply_question(app, pending[0].clone());
+}
+
+pub fn apply_question_requests_with_queue(
+    app: &mut QuestionState<'_>,
+    queue: &mut Vec<question_types::Request>,
+    mut requests: Vec<question_types::Request>,
+    preferred_session_id: Option<&str>,
+) {
+    requests.sort_by(|a, b| a.id.cmp(&b.id));
+    if requests.is_empty() {
+        queue.clear();
+        clear_question_modal(app);
+        return;
+    }
+    let selected = app
+        .question_modal_request_id
+        .as_deref()
+        .and_then(|current| requests.iter().find(|req| req.id == current))
+        .or_else(|| {
+            preferred_session_id
+                .and_then(|session_id| requests.iter().find(|req| req.session_id == session_id))
+        })
+        .or_else(|| requests.first())
+        .cloned();
+    *queue = requests;
+    match selected {
+        Some(req) => select_and_apply_question(app, req),
+        None => clear_question_modal(app),
+    }
+}
+
+pub fn select_question_for_session(
+    app: &mut QuestionState<'_>,
+    queue: &[question_types::Request],
+    session_id: &str,
+) -> bool {
+    if app.question_modal_request.as_ref().is_some_and(|req| req.session_id == session_id) {
+        return false;
+    }
+    let Some(req) = queue.iter().find(|req| req.session_id == session_id).cloned() else {
+        return false;
+    };
+    select_and_apply_question(app, req);
+    true
 }
 pub fn handle_question_option_toggled(app: &mut QuestionState<'_>, q_idx: usize, label: String) {
     let Some(req) = app.question_modal_request.as_ref() else {
@@ -125,6 +172,67 @@ pub fn reject_request(state: &mut QuestionState<'_>) -> Option<String> {
     clear_question_modal(state);
     Some(id)
 }
+fn advance_question_queue(
+    state: &mut QuestionState<'_>,
+    queue: &mut Vec<question_types::Request>,
+    removed_id: &str,
+    preferred_session_id: Option<&str>,
+) {
+    queue.retain(|req| req.id != removed_id);
+    if queue.is_empty() {
+        clear_question_modal(state);
+        return;
+    }
+    let next = preferred_session_id
+        .and_then(|session_id| queue.iter().find(|req| req.session_id == session_id))
+        .or_else(|| queue.first())
+        .cloned();
+    match next {
+        Some(req) => {
+            *state.question_modal_request_id = None;
+            select_and_apply_question(state, req);
+        }
+        None => clear_question_modal(state),
+    }
+}
+
+pub fn prepare_reply_with_queue(
+    state: &mut QuestionState<'_>,
+    queue: &mut Vec<question_types::Request>,
+    preferred_session_id: Option<&str>,
+    valid: impl FnOnce(&question_types::Request, &[Vec<String>]) -> bool,
+) -> Result<Option<(String, String, Vec<Vec<String>>)>, ()> {
+    let Some(id) = state.question_modal_request_id.clone() else {
+        return Ok(None);
+    };
+    let Some(request) = state.question_modal_request.as_ref() else {
+        return Ok(None);
+    };
+    let session_id = request.session_id.clone();
+    let answers =
+        collect_answers(request, state.question_modal_answers, state.question_modal_custom);
+    if !valid(request, &answers) {
+        return Err(());
+    }
+    advance_question_queue(state, queue, &id, preferred_session_id);
+    Ok(Some((id, session_id, answers)))
+}
+
+pub fn reject_request_with_queue(
+    state: &mut QuestionState<'_>,
+    queue: &mut Vec<question_types::Request>,
+    preferred_session_id: Option<&str>,
+) -> Option<(String, String)> {
+    let id = state.question_modal_request_id.clone()?;
+    let session_id = state
+        .question_modal_request
+        .as_ref()
+        .map(|req| req.session_id.clone())
+        .unwrap_or_default();
+    advance_question_queue(state, queue, &id, preferred_session_id);
+    Some((id, session_id))
+}
+
 pub fn apply_list_result(
     state: &mut QuestionState<'_>,
     result: Result<Vec<question_types::Request>, String>,

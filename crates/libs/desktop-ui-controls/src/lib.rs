@@ -12,6 +12,8 @@ pub fn set_shiju_cloud_enabled(enabled: bool) {
 pub mod animated_switch;
 pub mod animated_text;
 pub mod color_picker;
+pub mod code_copy;
+pub mod mermaid;
 pub mod employee_desk;
 pub mod system_settings_common;
 pub mod number_input;

@@ -6,8 +6,12 @@ use iced::{Event, Rectangle, Renderer, Size, keyboard, mouse};
 // A text input strips tabs and newlines before its on_paste callback. Inspect
 // the original clipboard here, before dispatching the event to the editor.
 pub(super) enum Shortcuts {
+    TextSelection {
+        visible: bool,
+    },
     Sheet {
         multiple: bool,
+        cell_editable: bool,
         enabled: bool,
     },
     #[cfg(not(target_arch = "wasm32"))]
@@ -53,6 +57,22 @@ impl Widget<Message, Theme, Renderer> for Shortcuts {
         if matches!(event, Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left))) {
             focus.inside = cursor.is_over(layout.bounds());
         }
+        if let Self::TextSelection { visible } = self {
+            match event {
+                Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left))
+                    if std::mem::take(&mut focus.inside) =>
+                {
+                    if let Some(point) = cursor.position_in(layout.bounds()) {
+                        shell.publish(send(Action::SelectionBar(Some(point))));
+                    }
+                }
+                Event::Window(iced::window::Event::Unfocused) if *visible => {
+                    shell.publish(send(Action::SelectionBar(None)));
+                }
+                _ => {}
+            }
+            return;
+        }
         let Event::Keyboard(keyboard::Event::KeyPressed { key, physical_key, modifiers, .. }) =
             event
         else {
@@ -71,10 +91,16 @@ impl Widget<Message, Theme, Renderer> for Shortcuts {
             (Self::Preview { index }, Some('v')) if !modifiers.shift() => {
                 Action::Files(note_files::Action::Paste(*index, None))
             }
-            (Self::Sheet { multiple: true, .. }, Some('c')) => Action::CopyCells,
-            (Self::Sheet { multiple, .. }, Some('v')) => {
+            (Self::Sheet { multiple, cell_editable, .. }, Some('c'))
+                if *multiple || !*cell_editable =>
+            {
+                Action::CopyCells
+            }
+            (Self::Sheet { multiple, cell_editable, .. }, Some('v')) => {
                 let Some(text) = clipboard.read(Kind::Standard) else { return };
-                if text.is_empty() || (!*multiple && !text.contains(['\t', '\r', '\n'])) {
+                if text.is_empty()
+                    || (!*multiple && *cell_editable && !text.contains(['\t', '\r', '\n']))
+                {
                     return;
                 }
                 Action::PasteCells(text)

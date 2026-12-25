@@ -16,9 +16,9 @@ fn fixture() -> (tempfile::TempDir, Scope) {
     (dir, scope)
 }
 
-async fn run(scope: &Scope, action: KnowledgeWriteAction, args: Value) -> ToolResult {
+async fn run(scope: &Scope, args: Value) -> ToolResult {
     let scope = scope.clone();
-    let tool = KnowledgeWriteTool { action, resolve: Arc::new(move || Ok(scope.clone())) };
+    let tool = KnowledgeWriteTool { resolve: Arc::new(move || Ok(scope.clone())) };
     assert!(!tool.is_read_only());
     assert!(!tool.to_audit_input(&args).to_string().contains("private draft"));
     tool.execute(args).await.unwrap()
@@ -28,6 +28,14 @@ async fn run(scope: &Scope, action: KnowledgeWriteAction, args: Value) -> ToolRe
 async fn chat_knowledge_write() {
     let (_dir, mut scope) = fixture();
     let args = json!({"name":"库","draft":"private draft"});
+    assert!(!run(&scope, args.clone()).await.success);
+    assert!(scope.store.list_datasets().await.unwrap().is_empty());
+    let created = scope
+        .store
+        .create_dataset(serde_json::from_value(json!({"name":"库"})).unwrap())
+        .await
+        .unwrap()
+        .id;
     scope.approve = Arc::new(|display| {
         Box::pin(async move {
             assert_eq!(display["name"], "库");
@@ -36,21 +44,22 @@ async fn chat_knowledge_write() {
             false
         })
     });
-    assert!(!run(&scope, KnowledgeWriteAction::Create, args.clone()).await.success);
-    assert!(scope.store.list_datasets().await.unwrap().is_empty());
+    assert!(!run(&scope, args.clone()).await.success);
+    assert!(scope.store.list_documents(created.clone()).await.unwrap().is_empty());
     assert!(!scope.receipt.exists());
     scope.approve = Arc::new(|_| Box::pin(async { true }));
-    let first = run(&scope, KnowledgeWriteAction::Create, args.clone()).await;
+    let first = run(&scope, args.clone()).await;
     assert!(first.success, "{:?}", first.error);
     let result: Value = serde_json::from_str(&first.output).unwrap();
     let id = result["dataset_id"].as_str().unwrap().to_owned();
+    assert_eq!(id, created);
     let job = scope
         .store
         .get_index_job(result["items"][0]["job_id"].as_str().unwrap().into())
         .await
         .unwrap();
     assert_eq!(job.dataset_id, id);
-    assert_eq!(run(&scope, KnowledgeWriteAction::Create, args).await.output, first.output);
+    assert_eq!(run(&scope, args).await.output, first.output);
     assert_eq!(scope.store.list_datasets().await.unwrap().len(), 1);
     assert_eq!(scope.store.list_documents(id).await.unwrap().len(), 1);
 }
@@ -65,11 +74,9 @@ async fn chat_knowledge_write_ambiguous() {
             .await
             .unwrap();
     }
-    for action in [KnowledgeWriteAction::Create, KnowledgeWriteAction::Import] {
-        let result = run(&scope, action, json!({"name":"库","draft":"private draft"})).await;
-        let value: Value = serde_json::from_str(&result.output).unwrap();
-        assert_eq!(value["candidate_ids"].as_array().unwrap().len(), 2);
-    }
+    let result = run(&scope, json!({"name":"库","draft":"private draft"})).await;
+    let value: Value = serde_json::from_str(&result.output).unwrap();
+    assert_eq!(value["candidate_ids"].as_array().unwrap().len(), 2);
     for dataset in scope.store.list_datasets().await.unwrap() {
         assert!(scope.store.list_documents(dataset.id).await.unwrap().is_empty());
     }
@@ -93,11 +100,11 @@ async fn chat_knowledge_write_directory() {
         .unwrap()
         .id;
     let args = json!({"dataset_id":id,"paths":["files"]});
-    let first = run(&scope, KnowledgeWriteAction::Import, args.clone()).await;
+    let first = run(&scope, args.clone()).await;
     let result: Value = serde_json::from_str(&first.output).unwrap();
     assert_eq!(result["items"].as_array().unwrap().len(), 3);
     assert_eq!(result["failed"], 2);
-    assert_eq!(run(&scope, KnowledgeWriteAction::Import, args).await.output, first.output);
+    assert_eq!(run(&scope, args).await.output, first.output);
     let docs = scope.store.list_documents(id).await.unwrap();
     assert_eq!(docs.len(), 1);
     assert_eq!(docs[0].name, "ok.md");
@@ -106,15 +113,20 @@ async fn chat_knowledge_write_directory() {
 #[tokio::test]
 async fn chat_knowledge_write_interrupted_receipt() {
     let (_dir, scope) = fixture();
+    scope
+        .store
+        .create_dataset(serde_json::from_value(json!({"name":"库"})).unwrap())
+        .await
+        .unwrap();
     let args = json!({"name":"库","draft":"private draft"});
-    let first = run(&scope, KnowledgeWriteAction::Create, args.clone()).await;
+    let first = run(&scope, args.clone()).await;
     let value: Value = serde_json::from_str(&first.output).unwrap();
     std::fs::remove_file(scope.receipt.join("result")).unwrap();
-    let replay = run(&scope, KnowledgeWriteAction::Create, args).await;
+    let replay = run(&scope, args).await;
     let checked: Value = serde_json::from_str(&replay.output).unwrap();
     assert_eq!(checked["confirmed_document_ids"], json!([value["items"][0]["document_id"]]));
     assert_eq!(checked["warning"], UNKNOWN);
-    let changed = run(&scope, KnowledgeWriteAction::Create, json!({"name":"新库"})).await;
+    let changed = run(&scope, json!({"name":"库","draft":"changed"})).await;
     assert!(!changed.success);
     assert_eq!(scope.store.list_datasets().await.unwrap().len(), 1);
     assert_eq!(
@@ -164,7 +176,7 @@ async fn chat_knowledge_write_partial_job_receipt() {
         serde_json::from_slice(&fs::read(scope.receipt.join("result")).unwrap()).unwrap();
     assert_eq!(saved["dataset_id"], id);
     assert_eq!(saved["items"][0], queued);
-    let replay = run(&scope, KnowledgeWriteAction::Import, args).await;
+    let replay = run(&scope, args).await;
     let checked: Value = serde_json::from_str(&replay.output).unwrap();
     assert_eq!(checked["items"][0], queued);
     assert_eq!(checked["confirmed_document_ids"], json!([queued["document_id"]]));
@@ -198,12 +210,12 @@ async fn sync_requires_explicit_update_and_preserves_document_id() {
         .await
         .unwrap();
     let mut args = json!({"dataset_id":id,"paths":["guide.md"]});
-    let first = run(&scope, KnowledgeWriteAction::Import, args.clone()).await;
+    let first = run(&scope, args.clone()).await;
     assert_eq!(serde_json::from_str::<Value>(&first.output).unwrap()["failed"], 1);
     args["sync"] = json!(true);
     for field in ["updated", "unchanged"] {
         scope.receipt = dir.path().join("receipts").join(field);
-        let result = run(&scope, KnowledgeWriteAction::Import, args.clone()).await;
+        let result = run(&scope, args.clone()).await;
         let response: Value = serde_json::from_str(&result.output).unwrap();
         assert_eq!(response["items"][0][field], true);
         assert_eq!(response["queued"], 0);

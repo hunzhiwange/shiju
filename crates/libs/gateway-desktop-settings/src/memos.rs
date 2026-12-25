@@ -53,20 +53,198 @@ pub enum Body {
     Sheet(Sheet),
 }
 
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(default)]
+pub struct CheckboxLabels {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub checked: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub unchecked: String,
+}
+
+impl CheckboxLabels {
+    pub const DEFAULT_CHECKED: &'static str = "已选";
+    pub const DEFAULT_UNCHECKED: &'static str = "未选";
+
+    pub fn is_default(&self) -> bool {
+        self.checked.is_empty() && self.unchecked.is_empty()
+    }
+
+    pub fn checked_or<'a>(&'a self, default: &'a str) -> &'a str {
+        if self.checked.is_empty() { default } else { &self.checked }
+    }
+
+    pub fn unchecked_or<'a>(&'a self, default: &'a str) -> &'a str {
+        if self.unchecked.is_empty() { default } else { &self.unchecked }
+    }
+
+    pub fn checked_text(&self) -> &str {
+        self.checked_or(Self::DEFAULT_CHECKED)
+    }
+
+    pub fn unchecked_text(&self) -> &str {
+        self.unchecked_or(Self::DEFAULT_UNCHECKED)
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(from = "RawColumnType", into = "RawColumnType")]
+pub enum ColumnType {
+    Auto,
+    Text,
+    Number,
+    Date,
+    Time,
+    DateTime,
+    Checkbox(CheckboxLabels),
+    Choice(Vec<(String, [u8; 3])>),
+    MultiChoice(Vec<(String, [u8; 3])>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum UnitColumnType {
+    Auto,
+    Text,
+    Number,
+    Date,
+    Time,
+    DateTime,
+    Checkbox,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ConfiguredColumnType {
+    Checkbox(CheckboxLabels),
+    Choice(Vec<(String, [u8; 3])>),
+    MultiChoice(Vec<(String, [u8; 3])>),
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum RawColumnType {
+    Unit(UnitColumnType),
+    Configured(ConfiguredColumnType),
+}
+
+impl From<RawColumnType> for ColumnType {
+    fn from(raw: RawColumnType) -> Self {
+        match raw {
+            RawColumnType::Unit(unit) => match unit {
+                UnitColumnType::Auto => Self::Auto,
+                UnitColumnType::Text => Self::Text,
+                UnitColumnType::Number => Self::Number,
+                UnitColumnType::Date => Self::Date,
+                UnitColumnType::Time => Self::Time,
+                UnitColumnType::DateTime => Self::DateTime,
+                UnitColumnType::Checkbox => Self::Checkbox(CheckboxLabels::default()),
+            },
+            RawColumnType::Configured(configured) => match configured {
+                ConfiguredColumnType::Checkbox(labels) => Self::Checkbox(labels),
+                ConfiguredColumnType::Choice(options) => Self::Choice(options),
+                ConfiguredColumnType::MultiChoice(options) => Self::MultiChoice(options),
+            },
+        }
+    }
+}
+
+impl From<ColumnType> for RawColumnType {
+    fn from(kind: ColumnType) -> Self {
+        match kind {
+            ColumnType::Auto => Self::Unit(UnitColumnType::Auto),
+            ColumnType::Text => Self::Unit(UnitColumnType::Text),
+            ColumnType::Number => Self::Unit(UnitColumnType::Number),
+            ColumnType::Date => Self::Unit(UnitColumnType::Date),
+            ColumnType::Time => Self::Unit(UnitColumnType::Time),
+            ColumnType::DateTime => Self::Unit(UnitColumnType::DateTime),
+            ColumnType::Checkbox(labels) if labels.is_default() => {
+                Self::Unit(UnitColumnType::Checkbox)
+            }
+            ColumnType::Checkbox(labels) => {
+                Self::Configured(ConfiguredColumnType::Checkbox(labels))
+            }
+            ColumnType::Choice(options) => Self::Configured(ConfiguredColumnType::Choice(options)),
+            ColumnType::MultiChoice(options) => {
+                Self::Configured(ConfiguredColumnType::MultiChoice(options))
+            }
+        }
+    }
+}
+
+impl ColumnType {
+    pub fn uses_picker(&self) -> bool {
+        matches!(
+            self,
+            Self::Checkbox(_)
+                | Self::Date
+                | Self::Time
+                | Self::DateTime
+                | Self::Choice(_)
+                | Self::MultiChoice(_)
+        )
+    }
+
+    pub fn valid(&self) -> bool {
+        let valid_label = |label: &str| {
+            label.len() <= 256
+                && label.trim() == label
+                && !label.starts_with(['=', '\''])
+                && !label.contains(['\n', '\r', '\t'])
+        };
+        match self {
+            Self::Checkbox(labels) => {
+                valid_label(&labels.checked)
+                    && valid_label(&labels.unchecked)
+                    && labels.checked_text() != labels.unchecked_text()
+            }
+            Self::Choice(options) | Self::MultiChoice(options) => {
+                let allow_comma = matches!(self, Self::Choice(_));
+                (1..=32).contains(&options.len())
+                    && options.iter().enumerate().all(|(i, (label, _))| {
+                        !label.is_empty()
+                            && valid_label(label)
+                            && (allow_comma || !label.contains([',', '，']))
+                            && !options[..i].iter().any(|(other, _)| other == label)
+                    })
+            }
+            _ => true,
+        }
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Sheet {
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub column_types: BTreeMap<u16, ColumnType>,
     pub rows: u16,
     pub columns: u16,
     pub cells: BTreeMap<u16, Cell>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub column_widths: BTreeMap<u16, u16>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub row_heights: BTreeMap<u16, u16>,
 }
 
 impl Sheet {
+    pub const WIDTHS: std::ops::RangeInclusive<u16> = 64..=1200;
+    pub const HEIGHTS: std::ops::RangeInclusive<u16> = 30..=600;
     pub const MAX_COLUMNS: u16 = 26;
     pub const MAX_ROWS: u16 = 200;
 
+    pub fn cell_type(&self, key: u16) -> &ColumnType {
+        if key < Self::MAX_COLUMNS {
+            return &ColumnType::Auto;
+        }
+        self.column_types.get(&(key % Self::MAX_COLUMNS)).unwrap_or(&ColumnType::Auto)
+    }
+
     pub fn valid(&self) -> bool {
-        (1..=Self::MAX_ROWS).contains(&self.rows)
+        self.column_types.iter().all(|(col, kind)| *col < self.columns && kind.valid())
+            && (1..=Self::MAX_ROWS).contains(&self.rows)
             && (1..=Self::MAX_COLUMNS).contains(&self.columns)
+            && self.column_widths.iter().all(|(c, w)| *c < self.columns && Self::WIDTHS.contains(w))
+            && self.row_heights.iter().all(|(r, h)| *r < self.rows && Self::HEIGHTS.contains(h))
             && self.cells.keys().all(|key| {
                 key / Self::MAX_COLUMNS < self.rows && key % Self::MAX_COLUMNS < self.columns
             })
@@ -125,8 +303,17 @@ impl GatewayDesktopSettingsClient {
         self.transport.get_json("/v1/desktop/memos", &[]).await
     }
 
+    pub async fn create_text_memo(&self, text: &str) -> Result<crate::CreatedNote<Note>, String> {
+        self.transport
+            .post_json("/v1/desktop/memos", &[], &crate::QuickNoteRequest { text: text.to_owned() })
+            .await
+    }
+
     /// False means a different change already committed at this revision.
     pub async fn save_memos(&self, changes: &NoteChanges<Edit>) -> Result<bool, String> {
         self.transport.put_json("/v1/desktop/memos", &[], changes).await
     }
 }
+
+mod structure;
+pub use structure::SheetEdit;

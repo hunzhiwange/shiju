@@ -3,8 +3,10 @@ use super::{App, Event, Kind, Message, active, find, message};
 use super::{note_files, note_markdown as markdown};
 use crate::app::config::{PreferencesScope, gateway_client_endpoint, preferences_scope};
 use crate::app::state::ToastKind;
-use gateway_desktop_settings::memos::Edit;
-use gateway_desktop_settings::memos::{Align, Body, Cell, CellValues, Fill, Note, Notebook, Sheet};
+use gateway_desktop_settings::memos::{
+    Align, Body, Cell, CellValues, CheckboxLabels, ColumnType, Edit, Fill, Note, Notebook, Sheet,
+    SheetEdit,
+};
 use gateway_desktop_settings::{GatewayDesktopSettingsClient, NoteChanges};
 use iced::widget::{operation, scrollable, text_editor};
 use iced::{Size, Task, window};
@@ -63,6 +65,8 @@ pub(super) struct State {
     pressed: Option<usize>,
     collapsed: bool,
     show_list: bool,
+    insert_count: u16,
+    insert_count_dirty: bool,
     main: Editor,
     windows: HashMap<window::Id, Editor>,
     closing: HashMap<window::Id, bool>,
@@ -74,6 +78,7 @@ struct Editor {
     pinned: bool,
     expanded_size: Option<Size>,
     toolbar: markdown::Toolbar,
+    selection_anchor: Option<iced::Point>,
     selected: usize,
     editor: text_editor::Content,
     preview: bool,
@@ -88,6 +93,13 @@ pub enum Confirm {
     Reload,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum CellMenu {
+    Main,
+    Insert,
+    Delete,
+}
+
 #[derive(Clone)]
 pub enum Action {
     Batch(BatchCommand),
@@ -95,6 +107,7 @@ pub enum Action {
     BatchArchive,
     Files(note_files::Action),
     Loaded(u64, Option<Notebook>),
+    QuickAdded(PreferencesScope, Result<gateway_desktop_settings::CreatedNote<Note>, ()>),
     Save(u64),
     Saved(u64, Result<bool, ()>),
     Retry,
@@ -105,6 +118,7 @@ pub enum Action {
     ToggleList(bool),
     Preview,
     Format(markdown::Command),
+    SelectionBar(Option<iced::Point>),
     ToggleTask(usize, usize),
     Search(String),
     BrowseArchive,
@@ -131,6 +145,28 @@ pub enum Action {
     Edit(text_editor::Action),
     SelectCell(u16),
     SelectRange(u16, u16),
+    HoverColumn(Option<u16>),
+    ShowTypes(u16),
+    SetType(u16, ColumnType),
+    Checkbox(u16, CheckboxLabels),
+    CheckboxLabel(bool, String),
+    Options(u16, bool, Vec<(String, [u8; 3])>),
+    OptionLabel(usize, String),
+    ToggleChoice(String),
+    PickCell(u16),
+    ManualInput,
+    Picker(chrono::NaiveDateTime, chrono::NaiveDate),
+    ResizeColumn(u16, u16),
+    ResizeRow(u16, u16),
+    OpenCells(u16, iced::Point),
+    CellMenu(Option<CellMenu>),
+    InsertCount(u16),
+    Structure(SheetEdit),
+    ClearCells,
+    CutCells,
+    CopySource,
+    ReadCells(bool),
+    ClipboardCells(usize, u64, u16, Option<u16>, bool, String),
     CopyCells,
     PasteCells(String),
     CellValue(String),
@@ -157,7 +193,6 @@ pub enum Action {
     ShowTextColor(String),
     TextColor(Option<[u8; 3]>),
     ColorHex(String),
-    SameValue(bool),
     Fill(Fill),
     ClosePanel,
     Row,
@@ -177,7 +212,14 @@ fn send(action: Action) -> Message {
 
 fn blank(sheet: bool) -> Note {
     let body = if sheet {
-        Body::Sheet(Sheet { rows: 25, columns: 8, cells: Default::default() })
+        Body::Sheet(Sheet {
+            rows: 25,
+            columns: 8,
+            cells: Default::default(),
+            column_types: Default::default(),
+            column_widths: Default::default(),
+            row_heights: Default::default(),
+        })
     } else {
         Body::Text(String::new())
     };
@@ -225,18 +267,94 @@ pub(super) fn activate(app: &mut App) -> Task<Message> {
     Task::none()
 }
 
+pub(crate) fn apply_remote_created(
+    created: gateway_desktop_settings::CreatedNote<Note>,
+) -> Task<Message> {
+    let scope = preferences_scope(&gateway_client_endpoint());
+    Task::done(send(Action::QuickAdded(scope, Ok(created))))
+}
+
+pub(crate) fn quick_add(app: &mut App, text: String) -> Task<Message> {
+    if text.trim().is_empty() {
+        return Task::none();
+    }
+    let endpoint = gateway_client_endpoint();
+    let scope = preferences_scope(&endpoint);
+    let state = &mut app.resource_tabs.memos;
+    let has_local_edits = state.scope.as_ref() == Some(&scope)
+        && (matches!(state.status, Status::Pending | Status::Saving(_))
+            || (state.status == Status::Ready && !state.edits.is_empty()));
+    if has_local_edits {
+        let note = Note {
+            placement: Default::default(),
+            attachments: vec![],
+            title: String::new(),
+            modified: chrono::Utc::now().timestamp_millis().max(1),
+            body: Body::Text(text),
+        };
+        let select_task = state.prepend_committed_note(note.clone());
+        state.edits.push(Edit::Create(note));
+        state.generation += 1;
+        let save_task =
+            if matches!(state.status, Status::Saving(_)) { Task::none() } else { state.save() };
+        return Task::batch([
+            select_task,
+            save_task,
+            app.show_localized_toast(ToastKind::Success, "已添加到备忘录", Vec::new()),
+        ]);
+    }
+    Task::perform(
+        async move {
+            let client = GatewayClient::new(endpoint).map_err(|_| ())?;
+            GatewayDesktopSettingsClient::new(client.transport().clone())
+                .create_text_memo(&text)
+                .await
+                .map_err(|_| ())
+        },
+        move |result| send(Action::QuickAdded(scope, result)),
+    )
+}
+
 impl State {
     pub(super) fn reset(&mut self) {
         self.close_windows();
         *self = Self {
             generation: self.generation + 1,
             main: Editor {
-                table: Table { revision: self.main.table.revision + 1, ..Table::default() },
+                table: Table {
+                    locale: self.main.table.locale,
+                    revision: self.main.table.revision + 1,
+                    ..Table::default()
+                },
                 ..Default::default()
             },
+            insert_count: self.insert_count,
+            insert_count_dirty: self.insert_count_dirty,
             closing: std::mem::take(&mut self.closing),
             ..Self::default()
         };
+    }
+
+    pub(super) fn insert_count(&self) -> u16 {
+        self.insert_count.clamp(1, Sheet::MAX_ROWS - 1)
+    }
+
+    pub(super) fn restore_insert_count(&mut self, count: u64) {
+        if !self.insert_count_dirty
+            && let Ok(count) = u16::try_from(count)
+            && (1..Sheet::MAX_ROWS).contains(&count)
+        {
+            self.insert_count = count;
+        }
+    }
+
+    pub(super) fn take_dirty_insert_count(&mut self) -> Option<u16> {
+        std::mem::take(&mut self.insert_count_dirty).then(|| self.insert_count())
+    }
+
+    pub(super) fn clear_preferences(&mut self) {
+        self.insert_count = 0;
+        self.insert_count_dirty = false;
     }
 
     fn load(&mut self) -> Task<Message> {
@@ -289,6 +407,34 @@ impl State {
         self.files.front(None);
         self.book.notes.insert(0, blank(sheet));
         self.documents.insert(0, OnceCell::new());
+    }
+
+    fn prepend_committed_note(&mut self, note: Note) -> Task<Message> {
+        let replace_only_draft = self.book.notes.len() == 1
+            && self.book.notes[0].modified == 0
+            && self.windows.is_empty();
+        if replace_only_draft {
+            self.remove_note(0);
+            self.files.front(None);
+            self.book.notes.insert(0, note);
+            self.documents.insert(0, OnceCell::new());
+            return self.select(0);
+        }
+        self.main.selected += 1;
+        for pane in self.windows.values_mut() {
+            pane.selected += 1;
+        }
+        self.batch.shifted();
+        if let Some((index, _)) = &mut self.menu {
+            *index += 1;
+        }
+        if let Some(index) = &mut self.pressed {
+            *index += 1;
+        }
+        self.files.front(None);
+        self.book.notes.insert(0, note);
+        self.documents.insert(0, OnceCell::new());
+        Task::none()
     }
 
     fn start_note(&mut self, sheet: bool) {
@@ -375,6 +521,7 @@ impl State {
             pane.confirmation = None;
         }
         let mut scroll = Task::none();
+        let mut structure = None;
         let count = self.book.notes.len();
         let note = &mut self.book.notes[position];
         if note.placement.trashed
@@ -396,8 +543,17 @@ impl State {
             Action::Desktop if target.is_none() => return self.toggle_window(position),
             Action::Pin | Action::Fold(_) => return pane.window_action(action, note),
             _ if pane.expanded_size.is_some() => return Task::none(),
+            Action::SelectionBar(anchor) => {
+                let cursor = pane.editor.cursor();
+                pane.selection_anchor = anchor.filter(|_| {
+                    !pane.preview && cursor.selection.is_some_and(|end| end != cursor.position)
+                });
+                pane.toolbar.menu = markdown::Menu::Closed;
+                return Task::none();
+            }
             Action::Preview if matches!(note.body, Body::Text(_)) => {
                 pane.toolbar.menu = markdown::Menu::Closed;
+                pane.selection_anchor = None;
                 pane.preview = !pane.preview;
                 return if pane.preview {
                     Task::none()
@@ -438,6 +594,20 @@ impl State {
             Action::Title(value) => note.title = value,
             Action::Format(command) if !pane.preview => {
                 let Body::Text(body) = &mut note.body else { return Task::none() };
+                use markdown::Command;
+                match command {
+                    Command::Menu(markdown::Menu::Context(point)) => {
+                        let cursor = pane.editor.cursor();
+                        if cursor.selection.is_some_and(|end| end != cursor.position) {
+                            pane.selection_anchor = Some(point);
+                            pane.toolbar.menu = markdown::Menu::SelectionContext;
+                            return Task::none();
+                        }
+                        pane.selection_anchor = None;
+                    }
+                    Command::Menu(_) | Command::Color(_) => {}
+                    _ => pane.selection_anchor = None,
+                }
                 let id = pane.id("memo-body");
                 let (changed, task) = pane.toolbar.update(command, &mut pane.editor, id);
                 if !changed {
@@ -458,6 +628,7 @@ impl State {
             }
             Action::Edit(action) if !pane.preview => {
                 let Body::Text(body) = &mut note.body else { return Task::none() };
+                pane.selection_anchor = None;
                 let changed = action.is_edit();
                 markdown::perform(&mut pane.editor, action);
                 if !changed {
@@ -467,9 +638,160 @@ impl State {
             }
             action => {
                 let Body::Sheet(sheet) = &mut note.body else { return Task::none() };
-                let move_to_bar =
-                    matches!(&action, Action::CellValue(value) if value.starts_with('='));
                 match action {
+                    Action::HoverColumn(col) => {
+                        pane.table.hovered_column = col;
+                        return Task::none();
+                    }
+                    Action::OpenCells(key, point) => {
+                        if key / Sheet::MAX_COLUMNS >= sheet.rows
+                            || key % Sheet::MAX_COLUMNS >= sheet.columns
+                        {
+                            return Task::none();
+                        }
+                        if !pane.table.keys_to_fill(sheet, pane.cell).contains(&key) {
+                            pane.cell = key;
+                            pane.table.range_end = None;
+                            pane.table.editing_row = None;
+                        }
+                        pane.table.context = Some((point, CellMenu::Main));
+                        return Task::none();
+                    }
+                    Action::CellMenu(menu) => {
+                        pane.table.context =
+                            pane.table.context.and_then(|(point, _)| menu.map(|m| (point, m)));
+                        return Task::none();
+                    }
+                    Action::InsertCount(count) => {
+                        let limit =
+                            (Sheet::MAX_ROWS - sheet.rows).max(Sheet::MAX_COLUMNS - sheet.columns);
+                        if (1..=limit).contains(&count) && self.insert_count() != count {
+                            self.insert_count = count;
+                            self.insert_count_dirty = true;
+                        }
+                        return Task::none();
+                    }
+                    _ => pane.table.context = None,
+                }
+                let action = match action {
+                    Action::ColorHex(value) => {
+                        let Some(Panel::Color { hex, text }) = &mut pane.table.panel else {
+                            return Task::none();
+                        };
+                        *hex = value;
+                        let Some(color) = table::rgb(hex) else {
+                            return Task::none();
+                        };
+                        if *text {
+                            Action::TextColor(Some(color))
+                        } else {
+                            Action::Fill(Fill::Custom(color))
+                        }
+                    }
+                    Action::ShowTypes(col) if col < sheet.columns => {
+                        pane.table.panel = Some(Panel::Types(col));
+                        return Task::none();
+                    }
+                    Action::Checkbox(col, labels) if col < sheet.columns => {
+                        pane.table.panel = Some(Panel::Checkbox(col, labels));
+                        return Task::none();
+                    }
+                    Action::CheckboxLabel(checked, label) => {
+                        if let Some(Panel::Checkbox(_, labels)) = &mut pane.table.panel {
+                            if checked {
+                                labels.checked = label;
+                            } else {
+                                labels.unchecked = label;
+                            }
+                        }
+                        return Task::none();
+                    }
+                    Action::Options(col, multiple, options) if col < sheet.columns => {
+                        pane.table.panel = Some(Panel::Options { col, multiple, options });
+                        return Task::none();
+                    }
+                    Action::OptionLabel(i, label) => {
+                        if let Some(Panel::Options { options, .. }) = &mut pane.table.panel
+                            && let Some(item) = options.get_mut(i)
+                        {
+                            item.0 = label;
+                        }
+                        return Task::none();
+                    }
+                    Action::ToggleChoice(label) => {
+                        if let Some(Panel::MultiPicker(selected)) = &mut pane.table.panel
+                            && let ColumnType::MultiChoice(options) = sheet.cell_type(pane.cell)
+                            && options.iter().any(|(item, _)| item == &label)
+                        {
+                            if !selected.remove(&label) {
+                                selected.insert(label);
+                            }
+                        }
+                        return Task::none();
+                    }
+                    Action::ManualInput => {
+                        pane.table.panel = None;
+                        if matches!(
+                            sheet.cell_type(pane.cell),
+                            ColumnType::Choice(_) | ColumnType::MultiChoice(_)
+                        ) {
+                            return Task::none();
+                        }
+                        return operation::focus(pane.id(CELL_INPUT))
+                            .chain(operation::select_all(pane.id(CELL_INPUT)));
+                    }
+                    Action::Picker(date, month) => {
+                        pane.table.panel = Some(Panel::Picker(date, month));
+                        return Task::none();
+                    }
+                    Action::PickCell(key)
+                        if key / Sheet::MAX_COLUMNS < sheet.rows
+                            && key % Sheet::MAX_COLUMNS < sheet.columns =>
+                    {
+                        use chrono::Datelike;
+                        let kind = sheet.cell_type(key);
+                        let value = raw(sheet, key);
+                        pane.cell = key;
+                        pane.table.range_end = None;
+                        pane.table.editing_row = None;
+                        match kind {
+                            ColumnType::Checkbox(labels) => {
+                                let i18n = desktop_i18n::I18n::new(pane.table.locale);
+                                let Some(checked) = table::checked(labels, value, i18n) else {
+                                    return operation::focus(pane.id(CELL_INPUT));
+                                };
+                                Action::CellValue(if checked { "FALSE" } else { "TRUE" }.into())
+                            }
+                            ColumnType::MultiChoice(options) => {
+                                pane.table.panel = Some(Panel::MultiPicker(
+                                    table::selected_multi_choice(options, value),
+                                ));
+                                return Task::none();
+                            }
+                            _ => {
+                                let date = table::temporal(kind, value)
+                                    .unwrap_or_else(|| chrono::Local::now().naive_local());
+                                pane.table.panel =
+                                    Some(Panel::Picker(date, date.date().with_day(1).unwrap()));
+                                return Task::none();
+                            }
+                        }
+                    }
+                    action => action,
+                };
+                let move_to_bar = !matches!(sheet.cell_type(pane.cell), ColumnType::Text)
+                    && matches!(&action, Action::CellValue(value) if value.starts_with('='));
+                match action {
+                    Action::SetType(col, kind) if col < sheet.columns && kind.valid() => {
+                        pane.table.panel = None;
+                        if kind == ColumnType::Auto {
+                            sheet.column_types.remove(&col);
+                        } else {
+                            sheet.column_types.insert(col, kind);
+                        }
+                        pane.table.results.clear();
+                        scroll = pane.recalculate(sheet);
+                    }
                     Action::Recalculate => return pane.recalculate(sheet),
                     Action::Sort(sort) => {
                         pane.table.sort = sort;
@@ -550,20 +872,7 @@ impl State {
                         pane.table.panel = Some(Panel::Color {
                             hex: hex.clone(),
                             text: matches!(action, Action::ShowTextColor(_)),
-                            same: false,
                         });
-                        return Task::none();
-                    }
-                    Action::ColorHex(value) => {
-                        if let Some(Panel::Color { hex, .. }) = &mut pane.table.panel {
-                            *hex = value;
-                        }
-                        return Task::none();
-                    }
-                    Action::SameValue(value) => {
-                        if let Some(Panel::Color { same, .. }) = &mut pane.table.panel {
-                            *same = value;
-                        }
                         return Task::none();
                     }
                     Action::Fill(_)
@@ -571,15 +880,13 @@ impl State {
                     | Action::Bold
                     | Action::Italic
                     | Action::Align(_) => {
-                        let same = matches!(action, Action::Fill(_) | Action::TextColor(_))
-                            && matches!(
-                                pane.table.panel.take(),
-                                Some(Panel::Color { same: true, .. })
-                            );
+                        if matches!(action, Action::Fill(Fill::None) | Action::TextColor(None)) {
+                            pane.table.panel = None;
+                        }
                         let active = sheet.cells.get(&pane.cell);
                         let bold = !active.is_some_and(|cell| cell.bold);
                         let italic = !active.is_some_and(|cell| cell.italic);
-                        for key in pane.table.keys_to_fill(sheet, pane.cell, same) {
+                        for key in pane.table.keys_to_fill(sheet, pane.cell) {
                             let cell = sheet.cells.entry(key).or_default();
                             match action {
                                 Action::Fill(fill) => cell.fill = fill,
@@ -593,6 +900,41 @@ impl State {
                                 sheet.cells.remove(&key);
                             }
                         }
+                    }
+                    Action::ClearCells | Action::CutCells => {
+                        let cut = matches!(action, Action::CutCells)
+                            .then(|| pane.table.copy_source(sheet, pane.cell));
+                        let mut changed = false;
+                        for key in pane.table.keys_to_fill(sheet, pane.cell) {
+                            if let Some(cell) = sheet.cells.get_mut(&key) {
+                                changed |= !cell.value.is_empty();
+                                cell.value.clear();
+                                if *cell == Cell::default() {
+                                    sheet.cells.remove(&key);
+                                }
+                            }
+                        }
+                        let write = cut.map_or_else(Task::none, iced::clipboard::write);
+                        if !changed {
+                            return write;
+                        }
+                        pane.table.results.clear();
+                        scroll = Task::batch([write, pane.recalculate(sheet)]);
+                    }
+                    Action::Structure(edit) => {
+                        let rows = pane.table.rows(sheet);
+                        let selected = pane.table.selected_rows(&rows, pane.cell);
+                        let columns = pane.table.selection(pane.cell).columns;
+                        let Some(cell) = sheet.edit_range(edit, &rows, selected, columns.clone())
+                        else {
+                            return Task::none();
+                        };
+                        structure = Some((edit, columns));
+                        pane.cell = cell;
+                        pane.table.range_end = None;
+                        pane.table.editing_row = None;
+                        pane.table.results.clear();
+                        scroll = pane.recalculate(sheet);
                     }
                     Action::SelectRange(anchor, end) => {
                         if [anchor, end].iter().all(|&key| {
@@ -612,7 +954,14 @@ impl State {
                         pane.table.editing_row = None;
                         pane.table.range_end = None;
                         pane.cell = key;
-                        let input = if raw(sheet, key).starts_with('=')
+                        if matches!(
+                            sheet.cell_type(key),
+                            ColumnType::Choice(_) | ColumnType::MultiChoice(_)
+                        ) {
+                            return Task::none();
+                        }
+                        let input = if (!matches!(sheet.cell_type(key), ColumnType::Text)
+                            && raw(sheet, key).starts_with('='))
                             || pane.table.results.contains_key(&key)
                         {
                             FORMULA
@@ -621,6 +970,14 @@ impl State {
                         };
                         return operation::focus(pane.id(input))
                             .chain(operation::select_all(pane.id(input)));
+                    }
+                    Action::ResizeColumn(c, w)
+                        if c < sheet.columns && Sheet::WIDTHS.contains(&w) =>
+                    {
+                        sheet.column_widths.insert(c, w);
+                    }
+                    Action::ResizeRow(r, h) if r < sheet.rows && Sheet::HEIGHTS.contains(&h) => {
+                        sheet.row_heights.insert(r, h);
                     }
                     Action::Row if sheet.rows < Sheet::MAX_ROWS => {
                         pane.table.range_end = None;
@@ -643,6 +1000,24 @@ impl State {
                         );
                     }
                     Action::CellValue(value) | Action::FormulaValue(value) => {
+                        let value = match sheet.cell_type(pane.cell) {
+                            ColumnType::Choice(options)
+                                if !value.is_empty()
+                                    && !options.iter().any(|(label, _)| label == &value) =>
+                            {
+                                return Task::none();
+                            }
+                            ColumnType::MultiChoice(options) => {
+                                let Some(normalized) =
+                                    table::normalize_multi_choice(options, &value)
+                                else {
+                                    return Task::none();
+                                };
+                                normalized
+                            }
+                            _ => value,
+                        };
+                        pane.table.panel = None;
                         pane.table.range_end = None;
                         let cell = sheet.cells.entry(pane.cell).or_default();
                         cell.value = value;
@@ -663,6 +1038,13 @@ impl State {
                         }
                     }
                     _ => return Task::none(),
+                }
+            }
+        }
+        if let Some((edit, columns)) = structure {
+            for editor in std::iter::once(&mut self.main).chain(self.windows.values_mut()) {
+                if editor.selected == position {
+                    editor.table.after_structure(edit, columns.clone());
                 }
             }
         }
@@ -727,8 +1109,13 @@ pub(super) fn update_at(
         _ => target,
     };
     let visible = target.is_some() || current(app);
-    let i18n = desktop_i18n::I18n::new(app.general_settings.desktop_locale);
+    let locale = app.general_settings.desktop_locale;
+    let i18n = desktop_i18n::I18n::new(locale);
     let state = &mut app.resource_tabs.memos;
+    state.main.table.locale = locale;
+    for pane in state.windows.values_mut() {
+        pane.table.locale = locale;
+    }
     let pane = match target {
         Some(id) => {
             let Some(pane) = state.windows.get_mut(&id) else { return Task::none() };
@@ -739,6 +1126,7 @@ pub(super) fn update_at(
     match action {
         Action::Files(action) => {
             if matches!(action, note_files::Action::Paste(..)) {
+                pane.selection_anchor = None;
                 pane.toolbar.menu = markdown::Menu::Closed;
             }
             if state.scope.as_ref() != Some(&preferences_scope(&gateway_client_endpoint()))
@@ -756,6 +1144,7 @@ pub(super) fn update_at(
                 if let Body::Text(source) = &mut state.book.notes[index].body {
                     let selected = pane.selected == index;
                     if result.apply(source, selected.then_some(&mut pane.editor)) && selected {
+                        pane.selection_anchor = None;
                         pane.toolbar.menu = markdown::Menu::Closed;
                         pane.preview = true;
                     }
@@ -845,6 +1234,40 @@ pub(super) fn update_at(
                 }
             }
         }
+        Action::QuickAdded(scope, result) => {
+            if target.is_some() {
+                return Task::none();
+            }
+            match result {
+                Ok(created) => {
+                    let mut sync_task = Task::none();
+                    if state.scope.as_ref() == Some(&scope) {
+                        if state.status == Status::Ready
+                            && state.edits.is_empty()
+                            && state.book.revision + 1 == created.revision
+                        {
+                            state.book.revision = created.revision;
+                            sync_task = state.prepend_committed_note(created.note);
+                        } else if state.status == Status::Loading {
+                            sync_task = state.load();
+                        } else if matches!(state.status, Status::Ready | Status::LoadFailed)
+                            && state.edits.is_empty()
+                        {
+                            if visible {
+                                sync_task = state.load();
+                            } else if state.windows.is_empty() && !state.files.busy() {
+                                state.reset();
+                            }
+                        }
+                    }
+                    Task::batch([
+                        sync_task,
+                        app.show_localized_toast(ToastKind::Success, "已添加到备忘录", Vec::new()),
+                    ])
+                }
+                Err(()) => app.show_localized_toast(ToastKind::Error, "备忘录保存失败", Vec::new()),
+            }
+        }
         Action::Retry if state.status == Status::LoadFailed => state.load(),
         Action::Retry if matches!(state.status, Status::SaveFailed | Status::Pending) => {
             state.save()
@@ -883,7 +1306,11 @@ pub(super) fn update_at(
                 }
             }
         }
-        Action::CopyCells | Action::PasteCells(_) => {
+        Action::CopyCells
+        | Action::CopySource
+        | Action::ReadCells(_)
+        | Action::ClipboardCells(..)
+        | Action::PasteCells(_) => {
             if !visible
                 || pane.table.panel.is_some()
                 || pane.confirmation.is_some()
@@ -896,10 +1323,44 @@ pub(super) fn update_at(
             else {
                 return Task::none();
             };
-            let Action::PasteCells(text) = action else {
-                return iced::clipboard::write(pane.table.copy_cells(sheet, pane.cell));
+            pane.table.context = None;
+            let (text, transpose) = match action {
+                Action::CopyCells => {
+                    return iced::clipboard::write(pane.table.copy_cells(sheet, pane.cell));
+                }
+                Action::CopySource => {
+                    return iced::clipboard::write(pane.table.copy_source(sheet, pane.cell));
+                }
+                Action::ReadCells(transpose) => {
+                    let (index, revision, cell, end) =
+                        (pane.selected, pane.table.revision, pane.cell, pane.table.range_end);
+                    return iced::clipboard::read().and_then(move |text| {
+                        Task::done(windows::send_to(
+                            target,
+                            Action::ClipboardCells(index, revision, cell, end, transpose, text),
+                        ))
+                    });
+                }
+                Action::ClipboardCells(index, revision, cell, end, transpose, text)
+                    if (index, revision, cell, end)
+                        == (
+                            pane.selected,
+                            pane.table.revision,
+                            pane.cell,
+                            pane.table.range_end,
+                        ) =>
+                {
+                    (text, transpose)
+                }
+                Action::PasteCells(text) => (text, false),
+                _ => return Task::none(),
             };
-            if let Err(error) = pane.table.paste_cells(sheet, &mut pane.cell, &text) {
+            let result = if transpose {
+                pane.table.paste_transposed(sheet, &mut pane.cell, &text)
+            } else {
+                pane.table.paste_cells(sheet, &mut pane.cell, &text)
+            };
+            if let Err(error) = result {
                 return app.show_localized_toast(ToastKind::Error, error, Vec::new());
             }
             let recalc = pane.recalculate(sheet);

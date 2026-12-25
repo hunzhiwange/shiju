@@ -1,6 +1,6 @@
 mod read;
 pub use read::{KnowledgeReadAction, KnowledgeReadTool};
 mod write;
-pub use write::{KnowledgeWriteAction, KnowledgeWriteTool};
+pub use write::KnowledgeWriteTool;
 mod index;
 pub use index::{KnowledgeIndexAction, KnowledgeIndexTool};

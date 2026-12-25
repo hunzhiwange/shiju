@@ -30,8 +30,8 @@ pub struct Note {
 
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub struct BoardPosition {
-    pub x: u32,
-    pub y: u32,
+    pub x: i64,
+    pub y: i64,
     pub layer: u64,
 }
 
@@ -51,6 +51,27 @@ pub enum Paper {
     Blue,
     Lilac,
     Gray,
+}
+
+impl Paper {
+    pub const CYCLE: [Self; 12] = [
+        Self::Lemon,
+        Self::Rose,
+        Self::Sky,
+        Self::Peach,
+        Self::Mint,
+        Self::Ivory,
+        Self::Butter,
+        Self::Coral,
+        Self::Blue,
+        Self::Lime,
+        Self::Lilac,
+        Self::Gray,
+    ];
+
+    pub fn cycle(index: usize) -> Self {
+        Self::CYCLE[index % Self::CYCLE.len()]
+    }
 }
 
 #[derive(Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -108,6 +129,16 @@ pub enum Edit {
 impl GatewayDesktopSettingsClient {
     pub async fn load_stickies(&self) -> Result<Board, String> {
         self.transport.get_json("/v1/desktop/stickies", &[]).await
+    }
+
+    pub async fn create_sticky(&self, text: &str) -> Result<crate::CreatedNote<Note>, String> {
+        self.transport
+            .post_json(
+                "/v1/desktop/stickies",
+                &[],
+                &crate::QuickNoteRequest { text: text.to_owned() },
+            )
+            .await
     }
 
     /// False means a different change already committed at this revision.

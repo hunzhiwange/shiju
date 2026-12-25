@@ -33,6 +33,10 @@ impl Batch {
         *self = Self::default();
     }
 
+    pub fn shifted(&mut self) {
+        self.selected = self.selected.iter().map(|&i| i + 1).collect();
+    }
+
     pub fn right_click(&mut self, index: usize) {
         self.confirming = false;
         if self.active && !self.selected.contains(&index) {

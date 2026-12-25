@@ -97,24 +97,27 @@ fn paper_style(
     style
 }
 
-struct Dots;
+struct Dots(Vector);
 
 impl canvas::Program<Message> for Dots {
-    type State = canvas::Cache;
+    type State = (canvas::Cache, std::cell::Cell<Vector>);
 
     fn draw(
         &self,
-        cache: &Self::State,
+        (cache, phase): &Self::State,
         renderer: &Renderer,
         _: &Theme,
         bounds: Rectangle,
         _: mouse::Cursor,
     ) -> Vec<canvas::Geometry> {
+        if phase.replace(self.0) != self.0 {
+            cache.clear();
+        }
         vec![cache.draw(renderer, bounds.size(), |frame| {
             let dots = canvas::Path::new(|path| {
-                for y in (9..bounds.height as usize).step_by(18) {
-                    for x in (9..bounds.width as usize).step_by(18) {
-                        path.circle(Point::new(x as f32, y as f32), 0.9);
+                for y in (0..bounds.height.ceil() as usize).step_by(18) {
+                    for x in (0..bounds.width.ceil() as usize).step_by(18) {
+                        path.circle(Point::new(x as f32 + self.0.x, y as f32 + self.0.y), 0.9);
                     }
                 }
             });
@@ -221,9 +224,11 @@ fn folder_button(
         .count();
     let label = i18n.__(folder.map_or("全部便签", folder_name));
     let selected = if state.all { folder.is_none() } else { folder == Some(state.folder) };
+    let label_size = 13;
+    let icon_size = if compact { 15 } else { label_size };
     let content = row![
-        icon(kind),
-        (!compact).then(|| text(label).size(13).width(Length::Fill)),
+        icon(kind).width(icon_size).height(icon_size),
+        (!compact).then(|| text(label).size(label_size).width(Length::Fill)),
         (!compact).then(|| text(count.to_string()).size(12).style(settings_muted_text_style)),
     ]
     .spacing(8)
@@ -361,10 +366,14 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
     let title = text(i18n.__(if state.all { "全部便签" } else { folder_name(state.folder) }))
         .font(bold())
         .size(16);
-    let title: View<'static> = if wide && state.folder == Folder::Board && !state.all {
-        column![title, text(i18n.__("双击在桌面打开")).size(11).style(settings_muted_text_style)]
-            .spacing(2)
-            .into()
+    let title: View<'static> = if state.free_layout() {
+        let pan = i18n.__("拖动空白处平移画布");
+        let hint = if wide && cfg!(not(target_arch = "wasm32")) {
+            format!("{pan} · {}", i18n.__("双击在桌面打开"))
+        } else {
+            pan.to_owned()
+        };
+        column![title, text(hint).size(11).style(settings_muted_text_style)].spacing(2).into()
     } else {
         title.into()
     };
@@ -387,8 +396,23 @@ fn header(state: &State, i18n: I18n, wide: bool, total: usize) -> View<'static> 
     ]
     .spacing(4)
     .align_y(Alignment::Center);
-    let selection =
-        state.batch.toolbar(i18n, batch, actions(state, None), state.folder == Folder::Trash, total);
+    let controls = if state.free_layout() {
+        controls.push(tool(
+            Icon::ArrowsMove,
+            i18n.__("回到画布原点"),
+            Action::ResetBoardView,
+            false,
+        ))
+    } else {
+        controls
+    };
+    let selection = state.batch.toolbar(
+        i18n,
+        batch,
+        actions(state, None),
+        state.folder == Folder::Trash,
+        total,
+    );
     let header = if wide {
         header.push(controls.push(selection))
     } else {
@@ -426,28 +450,30 @@ fn empty(state: &State, i18n: I18n) -> View<'static> {
 fn board(state: &State, i18n: I18n, wide: bool, split: bool) -> View<'_> {
     let indices = state.visible();
     let total = indices.len();
-    let content: View<'_> = if indices.is_empty() {
+    let free_layout = state.free_layout();
+    let content: View<'_> = if free_layout {
+        responsive(move |size| {
+            let cards = board_layout::cards(state, &indices, split, i18n, size);
+            if indices.is_empty() { stack![cards, empty(state, i18n)].into() } else { cards }
+        })
+        .into()
+    } else if indices.is_empty() {
         empty(state, i18n)
     } else {
         responsive(move |size| {
-            let sheets = if state.free_layout() {
-                board_layout::cards(state, &indices, split, i18n, size)
-            } else {
-                let cards = indices.iter().map(|&index| {
-                    content::card(
-                        state,
-                        index,
-                        split && state.selected == Some(index),
-                        state.list,
-                        i18n,
-                    )
-                });
-                let columns = if state.list { 1 } else { board_layout::columns(size.width) };
-                let spacing = if state.list { 7 } else { 12 };
-                let sheets = grid(cards).columns(columns).height(Length::Shrink).spacing(spacing);
-                container(sheets).padding(20).into()
-            };
-            scrollable(sheets)
+            let cards = indices.iter().map(|&index| {
+                content::card(
+                    state,
+                    index,
+                    split && state.selected == Some(index),
+                    state.list,
+                    i18n,
+                )
+            });
+            let columns = if state.list { 1 } else { board_layout::columns(size.width) };
+            let spacing = if state.list { 7 } else { 12 };
+            let sheets = grid(cards).columns(columns).height(Length::Shrink).spacing(spacing);
+            scrollable(container(sheets).padding(20))
                 .id(GRID)
                 .height(Length::Fill)
                 .direction(scrollable::Direction::Vertical(
@@ -457,8 +483,11 @@ fn board(state: &State, i18n: I18n, wide: bool, split: bool) -> View<'_> {
         })
         .into()
     };
-    let surface = container(stack![canvas(Dots).width(Length::Fill).height(Length::Fill), content])
-        .style(|theme: &Theme| container::Style {
+    let (x, y) = if free_layout { state.board_offset } else { (0.0, 0.0) };
+    let phase = Vector::new((x + 9.0).rem_euclid(18.0) as f32, (y + 9.0).rem_euclid(18.0) as f32);
+    let dots = canvas(Dots(phase)).width(Length::Fill).height(Length::Fill);
+    let surface =
+        container(stack![dots, content].clip(true)).style(|theme: &Theme| container::Style {
             background: Some(
                 if theme.extended_palette().is_dark {
                     Color::from_rgb8(35, 36, 39)

@@ -1,6 +1,6 @@
 use super::{
-    SkillTool, block_on, explicitly_referenced_skill_names,
-    skill_file_id, skill_is_explicitly_requested, skill_request_is_explicit,
+    SkillTool, block_on, explicitly_referenced_skill_names, skill_file_id,
+    skill_is_explicitly_requested, skill_request_is_explicit,
 };
 use crate::app::agent::skills::Skill;
 use crate::app::agent::tools::context::{ToolUseContext, scope_tool_use_context};

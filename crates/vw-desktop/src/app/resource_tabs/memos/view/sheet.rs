@@ -5,10 +5,12 @@ use iced::alignment::Horizontal;
 use iced::theme::palette::mix;
 use iced::widget::{canvas, column};
 
+mod context;
 mod selection;
 
 const INDEX: f32 = 44.0;
 const HEIGHT: f32 = 30.0;
+const HEADER_TOOL_WIDTH: f32 = 24.0;
 
 pub(super) fn tools(sheet: &Sheet, state: &Editor, i18n: I18n) -> View<'static> {
     let empty = Cell::default();
@@ -122,9 +124,10 @@ fn cell_view(
     in_selection: bool,
     next: Option<u16>,
     readonly: bool,
+    i18n: I18n,
 ) -> View<'static> {
     let table = &state.table;
-    let height = row_height(table, key / Sheet::MAX_COLUMNS);
+    let height = row_height(sheet, table, key / Sheet::MAX_COLUMNS);
     let active = state.cell == key;
     let font = Font {
         weight: if cell.bold { font::Weight::Bold } else { font::Weight::Normal },
@@ -138,10 +141,44 @@ fn cell_view(
     };
     let fill = cell.fill;
     let text_color = cell.text_color;
-    let calculated = cell.value.starts_with('=') || table.results.contains_key(&key);
+    let kind = sheet.cell_type(key);
+    let calculated = !matches!(kind, ColumnType::Text)
+        && (cell.value.starts_with('=') || table.results.contains_key(&key));
+    let picker = !readonly && !calculated && kind.uses_picker();
+    let display = table.display_with(sheet, key, i18n);
+    let invalid = !calculated && !table::compatible_with(kind, display, i18n);
     let selected = active && table.range_end.is_none();
-    if !readonly && selected && !calculated {
-        let input = settings_text_input("", &cell.value)
+    let with_picker = |content: View<'static>| -> View<'static> {
+        if !picker {
+            return content;
+        }
+        let (symbol, marked) = match kind {
+            ColumnType::Choice(_) | ColumnType::MultiChoice(_) => (Icon::ChevronDown, false),
+            ColumnType::Checkbox(labels) if table::checked(labels, display, i18n) == Some(true) => {
+                (Icon::CheckSquare, true)
+            }
+            ColumnType::Checkbox(_) => (Icon::Square, false),
+            _ => (panels::types::symbol(kind), false),
+        };
+        let trigger = button(icon(symbol, marked))
+            .padding(4)
+            .style(|theme, status| quiet(theme, status, false))
+            .on_press(send(Action::PickCell(key)));
+        row![container(content).width(Length::Fill), trigger]
+            .align_y(Alignment::Center)
+            .padding(iced::Padding::default().right(4))
+            .into()
+    };
+    if !readonly
+        && selected
+        && !calculated
+        && !matches!(kind, ColumnType::Choice(_) | ColumnType::MultiChoice(_))
+    {
+        let value = match kind {
+            ColumnType::Checkbox(_) if !cell.value.starts_with('\'') => display,
+            _ => &cell.value,
+        };
+        let input = settings_text_input("", value)
             .id(state.id(CELL_INPUT))
             .font(font)
             .align_x(align)
@@ -150,12 +187,16 @@ fn cell_view(
             .on_submit_maybe(next.map(|key| send(Action::SelectCell(key))))
             .style(move |theme, status| {
                 let mut style = settings_text_input_style(theme, status);
-                style.value = ink(theme, fill_color(theme, fill), text_color);
+                style.value = if invalid {
+                    theme.palette().danger
+                } else {
+                    ink(theme, fill_color(theme, fill), text_color)
+                };
                 style.background = Color::TRANSPARENT.into();
                 style.border = Border::default();
                 style
             });
-        return container(input)
+        return container(with_picker(input.into()))
             .width(width)
             .center_y(height)
             .style(move |theme: &Theme| container::Style {
@@ -165,24 +206,83 @@ fn cell_view(
             })
             .into();
     }
-    let label = text(
-        table
-            .display(sheet, key)
-            .chars()
-            .take(128 * (usize::from(table.extra_lines) + 1))
-            .collect::<String>(),
-    )
-    .size(SETTINGS_CONTROL_TEXT_SIZE)
-    .font(font)
-    .width(Length::Fill)
-    .align_x(align)
-    .wrapping(if height > HEIGHT { text::Wrapping::WordOrGlyph } else { text::Wrapping::None });
-    button(container(label).center_y(Length::Fill))
-        .padding([0, 8])
+    let label =
+        text(display.chars().take(128 * (height / 20.0).ceil() as usize).collect::<String>())
+            .size(SETTINGS_CONTROL_TEXT_SIZE)
+            .font(font)
+            .width(Length::Fill)
+            .align_x(align)
+            .wrapping(if height > HEIGHT {
+                text::Wrapping::WordOrGlyph
+            } else {
+                text::Wrapping::None
+            });
+    let readonly_checkbox = !picker
+        && matches!(
+            kind,
+            ColumnType::Checkbox(labels) if table::checked(labels, display, i18n).is_some()
+        );
+    let content: View<'static> = match kind {
+        ColumnType::Checkbox(labels) if readonly_checkbox => {
+            let checked = table::checked(labels, display, i18n) == Some(true);
+            let glyph = icon(if checked { Icon::CheckSquare } else { Icon::Square }, checked);
+            row![container(label).width(Length::Fill), container(glyph).padding(4)]
+                .align_y(Alignment::Center)
+                .padding(iced::Padding::default().right(4))
+                .into()
+        }
+        ColumnType::Choice(options) => {
+            let color = options
+                .iter()
+                .find(|(name, _)| name == display)
+                .map(|(_, color)| panels::types::dot(*color));
+            row![color, label].align_y(Alignment::Center).spacing(5).into()
+        }
+        ColumnType::MultiChoice(options) => {
+            if let Some(items) =
+                table::multi_choice_options(options, display).filter(|items| !items.is_empty())
+            {
+                let chips = items.into_iter().map(|(name, color)| {
+                    row![
+                        panels::types::dot(*color),
+                        text(name.chars().take(128).collect::<String>())
+                            .size(SETTINGS_CONTROL_TEXT_SIZE)
+                            .font(font)
+                            .wrapping(text::Wrapping::None),
+                    ]
+                    .align_y(Alignment::Center)
+                    .spacing(5)
+                    .into()
+                });
+                let list: View<'static> = if height > HEIGHT {
+                    row(chips).spacing(10).wrap().vertical_spacing(4).into()
+                } else {
+                    row(chips).spacing(10).align_y(Alignment::Center).into()
+                };
+                container(list).width(Length::Fill).align_x(align).into()
+            } else {
+                label.into()
+            }
+        }
+        _ => label.into(),
+    };
+    let on_press =
+        if selected && picker && matches!(kind, ColumnType::Choice(_) | ColumnType::MultiChoice(_))
+        {
+            Action::PickCell(key)
+        } else {
+            Action::SelectCell(key)
+        };
+    button(container(with_picker(content)).center_y(Length::Fill))
+        .padding(iced::Padding::default().left(8).right(if picker || readonly_checkbox {
+            0
+        } else {
+            8
+        }))
         .clip(true)
         .width(width)
         .height(height)
-        .on_press(send(Action::SelectCell(key)))
+        .on_press(send(on_press))
         .style(move |theme: &Theme, status| {
             let mut style = quiet(theme, status, false);
             let base = fill_color(theme, fill);
@@ -194,7 +294,8 @@ fn cell_view(
                 _ => base,
             };
             style.background = Some(bg.into());
-            style.text_color = ink(theme, bg, text_color);
+            style.text_color =
+                if invalid { theme.palette().danger } else { ink(theme, bg, text_color) };
             style.border = if selected {
                 Border { width: 2.0, color: accent(theme), radius: 2.0.into() }
             } else {
@@ -205,7 +306,10 @@ fn cell_view(
         .into()
 }
 
-fn row_height(table: &Table, row: u16) -> f32 {
+fn row_height(sheet: &Sheet, table: &Table, row: u16) -> f32 {
+    if let Some(&height) = sheet.row_heights.get(&row) {
+        return height.into();
+    }
     HEIGHT
         + if row == 0 && !table.scroll_header { 0.0 } else { f32::from(table.extra_lines) * 20.0 }
 }
@@ -243,6 +347,7 @@ fn statistics(stats: table::Stats, i18n: I18n) -> View<'static> {
 pub(super) fn grid(
     sheet: &Sheet,
     state: &Editor,
+    insert_count: u16,
     i18n: I18n,
     width: f32,
     readonly: bool,
@@ -281,6 +386,30 @@ pub(super) fn grid(
     } else {
         None
     };
+    let kind = sheet.cell_type(key);
+    let editable = !readonly && !matches!(kind, ColumnType::Choice(_) | ColumnType::MultiChoice(_));
+    let calculated = !matches!(kind, ColumnType::Text)
+        && (value.starts_with('=') || table.results.contains_key(&key));
+    let display = table.display_with(sheet, key, i18n);
+    let bar_value = match kind {
+        ColumnType::Checkbox(_) if !value.starts_with(['=', '\'']) => display,
+        _ => value,
+    };
+    let placeholder = match kind {
+        ColumnType::Date => "YYYY-MM-DD",
+        ColumnType::Time => "HH:MM",
+        ColumnType::DateTime => "YYYY-MM-DD HH:MM",
+        ColumnType::Number => i18n.__("数字"),
+        ColumnType::Text => i18n.__("文本"),
+        ColumnType::Choice(_) | ColumnType::MultiChoice(_) => i18n.__("请选择"),
+        _ => i18n.__("输入内容或以 = 开始的公式"),
+    };
+    let warning =
+        (!value.starts_with('=') && !table::compatible_with(kind, display, i18n)).then(|| {
+            text(i18n.__("格式不匹配"))
+                .size(12)
+                .style(|t: &Theme| text::Style { color: Some(t.palette().danger) })
+        });
     let bar =
         row![
             container(text(address).size(13).style(settings_muted_text_style))
@@ -293,20 +422,28 @@ pub(super) fn grid(
                     .style(settings_muted_text_style)
             )
             .center_x(32),
-            settings_text_input(i18n.__("输入内容或以 = 开始的公式"), value)
+            settings_text_input(placeholder, bar_value)
                 .id(state.id(FORMULA))
-                .on_input(|value| send(Action::FormulaValue(value)))
-                .on_submit_maybe(next.map(|key| send(Action::SelectCell(key))))
+                .on_input_maybe(editable.then_some(|value| send(Action::FormulaValue(value))))
+                .on_submit_maybe(
+                    editable.then_some(next).flatten().map(|key| send(Action::SelectCell(key)))
+                )
                 .style(|theme, status| {
                     let mut style = settings_text_input_style(theme, status);
+                    style.value = theme.palette().text;
                     style.background = Color::TRANSPARENT.into();
                     style.border = Border::default();
                     style
                 }),
+            warning,
             calculate,
         ]
         .align_y(Alignment::Center);
     let col_width = ((width - INDEX - 14.0) / 7.0 - 1.0).clamp(120.0, 240.0);
+    let widths: Vec<_> = (0..sheet.columns)
+        .map(|c| sheet.column_widths.get(&c).copied().map(f32::from).unwrap_or(col_width))
+        .collect();
+    let xs = selection::edges(INDEX + 1.0, widths.iter().copied());
     let filtered = !table.filters.is_empty();
     let corner_filter = if readonly {
         Space::new().into()
@@ -319,23 +456,55 @@ pub(super) fn grid(
     ]]
     .spacing(1);
     for col in 0..sheet.columns {
+        let col_width = widths[col as usize];
         let filtered = table.filters.contains_key(&Some(col));
-        let filter =
-            tool(Icon::Funnel, i18n.__("筛选此列"), Action::ShowFilter(Some(col)), filtered);
-        header = header.push(
-            stack![
-                button(heading(
-                    letter(col).to_string(),
-                    col_width,
-                    HEIGHT,
-                    selection.columns.contains(&col) || filtered
-                ))
+        let filter = tool_with_width(
+            Icon::Funnel,
+            i18n.__("筛选此列"),
+            Action::ShowFilter(Some(col)),
+            filtered,
+            HEADER_TOOL_WIDTH,
+        );
+        let kind = sheet.column_types.get(&col).unwrap_or(&ColumnType::Auto);
+        let type_button = (!readonly && table.hovered_column == Some(col)).then(|| {
+            let marked = !matches!(kind, ColumnType::Auto);
+            // The text glyph occupies less of its SVG view box than the funnel.
+            let size = if matches!(kind, ColumnType::Text) { 22 } else { 16 };
+            let glyph = icon(panels::types::symbol(kind), marked).width(size).height(size);
+            let control = button(container(glyph).center(Length::Fill))
+                .padding(0)
+                .width(HEADER_TOOL_WIDTH)
+                .height(HEADER_TOOL_WIDTH)
+                .on_press(send(Action::ShowTypes(col)))
+                .style(move |theme, status| {
+                    let mut style = quiet(theme, status, marked);
+                    style.background = None;
+                    style
+                });
+            container(resource_tooltip(control, i18n.__("设置列类型"), None)).center_y(HEIGHT)
+        });
+        let label = heading(
+            letter(col).to_string(),
+            col_width,
+            HEIGHT,
+            selection.columns.contains(&col) || filtered,
+        );
+        let label = if readonly {
+            button(label)
                 .padding(0)
                 .style(button::text)
                 .on_press(send(Action::SelectRange(
                     col,
-                    rows.last().copied().unwrap_or(0) * Sheet::MAX_COLUMNS + col
-                ))),
+                    rows.last().copied().unwrap_or(0) * Sheet::MAX_COLUMNS + col,
+                )))
+                .into()
+        } else {
+            label
+        };
+        header = header.push(
+            stack![
+                label,
+                type_button,
                 container(if readonly { Space::new().into() } else { filter })
                     .align_right(col_width)
             ]
@@ -349,7 +518,8 @@ pub(super) fn grid(
     for (position, &r) in rows.iter().enumerate() {
         let marked = chosen.contains(&position);
         let mut line =
-            row![heading((r + 1).to_string(), INDEX, row_height(table, r), marked)].spacing(1);
+            row![heading((r + 1).to_string(), INDEX, row_height(sheet, table, r), marked)]
+                .spacing(1);
         for col in 0..sheet.columns {
             let index = r * Sheet::MAX_COLUMNS + col;
             line = line.push(cell_view(
@@ -357,10 +527,11 @@ pub(super) fn grid(
                 sheet,
                 index,
                 sheet.cells.get(&index).unwrap_or(&empty),
-                col_width,
+                widths[col as usize],
                 marked && selection.columns.contains(&col),
                 next,
                 readonly,
+                i18n,
             ));
         }
         if r == 0 && !table.scroll_header {
@@ -380,29 +551,32 @@ pub(super) fn grid(
             i18n,
         )
     });
-    let layer = |items: &[u16], offset: usize, top: f32, height: f32| {
+    let layer = |items: &[u16], offset: usize, top: f32, header_end| {
         canvas(selection::Layer {
             rows: items.to_vec(),
             selected: chosen.start.saturating_sub(offset).min(items.len())
                 ..chosen.end.saturating_sub(offset).min(items.len()),
             columns: multiple.then(|| selection.columns.clone()),
-            top,
-            height,
-            column_width: col_width,
+            xs: xs.clone(),
+            ys: selection::edges(top, items.iter().map(|&r| row_height(sheet, table, r))),
+            readonly,
             anchor: key,
+            header_end,
+            hovered_column: table.hovered_column,
         })
         .width(Length::Fill)
         .height(Length::Fill)
     };
     let pinned = usize::from(!table.scroll_header);
-    let body = scrollable(stack![grid, layer(&rows[pinned..], pinned, 0.0, row_height(table, 1))])
+    let body = scrollable(stack![grid, layer(&rows[pinned..], pinned, 0.0, None)])
         .direction(scrollable::Direction::Vertical(scrollbar()))
         .height(Length::Fill)
         .id(state.id(GRID));
-    let fixed = stack![fixed, layer(&rows[..pinned], 0, HEIGHT + 1.0, HEIGHT)]
-        .height(HEIGHT + pinned as f32 * (HEIGHT + 1.0));
+    let header_end = (!readonly).then(|| rows.last().copied().unwrap_or(0) * Sheet::MAX_COLUMNS);
+    let fixed = stack![fixed, layer(&rows[..pinned], 0, HEIGHT + 1.0, header_end)]
+        .height(HEIGHT + pinned as f32 * (row_height(sheet, table, 0) + 1.0));
     let content = container(column![fixed, body].spacing(1))
-        .width(7.0 + INDEX + f32::from(sheet.columns) * (col_width + 1.0))
+        .width(6.0 + xs.last().copied().unwrap())
         .height(Length::Fill)
         .style(|theme: &Theme| container::Style {
             background: Some(theme.palette().text.scale_alpha(0.11).into()),
@@ -451,7 +625,7 @@ pub(super) fn grid(
         let col = order / 2;
         let letter = letter(col);
         let direction = i18n.__(if order % 2 == 0 { "升序" } else { "降序" });
-        let title = table.display(sheet, col).trim();
+        let title = table.display_with(sheet, col, i18n).trim();
         if title.is_empty() {
             return format!("{letter} · {direction}");
         }
@@ -499,12 +673,14 @@ pub(super) fn grid(
             .height(Length::Fill);
     let shortcuts = Element::new(Shortcuts::Sheet {
         multiple,
+        cell_editable: editable && !calculated,
         enabled: state.table.panel.is_none() && state.confirmation.is_none(),
     });
     // Clicking the formula bar explicitly restores normal text clipboard shortcuts.
     let grid_keys = column![Space::new().height(SETTINGS_CONTROL_HEIGHT + 1.0), shortcuts];
-    column![stack![area, grid_keys], rule::horizontal(1), footer]
+    let grid = column![stack![area, grid_keys], rule::horizontal(1), footer]
         .width(Length::Fill)
         .height(Length::Fill)
-        .into()
+        .into();
+    context::wrap(grid, sheet, state, insert_count, i18n, width)
 }

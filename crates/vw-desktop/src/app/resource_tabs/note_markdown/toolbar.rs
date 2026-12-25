@@ -153,6 +153,7 @@ fn picker<'a>(
     kind: Icon,
     label: &'static str,
     opens: Menu,
+    enabled: bool,
 ) -> View<'a> {
     let value = state.color.as_deref().unwrap_or(DEFAULT_COLOR);
     let active =
@@ -180,7 +181,7 @@ fn picker<'a>(
         .padding(0)
         .style(quiet_button_style)
         .on_press(send(menu(target, opens)));
-    if !active {
+    if !enabled || !active {
         return resource_tooltip(trigger, i18n.__(label), None);
     }
     let panel = match state.menu {
@@ -188,7 +189,7 @@ fn picker<'a>(
         Menu::Color => color_picker(value, target, i18n),
         Menu::More => more(target, i18n),
         Menu::Table(x, y) => table(target, i18n, x, y),
-        Menu::Closed | Menu::Context(_) => unreachable!(),
+        Menu::Closed | Menu::Context(_) | Menu::SelectionContext => unreachable!(),
     };
     let panel = scrollable(container(panel).padding([0, 7])).height(Length::Shrink).direction(
         scrollable::Direction::Vertical(scrollable::Scrollbar::new().width(4).scroller_width(4)),
@@ -231,17 +232,29 @@ fn picker<'a>(
 }
 
 pub(in crate::app::resource_tabs) fn view(state: &Toolbar, target: Target, i18n: I18n) -> View<'_> {
+    bar(state, target, i18n, true)
+}
+
+pub(in crate::app::resource_tabs) fn memo_bar(
+    state: &Toolbar,
+    i18n: I18n,
+    menus: bool,
+) -> View<'_> {
+    bar(state, Target::Memo, i18n, menus)
+}
+
+fn bar(state: &Toolbar, target: Target, i18n: I18n, menus: bool) -> View<'_> {
     let command =
         |icon, label: &'static str, format| tool(icon, i18n.__(label), apply(target, format));
     row![
-        picker(state, target, i18n, Icon::Type, "标题", Menu::Heading),
+        picker(state, target, i18n, Icon::Type, "标题", Menu::Heading, menus),
         command(Icon::TypeBold, "加粗", Format::Bold),
         command(Icon::TypeItalic, "斜体", Format::Italic),
         command(Icon::TypeUnderline, "下划线", Format::Underline),
-        picker(state, target, i18n, Icon::Palette, "文字颜色", Menu::Color),
+        picker(state, target, i18n, Icon::Palette, "文字颜色", Menu::Color, menus),
         command(Icon::PaintBucket, "高亮", Format::Highlight),
         command(Icon::ListTask, "任务列表", Format::TaskList),
-        picker(state, target, i18n, Icon::DotsThreeHorizontal, "更多", Menu::More),
+        picker(state, target, i18n, Icon::DotsThreeHorizontal, "更多", Menu::More, menus),
     ]
     .width(Length::Fill)
     .wrap()

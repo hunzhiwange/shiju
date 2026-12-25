@@ -181,8 +181,9 @@ fn note_content<'a>(
     let note = &state.board.notes[index];
     let ink = paper::ink(note.ink);
     let content: View<'a> = if let Some(editor) = editor {
+        let id = window.map(windows::editor_id).unwrap_or_else(|| EDITOR.to_owned());
         let field = markdown::Target::Sticky(window)
-            .editor(editor, index, &iced::Theme::Light)
+            .editor(editor, index, &iced::Theme::Light, id.into())
             .placeholder(i18n.__("写点什么…"))
             .height(Length::Fill)
             .padding(0)
@@ -196,7 +197,6 @@ fn note_content<'a>(
                 style.placeholder = ink.scale_alpha(0.64);
                 style
             });
-        let field = field.id(window.map(windows::editor_id).unwrap_or_else(|| EDITOR.to_owned()));
         let toolbar =
             window.and_then(|id| state.windows.get(&id)).map_or(&state.toolbar, |w| &w.toolbar);
         markdown::Target::Sticky(window).with_context_menu(field, toolbar, i18n, editor, index)

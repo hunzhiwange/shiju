@@ -51,8 +51,11 @@ tokio = { version = "1", features = ["fs", "sync", "time"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1", features = ["rt-multi-thread"] }
+agent-database = { path = "../agent-database" }
 agent-knowledge = { path = "../agent-knowledge" }
 agent-paths = { path = "../agent-paths" }
+app-settings-store = { path = "../app-settings-store" }
+gateway-desktop-settings = { path = "../gateway-desktop-settings" }
 vw-api-knowledge = { path = "../api-knowledge" }
 agent-question = { path = "../agent-question" }
 shell-command = { path = "../shell-command", features = ["shell-tokio"] }

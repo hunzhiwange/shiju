@@ -17,7 +17,20 @@ pub struct NoteChanges<E> {
     pub edits: Vec<E>,
 }
 
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+pub struct QuickNoteRequest {
+    pub text: String,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize, PartialEq, Eq)]
+pub struct CreatedNote<N> {
+    pub revision: u64,
+    pub note: N,
+}
+
 pub mod memos;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod note_record;
 pub mod stickies;
 mod preferences;
 pub use preferences::{OpenTab, SavedTab};
@@ -33,9 +46,12 @@ pub use service::{
 
 pub const ACP_INSTALL_CANCELLED: &str = "ACP 安装已取消";
 pub const OPEN_PROJECT_TABS_PREF_KEY: &str = "open_project_tabs";
+pub const SIDEBAR_CUSTOM_SECTIONS_PREF_KEY: &str = "sidebar_custom_sections";
 pub const TASK_DETAIL_COMMENT_ONLY_PREF_KEY: &str = "task_detail_comment_only";
 pub const TASK_DETAIL_REPLY_AGENT_PREF_KEY: &str = "task_detail_reply_agent";
 pub const TASK_DETAIL_REPLY_MODEL_PREF_KEY: &str = "task_detail_reply_model";
+pub const TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY: &str = "task_status_collapsed_groups";
+pub const WORK_EXPANDED_SPACES_PREF_KEY: &str = "work_expanded_spaces";
 pub const WORKBENCH_AGENT_LAUNCH_PREF_KEY: &str = "workbench_agent_launch";
 
 #[derive(Debug, Clone)]

@@ -6,6 +6,8 @@ use crate::app::components::system_settings_common::{
 use crate::app::{App, Message};
 use desktop_assets::assets::{self, Icon};
 use desktop_editor::components::preview_panel::styles::{file_icon_for, file_tab_icon_svg};
+use desktop_editor::components::preview_panel::tabs::move_actions;
+use desktop_editor::components::preview_panel::view::header_tabs::draggable_tab;
 use desktop_navigation::components::top_bar::widgets::{
     menu_container, menu_item_btn_with_action, menu_separator,
 };
@@ -23,6 +25,7 @@ use iced::widget::{
     text_input,
 };
 use iced::{Alignment, Border, Element, Length, Padding, Point, Task, Theme};
+use std::rc::Rc;
 use unicode_width::UnicodeWidthStr;
 
 const TAB_MAX_WIDTH: f32 = 116.0;
@@ -208,10 +211,20 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
     let minimum_width =
         if more_open { overflow_width } else { overflow_width.min(all_tabs_width + new_width) };
     let strip = responsive(move |size| {
-        let visible = visible_tab_widths(&widths, selected_index, size.width, show_new, more_open);
+        let visible: Rc<[Option<f32>]> =
+            visible_tab_widths(&widths, selected_index, size.width, show_new, more_open).into();
         let has_hidden = visible.iter().any(Option::is_none);
-        let mut strip = row(tabs.iter().zip(&visible).filter_map(|((id, title), width)| {
-            width.map(|width| tab(app, *id, title, width, selected == Some(*id)))
+        let mut strip = row(tabs.iter().enumerate().filter_map(|(index, (id, title))| {
+            let id = *id;
+            let button = tab(app, id, title, visible[index]?, selected == Some(id));
+            Some(draggable_tab(
+                button,
+                (Message::None, Message::None),
+                index,
+                Rc::clone(&visible),
+                TAB_GAP,
+                move |to| message(Event::Move { id, to }),
+            ))
         }))
         .spacing(TAB_GAP)
         .align_y(Alignment::Center);
@@ -225,7 +238,7 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
                     selected_index.is_some_and(|i| !has_hidden || visible[i].is_none());
                 let items = tabs
                     .iter()
-                    .zip(&visible)
+                    .zip(visible.iter())
                     .filter(|(_, width)| width.is_none() || !has_hidden)
                     .map(|((id, title), _)| {
                         let id = *id;
@@ -260,8 +273,9 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
             strip = strip.push(more);
         }
         if let Some(Menu::Tab(id, point)) = app.resource_tabs.menu
-            && tabs.iter().any(|(tab, _)| *tab == id)
+            && let Some(index) = tabs.iter().position(|(tab, _)| *tab == id)
         {
+            let [left, right] = move_actions(index, tabs.len(), |to| message(Event::Move { id, to }));
             let close_group = |label: &'static str, scope, enabled: bool| {
                 menu_item_btn_with_action(
                     i18n.__(label),
@@ -271,6 +285,9 @@ pub(crate) fn strip(app: &App, selected: Option<u64>) -> (Element<'_, Message>, 
                 )
             };
             let actions = column![
+                menu_item_btn_with_action(i18n.__("左移"), None, left, std::convert::identity),
+                menu_item_btn_with_action(i18n.__("右移"), None, right, std::convert::identity),
+                menu_separator(),
                 menu_item_btn_with_action(
                     i18n.__("关闭"),
                     None,

@@ -432,3 +432,72 @@ fn batch_right_click_outside_selection_and_mixed_folder_moves() {
     assert!(state.board.notes[2].folder == Folder::Archive);
     assert!(!state.batch.active);
 }
+
+#[test]
+fn note_diagram_keeps_source_and_does_not_change_following_blocks() {
+    let doc = markdown::Document::parse(
+        "~~~mermaid title\nflowchart TD\n A --> B\n~~~\n\n~~~rust\nlet x = 1;\n~~~\n\n正文",
+    );
+    assert_eq!(doc.lines[0].code_language.as_deref(), Some("mermaid"));
+    let source = doc.lines[0].spans.iter().map(|s| s.text.as_ref()).collect::<String>();
+    assert_eq!(source.trim_end(), "flowchart TD\n A --> B");
+    assert_eq!(doc.lines[1].code_language.as_deref(), Some("rust"));
+    assert_eq!(doc.lines[2].code_language, None);
+}
+
+#[cfg(unix)]
+#[test]
+fn inline_note_paths_exclude_code_blocks_and_blocked_link_labels() {
+    let doc = markdown::Document::parse(concat!(
+        "`/Users/test/中文 目录/` `~/skills/` `relative/file` [`/tmp/label`](file:///tmp/x)\n\n",
+        "```\n/tmp/code\n```",
+    ));
+    let links: Vec<_> = doc.lines.iter().flat_map(|line| &line.spans)
+        .filter_map(|span| span.link.as_deref())
+        .collect();
+    assert_eq!(links, ["/Users/test/中文 目录/", "~/skills/"]);
+}
+
+#[test]
+fn quick_add_prepends_sticky_note_and_preserves_open_selection() {
+    let mut app = App::new().0;
+    let scope = preferences_scope(&gateway_client_endpoint());
+    let mut state = State { sync: Sync::Ready, scope: Some(scope.clone()), ..State::default() };
+    state.board.notes.push(Note {
+        text: "原便签".into(),
+        created: 10,
+        modified: 10,
+        folder: Folder::Board,
+        ..Note::default()
+    });
+    state.documents.push(OnceCell::new());
+    state.select(Some(0), true);
+    app.resource_tabs.stickies = state;
+
+    let created = gateway_desktop_settings::CreatedNote {
+        revision: 1,
+        note: Note {
+            text: "来自回复的便签".into(),
+            paper: Paper::Rose,
+            created: 20,
+            modified: 20,
+            folder: Folder::Board,
+            ..Note::default()
+        },
+    };
+    let _ = update(&mut app, Action::QuickAdded(scope, Ok(created)));
+    let state = &app.resource_tabs.stickies;
+    assert_eq!(state.board.revision, 1);
+    assert_eq!(state.board.notes.len(), 2);
+    assert_eq!(state.board.notes[0].text, "来自回复的便签");
+    assert_eq!(state.selected, Some(1));
+    assert_eq!(state.editor.text(), "原便签");
+
+    let _ = app.resource_tabs.stickies.edit(type_char('!'));
+    assert!(app.resource_tabs.stickies.sync == Sync::Pending);
+    let _ = quick_add(&mut app, "待保存时新增便签".into());
+    let state = &app.resource_tabs.stickies;
+    assert_eq!(state.board.notes.len(), 3);
+    assert_eq!(state.board.notes[0].text, "待保存时新增便签");
+    assert_eq!(state.selected, Some(2));
+}

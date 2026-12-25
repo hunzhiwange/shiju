@@ -7,6 +7,8 @@ use serde_json::{Map, Value, json};
 use std::collections::HashSet;
 use std::path::Path;
 
+const MEMO_INSERT_COUNT_KEY: &str = "memo_sheet_insert_count";
+
 pub(crate) fn mark_changed(app: &mut App, id: u64) {
     let state = &mut app.resource_tabs;
     let Some(tab) = state.tabs.iter().find(|tab| tab.id == id) else { return };
@@ -99,6 +101,9 @@ pub(crate) fn restore(app: &mut App, cfg: &Value) {
         return;
     }
     state.preferences_loaded = true;
+    if let Some(count) = cfg.get(MEMO_INSERT_COUNT_KEY).and_then(Value::as_u64) {
+        state.memos.restore_insert_count(count);
+    }
     let Some(projects) = cfg.get(KEY).and_then(Value::as_object) else { return };
     let mut files: HashSet<_> = state
         .tabs
@@ -165,16 +170,23 @@ pub(crate) fn sync(app: &mut App, fields: &mut Map<String, Value>) -> Task<Messa
         super::memos::activate(app),
         super::stickies::activate(app),
     ]);
-    if !app.resource_tabs.preferences_loaded || app.resource_tabs.dirty_projects.is_empty() {
-        return activate;
+    if app.resource_tabs.preferences_loaded {
+        if let Some(count) = app.resource_tabs.memos.take_dirty_insert_count() {
+            fields.insert(MEMO_INSERT_COUNT_KEY.into(), json!(count));
+        }
+        if !app.resource_tabs.dirty_projects.is_empty() {
+            fields.insert(KEY.into(), Value::Object(take_changes(app)));
+        }
     }
-    fields.insert(KEY.into(), Value::Object(take_changes(app)));
     activate
 }
 
 pub(crate) fn clear_for_gateway_change(app: &mut App) -> bool {
     let mut removed_active = false;
-    let standalone_files: HashSet<_> = app.resource_tabs.tabs.iter()
+    let standalone_files: HashSet<_> = app
+        .resource_tabs
+        .tabs
+        .iter()
         .filter(|tab| tab.project.is_none() && matches!(tab.kind, Kind::File(_)))
         .map(|tab| tab.id)
         .collect();
@@ -211,6 +223,7 @@ pub(crate) fn clear_for_gateway_change(app: &mut App) -> bool {
     }
     app.resource_tabs.dirty_projects.clear();
     app.resource_tabs.preferences_loaded = false;
+    app.resource_tabs.memos.clear_preferences();
     app.resource_tabs.memos.reset();
     app.resource_tabs.stickies.reset();
     removed_active

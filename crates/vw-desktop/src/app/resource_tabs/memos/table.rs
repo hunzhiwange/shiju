@@ -55,16 +55,28 @@ impl Filter {
 }
 
 pub(super) enum Panel {
+    Types(u16),
+    Checkbox(u16, CheckboxLabels),
+    Options {
+        col: u16,
+        multiple: bool,
+        options: Vec<(String, [u8; 3])>,
+    },
+    MultiPicker(BTreeSet<String>),
+    Picker(chrono::NaiveDateTime, chrono::NaiveDate),
     Filter(Option<u16>, Filter),
-    Color { hex: String, same: bool, text: bool },
+    Color { hex: String, text: bool },
 }
 
 #[derive(Default)]
 pub(super) struct Table {
+    pub locale: config_ui::DesktopLocale,
+    pub context: Option<(iced::Point, CellMenu)>,
     pub sort: Option<(u16, bool)>,
     pub scroll_header: bool,
     pub extra_lines: u8,
     pub range_end: Option<u16>,
+    pub hovered_column: Option<u16>,
     pub filters: BTreeMap<Option<u16>, Filter>,
     pub panel: Option<Panel>,
     pub results: CellValues,
@@ -100,6 +112,15 @@ impl Stats {
     }
 }
 
+pub(super) fn rgb(input: &str) -> Option<[u8; 3]> {
+    let raw = input.trim().strip_prefix('#').unwrap_or(input.trim());
+    if raw.len() != 6 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let [_, r, g, b] = u32::from_str_radix(raw, 16).ok()?.to_be_bytes();
+    Some([r, g, b])
+}
+
 fn number(value: &str) -> Option<f64> {
     let value = value.trim();
     let (value, divisor) = value.strip_suffix('%').map_or((value, 1.0), |v| (v, 100.0));
@@ -127,23 +148,39 @@ pub(super) fn raw(sheet: &Sheet, key: u16) -> &str {
 }
 
 impl Table {
+    pub fn after_structure(&mut self, edit: SheetEdit, columns: RangeInclusive<u16>) {
+        self.context = None;
+        self.panel = None;
+        self.range_end = None;
+        self.editing_row = None;
+        self.results.clear();
+        let shifted = |col| edit.column_after(col, &columns);
+        self.sort = self.sort.and_then(|(col, desc)| Some((shifted(col)?, desc)));
+        self.filters = std::mem::take(&mut self.filters)
+            .into_iter()
+            .filter_map(|(col, filter)| {
+                let key = match col {
+                    Some(c) => Some(shifted(c)?),
+                    None => None,
+                };
+                Some((key, filter))
+            })
+            .collect();
+    }
+
     pub fn rows(&self, sheet: &Sheet) -> Vec<u16> {
+        let i18n = desktop_i18n::I18n::new(self.locale);
         let mut rows: Vec<_> = (0..sheet.rows).filter(|&r| self.visible(sheet, r)).collect();
         if let Some((col, descending)) = self.sort
             && rows.len() > 1
         {
             rows[1..].sort_by(|&a, &b| {
-                let value = |r| self.display(sheet, r * Sheet::MAX_COLUMNS + col);
+                let value = |r| self.display_with(sheet, r * Sheet::MAX_COLUMNS + col, i18n);
                 let (a, b) = (value(a), value(b));
                 if a.is_empty() || b.is_empty() {
                     return a.is_empty().cmp(&b.is_empty());
                 }
-                let order = match (number(a), number(b)) {
-                    (Some(x), Some(y)) => x.total_cmp(&y),
-                    (Some(_), None) => std::cmp::Ordering::Less,
-                    (None, Some(_)) => std::cmp::Ordering::Greater,
-                    _ => a.cmp(b),
-                };
+                let order = compare(sheet.cell_type(Sheet::MAX_COLUMNS + col), a, b, i18n);
                 if descending { order.reverse() } else { order }
             });
         }
@@ -175,7 +212,8 @@ impl Table {
                 continue;
             }
             stats.count += 1;
-            if !raw(sheet, key).starts_with('\'')
+            if !matches!(sheet.cell_type(key), ColumnType::Text)
+                && !raw(sheet, key).starts_with('\'')
                 && let Some(n) = number(value)
             {
                 stats.sum += n;
@@ -186,15 +224,36 @@ impl Table {
     }
 
     pub fn display<'a>(&'a self, sheet: &'a Sheet, key: u16) -> &'a str {
-        if let Some(result) = self.results.get(&key) {
-            return result;
+        self.display_with(sheet, key, desktop_i18n::I18n::new(self.locale))
+    }
+
+    pub fn display_with<'a>(
+        &'a self,
+        sheet: &'a Sheet,
+        key: u16,
+        i18n: desktop_i18n::I18n,
+    ) -> &'a str {
+        let kind = sheet.cell_type(key);
+        if matches!(kind, ColumnType::Text) {
+            return raw(sheet, key);
         }
-        let input = raw(sheet, key);
-        if input.starts_with('=') {
-            if self.pending { "…" } else { "#ERROR!" }
+        let text = if let Some(result) = self.results.get(&key) {
+            result.as_str()
         } else {
+            let input = raw(sheet, key);
+            if input.starts_with('=') {
+                return if self.pending { "…" } else { "#ERROR!" };
+            }
             input.strip_prefix('\'').unwrap_or(input)
+        };
+        if let ColumnType::Checkbox(labels) = kind
+            && !text.is_empty()
+            && let Some(state) = checked(labels, text, i18n)
+        {
+            let (yes, no) = checkbox_labels(labels, i18n);
+            return if state { yes } else { no };
         }
+        text
     }
 
     pub fn visible(&self, sheet: &Sheet, row: u16) -> bool {
@@ -218,7 +277,7 @@ impl Table {
         (0..sheet.columns).filter(|&col| !self.display(sheet, col).trim().is_empty())
     }
 
-    pub fn keys_to_fill(&self, sheet: &Sheet, selected: u16, same: bool) -> Vec<u16> {
+    pub fn keys_to_fill(&self, sheet: &Sheet, selected: u16) -> Vec<u16> {
         if self.range_end.is_some() {
             let rows = self.rows(sheet);
             let columns = self.selection(selected).columns;
@@ -227,21 +286,15 @@ impl Table {
                 .flat_map(|&r| columns.clone().map(move |c| r * Sheet::MAX_COLUMNS + c))
                 .collect();
         }
-        let value = self.display(sheet, selected);
-        if !same || self.pending || self.failed || value.is_empty() || selected < Sheet::MAX_COLUMNS
-        {
-            return vec![selected];
-        }
-        (1..sheet.rows)
-            .map(|row| row * Sheet::MAX_COLUMNS + selected % Sheet::MAX_COLUMNS)
-            .filter(|&key| self.display(sheet, key) == value)
-            .collect()
+        vec![selected]
     }
 
     pub fn recalculate(&mut self, sheet: &Sheet) -> Task<Message> {
         self.revision += 1;
         self.failed = false;
-        self.pending = sheet.cells.values().any(|c| c.value.starts_with('='));
+        self.pending = sheet.cells.iter().any(|(&key, c)| {
+            !matches!(sheet.cell_type(key), ColumnType::Text) && c.value.starts_with('=')
+        });
         if !self.pending {
             self.results.clear();
             return Task::none();
@@ -275,11 +328,25 @@ impl Editor {
         if scope != Some(&preferences_scope(&endpoint)) {
             return Task::none();
         }
+        let i18n = desktop_i18n::I18n::new(self.table.locale);
         let values = sheet
             .cells
             .iter()
             .filter(|(_, cell)| !cell.value.is_empty())
-            .map(|(&key, cell)| (key, cell.value.clone()))
+            .map(|(&key, cell)| {
+                let value = match sheet.cell_type(key) {
+                    ColumnType::Text => format!("'{}", cell.value),
+                    ColumnType::Checkbox(labels) if !cell.value.starts_with(['=', '\'']) => {
+                        match checked(labels, &cell.value, i18n) {
+                            Some(true) => "TRUE".to_owned(),
+                            Some(false) => "FALSE".to_owned(),
+                            None => cell.value.clone(),
+                        }
+                    }
+                    _ => cell.value.clone(),
+                };
+                (key, value)
+            })
             .collect();
         let target = self.window;
         Task::perform(
@@ -312,5 +379,139 @@ impl Editor {
             self.cell = column.unwrap_or(self.cell % Sheet::MAX_COLUMNS);
         }
         operation::snap_to(self.id(GRID), scrollable::RelativeOffset { x: None, y: Some(0.0) })
+    }
+}
+
+pub(super) fn temporal(kind: &ColumnType, value: &str) -> Option<chrono::NaiveDateTime> {
+    use chrono::{NaiveDate, NaiveDateTime, NaiveTime};
+    match kind {
+        ColumnType::Date => {
+            Some(NaiveDate::parse_from_str(value, "%Y-%m-%d").ok()?.and_time(NaiveTime::MIN))
+        }
+        ColumnType::Time => {
+            Some(NaiveDate::default().and_time(NaiveTime::parse_from_str(value, "%H:%M").ok()?))
+        }
+        ColumnType::DateTime => NaiveDateTime::parse_from_str(value, "%Y-%m-%d %H:%M").ok(),
+        _ => None,
+    }
+}
+
+pub(super) fn checkbox_labels<'a>(
+    labels: &'a CheckboxLabels,
+    i18n: desktop_i18n::I18n,
+) -> (&'a str, &'a str) {
+    (labels.checked_or(i18n.__("已选")), labels.unchecked_or(i18n.__("未选")))
+}
+
+pub(super) fn checked(
+    labels: &CheckboxLabels,
+    value: &str,
+    i18n: desktop_i18n::I18n,
+) -> Option<bool> {
+    let (yes, no) = checkbox_labels(labels, i18n);
+    if value == yes {
+        Some(true)
+    } else if value.is_empty() || value == no {
+        Some(false)
+    } else if (labels.checked.is_empty() && value == CheckboxLabels::DEFAULT_CHECKED)
+        || value == "1"
+        || value.eq_ignore_ascii_case("true")
+    {
+        Some(true)
+    } else if (labels.unchecked.is_empty() && value == CheckboxLabels::DEFAULT_UNCHECKED)
+        || value == "0"
+        || value.eq_ignore_ascii_case("false")
+    {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+pub(super) fn multi_choice_options<'a>(
+    options: &'a [(String, [u8; 3])],
+    value: &str,
+) -> Option<Vec<&'a (String, [u8; 3])>> {
+    if value.is_empty() {
+        return Some(Vec::new());
+    }
+    let mut seen = vec![false; options.len()];
+    let mut items = Vec::new();
+    for raw_part in value.split([',', '，']) {
+        let part = raw_part.trim();
+        if part.is_empty() {
+            return None;
+        }
+        let index = options.iter().position(|(label, _)| label == part)?;
+        if std::mem::replace(&mut seen[index], true) {
+            return None;
+        }
+        items.push(&options[index]);
+    }
+    Some(items)
+}
+
+pub(super) fn format_multi_choice(
+    options: &[(String, [u8; 3])],
+    selected: &BTreeSet<String>,
+) -> String {
+    options
+        .iter()
+        .filter(|(label, _)| selected.contains(label.as_str()))
+        .map(|(label, _)| label.as_str())
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+pub(super) fn normalize_multi_choice(
+    options: &[(String, [u8; 3])],
+    value: &str,
+) -> Option<String> {
+    let items = multi_choice_options(options, value)?;
+    let selected: BTreeSet<String> = items.into_iter().map(|(label, _)| label.clone()).collect();
+    Some(format_multi_choice(options, &selected))
+}
+
+pub(super) fn selected_multi_choice(
+    options: &[(String, [u8; 3])],
+    value: &str,
+) -> BTreeSet<String> {
+    value
+        .split([',', '，'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty() && options.iter().any(|(label, _)| label == *part))
+        .map(str::to_owned)
+        .collect()
+}
+
+pub(super) fn compatible_with(kind: &ColumnType, value: &str, i18n: desktop_i18n::I18n) -> bool {
+    value.is_empty()
+        || match kind {
+            ColumnType::Auto | ColumnType::Text => true,
+            ColumnType::Number => number(value).is_some(),
+            ColumnType::Checkbox(labels) => checked(labels, value, i18n).is_some(),
+            ColumnType::Choice(options) => options.iter().any(|(label, _)| label == value),
+            ColumnType::MultiChoice(options) => multi_choice_options(options, value).is_some(),
+            _ => temporal(kind, value).is_some(),
+        }
+}
+
+#[cfg(test)]
+pub(super) fn compatible(kind: &ColumnType, value: &str) -> bool {
+    compatible_with(kind, value, desktop_i18n::I18n::new(config_ui::DesktopLocale::default()))
+}
+
+fn compare(kind: &ColumnType, a: &str, b: &str, i18n: desktop_i18n::I18n) -> std::cmp::Ordering {
+    use ColumnType::*;
+    match kind {
+        Text | Choice(_) | MultiChoice(_) => a.cmp(b),
+        Date | Time | DateTime => temporal(kind, a).cmp(&temporal(kind, b)).then_with(|| a.cmp(b)),
+        Checkbox(labels) => checked(labels, a, i18n).cmp(&checked(labels, b, i18n)),
+        Auto | Number => match (number(a), number(b)) {
+            (Some(x), Some(y)) => x.total_cmp(&y),
+            (Some(_), None) => std::cmp::Ordering::Less,
+            (None, Some(_)) => std::cmp::Ordering::Greater,
+            _ => a.cmp(b),
+        },
     }
 }

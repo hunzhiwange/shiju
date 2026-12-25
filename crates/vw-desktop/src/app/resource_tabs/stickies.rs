@@ -26,20 +26,7 @@ mod tests;
 
 const EDITOR: &str = "sticky-note-editor";
 const GRID: &str = "sticky-note-grid";
-const PAPERS: [Paper; 12] = [
-    Paper::Lemon,
-    Paper::Rose,
-    Paper::Sky,
-    Paper::Peach,
-    Paper::Mint,
-    Paper::Ivory,
-    Paper::Butter,
-    Paper::Coral,
-    Paper::Blue,
-    Paper::Lime,
-    Paper::Lilac,
-    Paper::Gray,
-];
+const PAPERS: [Paper; 12] = Paper::CYCLE;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 enum Sort {
@@ -81,6 +68,7 @@ pub(super) struct State {
     files: note_files::State,
     sync: Sync,
     board: Board,
+    board_offset: (f64, f64),
     documents: Vec<OnceCell<markdown::Document>>,
     folder: Folder,
     batch: Batch,
@@ -110,6 +98,7 @@ pub enum Action {
     BatchMove(Folder),
     Files(note_files::Action),
     Loaded(u64, Option<Board>),
+    QuickAdded(PreferencesScope, Result<gateway_desktop_settings::CreatedNote<Note>, ()>),
     Save(u64),
     Saved(u64, Result<bool, ()>),
     Retry,
@@ -147,7 +136,9 @@ pub enum Action {
     Select(usize),
     CardMenu(Option<(usize, iced::Point)>),
     MoveFromCard(usize, Folder),
-    Place(usize, u64, u32, u32),
+    Place(usize, u64, i64, i64),
+    PanBoard(iced::Vector),
+    ResetBoardView,
     Back,
     Edit(text_editor::Action),
     Color(Paper),
@@ -205,6 +196,58 @@ pub(super) fn activate(app: &mut App) -> Task<Message> {
         return state.load();
     }
     Task::none()
+}
+
+pub(crate) fn apply_remote_created(
+    created: gateway_desktop_settings::CreatedNote<Note>,
+) -> Task<Message> {
+    let scope = preferences_scope(&gateway_client_endpoint());
+    Task::done(send(Action::QuickAdded(scope, Ok(created))))
+}
+
+pub(crate) fn quick_add(app: &mut App, text: String) -> Task<Message> {
+    if text.trim().is_empty() {
+        return Task::none();
+    }
+    let endpoint = gateway_client_endpoint();
+    let scope = preferences_scope(&endpoint);
+    let state = &mut app.resource_tabs.stickies;
+    let has_local_edits = state.scope.as_ref() == Some(&scope)
+        && (matches!(state.sync, Sync::Pending | Sync::Saving(_))
+            || (state.sync == Sync::Ready && !state.edits.is_empty()));
+    if has_local_edits {
+        let now = chrono::Utc::now().timestamp_millis().max(1);
+        let note = Note {
+            text,
+            paper: Paper::cycle(state.board.notes.len()),
+            created: now,
+            modified: now,
+            folder: Folder::Board,
+            ..Note::default()
+        };
+        state.prepend_committed_note(note.clone());
+        state.edits.push(Edit::Create(note));
+        state.generation += 1;
+        let save_task = if matches!(state.sync, Sync::Saving(_)) {
+            Task::none()
+        } else {
+            state.save()
+        };
+        return Task::batch([
+            save_task,
+            app.show_localized_toast(ToastKind::Success, "已添加到便签", vec![]),
+        ]);
+    }
+    Task::perform(
+        async move {
+            let client = GatewayClient::new(endpoint).map_err(|_| ())?;
+            GatewayDesktopSettingsClient::new(client.transport().clone())
+                .create_sticky(&text)
+                .await
+                .map_err(|_| ())
+        },
+        move |result| send(Action::QuickAdded(scope, result)),
+    )
 }
 
 impl State {
@@ -375,6 +418,7 @@ impl State {
         note.pinned = false;
         note.folder = Folder::Board;
         note.position = None;
+        self.board_offset = (0.0, 0.0);
         self.all = false;
         self.folder = Folder::Board;
         self.query.clear();
@@ -406,6 +450,25 @@ impl State {
             if window.index > index {
                 window.index -= 1;
             }
+        }
+    }
+
+    fn prepend_committed_note(&mut self, note: Note) {
+        if let Some(selected) = &mut self.selected {
+            *selected += 1;
+        }
+        for floating in self.windows.values_mut() {
+            floating.index += 1;
+        }
+        self.batch.shifted();
+        if let Some((index, _)) = &mut self.card_menu {
+            *index += 1;
+        }
+        self.files.front(None);
+        self.board.notes.insert(0, note);
+        self.documents.insert(0, OnceCell::new());
+        if self.selected.is_none() {
+            self.select(self.visible().first().copied(), false);
         }
     }
 
@@ -463,6 +526,17 @@ impl State {
                 } else {
                     Task::none()
                 };
+            }
+            Action::PanBoard(delta) if self.free_layout() => {
+                self.board_offset.0 += f64::from(delta.x);
+                self.board_offset.1 += f64::from(delta.y);
+                self.card_menu = None;
+                return Task::none();
+            }
+            Action::ResetBoardView => {
+                self.board_offset = (0.0, 0.0);
+                self.card_menu = None;
+                return Task::none();
             }
             Action::Place(index, generation, x, y)
                 if generation == self.generation && self.free_layout() =>
@@ -746,6 +820,39 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
                     vec![],
                 )
             }
+        },
+        Action::QuickAdded(scope, result) => match result {
+            Ok(created) => {
+                let mut sync_task = Task::none();
+                if state.scope.as_ref() == Some(&scope) {
+                    if state.sync == Sync::Ready
+                        && state.edits.is_empty()
+                        && state.board.revision + 1 == created.revision
+                    {
+                        state.board.revision = created.revision;
+                        state.prepend_committed_note(created.note);
+                    } else if state.sync == Sync::Loading {
+                        sync_task = state.load();
+                    } else if matches!(state.sync, Sync::Ready | Sync::LoadFailed)
+                        && state.edits.is_empty()
+                    {
+                        if visible {
+                            sync_task = state.load();
+                        } else if state.windows.is_empty()
+                            && !state.board.notes.iter().any(|note| note.reminder.is_some())
+                            && !state.import_in_progress()
+                            && !state.files.busy()
+                        {
+                            state.reset();
+                        }
+                    }
+                }
+                Task::batch([
+                    sync_task,
+                    app.show_localized_toast(ToastKind::Success, "已添加到便签", vec![]),
+                ])
+            }
+            Err(()) => app.show_localized_toast(ToastKind::Error, "便签保存失败", vec![]),
         },
         _ if state.sync == Sync::Loading => Task::none(),
         Action::Tick => state.fire_reminders(),

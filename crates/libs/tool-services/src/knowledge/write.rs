@@ -37,15 +37,10 @@ const MAX_ENTRIES: usize = 256;
 const MAX_TOTAL: usize = 50 * 1024 * 1024;
 type ResultOf<T> = Result<T, &'static str>;
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum KnowledgeWriteAction {
-    Create,
-    Import,
-}
+const TOOL_ID: &str = "knowledge_import";
 
 #[derive(Clone)]
 pub struct KnowledgeWriteTool {
-    action: KnowledgeWriteAction,
     resolve: Arc<dyn Fn() -> ResultOf<Scope> + Send + Sync>,
 }
 
@@ -70,15 +65,6 @@ struct Args {
     sync: bool,
 }
 
-impl KnowledgeWriteAction {
-    fn key(self) -> &'static str {
-        match self {
-            Self::Create => "knowledge_create",
-            Self::Import => "knowledge_import",
-        }
-    }
-}
-
 pub(super) fn turn_receipts(
     home: &Path,
     tenant: &vw_api_transport::TenantScope,
@@ -93,9 +79,8 @@ pub(super) fn turn_receipts(
 }
 
 impl KnowledgeWriteTool {
-    pub fn new<H: ContextHost>(action: KnowledgeWriteAction, config: Arc<Config>) -> Self {
+    pub fn new<H: ContextHost>(config: Arc<Config>) -> Self {
         Self {
-            action,
             resolve: Arc::new(move || {
                 let ctx = current_tool_use_context::<H>().ok_or(DENIED)?;
                 ctx.knowledge_dataset_ids().ok_or(DENIED)?;
@@ -130,7 +115,7 @@ impl KnowledgeWriteTool {
                         Box::pin(async move {
                             matches!(
                                 request_interactive_approval_with_display::<H>(
-                                    action.key(),
+                                    TOOL_ID,
                                     PermissionDecision::ask(
                                         "Approve this knowledge write and its listed sources?",
                                         display.clone()
@@ -152,13 +137,11 @@ impl KnowledgeWriteTool {
         let scope = (self.resolve)()?;
         let fingerprint = content_hash(&json!([self.name(), input]).to_string());
         let args: Args = serde_json::from_value(input).map_err(|_| INVALID)?;
-        let create = self.action == KnowledgeWriteAction::Create;
         let name = args.name.as_deref().map(str::trim);
-        if (args.sync && (create || args.paths.is_empty()))
+        if (args.sync && args.paths.is_empty())
             || name.is_some() == args.dataset_id.is_some()
             || name == Some("")
-            || (create && name.is_none())
-            || (!create && args.paths.is_empty() && args.draft.is_none())
+            || (args.paths.is_empty() && args.draft.is_none())
             || args
                 .draft
                 .as_ref()
@@ -168,7 +151,7 @@ impl KnowledgeWriteTool {
             return Err(INVALID);
         }
         if scope.receipt.try_exists().map_err(|_| UNKNOWN)? {
-            return scope.reconcile(&fingerprint, &args).await;
+            return scope.reconcile(&fingerprint).await;
         }
         let mut matches = scope
             .store
@@ -178,15 +161,12 @@ impl KnowledgeWriteTool {
             .into_iter()
             .filter(|d| Some(d.name.as_str()) == name || Some(&d.id) == args.dataset_id.as_ref())
             .collect::<Vec<_>>();
-        if matches.len() > 1 || (create && !matches.is_empty()) {
+        if matches.len() > 1 {
             return Ok(
                 json!({"candidate_ids":matches.into_iter().map(|d|d.id).collect::<Vec<_>>(),"written":false}),
             );
         }
-        let existing = matches.pop();
-        if !create && existing.is_none() {
-            return Err(INVALID);
-        }
+        let existing = matches.pop().ok_or(INVALID)?;
         let reader = scope.clone();
         let paths = args.paths.clone();
         let files = tokio::task::spawn_blocking(move || {
@@ -202,12 +182,10 @@ impl KnowledgeWriteTool {
         if !args.paths.is_empty() && files.is_empty() && args.draft.is_none() {
             return Err(INVALID);
         }
-        let remote = existing.as_ref().is_some_and(|d| {
-            d.indexing_mode == KnowledgeIndexingMode::HighQuality
-                || d.retrieval_mode != KnowledgeRetrievalMode::FullText
-        });
-        let display = json!({"name":existing.as_ref().map(|d|d.name.as_str()).or(name),
-            "dataset_id":existing.as_ref().map(|d|&d.id),"create":create,
+        let remote = existing.indexing_mode == KnowledgeIndexingMode::HighQuality
+            || existing.retrieval_mode != KnowledgeRetrievalMode::FullText;
+        let display = json!({"name":existing.name.as_str(),
+            "dataset_id":&existing.id,
             "draft_bytes":args.draft.as_ref().map_or(0,String::len),
             "update_changed_workspace_documents":args.sync,"file_count":files.len(),"paths":args.paths,"files":files,
             "may_send_content_to_configured_embedding_provider":remote});
@@ -229,21 +207,9 @@ impl KnowledgeWriteTool {
         fs::create_dir_all(scope.receipt.parent().ok_or(UNKNOWN)?).map_err(|_| UNKNOWN)?;
         fs::create_dir(&scope.receipt).map_err(|_| UNKNOWN)?;
         scope.save("request", &fingerprint)?;
-        let id = match existing {
-            Some(dataset) => dataset.id,
-            None => {
-                scope
-                    .store
-                    .create_dataset(
-                        serde_json::from_value(json!({"name":name})).map_err(|_| INVALID)?,
-                    )
-                    .await
-                    .map_err(|_| UNKNOWN)?
-                    .id
-            }
-        };
+        let id = existing.id;
         scope.save("dataset", &id)?;
-        let existing_files = if !files.is_empty() && !create {
+        let existing_files = if !files.is_empty() {
             scope.store.list_documents(id.clone()).await.map_err(|_| UNKNOWN)?
         } else {
             Vec::new()
@@ -348,27 +314,12 @@ impl Scope {
         file.write_all(data.as_bytes()).and_then(|_| file.sync_all()).map_err(|_| UNKNOWN)
     }
 
-    async fn reconcile(&self, fingerprint: &str, args: &Args) -> ResultOf<Value> {
+    async fn reconcile(&self, fingerprint: &str) -> ResultOf<Value> {
         let load = |key: &str| fs::read_to_string(self.receipt.join(key)).map_err(|_| UNKNOWN);
         if load("request")? != fingerprint {
             return Err(UNKNOWN);
         }
-        let Ok(id) = load("dataset") else {
-            // A cancelled create may have committed before the ID was recorded.
-            let candidates = self
-                .store
-                .list_datasets()
-                .await
-                .map_err(|_| UNKNOWN)?
-                .into_iter()
-                .filter(|d| {
-                    Some(d.name.as_str()) == args.name.as_deref().map(str::trim)
-                        || Some(&d.id) == args.dataset_id.as_ref()
-                })
-                .map(|d| d.id)
-                .collect::<Vec<_>>();
-            return Ok(json!({"candidate_ids":candidates,"warning":UNKNOWN}));
-        };
+        let id = load("dataset")?;
         self.store.get_dataset(id.clone()).await.map_err(|_| UNKNOWN)?;
         let mut receipt = json!({"dataset_id":id,"warning":UNKNOWN});
         if let Ok(result) = load("result")
@@ -495,30 +446,20 @@ impl Scope {
 #[async_trait]
 impl Tool for KnowledgeWriteTool {
     fn name(&self) -> &str {
-        self.action.key()
+        TOOL_ID
     }
     fn description(&self) -> &str {
-        match self.action {
-            KnowledgeWriteAction::Create => {
-                "Create a local dataset and optionally queue the user-selected draft and workspace files in that new dataset. Requires approval."
-            }
-            KnowledgeWriteAction::Import => {
-                "Import a draft or workspace files only when the user requests it. Supply a dataset_id or unique name. For a request to write to the selected base, use knowledge_list to identify the target. Requires approval. Verify uncertain results before retrying."
-            }
-        }
+        "Import a draft or workspace files only when the user requests it. Supply a dataset_id or unique name. For a request to write to the selected base, use knowledge_list to identify the target. Requires approval. Verify uncertain results before retrying."
     }
     fn parameters_schema(&self) -> Value {
-        let mut props = json!({"name":{"type":"string","minLength":1,"description":"Exact dataset name."},
+        let props = json!({
+            "name":{"type":"string","minLength":1,"description":"Exact dataset name."},
+            "dataset_id":{"type":"string","description":"Exact ID instead of name."},
             "draft":{"type":"string","description":"User-provided text or an explicitly requested summary in Markdown."},
-            "paths":{"type":"array","maxItems":MAX_ENTRIES,"items":{"type":"string"},"description":"Workspace-relative files or recursive directories. TXT, Markdown or PDF. file_index refers to the expanded list."}});
-        let mut required = vec![];
-        if self.action == KnowledgeWriteAction::Create {
-            required.push("name")
-        } else {
-            props["sync"] = json!({"type":"boolean","description":"Only when explicitly requested, update changed files previously imported from the same workspace paths. Never removes missing files."});
-            props["dataset_id"] = json!({"type":"string","description":"Exact ID instead of name."})
-        }
-        json!({"type":"object","properties":props,"required":required,"additionalProperties":false})
+            "paths":{"type":"array","maxItems":MAX_ENTRIES,"items":{"type":"string"},"description":"Workspace-relative files or recursive directories. TXT, Markdown or PDF. file_index refers to the expanded list."},
+            "sync":{"type":"boolean","description":"Only when explicitly requested, update changed files previously imported from the same workspace paths. Never removes missing files."}
+        });
+        json!({"type":"object","properties":props,"required":[],"additionalProperties":false})
     }
     fn to_audit_input(&self, input: &Value) -> Value {
         json!({"path_count":input["paths"].as_array().map_or(0,Vec::len),"draft_bytes":input["draft"].as_str().map_or(0,str::len)})

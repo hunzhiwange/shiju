@@ -37,6 +37,7 @@ pub enum Event {
     Select(u64),
     Close(u64),
     CloseTabs(u64, TabCloseScope),
+    Move { id: u64, to: usize },
     AddressChanged(u64, String),
     OpenAddress(u64),
     OpenTerminal(u64),
@@ -659,6 +660,21 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::Select(id) if panel_owns(app, id) => select_panel(app, id),
         Event::Close(id) if panel_owns(app, id) => remove(app, id),
+        Event::Move { id, to } if panel_owns(app, id) => {
+            let Some(target) = panel_tabs(app).nth(to).map(|tab| tab.id) else {
+                return Task::none();
+            };
+            let tabs = &mut app.resource_tabs.tabs;
+            if id != target
+                && let Some(from) = tabs.iter().position(|tab| tab.id == id)
+                && let Some(destination) = tabs.iter().position(|tab| tab.id == target)
+            {
+                let tab = tabs.remove(from);
+                tabs.insert(destination, tab);
+                mark_changed(app, id);
+            }
+            Task::none()
+        }
         Event::CloseTabs(id, scope) if panel_owns(app, id) => {
             let ids: Vec<_> = panel_tabs(app).map(|tab| tab.id).collect();
             if let Some(index) = ids.iter().position(|&candidate| candidate == id) {

@@ -2,6 +2,8 @@ use super::*;
 
 const TOO_LARGE: &str = "粘贴范围超过表格上限（200 行、26 列）";
 const FILTERED: &str = "可见行不足，请先清除筛选再粘贴";
+const INVALID_CHOICE: &str = "单选列仅允许粘贴已有选项";
+const INVALID_MULTI_CHOICE: &str = "多选列仅允许粘贴已有选项";
 // Memo JSON uses Axum's default body limit. In particular, don't multiply
 // a large clipboard string by every selected cell before checking its size.
 const MAX_PASTE_BYTES: usize = 2 * 1024 * 1024;
@@ -9,7 +11,12 @@ const TOO_MUCH_TEXT: &str = "粘贴内容过大，请分批粘贴";
 
 // Excel's plain-text clipboard format is TSV with doubled quotes inside
 // quoted fields. Empty rows are significant, including a final empty cell.
-fn parse(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
+fn parse(text: &str, transpose: bool) -> Result<Vec<Vec<String>>, &'static str> {
+    let (max_rows, max_columns) = if transpose {
+        (Sheet::MAX_COLUMNS, Sheet::MAX_ROWS)
+    } else {
+        (Sheet::MAX_ROWS, Sheet::MAX_COLUMNS)
+    };
     let mut chars = text.chars().peekable();
     let mut rows = Vec::new();
     let mut row = Vec::new();
@@ -32,7 +39,7 @@ fn parse(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
             '\t' | '\r' | '\n' => {
                 row.push(std::mem::take(&mut field));
                 if ch == '\t' {
-                    if row.len() >= usize::from(Sheet::MAX_COLUMNS) {
+                    if row.len() >= usize::from(max_columns) {
                         return Err(TOO_LARGE);
                     }
                     continue;
@@ -41,7 +48,7 @@ fn parse(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
                     chars.next_if_eq(&'\n');
                 }
                 rows.push(std::mem::take(&mut row));
-                if rows.len() > usize::from(Sheet::MAX_ROWS) {
+                if rows.len() > usize::from(max_rows) {
                     return Err(TOO_LARGE);
                 }
             }
@@ -55,7 +62,7 @@ fn parse(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
         row.push(field);
         rows.push(row);
     }
-    if rows.len() > usize::from(Sheet::MAX_ROWS) {
+    if rows.len() > usize::from(max_rows) {
         return Err(TOO_LARGE);
     }
     Ok(rows)
@@ -63,6 +70,14 @@ fn parse(text: &str) -> Result<Vec<Vec<String>>, &'static str> {
 
 impl Table {
     pub(super) fn copy_cells(&self, sheet: &Sheet, anchor: u16) -> String {
+        self.copy_range(sheet, anchor, false)
+    }
+
+    pub(super) fn copy_source(&self, sheet: &Sheet, anchor: u16) -> String {
+        self.copy_range(sheet, anchor, true)
+    }
+
+    fn copy_range(&self, sheet: &Sheet, anchor: u16, source: bool) -> String {
         let range = self.selection(anchor);
         let mut output = String::new();
         let rows = self.rows(sheet);
@@ -71,7 +86,8 @@ impl Table {
                 if col != *range.columns.start() {
                     output.push('\t');
                 }
-                let value = self.display(sheet, row * Sheet::MAX_COLUMNS + col);
+                let key = row * Sheet::MAX_COLUMNS + col;
+                let value = if source { raw(sheet, key) } else { self.display(sheet, key) };
                 if value.contains(['\t', '\r', '\n', '"']) {
                     output.push('"');
                     output.push_str(&value.replace('"', "\"\""));
@@ -94,7 +110,36 @@ impl Table {
         if text.len() > MAX_PASTE_BYTES {
             return Err(TOO_MUCH_TEXT);
         }
-        let data = parse(text)?;
+        let data = parse(text, false)?;
+        self.paste_data(sheet, anchor, data)
+    }
+
+    pub(super) fn paste_transposed(
+        &mut self,
+        sheet: &mut Sheet,
+        anchor: &mut u16,
+        text: &str,
+    ) -> Result<(), &'static str> {
+        if text.len() > MAX_PASTE_BYTES {
+            return Err(TOO_MUCH_TEXT);
+        }
+        let data = parse(text, true)?;
+        let mut rotated =
+            vec![vec![String::new(); data.len()]; data.iter().map(Vec::len).max().unwrap_or(0)];
+        for (r, row) in data.into_iter().enumerate() {
+            for (c, value) in row.into_iter().enumerate() {
+                rotated[c][r] = value;
+            }
+        }
+        self.paste_data(sheet, anchor, rotated)
+    }
+
+    fn paste_data(
+        &mut self,
+        sheet: &mut Sheet,
+        anchor: &mut u16,
+        data: Vec<Vec<String>>,
+    ) -> Result<(), &'static str> {
         let range = self.selection(*anchor);
         let left = *range.columns.start();
         let ordered = self.rows(sheet);
@@ -135,8 +180,38 @@ impl Table {
                 } else {
                     data[index].get(usize::from(col)).map_or("", String::as_str)
                 };
+                match sheet.cell_type(key) {
+                    ColumnType::Choice(options)
+                        if !value.is_empty()
+                            && !options.iter().any(|(label, _)| label == value) =>
+                    {
+                        return Err(INVALID_CHOICE);
+                    }
+                    ColumnType::MultiChoice(options)
+                        if table::normalize_multi_choice(options, value).is_none() =>
+                    {
+                        return Err(INVALID_MULTI_CHOICE);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for (index, &row) in rows.iter().enumerate() {
+            for col in 0..columns {
+                let key = row * Sheet::MAX_COLUMNS + left + col;
+                let value = if fill {
+                    data[0][0].as_str()
+                } else {
+                    data[index].get(usize::from(col)).map_or("", String::as_str)
+                };
+                let stored = match sheet.cell_type(key) {
+                    ColumnType::MultiChoice(options) => {
+                        table::normalize_multi_choice(options, value).unwrap_or_default()
+                    }
+                    _ => value.to_owned(),
+                };
                 let cell = sheet.cells.entry(key).or_default();
-                cell.value = value.to_owned();
+                cell.value = stored;
                 if *cell == Cell::default() {
                     sheet.cells.remove(&key);
                 }

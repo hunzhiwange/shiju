@@ -29,8 +29,13 @@ fn rich_line(
     size: f32,
     selection: Option<(Selection, FragmentId)>,
 ) -> View<'static> {
-    inline_text(spans, scripts, size, selection)
-        .map(|url| Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url)))
+    inline_text(spans, scripts, size, selection).map(|url| {
+        if url.starts_with("~/") || std::path::Path::new(&url).is_absolute() {
+            crate::app::message::preview::open_markdown_path(url)
+        } else {
+            Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))
+        }
+    })
 }
 
 fn table_row(
@@ -113,6 +118,19 @@ pub(in crate::app::resource_tabs) fn rendered(
                 .width(Length::Fill),
             );
             continue;
+        }
+        if !compact && line.code {
+            let code = line.spans.iter().map(|span| span.text.as_ref()).collect::<String>();
+            let diagram = desktop_ui_controls::mermaid::preview(
+                line.code_language.as_deref(),
+                &code,
+                dark,
+            );
+            body = body.push(desktop_ui_controls::code_copy::code_copy(code, i18n));
+            if let Some(diagram) = diagram {
+                body = body.push(diagram);
+                continue;
+            }
         }
         let title = line.heading.is_some()
             || (compact

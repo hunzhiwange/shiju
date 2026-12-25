@@ -23,6 +23,7 @@ pub(super) fn cards(
     let columns = columns(viewport.width);
     let card_width =
         ((viewport.width - 2.0 * INSET - GAP * (columns - 1) as f32) / columns as f32).max(1.0);
+    let (x, y) = state.board_offset;
     let mut cards: Vec<_> = indices
         .iter()
         .enumerate()
@@ -31,15 +32,14 @@ pub(super) fn cards(
             let origin = position.map_or_else(
                 || {
                     Point::new(
-                        INSET + (slot % columns) as f32 * (card_width + GAP),
-                        INSET + (slot / columns) as f32 * (CARD_HEIGHT + GAP),
+                        (x + f64::from(INSET + (slot % columns) as f32 * (card_width + GAP)))
+                            as f32,
+                        (y + f64::from(INSET + (slot / columns) as f32 * (CARD_HEIGHT + GAP)))
+                            as f32,
                     )
                 },
                 |position| {
-                    Point::new(
-                        (position.x as f32).min((viewport.width - card_width).max(0.0)),
-                        position.y as f32,
-                    )
+                    Point::new((x + position.x as f64) as f32, (y + position.y as f64) as f32)
                 },
             );
             (position.map_or(0, |position| position.layer), index, origin)
@@ -47,11 +47,9 @@ pub(super) fn cards(
         .collect();
     cards.sort_by_key(|&(layer, _, _)| layer);
 
-    let mut height = viewport.height;
     let mut entries = Vec::with_capacity(cards.len());
     let mut faces = Vec::with_capacity(cards.len());
     for (_, index, origin) in cards {
-        height = height.max(origin.y + CARD_HEIGHT + INSET);
         entries.push((index, origin));
         let face =
             content::card_face(state, index, split && state.selected == Some(index), false, i18n);
@@ -62,7 +60,7 @@ pub(super) fn cards(
         entries,
         faces,
         card_size: Size::new(card_width, CARD_HEIGHT),
-        height,
+        offset: state.board_offset,
     })
 }
 
@@ -71,7 +69,7 @@ struct Sheets {
     entries: Vec<(usize, Point)>,
     faces: Vec<View<'static>>,
     card_size: Size,
-    height: f32,
+    offset: (f64, f64),
 }
 
 #[derive(Default)]
@@ -79,6 +77,7 @@ struct Gesture {
     generation: u64,
     notes: Vec<usize>,
     press: Option<Press>,
+    pan_pointer: Option<Point>,
     last_click: Option<(usize, mouse::Click)>,
 }
 
@@ -98,13 +97,8 @@ impl Sheets {
             .find_map(|(slot, card)| card.bounds().contains(pointer).then_some(slot))
     }
 
-    fn destination(&self, layout: Layout<'_>, press: &Press, pointer: Point) -> Point {
-        let origin = pointer - press.grab_offset;
-        let local = origin - Vector::new(layout.position().x, layout.position().y);
-        Point::new(
-            local.x.clamp(0.0, (layout.bounds().width - self.card_size.width).max(0.0)),
-            local.y.clamp(0.0, (layout.bounds().height - self.card_size.height).max(0.0)),
-        )
+    fn destination(layout: Layout<'_>, press: &Press, pointer: Point) -> Point {
+        pointer - press.grab_offset - Vector::new(layout.position().x, layout.position().y)
     }
 }
 
@@ -133,13 +127,14 @@ impl Widget<Message, Theme, Renderer> for Sheets {
         } else if gesture.generation != self.generation {
             gesture.generation = self.generation;
             gesture.press = None;
+            gesture.pan_pointer = None;
             gesture.last_click = None;
         }
         tree.diff_children(&self.faces);
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fill, Length::Fixed(self.height))
+        Size::new(Length::Fill, Length::Fill)
     }
 
     fn layout(
@@ -164,7 +159,7 @@ impl Widget<Message, Theme, Renderer> for Sheets {
                 face.as_widget_mut().layout(tree, renderer, &card_limits).move_to(position)
             })
             .collect();
-        let size = limits.resolve(Length::Fill, Length::Fixed(self.height), Size::ZERO);
+        let size = limits.resolve(Length::Fill, Length::Fill, Size::ZERO);
         layout::Node::with_children(size, children)
     }
 
@@ -182,7 +177,31 @@ impl Widget<Message, Theme, Renderer> for Sheets {
         use mouse::{Button, Event as Mouse};
 
         let gesture = tree.state.downcast_mut::<Gesture>();
-        let pointer = cursor.position_over(*viewport);
+        let pointer =
+            cursor.position_over(*viewport).filter(|point| layout.bounds().contains(*point));
+        if let Some(last) = &mut gesture.pan_pointer {
+            match event {
+                Event::Mouse(Mouse::CursorMoved { position }) => {
+                    shell.publish(send(Action::PanBoard(*position - *last)));
+                    *last = *position;
+                    shell.capture_event();
+                    return;
+                }
+                Event::Mouse(Mouse::ButtonReleased(Button::Left) | Mouse::CursorLeft)
+                | Event::Window(window::Event::Unfocused) => {
+                    gesture.pan_pointer = None;
+                    shell.request_redraw();
+                    shell.capture_event();
+                    return;
+                }
+                Event::Mouse(Mouse::WheelScrolled { .. }) => {
+                    shell.capture_event();
+                    return;
+                }
+                _ => {}
+            }
+        }
+
         if gesture.press.is_some() {
             match event {
                 Event::Mouse(Mouse::CursorMoved { .. }) => {
@@ -191,7 +210,7 @@ impl Widget<Message, Theme, Renderer> for Sheets {
                         && (press.destination.is_some()
                             || point.distance(press.pointer) >= DRAG_THRESHOLD)
                     {
-                        press.destination = Some(self.destination(layout, press, point));
+                        press.destination = Some(Self::destination(layout, press, point));
                         gesture.last_click = None;
                         shell.invalidate_layout();
                         shell.request_redraw();
@@ -206,12 +225,12 @@ impl Widget<Message, Theme, Renderer> for Sheets {
                         if press.destination.is_some()
                             || point.distance(press.pointer) >= DRAG_THRESHOLD
                         {
-                            let origin = self.destination(layout, &press, point);
+                            let origin = Self::destination(layout, &press, point);
                             shell.publish(send(Action::Place(
                                 index,
                                 self.generation,
-                                origin.x.round() as u32,
-                                origin.y.round() as u32,
+                                (f64::from(origin.x) - self.offset.0).round() as i64,
+                                (f64::from(origin.y) - self.offset.1).round() as i64,
                             )));
                             gesture.last_click = None;
                         } else if Self::hit(layout, point) == Some(press.slot) {
@@ -269,7 +288,18 @@ impl Widget<Message, Theme, Renderer> for Sheets {
                 return;
             }
         }
-        if let (Some(slot), Some(point)) = (hit, pointer) {
+        let Some(point) = pointer else { return };
+        if let Event::Mouse(Mouse::WheelScrolled { delta }) = event {
+            let (x, y) = match *delta {
+                mouse::ScrollDelta::Pixels { x, y } => (x, y),
+                mouse::ScrollDelta::Lines { x, y } => (x * 48.0, y * 48.0),
+            };
+            shell.publish(send(Action::PanBoard(Vector::new(x, y))));
+            gesture.last_click = None;
+            shell.capture_event();
+            return;
+        }
+        if let Some(slot) = hit {
             match event {
                 Event::Mouse(Mouse::ButtonPressed(Button::Left)) => {
                     let card = layout.child(slot);
@@ -288,6 +318,11 @@ impl Widget<Message, Theme, Renderer> for Sheets {
                 }
                 _ => {}
             }
+        } else if let Event::Mouse(Mouse::ButtonPressed(Button::Left)) = event {
+            gesture.pan_pointer = Some(point);
+            gesture.last_click = None;
+            shell.request_redraw();
+            shell.capture_event();
         }
     }
 
@@ -299,13 +334,16 @@ impl Widget<Message, Theme, Renderer> for Sheets {
         viewport: &Rectangle,
         renderer: &Renderer,
     ) -> mouse::Interaction {
-        if tree.state.downcast_ref::<Gesture>().press.is_some() {
+        let gesture = tree.state.downcast_ref::<Gesture>();
+        if gesture.press.is_some() || gesture.pan_pointer.is_some() {
             return mouse::Interaction::Grabbing;
         }
-        let Some(slot) = cursor.position_over(*viewport).and_then(|point| Self::hit(layout, point))
+        let Some(point) =
+            cursor.position_over(*viewport).filter(|point| layout.bounds().contains(*point))
         else {
             return mouse::Interaction::None;
         };
+        let Some(slot) = Self::hit(layout, point) else { return mouse::Interaction::Grab };
         let card = layout.child(slot);
         let interaction = self.faces[slot].as_widget().mouse_interaction(
             &tree.children[slot],
@@ -327,6 +365,7 @@ impl Widget<Message, Theme, Renderer> for Sheets {
         cursor: mouse::Cursor,
         viewport: &Rectangle,
     ) {
+        let Some(viewport) = layout.bounds().intersection(viewport) else { return };
         let gesture = tree.state.downcast_ref::<Gesture>();
         let raised = gesture
             .press
@@ -334,14 +373,14 @@ impl Widget<Message, Theme, Renderer> for Sheets {
             .filter(|press| press.destination.is_some())
             .map(|press| press.slot);
         let hit = if raised.is_none() {
-            cursor.position_over(*viewport).and_then(|point| Self::hit(layout, point))
+            cursor.position_over(viewport).and_then(|point| Self::hit(layout, point))
         } else {
             raised
         };
         let mut draw = |slot: usize, card: Layout<'_>| {
-            if card.bounds().intersects(viewport) {
+            if card.bounds().intersects(&viewport) {
                 let cursor = if hit == Some(slot) { cursor } else { mouse::Cursor::Unavailable };
-                renderer.with_layer(*viewport, |renderer| {
+                renderer.with_layer(viewport, |renderer| {
                     self.faces[slot].as_widget().draw(
                         &tree.children[slot],
                         renderer,
@@ -349,7 +388,7 @@ impl Widget<Message, Theme, Renderer> for Sheets {
                         style,
                         card,
                         cursor,
-                        viewport,
+                        &viewport,
                     );
                 });
             }

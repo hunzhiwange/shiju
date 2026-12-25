@@ -3,6 +3,7 @@
 use super::{Event as TabEvent, Message, memos, message, note_files, stickies};
 pub use crate::app::components::markdown_editor::MarkdownFormat as Format;
 use crate::app::components::markdown_editor::{InlineStyles, Script, source_editor};
+use desktop_ui_controls::selectable_text::markdown_links::LinkTarget;
 use desktop_ui_controls::text_editor_context_menu as context;
 use iced::widget::{text, text_editor};
 use iced::{Color, Font, font, window};
@@ -11,7 +12,7 @@ use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
 mod preview;
 mod toolbar;
 pub(super) use preview::rendered;
-pub(super) use toolbar::view as format_bar;
+pub(super) use toolbar::{memo_bar, view as format_bar};
 type View<'a> = iced::Element<'a, Message>;
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -106,12 +107,13 @@ impl Target {
         content: &'a text_editor::Content,
         index: usize,
         theme: &iced::Theme,
+        id: iced::widget::Id,
     ) -> iced::widget::TextEditor<'a, iced::highlighter::Highlighter, Message> {
         use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor_binding;
         use iced::keyboard::{Key, key::Named};
         use text_editor::{Action, Binding, Edit, Status};
         let cursor = content.cursor();
-        source_editor(content, theme, None)
+        source_editor(content, theme, Some(id))
             .key_binding(repeatable_text_editor_binding(content, move |key| {
                 if note_files::inline::paste(&key) {
                     return Some(Binding::Custom(self.paste(index, cursor)));
@@ -150,6 +152,7 @@ pub enum Menu {
     #[default]
     Closed,
     Context(iced::Point),
+    SelectionContext,
     Heading,
     Color,
     More,
@@ -244,6 +247,7 @@ pub(super) struct Line {
     pub header: bool,
     pub quote: bool,
     pub code: bool,
+    pub code_language: Option<String>,
     highlight_start: Option<usize>,
 }
 
@@ -330,11 +334,13 @@ impl Document {
         let mut in_table = false;
         let mut image_link = None;
         let mut link = None;
+        let mut link_depth = 0usize;
         let options =
             Options::ENABLE_TASKLISTS | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TABLES;
         for (event, range) in Parser::new_ext(source, options).into_offset_iter() {
             match event {
                 Event::Start(Tag::Image { dest_url, .. }) => {
+                    link_depth += 1;
                     if !in_table && let Some(id) = dest_url.strip_prefix(note_files::inline::PREFIX)
                     {
                         document.flush(&mut line);
@@ -344,6 +350,7 @@ impl Document {
                     }
                 }
                 Event::End(TagEnd::Image) => {
+                    link_depth -= 1;
                     if line.image.is_some() {
                         document.flush(&mut line);
                     } else if let Some((url, start)) = image_link.take()
@@ -364,11 +371,17 @@ impl Document {
                 }
                 Event::End(TagEnd::TableHead | TagEnd::TableRow) => document.flush(&mut line),
                 Event::Start(Tag::BlockQuote(_)) => quote += 1,
-                Event::Start(Tag::CodeBlock(_)) => block = true,
+                Event::Start(Tag::CodeBlock(kind)) => {
+                    block = true;
+                    if let pulldown_cmark::CodeBlockKind::Fenced(info) = kind {
+                        line.code_language = info.split_whitespace().next().map(str::to_owned);
+                    }
+                }
                 Event::Start(Tag::Strong) => bold += 1,
                 Event::Start(Tag::Emphasis) => italic += 1,
                 Event::Start(Tag::Strikethrough) => strike += 1,
                 Event::Start(Tag::Link { dest_url, .. }) => {
+                    link_depth += 1;
                     link = web_url(&dest_url);
                 }
                 Event::Start(Tag::List(start)) => lists.push(start),
@@ -396,7 +409,10 @@ impl Document {
                     line.prefix.clear();
                     line.task = Some(index);
                 }
-                Event::End(TagEnd::Link) => link = None,
+                Event::End(TagEnd::Link) => {
+                    link_depth -= 1;
+                    link = None;
+                }
                 Event::End(TagEnd::Strong) => bold -= 1,
                 Event::End(TagEnd::Emphasis) => italic -= 1,
                 Event::End(TagEnd::Strikethrough) => strike -= 1,
@@ -407,6 +423,7 @@ impl Document {
                 }
                 Event::End(TagEnd::CodeBlock) => {
                     document.flush(&mut line);
+                    line.code_language = None;
                     block = false;
                 }
                 Event::End(TagEnd::List(_)) => {
@@ -457,7 +474,11 @@ impl Document {
                         let mut span = text::Span::new(value.to_owned())
                             .font(font)
                             .strikethrough(done || strike > 0);
-                        if code {
+                        if code && !block && link_depth == 0
+                            && let Some(path) = LinkTarget::inline_local_path(value)
+                        {
+                            span = span.link(path).underline(true);
+                        } else if code {
                             span = span.background(Color::BLACK.scale_alpha(0.08));
                         }
                         if let Some(url) =

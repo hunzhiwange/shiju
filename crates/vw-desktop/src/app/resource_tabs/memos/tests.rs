@@ -1,3 +1,4 @@
+use super::table::Filter;
 use super::*;
 use crate::app::resource_tabs as tabs;
 
@@ -216,7 +217,7 @@ fn filter_conditions_apply_to_display_values_in_one_or_all_columns() {
 }
 
 #[test]
-fn custom_color_applies_to_matching_values_in_one_column_only() {
+fn custom_color_only_changes_selected_cell() {
     let mut state = ready();
     for (key, value) in
         [(4, "Booked"), (30, "Booked"), (56, "Idea"), (81, "Booked"), (82, "Booked")]
@@ -226,17 +227,16 @@ fn custom_color_applies_to_matching_values_in_one_column_only() {
     }
     let color = Fill::Custom([225, 244, 225]);
     let _ = state.edit(Action::ShowColor("#E1F4E1".into()));
-    let _ = state.edit(Action::SameValue(true));
-    let _ = state.edit(Action::Fill(color));
+    let _ = state.edit(Action::ColorHex("#E1F4E1".into()));
     let saved = serde_json::to_string(&state.book).unwrap();
     let book: Notebook = serde_json::from_str(&saved).unwrap();
     let Body::Sheet(sheet) = &book.notes[0].body else { panic!() };
     for (&key, cell) in &sheet.cells {
-        assert!(cell.fill == if matches!(key, 30 | 82) { color } else { Fill::None });
+        assert!(cell.fill == if key == 82 { color } else { Fill::None });
     }
     let _ = state.edit(Action::Fill(Fill::None));
     let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
-    assert!(sheet.cells[&30].fill == color && sheet.cells[&82].fill == Fill::None);
+    assert!(sheet.cells[&30].fill == Fill::None && sheet.cells[&82].fill == Fill::None);
 }
 
 #[test]
@@ -469,6 +469,31 @@ fn markdown_tasks_follow_memo_reordering_and_save_the_updated_markers() {
 }
 
 #[test]
+fn selection_bar_requires_selected_text_and_keeps_selection_for_formatting() {
+    use markdown::{Command, Format, Menu};
+    let mut state = ready();
+    let anchor = Some(iced::Point::new(120.0, 80.0));
+    let _ = state.edit(Action::Create(false));
+    let _ = state.edit(paste_body("选区"));
+    let _ = state.edit(Action::SelectionBar(anchor));
+    assert!(state.main.selection_anchor.is_none());
+
+    let generation = state.generation;
+    let _ = state.edit(Action::Edit(text_editor::Action::SelectAll));
+    let _ = state.edit(Action::SelectionBar(anchor));
+    let click = iced::Point::new(180.0, 120.0);
+    let _ = state.edit(Action::Format(Command::Menu(Menu::Context(click))));
+    assert_eq!(state.main.selection_anchor, Some(click));
+    assert!(matches!(state.main.toolbar.menu, Menu::SelectionContext));
+    let _ = state.edit(Action::Format(Command::Menu(Menu::More)));
+    assert_eq!(state.main.selection_anchor, Some(click));
+    assert_eq!(state.generation, generation);
+    let _ = state.edit(Action::Format(Command::Apply(Format::InlineCode)));
+    assert_eq!(state.main.editor.text(), "`选区`");
+    assert!(state.main.selection_anchor.is_none());
+}
+
+#[test]
 fn memo_markdown_formatting_updates_preview_but_opening_menus_does_not_save() {
     use markdown::{Command, Format, Menu};
     let mut state = ready();
@@ -689,4 +714,466 @@ fn batch_right_click_preserves_selection_and_places_notes_together() {
     let _ = state.edit(Action::BatchArchive);
     assert!(state.list_indices().is_empty());
     assert!(!state.batch.active);
+}
+
+#[test]
+fn sheet_dimensions_survive_save_and_legacy_sheets_use_defaults() {
+    let legacy: Sheet = serde_json::from_str(r#"{"rows":3,"columns":2,"cells":{}}"#).unwrap();
+    assert!(legacy.valid() && legacy.column_widths.is_empty() && legacy.row_heights.is_empty());
+
+    let mut state = ready();
+    let _ = state.edit(Action::ResizeColumn(1, 315));
+    let _ = state.edit(Action::ResizeRow(3, 72));
+    let _ = state.edit(Action::ResizeRow(Sheet::MAX_ROWS, 72));
+    let _ = state.edit(Action::ResizeColumn(0, 0));
+    let Some(Edit::Create(note)) = state.edits.last() else { panic!() };
+    let saved: Note = serde_json::from_slice(&serde_json::to_vec(note).unwrap()).unwrap();
+    let Body::Sheet(sheet) = saved.body else { panic!() };
+    assert!(sheet.valid());
+    assert_eq!(sheet.column_widths, [(1, 315)].into());
+    assert_eq!(sheet.row_heights, [(3, 72)].into());
+}
+
+#[test]
+fn date_picker_preserves_header_and_existing_data_until_selection() {
+    let mut state = ready();
+    let key = Sheet::MAX_COLUMNS + 1;
+    for action in [
+        Action::SelectCell(key),
+        Action::CellValue("2028-02-29".into()),
+        Action::SetType(1, ColumnType::Date),
+        Action::PickCell(key),
+    ] {
+        let _ = state.edit(action);
+    }
+    let Some(Panel::Picker(date, month)) = &state.main.table.panel else { panic!() };
+    assert_eq!(date.date().to_string(), "2028-02-29");
+    assert_eq!(month.to_string(), "2028-02-01");
+    let _ = state.edit(Action::ClosePanel);
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert!(matches!(sheet.cell_type(1), ColumnType::Auto));
+    assert_eq!(raw(sheet, key), "2028-02-29");
+    let _ = state.edit(Action::PickCell(key));
+    let _ = state.edit(Action::CellValue("2028-03-02".into()));
+    assert!(state.main.table.panel.is_none());
+    let saved: Note =
+        serde_json::from_slice(&serde_json::to_vec(&state.book.notes[0]).unwrap()).unwrap();
+    let Body::Sheet(sheet) = saved.body else { panic!() };
+    assert!(matches!(sheet.cell_type(key), ColumnType::Date));
+    assert_eq!(raw(&sheet, key), "2028-03-02");
+    assert!(!table::compatible(&ColumnType::Date, "2027-02-29"));
+    assert!(!table::compatible(&ColumnType::Time, "24:01"));
+    assert!(table::compatible(&ColumnType::DateTime, "2028-02-29 09:30"));
+}
+
+#[test]
+fn typed_columns_sort_by_value_and_toggle_without_changing_other_cells() {
+    let mut state = ready();
+    let key = Sheet::MAX_COLUMNS;
+    for action in [
+        Action::SetType(0, ColumnType::Number),
+        Action::SelectCell(key),
+        Action::CellValue("10".into()),
+        Action::SelectCell(key * 2),
+        Action::CellValue("2".into()),
+        Action::Sort(Some((0, false))),
+        Action::SetType(1, ColumnType::Checkbox(CheckboxLabels::default())),
+        Action::PickCell(key + 1),
+    ] {
+        let _ = state.edit(action);
+    }
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(&state.main.table.rows(sheet)[..3], &[0, 2, 1]);
+    assert_eq!(raw(sheet, key + 1), "TRUE");
+    assert_eq!(state.main.table.display(sheet, key + 1), "已选");
+    assert_eq!(state.main.table.display(sheet, key * 2 + 1), "");
+    let _ = state.edit(Action::PickCell(key + 1));
+    let _ = state.edit(Action::SetType(0, ColumnType::Text));
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(&state.main.table.rows(sheet)[..3], &[0, 1, 2]);
+    assert_eq!(raw(sheet, key + 1), "FALSE");
+    assert_eq!(state.main.table.display(sheet, key + 1), "未选");
+    assert_eq!(raw(sheet, key), "10");
+    assert!(!ColumnType::Choice(vec![("A".into(), [0; 3]), ("A".into(), [1; 3])]).valid());
+}
+
+#[test]
+fn checkbox_columns_support_custom_labels_default_fallback_and_legacy_json() {
+    let legacy: Sheet = serde_json::from_str(
+        r#"{"rows":3,"columns":2,"column_types":{"1":"checkbox"},"cells":{}}"#,
+    )
+    .unwrap();
+    assert!(legacy.valid());
+    assert_eq!(legacy.column_types.get(&1), Some(&ColumnType::Checkbox(CheckboxLabels::default())));
+    assert_eq!(
+        serde_json::to_string(&ColumnType::Checkbox(CheckboxLabels::default())).unwrap(),
+        "\"checkbox\""
+    );
+
+    let mut state = ready();
+    let first = Sheet::MAX_COLUMNS + 1;
+    let second = Sheet::MAX_COLUMNS * 2 + 1;
+    for action in [
+        Action::Checkbox(1, CheckboxLabels::default()),
+        Action::CheckboxLabel(true, "已完成".into()),
+        Action::CheckboxLabel(false, "待处理".into()),
+        Action::SetType(
+            1,
+            ColumnType::Checkbox(CheckboxLabels {
+                checked: "已完成".into(),
+                unchecked: "待处理".into(),
+            }),
+        ),
+        Action::PickCell(first),
+        Action::SelectCell(second),
+        Action::CellValue("FALSE".into()),
+    ] {
+        let _ = state.edit(action);
+    }
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(state.main.table.display(sheet, first), "已完成");
+    assert_eq!(state.main.table.display(sheet, second), "待处理");
+    assert_eq!(state.main.table.display(sheet, Sheet::MAX_COLUMNS * 3 + 1), "");
+    assert!(table::compatible(sheet.cell_type(first), "已完成"));
+    assert!(table::compatible(sheet.cell_type(first), "待处理"));
+    assert!(!table::compatible(sheet.cell_type(first), "乱填"));
+
+    let saved: Note =
+        serde_json::from_slice(&serde_json::to_vec(&state.book.notes[0]).unwrap()).unwrap();
+    let Body::Sheet(round_trip) = saved.body else { panic!() };
+    assert!(round_trip.valid());
+    assert_eq!(
+        round_trip.column_types.get(&1),
+        Some(&ColumnType::Checkbox(CheckboxLabels {
+            checked: "已完成".into(),
+            unchecked: "待处理".into(),
+        }))
+    );
+
+    let partial = ColumnType::Checkbox(CheckboxLabels {
+        checked: "已签收".into(),
+        unchecked: String::new(),
+    });
+    let _ = state.edit(Action::SetType(1, partial));
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(state.main.table.display(sheet, first), "已签收");
+    assert_eq!(state.main.table.display(sheet, second), "未选");
+
+    for invalid in [
+        CheckboxLabels { checked: "相同".into(), unchecked: "相同".into() },
+        CheckboxLabels { checked: "未选".into(), unchecked: String::new() },
+        CheckboxLabels { checked: String::new(), unchecked: "已选".into() },
+        CheckboxLabels { checked: "=1".into(), unchecked: String::new() },
+        CheckboxLabels { checked: " 空格 ".into(), unchecked: String::new() },
+    ] {
+        assert!(!ColumnType::Checkbox(invalid).valid());
+    }
+}
+
+#[test]
+fn choice_columns_reject_custom_input_and_invalid_paste_while_keeping_header_editable() {
+    let mut state = ready();
+    let cell = Sheet::MAX_COLUMNS + 2;
+    let choice = ColumnType::Choice(vec![
+        ("待办".into(), [75, 145, 225]),
+        ("已完成".into(), [75, 159, 111]),
+    ]);
+    for action in [
+        Action::SetType(2, choice),
+        Action::SelectCell(2),
+        Action::CellValue("状态".into()),
+        Action::SelectCell(cell),
+        Action::CellValue("自定义".into()),
+        Action::FormulaValue("=A2".into()),
+        Action::PickCell(cell),
+        Action::ManualInput,
+    ] {
+        let _ = state.edit(action);
+    }
+    assert!(state.main.table.panel.is_none());
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(raw(sheet, 2), "状态");
+    assert_eq!(raw(sheet, cell), "");
+
+    let _ = state.edit(Action::CellValue("待办".into()));
+    let _ = state.edit(Action::FormulaValue("越界输入".into()));
+    let Body::Sheet(sheet) = &mut state.book.notes[0].body else { panic!() };
+    assert_eq!(raw(sheet, cell), "待办");
+    state.main.cell = cell;
+    assert!(state.main.table.paste_cells(sheet, &mut state.main.cell, "自定义").is_err());
+    assert_eq!(raw(sheet, cell), "待办");
+    state.main.table.paste_cells(sheet, &mut state.main.cell, "已完成").unwrap();
+    assert_eq!(raw(sheet, cell), "已完成");
+    let _ = state.edit(Action::CellValue(String::new()));
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(raw(sheet, cell), "");
+}
+
+#[test]
+fn multi_choice_columns_toggle_options_normalize_paste_and_round_trip() {
+    assert!(!ColumnType::MultiChoice(vec![("甲,乙".into(), [0; 3])]).valid());
+    assert!(!ColumnType::MultiChoice(vec![("甲，乙".into(), [0; 3])]).valid());
+    assert!(
+        !ColumnType::MultiChoice(vec![("甲".into(), [0; 3]), ("甲".into(), [1; 3])]).valid()
+    );
+
+    let mut state = ready();
+    let cell = Sheet::MAX_COLUMNS + 2;
+    let options = vec![
+        ("前端".into(), [75, 145, 225]),
+        ("后端".into(), [75, 159, 111]),
+        ("设计".into(), [155, 116, 215]),
+    ];
+    let multi = ColumnType::MultiChoice(options.clone());
+    for action in [
+        Action::Options(2, true, vec![("草稿".into(), [75, 145, 225])]),
+        Action::OptionLabel(0, "前端".into()),
+        Action::SetType(2, multi.clone()),
+        Action::SelectCell(2),
+        Action::CellValue("标签".into()),
+        Action::SelectCell(cell),
+        Action::CellValue("自定义".into()),
+        Action::CellValue("前端, 前端".into()),
+        Action::FormulaValue("=A2".into()),
+        Action::PickCell(cell),
+        Action::ToggleChoice("设计".into()),
+        Action::ToggleChoice("前端".into()),
+        Action::ToggleChoice("未知".into()),
+    ] {
+        let _ = state.edit(action);
+    }
+    let Some(Panel::MultiPicker(selected)) = &state.main.table.panel else { panic!() };
+    assert_eq!(table::format_multi_choice(&options, selected), "前端, 设计");
+    let _ = state.edit(Action::ClosePanel);
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(raw(sheet, 2), "标签");
+    assert_eq!(raw(sheet, cell), "");
+
+    for action in [
+        Action::PickCell(cell),
+        Action::ToggleChoice("设计".into()),
+        Action::ToggleChoice("前端".into()),
+        Action::CellValue("设计, 前端".into()),
+    ] {
+        let _ = state.edit(action);
+    }
+    assert!(state.main.table.panel.is_none());
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(raw(sheet, cell), "前端, 设计");
+    assert!(table::compatible(&multi, "设计, 前端"));
+    assert!(table::compatible(&multi, "前端，后端"));
+    assert!(!table::compatible(&multi, "前端, 前端"));
+    assert!(!table::compatible(&multi, "前端,"));
+    assert!(!table::compatible(&multi, "其他"));
+
+    let _ = state.edit(Action::PickCell(cell));
+    let _ = state.edit(Action::ToggleChoice("前端".into()));
+    let Some(Panel::MultiPicker(selected)) = &state.main.table.panel else { panic!() };
+    let next = table::format_multi_choice(&options, selected);
+    let _ = state.edit(Action::CellValue(next));
+
+    let saved: Note =
+        serde_json::from_slice(&serde_json::to_vec(&state.book.notes[0]).unwrap()).unwrap();
+    let Body::Sheet(round_trip) = saved.body else { panic!() };
+    assert!(round_trip.valid());
+    assert_eq!(round_trip.column_types.get(&2), Some(&multi));
+    assert_eq!(raw(&round_trip, cell), "设计");
+
+    let Body::Sheet(sheet) = &mut state.book.notes[0].body else { panic!() };
+    state.main.cell = cell;
+    assert!(state.main.table.paste_cells(sheet, &mut state.main.cell, "前端, 未知").is_err());
+    assert!(state.main.table.paste_cells(sheet, &mut state.main.cell, "前端, 前端").is_err());
+    assert_eq!(raw(sheet, cell), "设计");
+    state.main.table.paste_cells(sheet, &mut state.main.cell, "后端，前端").unwrap();
+    assert_eq!(raw(sheet, cell), "前端, 后端");
+    let _ = state.edit(Action::CellValue(String::new()));
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(raw(sheet, cell), "");
+}
+
+#[test]
+fn sheet_insert_count_remembers_last_selection_across_menus_resets_and_preferences() {
+    let mut state = ready();
+    let at = iced::Point::new(100.0, 80.0);
+    assert_eq!(state.insert_count(), 1);
+
+    for action in [
+        Action::OpenCells(27, at),
+        Action::CellMenu(Some(CellMenu::Insert)),
+        Action::InsertCount(4),
+        Action::CellMenu(Some(CellMenu::Main)),
+        Action::CellMenu(Some(CellMenu::Insert)),
+    ] {
+        let _ = state.edit(action);
+    }
+    assert_eq!(state.insert_count(), 4);
+    assert!(matches!(state.main.table.context, Some((_, CellMenu::Insert))));
+    assert!(state.edits.is_empty());
+    assert_eq!(state.take_dirty_insert_count(), Some(4));
+    assert_eq!(state.take_dirty_insert_count(), None);
+
+    let _ = state.edit(Action::Structure(SheetEdit::RowsBelow(state.insert_count())));
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(sheet.rows, 29);
+    assert_eq!(state.insert_count(), 4);
+
+    let _ = state.edit(Action::InsertCount(0));
+    let _ = state.edit(Action::InsertCount(500));
+    assert_eq!(state.insert_count(), 4);
+
+    state.reset();
+    assert_eq!(state.insert_count(), 4);
+    state.clear_preferences();
+    assert_eq!(state.insert_count(), 1);
+    state.restore_insert_count(6);
+    assert_eq!(state.insert_count(), 6);
+}
+
+#[test]
+fn sheet_context_preserves_ranges_and_clear_keeps_styles() {
+    let mut state = ready();
+    let at = iced::Point::new(120.0, 90.0);
+    for action in [
+        Action::SelectCell(27),
+        Action::CellValue("甲".into()),
+        Action::SelectCell(28),
+        Action::CellValue("乙".into()),
+        Action::SelectRange(27, 28),
+        Action::Bold,
+        Action::OpenCells(28, at),
+    ] {
+        let _ = state.edit(action);
+    }
+    assert_eq!(state.main.cell, 27);
+    assert_eq!(state.main.table.range_end, Some(28));
+    assert!(matches!(state.main.table.context, Some((_, CellMenu::Main))));
+    let _ = state.edit(Action::ClearCells);
+    assert!(state.main.table.context.is_none());
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    for key in [27, 28] {
+        assert!(sheet.cells[&key].bold && raw(sheet, key).is_empty());
+    }
+    let _ = state.edit(Action::OpenCells(53, at));
+    assert_eq!(state.main.cell, 53);
+    assert_eq!(state.main.table.range_end, None);
+}
+
+#[test]
+fn sheet_structure_moves_metadata_and_rejects_overflow_atomically() {
+    use SheetEdit::*;
+    let mut state = ready();
+    let Body::Sheet(sheet) = &mut state.book.notes[0].body else { panic!() };
+    sheet.column_widths.insert(1, 180);
+    sheet.column_types.insert(1, ColumnType::Text);
+    sheet.row_heights.insert(1, 60);
+    sheet.cells.entry(27).or_default().value = "数据".into();
+    for (edit, expected) in
+        [(ColumnsLeft(2), 29), (DeleteColumns, 28), (RowsAbove(1), 54), (DeleteRows, 28)]
+    {
+        let visible: Vec<_> = (0..sheet.rows).collect();
+        assert!(sheet.edit_range(edit, &visible, 1..2, 1..=1).is_some());
+        assert_eq!(raw(sheet, expected), "数据");
+        assert!(sheet.valid());
+    }
+    assert_eq!(sheet.column_widths[&2], 180);
+    assert!(matches!(sheet.column_types[&2], ColumnType::Text));
+    assert_eq!(sheet.row_heights[&1], 60);
+    sheet.columns = Sheet::MAX_COLUMNS;
+    sheet.cells.entry(51).or_default().value = "边界".into();
+    let before = sheet.clone();
+    assert!(sheet.edit_range(ShiftRight, &[0, 1], 1..2, 1..=1).is_none());
+    assert!(*sheet == before);
+}
+
+#[test]
+fn sheet_column_drag_moves_hidden_cells_and_keeps_column_settings() {
+    let mut state = ready();
+    let Body::Sheet(sheet) = &mut state.book.notes[0].body else { panic!() };
+    let hidden_cell = Sheet::MAX_COLUMNS + 1;
+    sheet.cells.entry(1).or_default().value = "标题".into();
+    sheet.cells.entry(2).or_default().value = "相邻".into();
+    sheet.cells.entry(hidden_cell).or_default().value = "已筛除".into();
+    sheet.cells.entry(hidden_cell).or_default().bold = true;
+    sheet.column_types.insert(1, ColumnType::Text);
+    sheet.column_widths.insert(1, 180);
+    state.main.table.sort = Some((2, true));
+    state
+        .main
+        .table
+        .filters
+        .insert(Some(1), Filter { query: "其他值".into(), ..Filter::default() });
+    assert!(!state.main.table.visible(sheet, 1));
+
+    let _ = state.edit(Action::Structure(SheetEdit::MoveColumn { from: 1, to: 3 }));
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(state.main.cell, 3);
+    assert_eq!(raw(sheet, 1), "相邻");
+    assert_eq!(raw(sheet, 3), "标题");
+    assert_eq!(raw(sheet, hidden_cell + 2), "已筛除");
+    assert!(sheet.cells[&(hidden_cell + 2)].bold);
+    assert_eq!(sheet.column_widths.get(&3), Some(&180));
+    assert!(matches!(sheet.column_types.get(&3), Some(ColumnType::Text)));
+    assert_eq!(state.main.table.sort, Some((1, true)));
+    assert!(state.main.table.filters.contains_key(&Some(3)));
+    assert!(!state.main.table.visible(sheet, 1));
+    assert!(matches!(state.edits.last(), Some(Edit::Create(note)) if note.valid()));
+
+    let _ = state.edit(Action::Structure(SheetEdit::MoveColumn { from: 3, to: 1 }));
+    let Body::Sheet(sheet) = &state.book.notes[0].body else { panic!() };
+    assert_eq!(raw(sheet, hidden_cell), "已筛除");
+    assert_eq!(raw(sheet, 2), "相邻");
+    assert_eq!(state.main.table.sort, Some((2, true)));
+    assert!(state.main.table.filters.contains_key(&Some(1)));
+}
+
+#[test]
+fn sheet_partial_shifts_skip_hidden_rows_and_transpose_clipboard() {
+    use SheetEdit::*;
+    let mut state = ready();
+    let Body::Sheet(sheet) = &mut state.book.notes[0].body else { panic!() };
+    state.main.table.paste_transposed(sheet, &mut state.main.cell, "a\tb\tc\nd\te\tf").unwrap();
+    assert_eq!(state.main.table.copy_cells(sheet, 0), "a\td\r\nb\te\r\nc\tf\r\n");
+    let visible = [0, 2, 3];
+    for (edit, dest) in [(ShiftDown, 52), (ShiftUp, 0), (ShiftRight, 1), (ShiftLeft, 0)] {
+        assert!(sheet.edit_range(edit, &visible, 0..1, 0..=0).is_some());
+        assert_eq!(raw(sheet, dest), "a");
+        assert_eq!(raw(sheet, 26), "b");
+        assert!(sheet.valid());
+    }
+}
+
+#[test]
+fn quick_add_creates_text_memo_and_syncs_loaded_or_pending_notebook() {
+    let mut app = App::new().0;
+    let scope = preferences_scope(&gateway_client_endpoint());
+    let mut state = ready();
+    state.scope = Some(scope.clone());
+    app.resource_tabs.memos = state;
+
+    let created = gateway_desktop_settings::CreatedNote {
+        revision: 1,
+        note: Note {
+            placement: Default::default(),
+            attachments: vec![],
+            title: String::new(),
+            modified: 100,
+            body: Body::Text("LLM 回复内容".into()),
+        },
+    };
+    let _ = update(&mut app, Action::QuickAdded(scope.clone(), Ok(created)));
+    let state = &app.resource_tabs.memos;
+    assert_eq!(state.book.revision, 1);
+    assert_eq!(state.book.notes.len(), 1);
+    assert!(matches!(&state.book.notes[0].body, Body::Text(text) if text == "LLM 回复内容"));
+    assert!(state.main.preview);
+
+    let _ = app.resource_tabs.memos.edit(Action::Title("已有标题".into()));
+    assert!(app.resource_tabs.memos.status == Status::Pending);
+    let _ = quick_add(&mut app, "第二条摘录".into());
+    let state = &app.resource_tabs.memos;
+    assert_eq!(state.book.notes.len(), 2);
+    assert!(matches!(&state.book.notes[0].body, Body::Text(text) if text == "第二条摘录"));
+    assert_eq!(state.book.notes[1].title, "已有标题");
+    assert_eq!(state.main.selected, 1);
+    assert_eq!(state.edits.len(), 2);
 }

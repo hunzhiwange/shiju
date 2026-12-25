@@ -36,7 +36,10 @@ pub(super) fn route(id: window::Id, event: Message) -> Message {
     match event {
         Message::View(ViewMessage::ResourceTab(Event::Memo(Action::Files(
             note_files::Action::Open(index, file, preview, _),
-        )))) => send_to(Some(id), Action::Files(note_files::Action::Open(index, file, preview, Some(id)))),
+        )))) => send_to(
+            Some(id),
+            Action::Files(note_files::Action::Open(index, file, preview, Some(id))),
+        ),
         Message::View(ViewMessage::ResourceTab(Event::Memo(action))) => send_to(Some(id), action),
         other => other,
     }
@@ -61,10 +64,15 @@ impl Editor {
     }
 
     pub(super) fn select(&mut self, index: usize, note: &Note) -> Task<Message> {
+        self.selection_anchor = None;
         self.selected = index;
         self.confirmation = None;
         self.cell = 0;
-        self.table = Table { revision: self.table.revision + 1, ..Table::default() };
+        self.table = Table {
+            locale: self.table.locale,
+            revision: self.table.revision + 1,
+            ..Table::default()
+        };
         self.toolbar.menu = markdown::Menu::Closed;
         match &note.body {
             Body::Text(body) => {
@@ -93,6 +101,7 @@ impl Editor {
                 window::set_level(id, note_window::level(self.pinned))
             }
             Action::Fold(size) => {
+                self.selection_anchor = None;
                 self.toolbar.menu = markdown::Menu::Closed;
                 self.table.panel = None;
                 note_window::fold(id, &mut self.expanded_size, size, minimum(note))
@@ -134,7 +143,11 @@ impl State {
             exit_on_close_request: false,
             ..Default::default()
         });
-        let mut pane = Editor { window: Some(id), ..Editor::default() };
+        let mut pane = Editor {
+            window: Some(id),
+            table: Table { locale: self.main.table.locale, ..Table::default() },
+            ..Editor::default()
+        };
         let calculate = pane.select(index, note);
         self.windows.insert(id, pane);
         Task::batch([open.map(|_| Message::None), calculate])
@@ -165,7 +178,18 @@ impl State {
                     }
                     pane.toolbar.menu = markdown::Menu::Closed;
                 }
-                Body::Sheet(sheet) => tasks.push(pane.recalculate(sheet)),
+                Body::Sheet(sheet) => {
+                    let valid = |k: u16| {
+                        k / Sheet::MAX_COLUMNS < sheet.rows
+                            && k % Sheet::MAX_COLUMNS < sheet.columns
+                    };
+                    if !valid(pane.cell) || pane.table.range_end.is_some_and(|k| !valid(k)) {
+                        pane.cell = 0;
+                        pane.table.range_end = None;
+                    }
+                    pane.table.context = None;
+                    tasks.push(pane.recalculate(sheet));
+                }
                 _ => {}
             }
         }

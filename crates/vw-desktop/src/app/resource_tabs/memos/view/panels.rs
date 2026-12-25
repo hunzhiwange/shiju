@@ -1,3 +1,4 @@
+pub(super) mod types;
 use super::*;
 use crate::app::components::system_settings_common::{
     primary_action_btn_style, settings_checkbox_style, settings_close_button, settings_modal_card,
@@ -58,28 +59,37 @@ pub(super) fn overlay<'a>(base: View<'a>, state: &Editor, note: &Note, i18n: I18
     let Some(panel) = &state.table.panel else { return base };
     let Body::Sheet(sheet) = &note.body else { return base };
     let (title, body, secondary, apply) = match panel {
+        Panel::Types(col) => return types::types(base, sheet, *col, i18n),
+        Panel::Checkbox(col, labels) => return types::checkbox(base, *col, labels, i18n),
+        Panel::Options { col, multiple, options } => {
+            return types::options(base, *col, *multiple, options, i18n);
+        }
+        Panel::MultiPicker(selected) => {
+            return types::multi_picker(base, sheet, state.cell, selected, i18n);
+        }
+        Panel::Picker(value, month) => {
+            return types::picker(base, sheet, state.cell, *value, *month, i18n);
+        }
         Panel::Filter(column, draft) => (
             i18n.__("按内容筛选"),
             filters(sheet, &state.table, *column, draft, i18n),
             (i18n.__("清除筛选"), Action::ClearFilters),
             Some(Action::ApplyFilter),
         ),
-        Panel::Color { hex, same, text } => {
-            let allow_same = state.table.range_end.is_none()
-                && !state.table.pending
-                && !state.table.failed
-                && state.cell >= Sheet::MAX_COLUMNS
-                && !state.table.display(sheet, state.cell).is_empty();
-            (
-                if *text { i18n.__("文字颜色") } else { i18n.__("单元格底色") },
-                colors(hex, *same, allow_same, *text, i18n),
-                if *text {
-                    (i18n.__("恢复默认颜色"), Action::TextColor(None))
-                } else {
-                    (i18n.__("无填充"), Action::Fill(Fill::None))
-                },
-                rgb(hex).map(|color| apply_color(*text, color)),
+        Panel::Color { hex, text: for_text } => {
+            let close = send(Action::ClosePanel);
+            let title =
+                if *for_text { i18n.__("文字颜色") } else { i18n.__("单元格底色") };
+            let header = row![
+                text(title).font(weight()).size(16).width(Length::Fill),
+                settings_close_button(close.clone())
+            ]
+            .align_y(Alignment::Center);
+            let card = settings_modal_card(
+                column![header, colors(hex, *for_text, i18n)].spacing(16).padding([0, 7]),
             )
+            .max_width(372);
+            return settings_modal_overlay_with_escape(base, close, card);
         }
     };
     let close = send(Action::ClosePanel);
@@ -131,7 +141,7 @@ fn filters(
             _ => {}
         }
         let letter = char::from(b'A' + col as u8);
-        let title = table.display(sheet, col);
+        let title = table.display_with(sheet, col, i18n);
         if title.trim().is_empty() {
             letter.to_string()
         } else {
@@ -168,7 +178,7 @@ fn filters(
     {
         body = body.push(filter_value(draft, "", i18n.__("（空白）")));
         let values: BTreeSet<_> = (1..sheet.rows)
-            .map(|row| table.display(sheet, row * Sheet::MAX_COLUMNS + col))
+            .map(|row| table.display_with(sheet, row * Sheet::MAX_COLUMNS + col, i18n))
             .collect();
         let query = draft.query.trim().to_lowercase();
         for value in values {
@@ -214,11 +224,7 @@ const TEXT_PRESETS: [[u8; 3]; 7] = [
 ];
 
 pub(super) fn initial_text(color: Option<[u8; 3]>) -> String {
-    hex(color.unwrap_or(TEXT_PRESETS[0]))
-}
-
-fn apply_color(text: bool, color: [u8; 3]) -> Action {
-    if text { Action::TextColor(Some(color)) } else { Action::Fill(Fill::Custom(color)) }
+    color.map(hex).unwrap_or_default()
 }
 
 fn hex([r, g, b]: [u8; 3]) -> String {
@@ -228,24 +234,16 @@ fn hex([r, g, b]: [u8; 3]) -> String {
 pub(super) fn initial(fill: Fill) -> String {
     hex(match fill {
         Fill::Custom(rgb) => rgb,
-        Fill::None | Fill::Green => PRESETS[0],
+        Fill::None => return String::new(),
+        Fill::Green => PRESETS[0],
         Fill::Yellow => PRESETS[1],
         Fill::Blue => PRESETS[2],
     })
 }
 
-fn rgb(input: &str) -> Option<[u8; 3]> {
-    let raw = input.trim().strip_prefix('#').unwrap_or(input.trim());
-    if raw.len() != 6 || !raw.bytes().all(|b| b.is_ascii_hexdigit()) {
-        return None;
-    }
-    let [_, r, g, b] = u32::from_str_radix(raw, 16).ok()?.to_be_bytes();
-    Some([r, g, b])
-}
-
-fn colors(input: &str, same: bool, allow_same: bool, for_text: bool, i18n: I18n) -> View<'static> {
+fn colors(input: &str, for_text: bool, i18n: I18n) -> View<'static> {
     let palette = if for_text { TEXT_PRESETS } else { PRESETS };
-    let selected = rgb(input);
+    let selected = table::rgb(input);
     let [r, g, b] = selected.unwrap_or(palette[0]);
     let preview = Color::from_rgb8(r, g, b);
     let picker =
@@ -282,23 +280,41 @@ fn colors(input: &str, same: bool, allow_same: bool, for_text: bool, i18n: I18n)
             .into()
     }))
     .spacing(6);
-    let sample = container(Space::new()).width(36).height(34).style(move |_| container::Style {
-        background: Some(preview.into()),
-        border: Border { radius: 6.0.into(), ..Default::default() },
-        ..Default::default()
-    });
+    let (label, clear) = if for_text {
+        (i18n.__("恢复默认颜色"), Action::TextColor(None))
+    } else {
+        (i18n.__("无填充"), Action::Fill(Fill::None))
+    };
+    let sample = button(container(text("×").size(20)).center(Length::Fill))
+        .width(36)
+        .height(34)
+        .padding(0)
+        .style(move |theme, status| {
+            let mut style = quiet(theme, status, false);
+            style.background = selected.map(|_| preview.into());
+            style.border = Border {
+                radius: 6.0.into(),
+                width: 1.0,
+                color: theme.palette().text.scale_alpha(0.22),
+            };
+            style.text_color =
+                if !matches!(status, button::Status::Hovered | button::Status::Pressed) {
+                    Color::TRANSPARENT
+                } else if selected.is_none() {
+                    theme.palette().text
+                } else if 0.299 * preview.r + 0.587 * preview.g + 0.114 * preview.b > 0.5 {
+                    Color::BLACK
+                } else {
+                    Color::WHITE
+                };
+            style
+        })
+        .on_press(send(clear));
+    let sample = resource_tooltip(sample, label, None);
     let field = settings_text_input("#RRGGBB", input)
         .on_input(|s| send(Action::ColorHex(s)))
-        .on_submit_maybe(selected.map(|v| send(apply_color(for_text, v))));
-    let same = allow_same.then(|| {
-        checkbox(same)
-            .size(16)
-            .text_size(13)
-            .label(i18n.__("应用到同列相同内容"))
-            .style(settings_checkbox_style)
-            .on_toggle(|value| send(Action::SameValue(value)))
-    });
-    column![presets, picker, row![sample, field].spacing(8).align_y(Alignment::Center), same]
+        .on_submit_maybe(selected.map(|_| send(Action::ClosePanel)));
+    column![presets, picker, row![sample, field].spacing(8).align_y(Alignment::Center)]
         .spacing(12)
         .into()
 }

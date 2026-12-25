@@ -63,13 +63,57 @@ fn quiet(theme: &Theme, status: button::Status, marked: bool) -> button::Style {
 }
 
 fn tool(kind: Icon, label: &'static str, action: Action, marked: bool) -> View<'static> {
+    tool_with_width(kind, label, action, marked, 30.0)
+}
+
+fn tool_with_width(
+    kind: Icon,
+    label: &'static str,
+    action: Action,
+    marked: bool,
+    width: f32,
+) -> View<'static> {
     let control = button(container(icon(kind, marked)).center(Length::Fill))
         .padding(0)
-        .width(30)
+        .width(width)
         .height(30)
         .on_press(send(action))
         .style(move |theme, status| quiet(theme, status, marked));
     resource_tooltip(control, label, None)
+}
+
+fn selection_actions(pane: &Editor, i18n: I18n) -> View<'static> {
+    use markdown::Command;
+    let paste = note_files::Action::Paste(pane.selected, Some(pane.editor.cursor()));
+    row![
+        tool(Icon::Copy, i18n.__("复制"), Action::Format(Command::Copy), false),
+        tool(Icon::Scissors, i18n.__("剪切"), Action::Format(Command::Cut), false),
+        tool(Icon::Clipboard, i18n.__("粘贴"), Action::Files(paste), false),
+        Space::new().width(Length::Fill),
+        tool(Icon::Trash, i18n.__("删除"), Action::Format(Command::Delete), false),
+    ]
+    .spacing(4)
+    .into()
+}
+
+fn sheet_cell_preview<'a>(
+    sheet: &'a Sheet,
+    key: u16,
+    value: &'a str,
+    i18n: I18n,
+) -> Option<&'a str> {
+    let s = value.trim();
+    if s.is_empty() {
+        return None;
+    }
+    if let ColumnType::Checkbox(labels) = sheet.cell_type(key)
+        && !s.starts_with('=')
+        && let Some(state) = table::checked(labels, s.strip_prefix('\'').unwrap_or(s), i18n)
+    {
+        let (yes, no) = table::checkbox_labels(labels, i18n);
+        return Some(if state { yes } else { no });
+    }
+    Some(s)
 }
 
 fn summary(note: &Note, doc: Option<&markdown::Document>, i18n: I18n) -> (String, String) {
@@ -78,9 +122,8 @@ fn summary(note: &Note, doc: Option<&markdown::Document>, i18n: I18n) -> (String
         Body::Sheet(sheet) => Box::new(
             sheet
                 .cells
-                .values()
-                .map(|cell| cell.value.trim())
-                .filter(|s| !s.is_empty())
+                .iter()
+                .filter_map(move |(&key, cell)| sheet_cell_preview(sheet, key, &cell.value, i18n))
                 .map(str::to_owned),
         ),
     };
@@ -110,14 +153,16 @@ fn progress(doc: &markdown::Document) -> Option<View<'static>> {
     })
 }
 
-pub(super) fn matches(note: &Note, query: &str) -> bool {
+pub(super) fn matches(note: &Note, query: &str, i18n: I18n) -> bool {
     query.is_empty()
         || note.title.to_lowercase().contains(query)
         || match &note.body {
             Body::Text(body) => body.to_lowercase().contains(query),
-            Body::Sheet(sheet) => {
-                sheet.cells.values().any(|cell| cell.value.to_lowercase().contains(query))
-            }
+            Body::Sheet(sheet) => sheet.cells.iter().any(|(&key, cell)| {
+                cell.value.to_lowercase().contains(query)
+                    || sheet_cell_preview(sheet, key, &cell.value, i18n)
+                        .is_some_and(|preview| preview.to_lowercase().contains(query))
+            }),
         }
 }
 
@@ -162,7 +207,8 @@ fn actions(state: &State, single: Option<usize>) -> Vec<note_batch::Item> {
     };
     #[cfg(not(target_arch = "wasm32"))]
     if let Some(index) = single.filter(|_| !state.trash) {
-        let label = if state.window_id(index).is_some() { "从桌面隐藏" } else { "显示在桌面" };
+        let label =
+            if state.window_id(index).is_some() { "从桌面隐藏" } else { "显示在桌面" };
         items.push((Icon::Monitor, label, send(Action::DesktopRow(index))));
     }
     items.push((
@@ -233,7 +279,10 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
         };
         let doc = state.document(index);
         let (title, preview) = summary(note, doc, i18n);
-        let kind = if matches!(note.body, Body::Sheet(_)) { Icon::Table } else { Icon::FileText };
+        let preview_icon = match &note.body {
+            Body::Sheet(_) => icon(Icon::Table, selected).width(12).height(12),
+            Body::Text(_) => icon(Icon::FileText, selected),
+        };
         let item = column![
             row![
                 state.batch.active.then(|| icon(
@@ -247,7 +296,7 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
             .spacing(5)
             .align_y(Alignment::Center),
             row![
-                icon(kind, selected),
+                preview_icon,
                 text(modified(note.modified)).size(12).style(settings_muted_text_style),
                 SingleLineLabel::new(preview, 12.0),
             ]
@@ -308,9 +357,11 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
         .on_exit(send(Action::CancelRowDrag))
         .on_release(send(Action::CancelRowDrag));
     let folder = |kind, label: &'static str, action, selected| {
-        button(row![icon(kind, selected), text(i18n.__(label)).size(12)]
-            .spacing(4)
-            .align_y(Alignment::Center))
+        button(
+            row![icon(kind, selected), text(i18n.__(label)).size(12)]
+                .spacing(4)
+                .align_y(Alignment::Center),
+        )
         .padding([5, 6])
         .style(move |theme, status| quiet(theme, status, selected))
         .on_press(send(action))
@@ -318,12 +369,7 @@ fn sidebar(state: &State, i18n: I18n, compact: bool) -> View<'static> {
     container(column![
         container(header).padding([0, 7]),
         row![
-            folder(
-                Icon::FileText,
-                "备忘录",
-                Action::BrowseMain,
-                !state.archive && !state.trash
-            ),
+            folder(Icon::FileText, "备忘录", Action::BrowseMain, !state.archive && !state.trash),
             folder(Icon::Archive, "已归档", Action::BrowseArchive, state.archive),
             folder(Icon::Trash, "回收站", Action::BrowseTrash, state.trash),
         ]
@@ -541,13 +587,13 @@ fn editor<'a>(
                 };
                 preview.into()
             } else {
-                let toolbar = markdown::format_bar(&pane.toolbar, markdown::Target::Memo, i18n);
+                let anchor = pane.selection_anchor.filter(|_| pane.confirmation.is_none());
+                let toolbar = markdown::memo_bar(&pane.toolbar, i18n, anchor.is_none());
                 let count = if width >= 335.0 { progress(doc) } else { None };
                 let tools = row![toolbar, count].align_y(Alignment::Center).spacing(8);
                 second = Some(container(tools).padding([4, 18]).width(Length::Fill));
                 let field = markdown::Target::Memo
-                    .editor(&pane.editor, pane.selected, theme)
-                    .id(pane.id("memo-body"))
+                    .editor(&pane.editor, pane.selected, theme, pane.id("memo-body"))
                     .height(Length::Fill)
                     .padding([18, 24])
                     .size(16)
@@ -559,13 +605,50 @@ fn editor<'a>(
                         style.background = theme.palette().background.into();
                         style
                     });
-                markdown::Target::Memo.with_context_menu(
+                let field = markdown::Target::Memo.with_context_menu(
                     field,
                     &pane.toolbar,
                     i18n,
                     &pane.editor,
                     pane.selected,
-                )
+                );
+                let observer = shortcuts::Shortcuts::TextSelection { visible: anchor.is_some() };
+                let field = stack![field, Element::new(observer)];
+                let context = pane.toolbar.menu == markdown::Menu::SelectionContext;
+                let panel: View<'_> = if anchor.is_some() {
+                    let formats = markdown::format_bar(&pane.toolbar, markdown::Target::Memo, i18n);
+                    let mut items = column![formats].spacing(4);
+                    if context {
+                        items = items.push(rule::horizontal(1)).push(selection_actions(pane, i18n));
+                    }
+                    container(items)
+                        .width(236)
+                        .padding(6)
+                        .style(crate::app::components::system_settings_common::settings_modal_card_style)
+                        .into()
+                } else {
+                    Space::new().into()
+                };
+                let mut point = anchor.unwrap_or(iced::Point::ORIGIN);
+                // Eight 28px controls with 6px padding. Leave room for the selected line.
+                point.x -= 118.0;
+                let above = if context { 105.0 } else { 66.0 };
+                point.y += if point.y >= above { -above } else { 26.0 };
+                desktop_ui_controls::overlays::PointBelowOverlay::new(field, panel)
+                    .show(anchor.is_some())
+                    .anchor(point)
+                    .snap_within_target_bounds(true)
+                    .close_on_target_click(true)
+                    .capture_outside_click(false)
+                    .on_close(send(Action::SelectionBar(None)))
+                    .on_key_press(|key, _| {
+                        matches!(
+                            key,
+                            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape)
+                        )
+                        .then(|| send(Action::SelectionBar(None)))
+                    })
+                    .into()
             }
         }
         Body::Sheet(sheet) => {
@@ -577,7 +660,7 @@ fn editor<'a>(
                     second = Some(container(tools).padding([4, 8]).center_x(Length::Fill));
                 }
             }
-            sheet::grid(sheet, pane, i18n, width, trash)
+            sheet::grid(sheet, pane, state.insert_count(), i18n, width, trash)
         }
     };
     if !trash && matches!(note.body, Body::Text(_)) {

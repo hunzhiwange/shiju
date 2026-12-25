@@ -7,6 +7,8 @@ pub mod delegated_tools;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod knowledge;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod notes;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod question;
 pub mod remote_trigger;
 pub mod schedule;

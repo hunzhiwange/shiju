@@ -60,9 +60,10 @@ impl State {
 
     pub(super) fn visible(&self) -> Vec<usize> {
         let query = self.query.trim().to_lowercase();
+        let i18n = desktop_i18n::I18n::new(self.main.table.locale);
         self.list_indices()
             .into_iter()
-            .filter(|&i| view::matches(&self.book.notes[i], &query))
+            .filter(|&i| view::matches(&self.book.notes[i], &query, i18n))
             .collect()
     }
 

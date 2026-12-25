@@ -2444,3 +2444,23 @@ mod model_connection_acp_bound_protocol_bridge {
         server.abort();
     }
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn failed_pool_is_replaced_once_even_when_an_old_request_fails_late() {
+    use std::sync::Arc;
+
+    let transport = ProviderTransport::new().unwrap();
+    let url = reqwest::Url::parse("https://example.com/v1/responses").unwrap();
+    let old = transport.current_client(&url).unwrap();
+    for local in ["http://127.0.0.1", "http://localhost", "http://[::1]"] {
+        let client = transport.current_client(&reqwest::Url::parse(local).unwrap()).unwrap();
+        assert!(!Arc::ptr_eq(&old, &client));
+    }
+    assert!(Arc::ptr_eq(&old, &transport.current_client(&url).unwrap()));
+    transport.invalidate_client(&old);
+    let fresh = transport.current_client(&url).unwrap();
+    assert!(!Arc::ptr_eq(&old, &fresh));
+    transport.invalidate_client(&old);
+    assert!(Arc::ptr_eq(&fresh, &transport.current_client(&url).unwrap()));
+}

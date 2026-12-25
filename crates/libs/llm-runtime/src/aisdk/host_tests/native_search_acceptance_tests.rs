@@ -6,9 +6,9 @@ use async_trait::async_trait;
 use serde_json::{Value, json};
 
 use crate::provider::provider;
-use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
 use crate::session::llm::StreamEvent;
 use crate::tools::{Tool, ToolSpec};
+use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
 
 const READ: &str = "mcp__fixture__ledger";
 const CONTENT: &str = "acceptance-ledger-content";
@@ -32,8 +32,7 @@ impl Tool for Ledger {
         let mut spec = ToolSpec::new(READ, self.description(), self.parameters_schema());
         spec.exposure = vw_api_tools::ToolExposure::Deferred;
         spec.source = vw_api_tools::ToolSource::Mcp;
-        spec.identity =
-            vw_api_tools::ToolIdentity::new(Some("fixture".into()), "ledger").unwrap();
+        spec.identity = vw_api_tools::ToolIdentity::new(Some("fixture".into()), "ledger").unwrap();
         spec
     }
     async fn execute(&self, _: Value) -> anyhow::Result<crate::tools::ToolResult> {
@@ -228,14 +227,12 @@ impl Provider for HttpProvider {
             &mut |event| match event {
                 StreamEvent::Delta(text) => response.text.as_mut().unwrap().push_str(&text),
                 StreamEvent::ToolCalls(calls) => {
-                    response.tool_calls.extend(calls.into_iter().map(|c| {
-                        model_types::ToolCall {
-                            kind: c.kind,
-                            namespace: c.namespace,
-                            id: c.id,
-                            name: c.name,
-                            arguments: c.arguments,
-                        }
+                    response.tool_calls.extend(calls.into_iter().map(|c| model_types::ToolCall {
+                        kind: c.kind,
+                        namespace: c.namespace,
+                        id: c.id,
+                        name: c.name,
+                        arguments: c.arguments,
                     }))
                 }
                 _ => {}

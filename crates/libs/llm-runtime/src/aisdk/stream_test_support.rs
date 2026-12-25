@@ -12,7 +12,9 @@ pub(crate) struct FakeModel {
 }
 
 impl FakeModel {
-    pub(crate) fn with_items(items: Vec<ChunkResult>) -> (Self, Arc<Mutex<Option<LanguageModelOptions>>>) {
+    pub(crate) fn with_items(
+        items: Vec<ChunkResult>,
+    ) -> (Self, Arc<Mutex<Option<LanguageModelOptions>>>) {
         let captured_options = Arc::new(Mutex::new(None));
         (
             Self {

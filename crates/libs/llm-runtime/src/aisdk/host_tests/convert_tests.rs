@@ -48,7 +48,6 @@ fn history_search_item(kind: &str, id: &str) -> serde_json::Value {
     json!({"role":"native","content":item.to_string()})
 }
 
-
 #[test]
 fn native_tool_search_history_namespaced_schema_is_preserved_and_budgeted() {
     let model = test_model(

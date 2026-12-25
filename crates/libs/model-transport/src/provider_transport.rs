@@ -365,22 +365,79 @@ pub struct BoundRequest<'a> {
     pub claude_responses_effort: Option<&'a str>,
 }
 
+type ClientPool = std::sync::Mutex<Option<std::sync::Arc<reqwest::Client>>>;
+
 pub struct ProviderTransport {
-    client: reqwest::Client,
+    client: ClientPool,
+    local_client: ClientPool,
+    #[cfg(feature = "test-support")]
+    injected_client: Option<std::sync::Arc<reqwest::Client>>,
     references: std::sync::Arc<References>,
     inline_chat_history: std::sync::Arc<model_protocol::responses_history::Store>,
 }
 impl ProviderTransport {
     pub fn new() -> Result<Self, reqwest::Error> {
+        let client = crate::upstream::upstream_http_client_builder_without_total_timeout().build()?;
         Ok(Self {
-            client: crate::upstream::upstream_http_client_builder_without_total_timeout().build()?,
+            client: std::sync::Mutex::new(Some(std::sync::Arc::new(client))),
+            local_client: Default::default(),
+            #[cfg(feature = "test-support")]
+            injected_client: None,
             references: Default::default(),
             inline_chat_history: Default::default(),
         })
     }
     #[cfg(feature = "test-support")]
     pub fn with_test_client(client: reqwest::Client) -> Self {
-        Self { client, references: Default::default(), inline_chat_history: Default::default() }
+        Self {
+            client: Default::default(),
+            local_client: Default::default(),
+            injected_client: Some(std::sync::Arc::new(client)),
+            references: Default::default(),
+            inline_chat_history: Default::default(),
+        }
+    }
+
+    fn current_client(
+        &self,
+        url: &reqwest::Url,
+    ) -> Result<std::sync::Arc<reqwest::Client>, StatusCode> {
+        #[cfg(feature = "test-support")]
+        if let Some(client) = &self.injected_client {
+            return Ok(client.clone());
+        }
+        // Never forward local model traffic through a system proxy.
+        let local = url.host_str().is_some_and(|host| {
+            host.trim_end_matches('.').eq_ignore_ascii_case("localhost")
+                || host.trim_matches(['[', ']'])
+                    .parse::<std::net::IpAddr>()
+                    .is_ok_and(|ip| ip.to_canonical().is_loopback())
+        });
+        let pool = if local { &self.local_client } else { &self.client };
+        let mut slot = pool.lock().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+        if let Some(client) = slot.as_ref() {
+            return Ok(client.clone());
+        }
+        let builder = crate::upstream::upstream_http_client_builder_without_total_timeout();
+        #[cfg(not(target_arch = "wasm32"))]
+        let builder = if local { builder.no_proxy() } else { builder };
+        let client = std::sync::Arc::new(builder.build().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?);
+        *slot = Some(client.clone());
+        Ok(client)
+    }
+
+    // Re-read system proxy settings on the next attempt. A late failure must
+    // never evict a newer pool or replay a request inside the transport.
+    #[cfg(not(target_arch = "wasm32"))]
+    fn invalidate_client(&self, failed: &std::sync::Arc<reqwest::Client>) {
+        for pool in [&self.client, &self.local_client] {
+            if let Ok(mut slot) = pool.lock()
+                && slot.as_ref().is_some_and(|current| std::sync::Arc::ptr_eq(current, failed))
+            {
+                *slot = None;
+                return;
+            }
+        }
     }
 
     pub async fn execute(
@@ -1361,12 +1418,17 @@ impl ProviderTransport {
         if vertex.is_some() {
             url = crate::vertex::fixture_url(url);
         }
+        let client = self.current_client(&url)?;
         let mut response = match crate::execution::send(
-            &self.client, url, headers, &body, streaming, model_headers, &cancel, credential, identity,
+            &client, url, headers, &body, streaming, model_headers, &cancel, credential, identity,
         ).await {
             Ok(response) => response,
             #[cfg(not(target_arch = "wasm32"))]
-            Err(crate::upstream::ExecuteError::ConnectionFailed) if responses_request => {
+            Err(crate::upstream::ExecuteError::ConnectionFailed { transient }) => {
+                self.invalidate_client(&client);
+                if !responses_request || !transient {
+                    return Err(StatusCode::BAD_GATEWAY);
+                }
                 use axum::response::IntoResponse;
                 let mut response = StatusCode::BAD_GATEWAY.into_response();
                 response.extensions_mut().insert(model_protocol::responses::UpstreamConnectionFailed);

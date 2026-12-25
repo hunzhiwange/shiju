@@ -189,12 +189,8 @@ fn only_missing_models_inherit_the_default() {
 
 #[test]
 fn cli_local_route_is_explicit() {
-    assert!(uses_cli_model(
-        &json!({ "acp_agent": "codex", "acp_model_source": "cli_local" })
-    ));
-    assert!(uses_cli_model(
-        &json!({ "acp_agent": "codex", "acp_model_source": "cli_local" })
-    ));
+    assert!(uses_cli_model(&json!({ "acp_agent": "codex", "acp_model_source": "cli_local" })));
+    assert!(uses_cli_model(&json!({ "acp_agent": "codex", "acp_model_source": "cli_local" })));
     assert!(!uses_cli_model(&json!({})));
 }
 

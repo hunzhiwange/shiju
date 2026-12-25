@@ -434,7 +434,9 @@ fn model_recovery_catalog_errors_keep_structured_classification() {
         config::Error::Io(std::io::ErrorKind::PermissionDenied.into()),
         config::Error::Json(serde_json::from_str::<Value>("{").unwrap_err()),
     ] {
-        let error = llm_runtime::catalog_error::assistant_error(provider::CatalogError::Configuration(error));
+        let error = llm_runtime::catalog_error::assistant_error(
+            provider::CatalogError::Configuration(error),
+        );
         assert!(!is_retryable_assistant_error(&error));
     }
     let error = llm_runtime::catalog_error::assistant_error(provider::CatalogError::Configuration(

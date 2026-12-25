@@ -804,7 +804,7 @@ fn checkbox_columns_support_custom_labels_default_fallback_and_legacy_json() {
     )
     .unwrap();
     assert!(legacy.valid());
-    assert_eq!(legacy.column_types.get(&1), Some(&ColumnType::Checkbox(CheckboxLabels::default())));
+    assert!(legacy.column_types.get(&1) == Some(&ColumnType::Checkbox(CheckboxLabels::default())));
     assert_eq!(
         serde_json::to_string(&ColumnType::Checkbox(CheckboxLabels::default())).unwrap(),
         "\"checkbox\""
@@ -842,12 +842,12 @@ fn checkbox_columns_support_custom_labels_default_fallback_and_legacy_json() {
         serde_json::from_slice(&serde_json::to_vec(&state.book.notes[0]).unwrap()).unwrap();
     let Body::Sheet(round_trip) = saved.body else { panic!() };
     assert!(round_trip.valid());
-    assert_eq!(
-        round_trip.column_types.get(&1),
-        Some(&ColumnType::Checkbox(CheckboxLabels {
-            checked: "已完成".into(),
-            unchecked: "待处理".into(),
-        }))
+    assert!(
+        round_trip.column_types.get(&1)
+            == Some(&ColumnType::Checkbox(CheckboxLabels {
+                checked: "已完成".into(),
+                unchecked: "待处理".into(),
+            }))
     );
 
     let partial = ColumnType::Checkbox(CheckboxLabels {
@@ -976,7 +976,7 @@ fn multi_choice_columns_toggle_options_normalize_paste_and_round_trip() {
         serde_json::from_slice(&serde_json::to_vec(&state.book.notes[0]).unwrap()).unwrap();
     let Body::Sheet(round_trip) = saved.body else { panic!() };
     assert!(round_trip.valid());
-    assert_eq!(round_trip.column_types.get(&2), Some(&multi));
+    assert!(round_trip.column_types.get(&2) == Some(&multi));
     assert_eq!(raw(&round_trip, cell), "设计");
 
     let Body::Sheet(sheet) = &mut state.book.notes[0].body else { panic!() };

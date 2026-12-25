@@ -1,5 +1,7 @@
 pub use desktop_web_runtime::webview_runtime::*;
 
+use std::cell::RefCell;
+
 use crate::app::{App, Message};
 use crate::app::message::view::panel::work_browser;
 use iced::{Task, window};
@@ -60,8 +62,72 @@ pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool
         || app.session_state.permission_modal_request.is_some()
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct WindowWebviewOwnership {
+    attached_window: Option<window::Id>,
+}
+
+impl WindowWebviewOwnership {
+    pub(crate) fn attach(&mut self, window_id: window::Id) {
+        self.attached_window = Some(window_id);
+    }
+
+    pub(crate) fn is_attached_to(&self, window_id: window::Id) -> bool {
+        self.attached_window == Some(window_id)
+    }
+
+    pub(crate) fn detach_window(&mut self, window_id: window::Id) -> bool {
+        if self.attached_window == Some(window_id) {
+            self.attached_window = None;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(crate) fn owner(&self) -> Option<window::Id> {
+        self.attached_window
+    }
+}
+
+thread_local! {
+    static WEBVIEW_OWNERSHIP: RefCell<WindowWebviewOwnership> =
+        RefCell::new(WindowWebviewOwnership::default());
+}
+
+pub(crate) fn active_main_window_id(app: &App) -> Option<window::Id> {
+    app.main_windows.active_id().or(app.main_window_id)
+}
+
+pub(crate) fn webview_owner() -> Option<window::Id> {
+    WEBVIEW_OWNERSHIP.with(|ownership| ownership.borrow().owner())
+}
+
+pub(crate) fn is_webview_attached_to(window_id: window::Id) -> bool {
+    WEBVIEW_OWNERSHIP.with(|ownership| ownership.borrow().is_attached_to(window_id))
+}
+
+pub(crate) fn attach_webview_owner(window_id: window::Id) {
+    WEBVIEW_OWNERSHIP.with(|ownership| ownership.borrow_mut().attach(window_id));
+}
+
+pub(crate) fn detach_webview_owner(window_id: window::Id) -> bool {
+    WEBVIEW_OWNERSHIP.with(|ownership| ownership.borrow_mut().detach_window(window_id))
+}
+
+pub(crate) fn clear_webview_owner() {
+    WEBVIEW_OWNERSHIP.with(|ownership| {
+        let owner = ownership.borrow().owner();
+        if let Some(window_id) = owner {
+            ownership.borrow_mut().detach_window(window_id);
+        }
+    });
+}
+
 pub(crate) fn check_main_window(app: &App) -> Task<Message> {
-    let Some(id) = app.main_window_id else { return Task::none() };
+    let Some(id) = webview_owner().or_else(|| active_main_window_id(app)) else {
+        return Task::none();
+    };
     if app.work_browser.window_focused
         || !(work_browser::any_visible(app)
             || crate::app::shiju_apps::preview::is_visible(app))
@@ -83,6 +149,19 @@ pub(crate) fn check_main_window(app: &App) -> Task<Message> {
 }
 
 pub(crate) fn hide_embedded_webviews(app: &mut App) -> Task<Message> {
+    clear_webview_owner();
     let preview = crate::app::shiju_apps::preview::hide(app);
     Task::batch([preview, work_browser::hide_all(app)])
+}
+
+pub(crate) fn hide_embedded_webviews_for_window(
+    app: &mut App,
+    window_id: window::Id,
+) -> Task<Message> {
+    if detach_webview_owner(window_id) {
+        let preview = crate::app::shiju_apps::preview::hide(app);
+        Task::batch([preview, work_browser::hide_all(app)])
+    } else {
+        Task::none()
+    }
 }

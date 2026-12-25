@@ -392,3 +392,87 @@ fn mobile_layout_window_does_not_enlarge_already_narrow_window() {
         Some((360.0, 740.0))
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn focus_switch_and_window_close_detach_embedded_webview_ownership() {
+    use crate::app::Screen;
+    use crate::app::state::window_state::MainWindowState;
+    use crate::app::state::{LayoutPreference, WorkResourceMode, WorkspaceMode};
+    use crate::app::webview_runtime::{
+        self, BrowserProcess, WebviewBounds, WorkBrowserEvent,
+    };
+    use std::io;
+
+    #[derive(Default)]
+    struct StubBrowserProcess;
+
+    impl BrowserProcess for StubBrowserProcess {
+        fn write_protocol(&mut self, _bytes: &[u8]) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn take_events(&mut self) -> Vec<WorkBrowserEvent> {
+            Vec::new()
+        }
+
+        fn is_running(&mut self) -> io::Result<bool> {
+            Ok(true)
+        }
+
+        fn terminate(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+
+        fn terminate_now(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    webview_runtime::clear_webview_owner();
+    let mut app = test_app();
+    let win_a = iced::window::Id::unique();
+    let win_b = iced::window::Id::unique();
+    let win_c = iced::window::Id::unique();
+    app.register_primary_window(win_a);
+    app.insert_secondary_window(win_b, MainWindowState::new_default());
+
+    app.navigation_tabs.screen = Screen::Project;
+    app.mobile_layout.select(LayoutPreference::Desktop);
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.navigation_workspace.work_resource_mode = WorkResourceMode::Browser;
+    app.navigation_workspace.work_resources_visible = true;
+    app.work_browser.closed = false;
+    app.work_browser.address = "https://example.com/".into();
+    app.window_size = (1_400.0, 900.0);
+    app.work_browser_controller
+        .ensure_started_with(
+            &app.work_browser.address,
+            WebviewBounds { x: 0, y: 0, width: 800, height: 600 },
+            |_| Ok(Box::new(StubBrowserProcess)),
+        )
+        .expect("stub browser should start");
+
+    let _ = crate::app::message::view::panel::sync_work_browser(&mut app);
+    assert!(app.work_browser_controller.is_visible());
+    assert_eq!(webview_runtime::webview_owner(), Some(win_a));
+
+    let _ = super::update(&mut app, super::ViewMessage::WindowFocused(win_b));
+    assert_eq!(app.main_windows.active_id(), Some(win_b));
+    assert!(!app.work_browser_controller.is_visible());
+    assert_eq!(webview_runtime::webview_owner(), None);
+
+    let _ = super::update(&mut app, super::ViewMessage::WindowFocused(win_a));
+    assert_eq!(app.main_windows.active_id(), Some(win_a));
+    assert!(app.work_browser_controller.is_visible());
+    assert_eq!(webview_runtime::webview_owner(), Some(win_a));
+
+    let _ = super::update(&mut app, super::ViewMessage::WindowClosed(win_b));
+    assert!(app.work_browser_controller.is_visible());
+    assert_eq!(webview_runtime::webview_owner(), Some(win_a));
+
+    app.insert_secondary_window(win_c, MainWindowState::new_default());
+    let _ = super::update(&mut app, super::ViewMessage::WindowClosed(win_a));
+    assert!(!app.work_browser_controller.is_visible());
+    assert_eq!(webview_runtime::webview_owner(), None);
+}

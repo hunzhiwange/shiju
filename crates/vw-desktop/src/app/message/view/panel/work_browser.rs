@@ -235,6 +235,8 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         &placement,
         message,
     );
+    #[cfg(not(target_arch = "wasm32"))]
+    sync_webview_ownership(app);
     finish(app, error)
 }
 
@@ -281,6 +283,8 @@ fn update_dynamic(app: &mut App, id: u64, message: domain::Message) -> Task<Mess
     if changed {
         resource_tabs::mark_changed(app, id);
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    sync_webview_ownership(app);
     finish(app, error)
 }
 
@@ -296,14 +300,38 @@ fn poll_runtimes(app: &mut App) {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn sync_webview_ownership(app: &App) {
+    let active_window = crate::app::webview_runtime::active_main_window_id(app);
+    if any_visible(app) {
+        if let Some(window_id) = active_window {
+            crate::app::webview_runtime::attach_webview_owner(window_id);
+        }
+    } else if let Some(window_id) = active_window {
+        crate::app::webview_runtime::detach_webview_owner(window_id);
+    } else {
+        crate::app::webview_runtime::clear_webview_owner();
+    }
+}
+
 pub(super) fn sync_lifecycle(app: &mut App) -> Task<Message> {
     #[cfg(not(target_arch = "wasm32"))]
     {
+        let active_window = crate::app::webview_runtime::active_main_window_id(app);
+        let detached_previous = if let Some(owner) = crate::app::webview_runtime::webview_owner()
+            && Some(owner) != active_window
+        {
+            crate::app::webview_runtime::detach_webview_owner(owner);
+            hide_all(app)
+        } else {
+            Task::none()
+        };
         let active = resource_tabs::active_browser_tab_id(app);
         let hidden = hide_dynamic_browsers(app, active);
         let fixed = sync_fixed(app);
         let dynamic = active.map_or_else(Task::none, |id| sync_dynamic(app, id));
-        Task::batch([hidden, fixed, dynamic])
+        sync_webview_ownership(app);
+        Task::batch([detached_previous, hidden, fixed, dynamic])
     }
     #[cfg(target_arch = "wasm32")]
     sync_fixed(app)
@@ -379,6 +407,7 @@ pub(crate) fn hide_all(app: &mut App) -> Task<Message> {
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn shutdown(app: &mut App) {
+    crate::app::webview_runtime::clear_webview_owner();
     app.work_browser_controller.shutdown();
     app.work_browser.code_viewport = None;
     for id in resource_tabs::browser_ids(app).collect::<Vec<_>>() {

@@ -269,3 +269,43 @@ fn restoring_a_task_after_leaving_the_board_waits_for_loading_and_keeps_forward_
         assert_eq!(app.navigation_tabs.screen, Screen::Home);
     }
 }
+
+#[test]
+fn page_history_navigation_targets_active_main_window_only() {
+    use crate::app::state::window_state::MainWindowState;
+
+    let mut app = ready_app();
+    let win_a = window::Id::unique();
+    let win_b = window::Id::unique();
+    app.register_primary_window(win_a);
+    app.insert_secondary_window(win_b, MainWindowState::new_default());
+
+    update(&mut app, ViewMessage::OpenProjects);
+    update(&mut app, ViewMessage::OpenKnowledge);
+    assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
+
+    assert!(can_navigate(&app, HistoryDirection::Back, Some(win_a)));
+    assert!(!can_navigate(&app, HistoryDirection::Back, Some(win_b)));
+
+    app.main_window_id = Some(win_b);
+    assert!(can_navigate(&app, HistoryDirection::Back, Some(win_a)));
+    assert!(!can_navigate(&app, HistoryDirection::Back, Some(win_b)));
+    app.main_window_id = Some(win_a);
+
+    update(&mut app, ViewMessage::NavigateHistory(HistoryDirection::Back, Some(win_b)));
+    assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
+
+    update(&mut app, ViewMessage::WindowFocused(win_b));
+    assert_eq!(app.main_windows.active_id(), Some(win_b));
+    update(&mut app, ViewMessage::OpenProjects);
+    assert_eq!(app.navigation_tabs.screen, Screen::Projects);
+
+    update(&mut app, ViewMessage::NavigateHistory(HistoryDirection::Back, Some(win_a)));
+    assert_eq!(app.navigation_tabs.screen, Screen::Projects);
+
+    update(&mut app, ViewMessage::NavigateHistory(HistoryDirection::Back, Some(win_b)));
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+
+    update(&mut app, ViewMessage::WindowFocused(win_a));
+    assert_eq!(app.navigation_tabs.screen, Screen::Knowledge);
+}

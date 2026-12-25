@@ -27,7 +27,6 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 return Task::none();
             }
             let outcome = if !app.main_windows.is_empty() {
-                let was_active = app.main_windows.active_id() == Some(window_id);
                 let mut main_ids = app.main_windows.ordered_ids().to_vec();
                 let outcome = desktop_navigation::window_lifecycle::mark_main_window_closed(
                     &mut main_ids,
@@ -35,8 +34,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     window_id,
                 );
                 #[cfg(not(target_arch = "wasm32"))]
-                let hide_webviews = if outcome == WindowClosedOutcome::Continue && was_active {
-                    crate::app::webview_runtime::hide_embedded_webviews(app)
+                let hide_webviews = if outcome == WindowClosedOutcome::Continue
+                    && crate::app::webview_runtime::is_webview_attached_to(window_id)
+                {
+                    crate::app::webview_runtime::hide_embedded_webviews_for_window(app, window_id)
                 } else {
                     Task::none()
                 };
@@ -80,15 +81,35 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Task::none()
         }
         ViewMessage::WindowFocused(window_id) => {
+            let previous_window = app.main_windows.active_id().or(app.main_window_id);
             let switched = app.main_windows.contains(window_id)
                 && app.main_windows.active_id() != Some(window_id);
+            #[cfg(not(target_arch = "wasm32"))]
+            let hide_previous_webviews = if switched {
+                let mut tasks = Vec::new();
+                if let Some(prev) = previous_window {
+                    tasks.push(crate::app::webview_runtime::hide_embedded_webviews_for_window(
+                        app, prev,
+                    ));
+                }
+                if let Some(owner) = crate::app::webview_runtime::webview_owner()
+                    && owner != window_id
+                {
+                    tasks.push(crate::app::webview_runtime::hide_embedded_webviews_for_window(
+                        app, owner,
+                    ));
+                }
+                Task::batch(tasks)
+            } else {
+                Task::none()
+            };
             if switched {
                 app.work_browser.window_focused = false;
                 app.cache_active_session_chat();
                 app.swap_in_window(window_id);
                 app.sync_active_window_session_cache();
             }
-            if app.main_window_id == Some(window_id) {
+            if app.main_windows.active_id().or(app.main_window_id) == Some(window_id) {
                 app.work_browser.window_focused = true;
                 let prefs = if switched
                     && app.session_state.model.is_empty()
@@ -100,6 +121,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 };
                 #[cfg(not(target_arch = "wasm32"))]
                 {
+                    let sync_browser = if switched {
+                        super::panel::sync_work_browser(app)
+                    } else {
+                        Task::none()
+                    };
                     let refresh = crate::app::message::settings::voice::update(
                         app,
                         crate::app::message::settings::voice::Event::RefreshLocal,
@@ -110,6 +136,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         crate::app::desktop_lifecycle::windows_title_bar_insets(window_id),
                     ]);
                     return Task::batch([
+                        hide_previous_webviews,
+                        sync_browser,
                         prefs,
                         refresh,
                         crate::app::git_workbench::refresh_visible_changes(app),
@@ -117,6 +145,10 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 }
                 #[cfg(target_arch = "wasm32")]
                 return prefs;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            if switched {
+                return hide_previous_webviews;
             }
             Task::none()
         }
@@ -278,7 +310,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Task::none()
         }
         ViewMessage::WindowDragPressed => {
-            if let Some(window_id) = app.main_window_id {
+            if let Some(window_id) = app.main_windows.active_id().or(app.main_window_id) {
                 iced::window::drag(window_id)
             } else {
                 Task::none()
@@ -384,7 +416,7 @@ fn update_mobile(
     if let domain::Message::Selected(preference) = &message {
         app.mobile_layout.select(*preference);
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(window) = app.main_window_id
+        if let Some(window) = app.main_windows.active_id().or(app.main_window_id)
             && let Some((width, height)) = layout_window_size(app, *preference)
         {
             let resize = iced::window::resize(window, iced::Size::new(width, height));

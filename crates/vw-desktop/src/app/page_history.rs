@@ -225,7 +225,8 @@ pub(crate) fn can_navigate(
     direction: HistoryDirection,
     window: Option<window::Id>,
 ) -> bool {
-    window.is_none_or(|id| app.main_window_id == Some(id))
+    let active_window_id = app.main_windows.active_id().or(app.main_window_id);
+    window.is_none_or(|id| active_window_id == Some(id))
         && !app.shutdown_requested
         && !app.mobile_layout.drawer_open
         && !app.mobile_layout.mine_open

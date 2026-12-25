@@ -445,8 +445,9 @@ pub enum ViewMessage {
 }
 
 pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
+    let active_window_id = app.main_windows.active_id().or(app.main_window_id);
     if matches!(&message, ViewMessage::WindowResized(id, _, _) | ViewMessage::WindowUnfocused(id)
-        if app.main_window_id == Some(*id))
+        if active_window_id == Some(*id))
     {
         app.navigation_panels.tab_context_menu = None;
     }
@@ -645,15 +646,20 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         msg @ ViewMessage::AppUpdateDownloadPrepared(_, _) => panel::update(app, msg),
         ViewMessage::GlobalKeyPressed(key, modifiers) => handle_global_key(app, key, modifiers),
         ViewMessage::CreateProjectTaskShortcut(window) => create_project_task_shortcut(app, window),
-        ViewMessage::NavigateHistory(direction, _) => {
-            crate::app::page_history::navigate(app, direction)
+        ViewMessage::NavigateHistory(direction, window) => {
+            if crate::app::page_history::can_navigate(app, direction, window) {
+                crate::app::page_history::navigate(app, direction)
+            } else {
+                Task::none()
+            }
         }
         ViewMessage::TraverseFormFocus(window, reverse) => {
+            let active_window_id = app.main_windows.active_id().or(app.main_window_id);
             #[cfg(not(target_arch = "wasm32"))]
             if app.navigation_tabs.screen == crate::app::Screen::GitWorkbench
                 && !app.navigation_panels.show_system_settings
             {
-                return if app.main_window_id == Some(window)
+                return if active_window_id == Some(window)
                     && app.git_workbench.commit_form_visible()
                 {
                     crate::app::components::git_panel::traverse_commit_focus(reverse)
@@ -662,7 +668,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 };
             }
             if app.task_pet_window_id == Some(window)
-                || app.main_window_id.is_some_and(|id| id != window)
+                || active_window_id.is_some_and(|id| id != window)
             {
                 Task::none()
             } else if app.navigation_panels.show_system_settings {
@@ -810,10 +816,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                     crate::app::components::system_settings::SystemTab::General,
                 ),
             );
-            let focus = app.main_window_id.map_or_else(Task::none, |id| {
-                iced::window::set_mode(id, iced::window::Mode::Windowed)
-                    .chain(iced::window::gain_focus(id))
-            });
+            let focus =
+                app.main_windows.active_id().or(app.main_window_id).map_or_else(Task::none, |id| {
+                    iced::window::set_mode(id, iced::window::Mode::Windowed)
+                        .chain(iced::window::gain_focus(id))
+                });
             Task::batch([open, focus])
         }
         ViewMessage::TaskPetSizeOpen => {
@@ -1248,12 +1255,13 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 fn create_project_task_shortcut(app: &mut App, window: iced::window::Id) -> Task<Message> {
     use desktop_task_board::work_views::WorkProjectTab;
 
+    let active_window_id = app.main_windows.active_id().or(app.main_window_id);
     let board = &app.task_board;
     if app.navigation_tabs.screen != crate::app::Screen::TaskBoard
         || crate::app::views::workflow_manager::active_drawer_path(app).is_some()
         || crate::app::views::task_board::project_access_open(app)
         || app.task_pet_window_id == Some(window)
-        || app.main_window_id.is_some_and(|main| main != window)
+        || active_window_id.is_some_and(|main| main != window)
         || !board.work_project.as_ref().is_some_and(|project| project.tab == WorkProjectTab::Tasks)
         || board.task_board_viewing_logs.is_some() && !board.work_detail_inline
         || board.work_log.is_some()

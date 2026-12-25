@@ -1,6 +1,3 @@
-
-
-
 #[tokio::test]
 async fn acp_model_source_kimi_missing_credentials_and_disabled_model_never_use_native_account() {
     let _lock = crate::test_support::global_async_env_lock().lock().await;
@@ -44,6 +41,10 @@ async fn acp_model_source_kimi_missing_credentials_and_disabled_model_never_use_
         project,
     };
     crate::project::instance::provide_context(context, async {
-        llm_runtime::acp::acceptance_support::negative::kimi_rejects_native_account::<super::super::super::super::request::RuntimeHost>().await;
-    }).await;
+        llm_runtime::acp::acceptance_support::negative::kimi_rejects_native_account::<
+            super::super::super::super::request::RuntimeHost,
+        >()
+        .await;
+    })
+    .await;
 }

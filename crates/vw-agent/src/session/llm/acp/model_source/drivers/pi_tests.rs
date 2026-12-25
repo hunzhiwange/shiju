@@ -1,8 +1,6 @@
 use super::*;
 use crate::{config::schema::AcpAgentConfig, model_relay::RelayIdentity};
 
-
-
 #[tokio::test]
 async fn acp_model_source_pi_missing_credentials_and_disabled_model_never_use_native_account() {
     let _lock = crate::test_support::global_async_env_lock().lock().await;
@@ -47,18 +45,35 @@ async fn acp_model_source_pi_missing_credentials_and_disabled_model_never_use_na
     };
     let relay_context = context.clone();
     crate::project::instance::provide_context(context, async {
-        let config = AcpAgentConfig { command:"pi".into(),  ..Default::default() };
-        let active = crate::provider::provider::get_model("pi-offline-no-account", "active-model").await.unwrap();
-        let mut profile = AcpLaunchProfile::new(&config, RelayIdentity {
-            tenant: tenant.clone(), project: relay_context.project.id.clone(),
-            session: "missing-key".into(), provider: active.provider_id.clone(),
-            model: active.id.clone(), generation: 0,
-        }).unwrap();
+        let config = AcpAgentConfig { command: "pi".into(), ..Default::default() };
+        let active = crate::provider::provider::get_model("pi-offline-no-account", "active-model")
+            .await
+            .unwrap();
+        let mut profile = AcpLaunchProfile::new(
+            &config,
+            RelayIdentity {
+                tenant: tenant.clone(),
+                project: relay_context.project.id.clone(),
+                session: "missing-key".into(),
+                provider: active.provider_id.clone(),
+                model: active.id.clone(),
+                generation: 0,
+            },
+        )
+        .unwrap();
         let server = crate::model_relay::RelayServer::start(
-            profile.binding.clone(), std::sync::Arc::new(crate::model_relay::ProviderRelayBackend::new().unwrap()), relay_context,
-        ).await.unwrap();
+            profile.binding.clone(),
+            std::sync::Arc::new(crate::model_relay::ProviderRelayBackend::new().unwrap()),
+            relay_context,
+        )
+        .await
+        .unwrap();
         let endpoint = format!("http://{}/v1", server.address());
         profile.attach_server(server);
-        llm_runtime::acp::acceptance_support::negative::pi_rejects_native_account::<super::super::super::super::request::RuntimeHost>(profile, active, config, endpoint).await;
-    }).await;
+        llm_runtime::acp::acceptance_support::negative::pi_rejects_native_account::<
+            super::super::super::super::request::RuntimeHost,
+        >(profile, active, config, endpoint)
+        .await;
+    })
+    .await;
 }

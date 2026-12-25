@@ -5,14 +5,28 @@ struct NativeRecoveryPorts;
 #[async_trait::async_trait]
 impl contracts::RecoveryPorts for NativeRecoveryPorts {
     type Host = NativeAcpHost;
-    async fn invoke_skill(backend: &VibeWindowBackend, id: &str, root: &std::path::Path) -> Vec<crate::skills::InvokedSkillRecord> {
+    async fn invoke_skill(
+        backend: &VibeWindowBackend,
+        id: &str,
+        root: &std::path::Path,
+    ) -> Vec<crate::skills::InvokedSkillRecord> {
         invoke_native_skill(backend, id, root).await
     }
-    async fn checkpoint(root: &std::path::Path, id: &str, records: Option<Vec<crate::skills::InvokedSkillRecord>>) -> Vec<crate::skills::InvokedSkillRecord> {
+    async fn checkpoint(
+        root: &std::path::Path,
+        id: &str,
+        records: Option<Vec<crate::skills::InvokedSkillRecord>>,
+    ) -> Vec<crate::skills::InvokedSkillRecord> {
         checkpoint(root, id, records).await
     }
     fn skill_body(root: &std::path::Path, sources: &super::mounts::SessionSkillSources) -> String {
-        let catalog = crate::skills::load_session_skills(root, &crate::config::Config::default(), sources, true).unwrap();
+        let catalog = crate::skills::load_session_skills(
+            root,
+            &crate::config::Config::default(),
+            sources,
+            true,
+        )
+        .unwrap();
         catalog.iter().find(|skill| skill.name == "recovery_probe").unwrap().prompts.join("\n")
     }
 }

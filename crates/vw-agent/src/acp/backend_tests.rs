@@ -1,36 +1,56 @@
 use super::backend::{NativeAcpHost, VibeWindowBackend, start_prompt_with_runtime_runner};
 use crate::session::processor::StreamEvent;
 use crate::session::ui_types::TokenUsage;
-use acp_server::server::{BackendPrompt, BackendError, PromptContent};
+use acp_server::server::{BackendError, BackendPrompt, PromptContent};
 use agent_acp::host_migration_53_backend_contracts::{self as contracts, PromptCase};
 struct NativeBackendPorts;
 #[async_trait::async_trait]
 impl contracts::BackendPorts for NativeBackendPorts {
     type Host = NativeAcpHost;
-    async fn start(backend: &VibeWindowBackend, id: &str, case: PromptCase) -> Result<BackendPrompt, BackendError> {
-        let query = match case { PromptCase::First | PromptCase::Native => "hello", PromptCase::Followup => "follow-up", PromptCase::Cancel => "wait" };
-        start_prompt_with_runtime_runner(backend, id, vec![PromptContent::Text(query.into())], move |request, mut emit| {
-            match case {
+    async fn start(
+        backend: &VibeWindowBackend,
+        id: &str,
+        case: PromptCase,
+    ) -> Result<BackendPrompt, BackendError> {
+        let query = match case {
+            PromptCase::First | PromptCase::Native => "hello",
+            PromptCase::Followup => "follow-up",
+            PromptCase::Cancel => "wait",
+        };
+        start_prompt_with_runtime_runner(
+            backend,
+            id,
+            vec![PromptContent::Text(query.into())],
+            move |request, mut emit| match case {
                 PromptCase::First => {
                     emit(StreamEvent::Delta("answer".to_string()));
                     emit(StreamEvent::Done(TokenUsage::default()));
                 }
                 PromptCase::Followup => {
                     assert_eq!(
-                        request.history.iter().map(|message| message.content.as_str()).collect::<Vec<_>>(),
+                        request
+                            .history
+                            .iter()
+                            .map(|message| message.content.as_str())
+                            .collect::<Vec<_>>(),
                         ["hello", "answer"]
                     );
                     assert_eq!(request.history[0].role, crate::session::ui_types::ChatRole::User);
-                    assert_eq!(request.history[1].role, crate::session::ui_types::ChatRole::Assistant);
+                    assert_eq!(
+                        request.history[1].role,
+                        crate::session::ui_types::ChatRole::Assistant
+                    );
                     emit(StreamEvent::Delta("second answer".into()));
                     emit(StreamEvent::Done(TokenUsage::default()));
                 }
                 PromptCase::Native => {
                     assert_eq!(request.channel_name.as_deref(), Some("acp"));
                     assert_eq!(request.model, None);
-                    assert!(crate::session::processor::should_execute_structured_tool_calls_locally(
-                        &request.options
-                    ));
+                    assert!(
+                        crate::session::processor::should_execute_structured_tool_calls_locally(
+                            &request.options
+                        )
+                    );
                     emit(StreamEvent::Done(TokenUsage::default()));
                 }
                 PromptCase::Cancel => {
@@ -40,8 +60,9 @@ impl contracts::BackendPorts for NativeBackendPorts {
                     }
                     emit(StreamEvent::Delta("ignored".to_string()));
                 }
-            }
-        }).await
+            },
+        )
+        .await
     }
 }
 

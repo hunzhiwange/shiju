@@ -5,18 +5,20 @@ pub(crate) fn ensure_host() {
         annotate_model_source: super::acp::controls::annotate_model_source,
         stream: |input, callback| Box::pin(super::stream(input, callback)),
         catalog_error: super::types::catalog_error_string,
-        system_prompt: |model, tools| crate::session::system::provider_with_context(model, None, tools),
+        system_prompt: |model, tools| {
+            crate::session::system::provider_with_context(model, None, tools)
+        },
         unified_prompt_marker: crate::session::system::UNIFIED_PROMPT_MARKER,
     });
 }
-use crate::provider::provider;
-use crate::tools;
-use crate::session::ui_types as models;
 use super::types::{PromptStreamEvent, StreamEvent};
-use serde_json::Value;
-use std::collections::HashMap;
+use crate::provider::provider;
+use crate::session::ui_types as models;
+use crate::tools;
 #[cfg(test)]
 use llm_runtime::prompt::*;
+use serde_json::Value;
+use std::collections::HashMap;
 #[cfg(test)]
 pub(super) async fn resolve_model(model: Option<String>) -> Result<provider::Model, String> {
     ensure_host();
@@ -77,7 +79,9 @@ pub fn stream_chat_with_tools_for_session(
     on_event: impl FnMut(StreamEvent) + Send + 'static,
 ) {
     ensure_host();
-    llm_runtime::prompt::stream_chat_with_tools_for_session(session_id, messages, system, model, options, tools, on_event)
+    llm_runtime::prompt::stream_chat_with_tools_for_session(
+        session_id, messages, system, model, options, tools, on_event,
+    )
 }
 pub(crate) fn stream_chat_with_tools_for_session_with_abort(
     session_id: &str,
@@ -91,7 +95,17 @@ pub(crate) fn stream_chat_with_tools_for_session_with_abort(
     on_event: impl FnMut(StreamEvent) + Send + 'static,
 ) {
     ensure_host();
-    llm_runtime::prompt::stream_chat_with_tools_for_session_with_abort(session_id, messages, system, model, options, tools, abort, retry_in_caller, on_event)
+    llm_runtime::prompt::stream_chat_with_tools_for_session_with_abort(
+        session_id,
+        messages,
+        system,
+        model,
+        options,
+        tools,
+        abort,
+        retry_in_caller,
+        on_event,
+    )
 }
 pub fn send_prompt(
     prompt: &str,

@@ -35,13 +35,18 @@ async fn mcp_conversion_preserves_supported_transport_without_logging_env() {
 async fn unsupported_or_failed_mcp_is_rejected_atomically() {
     let root = TempDir::new().expect("temporary root");
     agent_acp::host_migration_53_mcp_contracts::unsupported_or_failed_mcp_is_rejected_atomically(
-        root.path(), crate::plugins::compat::mcp_connections::host(),
-    ).await;
+        root.path(),
+        crate::plugins::compat::mcp_connections::host(),
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn loaded_session_rebuilds_requested_mcp_scope() {
-    agent_acp::host_migration_53_mcp_contracts::loaded_session_rebuilds_requested_mcp_scope::<super::backend::NativeAcpHost>().await;
+    agent_acp::host_migration_53_mcp_contracts::loaded_session_rebuilds_requested_mcp_scope::<
+        super::backend::NativeAcpHost,
+    >()
+    .await;
 }
 #[tokio::test]
 async fn foreign_session_load_rejects_before_starting_mcp_processes() {

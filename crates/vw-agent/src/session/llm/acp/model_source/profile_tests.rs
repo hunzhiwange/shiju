@@ -56,6 +56,11 @@ async fn acp_model_source_launch_profile_http_reissue_isolates_old_credentials()
     id.project = project.id;
     llm_runtime::acp::acceptance_support::profile::http_reissue(id, |binding| {
         let context = context.clone();
-        async move { RelayServer::start(binding, std::sync::Arc::new(ModelService), context).await.map(Into::into) }
-    }).await;
+        async move {
+            RelayServer::start(binding, std::sync::Arc::new(ModelService), context)
+                .await
+                .map(Into::into)
+        }
+    })
+    .await;
 }

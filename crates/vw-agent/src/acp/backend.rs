@@ -1,10 +1,8 @@
 use std::sync::Arc;
 
+use acp_server::server::{BackendError, BackendPrompt, PromptContent};
 use async_trait::async_trait;
 use serde_json::json;
-use acp_server::server::{
-    BackendError, BackendPrompt, PromptContent,
-};
 #[cfg(any(test, target_arch = "wasm32"))]
 use vw_api_transport::id::TenantScope;
 
@@ -12,12 +10,10 @@ use crate::agent::loop_::approval::NonCliApprovalContext;
 use crate::app::agent::approval::ApprovalManager;
 use crate::session::processor::{Request, StreamEvent};
 use crate::session::runtime::{
-    CreateSessionInput, PromptTurn,
-    SessionScope, SessionToolset, create_session, load_session, start_prompt,
-    start_prompt_with_runner,
+    CreateSessionInput, PromptTurn, SessionScope, SessionToolset, create_session, load_session,
+    start_prompt, start_prompt_with_runner,
 };
 use crate::session::ui_types::{ChatMessage, TokenUsage};
-
 
 #[path = "models.rs"]
 mod models;
@@ -27,7 +23,7 @@ pub struct NativeAcpHost;
 pub struct NativeManagedMounts(crate::agent_apps::mcp::acp_mount::ResolvedCatalogMounts);
 pub type VibeWindowBackend = agent_acp::protocol::VibeWindowBackend<NativeAcpHost>;
 type BoundSession = agent_acp::protocol::BoundSession<NativeAcpHost>;
-use agent_acp::backend::{prompt_query, processor_history};
+use agent_acp::backend::{processor_history, prompt_query};
 use agent_acp::protocol::{backend_history, lifecycle_error};
 
 fn runtime_request(
@@ -58,7 +54,6 @@ fn runtime_request(
         session_skills: Default::default(),
     }
 }
-
 
 async fn start_prompt_core(
     bound: BoundSession,
@@ -126,37 +121,130 @@ where
     .await
 }
 
-
 #[async_trait]
 impl agent_acp::protocol::Host for NativeAcpHost {
     type Tools = SessionToolset;
     type Skills = super::mounts::SessionSkillSources;
     type Managed = NativeManagedMounts;
-    async fn create_session(&self, input: CreateSessionInput) -> Result<crate::session::runtime::SessionSnapshot, crate::session::runtime::LifecycleError> { create_session(input).await }
-    async fn load_session(&self, scope: SessionScope, id: &str) -> Result<crate::session::runtime::SessionSnapshot, crate::session::runtime::LifecycleError> { load_session(scope, id).await }
-    fn empty_mounts(&self) -> Self::Managed { NativeManagedMounts(Default::default()) }
-    fn resolve_mounts(&self, scope: &SessionScope, id: &str, project: &str, catalog: &[acp_types::McpCatalogMount], restore: bool) -> Result<Self::Managed, BackendError> {
-        crate::agent_apps::mcp::acp_mount::resolve_mounts(scope, id, project, catalog, restore).map(NativeManagedMounts)
+    async fn create_session(
+        &self,
+        input: CreateSessionInput,
+    ) -> Result<crate::session::runtime::SessionSnapshot, crate::session::runtime::LifecycleError>
+    {
+        create_session(input).await
     }
-    async fn prepare_revision(&self, scope: &SessionScope, id: &str, request: acp_server::server::BackendMountRequest, saved: &[acp_types::SessionSkillMount], revision: acp_types::SessionMountRevision, managed: Self::Managed) -> Result<agent_acp::protocol::PreparedMounts<Self>, BackendError> {
-        let prepared = super::mounts::prepare_revision(scope, id, request, saved, revision, managed.0).await?;
-        Ok(agent_acp::protocol::PreparedMounts { skills: prepared.skills, tools: prepared.tools, response: prepared.response, mcp_catalog: prepared.mcp_catalog })
+    async fn load_session(
+        &self,
+        scope: SessionScope,
+        id: &str,
+    ) -> Result<crate::session::runtime::SessionSnapshot, crate::session::runtime::LifecycleError>
+    {
+        load_session(scope, id).await
     }
-    async fn save_mounts(&self, scope: &SessionScope, id: &str, prepared: &agent_acp::protocol::PreparedMounts<Self>) -> Result<(), BackendError> {
-        super::mount_store::save(scope, id, &super::mounts::PreparedMounts { skills: prepared.skills.clone(), tools: prepared.tools.clone(), response: prepared.response.clone(), mcp_catalog: prepared.mcp_catalog.clone() }).await
+    fn empty_mounts(&self) -> Self::Managed {
+        NativeManagedMounts(Default::default())
     }
-    fn revoke(&self, skills: &Self::Skills) { skills.revoke(); }
-    fn fingerprint<'a>(&self, skills: &'a Self::Skills) -> Option<&'a str> { skills.fingerprint() }
-    fn shutdown(&self, tools: &Self::Tools) { if let Some(connections) = tools.mcp_connections() { connections.shutdown(); } }
-    fn tool_count(&self, tools: &Self::Tools) -> usize { tools.len() }
-    async fn session_models(&self, scope: SessionScope, selected: String) -> Result<agent_client_protocol::SessionModelState, BackendError> { models::session_models(scope, selected).await }
-    async fn start_bound_prompt(&self, bound: BoundSession, operation: tokio::sync::OwnedMutexGuard<()>, id: &str, query: String) -> Result<BackendPrompt, BackendError> { start_prompt_core(bound, operation, id, query, start_prompt).await }
+    fn resolve_mounts(
+        &self,
+        scope: &SessionScope,
+        id: &str,
+        project: &str,
+        catalog: &[acp_types::McpCatalogMount],
+        restore: bool,
+    ) -> Result<Self::Managed, BackendError> {
+        crate::agent_apps::mcp::acp_mount::resolve_mounts(scope, id, project, catalog, restore)
+            .map(NativeManagedMounts)
+    }
+    async fn prepare_revision(
+        &self,
+        scope: &SessionScope,
+        id: &str,
+        request: acp_server::server::BackendMountRequest,
+        saved: &[acp_types::SessionSkillMount],
+        revision: acp_types::SessionMountRevision,
+        managed: Self::Managed,
+    ) -> Result<agent_acp::protocol::PreparedMounts<Self>, BackendError> {
+        let prepared =
+            super::mounts::prepare_revision(scope, id, request, saved, revision, managed.0).await?;
+        Ok(agent_acp::protocol::PreparedMounts {
+            skills: prepared.skills,
+            tools: prepared.tools,
+            response: prepared.response,
+            mcp_catalog: prepared.mcp_catalog,
+        })
+    }
+    async fn save_mounts(
+        &self,
+        scope: &SessionScope,
+        id: &str,
+        prepared: &agent_acp::protocol::PreparedMounts<Self>,
+    ) -> Result<(), BackendError> {
+        super::mount_store::save(
+            scope,
+            id,
+            &super::mounts::PreparedMounts {
+                skills: prepared.skills.clone(),
+                tools: prepared.tools.clone(),
+                response: prepared.response.clone(),
+                mcp_catalog: prepared.mcp_catalog.clone(),
+            },
+        )
+        .await
+    }
+    fn revoke(&self, skills: &Self::Skills) {
+        skills.revoke();
+    }
+    fn fingerprint<'a>(&self, skills: &'a Self::Skills) -> Option<&'a str> {
+        skills.fingerprint()
+    }
+    fn shutdown(&self, tools: &Self::Tools) {
+        if let Some(connections) = tools.mcp_connections() {
+            connections.shutdown();
+        }
+    }
+    fn tool_count(&self, tools: &Self::Tools) -> usize {
+        tools.len()
+    }
+    async fn session_models(
+        &self,
+        scope: SessionScope,
+        selected: String,
+    ) -> Result<agent_client_protocol::SessionModelState, BackendError> {
+        models::session_models(scope, selected).await
+    }
+    async fn start_bound_prompt(
+        &self,
+        bound: BoundSession,
+        operation: tokio::sync::OwnedMutexGuard<()>,
+        id: &str,
+        query: String,
+    ) -> Result<BackendPrompt, BackendError> {
+        start_prompt_core(bound, operation, id, query, start_prompt).await
+    }
 }
 
 struct NativeTurnPersistence;
 #[async_trait]
 impl agent_acp::prompt::TurnPersistence for NativeTurnPersistence {
-    async fn persist_turn(&self, scope: SessionScope, session_id: String, query: String, assistant_text: String, usage: TokenUsage, error: Option<String>, cancelled: bool) -> Result<(), BackendError> {
-        agent_acp::persistence::persist_turn(scope, session_id, query, assistant_text, usage, error, cancelled).await
+    async fn persist_turn(
+        &self,
+        scope: SessionScope,
+        session_id: String,
+        query: String,
+        assistant_text: String,
+        usage: TokenUsage,
+        error: Option<String>,
+        cancelled: bool,
+    ) -> Result<(), BackendError> {
+        agent_acp::persistence::persist_turn(
+            scope,
+            session_id,
+            query,
+            assistant_text,
+            usage,
+            error,
+            cancelled,
+        )
+        .await
     }
 }

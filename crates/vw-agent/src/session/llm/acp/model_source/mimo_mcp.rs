@@ -84,12 +84,15 @@ impl VtcodeApproval {
                 return false;
             }
         }
-        current.insert(key.to_owned(), PendingApproval {
-            tool: name.to_owned(),
-            arguments: input.clone(),
-            issued: Instant::now(),
-            valid,
-        });
+        current.insert(
+            key.to_owned(),
+            PendingApproval {
+                tool: name.to_owned(),
+                arguments: input.clone(),
+                issued: Instant::now(),
+                valid,
+            },
+        );
         true
     }
 
@@ -143,7 +146,11 @@ impl Projection {
         self.access.bearer_token()
     }
 
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     pub(super) fn verify_auggie_owner(&self, launch: &Arc<RelayBinding>) -> anyhow::Result<()> {
         anyhow::ensure!(
             Arc::ptr_eq(&self.launch, launch)
@@ -156,7 +163,11 @@ impl Projection {
         Ok(())
     }
 
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     pub(super) fn verify_sigit_owner(&self, launch: &Arc<RelayBinding>) -> anyhow::Result<()> {
         anyhow::ensure!(
             Arc::ptr_eq(&self.launch, launch)
@@ -174,27 +185,40 @@ impl Projection {
     }
 
     fn approval_callback(&self, strict: bool) -> anyhow::Result<acp_client::ManagedMcpApproval> {
-        let approvals = self.approvals.clone().ok_or_else(|| anyhow::anyhow!("Missing managed MCP approval store"))?;
+        let approvals = self
+            .approvals
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Missing managed MCP approval store"))?;
         let catalog = self.tools.clone();
         let launch = self.launch.clone();
         let access = self.access.clone();
         let current = self.current.clone();
-        let approve: acp_client::ManagedMcpApproval = Arc::new(move |name, call_id, input, valid| {
-            review_current(&launch, current.as_ref())
-                && access.expires().is_none_or(|expires| Instant::now() < expires)
-                && input.is_object() && catalog.iter().any(|tool| tool == name)
-                && (!strict || valid())
-                && {
-                    let launch = launch.clone();
-                    let access = access.clone();
-                    let current = current.clone();
-                    approvals.issue(name, call_id, input, Box::new(move || {
-                        review_current(&launch, current.as_ref())
-                            && (!strict || access.expires().is_none_or(|expires| Instant::now() < expires))
-                            && valid()
-                    }))
-                }
-        });
+        let approve: acp_client::ManagedMcpApproval =
+            Arc::new(move |name, call_id, input, valid| {
+                review_current(&launch, current.as_ref())
+                    && access.expires().is_none_or(|expires| Instant::now() < expires)
+                    && input.is_object()
+                    && catalog.iter().any(|tool| tool == name)
+                    && (!strict || valid())
+                    && {
+                        let launch = launch.clone();
+                        let access = access.clone();
+                        let current = current.clone();
+                        approvals.issue(
+                            name,
+                            call_id,
+                            input,
+                            Box::new(move || {
+                                review_current(&launch, current.as_ref())
+                                    && (!strict
+                                        || access
+                                            .expires()
+                                            .is_none_or(|expires| Instant::now() < expires))
+                                    && valid()
+                            }),
+                        )
+                    }
+            });
         Ok(approve)
     }
 
@@ -206,13 +230,17 @@ impl Projection {
         use acp_host_io::isolated_stdio::{MimoToolCall, MimoToolChannel, MimoToolDispatch};
         use tower::ServiceExt;
 
-        let current = self.current.clone().ok_or_else(|| anyhow::anyhow!("Missing Windows MiMo tool review"))?;
+        let current = self
+            .current
+            .clone()
+            .ok_or_else(|| anyhow::anyhow!("Missing Windows MiMo tool review"))?;
         anyhow::ensure!(
             Arc::ptr_eq(&self.launch, &profile.binding)
                 && self.launch.identity().session.ends_with(":mimo-code")
                 && self.linux_owners.is_empty()
                 && self.approvals.as_ref().is_some_and(|store| store.require_call_id)
-                && !self.tools.is_empty() && current(),
+                && !self.tools.is_empty()
+                && current(),
             "Windows MiMo requires a current, request-owned tool projection"
         );
 
@@ -237,10 +265,12 @@ impl Projection {
                 let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
                     "name":call.tool,"arguments":call.arguments,"_meta":{"shijuCallId":call.call_id}
                 }});
-                let request = axum::http::Request::builder().method("POST")
+                let request = axum::http::Request::builder()
+                    .method("POST")
                     .uri(format!("{VTCODE_PREFIX}/{}", call.service))
                     .header(AUTHORIZATION, format!("Bearer {}", access.bearer_token()))
-                    .body(axum::body::Body::from(body.to_string())).map_err(|_| ())?;
+                    .body(axum::body::Body::from(body.to_string()))
+                    .map_err(|_| ())?;
                 tokio::select! {
                     biased;
                     () = launch.cancelled().cancelled() => Err(()),
@@ -264,9 +294,10 @@ impl Projection {
         Ok(MimoToolChannel { catalog, definitions: self.private_definitions.clone(), dispatch })
     }
 
-    pub(super) fn approval_config(&self, endpoint: &str) -> anyhow::Result<(
-        Vec<AcpMcpServer>, acp_client::ManagedMcpApproval,
-    )> {
+    pub(super) fn approval_config(
+        &self,
+        endpoint: &str,
+    ) -> anyhow::Result<(Vec<AcpMcpServer>, acp_client::ManagedMcpApproval)> {
         use agent_client_protocol::{HttpHeader, McpServerHttp};
         let owner = self.linux_owners.values().next();
         let glm = matches!(owner, Some(LinuxMcpOwner::Glm(_)));
@@ -278,7 +309,8 @@ impl Projection {
             );
         }
         if matches!(owner, Some(LinuxMcpOwner::IFlow(_) | LinuxMcpOwner::Glm(_))) {
-            let address = endpoint.strip_prefix("http://")
+            let address = endpoint
+                .strip_prefix("http://")
                 .and_then(|value| value.parse::<std::net::SocketAddr>().ok())
                 .filter(|address| match address.ip() {
                     std::net::IpAddr::V4(ip) => ip == std::net::Ipv4Addr::LOCALHOST,
@@ -291,18 +323,27 @@ impl Projection {
             );
         }
         let approve = self.approval_callback(strict_unix)?;
-        let servers = self.servers.iter().map(|name| {
-            let mut server = McpServerHttp::new(name.as_str(), format!("{endpoint}{VTCODE_PREFIX}/{name}"))
-                .headers(vec![HttpHeader::new("Authorization", format!("Bearer {}", self.token()))]);
-            if let Some(LinuxMcpOwner::IFlow(source)) = self.linux_owners.get(name) {
-                let source = match source {
-                    LinuxMcpSource::Project => "project",
-                    LinuxMcpSource::Mounted => "mounted",
-                };
-                server.meta = Some(Map::from_iter([("shiju.iflow.mcp-v4".into(), json!(source))]));
-            }
-            AcpMcpServer::Http(server)
-        }).collect();
+        let servers = self
+            .servers
+            .iter()
+            .map(|name| {
+                let mut server =
+                    McpServerHttp::new(name.as_str(), format!("{endpoint}{VTCODE_PREFIX}/{name}"))
+                        .headers(vec![HttpHeader::new(
+                            "Authorization",
+                            format!("Bearer {}", self.token()),
+                        )]);
+                if let Some(LinuxMcpOwner::IFlow(source)) = self.linux_owners.get(name) {
+                    let source = match source {
+                        LinuxMcpSource::Project => "project",
+                        LinuxMcpSource::Mounted => "mounted",
+                    };
+                    server.meta =
+                        Some(Map::from_iter([("shiju.iflow.mcp-v4".into(), json!(source))]));
+                }
+                AcpMcpServer::Http(server)
+            })
+            .collect();
         Ok((servers, approve))
     }
 
@@ -334,7 +375,11 @@ pub(super) enum LinuxMcpOwner {
 }
 
 impl LinuxMcpOwner {
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     fn backend(self) -> &'static str {
         match self {
             Self::VtCode => "vtcode",
@@ -352,7 +397,11 @@ pub(super) enum LinuxMcpSource {
     Mounted,
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(super) struct ReviewedLinuxStdio<'a> {
     pub(super) owner: LinuxMcpOwner,
     pub(super) executable: &'a FsPath,
@@ -361,7 +410,11 @@ pub(super) struct ReviewedLinuxStdio<'a> {
     pub(super) policy: &'a acp_config::McpServerManagement,
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(super) async fn prepare_linux_stdio(
     selected: &[AcpMcpServer],
     reviewed: ReviewedLinuxStdio<'_>,
@@ -370,7 +423,11 @@ pub(super) async fn prepare_linux_stdio(
     prepare_linux_stdio_batch(selected, &[reviewed], launch, None, linux_stdio_command).await
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(super) async fn prepare_linux_stdio_many(
     selected: &[AcpMcpServer],
     reviewed: &[ReviewedLinuxStdio<'_>],
@@ -380,13 +437,22 @@ pub(super) async fn prepare_linux_stdio_many(
     prepare_linux_stdio_batch(selected, reviewed, launch, Some(current), linux_stdio_command).await
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn linux_stdio_command(executable: &FsPath, args: &[String]) -> anyhow::Result<Command> {
     let args = args.iter().map(|arg| std::ffi::OsString::from(arg.as_str())).collect::<Vec<_>>();
     Ok(Command::from(process_sandbox::bubblewrap::isolated_stdio_command(executable, &args)?))
 }
 
-#[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 async fn prepare_linux_stdio_with(
     selected: &[AcpMcpServer],
     reviewed: ReviewedLinuxStdio<'_>,
@@ -396,7 +462,11 @@ async fn prepare_linux_stdio_with(
     prepare_linux_stdio_batch(selected, &[reviewed], launch, None, isolate).await
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 async fn prepare_linux_stdio_batch(
     selected: &[AcpMcpServer],
     reviewed: &[ReviewedLinuxStdio<'_>],
@@ -412,7 +482,10 @@ async fn prepare_linux_stdio_batch(
             (1..=MAX_SERVICES).contains(&selected.len()) && reviewed.len() == selected.len(),
             "Linux ACP requires a bounded list of reviewed stdio selections"
         );
-        anyhow::ensure!(review_current(&launch, current.as_ref()), "Linux ACP projection was revoked");
+        anyhow::ensure!(
+            review_current(&launch, current.as_ref()),
+            "Linux ACP projection was revoked"
+        );
         let mut declared_aliases = BTreeSet::new();
         let mut services = Vec::with_capacity(selected.len());
         for (selection, pin) in selected.iter().zip(reviewed) {
@@ -420,17 +493,24 @@ async fn prepare_linux_stdio_batch(
                 anyhow::bail!("Linux ACP requires a reviewed stdio service");
             };
             anyhow::ensure!(
-                launch.identity().session.rsplit_once(':').is_some_and(|(_, owner)| owner == pin.owner.backend()),
+                launch
+                    .identity()
+                    .session
+                    .rsplit_once(':')
+                    .is_some_and(|(_, owner)| owner == pin.owner.backend()),
                 "Linux MCP projection belongs to another adapter"
             );
             anyhow::ensure!(
-                !matches!(pin.owner, LinuxMcpOwner::Auggie | LinuxMcpOwner::Sigit) || current.is_some(),
+                !matches!(pin.owner, LinuxMcpOwner::Auggie | LinuxMcpOwner::Sigit)
+                    || current.is_some(),
                 "Private Unix MCP requires a live session review"
             );
             let policy = pin.policy;
             anyhow::ensure!(
-                policy.enabled && !policy.allowed_tools.is_empty()
-                    && valid_name(&service.name) && service.name == policy.name
+                policy.enabled
+                    && !policy.allowed_tools.is_empty()
+                    && valid_name(&service.name)
+                    && service.name == policy.name
                     && service.env.is_empty()
                     && service.command.as_path() == pin.executable
                     && service.args.as_slice() == pin.args,
@@ -460,7 +540,10 @@ async fn prepare_linux_stdio_batch(
             let (scratch, entry) = stage_linux_stdio(pin)?;
             prepared.push((service, pin, aliases, scratch, entry));
         }
-        anyhow::ensure!(review_current(&launch, current.as_ref()), "Linux ACP projection was revoked");
+        anyhow::ensure!(
+            review_current(&launch, current.as_ref()),
+            "Linux ACP projection was revoked"
+        );
         let mut commands = Vec::with_capacity(prepared.len());
         for (service, pin, aliases, scratch, entry) in prepared {
             commands.push((service, pin, aliases, scratch, isolate(&entry, pin.args)?));
@@ -468,11 +551,18 @@ async fn prepare_linux_stdio_batch(
 
         let mut tools = BTreeSet::new();
         for (service, pin, aliases, scratch, command) in commands {
-            anyhow::ensure!(review_current(&launch, current.as_ref()), "Linux ACP projection was revoked");
+            anyhow::ensure!(
+                review_current(&launch, current.as_ref()),
+                "Linux ACP projection was revoked"
+            );
             let (peer, listed) = discover_stdio(command, &launch).await?;
             let server = servers.entry(service.name.clone()).or_insert(Server {
-                peer, catalog: BTreeMap::new(), approval_names: BTreeMap::new(),
-                permits: Semaphore::new(1), _scratch: scratch, graph_root: None,
+                peer,
+                catalog: BTreeMap::new(),
+                approval_names: BTreeMap::new(),
+                permits: Semaphore::new(1),
+                _scratch: scratch,
+                graph_root: None,
             });
             for tool in listed {
                 let name = tool.name.to_string();
@@ -488,9 +578,15 @@ async fn prepare_linux_stdio_batch(
                     server.catalog.insert(name, tool);
                 }
             }
-            anyhow::ensure!(!server.catalog.is_empty(), "No tools in the reviewed Linux ACP service");
+            anyhow::ensure!(
+                !server.catalog.is_empty(),
+                "No tools in the reviewed Linux ACP service"
+            );
         }
-        anyhow::ensure!(review_current(&launch, current.as_ref()), "Linux ACP projection was revoked");
+        anyhow::ensure!(
+            review_current(&launch, current.as_ref()),
+            "Linux ACP projection was revoked"
+        );
         Ok(tools)
     };
     let result = tokio::select! {
@@ -505,21 +601,33 @@ async fn prepare_linux_stdio_batch(
             launch.revoke();
             futures_util::future::join_all(servers.into_values().map(|server| async move {
                 let _ = server.peer.cancel().await;
-            })).await;
+            }))
+            .await;
             return Err(error);
         }
     };
     let projection = finish_projection(
-        launch, servers, tools, Some(Arc::new(VtcodeApproval::new(true))), owners, current,
+        launch,
+        servers,
+        tools,
+        Some(Arc::new(VtcodeApproval::new(true))),
+        owners,
+        current,
     )?;
     let _ = setup_guard.disarm();
     Ok(projection)
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 fn linux_tool_name(owner: LinuxMcpOwner, service: &str, name: &str) -> anyhow::Result<String> {
     if matches!(owner, LinuxMcpOwner::Glm(_)) {
-        return llm_runtime::acp::model_source::drivers::glm_acp_agent::projected_mcp_tool_name(service, name);
+        return llm_runtime::acp::model_source::drivers::glm_acp_agent::projected_mcp_tool_name(
+            service, name,
+        );
     }
     if owner == LinuxMcpOwner::Auggie {
         anyhow::ensure!(valid_name(name), "Invalid Auggie MCP tool name");
@@ -536,18 +644,29 @@ fn auggie_tool_name(service: &str, name: &str) -> String {
     format!("mcp__auggie__{alias}")
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-fn stage_linux_stdio(reviewed: &ReviewedLinuxStdio<'_>) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf)> {
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+fn stage_linux_stdio(
+    reviewed: &ReviewedLinuxStdio<'_>,
+) -> anyhow::Result<(tempfile::TempDir, std::path::PathBuf)> {
     use sha2::{Digest, Sha256};
-    use std::{io::{Read, Write}, os::unix::fs::OpenOptionsExt};
+    use std::{
+        io::{Read, Write},
+        os::unix::fs::OpenOptionsExt,
+    };
 
     anyhow::ensure!(
-        reviewed.executable.is_absolute() && reviewed.executable.canonicalize()? == reviewed.executable,
+        reviewed.executable.is_absolute()
+            && reviewed.executable.canonicalize()? == reviewed.executable,
         "Linux ACP service requires a canonical executable"
     );
     let scratch = tempfile::Builder::new().prefix("shiju-acp-mcp-").tempdir()?;
     let entry = scratch.path().canonicalize()?.join("entry");
-    let mut copy = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o500).open(&entry)?;
+    let mut copy =
+        std::fs::OpenOptions::new().write(true).create_new(true).mode(0o500).open(&entry)?;
     let mut file = std::fs::OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
@@ -557,15 +676,14 @@ fn stage_linux_stdio(reviewed: &ReviewedLinuxStdio<'_>) -> anyhow::Result<(tempf
     let mut buffer = [0u8; 64 * 1024];
     loop {
         let size = file.read(&mut buffer)?;
-        if size == 0 { break; }
+        if size == 0 {
+            break;
+        }
         hash.update(&buffer[..size]);
         copy.write_all(&buffer[..size])?;
     }
     let actual: [u8; 32] = hash.finalize().into();
-    anyhow::ensure!(
-        actual == reviewed.sha256,
-        "Linux ACP service checksum mismatch"
-    );
+    anyhow::ensure!(actual == reviewed.sha256, "Linux ACP service checksum mismatch");
 
     Ok((scratch, entry))
 }
@@ -630,8 +748,7 @@ pub(super) async fn prepare(
         requires_approval || launch.identity().session.ends_with(":mimo-code"),
         "Managed MCP requires a reviewed relay"
     );
-    let approvals = requires_approval
-        .then(|| Arc::new(VtcodeApproval::new(false)));
+    let approvals = requires_approval.then(|| Arc::new(VtcodeApproval::new(false)));
     anyhow::ensure!(
         !definitions.is_empty() && definitions.len() <= MAX_SERVICES,
         "invalid MiMo MCP service count"
@@ -665,11 +782,8 @@ pub(super) async fn prepare(
             definition.env.is_empty(),
             "MiMo managed MCP does not accept stdio environment overrides"
         );
-        let policy = definition
-            .meta
-            .as_ref()
-            .and_then(|meta| meta.get(policy_key))
-            .ok_or_else(|| {
+        let policy =
+            definition.meta.as_ref().and_then(|meta| meta.get(policy_key)).ok_or_else(|| {
                 anyhow::anyhow!("MiMo MCP requires a host-selected service and tool policy")
             })?;
         let management = acp_config::McpServerManagement {
@@ -692,19 +806,28 @@ pub(super) async fn prepare(
             "MiMo MCP workspace overlaps host home"
         );
         let mut args = definition.args.clone();
-        let graph_root = if vtcode && executable.file_name().is_some_and(|name| name == "rustcodegraph") {
-            let [verb, transport, path_flag, root, watch] = args.as_mut_slice() else {
-                anyhow::bail!("VT Code requires read-only RustCodeGraph stdio arguments");
+        let graph_root =
+            if vtcode && executable.file_name().is_some_and(|name| name == "rustcodegraph") {
+                let [verb, transport, path_flag, root, watch] = args.as_mut_slice() else {
+                    anyhow::bail!("VT Code requires read-only RustCodeGraph stdio arguments");
+                };
+                anyhow::ensure!(
+                    verb.as_str() == "serve"
+                        && transport.as_str() == "--mcp"
+                        && path_flag.as_str() == "--path"
+                        && watch.as_str() == "--no-watch"
+                        && FsPath::new(root.as_str()).canonicalize()? == workspace,
+                    "Invalid VT Code RustCodeGraph workspace arguments"
+                );
+                prepare_codegraph_workspace(&workspace, &scratch_path)?;
+                *root = scratch_path
+                    .to_str()
+                    .ok_or_else(|| anyhow::anyhow!("Non-UTF-8 graph workspace"))?
+                    .to_owned();
+                Some(scratch_path.clone())
+            } else {
+                None
             };
-            anyhow::ensure!(verb.as_str() == "serve" && transport.as_str() == "--mcp" && path_flag.as_str() == "--path"
-                && watch.as_str() == "--no-watch" && FsPath::new(root.as_str()).canonicalize()? == workspace,
-                "Invalid VT Code RustCodeGraph workspace arguments");
-            prepare_codegraph_workspace(&workspace, &scratch_path)?;
-            *root = scratch_path.to_str().ok_or_else(|| anyhow::anyhow!("Non-UTF-8 graph workspace"))?.to_owned();
-            Some(scratch_path.clone())
-        } else {
-            None
-        };
         let mut command = Command::new("/usr/bin/sandbox-exec");
         for (key, value) in [
             ("command", executable.clone()),
@@ -712,7 +835,22 @@ pub(super) async fn prepare(
             ("scratch", scratch_path.clone()),
             ("host-home", host_home),
             ("git", workspace.join(".git")),
-            ("settings", workspace.join(if droid { ".factory" } else if auggie { ".augment" } else if hermes { ".hermes" } else if vtcode { ".vtcode" } else if autohand { ".autohand" } else { ".mimocode" })),
+            (
+                "settings",
+                workspace.join(if droid {
+                    ".factory"
+                } else if auggie {
+                    ".augment"
+                } else if hermes {
+                    ".hermes"
+                } else if vtcode {
+                    ".vtcode"
+                } else if autohand {
+                    ".autohand"
+                } else {
+                    ".mimocode"
+                }),
+            ),
             ("env", workspace.join(".env")),
             ("mount", workspace.join(".vwacprc.json")),
         ] {
@@ -759,9 +897,12 @@ pub(super) async fn prepare(
             );
             if graph_root.is_some() {
                 if let Some(properties) = Arc::make_mut(&mut tool.input_schema)
-                    .get_mut("properties").and_then(Value::as_object_mut)
+                    .get_mut("properties")
+                    .and_then(Value::as_object_mut)
                 {
-                    if let Some(project) = properties.get_mut("projectPath").and_then(Value::as_object_mut) {
+                    if let Some(project) =
+                        properties.get_mut("projectPath").and_then(Value::as_object_mut)
+                    {
                         project.insert("description".into(), json!("Optional. Omit to use this indexed workspace root. Nested packages are not independently indexed."));
                         project.insert("enum".into(), json!(["."]));
                     }
@@ -776,7 +917,14 @@ pub(super) async fn prepare(
         if !catalog.is_empty() {
             servers.insert(
                 definition.name.clone(),
-                Server { peer, catalog, approval_names, permits: Semaphore::new(1), _scratch: scratch, graph_root },
+                Server {
+                    peer,
+                    catalog,
+                    approval_names,
+                    permits: Semaphore::new(1),
+                    _scratch: scratch,
+                    graph_root,
+                },
             );
         }
     }
@@ -792,23 +940,32 @@ fn finish_projection(
     current: Option<ReviewValidity>,
 ) -> anyhow::Result<Projection> {
     let requires_approval = approvals.is_some();
-    anyhow::ensure!(!requires_approval || !tools.is_empty(), "No tools in the selected ACP MCP catalog");
+    anyhow::ensure!(
+        !requires_approval || !tools.is_empty(),
+        "No tools in the selected ACP MCP catalog"
+    );
     let access = RelayBinding::new(launch.identity().clone(), Duration::from_secs(900))?;
     let names = servers.keys().cloned().collect();
     #[cfg(windows)]
-    let private_definitions = Arc::new(servers.iter().flat_map(|(service, server)| {
-        let selected = &tools;
-        server.catalog.iter().filter_map(move |(name, tool)| {
-            selected.contains(&format!("mcp__{service}__{name}")).then(|| {
-                let serialized = serde_json::to_value(tool)?;
-                Ok(json!({"service": service, "tool": name,
+    let private_definitions = Arc::new(
+        servers
+            .iter()
+            .flat_map(|(service, server)| {
+                let selected = &tools;
+                server.catalog.iter().filter_map(move |(name, tool)| {
+                    selected.contains(&format!("mcp__{service}__{name}")).then(|| {
+                        let serialized = serde_json::to_value(tool)?;
+                        Ok(json!({"service": service, "tool": name,
                     "description": serialized["description"].as_str().unwrap_or(""),
                     "inputSchema": serialized["inputSchema"]}))
+                    })
+                })
             })
-        })
-    }).collect::<anyhow::Result<Vec<Value>>>()?);
+            .collect::<anyhow::Result<Vec<Value>>>()?,
+    );
     let workers = (!linux_owners.is_empty()).then(|| {
-        let peers = servers.values().map(|server| server.peer.cancellation_token()).collect::<Vec<_>>();
+        let peers =
+            servers.values().map(|server| server.peer.cancellation_token()).collect::<Vec<_>>();
         let stopped = launch.cancelled().child_token();
         let guard = stopped.clone().drop_guard();
         let launch = launch.clone();
@@ -825,12 +982,25 @@ fn finish_projection(
         guard
     });
     let state = Arc::new(Bridge {
-        launch: launch.clone(), access: access.clone(), servers, approvals: approvals.clone(),
-        current: current.clone(), _workers: workers,
+        launch: launch.clone(),
+        access: access.clone(),
+        servers,
+        approvals: approvals.clone(),
+        current: current.clone(),
+        _workers: workers,
     });
-    let route = if requires_approval { "/shiju-vtcode-mcp/{service}" } else { "/shiju-mimo-mcp/{service}" };
+    let route =
+        if requires_approval { "/shiju-vtcode-mcp/{service}" } else { "/shiju-mimo-mcp/{service}" };
     let router = Router::new().route(route, post(handle)).with_state(state);
-    Ok(Projection { router, servers: names, access, launch, linux_owners, current, tools: tools.into_iter().collect(), approvals,
+    Ok(Projection {
+        router,
+        servers: names,
+        access,
+        launch,
+        linux_owners,
+        current,
+        tools: tools.into_iter().collect(),
+        approvals,
         #[cfg(windows)]
         private_definitions,
     })
@@ -840,15 +1010,22 @@ fn finish_projection(
 fn prepare_codegraph_workspace(workspace: &FsPath, scratch: &FsPath) -> anyhow::Result<()> {
     use std::os::unix::fs::{OpenOptionsExt, symlink};
     let index = workspace.join(".rustcodegraph");
-    anyhow::ensure!(index.canonicalize()? == index
-        && !index.join("rustcodegraph.db-wal").metadata().is_ok_and(|entry| entry.len() != 0),
-        "VT Code requires a checkpointed RustCodeGraph index");
-    let mut database = std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW)
+    anyhow::ensure!(
+        index.canonicalize()? == index
+            && !index.join("rustcodegraph.db-wal").metadata().is_ok_and(|entry| entry.len() != 0),
+        "VT Code requires a checkpointed RustCodeGraph index"
+    );
+    let mut database = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
         .open(index.join("rustcodegraph.db"))?;
     anyhow::ensure!(database.metadata()?.is_file(), "Invalid RustCodeGraph database");
     let private_index = scratch.join(".rustcodegraph");
     std::fs::create_dir(&private_index)?;
-    std::io::copy(&mut database, &mut std::fs::File::create(private_index.join("rustcodegraph.db"))?)?;
+    std::io::copy(
+        &mut database,
+        &mut std::fs::File::create(private_index.join("rustcodegraph.db"))?,
+    )?;
     for entry in std::fs::read_dir(workspace)? {
         let entry = entry?;
         if entry.file_name() != ".rustcodegraph" {
@@ -900,7 +1077,11 @@ async fn handle(
     }
 }
 
-async fn dispatch(server: &Server, approval: Option<&VtcodeApproval>, request: Request) -> Result<Response, StatusCode> {
+async fn dispatch(
+    server: &Server,
+    approval: Option<&VtcodeApproval>,
+    request: Request,
+) -> Result<Response, StatusCode> {
     let bytes = to_bytes(request.into_body(), BODY_LIMIT)
         .await
         .map_err(|_| StatusCode::PAYLOAD_TOO_LARGE)?;

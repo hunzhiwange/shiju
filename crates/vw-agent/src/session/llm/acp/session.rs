@@ -1,23 +1,37 @@
 #[cfg(test)]
 use super::*;
 #[cfg(test)]
-use std::{path::{Path, PathBuf}};
-#[cfg(test)]
 use crate::config;
 use llm_runtime::acp::session as runtime;
+#[cfg(test)]
+pub(super) use runtime::bind_desktop_access;
 pub(crate) use runtime::{acp_session_name, missing_session_error};
 #[cfg(test)]
-pub(super) use runtime::{bind_desktop_access};
+use std::path::{Path, PathBuf};
 #[cfg(test)]
-pub(super) fn desktop_workspace(context: &crate::tools::ToolUseContext, session: &str, cwd: Option<&Path>) -> Result<(PathBuf, PathBuf), Error> {
+pub(super) fn desktop_workspace(
+    context: &crate::tools::ToolUseContext,
+    session: &str,
+    cwd: Option<&Path>,
+) -> Result<(PathBuf, PathBuf), Error> {
     runtime::desktop_workspace(&super::request::desktop_context(context), session, cwd)
 }
 #[cfg(test)]
-pub(super) fn get_cached_acp_client(agent: &str, cfg: &config::schema::AcpAgentConfig, cwd: &Path, parsed: &ParsedAcpOptions) -> CachedAcpClientEntry {
+pub(super) fn get_cached_acp_client(
+    agent: &str,
+    cfg: &config::schema::AcpAgentConfig,
+    cwd: &Path,
+    parsed: &ParsedAcpOptions,
+) -> CachedAcpClientEntry {
     runtime::get_cached_acp_client::<super::request::RuntimeHost>(agent, cfg, cwd, parsed)
 }
 #[cfg(test)]
-fn acp_client_cache_key(agent: &str, cfg: &config::schema::AcpAgentConfig, cwd: &Path, parsed: &ParsedAcpOptions) -> String {
+fn acp_client_cache_key(
+    agent: &str,
+    cfg: &config::schema::AcpAgentConfig,
+    cwd: &Path,
+    parsed: &ParsedAcpOptions,
+) -> String {
     runtime::acp_client_cache_key::<super::request::RuntimeHost>(agent, cfg, cwd, parsed)
 }
 #[cfg(test)]

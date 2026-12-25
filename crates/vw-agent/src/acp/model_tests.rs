@@ -8,11 +8,23 @@ impl agent_acp::host_migration_53_model_contracts::ModelPorts for NativeModelPor
         config.providers.insert("fixture".into(), provider);
         crate::config::save_config_for_tenant(&config, tenant).await.unwrap();
     }
-    async fn prompt_selected(backend: &VibeWindowBackend, id: &str) -> acp_server::server::BackendPrompt {
-        start_prompt_with_runtime_runner(backend, id, vec![acp_server::server::PromptContent::Text("hello".into())], |request, mut emit| {
-            assert_eq!(request.model.as_deref(), Some("fixture/second"));
-            emit(crate::session::processor::StreamEvent::Done(crate::session::ui_types::TokenUsage::default()));
-        }).await.unwrap()
+    async fn prompt_selected(
+        backend: &VibeWindowBackend,
+        id: &str,
+    ) -> acp_server::server::BackendPrompt {
+        start_prompt_with_runtime_runner(
+            backend,
+            id,
+            vec![acp_server::server::PromptContent::Text("hello".into())],
+            |request, mut emit| {
+                assert_eq!(request.model.as_deref(), Some("fixture/second"));
+                emit(crate::session::processor::StreamEvent::Done(
+                    crate::session::ui_types::TokenUsage::default(),
+                ));
+            },
+        )
+        .await
+        .unwrap()
     }
 }
 #[tokio::test]

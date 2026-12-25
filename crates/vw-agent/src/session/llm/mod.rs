@@ -10,10 +10,14 @@ mod types;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod acp;
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
-pub(crate) use acp::preflight_linux_reviewed_mcp;
 #[cfg(target_os = "macos")]
 pub(crate) use acp::AcpRuntimeHost;
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
+pub(crate) use acp::preflight_linux_reviewed_mcp;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod employee_context;
 #[cfg(not(target_arch = "wasm32"))]

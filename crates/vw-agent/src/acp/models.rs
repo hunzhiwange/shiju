@@ -1,7 +1,7 @@
-use agent_client_protocol::SessionModelState;
-use acp_server::server::BackendError;
 use crate::provider::provider;
 use crate::session::runtime::SessionScope;
+use acp_server::server::BackendError;
+use agent_client_protocol::SessionModelState;
 
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use agent_acp::models::{load_selection, save_selection};

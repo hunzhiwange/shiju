@@ -1,4 +1,6 @@
-pub struct RecoveryConfig { _config: llm_runtime::recovery_test_support::RecoveryConfig }
+pub struct RecoveryConfig {
+    _config: llm_runtime::recovery_test_support::RecoveryConfig,
+}
 impl RecoveryConfig {
     pub async fn new(api: &str, key: Option<&str>) -> Self {
         super::prompt::ensure_host();

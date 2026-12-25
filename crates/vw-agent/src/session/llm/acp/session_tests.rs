@@ -1,6 +1,8 @@
 use super::*;
 use acp_types::PermissionMode;
-fn acp_config(command: &str) -> config::schema::AcpAgentConfig { config::schema::AcpAgentConfig { command: command.into(), ..Default::default() } }
+fn acp_config(command: &str) -> config::schema::AcpAgentConfig {
+    config::schema::AcpAgentConfig { command: command.into(), ..Default::default() }
+}
 #[test]
 fn acp_desktop_approval_policy_binds_current_session_and_isolates_cached_grants() {
     let root = tempfile::tempdir().unwrap();

@@ -1,5 +1,10 @@
 impl llm_runtime::acp::source_selection::SelectionHost for super::request::RuntimeHost {
-    fn annotate_model_source(options: &mut vw_api_acp_model::acp_session::AcpSessionOptions, agent: &str) { super::controls::annotate_model_source(options, agent); }
+    fn annotate_model_source(
+        options: &mut vw_api_acp_model::acp_session::AcpSessionOptions,
+        agent: &str,
+    ) {
+        super::controls::annotate_model_source(options, agent);
+    }
     fn resolve_model(
         model: Option<String>,
         agent: &str,
@@ -25,13 +30,21 @@ impl llm_runtime::acp::source_selection::SelectionHost for super::request::Runti
         })
     }
 }
-pub(crate) async fn select(session: &str, directory: &str, update: vw_api_acp_model::acp_model_source::AcpModelSourceUpdate) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {
-    llm_runtime::acp::source_selection::select::<super::request::RuntimeHost>(session, directory, update).await
+pub(crate) async fn select(
+    session: &str,
+    directory: &str,
+    update: vw_api_acp_model::acp_model_source::AcpModelSourceUpdate,
+) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {
+    llm_runtime::acp::source_selection::select::<super::request::RuntimeHost>(
+        session, directory, update,
+    )
+    .await
 }
 
 pub(crate) async fn validate(
     session: &str,
     update: &vw_api_acp_model::acp_model_source::AcpModelSourceUpdate,
 ) -> Result<vw_api_acp_model::acp_session::AcpSessionOptions, String> {
-    llm_runtime::acp::source_selection::validate::<super::request::RuntimeHost>(session, update).await
+    llm_runtime::acp::source_selection::validate::<super::request::RuntimeHost>(session, update)
+        .await
 }

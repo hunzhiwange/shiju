@@ -28,9 +28,15 @@ pub(super) async fn prepare_revision(
         return Err(BackendError::InvalidRequest("unsupported session mounts version".into()));
     }
     let config = crate::config::get_project_for_tenant(scope.tenant(), scope.directory())
-        .await.map_err(|error| BackendError::InvalidRequest(error.to_string()))?;
+        .await
+        .map_err(|error| BackendError::InvalidRequest(error.to_string()))?;
     let (skills, mounts) = agent_acp::mounts::prepare_skills(
-        scope, session, &request, saved, revision, &config.skills.security,
+        scope,
+        session,
+        &request,
+        saved,
+        revision,
+        &config.skills.security,
         || crate::skills::load_skills_with_config(scope.directory(), &config),
     )?;
     let ResolvedCatalogMounts { leases, servers, reviewed_names } = managed;
@@ -38,7 +44,9 @@ pub(super) async fn prepare_revision(
     if request.mcp_servers.iter().any(|server| {
         reviewed_names.iter().any(|name| name == crate::tools::mcp_common::server_name(server))
     }) {
-        return Err(BackendError::InvalidRequest("reviewed MCP name conflicts with a session server".into()));
+        return Err(BackendError::InvalidRequest(
+            "reviewed MCP name conflicts with a session server".into(),
+        ));
     }
     let mcp_catalog = leases.as_ref().map(|leases| leases.mounts.clone()).unwrap_or_default();
     let tools = super::mcp::prepare_session_tools(&request.mcp_servers, leases).await?;

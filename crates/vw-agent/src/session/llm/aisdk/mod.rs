@@ -1,7 +1,7 @@
 pub(super) mod convert;
-pub(crate) mod host;
 #[cfg(test)]
 mod error;
+pub(crate) mod host;
 #[cfg(test)]
 mod reasoning;
 mod request;

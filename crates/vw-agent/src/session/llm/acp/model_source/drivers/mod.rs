@@ -18,7 +18,18 @@ mod opencode;
 #[cfg(test)]
 mod pi;
 
-pub(super) fn configure(agent: &str, profile: &mut AcpLaunchProfile, endpoint: &str) -> anyhow::Result<()> {
-    llm_runtime::acp::model_source::drivers::configure(agent, profile, endpoint, &crate::project::instance::directory())
+pub(super) fn configure(
+    agent: &str,
+    profile: &mut AcpLaunchProfile,
+    endpoint: &str,
+) -> anyhow::Result<()> {
+    llm_runtime::acp::model_source::drivers::configure(
+        agent,
+        profile,
+        endpoint,
+        &crate::project::instance::directory(),
+    )
 }
-pub(in crate::session::llm::acp) use llm_runtime::acp::model_source::drivers::{capabilities, verified_release};
+pub(in crate::session::llm::acp) use llm_runtime::acp::model_source::drivers::{
+    capabilities, verified_release,
+};

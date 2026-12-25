@@ -1,8 +1,6 @@
 use super::*;
 use crate::{config::schema::AcpAgentConfig, model_relay::RelayIdentity};
 
-
-
 #[test]
 fn acp_model_source_kiro_control_is_authenticated_bound_and_revocable() {
     std::thread::Builder::new().stack_size(32 * 1024 * 1024).spawn(|| {

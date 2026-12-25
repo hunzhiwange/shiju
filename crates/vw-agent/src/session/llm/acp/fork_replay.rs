@@ -1,9 +1,18 @@
 use crate::{gateway::settings_store::GatewaySettingsStore, global_database::GlobalDatabase};
 
-pub(super) async fn load(session: &str, directory: &str) -> anyhow::Result<Option<llm_runtime::acp::fork_replay::ForkReplay>> {
-    if session.is_empty() { return Ok(None); }
-    let Some(project) = crate::project::instance::project() else { return Ok(None); };
-    if crate::session::fork_execution::load_scoped(&project.id, session).await?.is_none() { return Ok(None); }
+pub(super) async fn load(
+    session: &str,
+    directory: &str,
+) -> anyhow::Result<Option<llm_runtime::acp::fork_replay::ForkReplay>> {
+    if session.is_empty() {
+        return Ok(None);
+    }
+    let Some(project) = crate::project::instance::project() else {
+        return Ok(None);
+    };
+    if crate::session::fork_execution::load_scoped(&project.id, session).await?.is_none() {
+        return Ok(None);
+    }
     let store = GatewaySettingsStore::new(GlobalDatabase::for_home(&crate::global::paths().home)?)?;
     let tenant = crate::session::ui_store::current_tenant_scope();
     Ok(Some(llm_runtime::acp::fork_replay::ForkReplay::load(store, tenant, session, directory)?))

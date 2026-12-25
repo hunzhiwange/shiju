@@ -1,10 +1,8 @@
 use super::*;
 use crate::{config::schema::AcpAgentConfig, model_relay::RelayIdentity};
 
-
 use crate::project::instance;
 use std::path::Path;
-
 
 #[tokio::test]
 async fn acp_model_source_codex_missing_credentials_and_disabled_model_never_use_native_account() {
@@ -77,7 +75,10 @@ async fn acp_model_source_codex_missing_credentials_and_disabled_model_never_use
         .unwrap();
         let relay_endpoint = format!("http://{}", server.address());
         profile.attach_server(server);
-        llm_runtime::acp::acceptance_support::negative::codex_rejects_native_account::<super::super::super::super::request::RuntimeHost>(profile, active, config, relay_endpoint).await;
+        llm_runtime::acp::acceptance_support::negative::codex_rejects_native_account::<
+            super::super::super::super::request::RuntimeHost,
+        >(profile, active, config, relay_endpoint)
+        .await;
     })
     .await;
 }
@@ -91,8 +92,16 @@ async fn codex_run(mode: &str, effort_check: bool) {
     agent_env::set("VW_ACP_OFFLINE_FIXTURE_KEY", input["key"].as_str().unwrap());
     let tenant = crate::session::ui_store::current_tenant_scope();
     let (project, _) = crate::project::from_directory(&tenant, root).await.unwrap();
-    let context = instance::Context { directory: root.to_string_lossy().into(), worktree: project.worktree.clone(), project };
-    instance::provide_context(context, codex::run::<super::super::super::super::request::RuntimeHost>(input, mode, effort_check)).await;
+    let context = instance::Context {
+        directory: root.to_string_lossy().into(),
+        worktree: project.worktree.clone(),
+        project,
+    };
+    instance::provide_context(
+        context,
+        codex::run::<super::super::super::super::request::RuntimeHost>(input, mode, effort_check),
+    )
+    .await;
 }
 
 #[tokio::test]

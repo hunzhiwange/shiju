@@ -1,14 +1,12 @@
 use std::sync::Arc;
 
+use acp_host_io::permissions::PermissionConfirmation;
 use parking_lot::Mutex;
 use tokio_util::sync::CancellationToken;
-use acp_host_io::permissions::PermissionConfirmation;
 
 use crate::agent::loop_::approval::await_non_cli_approval_decision;
+use crate::approval::{ACP_APPROVAL_CHANNEL, ApprovalResponse};
 use crate::gateway::api::handlers::cli_workbench::approval_changed;
-use crate::approval::{
-    ACP_APPROVAL_CHANNEL, ApprovalResponse,
-};
 
 pub(crate) struct PromptApproval<'a> {
     _binding: llm_runtime::acp::approval::PromptApproval<'a>,
@@ -58,10 +56,15 @@ impl<'a> PromptApproval<'a> {
                         context.message_id().map(str::to_owned),
                         Some(uuid::Uuid::new_v4().to_string()),
                     );
-                    let pending = agent_acp::prompt_approval::PendingPromptApproval::new(manager, request);
+                    let pending =
+                        agent_acp::prompt_approval::PendingPromptApproval::new(manager, request);
                     let request = pending.request();
                     approval_changed(
-                        &tenant, &session_id, context.message_id(), &request.request_id, true,
+                        &tenant,
+                        &session_id,
+                        context.message_id(),
+                        &request.request_id,
+                        true,
                     );
                     let decision = await_non_cli_approval_decision(
                         manager,
@@ -73,13 +76,23 @@ impl<'a> PromptApproval<'a> {
                     )
                     .await;
                     approval_changed(
-                        &tenant, &session_id, context.message_id(), &request.request_id, false,
+                        &tenant,
+                        &session_id,
+                        context.message_id(),
+                        &request.request_id,
+                        false,
                     );
                     decision == ApprovalResponse::Yes
                 })
             });
             confirm
         });
-        Self { _binding: llm_runtime::acp::approval::PromptApproval::bind(slot, confirmation, cancellation) }
+        Self {
+            _binding: llm_runtime::acp::approval::PromptApproval::bind(
+                slot,
+                confirmation,
+                cancellation,
+            ),
+        }
     }
 }

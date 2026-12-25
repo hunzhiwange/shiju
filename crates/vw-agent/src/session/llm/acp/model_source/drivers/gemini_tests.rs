@@ -1,8 +1,6 @@
 use super::*;
 use crate::{config::schema::AcpAgentConfig, model_relay::RelayIdentity};
 
-
-
 #[tokio::test]
 async fn acp_model_source_gemini_project_cli_override_reaches_actual_subprocess() {
     let _guard = crate::test_support::global_async_env_lock().lock().await;

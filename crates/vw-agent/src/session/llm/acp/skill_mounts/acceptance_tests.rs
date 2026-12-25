@@ -6,7 +6,11 @@ async fn run(value: &str) {
     agent_env::set("VW_ACP_SKILL_FIXTURE_KEY", input["key"].as_str().unwrap());
     let tenant = crate::session::ui_store::current_tenant_scope();
     let (project, _) = crate::project::from_directory(&tenant, root).await.unwrap();
-    let context = crate::project::instance::Context { directory: root.to_string_lossy().into(), worktree: project.worktree.clone(), project };
+    let context = crate::project::instance::Context {
+        directory: root.to_string_lossy().into(),
+        worktree: project.worktree.clone(),
+        project,
+    };
     crate::project::instance::provide_context(context, llm_runtime::acp::acceptance_support::skill_mounts::run::<super::super::request::RuntimeHost>(input, value)).await;
 }
 #[tokio::test]
@@ -18,7 +22,10 @@ async fn acp_skill_mount_harness_initial_prompt_contains_no_body() {
     )
     .await;
     let root = tempfile::tempdir().unwrap();
-    llm_runtime::acp::acceptance_support::skill_mounts::initial_prompt_contains_no_body::<super::super::request::RuntimeHost>(root.path()).await;
+    llm_runtime::acp::acceptance_support::skill_mounts::initial_prompt_contains_no_body::<
+        super::super::request::RuntimeHost,
+    >(root.path())
+    .await;
 }
 
 #[tokio::test]

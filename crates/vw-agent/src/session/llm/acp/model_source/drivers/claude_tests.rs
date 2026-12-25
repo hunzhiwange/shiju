@@ -32,6 +32,10 @@ async fn acp_model_source_claude_disabled_model_and_missing_credentials_do_not_f
         project,
     };
     crate::project::instance::provide_context(context, async {
-        llm_runtime::acp::acceptance_support::negative::claude_rejects_native_account::<super::super::super::super::request::RuntimeHost>().await;
-    }).await;
+        llm_runtime::acp::acceptance_support::negative::claude_rejects_native_account::<
+            super::super::super::super::request::RuntimeHost,
+        >()
+        .await;
+    })
+    .await;
 }

@@ -1,18 +1,31 @@
+use super::{Error, ParsedAcpOptions};
+use crate::config;
 #[cfg(test)]
 use acp_types::PermissionMode;
+pub(crate) use llm_runtime::acp::config::{
+    build_acp_command_line, lookup_acp_command, normalize_acp_agent_config,
+};
 use serde_json::Value;
-use crate::config;
-use super::{Error, ParsedAcpOptions};
-pub(crate) use llm_runtime::acp::config::{normalize_acp_agent_config, build_acp_command_line, lookup_acp_command};
 
 pub(super) async fn apply_agent_defaults(
-    cfg: &config::schema::Config, options: &Value, backend: &str,
-    cwd: &std::path::Path, parsed: &mut ParsedAcpOptions, messages: &Value,
+    cfg: &config::schema::Config,
+    options: &Value,
+    backend: &str,
+    cwd: &std::path::Path,
+    parsed: &mut ParsedAcpOptions,
+    messages: &Value,
 ) -> Result<Value, Error> {
-    session_engine::acp_defaults::apply_agent_defaults::<DefaultsHost, _>(cfg, options, backend, cwd, parsed, messages).await
+    session_engine::acp_defaults::apply_agent_defaults::<DefaultsHost, _>(
+        cfg, options, backend, cwd, parsed, messages,
+    )
+    .await
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) async fn preflight_linux_reviewed_mcp(
     backend: &str,
     session: &str,
@@ -55,8 +68,11 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
         "{name} Linux ACP project does not match the admitted session"
     );
     let directory = crate::project::instance::directory();
-    let requested_cwd = options.get("cwd").and_then(Value::as_str)
-        .filter(|cwd| !cwd.trim().is_empty()).map(Path::new);
+    let requested_cwd = options
+        .get("cwd")
+        .and_then(Value::as_str)
+        .filter(|cwd| !cwd.trim().is_empty())
+        .map(Path::new);
     let (cwd, workspace) = desktop_workspace(
         &DesktopContext {
             session: session.to_owned(),
@@ -65,10 +81,14 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
         },
         session,
         requested_cwd,
-    ).map_err(|error| anyhow::anyhow!("{error}"))?;
+    )
+    .map_err(|error| anyhow::anyhow!("{error}"))?;
     anyhow::ensure!(
-        context.as_ref().and_then(|context| context.workspace_root())
-            .is_none_or(|root| root.canonicalize().ok().as_ref() == Some(&workspace)),
+        context.as_ref().and_then(|context| context.workspace_root()).is_none_or(|root| root
+            .canonicalize()
+            .ok()
+            .as_ref()
+            == Some(&workspace)),
         "{name} Linux ACP cwd does not match the authenticated workspace"
     );
     let mut cfg = config::get_current().await?;
@@ -92,24 +112,43 @@ pub(crate) async fn preflight_linux_reviewed_mcp(
         backend != "sigit" || llm_runtime::acp::skill_mounts::sigit_linux_gateway_mcp(),
         "siGit Linux MCP requires the reviewed Unix MCP candidate"
     );
-    preflight_reviewed_linux_stdio(owner, session, &cwd, &parsed.mcp_servers, gateway_project.is_some())
-        .await
+    preflight_reviewed_linux_stdio(
+        owner,
+        session,
+        &cwd,
+        &parsed.mcp_servers,
+        gateway_project.is_some(),
+    )
+    .await
 }
 
 struct DefaultsHost;
 impl session_engine::acp_defaults::DefaultsHost for DefaultsHost {
-    fn skills(cwd: &std::path::Path, cfg: &config::schema::Config) -> Vec<crate::skills::Skill> { crate::skills::load_skills_with_config(cwd, cfg) }
-    async fn mcp(cwd: &std::path::Path) -> anyhow::Result<acp_config::ResolvedAcpxConfig> { crate::tools::mcp_common::load_resolved_acp_config_from(cwd).await }
-    async fn permission_ceiling(key: &str) -> Result<permission_runtime::next::Ruleset, String> { crate::agent::native_permission_ceiling(key).await }
+    fn skills(cwd: &std::path::Path, cfg: &config::schema::Config) -> Vec<crate::skills::Skill> {
+        crate::skills::load_skills_with_config(cwd, cfg)
+    }
+    async fn mcp(cwd: &std::path::Path) -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
+        crate::tools::mcp_common::load_resolved_acp_config_from(cwd).await
+    }
+    async fn permission_ceiling(key: &str) -> Result<permission_runtime::next::Ruleset, String> {
+        crate::agent::native_permission_ceiling(key).await
+    }
     async fn preferences() -> anyhow::Result<Value> {
         let tenant = crate::session::ui_store::current_tenant_scope();
-        Ok(tokio::task::spawn_blocking(move || crate::session::ui_config::load_app_config_result(&tenant)).await??)
+        Ok(tokio::task::spawn_blocking(move || {
+            crate::session::ui_config::load_app_config_result(&tenant)
+        })
+        .await??)
     }
 }
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod config_tests;
 
-pub(crate) fn parse_acp_options(options: &Value, agent: &str, config: &config::schema::AcpAgentConfig) -> Result<ParsedAcpOptions, Error> {
+pub(crate) fn parse_acp_options(
+    options: &Value,
+    agent: &str,
+    config: &config::schema::AcpAgentConfig,
+) -> Result<ParsedAcpOptions, Error> {
     llm_runtime::acp::config::parse_acp_options(options, agent, config)
 }

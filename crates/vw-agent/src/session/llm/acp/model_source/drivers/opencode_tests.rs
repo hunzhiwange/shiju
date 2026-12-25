@@ -1,8 +1,6 @@
 use super::*;
 use crate::{config::schema::AcpAgentConfig, model_relay::RelayIdentity};
 
-
-
 #[tokio::test]
 async fn acp_model_source_opencode_missing_credentials_and_disabled_model_never_use_native_account()
 {
@@ -39,10 +37,20 @@ async fn acp_model_source_opencode_missing_credentials_and_disabled_model_never_
     };
     let relay_context = context.clone();
     crate::project::instance::provide_context(context, async {
-        let config = AcpAgentConfig { command:"opencode".into(), args:vec!["acp".into()], ..Default::default() };
-        let active = crate::provider::provider::get_model("opencode-offline-no-account", "active-model").await.unwrap();
+        let config = AcpAgentConfig {
+            command: "opencode".into(),
+            args: vec!["acp".into()],
+            ..Default::default()
+        };
+        let active =
+            crate::provider::provider::get_model("opencode-offline-no-account", "active-model")
+                .await
+                .unwrap();
         let identity = crate::session::llm::acp::model_source::launch_identity(
-            relay_context.project.id.clone(), "opencode", &active, "missing-key",
+            relay_context.project.id.clone(),
+            "opencode",
+            &active,
+            "missing-key",
         );
         let mut profile = AcpLaunchProfile::new(&config, identity).unwrap();
         profile.model_api = Some(active.api.clone());
@@ -50,9 +58,15 @@ async fn acp_model_source_opencode_missing_credentials_and_disabled_model_never_
             profile.binding.clone(),
             std::sync::Arc::new(crate::model_relay::ProviderRelayBackend::new().unwrap()),
             relay_context,
-        ).await.unwrap();
+        )
+        .await
+        .unwrap();
         let relay_endpoint = format!("http://{}", server.address());
         profile.attach_server(server);
-        llm_runtime::acp::acceptance_support::negative::opencode_rejects_native_account::<super::super::super::super::request::RuntimeHost>(profile, active, config, relay_endpoint).await;
-    }).await;
+        llm_runtime::acp::acceptance_support::negative::opencode_rejects_native_account::<
+            super::super::super::super::request::RuntimeHost,
+        >(profile, active, config, relay_endpoint)
+        .await;
+    })
+    .await;
 }

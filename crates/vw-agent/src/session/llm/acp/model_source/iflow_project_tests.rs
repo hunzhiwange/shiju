@@ -329,10 +329,8 @@ async fn host_project_mcp_contract(agent: &str, test_name: &str) {
     let batch = prepare_mounted(true).await.unwrap();
     let (servers, approve) = batch.managed_mcp.as_ref().unwrap();
     let (project_server, mounted_server) = two_projected_services(servers);
-    let mount_removal = [
-        (project_server, "project-before-removal"),
-        (mounted_server, "mounted-before-removal"),
-    ];
+    let mount_removal =
+        [(project_server, "project-before-removal"), (mounted_server, "mounted-before-removal")];
     for (server, call_id) in mount_removal {
         let identity = format!("mcp__{}__read_fixture", server.name);
         assert!(approve(&identity, call_id, &json!({}), Box::new(|| true)));
@@ -399,6 +397,8 @@ async fn wait_for_retirement(profile: &AcpLaunchProfile) {
 fn assert_revoked(response: Result<reqwest::Response, reqwest::Error>) {
     match response {
         Ok(response) => assert!(matches!(response.status().as_u16(), 401 | 403)),
-        Err(error) => assert!(!error.is_timeout() && (error.is_connect() || error.is_request()), "{error}"),
+        Err(error) => {
+            assert!(!error.is_timeout() && (error.is_connect() || error.is_request()), "{error}")
+        }
     }
 }

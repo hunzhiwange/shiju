@@ -36,7 +36,10 @@ fn build_system_messages_keeps_pre_rendered_runtime_prompt_once() {
 
     let joined = build_system_messages(&input).join("\n");
 
-    llm_runtime::system_message_contract::rendered_runtime_once(&joined, crate::session::system::UNIFIED_PROMPT_MARKER);
+    llm_runtime::system_message_contract::rendered_runtime_once(
+        &joined,
+        crate::session::system::UNIFIED_PROMPT_MARKER,
+    );
 }
 
 #[test]

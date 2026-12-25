@@ -3,8 +3,14 @@ struct NativeCatalogPorts;
 #[async_trait::async_trait]
 impl contracts::CatalogPorts for NativeCatalogPorts {
     type Host = super::backend::NativeAcpHost;
-    fn home() -> &'static std::path::Path { &crate::global::paths().home }
-    async fn read_catalog_mounts(project: &vw_api_transport::ProjectScope, id: &str) -> Result<agent_acp::catalog_mounts::CatalogMountSnapshot, acp_server::server::BackendError> {
+    fn home() -> &'static std::path::Path {
+        &crate::global::paths().home
+    }
+    async fn read_catalog_mounts(
+        project: &vw_api_transport::ProjectScope,
+        id: &str,
+    ) -> Result<agent_acp::catalog_mounts::CatalogMountSnapshot, acp_server::server::BackendError>
+    {
         super::read_catalog_mounts(project, id).await
     }
 }

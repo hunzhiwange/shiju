@@ -1,6 +1,9 @@
-use vw_api_acp_model::acp_session::{AcpSessionOptions, AcpSessionSelection};
 #[cfg(any(test, target_arch = "wasm32"))]
-pub(super) use llm_runtime::acp::controls::{is_model_config, is_managed_effort_config, is_permission_config, has_saved_config_category, prepare_access_restore};
+pub(super) use llm_runtime::acp::controls::{
+    has_saved_config_category, is_managed_effort_config, is_model_config, is_permission_config,
+    prepare_access_restore,
+};
+use vw_api_acp_model::acp_session::{AcpSessionOptions, AcpSessionSelection};
 fn host() -> llm_runtime::acp::controls::Host {
     llm_runtime::acp::controls::Host {
         tenant: crate::session::ui_store::current_tenant_scope,
@@ -16,7 +19,11 @@ pub(crate) fn annotate_model_source(options: &mut AcpSessionOptions, agent: &str
 pub(crate) async fn read(session_id: &str, directory: &str) -> Result<AcpSessionOptions, String> {
     llm_runtime::acp::controls::read(&host(), session_id, directory).await
 }
-pub(crate) async fn select(session_id: &str, directory: &str, selection: AcpSessionSelection) -> Result<AcpSessionOptions, String> {
+pub(crate) async fn select(
+    session_id: &str,
+    directory: &str,
+    selection: AcpSessionSelection,
+) -> Result<AcpSessionOptions, String> {
     llm_runtime::acp::controls::select(&host(), session_id, directory, selection).await
 }
 #[cfg(test)]

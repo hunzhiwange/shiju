@@ -49,17 +49,34 @@ async fn acp_server_skill_overlay_same_name_sources_are_isolated_and_explicit_em
     agent_acp::host_migration_53_overlay_contracts::acp_server_skill_overlay_same_name_sources_are_isolated_and_explicit_empty_clears::<super::backend::NativeAcpHost>(|root, sources| crate::skills::load_session_skills(root, &crate::config::Config::default(), sources, true).map_err(|error| error.to_string())).await;
 }
 
-fn native_overlay_context(id: &str, root: &std::path::Path, sources: super::mounts::SessionSkillSources, deny: bool) -> std::sync::Arc<crate::tools::ToolUseContext> {
-    let context = crate::tools::ToolUseContext::new(id, Some(root.to_str().unwrap().into())).with_session_skills(sources);
+fn native_overlay_context(
+    id: &str,
+    root: &std::path::Path,
+    sources: super::mounts::SessionSkillSources,
+    deny: bool,
+) -> std::sync::Arc<crate::tools::ToolUseContext> {
+    let context = crate::tools::ToolUseContext::new(id, Some(root.to_str().unwrap().into()))
+        .with_session_skills(sources);
     std::sync::Arc::new(if deny {
-        context.with_delegated_skill_rules(vec![permission_types::Rule { permission: "skill".into(), pattern: "overlay_probe".into(), action: permission_types::Action::Deny }])
+        context.with_delegated_skill_rules(vec![permission_types::Rule {
+            permission: "skill".into(),
+            pattern: "overlay_probe".into(),
+            action: permission_types::Action::Deny,
+        }])
     } else {
         context.with_explicitly_requested_skills(["overlay_probe"])
     })
 }
-fn native_overlay_skill(id: String, root: &std::path::Path) -> std::sync::Arc<dyn crate::tools::Tool> {
+fn native_overlay_skill(
+    id: String,
+    root: &std::path::Path,
+) -> std::sync::Arc<dyn crate::tools::Tool> {
     std::sync::Arc::new(crate::tools::skill::SkillTool::new_with_runtime_config(
-        std::sync::Arc::new(crate::security::SecurityPolicy::default()), id, false, root.into(), std::sync::Arc::new(crate::config::Config::default()),
+        std::sync::Arc::new(crate::security::SecurityPolicy::default()),
+        id,
+        false,
+        root.into(),
+        std::sync::Arc::new(crate::config::Config::default()),
     ))
 }
 
@@ -77,7 +94,11 @@ async fn acp_mounted_skill_file_read_uses_only_the_current_scoped_lease() {
     let external = tempfile::tempdir().unwrap();
     let selected = external.path().join("selected");
     std::fs::create_dir(&selected).unwrap();
-    std::fs::write(selected.join("SKILL.md"), "---\nname: mounted_read\ndescription: exercise scoped read\n---\nRead value.txt.\n").unwrap();
+    std::fs::write(
+        selected.join("SKILL.md"),
+        "---\nname: mounted_read\ndescription: exercise scoped read\n---\nRead value.txt.\n",
+    )
+    .unwrap();
     let attachment = selected.join("value.txt");
     std::fs::write(&attachment, "mounted read receipt").unwrap();
     let unselected = external.path().join("unselected.txt");
@@ -89,7 +110,9 @@ async fn acp_mounted_skill_file_read_uses_only_the_current_scoped_lease() {
     let scope = session_port::SessionScope::new(tenant.clone(), workspace.path()).unwrap();
     let session = "mounted-file-read";
     let (sources, _) = agent_acp::mounts::prepare_skills(
-        &scope, session, &BackendMountRequest {
+        &scope,
+        session,
+        &BackendMountRequest {
             skills: Some(SessionMountSelection {
                 version: 1,
                 skills: vec![SessionSkillMount {
@@ -98,8 +121,13 @@ async fn acp_mounted_skill_file_read_uses_only_the_current_scoped_lease() {
                 }],
             }),
             mcp_servers: vec![],
-        }, &[], SessionMountRevision(1), &Default::default(), Vec::new,
-    ).unwrap();
+        },
+        &[],
+        SessionMountRevision(1),
+        &Default::default(),
+        Vec::new,
+    )
+    .unwrap();
     let security = Arc::new(crate::security::SecurityPolicy {
         workspace_dir: scope.directory().into(),
         workspace_only: true,
@@ -108,8 +136,14 @@ async fn acp_mounted_skill_file_read_uses_only_the_current_scoped_lease() {
     let tools: Vec<Box<dyn crate::tools::Tool>> =
         vec![Box::new(crate::tools::file_read::FileReadTool::new(security.clone()))];
     let context = |id: &str| {
-        Arc::new(crate::tools::ToolUseContext::new(id, Some(scope.directory().to_string_lossy().into_owned()))
-            .with_security(security.clone()).with_session_skills(sources.clone()))
+        Arc::new(
+            crate::tools::ToolUseContext::new(
+                id,
+                Some(scope.directory().to_string_lossy().into_owned()),
+            )
+            .with_security(security.clone())
+            .with_session_skills(sources.clone()),
+        )
     };
     let read = |path: &std::path::Path, ctx| {
         execute_tool_from_registry(&tools, "file_read", json!({"path": path}), ctx)
@@ -122,9 +156,14 @@ async fn acp_mounted_skill_file_read_uses_only_the_current_scoped_lease() {
         assert!(read(path, context(session)).await.is_err(), "{path:?}");
     }
     assert!(read(&attachment, context("another-session")).await.is_err());
-    let foreign_project = Arc::new(crate::tools::ToolUseContext::new(
-        session, Some(external.path().to_string_lossy().into_owned()),
-    ).with_security(security.clone()).with_session_skills(sources.clone()));
+    let foreign_project = Arc::new(
+        crate::tools::ToolUseContext::new(
+            session,
+            Some(external.path().to_string_lossy().into_owned()),
+        )
+        .with_security(security.clone())
+        .with_session_skills(sources.clone()),
+    );
     assert!(read(&attachment, foreign_project).await.is_err());
 
     let foreign_tenant = TenantScope::new("other-platform", "other-company").unwrap();
@@ -132,7 +171,8 @@ async fn acp_mounted_skill_file_read_uses_only_the_current_scoped_lease() {
     for foreign in [foreign_tenant, foreign_user] {
         crate::session::ui_store::with_tenant_scope(foreign, async {
             assert!(read(&attachment, context(session)).await.is_err());
-        }).await;
+        })
+        .await;
     }
 
     let input = json!({"path": attachment});

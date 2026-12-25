@@ -28,8 +28,10 @@ pub(super) fn edit_menu(app: &App) -> iced::Element<'_, Message> { domain::edit_
 pub(super) fn view_menu(app: &App) -> iced::Element<'_, Message> { domain::view_menu(&inputs(app)).map(map) }
 pub(super) fn help_menu(app: &App) -> iced::Element<'_, Message> { domain::help_menu(&inputs(app)).map(map) }
 pub(crate) fn map(event: domain::Message) -> Message { match event {
+domain::Message::FileNewWindow => Message::View(message::ViewMessage::OpenNewWindow),
 domain::Message::ProjectFileNewSession => Message::View(message::ViewMessage::ProjectFileNewSession),
 domain::Message::ProjectFileNewProject => Message::View(message::ViewMessage::ProjectFileNewProject),
+domain::Message::FileOpenFolder => Message::Project(message::ProjectMessage::OpenFolderPressed),
 domain::Message::ProjectFileShowSessions => Message::View(message::ViewMessage::ProjectFileShowSessions),
 domain::Message::ProjectFileShowProjects => Message::View(message::ViewMessage::ProjectFileShowProjects),
 domain::Message::ProjectFileSaveAll => Message::View(message::ViewMessage::ProjectFileSaveAll),

@@ -65,7 +65,32 @@ fn preserves_projection(message: &Message) -> bool {
             | ViewMessage::WorkSidebarFilterToggled
             | ViewMessage::WorkSidebarFilterClosed
             | ViewMessage::WorkSidebarMoreOpened
-            | ViewMessage::WorkSidebarMoreClosed,
+            | ViewMessage::WorkSidebarMoreClosed
+            | ViewMessage::CustomSectionMenuToggled(_)
+            | ViewMessage::CustomSectionMenuClosed
+            | ViewMessage::CustomSectionDrag {
+                event:
+                    desktop_workspace::project_order::view::DragEvent::Start(_)
+                    | desktop_workspace::project_order::view::DragEvent::Hover(_)
+                    | desktop_workspace::project_order::view::DragEvent::Leave(_)
+                    | desktop_workspace::project_order::view::DragEvent::Cancel,
+                ..
+            }
+            | ViewMessage::CustomSectionFinishDrag(
+                desktop_workspace::project_order::view::DragEvent::Cancel,
+            )
+            | ViewMessage::OpenCreateCustomSectionModal(_)
+            | ViewMessage::OpenRenameCustomSectionModal(_)
+            | ViewMessage::ArchiveCustomSectionChats(_)
+            | ViewMessage::CustomSectionModalNameChanged(_)
+            | ViewMessage::CustomSectionModalCancelled
+            | ViewMessage::OpenCreateProjectModal
+            | ViewMessage::CreateProjectNameChanged(_)
+            | ViewMessage::CreateProjectParentChanged(_)
+            | ViewMessage::CreateProjectBrowseParent
+            | ViewMessage::CreateProjectParentPicked(_)
+            | ViewMessage::CreateProjectInitGitToggled(_)
+            | ViewMessage::CreateProjectCancelled,
         ) => true,
         Message::Preview(_) | Message::Editor(_) | Message::ChatMarkdownSelectionChanged { .. } => {
             true

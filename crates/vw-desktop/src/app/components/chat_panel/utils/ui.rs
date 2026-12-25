@@ -5,6 +5,8 @@ pub fn chat_context_menu<'a>(i18n: crate::app::i18n::I18n, is_open: bool) -> Opt
     desktop_chat_view::utils::ui::chat_context_menu(i18n, is_open).map(|menu| menu.map(|action| Message::Chat(match action {
         TextContextAction::Copy => ChatMessage::CopyContextMenuText,
         TextContextAction::Append => ChatMessage::AppendContextMenuText,
+        TextContextAction::AddToMemos => ChatMessage::AddContextMenuTextToMemos,
+        TextContextAction::AddToStickies => ChatMessage::AddContextMenuTextToStickies,
         TextContextAction::Baidu => ChatMessage::SearchContextMenuWithBaidu,
         TextContextAction::Google => ChatMessage::SearchContextMenuWithGoogle,
         TextContextAction::Bing => ChatMessage::SearchContextMenuWithBing,

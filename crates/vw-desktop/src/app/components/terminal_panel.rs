@@ -77,6 +77,10 @@ fn surface(app: &App, resource_tab: bool) -> iced::Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         content_menu: active_group.then_some(app.terminal.content_menu).flatten(),
         #[cfg(not(target_arch = "wasm32"))]
+        content_menu_link: active_group
+            .then_some(app.terminal.content_menu_link.as_ref())
+            .flatten(),
+        #[cfg(not(target_arch = "wasm32"))]
         is_fullscreen: !resource_tab && app.terminal.is_fullscreen,
     };
     #[cfg(not(target_arch = "wasm32"))]

@@ -148,6 +148,8 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
     if matches!(
         message,
         ChatMessage::SelectComputerControl
+        | ChatMessage::SelectMemoCreate
+        | ChatMessage::SelectStickyCreate
         | ChatMessage::CreateTaskPlan
         | ChatMessage::RunTaskPlan
         | ChatMessage::GitCommitChinese
@@ -272,6 +274,34 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 return app.show_localized_toast(
                     crate::app::state::ToastKind::Warning,
                     "当前会话未启用电脑操控",
+                    vec![],
+                );
+            }
+            let selector = &mut app.current_session_runtime_mut().tool_selector;
+            if !selector.is_manual_tool_selected(tool_id) {
+                selector.toggle_manual_tool(tool_id);
+            }
+            shared::focus_input_editor(app)
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::SelectMemoCreate | ChatMessage::SelectStickyCreate => {
+            app.session_state.input_popovers.set_media_shortcuts(false);
+            let runtime = app.current_session_runtime();
+            if runtime.acp_agent.is_some() || runtime.is_employee_chat() {
+                return Task::none();
+            }
+            let (tool_id, disabled_notice) = if matches!(message, ChatMessage::SelectMemoCreate) {
+                (config_tools::MEMO_CREATE_TOOL_ID, "当前会话未启用新建备忘录")
+            } else {
+                (config_tools::STICKY_CREATE_TOOL_ID, "当前会话未启用新建便签")
+            };
+            if app
+                .session_allowed_tools_for_request(&runtime)
+                .is_some_and(|tools| !tools.iter().any(|id| id == tool_id))
+            {
+                return app.show_localized_toast(
+                    crate::app::state::ToastKind::Warning,
+                    disabled_notice,
                     vec![],
                 );
             }
@@ -647,11 +677,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     }
                 }
             }
-            app.fullscreen_layout_settling = true;
-            crate::app::message::after(
-                Duration::from_millis(180),
-                Message::View(message::ViewMessage::FullscreenLayoutSettled),
-            )
+            finish_chat_layout_toggle(app)
         }
         ChatMessage::ToggleHalfFullscreen => {
             match app.navigation_mode.workspace_mode {
@@ -672,11 +698,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     }
                 }
             }
-            app.fullscreen_layout_settling = true;
-            crate::app::message::after(
-                Duration::from_millis(180),
-                Message::View(message::ViewMessage::FullscreenLayoutSettled),
-            )
+            finish_chat_layout_toggle(app)
         }
         ChatMessage::FullscreenOverlayEntered => {
             app.chat_interaction.show_chat_fullscreen_overlay = true;
@@ -939,6 +961,12 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         ChatMessage::CloseResetMenu => context_menus::handle_close_reset_menu(app),
         ChatMessage::CopyContextMenuText => context_menus::handle_copy_context_menu_text(app),
         ChatMessage::AppendContextMenuText => context_menus::handle_append_context_menu_text(app),
+        ChatMessage::AddContextMenuTextToMemos => {
+            context_menus::handle_add_context_menu_text_to_memos(app)
+        }
+        ChatMessage::AddContextMenuTextToStickies => {
+            context_menus::handle_add_context_menu_text_to_stickies(app)
+        }
         ChatMessage::SearchContextMenuWithBaidu => {
             context_menus::handle_search_context_menu_with_baidu(app)
         }
@@ -950,6 +978,37 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         }
         _ => Task::none(),
     }
+}
+
+fn chat_layout_scroll_target(app: &App) -> f32 {
+    if app.chat_view.chat_auto_scroll {
+        1.0
+    } else {
+        app.chat_view.chat_virtualizer.relative_y()
+    }
+}
+
+fn finish_chat_layout_toggle(app: &mut App) -> Task<Message> {
+    app.fullscreen_layout_settling = true;
+    let settled = message::after(
+        Duration::from_millis(180),
+        Message::View(message::ViewMessage::FullscreenLayoutSettled),
+    );
+    if app.chat_view.chat.is_empty() {
+        return settled;
+    }
+
+    // Switching panel parents can rebuild the scrollable. Restore it on the
+    // new tree immediately so the settle timer cannot undo a later user scroll.
+    let restore = iced::widget::operation::snap_to(
+        app.chat_view.chat_scroll_id.clone(),
+        iced::widget::scrollable::RelativeOffset {
+            x: None,
+            y: Some(chat_layout_scroll_target(app)),
+        },
+    )
+    .map(|_: ()| Message::CopyDone);
+    Task::batch([restore, super::measure_visible_chat_messages_task(), settled])
 }
 
 pub(crate) fn apply_chat_scroll_changed(

@@ -41,6 +41,7 @@ fn map(event: domain::Message) -> Message {
         domain::Message::View(domain::ViewMessage::OpenUrlExternal(url)) => {
             Message::View(crate::app::message::ViewMessage::OpenUrlExternal(url))
         }
+        domain::Message::OpenMarkdownPath(path) => crate::app::message::preview::open_markdown_path(path),
         domain::Message::CopyCode(text) => Message::CopyCode(text),
         domain::Message::AppendToInput(text) => {
             crate::app::components::text_editor_context_menu::text_context_message(

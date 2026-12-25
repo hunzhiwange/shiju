@@ -34,7 +34,7 @@ use desktop_ui_controls::tooltip::tooltip_dark_style;
 use iced::keyboard::{Key, key::Named};
 use iced::widget::markdown::HeadingLevel;
 use iced::widget::{
-    Space, button, column, container, markdown, mouse_area, responsive, row, scrollable, text,
+    Space, button, column, container, mouse_area, responsive, row, scrollable, text,
     text_editor, tooltip,
 };
 use iced::{Alignment, Color, Element, Font, Length, Point, Theme};
@@ -413,7 +413,7 @@ fn editor_parts<'a>(
             };
             composer.view(input.into())
         } else {
-            let input = markdown_editor::source_editor(field.body, theme, Some(field.id))
+            let input = markdown_editor::source_editor(field.body, theme, Some(field.id.into()))
                 .placeholder(field.placeholder)
                 .height(field.height);
             let input = if field.enabled {
@@ -838,7 +838,7 @@ fn render<'a>(
     markdown_editor::selectable_preview(
         document,
         source,
-        markdown::Settings::with_text_size(14, theme),
+        theme,
         if wide_line_height {
             text::LineHeight::Relative(1.6)
         } else {
@@ -862,6 +862,7 @@ fn render<'a>(
                 None => Message::View(ViewMessage::OpenUrlExternal(url)),
             },
         },
+        crate::app::message::preview::open_markdown_path,
         on_toggle,
     )
 }

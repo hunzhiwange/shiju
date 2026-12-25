@@ -1,4 +1,4 @@
-use crate::app::{App, Message, message::ViewMessage};
+use crate::app::{App, Message};
 use desktop_chat_view::message_view::workspace_links as local;
 pub(super) use local::LinkTarget;
 #[cfg(not(target_arch = "wasm32"))]
@@ -38,7 +38,7 @@ impl<'a> WorkspaceLinks<'a> {
             {
                 open(image_source(path, _session_id, _sequence))
             }
-            effect => map(effect),
+            effect => crate::app::message::preview::markdown_link_message(effect),
         }
     }
 
@@ -82,16 +82,5 @@ fn image_source(path: String, session_id: Option<&str>, sequence: Option<u64>) -
         path,
         session_id: session_id.map(str::to_owned),
         message_key: sequence.map(|sequence| format!("seq:{sequence}:markdown")),
-    }
-}
-fn map(effect: local::LinkEffect) -> Message {
-    match effect {
-        local::LinkEffect::OpenUrlExternal(url) => Message::View(ViewMessage::OpenUrlExternal(url)),
-        local::LinkEffect::OpenChatPath(path) => Message::View(ViewMessage::OpenChatPath(path)),
-        local::LinkEffect::Unresolved(path) => Message::View(ViewMessage::ChatPathKindResolved {
-            path,
-            result: Err("无法确定本地路径的绝对位置".to_owned()),
-        }),
-        local::LinkEffect::None => Message::None,
     }
 }

@@ -308,7 +308,7 @@ fn send_to_existing_session(app: &mut App, session_id: String, input: String) ->
     let runtime = app.get_session_runtime_mut(&session_id);
     runtime.input_editor = iced::widget::text_editor::Content::with_text(&input);
 
-    let task = send_current_session_text_only(app);
+    let task = send_background_session_text_only(app);
     app.store_session_chat_snapshot(
         session_id,
         crate::app::session::shared_chat_messages(app.chat_view.chat.clone()),
@@ -336,6 +336,31 @@ fn send_current_session_text_only(app: &mut App) -> Task<Message> {
     let task = send_current_session_input(app);
     app.session_state.files = previous_files;
     task
+}
+
+fn send_background_session_text_only(app: &mut App) -> Task<Message> {
+    let previous_files = std::mem::take(&mut app.session_state.files);
+    let task = send_background_session_input(app);
+    app.session_state.files = previous_files;
+    task
+}
+
+fn send_background_session_input(app: &mut App) -> Task<Message> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if crate::app::digital_employees::chat_picker::is_open(app) {
+        return app.show_localized_toast(crate::app::state::ToastKind::Warning, "请先选择要对话的数字员工", vec![]);
+    }
+    let runtime = app.current_session_runtime();
+    if let Some(backend) = runtime.acp_agent.as_deref().filter(|_| !runtime.is_employee_chat())
+        && app.acp_settings.installed.get(backend) == Some(&false)
+    {
+        return app.show_localized_toast(
+            crate::app::state::ToastKind::Warning,
+            "CLI 未安装，请通过输入区的安装 / 运行设置安装",
+            vec![],
+        );
+    }
+    send_current_session_input_checked(app)
 }
 
 fn session_info_is_compacting(app: &App, session_id: &str) -> bool {
@@ -1628,6 +1653,15 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
                     })
                 },
             );
+        }
+        let resolved_project_id = inferred_project_id.unwrap_or_default();
+        if let Some(placement) = app.navigation_sidebar.pending_new_session_placement.take() {
+            save_tasks.push(crate::app::message::project::apply_new_session_placement(
+                app,
+                resolved_project_id,
+                &id,
+                placement,
+            ));
         }
         let mut runtime = app.current_session_runtime();
         desktop_session::message::chat::lifecycle::initialize_draft(

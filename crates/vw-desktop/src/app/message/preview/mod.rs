@@ -11,6 +11,28 @@ pub mod tab;
 
 pub use desktop_editor::preview::message::PreviewMessage;
 
+pub(crate) fn open_markdown_path(path: String) -> Message {
+    use desktop_chat_view::message_view::workspace_links::{LinkTarget, link_click_message};
+    markdown_link_message(link_click_message(LinkTarget::File(path), None))
+}
+
+pub(crate) fn markdown_link_message(
+    effect: desktop_chat_view::message_view::workspace_links::LinkEffect,
+) -> Message {
+    use crate::app::message::ViewMessage;
+    use desktop_chat_view::message_view::workspace_links::LinkEffect;
+
+    match effect {
+        LinkEffect::OpenUrlExternal(url) => Message::View(ViewMessage::OpenUrlExternal(url)),
+        LinkEffect::OpenChatPath(path) => Message::View(ViewMessage::OpenChatPath(path)),
+        LinkEffect::Unresolved(path) => Message::View(ViewMessage::ChatPathKindResolved {
+            path,
+            result: Err("无法确定本地路径的绝对位置".to_owned()),
+        }),
+        LinkEffect::None => Message::None,
+    }
+}
+
 pub(crate) fn dismiss_preview_popup_menus(app: &mut App) {
     desktop_editor::preview::tab::dismiss_preview_popup_menus(&mut tab::state(app));
 }
@@ -58,6 +80,7 @@ pub fn update(app: &mut App, message: PreviewMessage) -> Task<Message> {
         | PreviewMessage::PathSegmentClicked(_, _)
         | PreviewMessage::TabRightClicked(_, _, _)
         | PreviewMessage::TabMenuClose
+        | PreviewMessage::MoveTab { .. }
         | PreviewMessage::TabMenuCloseLeft(_)
         | PreviewMessage::TabMenuCloseRight(_)
         | PreviewMessage::TabMenuCloseAll => tab::update(app, message),

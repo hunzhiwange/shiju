@@ -43,6 +43,10 @@ pub(crate) fn overlay_obscures_webview(app: &App, sidebar_visible: bool) -> bool
         || app.git.file_to_discard.is_some()
         || app.git.git_diff_comment_draft.is_some()
         || app.workspace_state.recent_project_remove_confirm_path.is_some()
+        || app.workspace_state.session_menu_id.is_some()
+        || app.navigation_sidebar.custom_section_modal.is_some()
+        || app.navigation_sidebar.create_project_modal.is_some()
+        || app.navigation_sidebar.custom_section_menu.is_some()
         || app.session_state.session_rename_id.is_some()
         || app.main_tabs.rename.is_some()
         || app

@@ -106,7 +106,9 @@ pub(super) fn run(app: &mut App, root: &str, action: FileTreeAction) -> Task<Mes
             state.files.interaction.set_clipboard(mode, paths);
             app.show_localized_toast(ToastKind::Success, label, vec![])
         }
-        FileTreeAction::CopyPath => iced::clipboard::write(paths.join("\n")),
+        FileTreeAction::CopyName | FileTreeAction::CopyParentDirectory | FileTreeAction::CopyPath => {
+            action.clipboard_text(&paths).map_or_else(Task::none, iced::clipboard::write)
+        }
         FileTreeAction::CopyRelativePath => iced::clipboard::write(
             paths
                 .iter()

@@ -112,6 +112,14 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         app.session_state.session_runtime_states.clear();
         app.session_state.session_history_reset_boundaries = Default::default();
         app.session_state.session_reasoning_efforts.clear();
+        app.session_state.pending_question_tool_calls.clear();
+        app.session_state.question_modal_request_id = None;
+        app.session_state.question_modal_request = None;
+        app.session_state.question_modal_requests.clear();
+        app.session_state.question_modal_answers.clear();
+        app.session_state.question_modal_custom.clear();
+        app.session_state.permission_modal_request_id = None;
+        app.session_state.permission_modal_request = None;
         app.session_state.permission_modal_requests.clear();
         app.session_state.paged_chat_timeline = None;
         app.close_session_transient_ui();

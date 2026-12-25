@@ -363,6 +363,12 @@ impl App {
                 iced::event::listen_with(map_global_event)
             },
             crate::app::project_order::subscription(self),
+            if self.navigation_sidebar.custom_section_drag.is_some() {
+                desktop_workspace::project_order::view::subscription(self.main_window_id)
+                    .map(|event| Message::View(message::ViewMessage::CustomSectionFinishDrag(event)))
+            } else {
+                Subscription::none()
+            },
         ]);
 
         #[cfg(not(target_arch = "wasm32"))]
@@ -386,6 +392,7 @@ impl App {
 
         let question_poll = if self.any_session_requesting()
             || self.session_state.question_modal_request_id.is_some()
+            || !self.session_state.question_modal_requests.is_empty()
         {
             iced::time::every(std::time::Duration::from_secs(10))
                 .map(|_| Message::Chat(message::ChatMessage::QuestionPollTick))
@@ -395,6 +402,7 @@ impl App {
 
         let permission_poll = if self.any_session_requesting()
             || self.session_state.permission_modal_request_id.is_some()
+            || !self.session_state.permission_modal_requests.is_empty()
         {
             iced::time::every(std::time::Duration::from_secs(10))
                 .map(|_| Message::Chat(message::ChatMessage::PermissionPollTick))

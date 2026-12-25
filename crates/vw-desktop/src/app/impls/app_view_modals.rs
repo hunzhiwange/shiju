@@ -6,6 +6,8 @@ pub(crate) use crate::app::components::system_settings_companion::size_modal::wi
 mod account_details;
 mod chat_fork;
 mod chat_reset;
+mod create_project;
+mod custom_section;
 mod file_tree_delete;
 mod git_diff;
 mod permission_modal;
@@ -17,6 +19,8 @@ mod rename;
 pub(crate) use account_details::with_account_details;
 pub(crate) use chat_fork::with_chat_fork_dialog;
 pub(crate) use chat_reset::with_chat_reset_dialog;
+pub(crate) use create_project::with_create_project_modal;
+pub(crate) use custom_section::with_custom_section_modal;
 pub(crate) use file_tree_delete::with_file_tree_delete_confirm;
 pub(crate) use git_diff::with_git_diff_overlays;
 pub(crate) use permission_modal::with_permission_modal;

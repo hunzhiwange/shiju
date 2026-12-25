@@ -206,7 +206,11 @@ fn boot_app() -> (app::App, iced::Task<app::Message>) {
         #[cfg(windows)]
         let prepare_window = app::App::prepare_windows_main_window(main_window_id);
         #[cfg(not(windows))]
-        let prepare_window = app.restore_main_window_state();
+        let prepare_window = if app::single_instance::is_secondary_window() {
+            iced::Task::none()
+        } else {
+            app.restore_main_window_state()
+        };
         (
             app,
             iced::Task::batch([startup_task, main_window_task.discard().chain(prepare_window)]),

@@ -7,7 +7,7 @@ use crate::app::components::workbench_sidebar::{
 use crate::app::message::{PreviewMessage, ViewMessage, git::GitMessage};
 use crate::app::{App, Message, Screen};
 use desktop_assets::assets::Icon;
-use desktop_editor::components::preview_panel::tabs::preview_tab_menu;
+use desktop_editor::components::preview_panel::tabs::{move_actions, preview_tab_menu};
 use desktop_editor::components::preview_panel::view::{
     content::preview_unavailable,
     editor_popovers, header_tabs,
@@ -199,6 +199,15 @@ fn workspace<'a>(app: &'a App, i18n: I18n) -> Element<'a, Message> {
                 width,
                 app.layout_drag.file_tree_left,
                 keep_open,
+                app.layout_drag.dragging_horizontal_pane(HorizontalPane::GitWorkbench),
+                |width, min_width, max_width| {
+                    Message::View(ViewMessage::HorizontalPaneDragStarted {
+                        pane: HorizontalPane::GitWorkbench,
+                        width,
+                        min_width,
+                        max_width,
+                    })
+                },
             )
         } else if narrow {
             column![
@@ -474,11 +483,13 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
         select: state.file_message(files::Event::SelectPreview(tab.id)),
         close: state.file_message(files::Event::ClosePreview(tab.id)),
     });
-    let tabs = header_tabs::file_tab_strip(
+    let tabs = header_tabs::reorderable_file_tab_strip(
         tabs.collect(),
         state.file_picker_message(),
         i18n,
-        move |&id, tab| {
+        |_| (Message::None, Message::None),
+        move |&id, to| state.file_message(files::Event::MovePreview { id, to }),
+        move |&id, tab, index, count| {
             let tab = RightClickArea::new(
                 tab,
                 Box::new(move |position| {
@@ -504,6 +515,7 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
                     FileEvent::ClosePreviews(PreviewGroup::All),
                 ]
                 .map(|event| state.file_message(event)),
+                move_actions(index, count, |to| state.file_message(FileEvent::MovePreview { id, to })),
                 has_file.then_some(&file_action),
                 state.files.root.is_some(),
             );
@@ -556,6 +568,7 @@ fn file_preview<'a>(i18n: I18n, state: &'a Workbench, theme: &Theme) -> Element<
                 i18n,
                 theme,
                 |url| Message::Preview(PreviewMessage::DocumentLink(url)),
+                crate::app::message::preview::open_markdown_path,
                 (file.editor().is_some() && !state.switching_branch).then_some(move |toggle| {
                     state.file_message(files::Event::ToggleMarkdownTask(file.id, toggle))
                 }),

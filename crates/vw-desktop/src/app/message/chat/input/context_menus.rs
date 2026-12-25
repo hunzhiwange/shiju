@@ -91,6 +91,16 @@ pub(super) fn handle_append_context_menu_text(app: &mut App) -> Task<Message> {
     handle_text_context_action(app, TextContextAction::Append)
 }
 
+pub(super) fn handle_add_context_menu_text_to_memos(app: &mut App) -> Task<Message> {
+    let text = app.session_state.chat_context_menu.take_text();
+    crate::app::resource_tabs::memos::quick_add(app, text)
+}
+
+pub(super) fn handle_add_context_menu_text_to_stickies(app: &mut App) -> Task<Message> {
+    let text = app.session_state.chat_context_menu.take_text();
+    crate::app::resource_tabs::stickies::quick_add(app, text)
+}
+
 pub(super) fn handle_search_context_menu_with_baidu(app: &mut App) -> Task<Message> {
     handle_text_context_action(app, TextContextAction::Baidu)
 }

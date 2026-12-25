@@ -32,3 +32,18 @@ fn chat_panel_scroll_schedules_visible_measurement() {
     assert!(outcome.visible_range.0 > 0);
     assert!(outcome.visible_range.1 < app.chat_view.chat.len());
 }
+
+#[test]
+fn chat_layout_scroll_target_respects_manual_reading_and_tail_following() {
+    let (mut app, _) = crate::app::App::new();
+    app.chat_view.chat = (0..10).map(chat_entry).collect();
+    app.chat_view.chat_virtualizer = ChatVirtualizer::from_estimated_heights(&[100.0; 10]);
+    app.chat_view.chat_virtualizer.set_viewport_height(200.0);
+    app.chat_view.chat_virtualizer.set_scroll_top_px(400.0);
+
+    app.chat_view.chat_auto_scroll = false;
+    assert_eq!(super::chat_layout_scroll_target(&app), 0.5);
+
+    app.chat_view.chat_auto_scroll = true;
+    assert_eq!(super::chat_layout_scroll_target(&app), 1.0);
+}

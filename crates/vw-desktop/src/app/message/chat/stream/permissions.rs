@@ -22,9 +22,42 @@ fn permission_directory(app: &App) -> Option<String> {
 }
 
 fn clear_permission_modal(app: &mut App) {
-    desktop_session::message::chat::stream::permissions::clear_permission_modal(
-        &mut permission_state(app),
-    );
+    super::sync_confirmation_sidebar(app, |app| {
+        desktop_session::message::chat::stream::permissions::clear_permission_modal(
+            &mut permission_state(app),
+        );
+    });
+}
+
+fn request_directory(app: &App, session_id: &str) -> Option<String> {
+    app.known_session_directory(session_id)
+        .filter(|directory| !directory.trim().is_empty())
+}
+
+fn submit_permission_replies_scoped(
+    requests: Vec<(String, Option<String>)>,
+    reply: PendingPermissionReplyDto,
+) -> Task<Message> {
+    if requests.is_empty() {
+        return Task::none();
+    }
+
+    Task::perform(
+        async move {
+            let endpoint = crate::app::config::gateway_client_endpoint();
+            for (request_id, directory) in requests {
+                session_gateway::gateway_permission_reply_async(
+                    endpoint.clone(),
+                    &request_id,
+                    reply,
+                    directory.as_deref(),
+                )
+                .await?;
+            }
+            Ok(())
+        },
+        |res| Message::Chat(ChatMessage::PermissionReplySubmitted(res)),
+    )
 }
 
 fn current_full_access_session_id(app: &App) -> Option<&str> {
@@ -66,17 +99,32 @@ fn apply_current_permission_request(app: &mut App, request_id: Option<String>) {
 }
 
 fn apply_permission_request(app: &mut App, requests: Vec<PendingPermissionRequestDto>) {
-    desktop_session::message::chat::stream::permissions::apply_permission_request(
+    super::sync_confirmation_sidebar(app, |app| {
+        desktop_session::message::chat::stream::permissions::apply_permission_request(
+            &mut permission_state(app),
+            requests,
+        );
+    });
+}
+
+pub(super) fn focus_session_permission(app: &mut App, session_id: &str) {
+    desktop_session::message::chat::stream::permissions::select_permission_for_session(
         &mut permission_state(app),
-        requests,
+        session_id,
     );
 }
 
-pub(super) fn handle_permission_poll_tick(app: &App) -> Task<Message> {
-    let directory = permission_directory(app);
-    Task::perform(async move { session_gateway::gateway_permission_list_owned_async(crate::app::config::gateway_client_endpoint(), directory).await }, |res| {
-        Message::Chat(ChatMessage::PermissionListLoaded(res))
-    })
+pub(super) fn handle_permission_poll_tick(_app: &App) -> Task<Message> {
+    Task::perform(
+        async move {
+            session_gateway::gateway_permission_list_owned_async(
+                crate::app::config::gateway_client_endpoint(),
+                None,
+            )
+            .await
+        },
+        |res| Message::Chat(ChatMessage::PermissionListLoaded(res)),
+    )
 }
 
 pub(super) fn handle_permission_list_loaded(
@@ -215,11 +263,18 @@ pub(super) fn handle_permission_approve_always(app: &mut App) -> Task<Message> {
 }
 
 pub(super) fn handle_permission_approve_all_always(app: &mut App) -> Task<Message> {
-    let directory = permission_directory(app);
-    let request_ids = desktop_session::message::chat::stream::permissions::take_all_requests(
-        &mut permission_state(app),
-    );
-    submit_permission_replies(request_ids, PendingPermissionReplyDto::Always, directory)
+    let scoped_requests: Vec<(String, Option<String>)> = app
+        .session_state
+        .permission_modal_requests
+        .iter()
+        .map(|req| (req.id.clone(), request_directory(app, &req.session_id)))
+        .collect();
+    let _ = super::sync_confirmation_sidebar(app, |app| {
+        desktop_session::message::chat::stream::permissions::take_all_requests(
+            &mut permission_state(app),
+        )
+    });
+    submit_permission_replies_scoped(scoped_requests, PendingPermissionReplyDto::Always)
 }
 
 pub(super) fn handle_permission_reject(app: &mut App) -> Task<Message> {
@@ -237,15 +292,19 @@ pub(super) fn handle_permission_reply_submitted(
 }
 
 fn submit_permission_reply(app: &mut App, reply: PendingPermissionReplyDto) -> Task<Message> {
-    let directory = permission_directory(app);
-    let Some(request_id) =
+    let directory = app
+        .session_state
+        .permission_modal_request
+        .as_ref()
+        .and_then(|req| request_directory(app, &req.session_id));
+    let Some(request_id) = super::sync_confirmation_sidebar(app, |app| {
         desktop_session::message::chat::stream::permissions::take_selected_request(
             &mut permission_state(app),
         )
-    else {
+    }) else {
         return Task::none();
     };
-    submit_permission_replies(vec![request_id], reply, directory)
+    submit_permission_replies_scoped(vec![(request_id, directory)], reply)
 }
 #[cfg(test)]
 #[path = "permissions_tests.rs"]

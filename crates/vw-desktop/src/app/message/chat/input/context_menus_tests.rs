@@ -1,6 +1,7 @@
 #![allow(unused_must_use)]
 use super::super::ClipboardPastePayload;
 use super::{
+    handle_add_context_menu_text_to_memos, handle_add_context_menu_text_to_stickies,
     handle_append_context_menu_text, handle_clipboard_paste_resolved,
     handle_close_fork_session_dialog, handle_close_input_context_menu,
     handle_close_message_context_menu, handle_close_reset_menu, handle_copy_context_menu_text,
@@ -244,4 +245,25 @@ fn message_context_menu_close_and_reset_dialog_state_are_local() {
     app.session_state.chat_reset_menu_idx = Some(9);
     handle_close_reset_menu(&mut app);
     assert_eq!(app.session_state.chat_reset_menu_idx, None);
+}
+
+#[test]
+fn message_context_menu_add_to_memos_and_stickies_closes_menu() {
+    let mut app = test_app();
+
+    handle_open_message_context_menu(&mut app, 11, 5.0, 6.0, "摘录到备忘录".to_string());
+    let _task = handle_add_context_menu_text_to_memos(&mut app);
+    assert_eq!(app.session_state.chat_context_menu.target, None);
+    assert_eq!(app.session_state.chat_context_menu.position, None);
+    assert!(app.session_state.chat_context_menu.text.is_empty());
+
+    handle_open_message_context_menu(&mut app, 12, 7.0, 8.0, "摘录到便签".to_string());
+    let _task = handle_add_context_menu_text_to_stickies(&mut app);
+    assert_eq!(app.session_state.chat_context_menu.target, None);
+    assert_eq!(app.session_state.chat_context_menu.position, None);
+    assert!(app.session_state.chat_context_menu.text.is_empty());
+
+    handle_open_message_context_menu(&mut app, 13, 1.0, 2.0, "   ".to_string());
+    let _task = handle_add_context_menu_text_to_memos(&mut app);
+    assert!(app.session_state.chat_context_menu.text.is_empty());
 }

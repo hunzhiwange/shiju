@@ -38,10 +38,15 @@ pub(crate) use knowledge::*;
 pub(crate) use pet::*;
 pub use presentation::AppTab;
 pub(crate) use presentation::{
-    LayoutMode, LayoutPreference, MobileLayoutState, ExternalOpenApp, ModelPopoverHover, RuntimePlatform, TopBarGatewayTab, WORK_SIDEBAR_RAIL_WIDTH,
-    WorkResourceMode, WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime,
-    WorkSidebarTab, WorkspaceMode,
+    CustomSectionItemKind, CustomSectionMenuKey, CustomSectionModalMode, CustomSectionSortMode,
+    CustomSectionTarget, ExternalOpenApp, LayoutMode, LayoutPreference, MobileLayoutState,
+    ModelPopoverHover, NewSessionPlacement, RuntimePlatform, SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
+    TaskStatusGroup, TopBarGatewayTab, WORK_SIDEBAR_RAIL_WIDTH, WorkResourceMode,
+    WorkSidebarFilterScope, WorkSidebarFilterStatus, WorkSidebarFilterTime, WorkSidebarTab,
+    WorkspaceMode,
 };
+#[cfg(test)]
+pub(crate) use presentation::TaskGroupKey;
 pub(crate) use project_worktrees::*;
 pub(crate) use runtime_tools::*;
 pub(crate) use settings::*;

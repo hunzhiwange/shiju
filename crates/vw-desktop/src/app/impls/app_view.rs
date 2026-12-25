@@ -353,6 +353,8 @@ impl App {
 
         let root_content = app_view_modals::with_file_tree_delete_confirm(self, root_content);
         let root_content = app_view_modals::with_session_rename(self, root_content);
+        let root_content = app_view_modals::with_custom_section_modal(self, root_content);
+        let root_content = app_view_modals::with_create_project_modal(self, root_content);
         let root_content = components::tab_bar::with_rename(self, root_content);
         let root_content = views::apps::with_launcher_modal(self, root_content);
         #[cfg(not(target_arch = "wasm32"))]

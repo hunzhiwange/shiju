@@ -10,7 +10,17 @@ pub(crate) fn render_shared_tool_view<'a>(
         result: desktop_chat_tools::tools::result_input::ResultInput {
             i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale),
             hovered: app.chat_interaction.chat_tool_hovered_idx,
-            question_request: app.session_state.question_modal_request.as_ref(),
+            question_request: app
+                .session_state
+                .active_session_id
+                .as_deref()
+                .and_then(|active_id| {
+                    app.session_state
+                        .question_modal_requests
+                        .iter()
+                        .find(|req| req.session_id == active_id)
+                })
+                .or(app.session_state.question_modal_request.as_ref()),
             message_ids: &app.chat_view.chat_message_ids,
         },
         file_filter: &app.input_suggestions.tool_files_filter,

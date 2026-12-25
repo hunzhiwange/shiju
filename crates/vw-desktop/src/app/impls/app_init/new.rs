@@ -104,7 +104,7 @@ impl App {
             startup_started_at: std::time::Instant::now(),
             #[cfg(not(target_arch = "wasm32"))]
             startup_configuration: Default::default(),
-            navigation_workspace: desktop_navigation::app_init::work_workspace(),
+            navigation_workspace: desktop_navigation::app_init::work_workspace_from_config(&cfg),
             subagents: Default::default(),
             navigation_mode: desktop_navigation::app_init::workspace_mode(&cfg),
             layout_drag: desktop_navigation::app_init::layout_drag(&cfg),
@@ -236,7 +236,17 @@ impl App {
             lifecycle: desktop_platform::lifecycle::State {
                 launch_at_login: crate::app::desktop_lifecycle::launch_at_login_enabled(),
                 launch_at_login_busy: false,
-                close_to_tray: crate::app::desktop_lifecycle::close_to_tray_enabled(),
+                close_to_tray: {
+                    #[cfg(any(unix, windows))]
+                    {
+                        !crate::app::single_instance::is_secondary_window()
+                            && crate::app::desktop_lifecycle::close_to_tray_enabled()
+                    }
+                    #[cfg(not(any(unix, windows)))]
+                    {
+                        crate::app::desktop_lifecycle::close_to_tray_enabled()
+                    }
+                },
             },
 
             archived_chats: super::state::ArchivedChatsState::default(),

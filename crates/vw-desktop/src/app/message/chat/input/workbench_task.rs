@@ -82,7 +82,10 @@ fn load_agents(app: &App, mode: Mode, id: Id) -> Task<Message> {
                     let catalog = client.cli_workbench_terminal_catalog().await.map_err(|_| ())?;
                     let mut agents: Vec<_> = catalog.native_apps
                         .into_iter()
-                        .filter(|app| app.supports_initial_prompt)
+                        .filter(|app| {
+                            app.id != vw_api_types::cli_workbench::SHIJU_CLI_APP_ID
+                                && app.supports_initial_prompt
+                        })
                         .map(|app| WorkbenchTaskAgent { key: app.id, label: app.name })
                         .collect();
                     agents.sort_by(|left, right| {

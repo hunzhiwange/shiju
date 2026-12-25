@@ -3,7 +3,7 @@ use super::{
     property_rows as ui, quiet_action, surface, toolbar,
 };
 use crate::app::components::system_settings_common::{
-    rounded_action_btn_style, settings_divider, settings_modal_card, settings_text_input,
+    icon_svg, rounded_action_btn_style, settings_divider, settings_modal_card, settings_text_input,
     settings_toggle,
 };
 use crate::app::i18n::I18n;
@@ -626,7 +626,7 @@ fn batch_bar<'a>(
         (TaskVersionField::Release.label(), Menu::Versions(TaskVersionField::Release), 248.0),
         ("模块", Menu::Modules, 233.0),
         ("截止日期", Menu::DueDate, 247.0),
-        ("…", Menu::More, 201.0),
+        ("更多操作", Menu::More, 201.0),
     ] {
         let targets =
             if matches!(menu, Menu::Flag(_)) { selected } else { editable_selection.as_slice() };
@@ -646,7 +646,23 @@ fn batch_bar<'a>(
                                 | Menu::Property(_)
                         )
                     ));
-        let trigger = button(text(i18n.__(label)).size(13))
+        let content: Element<'a, Message> = if menu == Menu::More {
+            container(icon_svg(Icon::DotsThreeHorizontal, 14.0).style(
+                move |theme: &iced::Theme, _| iced::widget::svg::Style {
+                    color: Some(if menu_enabled {
+                        theme.palette().text
+                    } else {
+                        theme.palette().text.scale_alpha(0.55)
+                    }),
+                },
+            ))
+            .center_x(14)
+            .center_y(17)
+            .into()
+        } else {
+            text(i18n.__(label)).size(13).into()
+        };
+        let trigger = button(content)
             .style(move |theme, status| {
                 let mut style = quiet_action(theme, status);
                 if open && status == button::Status::Active {
@@ -681,6 +697,8 @@ fn batch_bar<'a>(
                     )
                 ),
             )
+        } else if menu == Menu::More {
+            discussion::with_tooltip(trigger, i18n.__(label))
         } else {
             trigger
         };

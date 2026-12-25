@@ -44,6 +44,7 @@ pub(crate) enum Event {
     FilesFound(String, Result<Vec<String>, String>),
     SelectPreview(u64),
     ShowPreviewMenu(u64, Point),
+    MovePreview { id: u64, to: usize },
     DismissPreviewMenu,
     PreviewFileAction(u64, TabFileAction),
     ClosePreviews(PreviewGroup),
@@ -595,6 +596,17 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             state.files.preview_menu = Some((id, position));
         }
         Event::DismissPreviewMenu => state.files.preview_menu = None,
+        Event::MovePreview { id, to } => {
+            state.files.preview_menu = None;
+            let tabs = &mut state.files.previews;
+            if to < tabs.len()
+                && let Some(from) = tabs.iter().position(|tab| tab.id == id)
+                && from != to
+            {
+                let tab = tabs.remove(from);
+                tabs.insert(to, tab);
+            }
+        }
         Event::PreviewFileAction(id, action) => {
             state.files.preview_menu = None;
             let Some((root, path)) = state.checkout_directory().zip(
@@ -763,6 +775,11 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
         }
         ProjectMessage::OpenChangedFile(path) => {
             state.files.interaction.file_tree_create = None;
+            if state.files.show_all_files {
+                state.files.expand_changes(std::slice::from_ref(&path));
+                let tree = select_tree_mode(state, false);
+                return Task::batch([tree, open_changed(app, path)]);
+            }
             open_changed(app, path)
         }
         ProjectMessage::FileTreeRightClicked(path, source, x, y) => {

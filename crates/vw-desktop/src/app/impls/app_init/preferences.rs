@@ -56,6 +56,10 @@ impl App {
             &mut self.layout_drag,
             &cfg,
         );
+        desktop_navigation::app_init::apply_work_workspace_preferences(
+            &mut self.navigation_workspace,
+            &cfg,
+        );
         desktop_settings_providers::app_init::apply_input_preferences(
             &mut self.model_settings,
             &cfg,

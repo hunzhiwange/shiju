@@ -228,6 +228,90 @@ pub(crate) fn start_next(app: &mut App, session_id: &str) -> Task<Message> {
 
 pub(super) use stream_events::save_latest_agent_stream_session as flush_workflow_history;
 
+fn is_question_tool_name(name: &str) -> bool {
+    let trimmed = name.trim();
+    trimmed.eq_ignore_ascii_case("question")
+        || trimmed.eq_ignore_ascii_case("askuserquestion")
+        || trimmed.eq_ignore_ascii_case("ask_user_question")
+}
+
+pub(crate) fn confirmation_session_ids(app: &App) -> std::collections::BTreeSet<String> {
+    let mut ids = std::collections::BTreeSet::new();
+    for (session_id, calls) in &app.session_state.pending_question_tool_calls {
+        if !calls.is_empty() && !session_id.is_empty() {
+            ids.insert(session_id.clone());
+        }
+    }
+    for req in &app.session_state.question_modal_requests {
+        if !req.session_id.is_empty() {
+            ids.insert(req.session_id.clone());
+        }
+    }
+    if let Some(req) = app.session_state.question_modal_request.as_ref()
+        && !req.session_id.is_empty()
+    {
+        ids.insert(req.session_id.clone());
+    }
+    for req in &app.session_state.permission_modal_requests {
+        if !req.session_id.is_empty() {
+            ids.insert(req.session_id.clone());
+        }
+    }
+    if let Some(req) = app.session_state.permission_modal_request.as_ref()
+        && !req.session_id.is_empty()
+    {
+        ids.insert(req.session_id.clone());
+    }
+    ids
+}
+
+pub(crate) fn sync_confirmation_sidebar<T>(
+    app: &mut App,
+    mutate: impl FnOnce(&mut App) -> T,
+) -> T {
+    let before = confirmation_session_ids(app);
+    let out = mutate(app);
+    if confirmation_session_ids(app) != before {
+        app.session_ui_projection.sidebar.get_mut().take();
+    }
+    out
+}
+
+pub(crate) fn clear_session_question_tool_call(
+    app: &mut App,
+    session_id: &str,
+    call_id: Option<&str>,
+) {
+    let Some(call_id) = call_id.filter(|value| !value.trim().is_empty()) else {
+        app.session_state.pending_question_tool_calls.remove(session_id);
+        return;
+    };
+    let should_remove = if let Some(calls) =
+        app.session_state.pending_question_tool_calls.get_mut(session_id)
+    {
+        calls.remove(call_id);
+        calls.is_empty()
+    } else {
+        false
+    };
+    if should_remove {
+        app.session_state.pending_question_tool_calls.remove(session_id);
+    }
+}
+
+fn clear_request_question_tool_calls(app: &mut App, request_id: u64) {
+    if let Some(session_id) = app.find_session_by_request_id(request_id) {
+        sync_confirmation_sidebar(app, |app| {
+            app.session_state.pending_question_tool_calls.remove(&session_id);
+        });
+    }
+}
+
+pub(crate) fn focus_pending_confirmation_for_session(app: &mut App, session_id: &str) {
+    questions::focus_session_question(app, session_id);
+    permissions::focus_session_permission(app, session_id);
+}
+
 pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
     match message {
         ChatMessage::AgentStreamDelta(id, delta) => {
@@ -260,11 +344,64 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             crate::app::message::knowledge_tool::display(app, action)
         }
         ChatMessage::AgentToolLifecycle(id, event) => {
+            let question_task = if is_question_tool_name(&event.name)
+                && let Some(session_id) = app.find_session_by_request_id(id)
+            {
+                match event.kind {
+                    gateway_chat_stream::GatewayChatToolEventKind::Start
+                    | gateway_chat_stream::GatewayChatToolEventKind::Update
+                        if matches!(
+                            event.status,
+                            gateway_chat_stream::GatewayChatToolStatus::Running
+                                | gateway_chat_stream::GatewayChatToolStatus::Waiting
+                        ) =>
+                    {
+                        sync_confirmation_sidebar(app, |app| {
+                            app.session_state
+                                .pending_question_tool_calls
+                                .entry(session_id)
+                                .or_default()
+                                .insert(event.call_id.clone());
+                        });
+                        questions::poll_question_list_soon()
+                    }
+                    gateway_chat_stream::GatewayChatToolEventKind::Complete => {
+                        sync_confirmation_sidebar(app, |app| {
+                            clear_session_question_tool_call(
+                                app,
+                                &session_id,
+                                Some(&event.call_id),
+                            );
+                        });
+                        questions::handle_question_poll_tick()
+                    }
+                    _ => Task::none(),
+                }
+            } else {
+                Task::none()
+            };
             #[cfg(not(target_arch = "wasm32"))]
             let media_task = super::media_jobs::track_tool_job(app, id, &event);
             #[cfg(target_arch = "wasm32")]
             let media_task = Task::none();
             let knowledge_task = crate::app::message::knowledge_tool::tool(app, id, &event);
+            let note_task = if event.kind == gateway_chat_stream::GatewayChatToolEventKind::Complete
+                && event.status == gateway_chat_stream::GatewayChatToolStatus::Completed
+                && app.find_session_by_request_id(id).is_some()
+                && let Some(output) = event.payload.get("output").and_then(|v| v.as_str())
+            {
+                match event.name.as_str() {
+                    config_tools::MEMO_CREATE_TOOL_ID => serde_json::from_str(output)
+                        .map(crate::app::resource_tabs::memos::apply_remote_created)
+                        .unwrap_or_else(|_| Task::none()),
+                    config_tools::STICKY_CREATE_TOOL_ID => serde_json::from_str(output)
+                        .map(crate::app::resource_tabs::stickies::apply_remote_created)
+                        .unwrap_or_else(|_| Task::none()),
+                    _ => Task::none(),
+                }
+            } else {
+                Task::none()
+            };
             let mut app_task = Task::none();
             #[cfg(not(target_arch = "wasm32"))]
             if event.kind == gateway_chat_stream::GatewayChatToolEventKind::Complete
@@ -330,7 +467,16 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     )
                 })
                 .unwrap_or_else(Task::none);
-            Task::batch([timing_task, delta_task, refresh_task, app_task, media_task, knowledge_task])
+            Task::batch([
+                timing_task,
+                delta_task,
+                refresh_task,
+                app_task,
+                media_task,
+                knowledge_task,
+                note_task,
+                question_task,
+            ])
         }
         ChatMessage::AgentModelRecovery(id, event) => {
             stream_events::handle_agent_model_recovery(app, id, event)
@@ -409,9 +555,15 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             handle_plan_run_session_waiting(app, session_id)
         }
         ChatMessage::PlanRunSessionFinished(session_id) => {
+            sync_confirmation_sidebar(app, |app| {
+                app.session_state.pending_question_tool_calls.remove(&session_id);
+            });
             stream_events::handle_plan_run_session_finished(app, session_id)
         }
         ChatMessage::PlanRunSessionCancelled(session_id) => {
+            sync_confirmation_sidebar(app, |app| {
+                app.session_state.pending_question_tool_calls.remove(&session_id);
+            });
             stream_events::handle_plan_run_session_finished(app, session_id)
         }
         ChatMessage::AgentStepStart(id, session_id, step_index, created_ms, model) => {
@@ -511,6 +663,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             Task::none()
         }
         ChatMessage::AgentStreamDone(id, usage, assistant_message_id, parent_message_id) => {
+            clear_request_question_tool_calls(app, id);
             crate::app::message::knowledge_tool::finish(app, id, assistant_message_id.as_deref());
             stream_events::handle_agent_stream_done(
                 app,
@@ -549,6 +702,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             Task::none()
         }
         ChatMessage::AgentStreamCancelled(id, message_ids) => {
+            clear_request_question_tool_calls(app, id);
             crate::app::message::knowledge_tool::finish(app, id, message_ids.as_ref().map(|ids| ids.0.as_str()));
             handle_agent_stream_cancelled(app, id, message_ids)
         }
@@ -586,10 +740,12 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                     request.query.clone(),
                 );
             }
+            clear_request_question_tool_calls(app, id);
             crate::app::message::knowledge_tool::finish(app, id, None);
             stream_events::handle_agent_stream_error(app, id, err)
         }
         ChatMessage::AgentStreamTurnFailed { id, error, assistant_id, user_id } => {
+            clear_request_question_tool_calls(app, id);
             crate::app::message::knowledge_tool::finish(app, id, Some(&assistant_id));
             stream_events::settle_agent_stream_error(app, id, error, Some((assistant_id, user_id)))
         }
@@ -657,7 +813,11 @@ fn handle_plan_run_session_waiting(app: &mut App, session_id: String) -> Task<Me
     let flush_task = stream_events::flush_agent_stream_delta(app, session_id.to_string());
     app.get_session_runtime_mut(session_id).request_lifecycle.is_requesting = true;
     app.sync_task_pet_from_runtime();
-    flush_task
+    Task::batch([
+        flush_task,
+        questions::handle_question_poll_tick(),
+        permissions::handle_permission_poll_tick(app),
+    ])
 }
 
 fn handle_agent_stream_cancelled(

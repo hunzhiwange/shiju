@@ -282,3 +282,39 @@ fn git_commit_shortcuts_switch_language_without_sending_or_deselecting_the_skill
         assert!(!runtime.request_lifecycle.is_requesting);
     }
 }
+
+#[test]
+fn note_shortcuts_select_create_tools_without_toggling_off_and_respect_allowed_tools() {
+    for (action, tool_id) in [
+        (ChatMessage::SelectMemoCreate, config_tools::MEMO_CREATE_TOOL_ID),
+        (ChatMessage::SelectStickyCreate, config_tools::STICKY_CREATE_TOOL_ID),
+    ] {
+        let mut blocked = App::new().0;
+        blocked.session_state.active_session_id = Some("note-default-disabled".into());
+        blocked.agents_settings.available_tools = vec!["file_read".into(), tool_id.into()];
+        blocked.session_state.input_popovers.set_media_shortcuts(true);
+        let _ = blocked.update(Message::Chat(action.clone()));
+        assert!(!blocked.session_state.input_popovers.media_shortcuts);
+        assert!(blocked.current_session_runtime().tool_selector.selected_manual_tools().is_empty());
+        assert!(blocked.toast_state.active_toast.is_some());
+
+        let mut app = App::new().0;
+        app.session_state.active_session_id = Some("note-shortcut".into());
+        app.agents_settings.available_tools = vec!["file_read".into(), tool_id.into()];
+        if let Some(main) = app.agents_settings.entries.iter_mut().find(|e| e.key == "main") {
+            main.allowed_tools.push(tool_id.into());
+        }
+        app.current_session_runtime_mut().input_editor = text_editor::Content::with_text("保存结论");
+
+        for _ in 0..2 {
+            app.session_state.input_popovers.set_media_shortcuts(true);
+            let _ = app.update(Message::Chat(action.clone()));
+
+            assert!(!app.session_state.input_popovers.media_shortcuts);
+            let runtime = app.current_session_runtime();
+            assert_eq!(runtime.tool_selector.selected_manual_tools(), vec![tool_id.to_owned()]);
+            assert_eq!(runtime.input_editor.text().trim_end(), "保存结论");
+            assert!(!runtime.request_lifecycle.is_requesting);
+        }
+    }
+}

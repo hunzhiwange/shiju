@@ -58,7 +58,30 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                 crate::app::workbench_projects::ensure_project_catalog(app),
                 crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
             ];
-            tasks.push(app.load_startup_sessions());
+            #[cfg(any(unix, windows))]
+            let secondary = crate::app::single_instance::is_secondary_window();
+            #[cfg(not(any(unix, windows)))]
+            let secondary = false;
+            if secondary {
+                #[cfg(any(unix, windows))]
+                if let Some(target) = crate::app::single_instance::take_secondary_window_target() {
+                    if let Some(project) = target.project.filter(|p| !p.trim().is_empty()) {
+                        tasks.push(crate::app::workbench_projects::open_directory(
+                            app,
+                            project.clone(),
+                        ));
+                        if let Some(session_id) = target.session.filter(|s| !s.trim().is_empty()) {
+                            tasks.push(Task::done(Message::Project(
+                                message::ProjectMessage::OpenProjectSessionPressed(
+                                    project, session_id,
+                                ),
+                            )));
+                        }
+                    }
+                }
+            } else {
+                tasks.push(app.load_startup_sessions());
+            }
             Task::batch(tasks)
         }),
         #[cfg(not(target_arch = "wasm32"))]
@@ -89,6 +112,10 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
                 #[cfg(not(target_arch = "wasm32"))]
                 if !app.desktop_update.initial_check_started {
                     app.desktop_update.initial_check_started = true;
+                    #[cfg(any(unix, windows))]
+                    if crate::app::single_instance::is_secondary_window() {
+                        return Update::Return(Task::none());
+                    }
                     return Update::Return(Task::batch([
                         message::view::sync_task_pet_window(app),
                         Task::done(Message::View(message::ViewMessage::AutoCheckAppUpdate)),
@@ -184,13 +211,21 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
             if app.startup_state == crate::app::state::NativeStartupState::Ready
                 && selected_gateway_is_healthy
             {
+                #[cfg(any(unix, windows))]
+                let load_sessions = if crate::app::single_instance::is_secondary_window() {
+                    Task::none()
+                } else {
+                    app.load_startup_sessions()
+                };
+                #[cfg(not(any(unix, windows)))]
+                let load_sessions = app.load_startup_sessions();
                 return Update::Return(Task::batch([
                     app.startup_configuration
                         .load(crate::app::config::gateway_client_endpoint())
                         .map(|(generation, snapshot)| {
                             Message::StartupGatewaySnapshotLoaded(generation, snapshot)
                         }),
-                    app.load_startup_sessions(),
+                    load_sessions,
                     crate::app::cli_workbench::recovery::gateway_ready(app),
                     crate::app::project_order::ensure_loaded(app, crate::app::config::gateway_client_endpoint()),
                 ]));

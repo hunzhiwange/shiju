@@ -10,7 +10,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     }
     match message {
         ViewMessage::WindowMoved(window_id, x, y) => {
-            if app.main_window_id == Some(window_id) {
+            if app.main_windows.contains(window_id) {
+                let _ = app.with_window_context(window_id, |app| {
+                    app.window_position = (x, y);
+                });
+            } else if app.main_window_id == Some(window_id) {
                 app.window_position = (x, y);
             } else if app.task_pet_window_id == Some(window_id) {
                 app.move_task_pet_window_to(x, y);
@@ -22,14 +26,43 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                 app.released_main_windows.swap_remove(index);
                 return Task::none();
             }
-            if app.main_window_id == Some(window_id) {
+            let outcome = if !app.main_windows.is_empty() {
+                let was_active = app.main_windows.active_id() == Some(window_id);
+                let mut main_ids = app.main_windows.ordered_ids().to_vec();
+                let outcome = desktop_navigation::window_lifecycle::mark_main_window_closed(
+                    &mut main_ids,
+                    &mut app.task_pet_window_id,
+                    window_id,
+                );
                 #[cfg(not(target_arch = "wasm32"))]
-                {
-                    super::panel::work_browser::shutdown(app);
+                let hide_webviews = if outcome == WindowClosedOutcome::Continue && was_active {
+                    crate::app::webview_runtime::hide_embedded_webviews(app)
+                } else {
+                    Task::none()
+                };
+                let _ = app.remove_main_window(window_id);
+                if outcome == WindowClosedOutcome::Exit {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        super::panel::work_browser::shutdown(app);
+                    }
+                } else {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    if hide_webviews.units() > 0 {
+                        return hide_webviews;
+                    }
                 }
-            }
-            if mark_window_closed(&mut app.main_window_id, &mut app.task_pet_window_id, window_id)
-                == WindowClosedOutcome::Exit
+                outcome
+            } else {
+                if app.main_window_id == Some(window_id) {
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        super::panel::work_browser::shutdown(app);
+                    }
+                }
+                mark_window_closed(&mut app.main_window_id, &mut app.task_pet_window_id, window_id)
+            };
+            if outcome == WindowClosedOutcome::Exit
                 && !(app.lifecycle.close_to_tray
                     && app.main_window_id.is_none()
                     && !app.shutdown_requested)
@@ -47,8 +80,24 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Task::none()
         }
         ViewMessage::WindowFocused(window_id) => {
+            let switched = app.main_windows.contains(window_id)
+                && app.main_windows.active_id() != Some(window_id);
+            if switched {
+                app.work_browser.window_focused = false;
+                app.cache_active_session_chat();
+                app.swap_in_window(window_id);
+                app.sync_active_window_session_cache();
+            }
             if app.main_window_id == Some(window_id) {
                 app.work_browser.window_focused = true;
+                let prefs = if switched
+                    && app.session_state.model.is_empty()
+                    && app.navigation_tabs.project_path.is_some()
+                {
+                    app.reload_project_chat_preferences(true)
+                } else {
+                    Task::none()
+                };
                 #[cfg(not(target_arch = "wasm32"))]
                 {
                     let refresh = crate::app::message::settings::voice::update(
@@ -61,24 +110,40 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
                         crate::app::desktop_lifecycle::windows_title_bar_insets(window_id),
                     ]);
                     return Task::batch([
+                        prefs,
                         refresh,
                         crate::app::git_workbench::refresh_visible_changes(app),
                     ]);
                 }
+                #[cfg(target_arch = "wasm32")]
+                return prefs;
             }
             Task::none()
         }
         ViewMessage::WindowUnfocused(window_id) => {
-            if app.main_window_id == Some(window_id) {
+            let is_active = app.main_windows.active_id() == Some(window_id)
+                || (app.main_windows.is_empty() && app.main_window_id == Some(window_id));
+            let unfocus = |app: &mut App| {
                 app.work_browser.window_focused = false;
                 app.layout_drag.horizontal_pane_drag = None;
-                return Task::batch([
-                    super::super::preview::tab::window_unfocused(app),
-                    #[cfg(not(target_arch = "wasm32"))]
-                    crate::app::git_workbench::window_unfocused(app),
-                    #[cfg(not(target_arch = "wasm32"))]
-                    crate::app::git_workbench::finish_diff_drag(app),
-                ]);
+                let preview = super::super::preview::tab::window_unfocused(app);
+                if is_active {
+                    Task::batch([
+                        preview,
+                        #[cfg(not(target_arch = "wasm32"))]
+                        crate::app::git_workbench::window_unfocused(app),
+                        #[cfg(not(target_arch = "wasm32"))]
+                        crate::app::git_workbench::finish_diff_drag(app),
+                    ])
+                } else {
+                    preview
+                }
+            };
+            if app.main_windows.contains(window_id) {
+                return app.with_window_context(window_id, unfocus).unwrap_or_else(Task::none);
+            }
+            if app.main_window_id == Some(window_id) {
+                return unfocus(app);
             }
             Task::none()
         }
@@ -145,29 +210,35 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
             Task::none()
         }
         ViewMessage::WindowResized(window_id, w, h) => {
+            let apply_resize = |app: &mut App| {
+                app.mobile_layout.update_size(w, h);
+                let blocked = app.fullscreen_layout_settling
+                    || app.is_chat_fullscreen()
+                    || app.is_chat_half_fullscreen()
+                    || app.git.git_diff_fullscreen
+                    || app.git.git_diff_half_fullscreen;
+                let resize = desktop_navigation::window_lifecycle::resize_main_window(
+                    app.main_window_id,
+                    window_id,
+                    &mut app.window_size,
+                    &mut app.startup_resize_checked,
+                    blocked,
+                    w,
+                    h,
+                )
+                .map_or_else(Task::none, |size| iced::window::resize(window_id, size));
+                #[cfg(windows)]
+                let resize = resize
+                    .chain(crate::app::desktop_lifecycle::windows_title_bar_insets(window_id));
+                resize
+            };
+            if app.main_windows.contains(window_id) {
+                return app.with_window_context(window_id, apply_resize).unwrap_or_else(Task::none);
+            }
             if app.main_window_id != Some(window_id) {
                 return Task::none();
             }
-            app.mobile_layout.update_size(w, h);
-            let blocked = app.fullscreen_layout_settling
-                || app.is_chat_fullscreen()
-                || app.is_chat_half_fullscreen()
-                || app.git.git_diff_fullscreen
-                || app.git.git_diff_half_fullscreen;
-            let resize = desktop_navigation::window_lifecycle::resize_main_window(
-                app.main_window_id,
-                window_id,
-                &mut app.window_size,
-                &mut app.startup_resize_checked,
-                blocked,
-                w,
-                h,
-            )
-            .map_or_else(Task::none, |size| iced::window::resize(window_id, size));
-            #[cfg(windows)]
-            let resize =
-                resize.chain(crate::app::desktop_lifecycle::windows_title_bar_insets(window_id));
-            resize
+            apply_resize(app)
         }
         ViewMessage::HoveredFilePath(path) => {
             app.file_tree_interaction.hover_external_file(path);

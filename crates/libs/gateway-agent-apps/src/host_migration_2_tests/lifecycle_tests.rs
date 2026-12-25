@@ -55,30 +55,33 @@ if [ "$1" = '--version' ]; then
     exit 0
 fi
 printf '%s\n' "$@" >> '{root}/argv'
-if [ "$1 $2" = 'install --global' ]; then
-    set -eu
-    [ "$4" = '--registry=https://registry.npmjs.org' ]
-    [ "$5" = '--engine-strict' ]
-    package=${{3%@*}}
-    version=${{3##*@}}
-    [ "$package" = '@google/gemini-cli' ]
-    dir="$npm_config_prefix/lib/node_modules/$package"
-    mkdir -p "$dir" "$npm_config_prefix/bin"
-    printf '{{"name":"%s","version":"%s","bin":{{"gemini":"cli"}}}}\n' "$package" "$version" > "$dir/package.json"
-    printf '#!/bin/sh\nprintf "%%s\\n" "%s"\n' "$version" > "$dir/cli"
-    chmod 700 "$dir/cli"
-    ln -s "../lib/node_modules/$package/cli" "$npm_config_prefix/bin/gemini"
-    exit 0
-fi
-printf '%s\n' "$PWD" "$HOME" "$npm_config_prefix" "$npm_config_engine_strict" >> '{root}/environment'
+printf '%s\n' "$PWD" "$HOME" "${{npm_config_prefix:-UNSET}}" >> '{root}/environment'
 if [ -f '{root}/delay' ]; then touch '{root}/started'; sleep 20; touch '{root}/escaped'; fi
 if [ -f '{root}/fail' ]; then echo secret-fixture-payload >&2; exit 7; fi
-if [ "$1" = uninstall ]; then rm -f '{prefix}/bin/codex'; exit 0; fi
-mkdir -p '{prefix}/lib/node_modules/@openai/codex'
-printf '{{"name":"@openai/codex"}}' > '{prefix}/lib/node_modules/@openai/codex/package.json'
-printf '#!/bin/sh\necho codex 1.2.3\n' > '{prefix}/lib/node_modules/@openai/codex/cli'
-chmod 700 '{prefix}/lib/node_modules/@openai/codex/cli'
-ln -sf '{prefix}/lib/node_modules/@openai/codex/cli' '{prefix}/bin/codex'
+if [ "$1" = 'uninstall' ]; then
+    case "${{3:-}}" in
+        '@google/gemini-cli') rm -f '{prefix}/bin/gemini' ;;
+        *) rm -f '{prefix}/bin/codex' ;;
+    esac
+    exit 0
+fi
+if [ "$1 $2" = 'i -g' ] || [ "$1 $2" = 'install --global' ]; then
+    set -eu
+    package=${{3%@*}}
+    case "$package" in
+        '@google/gemini-cli') exe='gemini' ;;
+        '@openai/codex') exe='codex' ;;
+        *) exit 4 ;;
+    esac
+    dir='{prefix}/lib/node_modules/'"$package"
+    mkdir -p "$dir" '{prefix}/bin'
+    printf '{{"name":"%s","version":"1.2.3","bin":{{"%s":"cli"}}}}\n' "$package" "$exe" > "$dir/package.json"
+    printf '#!/bin/sh\nprintf "%s 1.2.3\\n"\n' "$exe" > "$dir/cli"
+    chmod 700 "$dir/cli"
+    ln -sf "$dir/cli" '{prefix}/bin/'"$exe"
+    exit 0
+fi
+exit 5
 "#,
                 root = root.path().display(),
                 prefix = prefix.display()
@@ -208,7 +211,7 @@ async fn cc_apps_lifecycle_api_scope_native_cli_read_grants_and_projection() {
     let (status, opencode) = f.call("GET", "native-cli/opencode", "a", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{opencode}");
     assert_eq!(opencode["entry"]["id"], "opencode");
-    assert_eq!(opencode["versionMode"], "selectable");
+    assert_eq!(opencode["versionMode"], "in_place");
     assert_eq!(opencode["canInstall"], true);
     for id in ["unknown", "claude-desktop", "grok"] {
         for suffix in ["", "/releases"] {
@@ -222,7 +225,7 @@ async fn cc_apps_lifecycle_api_scope_native_cli_read_grants_and_projection() {
     let root = f.root.path();
     let probe = root.join("probe-argv");
     let npm_probe = root.join("npm-probe-argv");
-    std::fs::remove_file(&npm_probe).unwrap();
+    let _ = std::fs::remove_file(&npm_probe);
     let outside = root.join("external");
     std::fs::create_dir(&outside).unwrap();
     let mut policy: Value = serde_json::from_slice(&std::fs::read(&f.policy).unwrap()).unwrap();
@@ -283,13 +286,18 @@ async fn cc_apps_lifecycle_api_scope_native_cli_read_grants_and_projection() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
     assert!(!root.join("argv").exists());
-    let release_paths = ["native-cli/opencode/releases", "opencode-cli/releases"];
-    #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-    let release_paths = release_paths.into_iter().chain(["native-cli/gemini/releases"]);
-    for path in release_paths {
-        assert_eq!(f.call("GET", path, "a", Value::Null).await.0, StatusCode::BAD_GATEWAY);
-        assert!(observed.try_recv().unwrap().starts_with("CONNECT registry.npmjs.org:443 "));
+    for path in ["native-cli/opencode/releases", "opencode-cli/releases", "native-cli/gemini/releases"] {
+        assert_eq!(
+            f.call("GET", path, "a", Value::Null).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
     }
+    assert!(matches!(observed.try_recv(), Err(tokio::sync::mpsc::error::TryRecvError::Empty)));
+    assert_eq!(
+        f.call("GET", "native-cli/shiju/releases", "a", Value::Null).await.0,
+        StatusCode::BAD_GATEWAY
+    );
+    assert!(observed.try_recv().unwrap().starts_with("CONNECT api.github.com:443 "));
     upstream.abort();
     let _ = upstream.await;
 }
@@ -301,11 +309,16 @@ async fn cc_apps_lifecycle_api_scope_native_cli_non_opencode_fixed_version() {
     let f = Fixture::new();
     let (status, body) = f.call("GET", "native-cli/gemini", "a", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["versionMode"], "selectable");
+    assert_eq!(body["versionMode"], "in_place");
     assert_eq!(body["canInstall"], true);
-    let request = json!({"appId":"gemini","action":"install","target":{
+    let fixed_request = json!({"appId":"gemini","action":"install","target":{
         "kind":"native_cli_version","version":"1.2.3"
     }});
+    assert_eq!(
+        f.call("POST", "actions/preview", "a", fixed_request).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let request = json!({"appId":"gemini","action":"install","target":environment()});
     let (status, preview) = f.call("POST", "actions/preview", "a", request).await;
     assert_eq!(status, StatusCode::OK, "{preview}");
     assert_eq!(preview["request"]["appId"], "gemini");
@@ -331,13 +344,14 @@ async fn cc_apps_lifecycle_api_scope_native_cli_non_opencode_fixed_version() {
     assert_eq!(status, StatusCode::OK, "{body}");
     let managed = &body["managedInstallation"];
     assert!(managed.is_string());
+    assert_eq!(body["registeredInstallation"], *managed);
     assert_eq!(body["installations"][0]["id"], *managed);
     assert_eq!(body["installations"][0]["version"], "1.2.3");
     assert_eq!(body["canUpdate"], true);
     let argv = std::fs::read_to_string(f.root.path().join("argv")).unwrap();
-    assert_eq!(argv.lines().filter(|arg| *arg == "@google/gemini-cli@1.2.3").count(), 1);
+    assert_eq!(argv.lines().filter(|arg| *arg == "@google/gemini-cli@latest").count(), 1);
     let wrong_app = json!({"appId":"opencode","action":"update","target":{
-        "kind":"native_cli_version","version":"2.1.0","installationId":managed
+        "kind":"installation","installationId":managed
     }});
     assert_eq!(
         f.call("POST", "actions/preview", "a", wrong_app).await.0,
@@ -408,8 +422,8 @@ async fn cc_apps_lifecycle_api_scope_install_update_uninstall_and_tenant_isolati
     assert!(argv.contains("@openai/codex@latest"));
     assert!(argv.contains("uninstall"));
     let environment = std::fs::read_to_string(f.root.path().join("environment")).unwrap();
-    assert!(environment.contains(&f.root.path().join("prefix").display().to_string()));
-    assert!(environment.contains("true"));
+    assert!(environment.contains(&f.root.path().display().to_string()));
+    assert!(environment.contains("UNSET"));
 }
 #[tokio::test]
 async fn cc_apps_lifecycle_api_scope_failure_cancel_and_revocation() {
@@ -545,4 +559,196 @@ async fn cc_apps_lifecycle_api_scope_native_cli_all_acp_products() {
     }
     assert_eq!(seen.len(), 43);
     assert!(!fixture.root.path().join("argv").exists());
+}
+
+#[tokio::test]
+async fn native_cli_registration_endpoint_persists_and_rejects_invalid_paths() {
+    let root = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    std::fs::set_permissions(root.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let default_bin = root.path().join("default-bin");
+    let custom_dir = root.path().join("custom-tools");
+    let broken_dir = root.path().join("broken-tools");
+    let acp_dir = root.path().join("acp-runtime");
+    for dir in [&default_bin, &custom_dir, &broken_dir, &acp_dir] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    script(&default_bin.join("codex"), "#!/bin/sh\nprintf 'codex 0.150.0\\n'\n");
+    script(&custom_dir.join("codex"), "#!/bin/sh\nprintf 'codex 0.160.0\\n'\n");
+    script(&custom_dir.join("mcode"), "#!/bin/sh\nprintf 'mcode 1.4.0\\n'\n");
+    script(&custom_dir.join("other"), "#!/bin/sh\nprintf 'other 1.0.0\\n'\n");
+    script(&broken_dir.join("codex"), "#!/bin/sh\nexit 1\n");
+    script(&acp_dir.join("codex"), "#!/bin/sh\nprintf 'codex 9.9.9\\n'\n");
+
+    let host_id = local_app_auth::HOST_ID;
+    let policy = root.path().join("policy.json");
+    let write_grants = |actions: Value| {
+        let doc = json!({
+            "principals": [{
+                "id": "writer",
+                "token_sha256": hex::encode(Sha256::digest(TOKEN)),
+                "grants": [{
+                    "platform_id": "p",
+                    "company_id": "a",
+                    "host_id": host_id,
+                    "actions": actions,
+                }]
+            }],
+            "hosts": [{
+                "id": host_id,
+                "online": true,
+                "binding": "local",
+                "home": root.path(),
+                "search_paths": [default_bin],
+                "applications": root.path().join("Applications"),
+            }]
+        });
+        std::fs::write(&policy, serde_json::to_vec(&doc).unwrap()).unwrap();
+        std::fs::set_permissions(&policy, std::fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    write_grants(json!([]));
+    let app = super::lifecycle::router_with_policy(Some(policy.clone()))
+        .layer(middleware::from_fn(gateway_types::tenant_scope::tenant_scope_middleware));
+
+    let send = |method: &str, path: &str, token: Option<&str>, body: Value| {
+        let app = app.clone();
+        let method = method.to_owned();
+        let uri = format!("/agent-apps/{path}?targetHostId={host_id}");
+        let token = token.map(str::to_owned);
+        async move {
+            let mut req = Request::builder()
+                .method(method.as_str())
+                .uri(uri)
+                .header("x-platform-id", "p")
+                .header("x-company-id", "a")
+                .header("content-type", "application/json");
+            if let Some(token) = token.as_deref() {
+                req = req.header("x-agent-apps-token", token);
+            }
+            let resp = app.oneshot(req.body(Body::from(body.to_string())).unwrap()).await.unwrap();
+            let code = resp.status();
+            let bytes = to_bytes(resp.into_body(), 65536).await.unwrap();
+            (code, serde_json::from_slice::<Value>(&bytes).unwrap_or(Value::Null))
+        }
+    };
+
+    // Unauthorized and insufficient lifecycle write permissions are rejected.
+    assert_eq!(
+        send("PUT", "native-cli/codex/registration", None, json!({"path": custom_dir})).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        send("PUT", "native-cli/codex/registration", Some(TOKEN), json!({"path": custom_dir}))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+    write_grants(json!(["uninstall"]));
+    assert_eq!(
+        send("PUT", "native-cli/codex/registration", Some(TOKEN), json!({"path": custom_dir}))
+            .await
+            .0,
+        StatusCode::FORBIDDEN
+    );
+
+    // Granting Update (or Install) authorizes registration.
+    write_grants(json!(["update"]));
+    for invalid in [
+        json!({"path": "relative/codex"}),
+        json!({"path": root.path().join("missing/codex")}),
+        json!({"path": custom_dir.join("other")}),
+        json!({"path": acp_dir.join("codex")}),
+        json!({"path": broken_dir.join("codex")}),
+        json!({"path": custom_dir, "extra": true}),
+    ] {
+        assert_eq!(
+            send("PUT", "native-cli/codex/registration", Some(TOKEN), invalid.clone()).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "expected 422 for {invalid}"
+        );
+    }
+    assert_eq!(
+        send("PUT", "native-cli/shiju/registration", Some(TOKEN), json!({"path": null})).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    assert_eq!(
+        send("PUT", "native-cli/claude-desktop/registration", Some(TOKEN), json!({"path": null}))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // Register custom directory outside search_paths for codex and verify persistence + workbenchInstallation.
+    let expected_codex = custom_dir.join("codex").to_string_lossy().into_owned();
+    let (code, registered) =
+        send("PUT", "native-cli/codex/registration", Some(TOKEN), json!({"path": custom_dir}))
+            .await;
+    assert_eq!(code, StatusCode::OK, "{registered}");
+    assert_eq!(registered["registeredPath"], expected_codex);
+    let custom_id = registered["registeredInstallation"].as_str().unwrap().to_owned();
+    assert_eq!(registered["installations"][0]["id"], custom_id);
+    assert_eq!(registered["installations"][0]["version"], "0.160.0");
+    assert_eq!(registered["installations"][0]["isPathDefault"], false);
+    assert_eq!(registered["installations"][1]["isPathDefault"], true);
+    #[cfg(target_os = "macos")]
+    assert_eq!(registered["workbenchInstallation"], custom_id);
+    assert!(policy.with_file_name("native-cli-registry.json").is_file());
+
+    // Native-only catalog CLI (mcode) also supports status & registration among all 45 CLIs.
+    let (mcode_status, mcode_body) = send(
+        "PUT",
+        "native-cli/mcode/registration",
+        Some(TOKEN),
+        json!({"path": custom_dir.join("mcode")}),
+    )
+    .await;
+    assert_eq!(mcode_status, StatusCode::OK, "{mcode_body}");
+    assert_eq!(mcode_body["installations"][0]["version"], "1.4.0");
+
+    // Subsequent GET reflects persisted registration.
+    let (code, fetched) = send("GET", "native-cli/codex", Some(TOKEN), Value::Null).await;
+    assert_eq!(code, StatusCode::OK, "{fetched}");
+    assert_eq!(fetched["registeredPath"], expected_codex);
+    #[cfg(target_os = "macos")]
+    assert_eq!(fetched["workbenchInstallation"], custom_id);
+
+    // Clearing registration (path: null) reverts to auto-discovered PATH default installation.
+    let (code, reset) =
+        send("PUT", "native-cli/codex/registration", Some(TOKEN), json!({"path": null})).await;
+    assert_eq!(code, StatusCode::OK, "{reset}");
+    let default_codex = default_bin.join("codex").to_string_lossy().into_owned();
+    assert_eq!(reset["registeredPath"], default_codex);
+    let default_id = reset["registeredInstallation"].as_str().unwrap();
+    assert_eq!(reset["installations"][0]["id"], default_id);
+    assert_eq!(reset["installations"][0]["isPathDefault"], true);
+    #[cfg(target_os = "macos")]
+    assert_eq!(reset["workbenchInstallation"], default_id);
+
+    // Host paths exclude private apps/bin injection and isolate native-cli-registry.json per policy.
+    let tenant = vw_api_transport::id::TenantScope::new("p", "a").unwrap();
+    let local_host =
+        super::access::authorize(None, &axum::http::HeaderMap::new(), &tenant, host_id).unwrap();
+    assert!(
+        local_host.search_paths.iter().all(|p| !p.ends_with("apps/bin")),
+        "apps/bin must not be injected into Host::search_paths: {:?}",
+        local_host.search_paths
+    );
+    assert!(
+        local_host.native_cli_shell_paths().iter().all(|p| !p.ends_with("apps/bin")),
+        "apps/bin must not be injected into Host::native_cli_shell_paths"
+    );
+    assert!(
+        local_host
+            .native_cli_search_paths(vw_api_app_identity::AppId::Codex)
+            .iter()
+            .all(|p| !p.ends_with("apps/bin")),
+        "apps/bin must not be injected into Host::native_cli_search_paths"
+    );
+    assert_eq!(
+        local_host.native_cli_registry_path(Some(&policy)),
+        policy.with_file_name("native-cli-registry.json")
+    );
+    assert_eq!(
+        local_host.native_cli_registry_path(None),
+        agent_paths::paths().config.join("native-cli-registry.json")
+    );
 }

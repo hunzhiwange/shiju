@@ -1755,3 +1755,51 @@ async fn cli_workbench_activity_mixed_background_sessions() {
         }
     }
 }
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn cli_workbench_native_registered_cli_outside_default_path_is_discovered_and_launched() {
+    use std::os::unix::fs::PermissionsExt;
+    use vw_agent_apps::apps::discovery::registry::NativeCliRegistry;
+
+    let _guard = crate::test_support::global_async_env_lock().lock().await;
+    let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
+        "https://example.test/v1",
+        None,
+    )
+    .await;
+
+    let tenant = TenantScope::new("workbench-fixture", "registered-cli").unwrap();
+    let home = agent_paths::paths().home.canonicalize().unwrap();
+    let workspace = home.join("registered-cli-project");
+    std::fs::create_dir_all(&workspace).unwrap();
+
+    let outside = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let outside_bin_dir = outside.path().canonicalize().unwrap().join("isolated-tools");
+    std::fs::create_dir_all(&outside_bin_dir).unwrap();
+    let sigit_bin = outside_bin_dir.join("sigit");
+    std::fs::write(&sigit_bin, "#!/bin/sh\nprintf 'sigit 3.1.4\\n'\n").unwrap();
+    std::fs::set_permissions(&sigit_bin, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let registry_path = agent_paths::paths().config.join("native-cli-registry.json");
+    NativeCliRegistry::new(&registry_path)
+        .set(local_app_auth::HOST_ID, vw_api_app_identity::AppId::Sigit, &sigit_bin)
+        .unwrap();
+
+    let apps = gateway_agent_apps::launch::workbench_native_apps(&tenant);
+    assert!(apps.iter().any(|app| app.id == "sigit"));
+
+    let cmd = gateway_agent_apps::launch::workbench_command(
+        &tenant,
+        &CliWorkbenchTarget::NativeCli { app_id: "sigit".into() },
+        workspace.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(cmd.get_program(), sigit_bin.as_os_str());
+    let path_env = cmd
+        .get_envs()
+        .find_map(|(k, v)| (k == "PATH").then_some(v).flatten())
+        .expect("PATH must be present on workbench command");
+    assert_eq!(std::env::split_paths(path_env).next().as_deref(), Some(outside_bin_dir.as_path()));
+}

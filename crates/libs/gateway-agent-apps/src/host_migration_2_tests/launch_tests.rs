@@ -85,6 +85,17 @@ mod access {
     }
 
     impl Host {
+        pub fn native_cli_shell_paths(&self) -> Vec<PathBuf> {
+            self.search_paths.clone()
+        }
+
+        pub fn native_cli_registry_path(&self, policy: Option<&Path>) -> PathBuf {
+            match policy {
+                Some(path) => path.with_file_name("native-cli-registry.json"),
+                None => self.home.join("native-cli-registry.json"),
+            }
+        }
+
         pub fn native_cli_search_paths(&self, _: AppId) -> Vec<PathBuf> {
             self.search_paths.clone()
         }
@@ -196,7 +207,7 @@ fn cli_workbench_native_launch_allowlist_covers_interactive_extended_clis_and_bl
     use vw_agent_apps::apps::{
         acp_projection::catalog_with_acp,
         catalog::catalog,
-        lifecycle::native_cli::{HostPlatform, registered},
+        lifecycle::native_cli::executable,
     };
     use vw_api_app_identity::{AppId, AppRuntimeKind};
     use vw_api_transport::id::TenantScope;
@@ -293,13 +304,7 @@ fn cli_workbench_native_launch_allowlist_covers_interactive_extended_clis_and_bl
             entry.cli_command.as_deref().unwrap()
         } else {
             let &(_, _, name) = candidates.iter().find(|&&(candidate, _, _)| candidate == app).unwrap();
-            if registered(app, HostPlatform::current().unwrap()).is_none() {
-                assert!(cfg!(target_arch = "x86_64"), "{id}");
-                assert_eq!(count, 0, "{id}");
-                assert!(selected.is_none(), "{id}");
-                assert_eq!(command(None).unwrap_err(), StatusCode::SERVICE_UNAVAILABLE, "{id}");
-                continue;
-            }
+            assert_eq!(executable(app), Some(name), "{id}");
             assert_eq!(command(Some("hello")).unwrap_err(), StatusCode::UNPROCESSABLE_ENTITY);
             name
         };
@@ -313,4 +318,107 @@ fn cli_workbench_native_launch_allowlist_covers_interactive_extended_clis_and_bl
         }
     }
     assert_eq!(listed.len(), expected);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn workbench_prefers_registered_native_cli_outside_default_path() {
+    use isolated_launch::{workbench_command, workbench_native_apps, workbench_selection};
+    use std::{fs, os::unix::fs::PermissionsExt, path::PathBuf};
+    use vw_agent_apps::apps::discovery::{native_cli::installation_id, registry::NativeCliRegistry};
+    use vw_api_app_identity::AppId;
+    use vw_api_transport::id::TenantScope;
+    use vw_api_types::cli_workbench::CliWorkbenchTarget;
+
+    access::LOGIN_OWNER.with(|owner| owner.set(true));
+    let tenant = TenantScope::new("p", "c").unwrap();
+    let home = access::HOME.with(|dir| dir.path().canonicalize().unwrap());
+    let workspace = home.join("registered-workspace");
+    fs::create_dir_all(&workspace).unwrap();
+
+    let outside_temp =
+        tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let outside_dir = outside_temp.path().canonicalize().unwrap().join("custom-cli-bin");
+    fs::create_dir_all(&outside_dir).unwrap();
+
+    let registry_file = home.join("native-cli-registry.json");
+    let default_qwen = home.join("qwen");
+    struct Cleanup {
+        registry_file: PathBuf,
+        removed_qwen: Option<Vec<u8>>,
+        default_qwen: PathBuf,
+    }
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = fs::remove_file(&self.registry_file);
+            if let Some(bytes) = &self.removed_qwen {
+                let _ = fs::write(&self.default_qwen, bytes);
+                let _ = fs::set_permissions(&self.default_qwen, fs::Permissions::from_mode(0o700));
+            }
+        }
+    }
+    let removed_qwen = fs::read(&default_qwen).ok();
+    let _ = fs::remove_file(&default_qwen);
+    let _cleanup = Cleanup { registry_file: registry_file.clone(), removed_qwen, default_qwen };
+
+    let write_bin = |path: &std::path::Path, version: &str| {
+        fs::write(path, format!("#!/bin/sh\nprintf '{version}\\n'\n")).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+
+    write_bin(&home.join("codex"), "codex 0.150.0");
+    write_bin(&outside_dir.join("qwen"), "qwen 2.5.0");
+    write_bin(&outside_dir.join("codex"), "codex 0.160.0");
+
+    assert!(workbench_selection(&tenant, AppId::Qwen).is_none());
+    assert!(!workbench_native_apps(&tenant).iter().any(|app| app.id == "qwen"));
+
+    let registry = NativeCliRegistry::new(&registry_file);
+    for (app, name) in [(AppId::Qwen, "qwen"), (AppId::Codex, "codex")] {
+        registry.set(local_app_auth::HOST_ID, app, &outside_dir.join(name)).unwrap();
+    }
+
+    let expected_qwen_id = installation_id(
+        local_app_auth::HOST_ID,
+        AppId::Qwen,
+        &outside_dir.join("qwen").to_string_lossy(),
+    );
+    assert_eq!(workbench_selection(&tenant, AppId::Qwen), Some(expected_qwen_id));
+    assert!(workbench_native_apps(&tenant).iter().any(|app| app.id == "qwen"));
+
+    let assert_path_prepended = |cmd: &std::process::Command| {
+        let path_val = cmd
+            .get_envs()
+            .find_map(|(k, v)| (k == "PATH").then_some(v).flatten())
+            .expect("PATH env must be set");
+        let first_dir = std::env::split_paths(path_val).next().expect("non-empty PATH");
+        assert_eq!(first_dir, outside_dir);
+    };
+
+    let qwen_cmd = workbench_command(
+        &tenant,
+        &CliWorkbenchTarget::NativeCli { app_id: "qwen".into() },
+        workspace.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(qwen_cmd.get_program(), outside_dir.join("qwen").as_os_str());
+    assert_path_prepended(&qwen_cmd);
+
+    let expected_codex_id = installation_id(
+        local_app_auth::HOST_ID,
+        AppId::Codex,
+        &outside_dir.join("codex").to_string_lossy(),
+    );
+    assert_eq!(workbench_selection(&tenant, AppId::Codex), Some(expected_codex_id));
+    let codex_cmd = workbench_command(
+        &tenant,
+        &CliWorkbenchTarget::NativeCli { app_id: "codex".into() },
+        workspace.to_str().unwrap(),
+        None,
+    )
+    .unwrap();
+    assert_eq!(codex_cmd.get_program(), outside_dir.join("codex").as_os_str());
+    assert!(codex_cmd.get_args().any(|arg| arg == "--no-daemon"));
+    assert_path_prepended(&codex_cmd);
 }

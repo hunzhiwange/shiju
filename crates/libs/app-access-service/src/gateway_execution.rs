@@ -6,63 +6,54 @@ use vw_api_app_identity::AppId;
 mod native_cli;
 
 impl Host {
+    pub fn native_cli_shell_paths(&self) -> Vec<PathBuf> {
+        #[cfg(target_os = "macos")]
+        if self.dynamic_cli_environment {
+            return native_cli::shell_paths(self);
+        }
+        self.search_paths.clone()
+    }
+
+    pub fn native_cli_registry_path(&self, policy: Option<&Path>) -> PathBuf {
+        match policy {
+            Some(path) => path.with_file_name("native-cli-registry.json"),
+            None => agent_paths::paths().config.join("native-cli-registry.json"),
+        }
+    }
+
     pub fn native_cli_search_paths(&self, app: AppId) -> Vec<PathBuf> {
         #[cfg(target_os = "macos")]
         if self.dynamic_cli_environment {
-            use vw_agent_apps::apps::{acp_projection::catalog_with_acp, lifecycle::native_cli as recipes};
-
-            let tool = recipes::HostPlatform::current()
-                .and_then(|platform| recipes::registered(app, platform))
-                .map(|recipe| recipe.executable.to_owned())
-                .or_else(|| {
-                    catalog_with_acp()
-                        .into_iter()
-                        .find(|entry| entry.metadata.id == app)
-                        .and_then(|entry| entry.metadata.cli_command)
-                })
-                .unwrap_or_default();
-            return native_cli::search_paths(self, &tool);
+            let tool =
+                vw_agent_apps::apps::lifecycle::native_cli::executable(app).unwrap_or_default();
+            return native_cli::search_paths(self, tool);
         }
         #[cfg(not(target_os = "macos"))]
         let _ = app;
         self.search_paths.clone()
     }
+}
 
-    #[cfg(windows)]
-    pub fn native_cli_prefix(&self) -> Option<PathBuf> {
-        if self.dynamic_cli_environment {
-            let prefix = agent_paths::paths().config.join("apps/native-cli");
-            config_runtime_paths::windows_private_dir::create_or_verify(&prefix).ok()?;
-            return Some(prefix);
-        }
-        self.lifecycle.as_ref().map(|paths| paths.prefix.clone())
+pub(super) fn is_legacy_managed_apps_path(path: &Path) -> bool {
+    if path.components().any(|part| part.as_os_str().eq_ignore_ascii_case("acp-runtime")) {
+        return true;
     }
-
-    pub fn native_cli_lifecycle(&self) -> Option<Lifecycle> {
-        #[cfg(target_os = "macos")]
-        if self.dynamic_cli_environment {
-            let npm = native_cli::search_paths(self, "node")
-                .into_iter()
-                .find(|path| path.join("npm").is_file() && path.join("node").is_file())?
-                .join("npm");
-            return Some(Lifecycle { prefix: agent_paths::paths().config.join("apps"), npm });
-        }
-        #[cfg(windows)]
-        if self.dynamic_cli_environment {
-            let prefix = self.native_cli_prefix()?;
-            let npm = self.search_paths.iter()
-                .find(|dir| {
-                    let bin = dir.join("node_modules/npm/bin");
-                    config_runtime_paths::windows_private_dir::DirectoryGuard::open(&bin).is_ok()
-                        && dir.join("node.exe").is_file()
-                        && dir.join("npm.cmd").is_file()
-                        && bin.join("npm-cli.js").is_file()
-                })?
-                .join("npm.cmd");
-            return Some(Lifecycle { prefix, npm });
-        }
-        self.lifecycle.clone()
+    if path == agent_paths::paths().config.join("apps/bin") {
+        return true;
     }
+    let Some(bin) = path.file_name().and_then(|s| s.to_str()) else {
+        return false;
+    };
+    let Some(apps_dir) = path.parent() else {
+        return false;
+    };
+    let Some(owner_dir) = apps_dir.parent().and_then(Path::file_name).and_then(|s| s.to_str())
+    else {
+        return false;
+    };
+    bin == "bin"
+        && apps_dir.file_name().and_then(|s| s.to_str()) == Some("apps")
+        && matches!(owner_dir, ".shiju-harness" | ".shiju-harness-dev" | "shiju" | "shiju-dev")
 }
 
 pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
@@ -81,27 +72,26 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
     } else {
         paths.data.join("apps").join(hex::encode(Sha256::digest(scope)))
     };
-    for directory in [
-        &root,
-        &paths.config.join("apps"),
-    ] {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::DirBuilderExt;
-            std::fs::DirBuilder::new()
-                .recursive(true)
-                .mode(0o700)
-                .create(directory)
-                .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
-        }
-        #[cfg(not(unix))]
-        std::fs::create_dir_all(directory).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        std::fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&root)
+            .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     }
+    #[cfg(not(unix))]
+    std::fs::create_dir_all(&root).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     #[cfg(windows)]
     let mut search_paths = vw_agent_apps::apps::discovery::windows::host_directories();
     #[cfg(not(windows))]
     let mut search_paths: Vec<_> = std::env::var_os("PATH")
-        .map(|p| std::env::split_paths(&p).filter(|p| p.is_absolute()).collect())
+        .map(|p| {
+            std::env::split_paths(&p)
+                .filter(|p| p.is_absolute() && !is_legacy_managed_apps_path(p))
+                .collect()
+        })
         .unwrap_or_default();
     for p in [
         paths.bin.clone(),
@@ -112,19 +102,17 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         PathBuf::from("/usr/local/bin"),
         home.join("n/bin"),
         home.join(".opencode/bin"),
-        paths.config.join("apps/bin"),
     ] {
         if p.is_absolute() && !search_paths.contains(&p) {
             search_paths.push(p);
         }
     }
     #[cfg(windows)]
-    search_paths.retain(|path| vw_agent_apps::apps::discovery::windows::local_path(path));
-    let lifecycle = search_paths
-        .iter()
-        .map(|p| p.join(if cfg!(windows) { "npm.cmd" } else { "npm" }))
-        .find(|p| p.is_file())
-        .map(|npm| Lifecycle { prefix: paths.config.join("apps"), npm });
+    search_paths.retain(|path| {
+        vw_agent_apps::apps::discovery::windows::local_path(path)
+            && !is_legacy_managed_apps_path(path)
+    });
+    search_paths.truncate(64);
     let applications = if cfg!(target_os = "macos") {
         PathBuf::from("/Applications")
     } else {
@@ -138,9 +126,9 @@ pub(super) fn gateway_host(tenant: &TenantScope) -> Result<Host, StatusCode> {
         binding: Binding::Local,
         applications,
         search_paths,
-        lifecycle,
+        _legacy_lifecycle: (),
         home: home.clone(),
-        credential_root: Some(root.clone()),
+        credential_root: Some(root),
         _legacy_data_backup_root: (),
         _legacy_data_location_roots: (),
         _legacy_data_migration_root: (),

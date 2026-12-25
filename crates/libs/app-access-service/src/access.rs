@@ -415,15 +415,8 @@ pub struct Host {
     pub github_enterprise_authorities: Vec<String>,
     #[serde(default)]
     native_login_owners: Vec<NativeLoginOwner>,
-    #[serde(default)]
-    pub lifecycle: Option<Lifecycle>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lifecycle {
-    pub prefix: PathBuf,
-    pub npm: PathBuf,
+    #[serde(default, rename = "lifecycle", deserialize_with = "discard_legacy_field")]
+    pub(crate) _legacy_lifecycle: (),
 }
 
 #[derive(Clone, Deserialize)]
@@ -527,7 +520,6 @@ pub fn authorize_lifecycle(
         if !local_path(&host.home)
             || !local_path(&host.applications)
             || host.search_paths.iter().any(|p| !local_path(p))
-            || host.lifecycle.as_ref().is_some_and(|w| !local_path(&w.prefix) || !local_path(&w.npm))
         {
             return Err(StatusCode::FORBIDDEN);
         }

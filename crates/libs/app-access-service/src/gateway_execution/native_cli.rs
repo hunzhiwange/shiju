@@ -15,33 +15,42 @@ const SNAPSHOT_AGE: Duration = Duration::from_secs(3);
 type CachedProfile = (Instant, Arc<PosixEnvironment>);
 static PROFILE: Mutex<Option<CachedProfile>> = Mutex::new(None);
 
+pub(super) fn shell_paths(host: &Host) -> Vec<PathBuf> {
+    let profile = shell_profile(&host.home);
+    let raw = profile.login_path.as_deref().unwrap_or(&profile.path);
+    collect_clean_dirs(std::env::split_paths(raw))
+}
+
 pub(super) fn search_paths(host: &Host, tool: &str) -> Vec<PathBuf> {
     let profile = shell_profile(&host.home);
-    let managed = agent_paths::paths().config.join("apps/bin");
     let shell_paths = profile.login_path.iter().flat_map(|path| std::env::split_paths(path));
     let candidates = shell_paths
         .chain(host.search_paths.iter().cloned())
         .chain(build_tool_search_paths(tool, &profile));
+    collect_clean_dirs(candidates)
+}
+
+fn collect_clean_dirs(candidates: impl IntoIterator<Item = PathBuf>) -> Vec<PathBuf> {
     let mut paths = Vec::new();
     for mut candidate in candidates {
-        if !candidate.is_absolute() {
+        if !candidate.is_absolute() || super::is_legacy_managed_apps_path(&candidate) {
             continue;
         }
         if candidate.components().any(|component| component == std::path::Component::ParentDir) {
             let Ok(resolved) = candidate.canonicalize() else {
                 continue;
             };
+            if super::is_legacy_managed_apps_path(&resolved) {
+                continue;
+            }
             candidate = resolved;
         }
         if candidate.is_dir() && !paths.contains(&candidate) {
             paths.push(candidate);
-            if paths.len() == PATH_LIMIT - 1 {
+            if paths.len() == PATH_LIMIT {
                 break;
             }
         }
-    }
-    if !paths.contains(&managed) {
-        paths.push(managed);
     }
     paths
 }

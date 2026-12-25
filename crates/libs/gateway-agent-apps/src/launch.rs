@@ -70,43 +70,122 @@ fn authorize_native_login(
 }
 
 #[cfg(unix)]
+fn accepts_registered_native_entry(app: vw_api_app_identity::AppId, path: &Path) -> bool {
+    if !matches!(app, AppId::Harn | AppId::Nova) {
+        return true;
+    }
+    let Ok(real) = path.canonicalize() else { return false };
+    if !real.is_file() {
+        return false;
+    }
+    if app == AppId::Harn {
+        return real.parent().is_some_and(|root| {
+            !root.join("harn-native").exists() && !root.join("shiju_stdio.py").exists()
+        });
+    }
+    !real.ancestors().skip(1).take(3).any(|ancestor| {
+        ancestor.join("shiju-session-model.mjs").exists()
+            || ancestor.join("shiju-session-mcp.mjs").exists()
+            || ancestor.join("dist/shiju-session-model.mjs").exists()
+            || ancestor.join("dist/shiju-session-mcp.mjs").exists()
+    })
+}
+
+#[cfg(unix)]
+fn registered_cli_path(
+    registry_path: &Path,
+    host_id: &str,
+    app_id: vw_api_app_identity::AppId,
+) -> Option<PathBuf> {
+    use vw_agent_apps::apps::{
+        discovery::registry::NativeCliRegistry,
+        lifecycle::native_cli::executable,
+    };
+
+    let command = executable(app_id)?;
+    let stored = NativeCliRegistry::new(registry_path).get(host_id, app_id).ok().flatten()?;
+    NativeCliRegistry::resolve_candidate_executable(&stored, command)
+        .ok()
+        .filter(|resolved| accepts_registered_native_entry(app_id, resolved))
+}
+
+#[cfg(unix)]
 fn discover_installations(
     app_id: vw_api_app_identity::AppId,
     host_id: &str,
     home: &Path,
     search_paths: &[PathBuf],
+    shell_paths: &[PathBuf],
+    registered_path: Option<&Path>,
     applications: PathBuf,
 ) -> Result<vw_api_app_identity::AppInstallationReport, StatusCode> {
     use vw_agent_apps::apps::{
-        discovery::read::{LocalReadEnvironment, native_cli_entry, read, read_native_cli},
-        lifecycle::native_cli::{HostPlatform, registered},
+        acp_projection::catalog_with_acp,
+        discovery::read::{LocalReadEnvironment, read_native_cli_registered_where},
+        lifecycle::native_cli::{HostPlatform, executable},
     };
 
     if !app_id.is_workbench_catalog_cli() {
         return Err(StatusCode::UNPROCESSABLE_ENTITY);
     }
+    let _platform = HostPlatform::current().ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let command = executable(app_id).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let mut entry = catalog_with_acp()
+        .into_iter()
+        .map(|app| app.metadata)
+        .find(|entry| entry.id == app_id)
+        .ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
+    entry.cli_command = Some(command.into());
     let env = LocalReadEnvironment {
         host_id: host_id.to_owned(),
         home: home.to_owned(),
         search_paths: search_paths.to_vec(),
         applications,
     };
-    if app_id.is_standard_catalog_app() {
-        return read(app_id, &env).map_err(|_| StatusCode::SERVICE_UNAVAILABLE);
+    let mut probe_paths = Vec::with_capacity(search_paths.len() + 3);
+    if let Some(parent) = registered_path.and_then(Path::parent)
+        && parent.is_absolute()
+    {
+        probe_paths.push(parent.to_path_buf());
     }
-    let mut entry = native_cli_entry(app_id).ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
-    let recipe = HostPlatform::current()
-        .and_then(|platform| registered(app_id, platform))
-        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    entry.cli_command = Some(recipe.executable.into());
-    read_native_cli(&entry, &env, search_paths, true).map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
+    for dir in search_paths {
+        if dir.is_absolute() && !probe_paths.contains(dir) {
+            probe_paths.push(dir.clone());
+        }
+    }
+    for base in ["/usr/bin", "/bin"] {
+        let dir = PathBuf::from(base);
+        if !probe_paths.contains(&dir) {
+            probe_paths.push(dir);
+        }
+    }
+    read_native_cli_registered_where(
+        &entry,
+        &env,
+        shell_paths,
+        registered_path,
+        &probe_paths,
+        true,
+        |path| accepts_registered_native_entry(app_id, path),
+    )
+    .map_err(|_| StatusCode::SERVICE_UNAVAILABLE)
 }
 
 #[cfg(target_os = "macos")]
-fn workbench_authorization(tenant: &TenantScope) -> Result<super::access::Authorization, StatusCode> {
-    let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(PathBuf::from);
+fn configured_policy_path() -> Option<PathBuf> {
+    std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(PathBuf::from)
+}
+
+#[cfg(target_os = "macos")]
+fn workbench_authorization_with_policy(
+    policy: Option<&Path>,
+    tenant: &TenantScope,
+) -> Result<super::access::Authorization, StatusCode> {
     let authorization = super::access::authorize_identity_launch(
-        policy.as_deref(), &HeaderMap::new(), tenant, local_app_auth::HOST_ID,
+        policy,
+        &HeaderMap::new(),
+        tenant,
+        local_app_auth::HOST_ID,
     )?;
     if authorization.host.id != local_app_auth::HOST_ID {
         return Err(StatusCode::FORBIDDEN);
@@ -115,32 +194,120 @@ fn workbench_authorization(tenant: &TenantScope) -> Result<super::access::Author
 }
 
 #[cfg(target_os = "macos")]
-fn workbench_installation(
-    observed: &vw_api_app_identity::AppInstallationReport,
-) -> Option<&vw_api_app_identity::AppInstallation> {
+fn discover_for_host(
+    host: &super::access::Host,
+    policy: Option<&Path>,
+    app_id: AppId,
+) -> Result<(vw_api_app_identity::AppInstallationReport, Option<PathBuf>, Vec<PathBuf>), StatusCode>
+{
+    let registry_path = host.native_cli_registry_path(policy);
+    let registered = registered_cli_path(&registry_path, &host.id, app_id);
+    let shell_paths = host.native_cli_shell_paths();
+    let search_paths = host.native_cli_search_paths(app_id);
+    let observed = discover_installations(
+        app_id,
+        &host.id,
+        &host.home,
+        &search_paths,
+        &shell_paths,
+        registered.as_deref(),
+        host.applications.clone(),
+    )?;
+    Ok((observed, registered, search_paths))
+}
+
+#[cfg(target_os = "macos")]
+fn prepend_installation_dir(installation_path: &str, search_paths: &[PathBuf]) -> Vec<PathBuf> {
+    let mut paths = Vec::with_capacity(search_paths.len() + 1);
+    if let Some(parent) = Path::new(installation_path).parent()
+        && parent.is_absolute()
+    {
+        paths.push(parent.to_path_buf());
+    }
+    for dir in search_paths {
+        if !paths.contains(dir) {
+            paths.push(dir.clone());
+        }
+    }
+    paths
+}
+
+#[cfg(target_os = "macos")]
+fn matches_registered_installation(
+    installation: &vw_api_app_identity::AppInstallation,
+    registered: &Path,
+) -> bool {
+    let registered_str = registered.to_string_lossy();
+    if installation.path == registered_str.as_ref() {
+        return true;
+    }
+    let Some(registered_real) = registered.canonicalize().ok() else {
+        return false;
+    };
+    let registered_real_str = registered_real.to_string_lossy();
+    installation.real_path.as_deref() == Some(registered_real_str.as_ref())
+        || Path::new(&installation.path)
+            .canonicalize()
+            .ok()
+            .is_some_and(|actual| actual == registered_real)
+}
+
+#[cfg(target_os = "macos")]
+fn workbench_installation<'a>(
+    observed: &'a vw_api_app_identity::AppInstallationReport,
+    registered_path: Option<&Path>,
+) -> Option<&'a vw_api_app_identity::AppInstallation> {
     use vw_api_app_identity::AppInstallationRuntimeStatus;
 
+    if let Some(registered) = registered_path
+        && let Some(matched) = observed.installations.iter().find(|installation| {
+            installation.runtime_status == AppInstallationRuntimeStatus::Runnable
+                && matches_registered_installation(installation, registered)
+        })
+    {
+        return Some(matched);
+    }
     let mut runnable = observed.installations.iter().filter(|installation| {
         installation.runtime_status == AppInstallationRuntimeStatus::Runnable
     });
     let first = runnable.next()?;
-    if first.is_path_default { Some(first) } else {
+    if first.is_path_default {
+        Some(first)
+    } else {
         Some(runnable.find(|candidate| candidate.is_path_default).unwrap_or(first))
     }
 }
 
 #[cfg(target_os = "macos")]
-pub(super) fn workbench_selection(
+pub(super) fn workbench_selection_from_status(
+    policy: Option<&Path>,
+    tenant: &TenantScope,
+    app: AppId,
+    status: &vw_api_app_operations::NativeCliStatus,
+) -> Option<vw_api_app_identity::AppInstallationId> {
+    let authorization = workbench_authorization_with_policy(policy, tenant).ok()?;
+    authorize_native_login(&authorization, app).ok()?;
+    let report = vw_api_app_identity::AppInstallationReport {
+        installations: status.installations.clone(),
+    };
+    let registered = status.registered_path.as_deref().map(Path::new);
+    workbench_installation(&report, registered)
+        .map(|installation| installation.id.clone())
+        .filter(|id| status.installations.iter().any(|inst| &inst.id == id))
+}
+
+#[cfg(target_os = "macos")]
+pub fn workbench_selection(
     tenant: &TenantScope,
     app: AppId,
 ) -> Option<vw_api_app_identity::AppInstallationId> {
-    let authorization = workbench_authorization(tenant).ok()?;
+    let policy = configured_policy_path();
+    let authorization = workbench_authorization_with_policy(policy.as_deref(), tenant).ok()?;
     authorize_native_login(&authorization, app).ok()?;
-    let host = &authorization.host;
-    let observed = discover_installations(
-        app, &host.id, &host.home, &host.native_cli_search_paths(app), host.applications.clone(),
-    ).ok()?;
-    workbench_installation(&observed).map(|installation| installation.id.clone())
+    let (observed, registered, _) =
+        discover_for_host(&authorization.host, policy.as_deref(), app).ok()?;
+    workbench_installation(&observed, registered.as_deref())
+        .map(|installation| installation.id.clone())
 }
 
 #[cfg(target_os = "macos")]
@@ -160,7 +327,10 @@ pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_work
     use vw_api_app_identity::AppRuntimeKind;
     use vw_api_types::cli_workbench::CliWorkbenchNativeApp;
 
-    let Ok(authorization) = workbench_authorization(tenant) else { return Vec::new() };
+    let policy = configured_policy_path();
+    let Ok(authorization) = workbench_authorization_with_policy(policy.as_deref(), tenant) else {
+        return Vec::new();
+    };
     let host = &authorization.host;
     let shiju = workbench_shiju(&host.search_paths).map(|_| CliWorkbenchNativeApp {
         id: vw_api_types::cli_workbench::SHIJU_CLI_APP_ID.into(),
@@ -175,10 +345,9 @@ pub fn workbench_native_apps(tenant: &TenantScope) -> Vec<vw_api_types::cli_work
         {
             return None;
         }
-        let observed = discover_installations(
-            entry.id, &host.id, &host.home, &host.native_cli_search_paths(entry.id), host.applications.clone(),
-        ).ok()?;
-        workbench_installation(&observed)?;
+        let (observed, registered, _) =
+            discover_for_host(host, policy.as_deref(), entry.id).ok()?;
+        workbench_installation(&observed, registered.as_deref())?;
         let serde_json::Value::String(id) = serde_json::to_value(entry.id).ok()? else { return None };
         Some(CliWorkbenchNativeApp {
             id,
@@ -236,7 +405,8 @@ fn workbench_command_inner(
 ) -> Result<std::process::Command, StatusCode> {
     use vw_api_types::cli_workbench::CliWorkbenchTarget;
 
-    let authorization = workbench_authorization(tenant)?;
+    let policy = configured_policy_path();
+    let authorization = workbench_authorization_with_policy(policy.as_deref(), tenant)?;
     let host = &authorization.host;
     let root = host.home.canonicalize().map_err(|_| StatusCode::SERVICE_UNAVAILABLE)?;
     let cwd = Path::new(directory).canonicalize().map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
@@ -289,11 +459,14 @@ fn workbench_command_inner(
         CliWorkbenchTarget::NativeCli { app_id } => {
             let app_id = workbench_catalog_cli(app_id)?;
             authorize_native_login(&authorization, app_id)?;
-            search_paths = std::borrow::Cow::Owned(host.native_cli_search_paths(app_id));
-            let observed = discover_installations(
-                app_id, &host.id, &host.home, &search_paths, host.applications.clone(),
-            )?;
-            let installation = workbench_installation(&observed).ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            let (observed, registered, discovered_search_paths) =
+                discover_for_host(host, policy.as_deref(), app_id)?;
+            let installation = workbench_installation(&observed, registered.as_deref())
+                .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            search_paths = std::borrow::Cow::Owned(prepend_installation_dir(
+                &installation.path,
+                &discovered_search_paths,
+            ));
             let request = LaunchRequest {
                 app_id,
                 installation_id: installation.id.clone(),
@@ -384,17 +557,29 @@ pub struct WorkbenchCodexLaunch {
 fn codex_recovery_access(
     scope: &vw_api_transport::ProjectScope,
     reference: Option<uuid::Uuid>,
-) -> Result<(
-    super::access::ExternalResumeHost,
-    super::access::ExternalHistoryInstance,
-    vw_api_external_session::ExternalSessionIdentity,
-), StatusCode> {
+) -> Result<
+    (
+        super::access::ExternalResumeHost,
+        super::access::ExternalHistoryInstance,
+        vw_api_external_session::ExternalSessionIdentity,
+        PathBuf,
+        Vec<PathBuf>,
+        Vec<PathBuf>,
+    ),
+    StatusCode,
+> {
     use vw_api_app_identity::AppId;
-    use vw_api_external_session::{ExternalSessionId, ExternalSessionIdentity, SessionProvider, SessionSource};
+    use vw_api_external_session::{
+        ExternalSessionId, ExternalSessionIdentity, SessionProvider, SessionSource,
+    };
 
-    let authorization = workbench_authorization(scope.tenant_scope())?;
+    let policy = configured_policy_path();
+    let authorization =
+        workbench_authorization_with_policy(policy.as_deref(), scope.tenant_scope())?;
     authorize_native_login(&authorization, AppId::Codex)?;
-    let policy = std::env::var_os("SHIJU_AGENT_APPS_ACCESS_FILE").map(PathBuf::from);
+    let registry_path = authorization.host.native_cli_registry_path(policy.as_deref());
+    let shell_paths = authorization.host.native_cli_shell_paths();
+    let codex_search_paths = authorization.host.native_cli_search_paths(AppId::Codex);
     let identity = ExternalSessionIdentity {
         scope: scope.clone(),
         target_host: authorization.host.id.clone(),
@@ -404,7 +589,10 @@ fn codex_recovery_access(
         source: SessionSource::File { relative_path: String::new() },
     };
     let (host, instance, _, _) = super::access::authorize_external_history_resume(
-        policy.as_deref(), &HeaderMap::new(), &identity, false,
+        policy.as_deref(),
+        &HeaderMap::new(),
+        &identity,
+        false,
     )?;
     let default_history = host.home.join(".codex");
     match std::fs::symlink_metadata(&default_history) {
@@ -414,10 +602,12 @@ fn codex_recovery_access(
         }
         _ => return Err(StatusCode::PRECONDITION_FAILED),
     }
-    if instance.root != default_history || instance.root.canonicalize().ok().as_ref() != Some(&instance.root) {
+    if instance.root != default_history
+        || instance.root.canonicalize().ok().as_ref() != Some(&instance.root)
+    {
         return Err(StatusCode::PRECONDITION_FAILED);
     }
-    Ok((host, instance, identity))
+    Ok((host, instance, identity, registry_path, shell_paths, codex_search_paths))
 }
 
 #[cfg(target_os = "macos")]
@@ -425,30 +615,48 @@ pub fn workbench_supports_codex_recovery<'a>(
     scope: &vw_api_transport::ProjectScope,
     mut directories: impl Iterator<Item = &'a Path>,
 ) -> bool {
-    use vw_agent_apps::apps::discovery::read::{LocalReadEnvironment, locate_cli, resolve_cli_installation};
+    use vw_agent_apps::apps::discovery::{
+        native_cli::installation_id,
+        read::{LocalReadEnvironment, locate_cli, resolve_cli_installation},
+    };
     use vw_api_app_identity::AppId;
 
-    let Ok((host, instance, _)) = codex_recovery_access(scope, None) else { return false };
+    let Ok((host, instance, _, registry_path, _, codex_search_paths)) =
+        codex_recovery_access(scope, None)
+    else {
+        return false;
+    };
     let roots = instance.resume.as_ref().map_or_else(
         || std::slice::from_ref(&host.home),
         |settings| settings.project_roots.as_slice(),
     );
     if !directories.any(|directory| {
-        directory.starts_with(&host.home) && roots.iter().any(|root| {
-            root.is_absolute() && root.canonicalize().is_ok_and(|root| root.is_dir() && directory.starts_with(root))
-        })
+        directory.starts_with(&host.home)
+            && roots.iter().any(|root| {
+                root.is_absolute()
+                    && root
+                        .canonicalize()
+                        .is_ok_and(|root| root.is_dir() && directory.starts_with(root))
+            })
     }) {
         return false;
     }
+    let registered = registered_cli_path(&registry_path, &host.id, AppId::Codex);
     let environment = LocalReadEnvironment {
         host_id: host.id,
         home: host.home,
-        search_paths: host.search_paths,
+        search_paths: codex_search_paths,
         applications: host.applications,
     };
     match instance.resume {
-        Some(settings) => resolve_cli_installation(AppId::Codex, &environment, &settings.installation_id).unwrap_or(false),
-        None => locate_cli(AppId::Codex, &environment).is_ok(),
+        Some(settings) => {
+            registered.as_ref().is_some_and(|path| {
+                installation_id(&environment.host_id, AppId::Codex, &path.to_string_lossy())
+                    == settings.installation_id
+            }) || resolve_cli_installation(AppId::Codex, &environment, &settings.installation_id)
+                .unwrap_or(false)
+        }
+        None => registered.is_some() || locate_cli(AppId::Codex, &environment).is_ok(),
     }
 }
 
@@ -464,9 +672,12 @@ pub fn workbench_codex_recovery_command(
         source::SourceRegistry,
     };
     use vw_api_app_identity::{AppId, AppInstallationRuntimeStatus};
-    use vw_api_external_session::{SessionCapabilities, SessionMeta, SessionProvider, SessionSource};
+    use vw_api_external_session::{
+        SessionCapabilities, SessionMeta, SessionProvider, SessionSource,
+    };
 
-    let (host, instance, mut identity) = codex_recovery_access(scope, reference.map(|(id, _)| id))?;
+    let (host, instance, mut identity, registry_path, shell_paths, codex_search_paths) =
+        codex_recovery_access(scope, reference.map(|(id, _)| id))?;
     let cwd = directory.to_str().ok_or(StatusCode::UNPROCESSABLE_ENTITY)?;
     if directory.canonicalize().ok().as_deref() != Some(directory)
         || !directory.is_dir()
@@ -476,7 +687,8 @@ pub fn workbench_codex_recovery_command(
     }
     let settings = instance.resume;
     let history_root = instance.root;
-    let required_installation = settings.as_ref().map(|settings| settings.installation_id.0.as_str());
+    let required_installation =
+        settings.as_ref().map(|settings| settings.installation_id.0.as_str());
     let expected_installation = reference.map(|(_, installation)| installation);
     if let (Some(required), Some(expected)) = (required_installation, expected_installation)
         && required != expected
@@ -484,11 +696,14 @@ pub fn workbench_codex_recovery_command(
         return Err(StatusCode::FORBIDDEN);
     }
 
+    let registered = registered_cli_path(&registry_path, &host.id, AppId::Codex);
     let observed = discover_installations(
         AppId::Codex,
         &host.id,
         &host.home,
-        &host.search_paths,
+        &codex_search_paths,
+        &shell_paths,
+        registered.as_deref(),
         host.applications.clone(),
     )?;
     let installation = match expected_installation.or(required_installation) {
@@ -496,12 +711,13 @@ pub fn workbench_codex_recovery_command(
             candidate.id.0 == expected
                 && candidate.runtime_status == AppInstallationRuntimeStatus::Runnable
         }),
-        None => workbench_installation(&observed),
+        None => workbench_installation(&observed, registered.as_deref()),
     }
     .ok_or(StatusCode::FAILED_DEPENDENCY)?;
     if !installation.version.as_deref().is_some_and(codex_supports_no_daemon) {
         return Err(StatusCode::NOT_IMPLEMENTED);
     }
+    let launch_paths = prepend_installation_dir(&installation.path, &codex_search_paths);
 
     let verified_rollout = reference
         .map(|(id, _)| {
@@ -514,10 +730,9 @@ pub fn workbench_codex_recovery_command(
             })
         })
         .transpose()?;
-    let authorized_project_roots = settings.as_ref().map_or_else(
-        || std::slice::from_ref(&host.home),
-        |value| value.project_roots.as_slice(),
-    );
+    let authorized_project_roots = settings
+        .as_ref()
+        .map_or_else(|| std::slice::from_ref(&host.home), |value| value.project_roots.as_slice());
     let mut command = if let Some(path) = &verified_rollout {
         let relative_path = path
             .strip_prefix(&history_root)
@@ -557,7 +772,7 @@ pub fn workbench_codex_recovery_command(
             installation,
             &ResumeContext {
                 execution_home: &host.home,
-                search_paths: &host.search_paths,
+                search_paths: &launch_paths,
                 data_dir: &history_root,
                 authorized_project_roots,
                 omp: None,
@@ -586,7 +801,7 @@ pub fn workbench_codex_recovery_command(
             false,
         )
         .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?;
-        vw_agent_apps::apps::launch::host::command(material, &host.home, &host.search_paths)
+        vw_agent_apps::apps::launch::host::command(material, &host.home, &launch_paths)
             .map_err(|_| StatusCode::UNPROCESSABLE_ENTITY)?
     };
     if reference.is_none() {

@@ -32,14 +32,15 @@ impl Fixture {
             &prefix.join("bin/npm"),
             &format!(
                 r#"#!/bin/sh
+if [ "$1" = '--version' ]; then echo 11.19.1; exit 0; fi
 printf '%s\n' "$@" >> '{root}/argv'
-printf '%s\n' "$PWD" "$HOME" "$npm_config_prefix" "$npm_config_engine_strict" >> '{root}/environment'
+printf '%s\n' "$PWD" "$HOME" "${{npm_config_prefix:-UNSET}}" >> '{root}/environment'
 if [ -f '{root}/delay' ]; then echo $$ > '{root}/pid'; touch '{root}/started'; sleep 20; touch '{root}/escaped'; fi
 if [ -f '{root}/fail' ]; then echo secret-fixture-payload >&2; exit 7; fi
 if [ "$1" = uninstall ]; then rm -f '{prefix}/bin/codex'; exit 0; fi
 mkdir -p '{prefix}/lib/node_modules/@openai/codex'
-printf '{{"name":"@openai/codex"}}' > '{prefix}/lib/node_modules/@openai/codex/package.json'
-printf '#!/bin/sh\nif [ \"$1\" = --version ]; then echo codex 1.2.3; else printf launched > launched; fi\n' > '{prefix}/lib/node_modules/@openai/codex/cli'
+printf '{{"name":"@openai/codex","version":"1.2.3","bin":{{"codex":"cli"}}}}' > '{prefix}/lib/node_modules/@openai/codex/package.json'
+printf '#!/bin/sh\nif [ "$1" = --version ]; then echo codex 1.2.3; else printf launched > launched; fi\n' > '{prefix}/lib/node_modules/@openai/codex/cli'
 chmod 700 '{prefix}/lib/node_modules/@openai/codex/cli'
 ln -sf '{prefix}/lib/node_modules/@openai/codex/cli' '{prefix}/bin/codex'
 "#,

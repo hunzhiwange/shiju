@@ -2,9 +2,10 @@ use desktop_assets::assets::Icon;
 use desktop_terminal::terminal_panel::{TAB_HEIGHT, TAB_TOOLBAR_BUTTON_WIDTH, tab_context_menu};
 use desktop_ui_controls::overlays::point_below::PointBelowOverlay;
 use desktop_ui_controls::right_click_area::RightClickArea;
-use desktop_ui_controls::system_settings_common::*;
-use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
 use desktop_ui_controls::single_line_label::SingleLineLabel;
+use desktop_ui_controls::system_settings_common::icons::{icon_btn_style, icon_btn_svg_style};
+use desktop_ui_controls::system_settings_common::theme::is_dark_theme;
+use desktop_ui_controls::system_settings_common::*;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
 use desktop_workspace::views::project::components::session_row::running_session_indicator;
 use gateway_interaction::PendingPermissionReplyDto;
@@ -18,14 +19,15 @@ use iced::{
 };
 use vw_api_types::cli_workbench::{
     AcpModelSource, CliWorkbenchAgentActivity, CliWorkbenchDraftAction,
-    CliWorkbenchMessageState as Delivery,
-    CliWorkbenchProcessState as Process, CliWorkbenchRecoveryReason as RecoveryReason,
-    CliWorkbenchRecoveryStatus as RecoveryStatus, CliWorkbenchTarget,
+    CliWorkbenchMessageState as Delivery, CliWorkbenchProcessState as Process,
+    CliWorkbenchRecoveryReason as RecoveryReason, CliWorkbenchRecoveryStatus as RecoveryStatus,
+    CliWorkbenchTarget,
 };
 
 use super::{
-    App, AgentLaunch, WorkbenchTaskMode, Dialog, Message, Project, SessionKey, Surface, Tab, Workbench,
-    conversation, update::{Action, Event, draft_text},
+    AgentLaunch, App, Dialog, Message, Project, SessionKey, Surface, Tab, Workbench,
+    WorkbenchTaskMode, conversation,
+    update::{Action, Event, draft_text},
 };
 use crate::app::components::sidebar_divider::with_sidebar_divider;
 use crate::app::components::terminal_panel::{group_strip, group_tab};
@@ -36,6 +38,7 @@ use crate::app::components::workbench_sidebar::{
 use crate::app::i18n::I18n;
 
 pub(super) const DIALOG_INPUT: &str = "cli-workbench-dialog-input";
+pub(super) const SIDEBAR_AGENT_ICON_SIZE: f32 = 13.0;
 
 const TOOLBAR_BUTTON_INSET: f32 = 3.0;
 
@@ -89,14 +92,19 @@ pub(crate) fn terminal_launch_menu(
     };
     let ui = View::new(app, window, Surface::Terminal);
     let project_id = id.to_owned();
-    let gateway_pane = project.layout_panes(group).map_or(project.panes.focused, |panes| panes.focused);
+    let gateway_pane =
+        project.layout_panes(group).map_or(project.panes.focused, |panes| panes.focused);
     launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
         CliWorkbenchTarget::Shell => new_shell(),
         target => ui.msg(Action::Start(project_id.clone(), group, target, gateway_pane)),
     })
 }
 
-pub(crate) fn terminal_gateway_view(app: &App, group: u64, resource_tab: bool) -> Option<Element<'_, Message>> {
+pub(crate) fn terminal_gateway_view(
+    app: &App,
+    group: u64,
+    resource_tab: bool,
+) -> Option<Element<'_, Message>> {
     let state = &app.terminal_ssh;
     if !state.terminal_ssh_visible(app.terminal_project_path(), group) {
         return None;
@@ -114,7 +122,10 @@ pub(crate) fn terminal_gateway_tabs(app: &App, layout: u64) -> Option<Element<'_
     let (project_id, project) = state.terminal_ssh_project(app.terminal_project_path(), layout)?;
     let panes = project.layout_panes(layout)?;
     let ui = View::new(app, app.main_window_id?, Surface::Terminal);
-    let tabs: Vec<_> = panes.grid.iter().flat_map(|(_, pane)| pane.tabs.iter())
+    let tabs: Vec<_> = panes
+        .grid
+        .iter()
+        .flat_map(|(_, pane)| pane.tabs.iter())
         .filter_map(|&id| project.tab_for_view(id))
         .map(|tab| {
             let title = workbench_tab_title(ui.i18n, state, tab);
@@ -150,10 +161,9 @@ fn tab_indicator(
     tab: &Tab,
 ) -> Option<Element<'static, desktop_terminal::message::Message>> {
     match AgentStatus::for_tab(project, tab) {
-        Some(AgentStatus::Working) => Some(running_session_indicator(
-            &tab.session.id,
-            ui.status_animation_frame,
-        )),
+        Some(AgentStatus::Working) => {
+            Some(running_session_indicator(&tab.session.id, ui.status_animation_frame))
+        }
         Some(AgentStatus::NeedsInput) => Some(agent_attention_dot()),
         _ => None,
     }
@@ -168,7 +178,10 @@ fn local_terminal_tab(ui: View, selected: bool) -> Element<'static, Message> {
     )
 }
 
-pub(crate) fn terminal_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> Element<'a, Message> {
+pub(crate) fn terminal_overlay<'a>(
+    app: &'a App,
+    base: Element<'a, Message>,
+) -> Element<'a, Message> {
     let state = &app.terminal_ssh;
     if Surface::Terminal.dialog_visible(app)
         && !crate::app::digital_employees::chat_picker::is_open(app)
@@ -182,10 +195,15 @@ pub(crate) fn terminal_overlay<'a>(app: &'a App, base: Element<'a, Message>) -> 
 pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
     let ui = View::new(app, id, Surface::Workbench);
     let state = &app.cli_workbench;
-    let mut project_tabs = app.navigation_tabs.open_tabs.iter().rev()
+    let mut project_tabs = app
+        .navigation_tabs
+        .open_tabs
+        .iter()
+        .rev()
         .filter(|tab| tab.screen == crate::app::Screen::Project);
     let current_project = app.navigation_tabs.project_path.as_ref();
-    let return_to_project = project_tabs.clone()
+    let return_to_project = project_tabs
+        .clone()
         .find(|tab| tab.project_path.as_ref() == current_project)
         .or_else(|| project_tabs.next())
         .map(|tab| tab.id.as_str());
@@ -195,7 +213,16 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
             .as_ref()
             .and_then(|id| state.projects.get(id).map(|project| (id, project)));
         let main = || match selected {
-            Some((id, project)) => workspace(app, ui, state, id, project, project.active_layout, return_to_project, None),
+            Some((id, project)) => workspace(
+                app,
+                ui,
+                state,
+                id,
+                project,
+                project.active_layout,
+                return_to_project,
+                None,
+            ),
             None => {
                 let label = if state.discovering { "加载中" } else { "请选择项目" };
                 let prompt = container(text(ui.label(label)).size(16)).center(Length::Fill);
@@ -207,30 +234,26 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
             }
         };
         let content: Element<'_, Message> = if state.sidebar_layout.collapsed() {
-            container(main())
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .style(sidebar_surface)
-                .into()
+            container(main()).width(Length::Fill).height(Length::Fill).style(sidebar_surface).into()
         } else if size.width < 680.0 {
             let sidebar = sidebar(app, ui, state, tooltip::Position::Bottom);
             column![container(sidebar).height(146), main()].spacing(8).into()
         } else {
-            let grid = pane_grid::PaneGrid::new(&state.sidebar_layout.workspace, |_, terminal, _| {
-                let body = if *terminal {
-                    container(main())
-                        .width(Length::Fill)
-                        .height(Length::Fill)
-                        .style(sidebar_surface)
-                        .into()
-                } else {
-                    sidebar(app, ui, state, tooltip::Position::Right)
-                };
-                pane_grid::Content::new(body)
-            });
-            let grid = with_sidebar_divider(grid, move |event| {
-                ui.msg(Action::ResizeSidebarWidth(event))
-            });
+            let grid =
+                pane_grid::PaneGrid::new(&state.sidebar_layout.workspace, |_, terminal, _| {
+                    let body = if *terminal {
+                        container(main())
+                            .width(Length::Fill)
+                            .height(Length::Fill)
+                            .style(sidebar_surface)
+                            .into()
+                    } else {
+                        sidebar(app, ui, state, tooltip::Position::Right)
+                    };
+                    pane_grid::Content::new(body)
+                });
+            let grid =
+                with_sidebar_divider(grid, move |event| ui.msg(Action::ResizeSidebarWidth(event)));
             container(grid).style(settings_divider_style).into()
         };
         let error = state.error.or_else(|| {
@@ -252,7 +275,11 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
             .width(Length::Fill)
             .height(Length::Fill)
             .into();
-        let base = with_project_menu(app, crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen), base);
+        let base = with_project_menu(
+            app,
+            crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen),
+            base,
+        );
         let base = with_agent_menu(ui, state, base);
         if crate::app::digital_employees::chat_picker::is_open(app) {
             base
@@ -292,14 +319,13 @@ fn sidebar<'a>(
 ) -> Element<'a, Message> {
     let grid = pane_grid::PaneGrid::new(&state.sidebar_layout.sections, |_, agents, _| {
         pane_grid::Content::new(if *agents {
-            sidebar_agents(ui, state, tooltip_position)
+            sidebar_agents_section(ui, state, tooltip_position)
         } else {
             sidebar_projects(app, ui, state, tooltip_position)
         })
     });
-    let grid = with_sidebar_divider(grid, move |event| {
-        ui.msg(Action::ResizeSidebarSections(event))
-    });
+    let grid =
+        with_sidebar_divider(grid, move |event| ui.msg(Action::ResizeSidebarSections(event)));
     container(grid).style(settings_divider_style).into()
 }
 
@@ -354,11 +380,14 @@ fn sidebar_projects<'a>(
     tooltip_position: tooltip::Position,
 ) -> Element<'a, Message> {
     let list = crate::app::project_order::ProjectList::Page(app.navigation_tabs.screen);
-    let projects_header = project_header(app, list, (!state.discovering).then_some(ui.msg(Action::Refresh)));
+    let projects_header =
+        project_header(app, list, (!state.discovering).then_some(ui.msg(Action::Refresh)));
     let query = project_query(app, list);
-    let mut matches: Vec<_> = state.projects.iter().filter(|(_, project)| {
-        matches_project(&query, &project.name, &project.directory)
-    }).collect();
+    let mut matches: Vec<_> = state
+        .projects
+        .iter()
+        .filter(|(_, project)| matches_project(&query, &project.name, &project.directory))
+        .collect();
     app.project_order.sort(&mut matches, |(_, project)| &project.directory);
     let mut projects = column![].spacing(3);
     if matches.is_empty() {
@@ -386,27 +415,39 @@ fn sidebar_projects<'a>(
     if !query.is_empty() {
         return sidebar_section(projects_header, projects);
     }
-    let mut drafts = state.projects.iter().flat_map(|(project_id, project)| {
-        project.tabs.iter().flat_map(move |(session, tab)| {
-            tab.drafts.iter().map(move |draft| (project_id, project, session, tab, draft))
+    let mut drafts = state
+        .projects
+        .iter()
+        .flat_map(|(project_id, project)| {
+            project.tabs.iter().flat_map(move |(session, tab)| {
+                tab.drafts.iter().map(move |draft| (project_id, project, session, tab, draft))
+            })
         })
-    }).peekable();
+        .peekable();
     if drafts.peek().is_some() {
         projects = projects.push(sidebar_note(ui.label("待提交草稿")));
         for (project_id, project, session, tab, draft) in drafts {
             let key = SessionKey { project: project_id.clone(), session: session.clone() };
-            projects = projects.push(control(
-                format!("{} · {} #{}", project.name, tab_label(state, tab), id_suffix(&draft.id.request_id)),
-                Some(ui.msg(Action::ShowDraft(key, draft.id.request_id.clone()))),
-                false,
-            ).width(Length::Fill));
+            projects = projects.push(
+                control(
+                    format!(
+                        "{} · {} #{}",
+                        project.name,
+                        tab_label(state, tab),
+                        id_suffix(&draft.id.request_id)
+                    ),
+                    Some(ui.msg(Action::ShowDraft(key, draft.id.request_id.clone()))),
+                    false,
+                )
+                .width(Length::Fill),
+            );
         }
     }
 
     sidebar_section(projects_header, projects)
 }
 
-fn sidebar_agents<'a>(
+fn sidebar_agents_section<'a>(
     ui: View,
     state: &'a Workbench,
     tooltip_position: tooltip::Position,
@@ -415,7 +456,9 @@ fn sidebar_agents<'a>(
     let sort = settings_select([false, true], Some(grouped), move |grouped| {
         ui.msg(Action::GroupAgentsByProject(grouped))
     })
-    .format_labels(move |grouped| ui.label(if *grouped { "按项目分组" } else { "按优先级排序" }).into())
+    .format_labels(move |grouped| {
+        ui.label(if *grouped { "按项目分组" } else { "按优先级排序" }).into()
+    })
     .menu_icon(if grouped { Icon::FolderClosed } else { Icon::Clock }, 176.0)
     .trigger_tooltip(ui.label("智能体排序"), tooltip::Position::Bottom)
     .width(30)
@@ -429,19 +472,15 @@ fn sidebar_agents<'a>(
     );
     let mut actions = row![refresh, sort].spacing(3).align_y(Alignment::Center);
     if grouped && state.disconnected_agents().next().is_some() {
-        actions = actions.push(clear_disconnected_agents_button(ui));
+        actions =
+            actions.push(clear_disconnected_agents_button(ui, Action::ClearDisconnectedAgents));
     }
     let agents_header = sidebar_header(ui.label("智能体"), actions.into());
     sidebar_section(agents_header, agent_sessions(ui, state, tooltip_position))
 }
 
-fn clear_disconnected_agents_button(ui: View) -> Element<'static, Message> {
-    toolbar_icon(
-        Icon::Trash,
-        ui.label("一键清理"),
-        TOOLBAR_BUTTON_INSET,
-        Some(ui.msg(Action::ClearDisconnectedAgents)),
-    )
+fn clear_disconnected_agents_button(ui: View, action: Action) -> Element<'static, Message> {
+    toolbar_icon(Icon::Trash, ui.label("一键清理"), TOOLBAR_BUTTON_INSET, Some(ui.msg(action)))
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -471,7 +510,9 @@ impl AgentStatus {
                 Some(Activity::NeedsInput) => Self::NeedsInput,
                 Some(Activity::Working) => Self::Working,
                 Some(Activity::Idle) => Self::Idle,
-                None if matches!(tab.session.target, CliWorkbenchTarget::Acp { .. }) => Self::Working,
+                None if matches!(tab.session.target, CliWorkbenchTarget::Acp { .. }) => {
+                    Self::Working
+                }
                 None => Self::Running,
             },
             Process::Ready => Self::Ready,
@@ -517,33 +558,50 @@ fn agent_attention_dot<M: 'static>() -> Element<'static, M> {
         .into()
 }
 
-fn agent_status_heading(ui: View, status: AgentStatus) -> Element<'static, Message> {
+fn agent_status_heading(
+    ui: View,
+    status: AgentStatus,
+    clear_project: Option<&str>,
+) -> Element<'static, Message> {
     let marker = container(Space::new())
         .width(3)
-        .height(16)
+        .height(13)
         .style(|theme: &Theme| container::Style::default().background(theme.palette().primary));
-    let label = text(ui.label(status.label()))
-        .size(14)
-        .width(Length::Fill)
-        .style(move |theme: &Theme| text::Style {
-            color: matches!(status, AgentStatus::NeedsInput | AgentStatus::Working)
-                .then(|| status.color(theme)),
+    let label =
+        text(ui.label(status.label())).size(14).width(Length::Fill).style(move |theme: &Theme| {
+            text::Style {
+                color: matches!(status, AgentStatus::NeedsInput | AgentStatus::Working)
+                    .then(|| status.color(theme)),
+            }
         });
     let mut heading = row![marker, label].spacing(8).align_y(Alignment::Center);
     if status == AgentStatus::Disconnected {
-        heading = heading.push(clear_disconnected_agents_button(ui));
+        let action = clear_project.map_or(Action::ClearDisconnectedAgents, |project| {
+            Action::ClearProjectDisconnectedAgents(project.to_owned())
+        });
+        heading = heading.push(clear_disconnected_agents_button(ui, action));
     }
-    column![
-        container(heading).padding(iced::Padding::ZERO.top(4)),
-        settings_divider(),
-    ]
-    .spacing(4)
-    .width(Length::Fill)
-    .into()
+    column![container(heading).padding(iced::Padding::ZERO.top(4)), settings_divider(),]
+        .spacing(4)
+        .width(Length::Fill)
+        .into()
 }
 
-pub(super) fn sidebar_agents(state: &Workbench) -> Vec<(AgentStatus, &String, &Project, &Tab)> {
-    let grouped = state.group_agents_by_project;
+pub(super) struct AgentStatusSection<'a> {
+    pub(super) status: AgentStatus,
+    pub(super) items: Vec<(&'a String, &'a Project, &'a Tab)>,
+}
+
+pub(super) struct ProjectAgentGroup<'a> {
+    pub(super) project_id: &'a String,
+    pub(super) project: &'a Project,
+    pub(super) sections: Vec<AgentStatusSection<'a>>,
+}
+
+fn sidebar_agents_sorted(
+    state: &Workbench,
+    grouped: bool,
+) -> Vec<(AgentStatus, &String, &Project, &Tab)> {
     let mut sessions = Vec::new();
     for (project_id, project) in &state.projects {
         for tab in project.tabs.values() {
@@ -562,87 +620,171 @@ pub(super) fn sidebar_agents(state: &Workbench) -> Vec<(AgentStatus, &String, &P
     sessions
 }
 
+pub(super) fn sidebar_agents(state: &Workbench) -> Vec<(AgentStatus, &String, &Project, &Tab)> {
+    sidebar_agents_sorted(state, state.group_agents_by_project)
+}
+
+pub(super) fn sidebar_status_sections(state: &Workbench) -> Vec<AgentStatusSection<'_>> {
+    let mut sections: Vec<AgentStatusSection<'_>> = Vec::new();
+    for (status, project_id, project, tab) in sidebar_agents_sorted(state, false) {
+        if let Some(current) = sections.last_mut().filter(|section| section.status == status) {
+            current.items.push((project_id, project, tab));
+        } else {
+            sections.push(AgentStatusSection { status, items: vec![(project_id, project, tab)] });
+        }
+    }
+    sections
+}
+
+pub(super) fn sidebar_project_groups(state: &Workbench) -> Vec<ProjectAgentGroup<'_>> {
+    let mut groups: Vec<ProjectAgentGroup<'_>> = Vec::new();
+    for (status, project_id, project, tab) in sidebar_agents_sorted(state, true) {
+        let group = match groups.last_mut() {
+            Some(current) if current.project_id == project_id => current,
+            _ => {
+                groups.push(ProjectAgentGroup { project_id, project, sections: Vec::new() });
+                groups.last_mut().expect("pushed project group")
+            }
+        };
+        if let Some(current) = group.sections.last_mut().filter(|section| section.status == status)
+        {
+            current.items.push((project_id, project, tab));
+        } else {
+            group
+                .sections
+                .push(AgentStatusSection { status, items: vec![(project_id, project, tab)] });
+        }
+    }
+    groups
+}
+
 fn agent_sessions<'a>(
     ui: View,
     state: &'a Workbench,
     tooltip_position: tooltip::Position,
 ) -> Column<'a, Message> {
-    let grouped = state.group_agents_by_project;
     let mut list = column![].spacing(3);
-    let sessions = sidebar_agents(state);
-    if sessions.is_empty() {
-        return list.push(sidebar_note(ui.label("暂无智能体")));
-    }
-    let mut previous = None;
-    for (status, project_id, project, tab) in sessions {
-        let section = if grouped { project_id.as_str() } else { status.label() };
-        if previous != Some(section) {
-            if grouped {
-                list = list.push(container(sidebar_note(&project.name)).padding([5, 6]));
-            } else {
-                list = list.push(agent_status_heading(ui, status));
-            }
-            previous = Some(section);
+    if state.group_agents_by_project {
+        let groups = sidebar_project_groups(state);
+        if groups.is_empty() {
+            return list.push(sidebar_note(ui.label("暂无智能体")));
         }
-        let selected = state.selected.as_ref() == Some(project_id)
-            && project.active_tab().is_some_and(|active| active.view_id == tab.view_id);
-        let disconnected = status == AgentStatus::Disconnected;
-        let title = agent_title(state, tab);
-        let full_title = format!("{} · {title}", project.name);
-        let label = if grouped { title } else { full_title.clone() };
-        let (mode, mode_icon) = match session_mode(tab) {
-            Some((mode, icon)) => (ui.label(mode), icon),
-            None => ("SSH", Some(SessionModeIcon::Tui)),
-        };
-        const BADGE_GAP: f32 = 5.0;
-        let badge_space = mode_icon.map_or(0.0, |_| SessionModeIcon::WIDTH + BADGE_GAP);
-        let summary = responsive(move |size| {
-            let title = container(SingleLineLabel::new(label.clone(), 13.0).shrink())
-                .max_width((size.width - badge_space).max(0.0))
-                .style(move |theme| container::Style {
-                    text_color: disconnected.then(|| status.color(theme)),
+        for (index, group) in groups.into_iter().enumerate() {
+            let project_heading = container(SingleLineLabel::new(group.project.name.clone(), 12.0))
+                .padding(iced::Padding::ZERO.top(if index == 0 { 4.0 } else { 10.0 }).right(6.0))
+                .width(Length::Fill)
+                .style(|theme| container::Style {
+                    text_color: settings_muted_text_style(theme).color,
                     ..Default::default()
                 });
-            row![title]
-                .extend(mode_icon.map(SessionModeIcon::view))
-                .spacing(BADGE_GAP)
-                .align_y(Alignment::Center)
-                .into()
-        })
-        .height(Length::Shrink);
-        let mut icon = agent_icon(tab, 17.0);
-        if disconnected {
-            icon = icon.style(move |theme, _| svg::Style { color: Some(status.color(theme)) });
+            let mut project_items = column![].spacing(3);
+            for section in group.sections {
+                project_items = project_items.push(agent_status_heading(
+                    ui,
+                    section.status,
+                    Some(group.project_id),
+                ));
+                for (project_id, project, tab) in section.items {
+                    project_items = project_items.push(agent_session_item(
+                        ui,
+                        state,
+                        true,
+                        section.status,
+                        project_id,
+                        project,
+                        tab,
+                        tooltip_position,
+                    ));
+                }
+            }
+            list = list.push(project_heading).push(
+                container(project_items).padding(iced::Padding::ZERO.left(6)).width(Length::Fill),
+            );
         }
-        let mut content = row![icon, summary].spacing(7).align_y(Alignment::Center);
-        if status == AgentStatus::Working {
-            content = content.push(running_session_indicator(
-                &tab.session.id,
-                ui.status_animation_frame,
+        return list;
+    }
+
+    let sections = sidebar_status_sections(state);
+    if sections.is_empty() {
+        return list.push(sidebar_note(ui.label("暂无智能体")));
+    }
+    for section in sections {
+        list = list.push(agent_status_heading(ui, section.status, None));
+        for (project_id, project, tab) in section.items {
+            list = list.push(agent_session_item(
+                ui,
+                state,
+                false,
+                section.status,
+                project_id,
+                project,
+                tab,
+                tooltip_position,
             ));
-        } else if status.show_attention_dot(grouped) {
-            content = content.push(agent_attention_dot());
         }
-        let key = SessionKey { project: project_id.clone(), session: tab.session.id.clone() };
-        let button = sidebar_button(
-            content,
-            Some(ui.msg(Action::SelectSession(key.clone()))),
-            selected,
-        );
-        let details = agent_session_details(ui, tab, full_title, mode, status);
-        let item = tooltip(button, details, tooltip_position)
-            .gap(8)
-            .padding(10)
-            .style(tooltip_dark_style);
-        let item: Element<'_, Message> = RightClickArea::new(
-            item.into(),
-            Box::new(move |point| ui.msg(Action::OpenAgentMenu(key.clone(), point))),
-        )
-        .use_global_position()
-        .into();
-        list = list.push(item);
     }
     list
+}
+
+fn agent_session_item<'a>(
+    ui: View,
+    state: &'a Workbench,
+    grouped: bool,
+    status: AgentStatus,
+    project_id: &'a String,
+    project: &'a Project,
+    tab: &'a Tab,
+    tooltip_position: tooltip::Position,
+) -> Element<'a, Message> {
+    let selected = state.selected.as_ref() == Some(project_id)
+        && project.active_tab().is_some_and(|active| active.view_id == tab.view_id);
+    let disconnected = status == AgentStatus::Disconnected;
+    let title = agent_title(ui.i18n, state, tab);
+    let full_title = format!("{} · {title}", project.name);
+    let label = if grouped { title } else { full_title.clone() };
+    let (mode, mode_icon) = match session_mode(tab) {
+        Some((mode, icon)) => (ui.label(mode), icon),
+        None => ("SSH", Some(SessionModeIcon::Tui)),
+    };
+    const BADGE_GAP: f32 = 5.0;
+    let badge_space = mode_icon.map_or(0.0, |icon| icon.width() + BADGE_GAP);
+    let summary = responsive(move |size| {
+        let title = container(SingleLineLabel::new(label.clone(), 13.0).shrink())
+            .max_width((size.width - badge_space).max(0.0))
+            .style(move |theme| container::Style {
+                text_color: disconnected.then(|| status.color(theme)),
+                ..Default::default()
+            });
+        row![title]
+            .extend(mode_icon.map(SessionModeIcon::view))
+            .spacing(BADGE_GAP)
+            .align_y(Alignment::Center)
+            .into()
+    })
+    .height(Length::Shrink);
+    let mut icon = agent_icon(tab, SIDEBAR_AGENT_ICON_SIZE);
+    if disconnected {
+        icon = icon.style(move |theme, _| svg::Style { color: Some(status.color(theme)) });
+    }
+    let mut content = row![icon, summary].spacing(7).align_y(Alignment::Center);
+    if status == AgentStatus::Working {
+        content =
+            content.push(running_session_indicator(&tab.session.id, ui.status_animation_frame));
+    } else if status.show_attention_dot(grouped) {
+        content = content.push(agent_attention_dot());
+    }
+    let key = SessionKey { project: project_id.clone(), session: tab.session.id.clone() };
+    let button =
+        sidebar_button(content, Some(ui.msg(Action::SelectSession(key.clone()))), selected);
+    let details = agent_session_details(ui, tab, full_title, mode, status);
+    let item =
+        tooltip(button, details, tooltip_position).gap(8).padding(10).style(tooltip_dark_style);
+    RightClickArea::new(
+        item.into(),
+        Box::new(move |point| ui.msg(Action::OpenAgentMenu(key.clone(), point))),
+    )
+    .use_global_position()
+    .into()
 }
 
 fn agent_session_details<'a>(
@@ -653,10 +795,7 @@ fn agent_session_details<'a>(
     status: AgentStatus,
 ) -> Element<'a, Message> {
     let mut details = column![
-        text(title)
-            .size(13)
-            .shaping(text::Shaping::Advanced)
-            .wrapping(Wrapping::WordOrGlyph),
+        text(title).size(13).shaping(text::Shaping::Advanced).wrapping(Wrapping::WordOrGlyph),
         text(format!("{mode} · {}", ui.label(status.label())))
             .size(12)
             .wrapping(Wrapping::WordOrGlyph),
@@ -711,27 +850,20 @@ fn with_agent_menu<'a>(
         let label = text(label).size(13).style(move |theme: &Theme| text::Style {
             color: (!enabled).then(|| theme.palette().text.scale_alpha(0.4)),
         });
-        sidebar_button(
-            row![icon, label].spacing(9).align_y(Alignment::Center),
-            action,
-            false,
-        )
+        sidebar_button(row![icon, label].spacing(9).align_y(Alignment::Center), action, false)
     };
     let can_duplicate = super::update::can_duplicate_agent(state, &key.project, project, tab);
-    let can_clear_name =
-        tab.name.is_some() && !super::update::employee_target(&tab.session.target);
+    let can_clear_name = tab.name.is_some() && !super::update::employee_target(&tab.session.target);
     let can_stop = !project.disconnected
         && tab.can_stop()
         && (!tab.session.capabilities.terminal || state.pty_available(&tab.session.target));
     let has_directory = !tab.session.directory.is_empty();
 
-    let mut items = column![
-        menu_item(
-            Icon::Pencil,
-            ui.label("重命名"),
-            Some(ui.msg(Action::RenameAgent(key.clone()))),
-        ),
-    ]
+    let mut items = column![menu_item(
+        Icon::Pencil,
+        ui.label("重命名"),
+        Some(ui.msg(Action::RenameAgent(key.clone()))),
+    ),]
     .spacing(3);
     if can_clear_name {
         items = items.push(menu_item(
@@ -752,21 +884,17 @@ fn with_agent_menu<'a>(
             has_directory.then(|| ui.msg(Action::CopyAgentPath(key.clone()))),
         ));
     if can_stop {
-        items = items
-            .push(settings_divider())
-            .push(menu_item(
-                Icon::Square,
-                ui.label("停止会话"),
-                Some(ui.msg(Action::StopAgent(key.clone()))),
-            ));
-    }
-    items = items
-        .push(settings_divider())
-        .push(menu_item(
-            Icon::Trash,
-            ui.label("关闭"),
-            Some(ui.msg(Action::CloseAgent(key.clone()))),
+        items = items.push(settings_divider()).push(menu_item(
+            Icon::Square,
+            ui.label("停止会话"),
+            Some(ui.msg(Action::StopAgent(key.clone()))),
         ));
+    }
+    items = items.push(settings_divider()).push(menu_item(
+        Icon::Trash,
+        ui.label("关闭"),
+        Some(ui.msg(Action::CloseAgent(key.clone()))),
+    ));
     let menu = container(items).width(168).padding(5).style(settings_panel_style);
     PointBelowOverlay::new(base, menu)
         .show(true)
@@ -779,16 +907,27 @@ fn with_agent_menu<'a>(
         .into()
 }
 
-fn agent_title(state: &Workbench, tab: &Tab) -> String {
+fn agent_title(i18n: I18n, state: &Workbench, tab: &Tab) -> String {
     if let Some(title) = &tab.name {
         return title.clone();
     }
     let name = match &tab.session.target {
-        CliWorkbenchTarget::Acp { agent } => state.agents.iter()
-            .find(|entry| entry.key == *agent).map(|entry| entry.label()),
-        CliWorkbenchTarget::NativeCli { app_id } => state.native_apps.iter()
-            .find(|entry| entry.id == *app_id).map(|entry| entry.name.as_str()),
-        CliWorkbenchTarget::ManagedCodex { .. } | CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => None,
+        CliWorkbenchTarget::Acp { agent } => {
+            state.agents.iter().find(|entry| entry.key == *agent).map(|entry| entry.label())
+        }
+        CliWorkbenchTarget::NativeCli { app_id }
+            if app_id == vw_api_types::cli_workbench::SHIJU_CLI_APP_ID =>
+        {
+            Some(i18n.__("识矩 CLI"))
+        }
+        CliWorkbenchTarget::NativeCli { app_id } => state
+            .native_apps
+            .iter()
+            .find(|entry| entry.id == *app_id)
+            .map(|entry| entry.name.as_str()),
+        CliWorkbenchTarget::ManagedCodex { .. }
+        | CliWorkbenchTarget::Shell
+        | CliWorkbenchTarget::Ssh { .. } => None,
     };
     name.map_or_else(|| tab_label(state, tab), str::to_owned)
 }
@@ -798,7 +937,9 @@ fn agent_icon(tab: &Tab, size: f32) -> svg::Svg<'static> {
         CliWorkbenchTarget::Acp { agent } => agent.strip_prefix("acp-").unwrap_or(agent),
         CliWorkbenchTarget::NativeCli { app_id } => app_id,
         CliWorkbenchTarget::ManagedCodex { .. } => super::CODEX_APP_ID,
-        CliWorkbenchTarget::Ssh { .. } => return icon_svg(Icon::Globe, size).style(icon_btn_svg_style),
+        CliWorkbenchTarget::Ssh { .. } => {
+            return icon_svg(Icon::Globe, size).style(icon_btn_svg_style);
+        }
         CliWorkbenchTarget::Shell => "",
     };
     let icon = match key {
@@ -850,20 +991,28 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
                 label: i18n.__("识矩 CLI").into(),
             });
         }
-        let mut apps: Vec<_> = state.native_apps.iter()
+        let mut apps: Vec<_> = state
+            .native_apps
+            .iter()
             .filter(|app| app.id != SHIJU_CLI_APP_ID)
-            .map(|app| (CliWorkbenchTarget::NativeCli { app_id: app.id.clone() }, app.name.as_str()))
+            .map(|app| {
+                (CliWorkbenchTarget::NativeCli { app_id: app.id.clone() }, app.name.as_str())
+            })
             .collect();
         let codex = native_codex_target();
-        if launch_target_available(state, &codex) && !apps.iter().any(|(target, _)| *target == codex) {
+        if launch_target_available(state, &codex)
+            && !apps.iter().any(|(target, _)| *target == codex)
+        {
             apps.push((codex, "Codex"));
         }
         apps.sort_by_key(|(target, _)| {
             !matches!(target, CliWorkbenchTarget::NativeCli { app_id } if Some(app_id.as_str()) == state.native_app.as_deref())
         });
-        choices.extend(apps.into_iter()
-            .filter(|(target, _)| agent_launch_profile(state, target).is_none())
-            .map(|(target, name)| LaunchChoice { target, label: name.into() }));
+        choices.extend(
+            apps.into_iter()
+                .filter(|(target, _)| agent_launch_profile(state, target).is_none())
+                .map(|(target, name)| LaunchChoice { target, label: name.into() }),
+        );
     }
     if let Some(catalog) = &state.ssh.catalog {
         choices.extend(catalog.saved.iter().map(|connection| LaunchChoice {
@@ -871,11 +1020,19 @@ pub(super) fn launch_choices(state: &Workbench, i18n: I18n) -> Vec<LaunchChoice>
             label: format!("SSH · {}", connection.fields.name),
         }));
     }
-    choices.extend(state.agents.iter()
-        .filter(|agent| desktop_ui_controls::shiju_cloud_enabled() || agent.key != desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE).map(|agent| LaunchChoice {
-        target: CliWorkbenchTarget::Acp { agent: agent.key.clone() },
-        label: agent.label().into(),
-    }));
+    choices.extend(
+        state
+            .agents
+            .iter()
+            .filter(|agent| {
+                desktop_ui_controls::shiju_cloud_enabled()
+                    || agent.key != desktop_session::session::agent::EMPLOYEE_CHAT_PROFILE
+            })
+            .map(|agent| LaunchChoice {
+                target: CliWorkbenchTarget::Acp { agent: agent.key.clone() },
+                label: agent.label().into(),
+            }),
+    );
     choices
 }
 
@@ -919,9 +1076,13 @@ fn workspace<'a>(
             ui.label("此项目暂无可用的 ACP 智能体")
         }
     });
-    use desktop_terminal::{message::{Message as Panel, TerminalMessage as Term}, terminal_panel};
+    use desktop_terminal::{
+        message::{Message as Panel, TerminalMessage as Term},
+        terminal_panel,
+    };
     let on_panel = move |message| ui.msg(Action::Panel(project_id.into(), layout, message));
-    let focus = active.and_then(|tab| tab.terminal.view.as_ref()).map(|view| view.terminal().widget_id());
+    let focus =
+        active.and_then(|tab| tab.terminal.view.as_ref()).map(|view| view.terminal().widget_id());
     let grid = terminal_panel::shared_grid(
         panes,
         (active_layout && state.dialog.is_none()).then_some(focus).flatten(),
@@ -941,13 +1102,9 @@ fn workspace<'a>(
             );
             let mut controls = row![launch].align_y(Alignment::Center);
             if super::update::split_target(state, current).is_some() {
-                let split = terminal_panel::split_control(
-                    panes,
-                    ui.locale,
-                    pane,
-                    TOOLBAR_BUTTON_INSET,
-                )
-                .map(on_panel);
+                let split =
+                    terminal_panel::split_control(panes, ui.locale, pane, TOOLBAR_BUTTON_INSET)
+                        .map(on_panel);
                 controls = controls.push(if panes.split_menu == Some(pane) {
                     split
                 } else {
@@ -957,9 +1114,12 @@ fn workspace<'a>(
             if let Some(tab) =
                 current.filter(|tab| state.surface != Surface::Workbench || tab.is_agent())
             {
-                let key = SessionKey { project: project_id.into(), session: tab.session.id.clone() };
-                let can_stop = !project.disconnected && tab.can_stop()
-                    && (!tab.session.capabilities.terminal || state.pty_available(&tab.session.target));
+                let key =
+                    SessionKey { project: project_id.into(), session: tab.session.id.clone() };
+                let can_stop = !project.disconnected
+                    && tab.can_stop()
+                    && (!tab.session.capabilities.terminal
+                        || state.pty_available(&tab.session.target));
                 controls = controls.push(toolbar_icon(
                     Icon::Square,
                     ui.label("停止会话"),
@@ -980,7 +1140,9 @@ fn workspace<'a>(
                             Icon::EyeSlash,
                             ui.label("隐藏终端面板"),
                             TOOLBAR_BUTTON_INSET,
-                            Some(Message::View(crate::app::message::ViewMessage::ToggleTerminalPanel)),
+                            Some(Message::View(
+                                crate::app::message::ViewMessage::ToggleTerminalPanel,
+                            )),
                         ))
                         .push(toolbar_icon(
                             icon,
@@ -1019,17 +1181,27 @@ fn workspace<'a>(
                 on_panel,
             );
             let header = if ui.surface == Surface::Terminal {
-                crate::app::components::terminal_panel::terminal_header_drop_target(app, header, layout)
+                crate::app::components::terminal_panel::terminal_header_drop_target(
+                    app, header, layout,
+                )
             } else {
                 header
             };
             let body = if let Some(tab) = current {
-                let key = SessionKey { project: project_id.into(), session: tab.session.id.clone() };
+                let key =
+                    SessionKey { project: project_id.into(), session: tab.session.id.clone() };
                 session_content(
-                    app, ui, state, project, &key, tab,
+                    app,
+                    ui,
+                    state,
+                    project,
+                    &key,
+                    tab,
                     active_layout.then_some(project.content_menu).flatten(),
+                    active_layout.then_some(project.content_menu_link.as_ref()).flatten(),
                     layout,
                     super::update::can_reopen(state, project, tab),
+                    super::update::can_continue_conversation(state, project, tab),
                 )
             } else {
                 container(text(ui.label("暂无会话")).size(15)).center(Length::Fill).into()
@@ -1037,10 +1209,8 @@ fn workspace<'a>(
             (header, terminal_panel::pane_surface(body))
         },
     );
-    let grid = container(grid)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .style(settings_divider_style);
+    let grid =
+        container(grid).width(Length::Fill).height(Length::Fill).style(settings_divider_style);
     if state.surface == Surface::Terminal {
         return grid.into();
     }
@@ -1057,10 +1227,7 @@ fn workspace<'a>(
     if let Some(label) = empty_label {
         workspace = workspace.push(text(label).size(12).style(settings_muted_text_style));
     }
-    workspace.push(grid)
-        .width(Length::Fill)
-        .height(Length::Fill)
-        .into()
+    workspace.push(grid).width(Length::Fill).height(Length::Fill).into()
 }
 
 fn layout_tabs<'a>(
@@ -1163,7 +1330,9 @@ fn layout_label(project: &Project, id: u64) -> String {
     if let Some(name) = project.layout_names.get(&id) {
         return name.clone();
     }
-    project.directory.trim_end_matches(['/', '\\'])
+    project
+        .directory
+        .trim_end_matches(['/', '\\'])
         .rsplit(['/', '\\'])
         .next()
         .filter(|name| !name.trim().is_empty())
@@ -1171,6 +1340,7 @@ fn layout_label(project: &Project, id: u64) -> String {
         .to_owned()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn session_content<'a>(
     app: &'a App,
     ui: View,
@@ -1179,8 +1349,10 @@ fn session_content<'a>(
     key: &SessionKey,
     tab: &'a Tab,
     content_menu: Option<(u64, iced::Point)>,
+    content_menu_link: Option<&'a iced_term::ResolvedLink>,
     layout: u64,
     can_reopen: bool,
+    can_continue: bool,
 ) -> Element<'a, Message> {
     let is_terminal = tab.session.capabilities.terminal;
     let disconnected =
@@ -1200,9 +1372,9 @@ fn session_content<'a>(
         })
         .and_then(|record| recovery_status_label(record.status, is_terminal))
         .map(|label| text(ui.label(label)).size(12).style(settings_muted_text_style).into());
-    let interrupted = recovery.filter(|record| record.previous_turn_interrupted).map(|_| {
-        text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style).into()
-    });
+    let interrupted = recovery
+        .filter(|record| record.previous_turn_interrupted)
+        .map(|_| text(ui.label("上一轮已中断")).size(12).style(settings_muted_text_style).into());
     let show_retry = super::update::has_recovery_action(project, tab, true);
     let show_disable = super::update::has_recovery_action(project, tab, false);
     let change_recovery = |retry| {
@@ -1217,9 +1389,10 @@ fn session_content<'a>(
             )
             .into()
         }))
-        .extend(show_disable.then(|| {
-            control(ui.label("关闭自动恢复"), change_recovery(false), false).into()
-        }))
+        .extend(
+            show_disable
+                .then(|| control(ui.label("关闭自动恢复"), change_recovery(false), false).into()),
+        )
         .spacing(6);
     let reopen = || {
         let label = match &tab.session.target {
@@ -1229,28 +1402,60 @@ fn session_content<'a>(
         };
         control(ui.label(label), Some(ui.msg(Action::Reopen(key.clone()))), false)
     };
+    let reopen_controls = || -> Element<'a, Message> {
+        if can_continue {
+            row![
+                control(
+                    ui.label("恢复会话"),
+                    Some(ui.msg(Action::ResumeConversation(key.clone()))),
+                    true,
+                ),
+                reopen(),
+            ]
+            .spacing(6)
+            .wrap()
+            .into()
+        } else {
+            reopen().into()
+        }
+    };
     if is_terminal {
         let terminal = if let Some(view) = &tab.terminal.view {
             use desktop_terminal::message::{Message as Panel, TerminalMessage as Term};
             let key = key.clone();
             let content = desktop_terminal::terminal_panel::terminal_content(
-                view.terminal(), tab.view_id, ui.locale, content_menu, false,
-            ).map({
+                view.terminal(),
+                tab.view_id,
+                ui.locale,
+                content_menu,
+                content_menu_link,
+                false,
+            )
+            .map({
                 let key = key.clone();
                 move |message| match message {
-                    Panel::Terminal(Term::Event(event)) => ui.msg(Action::TerminalEvent(key.clone(), event)),
+                    Panel::Terminal(Term::Event(event)) => {
+                        ui.msg(Action::TerminalEvent(key.clone(), event))
+                    }
                     message => ui.msg(Action::Panel(key.project.clone(), layout, message)),
                 }
             });
-            if ui.surface == Surface::Terminal && !disconnected && tab.session.state == Process::Running {
+            if ui.surface == Surface::Terminal
+                && !disconnected
+                && tab.session.state == Process::Running
+            {
                 let view_id = tab.view_id;
-                crate::app::components::terminal_panel::file_drop_target(app, content, move |paths| {
-                    ui.msg(Action::Panel(
-                        key.project.clone(),
-                        layout,
-                        Panel::Terminal(Term::PasteDroppedPaths(view_id, paths)),
-                    ))
-                })
+                crate::app::components::terminal_panel::file_drop_target(
+                    app,
+                    content,
+                    move |paths| {
+                        ui.msg(Action::Panel(
+                            key.project.clone(),
+                            layout,
+                            Panel::Terminal(Term::PasteDroppedPaths(view_id, paths)),
+                        ))
+                    },
+                )
             } else {
                 content
             }
@@ -1285,13 +1490,15 @@ fn session_content<'a>(
             notices.push(recovery_actions.wrap().into());
         }
         if can_reopen {
-            notices.push(reopen().into());
+            notices.push(reopen_controls());
         }
         if !tab.drafts.is_empty() {
             notices.push(
                 control(
                     ui.label("查看待提交草稿"),
-                    Some(ui.msg(Action::ShowDraft(key.clone(), tab.drafts[0].id.request_id.clone()))),
+                    Some(
+                        ui.msg(Action::ShowDraft(key.clone(), tab.drafts[0].id.request_id.clone())),
+                    ),
                     false,
                 )
                 .into(),
@@ -1322,14 +1529,15 @@ fn session_content<'a>(
 
     let model_info = super::composer::client_model(ui.i18n, tab).map(|(model, effort)| {
         let name = desktop_chat_input::input_panel::model_popover::model_toggle_label(
-            &app.model_settings.providers, model,
+            &app.model_settings.providers,
+            model,
         );
         let level = ui.label("推理强度：%s").replace("%s", effort);
         text(format!("{name} · {level}")).size(12).style(settings_muted_text_style)
     });
     let summary = column![
         row![
-            SingleLineLabel::new(agent_title(state, tab), 15.0)
+            SingleLineLabel::new(agent_title(ui.i18n, state, tab), 15.0)
                 .font(iced::Font { weight: iced::font::Weight::Semibold, ..iced::Font::DEFAULT })
                 .shrink(),
         ]
@@ -1337,11 +1545,12 @@ fn session_content<'a>(
         .spacing(10)
         .align_y(Alignment::Center)
         .wrap(),
-        container(SingleLineLabel::new(tab.session.directory.clone(), 11.0).shrink())
-            .style(|theme| container::Style {
+        container(SingleLineLabel::new(tab.session.directory.clone(), 11.0).shrink()).style(
+            |theme| container::Style {
                 text_color: settings_muted_text_style(theme).color,
                 ..Default::default()
-            }),
+            }
+        ),
     ]
     .spacing(4);
     let identity = row![summary]
@@ -1367,7 +1576,8 @@ fn session_content<'a>(
     .height(Length::Shrink)
     .align_y(Alignment::Center)
     .spacing(10);
-    let header = conversation_reading_column(container(header).padding([10, 0]), CONVERSATION_GUTTER);
+    let header =
+        conversation_reading_column(container(header).padding([10, 0]), CONVERSATION_GUTTER);
     let mut content = column![].spacing(8).padding([8, 0]);
     if let Some(error) = tab.action_error {
         content = content.push(settings_error_banner(ui.label(error).to_owned()));
@@ -1508,20 +1718,31 @@ fn agent_launch_dialog<'a>(
             format!("{kind} · {}", selection.name)
         });
         fields = fields.push(settings_field_label(ui.label("数字员工"))).push(
-            control(selected.unwrap_or_else(|| ui.label("选择数字员工").into()),
-                Some(ui.msg(Action::PickEmployee)), false).width(Length::Fill),
+            control(
+                selected.unwrap_or_else(|| ui.label("选择数字员工").into()),
+                Some(ui.msg(Action::PickEmployee)),
+                false,
+            )
+            .width(Length::Fill),
         );
     } else {
         let name = agent.map(|agent| agent.label()).or_else(|| match &dialog.target {
-            CliWorkbenchTarget::NativeCli { app_id } => Some(state.native_apps.iter()
-                .find(|app| &app.id == app_id)
-                .map_or_else(|| if app_id == super::CODEX_APP_ID { "Codex" } else { app_id.as_str() }, |app| app.name.as_str())),
+            CliWorkbenchTarget::NativeCli { app_id } => {
+                Some(state.native_apps.iter().find(|app| &app.id == app_id).map_or_else(
+                    || if app_id == super::CODEX_APP_ID { "Codex" } else { app_id.as_str() },
+                    |app| app.name.as_str(),
+                ))
+            }
             _ => None,
         });
         if let Some(name) = name {
             fields = fields.push(text(name).size(14).wrapping(Wrapping::Glyph));
         }
-        let modes = super::update::agent_launch_modes(state, &dialog.target, dialog.replace_session.is_some());
+        let modes = super::update::agent_launch_modes(
+            state,
+            &dialog.target,
+            dialog.replace_session.is_some(),
+        );
         let selected = modes.contains(&dialog.mode).then_some(dialog.mode);
         let mode = settings_select(modes, selected, move |mode| ui.msg(Action::LaunchMode(mode)))
             .format_labels(move |mode| ui.label(mode.label()).into())
@@ -1531,11 +1752,14 @@ fn agent_launch_dialog<'a>(
     if dialog.mode == WorkbenchTaskMode::CLIENT_ACP {
         fields = fields.push(settings_field_label(ui.label("模型")));
         let model: Element<'a, Message> = match &dialog.models {
-            Some(Ok(models)) if !models.is_empty() => dialog.model_picker
+            Some(Ok(models)) if !models.is_empty() => dialog
+                .model_picker
                 .view(
                     AgentLaunch::model_context(
                         models,
-                        agent.and_then(|profile| profile.matching_backend(None)).unwrap_or_default(),
+                        agent
+                            .and_then(|profile| profile.matching_backend(None))
+                            .unwrap_or_default(),
                     ),
                     ui.i18n,
                     AgentLaunch::MODEL_PICKER_ID,
@@ -1549,11 +1773,13 @@ fn agent_launch_dialog<'a>(
     }
     let options = super::update::agent_launch_options(state, dialog);
     if options.as_ref().is_some_and(|(target, _)| dialog.supports_auto_resume(target)) {
-        fields = fields.push(checkbox(dialog.auto_resume)
-            .label(ui.label("重开应用时恢复此会话"))
-            .text_size(13)
-            .style(settings_checkbox_style)
-            .on_toggle(move |enabled| ui.msg(Action::LaunchAutoResume(enabled))));
+        fields = fields.push(
+            checkbox(dialog.auto_resume)
+                .label(ui.label("重开应用时恢复此会话"))
+                .text_size(13)
+                .style(settings_checkbox_style)
+                .on_toggle(move |enabled| ui.msg(Action::LaunchAutoResume(enabled))),
+        );
     } else if dialog.recovery_targets.is_none() {
         fields = fields.push(text(ui.label("检查中…")).size(13).style(settings_muted_text_style));
     }
@@ -1567,9 +1793,13 @@ fn agent_launch_dialog<'a>(
                 Space::new().width(Length::Fill),
                 control(ui.label("取消"), Some(close.clone()), false),
                 control(ui.label("启动"), options.is_some().then(|| ui.msg(Action::Confirm)), true),
-            ].spacing(6),
-        ].spacing(12),
-    ).width(Length::Fill).max_width(480);
+            ]
+            .spacing(6),
+        ]
+        .spacing(12),
+    )
+    .width(Length::Fill)
+    .max_width(480);
     let dismiss = if dialog.model_picker.open {
         ui.msg(Action::LaunchModel(super::launch_models::Action::Close))
     } else {
@@ -1637,40 +1867,90 @@ fn draft_dialog<'a>(
     settings_modal_overlay_with_escape(base, close, card)
 }
 
-#[derive(Clone, Copy)]
-enum SessionModeIcon {
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum SessionModeIcon {
     AcpClient,
     AcpNative,
+    Cli,
     Tui,
 }
 
 impl SessionModeIcon {
-    const WIDTH: f32 = 27.0;
+    pub(super) const HEIGHT: f32 = 12.0;
+
+    pub(super) const fn width(self) -> f32 {
+        match self {
+            Self::AcpClient | Self::AcpNative | Self::Cli => 21.0,
+            Self::Tui => 13.0,
+        }
+    }
+
+    const fn glyph_width(self) -> f32 {
+        match self {
+            Self::AcpClient | Self::AcpNative | Self::Cli => 18.0,
+            Self::Tui => 12.0,
+        }
+    }
+
+    pub(super) fn colors(self, theme: &Theme) -> (Color, Color) {
+        let dark = is_dark_theme(theme);
+        match self {
+            Self::AcpClient if dark => {
+                (Color::from_rgba8(214, 174, 96, 0.72), Color::from_rgba8(214, 174, 96, 0.12))
+            }
+            Self::AcpClient => {
+                (Color::from_rgba8(138, 90, 12, 0.78), Color::from_rgba8(180, 124, 24, 0.11))
+            }
+            Self::AcpNative if dark => {
+                (Color::from_rgba8(110, 186, 146, 0.72), Color::from_rgba8(110, 186, 146, 0.12))
+            }
+            Self::AcpNative => {
+                (Color::from_rgba8(20, 108, 68, 0.78), Color::from_rgba8(24, 136, 86, 0.11))
+            }
+            Self::Cli if dark => {
+                (Color::from_rgba8(122, 172, 220, 0.72), Color::from_rgba8(122, 172, 220, 0.12))
+            }
+            Self::Cli => {
+                (Color::from_rgba8(24, 92, 158, 0.78), Color::from_rgba8(36, 116, 196, 0.11))
+            }
+            Self::Tui => {
+                let text = theme.palette().text;
+                (
+                    text.scale_alpha(if dark { 0.46 } else { 0.48 }),
+                    text.scale_alpha(if dark { 0.08 } else { 0.06 }),
+                )
+            }
+        }
+    }
 
     fn view(self) -> Element<'static, Message> {
         const ACP: &[u8] = include_bytes!("acp_mode.svg");
+        const CLI: &[u8] = include_bytes!("cli_mode.svg");
         const TUI: &[u8] = include_bytes!("tui_mode.svg");
-        let (glyph, foreground, background) = match self {
-            Self::AcpClient => (ACP, Color::from_rgb8(126, 80, 0), Color::from_rgb8(255, 234, 171)),
-            Self::AcpNative => (ACP, Color::from_rgb8(9, 100, 61), Color::from_rgb8(199, 238, 215)),
-            Self::Tui => (TUI, Color::from_rgb8(98, 54, 164), Color::from_rgb8(232, 217, 254)),
+        let glyph = match self {
+            Self::AcpClient | Self::AcpNative => ACP,
+            Self::Cli => CLI,
+            Self::Tui => TUI,
         };
         let icon = svg::Svg::new(svg::Handle::from_memory(glyph))
-            .width(24)
-            .height(16)
-            .style(move |_, _| svg::Style { color: Some(foreground) });
+            .width(self.glyph_width())
+            .height(Self::HEIGHT)
+            .style(move |theme, _| svg::Style { color: Some(self.colors(theme).0) });
         container(icon)
-            .center_x(Self::WIDTH)
-            .center_y(16)
-            .style(move |_| container::background(background).border(Border::default().rounded(4)))
+            .center_x(self.width())
+            .center_y(Self::HEIGHT)
+            .style(move |theme| {
+                container::background(self.colors(theme).1).border(Border::default().rounded(3))
+            })
             .into()
     }
 }
 
-fn session_mode(tab: &Tab) -> Option<(&'static str, Option<SessionModeIcon>)> {
+pub(super) fn session_mode(tab: &Tab) -> Option<(&'static str, Option<SessionModeIcon>)> {
     match &tab.session.target {
         CliWorkbenchTarget::Acp { .. } => {
-            let source = tab.session
+            let source = tab
+                .session
                 .acp_model_source
                 .or_else(|| tab.recovery.as_ref().and_then(|record| record.acp_model_source));
             Some(match source {
@@ -1683,6 +1963,11 @@ fn session_mode(tab: &Tab) -> Option<(&'static str, Option<SessionModeIcon>)> {
                 None => ("ACP 来源未知", None),
             })
         }
+        CliWorkbenchTarget::NativeCli { app_id }
+            if app_id == vw_api_types::cli_workbench::SHIJU_CLI_APP_ID =>
+        {
+            Some(("原生 CLI", Some(SessionModeIcon::Cli)))
+        }
         CliWorkbenchTarget::NativeCli { .. } => Some(("原生 TUI", Some(SessionModeIcon::Tui))),
         CliWorkbenchTarget::ManagedCodex { .. } => Some(("托管 TUI", Some(SessionModeIcon::Tui))),
         CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => None,
@@ -1691,7 +1976,7 @@ fn session_mode(tab: &Tab) -> Option<(&'static str, Option<SessionModeIcon>)> {
 
 pub(super) fn workbench_tab_title(i18n: I18n, state: &Workbench, tab: &Tab) -> String {
     match session_mode(tab) {
-        Some((mode, _)) => format!("{} · {}", i18n.__(mode), agent_title(state, tab)),
+        Some((mode, _)) => format!("{} · {}", i18n.__(mode), agent_title(i18n, state, tab)),
         None => tab_label(state, tab),
     }
 }
@@ -1706,11 +1991,21 @@ pub(super) fn tab_label(state: &Workbench, tab: &Tab) -> String {
     let name = match &tab.session.target {
         CliWorkbenchTarget::Acp { agent } => agent,
         CliWorkbenchTarget::NativeCli { app_id } if app_id == super::CODEX_APP_ID => "Codex",
+        CliWorkbenchTarget::NativeCli { app_id }
+            if app_id == vw_api_types::cli_workbench::SHIJU_CLI_APP_ID =>
+        {
+            state
+                .native_apps
+                .iter()
+                .find(|entry| entry.id == *app_id)
+                .map_or("ShiJu CLI", |entry| entry.name.as_str())
+        }
         CliWorkbenchTarget::NativeCli { app_id } => app_id,
         CliWorkbenchTarget::ManagedCodex { model } => return format!("Codex · {model}"),
         CliWorkbenchTarget::Shell => "Shell",
-        CliWorkbenchTarget::Ssh { connection_id } => state.ssh.connection(connection_id)
-            .map_or("SSH", |entry| entry.fields.name.as_str()),
+        CliWorkbenchTarget::Ssh { connection_id } => {
+            state.ssh.connection(connection_id).map_or("SSH", |entry| entry.fields.name.as_str())
+        }
     };
     name.to_owned()
 }

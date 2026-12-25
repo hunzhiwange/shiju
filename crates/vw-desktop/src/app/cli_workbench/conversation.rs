@@ -64,7 +64,11 @@ pub(crate) enum Action {
     CloseTool,
 }
 
-pub(super) fn refresh_visible(state: &mut Workbench, id: window::Id, groups: &[u64]) -> Task<Message> {
+pub(super) fn refresh_visible(
+    state: &mut Workbench,
+    id: window::Id,
+    groups: &[u64],
+) -> Task<Message> {
     let Some(client) = update::client(state) else { return Task::none() };
     let Some(project_id) = state.selected.clone() else { return Task::none() };
     let Some(project) = state.projects.get_mut(&project_id) else { return Task::none() };
@@ -73,7 +77,8 @@ pub(super) fn refresh_visible(state: &mut Workbench, id: window::Id, groups: &[u
     let now = Instant::now();
     let mut tasks = Vec::new();
     for (view_id, _, _) in project.visible_tabs(groups) {
-        let Some((session_id, tab)) = project.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id)
+        let Some((session_id, tab)) =
+            project.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id)
         else {
             continue;
         };
@@ -294,9 +299,10 @@ fn project_transcript(tab: &mut Tab, records_changed: bool) -> Task<Message> {
         if let Some(prompt) = &turn.prompt {
             append(ChatRole::User, prompt.clone());
         }
-        let output = turn.snapshot.as_ref().map_or("", |snapshot| {
-            snapshot.transcript.as_deref().unwrap_or(&snapshot.output)
-        });
+        let output = turn
+            .snapshot
+            .as_ref()
+            .map_or("", |snapshot| snapshot.transcript.as_deref().unwrap_or(&snapshot.output));
         live = turn.error.is_none()
             && turn.snapshot.as_ref().map_or(turn.recover, |snapshot| !snapshot.is_settled());
         if !output.is_empty() || live {

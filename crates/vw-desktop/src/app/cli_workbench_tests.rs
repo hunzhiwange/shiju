@@ -1,9 +1,9 @@
 use super::*;
 use vw_api_types::cli_workbench::{
-    CliWorkbenchCapabilities, CliWorkbenchMessageId, CliWorkbenchMessageState, CliWorkbenchRecovery,
-    CliWorkbenchRecoveryAction as RecoveryAction, CliWorkbenchRecoveryReason as Reason,
-    CliWorkbenchRecoverySession as Record, CliWorkbenchRecoveryStatus as RecoveryStatus,
-    CliWorkbenchTarget,
+    CliWorkbenchCapabilities, CliWorkbenchMessageId, CliWorkbenchMessageState,
+    CliWorkbenchRecovery, CliWorkbenchRecoveryAction as RecoveryAction,
+    CliWorkbenchRecoveryReason as Reason, CliWorkbenchRecoverySession as Record,
+    CliWorkbenchRecoveryStatus as RecoveryStatus, CliWorkbenchTarget,
 };
 
 fn session(project: &str, id: &str, state: Process) -> CliWorkbenchSession {
@@ -47,7 +47,23 @@ fn workbench_tab_titles_keep_the_mode_when_renamed() {
 
     tab.session.target = update::native_codex_target();
     assert_eq!(view::workbench_tab_title(i18n, &state, &tab), "原生 TUI · 复查");
+    assert_eq!(view::session_mode(&tab), Some(("原生 TUI", Some(view::SessionModeIcon::Tui))),);
 
+    tab.session.target = CliWorkbenchTarget::NativeCli {
+        app_id: vw_api_types::cli_workbench::SHIJU_CLI_APP_ID.into(),
+    };
+    assert_eq!(view::session_mode(&tab), Some(("原生 CLI", Some(view::SessionModeIcon::Cli))),);
+    assert_eq!(view::workbench_tab_title(i18n, &state, &tab), "原生 CLI · 复查");
+
+    tab.name = None;
+    assert_eq!(view::workbench_tab_title(i18n, &state, &tab), "原生 CLI · 识矩 CLI");
+    let en = crate::app::i18n::I18n::new(config_ui::DesktopLocale::English);
+    assert_eq!(view::workbench_tab_title(en, &state, &tab), "Native CLI · ShiJu CLI");
+    let zh_tw = crate::app::i18n::I18n::new(config_ui::DesktopLocale::TraditionalChinese);
+    assert_eq!(view::workbench_tab_title(zh_tw, &state, &tab), "原生 CLI · 識矩 CLI");
+    assert_eq!(view::tab_label(&state, &tab), "ShiJu CLI");
+
+    tab.name = Some("复查".into());
     tab.session.target = CliWorkbenchTarget::Shell;
     assert_eq!(view::workbench_tab_title(i18n, &state, &tab), "复查");
 }
@@ -165,10 +181,15 @@ fn cli_workbench_sidebar_activity_follows_gateway_snapshots() {
         terminal_available: true,
         projects: vec![
             CliWorkbenchProject {
-                id: "a".into(), name: "A".into(), directory: "/projects/a".into(), sessions,
+                id: "a".into(),
+                name: "A".into(),
+                directory: "/projects/a".into(),
+                sessions,
             },
             CliWorkbenchProject {
-                id: "b".into(), name: "B".into(), directory: "/projects/b".into(),
+                id: "b".into(),
+                name: "B".into(),
+                directory: "/projects/b".into(),
                 sessions: vec![native("b", "codex", Some(Activity::Idle))],
             },
         ],
@@ -188,23 +209,86 @@ fn cli_workbench_sidebar_activity_follows_gateway_snapshots() {
     state.projects.get_mut("a").unwrap().select("shell");
     let view_id = state.projects["a"].tabs["codex"].view_id;
     let order = |state: &Workbench| {
-        view::sidebar_agents(state).into_iter()
+        view::sidebar_agents(state)
+            .into_iter()
             .map(|(status, project, _, tab)| (format!("{project}/{}", tab.session.id), status))
             .collect::<Vec<_>>()
     };
-    assert_eq!(order(&state), vec![
-        ("a/claude".into(), Status::NeedsInput),
-        ("a/acp".into(), Status::Working),
-        ("a/codex".into(), Status::Working),
-        ("a/opencode".into(), Status::Idle),
-        ("b/codex".into(), Status::Idle),
-        ("a/mcode".into(), Status::Running),
-    ]);
+    assert_eq!(
+        order(&state),
+        vec![
+            ("a/claude".into(), Status::NeedsInput),
+            ("a/acp".into(), Status::Working),
+            ("a/codex".into(), Status::Working),
+            ("a/opencode".into(), Status::Idle),
+            ("b/codex".into(), Status::Idle),
+            ("a/mcode".into(), Status::Running),
+        ]
+    );
     assert!(!Status::NeedsInput.show_attention_dot(false));
+    let flat_sections = view::sidebar_status_sections(&state)
+        .into_iter()
+        .map(|section| {
+            let ids = section
+                .items
+                .into_iter()
+                .map(|(project, _, tab)| format!("{project}/{}", tab.session.id))
+                .collect::<Vec<_>>();
+            (section.status, ids)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        flat_sections,
+        vec![
+            (Status::NeedsInput, vec!["a/claude".into()]),
+            (Status::Working, vec!["a/acp".into(), "a/codex".into()]),
+            (Status::Idle, vec!["a/opencode".into(), "b/codex".into()]),
+            (Status::Running, vec!["a/mcode".into()]),
+        ]
+    );
+    let grouped_sections = view::sidebar_project_groups(&state)
+        .into_iter()
+        .map(|group| {
+            let sections = group
+                .sections
+                .into_iter()
+                .map(|section| {
+                    let ids = section
+                        .items
+                        .into_iter()
+                        .map(|(_, _, tab)| tab.session.id.clone())
+                        .collect::<Vec<_>>();
+                    (section.status, ids)
+                })
+                .collect::<Vec<_>>();
+            (group.project_id.clone(), sections)
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        grouped_sections,
+        vec![
+            (
+                "a".into(),
+                vec![
+                    (Status::NeedsInput, vec!["claude".into()]),
+                    (Status::Working, vec!["acp".into(), "codex".into()]),
+                    (Status::Idle, vec!["opencode".into()]),
+                    (Status::Running, vec!["mcode".into()]),
+                ],
+            ),
+            ("b".into(), vec![(Status::Idle, vec!["codex".into()])]),
+        ]
+    );
     state.group_agents_by_project = true;
     for (activity, expected, process, acp, dot) in [
         (Activity::Working, Status::Working, Process::Running, Status::Working, false),
-        (Activity::NeedsInput, Status::NeedsInput, Process::WaitingForApproval, Status::NeedsInput, true),
+        (
+            Activity::NeedsInput,
+            Status::NeedsInput,
+            Process::WaitingForApproval,
+            Status::NeedsInput,
+            true,
+        ),
         (Activity::Idle, Status::Idle, Process::Ready, Status::Ready, false),
     ] {
         sessions[2].agent_activity = None;
@@ -243,7 +327,11 @@ fn cli_workbench_sidebar_activity_follows_gateway_snapshots() {
     refresh(&mut state, Ok(snapshot("a", sessions.clone())));
     assert_eq!(status(&state, "a", "acp"), None);
     assert_eq!(status(&state, "a", "codex"), Some(Status::Stopping));
-    let stale = Action::SessionsLoaded(state.epoch, state.projects_epoch, Ok(snapshot("b", sessions.clone())));
+    let stale = Action::SessionsLoaded(
+        state.epoch,
+        state.projects_epoch,
+        Ok(snapshot("b", sessions.clone())),
+    );
     let exited = CliWorkbenchSession { state: Process::Exited, ..sessions[3].clone() };
     let stopped = Action::Stopped(key("a", "codex"), Ok(exited));
     let _ = update::update_window(&mut state, window, stopped, false);
@@ -398,11 +486,14 @@ async fn cli_workbench_acp_applies_live_updates_without_a_refresh_tick() {
     let (client, server) = workbench_recovery_desktop_gateway(vec![
         ("200 OK", json!(partial)),
         ("200 OK", json!(completed)),
-        ("200 OK", json!({
-            "projects": [{"id": "a", "name": "A", "directory": "/projects/a", "sessions": [ready]}],
-            "preferred_project": null,
-            "terminal_available": false,
-        })),
+        (
+            "200 OK",
+            json!({
+                "projects": [{"id": "a", "name": "A", "directory": "/projects/a", "sessions": [ready]}],
+                "preferred_project": null,
+                "terminal_available": false,
+            }),
+        ),
     ]);
 
     let mut app = App::new().0;
@@ -418,10 +509,14 @@ async fn cli_workbench_acp_applies_live_updates_without_a_refresh_tick() {
     state.tab_mut(&key).unwrap().turns[0].submitting = Some(main);
     let generation = state.scope_generation;
     let mut task = app.update(update::response(
-        main, generation, Action::Sent(key.clone(), "req".into(), Ok(accepted)),
+        main,
+        generation,
+        Action::Sent(key.clone(), "req".into(), Ok(accepted)),
     ));
 
-    for (revision, output, subscribing) in [(2, "partial", true), (3, "partial and complete", false)] {
+    for (revision, output, subscribing) in
+        [(2, "partial", true), (3, "partial and complete", false)]
+    {
         let mut actions = iced_runtime::task::into_stream(task).expect("ACP subscription request");
         task = Task::none();
         while let Some(action) = actions.next().await {
@@ -447,10 +542,13 @@ async fn cli_workbench_acp_applies_live_updates_without_a_refresh_tick() {
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 3);
     for (index, (request, _)) in requests[..2].iter().enumerate() {
-        assert_eq!(request, &format!(
-            "GET /v1/projects/a/cli-workbench/sessions/agent/messages/req/events?after_revision={} HTTP/1.1\r\n",
-            index + 1,
-        ));
+        assert_eq!(
+            request,
+            &format!(
+                "GET /v1/projects/a/cli-workbench/sessions/agent/messages/req/events?after_revision={} HTTP/1.1\r\n",
+                index + 1,
+            )
+        );
     }
     assert_eq!(requests[2].0, "GET /v1/cli-workbench/projects HTTP/1.1\r\n");
 }
@@ -530,7 +628,6 @@ fn cli_workbench_window_routes_terminal_drafts_only_to_native_cli() {
     assert!(!workbench.projects["a"].tabs["shell"].can_send());
 }
 
-
 #[test]
 fn cli_workbench_catalog_uses_one_main_tab_and_preserves_sessions_when_closed() {
     use crate::app::{Screen, message::ViewMessage};
@@ -548,10 +645,9 @@ fn cli_workbench_catalog_uses_one_main_tab_and_preserves_sessions_when_closed() 
     assert_eq!(app.navigation_tabs.open_tabs.iter().filter(|tab| tab.id == tab_id).count(), 1);
 
     let target = key("a", "session");
-    app.cli_workbench.projects.insert(
-        "a".into(),
-        project("a", vec![session("a", "session", Process::Running)]),
-    );
+    app.cli_workbench
+        .projects
+        .insert("a".into(), project("a", vec![session("a", "session", Process::Running)]));
     app.cli_workbench.tab_mut(&target).unwrap().name = Some("Build".into());
 
     let _ = app.update(Message::View(ViewMessage::TabClosed(tab_id.clone())));
@@ -609,16 +705,20 @@ fn cli_workbench_keeps_late_shell_launch_in_its_original_group() {
     first.target = codex;
     let mut second = session("a", "shell", Process::Running);
     second.target = CliWorkbenchTarget::Shell;
-    update::apply_projects(&mut app.cli_workbench, CliWorkbenchProjects {
-        preferred_project: Some("a".into()),
-        terminal_available: true,
-        projects: vec![CliWorkbenchProject {
-            id: "a".into(),
-            name: "A".into(),
-            directory: "/projects/a".into(),
-            sessions: vec![first, second],
-        }],
-    }, true);
+    update::apply_projects(
+        &mut app.cli_workbench,
+        CliWorkbenchProjects {
+            preferred_project: Some("a".into()),
+            terminal_available: true,
+            projects: vec![CliWorkbenchProject {
+                id: "a".into(),
+                name: "A".into(),
+                directory: "/projects/a".into(),
+                sessions: vec![first, second],
+            }],
+        },
+        true,
+    );
     let project = app.cli_workbench.projects.get_mut("a").unwrap();
     assert_eq!(project.tabs.len(), 2);
     project.select("shell");
@@ -641,7 +741,15 @@ fn cli_workbench_keeps_late_shell_launch_in_its_original_group() {
     let _ = app.update(Surface::Workbench.message(Event::Response(
         main,
         generation,
-        update::Action::Started("a".into(), new_layout, CliWorkbenchTarget::Shell, pane, None, false, Ok(shell)),
+        update::Action::Started(
+            "a".into(),
+            new_layout,
+            CliWorkbenchTarget::Shell,
+            pane,
+            None,
+            false,
+            Ok(shell),
+        ),
     )));
     let project = &app.cli_workbench.projects["a"];
     assert_eq!(project.layout_with_tab(project.tabs["new-shell"].view_id), Some(new_layout));
@@ -677,10 +785,9 @@ fn workbench_recovery_project_terminal_preserves_ssh_surface_routing() {
         }],
     };
 
-    for (mut state, expected) in [
-        (Workbench::terminal_ssh(), vec!["regular"]),
-        (Workbench::default(), vec!["workbench"]),
-    ] {
+    for (mut state, expected) in
+        [(Workbench::terminal_ssh(), vec!["regular"]), (Workbench::default(), vec!["workbench"])]
+    {
         update::apply_projects(&mut state, snapshot.clone(), true);
         let tabs: Vec<_> = state.projects["a"].tabs.keys().map(String::as_str).collect();
         assert_eq!(tabs, expected);
@@ -809,14 +916,22 @@ fn empty_layouts_start_a_shell_on_open_and_after_closing_the_last_tab() {
         }],
     };
     let _ = app.update(respond(update::Action::ProjectsLoaded(
-        projects_epoch, epoch, Ok((snapshot(vec![]), false)),
+        projects_epoch,
+        epoch,
+        Ok((snapshot(vec![]), false)),
     )));
     let state = surface.state(&app);
     assert!(state.starting);
     let project = &state.projects["a"];
     let (layout, pane) = (project.active_layout, project.panes.focused);
     let _ = app.update(respond(update::Action::Started(
-        "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false, Ok(shell.clone()),
+        "a".into(),
+        layout,
+        CliWorkbenchTarget::Shell,
+        pane,
+        None,
+        false,
+        Ok(shell.clone()),
     )));
     let _ = app.update(select("a"));
     assert!(!surface.state(&app).starting);
@@ -825,7 +940,12 @@ fn empty_layouts_start_a_shell_on_open_and_after_closing_the_last_tab() {
     let _ = app.update(surface.message(Event::Window(main, close)));
     assert!(surface.state(&app).starting);
     let _ = app.update(respond(update::Action::Started(
-        "a".into(), layout, CliWorkbenchTarget::Shell, pane, None, false,
+        "a".into(),
+        layout,
+        CliWorkbenchTarget::Shell,
+        pane,
+        None,
+        false,
         Err(vw_api_types::cli_workbench::CliWorkbenchError {
             code: vw_api_types::cli_workbench::CliWorkbenchErrorCode::GatewayFailure,
             message: "launch failed".into(),
@@ -833,7 +953,9 @@ fn empty_layouts_start_a_shell_on_open_and_after_closing_the_last_tab() {
     )));
     let epoch = surface.state(&app).epoch;
     let _ = app.update(respond(update::Action::SessionsLoaded(
-        epoch, projects_epoch, Ok(snapshot(vec![shell])),
+        epoch,
+        projects_epoch,
+        Ok(snapshot(vec![shell])),
     )));
     let state = surface.state(&app);
     assert!(!state.starting);
@@ -849,7 +971,10 @@ fn cli_workbench_native_launch_requires_the_selected_installed_app() {
     let mut workbench = Workbench {
         terminal_available: true,
         native_apps: vec![CliWorkbenchNativeApp {
-            id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+            id: "codex".into(),
+            name: "Codex".into(),
+            supports_initial_prompt: true,
+            supports_continue: true,
         }],
         ..Workbench::default()
     };
@@ -874,13 +999,19 @@ fn shiju_cli_follows_shell_even_when_another_native_app_is_preferred() {
             terminal_available: true,
             native_app: Some("codex".into()),
             native_apps: vec![CliWorkbenchNativeApp {
-                id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+                id: "codex".into(),
+                name: "Codex".into(),
+                supports_initial_prompt: true,
+                supports_continue: true,
             }],
             ..Workbench::default()
         };
         assert!(!view::launch_choices(&state, locale).iter().any(|item| item.target == shiju));
         state.native_apps.push(CliWorkbenchNativeApp {
-            id: "shiju".into(), name: "ShiJu CLI".into(), supports_initial_prompt: false,
+            id: "shiju".into(),
+            name: "ShiJu CLI".into(),
+            supports_initial_prompt: false,
+            supports_continue: false,
         });
         let choices = view::launch_choices(&state, locale);
         assert_eq!(choices[0].target, CliWorkbenchTarget::Shell);
@@ -888,6 +1019,21 @@ fn shiju_cli_follows_shell_even_when_another_native_app_is_preferred() {
         assert_eq!(choices[1].to_string(), locale.__("识矩 CLI"));
         assert_eq!(choices.iter().filter(|item| item.target == shiju).count(), 1);
         assert!(update::launch_target_available(&state, &shiju));
+        state.agents = serde_json::from_value(serde_json::json!([
+            {"key": "acp-shiju", "label": "ShiJu", "runtime": {"kind": "acp", "backend": "shiju"}},
+            {"key": "acp-employee", "label": "Employee", "runtime": {"kind": "acp", "backend": "employee-acp"}}
+        ])).unwrap();
+        assert!(update::agent_launch_profile(&state, &shiju).is_none());
+        assert!(update::agent_launch_modes(&state, &shiju, false).is_empty());
+        assert!(update::agent_launch_modes(&state, &shiju, true).is_empty());
+        assert!(
+            !update::agent_launch_modes(
+                &state,
+                &CliWorkbenchTarget::Acp { agent: "acp-shiju".into() },
+                false,
+            )
+            .contains(&WorkbenchTaskMode::Tui)
+        );
     }
 }
 
@@ -899,7 +1045,8 @@ fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
         agents: serde_json::from_value(serde_json::json!([
             {"key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}},
             {"key": "acp-claude", "runtime": {"kind": "acp", "backend": "claude"}}
-        ])).unwrap(),
+        ]))
+        .unwrap(),
         ..Workbench::default()
     };
     let locale = crate::app::i18n::I18n::new(Default::default());
@@ -917,7 +1064,9 @@ fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
     workbench.legacy_native_catalog = false;
     assert!(!update::launch_target_available(&workbench, &codex));
     workbench.native_apps.push(CliWorkbenchNativeApp {
-        id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+        id: "codex".into(),
+        name: "Codex".into(),
+        supports_initial_prompt: true,
     });
     assert!(update::launch_target_available(&workbench, &codex));
     let choices = view::launch_choices(&workbench, locale);
@@ -926,9 +1075,11 @@ fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
 
     workbench.terminal_available = false;
     assert!(view::launch_choices(&workbench, locale).iter().all(|choice| choice.target != codex));
-    assert!(view::launch_choices(&workbench, locale).iter().any(|choice| {
-        choice.target == acp_codex && choice.to_string() == "Codex"
-    }));
+    assert!(
+        view::launch_choices(&workbench, locale)
+            .iter()
+            .any(|choice| { choice.target == acp_codex && choice.to_string() == "Codex" })
+    );
     assert!(!update::launch_target_available(&workbench, &codex));
 }
 
@@ -980,14 +1131,18 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
     let mut workbench = Workbench {
         terminal_available: true,
         native_apps: vec![CliWorkbenchNativeApp {
-            id: "codex".into(), name: "Codex".into(), supports_initial_prompt: true,
+            id: "codex".into(),
+            name: "Codex".into(),
+            supports_initial_prompt: true,
+            supports_continue: true,
         }],
         selected: Some("a".into()),
         projects: BTreeMap::from([("a".into(), project)]),
         agents: serde_json::from_value(serde_json::json!([
             {"key": "acp-codex", "runtime": {"kind": "acp", "backend": "codex"}},
             {"key": "acp-claude", "runtime": {"kind": "acp", "backend": "claude"}}
-        ])).unwrap(),
+        ]))
+        .unwrap(),
         ..Workbench::default()
     };
     workbench.agents[0].sources = vec![
@@ -995,7 +1150,10 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         AcpModelSourceCapability::Supported { source: Source::SessionModel },
     ];
     assert!(update::agent_launch_modes(&workbench, &codex, false) == WorkbenchTaskMode::ALL);
-    assert_eq!(update::agent_launch_options(&workbench, &dialog), Some((update::native_codex_target(), None)));
+    assert_eq!(
+        update::agent_launch_options(&workbench, &dialog),
+        Some((update::native_codex_target(), None))
+    );
 
     dialog.mode = WorkbenchTaskMode::CLIENT_ACP;
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
@@ -1026,16 +1184,17 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
     assert!(acp.reasoning_effort.is_none());
 
     dialog.target = claude.clone();
-    workbench.agents[1].sources = vec![AcpModelSourceCapability::Supported {
-        source: Source::SessionModel,
-    }];
+    workbench.agents[1].sources =
+        vec![AcpModelSourceCapability::Supported { source: Source::SessionModel }];
     assert!(update::agent_launch_options(&workbench, &dialog).is_none());
     dialog.mode = WorkbenchTaskMode::CLIENT_ACP;
     let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
     assert_eq!(target, claude);
     assert_eq!(acp.unwrap().model, Some(model));
 
-    workbench.agents[1].sources.push(AcpModelSourceCapability::Supported { source: Source::CliLocal });
+    workbench.agents[1]
+        .sources
+        .push(AcpModelSourceCapability::Supported { source: Source::CliLocal });
     dialog.mode = WorkbenchTaskMode::NATIVE_ACP;
     let (target, acp) = update::agent_launch_options(&workbench, &dialog).unwrap();
     assert_eq!(target, claude);
@@ -1078,7 +1237,8 @@ pub(in crate::app) fn open_employee_launch(app: &mut App, surface: Surface) -> w
     let layout = project.active_layout;
     state.agents = serde_json::from_value(serde_json::json!([{
         "key": "acp-employee-acp", "runtime": {"kind": "acp", "backend": "employee-acp"}
-    }])).unwrap();
+    }]))
+    .unwrap();
     let event = move |action| surface.message(Event::Window(main, action));
     let target = CliWorkbenchTarget::Acp { agent: "acp-employee-acp".into() };
     let _ = app.update(event(Action::Start("a".into(), layout, target, pane)));
@@ -1095,10 +1255,10 @@ pub(in crate::app) fn open_employee_launch(app: &mut App, surface: Surface) -> w
 fn cli_workbench_uses_shared_panes_for_terminal_tabs() {
     use iced::widget::pane_grid::Direction;
 
-    let mut project = project("a", vec![
-        session("a", "one", Process::Ready),
-        session("a", "two", Process::Ready),
-    ]);
+    let mut project = project(
+        "a",
+        vec![session("a", "one", Process::Ready), session("a", "two", Process::Ready)],
+    );
     let first_pane = project.panes.focused;
     project.select("one");
     let new_pane = project.panes.split(first_pane, Direction::Down).unwrap();
@@ -1135,7 +1295,10 @@ fn cli_workbench_split_moves_a_session_observed_before_start_reply() {
     let split_pane = project.panes.focused;
     assert_ne!(split_pane, original_pane);
     assert_eq!(project.active_tab().unwrap().session.id, "started");
-    assert_eq!(project.panes.grid.get(original_pane).unwrap().tabs, [project.tabs["original"].view_id]);
+    assert_eq!(
+        project.panes.grid.get(original_pane).unwrap().tabs,
+        [project.tabs["original"].view_id]
+    );
     assert_eq!(project.panes.grid.get(split_pane).unwrap().tabs, [started_view]);
 }
 
@@ -1147,7 +1310,12 @@ fn cli_workbench_layout_tabs_keep_independent_splits_and_reopen_hidden_sessions(
     let mut project = project("a", vec![a.clone()]);
     let first = project.active_layout;
     let first_pane = project.panes.focused;
-    project.place_started(session("a", "split", Process::Running), first, first_pane, Some(Direction::Right));
+    project.place_started(
+        session("a", "split", Process::Running),
+        first,
+        first_pane,
+        Some(Direction::Right),
+    );
     assert_eq!(project.panes.grid.len(), 2);
 
     project.new_layout();
@@ -1178,7 +1346,10 @@ fn cli_workbench_layout_tabs_keep_independent_splits_and_reopen_hidden_sessions(
 fn workbench_group_moves_preserve_sessions_and_use_display_order_after_restore() {
     let temp = tempfile::tempdir().unwrap();
     let path = temp.path().join("workbench.json");
-    let mut state = Workbench { workspace: workspace::Store::load(path.clone(), Surface::Workbench), ..Default::default() };
+    let mut state = Workbench {
+        workspace: workspace::Store::load(path.clone(), Surface::Workbench),
+        ..Default::default()
+    };
     let mut original = Project::new("A".into(), "/projects/a".into());
     let running = session("a", "running", Process::Running);
     state.workspace.merge_sessions("a", &mut original, vec![running.clone()]);
@@ -1196,7 +1367,11 @@ fn workbench_group_moves_preserve_sessions_and_use_display_order_after_restore()
     state.checkpoint_layout();
 
     let mut restored = Project::new("A".into(), "/projects/a".into());
-    workspace::Store::load(path, Surface::Workbench).merge_sessions("a", &mut restored, vec![running]);
+    workspace::Store::load(path, Surface::Workbench).merge_sessions(
+        "a",
+        &mut restored,
+        vec![running],
+    );
     assert_eq!(restored.layout_order, [3, 1, 2]);
     assert_eq!(restored.active_layout, 1);
     assert!(restored.close_layouts(1, TabCloseScope::Right));
@@ -1236,14 +1411,27 @@ fn cli_workbench_bulk_close_layouts_hides_sessions_and_keeps_one_group() {
 #[test]
 fn cli_workbench_layout_switch_restores_nested_split_geometry_and_focus() {
     use desktop_terminal::panes::PANE_SPACING;
-    use iced::{Size, widget::pane_grid::{Direction, Node}};
+    use iced::{
+        Size,
+        widget::pane_grid::{Direction, Node},
+    };
 
     let mut project = project("a", vec![session("a", "left", Process::Running)]);
     let first = project.active_layout;
     let left = project.panes.focused;
-    project.place_started(session("a", "top", Process::Running), first, left, Some(Direction::Right));
+    project.place_started(
+        session("a", "top", Process::Running),
+        first,
+        left,
+        Some(Direction::Right),
+    );
     let top = project.panes.focused;
-    project.place_started(session("a", "bottom", Process::Running), first, top, Some(Direction::Down));
+    project.place_started(
+        session("a", "bottom", Process::Running),
+        first,
+        top,
+        Some(Direction::Down),
+    );
     let bottom = project.panes.focused;
     let Node::Split { id, b, .. } = project.panes.grid.layout() else {
         panic!("expected a left/right split");
@@ -1286,17 +1474,22 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
                 id: "a".into(),
                 name: "A".into(),
                 directory: "/projects/a".into(),
-                sessions: ids.iter().map(|id| {
-                    let mut session = session("a", id, Process::Running);
-                    if shell {
-                        session.target = CliWorkbenchTarget::Shell;
-                    }
-                    session
-                }).collect(),
+                sessions: ids
+                    .iter()
+                    .map(|id| {
+                        let mut session = session("a", id, Process::Running);
+                        if shell {
+                            session.target = CliWorkbenchTarget::Shell;
+                        }
+                        session
+                    })
+                    .collect(),
             }],
         };
         update::apply_projects(
-            &mut state, snapshot(Some("a"), &["top", "bottom", "hidden", "right"]), true,
+            &mut state,
+            snapshot(Some("a"), &["top", "bottom", "hidden", "right"]),
+            true,
         );
         let project = state.projects.get_mut("a").unwrap();
         // Simulate a legacy workbench layout with a closed tab.
@@ -1305,7 +1498,11 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
         let top = project.panes.focused;
         let bottom_tab = project.tabs["bottom"].view_id;
         assert!(project.panes.dock_tab(top, bottom_tab, Target::Edge(Edge::Bottom)));
-        assert!(project.panes.dock_tab(top, project.tabs["right"].view_id, Target::Edge(Edge::Right)));
+        assert!(project.panes.dock_tab(
+            top,
+            project.tabs["right"].view_id,
+            Target::Edge(Edge::Right)
+        ));
         let Node::Split { id: root, a, .. } = project.panes.grid.layout() else {
             panic!("expected the full-height right pane");
         };
@@ -1322,9 +1519,14 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
         let second_layout = project.active_layout;
         state.checkpoint_layout();
 
-        let mut restored = Workbench { workspace: workspace::Store::load(path, Surface::Workbench), ..Default::default() };
+        let mut restored = Workbench {
+            workspace: workspace::Store::load(path, Surface::Workbench),
+            ..Default::default()
+        };
         update::apply_projects(
-            &mut restored, snapshot(None, &["right", "hidden", "bottom", "top", "new"]), true,
+            &mut restored,
+            snapshot(None, &["right", "hidden", "bottom", "top", "new"]),
+            true,
         );
         assert_eq!(restored.selected.as_deref(), Some("a"));
         let project = restored.projects.get_mut("a").unwrap();
@@ -1341,7 +1543,8 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
             panic!("expected a left and right split");
         };
         assert_eq!(*ratio, 0.42);
-        let Node::Split { axis: Axis::Horizontal, ratio, a: top, b: bottom, .. } = a.as_ref() else {
+        let Node::Split { axis: Axis::Horizontal, ratio, a: top, b: bottom, .. } = a.as_ref()
+        else {
             panic!("expected a top and bottom split");
         };
         assert_eq!(*ratio, 0.63);
@@ -1351,7 +1554,10 @@ fn workbench_restores_docked_sessions_and_split_ratios_from_disk() {
             panic!("expected three terminal panes");
         };
         assert_eq!(grid.get(*top).unwrap().tabs, [project.tabs["top"].view_id]);
-        assert_eq!(grid.get(*bottom).unwrap().tabs, [project.tabs["bottom"].view_id, project.tabs["new"].view_id]);
+        assert_eq!(
+            grid.get(*bottom).unwrap().tabs,
+            [project.tabs["bottom"].view_id, project.tabs["new"].view_id]
+        );
         assert_eq!(grid.get(*right).unwrap().tabs, [project.tabs["right"].view_id]);
     }
 }
@@ -1365,7 +1571,11 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     let path = temp.path().join("workbench.json");
     let shell = |id| CliWorkbenchSession {
         target: CliWorkbenchTarget::Shell,
-        capabilities: CliWorkbenchCapabilities { available: true, terminal: true, delivery: CliWorkbenchDeliveryCapability::Unavailable },
+        capabilities: CliWorkbenchCapabilities {
+            available: true,
+            terminal: true,
+            delivery: CliWorkbenchDeliveryCapability::Unavailable,
+        },
         ..session("a", id, Process::Running)
     };
     let mut state = Workbench::default();
@@ -1375,7 +1585,11 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     acp.acp_model_source = Some(AcpModelSource::CliLocal);
     state.workspace.merge_sessions("a", &mut original, vec![acp, shell("right")]);
     let pane = original.panes.focused;
-    assert!(original.panes.dock_tab(pane, original.tabs["right"].view_id, Target::Edge(Edge::Right)));
+    assert!(original.panes.dock_tab(
+        pane,
+        original.tabs["right"].view_id,
+        Target::Edge(Edge::Right)
+    ));
     let Node::Split { id, .. } = original.panes.grid.layout() else { panic!("expected split") };
     original.panes.grid.resize(*id, 0.42);
     original.select("right");
@@ -1398,7 +1612,11 @@ fn workbench_keeps_absent_sessions_in_their_saved_panes() {
     state.checkpoint_layout();
 
     let mut restored = restore();
-    workspace::Store::load(path, Surface::Workbench).merge_sessions("a", &mut restored, vec![shell("left")]);
+    workspace::Store::load(path, Surface::Workbench).merge_sessions(
+        "a",
+        &mut restored,
+        vec![shell("left")],
+    );
     assert_eq!(restored.panes.grid.len(), 2);
     assert_eq!(restored.tabs["left"].session.state, Process::Running);
     let old_position = restored.tabs["right"].view_id;
@@ -1417,9 +1635,13 @@ fn workbench_sidebar_restores_both_dividers() {
     let path = temp.path().join("workbench.json");
     let mut state = Workbench::default();
     state.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
-    let Node::Split { id, .. } = state.sidebar_layout.workspace.layout() else { panic!("expected sidebar divider") };
+    let Node::Split { id, .. } = state.sidebar_layout.workspace.layout() else {
+        panic!("expected sidebar divider")
+    };
     state.sidebar_layout.resize_width(ResizeEvent { split: *id, ratio: 0.37 });
-    let Node::Split { id, .. } = state.sidebar_layout.sections.layout() else { panic!("expected sections divider") };
+    let Node::Split { id, .. } = state.sidebar_layout.sections.layout() else {
+        panic!("expected sections divider")
+    };
     state.sidebar_layout.resize_sections(ResizeEvent { split: *id, ratio: 0.64 });
     state.checkpoint_layout();
 
@@ -1438,7 +1660,11 @@ fn workbench_recovery_project_terminal_restores_legacy_ssh_layout() {
     let ssh = CliWorkbenchSession {
         target: CliWorkbenchTarget::Ssh { connection_id: "ssh-profile".into() },
         ssh_surface: Some(SshSessionSurface::Terminal),
-        capabilities: CliWorkbenchCapabilities { available: true, terminal: true, delivery: CliWorkbenchDeliveryCapability::Unavailable },
+        capabilities: CliWorkbenchCapabilities {
+            available: true,
+            terminal: true,
+            delivery: CliWorkbenchDeliveryCapability::Unavailable,
+        },
         ..session("a", "ssh", Process::Running)
     };
     let mut state = Workbench::terminal_ssh();
@@ -1508,7 +1734,9 @@ fn cli_workbench_snapshot_populates_project_and_pending_session_together() {
 
     let snapshot = CliWorkbenchProjects {
         projects: vec![CliWorkbenchProject {
-            id: "a".into(), name: "Project A".into(), directory: "/projects/a".into(),
+            id: "a".into(),
+            name: "Project A".into(),
+            directory: "/projects/a".into(),
             sessions: vec![session("a", "pending", Process::WaitingForApproval)],
         }],
         preferred_project: Some("a".into()),
@@ -1545,7 +1773,6 @@ fn cli_workbench_legacy_auto_refresh_rotates_projects_and_manual_refresh_covers_
     assert_eq!(manual, workbench.projects.keys().cloned().collect::<Vec<_>>());
     assert_eq!(update::legacy_refresh_targets(&mut workbench, false), first);
 }
-
 
 fn recovery_record(status: RecoveryStatus) -> Record {
     Record {
@@ -1592,7 +1819,8 @@ fn agent_menu_closes_running_and_disconnected_agents_and_survives_rediscovery() 
         let mut app = App::new().0;
         let main = window::Id::unique();
         app.register_window_ids(main, None);
-        let _ = app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
+        let _ =
+            app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
         let action = |action| Surface::Workbench.message(Event::Window(main, action));
         let native = native_recovery_session();
         let other = session("a", "other", Process::Ready);
@@ -1615,7 +1843,8 @@ fn agent_menu_closes_running_and_disconnected_agents_and_survives_rediscovery() 
         state.selected = Some("a".into());
 
         for non_visible in ["shell", "exited"] {
-            let _ = app.update(action(Action::OpenAgentMenu(key("a", non_visible), iced::Point::ORIGIN)));
+            let _ = app
+                .update(action(Action::OpenAgentMenu(key("a", non_visible), iced::Point::ORIGIN)));
             assert!(app.cli_workbench.agent_menu.is_none());
         }
 
@@ -1640,7 +1869,10 @@ fn agent_menu_closes_running_and_disconnected_agents_and_survives_rediscovery() 
         assert_eq!(project.active_tab().unwrap().session.id, "other");
         assert!(app.cli_workbench.agent_menu.is_none());
 
-        let mut restored = Workbench { workspace: workspace::Store::load(path, Surface::Workbench), ..Default::default() };
+        let mut restored = Workbench {
+            workspace: workspace::Store::load(path, Surface::Workbench),
+            ..Default::default()
+        };
         let mut project = Project::new("A".into(), "/projects/a".into());
         restored.workspace.merge_sessions("a", &mut project, vec![native.clone(), other]);
         assert!(!project.tabs.contains_key("native"));
@@ -1665,9 +1897,8 @@ fn workbench_tab_swap_uses_the_current_grid_and_restores_the_new_order() {
     app.register_window_ids(main, None);
     let _ = app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
     app.cli_workbench.workspace = workspace::Store::load(path.clone(), Surface::Workbench);
-    let sessions = || {
-        ["a", "b", "c"].into_iter().map(|id| session("a", id, Process::Running)).collect()
-    };
+    let sessions =
+        || ["a", "b", "c"].into_iter().map(|id| session("a", id, Process::Running)).collect();
     let mut project = Project::new("A".into(), "/projects/a".into());
     app.cli_workbench.workspace.merge_sessions("a", &mut project, sessions());
     let instance = project.panes.instance.clone();
@@ -1708,13 +1939,16 @@ fn workbench_closing_tabs_and_clearing_disconnected_agents_stay_in_sync() {
     app.register_window_ids(main, None);
     let _ = app.update(Surface::Workbench.message(Event::Open { backend: None, native_app: None }));
     let action = |action| Surface::Workbench.message(Event::Window(main, action));
-    let mut first = project("a", vec![
-        session("a", "single", Process::Running),
-        session("a", "batch-first", Process::Ready),
-        session("a", "batch-second", Process::Disconnected),
-        session("a", "connected", Process::Ready),
-        session("a", "disconnected", Process::Disconnected),
-    ]);
+    let mut first = project(
+        "a",
+        vec![
+            session("a", "single", Process::Running),
+            session("a", "batch-first", Process::Ready),
+            session("a", "batch-second", Process::Disconnected),
+            session("a", "connected", Process::Ready),
+            session("a", "disconnected", Process::Disconnected),
+        ],
+    );
     let layout = first.active_layout;
     let panel = |event| action(Action::Panel("a".into(), layout, Panel::Terminal(event)));
     let single = first.tabs["single"].view_id;
@@ -1723,7 +1957,10 @@ fn workbench_closing_tabs_and_clearing_disconnected_agents_stay_in_sync() {
     assert!(first.new_layout());
     let parked_layout = first.active_layout;
     first.place_started(
-        session("a", "parked", Process::Disconnected), parked_layout, first.panes.focused, None,
+        session("a", "parked", Process::Disconnected),
+        parked_layout,
+        first.panes.focused,
+        None,
     );
     let parked = first.tabs["parked"].view_id;
     first.select("connected");
@@ -1744,14 +1981,19 @@ fn workbench_closing_tabs_and_clearing_disconnected_agents_stay_in_sync() {
     let first = &app.cli_workbench.projects["a"];
     assert_eq!(first.active_tab().map(|tab| tab.view_id), Some(anchor));
 
-    let _ = app.update(action(Action::ClearDisconnectedAgents));
+    let _ = app.update(action(Action::ClearProjectDisconnectedAgents("a".into())));
     let state = &app.cli_workbench;
     let first = &state.projects["a"];
     assert!(first.layout_with_tab(disconnected).is_none());
     assert!(first.layout_with_tab(parked).is_none());
     assert!(first.layout_panes(parked_layout).unwrap().is_empty());
-    assert!(state.projects["b"].layout_with_tab(second_view).is_none());
     assert_eq!(first.layout_with_tab(anchor), Some(layout));
+    assert!(state.projects["b"].layout_with_tab(second_view).is_some());
+    assert!(state.projects["b"].tabs.contains_key("disconnected"));
+
+    let _ = app.update(action(Action::ClearDisconnectedAgents));
+    let state = &app.cli_workbench;
+    assert!(state.projects["b"].layout_with_tab(second_view).is_none());
     assert!(state.disconnected_agents().next().is_none());
     for (project, id) in [("a", "disconnected"), ("a", "parked"), ("b", "disconnected")] {
         assert!(!state.projects[project].tabs.contains_key(id));
@@ -1775,11 +2017,7 @@ fn workbench_recovery_desktop_reattaches_native_tabs_in_their_saved_panes() {
     state.workspace.merge_sessions("a", &mut saved, vec![shell, live.clone()]);
     saved.tabs.get_mut("native").unwrap().name = Some("Build".into());
     let pane = saved.panes.focused;
-    assert!(saved.panes.dock_tab(
-        pane,
-        saved.tabs["native"].view_id,
-        Target::Edge(Edge::Right)
-    ));
+    assert!(saved.panes.dock_tab(pane, saved.tabs["native"].view_id, Target::Edge(Edge::Right)));
     let Node::Split { id, .. } = saved.panes.grid.layout() else { panic!("expected split") };
     saved.panes.grid.resize(*id, 0.42);
     saved.select("native");
@@ -1809,9 +2047,7 @@ fn workbench_recovery_desktop_reattaches_native_tabs_in_their_saved_panes() {
     assert_eq!(tab.name.as_deref(), Some("Build"));
     assert_eq!(restored.tabs.len(), 2);
     assert_eq!(restored.panes.focused, focused);
-    assert!(
-        matches!(restored.panes.grid.layout(), Node::Split { ratio, .. } if *ratio == 0.42)
-    );
+    assert!(matches!(restored.panes.grid.layout(), Node::Split { ratio, .. } if *ratio == 0.42));
     assert!(tab.terminal.suppress_initial_focus);
     assert!(tab.recovery.as_ref().unwrap().previous_turn_interrupted);
 }
@@ -2212,13 +2448,17 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
     let state = &mut app.terminal_ssh;
     state.terminal_available = true;
     state.native_apps.push(CliWorkbenchNativeApp {
-        id: CODEX_APP_ID.into(), name: "Codex".into(), supports_initial_prompt: true,
+        id: CODEX_APP_ID.into(),
+        name: "Codex".into(),
+        supports_initial_prompt: true,
     });
     state.agents = serde_json::from_value(json!([{
         "key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}
-    }])).unwrap();
+    }]))
+    .unwrap();
     state.agents[0].sources = [Source::CliLocal, Source::SessionModel]
-        .map(|source| AcpModelSourceCapability::Supported { source }).into();
+        .map(|source| AcpModelSourceCapability::Supported { source })
+        .into();
     let choices = view::launch_choices(state, crate::app::i18n::I18n::new(Default::default()));
     assert_eq!(choices.len(), 2);
     let target = choices[1].target.clone();
@@ -2228,10 +2468,9 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
     let event = |action| Surface::Terminal.message(Event::Window(main, action));
     let response = |action| Surface::Terminal.message(Event::Response(main, generation, action));
     let model = "provider/family/model";
-    for (group, session_id, source, letter) in [
-        (dock, "dock", Source::CliLocal, 'd'),
-        (resource, "resource", Source::SessionModel, 'r'),
-    ] {
+    for (group, session_id, source, letter) in
+        [(dock, "dock", Source::CliLocal, 'd'), (resource, "resource", Source::SessionModel, 'r')]
+    {
         let mut live = session("a", session_id, Process::Ready);
         live.directory.clone_from(&directory);
         live.acp_model_source = Some(source);
@@ -2249,7 +2488,8 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
         let _ = app.update(event(Action::LaunchMode(WorkbenchTaskMode::Acp(source))));
         if source == Source::SessionModel {
             use launch_models::Action as Picker;
-            let _ = app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+            let _ =
+                app.update(response(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
             let pick = |action| event(Action::LaunchModel(action));
             let _ = app.update(pick(Picker::Open));
             let _ = app.update(pick(Picker::Search("family".into())));
@@ -2262,7 +2502,8 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
                 provider_id: "provider".into(),
                 model: "family/model".into(),
             }));
-            let _ = app.update(pick(Picker::Reasoning(Some(vw_api_types::ReasoningEffortDto::High))));
+            let _ =
+                app.update(pick(Picker::Reasoning(Some(vw_api_types::ReasoningEffortDto::High))));
             let _ = app.update(pick(Picker::Close));
         }
         let start = app.update(event(Action::Confirm));
@@ -2272,12 +2513,17 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
         assert_eq!(request.target, target);
         let options = request.acp.unwrap();
         assert_eq!(options.model_source, source);
-        assert_eq!(options.reasoning_effort, (source == Source::SessionModel)
-            .then_some(vw_api_types::ReasoningEffortDto::High));
+        assert_eq!(
+            options.reasoning_effort,
+            (source == Source::SessionModel).then_some(vw_api_types::ReasoningEffortDto::High)
+        );
         assert_eq!(options.model.as_deref(), (source == Source::SessionModel).then_some(model));
         let tab = &app.terminal_ssh.projects["a"].tabs[session_id];
         let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
-        assert_eq!(composer::client_model(i18n, tab), (source == Source::SessionModel).then_some((model, "高")));
+        assert_eq!(
+            composer::client_model(i18n, tab),
+            (source == Source::SessionModel).then_some((model, "高"))
+        );
         assert!(terminal_gateway_view(&app, group, group == resource).is_some());
         let edit = text_editor::Action::Edit(text_editor::Edit::Insert(letter));
         let input = composer_context::Action::Input(Input::InputEditorAction(edit));
@@ -2325,10 +2571,16 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
 
     app.terminal_ssh.native_apps = vec![
         CliWorkbenchNativeApp {
-            id: CODEX_APP_ID.into(), name: "Codex".into(), supports_initial_prompt: true,
+            id: CODEX_APP_ID.into(),
+            name: "Codex".into(),
+            supports_initial_prompt: true,
+            supports_continue: true,
         },
         CliWorkbenchNativeApp {
-            id: "claude-code".into(), name: "Claude".into(), supports_initial_prompt: true,
+            id: "claude-code".into(),
+            name: "Claude".into(),
+            supports_initial_prompt: true,
+            supports_continue: false,
         },
     ];
     let choices = view::launch_choices(&app.terminal_ssh, i18n);
@@ -2371,7 +2623,9 @@ async fn workbench_recovery_project_terminal_launches_from_local_shell() {
     let requests = server.join().unwrap();
     assert_eq!(requests[0].0, "GET /v1/cli-workbench/recovery?project=a HTTP/1.1\r\n");
     assert_eq!(requests[2].0, requests[0].0);
-    for (request, target, auto_resume) in [(&requests[1], codex, true), (&requests[3], claude, false)] {
+    for (request, target, auto_resume) in
+        [(&requests[1], codex, true), (&requests[3], claude, false)]
+    {
         assert_eq!(request.0, "POST /v1/projects/a/cli-workbench/sessions HTTP/1.1\r\n");
         let body: StartCliWorkbenchSession = serde_json::from_str(&request.1).unwrap();
         assert_eq!(body.target, target);
@@ -2483,11 +2737,13 @@ async fn cli_workbench_agent_launch_remembers_mode_and_client_model_across_agent
                 id: "codex".into(),
                 name: "Codex".into(),
                 supports_initial_prompt: true,
+                supports_continue: true,
             },
             CliWorkbenchNativeApp {
                 id: "claude".into(),
                 name: "Claude".into(),
                 supports_initial_prompt: true,
+                supports_continue: true,
             },
         ];
         state.agents = serde_json::from_value(json!([
@@ -2624,7 +2880,8 @@ async fn cli_workbench_agent_launch_remembers_mode_and_client_model_across_agent
     assert_eq!(third_req.acp.as_ref().unwrap().model_source, Source::CliLocal);
 
     // 6. Codex keeps TUI while Claude keeps NATIVE_ACP, and bootstrap config restores both.
-    let scope = crate::app::config::preferences_scope(&crate::app::config::gateway_client_endpoint());
+    let scope =
+        crate::app::config::preferences_scope(&crate::app::config::gateway_client_endpoint());
     let saved = serde_json::to_value(&app.cli_workbench.launch_preferences[&scope]).unwrap();
 
     let mut restored = App::new().0;
@@ -2639,7 +2896,8 @@ async fn cli_workbench_agent_launch_remembers_mode_and_client_model_across_agent
     let _ = restored.update(restored_event(Action::Start("a".into(), layout, codex.clone(), pane)));
     let epoch = restored.cli_workbench.agent_launch_epoch;
     let _ = restored.update(restored_resp(Action::LaunchRecoveryTargets(epoch, vec![])));
-    let _ = restored.update(restored_resp(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
+    let _ = restored
+        .update(restored_resp(Action::LaunchModelsLoaded(epoch, Ok(launch_catalog(model)))));
     assert!(matches!(
         &restored.cli_workbench.dialog,
         Some(Dialog::LaunchAgent(dialog)) if dialog.mode == WorkbenchTaskMode::Tui
@@ -2674,6 +2932,7 @@ async fn duplicate_tab_and_layout_clone_configs_without_dialog_and_insert_adjace
         id: "agy".into(),
         name: "Antigravity".into(),
         supports_initial_prompt: false,
+        supports_continue: true,
     }];
     app.cli_workbench.agents = serde_json::from_value(json!([
         {"key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}}
@@ -2712,11 +2971,7 @@ async fn duplicate_tab_and_layout_clone_configs_without_dialog_and_insert_adjace
         project.layout_names.insert(1, "主分屏组".into());
         assert!(project.new_layout());
         assert!(project.select_layout(1));
-        (
-            project.tabs["shell-1"].view_id,
-            project.tabs["agy-1"].view_id,
-            left_pane,
-        )
+        (project.tabs["shell-1"].view_id, project.tabs["agy-1"].view_id, left_pane)
     };
 
     let mut shell_dup = shell_orig.clone();
@@ -2818,9 +3073,11 @@ async fn agent_menu_close_stops_running_agent_sessions_across_projects() {
     other_running.project_id = "b".into();
     other_running.directory = "/projects/b".into();
 
-    app.cli_workbench
-        .workspace
-        .merge_sessions("a", app.cli_workbench.projects.get_mut("a").unwrap(), vec![running_native.clone(), keep]);
+    app.cli_workbench.workspace.merge_sessions(
+        "a",
+        app.cli_workbench.projects.get_mut("a").unwrap(),
+        vec![running_native.clone(), keep],
+    );
     let mut project_b = Project::new("B".into(), "/projects/b".into());
     app.cli_workbench.workspace.merge_sessions("b", &mut project_b, vec![other_running.clone()]);
     app.cli_workbench.projects.insert("b".into(), project_b);
@@ -2871,6 +3128,7 @@ async fn agent_menu_supports_rename_clear_name_duplicate_copy_path_and_stop() {
         id: "agy".into(),
         name: "Antigravity".into(),
         supports_initial_prompt: false,
+        supports_continue: true,
     }];
     let event = |action| Surface::Workbench.message(Event::Window(main, action));
 
@@ -2878,9 +3136,11 @@ async fn agent_menu_supports_rename_clear_name_duplicate_copy_path_and_stop() {
     agy.target = CliWorkbenchTarget::NativeCli { app_id: "agy".into() };
     agy.capabilities.terminal = true;
     agy.directory = "/projects/a".into();
-    app.cli_workbench
-        .workspace
-        .merge_sessions("a", app.cli_workbench.projects.get_mut("a").unwrap(), vec![agy.clone()]);
+    app.cli_workbench.workspace.merge_sessions(
+        "a",
+        app.cli_workbench.projects.get_mut("a").unwrap(),
+        vec![agy.clone()],
+    );
 
     let mut agy_dup = agy.clone();
     agy_dup.id = "agy-dup".into();
@@ -2903,10 +3163,7 @@ async fn agent_menu_supports_rename_clear_name_duplicate_copy_path_and_stop() {
     let _ = app.update(event(Action::Draft("自定义智能体".into())));
     let _ = app.update(event(Action::Confirm));
     assert!(app.cli_workbench.dialog.is_none());
-    assert_eq!(
-        app.cli_workbench.projects["a"].tabs["agy-1"].name.as_deref(),
-        Some("自定义智能体")
-    );
+    assert_eq!(app.cli_workbench.projects["a"].tabs["agy-1"].name.as_deref(), Some("自定义智能体"));
 
     // 2. DuplicateAgent preserves custom name
     let _ = app.update(event(Action::OpenAgentMenu(key("a", "agy-1"), iced::Point::ORIGIN)));
@@ -2936,17 +3193,208 @@ async fn agent_menu_supports_rename_clear_name_duplicate_copy_path_and_stop() {
     assert!(app.cli_workbench.agent_menu.is_none());
     apply_launch_outputs(&mut app, stop_task).await;
     assert!(app.cli_workbench.projects["a"].tabs.contains_key("agy-1"));
-    assert_eq!(
-        app.cli_workbench.projects["a"].tabs["agy-1"].session.state,
-        Process::Stopping
-    );
+    assert_eq!(app.cli_workbench.projects["a"].tabs["agy-1"].session.state, Process::Stopping);
 
     let requests = server.join().unwrap();
     assert_eq!(requests.len(), 3);
     let start_req: StartCliWorkbenchSession = serde_json::from_str(&requests[1].1).unwrap();
     assert_eq!(start_req.target, CliWorkbenchTarget::NativeCli { app_id: "agy".into() });
-    assert_eq!(
-        requests[2].0,
-        "POST /v1/projects/a/cli-workbench/sessions/agy-1/stop HTTP/1.1\r\n"
+    assert_eq!(requests[2].0, "POST /v1/projects/a/cli-workbench/sessions/agy-1/stop HTTP/1.1\r\n");
+}
+
+#[tokio::test]
+async fn disconnected_native_agy_tab_supports_resume_conversation_and_enrolls_recovery() {
+    use serde_json::json;
+    use vw_api_types::cli_workbench::{CliWorkbenchNativeApp, StartCliWorkbenchSession};
+
+    let agy_target = CliWorkbenchTarget::NativeCli { app_id: "agy".into() };
+    let mut disconnected_agy = session("a", "agy-old", Process::Running);
+    disconnected_agy.target = agy_target.clone();
+    disconnected_agy.capabilities.terminal = true;
+    disconnected_agy.directory = "/projects/a".into();
+
+    let mut resumed_agy = disconnected_agy.clone();
+    resumed_agy.id = "agy-resumed".into();
+
+    let mut app = App::new().0;
+    let main = setup_agent_launch(&mut app, Surface::Workbench);
+    app.cli_workbench.terminal_available = true;
+    app.cli_workbench.native_apps = vec![CliWorkbenchNativeApp {
+        id: "agy".into(),
+        name: "Antigravity".into(),
+        supports_initial_prompt: false,
+        supports_continue: true,
+    }];
+    {
+        let project = app.cli_workbench.projects.get_mut("a").unwrap();
+        let pane = project.panes.focused;
+        project.place_started(disconnected_agy, 1, pane, None);
+        project.merge_sessions(vec![]);
+        let tab = &project.tabs["agy-old"];
+        assert!(tab.missing);
+        assert!(update::can_reopen(&app.cli_workbench, project, tab));
+        assert!(update::can_continue_conversation(&app.cli_workbench, project, tab));
+    }
+
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", json!({"supported_targets": [&agy_target], "sessions": []})),
+        ("200 OK", json!(resumed_agy)),
+    ]);
+    app.cli_workbench.client = Some(client);
+
+    let event = |action| Surface::Workbench.message(Event::Window(main, action));
+    let resume_task = app.update(event(Action::ResumeConversation(key("a", "agy-old"))));
+    apply_launch_outputs(&mut app, resume_task).await;
+
+    let project = &app.cli_workbench.projects["a"];
+    assert!(!project.tabs.contains_key("agy-old"));
+    let resumed_tab = &project.tabs["agy-resumed"];
+    assert!(!resumed_tab.missing);
+    assert_eq!(resumed_tab.session.state, Process::Running);
+    assert!(!resumed_tab.terminal.suppress_initial_focus);
+
+    let requests = server.join().unwrap();
+    assert_eq!(requests.len(), 2);
+    let start_req: StartCliWorkbenchSession = serde_json::from_str(&requests[1].1).unwrap();
+    assert_eq!(start_req.target, agy_target);
+    assert!(start_req.continue_latest);
+    assert!(start_req.auto_resume);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn live_gateway_restart_triggers_automatic_recovery_and_restores_focusable_view() {
+    use desktop_terminal::attached::AttachedTerminal;
+    use vw_api_types::cli_workbench::CliWorkbenchProjects;
+
+    let agy_target = CliWorkbenchTarget::NativeCli { app_id: "agy".into() };
+    let mut live_agy = session("a", "agy-live", Process::Running);
+    live_agy.target = agy_target.clone();
+    live_agy.capabilities.terminal = true;
+
+    let mut record = recovery_record(RecoveryStatus::Attached);
+    record.id = "agy-live".into();
+    record.target = agy_target;
+
+    let mut app = App::new().0;
+    let main = setup_agent_launch(&mut app, Surface::Workbench);
+    let endpoint = crate::app::config::gateway_client_endpoint();
+    app.cli_workbench.client = vw_gateway_client::GatewayClient::new(endpoint).ok();
+    app.cli_workbench.terminal_available = true;
+    {
+        let project = app.cli_workbench.projects.get_mut("a").unwrap();
+        let pane = project.panes.focused;
+        project.place_started(live_agy.clone(), 1, pane, None);
+        project.tabs.get_mut("agy-live").unwrap().terminal.view =
+            Some(AttachedTerminal::new("/projects/a".into(), &app.theme(), true));
+    }
+    let initial_snapshot = recovery_snapshot(record.clone(), vec![live_agy.clone()]);
+    recovery::apply_snapshot(&mut app.cli_workbench, "a", &initial_snapshot);
+
+    // Gateway restarts and initially reports zero live sessions.
+    let epoch = app.cli_workbench.epoch;
+    let projects_epoch = app.cli_workbench.projects_epoch;
+    let generation = app.cli_workbench.scope_generation;
+    app.cli_workbench.refreshing = true;
+    let sync_task = update::update(
+        &mut app,
+        Event::Response(
+            main,
+            generation,
+            Action::SessionsLoaded(
+                epoch,
+                projects_epoch,
+                Ok(CliWorkbenchProjects {
+                    projects: vec![vw_api_types::cli_workbench::CliWorkbenchProject {
+                        id: "a".into(),
+                        name: "A".into(),
+                        directory: "/projects/a".into(),
+                        sessions: vec![],
+                    }],
+                    preferred_project: None,
+                    terminal_available: true,
+                }),
+            ),
+        ),
     );
+    assert!(app.cli_workbench.projects["a"].tabs["agy-live"].missing);
+    assert!(sync_task.units() >= 1);
+
+    // When automatic recovery snapshot arrives with the reopened live session, the previously
+    // rendered terminal resets without suppressing initial focus so typing works immediately.
+    let mut reopened = record;
+    reopened.status = RecoveryStatus::Reopened;
+    let recovered_snapshot = recovery_snapshot(reopened, vec![live_agy]);
+    recovery::apply_snapshot(&mut app.cli_workbench, "a", &recovered_snapshot);
+    let tab = &app.cli_workbench.projects["a"].tabs["agy-live"];
+    assert!(!tab.missing);
+    assert_eq!(tab.session.state, Process::Running);
+    assert!(tab.terminal.view.is_none());
+    assert!(!tab.terminal.suppress_initial_focus);
+}
+
+#[test]
+fn recoverable_extra_native_clis_preserve_hidden_disconnected_tabs_and_support_continue() {
+    use vw_api_types::cli_workbench::CliWorkbenchNativeApp;
+
+    let mut state = Workbench::default();
+    state.terminal_available = true;
+    state.native_apps = ["claude", "gemini", "opencode", "grokbuild", "kimi", "pi"]
+        .into_iter()
+        .map(|id| CliWorkbenchNativeApp {
+            id: id.into(),
+            name: id.to_uppercase(),
+            supports_initial_prompt: id != "kimi",
+            supports_continue: true,
+        })
+        .collect();
+
+    let mut project = Project::new("A".into(), "/projects/a".into());
+    for app_id in ["claude", "gemini", "opencode", "grokbuild", "kimi", "pi"] {
+        let mut live = session("a", app_id, Process::Running);
+        live.target = CliWorkbenchTarget::NativeCli { app_id: app_id.into() };
+        live.capabilities.terminal = true;
+        project.merge_sessions(vec![live]);
+        assert!(project.tabs[app_id].terminal.suppress_initial_focus, "{app_id}");
+    }
+
+    project.merge_sessions(Vec::new());
+    for app_id in ["claude", "gemini", "opencode", "grokbuild", "kimi", "pi"] {
+        let tab = &project.tabs[app_id];
+        assert!(tab.missing, "{app_id}");
+        assert!(!tab.discard_when_hidden(false), "{app_id}");
+        assert!(update::can_continue_conversation(&state, &project, tab), "{app_id}");
+    }
+}
+
+#[test]
+fn session_mode_badges_compact_tui_and_adapt_muted_colors_to_dark_theme() {
+    use iced::Theme;
+    use view::SessionModeIcon;
+
+    assert_eq!(view::SIDEBAR_AGENT_ICON_SIZE, 13.0);
+    assert_eq!(SessionModeIcon::HEIGHT, 12.0);
+    assert_eq!(SessionModeIcon::Tui.width(), 13.0);
+    assert!(SessionModeIcon::Tui.width() < SessionModeIcon::Cli.width());
+
+    let tui_svg = include_str!("cli_workbench/tui_mode.svg");
+    assert!(tui_svg.contains(r#"viewBox="0 0 12 12""#));
+    assert_eq!(tui_svg.matches('M').count(), 2);
+
+    for icon in [
+        SessionModeIcon::AcpClient,
+        SessionModeIcon::AcpNative,
+        SessionModeIcon::Cli,
+        SessionModeIcon::Tui,
+    ] {
+        let (dark_fg, dark_bg) = icon.colors(&Theme::Dark);
+        let (light_fg, light_bg) = icon.colors(&Theme::Light);
+        assert_ne!((dark_fg, dark_bg), (light_fg, light_bg));
+        assert!(dark_bg.a <= 0.15 && light_bg.a <= 0.15);
+        assert!(dark_fg.a < 0.80 && light_fg.a < 0.80);
+    }
+
+    let (tui_dark_fg, _) = SessionModeIcon::Tui.colors(&Theme::Dark);
+    let (tui_light_fg, _) = SessionModeIcon::Tui.colors(&Theme::Light);
+    assert!(tui_dark_fg.a <= 0.50 && tui_light_fg.a <= 0.50);
 }

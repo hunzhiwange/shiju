@@ -4,7 +4,8 @@ use desktop_terminal::attached::AttachedTerminal;
 use iced::{Task, Theme, widget, window};
 use vw_api_types::cli_workbench::{
     CliWorkbenchError, CliWorkbenchErrorCode as Code, CliWorkbenchProcessState as Process,
-    CliWorkbenchTarget, CliWorkbenchTerminalInput, CliWorkbenchTerminalOutput, CliWorkbenchTerminalSize,
+    CliWorkbenchTarget, CliWorkbenchTerminalInput, CliWorkbenchTerminalOutput,
+    CliWorkbenchTerminalSize,
 };
 
 use super::{
@@ -68,9 +69,12 @@ pub(super) fn paste_prompt(
     }
     if !state.terminal_available
         || !state.projects.get(&key.project).is_some_and(|project| {
-            !project.disconnected && project.tabs.get(&key.session).is_some_and(|tab| {
-                tab.session.capabilities.terminal && tab.can_send() && tab.terminal.pending_paste.is_none()
-            })
+            !project.disconnected
+                && project.tabs.get(&key.session).is_some_and(|tab| {
+                    tab.session.capabilities.terminal
+                        && tab.can_send()
+                        && tab.terminal.pending_paste.is_none()
+                })
         })
         || !state.locate(&key)
     {
@@ -85,21 +89,28 @@ pub(super) fn paste_prompt(
 fn visible(state: &Workbench, key: &SessionKey) -> bool {
     state.selected.as_ref() == Some(&key.project)
         && state.projects.get(&key.project).is_some_and(|project| {
-            project.tabs.get(&key.session).is_some_and(|tab| project.panes.is_visible_tab(tab.view_id))
+            project
+                .tabs
+                .get(&key.session)
+                .is_some_and(|tab| project.panes.is_visible_tab(tab.view_id))
         })
 }
 
 fn writable(state: &Workbench, key: &SessionKey) -> bool {
     state.selected.as_ref() == Some(&key.project)
         && state.projects.get(&key.project).is_some_and(|project| {
-            !project.disconnected && project.tabs.get(&key.session).is_some_and(|tab| {
-                state.pty_available(&tab.session.target)
-                    && project.layout_with_tab(tab.view_id).is_some_and(|group| {
-                        (group == project.active_layout || (state.surface == super::Surface::Terminal
-                            && project.selected_gateway_layouts.contains(&group)))
-                            && project.layout_panes(group).is_some_and(|panes| panes.is_visible_tab(tab.view_id))
-                    })
-            })
+            !project.disconnected
+                && project.tabs.get(&key.session).is_some_and(|tab| {
+                    state.pty_available(&tab.session.target)
+                        && project.layout_with_tab(tab.view_id).is_some_and(|group| {
+                            (group == project.active_layout
+                                || (state.surface == super::Surface::Terminal
+                                    && project.selected_gateway_layouts.contains(&group)))
+                                && project
+                                    .layout_panes(group)
+                                    .is_some_and(|panes| panes.is_visible_tab(tab.view_id))
+                        })
+                })
         })
 }
 
@@ -107,8 +118,7 @@ pub(super) fn focus(state: &Workbench) -> Task<Message> {
     let Some(project) = state.selected.as_ref().and_then(|id| state.projects.get(id)) else {
         return Task::none();
     };
-    let Some(view) = project.active_tab().and_then(|tab| tab.terminal.view.as_ref())
-    else {
+    let Some(view) = project.active_tab().and_then(|tab| tab.terminal.view.as_ref()) else {
         return Task::none();
     };
     iced_term::TerminalView::focus(view.widget_id())
@@ -129,7 +139,12 @@ impl Project {
     }
 }
 
-pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups: &[u64]) -> Task<Message> {
+pub(super) fn tick(
+    state: &mut Workbench,
+    id: window::Id,
+    theme: &Theme,
+    groups: &[u64],
+) -> Task<Message> {
     let Some(project) = state.selected.clone() else {
         return Task::none();
     };
@@ -142,7 +157,10 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups:
     let mut tasks = Vec::new();
     let generation = state.scope_generation;
     for (view_id, group, focused_pane) in current.visible_tabs(groups) {
-        let Some((session, tab)) = current.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id) else { continue };
+        let Some((session, tab)) = current.tabs.iter_mut().find(|(_, tab)| tab.view_id == view_id)
+        else {
+            continue;
+        };
         if let Some(view) = &mut tab.terminal.view {
             view.set_theme(theme);
         }
@@ -152,13 +170,19 @@ pub(super) fn tick(state: &mut Workbench, id: window::Id, theme: &Theme, groups:
         } else {
             native_available
         };
-        if !available || tab.missing || !tab.session.capabilities.terminal || tab.session.state == Process::Disconnected {
+        if !available
+            || tab.missing
+            || !tab.session.capabilities.terminal
+            || tab.session.state == Process::Disconnected
+        {
             continue;
         }
         let terminal = &mut tab.terminal;
-        let focus_new =
-            terminal.view.is_none() && !terminal.suppress_initial_focus
-                && group == current.active_layout && focused_pane && state.dialog.is_none();
+        let focus_new = terminal.view.is_none()
+            && !terminal.suppress_initial_focus
+            && group == current.active_layout
+            && focused_pane
+            && state.dialog.is_none();
         let fresh = terminal.fresh;
         let view = terminal.view.get_or_insert_with(|| {
             let view = AttachedTerminal::new(tab.session.directory.as_str().into(), theme, fresh);
@@ -300,6 +324,31 @@ pub(super) fn output(
             terminal.error = Some("终端连接已断开");
             if error.code == Code::NotFound && !was_exited {
                 tab.session.state = Process::Disconnected;
+                let should_recover = tab.recovery.as_ref().is_some_and(|record| {
+                    matches!(
+                        record.status,
+                        vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Attached
+                            | vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Starting
+                            | vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Reopened
+                    )
+                });
+                if should_recover {
+                    tab.missing = true;
+                }
+                if should_recover
+                    && cfg!(target_os = "macos")
+                    && client(state).is_some_and(|gateway| gateway.endpoint().is_loopback())
+                    && state.projects.get(&key.project).is_some_and(|p| !p.recovery_pending)
+                {
+                    return Task::done(Message::CliWorkbench(super::Event::Recovery(
+                        super::recovery::Event::Command(
+                            state.surface,
+                            state.scope_generation,
+                            key.project,
+                            vw_api_types::cli_workbench::CliWorkbenchRecoveryAction::Automatic,
+                        ),
+                    )));
+                }
             }
             return Task::none();
         }
@@ -354,11 +403,7 @@ fn continue_reading(state: &mut Workbench, id: window::Id, key: SessionKey) -> T
     let cursor = view.cursor();
     let widget = view.widget_id();
     let wait_ms = poll_wait_ms(tab.terminal.connected, view);
-    let delay = if tab.terminal.burst_frames >= 3 {
-        BURST_FRAME_INTERVAL
-    } else {
-        Duration::ZERO
-    };
+    let delay = if tab.terminal.burst_frames >= 3 { BURST_FRAME_INTERVAL } else { Duration::ZERO };
     tab.terminal.reading = true;
     spawn_poll(gateway, id, generation, key, widget, cursor, wait_ms, delay)
 }
@@ -393,7 +438,10 @@ pub(super) fn event(
         );
 
     let Some(project) = state.projects.get_mut(&key.project) else { return Task::none() };
-    if project.tabs.get(&key.session).and_then(|tab| tab.terminal.view.as_ref())
+    if project
+        .tabs
+        .get(&key.session)
+        .and_then(|tab| tab.terminal.view.as_ref())
         .is_none_or(|view| view.terminal().id != event_id)
     {
         return Task::none();
@@ -405,14 +453,27 @@ pub(super) fn event(
     if !resize && !scroll && !active {
         return Task::none();
     }
+    let project_directory = (!project.directory.is_empty()).then(|| project.directory.clone());
     let Some(tab) = project.tabs.get_mut(&key.session) else { return Task::none() };
     let Some(view) = tab.terminal.view.as_mut() else { return Task::none() };
     if let iced_term::actions::Action::OpenPath(path) = view.handle(event) {
         if matches!(tab.session.target, CliWorkbenchTarget::Ssh { .. }) {
             return Task::none();
         }
-        let directory = view.terminal().working_directory();
-        return crate::app::message::terminal::open_path(&path, directory.as_deref());
+        let directory = view
+            .terminal()
+            .working_directory()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .or_else(|| {
+                (!tab.session.directory.is_empty())
+                    .then(|| std::path::PathBuf::from(&tab.session.directory))
+            })
+            .or_else(|| project_directory.map(std::path::PathBuf::from));
+        return crate::app::message::terminal::open_path_with_goto(
+            Some(&mut state.pending_preview_goto),
+            &path,
+            directory.as_deref(),
+        );
     }
     if scrollbar {
         return Task::none();
@@ -453,8 +514,13 @@ pub(super) fn backend_action(
     key: SessionKey,
     command: iced_term::BackendCommand,
 ) -> Task<Message> {
-    let Some(terminal_id) = state.tab_mut(&key).and_then(|tab| tab.terminal.view.as_ref())
-        .map(|view| view.terminal().id) else { return Task::none() };
+    let Some(terminal_id) = state
+        .tab_mut(&key)
+        .and_then(|tab| tab.terminal.view.as_ref())
+        .map(|view| view.terminal().id)
+    else {
+        return Task::none();
+    };
     event(state, id, key, iced_term::Event::BackendCall(terminal_id, command))
 }
 
@@ -485,7 +551,9 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
         return Task::none();
     }
     let Some(gateway) = gateway else { return Task::none() };
-    if bytes.is_empty() && let Some(prompt) = terminal.pending_paste.take() {
+    if bytes.is_empty()
+        && let Some(prompt) = terminal.pending_paste.take()
+    {
         if !view.paste_prompt(prompt) {
             terminal.error = Some("终端当前无法安全粘贴这段文字");
             return Task::none();
@@ -518,6 +586,8 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
                 gateway.cli_workbench_terminal_write(&key.project, &key.session, &input).await;
             (key, result)
         },
-        move |(key, result)| response(id, generation, Action::TerminalWritten(key, widget.clone(), result)),
+        move |(key, result)| {
+            response(id, generation, Action::TerminalWritten(key, widget.clone(), result))
+        },
     )
 }

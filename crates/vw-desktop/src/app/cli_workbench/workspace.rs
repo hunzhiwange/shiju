@@ -7,8 +7,9 @@ use iced::widget::pane_grid::{Node, ResizeEvent};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vw_api_types::cli_workbench::{
-    AcpModelSource, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability, CliWorkbenchProcessState,
-    CliWorkbenchRecoverySession, CliWorkbenchRecoveryStatus as Status, CliWorkbenchSession, CliWorkbenchTarget,
+    AcpModelSource, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability,
+    CliWorkbenchProcessState, CliWorkbenchRecoverySession, CliWorkbenchRecoveryStatus as Status,
+    CliWorkbenchSession, CliWorkbenchTarget,
 };
 
 use super::{Project, SidebarLayout, Surface, Tab, Workbench};
@@ -106,7 +107,11 @@ impl Store {
                 if !layout.hidden.is_empty() {
                     layout.tab_names.retain(|key, _| !layout.hidden.contains(key));
                     layout.tabs.retain(|key, _| !layout.hidden.contains(key));
-                    saved.dismissed_agents.entry(id.clone()).or_default().append(&mut layout.hidden);
+                    saved
+                        .dismissed_agents
+                        .entry(id.clone())
+                        .or_default()
+                        .append(&mut layout.hidden);
                     dirty = true;
                 }
             }
@@ -130,9 +135,18 @@ impl Store {
         self.dirty |= self.saved.dismissed_agents.entry(project).or_default().insert(session);
     }
 
-    pub(super) fn tracks_session(&self, project_id: &str, project: &Project, session: &str) -> bool {
+    pub(super) fn tracks_session(
+        &self,
+        project_id: &str,
+        project: &Project,
+        session: &str,
+    ) -> bool {
         project.tabs.contains_key(session)
-            || self.saved.projects.get(project_id).is_some_and(|layout| layout.tabs.contains_key(session))
+            || self
+                .saved
+                .projects
+                .get(project_id)
+                .is_some_and(|layout| layout.tabs.contains_key(session))
     }
 
     pub(super) fn restore_sidebar(&self, sidebar: &mut SidebarLayout) {
@@ -168,7 +182,10 @@ impl Store {
 }
 
 impl Workbench {
-    pub(super) fn finish_tab_close(&mut self, project_id: &str) -> Vec<(String, CliWorkbenchTarget)> {
+    pub(super) fn finish_tab_close(
+        &mut self,
+        project_id: &str,
+    ) -> Vec<(String, CliWorkbenchTarget)> {
         // The embedded terminal can still detach a running session from its group.
         let Some(project) = self.projects.get_mut(project_id) else { return Vec::new() };
         let mut stop_targets = Vec::new();
@@ -245,20 +262,33 @@ impl ProjectLayout {
                 .filter(|(_, tab)| !super::update::employee_target(&tab.session.target))
                 .filter_map(|(id, tab)| Some((id.clone(), tab.name.clone()?)))
                 .collect(),
-            tabs: project.tabs.iter().filter(|(_, tab)| !tab.hidden && tab.session.capabilities.available)
-                .map(|(id, tab)| (id.clone(), SavedTab {
-                    target: tab.session.target.clone(),
-                    directory: tab.session.directory.clone(),
-                    acp_model_source: tab.session.acp_model_source,
-                    acp_model: tab.session.acp_model.clone(),
-                    reasoning_effort: tab.session.reasoning_effort,
-                }))
+            tabs: project
+                .tabs
+                .iter()
+                .filter(|(_, tab)| !tab.hidden && tab.session.capabilities.available)
+                .map(|(id, tab)| {
+                    (
+                        id.clone(),
+                        SavedTab {
+                            target: tab.session.target.clone(),
+                            directory: tab.session.directory.clone(),
+                            acp_model_source: tab.session.acp_model_source,
+                            acp_model: tab.session.acp_model.clone(),
+                            reasoning_effort: tab.session.reasoning_effort,
+                        },
+                    )
+                })
                 .collect(),
             selected_gateway_layouts: project.selected_gateway_layouts.iter().copied().collect(),
         }
     }
 
-    fn restore(&self, project_id: &str, project: &mut Project, is_dismissed: impl Fn(&str) -> bool) {
+    fn restore(
+        &self,
+        project_id: &str,
+        project: &mut Project,
+        is_dismissed: impl Fn(&str) -> bool,
+    ) {
         if !self.groups.contains_key(&self.active) || self.groups.keys().any(|&id| id == u64::MAX) {
             return;
         }
@@ -278,7 +308,8 @@ impl ProjectLayout {
             let mut tab = Tab::new(CliWorkbenchSession {
                 id: id.clone(),
                 project_id: project_id.into(),
-                directory: saved.map_or_else(|| project.directory.clone(), |tab| tab.directory.clone()),
+                directory: saved
+                    .map_or_else(|| project.directory.clone(), |tab| tab.directory.clone()),
                 capabilities: CliWorkbenchCapabilities {
                     available: saved.is_some(),
                     terminal: !matches!(&target, CliWorkbenchTarget::Acp { .. }),
@@ -311,12 +342,14 @@ impl ProjectLayout {
             .map(|(&id, group)| (id, group.restore(resolve, &mut remaining)))
             .collect();
         project.active_layout = self.active;
-        project.layout_order = desktop_terminal::group_order::restore(
-            &self.group_order,
-            self.groups.keys().copied(),
-        );
-        project.selected_gateway_layouts = self.selected_gateway_layouts.iter()
-            .copied().filter(|id| self.groups.contains_key(id)).collect();
+        project.layout_order =
+            desktop_terminal::group_order::restore(&self.group_order, self.groups.keys().copied());
+        project.selected_gateway_layouts = self
+            .selected_gateway_layouts
+            .iter()
+            .copied()
+            .filter(|id| self.groups.contains_key(id))
+            .collect();
         project.next_layout = self.groups.keys().next_back().expect("active group exists") + 1;
         project.layout_names = self
             .names
@@ -371,8 +404,9 @@ impl Project {
             }
             tab
         });
-        if tab.stopping || (record.status != Status::Stopped
-            && tab.recovery.as_ref().is_some_and(|record| record.status == Status::Stopped))
+        if tab.stopping
+            || (record.status != Status::Stopped
+                && tab.recovery.as_ref().is_some_and(|record| record.status == Status::Stopped))
         {
             return;
         }
@@ -386,13 +420,20 @@ impl Project {
             tab.session.capabilities.terminal = terminal;
         }
         if let Some(live) = live
-            && (tab.missing || matches!(tab.session.state,
-                CliWorkbenchProcessState::Exited | CliWorkbenchProcessState::Disconnected))
+            && (tab.missing
+                || matches!(
+                    tab.session.state,
+                    CliWorkbenchProcessState::Exited | CliWorkbenchProcessState::Disconnected
+                ))
         {
             tab.session = live.clone();
             tab.missing = false;
             if terminal {
-                tab.terminal = super::terminal::Attachment::recovered();
+                tab.terminal = if tab.terminal.view.is_some() {
+                    super::terminal::Attachment::default()
+                } else {
+                    super::terminal::Attachment::recovered()
+                };
             }
             tab.discover_turns();
         }

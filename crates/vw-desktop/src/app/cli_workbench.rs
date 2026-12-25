@@ -1,8 +1,8 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use desktop_chat_input::input_panel::execution_model_picker as launch_models;
-use desktop_settings_providers::state::ProviderModelsSummary;
 use desktop_session::message::chat::input::popovers::WorkbenchTaskMode;
+use desktop_settings_providers::state::ProviderModelsSummary;
 use desktop_terminal::group_order;
 use desktop_terminal::message::TabCloseScope;
 use desktop_terminal::panes::TerminalPanes;
@@ -14,8 +14,8 @@ use iced::{
 };
 use vw_api_types::cli_workbench::{
     CliWorkbenchDeliveryCapability, CliWorkbenchDraft, CliWorkbenchError, CliWorkbenchMessage,
-    CliWorkbenchMessageState, CliWorkbenchNativeApp,
-    CliWorkbenchProcessState as Process, CliWorkbenchSession, CliWorkbenchTarget, SshSessionSurface,
+    CliWorkbenchMessageState, CliWorkbenchNativeApp, CliWorkbenchProcessState as Process,
+    CliWorkbenchSession, CliWorkbenchTarget, SshSessionSurface,
 };
 
 use super::{App, Message};
@@ -43,6 +43,13 @@ pub(crate) use view::{
 
 const CODEX_APP_ID: &str = "codex";
 pub(crate) const WORKBENCH_SIDEBAR_COLLAPSED: &str = "workbench_sidebar_collapsed";
+
+fn recoverable_native_app(app_id: &str) -> bool {
+    matches!(
+        app_id,
+        CODEX_APP_ID | "agy" | "claude" | "gemini" | "opencode" | "grokbuild" | "kimi" | "pi"
+    )
+}
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub(crate) enum Surface {
@@ -81,27 +88,37 @@ impl Surface {
     }
 
     pub(super) fn dialog_visible(self, app: &App) -> bool {
-        self.visible(app) && match self {
-            Self::Workbench => !app.navigation_panels.show_system_settings && !app.terminal.is_fullscreen,
-            Self::Terminal => !app.terminal_ssh.terminal_project_changed(app.terminal_project_path()),
-        }
+        self.visible(app)
+            && match self {
+                Self::Workbench => {
+                    !app.navigation_panels.show_system_settings && !app.terminal.is_fullscreen
+                }
+                Self::Terminal => {
+                    !app.terminal_ssh.terminal_project_changed(app.terminal_project_path())
+                }
+            }
     }
 
     fn reply_visible(self, app: &App) -> bool {
-        self.dialog_visible(app) && (self == Self::Workbench
-            || self.visible_groups(app).any(|group| group == app.terminal.active_group()))
+        self.dialog_visible(app)
+            && (self == Self::Workbench
+                || self.visible_groups(app).any(|group| group == app.terminal.active_group()))
     }
 
     fn visible_groups(self, app: &App) -> impl Iterator<Item = u64> + '_ {
         let (primary, resource) = match self {
-            Self::Workbench => (app.cli_workbench.selected_project().map(|(_, project)| project.active_layout), None),
+            Self::Workbench => (
+                app.cli_workbench.selected_project().map(|(_, project)| project.active_layout),
+                None,
+            ),
             Self::Terminal => (
                 terminal_dock_visible(app).then(|| super::terminal::dock_group(app)),
                 app.terminal.resource_group().filter(|_| !app.terminal.is_fullscreen),
             ),
         };
         primary.into_iter().chain(resource).filter(move |&group| {
-            self == Self::Workbench || app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), group)
+            self == Self::Workbench
+                || app.terminal_ssh.terminal_ssh_visible(app.terminal_project_path(), group)
         })
     }
 
@@ -112,7 +129,8 @@ impl Surface {
             project.layout_panes(group).is_some_and(|panes| {
                 panes.grid.iter().any(|(_, pane)| {
                     pane.active_id.and_then(|id| project.tab_for_view(id)).is_some_and(|tab| {
-                        !tab.missing && tab.session.capabilities.terminal
+                        !tab.missing
+                            && tab.session.capabilities.terminal
                             && state.pty_available(&tab.session.target)
                             && panes.is_visible_tab(tab.view_id)
                     })
@@ -185,7 +203,9 @@ impl Surface {
 
     fn route_message(self, message: Message) -> Message {
         match message {
-            Message::CliWorkbench(Event::Recovery(event)) => Message::CliWorkbench(Event::Recovery(event)),
+            Message::CliWorkbench(Event::Recovery(event)) => {
+                Message::CliWorkbench(Event::Recovery(event))
+            }
             Message::CliWorkbench(event) => self.message(event),
             message => message,
         }
@@ -200,9 +220,7 @@ impl Surface {
 
     fn includes_session(self, session: &CliWorkbenchSession) -> bool {
         match &session.target {
-            CliWorkbenchTarget::Ssh { .. } => {
-                session.ssh_surface == Some(self.ssh_surface())
-            }
+            CliWorkbenchTarget::Ssh { .. } => session.ssh_surface == Some(self.ssh_surface()),
             CliWorkbenchTarget::ManagedCodex { .. } => self == Self::Workbench,
             CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. } => true,
             CliWorkbenchTarget::Shell => self != Self::Terminal,
@@ -268,6 +286,7 @@ pub(crate) struct Workbench {
     launch_preferences: HashMap<crate::app::config::PreferencesScope, LaunchPreferences>,
     pending_launch_preference_save:
         Option<(crate::app::config::PreferencesScope, LaunchPreferences, bool)>,
+    pending_preview_goto: Option<(String, usize, usize)>,
 }
 
 struct SidebarLayout {
@@ -312,12 +331,14 @@ impl SidebarLayout {
 impl Default for SidebarLayout {
     fn default() -> Self {
         let (mut workspace, sidebar) = pane_grid::State::new(false);
-        let (terminal_pane, split) = workspace.split(pane_grid::Axis::Vertical, sidebar, true)
+        let (terminal_pane, split) = workspace
+            .split(pane_grid::Axis::Vertical, sidebar, true)
             .expect("the sidebar pane exists");
         workspace.resize(split, Self::DEFAULT_WIDTH_RATIO);
 
         let (mut sections, projects) = pane_grid::State::new(false);
-        sections.split(pane_grid::Axis::Horizontal, projects, true)
+        sections
+            .split(pane_grid::Axis::Horizontal, projects, true)
             .expect("the projects pane exists");
 
         Self { workspace, terminal_pane, sections }
@@ -346,6 +367,7 @@ struct Project {
     layout_menu: Option<(u64, iced::Point)>,
     tab_menu: Option<(u64, f32, f32)>,
     content_menu: Option<(u64, iced::Point)>,
+    content_menu_link: Option<iced_term::ResolvedLink>,
     disconnected: bool,
     approval_error: bool,
 }
@@ -416,9 +438,8 @@ impl AgentLaunch {
     ) -> launch_models::Context<'a> {
         use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
         // Launch mode owns the source. The picker uses the backend to filter effort levels.
-        const SOURCES: &[AcpModelSourceCapability] = &[AcpModelSourceCapability::Supported {
-            source: AcpModelSource::SessionModel,
-        }];
+        const SOURCES: &[AcpModelSourceCapability] =
+            &[AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel }];
         launch_models::Context {
             agent: launch_models::Agent::Acp {
                 backend,
@@ -430,10 +451,13 @@ impl AgentLaunch {
     }
 
     fn is_current(&self, state: &Workbench) -> bool {
-        !state.starting && state.selected_project().is_some_and(|(id, project)| {
-            id == self.project && !project.disconnected && project.active_layout == self.layout
-                && project.panes.grid.get(self.pane).is_some()
-        })
+        !state.starting
+            && state.selected_project().is_some_and(|(id, project)| {
+                id == self.project
+                    && !project.disconnected
+                    && project.active_layout == self.layout
+                    && project.panes.grid.get(self.pane).is_some()
+            })
     }
 
     fn is_employee(&self) -> bool {
@@ -441,9 +465,8 @@ impl AgentLaunch {
     }
 
     fn supports_auto_resume(&self, target: &CliWorkbenchTarget) -> bool {
-        !self.is_employee() && self.recovery_targets
-            .as_ref()
-            .is_some_and(|targets| targets.contains(target))
+        !self.is_employee()
+            && self.recovery_targets.as_ref().is_some_and(|targets| targets.contains(target))
     }
 }
 
@@ -495,14 +518,21 @@ impl Tab {
     fn is_agent(&self) -> bool {
         matches!(
             self.session.target,
-            CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. }
+            CliWorkbenchTarget::Acp { .. }
+                | CliWorkbenchTarget::NativeCli { .. }
                 | CliWorkbenchTarget::ManagedCodex { .. }
         )
     }
 
     fn discard_when_hidden(&self, recovery_pending: bool) -> bool {
-        self.missing && self.recovery.is_none() && !recovery_pending
-            && !matches!(&self.session.target, CliWorkbenchTarget::NativeCli { app_id } if app_id == CODEX_APP_ID)
+        self.missing
+            && self.recovery.is_none()
+            && !recovery_pending
+            && !matches!(
+                &self.session.target,
+                CliWorkbenchTarget::NativeCli { app_id } if recoverable_native_app(app_id)
+            )
+            && !matches!(&self.session.target, CliWorkbenchTarget::ManagedCodex { .. })
     }
 
     fn can_send(&self) -> bool {
@@ -522,8 +552,13 @@ impl Tab {
     }
 
     fn can_edit_reply(&self) -> bool {
-        !self.missing && !self.stopping && !self.reply_pending()
-            && matches!(self.session.state, Process::Ready | Process::Running | Process::WaitingForApproval)
+        !self.missing
+            && !self.stopping
+            && !self.reply_pending()
+            && matches!(
+                self.session.state,
+                Process::Ready | Process::Running | Process::WaitingForApproval
+            )
     }
 
     fn reply_text(&self) -> Option<String> {
@@ -559,7 +594,8 @@ impl Tab {
                 self.session = session;
                 self.approval = None;
                 if let Some(recovery) = &mut self.recovery {
-                    recovery.status = vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped;
+                    recovery.status =
+                        vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped;
                     recovery.auto_resume = false;
                     recovery.reason = None;
                     recovery.previous_turn_interrupted = false;
@@ -589,6 +625,7 @@ impl Project {
             layout_menu: None,
             tab_menu: None,
             content_menu: None,
+            content_menu_link: None,
             disconnected: false,
             approval_error: false,
         }
@@ -603,7 +640,11 @@ impl Project {
     }
 
     fn layout_panes(&self, layout: u64) -> Option<&TerminalPanes> {
-        if self.active_layout == layout { Some(&self.panes) } else { self.parked_layouts.get(&layout) }
+        if self.active_layout == layout {
+            Some(&self.panes)
+        } else {
+            self.parked_layouts.get(&layout)
+        }
     }
 
     fn layout_active_tab(&self, layout: u64) -> Option<&Tab> {
@@ -612,7 +653,9 @@ impl Project {
     }
 
     fn layout_tabs(&self) -> impl Iterator<Item = &Tab> + '_ {
-        self.panes.grid.iter()
+        self.panes
+            .grid
+            .iter()
             .flat_map(|(_, pane)| pane.tabs.iter())
             .filter_map(|&id| self.tab_for_view(id))
     }
@@ -675,6 +718,7 @@ impl Project {
         self.active_layout = id;
         self.tab_menu = None;
         self.content_menu = None;
+        self.content_menu_link = None;
         true
     }
 
@@ -688,9 +732,8 @@ impl Project {
         self.layout_order.retain(|&layout| layout != id);
         self.selected_gateway_layouts.remove(&id);
         self.layout_names.remove(&id);
-        let view_ids: HashSet<_> = closed.grid.iter()
-            .flat_map(|(_, pane)| pane.tabs.iter().copied())
-            .collect();
+        let view_ids: HashSet<_> =
+            closed.grid.iter().flat_map(|(_, pane)| pane.tabs.iter().copied()).collect();
         for tab in self.tabs.values_mut() {
             if view_ids.contains(&tab.view_id) {
                 tab.hidden = true;
@@ -717,7 +760,8 @@ impl Project {
     }
 
     fn layout_with_tab(&self, tab: u64) -> Option<u64> {
-        let contains = |panes: &TerminalPanes| panes.grid.iter().any(|(_, pane)| pane.tabs.contains(&tab));
+        let contains =
+            |panes: &TerminalPanes| panes.grid.iter().any(|(_, pane)| pane.tabs.contains(&tab));
         if contains(&self.panes) {
             return Some(self.active_layout);
         }
@@ -725,7 +769,11 @@ impl Project {
     }
 
     fn layout_mut(&mut self, id: u64) -> Option<&mut TerminalPanes> {
-        if self.active_layout == id { Some(&mut self.panes) } else { self.parked_layouts.get_mut(&id) }
+        if self.active_layout == id {
+            Some(&mut self.panes)
+        } else {
+            self.parked_layouts.get_mut(&id)
+        }
     }
 
     fn select(&mut self, id: &str) {
@@ -754,6 +802,7 @@ impl Project {
         }
         if self.content_menu.is_some_and(|(view_id, _)| view_id == tab.view_id) {
             self.content_menu = None;
+            self.content_menu_link = None;
         }
         let view_id = tab.view_id;
         if let Some(layout) = self.layout_with_tab(view_id).and_then(|id| self.layout_mut(id)) {
@@ -787,7 +836,8 @@ impl Project {
         direction: Option<iced::widget::pane_grid::Direction>,
     ) -> bool {
         let session_id = session.id.clone();
-        let view_id = self.tabs.entry(session_id.clone()).or_insert_with(|| Tab::new(session)).view_id;
+        let view_id =
+            self.tabs.entry(session_id.clone()).or_insert_with(|| Tab::new(session)).view_id;
         if self.active_layout != layout && !self.parked_layouts.contains_key(&layout) {
             self.hide(&session_id);
             return false;
@@ -808,15 +858,16 @@ impl Project {
         let visible = self.active_layout == layout;
         let Some(panes) = self.layout_mut(layout) else { return false };
         let pane = if panes.grid.get(pane).is_some() { pane } else { panes.focused };
-        let destination = direction.and_then(|direction| {
-            let has_other_tab = panes.grid.get(pane)?
-                .tabs.iter().any(|id| *id != view_id);
-            if !has_other_tab {
-                return None;
-            }
-            panes.grid.restore();
-            panes.split(pane, direction)
-        }).unwrap_or(pane);
+        let destination = direction
+            .and_then(|direction| {
+                let has_other_tab = panes.grid.get(pane)?.tabs.iter().any(|id| *id != view_id);
+                if !has_other_tab {
+                    return None;
+                }
+                panes.grid.restore();
+                panes.split(pane, direction)
+            })
+            .unwrap_or(pane);
         panes.place(destination, view_id);
         terminal && visible
     }
@@ -829,7 +880,8 @@ impl Project {
         after_view_id: u64,
     ) -> bool {
         let session_id = session.id.clone();
-        let view_id = self.tabs.entry(session_id.clone()).or_insert_with(|| Tab::new(session)).view_id;
+        let view_id =
+            self.tabs.entry(session_id.clone()).or_insert_with(|| Tab::new(session)).view_id;
         if self.active_layout != layout && !self.parked_layouts.contains_key(&layout) {
             self.hide(&session_id);
             return false;
@@ -861,7 +913,8 @@ impl Project {
         for (id, tab) in &mut self.tabs {
             if !confirmed.contains(id) {
                 if tab.recovery.as_ref().is_some_and(|record| {
-                    record.status == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
+                    record.status
+                        == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
                 }) {
                     tab.session.state = Process::Exited;
                 } else if tab.session.state != Process::Exited {
@@ -873,17 +926,29 @@ impl Project {
         }
         for mut session in sessions {
             let id = session.id.clone();
-            let native = matches!(&session.target, CliWorkbenchTarget::NativeCli { app_id } if app_id == CODEX_APP_ID);
+            let recoverable_native =
+                matches!(
+                    &session.target,
+                    CliWorkbenchTarget::NativeCli { app_id } if recoverable_native_app(app_id)
+                ) || matches!(&session.target, CliWorkbenchTarget::ManagedCodex { .. });
             if let Some(tab) = self.tabs.get_mut(&id) {
                 if tab.recovery.as_ref().is_some_and(|record| {
-                    record.status == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
-                }) && !matches!(session.state, Process::Exited | Process::Stopping) {
+                    record.status
+                        == vw_api_types::cli_workbench::CliWorkbenchRecoveryStatus::Stopped
+                }) && !matches!(session.state, Process::Exited | Process::Stopping)
+                {
                     continue;
                 }
-                if native && session.state == Process::Running
-                    && (tab.missing || matches!(tab.session.state, Process::Exited | Process::Disconnected))
+                if session.capabilities.terminal
+                    && session.state == Process::Running
+                    && (tab.missing
+                        || matches!(tab.session.state, Process::Exited | Process::Disconnected))
                 {
-                    tab.terminal = terminal::Attachment::recovered();
+                    tab.terminal = if tab.terminal.view.is_some() {
+                        terminal::Attachment::default()
+                    } else {
+                        terminal::Attachment::recovered()
+                    };
                 }
                 if tab.session.state == Process::Exited && session.state == Process::Disconnected {
                     session.state = Process::Exited;
@@ -896,7 +961,7 @@ impl Project {
                 }
             } else if session.capabilities.available {
                 let mut tab = Tab::new(session);
-                tab.terminal.suppress_initial_focus = native;
+                tab.terminal.suppress_initial_focus = recoverable_native;
                 let view_id = tab.view_id;
                 self.tabs.insert(id, tab);
                 self.add_discovered_tab(view_id);
@@ -917,7 +982,9 @@ impl Project {
 }
 
 impl Workbench {
-    pub(super) fn employee_launch(&self) -> Option<(u64, Option<&desktop_session::session::agent::EmployeeTarget>)> {
+    pub(super) fn employee_launch(
+        &self,
+    ) -> Option<(u64, Option<&desktop_session::session::agent::EmployeeTarget>)> {
         let Dialog::LaunchAgent(dialog) = self.dialog.as_ref()? else { return None };
         (dialog.is_employee() && dialog.is_current(self) && update::current_scope(self))
             .then(|| (dialog.epoch, dialog.employee.as_ref().map(|selection| &selection.target)))
@@ -946,9 +1013,12 @@ impl Workbench {
         }
         self.starting_employee = None;
         for project in self.projects.values_mut() {
-            let ids: Vec<_> = project.tabs.iter()
+            let ids: Vec<_> = project
+                .tabs
+                .iter()
                 .filter(|(_, tab)| update::employee_target(&tab.session.target))
-                .map(|(id, _)| id.clone()).collect();
+                .map(|(id, _)| id.clone())
+                .collect();
             for id in ids {
                 project.hide(&id);
                 project.tabs.remove(&id);
@@ -978,7 +1048,8 @@ impl Workbench {
 
     pub(crate) fn terminal_ssh_visible(&self, directory: Option<&str>, group: u64) -> bool {
         self.terminal_ssh_project(directory, group).is_some_and(|(_, project)| {
-            project.selected_gateway_layouts.contains(&group) && project.layout_active_tab(group).is_some()
+            project.selected_gateway_layouts.contains(&group)
+                && project.layout_active_tab(group).is_some()
         })
     }
 
@@ -986,13 +1057,17 @@ impl Workbench {
         terminal::focus(self)
     }
 
-    fn terminal_ssh_project(&self, directory: Option<&str>, group: u64) -> Option<(&str, &Project)> {
+    fn terminal_ssh_project(
+        &self,
+        directory: Option<&str>,
+        group: u64,
+    ) -> Option<(&str, &Project)> {
         let (id, project) = self.selected_project()?;
         (directory.is_some()
             && self.terminal_directory.as_deref() == directory
             && Some(project.directory.as_str()) == directory
             && project.layout_panes(group).is_some())
-            .then_some((id, project))
+        .then_some((id, project))
     }
 
     pub(super) fn terminal_project_changed(&self, directory: Option<&str>) -> bool {
@@ -1002,14 +1077,11 @@ impl Workbench {
     pub(crate) fn terminal_needs_refresh(&self, directory: Option<&str>) -> bool {
         directory.is_some()
             && (self.terminal_project_changed(directory)
-                || matches!(
-                    self.error,
-                    Some("无法读取工作台项目" | "工作台与网关断开连接"),
-                )
+                || matches!(self.error, Some("无法读取工作台项目" | "工作台与网关断开连接"),)
                 || self.dialog.is_some()
-                || self.selected_project().is_some_and(|(_, project)| {
-                    project.tabs.values().any(|tab| !tab.hidden)
-                }))
+                || self
+                    .selected_project()
+                    .is_some_and(|(_, project)| project.tabs.values().any(|tab| !tab.hidden)))
     }
 
     pub(crate) fn sync_terminal_group(
@@ -1029,7 +1101,8 @@ impl Workbench {
         let Some(project) = project else {
             return;
         };
-        let mut closed = closed.into_iter()
+        let mut closed = closed
+            .into_iter()
             .filter(|id| terminal.groups().all(|(group, _)| group != *id))
             .peekable();
         let group = terminal.active_group();
@@ -1111,7 +1184,8 @@ impl Workbench {
     }
 
     pub(crate) fn restore_sidebar_preference(&mut self, cfg: &serde_json::Value) {
-        if let Some(collapsed) = cfg.get(WORKBENCH_SIDEBAR_COLLAPSED).and_then(|value| value.as_bool())
+        if let Some(collapsed) =
+            cfg.get(WORKBENCH_SIDEBAR_COLLAPSED).and_then(|value| value.as_bool())
         {
             self.sidebar_layout.set_collapsed(collapsed);
         }
@@ -1162,11 +1236,12 @@ impl Workbench {
         client_model: Option<launch_preferences::ClientModelPreference>,
     ) {
         let scope = self.preference_scope();
-        let changed = self
-            .launch_preferences
-            .entry(scope.clone())
-            .or_default()
-            .record_launch(&self.agents, target, update_mode, client_model);
+        let changed = self.launch_preferences.entry(scope.clone()).or_default().record_launch(
+            &self.agents,
+            target,
+            update_mode,
+            client_model,
+        );
         if changed {
             let prefs = self.launch_preferences[&scope].clone();
             let persist_remote = self.scope.as_ref().is_some_and(|bound| {
@@ -1209,7 +1284,10 @@ impl Workbench {
         self.projects.iter().flat_map(|(project_id, project)| {
             project.tabs.values().filter_map(move |tab| {
                 (view::AgentStatus::for_tab(project, tab) == Some(view::AgentStatus::Disconnected))
-                    .then(|| SessionKey { project: project_id.clone(), session: tab.session.id.clone() })
+                    .then(|| SessionKey {
+                        project: project_id.clone(),
+                        session: tab.session.id.clone(),
+                    })
             })
         })
     }
@@ -1244,7 +1322,9 @@ impl Workbench {
         submitted: bool,
     ) -> bool {
         let Some(tab) = self.tab_mut(key) else { return false };
-        let Some(index) = tab.turns.iter().position(|turn| turn.request == request) else { return false };
+        let Some(index) = tab.turns.iter().position(|turn| turn.request == request) else {
+            return false;
+        };
         let latest = index + 1 == tab.turns.len();
         let turn = &mut tab.turns[index];
         if submitted {
@@ -1259,26 +1339,39 @@ impl Workbench {
                         .as_ref()
                         .is_none_or(|old| snapshot.revision >= old.revision) =>
             {
-                let refresh_status = latest && !tab.hidden && !tab.missing && !tab.stopping
+                let refresh_status = latest
+                    && !tab.hidden
+                    && !tab.missing
+                    && !tab.stopping
                     && matches!(tab.session.target, CliWorkbenchTarget::Acp { .. })
                     && turn.snapshot.as_ref().is_none_or(|old| old.state != snapshot.state)
                     && match snapshot.state {
-                        CliWorkbenchMessageState::Accepted | CliWorkbenchMessageState::Submitted => {
-                            matches!(tab.session.state, Process::Ready | Process::WaitingForApproval)
+                        CliWorkbenchMessageState::Accepted
+                        | CliWorkbenchMessageState::Submitted => {
+                            matches!(
+                                tab.session.state,
+                                Process::Ready | Process::WaitingForApproval
+                            )
                         }
                         CliWorkbenchMessageState::WaitingForApproval => {
                             matches!(tab.session.state, Process::Ready | Process::Running)
                         }
                         CliWorkbenchMessageState::Completed | CliWorkbenchMessageState::Failed => {
-                            matches!(tab.session.state, Process::Running | Process::WaitingForApproval)
+                            matches!(
+                                tab.session.state,
+                                Process::Running | Process::WaitingForApproval
+                            )
                         }
                         CliWorkbenchMessageState::PendingSubmission => false,
                     };
                 turn.recover = !snapshot.is_settled();
                 turn.error = None;
-                if turn.snapshot.is_none() && turn.prompt.as_ref().is_some_and(|prompt| {
-                    *prompt == tab.reply_context.message_text(&tab.reply)
-                }) {
+                if turn.snapshot.is_none()
+                    && turn
+                        .prompt
+                        .as_ref()
+                        .is_some_and(|prompt| *prompt == tab.reply_context.message_text(&tab.reply))
+                {
                     tab.reply = text_editor::Content::new();
                     tab.reply_context.clear_draft();
                 }

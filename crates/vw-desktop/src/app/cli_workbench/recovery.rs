@@ -54,7 +54,10 @@ pub(crate) struct Snapshot {
     pub(super) retry_discovery: Option<bool>,
 }
 
-pub(super) async fn supported_targets(client: &GatewayClient, project: &str) -> Vec<CliWorkbenchTarget> {
+pub(super) async fn supported_targets(
+    client: &GatewayClient,
+    project: &str,
+) -> Vec<CliWorkbenchTarget> {
     client
         .cli_workbench_recovery(project)
         .await
@@ -257,18 +260,15 @@ pub(super) async fn load(
     };
     let apply = !automatic
         || recovery.as_ref().is_some_and(|snapshot| {
-            snapshot
-                .sessions
-                .iter()
-                .any(|record| {
-                    record.auto_resume
-                        && !record.automatic_attempts_exhausted
-                        && matches!(
-                            record.status,
-                            Status::Ready | Status::WaitingForProcess | Status::Unavailable
-                        )
-                        && !record.reason.is_some_and(Reason::blocks_automatic_recovery)
-                })
+            snapshot.sessions.iter().any(|record| {
+                record.auto_resume
+                    && !record.automatic_attempts_exhausted
+                    && matches!(
+                        record.status,
+                        Status::Ready | Status::WaitingForProcess | Status::Unavailable
+                    )
+                    && !record.reason.is_some_and(Reason::blocks_automatic_recovery)
+            })
         });
     if let Some(action) = action.filter(|_| apply) {
         match client.cli_workbench_apply_recovery(project, &action).await {
@@ -436,9 +436,10 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
                 .iter()
                 .filter(|project| {
                     [&app.cli_workbench, &app.terminal_ssh].into_iter().any(|state| {
-                        state.projects.get(*project).is_some_and(|project| {
-                            project.tabs.values().any(still_starting)
-                        })
+                        state
+                            .projects
+                            .get(*project)
+                            .is_some_and(|project| project.tabs.values().any(still_starting))
                     })
                 })
                 .cloned()
@@ -454,7 +455,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
 }
 
 fn fill_selected_shell(app: &mut App) -> Task<Message> {
-    if app.navigation_panels.show_system_settings || app.navigation_tabs.screen != Screen::CliWorkbench {
+    if app.navigation_panels.show_system_settings
+        || app.navigation_tabs.screen != Screen::CliWorkbench
+    {
         return Task::none();
     }
     let Some(id) = app.main_window_id else { return Task::none() };
@@ -470,19 +473,23 @@ pub(super) fn apply_snapshot(state: &mut Workbench, project_id: &str, snapshot: 
     let Some(project) = state.projects.get_mut(project_id) else { return false };
     project.recovery_pending = false;
     let Some(recovery) = &snapshot.recovery else { return false };
-    let records: Vec<_> = recovery.sessions.iter().filter(|record| {
-        if record.project_id != project_id || super::update::employee_target(&record.target) {
-            return false;
-        }
-        match &record.target {
-            CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. } => {
-                state.surface == Surface::Workbench
-                    || state.workspace.tracks_session(project_id, project, &record.id)
+    let records: Vec<_> = recovery
+        .sessions
+        .iter()
+        .filter(|record| {
+            if record.project_id != project_id || super::update::employee_target(&record.target) {
+                return false;
             }
-            CliWorkbenchTarget::ManagedCodex { .. } => state.surface == Surface::Workbench,
-            CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => false,
-        }
-    }).collect();
+            match &record.target {
+                CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. } => {
+                    state.surface == Surface::Workbench
+                        || state.workspace.tracks_session(project_id, project, &record.id)
+                }
+                CliWorkbenchTarget::ManagedCodex { .. } => state.surface == Surface::Workbench,
+                CliWorkbenchTarget::Shell | CliWorkbenchTarget::Ssh { .. } => false,
+            }
+        })
+        .collect();
     if records.is_empty() {
         return false;
     }

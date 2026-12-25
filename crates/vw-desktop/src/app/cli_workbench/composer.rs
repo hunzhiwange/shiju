@@ -22,9 +22,11 @@ pub(super) fn client_model(i18n: desktop_i18n::I18n, tab: &Tab) -> Option<(&str,
         return None;
     }
     let model = tab.session.acp_model.as_deref().or_else(|| tab.conversation.model())?;
-    let effort = desktop_chat_input::input_panel::reasoning_selector::localized_reasoning_effort_label(
-        i18n, tab.session.reasoning_effort,
-    );
+    let effort =
+        desktop_chat_input::input_panel::reasoning_selector::localized_reasoning_effort_label(
+            i18n,
+            tab.session.reasoning_effort,
+        );
     Some((model, effort))
 }
 

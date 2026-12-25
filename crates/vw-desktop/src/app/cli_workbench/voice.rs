@@ -84,8 +84,14 @@ pub(super) fn controls<'a>(
     (input, microphone)
 }
 
-pub(super) fn update(app: &mut App, surface: Surface, key: &SessionKey, event: Event) -> Task<Message> {
-    let Some((_, tab)) = editable_tab(app, surface, &key.session).filter(|(id, _)| key.project == *id)
+pub(super) fn update(
+    app: &mut App,
+    surface: Surface,
+    key: &SessionKey,
+    event: Event,
+) -> Task<Message> {
+    let Some((_, tab)) =
+        editable_tab(app, surface, &key.session).filter(|(id, _)| key.project == *id)
     else {
         return Task::none();
     };

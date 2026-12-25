@@ -381,7 +381,7 @@ pub(super) fn editable_tab<'a>(
         && project.panes.is_visible_tab(tab.view_id)
         && matches!(tab.session.target, CliWorkbenchTarget::Acp { .. })
         && tab.can_edit_reply())
-        .then_some((id, tab))
+    .then_some((id, tab))
 }
 
 pub(super) fn update(
@@ -469,9 +469,16 @@ pub(super) fn update(
         Action::RemoveFile(path) => state.files.retain(|file| file != &path),
         Action::PreviewFile(path) if state.files.contains(&path) && local => {
             if let Some(client) = preview_client {
-                return Task::perform(async move {
-                    desktop_config::config_file_manager::open_gateway_file(client.endpoint(), &path).await
-                }, move |result| respond(Action::PreviewFinished(result.is_ok())));
+                return Task::perform(
+                    async move {
+                        desktop_config::config_file_manager::open_gateway_file(
+                            client.endpoint(),
+                            &path,
+                        )
+                        .await
+                    },
+                    move |result| respond(Action::PreviewFinished(result.is_ok())),
+                );
             }
         }
         Action::PreviewFinished(false) => {
@@ -534,7 +541,8 @@ pub(super) fn update(
         },
         Action::Input(Input::SendPressed) => {
             return Task::done(Message::CliWorkbench(super::Event::Window(
-                id, WorkbenchAction::SendReply(key),
+                id,
+                WorkbenchAction::SendReply(key),
             )));
         }
         Action::Input(input) => return update_input(app, surface, id, key, input),
@@ -583,7 +591,8 @@ fn update_input(
     };
     match input {
         Input::InputEditorAction(action) => {
-            let effects = state.suggestions.editor_action(editor, action, skills_empty, skills_loading);
+            let effects =
+                state.suggestions.editor_action(editor, action, skills_empty, skills_loading);
             if effects.refresh_files {
                 if state.file_index.is_some() {
                     refresh_file_matches(state, directory);

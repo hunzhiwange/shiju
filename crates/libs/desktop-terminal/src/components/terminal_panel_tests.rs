@@ -101,3 +101,35 @@ fn active_terminal_tab_index_prefers_match_then_falls_back_to_first() {
 fn active_terminal_tab_index_returns_first_duplicate_match() {
     assert_eq!(super::active_terminal_tab_index(Some(7), [7, 8, 7]), Some(0),);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn terminal_link_at_accounts_for_content_padding_and_resolves_tui_links() {
+    let mut term = iced_term::Terminal::attach(1, iced_term::settings::Settings::default());
+    term.handle(iced_term::Command::ProxyToBackend(
+        iced_term::BackendCommand::Resize(
+            Some(iced::Size::new(640.0, 200.0)),
+            Some(iced::Size::new(8.0, 16.0)),
+        ),
+    ));
+    term.feed_attached_output(
+        b"  \x1b[34;4mtarget/movies/peppa_ep3_dinosaur_puddle/film.mp4\x1b[0m",
+        false,
+        false,
+    );
+    let padding = super::terminal_content_padding(1);
+    assert_eq!(
+        super::terminal_link_at(&term, 1, iced::Point::new(2.0, 2.0)),
+        None,
+    );
+    assert_eq!(
+        super::terminal_link_at(
+            &term,
+            1,
+            iced::Point::new(padding.left + 8.0 * 6.5, padding.top + 8.0),
+        ),
+        Some(iced_term::ResolvedLink::Path(
+            "target/movies/peppa_ep3_dinosaur_puddle/film.mp4".into()
+        )),
+    );
+}

@@ -527,7 +527,7 @@ pub fn shared_grid<'a, M: Clone + 'a>(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use content_menu::surface as terminal_content;
+pub use content_menu::{surface as terminal_content, terminal_link_at};
 #[cfg(not(target_arch = "wasm32"))]
 pub use split_menu::split_control;
 

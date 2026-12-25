@@ -180,11 +180,29 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
             #[cfg(not(target_arch = "wasm32"))]
             Effect::OpenPath { path, directory } => {
                 if crate::app::config::gateway_client_endpoint().is_loopback() {
-                    open_path(&path, directory.as_deref())
+                    open_path_with_goto(
+                        Some(&mut app.preview_state.pending_preview_goto),
+                        &path,
+                        directory.as_deref(),
+                    )
                 } else {
                     Task::none()
                 }
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            Effect::RevealPath { path, directory } => {
+                reveal_path_in_finder(&path, directory.as_deref())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Effect::OpenPathDefaultApp { path, directory } => {
+                open_path_with_default_app(&path, directory.as_deref())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Effect::CopyPath { path, directory } => {
+                copy_terminal_path(&path, directory.as_deref())
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            Effect::OpenUrl(url) => open_terminal_url(url),
             Effect::Delay(duration, message) => super::after(duration, Message::Terminal(message)),
             Effect::SaveConfig(patch) => {
                 let client = crate::app::config::gateway_client();
@@ -230,28 +248,166 @@ pub fn update(app: &mut App, message: TerminalMessage) -> Task<Message> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn open_path(path: &str, directory: Option<&std::path::Path>) -> Task<Message> {
-    use super::ViewMessage;
+pub(crate) fn resolve_terminal_path(
+    path: &str,
+    directory: Option<&std::path::Path>,
+) -> Result<(String, Option<(usize, usize)>), String> {
     use desktop_chat_view::message_view::workspace_links::{LinkEffect, LinkTarget, link_click_message};
+    use desktop_editor::preview::links::split_location;
 
-    let target = if path.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://")) {
-        LinkTarget::parse(path)
-    } else {
-        LinkTarget::local_path(path)
-    };
-    let directory = directory.and_then(std::path::Path::to_str);
-    match target.map(|target| link_click_message(target, directory)) {
-        Some(LinkEffect::OpenChatPath(path)) => {
-            Task::done(Message::View(ViewMessage::OpenChatPath(path)))
+    if path.get(..7).is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://")) {
+        let mut fragment_location = None;
+        if let Ok(url) = reqwest::Url::parse(path) {
+            if let Some(fragment) = url.fragment() {
+                let (_, loc) = split_location(&format!("file#{fragment}"));
+                fragment_location = loc;
+            }
+            if let Ok(file_path) = url.to_file_path()
+                && let Ok(file_str) = file_path.into_os_string().into_string()
+            {
+                let (clean, line_col) = split_location(&file_str);
+                if let Some(target) = LinkTarget::local_path(clean)
+                    && let LinkEffect::OpenChatPath(resolved) = link_click_message(target, None)
+                {
+                    return Ok((resolved, fragment_location.or(line_col)));
+                }
+            }
         }
-        Some(LinkEffect::Unresolved(path)) => {
-            Task::done(Message::View(ViewMessage::ChatPathKindResolved {
-                path,
-                result: Err("无法确定本地路径的绝对位置".to_owned()),
-            }))
-        }
-        _ => Task::none(),
+        return Err("无法确定本地路径的绝对位置".to_owned());
     }
+
+    let (clean, location) = split_location(path);
+    let directory = directory.and_then(std::path::Path::to_str);
+    match LinkTarget::local_path(clean).map(|target| link_click_message(target, directory)) {
+        Some(LinkEffect::OpenChatPath(resolved)) => Ok((resolved, location)),
+        _ => Err("无法确定本地路径的绝对位置".to_owned()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_path(path: &str, directory: Option<&std::path::Path>) -> Task<Message> {
+    open_path_with_goto(None, path, directory)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_path_with_goto(
+    pending_goto: Option<&mut Option<(String, usize, usize)>>,
+    path: &str,
+    directory: Option<&std::path::Path>,
+) -> Task<Message> {
+    use super::ViewMessage;
+
+    match resolve_terminal_path(path, directory) {
+        Ok((resolved, location)) => {
+            if let (Some(slot), Some((line, column))) = (pending_goto, location) {
+                *slot = Some((
+                    resolved.clone(),
+                    line.saturating_sub(1),
+                    column.saturating_sub(1),
+                ));
+            }
+            Task::done(Message::View(ViewMessage::OpenChatPath(resolved)))
+        }
+        Err(error) => Task::done(Message::View(ViewMessage::ChatPathKindResolved {
+            path: path.to_owned(),
+            result: Err(error),
+        })),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn reveal_path_in_finder(
+    path: &str,
+    directory: Option<&std::path::Path>,
+) -> Task<Message> {
+    use super::ViewMessage;
+
+    if !crate::app::config::gateway_client_endpoint().is_loopback() {
+        return Task::done(Message::View(ViewMessage::PathRevealFinished {
+            path: path.to_owned(),
+            result: Err("仅支持本机直连网关".to_owned()),
+        }));
+    }
+    match resolve_terminal_path(path, directory) {
+        Ok((resolved, _)) => Task::done(Message::View(ViewMessage::OpenPathInFinder(resolved))),
+        Err(error) => Task::done(Message::View(ViewMessage::PathRevealFinished {
+            path: path.to_owned(),
+            result: Err(error),
+        })),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_path_with_default_app(
+    path: &str,
+    directory: Option<&std::path::Path>,
+) -> Task<Message> {
+    use super::ViewMessage;
+    use vw_api_file::file::FileNodeKind;
+
+    if !crate::app::config::gateway_client_endpoint().is_loopback() {
+        return Task::done(Message::View(ViewMessage::ChatPathKindResolved {
+            path: path.to_owned(),
+            result: Err("仅支持本机直连网关".to_owned()),
+        }));
+    }
+    let resolved = match resolve_terminal_path(path, directory) {
+        Ok((resolved, _)) => resolved,
+        Err(error) => {
+            return Task::done(Message::View(ViewMessage::ChatPathKindResolved {
+                path: path.to_owned(),
+                result: Err(error),
+            }));
+        }
+    };
+    Task::perform(
+        async move {
+            let result = match crate::app::gateway_client() {
+                Ok(client) => {
+                    let settings = gateway_desktop_settings::GatewayDesktopSettingsClient::new(
+                        client.transport().clone(),
+                    );
+                    match settings.desktop_external_path_kind(&resolved).await {
+                        Ok(FileNodeKind::File) => {
+                            desktop_config::config_file_manager::open_gateway_file(
+                                client.endpoint(),
+                                &resolved,
+                            )
+                            .await
+                        }
+                        Ok(FileNodeKind::Directory) => {
+                            settings.desktop_external_app_open(&resolved, "finder").await
+                        }
+                        Err(error) => Err(error),
+                    }
+                }
+                Err(error) => Err(error),
+            };
+            (resolved, result)
+        },
+        |(path, result)| match result {
+            Ok(()) => Message::None,
+            Err(error) => Message::View(ViewMessage::ChatPathKindResolved {
+                path,
+                result: Err(error),
+            }),
+        },
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn copy_terminal_path(
+    path: &str,
+    directory: Option<&std::path::Path>,
+) -> Task<Message> {
+    let value = resolve_terminal_path(path, directory)
+        .map_or_else(|_| path.to_owned(), |(resolved, _)| resolved);
+    iced::clipboard::write(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn open_terminal_url(url: String) -> Task<Message> {
+    Task::done(Message::View(super::ViewMessage::OpenUrlExternal(url)))
 }
 
 #[cfg(all(test, not(target_arch = "wasm32")))]

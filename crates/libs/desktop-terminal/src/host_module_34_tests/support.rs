@@ -57,6 +57,8 @@ pub fn view_with_locale(
         #[cfg(not(target_arch = "wasm32"))]
         content_menu: input.terminal.content_menu,
         #[cfg(not(target_arch = "wasm32"))]
+        content_menu_link: input.terminal.content_menu_link.as_ref(),
+        #[cfg(not(target_arch = "wasm32"))]
         is_fullscreen: input.terminal.is_fullscreen,
     })
 }

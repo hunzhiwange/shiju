@@ -10,12 +10,28 @@ use crate::message::ContentAction;
 use crate::TerminalTab;
 use crate::{ViewInput, message::Message};
 
+pub fn terminal_link_at(
+    term: &iced_term::Terminal,
+    id: u64,
+    position: iced::Point,
+) -> Option<iced_term::ResolvedLink> {
+    let padding = super::terminal_content_padding(id);
+    term.link_at_position(position.x - padding.left, position.y - padding.top)
+}
+
 pub(super) fn terminal_surface<'a>(
     app: ViewInput<'a>,
     tab: &'a TerminalTab,
     chat_actions: bool,
 ) -> Element<'a, Message> {
-    surface(&tab.term, tab.id, app.desktop_locale, app.content_menu, chat_actions)
+    surface(
+        &tab.term,
+        tab.id,
+        app.desktop_locale,
+        app.content_menu,
+        app.content_menu_link,
+        chat_actions,
+    )
 }
 
 pub fn surface<'a>(
@@ -23,6 +39,7 @@ pub fn surface<'a>(
     id: u64,
     locale: config_ui::DesktopLocale,
     content_menu: Option<(u64, iced::Point)>,
+    content_menu_link: Option<&'a iced_term::ResolvedLink>,
     chat_actions: bool,
 ) -> Element<'a, Message> {
     let terminal = container(
@@ -38,7 +55,11 @@ pub fn surface<'a>(
     )
     .preserve_on_right_click();
     let position = content_menu.filter(|(menu_id, _)| *menu_id == id);
-    let menu = if position.is_some() { menu(locale, id, term.has_selection(), chat_actions) } else { Space::new().into() };
+    let menu = if position.is_some() {
+        menu(locale, id, term.has_selection(), chat_actions, content_menu_link)
+    } else {
+        Space::new().into()
+    };
 
     PointBelowOverlay::new(surface, menu)
         .show(position.is_some())
@@ -55,6 +76,7 @@ fn menu(
     id: u64,
     selected: bool,
     chat_actions: bool,
+    link: Option<&iced_term::ResolvedLink>,
 ) -> Element<'static, Message> {
     let i18n = I18n::new(locale);
     let item = |label, shortcut, action, enabled: bool| {
@@ -98,20 +120,50 @@ fn menu(
     let [split_left, split_right, split_up, split_down] = split_items(locale, |direction| {
         TerminalMessage::ContentMenuAction(id, ContentAction::Split(direction))
     });
-    let mut items = column![
-        item(i18n.__("新建终端"), "", ContentAction::NewTerminal, true),
-        rule::horizontal(1),
-        item(i18n.__("复制"), shortcut("⌘ C", "Ctrl+Shift+C"), ContentAction::Copy, selected),
-        item(i18n.__("粘贴"), "", ContentAction::Paste, true),
+    let mut items = column![];
+    if let Some(link) = link {
+        match link {
+            iced_term::ResolvedLink::Path(_) => {
+                items = items
+                    .push(item(i18n.__("打开"), "", ContentAction::OpenLink, true))
+                    .push(item(
+                        i18n.__(desktop_i18n::file_manager::reveal_label()),
+                        "",
+                        ContentAction::RevealInFinder,
+                        true,
+                    ))
+                    .push(item(
+                        i18n.__("用默认应用打开"),
+                        "",
+                        ContentAction::OpenWithDefaultApp,
+                        true,
+                    ))
+                    .push(item(i18n.__("复制路径"), "", ContentAction::CopyLink, true))
+                    .push(rule::horizontal(1));
+            }
+            iced_term::ResolvedLink::Url(_) => {
+                items = items
+                    .push(item(i18n.__("打开链接"), "", ContentAction::OpenLink, true))
+                    .push(item(i18n.__("复制链接"), "", ContentAction::CopyLink, true))
+                    .push(rule::horizontal(1));
+            }
+        }
+    }
+    let mut items = items.extend([
+        item(i18n.__("新建终端"), "", ContentAction::NewTerminal, true).into(),
+        rule::horizontal(1).into(),
+        item(i18n.__("复制"), shortcut("⌘ C", "Ctrl+Shift+C"), ContentAction::Copy, selected).into(),
+        item(i18n.__("粘贴"), "", ContentAction::Paste, true).into(),
         item(
             i18n.__("粘贴纯文本"),
             shortcut("⌘ V", "Ctrl+Shift+V"),
             ContentAction::PasteText,
             true,
-        ),
-        item(i18n.__("全选"), shortcut("⌘ A", "Ctrl+Shift+A"), ContentAction::SelectAll, true),
-        item(i18n.__("清屏"), shortcut("⌘ K", "Ctrl+Shift+K"), ContentAction::Clear, true),
-    ];
+        )
+        .into(),
+        item(i18n.__("全选"), shortcut("⌘ A", "Ctrl+Shift+A"), ContentAction::SelectAll, true).into(),
+        item(i18n.__("清屏"), shortcut("⌘ K", "Ctrl+Shift+K"), ContentAction::Clear, true).into(),
+    ]);
     if chat_actions {
         items = items.push(rule::horizontal(1))
             .push(item(i18n.__("在聊天中求助"), "", ContentAction::AskInChat, true))

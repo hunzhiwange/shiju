@@ -160,3 +160,30 @@ fn terminal_chat_append_effect_preserves_existing_draft() {
     );
     assert_eq!(app.current_session_runtime().input_editor.text(), format!("现有草稿\n{selection}"));
 }
+
+#[test]
+fn resolve_terminal_path_handles_relative_paths_file_urls_and_locations() {
+    let workspace = std::path::Path::new("/tmp/vibe-game");
+    assert_eq!(
+        super::resolve_terminal_path(
+            "target/movies/peppa_ep3_dinosaur_puddle/film.mp4",
+            Some(workspace),
+        ),
+        Ok((
+            "/tmp/vibe-game/target/movies/peppa_ep3_dinosaur_puddle/film.mp4".to_owned(),
+            None,
+        )),
+    );
+    assert_eq!(
+        super::resolve_terminal_path("crates/ui/src/main.rs:155:15", Some(workspace)),
+        Ok(("/tmp/vibe-game/crates/ui/src/main.rs".to_owned(), Some((155, 15)))),
+    );
+    assert_eq!(
+        super::resolve_terminal_path(
+            "file:///tmp/ShiJu%20App/peppa_dinosaur_puddle.json#L12-L20",
+            None,
+        ),
+        Ok(("/tmp/ShiJu App/peppa_dinosaur_puddle.json".to_owned(), Some((12, 1)))),
+    );
+    assert!(super::resolve_terminal_path("examples/peppa.json", None).is_err());
+}

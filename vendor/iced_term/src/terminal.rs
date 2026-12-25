@@ -1,5 +1,5 @@
 use crate::AlacrittyEvent;
-use crate::actions::Action;
+use crate::actions::{Action, ResolvedLink};
 use crate::backend;
 use crate::bindings::{Binding, BindingAction, BindingsLayout, InputKind};
 use crate::font::TermFont;
@@ -192,6 +192,10 @@ impl Terminal {
 
     pub fn has_selection(&self) -> bool {
         self.backend.has_selection()
+    }
+
+    pub fn link_at_position(&self, x: f32, y: f32) -> Option<ResolvedLink> {
+        self.backend.link_at_position(x, y)
     }
 
     pub fn handle(&mut self, cmd: Command) -> Action {

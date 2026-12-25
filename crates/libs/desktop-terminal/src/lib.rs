@@ -34,6 +34,8 @@ pub struct ViewInput<'a> {
     #[cfg(not(target_arch = "wasm32"))]
     pub content_menu: Option<(u64, iced::Point)>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub content_menu_link: Option<&'a iced_term::ResolvedLink>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub is_fullscreen: bool,
 }
 

@@ -219,6 +219,8 @@ pub struct TerminalState<S> {
     #[cfg(not(target_arch = "wasm32"))]
     pub content_menu: Option<(u64, iced::Point)>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub content_menu_link: Option<iced_term::ResolvedLink>,
+    #[cfg(not(target_arch = "wasm32"))]
     retiring: Vec<iced_term::Terminal>,
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) saved_workspace: Option<crate::workspace::Workspace>,
@@ -227,7 +229,10 @@ pub struct TerminalState<S> {
 impl<S: Copy + Into<&'static str>> TerminalState<S> {
     pub fn toggle_panel(&mut self) {
         #[cfg(not(target_arch = "wasm32"))]
-        { self.content_menu = None; }
+        {
+            self.content_menu = None;
+            self.content_menu_link = None;
+        }
         self.set_visible(!self.is_visible);
         if self.is_visible && self.height < 160.0 { self.height = 200.0; }
     }
@@ -304,6 +309,8 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             tab_context_menu_pos: None,
             #[cfg(not(target_arch = "wasm32"))]
             content_menu: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            content_menu_link: None,
             #[cfg(not(target_arch = "wasm32"))]
             retiring: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -461,6 +468,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.content_menu = None;
+            self.content_menu_link = None;
             self.panes.split_menu = None;
         }
         self.active_id = Some(id);
@@ -525,6 +533,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             self.group_menu = None;
             self.group_rename = None;
             self.content_menu = None;
+            self.content_menu_link = None;
         }
     }
 
@@ -553,6 +562,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         #[cfg(not(target_arch = "wasm32"))]
         {
             self.content_menu = None;
+            self.content_menu_link = None;
         }
     }
 
@@ -562,6 +572,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             #[cfg(not(target_arch = "wasm32"))]
             if self.content_menu.is_some_and(|(menu_id, _)| menu_id == id) {
                 self.content_menu = None;
+                self.content_menu_link = None;
             }
             if self.tab_context_menu_id == Some(id) {
                 self.tab_context_menu_id = None;

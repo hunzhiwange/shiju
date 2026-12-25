@@ -24,6 +24,8 @@ fn view(state: &TerminalState) -> iced::Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         content_menu: state.content_menu,
         #[cfg(not(target_arch = "wasm32"))]
+        content_menu_link: state.content_menu_link.as_ref(),
+        #[cfg(not(target_arch = "wasm32"))]
         is_fullscreen: state.is_fullscreen,
     })
 }

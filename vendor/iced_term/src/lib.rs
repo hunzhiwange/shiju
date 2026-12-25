@@ -8,6 +8,7 @@ mod terminal;
 mod theme;
 mod view;
 
+pub use actions::ResolvedLink;
 pub use alacritty_terminal::event::Event as AlacrittyEvent;
 pub use alacritty_terminal::index::Point as AlacrittyPoint;
 pub use alacritty_terminal::selection::SelectionType;

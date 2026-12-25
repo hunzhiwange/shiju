@@ -14,6 +14,14 @@ pub enum Effect {
     Focus,
     #[cfg(not(target_arch = "wasm32"))]
     OpenPath { path: String, directory: Option<std::path::PathBuf> },
+    #[cfg(not(target_arch = "wasm32"))]
+    RevealPath { path: String, directory: Option<std::path::PathBuf> },
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenPathDefaultApp { path: String, directory: Option<std::path::PathBuf> },
+    #[cfg(not(target_arch = "wasm32"))]
+    CopyPath { path: String, directory: Option<std::path::PathBuf> },
+    #[cfg(not(target_arch = "wasm32"))]
+    OpenUrl(String),
     SaveConfig(serde_json::Value),
     Delay(std::time::Duration, TerminalMessage),
     Error(String),
@@ -98,6 +106,7 @@ pub fn update(
                     terminal.tab_context_menu_id = None;
                     terminal.tab_context_menu_pos = None;
                     terminal.content_menu = None;
+                    terminal.content_menu_link = None;
                     terminal.panes.split_menu = None;
                     terminal.group_menu = Some((id, point));
                 }

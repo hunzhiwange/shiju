@@ -1,4 +1,4 @@
-use crate::actions::Action;
+use crate::actions::{Action, ResolvedLink};
 use crate::settings::BackendSettings;
 use alacritty_terminal::event::{
     Event, EventListener, Notify, OnResize, WindowSize,
@@ -28,7 +28,7 @@ const MAX_WHEEL_REPORTS: u32 = 64;
 #[path = "path_links.rs"]
 mod path_links;
 
-const URL_REGEX: &str = r#"(ipfs:|ipns:|magnet:|mailto:|gemini://|gopher://|https://|http://|news:|file://|git://|ssh:|ftp://)[^\u{0000}-\u{001F}\u{007F}-\u{009F}<>"\s{-}\^⟨⟩`]+"#;
+const URL_REGEX: &str = r#"(ipfs:|ipns:|magnet:|mailto:|gemini://|gopher://|https://|http://|news:|file://|git://|ssh:|ftp://)[^\u{0000}-\u{001F}\u{007F}-\u{009F}<>"\s{-}\^⟨⟩`｜＼，。；：！？、（）【】《》〈〉「」『』〔〕〖〗〘〙〚〛〝〞〟“”‘’—…［］｛｝＜＞＂｀｡｢｣､･]+"#;
 
 #[derive(Debug, Clone)]
 pub enum Command {
@@ -444,6 +444,98 @@ impl Backend {
         action
     }
 
+    pub fn link_at_position(&self, x: f32, y: f32) -> Option<ResolvedLink> {
+        let size = &self.last_content.terminal_size;
+        let max_x = f32::from(size.num_cols) * f32::from(size.cell_width);
+        let max_y = f32::from(size.num_lines) * f32::from(size.cell_height);
+        if !x.is_finite()
+            || !y.is_finite()
+            || x < 0.0
+            || y < 0.0
+            || x >= max_x
+            || y >= max_y
+        {
+            return None;
+        }
+        let point = Self::selection_point(
+            x,
+            y,
+            size,
+            self.last_content.display_offset,
+        );
+        let term = self.term.lock();
+        self.resolve_link(&term, point).map(|(_, link)| link)
+    }
+
+    fn resolve_link(
+        &self,
+        terminal: &Term<EventProxy>,
+        point: Point,
+    ) -> Option<(RangeInclusive<Point>, ResolvedLink)> {
+        let grid = terminal.grid();
+        let snapshot = &self.last_content;
+        let offset = snapshot.display_offset as i32;
+        let resolve_on_grid =
+            |resolve: fn(&Grid<Cell>, Point) -> Option<(RangeInclusive<Point>, ResolvedLink)>| {
+                // Wrapped links can extend outside the viewport. Only use live
+                // rows if the visible part still matches the displayed snapshot.
+                if grid.display_offset() == snapshot.display_offset
+                    && grid.screen_lines() == snapshot.grid.screen_lines()
+                    && (0..grid.screen_lines() as i32).contains(&(point.line.0 + offset))
+                {
+                    if let Some((range, link)) = resolve(grid, point) {
+                        let first = range.start().line.0.max(-offset);
+                        let last = range
+                            .end()
+                            .line
+                            .0
+                            .min(grid.screen_lines() as i32 - offset - 1);
+                        if (first..=last).all(|line| {
+                            grid[Line(line)] == snapshot.grid[Line(line + offset)]
+                        }) {
+                            return Some((range, link));
+                        }
+                    }
+                }
+                let snap_row = point.line.0 + offset;
+                if !(0..snapshot.grid.screen_lines() as i32).contains(&snap_row) {
+                    return None;
+                }
+                let (range, link) =
+                    resolve(&snapshot.grid, Point::new(Line(snap_row), point.column))?;
+                Some((
+                    Point::new(range.start().line - offset, range.start().column)
+                        ..=Point::new(range.end().line - offset, range.end().column),
+                    link,
+                ))
+            };
+
+        if let Some(found) = resolve_on_grid(path_links::osc8_at) {
+            return Some(found);
+        }
+        if let Some(found) = resolve_on_grid(path_links::underlined_at) {
+            return Some(found);
+        }
+        if let Some(range) =
+            self.regex_match_at(terminal, point, &mut self.url_regex.clone())
+        {
+            let url = terminal.bounds_to_string(*range.start(), *range.end());
+            let link = if url
+                .get(..7)
+                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"))
+            {
+                ResolvedLink::Path(url)
+            } else {
+                ResolvedLink::Url(url)
+            };
+            return Some((range, link));
+        }
+        resolve_on_grid(|grid, pt| {
+            path_links::path_at(grid, pt)
+                .map(|(range, path)| (range, ResolvedLink::Path(path)))
+        })
+    }
+
     fn process_link_action(
         &mut self,
         terminal: &Term<EventProxy>,
@@ -455,42 +547,17 @@ impl Backend {
             return Action::Ignore;
         }
 
-        let url =
-            self.regex_match_at(terminal, point, &mut self.url_regex.clone());
-        // The point refers to the displayed grid, which can lag live PTY output.
-        let path = || {
-            // Wrapped paths can extend outside the viewport. Only use live
-            // rows if the visible part still matches the displayed snapshot.
-            let grid = terminal.grid();
-            let snapshot = &self.last_content;
-            let offset = snapshot.display_offset as i32;
-            if grid.display_offset() != snapshot.display_offset
-                || grid.screen_lines() != snapshot.grid.screen_lines()
-                || !(0..grid.screen_lines() as i32).contains(&(point.line.0 + offset))
-            {
-                return None;
-            }
-            let (range, path) = path_links::path_at(grid, point)?;
-            let first = range.start().line.0.max(-offset);
-            let last = range.end().line.0.min(grid.screen_lines() as i32 - offset - 1);
-            (first..=last)
-                .all(|line| grid[Line(line)] == snapshot.grid[Line(line + offset)])
-                .then_some((range, path))
-        };
+        let resolved = self.resolve_link(terminal, point);
         if matches!(link_action, LinkAction::Hover) {
-            let range = url.or_else(|| path().map(|(range, _)| range));
-            self.last_content.set_hover(range);
-        } else if let Some(range) = url {
-            let url = terminal.bounds_to_string(*range.start(), *range.end());
-            if url
-                .get(..7)
-                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("file://"))
-            {
-                return Action::OpenPath(url);
+            self.last_content
+                .set_hover(resolved.map(|(range, _)| range));
+        } else if let Some((_, link)) = resolved {
+            match link {
+                ResolvedLink::Path(path) => return Action::OpenPath(path),
+                ResolvedLink::Url(url) => {
+                    let _ = open::that(url);
+                },
             }
-            let _ = open::that(url);
-        } else if let Some((_, path)) = path() {
-            return Action::OpenPath(path);
         }
         Action::Ignore
     }
@@ -867,10 +934,96 @@ impl Backend {
         point: Point,
         regex: &mut RegexSearch,
     ) -> Option<Match> {
-        let x = visible_regex_match_iter(terminal, regex)
-            .find(|rm| rm.contains(&point));
-        x
+        visible_regex_match_iter(terminal, regex)
+            .filter_map(|rm| trim_url_match(terminal, rm))
+            .find(|rm| rm.contains(&point))
     }
+}
+
+fn trim_url_match(terminal: &Term<EventProxy>, rm: Match) -> Option<Match> {
+    use alacritty_terminal::term::cell::Flags;
+
+    let grid = terminal.grid();
+    let start = *rm.start();
+    let end = *rm.end();
+    let mut url = String::new();
+    let mut cells = Vec::new();
+    for row in start.line.0..=end.line.0 {
+        let first_col = if row == start.line.0 { start.column.0 } else { 0 };
+        let last_col = if row == end.line.0 {
+            end.column.0
+        } else {
+            grid.columns().saturating_sub(1)
+        };
+        for col in first_col..=last_col {
+            let pos = Point::new(Line(row), Column(col));
+            let cell = &grid[pos];
+            if !cell
+                .flags
+                .intersects(Flags::WIDE_CHAR_SPACER | Flags::LEADING_WIDE_CHAR_SPACER)
+            {
+                url.push(cell.c);
+                url.extend(cell.zerowidth().into_iter().flatten().copied());
+                let end_col = if cell.flags.contains(Flags::WIDE_CHAR)
+                    && col + 1 < grid.columns()
+                {
+                    Column(col + 1)
+                } else {
+                    Column(col)
+                };
+                cells.push((url.len(), Point::new(Line(row), end_col)));
+            }
+        }
+    }
+    let trimmed_len = trim_url_end(&url);
+    let scheme_end = url.find(':').map_or(0, |idx| {
+        if url[idx + 1..].starts_with("//") { idx + 3 } else { idx + 1 }
+    });
+    if trimmed_len <= scheme_end {
+        return None;
+    }
+    if trimmed_len == url.len() {
+        return Some(rm);
+    }
+    let idx = cells
+        .partition_point(|&(end_byte, _)| end_byte <= trimmed_len)
+        .checked_sub(1)?;
+    Some(start..=cells[idx].1)
+}
+
+fn trim_url_end(candidate: &str) -> usize {
+    let unclosed = [('(', ')'), ('[', ']')]
+        .into_iter()
+        .filter_map(|(open, close)| {
+            let mut stack = Vec::new();
+            for (idx, ch) in candidate.char_indices() {
+                if ch == open {
+                    stack.push(idx);
+                } else if ch == close {
+                    stack.pop();
+                }
+            }
+            stack.into_iter().next()
+        })
+        .min();
+    let mut end = unclosed.unwrap_or(candidate.len());
+    while end > 0 {
+        let remaining = &candidate[..end];
+        let Some(ch) = remaining.chars().next_back() else {
+            break;
+        };
+        let trim = matches!(ch, ',' | '.' | ';' | ':' | '!' | '?' | '\'' | '*')
+            || matches!(ch, ')' | ']') && {
+                let open = if ch == ')' { '(' } else { '[' };
+                remaining.chars().filter(|&c| c == ch).count()
+                    > remaining.chars().filter(|&c| c == open).count()
+            };
+        if !trim {
+            break;
+        }
+        end -= ch.len_utf8();
+    }
+    end
 }
 
 pub(crate) fn paste_bytes(input: Vec<u8>, bracketed: bool) -> Vec<u8> {

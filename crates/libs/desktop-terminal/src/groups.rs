@@ -138,6 +138,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         self.tab_context_menu_id = None;
         self.tab_context_menu_pos = None;
         self.content_menu = None;
+        self.content_menu_link = None;
         true
     }
 

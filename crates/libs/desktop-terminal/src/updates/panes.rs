@@ -70,6 +70,7 @@ pub(super) fn update(
             {
                 let terminal = &mut *terminal;
                 terminal.content_menu = None;
+                terminal.content_menu_link = None;
                 terminal.tab_context_menu_id = None;
                 terminal.tab_context_menu_pos = None;
                 terminal.panes.split_menu =
@@ -116,6 +117,7 @@ fn focus_moved_tab(
     terminal.tab_context_menu_id = None;
     terminal.tab_context_menu_pos = None;
     terminal.content_menu = None;
+    terminal.content_menu_link = None;
     super::event::focus_active_terminal(terminal, focused, effects)
 }
 

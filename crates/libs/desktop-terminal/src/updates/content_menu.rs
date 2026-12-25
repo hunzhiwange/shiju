@@ -24,12 +24,18 @@ pub(super) fn update(
                 terminal.tab_context_menu_id = None;
                 terminal.tab_context_menu_pos = None;
                 terminal.content_menu = Some((id, position));
+                terminal.content_menu_link = terminal
+                    .tabs
+                    .iter()
+                    .find(|tab| tab.id == id)
+                    .and_then(|tab| crate::terminal_panel::terminal_link_at(&tab.term, id, position));
                 return super::event::focus_active_terminal(terminal, focused, effects);
             }
             Task::none()
         }
         TerminalMessage::ContentMenuClose => {
             terminal.content_menu = None;
+            terminal.content_menu_link = None;
             Task::none()
         }
         TerminalMessage::ContentMenuAction(id, action) => {
@@ -37,7 +43,8 @@ pub(super) fn update(
                 return Task::none();
             }
             terminal.content_menu = None;
-            run_action(terminal, theme, project_path, locale, focused, effects, id, action)
+            let link = terminal.content_menu_link.take();
+            run_action(terminal, theme, project_path, locale, focused, effects, id, action, link)
         }
         TerminalMessage::ClipboardShortcut(
             widget_id,
@@ -49,7 +56,7 @@ pub(super) fn update(
                     && tab.term.widget_id() == &widget_id
                     && tab.edit_title.is_none()
             }).map(|tab| tab.id) else { return Task::none() };
-            run_action(terminal, theme, project_path, locale, focused, effects, id, action)
+            run_action(terminal, theme, project_path, locale, focused, effects, id, action, None)
         }
         TerminalMessage::ClipboardShortcut(..) => Task::none(),
         TerminalMessage::PasteDroppedPaths(id, paths) => {
@@ -91,15 +98,53 @@ pub(super) fn update(
     }
 }
 
-fn run_action(terminal: &mut TerminalState, theme: &iced::Theme, project_path: Option<&str>, locale: config_ui::DesktopLocale, focused: &mut bool, effects: &mut Vec<Effect>, id: u64, action: ContentAction) -> Task<TerminalMessage> {
+fn run_action(terminal: &mut TerminalState, theme: &iced::Theme, project_path: Option<&str>, locale: config_ui::DesktopLocale, focused: &mut bool, effects: &mut Vec<Effect>, id: u64, action: ContentAction, link: Option<iced_term::ResolvedLink>) -> Task<TerminalMessage> {
     if !terminal.is_displayed() || terminal.active_id != Some(id) {
         return Task::none();
     }
     let Some(tab) = terminal.tabs.iter_mut().find(|tab| tab.id == id) else {
         return Task::none();
     };
+    let directory = || {
+        tab.term
+            .working_directory()
+            .filter(|dir| !dir.as_os_str().is_empty())
+            .or_else(|| project_path.map(std::path::PathBuf::from))
+    };
 
     match action {
+        ContentAction::OpenLink => {
+            match link {
+                Some(iced_term::ResolvedLink::Path(path)) => {
+                    effects.push(Effect::OpenPath { path, directory: directory() });
+                }
+                Some(iced_term::ResolvedLink::Url(url)) => {
+                    effects.push(Effect::OpenUrl(url));
+                }
+                None => {}
+            }
+            Task::none()
+        }
+        ContentAction::RevealInFinder => {
+            if let Some(iced_term::ResolvedLink::Path(path)) = link {
+                effects.push(Effect::RevealPath { path, directory: directory() });
+            }
+            Task::none()
+        }
+        ContentAction::OpenWithDefaultApp => {
+            if let Some(iced_term::ResolvedLink::Path(path)) = link {
+                effects.push(Effect::OpenPathDefaultApp { path, directory: directory() });
+            }
+            Task::none()
+        }
+        ContentAction::CopyLink => match link {
+            Some(iced_term::ResolvedLink::Path(path)) => {
+                effects.push(Effect::CopyPath { path, directory: directory() });
+                Task::none()
+            }
+            Some(iced_term::ResolvedLink::Url(url)) => iced::clipboard::write(url),
+            None => Task::none(),
+        },
         ContentAction::NewTerminal => super::tabs::update(terminal, theme, project_path, focused, effects, TerminalMessage::Add),
         ContentAction::Split(direction) => {
             let panes = &terminal.panes;

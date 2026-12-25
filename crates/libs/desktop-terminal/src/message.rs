@@ -2,8 +2,12 @@ use crate::{Shell, TerminalTheme};
 #[cfg(not(target_arch = "wasm32"))]
 use iced::widget::{Id, pane_grid::{Direction, Pane, ResizeEvent, Target}};
 #[cfg(not(target_arch = "wasm32"))]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ContentAction {
+    OpenLink,
+    RevealInFinder,
+    OpenWithDefaultApp,
+    CopyLink,
     NewTerminal,
     Split(Direction),
     Copy,

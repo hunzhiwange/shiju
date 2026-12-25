@@ -77,6 +77,7 @@ pub(super) fn add_to_pane(
     terminal.tab_context_menu_id = None;
     terminal.tab_context_menu_pos = None;
     terminal.content_menu = None;
+    terminal.content_menu_link = None;
     terminal.panes.split_menu = None;
     if terminal
         .add_terminal_to_pane(pane, project_path.map(std::path::PathBuf::from))
@@ -114,6 +115,7 @@ pub(super) fn update(
             terminal.tab_context_menu_id = None;
             terminal.tab_context_menu_pos = None;
             terminal.content_menu = None;
+            terminal.content_menu_link = None;
             terminal.panes.split_menu = None;
             if terminal.duplicate_terminal(id, project_path.map(std::path::PathBuf::from)) {
                 terminal.apply_app_theme(theme);

@@ -1,43 +1,39 @@
+use app_versions::latest::NpmReleaseSource;
+pub use app_versions::latest::open_code_cli_version;
 use vw_api_app_identity::AppId;
 
-pub use app_versions::latest::open_code_cli_version;
-use app_versions::latest::{NPM_REGISTRY, NpmReleaseSource, native_cli_npm_source};
-
-pub fn open_code_cli_install_args(version: &str) -> Result<Vec<String>, &'static str> {
-    native_cli_install_args(AppId::OpenCode, version)
-}
-
-pub fn native_cli_install_args(app: AppId, version: &str) -> Result<Vec<String>, &'static str> {
-    let source = native_cli_npm_source(app).ok_or("no fixed native CLI npm source")?;
-    let scripts = allow_scripts(app).then_some(source.package);
-    fixed_install_args(source, scripts, version)
-}
-
-pub(super) fn allow_scripts(app: AppId) -> bool {
-    matches!(app, AppId::Claude | AppId::GrokBuild | AppId::OpenCode)
-}
-
-pub(super) fn fixed_install_args(
-    source: NpmReleaseSource,
-    scripts: Option<&'static str>,
-    version: &str,
-) -> Result<Vec<String>, &'static str> {
-    let version = source.version(version).ok_or("invalid fixed native CLI version")?;
-    let mut args = vec![
-        "install".into(),
-        "--global".into(),
-        format!("{}@{version}", source.package),
-        format!("--registry={NPM_REGISTRY}"),
-        "--engine-strict".into(),
-        "--include=optional".into(),
-    ];
-    if let Some(scripts) = scripts {
-        args.push("--ignore-scripts=false".into());
-        args.push(format!("--allow-scripts={scripts}"));
-    } else {
-        args.push("--ignore-scripts=true".into());
-    }
-    Ok(args)
+pub fn package_name(app: AppId) -> Option<&'static str> {
+    use AppId::*;
+    Some(match app {
+        Claude => "@anthropic-ai/claude-code",
+        Codex => "@openai/codex",
+        Gemini => "@google/gemini-cli",
+        GrokBuild => "@xai-official/grok",
+        OpenCode => "opencode-ai",
+        OpenClaw => "openclaw",
+        Pi => "@earendil-works/pi-coding-agent",
+        Mcode => "@minimax-ai/code",
+        Kimi => "@moonshot-ai/kimi-code",
+        Dsh => "@deepseek-ai/dsh",
+        Amp => "@ampcode/cli",
+        Auggie => "@augmentcode/auggie",
+        Autohand => "autohand-cli",
+        CodeBuddy => "@tencent-ai/codebuddy-code",
+        Copilot => "@github/copilot",
+        DeepAgents => "deepagents-acp",
+        DimCode => "dimcode",
+        Dirac => "dirac-cli",
+        Droid => "@factory/cli",
+        GlmAgent => "glm-acp-agent",
+        Iflow => "@iflow-ai/iflow-cli",
+        KiloCode => "@kilocode/cli",
+        Nova => "@compass-ai/nova",
+        Qoder => "@qoder-ai/qodercli",
+        Qwen => "@qwen-code/qwen-code",
+        Sigit => "@getsigit/sigit",
+        Snow => "snow-ai",
+        _ => return None,
+    })
 }
 
 pub fn install_args(app: AppId) -> Result<&'static [&'static str], &'static str> {
@@ -81,6 +77,23 @@ pub fn install_args(app: AppId) -> Result<&'static [&'static str], &'static str>
         ],
         Kimi => &["i", "-g", "@moonshot-ai/kimi-code@latest"],
         Dsh => &["i", "-g", "@deepseek-ai/dsh@latest", "--engine-strict"],
+        Amp => &["i", "-g", "@ampcode/cli@latest"],
+        Auggie => &["i", "-g", "@augmentcode/auggie@latest"],
+        Autohand => &["i", "-g", "autohand-cli@latest"],
+        CodeBuddy => &["i", "-g", "@tencent-ai/codebuddy-code@latest"],
+        Copilot => &["i", "-g", "@github/copilot@latest"],
+        DeepAgents => &["i", "-g", "deepagents-acp@latest"],
+        DimCode => &["i", "-g", "dimcode@latest"],
+        Dirac => &["i", "-g", "dirac-cli@latest"],
+        Droid => &["i", "-g", "@factory/cli@latest"],
+        GlmAgent => &["i", "-g", "glm-acp-agent@latest"],
+        Iflow => &["i", "-g", "@iflow-ai/iflow-cli@latest"],
+        KiloCode => &["i", "-g", "@kilocode/cli@latest"],
+        Nova => &["i", "-g", "@compass-ai/nova@latest"],
+        Qoder => &["i", "-g", "@qoder-ai/qodercli@latest"],
+        Qwen => &["i", "-g", "@qwen-code/qwen-code@latest"],
+        Sigit => &["i", "-g", "@getsigit/sigit@latest"],
+        Snow => &["i", "-g", "snow-ai@latest"],
         _ => {
             return Err("application has no reviewed npm installation recipe");
         }

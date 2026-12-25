@@ -1,12 +1,7 @@
 use super::update;
 use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationReport,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId, AppInstallationReport,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 fn installation(
@@ -280,4 +275,134 @@ fn cc_apps_update_anchors_installation_native_roots_and_rejections() {
     let script = codex.command.args.last().unwrap();
     assert!(script.contains("CODEX_INSTALL_DIR = 'C:/Custom/bin'"));
     assert!(script.contains("CODEX_HOME = 'C:/Custom/home'"));
+}
+
+#[test]
+fn extended_native_clis_update_via_package_managers_uv_and_official_scripts() {
+    for (app, pkg) in [
+        (AppId::Amp, "@ampcode/cli@latest"),
+        (AppId::Auggie, "@augmentcode/auggie@latest"),
+        (AppId::Autohand, "autohand-cli@latest"),
+        (AppId::CodeBuddy, "@tencent-ai/codebuddy-code@latest"),
+        (AppId::Copilot, "@github/copilot@latest"),
+        (AppId::DeepAgents, "deepagents-acp@latest"),
+        (AppId::DimCode, "dimcode@latest"),
+        (AppId::Dirac, "dirac-cli@latest"),
+        (AppId::Droid, "@factory/cli@latest"),
+        (AppId::GlmAgent, "glm-acp-agent@latest"),
+        (AppId::Iflow, "@iflow-ai/iflow-cli@latest"),
+        (AppId::KiloCode, "@kilocode/cli@latest"),
+        (AppId::Nova, "@compass-ai/nova@latest"),
+        (AppId::Qoder, "@qoder-ai/qodercli@latest"),
+        (AppId::Qwen, "@qwen-code/qwen-code@latest"),
+        (AppId::Sigit, "@getsigit/sigit@latest"),
+        (AppId::Snow, "snow-ai@latest"),
+    ] {
+        let mut npm_inst = installation(
+            "npm-one",
+            "/node/bin/tool",
+            "/node/lib/node_modules/pkg/bin/cli.js",
+            AppInstallationSource::Nvm,
+        );
+        npm_inst.app_id = app;
+        let report = AppInstallationReport { installations: vec![npm_inst.clone()] };
+        let plan = update::plan(&report, &npm_inst.id, &["/node/bin/npm".into()]).unwrap();
+        assert_eq!(plan.command.program, "/node/bin/npm");
+        assert_eq!(plan.command.args, ["i", "-g", pkg]);
+
+        let mut pnpm_inst = npm_inst.clone();
+        pnpm_inst.source = AppInstallationSource::Pnpm;
+        let report = AppInstallationReport { installations: vec![pnpm_inst.clone()] };
+        let plan = update::plan(&report, &pnpm_inst.id, &["/node/bin/pnpm".into()]).unwrap();
+        assert_eq!(plan.command.program, "/node/bin/pnpm");
+        assert_eq!(plan.command.args, ["add", "-g", pkg]);
+
+        let mut bun_inst = npm_inst.clone();
+        bun_inst.source = AppInstallationSource::Bun;
+        let report = AppInstallationReport { installations: vec![bun_inst.clone()] };
+        let plan = update::plan(&report, &bun_inst.id, &["/node/bin/bun".into()]).unwrap();
+        assert_eq!(plan.command.program, "/node/bin/bun");
+        assert_eq!(plan.command.args, ["add", "-g", pkg]);
+
+        let mut volta_inst = npm_inst;
+        volta_inst.source = AppInstallationSource::Volta;
+        let report = AppInstallationReport { installations: vec![volta_inst.clone()] };
+        let plan = update::plan(&report, &volta_inst.id, &["/node/bin/volta".into()]).unwrap();
+        assert_eq!(plan.command.program, "/node/bin/volta");
+        assert_eq!(plan.command.args, ["install", pkg]);
+    }
+
+    // Vibe via uv tool directory + same-environment uv (different bin dir) and sibling uv
+    let mut vibe = installation(
+        "vibe-uv",
+        "/Users/u/.local/bin/vibe",
+        "/Users/u/.local/share/uv/tools/mistral-vibe/bin/vibe",
+        AppInstallationSource::Unknown,
+    );
+    vibe.app_id = AppId::Vibe;
+    let report = AppInstallationReport { installations: vec![vibe.clone()] };
+    assert!(update::plan(&report, &vibe.id, &[]).is_err());
+    let plan = update::plan(&report, &vibe.id, &["/opt/homebrew/bin/uv".into()]).unwrap();
+    assert_eq!(plan.command.program, "/opt/homebrew/bin/uv");
+    assert_eq!(plan.command.args, ["tool", "upgrade", "mistral-vibe"]);
+    assert_eq!(plan.command.path_prefix, "/opt/homebrew/bin");
+
+    let plan = update::plan(
+        &report,
+        &vibe.id,
+        &["/opt/homebrew/bin/uv".into(), "/Users/u/.local/bin/uv".into()],
+    )
+    .unwrap();
+    assert_eq!(plan.command.program, "/Users/u/.local/bin/uv");
+    assert_eq!(plan.command.args, ["tool", "upgrade", "mistral-vibe"]);
+
+    let mut unknown_vibe = installation(
+        "vibe-unknown",
+        "/custom/vibe",
+        "/custom/vibe",
+        AppInstallationSource::Unknown,
+    );
+    unknown_vibe.app_id = AppId::Vibe;
+    let report = AppInstallationReport { installations: vec![unknown_vibe.clone()] };
+    assert!(update::plan(&report, &unknown_vibe.id, &["/opt/homebrew/bin/uv".into()]).is_err());
+
+    // Cursor, Droid, Goose, Kiro, Trae native installations re-run official installer scripts
+    for (app, posix_url, win_url) in [
+        (AppId::Cursor, "https://cursor.com/install", "https://cursor.com/install?win32=true"),
+        (AppId::Droid, "https://app.factory.ai/cli", "https://app.factory.ai/cli/windows"),
+        (
+            AppId::Goose,
+            "https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh",
+            "https://github.com/aaif-goose/goose/releases/download/stable/download_cli.ps1",
+        ),
+        (AppId::Kiro, "https://cli.kiro.dev/install", "https://cli.kiro.dev/install.ps1"),
+        (
+            AppId::Trae,
+            "https://trae.cn/trae-cli/install.sh",
+            "https://trae.cn/trae-cli/install.ps1",
+        ),
+    ] {
+        let mut inst = installation(
+            "native-one",
+            "/Users/u/.local/bin/tool",
+            "/Users/u/.local/bin/tool",
+            AppInstallationSource::Native,
+        );
+        inst.app_id = app;
+        let report = AppInstallationReport { installations: vec![inst.clone()] };
+        let posix_plan = update::plan(&report, &inst.id, &[]).unwrap();
+        assert_eq!(posix_plan.command.program, "/bin/bash");
+        assert!(posix_plan.command.args.last().unwrap().contains(posix_url));
+        assert!(!posix_plan.command.args.last().unwrap().contains("--dir"));
+
+        inst.environment = AppInstallationEnvironment::Windows;
+        inst.path = "C:/Users/u/.local/bin/tool.exe".into();
+        inst.real_path = Some("C:/Users/u/.local/bin/tool.exe".into());
+        let win_report = AppInstallationReport { installations: vec![inst.clone()] };
+        let ps = "C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe".to_string();
+        assert!(update::plan(&win_report, &inst.id, &[]).is_err());
+        let win_plan = update::plan(&win_report, &inst.id, std::slice::from_ref(&ps)).unwrap();
+        assert_eq!(win_plan.command.program, ps);
+        assert!(win_plan.command.args.last().unwrap().contains(win_url));
+    }
 }

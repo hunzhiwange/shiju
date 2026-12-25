@@ -1,6 +1,7 @@
 use super::{coordinator::ToolLifecycleCoordinator, native_primary::InstallEnvironment, update};
 use app_versions::node::NodeRequirement;
 use std::io::Read;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use vw_api_app_identity::{AppId, AppInstallationReport};
 
@@ -95,7 +96,7 @@ pub fn command(
     }
     command.args(args).envs(env.iter().cloned());
     if let Some(prefix) = prefix {
-        let mut paths = vec![std::path::PathBuf::from(prefix)];
+        let mut paths = vec![PathBuf::from(prefix)];
         paths.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
         command.env("PATH", std::env::join_paths(paths).map_err(|_| "invalid host PATH")?);
     }
@@ -147,9 +148,11 @@ pub(super) fn execute(
 ) -> Result<ProcessResult, String> {
     let (exit_code, output) = run_command(command)?;
     let installations = probe()?;
-    if !installations.installations.iter().any(|i| {
-        i.runtime_status == vw_api_app_identity::AppInstallationRuntimeStatus::Runnable
-    }) || installations.installations.iter().any(|i| i.app_id != app)
+    if !installations
+        .installations
+        .iter()
+        .any(|i| i.runtime_status == vw_api_app_identity::AppInstallationRuntimeStatus::Runnable)
+        || installations.installations.iter().any(|i| i.app_id != app)
     {
         return Err("installation postcondition failed".into());
     }
@@ -177,8 +180,12 @@ pub fn run_command(mut command: Command) -> Result<(Option<i32>, String), String
                 .get_envs()
                 .map(|(k, v)| (k.to_owned(), v.map(|v| v.to_owned())))
                 .collect::<Vec<_>>();
+            let current_dir = command.get_current_dir().map(PathBuf::from);
             let mut wrapper = Command::new("cmd.exe");
             wrapper.args(["/D", "/C"]).arg(file.path()).creation_flags(0x08000000);
+            if let Some(dir) = current_dir {
+                wrapper.current_dir(dir);
+            }
             for (k, v) in env {
                 if let Some(v) = v {
                     wrapper.env(k, v);
@@ -266,57 +273,124 @@ pub(super) fn install_recipe(
     app: AppId,
     environment: InstallEnvironment,
 ) -> Result<super::native_primary::InstallCommand, String> {
-    match app {
-        AppId::Claude | AppId::OpenCode => super::native_primary::install_command(app, environment),
-        AppId::GrokBuild | AppId::Mcode => {
-            super::native_grok_mcode::install_command(app, environment)
+    super::native_cli::official_install_command(app, environment)
+        .ok_or_else(|| "application has no reviewed official installation recipe".to_owned())
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HostProcessEnvironment {
+    pub home: PathBuf,
+    pub search_paths: Vec<PathBuf>,
+}
+
+impl HostProcessEnvironment {
+    pub fn new(home: PathBuf, search_paths: Vec<PathBuf>) -> Self {
+        Self { home, search_paths }
+    }
+
+    pub fn apply(&self, command: &mut Command) -> Result<(), String> {
+        if !self.home.is_absolute() {
+            return Err("absolute host HOME required".into());
         }
-        AppId::Hermes | AppId::Agy => super::native_hermes_agy::install_command(app, environment),
-        AppId::Kimi | AppId::Omp => super::native_kimi_omp::install_command(app, environment),
-        _ => super::npm::install_args(app).map(|args| super::native_primary::InstallCommand {
-            program: "npm",
-            args: args.iter().map(|a| (*a).into()).collect(),
-        }),
-    }
-    .map_err(str::to_owned)
-}
+        let mut prior_path = None;
+        let mut prior_envs = Vec::new();
+        for (key, value) in command.get_envs() {
+            let Some(value) = value else { continue };
+            let name = key.to_string_lossy();
+            if name.eq_ignore_ascii_case("npm_config_prefix")
+                || name.eq_ignore_ascii_case("npm_config_userconfig")
+                || name.eq_ignore_ascii_case("npm_config_globalconfig")
+            {
+                continue;
+            }
+            if name.eq_ignore_ascii_case("PATH") {
+                prior_path = Some(value.to_owned());
+            } else {
+                prior_envs.push((key.to_owned(), value.to_owned()));
+            }
+        }
 
-pub struct WriteProcessEnvironment {
-    home: std::path::PathBuf,
-    prefix: std::path::PathBuf,
-    tools: std::path::PathBuf,
-}
-impl WriteProcessEnvironment {
-    pub fn new(
-        home: std::path::PathBuf,
-        prefix: std::path::PathBuf,
-        tools: std::path::PathBuf,
-    ) -> Self {
-        Self { home, prefix, tools }
-    }
+        command.env_clear();
 
-    pub fn apply(
-        &self,
-        command: &mut std::process::Command,
-    ) -> Result<tempfile::NamedTempFile, String> {
-        let config = tempfile::NamedTempFile::new().map_err(|_| "npm configuration unavailable")?;
-        command
-            .env_clear()
-            .env("HOME", &self.home)
-            .env(
-                "PATH",
-                std::env::join_paths([
-                    self.tools.as_path(),
-                    std::path::Path::new("/usr/bin"),
-                    std::path::Path::new("/bin"),
-                ])
-                .map_err(|_| "invalid PATH")?,
-            )
-            .env("npm_config_prefix", &self.prefix)
-            .env("npm_config_engine_strict", "true")
-            .env("npm_config_userconfig", config.path())
-            .env("npm_config_globalconfig", "/dev/null")
-            .current_dir(&self.prefix);
-        Ok(config)
+        for key in [
+            "USERPROFILE",
+            "APPDATA",
+            "LOCALAPPDATA",
+            "SYSTEMROOT",
+            "SystemRoot",
+            "WINDIR",
+            "COMSPEC",
+            "ComSpec",
+            "TEMP",
+            "TMP",
+            "PATHEXT",
+            "TMPDIR",
+            "LANG",
+            "LC_ALL",
+            "LC_CTYPE",
+            "SSL_CERT_FILE",
+            "SSL_CERT_DIR",
+            "NODE_EXTRA_CA_CERTS",
+            "HTTP_PROXY",
+            "HTTPS_PROXY",
+            "ALL_PROXY",
+            "NO_PROXY",
+            "http_proxy",
+            "https_proxy",
+            "all_proxy",
+            "no_proxy",
+            "SHELL",
+            "USER",
+            "LOGNAME",
+        ] {
+            if let Some(value) = std::env::var_os(key) {
+                command.env(key, value);
+            }
+        }
+
+        #[cfg(windows)]
+        if std::env::var_os("USERPROFILE").map(PathBuf::from).as_ref() != Some(&self.home) {
+            command
+                .env("USERPROFILE", &self.home)
+                .env("APPDATA", self.home.join("AppData").join("Roaming"))
+                .env("LOCALAPPDATA", self.home.join("AppData").join("Local"));
+        }
+
+        command.env("HOME", &self.home);
+
+        let mut paths = Vec::new();
+        let mut push = |candidate: PathBuf| {
+            if !candidate.as_os_str().is_empty() && !paths.contains(&candidate) {
+                paths.push(candidate);
+            }
+        };
+        if let Some(prior) = &prior_path
+            && let Some(first) = std::env::split_paths(prior).next()
+        {
+            push(first);
+        }
+        for entry in &self.search_paths {
+            push(entry.clone());
+        }
+        #[cfg(unix)]
+        for base in ["/usr/bin", "/bin"] {
+            push(PathBuf::from(base));
+        }
+        #[cfg(windows)]
+        if let Some(root) =
+            std::env::var_os("SYSTEMROOT").or_else(|| std::env::var_os("SystemRoot"))
+        {
+            let root = PathBuf::from(root);
+            push(root.join("System32"));
+            push(root.clone());
+            push(root.join("System32").join("WindowsPowerShell").join("v1.0"));
+        }
+        command.env("PATH", std::env::join_paths(paths).map_err(|_| "invalid PATH")?);
+
+        for (key, value) in prior_envs {
+            command.env(key, value);
+        }
+        command.current_dir(&self.home);
+        Ok(())
     }
 }

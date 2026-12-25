@@ -1,36 +1,5 @@
-use app_versions::latest::{NpmReleaseSource, native_cli_npm_source};
-use std::path::Path;
-use vw_api_app_identity::{AppId, AppInstallationSource};
-
-mod agents_adapters;
-mod agents_binary;
-mod agents_commands;
-mod agents_editor;
-mod agents_experimental;
-mod agents_vendor;
-mod copilot_cursor;
-mod employee;
-pub mod existing_native;
-
-const fn digest(hex: &str) -> [u8; 32] {
-    const fn nibble(byte: u8) -> u8 {
-        match byte {
-            b'0'..=b'9' => byte - b'0',
-            b'a'..=b'f' => byte - b'a' + 10,
-            _ => panic!("invalid SHA-256 digest"),
-        }
-    }
-
-    let hex = hex.as_bytes();
-    let mut digest = [0; 32];
-    assert!(hex.len() == digest.len() * 2);
-    let mut index = 0;
-    while index < digest.len() {
-        digest[index] = (nibble(hex[2 * index]) << 4) | nibble(hex[2 * index + 1]);
-        index += 1;
-    }
-    digest
-}
+pub use super::native_primary::{InstallCommand, InstallEnvironment};
+use vw_api_app_identity::AppId;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HostPlatform {
@@ -54,153 +23,155 @@ impl HostPlatform {
             _ => None,
         }
     }
-}
 
-pub struct Recipe {
-    pub app: AppId,
-    pub executable: &'static str,
-    pub platforms: &'static [HostPlatform],
-    pub channel: Channel,
-}
-
-pub enum Channel {
-    Npm {
-        source: NpmReleaseSource,
-        allowed_scripts: Option<&'static str>,
-    },
-    Archive(&'static [Archive]),
-    ArchiveWithNotices {
-        releases: &'static [Archive],
-        notices: &'static [&'static str],
-    },
-    MacosBundle(MacosBundle),
-    TarBundle(TarBundle),
-    Official(Official),
-    ExistingNative {
-        releases: &'static [&'static str],
-    },
-    HostRelease,
-}
-
-impl Channel {
-    pub fn archives(&self) -> Option<&'static [Archive]> {
-        match self {
-            Self::Archive(releases) | Self::ArchiveWithNotices { releases, .. } => Some(releases),
-            Self::MacosBundle(bundle) => Some(bundle.releases),
-            Self::TarBundle(bundle) => Some(bundle.releases),
-            _ => None,
-        }
+    pub const fn is_linux(self) -> bool {
+        matches!(self, Self::LinuxArm64 | Self::LinuxX64)
     }
 }
 
-pub struct MacosBundle {
-    pub releases: &'static [Archive],
-    pub path: &'static str,
-    pub signing_requirement: &'static str,
-    pub launcher: &'static [u8],
+pub fn executable(app: AppId) -> Option<&'static str> {
+    use AppId::*;
+    Some(match app {
+        ClaudeDesktop => return None,
+        Claude => "claude",
+        Codex => "codex",
+        Gemini => "gemini",
+        GrokBuild => "grok",
+        OpenCode => "opencode",
+        OpenClaw => "openclaw",
+        Hermes => "hermes",
+        Pi => "pi",
+        Mcode => "mcode",
+        Kimi => "kimi",
+        Dsh => "dsh",
+        Agy => "agy",
+        Omp => "omp",
+        Aionrs => "aionrs",
+        Amp => "amp",
+        Auggie => "auggie",
+        Autohand => "autohand",
+        CodeBuddy => "codebuddy",
+        Copilot => "copilot",
+        CorustAgent => "corust-agent-acp",
+        CortexCode => "cortex",
+        Cursor => "cursor-agent",
+        DeepAgents => "deepagents-acp",
+        DimCode => "dim",
+        Dirac => "dirac",
+        Droid => "droid",
+        GlmAgent => "glm-acp-agent",
+        Goose => "goose",
+        Harn => "harn",
+        Iflow => "iflow",
+        Junie => "junie",
+        KiloCode => "kilo",
+        Kiro => "kiro-cli",
+        MiMoCode => "mimo",
+        Nova => "nova",
+        Poolside => "pool",
+        Qoder => "qoder",
+        Qwen => "qwen",
+        ShiJu => "shiju",
+        Sigit => "sigit",
+        Snow => "snow",
+        Stakpak => "stakpak",
+        Trae => "traecli",
+        Vibe => "vibe",
+        VtCode => "vtcode",
+    })
 }
 
-pub struct TarBundle {
-    pub releases: &'static [Archive],
-    pub tree_sha256: &'static [(&'static str, [u8; 32])],
-}
-
-pub struct Archive {
-    pub version: &'static str,
-    pub url: &'static str,
-    pub sha256: [u8; 32],
-    pub executable_sha256: [u8; 32],
-    pub member: &'static str,
-}
-
-pub struct Official {
-    pub validate: fn(&Path) -> Result<(), String>,
-    pub prepare_home: fn(&Path) -> Result<std::path::PathBuf, String>,
-    pub source: AppInstallationSource,
-    pub install: fn(&Path) -> Result<ManagedCommand, String>,
-    pub update: Option<fn(&Path, &Path) -> Result<ManagedCommand, String>>,
-    pub owns: fn(&Path, &Path) -> bool,
-    pub record: fn(&Path, &Path) -> Result<(), String>,
-}
-
-pub struct ManagedCommand {
-    pub program: std::path::PathBuf,
-    pub args: Vec<String>,
-    pub env: Vec<(String, String)>,
-}
-
-const NPM_HOSTS: &[HostPlatform] = &[
-    HostPlatform::MacosArm64,
-    HostPlatform::MacosX64,
-    HostPlatform::LinuxArm64,
-    HostPlatform::LinuxX64,
-    HostPlatform::WindowsX64,
-    HostPlatform::WindowsArm64,
-];
-
-const GROUPS: &[&[Recipe]] = &[
-    copilot_cursor::RECIPES,
-    agents_editor::RECIPES,
-    agents_binary::RECIPES,
-    agents_vendor::RECIPES,
-    agents_commands::RECIPES,
-    agents_adapters::RECIPES,
-    agents_experimental::RECIPES,
-    employee::RECIPES,
-    existing_native::RECIPES,
-];
-
-pub fn registered(app: AppId, platform: HostPlatform) -> Option<&'static Recipe> {
-    #[cfg(target_os = "linux")]
-    if matches!(app, AppId::Aionrs | AppId::CorustAgent)
-        && Some(platform) == HostPlatform::current()
-        && let Some(recipe) = agents_adapters::linux_fallback(app, platform)
-    {
-        return Some(recipe);
-    }
-    GROUPS
-        .iter()
-        .flat_map(|group| *group)
-        .find(|recipe| recipe.app == app && recipe.platforms.contains(&platform))
-}
-
-pub fn npm_source(app: AppId, platform: HostPlatform) -> Option<NpmReleaseSource> {
-    if let Some(recipe) = registered(app, platform) {
-        return match recipe.channel {
-            Channel::Npm { source, .. } => Some(source),
-            _ => None,
-        };
-    }
-    if app == AppId::OpenCode
-        || matches!(
-            platform,
-            HostPlatform::MacosArm64 | HostPlatform::WindowsArm64 | HostPlatform::WindowsX64
-        )
-    {
-        native_cli_npm_source(app)
-    } else {
-        None
-    }
-}
-
-pub fn npm_install_args(
+pub fn official_install_command(
     app: AppId,
-    platform: HostPlatform,
-    version: &str,
-) -> Result<Vec<String>, &'static str> {
-    if let Some(recipe) = registered(app, platform) {
-        if let Channel::Npm { source, allowed_scripts } = recipe.channel {
-            return super::npm::fixed_install_args(source, allowed_scripts, version);
-        }
-        return Err("native CLI recipe does not use npm");
-    }
-    npm_source(app, platform).ok_or("native CLI npm recipe unavailable on this host")?;
-    super::npm::native_cli_install_args(app, version)
+    environment: InstallEnvironment,
+) -> Option<InstallCommand> {
+    let linux_posix =
+        cfg!(target_os = "linux") || HostPlatform::current().is_some_and(HostPlatform::is_linux);
+    official_install_command_for_host(app, environment, linux_posix)
 }
 
-pub fn npm_allows_scripts(app: AppId, platform: HostPlatform) -> bool {
-    if let Some(recipe) = registered(app, platform) {
-        return matches!(recipe.channel, Channel::Npm { allowed_scripts: Some(_), .. });
+pub(super) fn official_install_command_for_host(
+    app: AppId,
+    environment: InstallEnvironment,
+    linux_posix: bool,
+) -> Option<InstallCommand> {
+    use AppId::*;
+    match app {
+        Claude | OpenCode => super::native_primary::install_command(app, environment).ok(),
+        GrokBuild | Mcode => super::native_grok_mcode::install_command(app, environment).ok(),
+        Hermes | Agy => super::native_hermes_agy::install_command(app, environment).ok(),
+        Kimi | Omp => super::native_kimi_omp::install_command(app, environment).ok(),
+        Cursor | Droid | Goose | Kiro | Trae => Some(official_script_install(app, environment)),
+        Vibe => Some(InstallCommand {
+            program: "uv",
+            args: vec!["tool".into(), "install".into(), "mistral-vibe".into()],
+        }),
+        Auggie
+            if matches!(environment, InstallEnvironment::Wsl)
+                || (matches!(environment, InstallEnvironment::Posix) && linux_posix) =>
+        {
+            None
+        }
+        ClaudeDesktop | ShiJu | Aionrs | CorustAgent | CortexCode | Harn | Junie | MiMoCode
+        | Poolside | Stakpak | VtCode => None,
+        _ => super::npm::install_args(app).ok().map(|args| InstallCommand {
+            program: "npm",
+            args: args.iter().map(|arg| (*arg).to_owned()).collect(),
+        }),
     }
-    npm_source(app, platform).is_some() && super::npm::allow_scripts(app)
 }
+
+fn official_script_install(app: AppId, environment: InstallEnvironment) -> InstallCommand {
+    use AppId::*;
+    match environment {
+        InstallEnvironment::Posix | InstallEnvironment::Wsl => {
+            let (url, shell, prefix) = match app {
+                Cursor => ("https://cursor.com/install", "bash", ""),
+                Droid => ("https://app.factory.ai/cli", "sh", ""),
+                Goose => (
+                    "https://github.com/aaif-goose/goose/releases/download/stable/download_cli.sh",
+                    "bash",
+                    "export CONFIGURE=false; ",
+                ),
+                Kiro => ("https://cli.kiro.dev/install", "bash", ""),
+                Trae => ("https://trae.cn/trae-cli/install.sh", "bash", ""),
+                _ => unreachable!("official script recipe only supports reviewed native CLIs"),
+            };
+            let script = format!(
+                "({prefix}tmp=$(mktemp) || exit $?; trap 'rm -f \"$tmp\"' EXIT; curl -fsSL --proto '=https' {url} -o \"$tmp\" && {shell} \"$tmp\")"
+            );
+            InstallCommand { program: "bash", args: vec!["-c".into(), script] }
+        }
+        InstallEnvironment::Windows => {
+            let (url, prefix) = match app {
+                Cursor => ("https://cursor.com/install?win32=true", ""),
+                Droid => ("https://app.factory.ai/cli/windows", ""),
+                Goose => (
+                    "https://github.com/aaif-goose/goose/releases/download/stable/download_cli.ps1",
+                    "$env:CONFIGURE = 'false'; ",
+                ),
+                Kiro => ("https://cli.kiro.dev/install.ps1", ""),
+                Trae => ("https://trae.cn/trae-cli/install.ps1", ""),
+                _ => unreachable!("official script recipe only supports reviewed native CLIs"),
+            };
+            let script = format!(
+                "& powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command '$ErrorActionPreference = \"Stop\"; {prefix}& ([scriptblock]::Create((Invoke-RestMethod \"{url}\")))'; exit $LASTEXITCODE"
+            );
+            InstallCommand {
+                program: "powershell",
+                args: vec![
+                    "-NoProfile".into(),
+                    "-NonInteractive".into(),
+                    "-ExecutionPolicy".into(),
+                    "Bypass".into(),
+                    "-Command".into(),
+                    script,
+                ],
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "native_cli_tests.rs"]
+mod tests;

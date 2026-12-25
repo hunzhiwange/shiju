@@ -1,15 +1,8 @@
 use super::wsl;
-
-#[cfg(unix)]
-static EXECUTION: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 use app_catalog::wsl::parse_target;
 use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 fn installation() -> AppInstallation {
@@ -92,7 +85,7 @@ fn executable(path: &std::path::Path, script: &str) {
 #[cfg(unix)]
 #[tokio::test]
 async fn cc_apps_wsl_lifecycle_target_process_side_effects_and_revalidation() {
-    let _execution = EXECUTION.lock().await;
+    let _execution = crate::COORDINATOR_TEST_LOCK.lock().await;
     use app_versions::node::NodeRequirement;
     let temp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(temp.path()).unwrap().join("node '中文");
@@ -173,7 +166,7 @@ async fn cc_apps_wsl_lifecycle_target_process_side_effects_and_revalidation() {
 #[cfg(unix)]
 #[tokio::test]
 async fn cc_apps_wsl_lifecycle_target_install_upgrade_and_fail_closed() {
-    let _execution = EXECUTION.lock().await;
+    let _execution = crate::COORDINATOR_TEST_LOCK.lock().await;
     use app_versions::node::NodeRequirement;
     let temp = tempfile::tempdir().unwrap();
     let root = std::fs::canonicalize(temp.path()).unwrap();

@@ -1,14 +1,10 @@
 use super::process;
 use super::process::*;
+use std::path::PathBuf;
 use std::process::Command;
 use vw_api_app_identity::{
-    AppId,
-    AppInstallation,
-    AppInstallationEnvironment,
-    AppInstallationId,
-    AppInstallationReport,
-    AppInstallationRuntimeStatus,
-    AppInstallationSource,
+    AppId, AppInstallation, AppInstallationEnvironment, AppInstallationId, AppInstallationReport,
+    AppInstallationRuntimeStatus, AppInstallationSource,
 };
 
 fn report() -> AppInstallationReport {
@@ -27,6 +23,7 @@ fn report() -> AppInstallationReport {
         }],
     }
 }
+
 #[test]
 fn cc_apps_lifecycle_process_result_waits_and_checks_exit() {
     let dir = tempfile::tempdir().unwrap();
@@ -64,8 +61,10 @@ fn cc_apps_lifecycle_process_result_waits_and_checks_exit() {
         .is_err()
     );
 }
+
 #[tokio::test]
 async fn cc_apps_lifecycle_process_result_rejects_node_before_write() {
+    let _guard = crate::COORDINATOR_TEST_LOCK.lock().await;
     let result = install(
         AppId::Dsh,
         super::native_primary::InstallEnvironment::Posix,
@@ -80,6 +79,7 @@ async fn cc_apps_lifecycle_process_result_rejects_node_before_write() {
     .await;
     assert_eq!(result.unwrap_err(), "Node upgrade required");
 }
+
 #[test]
 fn cc_apps_lifecycle_process_result_windows_and_pipefail() {
     let batch =
@@ -92,8 +92,10 @@ fn cc_apps_lifecycle_process_result_windows_and_pipefail() {
     let cmd = process::command("bash", &["-c".into(), "false | true".into()], &[], None).unwrap();
     assert!(process::execute(cmd, AppId::Gemini, || panic!("pipe failed")).is_err());
 }
+
 #[tokio::test]
 async fn cc_apps_lifecycle_process_result_stale_plan_has_no_side_effect() {
+    let _guard = crate::COORDINATOR_TEST_LOCK.lock().await;
     let mut initial = report();
     initial.installations[0].source = AppInstallationSource::Nvm;
     initial.installations[0].path = "/fixture/bin/gemini".into();
@@ -112,9 +114,11 @@ async fn cc_apps_lifecycle_process_result_stale_plan_has_no_side_effect() {
     .await;
     assert_eq!(result.unwrap_err(), "installation changed since preview");
 }
+
 #[cfg(unix)]
 #[tokio::test]
 async fn cc_apps_lifecycle_process_result_upgrade_runs_reviewed_argv() {
+    let _guard = crate::COORDINATOR_TEST_LOCK.lock().await;
     use std::os::unix::fs::PermissionsExt;
     let dir = tempfile::tempdir().unwrap();
     let npm = dir.path().join("npm");
@@ -149,19 +153,81 @@ async fn cc_apps_lifecycle_process_result_upgrade_runs_reviewed_argv() {
 }
 
 #[test]
-fn cc_apps_npm_configuration_files_are_distinct_empty_and_scoped() {
+fn host_process_environment_preserves_real_home_merges_paths_and_strips_npm_prefix() {
     let root = tempfile::tempdir().unwrap();
-    let environment =
-        WriteProcessEnvironment::new(root.path().into(), root.path().into(), root.path().into());
-    let mut command = Command::new("npm");
-    let config = environment.apply(&mut command).unwrap();
-    let value = |key: &str| {
-        command.get_envs().find(|(name, _)| *name == key).unwrap().1.unwrap().to_owned()
+    let home = root.path().join("user-home").canonicalize().unwrap_or_else(|_| {
+        let p = root.path().join("user-home");
+        std::fs::create_dir_all(&p).unwrap();
+        p.canonicalize().unwrap()
+    });
+    let tools_a = root.path().join("tools-a");
+    let tools_b = root.path().join("tools-b");
+    std::fs::create_dir_all(&tools_a).unwrap();
+    std::fs::create_dir_all(&tools_b).unwrap();
+
+    assert!(
+        HostProcessEnvironment::new(PathBuf::from("relative/home"), vec![])
+            .apply(&mut Command::new("npm"))
+            .is_err()
+    );
+
+    let environment = HostProcessEnvironment {
+        home: home.clone(),
+        search_paths: vec![tools_a.clone(), tools_b.clone()],
     };
-    let user = std::path::PathBuf::from(value("npm_config_userconfig"));
-    let global = std::path::PathBuf::from(value("npm_config_globalconfig"));
-    assert_ne!(user, global, "npm rejects double loading the same configuration path");
-    assert!(std::fs::read(&user).unwrap().is_empty());
-    drop(config);
-    assert!(!user.exists(), "private empty configuration must be removed after the child exits");
+    let mut command = Command::new("/bin/sh");
+    command
+        .env("npm_config_prefix", "/isolated/shiju/apps")
+        .env("NPM_CONFIG_PREFIX", "/isolated/shiju/apps")
+        .env("npm_config_userconfig", "/isolated/npmrc")
+        .env("npm_config_globalconfig", "/dev/null")
+        .env("CUSTOM_FLAG", "preserved");
+    environment.apply(&mut command).unwrap();
+
+    assert_eq!(command.get_current_dir(), Some(home.as_path()));
+    let env_map: Vec<_> = command
+        .get_envs()
+        .filter_map(|(k, v)| v.map(|val| (k.to_string_lossy().into_owned(), val.to_owned())))
+        .collect();
+    assert!(env_map.iter().any(|(k, v)| k == "HOME" && PathBuf::from(v) == home));
+    assert!(env_map.iter().any(|(k, v)| k == "CUSTOM_FLAG" && v == "preserved"));
+    assert!(
+        !env_map.iter().any(|(k, _)| k.eq_ignore_ascii_case("npm_config_prefix")
+            || k.eq_ignore_ascii_case("npm_config_userconfig")
+            || k.eq_ignore_ascii_case("npm_config_globalconfig")),
+        "HostProcessEnvironment must never inject or retain npm_config_prefix"
+    );
+
+    let path_val = env_map.iter().find(|(k, _)| k == "PATH").map(|(_, v)| v.clone()).unwrap();
+    let split: Vec<_> = std::env::split_paths(&path_val).collect();
+    assert_eq!(split[0], tools_a);
+    assert_eq!(split[1], tools_b);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let fake_npm = tools_a.join("npm");
+        let observed = root.path().join("observed.txt");
+        std::fs::write(
+            &fake_npm,
+            format!(
+                "#!/bin/sh\nprintf '%s\\n%s\\n%s\\n' \"$HOME\" \"$(pwd -P)\" \"${{npm_config_prefix:-unset}}\" > '{}'\n",
+                observed.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&fake_npm, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let mut child = Command::new("npm");
+        child.args(["i", "-g", "@kilocode/cli@latest"]);
+        environment.apply(&mut child).unwrap();
+        let (code, _) = process::run_command(child).unwrap();
+        assert_eq!(code, Some(0));
+        let lines: Vec<_> =
+            std::fs::read_to_string(&observed).unwrap().lines().map(str::to_owned).collect();
+        assert_eq!(
+            lines,
+            [home.to_string_lossy().as_ref(), home.to_string_lossy().as_ref(), "unset"]
+        );
+    }
 }

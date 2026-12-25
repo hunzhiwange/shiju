@@ -1,5 +1,5 @@
 use super::native_primary::{InstallCommand, InstallEnvironment};
-use vw_api_app_identity::{AppId};
+use vw_api_app_identity::AppId;
 
 const HERMES_INSTALLER: &str =
     "https://raw.githubusercontent.com/NousResearch/hermes-agent/main/scripts/install";
@@ -62,30 +62,5 @@ fn recipe(
                 ],
             })
         }
-    }
-}
-
-pub fn agy_managed_install(directory: &std::path::Path) -> InstallCommand {
-    InstallCommand { program: "bash", args: vec!["-c".into(),
-        "(tmp=$(mktemp) || exit $?; trap 'rm -f \"$tmp\"' EXIT; curl -fsSL https://antigravity.google/cli/install.sh -o \"$tmp\" && bash \"$tmp\" --dir \"$1\")".into(),
-        "shiju-agy-install".into(), directory.to_string_lossy().into_owned()] }
-}
-
-pub(super) fn hermes_managed_install(checkout: String) -> InstallCommand {
-    InstallCommand {
-        program: "bash",
-        args: vec![
-            "-c".into(),
-            format!(
-                r#"(tmp=$(mktemp) || exit $?; trap 'rm -f "$tmp"' EXIT; curl -fsSL {HERMES_INSTALLER}.sh -o "$tmp" && bash "$tmp" "$@")"#
-            ),
-            "shiju-hermes-install".into(),
-            "--non-interactive".into(),
-            "--skip-browser".into(),
-            "--skip-computer-use".into(),
-            "--no-gateway-service".into(),
-            "--dir".into(),
-            checkout,
-        ],
     }
 }

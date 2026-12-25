@@ -1,22 +1,41 @@
-use super::npm::install_args;
+use super::npm::{install_args, is_newer_cli_version, package_name};
 use vw_api_app_identity::AppId::*;
 
 #[test]
 fn cc_apps_npm_install_allowlist_fixed_packages() {
-    for (app, package) in [
-        (Claude, "@anthropic-ai/claude-code@latest"),
-        (Codex, "@openai/codex@latest"),
-        (Gemini, "@google/gemini-cli@latest"),
-        (GrokBuild, "@xai-official/grok@latest"),
-        (OpenCode, "opencode-ai@latest"),
-        (OpenClaw, "openclaw@latest"),
-        (Pi, "@earendil-works/pi-coding-agent@latest"),
-        (Mcode, "@minimax-ai/code@latest"),
-        (Kimi, "@moonshot-ai/kimi-code@latest"),
-        (Dsh, "@deepseek-ai/dsh@latest"),
+    for (app, pkg) in [
+        (Claude, "@anthropic-ai/claude-code"),
+        (Codex, "@openai/codex"),
+        (Gemini, "@google/gemini-cli"),
+        (GrokBuild, "@xai-official/grok"),
+        (OpenCode, "opencode-ai"),
+        (OpenClaw, "openclaw"),
+        (Pi, "@earendil-works/pi-coding-agent"),
+        (Mcode, "@minimax-ai/code"),
+        (Kimi, "@moonshot-ai/kimi-code"),
+        (Dsh, "@deepseek-ai/dsh"),
+        (Amp, "@ampcode/cli"),
+        (Auggie, "@augmentcode/auggie"),
+        (Autohand, "autohand-cli"),
+        (CodeBuddy, "@tencent-ai/codebuddy-code"),
+        (Copilot, "@github/copilot"),
+        (DeepAgents, "deepagents-acp"),
+        (DimCode, "dimcode"),
+        (Dirac, "dirac-cli"),
+        (Droid, "@factory/cli"),
+        (GlmAgent, "glm-acp-agent"),
+        (Iflow, "@iflow-ai/iflow-cli"),
+        (KiloCode, "@kilocode/cli"),
+        (Nova, "@compass-ai/nova"),
+        (Qoder, "@qoder-ai/qodercli"),
+        (Qwen, "@qwen-code/qwen-code"),
+        (Sigit, "@getsigit/sigit"),
+        (Snow, "snow-ai"),
     ] {
+        assert_eq!(package_name(app), Some(pkg));
         let args = install_args(app).expect("reviewed npm app");
-        assert_eq!(&args[..3], &["i", "-g", package]);
+        let latest = format!("{pkg}@latest");
+        assert_eq!(&args[..3], &["i", "-g", latest.as_str()]);
     }
 }
 
@@ -34,15 +53,39 @@ fn cc_apps_npm_install_allowlist_scripts_and_engine() {
         );
     }
     assert_eq!(&install_args(Dsh).unwrap()[3..], &["--engine-strict"]);
-    for app in [Codex, Gemini, OpenClaw, Pi, Kimi] {
+    for app in [
+        Codex, Gemini, OpenClaw, Pi, Kimi, Amp, Auggie, Autohand, CodeBuddy, Copilot, DeepAgents,
+        DimCode, Dirac, Droid, GlmAgent, Iflow, KiloCode, Nova, Qoder, Qwen, Sigit, Snow,
+    ] {
         assert_eq!(install_args(app).unwrap().len(), 3);
     }
 }
 
 #[test]
 fn cc_apps_npm_install_allowlist_rejects_unsupported_apps_and_raw_input() {
-    for app in [ClaudeDesktop, Hermes, Agy, Omp] {
-        assert!(install_args(app).is_err());
+    for app in [
+        ClaudeDesktop,
+        Hermes,
+        Agy,
+        Omp,
+        Aionrs,
+        CorustAgent,
+        CortexCode,
+        Cursor,
+        Goose,
+        Harn,
+        Junie,
+        Kiro,
+        MiMoCode,
+        Poolside,
+        ShiJu,
+        Stakpak,
+        Trae,
+        Vibe,
+        VtCode,
+    ] {
+        assert!(package_name(app).is_none(), "{app:?} should not have npm package_name");
+        assert!(install_args(app).is_err(), "{app:?} should not have npm install_args");
     }
     for raw in ["@evil/package", "codex;touch /tmp/pwned", "--allow-scripts=*", "grok"] {
         assert!(
@@ -52,28 +95,6 @@ fn cc_apps_npm_install_allowlist_rejects_unsupported_apps_and_raw_input() {
             .is_err()
         );
     }
-}
-
-#[test]
-fn cc_apps_npm_install_allowlist_ordinary_cli_pins_version_and_preserves_script_policy() {
-    for (app, package, scripts) in [
-        (Claude, "@anthropic-ai/claude-code", true),
-        (Codex, "@openai/codex", false),
-        (Gemini, "@google/gemini-cli", false),
-        (GrokBuild, "@xai-official/grok", true),
-        (OpenClaw, "openclaw", false),
-        (Pi, "@earendil-works/pi-coding-agent", false),
-        (Kimi, "@moonshot-ai/kimi-code", false),
-    ] {
-        let args = super::npm::native_cli_install_args(app, "1.2.3").unwrap();
-        assert_eq!(args[2], format!("{package}@1.2.3"));
-        assert!(args.iter().any(|arg| arg == "--engine-strict"));
-        assert!(args.iter().any(|arg| arg == &format!("--ignore-scripts={}", !scripts)));
-        assert_eq!(args.iter().any(|arg| arg == &format!("--allow-scripts={package}")), scripts);
-        assert!(super::npm::native_cli_install_args(app, "1.2.3-beta.1").is_err());
-    }
-    for raw in ["1.2.3", "2.3.4+build", "2.3.4-rc.1", "https://registry.example/cli", "--force"] {
-        assert!(super::npm::open_code_cli_install_args(raw).is_err());
-    }
-    assert_eq!(super::npm::open_code_cli_install_args("2.3.4").unwrap()[2], "@opencode/cli@2.3.4");
+    assert!(is_newer_cli_version("1.3.0", "1.2.9"));
+    assert!(!is_newer_cli_version("1.2.9", "1.3.0"));
 }

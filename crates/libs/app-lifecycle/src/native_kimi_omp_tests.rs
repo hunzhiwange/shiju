@@ -15,6 +15,8 @@ fn cc_apps_kimi_omp_install_rules() {
                 "https://omp.sh/install"
             }));
             assert!(!script.contains("npm"));
+            assert!(!install.args.join(" ").contains("shiju-omp"));
+            assert!(!install.args.join(" ").contains("--ref"));
             let update = update_command(app, env, "/opt/bin/tool").unwrap();
             assert_eq!(update.program, name);
             assert_eq!(update.args, args);

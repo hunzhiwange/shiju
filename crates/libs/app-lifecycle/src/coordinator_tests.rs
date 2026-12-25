@@ -1,11 +1,12 @@
 use super::coordinator::ToolLifecycleCoordinator;
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
-use vw_api_app_identity::{AppId};
+use vw_api_app_identity::AppId;
 
 #[cfg(unix)]
 #[tokio::test]
 async fn cc_apps_lifecycle_lock_survives_disconnect() {
+    let _guard = crate::COORDINATOR_TEST_LOCK.lock().await;
     let temp = tempfile::tempdir().unwrap();
     let started = temp.path().join("started");
     let release = temp.path().join("release");

@@ -1,5 +1,5 @@
 use super::native_primary::{InstallCommand, InstallEnvironment};
-use vw_api_app_identity::{AppId};
+use vw_api_app_identity::AppId;
 
 const OMP_INSTALLER: &str = "https://omp.sh/install";
 
@@ -19,7 +19,7 @@ pub fn install_command(
             } else {
                 (base.to_owned(), "sh")
             };
-            Ok(posix_install(&url, shell, false))
+            Ok(posix_install(&url, shell))
         }
         InstallEnvironment::Windows => Ok(InstallCommand {
             program: "powershell",
@@ -37,26 +37,16 @@ pub fn install_command(
     }
 }
 
-fn posix_install(url: &str, shell: &str, forward_args: bool) -> InstallCommand {
-    let installer_args = if forward_args { r#" "$@""# } else { "" };
+fn posix_install(url: &str, shell: &str) -> InstallCommand {
     InstallCommand {
         program: "bash",
         args: vec![
             "-c".into(),
             format!(
-                "(tmp=$(mktemp) || exit $?; trap 'rm -f \"$tmp\"' EXIT; curl -fsSL {url} -o \"$tmp\" && {shell} \"$tmp\"{installer_args})"
+                "(tmp=$(mktemp) || exit $?; trap 'rm -f \"$tmp\"' EXIT; curl -fsSL {url} -o \"$tmp\" && {shell} \"$tmp\")"
             ),
         ],
     }
-}
-
-pub(super) fn omp_managed_install(version: Option<&str>) -> InstallCommand {
-    let mut command = posix_install(OMP_INSTALLER, "sh", true);
-    command.args.extend(["shiju-omp-install".into(), "--binary".into()]);
-    if let Some(version) = version {
-        command.args.extend(["--ref".into(), format!("v{version}")]);
-    }
-    command
 }
 
 pub fn update_command(

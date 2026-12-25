@@ -1,11 +1,12 @@
 use super::{operations::*, process};
 use std::{process::Command, time::Duration};
+use vw_api_app_identity::AppId;
 use vw_api_task::TaskStatus;
-use vw_api_app_identity::{AppId};
 
 #[cfg(unix)]
 #[tokio::test]
 async fn cc_apps_operation_cancel_reaps_process_tree_and_recovers() {
+    let _guard = crate::COORDINATOR_TEST_LOCK.lock().await;
     let temp = tempfile::tempdir().unwrap();
     let pid = temp.path().join("pid");
     let marker = temp.path().join("escaped");
@@ -50,6 +51,7 @@ async fn cc_apps_operation_cancel_reaps_process_tree_and_recovers() {
 #[cfg(unix)]
 #[tokio::test]
 async fn cc_apps_operation_cancel_reaps_process_success_failure_and_preflight() {
+    let _guard = crate::COORDINATOR_TEST_LOCK.lock().await;
     for (script, expected) in
         [("printf 'token=secret'", TaskStatus::Completed), ("exit 17", TaskStatus::Failed)]
     {
@@ -81,6 +83,7 @@ async fn cc_apps_operation_cancel_reaps_process_success_failure_and_preflight() 
 
 #[tokio::test]
 async fn cc_apps_operation_cancel_reaps_process_existing_install_context() {
+    let _guard = crate::COORDINATOR_TEST_LOCK.lock().await;
     let op = Operation::new();
     op.cancel();
     op.start_action(async {

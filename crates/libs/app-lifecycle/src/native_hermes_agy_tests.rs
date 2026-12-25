@@ -10,6 +10,10 @@ fn cc_apps_hermes_agy_install_platform_rules() {
         let script = install.args.last().unwrap();
         assert!(script.contains("install.ps1"));
         assert!(!script.contains("npm"));
+        assert!(!script.contains("--dir"));
+        let posix_install = install_command(app, Posix).unwrap();
+        assert!(!posix_install.args.join(" ").contains("--dir"));
+        assert!(!posix_install.args.join(" ").contains("shiju-"));
         let update = update_command(app, Windows).unwrap();
         if app == Agy {
             assert_eq!(update.program, "agy");

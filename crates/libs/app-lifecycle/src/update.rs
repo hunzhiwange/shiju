@@ -50,8 +50,7 @@ impl UpdatePlan {
                 && i.app_id == self.installation.app_id
                 && i.target_host_id == self.installation.target_host_id
                 && i.environment == self.installation.environment
-                && i.runtime_status
-                    == vw_api_app_identity::AppInstallationRuntimeStatus::Runnable
+                && i.runtime_status == vw_api_app_identity::AppInstallationRuntimeStatus::Runnable
         })
     }
 
@@ -105,6 +104,16 @@ fn command(program: String, args: Vec<String>) -> Result<UpdateCommand, &'static
     Ok(UpdateCommand { path_prefix: parent(&program)?.into(), program, args, env: Vec::new() })
 }
 
+fn matches_tool_basename(basename: &str, name: &str, windows: bool) -> bool {
+    if windows {
+        [format!("{name}.cmd"), format!("{name}.exe")]
+            .iter()
+            .any(|candidate| basename.eq_ignore_ascii_case(candidate))
+    } else {
+        basename == name
+    }
+}
+
 fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand, &'static str> {
     use vw_api_app_identity::{AppId::*, AppInstallationEnvironment, AppInstallationSource::*};
     let windows = matches!(inst.environment, AppInstallationEnvironment::Windows);
@@ -119,23 +128,29 @@ fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand
         for observed in companions {
             let candidate = checked_path(observed, windows)?;
             let basename = candidate.rsplit('/').next().unwrap_or_default();
-            let matches = if windows {
-                [format!("{name}.cmd"), format!("{name}.exe")]
-                    .iter()
-                    .any(|n| basename.eq_ignore_ascii_case(n))
-            } else {
-                basename == name
-            };
             let same_dir = if windows {
                 parent(&candidate)?.eq_ignore_ascii_case(dir)
             } else {
                 parent(&candidate)? == dir
             };
-            if matches && same_dir {
+            if matches_tool_basename(basename, name, windows) && same_dir {
                 return Ok(candidate);
             }
         }
         Err("installation has no verified sibling package manager")
+    };
+    let companion = |name: &str| -> Result<String, &'static str> {
+        if let Ok(found) = sibling(name) {
+            return Ok(found);
+        }
+        for observed in companions {
+            let candidate = checked_path(observed, windows)?;
+            let basename = candidate.rsplit('/').next().unwrap_or_default();
+            if matches_tool_basename(basename, name, windows) {
+                return Ok(candidate);
+            }
+        }
+        Err("installation has no verified package manager")
     };
     let self_update =
         |args: &[&str]| command(path.clone(), args.iter().map(|v| (*v).into()).collect());
@@ -158,11 +173,18 @@ fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand
             return command(sibling("brew")?, args);
         }
     }
-    if inst.app_id == Omp && lower.starts_with("/nix/store/") {
+    if lower.starts_with("/nix/store/") {
         return Err("unmanaged installation");
     }
+    let windows_npm_shim = windows
+        && inst.source != Unknown
+        && inst.app_id != Cursor
+        && path.to_ascii_lowercase().ends_with(".cmd")
+        && super::npm::install_args(inst.app_id).is_ok()
+        && sibling("npm").is_ok();
     let npm_managed = lower.contains("/node_modules/")
-        || matches!(inst.source, Nvm | Fnm | Mise | Volta | Bun | Pnpm);
+        || matches!(inst.source, Nvm | Fnm | Mise | Volta | Bun | Pnpm)
+        || windows_npm_shim;
     if npm_managed {
         let (manager, args) = match inst.source {
             Bun => ("bun", vec!["add".into(), "-g".into(), package(inst.app_id)?]),
@@ -208,12 +230,15 @@ fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand
     }
     match inst.app_id {
         Claude
-            if lower.contains("/.local/share/claude/") || lower.contains("/claude/versions/") =>
+            if inst.source == Native
+                || lower.contains("/.local/share/claude/")
+                || lower.contains("/claude/versions/") =>
         {
             self_update(&["update"])
         }
         GrokBuild
-            if lower.contains("/.grok/downloads/grok-")
+            if inst.source == Native
+                || lower.contains("/.grok/downloads/grok-")
                 || path.replace('\\', "/").contains("/.grok/bin/") =>
         {
             let mut update = self_update(&["update"])?;
@@ -263,6 +288,19 @@ fn recipe(inst: &AppInstallation, companions: &[String]) -> Result<UpdateCommand
                 companions,
             )
         }
+        Vibe if lower.contains("/uv/tools/")
+            || lower.contains("/tools/mistral-vibe/")
+            || matches!(inst.source, Native | System | Pip)
+            || sibling("uv").is_ok() =>
+        {
+            command(companion("uv")?, vec!["tool".into(), "upgrade".into(), "mistral-vibe".into()])
+        }
+        Cursor | Droid | Goose | Kiro | Trae if matches!(inst.source, Native | System) => {
+            let recipe =
+                super::native_cli::official_install_command(inst.app_id, environment(inst))
+                    .ok_or("unmanaged installation")?;
+            installer(recipe, windows, dir, companions)
+        }
         _ => Err("unmanaged installation"),
     }
 }
@@ -271,15 +309,15 @@ fn package(app: vw_api_app_identity::AppId) -> Result<String, &'static str> {
     if app == vw_api_app_identity::AppId::Omp {
         return Ok("@oh-my-pi/pi-coding-agent@latest".into());
     }
-    Ok(super::npm::install_args(app)?[2].into())
+    let pkg = super::npm::package_name(app)
+        .ok_or("application has no reviewed npm installation recipe")?;
+    Ok(format!("{pkg}@latest"))
 }
 
 fn environment(inst: &AppInstallation) -> super::native_primary::InstallEnvironment {
     use super::native_primary::InstallEnvironment;
     match inst.environment {
-        vw_api_app_identity::AppInstallationEnvironment::Windows => {
-            InstallEnvironment::Windows
-        }
+        vw_api_app_identity::AppInstallationEnvironment::Windows => InstallEnvironment::Windows,
         vw_api_app_identity::AppInstallationEnvironment::Wsl { .. } => InstallEnvironment::Wsl,
         _ => InstallEnvironment::Posix,
     }

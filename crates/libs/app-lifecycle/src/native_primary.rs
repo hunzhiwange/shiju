@@ -1,13 +1,13 @@
-use vw_api_app_identity::{AppId};
+use vw_api_app_identity::AppId;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InstallEnvironment {
     Posix,
     Wsl,
     Windows,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallCommand {
     pub program: &'static str,
     pub args: Vec<String>,

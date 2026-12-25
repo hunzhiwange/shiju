@@ -2,11 +2,11 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
-use clap::Parser;
-use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use acp_server::server::{
     BackendCancelHandle, BackendError, BackendPrompt, BackendSession, PromptContent, SessionBackend,
 };
+use clap::Parser;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 
 use super::run_with_io;
 
@@ -23,7 +23,9 @@ struct RecordingBackend {
     prompt_started: Arc<AtomicBool>,
     cancel_count: Arc<AtomicUsize>,
     active: Arc<
-        std::sync::Mutex<Option<tokio::sync::mpsc::UnboundedSender<acp_server::server::BackendEvent>>>,
+        std::sync::Mutex<
+            Option<tokio::sync::mpsc::UnboundedSender<acp_server::server::BackendEvent>>,
+        >,
     >,
 }
 

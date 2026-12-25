@@ -269,41 +269,92 @@ fn push_link_range(line: &mut HyperlinkLine, range: Range<usize>, link: &Termina
 fn web_links_in_text(text: &str) -> Vec<TerminalHyperlink> {
     let mut links = Vec::new();
     let mut search_from = 0usize;
-    for raw_token in text.split_ascii_whitespace() {
-        let Some(relative_start) = text[search_from..].find(raw_token) else {
+    let mut measured_byte = 0usize;
+    let mut prefix_width = 0usize;
+    let bytes = text.as_bytes();
+    while let Some(colon_rel) = text[search_from..].find("://") {
+        let colon = search_from + colon_rel;
+        let scheme_len = if colon >= 5 && bytes[colon - 5..colon].eq_ignore_ascii_case(b"https") {
+            Some(5)
+        } else if colon >= 4 && bytes[colon - 4..colon].eq_ignore_ascii_case(b"http") {
+            Some(4)
+        } else {
+            None
+        };
+        let Some(scheme_len) = scheme_len else {
+            search_from = colon + 3;
             continue;
         };
-        let raw_start = search_from + relative_start;
-        search_from = raw_start + raw_token.len();
-        let trimmed_start =
-            raw_token.find(|ch: char| !is_leading_punctuation(ch)).unwrap_or(raw_token.len());
-        let trimmed_end = trailing_url_end(&raw_token[trimmed_start..]) + trimmed_start;
-        if trimmed_start >= trimmed_end {
+        let url_start = colon - scheme_len;
+        if url_start < search_from
+            || text[..url_start]
+                .chars()
+                .next_back()
+                .is_some_and(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '@'))
+        {
+            search_from = colon + 3;
             continue;
         }
-        let candidate = &raw_token[trimmed_start..trimmed_end];
+        let raw_len = text[url_start..].find(is_url_stop_char).unwrap_or(text.len() - url_start);
+        let raw_candidate = &text[url_start..url_start + raw_len];
+        let trimmed_end = trailing_url_end(raw_candidate);
+        let candidate = &raw_candidate[..trimmed_end];
         let Some(destination) = web_destination(candidate) else {
+            search_from = colon + 3;
             continue;
         };
-        let start = display_width(&text[..raw_start + trimmed_start]);
+        prefix_width += display_width(&text[measured_byte..url_start]);
+        let start = prefix_width;
         let end = start + display_width(candidate);
+        prefix_width = end;
+        measured_byte = url_start + candidate.len();
         links.push(TerminalHyperlink::web(start..end, destination));
+        search_from = measured_byte.max(colon + 3);
     }
     links
 }
 
-fn is_leading_punctuation(ch: char) -> bool {
-    matches!(ch, '(' | ')' | '[' | ']' | '{' | '}' | '<' | '>' | ',' | '.' | ';' | '!' | '\'' | '"')
+fn is_url_stop_char(ch: char) -> bool {
+    ch.is_whitespace()
+        || ch.is_control()
+        || matches!(
+            ch,
+            '<' | '>' | '"' | '`' | '|' | '\\' | '^'
+                | '，' | '。' | '；' | '：' | '！' | '？' | '、'
+                | '（' | '）' | '【' | '】' | '《' | '》' | '〈' | '〉'
+                | '「' | '」' | '『' | '』' | '〔' | '〕' | '〖' | '〗'
+                | '〘' | '〙' | '〚' | '〛' | '〝' | '〞' | '〟'
+                | '“' | '”' | '‘' | '’' | '—' | '…' | '⟨' | '⟩'
+                | '［' | '］' | '｛' | '｝' | '＜' | '＞' | '＂' | '｀' | '｜' | '＼'
+                | '｡' | '｢' | '｣' | '､' | '･'
+        )
+}
+
+fn first_unmatched_open_delimiter(candidate: &str) -> Option<usize> {
+    [('(', ')'), ('[', ']'), ('{', '}')]
+        .into_iter()
+        .filter_map(|(open, close)| {
+            let mut stack = Vec::new();
+            for (idx, ch) in candidate.char_indices() {
+                if ch == open {
+                    stack.push(idx);
+                } else if ch == close {
+                    stack.pop();
+                }
+            }
+            stack.into_iter().next()
+        })
+        .min()
 }
 
 fn trailing_url_end(candidate: &str) -> usize {
-    let mut end = candidate.len();
+    let mut end = first_unmatched_open_delimiter(candidate).unwrap_or(candidate.len());
     while end > 0 {
         let remaining = &candidate[..end];
         let Some(ch) = remaining.chars().next_back() else {
             break;
         };
-        let trim = matches!(ch, ',' | '.' | ';' | '!' | '\'' | '"')
+        let trim = matches!(ch, ',' | '.' | ';' | ':' | '!' | '?' | '\'' | '"' | '*')
             || matches!(ch, ')' | ']' | '}' | '>')
                 && has_unmatched_closing_delimiter(remaining, ch);
         if !trim {

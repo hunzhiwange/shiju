@@ -53,6 +53,25 @@ fn preserves_balanced_parentheses_in_bare_web_urls() {
 }
 
 #[test]
+fn stops_bare_web_urls_before_cjk_remarks_and_unclosed_parentheses() {
+    let destination = "https://github.com/openclaw/openclaw";
+    for (text, start) in [
+        ("仓库：https://github.com/openclaw/openclaw（直接拿里面的 apps/ios 和 apps/android 两个目录）", 6),
+        ("https://github.com/openclaw/openclaw（直接拿里面的 apps/ios 和 apps/android 两个目录）", 0),
+        ("仓库：https://github.com/openclaw/openclaw(直接拿里面的 apps/ios 和 apps/android 两个目录)", 6),
+    ] {
+        assert_eq!(
+            web_links_in_text(text),
+            vec![TerminalHyperlink::web(
+                start..start + destination.len(),
+                destination.to_string(),
+            )],
+            "{text}",
+        );
+    }
+}
+
+#[test]
 fn decorates_a_contiguous_web_link_with_one_osc8_pair() {
     let destination = "https://example.com/a/very/long/path";
     let line = HyperlinkLine {

@@ -1,4 +1,16 @@
 use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_acp_model::acp_session::{AcpOptionKind, AcpSessionOption, AcpSessionOptions};
+
+pub fn acp_reasoning_effort_option(options: &[AcpSessionOption]) -> Option<&AcpSessionOption> {
+    options.iter().find(|option| {
+        !option.choices.is_empty()
+            && matches!(
+                &option.kind,
+                AcpOptionKind::Config { id }
+                    if matches!(id.as_str(), "reasoning_effort" | "thought_level" | "effort")
+            )
+    })
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ReasoningEffort {
@@ -106,6 +118,7 @@ pub struct SessionCapabilityMatrix {
     pub delegate_agents: Vec<DelegateAgentOption>,
     pub acp_backends: Vec<AcpBackendOption>,
     pub acp_backend_by_agent: std::collections::HashMap<String, String>,
+    pub agent_descriptions: std::collections::HashMap<String, String>,
 }
 
 impl SessionCapabilityMatrix {
@@ -129,6 +142,7 @@ impl Default for SessionCapabilityMatrix {
             delegate_agents: vec![DelegateAgentOption::main()],
             acp_backends: vec![AcpBackendOption::default_backend()],
             acp_backend_by_agent: Default::default(),
+            agent_descriptions: Default::default(),
         }
     }
 }
@@ -145,6 +159,7 @@ pub struct SessionOptions {
     pub acp_backend: Option<String>,
     pub acp_model_source: AcpModelSource,
     pub acp_session_mode: AcpSessionMode,
+    pub acp_options: Vec<AcpSessionOption>,
     pub access_mode: AccessMode,
     pub subagent_mode: SubagentMode,
     pub workflow_mode: WorkflowMode,
@@ -181,6 +196,21 @@ impl SessionOptions {
             if backend.is_some() { AcpSessionMode::ForceNew } else { AcpSessionMode::Reuse };
         self.acp_backend = backend;
         self.acp_model_source = AcpModelSource::default();
+        self.acp_options.clear();
+    }
+
+    pub fn sync_acp_options(&mut self, options: &AcpSessionOptions) {
+        self.acp_options.clone_from(&options.options);
+    }
+
+    pub fn acp_reasoning_label(&self) -> Option<&str> {
+        let option = acp_reasoning_effort_option(&self.acp_options)?;
+        option
+            .choices
+            .iter()
+            .find(|choice| choice.id == option.current)
+            .map(|choice| choice.name.as_str())
+            .or_else(|| (!option.current.trim().is_empty()).then_some(option.current.as_str()))
     }
 
     pub fn acp_force_new_session(&self) -> bool {
@@ -218,5 +248,4 @@ impl SessionOptions {
     pub fn set_subagent_mode(&mut self, enabled: bool) {
         self.subagent_mode = if enabled { SubagentMode::Enabled } else { SubagentMode::Disabled };
     }
-
 }

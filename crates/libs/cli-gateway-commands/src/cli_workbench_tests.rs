@@ -92,7 +92,16 @@ async fn cli_workbench_command_lists_starts_and_reads_the_same_delivery() {
 
     let (result, started) = run(
         port,
-        &["start", "acp", "acp-claude", "--model-source", "cli-local", "--yes", "--directory", "/demo"],
+        &[
+            "start",
+            "acp",
+            "acp-claude",
+            "--model-source",
+            "cli-local",
+            "--yes",
+            "--directory",
+            "/demo",
+        ],
         b"",
         None,
     )
@@ -102,9 +111,12 @@ async fn cli_workbench_command_lists_starts_and_reads_the_same_delivery() {
     let request = next_request(&requests);
     assert_eq!(request.method, "POST");
     assert_eq!(request.path, SESSIONS);
-    assert_eq!(request.body, json!({
-        "target": session["target"], "directory": "/demo", "acp": {"model_source": "cli_local"}
-    }));
+    assert_eq!(
+        request.body,
+        json!({
+            "target": session["target"], "directory": "/demo", "acp": {"model_source": "cli_local"}
+        })
+    );
 
     let (result, sent) = run(
         port,
@@ -144,11 +156,14 @@ async fn cli_workbench_codex_defaults_to_native_and_supports_managed_models() {
         "capabilities": {"available": true, "terminal": false, "delivery": "structured"}
     });
     let (port, requests) = serve([
-        Reply::json("201 Created", json!({
-            "id": SESSION_ID, "project_id": "demo", "directory": "/demo",
-            "target": native, "state": "running",
-            "capabilities": {"available": true, "terminal": true, "delivery": "draft"}
-        })),
+        Reply::json(
+            "201 Created",
+            json!({
+                "id": SESSION_ID, "project_id": "demo", "directory": "/demo",
+                "target": native, "state": "running",
+                "capabilities": {"available": true, "terminal": true, "delivery": "draft"}
+            }),
+        ),
         Reply::json("201 Created", acp_session.clone()),
         Reply::json("201 Created", acp_session),
     ]);
@@ -160,10 +175,20 @@ async fn cli_workbench_codex_defaults_to_native_and_supports_managed_models() {
 
     let (result, output) = run(
         port,
-        &["start", "acp", "acp-claude", "--model-source", "cli-local", "--model", "custom/team/model", "--yes"],
+        &[
+            "start",
+            "acp",
+            "acp-claude",
+            "--model-source",
+            "cli-local",
+            "--model",
+            "custom/team/model",
+            "--yes",
+        ],
         b"",
         None,
-    ).await;
+    )
+    .await;
     assert!(result.is_err());
     assert_eq!(output["error"]["code"], "invalid_request");
 
@@ -173,9 +198,12 @@ async fn cli_workbench_codex_defaults_to_native_and_supports_managed_models() {
 
     let (result, _) = run(port, &["start", "codex", "--engine", "acp", "--yes"], b"", None).await;
     result.unwrap();
-    assert_eq!(next_request(&requests).body, json!({
-        "target": acp, "directory": null, "acp": {"model_source": "session_model"}
-    }));
+    assert_eq!(
+        next_request(&requests).body,
+        json!({
+            "target": acp, "directory": null, "acp": {"model_source": "session_model"}
+        })
+    );
 
     let (result, _) = run(
         port,
@@ -196,11 +224,16 @@ async fn cli_workbench_codex_defaults_to_native_and_supports_managed_models() {
 async fn cli_workbench_prompt_stdin_starts_a_native_turn() {
     let target = json!({"kind": "native_cli", "app_id": "codex"});
     let claude = json!({"kind": "native_cli", "app_id": "claude"});
-    let session = |target| Reply::json("201 Created", json!({
-        "id": SESSION_ID, "project_id": "demo", "directory": "/demo",
-        "target": target, "state": "running",
-        "capabilities": {"available": true, "terminal": true, "delivery": "draft"}
-    }));
+    let session = |target| {
+        Reply::json(
+            "201 Created",
+            json!({
+                "id": SESSION_ID, "project_id": "demo", "directory": "/demo",
+                "target": target, "state": "running",
+                "capabilities": {"available": true, "terminal": true, "delivery": "draft"}
+            }),
+        )
+    };
     let (port, requests) = serve([session(target.clone()), session(claude.clone())]);
 
     let prompt = "--示例\n帮我写5篇50字的文章。\n";
@@ -225,7 +258,10 @@ async fn cli_workbench_prompt_stdin_starts_a_native_turn() {
     assert_eq!(output["result"]["id"], SESSION_ID);
     let request = next_request(&requests);
     assert_eq!(request.path, SESSIONS);
-    assert_eq!(request.body, json!({"target": target, "directory": null, "initial_prompt": prompt}));
+    assert_eq!(
+        request.body,
+        json!({"target": target, "directory": null, "initial_prompt": prompt})
+    );
 
     let args = ["start", "native-cli", "claude", "--prompt-stdin", "--yes"];
     let (result, output) = run(port, &args, prompt.as_bytes(), None).await;
@@ -233,7 +269,10 @@ async fn cli_workbench_prompt_stdin_starts_a_native_turn() {
     assert_eq!(output["result"]["id"], SESSION_ID);
     let request = next_request(&requests);
     assert_eq!(request.path, SESSIONS);
-    assert_eq!(request.body, json!({"target": claude, "directory": null, "initial_prompt": prompt}));
+    assert_eq!(
+        request.body,
+        json!({"target": claude, "directory": null, "initial_prompt": prompt})
+    );
 }
 
 #[tokio::test(flavor = "current_thread")]
@@ -346,7 +385,8 @@ async fn cli_workbench_command_child_connection_is_project_bound_and_fails_close
 
 #[tokio::test(flavor = "current_thread")]
 async fn cli_workbench_command_looks_up_registered_project_without_creating_it() {
-    let registered = json!({"projects": [], "preferred_project": "demo", "terminal_available": true});
+    let registered =
+        json!({"projects": [], "preferred_project": "demo", "terminal_available": true});
     let (port, requests) = serve([
         Reply::json("200 OK", json!([])),
         Reply::json("200 OK", registered.clone()),
@@ -386,8 +426,7 @@ async fn cli_workbench_command_looks_up_registered_project_without_creating_it()
     assert_eq!(request.path, format!("{PROJECT_LOOKUP}%2Fdemo%2Fproject%20path"));
     assert_eq!(next_request(&requests).path, SESSIONS);
 
-    let (result, output) =
-        run_command(port, &["list", "--directory", "/missing"], b"", None).await;
+    let (result, output) = run_command(port, &["list", "--directory", "/missing"], b"", None).await;
     assert!(result.is_err());
     assert_eq!(output["error"]["code"], "not_found");
     let request = next_request(&requests);
@@ -398,10 +437,8 @@ async fn cli_workbench_command_looks_up_registered_project_without_creating_it()
 
 #[tokio::test(flavor = "current_thread")]
 async fn cli_workbench_command_uses_active_desktop_gateway_for_implicit_connection() {
-    let (port, requests) = serve([
-        Reply::json("200 OK", json!([])),
-        Reply::json("200 OK", json!([])),
-    ]);
+    let (port, requests) =
+        serve([Reply::json("200 OK", json!([])), Reply::json("200 OK", json!([]))]);
     let directory = tempfile::tempdir().unwrap();
     std::fs::write(
         directory.path().join("gateway-client-bootstrap.json"),
@@ -442,7 +479,10 @@ async fn cli_workbench_command_uses_active_desktop_gateway_for_implicit_connecti
         assert!(request.headers.iter().any(|value| value.eq_ignore_ascii_case(header)));
     }
     assert!(
-        !request.headers.iter().any(|header| header.to_ascii_lowercase().starts_with("authorization:"))
+        !request
+            .headers
+            .iter()
+            .any(|header| header.to_ascii_lowercase().starts_with("authorization:"))
     );
 }
 

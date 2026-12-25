@@ -1,6 +1,6 @@
-use cli_interaction_model::snapshots::{CronDetailView, CronJobSnapshot, OrchestrationSnapshot};
-use cli_gateway_transport::stream_adapter::terminal_from_error_message;
 use anyhow::{Result, anyhow};
+use cli_gateway_transport::stream_adapter::terminal_from_error_message;
+use cli_interaction_model::snapshots::{CronDetailView, CronJobSnapshot, OrchestrationSnapshot};
 use crossterm::event::{self, Event, KeyEventKind};
 use dialoguer::Editor;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -8,6 +8,7 @@ use ratatui::backend::Backend;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
 use ratatui::text::Line;
+use session_ui_types::{ChatSession, ChatSessionMeta};
 use std::io;
 #[cfg(any(test, target_arch = "wasm32"))]
 use std::io::Write;
@@ -22,60 +23,48 @@ use vw_gateway_client::{
     GatewayChatStreamEvent, GatewayChatStreamRequest, GatewayStreamAttemptResult,
     GatewayWorkflowStreamEvent, PendingPermissionReplyDto,
 };
-use session_ui_types::{ChatSession, ChatSessionMeta};
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-use vw_tui::{
-    ChatWidget, ChatWidgetConfig, CustomTerminal, TerminalMode, TranscriptPager,
-    TranscriptReflowState, V3Action, V3Attachment, V3AttachmentKind, V3DisplayEvent, V3Event,
-    V3SelectionItem, V3StepStatus, run_terminal,
-};
 #[cfg(any(test, target_arch = "wasm32"))]
 use vw_tui::{
     ChatWidget, ChatWidgetConfig, CustomTerminal, TerminalMode, TranscriptPager,
     TranscriptReflowState, V3Action, V3Attachment, V3AttachmentKind, V3DisplayEvent, V3Event,
     V3SelectionItem, V3StepStatus, insert_history_lines, run_terminal,
 };
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+use vw_tui::{
+    ChatWidget, ChatWidgetConfig, CustomTerminal, TerminalMode, TranscriptPager,
+    TranscriptReflowState, V3Action, V3Attachment, V3AttachmentKind, V3DisplayEvent, V3Event,
+    V3SelectionItem, V3StepStatus, run_terminal,
+};
 
 use super::bridge::GatewayV3Bridge;
 use super::commands::{
     CommandRoute, HOOK_CATALOG_SURFACE, OrchestrationPanelKind, SCHEDULE_SELECTION_SURFACE,
     SESSION_COMPACT_SURFACE, SESSION_RESET_SURFACE, SESSION_RESUME_SURFACE,
-    SETTINGS_ACCESS_SURFACE, SETTINGS_ACP_SURFACE, SETTINGS_DELEGATE_SURFACE,
-    SETTINGS_EFFORT_SURFACE, SETTINGS_MODEL_SURFACE, SETTINGS_PERMISSION_SURFACE,
-    SETTINGS_SUBAGENT_SURFACE, SETTINGS_SURFACE, SettingsTarget,
-    TASK_SELECTION_SURFACE, WORKFLOW_SELECTION_SURFACE, WORKSPACE_FILES_SURFACE,
-    command_palette_items_with_integrations, help_text, session_resume_items,
+    SETTINGS_ACCESS_SURFACE, SETTINGS_ACP_OPTIONS_SURFACE, SETTINGS_ACP_SURFACE,
+    SETTINGS_DELEGATE_SURFACE, SETTINGS_EFFORT_SURFACE, SETTINGS_MODEL_SURFACE,
+    SETTINGS_PERMISSION_SURFACE, SETTINGS_SOURCE_SURFACE, SETTINGS_SUBAGENT_SURFACE,
+    SETTINGS_SURFACE, SettingsTarget, TASK_SELECTION_SURFACE, WORKFLOW_SELECTION_SURFACE,
+    WORKSPACE_FILES_SURFACE, command_palette_items_with_integrations, encode_acp_option_selection,
+    help_text, parse_effort, session_resume_items,
 };
 use super::controller::{TuiController, TuiControllerCommand, TuiOverlayCommand};
-use cli_interaction_model::background_task::{TaskControlAction, TaskDetailView};
-use cli_interaction_model::integration::IntegrationKind;
-use cli_interaction_model::permission::{PermissionDecision, PermissionQueue, PermissionRequest};
-use cli_interaction_model::settings_panel::{SettingKey, SettingsPanel, SettingsValues};
-use cli_interaction_model::{
-    PermissionMode, PromptSubmission, ReasoningEffort, UiAttachment, UiAttachmentKind,
-    UiConfirmIntent, UiConfirmOverlay, UiMessage, UiMessageBase, UiMessageId, UiMessageOrigin,
-    UiOverlay, UiPermissionOverlay, UiStepState, UiTodoOverlay, UiTurnTerminal, UiUserMessage,
+use cli_gateway_automation::cron::{
+    CronMutation, load_owned_cron_detail_blocking, mutate_owned_cron_and_refresh_blocking,
+};
+use cli_gateway_automation::orchestration::{
+    control_owned_task_blocking, load_orchestration_blocking, load_owned_task_detail_blocking,
+    load_owned_workflow_detail_blocking,
 };
 use cli_gateway_capabilities::capabilities::load_session_capabilities_blocking;
-use cli_gateway_automation::cron::{
-    CronMutation, load_owned_cron_detail_blocking,
-    mutate_owned_cron_and_refresh_blocking,
+use cli_gateway_capabilities::diagnostics::{
+    GatewayDiagnosticsReport, load_gateway_diagnostics_blocking,
 };
-use cli_gateway_capabilities::diagnostics::{GatewayDiagnosticsReport, load_gateway_diagnostics_blocking};
-use cli_gateway_workspace::file_search::search_files_blocking;
-use cli_gateway_transport::gateway::{GatewayUiRuntime, normalize_optional_str_ref};
 use cli_gateway_capabilities::hooks::{
     HookAuditView, HookCatalogItem, HookCatalogView, HookMutationRefresh, load_hook_audit_blocking,
     load_hook_catalog_blocking, mutate_hook_and_refresh_blocking,
 };
 use cli_gateway_capabilities::integrations::{
-    delete_integration_blocking, load_integrations_blocking,
-    set_integration_enabled_blocking,
-};
-use cli_gateway_transport::interaction::InteractionSnapshot;
-use cli_gateway_automation::orchestration::{
-    control_owned_task_blocking, load_orchestration_blocking,
-    load_owned_task_detail_blocking, load_owned_workflow_detail_blocking,
+    delete_integration_blocking, load_integrations_blocking, set_integration_enabled_blocking,
 };
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use cli_gateway_session::plan_run::{
@@ -86,6 +75,18 @@ use cli_gateway_session::plan_run::{
     stop_owned_plan_run_blocking, stream_plan_run_resumable_blocking,
 };
 use cli_gateway_session::session_diff::load_session_diff_blocking;
+use cli_gateway_transport::gateway::{GatewayUiRuntime, normalize_optional_str_ref};
+use cli_gateway_transport::interaction::InteractionSnapshot;
+use cli_gateway_workspace::file_search::search_files_blocking;
+use cli_interaction_model::background_task::{TaskControlAction, TaskDetailView};
+use cli_interaction_model::integration::IntegrationKind;
+use cli_interaction_model::permission::{PermissionDecision, PermissionQueue, PermissionRequest};
+use cli_interaction_model::settings_panel::{SettingKey, SettingsPanel, SettingsValues};
+use cli_interaction_model::{
+    PermissionMode, PromptSubmission, ReasoningEffort, UiAttachment, UiAttachmentKind,
+    UiConfirmIntent, UiConfirmOverlay, UiMessage, UiMessageBase, UiMessageId, UiMessageOrigin,
+    UiOverlay, UiPermissionOverlay, UiStepState, UiTodoOverlay, UiTurnTerminal, UiUserMessage,
+};
 use cli_interaction_model::{UiRuntimeEvent, UiRuntimeTerminalEvent};
 
 use cli_gateway_automation::workflow_run::{
@@ -301,72 +302,71 @@ pub(crate) struct V3GatewayApp {
     pending_first_response: bool,
 }
 
-mod runner;
-mod runner_commands;
-mod runner_actions;
-mod runner_panels;
-mod runner_host;
-mod runner_stream;
 mod application;
+mod integrations;
 mod interactions;
+pub(crate) mod native_copy;
+mod orchestration;
+mod request_ids;
+mod runner;
+mod runner_actions;
+mod runner_commands;
+mod runner_host;
+mod runner_panels;
+mod runner_stream;
+pub(crate) mod semantic_copy;
 mod sessions;
 mod settings;
-mod integrations;
-mod orchestration;
-mod transcript;
-mod view;
-pub(crate) mod semantic_copy;
 mod startup;
 mod terminal;
-pub(crate) mod native_copy;
+mod transcript;
+mod view;
 mod workers;
-mod request_ids;
 
-use view::build_session_widget;
-use view::setting_item;
-use view::read_only_item;
-use view::selectable_item;
-use view::effort_id;
-use view::permission_mode_id;
-use view::display_event_from_message;
-pub use startup::run_tui;
-pub(crate) use startup::initial_tui_state;
-pub(crate) use startup::restore_or_create_session_state;
+use request_ids::next_plan_run_request_id;
+use request_ids::next_stream_request_id;
+use request_ids::next_workflow_run_request_id;
 pub(crate) use startup::bootstrap_directory_switch;
+pub(crate) use startup::initial_tui_state;
 use startup::new_draft_id;
+pub(crate) use startup::restore_or_create_session_state;
+pub use startup::run_tui;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use terminal::apply_ready_terminal_events;
 use terminal::run_event_loop;
-use workers::spawn_stream;
-use workers::spawn_session_title_read;
-use workers::spawn_file_search;
-use workers::spawn_session_diff;
-use workers::spawn_doctor;
+use view::build_session_widget;
+use view::display_event_from_message;
+use view::effort_id;
+use view::permission_mode_id;
+use view::read_only_item;
+use view::selectable_item;
+use view::setting_item;
 use workers::spawn_cron_detail;
-use workers::spawn_task_detail;
-use workers::spawn_workspace_files;
-use workers::spawn_workspace_file_read;
-use workers::spawn_hook_catalog;
-use workers::spawn_hook_audit;
-use workers::spawn_hook_mutation;
-use workers::spawn_plan_run;
-use workers::spawn_workflow_run;
-use workers::spawn_stop;
-use workers::spawn_plan_run_stop;
-use workers::spawn_interaction_refresh;
-use workers::spawn_session_bootstrap;
 use workers::spawn_directory_switch;
+use workers::spawn_doctor;
+use workers::spawn_file_search;
+use workers::spawn_hook_audit;
+use workers::spawn_hook_catalog;
+use workers::spawn_hook_mutation;
+use workers::spawn_interaction_refresh;
 use workers::spawn_permission_reply;
+use workers::spawn_plan_run;
+use workers::spawn_plan_run_stop;
 use workers::spawn_question_reply;
+use workers::spawn_session_bootstrap;
+use workers::spawn_session_diff;
+use workers::spawn_session_title_read;
+use workers::spawn_stop;
+use workers::spawn_stream;
+use workers::spawn_task_detail;
 use workers::spawn_workflow_resume;
-use request_ids::next_stream_request_id;
-use request_ids::next_plan_run_request_id;
-use request_ids::next_workflow_run_request_id;
+use workers::spawn_workflow_run;
+use workers::spawn_workspace_file_read;
+use workers::spawn_workspace_files;
 
 #[cfg(test)]
 #[path = "session_title_tests.rs"]
 mod session_title_tests;
-
 
 use cli_interaction_model::paste::PromptAttachmentKind;
 

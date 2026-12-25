@@ -1,25 +1,8 @@
 use super::{
-    ActiveRunner,
-    ActiveStreamKind,
-    CommandRoute,
-    Ordering,
-    RunnerControl,
-    SESSION_COMPACT_SURFACE,
-    SESSION_RESET_SURFACE,
-    TuiControllerCommand,
-    UiRuntimeEvent,
-    UiRuntimeTerminalEvent,
-    V3Action,
-    V3Attachment,
-    V3DisplayEvent,
-    V3GatewayApp,
-    help_text,
-    load_owned_workflow_detail_blocking,
-    next_stream_request_id,
-    push_runner_error,
-    spawn_plan_run_stop,
-    spawn_stop,
-    spawn_stream,
+    ActiveRunner, ActiveStreamKind, CommandRoute, Ordering, RunnerControl, SESSION_COMPACT_SURFACE,
+    SESSION_RESET_SURFACE, TuiControllerCommand, UiRuntimeEvent, UiRuntimeTerminalEvent, V3Action,
+    V3Attachment, V3DisplayEvent, V3GatewayApp, help_text, load_owned_workflow_detail_blocking,
+    next_stream_request_id, push_runner_error, spawn_plan_run_stop, spawn_stop, spawn_stream,
     terminal_from_error_message,
 };
 
@@ -42,9 +25,7 @@ impl ActiveRunner {
                         ActiveStreamKind::Chat => {
                             stream.cancel.store(true, Ordering::Release);
                             app.accept_runtime_event(UiRuntimeEvent::Terminal(
-                                terminal_from_error_message(
-                                    "cancelled by user".to_string(),
-                                ),
+                                terminal_from_error_message("cancelled by user".to_string()),
                             ));
                             spawn_stop(
                                 app.runtime().clone(),
@@ -126,13 +107,23 @@ impl ActiveRunner {
             TuiControllerCommand::Command(command) => match command {
                 CommandRoute::ExportSession { path } => {
                     if path.is_empty() {
-                        return app.prime_session_command("/export ", "请输入工作区相对路径；Esc 取消，不覆盖已有文件。");
+                        return app.prime_session_command(
+                            "/export ",
+                            "请输入工作区相对路径；Esc 取消，不覆盖已有文件。",
+                        );
                     }
-                    if self.session_bootstrap_in_flight || self.directory_switch_source.is_some() || self.active_stream.is_some() {
+                    if self.session_bootstrap_in_flight
+                        || self.directory_switch_source.is_some()
+                        || self.active_stream.is_some()
+                    {
                         push_runner_error(app, "生成或会话切换尚未完成，请稍后导出");
                         return RunnerControl::Continue;
                     }
-                    match super::markdown_export::export(app.state(), app.runtime().directory(), &path) {
+                    match super::markdown_export::export(
+                        app.state(),
+                        app.runtime().directory(),
+                        &path,
+                    ) {
                         Ok(path) => app.widget_mut().push_history(V3DisplayEvent::System {
                             text: format!("已导出已加载会话到 {}", path.display()),
                         }),
@@ -211,9 +202,7 @@ impl ActiveRunner {
                     );
                     RunnerControl::Continue
                 }
-                CommandRoute::ChangeDirectory { path } => {
-                        self.start_directory_switch(app, path)
-                }
+                CommandRoute::ChangeDirectory { path } => self.start_directory_switch(app, path),
                 CommandRoute::Exit => RunnerControl::Quit,
                 CommandRoute::OpenSessionPicker => {
                     self.open_session_picker(app);
@@ -262,8 +251,16 @@ impl ActiveRunner {
                     app.open_model_picker();
                     RunnerControl::Continue
                 }
+                CommandRoute::OpenSourcePicker => {
+                    app.open_source_picker();
+                    RunnerControl::Continue
+                }
                 CommandRoute::OpenEffortPicker => {
                     app.open_effort_picker();
+                    RunnerControl::Continue
+                }
+                CommandRoute::OpenAcpOptionsPicker => {
+                    app.open_acp_options_picker();
                     RunnerControl::Continue
                 }
                 CommandRoute::OpenPermissionPicker => {
@@ -284,8 +281,34 @@ impl ActiveRunner {
                     }
                     RunnerControl::Continue
                 }
+                CommandRoute::ApplyModelSource(source) => {
+                    if self.session_bootstrap_in_flight {
+                        push_runner_error(app, "会话历史正在加载");
+                    } else if let Err(error) = self.ensure_session_mutation_idle(app) {
+                        push_runner_error(app, error);
+                    } else {
+                        app.apply_model_source(source);
+                    }
+                    RunnerControl::Continue
+                }
                 CommandRoute::ApplyEffort(effort) => {
-                    app.apply_effort(effort);
+                    if self.session_bootstrap_in_flight {
+                        push_runner_error(app, "会话历史正在加载");
+                    } else if let Err(error) = self.ensure_session_mutation_idle(app) {
+                        push_runner_error(app, error);
+                    } else {
+                        app.apply_effort(effort);
+                    }
+                    RunnerControl::Continue
+                }
+                CommandRoute::ApplyEffortQuery(query) => {
+                    if self.session_bootstrap_in_flight {
+                        push_runner_error(app, "会话历史正在加载");
+                    } else if let Err(error) = self.ensure_session_mutation_idle(app) {
+                        push_runner_error(app, error);
+                    } else {
+                        app.apply_effort_query(query);
+                    }
                     RunnerControl::Continue
                 }
                 CommandRoute::ApplyPermissionMode(mode) => {
@@ -309,6 +332,26 @@ impl ActiveRunner {
                         push_runner_error(app, error);
                     } else {
                         app.apply_delegate_agent(agent);
+                    }
+                    RunnerControl::Continue
+                }
+                CommandRoute::ApplyAgentQuery(query) => {
+                    if self.session_bootstrap_in_flight {
+                        push_runner_error(app, "会话历史正在加载");
+                    } else if let Err(error) = self.ensure_session_mutation_idle(app) {
+                        push_runner_error(app, error);
+                    } else {
+                        app.apply_agent_query(query);
+                    }
+                    RunnerControl::Continue
+                }
+                CommandRoute::ApplyAcpSessionOption { config_id, value } => {
+                    if self.session_bootstrap_in_flight {
+                        push_runner_error(app, "会话历史正在加载");
+                    } else if let Err(error) = self.ensure_session_mutation_idle(app) {
+                        push_runner_error(app, error);
+                    } else {
+                        app.apply_acp_session_option(config_id, value);
                     }
                     RunnerControl::Continue
                 }

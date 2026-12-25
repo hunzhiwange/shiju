@@ -8,6 +8,8 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+acp-agent-registry = { path = "../acp-agent-registry" }
+config-agent = { path = "../config-agent" }
 gateway-desktop-settings = { path = "../gateway-desktop-settings" }
 gateway-interaction = { path = "../gateway-interaction" }
 gateway-mcp = { path = "../gateway-mcp" }

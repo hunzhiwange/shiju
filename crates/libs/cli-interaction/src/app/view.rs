@@ -1,39 +1,15 @@
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use super::{
-    ChatWidget,
-    ChatWidgetConfig,
-    GatewayUiRuntime,
-    GatewayV3Bridge,
-    PermissionMode,
-    ReasoningEffort,
-    SESSION_HISTORY_DISPLAY_LIMIT,
-    TuiState,
-    UiMessage,
-    UiStepState,
-    V3Attachment,
-    V3AttachmentKind,
-    V3DisplayEvent,
-    V3SelectionItem,
-    V3StepStatus,
+    ChatWidget, ChatWidgetConfig, GatewayUiRuntime, GatewayV3Bridge, PermissionMode,
+    ReasoningEffort, SESSION_HISTORY_DISPLAY_LIMIT, TuiState, UiMessage, UiStepState, V3Attachment,
+    V3AttachmentKind, V3DisplayEvent, V3SelectionItem, V3StepStatus,
     command_palette_items_with_integrations,
 };
 #[cfg(any(test, target_arch = "wasm32"))]
 use super::{
-    ChatWidget,
-    ChatWidgetConfig,
-    GatewayUiRuntime,
-    GatewayV3Bridge,
-    PermissionMode,
-    ReasoningEffort,
-    SESSION_HISTORY_DISPLAY_LIMIT,
-    TuiState,
-    UiMessage,
-    UiStepState,
-    V3Attachment,
-    V3AttachmentKind,
-    V3DisplayEvent,
-    V3SelectionItem,
-    V3StepStatus,
+    ChatWidget, ChatWidgetConfig, GatewayUiRuntime, GatewayV3Bridge, PermissionMode,
+    ReasoningEffort, SESSION_HISTORY_DISPLAY_LIMIT, TuiState, UiMessage, UiStepState, V3Attachment,
+    V3AttachmentKind, V3DisplayEvent, V3SelectionItem, V3StepStatus,
     command_palette_items_with_integrations,
 };
 
@@ -61,6 +37,7 @@ pub(super) fn setting_item(id: &str, label: &str, selected: bool) -> V3Selection
         label: label.to_string(),
         description: selected.then(|| "当前值".to_string()),
         search_value: Some(format!("{id} {label}")),
+        is_current: selected,
         ..V3SelectionItem::default()
     }
 }
@@ -170,7 +147,9 @@ pub(super) fn display_event_from_message(message: &UiMessage) -> V3DisplayEvent 
             attachment: V3Attachment {
                 kind: match message.kind {
                     cli_interaction_model::UiAttachmentKind::Image => V3AttachmentKind::Image,
-                    cli_interaction_model::UiAttachmentKind::PastedText => V3AttachmentKind::PastedText,
+                    cli_interaction_model::UiAttachmentKind::PastedText => {
+                        V3AttachmentKind::PastedText
+                    }
                     cli_interaction_model::UiAttachmentKind::Resource
                     | cli_interaction_model::UiAttachmentKind::Link => V3AttachmentKind::Resource,
                     cli_interaction_model::UiAttachmentKind::File => V3AttachmentKind::File,

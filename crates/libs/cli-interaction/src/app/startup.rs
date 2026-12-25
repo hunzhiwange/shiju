@@ -1,18 +1,7 @@
 use super::{
-    DirectorySwitchBootstrap,
-    GatewayUiRuntime,
-    Path,
-    Result,
-    TerminalMode,
-    TuiState,
-    V3GatewayApp,
-    anyhow,
-    load_integrations_blocking,
-    load_orchestration_blocking,
-    load_session_capabilities_blocking,
-    next_stream_request_id,
-    run_event_loop,
-    run_terminal,
+    DirectorySwitchBootstrap, GatewayUiRuntime, Path, Result, TerminalMode, TuiState, V3GatewayApp,
+    anyhow, load_integrations_blocking, load_orchestration_blocking,
+    load_session_capabilities_blocking, next_stream_request_id, run_event_loop, run_terminal,
 };
 
 pub fn run_tui(runtime: GatewayUiRuntime, model_name: &str) -> Result<()> {
@@ -78,11 +67,10 @@ pub(super) fn resumed_state(
                 client.acp_session_options(&loaded.session.id, directory.as_deref()),
             )?;
             options.acp_model_source = acp.acp_model_source;
+            options.sync_acp_options(&acp);
             if let Some(selection) = acp.selected_model {
                 options.model = selection.model.map(|model| match selection.provider_id {
-                    Some(provider)
-                        if !model.starts_with(&format!("{provider}/")) =>
-                    {
+                    Some(provider) if !model.starts_with(&format!("{provider}/")) => {
                         format!("{provider}/{model}")
                     }
                     _ => model,

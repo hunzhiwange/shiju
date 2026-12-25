@@ -100,14 +100,25 @@ impl ModelSource {
         let model_source = match self {
             Self::SessionModel => AcpModelSource::SessionModel,
             Self::CliLocal if model.is_none() => AcpModelSource::CliLocal,
-            Self::CliLocal => return Err(Failure::invalid("--model requires --model-source session-model")),
+            Self::CliLocal => {
+                return Err(Failure::invalid("--model requires --model-source session-model"));
+            }
         };
-        Ok(CliWorkbenchAcpOptions { model_source, model, reasoning_effort: None, employee_target: None })
+        Ok(CliWorkbenchAcpOptions {
+            model_source,
+            model,
+            reasoning_effort: None,
+            employee_target: None,
+        })
     }
 }
 
 impl StartTarget {
-    fn into_request(self, directory: Option<&str>, stdin: &mut impl Read) -> Result<StartCliWorkbenchSession, Failure> {
+    fn into_request(
+        self,
+        directory: Option<&str>,
+        stdin: &mut impl Read,
+    ) -> Result<StartCliWorkbenchSession, Failure> {
         let (target, acp, initial_prompt) = match self {
             Self::Codex { engine: CodexEngine::Native, model: None, prompt_stdin } => (
                 CliWorkbenchTarget::NativeCli { app_id: "codex".into() },
@@ -122,14 +133,17 @@ impl StartTarget {
             }
             Self::Codex { engine: CodexEngine::Acp, model, .. } => (
                 CliWorkbenchTarget::Acp { agent: "acp-codex".into() },
-                Some(CliWorkbenchAcpOptions { model_source: AcpModelSource::SessionModel, model, reasoning_effort: None, employee_target: None }),
+                Some(CliWorkbenchAcpOptions {
+                    model_source: AcpModelSource::SessionModel,
+                    model,
+                    reasoning_effort: None,
+                    employee_target: None,
+                }),
                 None,
             ),
-            Self::Acp { agent, model_source, model } => (
-                CliWorkbenchTarget::Acp { agent },
-                Some(model_source.options(model)?),
-                None,
-            ),
+            Self::Acp { agent, model_source, model } => {
+                (CliWorkbenchTarget::Acp { agent }, Some(model_source.options(model)?), None)
+            }
             Self::NativeCli { app_id, prompt_stdin } => (
                 CliWorkbenchTarget::NativeCli { app_id },
                 None,
@@ -143,6 +157,7 @@ impl StartTarget {
             ssh_surface: None,
             acp,
             auto_resume: false,
+            continue_latest: false,
             initial_prompt,
         })
     }
@@ -350,7 +365,10 @@ fn read_message(stdin: &mut impl Read) -> Result<String, Failure> {
     Ok(text)
 }
 
-fn read_initial_prompt(stdin: &mut impl Read, prompt_stdin: bool) -> Result<Option<String>, Failure> {
+fn read_initial_prompt(
+    stdin: &mut impl Read,
+    prompt_stdin: bool,
+) -> Result<Option<String>, Failure> {
     let prompt = prompt_stdin.then(|| read_message(stdin)).transpose()?;
     if prompt.as_deref().is_some_and(|text| text.contains('\0')) {
         return Err(Failure::invalid("initial prompt must not contain NUL"));

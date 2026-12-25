@@ -1,4 +1,4 @@
-use self::projection::{v3_terminal_event, tool_payload_text};
+use self::projection::{tool_payload_text, v3_terminal_event};
 use crossterm::event::{Event as CrosstermEvent, KeyCode, KeyEvent, KeyModifiers};
 use vw_api_tools::{ToolResultContentDto, ToolResultDto};
 use vw_gateway_client::{
@@ -10,18 +10,18 @@ use vw_tui::{
     V3SessionDisplayData, V3TokenUsage, V3UserInputAnswer,
 };
 
-use super::request::gateway_stream_request_from_state;
 use super::commands::{route_selection, route_slash_submission};
 use super::controller::{
     TuiController, TuiControllerCommand, TuiControllerEvent, TuiOverlayCommand,
     build_attachment_submission,
 };
+use super::request::gateway_stream_request_from_state;
+use cli_gateway_transport::gateway::GatewayUiRuntime;
+use cli_gateway_transport::stream_adapter::adapt_gateway_stream_event;
 use cli_interaction_model::attachment::prepare_prompt_attachments;
 use cli_interaction_model::permission::PermissionDecision;
 use cli_interaction_model::{PermissionMode, UiMessage, UiOverlay};
-use cli_gateway_transport::gateway::GatewayUiRuntime;
 use cli_interaction_model::{UiRuntimeEvent, UiRuntimeTerminalEvent};
-use cli_gateway_transport::stream_adapter::adapt_gateway_stream_event;
 use cli_interaction_state::selectors::select_status_summary;
 use cli_interaction_state::{TuiAction, TuiState, apply_runtime_event, reduce_tui_state};
 
@@ -45,13 +45,23 @@ impl GatewayV3Bridge {
             .or_else(|| state.session_options.model.clone())
             .unwrap_or_else(|| "default".to_string());
         let model = if let Some(backend) = state.session_options.acp_backend.as_deref() {
-            if state.session_options.acp_model_source
+            let prefix = if state.session_options.acp_model_source
                 == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
             {
                 format!("{backend} · 智能体模型")
             } else {
                 format!("{backend} · {model}")
+            };
+            if let Some(effort) = state.session_options.acp_reasoning_label() {
+                format!("{prefix} · {effort}")
+            } else {
+                prefix
             }
+        } else if state.session_options.effort != cli_interaction_model::ReasoningEffort::Auto {
+            format!(
+                "{model} · {}",
+                format!("{:?}", state.session_options.effort).to_ascii_lowercase()
+            )
         } else {
             model
         };
@@ -67,9 +77,7 @@ impl GatewayV3Bridge {
                     .or_else(|| {
                         state.messages.iter().find_map(|message| match message {
                             UiMessage::User(user) => {
-                                session_text::initial_title_from_content(
-                                    &user.text,
-                                )
+                                session_text::initial_title_from_content(&user.text)
                             }
                             _ => None,
                         })
@@ -356,17 +364,17 @@ impl GatewayV3Bridge {
     }
 }
 
-pub(super) use projection::structured_patch_diff;
-use projection::tool_command;
-use projection::tool_exit_code;
-use projection::tool_error;
-use projection::non_negative_tokens;
-use projection::permission_display;
-use projection::controller_key;
-use projection::permission_command;
 use projection::confirmation_command;
-use projection::question_command;
+use projection::controller_key;
+use projection::non_negative_tokens;
+use projection::permission_command;
+use projection::permission_display;
 use projection::project_message_delta;
 use projection::project_non_message_event;
+use projection::question_command;
+pub(super) use projection::structured_patch_diff;
+use projection::tool_command;
+use projection::tool_error;
+use projection::tool_exit_code;
 
 mod projection;

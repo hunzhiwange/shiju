@@ -1,11 +1,15 @@
+use vw_api_acp_model::acp_model_source::AcpModelSource;
+
 use super::session_mode::{GoalMode, PermissionMode, ReasoningEffort, WorkflowMode};
 use super::vim::VimMode;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SettingKey {
     Model,
+    ModelSource,
     DelegateAgent,
     AcpBackend,
+    AcpOptions,
     FullAccess,
     SubagentMode,
     WorkflowMode,
@@ -28,6 +32,7 @@ pub struct SettingRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SettingsValues {
     pub model: Option<String>,
+    pub acp_model_source: AcpModelSource,
     pub delegate_agent: Option<String>,
     pub acp_backend: Option<String>,
     pub full_access_enabled: bool,
@@ -45,6 +50,7 @@ impl Default for SettingsValues {
     fn default() -> Self {
         Self {
             model: None,
+            acp_model_source: AcpModelSource::default(),
             delegate_agent: None,
             acp_backend: None,
             full_access_enabled: false,
@@ -97,6 +103,11 @@ impl SettingsPanel {
             rows: vec![
                 SettingRow { key: SettingKey::Model, label: "模型", unavailable_reason: None },
                 SettingRow {
+                    key: SettingKey::ModelSource,
+                    label: "模型来源",
+                    unavailable_reason: None,
+                },
+                SettingRow {
                     key: SettingKey::DelegateAgent,
                     label: "委托代理",
                     unavailable_reason: None,
@@ -104,6 +115,11 @@ impl SettingsPanel {
                 SettingRow {
                     key: SettingKey::AcpBackend,
                     label: "ACP 后端",
+                    unavailable_reason: None,
+                },
+                SettingRow {
+                    key: SettingKey::AcpOptions,
+                    label: "ACP 会话选项",
                     unavailable_reason: None,
                 },
                 SettingRow {
@@ -172,6 +188,12 @@ impl SettingsPanel {
                 SettingKey::AcpBackend if capabilities.acp_backends.len() <= 1 => {
                     Some("当前没有发现已启用 ACP 后端".to_string())
                 }
+                SettingKey::ModelSource if panel.pending.acp_backend.is_none() => {
+                    Some("仅在选中 ACP 智能体后可切换模型来源".to_string())
+                }
+                SettingKey::AcpOptions if panel.pending.acp_backend.is_none() => {
+                    Some("仅在选中 ACP 智能体后可查看会话选项".to_string())
+                }
                 SettingKey::FullAccess
                     if !capabilities.permission_modes.contains(&PermissionMode::Bypass) =>
                 {
@@ -216,6 +238,10 @@ impl SettingsPanel {
     pub fn value_label(&self, key: SettingKey) -> String {
         match key {
             SettingKey::Model => self.pending.model.clone().unwrap_or_else(|| "自动".to_string()),
+            SettingKey::ModelSource => match self.pending.acp_model_source {
+                AcpModelSource::SessionModel => "客户端模型".to_string(),
+                AcpModelSource::CliLocal => "智能体原生模型".to_string(),
+            },
             SettingKey::DelegateAgent => self
                 .delegate_agent_options
                 .iter()
@@ -232,6 +258,7 @@ impl SettingsPanel {
                 .unwrap_or_else(|| {
                     self.pending.acp_backend.clone().unwrap_or_else(|| "默认 ACP".to_string())
                 }),
+            SettingKey::AcpOptions => "查看与调整".to_string(),
             SettingKey::FullAccess => {
                 if self.pending.full_access_enabled { "已启用（危险）" } else { "关闭" }.to_string()
             }

@@ -523,7 +523,7 @@ pub fn adapt_gateway_stream_event(event: GatewayChatStreamEvent) -> UiRuntimeEve
                 .with_origin(UiMessageOrigin::Gateway { event_type: "chat.model_recovery".into() }),
                 label: format!("{label}：{}；{}", event.reason, event.next_action),
                 current: Some(event.attempt),
-                total: Some(event.max_attempts),
+                total: (event.max_attempts != 0).then_some(event.max_attempts),
                 completed,
             }))
         }

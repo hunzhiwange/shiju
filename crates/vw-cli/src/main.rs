@@ -5,8 +5,14 @@ use std::process::ExitCode;
 const RELAX_GATEWAY_PORT_CONFLICT: u8 = 69;
 
 fn main() -> ExitCode {
+    #[cfg(unix)]
+    if let Some(code) = vw_cli::try_run_workbench_pty_host() {
+        return ExitCode::from(code);
+    }
     #[cfg(target_os = "macos")]
-    unsafe { vw_cli::exclude_model_relay_from_proxy() };
+    unsafe {
+        vw_cli::exclude_model_relay_from_proxy()
+    };
     run_main()
 }
 

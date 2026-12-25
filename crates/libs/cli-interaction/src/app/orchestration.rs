@@ -1,25 +1,19 @@
 use super::{
-    CronJobSnapshot,
-    CronMutation,
-    OrchestrationPanelKind,
-    Result,
-    SCHEDULE_SELECTION_SURFACE,
-    TASK_SELECTION_SURFACE,
-    TaskControlAction,
-    UiConfirmIntent,
-    UiConfirmOverlay,
-    V3GatewayApp,
-    V3SelectionItem,
-    WORKFLOW_SELECTION_SURFACE,
-    control_owned_task_blocking,
-    load_orchestration_blocking,
-    mutate_owned_cron_and_refresh_blocking,
-    read_only_item,
+    CronJobSnapshot, CronMutation, OrchestrationPanelKind, Result, SCHEDULE_SELECTION_SURFACE,
+    TASK_SELECTION_SURFACE, TaskControlAction, UiConfirmIntent, UiConfirmOverlay, V3GatewayApp,
+    V3SelectionItem, WORKFLOW_SELECTION_SURFACE, control_owned_task_blocking,
+    load_orchestration_blocking, mutate_owned_cron_and_refresh_blocking, read_only_item,
     selectable_item,
 };
 
 impl V3GatewayApp {
     pub(super) fn open_orchestration(&mut self, kind: OrchestrationPanelKind) {
+        if kind == OrchestrationPanelKind::Agents
+            && self.state.orchestration.agents.members.is_empty()
+        {
+            self.open_acp_picker();
+            return;
+        }
         let (surface, title, mut items, warning): (
             &str,
             &str,
@@ -191,7 +185,11 @@ impl V3GatewayApp {
         })
     }
 
-    pub(super) fn mutate_owned_cron(&mut self, id: &str, mutation: CronMutation) -> Result<(), String> {
+    pub(super) fn mutate_owned_cron(
+        &mut self,
+        id: &str,
+        mutation: CronMutation,
+    ) -> Result<(), String> {
         let refreshed = mutate_owned_cron_and_refresh_blocking(
             &self.runtime,
             &self.state.orchestration.cron_jobs,
@@ -203,7 +201,11 @@ impl V3GatewayApp {
         Ok(())
     }
 
-    pub(super) fn control_owned_task(&mut self, id: &str, action: TaskControlAction) -> Result<(), String> {
+    pub(super) fn control_owned_task(
+        &mut self,
+        id: &str,
+        action: TaskControlAction,
+    ) -> Result<(), String> {
         control_owned_task_blocking(&self.runtime, &self.state.orchestration, id, action)?;
         self.state.orchestration = load_orchestration_blocking(&self.runtime);
         Ok(())

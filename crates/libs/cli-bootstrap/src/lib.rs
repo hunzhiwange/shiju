@@ -39,13 +39,13 @@ use clap::Parser;
 use tracing::info;
 use tracing_subscriber::{EnvFilter, fmt, prelude::*};
 
-use vw_agent::channels::ChannelCommands;
-use vw_agent::cron;
 use agent_integrations as integrations;
 use agent_service as service;
+use vw_agent::channels::ChannelCommands;
+use vw_agent::cron;
 use vw_agent::{
-    channels, config, daemon, doctor, gateway, initialize_runtime_build_id, observability,
-    plugins, skills,
+    channels, config, daemon, doctor, gateway, initialize_runtime_build_id, observability, plugins,
+    skills,
 };
 
 use config::Config;
@@ -62,19 +62,34 @@ fn is_relax_gateway() -> bool {
 
 pub fn is_relax_gateway_port_conflict(error: &anyhow::Error) -> bool {
     is_relax_gateway()
-        && error.downcast_ref::<gateway::GatewayBindError>()
+        && error
+            .downcast_ref::<gateway::GatewayBindError>()
             .is_some_and(gateway::GatewayBindError::is_address_in_use)
 }
 
+#[cfg(unix)]
+pub use vw_agent::try_run_workbench_pty_host;
+
 #[allow(clippy::too_many_lines)]
 pub async fn run() -> Result<()> {
+    #[cfg(unix)]
+    if let Some(code) = try_run_workbench_pty_host() {
+        if code == 0 {
+            return Ok(());
+        }
+        bail!("workbench PTY host exited with status {code}");
+    }
     if let Err(e) = rustls::crypto::ring::default_provider().install_default() {
         eprintln!("Warning: Failed to install default crypto provider: {e:?}");
     }
 
     #[cfg(not(target_arch = "wasm32"))]
-    if std::env::args_os().nth(1).is_some_and(|argument| argument == vw_agent::acp::WORKFLOW_MCP_STDIO_COMMAND) {
-        return vw_agent::acp::run_workflow_mcp_stdio(tokio::io::stdin(), tokio::io::stdout()).await;
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == vw_agent::acp::WORKFLOW_MCP_STDIO_COMMAND)
+    {
+        return vw_agent::acp::run_workflow_mcp_stdio(tokio::io::stdin(), tokio::io::stdout())
+            .await;
     }
 
     let cli = Cli::parse();
@@ -82,9 +97,12 @@ pub async fn run() -> Result<()> {
         return app_self_update::official_cli_self_update(!apply).await;
     }
     if matches!(&cli.command, Commands::EmployeeAcpProbe) {
-        return acp_server::employee::serve_initialize_probe(tokio::io::stdin(), tokio::io::stdout())
-            .await
-            .map_err(|error| anyhow::anyhow!("Employee ACP probe failed: {error}"));
+        return acp_server::employee::serve_initialize_probe(
+            tokio::io::stdin(),
+            tokio::io::stdout(),
+        )
+        .await
+        .map_err(|error| anyhow::anyhow!("Employee ACP probe failed: {error}"));
     }
     if let Commands::EmployeeAcp { employee_id, employee_kind, state_dir, account_scope } =
         cli.command
@@ -246,7 +264,6 @@ pub async fn run() -> Result<()> {
         Commands::Task { project_dir, task_command } => {
             cli_task_commands::handle_command(&project_dir, task_command).await
         }
-
 
         Commands::Config { api_options, config_command } => match config_command {
             ConfigCommands::Schema => {

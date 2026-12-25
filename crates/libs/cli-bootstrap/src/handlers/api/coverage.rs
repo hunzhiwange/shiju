@@ -55,11 +55,13 @@ pub(super) fn classify_route(route: &GatewayRouteEntry) -> Option<RouteCoverage>
         ("POST", "/v1/cron/preview" | "/api/cron/preview") => {
             Some("cron schedule preview has no CLI command")
         }
-        ("POST",
-"/v1/session/{session_id}/dynamic-tools/hosts" |
-"/v1/session/{session_id}/dynamic-tools/calls/{call_id}/response") |
-("PUT", "/v1/session/{session_id}/dynamic-tools") |
-("GET", "/v1/session/{session_id}/dynamic-tools/calls") => {
+        (
+            "POST",
+            "/v1/session/{session_id}/dynamic-tools/hosts"
+            | "/v1/session/{session_id}/dynamic-tools/calls/{call_id}/response",
+        )
+        | ("PUT", "/v1/session/{session_id}/dynamic-tools")
+        | ("GET", "/v1/session/{session_id}/dynamic-tools/calls") => {
             Some("dynamic tool host protocol has no CLI command")
         }
         _ => None,
@@ -88,9 +90,7 @@ fn command_family(route: &GatewayRouteEntry) -> Option<&'static str> {
     {
         return Some("realtime");
     }
-    if path.starts_with("/v1/cron")
-        || path.starts_with("/v1/integrations")
-        || path == "/v1/doctor"
+    if path.starts_with("/v1/cron") || path.starts_with("/v1/integrations") || path == "/v1/doctor"
     {
         return Some("operations");
     }

@@ -1,13 +1,8 @@
+use vw_api_acp_model::acp_model_source::AcpModelSource;
+
 use super::{
-    COMMANDS,
-    CommandRoute,
-    CommandSpec,
-    IntegrationKind,
-    PermissionMode,
-    ReasoningEffort,
-    SettingsTarget,
-    TaskControlAction,
-    normalize_workspace_relative_path,
+    COMMANDS, CommandRoute, CommandSpec, IntegrationKind, PermissionMode, ReasoningEffort,
+    SettingsTarget, TaskControlAction, normalize_workspace_relative_path,
 };
 
 pub(super) fn route_command_id(item_id: &str) -> Result<CommandRoute, String> {
@@ -24,7 +19,10 @@ pub(super) fn route_command_id(item_id: &str) -> Result<CommandRoute, String> {
         .ok_or_else(|| format!("unknown TUI command: /{item_id}"))
 }
 
-pub(super) fn route_slash_command(command_id: &str, arguments: &str) -> Result<CommandRoute, String> {
+pub(super) fn route_slash_command(
+    command_id: &str,
+    arguments: &str,
+) -> Result<CommandRoute, String> {
     if let Some(id) = command_id.strip_prefix("skill:") {
         return stable_integration_id(IntegrationKind::Skill, id, arguments).map(
             |(kind, id, arguments)| CommandRoute::ExpandIntegrationPrompt { kind, id, arguments },
@@ -45,7 +43,13 @@ pub(super) fn route_slash_command(command_id: &str, arguments: &str) -> Result<C
     }
     match command_id {
         "raw" if !arguments.is_empty() => Err("/raw 不接受参数".to_string()),
-        "export" => Ok(CommandRoute::ExportSession { path: if arguments.is_empty() { String::new() } else { normalize_workspace_relative_path(arguments)? } }),
+        "export" => Ok(CommandRoute::ExportSession {
+            path: if arguments.is_empty() {
+                String::new()
+            } else {
+                normalize_workspace_relative_path(arguments)?
+            },
+        }),
         "copy" => {
             if arguments.is_empty() {
                 return Ok(CommandRoute::CopyAnswer { code_block: None });
@@ -54,8 +58,9 @@ pub(super) fn route_slash_command(command_id: &str, arguments: &str) -> Result<C
             let kind = parts.next();
             let index = parts.next().and_then(|value| value.parse::<usize>().ok());
             match (kind, index, parts.next()) {
-                (Some("code"), Some(index), None) if index > 0 =>
-                    Ok(CommandRoute::CopyAnswer { code_block: Some(index) }),
+                (Some("code"), Some(index), None) if index > 0 => {
+                    Ok(CommandRoute::CopyAnswer { code_block: Some(index) })
+                }
                 _ => Err("/copy 或 /copy code <从1开始的代码块序号>".to_string()),
             }
         }
@@ -126,7 +131,15 @@ pub(super) fn route_slash_command(command_id: &str, arguments: &str) -> Result<C
         "model" if !arguments.is_empty() => {
             Ok(CommandRoute::ApplyModel(required_setting_value("model", arguments)?))
         }
-        "effort" if !arguments.is_empty() => parse_effort(arguments).map(CommandRoute::ApplyEffort),
+        "source" if !arguments.is_empty() => {
+            parse_model_source(arguments).map(CommandRoute::ApplyModelSource)
+        }
+        "agent" | "agents" if !arguments.is_empty() => {
+            Ok(CommandRoute::ApplyAgentQuery(required_setting_value("agent", arguments)?))
+        }
+        "effort" if !arguments.is_empty() => {
+            Ok(CommandRoute::ApplyEffortQuery(required_setting_value("effort", arguments)?))
+        }
         "goal" if !arguments.is_empty() => {
             Ok(CommandRoute::StartGoalRun { query: arguments.to_string() })
         }
@@ -192,7 +205,10 @@ pub(super) fn route_workspace_file_selection(item_id: &str) -> Result<CommandRou
     }
 }
 
-pub(super) fn route_integration_management(command_id: &str, arguments: &str) -> Result<CommandRoute, String> {
+pub(super) fn route_integration_management(
+    command_id: &str,
+    arguments: &str,
+) -> Result<CommandRoute, String> {
     let mut parts = arguments.split_whitespace();
     let action = parts.next().unwrap_or_default();
     let id = parts.next().unwrap_or_default();
@@ -228,9 +244,11 @@ pub(super) fn stable_integration_id(
 pub(super) fn route_settings_target(item_id: &str) -> Result<CommandRoute, String> {
     let target = match item_id {
         "model" => SettingsTarget::Model,
+        "source" => SettingsTarget::ModelSource,
         "effort" => SettingsTarget::Effort,
         "permissions" => SettingsTarget::Permissions,
         "acp" => SettingsTarget::AcpBackend,
+        "acp_options" => SettingsTarget::AcpOptions,
         "delegate" => SettingsTarget::DelegateAgent,
         "full_access" => SettingsTarget::FullAccess,
         "subagents" => SettingsTarget::SubagentMode,
@@ -240,9 +258,9 @@ pub(super) fn route_settings_target(item_id: &str) -> Result<CommandRoute, Strin
     Ok(CommandRoute::OpenSettingsTarget(target))
 }
 
-pub(super) fn parse_effort(value: &str) -> Result<ReasoningEffort, String> {
+pub(crate) fn parse_effort(value: &str) -> Result<ReasoningEffort, String> {
     match value.trim().to_ascii_lowercase().as_str() {
-        "auto" => Ok(ReasoningEffort::Auto),
+        "auto" | "default" => Ok(ReasoningEffort::Auto),
         "none" => Ok(ReasoningEffort::None),
         "minimal" => Ok(ReasoningEffort::Minimal),
         "max" => Ok(ReasoningEffort::Max),
@@ -252,6 +270,53 @@ pub(super) fn parse_effort(value: &str) -> Result<ReasoningEffort, String> {
         "xhigh" => Ok(ReasoningEffort::XHigh),
         _ => Err(format!("unknown reasoning effort: {value}")),
     }
+}
+
+pub(super) fn parse_model_source(value: &str) -> Result<AcpModelSource, String> {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "session_model" | "session-model" | "session" | "client" | "客户端" | "客户端模型" => {
+            Ok(AcpModelSource::SessionModel)
+        }
+        "cli_local"
+        | "cli-local"
+        | "local"
+        | "native"
+        | "acp"
+        | "智能体"
+        | "原生"
+        | "智能体原生模型" => Ok(AcpModelSource::CliLocal),
+        _ => Err(format!("unknown model source: {value} (expected client|native)")),
+    }
+}
+
+pub(crate) fn encode_acp_option_selection(config_id: &str, value: &str) -> String {
+    format!("acp_config:{}:{config_id}:{value}", config_id.len())
+}
+
+pub(super) fn parse_acp_option_selection(item_id: &str) -> Result<CommandRoute, String> {
+    let rest = item_id
+        .strip_prefix("acp_config:")
+        .ok_or_else(|| format!("invalid ACP option selection: {item_id}"))?;
+    let (len_str, payload) =
+        rest.split_once(':').ok_or_else(|| format!("invalid ACP option selection: {item_id}"))?;
+    let len = len_str
+        .parse::<usize>()
+        .map_err(|_| format!("invalid ACP option selection length: {item_id}"))?;
+    if payload.len() <= len
+        || !payload.is_char_boundary(len)
+        || payload.as_bytes().get(len) != Some(&b':')
+    {
+        return Err(format!("malformed ACP option selection: {item_id}"));
+    }
+    let config_id = payload[..len].trim();
+    let value = payload[len + 1..].trim();
+    if config_id.is_empty() || value.is_empty() {
+        return Err("ACP option selection requires non-empty option id and choice".to_string());
+    }
+    Ok(CommandRoute::ApplyAcpSessionOption {
+        config_id: config_id.to_string(),
+        value: value.to_string(),
+    })
 }
 
 pub(super) fn parse_permission_mode(value: &str) -> Result<PermissionMode, String> {
@@ -272,7 +337,10 @@ pub(super) fn required_setting_value(name: &str, value: &str) -> Result<String, 
     }
 }
 
-pub(super) fn optional_setting_value(value: &str, default_id: &str) -> Result<Option<String>, String> {
+pub(super) fn optional_setting_value(
+    value: &str,
+    default_id: &str,
+) -> Result<Option<String>, String> {
     let value = required_setting_value("session", value)?;
     Ok((value != default_id).then_some(value))
 }
@@ -289,7 +357,10 @@ pub(super) fn stable_message_route(
     }
 }
 
-pub(super) fn required_message_id_argument(command_id: &str, arguments: &str) -> Result<String, String> {
+pub(super) fn required_message_id_argument(
+    command_id: &str,
+    arguments: &str,
+) -> Result<String, String> {
     optional_message_id_argument(command_id, arguments)?
         .ok_or_else(|| format!("TUI command /{command_id} requires one persisted message id"))
 }

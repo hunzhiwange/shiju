@@ -95,7 +95,10 @@ impl GatewayUiRuntime {
         let session_id = self.resolve_session_id(None)?;
         let title = normalize_optional_str_ref(Some(title))
             .ok_or_else(|| "session rename requires a non-empty title".to_string())?;
-        let body = GatewaySessionPatchBody { title: Some(title.to_string()), time: None };
+        let body = GatewaySessionPatchBody {
+            title: Some(title.to_string()),
+            ..Default::default()
+        };
         let directory = self.directory_value();
         let info: UiSessionMutationInfo =
             gateway_session::GatewaySessionClient::new(self.client().transport().clone()).session_update(session_id, directory.as_deref(), &body).await?;

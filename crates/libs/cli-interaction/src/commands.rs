@@ -1,10 +1,11 @@
 use session_ui_types::ChatSessionMeta;
+use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_tui::V3SelectionItem;
 
+use cli_gateway_workspace::workspace_files::normalize_workspace_relative_path;
 use cli_interaction_model::background_task::TaskControlAction;
 use cli_interaction_model::integration::{IntegrationItem, IntegrationKind};
 use cli_interaction_model::{PermissionMode, ReasoningEffort};
-use cli_gateway_workspace::workspace_files::normalize_workspace_relative_path;
 
 pub(crate) const COMMAND_PALETTE_SURFACE: &str = "command_palette";
 pub(crate) const SESSION_RESUME_SURFACE: &str = "session_resume";
@@ -12,9 +13,11 @@ pub(crate) const SESSION_RESET_SURFACE: &str = "session_reset";
 pub(crate) const SESSION_COMPACT_SURFACE: &str = "session_compact";
 pub(crate) const SETTINGS_SURFACE: &str = "session_settings";
 pub(crate) const SETTINGS_MODEL_SURFACE: &str = "session_settings_model";
+pub(crate) const SETTINGS_SOURCE_SURFACE: &str = "session_settings_source";
 pub(crate) const SETTINGS_EFFORT_SURFACE: &str = "session_settings_effort";
 pub(crate) const SETTINGS_PERMISSION_SURFACE: &str = "session_settings_permissions";
 pub(crate) const SETTINGS_ACP_SURFACE: &str = "session_settings_acp";
+pub(crate) const SETTINGS_ACP_OPTIONS_SURFACE: &str = "session_settings_acp_options";
 pub(crate) const SETTINGS_DELEGATE_SURFACE: &str = "session_settings_delegate";
 pub(crate) const SETTINGS_ACCESS_SURFACE: &str = "session_settings_access";
 pub(crate) const SETTINGS_SUBAGENT_SURFACE: &str = "session_settings_subagent";
@@ -53,14 +56,20 @@ pub(crate) enum CommandRoute {
     ArchiveSession,
     OpenSettings,
     OpenModelPicker,
+    OpenSourcePicker,
     OpenEffortPicker,
+    OpenAcpOptionsPicker,
     OpenPermissionPicker,
     OpenSettingsTarget(SettingsTarget),
     ApplyModel(String),
+    ApplyModelSource(AcpModelSource),
     ApplyEffort(ReasoningEffort),
+    ApplyEffortQuery(String),
     ApplyPermissionMode(PermissionMode),
     ApplyAcpBackend(Option<String>),
     ApplyDelegateAgent(Option<String>),
+    ApplyAgentQuery(String),
+    ApplyAcpSessionOption { config_id: String, value: String },
     ApplyFullAccess(bool),
     ApplySubagentMode(bool),
     ApplyVim(bool),
@@ -83,9 +92,11 @@ pub(crate) enum CommandRoute {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SettingsTarget {
     Model,
+    ModelSource,
     Effort,
     Permissions,
     AcpBackend,
+    AcpOptions,
     DelegateAgent,
     FullAccess,
     SubagentMode,
@@ -147,8 +158,16 @@ const COMMANDS: &[CommandSpec] = &[
         "复制最近完成回答；/copy code <序号> 复制代码块（从1开始）",
         || CommandRoute::CopyAnswer { code_block: None },
     ),
-    CommandSpec::local("export", "导出已加载会话：/export <工作区相对路径>（不覆盖）", || CommandRoute::ExportSession { path: String::new() }),
-    CommandSpec::local("raw", "静态只读记录：原生鼠标选择复制；PgUp/PgDn 翻页，Esc 返回（非完整 scrollback；本机/SSH/tmux 尚未实测）", || CommandRoute::NativeCopy),
+    CommandSpec::local(
+        "export",
+        "导出已加载会话：/export <工作区相对路径>（不覆盖）",
+        || CommandRoute::ExportSession { path: String::new() },
+    ),
+    CommandSpec::local(
+        "raw",
+        "静态只读记录：原生鼠标选择复制；PgUp/PgDn 翻页，Esc 返回（非完整 scrollback；本机/SSH/tmux 尚未实测）",
+        || CommandRoute::NativeCopy,
+    ),
     CommandSpec::local("status", "显示当前会话与 Gateway 状态", || CommandRoute::Status),
     CommandSpec::local("doctor", "运行 Gateway 诊断", || CommandRoute::RunDoctor),
     CommandSpec::local("exit", "退出 TUI", || CommandRoute::Exit),
@@ -183,10 +202,18 @@ const COMMANDS: &[CommandSpec] = &[
     }),
     CommandSpec::local("archive", "归档当前会话", || CommandRoute::ArchiveSession),
     CommandSpec::local("model", "选择当前会话模型", || CommandRoute::OpenModelPicker),
-    CommandSpec::local("agent", "切换 ACP 智能体", || {
+    CommandSpec::local(
+        "source",
+        "切换模型来源（客户端模型 / 智能体原生模型）",
+        || CommandRoute::OpenSourcePicker,
+    ),
+    CommandSpec::local("agent", "选择或切换会话智能体", || {
         CommandRoute::OpenSettingsTarget(SettingsTarget::AcpBackend)
     }),
     CommandSpec::local("effort", "选择推理强度", || CommandRoute::OpenEffortPicker),
+    CommandSpec::local("acp-options", "查看与调整 ACP 会话选项", || {
+        CommandRoute::OpenAcpOptionsPicker
+    }),
     CommandSpec::local("permissions", "配置当前会话权限", || {
         CommandRoute::OpenPermissionPicker
     }),
@@ -206,8 +233,8 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec::local("schedule", "查看调度", || {
         CommandRoute::OpenOrchestration(OrchestrationPanelKind::Schedules)
     }),
-    CommandSpec::local("agents", "查看代理", || {
-        CommandRoute::OpenOrchestration(OrchestrationPanelKind::Agents)
+    CommandSpec::local("agents", "搜索并选择会话智能体（同 /agent）", || {
+        CommandRoute::OpenSettingsTarget(SettingsTarget::AcpBackend)
     }),
     CommandSpec::local("tasks", "查看后台任务", || {
         CommandRoute::OpenOrchestration(OrchestrationPanelKind::Tasks)
@@ -264,7 +291,9 @@ pub(crate) fn route_selection(surface: &str, item_id: &str) -> Result<CommandRou
         SETTINGS_MODEL_SURFACE => {
             required_setting_value("model", item_id).map(CommandRoute::ApplyModel)
         }
+        SETTINGS_SOURCE_SURFACE => parse_model_source(item_id).map(CommandRoute::ApplyModelSource),
         SETTINGS_EFFORT_SURFACE => parse_effort(item_id).map(CommandRoute::ApplyEffort),
+        SETTINGS_ACP_OPTIONS_SURFACE => parse_acp_option_selection(item_id),
         SETTINGS_PERMISSION_SURFACE => {
             parse_permission_mode(item_id).map(CommandRoute::ApplyPermissionMode)
         }
@@ -331,9 +360,7 @@ pub(crate) fn session_resume_items(previews: &[ChatSessionMeta]) -> Vec<V3Select
             let last_content = preview.last_content.as_deref().unwrap_or_default().trim();
             let label = if !title.is_empty() {
                 title.to_string()
-            } else if let Some(line) =
-                session_text::initial_title_from_content(last_content)
-            {
+            } else if let Some(line) = session_text::initial_title_from_content(last_content) {
                 line.to_owned()
             } else {
                 preview.id.clone()
@@ -383,14 +410,17 @@ pub(crate) fn help_text() -> String {
         .join("\n")
 }
 
-use routes::route_command_id;
-use routes::route_slash_command;
-use routes::route_workspace_file_selection;
-use routes::route_settings_target;
-use routes::parse_effort;
+pub(crate) use routes::encode_acp_option_selection;
+use routes::optional_setting_value;
+use routes::parse_acp_option_selection;
+pub(crate) use routes::parse_effort;
+use routes::parse_model_source;
 use routes::parse_permission_mode;
 use routes::required_setting_value;
-use routes::optional_setting_value;
+use routes::route_command_id;
+use routes::route_settings_target;
+use routes::route_slash_command;
+use routes::route_workspace_file_selection;
 use routes::stable_message_route;
 
 mod routes;

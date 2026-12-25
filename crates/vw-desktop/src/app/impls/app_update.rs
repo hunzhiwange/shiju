@@ -239,8 +239,281 @@ fn copy_text_task(text: String, hash: u64) -> Task<Message> {
     }
 }
 
+fn is_window_scoped_view_message(msg: &message::ViewMessage) -> bool {
+    use message::ViewMessage;
+    match msg {
+        ViewMessage::WindowFocused(_)
+        | ViewMessage::WindowUnfocused(_)
+        | ViewMessage::WindowResized(..)
+        | ViewMessage::WindowMoved(..)
+        | ViewMessage::CloseRequested(_)
+        | ViewMessage::WindowClosed(_)
+        | ViewMessage::CreateProjectTaskShortcut(_)
+        | ViewMessage::TraverseFormFocus(..)
+        | ViewMessage::NavigateHistory(_, Some(_))
+        | ViewMessage::ActivityAnimationTick
+        | ViewMessage::TaskPetMotionTick
+        | ViewMessage::WorkBrowserRuntimeTick
+        | ViewMessage::AutoCheckAppUpdate
+        | ViewMessage::AutoCheckAppUpdateFinished(..)
+        | ViewMessage::CheckAppUpdateFinished(..)
+        | ViewMessage::AppUpdateAutomation(..)
+        | ViewMessage::AppUpdateProgressTick
+        | ViewMessage::AppUpdateFinished(..)
+        | ViewMessage::AppUpdateSourceSaved(..)
+        | ViewMessage::SkipAppUpdateSaved(..)
+        | ViewMessage::CheckCliToolUpdateFinished(..)
+        | ViewMessage::InstallCliToolFinished(..)
+        | ViewMessage::RestartAppFinished(..)
+        | ViewMessage::ShutdownFinished
+        | ViewMessage::TaskPetSizeSaved(..) => false,
+        #[cfg(not(target_arch = "wasm32"))]
+        ViewMessage::WebInstall(..)
+        | ViewMessage::AppUpdatePrepared(..)
+        | ViewMessage::AppUpdateDownloadPrepared(..) => false,
+        #[cfg(windows)]
+        ViewMessage::WindowsTitleBar(..) | ViewMessage::WindowsTitleBarRescaled(_) => false,
+        _ => true,
+    }
+}
+
+fn is_window_scoped_chat_message(msg: &message::ChatMessage) -> bool {
+    use message::ChatMessage;
+    !matches!(
+        msg,
+        ChatMessage::AgentStreamDelta(..)
+            | ChatMessage::AgentToolLifecycle(..)
+            | ChatMessage::McpAppPanelTick
+            | ChatMessage::AgentKnowledge(..)
+            | ChatMessage::AgentCompactionStatus(..)
+            | ChatMessage::AgentTodoContinuation(..)
+            | ChatMessage::AgentModelRecovery(..)
+            | ChatMessage::VisibleTaskSessionLoaded(..)
+            | ChatMessage::AgentStreamDeltaFlush(..)
+            | ChatMessage::AgentStreamSessionSaveFlush(..)
+            | ChatMessage::AgentStreamSessionDeltaSaved { .. }
+            | ChatMessage::AgentContextLoaded(..)
+            | ChatMessage::AgentWorkflowNodeUpdate(..)
+            | ChatMessage::PlanRunSessionStarted { .. }
+            | ChatMessage::PlanRunSessionDelta { .. }
+            | ChatMessage::PlanRunSessionWaiting(..)
+            | ChatMessage::PlanRunSessionFinished(..)
+            | ChatMessage::PlanRunSessionCancelled(..)
+            | ChatMessage::AgentStepStart(..)
+            | ChatMessage::AgentStepFinish(..)
+            | ChatMessage::AgentStepCostLoaded(..)
+            | ChatMessage::AgentPostToolRound(..)
+            | ChatMessage::SessionChangesLoaded(..)
+            | ChatMessage::AgentChangesUpdated(..)
+            | ChatMessage::AgentChangesReconnected(..)
+            | ChatMessage::AgentSessionDiffSummary(..)
+            | ChatMessage::SessionSummaryReloaded(..)
+            | ChatMessage::SessionSaveAck
+            | ChatMessage::SessionSaveFailed(..)
+            | ChatMessage::AgentStreamDone(..)
+            | ChatMessage::AgentStreamCancelled(..)
+            | ChatMessage::AgentStreamStopFinished(..)
+            | ChatMessage::AgentStreamError(..)
+            | ChatMessage::AgentStreamTurnFailed { .. }
+            | ChatMessage::DraftResponseReloaded { .. }
+            | ChatMessage::DraftPublicationRefreshed { .. }
+            | ChatMessage::DraftReplayChecked { .. }
+            | ChatMessage::PublishedSessionTitleLoaded(..)
+            | ChatMessage::QuestionPollTick
+            | ChatMessage::PermissionPollTick
+            | ChatMessage::LoadInputPanelTodos
+            | ChatMessage::TodoPollTick
+            | ChatMessage::QuestionListLoaded(..)
+            | ChatMessage::PermissionListLoaded(..)
+            | ChatMessage::InputPanelTodosLoaded(..)
+            | ChatMessage::QuestionReplySubmitted(..)
+            | ChatMessage::QuestionRejected(..)
+            | ChatMessage::PermissionReplySubmitted(..)
+            | ChatMessage::QuestionOptionToggled(..)
+            | ChatMessage::QuestionCustomChanged(..)
+            | ChatMessage::QuestionSubmit
+            | ChatMessage::QuestionReject
+            | ChatMessage::PermissionApproveOnce
+            | ChatMessage::PermissionApproveAlways
+            | ChatMessage::PermissionApproveAllAlways
+            | ChatMessage::PermissionReject
+            | ChatMessage::PermissionSelectRequest(..)
+            | ChatMessage::TodoAnimTick
+            | ChatMessage::AgentInstallationStatusesLoaded(..)
+            | ChatMessage::SessionMcpToolsLoaded(..)
+            | ChatMessage::StopPlanRunFinished { .. }
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_window_scoped_workbench_projects_event(
+    event: &crate::app::workbench_projects::Event,
+) -> bool {
+    use crate::app::project_order::ProjectList;
+    use crate::app::workbench_projects::Event;
+    matches!(
+        event,
+        Event::WorkspacePickerChanged(_)
+            | Event::InlineProjectPickerChanged(_)
+            | Event::WorkspaceProjectSelected(_)
+            | Event::RefreshWorkspace
+            | Event::OpenMenu(ProjectList::WorkspacePicker, ..)
+            | Event::SearchOpened(ProjectList::WorkspacePicker)
+            | Event::SearchChanged(ProjectList::WorkspacePicker, ..)
+            | Event::SearchClosed(ProjectList::WorkspacePicker)
+            | Event::SwitcherExpanded(..)
+            | Event::SwitchSurface(..)
+    )
+}
+
+pub(crate) fn is_window_scoped_message(message: &Message) -> bool {
+    match message {
+        Message::Project(_)
+        | Message::Preview(_)
+        | Message::PreviewIoFinished { .. }
+        | Message::PreviewAutoSaveDue { .. }
+        | Message::PreviewEditorUnfocused { .. }
+        | Message::Editor(_)
+        | Message::Search(_)
+        | Message::Git(_)
+        | Message::ProjectChatPreferencesLoaded(..)
+        | Message::ProjectChatPreferencesSaved(..)
+        | Message::SessionDetailsHovered { .. }
+        | Message::SessionDetailsLoaded(..)
+        | Message::CopyShortcut
+        | Message::CutShortcut
+        | Message::PasteShortcut
+        | Message::ClipboardShortcutRouted { .. }
+        | Message::CopyCode(_)
+        | Message::ChatMarkdownSelectionChanged { .. }
+        | Message::CopyChatMessage { .. }
+        | Message::CopyFile(_)
+        | Message::ClipboardCopyFinished { .. }
+        | Message::CopyDone
+        | Message::CopyFeedbackExpired(_)
+        | Message::CloseError => true,
+        #[cfg(not(target_arch = "wasm32"))]
+        Message::PreviewLspTick => true,
+        Message::View(view_msg) => is_window_scoped_view_message(view_msg),
+        Message::Chat(chat_msg) => is_window_scoped_chat_message(chat_msg),
+        #[cfg(not(target_arch = "wasm32"))]
+        Message::WorkbenchProjects(event) => is_window_scoped_workbench_projects_event(event),
+        _ => false,
+    }
+}
+
+pub(crate) fn wrap_for_window(window: iced::window::Id, message: Message) -> Message {
+    match message {
+        Message::None | Message::ForWindow(_, _) => message,
+        Message::Batch(items) => {
+            Message::Batch(items.into_iter().map(|item| wrap_for_window(window, item)).collect())
+        }
+        other if is_window_scoped_message(&other) => Message::ForWindow(window, Box::new(other)),
+        other => other,
+    }
+}
+
+struct BackgroundUpdateGuard<'a> {
+    app: &'a mut App,
+    active: bool,
+}
+
+impl<'a> BackgroundUpdateGuard<'a> {
+    fn new(app: &'a mut App, active: bool) -> Self {
+        if active {
+            app.main_windows.enter_background_update();
+        }
+        Self { app, active }
+    }
+}
+
+impl std::ops::Deref for BackgroundUpdateGuard<'_> {
+    type Target = App;
+
+    fn deref(&self) -> &Self::Target {
+        self.app
+    }
+}
+
+impl std::ops::DerefMut for BackgroundUpdateGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        self.app
+    }
+}
+
+impl Drop for BackgroundUpdateGuard<'_> {
+    fn drop(&mut self) {
+        if self.active {
+            self.app.main_windows.leave_background_update();
+        }
+    }
+}
+
 impl App {
+    pub(crate) fn update_for_window(
+        &mut self,
+        target_id: iced::window::Id,
+        inner: Message,
+    ) -> Task<Message> {
+        let inner = match inner {
+            Message::None => return Task::none(),
+            Message::ForWindow(nested_id, nested_inner) => {
+                return self.update_for_window(nested_id, *nested_inner);
+            }
+            Message::Batch(items) => {
+                let tasks: Vec<Task<Message>> = items
+                    .into_iter()
+                    .map(|item| {
+                        let routed = wrap_for_window(target_id, item);
+                        self.update(routed)
+                    })
+                    .collect();
+                return Task::batch(tasks);
+            }
+            other if !is_window_scoped_message(&other) => return self.update(other),
+            other => other,
+        };
+        if !self.main_windows.contains(target_id) {
+            return Task::none();
+        }
+        let previous = self.main_windows.active_id();
+        let background = previous.is_some_and(|prev| prev != target_id);
+        if background
+            && matches!(
+                &inner,
+                Message::View(
+                    message::ViewMessage::PointerMoved(..)
+                        | message::ViewMessage::GlobalCursorLeft
+                        | message::ViewMessage::GlobalMouseReleased
+                )
+            )
+        {
+            return Task::none();
+        }
+        let mut app = BackgroundUpdateGuard::new(self, background);
+        app.swap_in_window(target_id);
+        let raw_task = app.update(inner);
+        let task_owner = if background {
+            target_id
+        } else {
+            app.main_windows.active_id().unwrap_or(target_id)
+        };
+        let task = raw_task.map(move |msg| wrap_for_window(task_owner, msg));
+        if let Some(prev) = previous
+            && prev != target_id
+            && app.main_windows.contains(prev)
+            && app.main_windows.active_id() == Some(target_id)
+        {
+            app.swap_in_window(prev);
+        }
+        drop(app);
+        task
+    }
+
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        if let Message::ForWindow(target_id, inner) = message {
+            return self.update_for_window(target_id, *inner);
+        }
         if matches!(message, Message::View(message::ViewMessage::TaskPetMotionTick)) {
             return self.refresh_task_pet_window();
         }
@@ -270,65 +543,78 @@ impl App {
             crate::app::resource_tabs::active_terminal(self).map(|(id, _)| id),
         );
         let task = self.dispatch(message);
-        let task = Task::batch([
-            task,
-            message::chat::knowledge::restore(self),
-            self.sync_tab_preferences(),
-            crate::app::resource_tabs::sync_file_editor(self, resource_file.as_deref()),
-        ]);
-        #[cfg(not(target_arch = "wasm32"))]
-        let task = {
-            let relocated = terminal_location
-                != (
-                    self.navigation_mode.workspace_mode,
-                    message::view::panel::tabs::active_work_resource_tab(self),
-                    crate::app::resource_tabs::active_terminal(self).map(|(id, _)| id),
-                );
-            Task::batch([task, crate::app::terminal::sync_resource_tab(self, relocated)])
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::app::workbench_projects::close_hidden_pickers(self);
-        #[cfg(not(target_arch = "wasm32"))]
-        crate::app::chat_image_preview::close_if_stale(self);
-        let task = Task::batch([
-            task,
-            message::preview::tab::focus_context_changed(self, preview_editor),
+        let task = if self.main_windows.is_background_update() {
+            task
+        } else {
+            let task = Task::batch([
+                task,
+                message::chat::knowledge::restore(self),
+                self.sync_tab_preferences(),
+                crate::app::resource_tabs::sync_file_editor(self, resource_file.as_deref()),
+            ]);
             #[cfg(not(target_arch = "wasm32"))]
-            crate::app::git_workbench::focus_context_changed(self, workbench_editor),
-        ]);
-        #[cfg(not(target_arch = "wasm32"))]
-        let task = if board_was_fullscreen && !digital_employees::is_fullscreen(self) {
-            Task::batch([task, digital_employees::exit_fullscreen(self)])
-        } else {
+            let task = {
+                let relocated = terminal_location
+                    != (
+                        self.navigation_mode.workspace_mode,
+                        message::view::panel::tabs::active_work_resource_tab(self),
+                        crate::app::resource_tabs::active_terminal(self).map(|(id, _)| id),
+                    );
+                Task::batch([task, crate::app::terminal::sync_resource_tab(self, relocated)])
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                crate::app::workbench_projects::close_hidden_pickers(self);
+                crate::app::chat_image_preview::close_if_stale(self);
+            }
             task
         };
-        if local_skills_visible && !crate::app::components::system_settings_skills::is_visible(self)
-        {
-            crate::app::components::system_settings_skills::invalidate(self);
-        }
-        let task = if let Some(history) = crate::app::page_history::after_update(self) {
-            Task::batch([task, history])
+        let background_update = self.main_windows.is_background_update();
+        let task = if background_update {
+            task
         } else {
+            let task = Task::batch([
+                task,
+                message::preview::tab::focus_context_changed(self, preview_editor),
+                #[cfg(not(target_arch = "wasm32"))]
+                crate::app::git_workbench::focus_context_changed(self, workbench_editor),
+            ]);
+            #[cfg(not(target_arch = "wasm32"))]
+            let task = if board_was_fullscreen && !digital_employees::is_fullscreen(self) {
+                Task::batch([task, digital_employees::exit_fullscreen(self)])
+            } else {
+                task
+            };
+            if local_skills_visible
+                && !crate::app::components::system_settings_skills::is_visible(self)
+            {
+                crate::app::components::system_settings_skills::invalidate(self);
+            }
+            let task = if let Some(history) = crate::app::page_history::after_update(self) {
+                Task::batch([task, history])
+            } else {
+                task
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let task = if !self.shutdown_requested
+                && browser_surface != message::view::panel::work_browser::visible_surface(self)
+            {
+                Task::batch([task, message::view::panel::sync_work_browser(self)])
+            } else {
+                task
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            let task = if check_webview_window {
+                Task::batch([task, crate::app::webview_runtime::check_main_window(self)])
+            } else {
+                task
+            };
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Some(preview_task) = crate::app::shiju_apps::preview::sync(self) {
+                return Task::batch([task, preview_task]);
+            }
             task
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        let task = if !self.shutdown_requested
-            && browser_surface != message::view::panel::work_browser::visible_surface(self)
-        {
-            Task::batch([task, message::view::panel::sync_work_browser(self)])
-        } else {
-            task
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        let task = if check_webview_window {
-            Task::batch([task, crate::app::webview_runtime::check_main_window(self)])
-        } else {
-            task
-        };
-        #[cfg(not(target_arch = "wasm32"))]
-        if let Some(preview_task) = crate::app::shiju_apps::preview::sync(self) {
-            return Task::batch([task, preview_task]);
-        }
         task
     }
 
@@ -355,17 +641,20 @@ impl App {
             return Task::none();
         }
         #[cfg(not(target_arch = "wasm32"))]
-        {
+        if !self.main_windows.is_background_update() {
             message::voice::invalidate(self);
-            if matches!(
-                &message,
-                Message::View(message::ViewMessage::CloseRequested(_))
-                    | Message::View(message::ViewMessage::WindowClosed(_))
-                    | Message::View(message::ViewMessage::GlobalKeyPressed(
-                        iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-                        _
-                    ))
-            ) {
+            let cancel_voice = match &message {
+                Message::View(
+                    message::ViewMessage::CloseRequested(window_id)
+                    | message::ViewMessage::WindowClosed(window_id),
+                ) => self.main_windows.len() <= 1 || self.main_windows.active_id() == Some(*window_id),
+                Message::View(message::ViewMessage::GlobalKeyPressed(
+                    iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                    _,
+                )) => true,
+                _ => false,
+            };
+            if cancel_voice {
                 message::voice::cancel(self);
             }
         }
@@ -714,6 +1003,8 @@ impl App {
                 Task::batch(tasks)
             }
 
+            Message::ForWindow(window, inner) => self.update_for_window(window, *inner),
+
             #[cfg(target_os = "macos")]
             Message::NativeMenu(action) => {
                 match crate::app::native_menu::resolve_native_menu_action(self, action) {
@@ -722,6 +1013,10 @@ impl App {
                 }
             }
         };
+
+        if self.main_windows.is_background_update() {
+            return task;
+        }
 
         if project_management_was_visible && self.navigation_tabs.screen != Screen::Projects {
             message::project_worktrees::deactivate(self);

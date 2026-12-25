@@ -732,3 +732,170 @@ fn input_model_provider_collapse_restores_and_preserves_local_edits() {
     }))));
     assert_eq!(app.model_settings.input_collapsed_provider_ids, expected);
 }
+
+#[test]
+fn wrap_for_window_only_wraps_window_scoped_messages_and_splits_batches() {
+    use crate::app::message::{ChatMessage, EditorMessage, ProjectMessage, TaskBoardMessage, ViewMessage};
+    use crate::app::state::window_state::MainWindowState;
+    use iced_runtime::task::into_stream;
+
+    let win_a = iced::window::Id::unique();
+    let win_b = iced::window::Id::unique();
+
+    // 1. Global / process-shared messages pass through unwrapped
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::Chat(ChatMessage::AgentStreamDelta(1, "delta".into()))),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::Chat(ChatMessage::QuestionPollTick)),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::Chat(ChatMessage::PermissionPollTick)),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::Chat(ChatMessage::TodoPollTick)),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::Chat(ChatMessage::McpAppPanelTick)),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::TaskBoard(TaskBoardMessage::ContextMenuClosed)),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::View(ViewMessage::WindowFocused(win_b))),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::View(ViewMessage::CreateProjectTaskShortcut(win_b))),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(win_b, Message::View(ViewMessage::TraverseFormFocus(win_b, false))),
+        Message::ForWindow(..)
+    ));
+    assert!(!matches!(
+        wrap_for_window(
+            win_b,
+            Message::View(ViewMessage::NavigateHistory(
+                crate::app::page_history::HistoryDirection::Back,
+                Some(win_b),
+            )),
+        ),
+        Message::ForWindow(..)
+    ));
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        assert!(!matches!(
+            wrap_for_window(win_b, Message::Voice(crate::app::message::voice::Event::ChatInterrupt)),
+            Message::ForWindow(..)
+        ));
+        assert!(!matches!(
+            wrap_for_window(
+                win_b,
+                Message::WorkbenchProjects(
+                    crate::app::workbench_projects::Event::CatalogLoaded(
+                        1,
+                        "scope".into(),
+                        false,
+                        Ok(Vec::new()),
+                    ),
+                ),
+            ),
+            Message::ForWindow(..)
+        ));
+    }
+
+    // 2. Window-scoped messages are wrapped with ForWindow(win_b, ...)
+    assert!(matches!(
+        wrap_for_window(win_b, Message::Project(ProjectMessage::FileTreeDragCancel)),
+        Message::ForWindow(id, inner)
+            if id == win_b && matches!(*inner, Message::Project(ProjectMessage::FileTreeDragCancel))
+    ));
+    assert!(matches!(
+        wrap_for_window(win_b, Message::Editor(EditorMessage::CloseSearch)),
+        Message::ForWindow(id, inner)
+            if id == win_b && matches!(*inner, Message::Editor(EditorMessage::CloseSearch))
+    ));
+    assert!(matches!(
+        wrap_for_window(win_b, Message::View(ViewMessage::ToggleModelPopover)),
+        Message::ForWindow(id, inner)
+            if id == win_b && matches!(*inner, Message::View(ViewMessage::ToggleModelPopover))
+    ));
+    assert!(matches!(
+        wrap_for_window(win_b, Message::Chat(ChatMessage::InputChanged("hello".into()))),
+        Message::ForWindow(id, inner)
+            if id == win_b && matches!(*inner, Message::Chat(ChatMessage::InputChanged(_)))
+    ));
+    assert!(matches!(
+        wrap_for_window(win_b, Message::CopyShortcut),
+        Message::ForWindow(id, inner) if id == win_b && matches!(*inner, Message::CopyShortcut)
+    ));
+    #[cfg(not(target_arch = "wasm32"))]
+    assert!(matches!(
+        wrap_for_window(
+            win_b,
+            Message::WorkbenchProjects(
+                crate::app::workbench_projects::Event::WorkspacePickerChanged(true),
+            ),
+        ),
+        Message::ForWindow(id, inner)
+            if id == win_b
+                && matches!(
+                    *inner,
+                    Message::WorkbenchProjects(
+                        crate::app::workbench_projects::Event::WorkspacePickerChanged(true),
+                    )
+                )
+    ));
+
+    // 3. Message::Batch is split and mapped item-by-item rather than wrapped as one ForWindow
+    let wrapped_batch = wrap_for_window(
+        win_b,
+        Message::Batch(vec![
+            Message::TaskBoard(TaskBoardMessage::ContextMenuClosed),
+            Message::Editor(EditorMessage::CloseSearch),
+            Message::Chat(ChatMessage::AgentStreamDelta(2, "chunk".into())),
+        ]),
+    );
+    match wrapped_batch {
+        Message::Batch(items) => {
+            assert_eq!(items.len(), 3);
+            assert!(matches!(items[0], Message::TaskBoard(TaskBoardMessage::ContextMenuClosed)));
+            assert!(matches!(
+                &items[1],
+                Message::ForWindow(id, inner)
+                    if *id == win_b && matches!(**inner, Message::Editor(EditorMessage::CloseSearch))
+            ));
+            assert!(matches!(
+                items[2],
+                Message::Chat(ChatMessage::AgentStreamDelta(2, _))
+            ));
+        }
+        other => panic!("expected split Message::Batch, got {other:?}"),
+    }
+
+    // 4. Background ForWindow update skips shared-state post-update side effects and keeps depth balanced
+    let mut app = test_app();
+    app.register_primary_window(win_a);
+    app.insert_secondary_window(win_b, MainWindowState::default());
+    app.navigation_tabs.screen = Screen::Home;
+    app.model_settings.catalog_directory = Some("/stale-catalog".into());
+
+    let bg_task = app.update(Message::ForWindow(
+        win_b,
+        Box::new(Message::Batch(vec![
+            Message::ForWindow(win_b, Box::new(Message::View(ViewMessage::CloseModelPopover))),
+            Message::View(ViewMessage::CloseModelPopover),
+        ])),
+    ));
+    assert!(into_stream(bg_task).is_none());
+    assert_eq!(app.main_windows.active_id(), Some(win_a));
+    assert!(!app.main_windows.is_background_update());
+    assert_eq!(app.navigation_tabs.screen, Screen::Home);
+}

@@ -265,3 +265,117 @@ fn cron_history_polling_stops_when_page_is_hidden() {
     app.navigation_tabs.screen = Screen::Project;
     assert!(into_recipes(cron_history_subscription(&app)).is_empty());
 }
+
+#[test]
+fn map_global_event_wraps_window_scoped_interactions_with_source_window_id() {
+    let win_b = window_id();
+
+    let key_msg = map_global_event(
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            modified_key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+            physical_key: iced::keyboard::key::Physical::Code(
+                iced::keyboard::key::Code::Escape,
+            ),
+            location: iced::keyboard::Location::Standard,
+            modifiers: iced::keyboard::Modifiers::default(),
+            text: None,
+            repeat: false,
+        }),
+        iced::event::Status::Ignored,
+        win_b,
+    )
+    .expect("escape event should map");
+    match key_msg {
+        Message::Batch(items) => {
+            assert!(!items.is_empty());
+            assert!(items.iter().any(|item| matches!(
+                item,
+                Message::TaskBoard(message::TaskBoardMessage::ContextMenuClosed)
+            )));
+            assert!(items.iter().any(|item| matches!(
+                item,
+                Message::ForWindow(id, inner)
+                    if *id == win_b
+                        && matches!(**inner, Message::View(message::ViewMessage::GlobalKeyPressed(..)))
+            )));
+            for item in &items {
+                match item {
+                    Message::TaskBoard(message::TaskBoardMessage::ContextMenuClosed) => {}
+                    Message::ForWindow(id, _) => assert_eq!(*id, win_b),
+                    other => panic!("unexpected item in escape batch: {other:?}"),
+                }
+            }
+        }
+        other => panic!("expected Message::Batch for escape key, got {other:?}"),
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let voice_msg = adapt_global_event(
+            win_b,
+            desktop_navigation::global_events::Message::VoiceChatInterrupt,
+        );
+        assert!(matches!(voice_msg, Message::Voice(message::voice::Event::ChatInterrupt)));
+    }
+
+    let unfocused_batch = adapt_global_event(
+        win_b,
+        desktop_navigation::global_events::Message::Batch(vec![
+            desktop_navigation::global_events::Message::FileTreeDragCancel,
+            desktop_navigation::global_events::Message::WindowUnfocused(win_b),
+        ]),
+    );
+    match unfocused_batch {
+        Message::Batch(items) => {
+            assert_eq!(items.len(), 2);
+            assert!(matches!(
+                &items[0],
+                Message::ForWindow(id, inner)
+                    if *id == win_b
+                        && matches!(**inner, Message::Project(message::ProjectMessage::FileTreeDragCancel))
+            ));
+            assert!(matches!(
+                items[1],
+                Message::View(message::ViewMessage::WindowUnfocused(id)) if id == win_b
+            ));
+        }
+        other => panic!("expected Message::Batch, got {other:?}"),
+    }
+
+    let drop_msg = map_global_event(
+        iced::Event::Window(iced::window::Event::FileDropped(std::path::PathBuf::from(
+            "/workspace/README.md",
+        ))),
+        iced::event::Status::Ignored,
+        win_b,
+    )
+    .expect("file drop event should map");
+    assert!(matches!(
+        drop_msg,
+        Message::ForWindow(id, inner)
+            if id == win_b
+                && matches!(*inner, Message::View(message::ViewMessage::DroppedFilePath(_)))
+    ));
+
+    let focused_msg = map_global_event(
+        iced::Event::Window(iced::window::Event::Focused),
+        iced::event::Status::Ignored,
+        win_b,
+    )
+    .expect("focus event should map");
+    assert!(matches!(focused_msg, Message::View(message::ViewMessage::WindowFocused(id)) if id == win_b));
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut ownership = crate::app::webview_runtime::WindowWebviewOwnership::default();
+        let win_a = window_id();
+        ownership.attach(win_a);
+        assert!(ownership.is_attached_to(win_a));
+        assert!(!ownership.is_attached_to(win_b));
+        assert!(!ownership.detach_window(win_b));
+        assert_eq!(ownership.owner(), Some(win_a));
+        assert!(ownership.detach_window(win_a));
+        assert_eq!(ownership.owner(), None);
+    }
+}

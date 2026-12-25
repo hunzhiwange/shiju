@@ -223,7 +223,7 @@ fn map_global_event(
         return Some(Message::View(message::ViewMessage::CreateProjectTaskShortcut(id)));
     }
     let event = desktop_navigation::global_events::map_global_event(event, status, id)?;
-    Some(adapt_global_event(event))
+    Some(adapt_global_event(id, event))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -240,9 +240,12 @@ fn map_close_during_hotkey_recording(
     }
 }
 
-pub(super) fn adapt_global_event(event: desktop_navigation::global_events::Message) -> Message {
+pub(super) fn adapt_global_event(
+    window_id: iced::window::Id,
+    event: desktop_navigation::global_events::Message,
+) -> Message {
     use desktop_navigation::global_events::Message as Event;
-    match event {
+    let raw = match event {
         Event::HoveredFilePath(path) => Message::View(message::ViewMessage::HoveredFilePath(path)),
         Event::PointerMoved(x, y) => Message::View(message::ViewMessage::PointerMoved(x, y)),
         Event::DroppedFilePath(path) => Message::View(message::ViewMessage::DroppedFilePath(path)),
@@ -256,7 +259,9 @@ pub(super) fn adapt_global_event(event: desktop_navigation::global_events::Messa
         Event::CloseRequested(id) => Message::View(message::ViewMessage::CloseRequested(id)),
         Event::WindowClosed(id) => Message::View(message::ViewMessage::WindowClosed(id)),
         Event::WindowFocused(id) => Message::View(message::ViewMessage::WindowFocused(id)),
-        Event::FileTreeDragCancel => Message::Project(message::ProjectMessage::FileTreeDragCancel),
+        Event::FileTreeDragCancel => {
+            Message::Project(message::ProjectMessage::FileTreeDragCancel)
+        }
         Event::WindowUnfocused(id) => Message::View(message::ViewMessage::WindowUnfocused(id)),
         Event::GlobalKeyPressed(key, modifiers) => {
             Message::View(message::ViewMessage::GlobalKeyPressed(key, modifiers))
@@ -288,10 +293,11 @@ pub(super) fn adapt_global_event(event: desktop_navigation::global_events::Messa
         Event::FileTreeFindRegexShortcut => {
             Message::Project(message::ProjectMessage::FileTreeFindRegexShortcut)
         }
-        Event::Batch(events) => {
-            Message::Batch(events.into_iter().map(adapt_global_event).collect())
-        }
-    }
+        Event::Batch(events) => Message::Batch(
+            events.into_iter().map(|event| adapt_global_event(window_id, event)).collect(),
+        ),
+    };
+    super::app_update::wrap_for_window(window_id, raw)
 }
 
 impl App {

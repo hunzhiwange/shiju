@@ -120,11 +120,7 @@ impl crate::tools::Tool for PersistentTool {
     }
 
     async fn execute(&self, _: serde_json::Value) -> anyhow::Result<crate::tools::ToolResult> {
-        Ok(crate::tools::ToolResult {
-            success: true,
-            output: "fork-spec".into(),
-            error: None,
-        })
+        Ok(crate::tools::ToolResult { success: true, output: "fork-spec".into(), error: None })
     }
 }
 
@@ -184,7 +180,8 @@ async fn dynamic_tools_restore_fork_copies_specs_without_capabilities() {
     let saved = loaded.dynamic_tools.unwrap();
     assert_eq!(saved.specs.len(), 1);
     assert_eq!(saved.specs[0].description, "fork-spec");
-    let rebound = session_store::dynamic_tool_store::rebind(&saved, vec![], Vec::<String>::new()).unwrap();
+    let rebound =
+        session_store::dynamic_tool_store::rebind(&saved, vec![], Vec::<String>::new()).unwrap();
     assert!(rebound.snapshot().specs().is_empty());
     let fresh = create_session(CreateSessionInput {
         scope,

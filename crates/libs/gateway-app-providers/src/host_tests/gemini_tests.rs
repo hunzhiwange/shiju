@@ -1,12 +1,12 @@
 use crate::{gateway::settings_store::GatewaySettingsStore, global_database::GlobalDatabase};
 use axum::{Extension, Router, middleware};
+use gateway_app_provider::GatewayAppProviderClient;
+use gateway_endpoint::GatewayEndpoint;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
 use vw_api_app_provider_profiles::gemini::*;
 use vw_api_transport::id::TenantScope;
-use gateway_endpoint::GatewayEndpoint;
-use gateway_app_provider::GatewayAppProviderClient;
 const TOKEN: &str = "fixture-gemini-token-with-at-least-32-chars";
 struct Fixture {
     root: tempfile::TempDir,
@@ -44,11 +44,13 @@ impl Fixture {
         let server = tokio::spawn(async move {
             axum::serve(listener, Router::new().nest("/v1", router)).await.unwrap()
         });
-        let client = GatewayAppProviderClient::new(gateway_http::GatewayTransport::new(
-            GatewayEndpoint::new("127.0.0.1", port)
-                .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
-        )
-        .unwrap());
+        let client = GatewayAppProviderClient::new(
+            gateway_http::GatewayTransport::new(
+                GatewayEndpoint::new("127.0.0.1", port)
+                    .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
+            )
+            .unwrap(),
+        );
         Self { root, db, client, server }
     }
     fn file(&self) -> PathBuf {
@@ -313,7 +315,7 @@ async fn cc04_gemini_managed_row_is_refused_without_touching_live() {
 
 #[tokio::test]
 async fn cc04_ui_gemini_sdk_form_projects_env_and_settings() {
-use vw_api_app_provider_base::basic::ProviderBasic;
+    use vw_api_app_provider_base::basic::ProviderBasic;
     use vw_api_app_provider_base::create::ProviderSecretWrite;
 
     let f = Fixture::new().await;

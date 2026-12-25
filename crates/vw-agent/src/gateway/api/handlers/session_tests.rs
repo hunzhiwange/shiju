@@ -2,12 +2,12 @@ use super::router;
 
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::Extension;
 use axum::http::{Method, Request, StatusCode};
+use model_types::Provider;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast;
@@ -75,12 +75,6 @@ async fn response_status(method: Method, uri: &str) -> StatusCode {
         .status()
 }
 
-
-
-
-
-
-
 #[test]
 fn session_router_can_be_constructed() {
     let _: Router<AppState> = router();
@@ -124,10 +118,6 @@ async fn session_router_rejects_unknown_paths() {
         StatusCode::NOT_FOUND
     );
 }
-
-
-
-
 
 #[tokio::test]
 async fn persist_stream_chat_turn_creates_user_and_assistant_messages() {

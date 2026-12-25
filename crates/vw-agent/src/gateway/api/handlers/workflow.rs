@@ -1,11 +1,11 @@
-use std::sync::Arc;
 use axum::Router;
+use std::sync::Arc;
 
-use vw_api_transport::TenantScope;
-use vw_api_workflow::WorkflowRunRequest;
 use crate::app::agent::gateway::ApiError;
 use crate::app::agent::gateway::state::AppState;
 use crate::app::agent::tools::ToolRuntimeContext;
+use vw_api_transport::TenantScope;
+use vw_api_workflow::WorkflowRunRequest;
 use workflow_engine::WorkflowRuntime;
 
 pub(crate) fn router() -> Router<AppState> {
@@ -20,9 +20,13 @@ fn workflow_runtime(
     Ok(WorkflowRuntime {
         run_budget: workflow_engine::WorkflowRunBudget::default(),
         provider: state.provider.clone(),
-        knowledge_provider: Some(Arc::new(agent_knowledge::runtime_store::knowledge_store_from_config(
-            state.config.lock().clone(), &agent_paths::paths().home, tenant.clone(),
-        )?)),
+        knowledge_provider: Some(Arc::new(
+            agent_knowledge::runtime_store::knowledge_store_from_config(
+                state.config.lock().clone(),
+                &agent_paths::paths().home,
+                tenant.clone(),
+            )?,
+        )),
         document_extractor: None,
         tool_provider: Some(Arc::new(GatewayWorkflowToolProvider {
             ctx: crate::session::ui_store::with_tenant_scope_sync(tenant.clone(), || {
@@ -37,11 +41,15 @@ fn workflow_runtime(
     })
 }
 
-type GatewayWorkflowToolProvider = gateway_workflow::tool_provider::GatewayWorkflowToolProvider<crate::tools::context::AgentContextHost>;
+type GatewayWorkflowToolProvider = gateway_workflow::tool_provider::GatewayWorkflowToolProvider<
+    crate::tools::context::AgentContextHost,
+>;
 #[cfg(test)]
-use gateway_workflow::tool_provider::{workflow_tool_call_error_text, workflow_request_root};
+use gateway_workflow::tool_provider::{workflow_request_root, workflow_tool_call_error_text};
 fn workflow_tool_runtime_context(request: &WorkflowRunRequest) -> ToolRuntimeContext {
-    gateway_workflow::tool_provider::workflow_tool_runtime_context::<crate::tools::context::AgentContextHost>(request)
+    gateway_workflow::tool_provider::workflow_tool_runtime_context::<
+        crate::tools::context::AgentContextHost,
+    >(request)
 }
 
 #[cfg(test)]

@@ -71,8 +71,14 @@ pub(crate) async fn preflight_reviewed_linux_stdio(
     require_owned_session: bool,
 ) -> anyhow::Result<()> {
     resolve_for_owner(
-        owner, session, cwd, project_selected, SelectionMode::Preflight { require_owned_session }, || true,
-    ).await?;
+        owner,
+        session,
+        cwd,
+        project_selected,
+        SelectionMode::Preflight { require_owned_session },
+        || true,
+    )
+    .await?;
     Ok(())
 }
 
@@ -82,9 +88,13 @@ pub(crate) async fn preflight_reviewed_linux_stdio_launch(
     project_selected: &[McpServer],
 ) -> anyhow::Result<()> {
     resolve_for_launch(
-        identity, cwd, project_selected, SelectionMode::Preflight { require_owned_session: false },
+        identity,
+        cwd,
+        project_selected,
+        SelectionMode::Preflight { require_owned_session: false },
         || true,
-    ).await?;
+    )
+    .await?;
     Ok(())
 }
 
@@ -100,7 +110,8 @@ async fn resolve_for_session(
             !launch.cancelled().is_cancelled()
                 && launch.expires().is_none_or(|expiry| Instant::now() < expiry)
         }
-    }).await
+    })
+    .await
 }
 
 async fn resolve_for_launch(
@@ -236,7 +247,10 @@ fn resolve(
                     vw_api_mcp_management::McpFailureCode::NotFound
                     | vw_api_mcp_management::McpFailureCode::PermissionDenied
                     | vw_api_mcp_management::McpFailureCode::StaleRevision
-                        if !matches!(mode, SelectionMode::Preflight { .. }) => Ok(None),
+                        if !matches!(mode, SelectionMode::Preflight { .. }) =>
+                    {
+                        Ok(None)
+                    }
                     error => Err(load(error)),
                 },
                 |service| Ok(Some(service)),

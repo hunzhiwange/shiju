@@ -1,6 +1,6 @@
 use crate::app::agent::agent::dispatcher::NativeToolDispatcher;
-use model_types::{ChatResponse, ToolCall};
 use config_agent::AgentDefinitionConfig;
+use model_types::{ChatResponse, ToolCall};
 
 use super::helpers::{
     CountingTool, EchoTool, FailingProvider, FailingTool, PanickingTool, ScriptedProvider,

@@ -65,10 +65,6 @@ fn codex_discovery_processor_batch_inner_call_respects_request_snapshot() {
     assert!(!output.contains("PRIVATE_FIXTURE_CONTENT"));
 }
 
-
-
-
-
 struct EnabledTraceSubscriber;
 
 impl tracing::Subscriber for EnabledTraceSubscriber {
@@ -135,17 +131,6 @@ fn delta_texts(events: &[StreamEvent]) -> Vec<String> {
         .collect()
 }
 
-
-
-
-
-
-
-
-
-
-
-
 #[test]
 fn background_agent_launch_preserves_running_lifecycle_in_session_output() {
     let planned = super::AgentToolPlannedCall::new(
@@ -188,9 +173,6 @@ fn background_agent_launch_preserves_running_lifecycle_in_session_output() {
     assert_eq!(ui_payload["metadata"]["child_session_id"], "child-session");
     assert_eq!(session_payload["metadata"]["child_session_id"], "child-session");
 }
-
-
-
 
 #[cfg(not(target_arch = "wasm32"))]
 #[test]
@@ -358,24 +340,6 @@ fn configured_agent_tool_limit_refills_each_open_slot() {
         vec![Some("task-0"), Some("task-1"), Some("task-2"), Some("task-3"), Some("task-4"),]
     );
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[test]
 fn run_tool_and_record_reports_parse_errors_for_streaming_tools_and_deduplicates() {
@@ -618,11 +582,9 @@ fn run_batch_tool_and_record_passes_schema_args_and_legacy_parameters() {
     let dir = tempfile::tempdir().unwrap();
     let file = dir.path().join("input.txt");
     std::fs::write(&file, "batch argument fixture").unwrap();
-    for (tool, key) in [
-        ("file_read", "args"),
-        ("file_read", "parameters"),
-        ("functions.file_read", "args"),
-    ] {
+    for (tool, key) in
+        [("file_read", "args"), ("file_read", "parameters"), ("functions.file_read", "args")]
+    {
         let session_id = unique_session("batch-schema-args");
         let mut session = Session::new(session_id.clone());
         let mut call = json!({"tool":tool});
@@ -639,12 +601,6 @@ fn run_batch_tool_and_record_passes_schema_args_and_legacy_parameters() {
         assert!(output.contains("全部 1 个工具均执行成功"));
     }
 }
-
-
-
-
-
-
 
 #[test]
 fn run_tool_and_record_records_successful_todoread_and_deduplicates_repeated_calls() {
@@ -1091,14 +1047,6 @@ async fn run_batch_tool_and_record_uses_existing_tokio_runtime_for_parallel_call
     assert_eq!(session.messages.len(), 2);
     assert_eq!(state.non_todo_tool_runs, 0);
 }
-
-
-
-
-
-
-
-
 
 #[cfg(unix)]
 #[test]

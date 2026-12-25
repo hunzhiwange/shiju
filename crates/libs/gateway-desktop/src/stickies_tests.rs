@@ -35,7 +35,8 @@ fn personal_boards_support_safe_retries_and_reject_stale_edits() {
         NoteChanges { revision: 1, edits: vec![Edit::Move(0, Folder::Archive), Edit::Delete(0)] };
     assert!(write(&store, &first, invalid).is_err());
     assert!(read(&store, &first).unwrap() == board);
-    board.notes[0].position = Some(BoardPosition { x: 180, y: 240, layer: 1 });
+    board.notes[0].position =
+        Some(BoardPosition { x: -180, y: i64::from(u32::MAX) + 240, layer: 1 });
     let place = NoteChanges { revision: 1, edits: vec![Edit::Update(0, board.notes[0].clone())] };
     assert!(write(&store, &first, place).unwrap());
     board.revision += 1;
@@ -45,4 +46,29 @@ fn personal_boards_support_safe_retries_and_reject_stale_edits() {
     assert!(write(&store, &first, delete.clone()).unwrap());
     assert!(write(&store, &first, delete).unwrap());
     assert!(read(&store, &first).unwrap().notes.is_empty());
+}
+
+#[test]
+fn quick_create_sticky_note_prepends_to_board_and_cycles_paper() {
+    let home = tempfile::tempdir().unwrap();
+    let store = GatewaySettingsStore::new(GlobalDatabase::for_home(home.path()).unwrap()).unwrap();
+    let tenant = TenantScope::default().with_user_id(UserId::new("sticky-user").unwrap());
+
+    assert!(create_note(&store, &tenant, "   ".into()).is_err());
+
+    let first = create_note(&store, &tenant, "便签一".into()).unwrap();
+    assert_eq!(first.revision, 1);
+    assert_eq!(first.note.text, "便签一");
+    assert_eq!(first.note.folder, Folder::Board);
+    assert_eq!(first.note.paper, Paper::Lemon);
+
+    let second = create_note(&store, &tenant, "便签二".into()).unwrap();
+    assert_eq!(second.revision, 2);
+    assert_eq!(second.note.paper, Paper::Rose);
+
+    let board = read(&store, &tenant).unwrap();
+    assert_eq!(board.revision, 2);
+    assert_eq!(board.notes.len(), 2);
+    assert_eq!(board.notes[0].text, "便签二");
+    assert_eq!(board.notes[1].text, "便签一");
 }

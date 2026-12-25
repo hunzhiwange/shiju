@@ -1,12 +1,12 @@
 use super::*;
+use agent_gateway::route_catalog::gateway_route_summary;
 use gateway_types::{GatewayRateLimiter, IdempotencyStore};
 use std::time::Duration;
-use agent_gateway::route_catalog::gateway_route_summary;
 
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
+use model_types::Provider;
 use std::sync::Arc;
 use tower::util::ServiceExt;
 
@@ -52,11 +52,7 @@ fn state() -> AppState {
 async fn external_router_registers_only_declared_webhook_methods() {
     let app = external_router().with_state(state());
 
-    for (method, path) in [
-        ("POST", "/v1/health"),
-        ("GET", "/v1/webhook"),
-        ("GET", "/v1/qq"),
-    ] {
+    for (method, path) in [("POST", "/v1/health"), ("GET", "/v1/webhook"), ("GET", "/v1/qq")] {
         let request = Request::builder().method(method).uri(path).body(Body::empty()).unwrap();
         let response = app.clone().oneshot(request).await.unwrap();
         assert_eq!(response.status(), StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
@@ -79,9 +75,7 @@ async fn external_router_registers_only_declared_webhook_methods() {
 
 #[test]
 fn gateway_route_summary_lists_tenant_policy_and_client_api_entries() {
-    let lines = gateway_route_summary(GatewayRouteSummaryOptions {
-        qq_webhook_enabled: true,
-    });
+    let lines = gateway_route_summary(GatewayRouteSummaryOptions { qq_webhook_enabled: true });
     let text = lines.join("\n");
 
     assert!(text.contains("Public probes and third-party webhooks (no tenant headers):"));
@@ -214,16 +208,12 @@ async fn stateful_handler_router_registers_shiju_gateway_routes() {
 
 #[test]
 fn gateway_route_summary_hides_disabled_optional_routes() {
-    let lines = gateway_route_summary(GatewayRouteSummaryOptions {
-        qq_webhook_enabled: false,
-    });
+    let lines = gateway_route_summary(GatewayRouteSummaryOptions { qq_webhook_enabled: false });
     let text = lines.join("\n");
 
     assert!(!text.contains("GET    /health"), "root health route should not be shown");
 
-    for route in
-        ["/v1/whatsapp", "/v1/linq", "/v1/wati", "/v1/nextcloud-talk", "/v1/qq"]
-    {
+    for route in ["/v1/whatsapp", "/v1/linq", "/v1/wati", "/v1/nextcloud-talk", "/v1/qq"] {
         assert!(!text.contains(route), "disabled route should not be shown: {route}");
     }
 }

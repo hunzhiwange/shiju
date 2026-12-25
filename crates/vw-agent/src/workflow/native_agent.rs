@@ -19,7 +19,9 @@ pub(super) struct NativeTools {
 pub(super) use workflow_engine::check_allowed;
 
 impl workflow_engine::native_tools::NativeToolHost for NativeTools {
-    fn allowed_tools(&self) -> Option<&Value> { self.allowed_tools.as_ref() }
+    fn allowed_tools(&self) -> Option<&Value> {
+        self.allowed_tools.as_ref()
+    }
     fn execute(&self, name: &str, args: &str) -> Result<tool_types::ToolCallResult, String> {
         execute_tool_call(name, args, &self.context).map_err(|error| match error {
             crate::tools::ToolCallError::Denied { message, .. }
@@ -49,7 +51,12 @@ impl workflow_engine::native_agent::NativeAgentHost for NativeAgent {
         self.parent.options.get("allowed_tools")
     }
 
-    fn prepare_stage(&self, request: WorkflowAgentRequest, allowed: Vec<String>, cancellation: CancellationToken) -> Result<Self::Stage, String> {
+    fn prepare_stage(
+        &self,
+        request: WorkflowAgentRequest,
+        allowed: Vec<String>,
+        cancellation: CancellationToken,
+    ) -> Result<Self::Stage, String> {
         let mut parent = self.parent.clone();
         parent.session = format!("workflow-stage-{}", uuid::Uuid::new_v4());
         parent.model = Some(request.model);
@@ -87,7 +94,9 @@ impl workflow_engine::native_agent::NativeAgentHost for NativeAgent {
     }
 
     fn with_stage<F>(stage: Self::Stage, consume: F) -> Result<WorkflowAgentResult, String>
-    where F: FnOnce(session_port::PromptTurn) -> Result<WorkflowAgentResult, String> {
+    where
+        F: FnOnce(session_port::PromptTurn) -> Result<WorkflowAgentResult, String>,
+    {
         let (parent, tenant) = stage;
         crate::session::ui_store::with_tenant_scope_sync(tenant, || {
             consume(crate::session::runtime::start_prompt(parent))
@@ -105,7 +114,12 @@ impl workflow_engine::native_agent::NativeAgentHost for NativeAgent {
 
 #[async_trait::async_trait]
 impl WorkflowAgentProvider for NativeAgent {
-    async fn run(&self, request: WorkflowAgentRequest, _tools: Arc<dyn WorkflowToolProvider>) -> Result<WorkflowAgentResult, String> {
-        workflow_engine::native_agent::run_agent(self.clone(), request, self.cancellation.clone()).await
+    async fn run(
+        &self,
+        request: WorkflowAgentRequest,
+        _tools: Arc<dyn WorkflowToolProvider>,
+    ) -> Result<WorkflowAgentResult, String> {
+        workflow_engine::native_agent::run_agent(self.clone(), request, self.cancellation.clone())
+            .await
     }
 }

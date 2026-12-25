@@ -69,3 +69,27 @@ fn formulas_follow_ranges_dependencies_and_sheet_coordinates() {
     assert!(!results.contains_key(&26));
     assert!(calculate(CellValues::from([(5200, "1".into())])).is_err());
 }
+
+#[test]
+fn quick_create_text_memo_prepends_text_note_and_rejects_blank_input() {
+    let home = tempfile::tempdir().unwrap();
+    let store = GatewaySettingsStore::new(GlobalDatabase::for_home(home.path()).unwrap()).unwrap();
+    let tenant = TenantScope::default().with_user_id(UserId::new("memo-user").unwrap());
+
+    assert!(create_text(&store, &tenant, "   \n\t ".into()).is_err());
+
+    let first = create_text(&store, &tenant, "第一条摘录".into()).unwrap();
+    assert_eq!(first.revision, 1);
+    assert!(first.note.title.is_empty());
+    assert!(first.note.valid());
+    assert!(matches!(&first.note.body, Body::Text(text) if text == "第一条摘录"));
+
+    let second = create_text(&store, &tenant, "第二条摘录".into()).unwrap();
+    assert_eq!(second.revision, 2);
+
+    let book = read(&store, &tenant).unwrap();
+    assert_eq!(book.revision, 2);
+    assert_eq!(book.notes.len(), 2);
+    assert!(matches!(&book.notes[0].body, Body::Text(text) if text == "第二条摘录"));
+    assert!(matches!(&book.notes[1].body, Body::Text(text) if text == "第一条摘录"));
+}

@@ -467,7 +467,8 @@ fn headers(session: &CopilotSession) -> Result<HeaderMap, StatusCode> {
         .ok()
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or(StatusCode::UNAUTHORIZED)?;
-    if token.is_empty() || token.len() > 16384 || !token.bytes().all(|byte| byte.is_ascii_graphic()) {
+    if token.is_empty() || token.len() > 16384 || !token.bytes().all(|byte| byte.is_ascii_graphic())
+    {
         return Err(StatusCode::UNAUTHORIZED);
     }
     let mut authorization = session.authorization.clone();
@@ -618,10 +619,8 @@ fn project_models(
                 ),
             },
         );
-        let efforts = supports
-            .reasoning_effort
-            .filter(|values| !values.is_empty())
-            .map(|mut values| {
+        let efforts =
+            supports.reasoning_effort.filter(|values| !values.is_empty()).map(|mut values| {
                 values.retain(|value| {
                     matches!(
                         value.as_str(),

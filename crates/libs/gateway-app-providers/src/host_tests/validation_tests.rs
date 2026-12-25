@@ -41,7 +41,10 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
         }
     });
     let request: AppProviderCreate = serde_json::from_value(wire.clone()).unwrap();
-    let summary = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_create(AppId::Claude, "fixture", &request).await.unwrap();
+    let summary = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+        .app_provider_create(AppId::Claude, "fixture", &request)
+        .await
+        .unwrap();
     assert!(!serde_json::to_string(&summary).unwrap().contains("secret"));
     let settings = GatewaySettingsStore::new(db.clone()).unwrap();
     let key = "\"claude\":fixture";
@@ -55,19 +58,28 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
     wire["requestOptions"] = json!({"requestHeaders":{"Bad Header":"fixture-header-secret"}});
     let bad: AppProviderCreate = serde_json::from_value(wire.clone()).unwrap();
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_create(AppId::Claude, "bad", &bad).await.unwrap_err().contains("400")
+        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+            .app_provider_create(AppId::Claude, "bad", &bad)
+            .await
+            .unwrap_err()
+            .contains("400")
     );
     let bad: AppProviderUpdate =
         serde_json::from_value(json!({"requestOptions":wire["requestOptions"]})).unwrap();
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_update(AppId::Claude, "fixture", &bad)
+        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+            .app_provider_update(AppId::Claude, "fixture", &bad)
             .await
             .unwrap_err()
             .contains("400")
     );
     let bad:AppProviderWrite=serde_json::from_value(json!({"name":"fixture","protocol":"anthropic","apiKey":"fixture-secret","baseUrl":"https://fixture.test","model":"fixture","requestOptions":wire["requestOptions"]})).unwrap();
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_save(AppId::Claude, "fixture", &bad).await.unwrap_err().contains("400")
+        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+            .app_provider_save(AppId::Claude, "fixture", &bad)
+            .await
+            .unwrap_err()
+            .contains("400")
     );
     assert_eq!(settings.get(&tenant, "app_providers.records", key).unwrap().unwrap(), before);
     assert_eq!(AppProviderStore::new(db).unwrap().list(&tenant, AppId::Claude).unwrap().len(), 1);
@@ -75,14 +87,19 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
     original["settingsConfig"] = json!({"env":{"APP_PRIVATE":"keep"}});
     original["meta"] = json!({"unknown":{"nested":42}});
     settings.upsert(&tenant, "app_providers.records", key, &original.to_string()).unwrap();
-    let patch: AppProviderUpdate = serde_json::from_value(
-        json!({"name":"edited","requestOptions":{"cacheInjection":true}}),
-    )
-    .unwrap();
-    gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_update(AppId::Claude, "fixture", &patch).await.unwrap();
+    let patch: AppProviderUpdate =
+        serde_json::from_value(json!({"name":"edited","requestOptions":{"cacheInjection":true}}))
+            .unwrap();
+    gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+        .app_provider_update(AppId::Claude, "fixture", &patch)
+        .await
+        .unwrap();
     let mut put = bad;
     put.request_options = None;
-    gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_save(AppId::Claude, "fixture", &put).await.unwrap();
+    gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+        .app_provider_save(AppId::Claude, "fixture", &put)
+        .await
+        .unwrap();
     let kept: serde_json::Value = serde_json::from_str(
         &settings.get(&tenant, "app_providers.records", key).unwrap().unwrap(),
     )
@@ -97,7 +114,10 @@ async fn cc04_validation_sdk_api_persists_options_and_rejects_bypass_without_mut
     assert_eq!(kept["requestOptions"]["cacheInjection"], true);
     let clear: AppProviderUpdate =
         serde_json::from_value(json!({"requestOptions":{"requestHeaders":{}}})).unwrap();
-    gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_update(AppId::Claude, "fixture", &clear).await.unwrap();
+    gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+        .app_provider_update(AppId::Claude, "fixture", &clear)
+        .await
+        .unwrap();
     let cleared: serde_json::Value = serde_json::from_str(
         &settings.get(&tenant, "app_providers.records", key).unwrap().unwrap(),
     )
@@ -207,7 +227,10 @@ async fn cc04_validation_preview_checks_permission_before_options_and_never_writ
     }))
     .unwrap();
     for (token, status) in [("invalid", 401), (TOKEN, 400)] {
-        let error = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_preview(AppId::Claude, &request, token).await.unwrap_err();
+        let error = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+            .app_provider_preview(AppId::Claude, &request, token)
+            .await
+            .unwrap_err();
         assert!(
             matches!(error,gateway_http::AgentAppsReadError::Http{status:actual,body} if actual==status && body.is_null())
         );

@@ -243,7 +243,7 @@ mod chat_knowledge_admission {
     #[test]
     fn full_access_cannot_approve_knowledge_writes() {
         let context = Context::new("session", None).with_bypass_non_cli_approval_for_turn(true);
-        for name in ["knowledge_create", "knowledge_import", "knowledge_reindex"] {
+        for name in ["knowledge_import", "knowledge_reindex"] {
             assert!(!context.can_bypass_non_cli_approval(name));
         }
         assert!(context.can_bypass_non_cli_approval("bash"));

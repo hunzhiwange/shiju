@@ -54,25 +54,39 @@ async fn command_list_returns_named_command_metadata() {
 
 #[tokio::test]
 async fn agent_list_returns_keyed_agent_metadata() {
-    gateway_misc::test_contract::agent_list_returns_keyed_agent_metadata::<Host>(crate::session::ui_store::current_tenant_scope()).await;
+    gateway_misc::test_contract::agent_list_returns_keyed_agent_metadata::<Host>(
+        crate::session::ui_store::current_tenant_scope(),
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn skill_list_returns_named_and_located_skill_metadata() {
-    gateway_misc::test_contract::skill_list_returns_named_and_located_skill_metadata::<Host>().await;
+    gateway_misc::test_contract::skill_list_returns_named_and_located_skill_metadata::<Host>()
+        .await;
 }
 
 #[tokio::test]
 async fn list_handlers_ignore_legacy_invalid_project_json() {
-    gateway_misc::test_contract::list_handlers_ignore_legacy_invalid_project_json::<Host>(crate::session::ui_store::current_tenant_scope(), crate::global::paths().data.clone()).await;
+    gateway_misc::test_contract::list_handlers_ignore_legacy_invalid_project_json::<Host>(
+        crate::session::ui_store::current_tenant_scope(),
+        crate::global::paths().data.clone(),
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn agent_profile_api_catalog_includes_disabled_only_when_requested() {
     let _env_lock = crate::test_support::global_async_env_lock().lock().await;
-    gateway_misc::test_contract::agent_profile_api_catalog_includes_disabled_only_when_requested::<Host, _>(crate::session::ui_store::current_tenant_scope(), |directory| async move {
-            crate::gateway::instance::with_instance(directory, || {
-                Box::pin(async { Ok(crate::agent::get("acp-snow").await.is_none()) })
-            }).await.unwrap()
-        }).await;
+    gateway_misc::test_contract::agent_profile_api_catalog_includes_disabled_only_when_requested::<
+        Host,
+        _,
+    >(crate::session::ui_store::current_tenant_scope(), |directory| async move {
+        crate::gateway::instance::with_instance(directory, || {
+            Box::pin(async { Ok(crate::agent::get("acp-snow").await.is_none()) })
+        })
+        .await
+        .unwrap()
+    })
+    .await;
 }

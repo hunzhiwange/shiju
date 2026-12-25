@@ -1,6 +1,6 @@
-pub use worktree_core::*;
 #[cfg(not(target_arch = "wasm32"))]
 pub use super::host_adapter::initialize_host;
+pub use worktree_core::*;
 #[cfg(target_arch = "wasm32")]
 fn initialize_host() {}
 

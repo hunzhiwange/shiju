@@ -85,7 +85,8 @@ impl RetryBudget {
             let mut consumer_closed = false;
             let result = operation(&mut |event| {
                 output_started |= matches!(&event, StreamEvent::Delta(text) if !text.is_empty())
-                    || matches!(&event, StreamEvent::Tool(_));
+                    || matches!(&event, StreamEvent::Tool(_))
+                    || matches!(&event, StreamEvent::ModelToolCalls(calls) if !calls.is_empty());
                 let accepted = sink(event);
                 consumer_closed |= !accepted;
                 accepted
@@ -176,6 +177,7 @@ impl RetryBudget {
                         connection_failures = connection_failures.saturating_add(1);
                         delay
                     } else {
+                        connection_failures = 0;
                         let local = provider_retry_backoff_ms(
                             self.backoff_ms,
                             self.failures.min(u64::from(u32::MAX)) as u32,
@@ -186,17 +188,19 @@ impl RetryBudget {
                             .unwrap_or(local)
                             .min(crate::retry_delay::RETRY_MAX_DELAY)
                     };
-                    if !self.emit(
-                        sink,
-                        RecoveryPhase::Waiting,
-                        wait_ms,
-                        &reason,
-                        if connection_failure {
-                            "等待网络恢复后重连；可随时取消"
-                        } else {
-                            "等待后重试同一模型"
-                        },
-                    ) {
+                    let accepted = if connection_failure {
+                        sink(StreamEvent::ModelRecovery(ModelRecovery {
+                            attempt: connection_failures,
+                            max_attempts: 0,
+                            wait_ms,
+                            reason: "模型服务连接中断".into(),
+                            phase: RecoveryPhase::Waiting,
+                            next_action: "等待网络恢复后重连；可随时取消".into(),
+                        }))
+                    } else {
+                        self.emit(sink, RecoveryPhase::Waiting, wait_ms, &reason, "等待后重试同一模型")
+                    };
+                    if !accepted {
                         return Err("stream consumer stopped".into());
                     }
                     if !connection_failure {

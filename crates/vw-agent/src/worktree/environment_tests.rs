@@ -18,9 +18,6 @@ fn project(directory: &std::path::Path, start: &str) -> project::Info {
     info
 }
 
-
-
-
 fn git(path: &std::path::Path, args: &[&str]) {
     let result = std::process::Command::new("git").arg("-C").arg(path).args(args).output().unwrap();
     assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
@@ -48,10 +45,6 @@ fn fixture() -> (tempfile::TempDir, std::path::PathBuf) {
     git(root.path(), &["worktree", "add", "-b", "test-environment", checkout.to_str().unwrap()]);
     (root, checkout)
 }
-
-
-
-
 
 #[tokio::test]
 async fn worktree_environment_creation_failure_can_retry_without_resetting_checkout() {
@@ -117,7 +110,6 @@ async fn worktree_environment_creation_failure_can_retry_without_resetting_check
     unsubscribe();
     project::remove_local_test_project(&info.id).unwrap();
 }
-
 
 async fn isolated_tenant(
     info: &project::Info,

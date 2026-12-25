@@ -1,4 +1,4 @@
-pub use agent_question::{event, Error};
+pub use agent_question::{Error, event};
 pub use question_types::*;
 
 pub async fn ask(input: AskInput) -> Result<Vec<Answer>, Error> {
@@ -9,7 +9,8 @@ pub(crate) async fn ask_sensitive(
     input: AskInput,
     form: question_types::McpForm,
 ) -> Result<Vec<Answer>, Error> {
-    agent_question::ask_sensitive(input, form, crate::session::ui_store::current_tenant_scope()).await
+    agent_question::ask_sensitive(input, form, crate::session::ui_store::current_tenant_scope())
+        .await
 }
 
 pub fn reply(input: ReplyInput) {

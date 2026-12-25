@@ -1,11 +1,11 @@
 use super::*;
-use tool_services::scheduler::PendingToolCall;
 use crate::observability::NoopObserver;
 use crate::observability::traits::ObserverMetric;
 use async_trait::async_trait;
 use std::any::Any;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use tool_services::scheduler::PendingToolCall;
 
 struct RecordingObserver {
     events: Mutex<Vec<ObserverEvent>>,
@@ -313,7 +313,8 @@ async fn qualified_builtin_calls_use_registered_ids_and_exposure() {
         Testcov0093Tool::new("shell", shell_calls.clone()),
         Testcov0093Tool::new("file_read", read_calls.clone()),
     ]);
-    let context = Arc::new(ToolUseContext::default().with_tool_exposure_snapshot(["shell".to_string()]));
+    let context =
+        Arc::new(ToolUseContext::default().with_tool_exposure_snapshot(["shell".to_string()]));
 
     let outcomes = execute_tools_sequential(
         &[

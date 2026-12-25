@@ -8,9 +8,9 @@ use std::thread;
 use serde_json::{Map, Value, json};
 
 use super::*;
-use session_instructions::normalize_str;
 use crate::app::agent::project::instance;
 use crate::app::agent::session::message;
+use session_instructions::normalize_str;
 
 static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 

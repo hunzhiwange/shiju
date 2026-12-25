@@ -1,3 +1,4 @@
+use gateway_endpoint::GatewayEndpoint;
 use std::{
     fs,
     path::Path,
@@ -5,7 +6,6 @@ use std::{
     time::Duration,
 };
 use vw_api_transport::id::TenantScope;
-use gateway_endpoint::GatewayEndpoint;
 use vw_gateway_client::GatewayClient;
 
 const CHILD_TEST: &str = "gateway::api::handlers::diagnostic_gateway_fixture::gateway_child";

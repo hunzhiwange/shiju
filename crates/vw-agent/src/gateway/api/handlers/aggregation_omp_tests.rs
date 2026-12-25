@@ -1,1 +1,4 @@
-include!(concat!(env!("CARGO_MANIFEST_DIR"), "/../libs/gateway-aggregation/tests/host/aggregation_omp_tests.rs"));
+include!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../libs/gateway-aggregation/tests/host/aggregation_omp_tests.rs"
+));

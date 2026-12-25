@@ -1,11 +1,8 @@
 use super::registry;
+use config_worktree::WorktreeSettings;
 use serde_json::json;
 use std::path::{Path, PathBuf};
-use {
-    vw_api_transport::id::ProjectScope,
-    vw_api_transport::id::TenantScope,
-};
-use config_worktree::WorktreeSettings;
+use {vw_api_transport::id::ProjectScope, vw_api_transport::id::TenantScope};
 
 fn isolated(test: &str) -> bool {
     const CHILD: &str = "SHIJU_WORKTREE_CLEANUP_FLOW_CHILD";
@@ -77,7 +74,6 @@ impl Fixture {
         git(&self.primary, &["worktree", "add", "-b", name, path.to_str().unwrap()]);
         registry::register(&self.scope, &self.primary, &path).await.unwrap()
     }
-
 }
 
 fn request(root: &Path) -> crate::session::processor::Request {

@@ -10,8 +10,11 @@ use crate::app::agent::gateway::api::handlers;
 
 pub(crate) fn build_router(cors_whitelist: Vec<String>) -> Router {
     agent_gateway::router::build_router_with_scoped_api(
-        cors_whitelist, handler_router(), handler_router(),
-        super::api::voice_router(), super::api::media_router(),
+        cors_whitelist,
+        handler_router(),
+        handler_router(),
+        super::api::voice_router(),
+        super::api::media_router(),
     )
 }
 

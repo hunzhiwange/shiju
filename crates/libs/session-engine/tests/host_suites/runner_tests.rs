@@ -93,7 +93,12 @@ fn workspace_skill_reference_does_not_activate_body() {
     let mut protocol = super::DesktopSessionProtocol::new(skills, "main", 20_000);
     let explicit_skill = ["rustcodegraph".to_string()].into_iter().collect();
     protocol
-        .prepare_native_skill_context::<super::AgentRunnerHost>(&req.session, &req.options, &history, &explicit_skill)
+        .prepare_native_skill_context::<super::AgentRunnerHost>(
+            &req.session,
+            &req.options,
+            &history,
+            &explicit_skill,
+        )
         .expect("ACP must leave skill loading to the adapter");
     let messages = protocol.assemble(&history, &instructions, false).expect("ACP protocol");
     assert_eq!(messages.len(), 2);
@@ -329,10 +334,14 @@ fn handle_docs_request_lists_docs_files_and_finishes() {
     let mut session = super::Session::new(ctx.session.clone());
     let mut events = Vec::new();
 
-    session_engine::runner::handle_docs_request::<super::AgentRunnerHost>(&mut session, &ctx, &mut |event| {
-        events.push(event);
-        true
-    });
+    session_engine::runner::handle_docs_request::<super::AgentRunnerHost>(
+        &mut session,
+        &ctx,
+        &mut |event| {
+            events.push(event);
+            true
+        },
+    );
 
     assert_eq!(session.messages.len(), 1);
     assert_eq!(session.messages[0].role, super::Role::Assistant);
@@ -353,10 +362,14 @@ fn handle_docs_request_emits_error_when_docs_directory_is_missing() {
     let mut session = super::Session::new(ctx.session.clone());
     let mut events = Vec::new();
 
-    session_engine::runner::handle_docs_request::<super::AgentRunnerHost>(&mut session, &ctx, &mut |event| {
-        events.push(event);
-        true
-    });
+    session_engine::runner::handle_docs_request::<super::AgentRunnerHost>(
+        &mut session,
+        &ctx,
+        &mut |event| {
+            events.push(event);
+            true
+        },
+    );
 
     assert_eq!(session.messages.len(), 1);
     assert_eq!(session.messages[0].role, super::Role::System);
@@ -376,10 +389,14 @@ fn handle_docs_request_stops_before_done_when_delta_is_rejected() {
     let mut session = super::Session::new(ctx.session.clone());
     let mut events = Vec::new();
 
-    session_engine::runner::handle_docs_request::<super::AgentRunnerHost>(&mut session, &ctx, &mut |event| {
-        events.push(event);
-        false
-    });
+    session_engine::runner::handle_docs_request::<super::AgentRunnerHost>(
+        &mut session,
+        &ctx,
+        &mut |event| {
+            events.push(event);
+            false
+        },
+    );
 
     assert_eq!(session.messages.len(), 1);
     assert_eq!(session.messages[0].role, super::Role::Assistant);
@@ -566,7 +583,9 @@ fn desktop_compaction_tool_pairs_keep_native_and_bounded_ordinary_evidence() {
     let pdf_image = messages[5].clone();
     let mut events = Vec::new();
 
-    let compacted = session_engine::runner_protocol::compact_transient_history_for_request::<super::AgentRunnerHost>(
+    let compacted = session_engine::runner_protocol::compact_transient_history_for_request::<
+        super::AgentRunnerHost,
+    >(
         "runner-transient-compaction",
         None,
         &mut messages,
@@ -584,7 +603,8 @@ fn desktop_compaction_tool_pairs_keep_native_and_bounded_ordinary_evidence() {
     .expect("summary should succeed");
 
     assert!(compacted);
-    let retained_call = messages.iter().find(|message| message["tool_calls"][0]["id"] == "pdf-call");
+    let retained_call =
+        messages.iter().find(|message| message["tool_calls"][0]["id"] == "pdf-call");
     assert_eq!(retained_call, Some(&ordinary_call), "continuation lost pdf-call");
     assert_eq!(messages[3], pdf_image);
     assert_eq!(&messages[4..6], &native_pair);
@@ -602,7 +622,9 @@ fn desktop_compaction_tool_pairs_keep_native_and_bounded_ordinary_evidence() {
     assert_eq!(messages[1]["_vw_source"]["clientTimeZone"], "Asia/Shanghai");
     let summary_requests = super::llm_runner::take_test_llm_messages("runner-transient-compaction");
     assert_eq!(summary_requests.len(), 1);
-    assert!(summary_requests[0].messages.iter().any(|message| message["content"] == "old response"));
+    assert!(
+        summary_requests[0].messages.iter().any(|message| message["content"] == "old response")
+    );
     assert!(summary_requests[0].messages.iter().all(|message| {
         message["tool_calls"].is_null() && message["role"] != "tool" && message["role"] != "native"
     }));
@@ -634,7 +656,9 @@ fn compaction_lifecycle_keeps_history_and_omits_completion_when_summary_fails() 
     let before = messages.clone();
     let mut events = Vec::new();
 
-    let error = session_engine::runner_protocol::compact_transient_history_for_request::<super::AgentRunnerHost>(
+    let error = session_engine::runner_protocol::compact_transient_history_for_request::<
+        super::AgentRunnerHost,
+    >(
         "runner-transient-compaction-failure",
         None,
         &mut messages,
@@ -681,26 +705,27 @@ fn handle_structured_tool_calls_records_denied_result_for_unallowed_tool() {
         ..llm_step("")
     };
 
-    let ran_todo_update = session_engine::runner::handle_structured_tool_calls::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &HashSet::new(),
-        "base system",
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut session_protocol,
-        &step_out,
-        "",
-        1,
-        false,
-        1,
-    );
+    let ran_todo_update =
+        session_engine::runner::handle_structured_tool_calls::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &HashSet::new(),
+            "base system",
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut tool_state,
+            &mut session_protocol,
+            &step_out,
+            "",
+            1,
+            false,
+            1,
+        );
 
     assert!(!ran_todo_update);
     assert!(session.messages.is_empty());
@@ -764,9 +789,7 @@ fn handle_structured_tool_calls_resolves_qualified_builtins_before_allowlist_che
         1,
     );
 
-    assert!(
-        llm_messages[1]["content"].as_str().unwrap().contains("qualified tool fixture")
-    );
+    assert!(llm_messages[1]["content"].as_str().unwrap().contains("qualified tool fixture"));
     assert_eq!(llm_messages[2]["content"].as_str(), Some("tool denied: file_write"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), "qualified tool fixture");
 }
@@ -794,23 +817,24 @@ fn handle_structured_tool_calls_denies_allowed_tool_on_last_step() {
         ..llm_step("")
     };
 
-    let ran_todo_update = session_engine::runner::handle_structured_tool_calls::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &allowed_tools,
-        "base system",
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |_| true,
-        &mut tool_state,
-        &mut session_protocol,
-        &step_out,
-        "",
-        1,
-        true,
-        101,
-    );
+    let ran_todo_update =
+        session_engine::runner::handle_structured_tool_calls::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &allowed_tools,
+            "base system",
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |_| true,
+            &mut tool_state,
+            &mut session_protocol,
+            &step_out,
+            "",
+            1,
+            true,
+            101,
+        );
 
     assert!(!ran_todo_update);
     assert!(session.messages.is_empty());
@@ -840,28 +864,29 @@ fn handle_assistant_text_branch_accepts_plain_final_text() {
     let empty_tools = HashSet::new();
     let step_out = llm_step("  final answer  ");
 
-    let should_continue = session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &empty_tools,
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut retries,
-        &mut step,
-        &step_out,
-        "final answer",
-        &empty_tools,
-        false,
-        1,
-        None,
-        &mut false,
-    );
+    let should_continue =
+        session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &empty_tools,
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut tool_state,
+            &mut retries,
+            &mut step,
+            &step_out,
+            "final answer",
+            &empty_tools,
+            false,
+            1,
+            None,
+            &mut false,
+        );
 
     assert!(!should_continue);
     assert_eq!(retries, 0);
@@ -890,28 +915,29 @@ fn legacy_require_agent_tool_option_does_not_reject_plain_final_text() {
 
     let step_out = llm_step("plain final answer");
 
-    let should_continue = session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &empty_tools,
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut retries,
-        &mut step,
-        &step_out,
-        "plain final answer",
-        &empty_tools,
-        false,
-        1,
-        None,
-        &mut false,
-    );
+    let should_continue =
+        session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &empty_tools,
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut tool_state,
+            &mut retries,
+            &mut step,
+            &step_out,
+            "plain final answer",
+            &empty_tools,
+            false,
+            1,
+            None,
+            &mut false,
+        );
 
     assert!(!should_continue);
     assert_eq!(event_texts(&events), vec!["done"]);
@@ -933,28 +959,29 @@ fn handle_assistant_text_branch_retries_empty_text_with_reasoning_message() {
     let mut step_out = llm_step("   ");
     step_out.reasoning_content = "reasoning only".to_string();
 
-    let should_continue = session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &empty_tools,
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut retries,
-        &mut step,
-        &step_out,
-        "",
-        &empty_tools,
-        false,
-        1,
-        None,
-        &mut false,
-    );
+    let should_continue =
+        session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &empty_tools,
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut tool_state,
+            &mut retries,
+            &mut step,
+            &step_out,
+            "",
+            &empty_tools,
+            false,
+            1,
+            None,
+            &mut false,
+        );
 
     assert!(should_continue);
     assert_eq!(retries, 1);
@@ -1076,28 +1103,29 @@ fn unfinished_todos_do_not_auto_complete_from_assistant_text() {
     .to_string();
     todo::write(&seed, &ctx).expect("seed incomplete todos");
 
-    let should_continue = session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &allowed_tools,
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut retries,
-        &mut step,
-        &step_out,
-        answer,
-        &empty_tools,
-        false,
-        1,
-        None,
-        &mut false,
-    );
+    let should_continue =
+        session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &allowed_tools,
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut tool_state,
+            &mut retries,
+            &mut step,
+            &step_out,
+            answer,
+            &empty_tools,
+            false,
+            1,
+            None,
+            &mut false,
+        );
 
     let todos: Vec<todo::Todo> =
         serde_json::from_str(&todo::read(&ctx).expect("read todos")).expect("parse todos");
@@ -1117,20 +1145,21 @@ fn handle_empty_assistant_text_emits_terminal_error_after_retry_limit() {
     let mut step = 7;
     let mut events = Vec::new();
 
-    let should_continue = session_engine::runner::handle_empty_assistant_text::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &mut llm_messages,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut retries,
-        &mut step,
-        "unused reasoning",
-        true,
-        101,
-    );
+    let should_continue =
+        session_engine::runner::handle_empty_assistant_text::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &mut llm_messages,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut retries,
+            &mut step,
+            "unused reasoning",
+            true,
+            101,
+        );
 
     assert!(!should_continue);
     assert_eq!(step, 7);
@@ -1149,20 +1178,21 @@ fn handle_empty_assistant_text_retries_at_limit_boundary() {
     let mut step = 9;
     let mut events = Vec::new();
 
-    let should_continue = session_engine::runner::handle_empty_assistant_text::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &mut llm_messages,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut retries,
-        &mut step,
-        "boundary reasoning",
-        false,
-        100,
-    );
+    let should_continue =
+        session_engine::runner::handle_empty_assistant_text::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &mut llm_messages,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut retries,
+            &mut step,
+            "boundary reasoning",
+            false,
+            100,
+        );
 
     assert!(should_continue);
     assert_eq!(retries, super::EMPTY_RESPONSE_RETRY_LIMIT);
@@ -1191,7 +1221,9 @@ fn compaction_lifecycle_failure_preserves_multibyte_history() {
     ];
     let before = messages.clone();
     let mut events = Vec::new();
-    let error = session_engine::runner_protocol::compact_transient_history_for_request::<super::AgentRunnerHost>(
+    let error = session_engine::runner_protocol::compact_transient_history_for_request::<
+        super::AgentRunnerHost,
+    >(
         "chunk-failure",
         None,
         &mut messages,
@@ -1231,7 +1263,9 @@ fn compaction_lifecycle_rejects_truncated_summary_without_replacing_history() {
         serde_json::json!({"role": "user", "content": "continue"}),
     ];
     let before = messages.clone();
-    let error = session_engine::runner_protocol::compact_transient_history_for_request::<super::AgentRunnerHost>(
+    let error = session_engine::runner_protocol::compact_transient_history_for_request::<
+        super::AgentRunnerHost,
+    >(
         "truncated-summary",
         None,
         &mut messages,
@@ -1268,7 +1302,9 @@ fn compaction_lifecycle_user_anchor_survives_identical_tool_message_and_rebuild(
             },
         ]);
         assert!(
-            session_engine::runner_protocol::compact_transient_history_for_request::<super::AgentRunnerHost>(
+            session_engine::runner_protocol::compact_transient_history_for_request::<
+                super::AgentRunnerHost,
+            >(
                 "successive-rounds",
                 None,
                 &mut messages,
@@ -1577,7 +1613,9 @@ fn compaction_lifecycle_checkpoint_write_failure_keeps_raw_history() {
     let mut context = raw.clone();
     let mut events = Vec::new();
     let mut candidate_validated = false;
-    let result = session_engine::runner_protocol::compact_transient_history_for_request::<super::AgentRunnerHost>(
+    let result = session_engine::runner_protocol::compact_transient_history_for_request::<
+        super::AgentRunnerHost,
+    >(
         &id,
         Some(&mut boundary),
         &mut context,
@@ -2499,10 +2537,12 @@ fn replay_body_count(messages: &[serde_json::Value], marker: &str) -> usize {
 fn codex_skills_replay_successful_tool_survives_new_request_once_and_rejects_rewind() {
     with_discovery_processor_test(|workspace, runtime| {
         defaults_skill_source(workspace.path(), "replay-fixture", "");
-        runtime.block_on(crate::config::update_project(
-            workspace.path(),
-            serde_json::json!({"permission":{"skill":"allow"}}),
-        )).unwrap();
+        runtime
+            .block_on(crate::config::update_project(
+                workspace.path(),
+                serde_json::json!({"permission":{"skill":"allow"}}),
+            ))
+            .unwrap();
         let mut req = discovery_request(workspace.path());
         req.query = "Check whether replay-fixture applies to this task".into();
         req.options = serde_json::json!({"allowed_tools":["skill"]});
@@ -2800,7 +2840,9 @@ fn codex_plugin_compat_t42_processor_emits_around_real_summary() {
         },
     ]);
     crate::tools::scope_tool_use_context_sync(context, || {
-        session_engine::runner_protocol::compact_transient_history_for_request::<super::AgentRunnerHost>(
+        session_engine::runner_protocol::compact_transient_history_for_request::<
+            super::AgentRunnerHost,
+        >(
             &session,
             None,
             &mut history,
@@ -2846,28 +2888,29 @@ fn codex_plugin_compat_t44_session_final_text_requests_continuation() {
     let empty_tools = HashSet::new();
     let step_out = llm_step("  final answer  ");
 
-    let should_continue = session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &empty_tools,
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut retries,
-        &mut step,
-        &step_out,
-        "final answer",
-        &empty_tools,
-        false,
-        1,
-        None,
-        &mut false,
-    );
+    let should_continue =
+        session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &empty_tools,
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut tool_state,
+            &mut retries,
+            &mut step,
+            &step_out,
+            "final answer",
+            &empty_tools,
+            false,
+            1,
+            None,
+            &mut false,
+        );
 
     assert!(should_continue);
     assert_eq!(step, 1);
@@ -2898,28 +2941,29 @@ fn agcollab_processor_integrates_before_done() {
     }
     let step_out = llm_step("  final answer  ");
 
-    let should_continue = session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
-        &req,
-        &mut session,
-        &ctx,
-        &empty_tools,
-        &mut llm_messages,
-        &mut total_usage,
-        &mut |event| {
-            events.push(event);
-            true
-        },
-        &mut tool_state,
-        &mut retries,
-        &mut step,
-        &step_out,
-        "final answer",
-        &empty_tools,
-        false,
-        1,
-        None,
-        &mut false,
-    );
+    let should_continue =
+        session_engine::runner::handle_assistant_text_branch::<super::AgentRunnerHost>(
+            &req,
+            &mut session,
+            &ctx,
+            &empty_tools,
+            &mut llm_messages,
+            &mut total_usage,
+            &mut |event| {
+                events.push(event);
+                true
+            },
+            &mut tool_state,
+            &mut retries,
+            &mut step,
+            &step_out,
+            "final answer",
+            &empty_tools,
+            false,
+            1,
+            None,
+            &mut false,
+        );
 
     assert!(should_continue);
     assert!(
@@ -3033,15 +3077,12 @@ fn image_routing_acp_skips_catalog_and_separate_analysis() {
     req.model = Some("acp/codex".to_string());
     let session = super::Session::new(req.session.clone());
     let mut events = Vec::new();
-    let context = session_engine::runner::build_image_turn_context_for_request::<super::AgentRunnerHost>(
-        &req,
-        &session,
-        &crate::config::Config::default(),
-        &mut |event| {
-            events.push(event);
-            true
-        },
-    )
+    let context = session_engine::runner::build_image_turn_context_for_request::<
+        super::AgentRunnerHost,
+    >(&req, &session, &crate::config::Config::default(), &mut |event| {
+        events.push(event);
+        true
+    })
     .expect("ACP must not resolve a catalog model or read the image during preprocessing");
     assert!(context.is_none());
     assert!(events.is_empty());
@@ -3052,12 +3093,11 @@ fn image_routing_text_only_request_does_not_require_model_capabilities() {
     let mut req = request_with_session("text-only-image-routing");
     req.query = "hello".to_string();
     let session = super::Session::new(req.session.clone());
-    let context = session_engine::runner::build_image_turn_context_for_request::<super::AgentRunnerHost>(
-        &req,
-        &session,
-        &crate::config::Config::default(),
-        &mut |_| panic!("text-only requests must not emit image progress"),
-    )
+    let context = session_engine::runner::build_image_turn_context_for_request::<
+        super::AgentRunnerHost,
+    >(&req, &session, &crate::config::Config::default(), &mut |_| {
+        panic!("text-only requests must not emit image progress")
+    })
     .unwrap();
     assert!(context.is_none());
 }
@@ -3075,7 +3115,8 @@ fn acp_model_source_routing_processor_local_does_not_resolve_client_model() {
     let mut req = request_with_session("routing-processor-local");
     req.options = serde_json::json!({"acp_agent": "codex", "acp_model_source": "cli_local"});
     req.model = Some("__missing_acp_source__/missing".into());
-    let resolved = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req).unwrap();
+    let resolved =
+        session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req).unwrap();
     assert_eq!(resolved.model, "acp/codex");
 }
 
@@ -3091,7 +3132,8 @@ fn acp_model_source_routing_processor_freezes_real_model_for_step_events() {
     let mut req = request_with_session("routing-processor-snapshot");
     req.model = Some("model-recovery/original".into());
     req.options = serde_json::json!({"acp_agent": "codex", "acp_model_source": "session_model"});
-    let selected = session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req).unwrap();
+    let selected =
+        session_engine::runner::resolve_request_model::<super::AgentRunnerHost>(&req).unwrap();
     assert_eq!(selected.model, "model-recovery/original");
     assert_eq!(selected.step_event_model(), Some("model-recovery/original"));
     req.model = Some(selected.model.clone());

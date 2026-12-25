@@ -1,23 +1,23 @@
-pub use skill_core::audit as audit;
+pub use skill_core::audit;
 
 #[cfg(any(test, target_arch = "wasm32"))]
-use skill_core::discovery as discovery;
+use skill_core::discovery;
 
 mod skill;
 
 #[cfg(any(test, target_arch = "wasm32"))]
-use skill_core::constants as constants;
+use skill_core::constants;
 
-use skill_core::install as install;
+use skill_core::install;
 
-use skill_core::loader as loader;
+use skill_core::loader;
 
 #[cfg(any(test, target_arch = "wasm32"))]
-use skill_core::policy as policy;
+use skill_core::policy;
 
-use skill_core::prompt as prompt;
+use skill_core::prompt;
 
-use skill_core::types as types;
+use skill_core::types;
 
 pub use install::{handle_command, init_skills_dir};
 

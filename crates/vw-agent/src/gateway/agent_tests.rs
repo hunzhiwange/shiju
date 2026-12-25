@@ -1,14 +1,14 @@
-use super::*;
 use super::super::RATE_LIMIT_WINDOW_SECS;
+use super::*;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
 use crate::app::agent::observability::traits::{Observer, ObserverEvent, ObserverMetric};
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::Router;
 use axum::body::{Body, to_bytes};
 use axum::http::{HeaderValue, Method, Request, header};
 use axum::routing::post;
+use model_types::Provider;
 use parking_lot::Mutex;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -153,12 +153,7 @@ async fn handle_agent_rejects_invalid_json_body() {
     let response = app.oneshot(request).await.expect("router should respond");
 
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert!(
-        response_json(response).await["error"]
-            .as_str()
-            .unwrap()
-            .contains("Invalid JSON")
-    );
+    assert!(response_json(response).await["error"].as_str().unwrap().contains("Invalid JSON"));
 }
 
 #[tokio::test]

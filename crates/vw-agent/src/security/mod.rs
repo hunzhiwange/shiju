@@ -1,20 +1,20 @@
 pub use security_audit as audit;
 
-pub use process_sandbox::docker as docker;
+pub use process_sandbox::docker;
 
-pub use secret_store::gateway_skey_store as gateway_skey_store;
+pub use secret_store::gateway_skey_store;
 
 pub mod leak_detector;
 
-pub use gateway_pairing::pairing as pairing;
+pub use gateway_pairing::pairing;
 
-pub use agent_security::policy as policy;
+pub use agent_security::policy;
 
-pub use agent_security::prompt_guard as prompt_guard;
+pub use agent_security::prompt_guard;
 
-pub use secret_store::secrets as secrets;
+pub use secret_store::secrets;
 
-pub use process_sandbox::traits as traits;
+pub use process_sandbox::traits;
 
 #[allow(unused_imports)]
 pub use audit::{AuditEvent, AuditEventType, AuditLogger};

@@ -5,14 +5,13 @@ use crate::app::agent::agent::prompt::SystemPromptBuilder;
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::Config;
 use crate::app::agent::observability::{self, Observer};
-use model_types::{ChatMessage, Provider};
 use crate::app::agent::runtime;
 use crate::app::agent::security::SecurityPolicy;
 use crate::app::agent::tools::Tool;
+use model_types::{ChatMessage, Provider};
 
 use anyhow::Result;
 use std::sync::Arc;
-
 
 pub type Agent = agent_loop::agent::Agent<crate::agent::loop_::core::skills::NativeCoreSkillHost>;
 
@@ -49,8 +48,7 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
         );
 
         let provider_name = config.default_provider.as_deref().unwrap_or("zhipuai-coding-plan");
-        let model_name =
-            config.default_model.clone().unwrap_or_default();
+        let model_name = config.default_model.clone().unwrap_or_default();
 
         let provider_runtime_options = crate::app::agent::providers::ProviderRuntimeOptions {
             configured_provider_ids: config.providers.keys().cloned().collect(),
@@ -93,33 +91,52 @@ impl agent_loop::agent::AgentHost for crate::agent::loop_::core::skills::NativeC
             .build()?;
         agent.bind_skill_runtime_config(Arc::new(config.clone()));
         Ok(agent)
-
     }
     async fn default_model() -> Result<String> {
         let model = crate::provider::provider::default_model().await.map_err(anyhow::Error::msg)?;
         Ok(format!("{}/{}", model.provider_id, model.model_id))
     }
 
-async fn run_tool_call_loop_with_skills(
-    provider: &dyn Provider,
-    history: &mut Vec<ChatMessage>,
-    tools_registry: &[Box<dyn Tool>],
-    observer: &dyn Observer,
-    provider_name: &str,
-    model: &str,
-    temperature: f64,
-    silent: bool,
-    approval: Option<Arc<ApprovalManager>>,
-    channel_name: &str,
-    multimodal_config: &crate::app::agent::config::MultimodalConfig,
-    max_iterations: usize,
-    cancellation_token: Option<CancellationToken>,
-    on_delta: Option<tokio::sync::mpsc::Sender<String>>,
-    hooks: Option<Arc<HookRunner>>,
-    security: Option<Arc<SecurityPolicy>>,
-    excluded_tools: &[String],
-    skills: Option<&mut crate::agent::loop_::core::skills::CoreSkillSession>,
-) -> Result<String> {
-        crate::agent::loop_::core::run_tool_call_loop_with_skills(provider, history, tools_registry, observer, provider_name, model, temperature, silent, approval, channel_name, multimodal_config, max_iterations, cancellation_token, on_delta, hooks, security, excluded_tools, skills).await
+    async fn run_tool_call_loop_with_skills(
+        provider: &dyn Provider,
+        history: &mut Vec<ChatMessage>,
+        tools_registry: &[Box<dyn Tool>],
+        observer: &dyn Observer,
+        provider_name: &str,
+        model: &str,
+        temperature: f64,
+        silent: bool,
+        approval: Option<Arc<ApprovalManager>>,
+        channel_name: &str,
+        multimodal_config: &crate::app::agent::config::MultimodalConfig,
+        max_iterations: usize,
+        cancellation_token: Option<CancellationToken>,
+        on_delta: Option<tokio::sync::mpsc::Sender<String>>,
+        hooks: Option<Arc<HookRunner>>,
+        security: Option<Arc<SecurityPolicy>>,
+        excluded_tools: &[String],
+        skills: Option<&mut crate::agent::loop_::core::skills::CoreSkillSession>,
+    ) -> Result<String> {
+        crate::agent::loop_::core::run_tool_call_loop_with_skills(
+            provider,
+            history,
+            tools_registry,
+            observer,
+            provider_name,
+            model,
+            temperature,
+            silent,
+            approval,
+            channel_name,
+            multimodal_config,
+            max_iterations,
+            cancellation_token,
+            on_delta,
+            hooks,
+            security,
+            excluded_tools,
+            skills,
+        )
+        .await
     }
 }

@@ -1,17 +1,15 @@
-use gateway_app_diagnostics::GatewayAppDiagnosticsClient;
 use crate::{app_providers::AppProviderStore, global_database::GlobalDatabase};
+use gateway_app_diagnostics::GatewayAppDiagnosticsClient;
 use std::time::Duration;
 use tokio::{io::AsyncReadExt, net::TcpListener};
-use vw_api_app_identity::AppId;
 use vw_api_app_diagnostics::*;
+use vw_api_app_identity::AppId;
 use vw_api_app_provider_base::{AppProviderWrite, ProviderProtocol};
 use vw_api_transport::id::TenantScope;
 
 #[tokio::test]
 async fn diagnostic_macos_jobs_acceptance_gateway() -> anyhow::Result<()> {
-    use super::diagnostic_gateway_fixture::{
-        HOST, MANAGER, client, spawn_gateway,
-    };
+    use super::diagnostic_gateway_fixture::{HOST, MANAGER, client, spawn_gateway};
     let root = tempfile::tempdir()?;
     let upstream = TcpListener::bind("127.0.0.1:0").await?;
     AppProviderStore::new(GlobalDatabase::for_home(root.path())?)
@@ -37,7 +35,8 @@ async fn diagnostic_macos_jobs_acceptance_gateway() -> anyhow::Result<()> {
         target_host_id: HOST.into(),
         app_id: AppId::Claude,
     };
-    let job = GatewayAppDiagnosticsClient::new(sdk.transport().clone()).diagnostic_start(
+    let job = GatewayAppDiagnosticsClient::new(sdk.transport().clone())
+        .diagnostic_start(
             &scope,
             &DiagnosticStartRequest::Reachability { provider_id: "provider".into() },
             MANAGER,
@@ -53,13 +52,21 @@ async fn diagnostic_macos_jobs_acceptance_gateway() -> anyhow::Result<()> {
     .await?;
     assert!(headers.starts_with(b"GET /v1 HTTP/1.1"));
     assert_eq!(
-        GatewayAppDiagnosticsClient::new(sdk.transport().clone()).diagnostic_status(&scope, &job.task_id, MANAGER).await?.state,
+        GatewayAppDiagnosticsClient::new(sdk.transport().clone())
+            .diagnostic_status(&scope, &job.task_id, MANAGER)
+            .await?
+            .state,
         DiagnosticJobState::Running {}
     );
-    GatewayAppDiagnosticsClient::new(sdk.transport().clone()).diagnostic_cancel(&scope, &job.task_id, MANAGER).await?;
+    GatewayAppDiagnosticsClient::new(sdk.transport().clone())
+        .diagnostic_cancel(&scope, &job.task_id, MANAGER)
+        .await?;
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
-            let done = GatewayAppDiagnosticsClient::new(sdk.transport().clone()).diagnostic_status(&scope, &job.task_id, MANAGER).await.unwrap();
+            let done = GatewayAppDiagnosticsClient::new(sdk.transport().clone())
+                .diagnostic_status(&scope, &job.task_id, MANAGER)
+                .await
+                .unwrap();
             if done.state == (DiagnosticJobState::Cancelled {}) {
                 break;
             }

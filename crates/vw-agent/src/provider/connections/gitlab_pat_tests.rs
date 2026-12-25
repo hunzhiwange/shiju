@@ -238,13 +238,15 @@ async fn call(
     directory: &std::path::Path,
     body: Option<Value>,
 ) -> (StatusCode, String) {
-    let response = app.send(method.parse().unwrap(), path)
+    let response = app
+        .send(method.parse().unwrap(), path)
         .query(&[("directory", directory.to_str().unwrap())])
         .json(&body)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     let status = response.status();
     (status, response.text().await.unwrap())
-
 }
 
 async fn has_model(tenant: &TenantScope, directory: &std::path::Path, connection: &str) -> bool {

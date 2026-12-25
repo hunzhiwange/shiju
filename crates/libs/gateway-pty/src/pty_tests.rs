@@ -48,9 +48,10 @@ async fn pty_create_rejects_blank_cwd_without_starting_process() {
 async fn pty_get_missing_session_returns_not_found() {
     let temp = tempfile::tempdir().expect("tempdir");
 
-    let error = pty_get::<Host>(Path("missing-pty".to_string()), instance_query(&temp), HeaderMap::new())
-        .await
-        .expect_err("missing session should be a not found error");
+    let error =
+        pty_get::<Host>(Path("missing-pty".to_string()), instance_query(&temp), HeaderMap::new())
+            .await
+            .expect_err("missing session should be a not found error");
 
     assert_eq!(error.status, axum::http::StatusCode::NOT_FOUND);
     assert_eq!(error.message, "session not found");
@@ -77,10 +78,13 @@ async fn pty_update_missing_session_returns_not_found() {
 async fn pty_remove_missing_session_is_idempotent() {
     let temp = tempfile::tempdir().expect("tempdir");
 
-    let Json(removed) =
-        pty_remove::<Host>(Path("missing-pty".to_string()), instance_query(&temp), HeaderMap::new())
-            .await
-            .expect("missing remove is idempotent");
+    let Json(removed) = pty_remove::<Host>(
+        Path("missing-pty".to_string()),
+        instance_query(&temp),
+        HeaderMap::new(),
+    )
+    .await
+    .expect("missing remove is idempotent");
 
     assert!(removed);
 }

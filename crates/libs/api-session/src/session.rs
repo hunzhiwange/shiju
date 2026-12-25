@@ -189,6 +189,8 @@ pub struct GatewaySessionPatchBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub directory: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<GatewaySessionPatchTime>,
 }
 

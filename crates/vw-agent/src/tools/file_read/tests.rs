@@ -1,7 +1,7 @@
 use super::*;
-use tool_types::Tool;
 use serde_json::json;
 use std::sync::Arc;
+use tool_types::Tool;
 
 #[allow(dead_code)]
 mod tests {
@@ -256,8 +256,8 @@ mod tests {
     #[tokio::test]
     async fn e2e_agent_file_read_pdf_extraction() {
         use crate::app::agent::agent::agent::Agent;
-        use model_types::{ChatResponse, Provider, ToolCall};
         use e2e_helpers::*;
+        use model_types::{ChatResponse, Provider, ToolCall};
 
         let workspace = std::env::temp_dir().join("vibewindow_test_e2e_file_read_pdf");
         let _ = tokio::fs::remove_dir_all(&workspace).await;
@@ -336,8 +336,8 @@ mod tests {
     #[tokio::test]
     async fn e2e_agent_file_read_lossy_binary() {
         use crate::app::agent::agent::agent::Agent;
-        use model_types::{ChatResponse, Provider, ToolCall};
         use e2e_helpers::*;
+        use model_types::{ChatResponse, Provider, ToolCall};
 
         let workspace = std::env::temp_dir().join("vibewindow_test_e2e_file_read_lossy");
         let _ = tokio::fs::remove_dir_all(&workspace).await;
@@ -467,5 +467,4 @@ mod tests {
 
         let _ = tokio::fs::remove_dir_all(&workspace).await;
     }
-
 }

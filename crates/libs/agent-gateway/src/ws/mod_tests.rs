@@ -1,14 +1,14 @@
 use super::*;
 
 use crate::app::agent::config::Config;
-use model_types::{ChatRequest, ChatResponse, Provider, ToolCall};
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::tools::{Tool, ToolResult};
-use model_types::ProviderCapabilities;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{HeaderMap, Request, StatusCode, header};
 use axum::routing::get;
+use model_types::ProviderCapabilities;
+use model_types::{ChatRequest, ChatResponse, Provider, ToolCall};
 use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::time::Duration;

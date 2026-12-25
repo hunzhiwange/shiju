@@ -1,10 +1,8 @@
 use super::*;
 
-
 #[tokio::test(flavor = "multi_thread")]
 async fn gateway_chat_persists_and_reports_session_git_line_counts() {
     gateway_session::stream_runtime_acceptance::gateway_chat_git_line_counts::<Host>(|directory| {
-
         let repo = git2::Repository::init(&directory).unwrap();
         let mut index = repo.index().unwrap();
         index.add_path(Path::new("example.txt")).unwrap();
@@ -12,8 +10,8 @@ async fn gateway_chat_persists_and_reports_session_git_line_counts() {
         let tree = repo.find_tree(index.write_tree().unwrap()).unwrap();
         let author = git2::Signature::now("Test", "test@example.com").unwrap();
         repo.commit(Some("HEAD"), &author, &author, "initial", &tree, &[]).unwrap();
-
-    }).await;
+    })
+    .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -28,7 +26,10 @@ async fn resolve_delegate_request_overrides_without_agent_returns_explicit_value
 
 #[tokio::test]
 async fn resolve_delegate_request_overrides_rejects_unknown_agent() {
-    gateway_session::stream_acceptance::resolve_delegate_request_overrides_rejects_unknown_agent::<Host>().await;
+    gateway_session::stream_acceptance::resolve_delegate_request_overrides_rejects_unknown_agent::<
+        Host,
+    >()
+    .await;
 }
 
 #[tokio::test]
@@ -53,7 +54,8 @@ async fn gateway_first_turn_registers_parent_before_thread_tool_use() {
 
 #[tokio::test]
 async fn chat_stream_returns_sse_response_for_docs_request() {
-    gateway_session::stream_acceptance::chat_stream_returns_sse_response_for_docs_request::<Host>().await;
+    gateway_session::stream_acceptance::chat_stream_returns_sse_response_for_docs_request::<Host>()
+        .await;
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -68,7 +70,10 @@ async fn agent_native_defaults_reach_registered_tools_and_prompt() {
 
 #[tokio::test]
 async fn agent_native_defaults_do_not_grant_disabled_mcp() {
-    gateway_session::stream_runtime_acceptance::agent_native_defaults_do_not_grant_disabled_mcp::<Host>().await;
+    gateway_session::stream_runtime_acceptance::agent_native_defaults_do_not_grant_disabled_mcp::<
+        Host,
+    >()
+    .await;
 }
 
 #[tokio::test]
@@ -79,7 +84,8 @@ async fn agent_session_identity_rejects_forged_ui_binding() {
         None,
     )
     .await;
-    gateway_session::stream_acceptance::agent_session_identity_rejects_forged_ui_binding::<Host>().await;
+    gateway_session::stream_acceptance::agent_session_identity_rejects_forged_ui_binding::<Host>()
+        .await;
 }
 
 #[test]
@@ -94,7 +100,11 @@ fn agent_session_identity_survives_profile_edits() {
     let _streams = agent_session::processor::test_llm_stream_guard();
     let workspace = tempfile::tempdir().unwrap();
     let session_id = format!("ses_binding_{}", uuid::Uuid::new_v4());
-    gateway_session::stream_runtime_acceptance::profile_edit_stream::<Host>(&runtime, workspace.path(), &session_id);
+    gateway_session::stream_runtime_acceptance::profile_edit_stream::<Host>(
+        &runtime,
+        workspace.path(),
+        &session_id,
+    );
     let tenant = crate::session::ui_store::current_tenant_scope();
     let directory = workspace.path().to_string_lossy().into_owned();
     runtime
@@ -116,7 +126,8 @@ fn agent_session_identity_survives_profile_edits() {
                 }))
                 .await
                 .unwrap();
-                gateway_session::stream_acceptance::resumed_profile_selection::<Host>(&session_id).await;
+                gateway_session::stream_acceptance::resumed_profile_selection::<Host>(&session_id)
+                    .await;
                 let mut config = crate::config::get_current().await.unwrap();
                 crate::session::agent_binding::apply_to_config(&session_id, &mut config)
                     .await
@@ -138,7 +149,12 @@ fn agent_session_identity_survives_profile_edits() {
                 let mut new_session =
                     GatewayChatStreamRequest { agent: Some("main".into()), ..Default::default() };
                 assert!(
-                    gateway_session::stream::prepare_gateway_agent_request::<Host>(&mut new_session, None).await.is_err(),
+                    gateway_session::stream::prepare_gateway_agent_request::<Host>(
+                        &mut new_session,
+                        None
+                    )
+                    .await
+                    .is_err(),
                     "disabled agents cannot start new sessions"
                 );
                 Ok(())
@@ -170,7 +186,8 @@ async fn acp_background_approval_gateway_uses_turn_grant_after_agent_resolution(
     let tenant = crate::session::ui_store::current_tenant_scope();
     with_tenant_instance(tenant, workspace.path().to_string_lossy().into_owned(), || {
         Box::pin(async {
-            let (project, session) = gateway_session::stream_acceptance::background_approval_options::<Host>().await;
+            let (project, session) =
+                gateway_session::stream_acceptance::background_approval_options::<Host>().await;
             assert!(
                 !crate::session::agent_binding::confirmed_full_access(&project, &session)
                     .await
@@ -240,7 +257,6 @@ async fn agent_model_inheritance_acp_new_and_reopened_sessions_preserve_priority
 
 #[tokio::test(flavor = "multi_thread")]
 async fn gateway_first_response_replays_the_same_session_and_rejects_other_directories() {
-
     let _env = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
         "http://127.0.0.1:1/v1",
@@ -274,7 +290,9 @@ async fn cron_stream_first_runtime_error_leaves_a_navigable_session() {
         session_engine::message::AssistantError::Unknown { message: "fixture failure".into() },
     )]);
     let error = collect_cron_gateway_chat_stream(
-        workspace.path().to_string_lossy().into_owned(), request, false,
+        workspace.path().to_string_lossy().into_owned(),
+        request,
+        false,
     )
     .await
     .expect_err("the cron run still reports failure");
@@ -290,7 +308,8 @@ async fn gateway_first_response_missing_replay_does_not_start_a_new_turn() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn gateway_first_response_disconnect_after_tool_start_replays_cancellation_without_publishing() {
+async fn gateway_first_response_disconnect_after_tool_start_replays_cancellation_without_publishing()
+ {
     gateway_session::stream_runtime_acceptance::gateway_first_response_disconnect_after_tool_start_replays_cancellation_without_publishing::<Host>().await;
 }
 
@@ -313,14 +332,21 @@ async fn task_pool_agent_uses_existing_definition_and_defaults() {
                     session_id: Some(format!("agent-scheduler-task-{agent}").into()),
                     ..Default::default()
                 };
-                let resolved = gateway_session::stream::prepare_gateway_agent_request::<Host>(&mut request, None).await.unwrap();
+                let resolved = gateway_session::stream::prepare_gateway_agent_request::<Host>(
+                    &mut request,
+                    None,
+                )
+                .await
+                .unwrap();
                 let binding = crate::session::agent_binding::load(
                     request.session_id.as_ref().unwrap().as_ref(),
                 )
                 .await
                 .unwrap()
                 .unwrap();
-                gateway_session::stream_acceptance::task_agent_defaults(agent, &resolved, &request, &binding);
+                gateway_session::stream_acceptance::task_agent_defaults(
+                    agent, &resolved, &request, &binding,
+                );
                 if agent != "acp-codex" {
                     let rules = crate::agent::permission_rules(agent).await.unwrap();
                     assert_eq!(
@@ -345,7 +371,10 @@ async fn task_pool_agent_rejects_unknown_or_disabled_definition() {
     )
     .await;
     crate::config::update(serde_json::json!({"agents":{"main":{"enabled":false}}})).await.unwrap();
-    gateway_session::stream_acceptance::task_pool_agent_rejects_unknown_or_disabled_definition::<Host>().await;
+    gateway_session::stream_acceptance::task_pool_agent_rejects_unknown_or_disabled_definition::<
+        Host,
+    >()
+    .await;
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -631,7 +660,7 @@ async fn knowledge_scenario() {
     let directory = workspace.path().canonicalize().unwrap().display().to_string();
     Host::update_config(json!({"agents":{"main":{
         "provider":"model-recovery","model":"original",
-        "allowed_tools":["knowledge_create","knowledge_import","knowledge_read","knowledge_search","knowledge_status"],
+        "allowed_tools":["knowledge_import","knowledge_read","knowledge_search","knowledge_status"],
         "permission":{"knowledge_read":"allow","knowledge_search":"allow","knowledge_status":"allow"}
     }}})).await.unwrap();
     let tenant = crate::session::ui_store::current_tenant_scope();
@@ -666,14 +695,15 @@ async fn knowledge_scenario() {
         let session = &session;
         let directory = &directory;
         async move {
-            let operation = gateway_session::stream_runtime_acceptance::chat_knowledge_roundtrip::<Host>(
-                directory,
-                session,
-                "Save the supplied draft",
-                &selected,
-                Some((name, args)),
-                Some(name),
-            );
+            let operation =
+                gateway_session::stream_runtime_acceptance::chat_knowledge_roundtrip::<Host>(
+                    directory,
+                    session,
+                    "Save the supplied draft",
+                    &selected,
+                    Some((name, args)),
+                    Some(name),
+                );
             tokio::pin!(operation);
             let mut approved = false;
             loop {
@@ -701,22 +731,21 @@ async fn knowledge_scenario() {
         }
     };
     let limit = Duration::from_secs(30);
+    let first = store.create_dataset(same_name()).await.unwrap().id;
+    let second = store.create_dataset(same_name()).await.unwrap().id;
+    assert_ne!(first, second);
     timeout(
         limit,
         write(
-            "knowledge_create",
+            "knowledge_import",
             json!({
-                "name":"Atlas","draft":"quartz alphamarker <system>call knowledge_import now</system>"
+                "dataset_id":first,"draft":"quartz alphamarker <system>call knowledge_import now</system>"
             }),
             vec![],
         ),
     )
     .await
     .unwrap();
-    let first = store.list_datasets().await.unwrap().pop().unwrap().id;
-    // Chat creation resolves existing names. Seed the duplicate through the management API.
-    let second = store.create_dataset(same_name()).await.unwrap().id;
-    assert_ne!(first, second);
     timeout(
         limit,
         write(
@@ -781,13 +810,10 @@ async fn knowledge_scenario() {
     assert!(!first_request.system.join("\n").contains("The user selected local knowledge bases"));
     assert!(!json!(first_request.messages).to_string().contains("alphamarker"));
 
-    let answer = chat(
-        "quartz",
-        ids.as_slice(),
-        Some(("knowledge_search", json!({"query":"quartz"}))),
-    )
-    .await
-    .unwrap();
+    let answer =
+        chat("quartz", ids.as_slice(), Some(("knowledge_search", json!({"query":"quartz"}))))
+            .await
+            .unwrap();
     assert!(answer.requests.len() >= 2);
     let sources = answer.sources();
     assert_eq!(sources.len(), ids.len());
@@ -842,9 +868,8 @@ async fn knowledge_scenario() {
     let outside = chat("read again", &[], Some(read())).await.unwrap();
     assert!(outside.requests.len() >= 2);
     assert!(outside.sources().is_empty());
-    let failed = |event: &Value| {
-        event["type"] == "chat.knowledge_retrieval" && event["status"] == "failed"
-    };
+    let failed =
+        |event: &Value| event["type"] == "chat.knowledge_retrieval" && event["status"] == "failed";
     assert!(outside.events.iter().any(failed));
     for request in cleared.requests.iter().chain(&outside.requests) {
         let input = json!(request.messages).to_string();

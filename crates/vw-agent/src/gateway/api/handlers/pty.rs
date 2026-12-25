@@ -1,6 +1,6 @@
+use crate::gateway::ApiError;
 use axum::{Router, http::HeaderMap};
 use gateway_pty::host::{HostFuture, InstanceQuery, PtyHost};
-use crate::gateway::ApiError;
 
 struct Host;
 
@@ -25,11 +25,11 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
 }
 
 #[cfg(test)]
-use gateway_pty::routes::{pty_list, pty_create, pty_get, pty_update, pty_remove};
-#[cfg(test)]
 use agent_pty as pty;
 #[cfg(test)]
 use axum::Json;
+#[cfg(test)]
+use gateway_pty::routes::{pty_create, pty_get, pty_list, pty_remove, pty_update};
 #[cfg(test)]
 #[path = "../../../../../libs/gateway-pty/src/pty_tests.rs"]
 mod pty_tests;

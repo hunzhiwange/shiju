@@ -1,5 +1,5 @@
-use serde_json::{Value, json};
 use gateway_session::child_acceptance::{HttpMode, ParentModel, start_entry_server};
+use serde_json::{Value, json};
 use std::{
     net::TcpListener,
     sync::{
@@ -41,7 +41,8 @@ async fn agcollab_end_to_end_gateway_and_query_engine_entries() {
         let directory = workspace.path().to_string_lossy().to_string();
         let parent = gateway_session::child_acceptance::create_collaboration_parent::<
             crate::session::session_io::NativeSessionIo,
-        >(directory.clone()).await;
+        >(directory.clone())
+        .await;
         *root.lock().unwrap() = parent.id.clone();
         let before = requests.lock().unwrap().len();
         let result = if gateway {

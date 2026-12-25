@@ -1,11 +1,13 @@
-use anyhow::Result;
-use agent_project::store::ProjectStore;
-use project_types::{Info, TimeInfo, Vcs, Icon, Commands};
-use vw_api_transport::id::{TenantScope, ProjectScope, ProjectId, DEFAULT_PLATFORM_ID, DEFAULT_COMPANY_ID};
-use vw_api_agent_scheduler::AgentSchedulerScope;
 use crate::agent_scheduler::domain::AgentSchedulerContext;
 use crate::agent_scheduler::store::AgentSchedulerStore;
 use crate::global_database::GlobalDatabase;
+use agent_project::store::ProjectStore;
+use anyhow::Result;
+use project_types::{Commands, Icon, Info, TimeInfo, Vcs};
+use vw_api_agent_scheduler::AgentSchedulerScope;
+use vw_api_transport::id::{
+    DEFAULT_COMPANY_ID, DEFAULT_PLATFORM_ID, ProjectId, ProjectScope, TenantScope,
+};
 
 #[test]
 fn project_store_restricts_delete_while_scheduler_rows_exist() -> Result<()> {

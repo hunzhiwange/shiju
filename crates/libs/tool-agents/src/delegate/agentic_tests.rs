@@ -1,9 +1,9 @@
 use super::*;
 use crate::app::agent::config::DelegateAgentConfig;
-use model_types::{ChatRequest, ChatResponse};
 use crate::app::agent::security::SecurityPolicy;
 use crate::app::agent::tools::traits::Tool;
 use async_trait::async_trait;
+use model_types::{ChatRequest, ChatResponse};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 

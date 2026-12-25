@@ -1,10 +1,13 @@
 use super::{
     ApiError, Extension, GatewaySettingsStore, Json, TenantScope, run_desktop_settings_task,
 };
-use gateway_desktop_settings::NoteChanges;
-use gateway_desktop_settings::memos::{CellValues, Edit, Note, Notebook, Sheet};
+use gateway_desktop_settings::{
+    CreatedNote, NoteChanges, QuickNoteRequest,
+    memos::{Body, CellValues, Edit, Note, Notebook, Sheet},
+    note_record::{CreateNoteError, MEMOS_NAMESPACE, create_text_memo_in_raw},
+};
 
-pub(super) const NAMESPACE: &str = "desktop.memos";
+pub(super) const NAMESPACE: &str = MEMOS_NAMESPACE;
 
 pub(super) async fn load(
     Extension(tenant): Extension<TenantScope>,
@@ -21,6 +24,37 @@ fn read(store: &GatewaySettingsStore, tenant: &TenantScope) -> Result<Notebook, 
         .transpose()
         .map(Option::unwrap_or_default)
         .map_err(|_| ApiError::internal("invalid memo data"))
+}
+
+pub(super) async fn create(
+    Extension(tenant): Extension<TenantScope>,
+    Json(request): Json<QuickNoteRequest>,
+) -> Result<Json<CreatedNote<Note>>, ApiError> {
+    run_desktop_settings_task(move |store| create_text(store, &tenant, request.text).map(Json))
+        .await
+}
+
+pub(super) fn create_text(
+    store: &GatewaySettingsStore,
+    tenant: &TenantScope,
+    text: String,
+) -> Result<CreatedNote<Note>, ApiError> {
+    store
+        .update(tenant, NAMESPACE, tenant.user_id().as_ref(), |raw| {
+            match create_text_memo_in_raw(raw, None, text.clone()) {
+                Ok((created, encoded)) => Ok((Ok(created), Some(encoded))),
+                Err(CreateNoteError::EmptyText) => {
+                    Ok((Err(ApiError::bad_request("empty memo text")), None))
+                }
+                Err(CreateNoteError::InvalidRevision) => {
+                    Ok((Err(ApiError::bad_request("invalid revision")), None))
+                }
+                Err(CreateNoteError::InvalidData) => {
+                    Ok((Err(ApiError::internal("failed to create note")), None))
+                }
+            }
+        })
+        .map_err(|_| ApiError::internal("failed to create note"))?
 }
 
 pub(super) async fn save(

@@ -88,8 +88,59 @@ pub async fn fork_with_parent<H: SessionIo>(
         }
     }
 
-    crate::compaction_checkpoint::copy_scoped(&checkpoint_scope(), &checkpoint_scope(), session_id, &created.id, None)
+    let source_checkpoint_scope = crate::compaction_checkpoint::scope_for_directory(
+        &ui_store::current_tenant_scope(),
+        &original.directory,
+    );
+    crate::compaction_checkpoint::copy_scoped(
+        &source_checkpoint_scope,
+        &checkpoint_scope(),
+        session_id,
+        &created.id,
+        None,
+    )
+    .await
+    .map_err(|error| Error::Runtime(anyhow::anyhow!(error)))?;
+
+    if message_id.is_none() {
+        let tenant = ui_store::current_tenant_scope();
+        let src_project = original.project_id.clone();
+        let dst_project = created.project_id.clone();
+        let src_id = session_id.to_owned();
+        let dst_id = created.id.clone();
+        let dst_title = created.title.clone();
+        let dst_created = created.time.created;
+        let dst_updated = created.time.updated;
+        agent_database::run_isolated(move || -> anyhow::Result<()> {
+            if let Some(mut ui_snapshot) = ui_store::load_session_scoped_for_tenant_fallible(
+                &tenant,
+                &src_id,
+                Some(&src_project),
+            )? {
+                ui_snapshot.id = dst_id;
+                ui_snapshot.title = dst_title;
+                ui_snapshot.created_ms = dst_created;
+                ui_snapshot.updated_ms = dst_updated;
+                for mid in &mut ui_snapshot.message_ids {
+                    if let Some(old_mid) = mid.as_deref()
+                        && let Some(new_mid) = id_map.get(old_mid)
+                    {
+                        *mid = Some(new_mid.clone());
+                    }
+                }
+                ui_store::save_session_ui_scoped_for_tenant(
+                    &tenant,
+                    &ui_snapshot,
+                    Some(&dst_project),
+                    false,
+                )?;
+            }
+            Ok(())
+        })
         .await
-        .map_err(|error| Error::Runtime(anyhow::anyhow!(error)))?;
+        .map_err(Error::Runtime)?
+        .map_err(Error::Runtime)?;
+    }
+
     Ok(created)
 }

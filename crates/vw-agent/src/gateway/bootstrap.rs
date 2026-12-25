@@ -1,7 +1,6 @@
 use super::{
-    AppState, MAX_BODY_SIZE,
-    agent, api, handlers, health, middleware, openai_compat, request_timeout_middleware, skey_auth_middleware, sse,
-    webhook, ws,
+    AppState, MAX_BODY_SIZE, agent, api, handlers, health, middleware, openai_compat,
+    request_timeout_middleware, skey_auth_middleware, sse, webhook, ws,
 };
 use crate::app::agent::config::{self, Config};
 use crate::app::agent::runtime as agent_runtime;
@@ -55,7 +54,7 @@ pub(crate) async fn run_gateway_until(
     config: Config,
     shutdown: impl std::future::Future<Output = Result<()>>,
 ) -> Result<()> {
-    let workbench = api::handlers::cli_workbench::LocalWorkbenchGateway::default();
+    let workbench = api::handlers::cli_workbench::LocalWorkbenchGateway::from_local_state().await;
     let result = tokio::select! {
         biased;
         result = shutdown => result,
@@ -117,12 +116,11 @@ async fn serve_gateway(
     #[cfg(any(target_os = "linux", target_os = "macos", windows))]
     {
         let plugins_dir = agent_plugins::cli::install_dir_from_config(&config);
-        let result = tokio::task::spawn_blocking(move || {
-            agent_plugins::seed_bundled_plugins(&plugins_dir)
-        })
-        .await
-        .context("built-in plugin provisioning task failed")
-        .and_then(|result| result);
+        let result =
+            tokio::task::spawn_blocking(move || agent_plugins::seed_bundled_plugins(&plugins_dir))
+                .await
+                .context("built-in plugin provisioning task failed")
+                .and_then(|result| result);
         if let Err(error) = result {
             tracing::warn!(%error, "failed to provision built-in plugins");
         }
@@ -171,26 +169,31 @@ async fn serve_gateway(
     let tools_registry = {
         use tool_services::knowledge::{
             KnowledgeIndexAction as Index, KnowledgeIndexTool, KnowledgeReadAction as Read,
-            KnowledgeReadTool, KnowledgeWriteAction as Write, KnowledgeWriteTool,
+            KnowledgeReadTool, KnowledgeWriteTool,
         };
+        use tool_services::notes::{NoteCreateKind as NoteKind, NoteCreateTool};
         use tools::context::AgentContextHost;
 
         // Settings need the schemas even before a chat turn grants knowledge access.
         // Keep these tools out of the gateway's executable registry.
         let mut specs: Vec<ToolSpec> = tools_registry_exec.iter().map(|t| t.spec()).collect();
         for action in [Read::List, Read::Documents, Read::Search, Read::Read] {
-            specs.push(KnowledgeReadTool::new::<AgentContextHost>(action, tool_config.clone()).spec());
+            specs.push(
+                KnowledgeReadTool::new::<AgentContextHost>(action, tool_config.clone()).spec(),
+            );
         }
-        for action in [Write::Create, Write::Import] {
-            specs.push(KnowledgeWriteTool::new::<AgentContextHost>(action, tool_config.clone()).spec());
-        }
+        specs.push(KnowledgeWriteTool::new::<AgentContextHost>(tool_config.clone()).spec());
         for action in [Index::Status, Index::Reindex] {
-            specs.push(KnowledgeIndexTool::new::<AgentContextHost>(action, tool_config.clone()).spec());
+            specs.push(
+                KnowledgeIndexTool::new::<AgentContextHost>(action, tool_config.clone()).spec(),
+            );
+        }
+        for kind in [NoteKind::Memo, NoteKind::Sticky] {
+            specs.push(NoteCreateTool::new::<AgentContextHost>(kind).spec());
         }
         Arc::new(specs)
     };
-    let max_iterations =
-        config_agent::effective_main_agent_config(&config.agents).max_iterations;
+    let max_iterations = config_agent::effective_main_agent_config(&config.agents).max_iterations;
     let multimodal_config = config.multimodal.clone();
 
     let (event_tx, _event_rx) = tokio::sync::broadcast::channel::<serde_json::Value>(256);
@@ -217,10 +220,10 @@ async fn serve_gateway(
     }
 
     agent_gateway::bootstrap::print_gateway_startup(
-        &display_addr, tunnel_url.as_deref(), &pairing,
-        GatewayRouteSummaryOptions {
-            qq_webhook_enabled: channels.qq_webhook_enabled,
-        },
+        &display_addr,
+        tunnel_url.as_deref(),
+        &pairing,
+        GatewayRouteSummaryOptions { qq_webhook_enabled: channels.qq_webhook_enabled },
     );
 
     crate::app::agent::health::mark_component_ok("gateway");
@@ -361,8 +364,8 @@ async fn serve_gateway(
     Ok(())
 }
 
-pub use agent_gateway::route_catalog::{GatewayRouteEntry, documented_gateway_routes};
 use agent_gateway::route_catalog::GatewayRouteSummaryOptions;
+pub use agent_gateway::route_catalog::{GatewayRouteEntry, documented_gateway_routes};
 
 pub(super) fn external_router() -> Router<AppState> {
     Router::<AppState>::new()
@@ -386,7 +389,10 @@ pub(super) fn client_router(
         .route("/v1/agent", post(agent::handle_agent))
         .route("/v1/models", get(openai_compat::handle_v1_models))
         .nest("/v1", openai_compat_route)
-        .route("/v1/ws/chat", get(ws::handle_ws_chat).layer(from_fn(super::user_scope::session_user)))
+        .route(
+            "/v1/ws/chat",
+            get(ws::handle_ws_chat).layer(from_fn(super::user_scope::session_user)),
+        )
         .route("/v1/events", get(sse::handle_sse_events))
         .route("/v1/status", get(api::handle_api_status))
         .route("/v1/tools", get(api::handle_api_tools))

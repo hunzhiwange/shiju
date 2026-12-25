@@ -1,8 +1,8 @@
 use super::*;
-use model_types::{ChatRequest, ChatResponse, Provider, ToolCall};
 use crate::app::agent::security::{AutonomyLevel, SecurityPolicy};
 use anyhow::anyhow;
 use async_trait::async_trait;
+use model_types::{ChatRequest, ChatResponse, Provider, ToolCall};
 use serde_json::{Value, json};
 
 fn test_security() -> Arc<SecurityPolicy> {
@@ -525,11 +525,9 @@ fn delegate_depth_construction() {
 
 #[test]
 fn delegate_merges_skill_and_agent_sections_in_order() {
-    let tool = DelegateTool::new(sample_agents(), None, test_security())
-        .with_skill_contexts(HashMap::from([(
-            "researcher".to_string(),
-            "skill instructions".to_string(),
-        )]));
+    let tool = DelegateTool::new(sample_agents(), None, test_security()).with_skill_contexts(
+        HashMap::from([("researcher".to_string(), "skill instructions".to_string())]),
+    );
 
     assert_eq!(
         tool.merged_system_prompt("researcher", Some("  agent prompt  ")).as_deref(),

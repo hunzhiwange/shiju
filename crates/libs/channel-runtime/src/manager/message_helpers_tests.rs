@@ -101,9 +101,7 @@ fn channel_message(content: &str) -> traits::ChannelMessage {
     }
 }
 
-fn test_context(
-    hooks: Option<Arc<crate::app::agent::hooks::HookRunner>>,
-) -> ChannelRuntimeContext {
+fn test_context(hooks: Option<Arc<crate::app::agent::hooks::HookRunner>>) -> ChannelRuntimeContext {
     let provider: Arc<dyn Provider> = Arc::new(StaticProvider);
     ChannelRuntimeContext {
         project_state: Default::default(),

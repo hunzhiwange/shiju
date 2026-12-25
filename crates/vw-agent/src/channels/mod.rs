@@ -15,6 +15,7 @@ pub mod wechat;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod wecom;
 
+pub use channel_types::{Channel, SendMessage};
 pub use cli::CliChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use dingtalk::DingTalkChannel;
@@ -24,16 +25,15 @@ pub use email_channel::EmailChannel;
 pub use lark::LarkChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use qq::QQChannel;
-pub use channel_types::{Channel, SendMessage};
 #[cfg(not(target_arch = "wasm32"))]
 pub use wechat::WeChatChannel;
 #[cfg(not(target_arch = "wasm32"))]
 pub use wecom::WeComChannel;
 
 #[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use channel_support::config;
-#[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use channel_runtime::format;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use channel_support::config;
 pub(crate) mod history;
 mod http;
 pub(crate) mod manager;
@@ -66,25 +66,20 @@ mod mod_tests;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use crate::app::agent::agent::loop_::scrub_credentials;
 #[cfg(any(test, target_arch = "wasm32"))]
-use crate::app::agent::agent::loop_::{
-    build_shell_policy_instructions, scrub_credentials,
-};
+use crate::app::agent::agent::loop_::{build_shell_policy_instructions, scrub_credentials};
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::approval::{ApprovalManager, ApprovalResponse, PendingApprovalError};
-#[cfg(any(test, target_arch = "wasm32"))]
-use crate::app::agent::config::schema::apply_env_overrides;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use crate::app::agent::config::Config;
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::config::Config;
 #[cfg(any(test, target_arch = "wasm32"))]
+use crate::app::agent::config::schema::apply_env_overrides;
+#[cfg(any(test, target_arch = "wasm32"))]
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::observability::{self, Observer, runtime_trace};
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::provider::provider;
-use model_types::ChatMessage;
-#[cfg(any(test, target_arch = "wasm32"))]
-use model_types::Provider;
 #[cfg(any(test, target_arch = "wasm32"))]
 use crate::app::agent::runtime;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -97,6 +92,9 @@ use crate::app::agent::util::truncate_with_ellipsis;
 use anyhow::Result;
 #[cfg(any(test, target_arch = "wasm32"))]
 use anyhow::{Context, Result};
+use model_types::ChatMessage;
+#[cfg(any(test, target_arch = "wasm32"))]
+use model_types::Provider;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use std::collections::HashMap;
 #[cfg(any(test, target_arch = "wasm32"))]
@@ -104,10 +102,10 @@ use std::collections::{HashMap, HashSet};
 #[cfg(any(test, target_arch = "wasm32"))]
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
-#[cfg(any(test, target_arch = "wasm32"))]
-use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 use std::sync::Arc;
+#[cfg(any(test, target_arch = "wasm32"))]
+use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(any(test, target_arch = "wasm32"))]
 use std::sync::{Arc, Mutex, OnceLock};
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
@@ -115,7 +113,6 @@ use std::time::Instant;
 #[cfg(any(test, target_arch = "wasm32"))]
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
-
 
 const CHANNEL_MESSAGE_TIMEOUT_SECS: u64 = 300;
 

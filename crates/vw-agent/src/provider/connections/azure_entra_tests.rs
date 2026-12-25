@@ -14,8 +14,8 @@ fn model_connection_azure_entra_registers_explicit_local_scope() {
 pub(super) mod integration {
     use std::{net::SocketAddr, os::unix::fs::PermissionsExt, time::Duration};
 
-    use axum::{Json, Router, extract::OriginalUri, http::HeaderMap, routing::post};
     use axum::response::IntoResponse;
+    use axum::{Json, Router, extract::OriginalUri, http::HeaderMap, routing::post};
     use model_transport::{
         ConnectionRelayIdentity, RelayIdentity,
         provider_transport::{ProviderTransport, with_loopback_azure_entra},
@@ -92,7 +92,8 @@ pub(super) mod integration {
                     .current_dir(root.path()),
                 root.path(),
                 Duration::from_secs(90),
-            ).await;
+            )
+            .await;
             let stdout = String::from_utf8_lossy(&output.stdout);
             assert!(
                 output.status.success() && stdout.contains("1 passed"),
@@ -185,7 +186,8 @@ pub(super) mod integration {
                         json!({"id":"fixture","object":"response","status":"completed","output":[]})
                     }
                     _ => json!({"id":"fixture","choices":[]}),
-                }).into_response()
+                })
+                .into_response()
             }
         };
         let (address, _upstream) = serve(
@@ -327,7 +329,8 @@ pub(super) mod integration {
                 })
             }),
         )
-        .await.unwrap();
+        .await
+        .unwrap();
     }
 
     async fn serve(router: Router) -> (SocketAddr, AbortOnDropHandle<()>) {

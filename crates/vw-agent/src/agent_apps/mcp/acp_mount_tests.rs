@@ -1,13 +1,11 @@
 use std::fs;
 
-use serde_json::json;
-use acp_types::McpCatalogMount;
 use acp_server::server::SessionBackend;
+use acp_types::McpCatalogMount;
+use serde_json::json;
 use {
-    vw_api_transport::ProjectScope,
-    vw_api_transport::TenantScope,
-    vw_api_mcp_management::McpCatalogScope,
-    vw_api_mcp_management::McpRuntimeSelection,
+    vw_api_mcp_management::McpCatalogScope, vw_api_mcp_management::McpRuntimeSelection,
+    vw_api_transport::ProjectScope, vw_api_transport::TenantScope,
 };
 
 use super::McpCatalogStore;
@@ -107,8 +105,13 @@ async fn cc_mcp_t29_explicit_catalog_selection_mounts_only_the_selected_server()
             .any(|server| { crate::tools::mcp_common::server_name(server) == "native-runtime" })
     );
     agent_app_services::mcp::acceptance::acp::select_catalog(
-        &backend, id, &selected, [foreign, other_project], &root,
-    ).await;
+        &backend,
+        id,
+        &selected,
+        [foreign, other_project],
+        &root,
+    )
+    .await;
 
     let (_, tools) = backend.mounted_runtime(id);
     assert_eq!(tools.len(), 1);
@@ -130,8 +133,14 @@ async fn cc_mcp_t29_explicit_catalog_selection_mounts_only_the_selected_server()
 
     let pool = tools.mcp_connections().unwrap();
     let current = agent_app_services::mcp::acceptance::acp::revoke_cached(
-        &catalog, &project_scope, &selected, &root, &tool, &pool,
-    ).await;
+        &catalog,
+        &project_scope,
+        &selected,
+        &root,
+        &tool,
+        &pool,
+    )
+    .await;
 
     let restored_backend = VibeWindowBackend::new(tenant.clone());
     restored_backend.load_session(id, workspace.clone()).await.unwrap();
@@ -139,9 +148,13 @@ async fn cc_mcp_t29_explicit_catalog_selection_mounts_only_the_selected_server()
     assert!(!root.join("selected").exists(), "recovery must not start a revoked revision");
 
     agent_app_services::mcp::acceptance::acp::replace_and_clear(
-        &restored_backend, id, selected, McpCatalogMount { scope: project_scope, record: current.record },
+        &restored_backend,
+        id,
+        selected,
+        McpCatalogMount { scope: project_scope, record: current.record },
         || restored_backend.mounted_runtime(id).1.tools()[0].clone(),
-    ).await;
+    )
+    .await;
     let after_clear = VibeWindowBackend::new(tenant);
     after_clear.load_session(id, workspace).await.unwrap();
     assert_eq!(after_clear.session_tool_count(id), Some(0));

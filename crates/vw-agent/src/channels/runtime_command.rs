@@ -20,8 +20,8 @@ mod task_mode_tests;
 
 #[allow(unused_imports)]
 pub(crate) use approval_config::{
-    describe_non_cli_approvals,
-    persist_non_cli_approval_to_config, remove_non_cli_approval_from_config,
+    describe_non_cli_approvals, persist_non_cli_approval_to_config,
+    remove_non_cli_approval_from_config,
 };
 #[allow(unused_imports)]
 pub(crate) use command::{

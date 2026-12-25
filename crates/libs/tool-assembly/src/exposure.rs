@@ -26,11 +26,14 @@ pub(crate) fn knowledge_tool(id: &str) -> bool {
             | "knowledge_documents"
             | "knowledge_search"
             | "knowledge_read"
-            | "knowledge_create"
             | "knowledge_import"
             | "knowledge_status"
             | "knowledge_reindex"
     )
+}
+
+pub(crate) fn note_tool(id: &str) -> bool {
+    matches!(id, config_tools::MEMO_CREATE_TOOL_ID | config_tools::STICKY_CREATE_TOOL_ID)
 }
 
 fn research_tool(id: &str) -> bool {
@@ -43,6 +46,7 @@ pub(crate) fn registered_spec(mut spec: ToolSpec) -> ToolSpec {
         && spec.exposure == ToolExposure::Direct
         && (scheduling_tool(id)
             || knowledge_tool(id)
+            || note_tool(id)
             || research_tool(id)
             || ids::is_browser_tool_id(id)
             || ids::is_browser_open_tool_id(id)
@@ -106,6 +110,8 @@ pub fn static_prompt_specs(specs: Vec<ToolSpec>) -> Vec<ToolSpec> {
 pub struct TurnToolExposure {
     agent: Option<&'static BuiltinAgentSpec>,
     media: bool,
+    memo: bool,
+    sticky: bool,
     scheduled: bool,
     task_reply: bool,
     delegated: bool,
@@ -133,6 +139,8 @@ impl TurnToolExposure {
         Self {
             agent: context.agent_name().and_then(config_agent::builtin_agent_spec),
             media: context.media_model_selection().is_some(),
+            memo: session_selected_tool(query, config_tools::MEMO_CREATE_TOOL_ID),
+            sticky: session_selected_tool(query, config_tools::STICKY_CREATE_TOOL_ID),
             scheduled,
             task_reply: context.is_task_reply(),
             delegated: context.is_delegated(),
@@ -238,6 +246,8 @@ impl TurnToolExposure {
                     id if scheduling_tool(id) => butler || self.scheduled,
                     id if research_tool(id) => key == Some("researcher"),
                     "pdf_read" => self.pdf || matches!(key, Some("researcher" | "office-pdf")),
+                    config_tools::MEMO_CREATE_TOOL_ID => self.memo,
+                    config_tools::STICKY_CREATE_TOOL_ID => self.sticky,
                     ids::MEDIA_SUBMIT_TOOL_ID | ids::MEDIA_STATUS_TOOL_ID => {
                         self.media || self.image
                     }
@@ -256,6 +266,24 @@ impl TurnToolExposure {
             })
             .collect()
     }
+}
+
+fn session_selected_tool(query: &str, target: &str) -> bool {
+    let Some((_, tail)) = query.split_once("<session_control_selection>") else {
+        return false;
+    };
+    let Some((block, _)) = tail.split_once("</session_control_selection>") else {
+        return false;
+    };
+    block.lines().any(|line| {
+        let trimmed = line.trim();
+        let Some(items) =
+            trimmed.strip_prefix("工具：").or_else(|| trimmed.strip_prefix("工具:"))
+        else {
+            return false;
+        };
+        items.split([',', '，']).map(str::trim).any(|id| id == target)
+    })
 }
 
 fn markers<'a>(query: &'a str, prefix: &'static str) -> impl Iterator<Item = &'a str> {

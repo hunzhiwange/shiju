@@ -7,12 +7,22 @@ pub(super) async fn start_channels_with_reload(config: Config) -> Result<()> {
     run_channels_with_source(config, source).await
 }
 #[cfg(not(target_arch = "wasm32"))]
-async fn run_channels_with_source(config: Config, mut source: crate::config::schema::ChannelConfigWatcher) -> Result<()> {
-    channel_runtime::manager::reload::run_channels_with_source(&super::runtime_host::HOST, config, &mut source).await
+async fn run_channels_with_source(
+    config: Config,
+    mut source: crate::config::schema::ChannelConfigWatcher,
+) -> Result<()> {
+    channel_runtime::manager::reload::run_channels_with_source(
+        &super::runtime_host::HOST,
+        config,
+        &mut source,
+    )
+    .await
 }
 #[cfg(not(target_arch = "wasm32"))]
 #[async_trait::async_trait]
-impl channel_runtime::startup_host::ChannelConfigSource for crate::config::schema::ChannelConfigWatcher {
+impl channel_runtime::startup_host::ChannelConfigSource
+    for crate::config::schema::ChannelConfigWatcher
+{
     async fn poll(&mut self, config: &Config) -> Result<Option<crate::config::ChannelsConfig>> {
         self.poll(config).await
     }

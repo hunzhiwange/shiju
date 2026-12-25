@@ -1,8 +1,8 @@
 use super::router;
 use axum::http::StatusCode;
-use vw_api_transport::TenantScope;
 use serde_json::json;
 use tokio_tungstenite::tungstenite::{Error, client::IntoClientRequest};
+use vw_api_transport::TenantScope;
 const TOKEN: &str = "voice10-synthetic-gateway-key";
 struct Server {
     base: String,

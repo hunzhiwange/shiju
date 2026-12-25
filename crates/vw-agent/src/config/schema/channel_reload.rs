@@ -18,10 +18,20 @@ impl ChannelConfigWatcher {
         Self::from_store(store, config, include_project)
     }
 
-    pub(crate) fn from_store(store: SystemConfigStore, config: &Config, include_project: bool) -> Result<Self> {
+    pub(crate) fn from_store(
+        store: SystemConfigStore,
+        config: &Config,
+        include_project: bool,
+    ) -> Result<Self> {
         let inner = agent_config::schema::channel_reload::ChannelConfigWatcher::from_store(
-            store.clone(), config, include_project, crate::session::ui_store::current_tenant_scope(),
-            super::apply_env_overrides, super::validate_config, super::config_io::merge_config_payload)?;
+            store.clone(),
+            config,
+            include_project,
+            crate::session::ui_store::current_tenant_scope(),
+            super::apply_env_overrides,
+            super::validate_config,
+            super::config_io::merge_config_payload,
+        )?;
         Ok(Self { inner })
     }
     pub(crate) async fn poll(&mut self, current: &Config) -> Result<Option<ChannelsConfig>> {

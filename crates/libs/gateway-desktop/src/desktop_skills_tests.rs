@@ -285,6 +285,7 @@ fn built_in_skill_helpers_read_metadata_and_mark_recommended_group() {
             "officecli-pptx",
             "officecli-xlsx",
             "pdf",
+            "ruejs-design",
             "run-task-plan-sessions",
             "rustcodegraph",
             "shiju-cli-workbench",
@@ -300,11 +301,17 @@ fn built_in_skill_helpers_read_metadata_and_mark_recommended_group() {
     });
     assert_eq!(skill.id, "create-task-plans");
     assert_eq!(skill.group, super::BuiltInSkillGroup::Recommended);
-    assert_eq!(skill.resource_count, 1);
+    assert_eq!(skill.resource_count, 0);
 
     let markdown =
         super::read_built_in_skill_markdown("create-task-plans").expect("bundled markdown");
     assert!(markdown.contains("create-task-plans"));
+    let ruejs = super::find_built_in_skill("ruejs-design").expect("bundled ruejs-design");
+    assert_eq!(ruejs.group, super::BuiltInSkillGroup::System);
+    assert_eq!(ruejs.resource_count, 2);
+    let ruejs_markdown =
+        super::read_built_in_skill_markdown("ruejs-design").expect("bundled ruejs-design markdown");
+    assert!(ruejs_markdown.contains("ruejs-design"));
     let creator = super::find_built_in_skill("skill-creator").expect("bundled skill creator");
     assert_eq!(creator.group, super::BuiltInSkillGroup::System);
     assert!(super::find_built_in_skill("missing-skill").is_none());
@@ -484,13 +491,14 @@ fn install_built_in_skill_copies_nested_resources() {
 
     let path = super::install_built_in_skill(
         project.path(),
-        "create-task-plans",
+        "ruejs-design",
     )
     .expect("install nested built-in");
     let skill_dir = std::path::PathBuf::from(path);
 
     assert!(skill_dir.join("SKILL.md").is_file());
-    assert!(skill_dir.join("references/rust.md").is_file());
+    assert!(skill_dir.join("references/index.md").is_file());
+    assert!(skill_dir.join("agents/openai.yaml").is_file());
 }
 
 #[test]

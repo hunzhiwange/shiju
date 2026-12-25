@@ -26,7 +26,7 @@ pub use store::{
 pub(crate) use types::normalize_fallbacks;
 pub use types::{CronJob, CronJobPatch, CronRun, DeliveryConfig, JobType, Schedule, SessionTarget};
 
-pub use agent_cron::{CronCommands, handle_command, add_once, add_once_at, pause_job, resume_job};
+pub use agent_cron::{CronCommands, add_once, add_once_at, handle_command, pause_job, resume_job};
 
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod wecom_acceptance_tests;

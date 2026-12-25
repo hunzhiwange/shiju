@@ -1,20 +1,15 @@
 use crate::app::agent::config::Config;
 use crate::app::agent::cron;
-use crate::app::agent::cron::scheduler::{
-    persist_job_result,
-    process_due_jobs, run_agent_job,
-};
+use crate::app::agent::cron::scheduler::{persist_job_result, process_due_jobs, run_agent_job};
 use crate::app::agent::cron::{CronJob, DeliveryConfig, JobType, Schedule, SessionTarget};
 use crate::app::agent::security::SecurityPolicy;
 use chrono::Utc;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use tempfile::TempDir;
-use tokio::time::Duration;
 #[cfg(not(target_arch = "wasm32"))]
-use tokio::{
-    net::TcpListener,
-};
+use tokio::net::TcpListener;
+use tokio::time::Duration;
 
 async fn env_lock() -> tokio::sync::MutexGuard<'static, ()> {
     static LOCK: OnceLock<tokio::sync::Mutex<()>> = OnceLock::new();
@@ -141,37 +136,73 @@ async fn cron_wecom_delivery_manual_and_due_shell_trigger_share_route_and_receip
         let tmp = TempDir::new().unwrap();
         let config = test_config(&tmp).await;
         let target = agent_cron::delivery::protect_task_webhook(
-            &super::Host, &config,
+            &super::Host,
+            &config,
             "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture",
-        ).unwrap();
-        let job = cron::add_shell_job(&config, None, Schedule::Every { every_ms:1 }, "echo delivery-result").unwrap();
-        let job = cron::update_job(&config, &job.id, cron::CronJobPatch { delivery:Some(DeliveryConfig { mode:"announce".into(), channel:Some("wecom_webhook".into()), to:Some(target), best_effort:false }), ..Default::default() }).unwrap();
+        )
+        .unwrap();
+        let job = cron::add_shell_job(
+            &config,
+            None,
+            Schedule::Every { every_ms: 1 },
+            "echo delivery-result",
+        )
+        .unwrap();
+        let job = cron::update_job(
+            &config,
+            &job.id,
+            cron::CronJobPatch {
+                delivery: Some(DeliveryConfig {
+                    mode: "announce".into(),
+                    channel: Some("wecom_webhook".into()),
+                    to: Some(target),
+                    best_effort: false,
+                }),
+                ..Default::default()
+            },
+        )
+        .unwrap();
         let requests = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let captured = requests.clone();
-        let app = axum::Router::new().route("/", axum::routing::post(move |axum::Json(body):axum::Json<serde_json::Value>| {
-            captured.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            async move {
-                assert!(body["markdown"]["content"].as_str().unwrap().contains("delivery-result"));
-                axum::Json(serde_json::json!({"errcode":0}))
-            }
-        }));
+        let app = axum::Router::new().route(
+            "/",
+            axum::routing::post(move |axum::Json(body): axum::Json<serde_json::Value>| {
+                captured.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    assert!(
+                        body["markdown"]["content"].as_str().unwrap().contains("delivery-result")
+                    );
+                    axum::Json(serde_json::json!({"errcode":0}))
+                }
+            }),
+        );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let endpoint = format!("http://{}/",listener.local_addr().unwrap()).parse().unwrap();
-        let server = tokio::spawn(async move { axum::serve(listener,app).await.unwrap(); });
-        crate::cron::delivery::TEST_WEBHOOK_ENDPOINT.scope(endpoint, async {
-            let (ok, output) = cron::scheduler::execute_job_now(&config,&job).await;
-            assert!(ok, "{output}");
-            assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
-            assert_eq!(cron::get_job(&config,&job.id).unwrap().next_run,job.next_run);
-            let security = Arc::new(SecurityPolicy::from_configs(&config.autonomy,&config.security,&config.workspace_dir));
-            process_due_jobs(&config,&security,vec![job.clone()],"cron-wecom-test").await;
-            assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 2);
-            let runs = cron::list_runs(&config,&job.id,10).unwrap();
-            assert_eq!(runs.len(),1);
-            assert_eq!(runs[0].status,"ok");
-        }).await;
-        server.abort(); let _ = server.await;
-    }).await;
+        let endpoint = format!("http://{}/", listener.local_addr().unwrap()).parse().unwrap();
+        let server = tokio::spawn(async move {
+            axum::serve(listener, app).await.unwrap();
+        });
+        crate::cron::delivery::TEST_WEBHOOK_ENDPOINT
+            .scope(endpoint, async {
+                let (ok, output) = cron::scheduler::execute_job_now(&config, &job).await;
+                assert!(ok, "{output}");
+                assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 1);
+                assert_eq!(cron::get_job(&config, &job.id).unwrap().next_run, job.next_run);
+                let security = Arc::new(SecurityPolicy::from_configs(
+                    &config.autonomy,
+                    &config.security,
+                    &config.workspace_dir,
+                ));
+                process_due_jobs(&config, &security, vec![job.clone()], "cron-wecom-test").await;
+                assert_eq!(requests.load(std::sync::atomic::Ordering::SeqCst), 2);
+                let runs = cron::list_runs(&config, &job.id, 10).unwrap();
+                assert_eq!(runs.len(), 1);
+                assert_eq!(runs[0].status, "ok");
+            })
+            .await;
+        server.abort();
+        let _ = server.await;
+    })
+    .await;
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -187,9 +218,19 @@ async fn persist_job_result_uses_saved_credentials_instead_of_launch_snapshot() 
         let config = test_config(&tmp).await;
         crate::config::schema::save_config_for_tenant(&config, &tenant).await.unwrap();
         let mut stale = config.clone();
-        stale.channels_config.wecom = Some(serde_json::from_value(serde_json::json!({"bot_id":"stale", "secret":"stale-secret"})).unwrap());
-        let mut job = cron::add_shell_job(&config, None, Schedule::Every { every_ms: 60_000 }, "echo result").unwrap();
-        job.delivery = DeliveryConfig { mode: "announce".into(), channel: Some("wecom".into()), to: Some("user".into()), best_effort: false };
+        stale.channels_config.wecom = Some(
+            serde_json::from_value(serde_json::json!({"bot_id":"stale", "secret":"stale-secret"}))
+                .unwrap(),
+        );
+        let mut job =
+            cron::add_shell_job(&config, None, Schedule::Every { every_ms: 60_000 }, "echo result")
+                .unwrap();
+        job.delivery = DeliveryConfig {
+            mode: "announce".into(),
+            channel: Some("wecom".into()),
+            to: Some("user".into()),
+            best_effort: false,
+        };
         let now = Utc::now();
         assert!(!persist_job_result(&stale, &job, true, "result", now, now).await);
         let runs = cron::list_runs(&config, &job.id, 10).unwrap();

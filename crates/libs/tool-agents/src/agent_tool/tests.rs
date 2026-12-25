@@ -993,7 +993,10 @@ async fn agcollab_parent_future_drop_cleans_execution() {
         tasks[0].state,
         crate::session::child_agent::coordinator::ChildAgentTaskState::Cancelled
     );
-    assert_eq!(coordinator.team_capacity(&parent.id).available_permits(), config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS);
+    assert_eq!(
+        coordinator.team_capacity(&parent.id).available_permits(),
+        config_agent::DEFAULT_MAX_PARALLEL_SUBAGENTS
+    );
 }
 
 #[test]

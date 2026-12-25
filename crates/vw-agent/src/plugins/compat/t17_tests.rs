@@ -1,7 +1,10 @@
 use crate::plugins::PluginDiscoveryOptions;
 use config_plugins::PluginsConfig;
 use serde_json::{Value, json};
-use std::{fs, path::{Path, PathBuf}};
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
 
 pub(super) fn write(path: &Path, value: Value) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();

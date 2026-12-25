@@ -3,11 +3,8 @@ use axum::{Extension, Router, middleware};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
-use {
-    vw_api_app_provider_extended::openclaw::*,
-    vw_api_transport::id::TenantScope,
-};
-use {gateway_endpoint::{GatewayEndpoint}, gateway_app_provider::GatewayAppProviderClient};
+use {gateway_app_provider::GatewayAppProviderClient, gateway_endpoint::GatewayEndpoint};
+use {vw_api_app_provider_extended::openclaw::*, vw_api_transport::id::TenantScope};
 const TOKEN: &str = "fixture-openclaw-token-with-at-least-32-chars";
 struct Fixture {
     root: tempfile::TempDir,
@@ -46,10 +43,13 @@ impl Fixture {
         let server = tokio::spawn(async move {
             axum::serve(listener, Router::new().nest("/v1", router)).await.unwrap()
         });
-        let client = GatewayAppProviderClient::new(gateway_http::GatewayTransport::new(
-            GatewayEndpoint::new("127.0.0.1", port)
-                .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
-        ).unwrap());
+        let client = GatewayAppProviderClient::new(
+            gateway_http::GatewayTransport::new(
+                GatewayEndpoint::new("127.0.0.1", port)
+                    .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
+            )
+            .unwrap(),
+        );
         Self { root, db, port, client, server }
     }
     fn file(&self) -> PathBuf {
@@ -121,9 +121,7 @@ async fn cc04_openclaw_sdk_api_member_default_remove_and_catalog_delete() {
     let store = crate::app_providers::AppProviderStore::new(f.db.clone()).unwrap();
     let tenant = TenantScope::new("p", "a").unwrap();
     assert!(
-        store
-            .delete(&tenant, vw_api_app_identity::AppId::OpenClaw, "one", f.root.path())
-            .is_err()
+        store.delete(&tenant, vw_api_app_identity::AppId::OpenClaw, "one", f.root.path()).is_err()
     );
     assert_eq!(
         f.client.openclaw_provider_remove_live("one", &f.target(), TOKEN).await.unwrap().live,
@@ -171,10 +169,13 @@ async fn cc04_openclaw_permission_tenant_and_host_denials_leave_no_changes() {
     let mut bad = f.request(OpenClawActivation::Add);
     bad.target_host_id = "foreign".into();
     assert!(f.client.openclaw_provider_save("one", &bad, TOKEN).await.is_err());
-    let foreign = GatewayAppProviderClient::new(gateway_http::GatewayTransport::new(
-        GatewayEndpoint::new("127.0.0.1", f.port)
-            .with_tenant_scope(TenantScope::new("p", "b").unwrap()),
-    ).unwrap());
+    let foreign = GatewayAppProviderClient::new(
+        gateway_http::GatewayTransport::new(
+            GatewayEndpoint::new("127.0.0.1", f.port)
+                .with_tenant_scope(TenantScope::new("p", "b").unwrap()),
+        )
+        .unwrap(),
+    );
     assert!(
         foreign
             .openclaw_provider_save("one", &f.request(OpenClawActivation::Add), TOKEN)
@@ -199,7 +200,7 @@ async fn cc04_openclaw_permission_tenant_and_host_denials_leave_no_changes() {
 
 #[tokio::test]
 async fn cc04_ui_openclaw_sdk_edits_only_the_named_member_and_preserves_secrets() {
-use vw_api_app_provider_base::basic::ProviderBasic;
+    use vw_api_app_provider_base::basic::ProviderBasic;
     use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     let mut create = OpenClawFormWrite {
@@ -290,8 +291,8 @@ use vw_api_app_provider_base::basic::ProviderBasic;
 
 #[tokio::test]
 async fn cc04_ui_openclaw_sdk_rejects_invalid_stale_and_unauthorized_writes() {
-use vw_api_app_provider_base::create::ProviderSecretWrite;
     use gateway_app_provider::AgentAppsReadError;
+    use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     f.client
         .openclaw_provider_save("one", &f.request(OpenClawActivation::Add), TOKEN)

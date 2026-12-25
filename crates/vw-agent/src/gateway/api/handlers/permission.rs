@@ -1,14 +1,15 @@
-use std::sync::Arc;
+use crate::gateway::{ApiError, approval_state, instance};
 use axum::{Router, http::HeaderMap};
 use gateway_permission::host::{HostFuture, InstanceQuery, PermissionHost};
-use crate::gateway::{ApiError, approval_state, instance};
+use std::sync::Arc;
 
 struct Host;
 
 impl PermissionHost for Host {
     fn resolve_directory(query: &InstanceQuery, headers: &HeaderMap) -> String {
         instance::resolve_directory(
-            &instance::InstanceQuery { directory: query.directory.clone() }, headers,
+            &instance::InstanceQuery { directory: query.directory.clone() },
+            headers,
         )
     }
 
@@ -26,13 +27,21 @@ impl PermissionHost for Host {
         Box::pin(instance::with_instance(directory, action))
     }
 
-    fn approval_manager_for_current_instance() -> HostFuture<Arc<crate::approval::ApprovalManager>> {
+    fn approval_manager_for_current_instance() -> HostFuture<Arc<crate::approval::ApprovalManager>>
+    {
         Box::pin(approval_state::approval_manager_for_current_instance())
+    }
+
+    fn approval_managers_for_tenant(
+        tenant: &vw_api_transport::TenantScope,
+    ) -> Vec<Arc<crate::approval::ApprovalManager>> {
+        approval_state::approval_managers_for_tenant(tenant)
     }
 }
 
 pub(crate) fn router<S>() -> Router<S>
-where S: Clone + Send + Sync + 'static,
+where
+    S: Clone + Send + Sync + 'static,
 {
     gateway_permission::router::<S, Host>()
         .layer(axum::middleware::from_fn(crate::gateway::user_scope::session_user))
@@ -41,5 +50,7 @@ where S: Clone + Send + Sync + 'static,
 #[cfg(test)]
 mod tests {
     #[test]
-    fn router_builds_with_host_ports() { let _: axum::Router<()> = super::router(); }
+    fn router_builds_with_host_ports() {
+        let _: axum::Router<()> = super::router();
+    }
 }

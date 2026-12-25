@@ -1,6 +1,6 @@
 mod agent;
 pub mod agent_apps_diagnostic_executors;
-pub use agent_gateway::agent_apps_diagnostic_jobs as agent_apps_diagnostic_jobs;
+pub use agent_gateway::agent_apps_diagnostic_jobs;
 pub mod api;
 pub(crate) mod approval_state;
 mod bootstrap;
@@ -27,8 +27,8 @@ pub(crate) mod settings_store;
 pub mod sse;
 mod state;
 mod types;
-mod util;
 mod user_scope;
+mod util;
 mod webhook;
 #[cfg(test)]
 mod webhook_ingress;
@@ -48,7 +48,9 @@ pub use runtime::start;
 pub use state::AppState;
 pub use types::{AgentBody, WebhookBody};
 pub use util::{
-    client_key_from_request, forwarded_client_ip, hash_webhook_secret, normalize_max_keys, parse_client_ip, };
+    client_key_from_request, forwarded_client_ip, hash_webhook_secret, normalize_max_keys,
+    parse_client_ip,
+};
 
 pub use agent_gateway::request_policy::{
     MAX_BODY_SIZE, REQUEST_TIMEOUT_SECS, WORKFLOW_CHAT_MESSAGES_TIMEOUT_SECS,

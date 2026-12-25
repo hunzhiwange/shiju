@@ -4,13 +4,13 @@ use crate::plugins::PluginDiscoveryOptions;
 use agent_client_protocol::{
     EnvVariable, HttpHeader, McpServer, McpServerHttp, McpServerSse, McpServerStdio,
 };
+use config_plugins::PluginsConfig;
 use serde_json::json;
 use std::env;
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 use std::time::Duration;
-use config_plugins::PluginsConfig;
 
 fn env_lock() -> std::sync::MutexGuard<'static, ()> {
     crate::test_support::global_env_lock().lock().unwrap_or_else(|e| e.into_inner())
@@ -86,7 +86,9 @@ fn write_plugin_manifest(plugin_root: &Path, name: &str, mcp_path: &str) {
     .expect("write manifest");
 }
 
-fn server_names(servers: &[McpServer]) -> Vec<&str> { servers.iter().map(server_name).collect() }
+fn server_names(servers: &[McpServer]) -> Vec<&str> {
+    servers.iter().map(server_name).collect()
+}
 
 #[tokio::test]
 async fn with_server_peer_remote_transports_report_header_build_errors_before_connecting() {
@@ -227,19 +229,20 @@ async fn resolved_acp_config_from_merges_global_servers_and_management_overrides
         ..Config::default()
     };
 
-    let mut config = acp_config::load_resolved_config(&workspace_dir).await.expect("resolved config");
+    let mut config =
+        acp_config::load_resolved_config(&workspace_dir).await.expect("resolved config");
     merge_global_mcp_server_values(
         &mut config,
         &agent_config.mcp_servers,
         &agent_config.config_path.to_string_lossy(),
     )
-        .expect("merge global mcp servers");
+    .expect("merge global mcp servers");
     apply_mcp_server_override_values(
         &mut config,
         &agent_config.mcp_server_overrides,
         &agent_config.config_path.to_string_lossy(),
     )
-        .expect("apply global mcp server overrides");
+    .expect("apply global mcp server overrides");
 
     assert_eq!(server_names(&config.mcp_servers), vec!["project-mcp", "global-mcp"]);
     let management = config

@@ -7,5 +7,6 @@ pub async fn run_models(
 ) -> anyhow::Result<()> {
     agent_doctor::run_models(config, provider_override, use_cache, async {
         Ok(crate::provider::provider::list().await?.into_keys().collect())
-    }).await
+    })
+    .await
 }

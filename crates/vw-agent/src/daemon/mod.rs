@@ -9,11 +9,18 @@ struct DaemonServices;
 
 #[async_trait::async_trait]
 impl agent_daemon::DaemonHost for DaemonServices {
-    async fn run_gateway(&self, host: &str, port: u16, config: Config, shutdown: CancellationToken) -> Result<()> {
+    async fn run_gateway(
+        &self,
+        host: &str,
+        port: u16,
+        config: Config,
+        shutdown: CancellationToken,
+    ) -> Result<()> {
         crate::gateway::run_gateway_until(host, port, config, async {
             shutdown.cancelled().await;
             Ok(())
-        }).await
+        })
+        .await
     }
 
     async fn start_channels(&self, config: Config) -> Result<()> {

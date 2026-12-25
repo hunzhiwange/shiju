@@ -6,26 +6,45 @@ use serde_json::Value;
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
-
 struct SummaryHost;
 impl session_engine::compaction_summary::SummaryHost for SummaryHost {
     fn run_llm_step(
-        session_id: &str, messages: &[Value], system: &[String], model: Option<String>,
-        options: &Value, available_tools: &[crate::tools::ToolSpec],
+        session_id: &str,
+        messages: &[Value],
+        system: &[String],
+        model: Option<String>,
+        options: &Value,
+        available_tools: &[crate::tools::ToolSpec],
         allowed_tools: &std::collections::HashSet<String>,
         on_event: &mut dyn FnMut(crate::session::processor::StreamEvent) -> bool,
         cancellation: Option<&CancellationToken>,
     ) -> Result<llm_runner::LlmStep, String> {
-        llm_runner::run_llm_step(session_id, messages, system, model, options,
-            available_tools, allowed_tools, on_event, cancellation)
+        llm_runner::run_llm_step(
+            session_id,
+            messages,
+            system,
+            model,
+            options,
+            available_tools,
+            allowed_tools,
+            on_event,
+            cancellation,
+        )
     }
 }
 pub(crate) fn summarize(
-    session_id: &str, history: &[Value], model: &str,
-    cancellation: Option<&CancellationToken>, limit: &ModelLimit,
+    session_id: &str,
+    history: &[Value],
+    model: &str,
+    cancellation: Option<&CancellationToken>,
+    limit: &ModelLimit,
 ) -> Result<String, String> {
     session_engine::compaction_summary::summarize::<SummaryHost>(
-        session_id, history, model, cancellation, limit,
+        session_id,
+        history,
+        model,
+        cancellation,
+        limit,
     )
 }
 
@@ -50,9 +69,8 @@ pub(crate) async fn summarize_async(
             .build()
             .map_err(|error| format!("compaction runtime failed: {error}"))?;
         runtime.block_on(crate::session::ui_store::with_tenant_scope(tenant, async {
-            let summarize = async {
-                summarize(&session_id, &history, &model, Some(&cancellation), &limit)
-            };
+            let summarize =
+                async { summarize(&session_id, &history, &model, Some(&cancellation), &limit) };
             match project {
                 Some(context) => {
                     crate::project::instance::provide_context(context, summarize).await

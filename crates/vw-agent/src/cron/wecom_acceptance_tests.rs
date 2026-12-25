@@ -1,13 +1,13 @@
 use super::*;
-use agent_config::runtime::Config;
 use crate::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
-use model_types::Provider;
 use crate::security::pairing::PairingGuard;
+use agent_config::runtime::Config;
 use axum::{
     Router,
     body::{Body, to_bytes},
     http::Request,
 };
+use model_types::Provider;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;

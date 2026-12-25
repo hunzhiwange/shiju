@@ -6,12 +6,12 @@ use serde_json::json;
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_provider_base::ProviderProtocol;
-use vw_api_transport::id::TenantScope;
 use vw_api_model_catalog::ModelCatalogDefaultChange;
 use vw_api_model_catalog::ModelCatalogEdit;
 use vw_api_model_catalog::ModelCatalogEditRequest;
 use vw_api_model_catalog::ModelCatalogIdentity;
 use vw_api_model_catalog::ModelMetadataDto;
+use vw_api_transport::id::TenantScope;
 
 const PROVIDER: &str = "projection-fixture";
 const APP_PROVIDER: &str = "saved-app-profile";
@@ -194,7 +194,13 @@ async fn catalog_execution_gate_rejects_gateway_image_before_ocr() {
         Arc,
         atomic::{AtomicUsize, Ordering},
     };
-    use {gateway_endpoint::{GatewayAuth, GatewayEndpoint}, {vw_api_chat::GatewayChatStreamEvent, vw_api_chat::GatewayChatStreamRequest, vw_gateway_client::GatewayClient}};
+    use {
+        gateway_endpoint::{GatewayAuth, GatewayEndpoint},
+        {
+            vw_api_chat::GatewayChatStreamEvent, vw_api_chat::GatewayChatStreamRequest,
+            vw_gateway_client::GatewayClient,
+        },
+    };
 
     if run_isolated("catalog_execution_gate_rejects_gateway_image_before_ocr").await {
         return;

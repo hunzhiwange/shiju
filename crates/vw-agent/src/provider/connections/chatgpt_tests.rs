@@ -161,7 +161,8 @@ pub(super) mod local {
                 && item["call_id"] == "call_fixture"
                 && item["output"].to_string().contains("fixture value")
         });
-        let title_request = input.iter().any(|item| item.to_string().contains("Generate a concise title"));
+        let title_request =
+            input.iter().any(|item| item.to_string().contains("Generate a concise title"));
         let text = if title_request {
             assert!(body["tools"].is_null() || body["tools"].as_array().is_some_and(Vec::is_empty));
             Some("Fixture subscription title")
@@ -344,8 +345,10 @@ pub(super) mod local {
     }
 
     async fn spawn_fixture_for_model(
-        ordinary: bool, model: &str,
-    ) -> (Arc<Upstream>, std::net::SocketAddr, String, tokio_util::task::AbortOnDropHandle<()>) {
+        ordinary: bool,
+        model: &str,
+    ) -> (Arc<Upstream>, std::net::SocketAddr, String, tokio_util::task::AbortOnDropHandle<()>)
+    {
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let issuer = format!("http://{address}");
@@ -736,7 +739,9 @@ pub(super) mod local {
     async fn assert_subscription_child_launches(gateway: &super::super::end_to_end_tests::Gateway) {
         use crate::session::{
             llm::{StreamEvent, ToolCall, ToolCallKind},
-            processor::{enqueue_test_llm_stream, take_test_llm_messages, test_llm_stream_guard_async},
+            processor::{
+                enqueue_test_llm_stream, take_test_llm_messages, test_llm_stream_guard_async,
+            },
         };
         use session_port::child_agent::ChildAgentTaskState;
 
@@ -744,7 +749,8 @@ pub(super) mod local {
         let directory = std::env::current_dir().unwrap().to_str().unwrap().to_owned();
         let parent = gateway_session::child_acceptance::create_collaboration_parent::<
             crate::session::session_io::NativeSessionIo,
-        >(directory).await;
+        >(directory)
+        .await;
         let model = format!("openai/{MODEL}");
         let calls = ["launch", "launch", "run"]
             .into_iter()
@@ -761,16 +767,15 @@ pub(super) mod local {
                 .to_string(),
             })
             .collect();
-        let done = || StreamEvent::Done {
-            finish_reason: Some("stop".into()),
-            usage: Default::default(),
-        };
+        let done =
+            || StreamEvent::Done { finish_reason: Some("stop".into()), usage: Default::default() };
         enqueue_test_llm_stream(vec![StreamEvent::ToolCalls(calls), done()]);
         for _ in 0..5 {
             enqueue_test_llm_stream(vec![StreamEvent::Delta("fixture handoff".into()), done()]);
         }
 
-        let stream = gateway.send(axum::http::Method::POST, "/chat/stream")
+        let stream = gateway
+            .send(axum::http::Method::POST, "/chat/stream")
             .json(&json!({
                 "session_id": parent.id,
                 "agent": "main",
@@ -795,13 +800,16 @@ pub(super) mod local {
             assert_eq!(task.state, ChildAgentTaskState::Succeeded, "{task:?}");
             let requests = take_test_llm_messages(&task.child_session_id);
             assert!(!requests.is_empty(), "{task:?}");
-            assert!(requests.iter().all(|request| request.model.as_deref() == Some(model.as_str())));
+            assert!(
+                requests.iter().all(|request| request.model.as_deref() == Some(model.as_str()))
+            );
         }
 
         let child = &tasks[0].child_session_id;
         let path = format!("/session/{}/subagents/{child}/followup", parent.id);
         let submit_followup = async |turn, forwarded| {
-            let mut request = gateway.send(axum::http::Method::POST, &path)
+            let mut request = gateway
+                .send(axum::http::Method::POST, &path)
                 .json(&json!({"prompt": format!("Follow-up {turn}")}));
             if forwarded {
                 request = request.header("forwarded", "for=192.0.2.1");
@@ -815,7 +823,9 @@ pub(super) mod local {
                     }
                     tokio::time::sleep(std::time::Duration::from_millis(10)).await;
                 }
-            }).await.expect("child follow-up must reach its own terminal state")
+            })
+            .await
+            .expect("child follow-up must reach its own terminal state")
         };
         enqueue_test_llm_stream(vec![StreamEvent::Delta("fixture follow-up".into()), done()]);
         let local = submit_followup(2, false).await;
@@ -850,12 +860,14 @@ pub(super) mod local {
             "query": "Draft a plan for the fixture.",
             "model": format!("openai/{MODEL}")
         });
-        let start = || {
-            gateway.send(axum::http::Method::POST, "/task-plan-run/stream").json(&payload)
-        };
+        let start =
+            || gateway.send(axum::http::Method::POST, "/task-plan-run/stream").json(&payload);
 
         let local = start().send().await.unwrap().error_for_status().unwrap().text().await.unwrap();
-        assert!(local.contains("session_delta") && local.contains("fixture planner reply"), "{local}");
+        assert!(
+            local.contains("session_delta") && local.contains("fixture planner reply"),
+            "{local}"
+        );
         let forwarded = start()
             .header("forwarded", "for=192.0.2.1")
             .send()
@@ -866,7 +878,10 @@ pub(super) mod local {
             .text()
             .await
             .unwrap();
-        assert!(forwarded.contains("规划会话失败") && forwarded.contains("未找到模型"), "{forwarded}");
+        assert!(
+            forwarded.contains("规划会话失败") && forwarded.contains("未找到模型"),
+            "{forwarded}"
+        );
     }
 
     #[cfg(all(test, unix))]
@@ -901,7 +916,8 @@ pub(super) mod local {
         let session_path = format!("/session/{session_id}");
         tokio::time::timeout(Duration::from_secs(10), async {
             loop {
-                let (status, session) = gateway.request(Method::GET, &session_path, Value::Null).await;
+                let (status, session) =
+                    gateway.request(Method::GET, &session_path, Value::Null).await;
                 assert_eq!(status, StatusCode::OK, "{session}");
                 let title = session["title"].as_str().unwrap();
                 if !title.is_empty() {
@@ -1060,8 +1076,10 @@ pub(super) mod local {
                                     assert_eq!(model.api.url, chatgpt::API_BASE);
                                     tool_round_trip(model.clone(), async {
                                         #[cfg(test)]
-                                        crate::provider::model_catalog::expire_grant_for_test(&model)
-                                            .await;
+                                        crate::provider::model_catalog::expire_grant_for_test(
+                                            &model,
+                                        )
+                                        .await;
                                     })
                                     .await;
                                     assert_quota_exhausted(model).await;
@@ -1106,7 +1124,13 @@ pub(super) mod local {
                 .unwrap();
             assert!(stream.contains("chat.error") && stream.contains("HTTP 401"), "{stream}");
             assert_eq!(
-                upstream.calls.lock().unwrap().iter().filter(|call| *call == "models denied").count(),
+                upstream
+                    .calls
+                    .lock()
+                    .unwrap()
+                    .iter()
+                    .filter(|call| *call == "models denied")
+                    .count(),
                 1,
                 "authentication rejection must not be retried",
             );
@@ -1170,30 +1194,46 @@ pub(super) mod local {
             api: format!("{issuer}/v1"),
             inference: Some(inference),
         });
-        let gateway = chatgpt::with_local(scope.clone(), Gateway::start(TenantScope::default())).await;
-        let (status, body) = gateway.request(Method::POST, "/provider/connections", json!({
-            "provider_id":"openai", "method_id":chatgpt::METHOD_ID, "input":{}
-        })).await;
+        let gateway =
+            chatgpt::with_local(scope.clone(), Gateway::start(TenantScope::default())).await;
+        let (status, body) = gateway
+            .request(
+                Method::POST,
+                "/provider/connections",
+                json!({
+                    "provider_id":"openai", "method_id":chatgpt::METHOD_ID, "input":{}
+                }),
+            )
+            .await;
         assert_eq!(status, StatusCode::OK, "ChatGPT fixture authorization start");
         let ProviderConnectResult::Pending {
             flow: ProviderConnectionFlow::Pending { flow_id, .. },
             challenge: Some(challenge),
-        } = serde_json::from_value(body).unwrap() else {
+        } = serde_json::from_value(body).unwrap()
+        else {
             panic!("ChatGPT fixture expected a browser challenge");
         };
-        let query = reqwest::Url::parse(&challenge.verification_url).unwrap()
-            .query_pairs().into_owned().collect::<HashMap<_, _>>();
+        let query = reqwest::Url::parse(&challenge.verification_url)
+            .unwrap()
+            .query_pairs()
+            .into_owned()
+            .collect::<HashMap<_, _>>();
         assert_eq!(
             callback(&oauth, &query, &query["state"], "plan", Some(ID)).await,
             StatusCode::OK,
             "ChatGPT loopback callback failed"
         );
-        let (status, body) = gateway.request(
-            Method::GET, &format!("/provider/connections/flows/{}/{flow_id}", chatgpt::METHOD_ID),
-            Value::Null,
-        ).await;
+        let (status, body) = gateway
+            .request(
+                Method::GET,
+                &format!("/provider/connections/flows/{}/{flow_id}", chatgpt::METHOD_ID),
+                Value::Null,
+            )
+            .await;
         assert_eq!(status, StatusCode::OK, "ChatGPT fixture authorization completion");
-        let ProviderConnectionFlow::Connected { connection } = serde_json::from_value(body).unwrap() else {
+        let ProviderConnectionFlow::Connected { connection } =
+            serde_json::from_value(body).unwrap()
+        else {
             panic!("ChatGPT fixture authorization did not yield a connection");
         };
         (gateway, connection, server, scope)

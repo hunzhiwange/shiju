@@ -1,5 +1,7 @@
 use super::*;
-fn assert_no_project<T>(result: Result<T, Error>) { assert!(matches!(result, Err(Error::NoProjectContext))); }
+fn assert_no_project<T>(result: Result<T, Error>) {
+    assert!(matches!(result, Err(Error::NoProjectContext)));
+}
 #[tokio::test]
 async fn context_bound_operations_reject_missing_project_before_side_effects() {
     assert_no_project(create_next(CreateInput::default()).await);

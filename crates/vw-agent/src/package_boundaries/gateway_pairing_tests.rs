@@ -20,15 +20,18 @@ async fn gateway_pairing_production_boundary() {
     assert!(!root_guard.is_authenticated("invalid-boundary-token"));
 
     let skey = "boundary-fixture-skey";
-    root_guard.update_from_skeys(true, &[GatewaySkey {
-        enabled: true,
-        skey: None,
-        skey_hash: pairing::hash_skey(skey),
-        masked_skey: pairing::masked_skey_name(skey),
-        name: "boundary fixture".to_string(),
-        expires_at: None,
-        user_id: None,
-    }]);
+    root_guard.update_from_skeys(
+        true,
+        &[GatewaySkey {
+            enabled: true,
+            skey: None,
+            skey_hash: pairing::hash_skey(skey),
+            masked_skey: pairing::masked_skey_name(skey),
+            name: "boundary fixture".to_string(),
+            expires_at: None,
+            user_id: None,
+        }],
+    );
     assert!(shared_guard.is_authenticated(skey));
     assert!(!shared_guard.is_authenticated(&token));
     shared_guard.update_from_skeys(false, &[]);

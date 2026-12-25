@@ -19,9 +19,6 @@ fn read_allowed(path: &std::path::Path) -> bool {
     super::prefetch_allowed("read", target.as_ref())
 }
 
-
-
-
 #[test]
 fn try_prefetch_read_returns_false_for_missing_paths_and_directories() {
     let workspace = tempfile::tempdir().expect("temp workspace should be created");

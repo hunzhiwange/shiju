@@ -1,9 +1,7 @@
-use model_types::Provider;
 use crate::gateway::{AppState, GatewayRateLimiter, IdempotencyStore};
-use crate::{
-    config::Config, security::pairing::PairingGuard,
-};
+use crate::{config::Config, security::pairing::PairingGuard};
 use axum::Router;
+use model_types::Provider;
 use parking_lot::Mutex;
 use serde_json::json;
 use std::{path::Path, sync::Arc, time::Duration};

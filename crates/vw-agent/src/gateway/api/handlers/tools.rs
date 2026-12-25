@@ -1,7 +1,5 @@
 use crate::app::agent::gateway::AppState;
-use axum::{
-    extract::State, http::HeaderMap, response::IntoResponse,
-};
+use axum::{extract::State, http::HeaderMap, response::IntoResponse};
 use tool_assembly::{
     discovery::ToolDiscoveryCatalog,
     tool_search::{TOOL_SEARCH_ID, ToolSearchTool},
@@ -18,9 +16,8 @@ pub async fn handle_api_tools(state: State<AppState>, headers: HeaderMap) -> imp
         .filter(|spec| spec.id != config_tools::COMPUTER_CONTROL_TOOL_ID)
         .map(|spec| spec.to_dto());
     #[cfg(unix)]
-    let items = items.chain(
-        crate::tools::computer_control::enabled_tool(None).map(|tool| tool.spec().to_dto()),
-    );
+    let items = items
+        .chain(crate::tools::computer_control::enabled_tool(None).map(|tool| tool.spec().to_dto()));
     let mut items: Vec<_> = items.collect();
     if !items.iter().any(|item| item.id.0 == TOOL_SEARCH_ID) {
         let catalog = ToolDiscoveryCatalog::new(Vec::new());

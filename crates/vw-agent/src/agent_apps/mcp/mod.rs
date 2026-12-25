@@ -1,9 +1,9 @@
-pub use agent_app_services::mcp::{credentials, McpCatalogStore, McpRevocation, StoredCatalogRecord};
 #[cfg(not(target_arch = "wasm32"))]
 pub use agent_app_services::mcp::McpExecutionConnection;
 #[cfg(target_os = "macos")]
+pub use agent_app_services::mcp::{McpBindingTarget, binding};
 pub use agent_app_services::mcp::{
-    binding, McpBindingTarget,
+    McpCatalogStore, McpRevocation, StoredCatalogRecord, credentials,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -18,7 +18,6 @@ mod runtime_tests;
 pub(crate) mod acp_mount;
 #[cfg(all(test, target_os = "macos"))]
 mod acp_mount_tests;
-
 
 #[cfg(all(test, target_os = "macos"))]
 use gateway_agent_apps::mcp_acceptance::catalog as catalog_create_tests;

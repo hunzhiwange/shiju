@@ -1,6 +1,6 @@
 use super::*;
-use vw_api_transport::id::TenantScope;
 use agent_project as project;
+use vw_api_transport::id::TenantScope;
 pub(super) async fn test_default_tenant_scope(
     mut request: axum::http::Request<axum::body::Body>,
     next: axum::middleware::Next,

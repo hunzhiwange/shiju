@@ -1,7 +1,13 @@
 pub(crate) use session_engine::title::first_response_source;
-pub async fn generate_from_content(session_id: String, content: String, preferred_model: Option<String>, acp_agent: Option<String>) -> Result<String, String> {
+pub async fn generate_from_content(
+    session_id: String,
+    content: String,
+    preferred_model: Option<String>,
+    acp_agent: Option<String>,
+) -> Result<String, String> {
     super::llm::prompt::ensure_host();
-    session_engine::title::generate_from_content(session_id, content, preferred_model, acp_agent).await
+    session_engine::title::generate_from_content(session_id, content, preferred_model, acp_agent)
+        .await
 }
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn spawn_first_response_title(
@@ -17,7 +23,11 @@ pub(crate) fn spawn_first_response_title(
     runtime.spawn(crate::provider::connections::chatgpt::with_local(
         local,
         session_engine::title::generate_first_response_title(
-            tenant, context, session_id, preview, preferred_model,
+            tenant,
+            context,
+            session_id,
+            preview,
+            preferred_model,
         ),
     ));
 }

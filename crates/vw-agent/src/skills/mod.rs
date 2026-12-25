@@ -51,24 +51,18 @@ pub fn load_skills_with_config(
     workspace: &Path,
     config: &crate::app::agent::config::Config,
 ) -> Vec<Skill> {
-    agent_skills::catalog::load_skills_with_config(
-        workspace,
-        &config.skills,
-        false,
-        |mode| crate::plugins::load_plugin_skills(workspace, config, mode),
-    )
+    agent_skills::catalog::load_skills_with_config(workspace, &config.skills, false, |mode| {
+        crate::plugins::load_plugin_skills(workspace, config, mode)
+    })
 }
 
 pub(crate) fn load_skills_full_with_config(
     workspace: &Path,
     config: &crate::app::agent::config::Config,
 ) -> Vec<Skill> {
-    agent_skills::catalog::load_skills_with_config(
-        workspace,
-        &config.skills,
-        true,
-        |mode| crate::plugins::load_plugin_skills(workspace, config, mode),
-    )
+    agent_skills::catalog::load_skills_with_config(workspace, &config.skills, true, |mode| {
+        crate::plugins::load_plugin_skills(workspace, config, mode)
+    })
 }
 
 pub(crate) fn load_project_skills_with_config(
@@ -95,13 +89,9 @@ pub(crate) fn load_session_skills(
     sources: &crate::acp::mounts::SessionSkillSources,
     full: bool,
 ) -> anyhow::Result<Vec<Skill>> {
-    agent_skills::catalog::load_session_skills(
-        workspace,
-        &config.skills,
-        sources,
-        full,
-        |mode| crate::plugins::load_plugin_skills(workspace, config, mode),
-    )
+    agent_skills::catalog::load_session_skills(workspace, &config.skills, sources, full, |mode| {
+        crate::plugins::load_plugin_skills(workspace, config, mode)
+    })
 }
 
 #[cfg(test)]

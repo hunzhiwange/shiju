@@ -30,12 +30,6 @@ fn read(ctx: &ToolRuntimeContext) -> Vec<todo::Todo> {
     serde_json::from_str(&todo::read(ctx).expect("read todos")).expect("todo json")
 }
 
-
-
-
-
-
-
 #[test]
 fn maybe_mark_todo_in_progress_updates_first_pending_item_silently() {
     let session_id = unique_session("todos-progress");

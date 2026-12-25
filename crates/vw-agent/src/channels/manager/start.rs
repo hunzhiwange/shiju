@@ -5,7 +5,12 @@ pub async fn start_channels(config: Config) -> Result<()> {
     #[cfg(not(target_arch = "wasm32"))]
     return super::reload::start_channels_with_reload(config).await;
     #[cfg(target_arch = "wasm32")]
-    channel_runtime::manager::start::run_channels(&super::runtime_host::HOST, config, &mut super::reload::ChannelListeners::default()).await
+    channel_runtime::manager::start::run_channels(
+        &super::runtime_host::HOST,
+        config,
+        &mut super::reload::ChannelListeners::default(),
+    )
+    .await
 }
 #[cfg(test)]
 fn build_channel_hooks(config: &Config) -> Result<Option<Arc<crate::hooks::HookRunner>>> {

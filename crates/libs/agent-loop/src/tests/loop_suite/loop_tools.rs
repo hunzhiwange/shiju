@@ -178,10 +178,7 @@ impl Tool for CountingTool {
         })
     }
 
-    async fn execute(
-        &self,
-        args: serde_json::Value,
-    ) -> anyhow::Result<tool_types::ToolResult> {
+    async fn execute(&self, args: serde_json::Value) -> anyhow::Result<tool_types::ToolResult> {
         self.invocations.fetch_add(1, Ordering::SeqCst);
         let value = args.get("value").and_then(serde_json::Value::as_str).unwrap_or_default();
 
@@ -232,10 +229,7 @@ impl Tool for DelayTool {
         })
     }
 
-    async fn execute(
-        &self,
-        args: serde_json::Value,
-    ) -> anyhow::Result<tool_types::ToolResult> {
+    async fn execute(&self, args: serde_json::Value) -> anyhow::Result<tool_types::ToolResult> {
         let now_active = self.active.fetch_add(1, Ordering::SeqCst) + 1;
         self.max_active.fetch_max(now_active, Ordering::SeqCst);
         tokio::time::sleep(Duration::from_millis(self.delay_ms)).await;
@@ -244,11 +238,7 @@ impl Tool for DelayTool {
         let value =
             args.get("value").and_then(serde_json::Value::as_str).unwrap_or_default().to_string();
 
-        Ok(tool_types::ToolResult {
-            success: true,
-            output: format!("ok:{value}"),
-            error: None,
-        })
+        Ok(tool_types::ToolResult { success: true, output: format!("ok:{value}"), error: None })
     }
 
     fn is_concurrency_safe(&self) -> bool {

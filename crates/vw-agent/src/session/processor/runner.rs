@@ -1,9 +1,9 @@
 use super::runner_host::AgentRunnerHost;
 #[cfg(test)]
 use super::types::CompactionPhase;
-use super::types::{Request, StreamEvent};
 #[cfg(test)]
 use super::types::ToolSessionState;
+use super::types::{Request, StreamEvent};
 #[cfg(test)]
 use super::{llm_runner, tools_exec};
 use crate::session::prompt;
@@ -13,13 +13,11 @@ use serde_json::Value;
 #[cfg(test)]
 use session_engine::helpers::is_acp_request;
 #[cfg(test)]
-use session_engine::runner::{
-    EMPTY_RESPONSE_RETRY_LIMIT, EMPTY_RESPONSE_RETRY_PROMPT,
-};
-#[cfg(test)]
-use session_engine::runner_protocol::prepare_context_before_llm_step;
+use session_engine::runner::{EMPTY_RESPONSE_RETRY_LIMIT, EMPTY_RESPONSE_RETRY_PROMPT};
 #[cfg(test)]
 use session_engine::runner_protocol::DesktopSessionProtocol;
+#[cfg(test)]
+use session_engine::runner_protocol::prepare_context_before_llm_step;
 
 pub fn run(req: Request, on_event: impl FnMut(StreamEvent) -> bool + Send + 'static) {
     run_with_persisted_history(req, None, None, on_event);
@@ -30,9 +28,8 @@ pub(crate) fn run_gateway_turn(
     persisted_history: Option<Vec<Value>>,
     on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
-    let gateway_project = req.persist_app_session_artifacts
-        .then(|| req.app_session_scope.clone())
-        .flatten();
+    let gateway_project =
+        req.persist_app_session_artifacts.then(|| req.app_session_scope.clone()).flatten();
     run_with_persisted_history(req, persisted_history, gateway_project, on_event);
 }
 
@@ -79,12 +76,20 @@ fn run_in_project(
     _gateway_project: Option<String>,
     on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
-    #[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+    #[cfg(all(
+        target_os = "linux",
+        target_env = "gnu",
+        any(target_arch = "x86_64", target_arch = "aarch64")
+    ))]
     if let Some(backend) = req.options.get("acp_agent").and_then(Value::as_str)
         && (backend == "auggie"
-            || (matches!(backend, "aionrs" | "sigit") && req.channel_name.as_deref() == Some("desktop")))
+            || (matches!(backend, "aionrs" | "sigit")
+                && req.channel_name.as_deref() == Some("desktop")))
         && let Err(error) = prompt::block_on(crate::session::llm::preflight_linux_reviewed_mcp(
-            backend, &req.session, &req.options, _gateway_project.as_deref(),
+            backend,
+            &req.session,
+            &req.options,
+            _gateway_project.as_deref(),
         ))
     {
         let mut on_event = on_event;
@@ -100,6 +105,11 @@ fn run_in_project(
 #[path = "../../../../libs/session-engine/tests/host_suites/runner_tests.rs"]
 mod runner_tests;
 
-#[cfg(all(test, target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    test,
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "runner_review_tests.rs"]
 mod review_tests;

@@ -1,6 +1,6 @@
 use super::*;
-use vw_api_transport::id::TenantScope;
 use tempfile::TempDir;
+use vw_api_transport::id::TenantScope;
 
 fn set_qq(config: &mut Config, token: &str) {
     config.channels_config.qq = Some(

@@ -3,12 +3,12 @@ use axum::{Extension, Router, middleware};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{os::unix::fs::PermissionsExt, path::Path};
+use vw_api_app_aggregation::operations::*;
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_edit::import::ImportTrigger;
-use vw_api_app_aggregation::operations::*;
-use vw_api_transport::id::TenantScope;
 use vw_api_task::TaskStatus;
-use {gateway_endpoint::{GatewayEndpoint}, {vw_gateway_client::GatewayClient}};
+use vw_api_transport::id::TenantScope;
+use {gateway_endpoint::GatewayEndpoint, vw_gateway_client::GatewayClient};
 const TOKEN: &str = "fixture-import-authorized-token-32-characters";
 fn write(home: &Path, name: &str, bytes: &[u8]) {
     let file = home.join(name);
@@ -72,11 +72,17 @@ async fn cc04_operations_sdk_api_import_progress_correlates_and_denies_foreign_s
         request_id: "request-one".into(),
         action: ProviderOperationAction::Import { app: AppId::Pi, trigger: ImportTrigger::Manual },
     };
-    let first = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_start(&req, TOKEN).await.unwrap();
+    let first = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .provider_operation_start(&req, TOKEN)
+        .await
+        .unwrap();
     let id = first.operation_id.0.clone();
     let mut last = first;
     for _ in 0..200 {
-        last = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_get(&id, "host", TOKEN).await.unwrap();
+        last = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_operation_get(&id, "host", TOKEN)
+            .await
+            .unwrap();
         if !matches!(last.status, TaskStatus::Queued | TaskStatus::Running) {
             break;
         }
@@ -88,26 +94,51 @@ async fn cc04_operations_sdk_api_import_progress_correlates_and_denies_foreign_s
             .with_tenant_scope(TenantScope::new("p", "other").unwrap()),
     )
     .unwrap();
-    assert!(gateway_app_provider::GatewayAppProviderClient::new(foreign.transport().clone()).provider_operation_get(&id, "host", TOKEN).await.is_err());
-    assert!(gateway_app_provider::GatewayAppProviderClient::new(foreign.transport().clone()).provider_operation_cancel(&id, "host", TOKEN).await.is_err());
+    assert!(
+        gateway_app_provider::GatewayAppProviderClient::new(foreign.transport().clone())
+            .provider_operation_get(&id, "host", TOKEN)
+            .await
+            .is_err()
+    );
+    assert!(
+        gateway_app_provider::GatewayAppProviderClient::new(foreign.transport().clone())
+            .provider_operation_cancel(&id, "host", TOKEN)
+            .await
+            .is_err()
+    );
     let mut conflicting = req.clone();
     conflicting.action =
         ProviderOperationAction::Import { app: AppId::Pi, trigger: ImportTrigger::Startup };
     assert!(matches!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_start(&conflicting, TOKEN).await.unwrap_err(),
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_operation_start(&conflicting, TOKEN)
+            .await
+            .unwrap_err(),
         gateway_http::AgentAppsReadError::Http { status: 409, .. }
     ));
     assert_eq!(last.request_id, "request-one");
     assert_eq!((last.completed, last.total), (2, 2));
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_start(&req, TOKEN).await.unwrap().operation_id,
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_operation_start(&req, TOKEN)
+            .await
+            .unwrap()
+            .operation_id,
         last.operation_id
     );
     assert_eq!(std::fs::read(f.root.path().join(".pi/agent/models.json")).unwrap(), native);
     assert!(f.record(AppId::Pi, "two").to_string().contains("fake-two"));
-    let bad = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_cancel(&id, "other", TOKEN).await.unwrap_err();
+    let bad = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .provider_operation_cancel(&id, "other", TOKEN)
+        .await
+        .unwrap_err();
     assert!(matches!(bad, gateway_http::AgentAppsReadError::Http { status: 403, .. }));
-    assert!(gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_get(&id, "host", "wrong-token").await.is_err());
+    assert!(
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_operation_get(&id, "host", "wrong-token")
+            .await
+            .is_err()
+    );
 }
 
 #[tokio::test]
@@ -124,11 +155,18 @@ async fn cc04_operations_projection_persists_selected_apps_and_read_only_denial_
             apps: vec![AppId::Claude, AppId::Codex],
         },
     };
-    let first = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_start(&req, TOKEN).await.unwrap();
+    let first = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .provider_operation_start(&req, TOKEN)
+        .await
+        .unwrap();
     let id = first.operation_id.0;
     let last = tokio::time::timeout(std::time::Duration::from_secs(5), async {
         loop {
-            let status = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_get(&id, "host", TOKEN).await.unwrap();
+            let status =
+                gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                    .provider_operation_get(&id, "host", TOKEN)
+                    .await
+                    .unwrap();
             if !matches!(status.status, TaskStatus::Queued | TaskStatus::Running) {
                 break status;
             }
@@ -142,7 +180,13 @@ async fn cc04_operations_projection_persists_selected_apps_and_read_only_denial_
     assert!(f.record(AppId::Claude, "universal-claude-shared").to_string().contains("fixture-key"));
     assert!(f.record(AppId::Codex, "universal-codex-shared").to_string().contains("fixture-key"));
     assert!(!serde_json::to_string(&last).unwrap().contains("fixture-key"));
-    assert_eq!(gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_cancel(&id, "host", TOKEN).await.unwrap(), last);
+    assert_eq!(
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_operation_cancel(&id, "host", TOKEN)
+            .await
+            .unwrap(),
+        last
+    );
     let before = f.record(AppId::Claude, "universal-claude-shared");
     let policy = f.root.path().join("access.json");
     let mut access: Value = serde_json::from_slice(&std::fs::read(&policy).unwrap()).unwrap();
@@ -150,10 +194,18 @@ async fn cc04_operations_projection_persists_selected_apps_and_read_only_denial_
     std::fs::write(policy, access.to_string()).unwrap();
     req.request_id = "read-only".into();
     assert!(matches!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_start(&req, TOKEN).await.unwrap_err(),
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_operation_start(&req, TOKEN)
+            .await
+            .unwrap_err(),
         gateway_http::AgentAppsReadError::Http { status: 403, .. }
     ));
-    assert!(gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_operation_cancel(&id, "host", TOKEN).await.is_err());
+    assert!(
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_operation_cancel(&id, "host", TOKEN)
+            .await
+            .is_err()
+    );
     assert_eq!(f.record(AppId::Claude, "universal-claude-shared"), before);
 }
 

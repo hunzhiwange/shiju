@@ -10,21 +10,42 @@ pub(crate) fn router() -> axum::Router {
         authorize_maintenance: |policy, headers, scope, host| {
             let (principal, home, instances, worktree) =
                 agent_apps::authorize_external_history_maintenance(policy, headers, scope, host)?;
-            Ok((principal, home, instances.into_iter().map(|i| Source {
-                instance_id: i.instance_id, provider: i.provider, root: i.root,
-            }).collect(), worktree))
+            Ok((
+                principal,
+                home,
+                instances
+                    .into_iter()
+                    .map(|i| Source {
+                        instance_id: i.instance_id,
+                        provider: i.provider,
+                        root: i.root,
+                    })
+                    .collect(),
+                worktree,
+            ))
         },
         authorized_owner: usage_scan::authorized_owner,
         apps: || usage_scan::ADAPTERS.iter().map(|(_, app, _)| *app).collect(),
         schedules: usage_scan::schedules,
         discover: |scope, host, provider, instances| {
-            let instances = instances.iter().map(|(home, i)| (home.clone(),
-                agent_apps::ExternalHistoryInstance {
-                    instance_id: i.instance_id.clone(), provider: i.provider,
-                    root: i.root.clone(), resume: None,
-                })).collect::<Vec<_>>();
+            let instances = instances
+                .iter()
+                .map(|(home, i)| {
+                    (
+                        home.clone(),
+                        agent_apps::ExternalHistoryInstance {
+                            instance_id: i.instance_id.clone(),
+                            provider: i.provider,
+                            root: i.root.clone(),
+                            resume: None,
+                        },
+                    )
+                })
+                .collect::<Vec<_>>();
             Ok(usage_scan::discover(scope, host, provider, &instances)?
-                .into_iter().map(|f| File { path: f.path, identity: f.identity }).collect())
+                .into_iter()
+                .map(|f| File { path: f.path, identity: f.identity })
+                .collect())
         },
     })
 }

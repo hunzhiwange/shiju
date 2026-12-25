@@ -1,7 +1,7 @@
-use channel_runtime::command_test_support::*;
 use super::handle_runtime_command_if_needed;
+use channel_runtime::command_test_support::*;
 use channel_support::runtime_state::ChannelRuntimeContext;
-use channel_types::{Channel, self as traits};
+use channel_types::{self as traits, Channel};
 fn create_pending(ctx: &ChannelRuntimeContext, tool_name: &str) -> String {
     ctx.approval_manager
         .create_non_cli_pending_request(
@@ -30,11 +30,7 @@ async fn dispatch(ctx: &ChannelRuntimeContext, channel: &Arc<dyn Channel>, conte
 #[tokio::test(flavor = "multi_thread")]
 async fn slash_command_dispatch_covers_session_model_and_approval_variants() {
     let tmp = tempfile::tempdir().unwrap();
-    let ctx = context(
-        tmp.path(),
-        &["shell"],
-        autonomy_config(&[]),
-    );
+    let ctx = context(tmp.path(), &["shell"], autonomy_config(&[]));
     let channel = Arc::new(RecordingChannel::new());
     let channel_dyn: Arc<dyn Channel> = channel.clone();
 
@@ -82,11 +78,7 @@ async fn slash_command_dispatch_covers_session_model_and_approval_variants() {
 #[tokio::test]
 async fn channel_command_help_pipeline_routes_named_instance_without_project_or_model() {
     let tmp = tempfile::tempdir().unwrap();
-    let mut ctx = context(
-        tmp.path(),
-        &[],
-        autonomy_config(&[]),
-    );
+    let mut ctx = context(tmp.path(), &[], autonomy_config(&[]));
     let calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     ctx.provider = Arc::new(CountingProvider(calls.clone()));
     let selected = Arc::new(RecordingChannel::new());

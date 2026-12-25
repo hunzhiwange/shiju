@@ -323,11 +323,13 @@ async fn call(
     path: &str,
     body: Option<Value>,
 ) -> (StatusCode, String) {
-    let response = app.send(method.parse().unwrap(), path)
+    let response = app
+        .send(method.parse().unwrap(), path)
         .query(&[("directory", directory)])
         .json(&body)
-        .send().await.unwrap();
+        .send()
+        .await
+        .unwrap();
     let status = response.status();
     (status, response.text().await.unwrap())
-
 }

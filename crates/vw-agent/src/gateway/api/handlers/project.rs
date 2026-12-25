@@ -3,13 +3,16 @@ pub(super) use gateway_project::{load_project, project_context_directory, projec
 
 fn project_host() -> gateway_project::ProjectHost {
     gateway_project::ProjectHost {
-        session_count: |directory| crate::session::ui_store::load_agent_sessions_scoped(Some(directory)).len() as u32,
+        session_count: |directory| {
+            crate::session::ui_store::load_agent_sessions_scoped(Some(directory)).len() as u32
+        },
         instance_bootstrap: |directory| Box::pin(crate::project::instance_bootstrap(directory)),
     }
 }
 
 pub(crate) fn router<S>() -> axum::Router<S>
-where S: Clone + Send + Sync + 'static,
+where
+    S: Clone + Send + Sync + 'static,
 {
     gateway_project::router(project_host())
         .merge(super::worktree_management::router())

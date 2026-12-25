@@ -36,7 +36,6 @@ fn model_limit(context: u64, input: u64, output: u64) -> ModelLimit {
     ModelLimit { context, input: Some(input), output }
 }
 
-
 #[tokio::test]
 #[allow(clippy::await_holding_lock)]
 async fn compaction_failed_attempt_leaves_previous_checkpoint_restorable() {

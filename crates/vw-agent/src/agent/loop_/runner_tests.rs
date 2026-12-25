@@ -7,5 +7,8 @@ async fn process_message_returns_error_for_unknown_provider() {
 
 #[tokio::test]
 async fn process_message_uses_default_provider_fallback_before_submit_error() {
-    runner::process_message_uses_default_provider_fallback_before_submit_error(super::process_message).await;
+    runner::process_message_uses_default_provider_fallback_before_submit_error(
+        super::process_message,
+    )
+    .await;
 }

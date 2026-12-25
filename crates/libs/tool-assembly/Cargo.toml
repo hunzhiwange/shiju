@@ -30,6 +30,7 @@ agent-client-protocol = { version = "0.10.4", features = ["unstable_session_usag
 tracing = "0.1"
 config-agent = { path = "../config-agent" }
 config-agent-profile = { path = "../config-agent-profile" }
+config-tools = { path = "../config-tools" }
 agent-runtime = { path = "../agent-runtime" }
 runtime-types = { path = "../runtime-types" }
 tool-agents = { path = "../tool-agents" }

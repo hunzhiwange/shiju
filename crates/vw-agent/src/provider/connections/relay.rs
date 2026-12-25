@@ -126,8 +126,12 @@ pub(crate) async fn credential(
                 .map(RelayCredential::SnowflakePat);
         }
         if selected.summary.method_id == super::chatgpt::METHOD_ID {
-            return super::chatgpt::selected_account(&registry, &selected.summary, &selected.credential)
-                .map(RelayCredential::ChatGpt);
+            return super::chatgpt::selected_account(
+                &registry,
+                &selected.summary,
+                &selected.credential,
+            )
+            .map(RelayCredential::ChatGpt);
         }
         if selected.summary.method_id == super::vertex_adc::METHOD_ID {
             return super::vertex_adc::Account::selected(&registry.owner(), &selected)
@@ -158,7 +162,9 @@ pub(crate) async fn credential(
                     if selected.summary.method_id == environment_key::METHOD_ID =>
                 {
                     let (revision, key) = super::azure_key::environment(
-                        &registry.owner(), &selected.revision, &target,
+                        &registry.owner(),
+                        &selected.revision,
+                        &target,
                     )?;
                     if revision != binding.revision {
                         return Err(ApiError::conflict("model connection changed or was removed"));
@@ -199,7 +205,8 @@ pub(crate) async fn credential(
             ConnectionCredential::ApiKey { encrypted, target: Some(target) }
                 if selected.summary.method_id == super::opencode_console_key::METHOD_ID
                     && super::opencode_console_key::matches_target(
-                        &selected.summary.provider_id, &target,
+                        &selected.summary.provider_id,
+                        &target,
                     ) =>
             {
                 use sha2::{Digest, Sha256};
@@ -261,7 +268,9 @@ pub(crate) async fn credential(
             _ => return Err(unsupported()),
         };
         Ok(match credential {
-            RelayCredential::Key(key) if selected.summary.provider_id == super::opencode_go::PROVIDER => {
+            RelayCredential::Key(key)
+                if selected.summary.provider_id == super::opencode_go::PROVIDER =>
+            {
                 use sha2::{Digest, Sha256};
 
                 let digest = Sha256::digest(binding.relay.session.as_bytes());
@@ -279,7 +288,9 @@ pub(crate) async fn credential(
         RelayCredential::Key(key) if provider == super::kuae_coding::PROVIDER => {
             BoundCredential::kuae_coding(key)
         }
-        RelayCredential::Key(key) if !model_transport::xiaomi_token::accepts_key(&provider, &key) => {
+        RelayCredential::Key(key)
+            if !model_transport::xiaomi_token::accepts_key(&provider, &key) =>
+        {
             Err(StatusCode::UNAUTHORIZED)
         }
         RelayCredential::Key(key) if model_transport::xiaomi_token::region(&provider).is_some() => {
@@ -359,15 +370,30 @@ fn uses_credential_revision(method: &str) -> bool {
 }
 
 enum RelayCredential {
-    AzureKey { target: model_transport::credential::azure_key::AzureKeyTarget, key: String },
-    BedrockKey { key: String, base: String },
+    AzureKey {
+        target: model_transport::credential::azure_key::AzureKeyTarget,
+        key: String,
+    },
+    BedrockKey {
+        key: String,
+        base: String,
+    },
     AzureCli(super::azure_entra::AzureCli),
     DigitalOcean(super::digitalocean_oauth::Account),
     VertexAdc(super::vertex_adc::Account),
     Key(String),
-    KimiCode { key: String, base: &'static str },
-    OpenCodeGo { key: String, session: String },
-    OpenCodeConsole { key: String, session: String },
+    KimiCode {
+        key: String,
+        base: &'static str,
+    },
+    OpenCodeGo {
+        key: String,
+        session: String,
+    },
+    OpenCodeConsole {
+        key: String,
+        session: String,
+    },
     Snowflake(super::snowflake_oauth::Account),
     SnowflakePat(model_transport::credential::BoundCredential),
     ChatGpt(super::chatgpt::Account),

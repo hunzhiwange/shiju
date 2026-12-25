@@ -1,2 +1,3 @@
 pub(crate) use session_engine::turn_fork::{forked_session, load_fork_history};
-pub(crate) type TurnFork = session_engine::turn_fork::TurnFork<super::super::session_io::NativeSessionIo>;
+pub(crate) type TurnFork =
+    session_engine::turn_fork::TurnFork<super::super::session_io::NativeSessionIo>;

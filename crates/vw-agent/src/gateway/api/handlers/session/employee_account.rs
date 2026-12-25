@@ -127,8 +127,9 @@ pub(super) async fn verify(
         return Err(unauthorized());
     }
 
-    let identity = serde_json::to_vec(&(tenant.platform_id().as_ref(), &user.company_id, &user.user_id))
-        .expect("serializable employee identity");
+    let identity =
+        serde_json::to_vec(&(tenant.platform_id().as_ref(), &user.company_id, &user.user_id))
+            .expect("serializable employee identity");
     let account_scope = hex::encode(Sha256::digest(identity));
     let mut accounts = ACCOUNTS.lock();
     let LocalAccounts { accounts: active_accounts, revoked } =
@@ -171,8 +172,7 @@ pub(in crate::gateway::api::handlers) fn active_scope(
     let fingerprint = fingerprint(&credential(headers).ok()?);
     ACCOUNTS.lock().get(tenant)?.accounts.iter().find_map(|(scope, account)| {
         let active = account.current.as_ref()?;
-        (active.fingerprint == fingerprint && !active.revoked.is_cancelled())
-            .then(|| scope.clone())
+        (active.fingerprint == fingerprint && !active.revoked.is_cancelled()).then(|| scope.clone())
     })
 }
 

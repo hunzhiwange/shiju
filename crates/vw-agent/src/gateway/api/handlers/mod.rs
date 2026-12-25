@@ -36,7 +36,6 @@ pub mod knowledge;
 
 pub mod instance;
 
-
 pub mod mcp;
 mod mcp_host;
 
@@ -73,14 +72,14 @@ pub use config::{handle_api_config_get, handle_api_config_put};
 
 pub use cron::{
     handle_api_cron_add, handle_api_cron_delete, handle_api_cron_history, handle_api_cron_list,
-    handle_api_cron_preview, handle_api_cron_wecom_binding, handle_api_cron_run, handle_api_cron_runs, handle_api_cron_update,
+    handle_api_cron_preview, handle_api_cron_run, handle_api_cron_runs, handle_api_cron_update,
+    handle_api_cron_wecom_binding,
 };
 
 pub use integrations::{
     handle_api_integration_credentials_put, handle_api_integrations,
     handle_api_integrations_settings,
 };
-
 
 pub use mcp::{handle_api_mcp_app_call, handle_api_mcp_inspect};
 
@@ -101,7 +100,7 @@ mod dynamic_tools_tests;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod dynamic_tools;
 
-pub use gateway_agent_apps::agent_apps_error as agent_apps_error;
+pub use gateway_agent_apps::agent_apps_error;
 
 #[cfg(test)]
 mod agent_apps_read_tests;
@@ -120,20 +119,17 @@ pub(crate) mod model_catalog;
 #[cfg(all(test, target_os = "macos"))]
 mod model_catalog_acceptance_tests;
 
-
-
 mod aggregation_omo;
 #[cfg(all(test, target_os = "macos"))]
 mod aggregation_omo_tests;
 #[cfg(any(test, not(target_os = "macos")))]
-pub(crate) use gateway_aggregation::aggregation_omp as aggregation_omp;
+pub(crate) use gateway_aggregation::aggregation_omp;
 #[cfg(any(test, not(target_os = "macos")))]
-pub(crate) use gateway_aggregation::aggregation_pi as aggregation_pi;
+pub(crate) use gateway_aggregation::aggregation_pi;
 
-
-pub(crate) mod voice;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod media;
+pub(crate) mod voice;
 #[cfg(test)]
 pub(crate) mod voice_handoff;
 #[cfg(test)]
@@ -142,9 +138,6 @@ mod voice_handoff_session_tests;
 
 #[cfg(all(test, target_os = "macos"))]
 mod aggregation_omp_tests;
-
-
-
 
 #[cfg(target_os = "macos")]
 pub(crate) mod agent_apps_diagnostics;
@@ -155,16 +148,8 @@ mod agent_apps_diagnostics_tests;
 #[cfg(all(test, target_os = "macos"))]
 mod diagnostic_gateway_fixture;
 
-
 #[cfg(test)]
 mod voice_settings;
-
-
-
-
-
-
-
 
 #[cfg(unix)]
 pub(crate) mod computer_control;

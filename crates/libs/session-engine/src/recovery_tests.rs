@@ -71,6 +71,7 @@ fn connection_failure_waits_even_without_service_retry_budget_and_can_cancel() {
         &mut |event| {
             if let StreamEvent::ModelRecovery(recovery) = event {
                 if matches!(recovery.phase, RecoveryPhase::Waiting) {
+                    assert_eq!((recovery.attempt, recovery.max_attempts), (1, 0));
                     assert_eq!(recovery.wait_ms, 5_000);
                     cancellation.cancel();
                 }
@@ -140,4 +141,22 @@ fn service_retry_respects_retry_after_and_remains_cancellable() {
     );
     assert!(waiting);
     assert_eq!(result.unwrap_err(), "执行已取消");
+}
+
+#[test]
+fn connection_failure_cannot_replay_announced_tool_calls() {
+    let mut attempts = 0;
+    let result = RetryBudget::default().run(false, None, &mut |_| true, |sink| {
+        attempts += 1;
+        sink(StreamEvent::ModelToolCalls(vec![crate::processor_events::ToolCall {
+            kind: Default::default(),
+            namespace: None,
+            id: "call".into(),
+            name: "write".into(),
+            arguments: "{}".into(),
+        }]));
+        Err::<(), _>(connection_error(Some(502)))
+    });
+    assert!(!retry_allowed(&result.unwrap_err(), false));
+    assert_eq!(attempts, 1);
 }

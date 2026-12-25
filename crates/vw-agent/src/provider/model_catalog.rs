@@ -4,35 +4,37 @@ pub use agent_provider::model_catalog::*;
 #[cfg(not(target_arch = "wasm32"))]
 mod connections {
     use super::*;
-    use crate::provider::connections::snowflake_oauth;
-    use crate::provider::connections::vertex_express_key;
-    use crate::provider::connections::{bedrock_profile, vertex_adc};
-    use crate::provider::connections::azure_key;
-    use crate::provider::connections::snowflake_pat;
-    use crate::provider::connections::kuae_coding;
-    use crate::provider::connections::alibaba_token;
     use crate::provider::connections::alibaba_coding;
+    use crate::provider::connections::alibaba_token;
+    use crate::provider::connections::azure_key;
     use crate::provider::connections::bedrock_key;
+    use crate::provider::connections::kuae_coding;
+    #[cfg(target_os = "macos")]
+    use crate::provider::connections::managed_codex;
+    use crate::provider::connections::minimax_token;
+    use crate::provider::connections::opencode_console_key;
+    use crate::provider::connections::scnet_token;
+    use crate::provider::connections::snowflake_oauth;
+    use crate::provider::connections::snowflake_pat;
+    use crate::provider::connections::tencent_coding;
+    use crate::provider::connections::tencent_token;
+    use crate::provider::connections::vertex_express_key;
+    use crate::provider::connections::volcengine_coding;
     use crate::provider::connections::{
         GLM_CODING_PLAN_PROVIDERS, MANAGED_ACCOUNT_METHOD_ID, RETIRED_UMANS_CODING_PLAN,
         is_registered_method,
     };
-    use crate::provider::connections::{chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth};
-    #[cfg(target_os = "macos")]
-    use crate::provider::connections::managed_codex;
+    use crate::provider::connections::{bedrock_profile, vertex_adc};
+    use crate::provider::connections::{
+        chatgpt, environment_key, gitlab_oauth, manual_key, poe_oauth,
+    };
     use crate::provider::connections::{digitalocean_oauth, kimi_code};
-    use crate::provider::connections::opencode_console_key;
-    use crate::provider::connections::tencent_token;
-    use crate::provider::connections::scnet_token;
-    use crate::provider::connections::volcengine_coding;
-    use crate::provider::connections::minimax_token;
     use crate::provider::connections::{openrouter_key, stepfun_plan};
-    use model_transport::xiaomi_token;
-    use crate::provider::connections::tencent_coding;
     use agent_provider::provider::ApiInfo;
     use gateway_provider::{
         ConnectionCredential, ConnectionOwner, ConnectionStore, SelectedConnection,
     };
+    use model_transport::xiaomi_token;
     use std::{collections::BTreeMap, sync::LazyLock, time::Duration};
     use vw_api_transport::{LOCAL_HOST_ID, TenantScope};
 
@@ -82,8 +84,7 @@ mod connections {
                         None => ConnectionCatalog::Unavailable,
                         Some(selection) => {
                             selected_catalog(
-                                tenant, directory, config, selection, discover, refresh,
-                                None,
+                                tenant, directory, config, selection, discover, refresh, None,
                             )
                             .await?
                         }
@@ -104,16 +105,12 @@ mod connections {
             catalogs
                 .entry(vertex_express_key::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
-            catalogs
-                .entry(azure_key::PROVIDER.into())
-                .or_insert(ConnectionCatalog::Unavailable);
+            catalogs.entry(azure_key::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
             catalogs
                 .entry(snowflake_pat::PROVIDER.into())
                 .or_insert(ConnectionCatalog::Unavailable);
             catalogs.entry(kuae_coding::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
-            catalogs
-                .entry(bedrock_key::PROVIDER.into())
-                .or_insert(ConnectionCatalog::Unavailable);
+            catalogs.entry(bedrock_key::PROVIDER.into()).or_insert(ConnectionCatalog::Unavailable);
             for provider in vertex_adc::PROVIDERS {
                 catalogs.entry((*provider).into()).or_insert(ConnectionCatalog::Unavailable);
             }
@@ -177,7 +174,6 @@ mod connections {
                     gitlab_oauth::METHOD_ID | digitalocean_oauth::METHOD_ID
                 ) =>
             {
-
                 current.summary == previous.summary && current.revision == previous.revision
             }
             _ => current == Some(previous),
@@ -215,7 +211,10 @@ mod connections {
         let tenant = crate::session::ui_store::current_tenant_scope();
         let directory = agent_project::instance::directory();
         let openai_subscription = expected.provider_id == "openai"
-            && matches!(expected.method_id.as_str(), chatgpt::METHOD_ID | MANAGED_ACCOUNT_METHOD_ID);
+            && matches!(
+                expected.method_id.as_str(),
+                chatgpt::METHOD_ID | MANAGED_ACCOUNT_METHOD_ID
+            );
         if tenant != expected.scope
             || directory != expected.directory
             || (!openai_subscription && expected.method_id != gateway_provider::API_KEY_METHOD_ID)
@@ -239,7 +238,10 @@ mod connections {
         endpoint: ApiInfo,
         ticket: ConnectionDiscovery<'static>,
     ) -> Result<(), Error> {
-        use std::{future::{Future, poll_fn}, task::{Context, Poll}};
+        use std::{
+            future::{Future, poll_fn},
+            task::{Context, Poll},
+        };
 
         #[cfg(test)]
         if let Ok(barrier) = RENEWAL_BEFORE_SEND.try_with(Clone::clone) {
@@ -260,27 +262,36 @@ mod connections {
                 host: &send_key.host,
                 directory: &send_key.directory,
             };
-            store.with_current_selection(&owner, &send_selection, |credential| {
-                let ConnectionCredential::ApiKey { encrypted, target: Some(target) } = credential
-                else {
-                    return Err(gateway_types::ApiError::conflict("model connection changed"));
-                };
-                if cancel.is_cancelled() || target.url != send_endpoint.url
-                    || target.adapter != send_endpoint.adapter
-                {
-                    return Err(gateway_types::ApiError::conflict("model connection unavailable"));
-                }
-                let bearer = store.open_api_key(encrypted)?;
-                if !provider_model_discovery::is_real_bearer(&bearer) {
-                    return Err(gateway_types::ApiError::conflict("model connection unavailable"));
-                }
-                let mut request = Box::pin(async move {
-                    manual_key::discover(&send_endpoint, &bearer).await
-                });
-                let _entered = runtime.enter();
-                let first = request.as_mut().poll(&mut Context::from_waker(&waker));
-                Ok((request, first))
-            }).map_err(|_| unavailable())
+            store
+                .with_current_selection(&owner, &send_selection, |credential| {
+                    let ConnectionCredential::ApiKey { encrypted, target: Some(target) } =
+                        credential
+                    else {
+                        return Err(gateway_types::ApiError::conflict("model connection changed"));
+                    };
+                    if cancel.is_cancelled()
+                        || target.url != send_endpoint.url
+                        || target.adapter != send_endpoint.adapter
+                    {
+                        return Err(gateway_types::ApiError::conflict(
+                            "model connection unavailable",
+                        ));
+                    }
+                    let bearer = store.open_api_key(encrypted)?;
+                    if !provider_model_discovery::is_real_bearer(&bearer) {
+                        return Err(gateway_types::ApiError::conflict(
+                            "model connection unavailable",
+                        ));
+                    }
+                    let mut request =
+                        Box::pin(
+                            async move { manual_key::discover(&send_endpoint, &bearer).await },
+                        );
+                    let _entered = runtime.enter();
+                    let first = request.as_mut().poll(&mut Context::from_waker(&waker));
+                    Ok((request, first))
+                })
+                .map_err(|_| unavailable())
         })
         .await
         .map_err(|_| unavailable())??;
@@ -289,11 +300,14 @@ mod connections {
             Poll::Pending => request.await,
         };
         crate::global_database::run_isolated(move || {
-            let owner = ConnectionOwner { tenant: &key.scope, host: &key.host, directory: &key.directory };
-            open_store()?.with_current_selection(&owner, &selection, |_| {
-                ticket.finish(models.map(|ids| AuthorizedModels::with_endpoint(ids, endpoint)));
-                Ok(())
-            }).map_err(|_| unavailable())
+            let owner =
+                ConnectionOwner { tenant: &key.scope, host: &key.host, directory: &key.directory };
+            open_store()?
+                .with_current_selection(&owner, &selection, |_| {
+                    ticket.finish(models.map(|ids| AuthorizedModels::with_endpoint(ids, endpoint)));
+                    Ok(())
+                })
+                .map_err(|_| unavailable())
         })
         .await
         .map_err(|_| unavailable())?
@@ -342,7 +356,8 @@ mod connections {
             }
             if discover
                 && (refresh
-                    || CACHE.read(&key)
+                    || CACHE
+                        .read(&key)
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
@@ -361,7 +376,8 @@ mod connections {
             };
             if discover
                 && (refresh
-                    || CACHE.read(&key)
+                    || CACHE
+                        .read(&key)
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
@@ -371,7 +387,8 @@ mod connections {
         }
         if key.method_id == super::super::connections::azure_entra::METHOD_ID {
             let owner = ConnectionOwner { tenant, host: LOCAL_HOST_ID, directory };
-            let Ok(cli) = super::super::connections::azure_entra::AzureCli::selected(&owner, selection)
+            let Ok(cli) =
+                super::super::connections::azure_entra::AzureCli::selected(&owner, selection)
             else {
                 return Ok(ConnectionCatalog::Unavailable);
             };
@@ -384,7 +401,9 @@ mod connections {
             }
             if discover
                 && (refresh
-                    || cached.as_ref().is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                    || cached
+                        .as_ref()
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
                 ticket.finish(cli.catalog().await.ok());
@@ -403,7 +422,8 @@ mod connections {
             };
             if discover
                 && (refresh
-                    || CACHE.read(&key)
+                    || CACHE
+                        .read(&key)
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
@@ -412,7 +432,8 @@ mod connections {
             return Ok(api_key_catalog(key));
         }
         if key.method_id == snowflake_oauth::METHOD_ID {
-            let Ok(account) = snowflake_oauth::Account::selected(tenant, directory, selection) else {
+            let Ok(account) = snowflake_oauth::Account::selected(tenant, directory, selection)
+            else {
                 return Ok(ConnectionCatalog::Unavailable);
             };
             let Ok(grant) = account.grant().await else {
@@ -420,8 +441,10 @@ mod connections {
                 return Ok(ConnectionCatalog::Unavailable);
             };
             if discover
-                && (refresh || CACHE.read(&key)
-                    .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
+                && (refresh
+                    || CACHE
+                        .read(&key)
+                        .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
                 ticket.finish(grant.catalog().await.ok());
@@ -459,7 +482,8 @@ mod connections {
             };
             if discover
                 && (refresh
-                    || CACHE.read(&key)
+                    || CACHE
+                        .read(&key)
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
@@ -484,7 +508,8 @@ mod connections {
             }
             if discover
                 && (refresh
-                    || CACHE.read(&key)
+                    || CACHE
+                        .read(&key)
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
@@ -513,7 +538,8 @@ mod connections {
             key.endpoint_revision = Some((endpoint.url.clone(), endpoint.adapter.clone()));
             if discover
                 && (refresh
-                    || CACHE.read(&key)
+                    || CACHE
+                        .read(&key)
                         .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
                 && let Some(ticket) = CACHE.begin(key.clone())
             {
@@ -523,7 +549,9 @@ mod connections {
                 })
                 .await
                 .map_err(|_| unavailable())??;
-                ticket.finish(kimi_code::discover(&public, &key.provider_id, &endpoint, &bearer).await);
+                ticket.finish(
+                    kimi_code::discover(&public, &key.provider_id, &endpoint, &bearer).await,
+                );
             }
             return Ok(api_key_catalog(key));
         }
@@ -552,20 +580,22 @@ mod connections {
                 if key.method_id == gateway_provider::API_KEY_METHOD_ID =>
             {
                 let catalog = provider_model_cache::snapshot().await;
-                let endpoint = manual_key::target(config, &catalog, &key.provider_id)
-                    .ok()
-                    .filter(|endpoint| match target {
+                let endpoint = manual_key::target(config, &catalog, &key.provider_id).ok().filter(
+                    |endpoint| match target {
                         Some(target) => {
                             endpoint.url == target.url && endpoint.adapter == target.adapter
                         }
-                        None => key.provider_id != kuae_coding::PROVIDER
-                            && key.provider_id != vertex_express_key::PROVIDER
-                            && !stepfun_plan::PROVIDERS.contains(&key.provider_id.as_str())
-                            && key.provider_id != bedrock_key::PROVIDER
-                            && xiaomi_token::region(&key.provider_id).is_none()
-                            && (key.provider_id != openrouter_key::PROVIDER
-                                || endpoint.url == openrouter_key::BASE),
-                    });
+                        None => {
+                            key.provider_id != kuae_coding::PROVIDER
+                                && key.provider_id != vertex_express_key::PROVIDER
+                                && !stepfun_plan::PROVIDERS.contains(&key.provider_id.as_str())
+                                && key.provider_id != bedrock_key::PROVIDER
+                                && xiaomi_token::region(&key.provider_id).is_none()
+                                && (key.provider_id != openrouter_key::PROVIDER
+                                    || endpoint.url == openrouter_key::BASE)
+                        }
+                    },
+                );
                 let Some(endpoint) = endpoint else {
                     return Ok(ConnectionCatalog::Unavailable);
                 };
@@ -594,9 +624,9 @@ mod connections {
                 };
                 return Ok(ConnectionCatalog::Selected {
                     key,
-                    snapshot: ConnectionCatalogSnapshot::static_models(
-                        stepfun_plan::catalog(provider, endpoint),
-                    ),
+                    snapshot: ConnectionCatalogSnapshot::static_models(stepfun_plan::catalog(
+                        provider, endpoint,
+                    )),
                     public_metadata: None,
                     profile: None,
                 });
@@ -605,7 +635,10 @@ mod connections {
             let cached = CACHE.read(&key);
             use super::super::connections::opencode_go;
             let renewal_allowed = renew == Some(&key)
-                && matches!(&selection.credential, ConnectionCredential::ApiKey { target: Some(_), .. })
+                && matches!(
+                    &selection.credential,
+                    ConnectionCredential::ApiKey { target: Some(_), .. }
+                )
                 && key.method_id == gateway_provider::API_KEY_METHOD_ID
                 && key.provider_id != opencode_go::PROVIDER
                 && key.provider_id != kuae_coding::PROVIDER
@@ -643,7 +676,9 @@ mod connections {
                 }
                 if key.provider_id == kuae_coding::PROVIDER {
                     let catalog = provider_model_cache::snapshot().await;
-                    let grants = catalog.providers.get(kuae_coding::PROVIDER)
+                    let grants = catalog
+                        .providers
+                        .get(kuae_coding::PROVIDER)
                         .and_then(|provider| kuae_coding::catalog(provider, &endpoint));
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
@@ -651,7 +686,7 @@ mod connections {
                 let bearer = if let Some(bearer) = environment_key {
                     bearer
                 } else if let ConnectionCredential::ApiKey { encrypted, .. }
-                    | ConnectionCredential::PoeOAuth { encrypted, .. } = &selection.credential
+                | ConnectionCredential::PoeOAuth { encrypted, .. } = &selection.credential
                 {
                     let encrypted = encrypted.clone();
                     crate::global_database::run_isolated(move || {
@@ -722,7 +757,9 @@ mod connections {
                 if minimax_token::base(&key.provider_id).is_some() {
                     let catalog = provider_model_cache::snapshot().await;
                     let grants = match catalog.providers.get(&key.provider_id) {
-                        Some(provider) => minimax_token::discover(provider, &endpoint, &bearer).await,
+                        Some(provider) => {
+                            minimax_token::discover(provider, &endpoint, &bearer).await
+                        }
                         None => None,
                     };
                     ticket.finish(grants);
@@ -734,7 +771,9 @@ mod connections {
                 }
                 if alibaba_coding::PROVIDERS.contains(&key.provider_id.as_str()) {
                     let catalog = provider_model_cache::snapshot().await;
-                    let grants = catalog.providers.get(&key.provider_id)
+                    let grants = catalog
+                        .providers
+                        .get(&key.provider_id)
                         .and_then(|provider| alibaba_coding::catalog(provider, &endpoint));
                     ticket.finish(grants);
                     return Ok(api_key_catalog(key));
@@ -744,7 +783,9 @@ mod connections {
                 } else if alibaba_token::base(&key.provider_id).is_some() {
                     let catalog = provider_model_cache::snapshot().await;
                     match catalog.providers.get(&key.provider_id) {
-                        Some(provider) => alibaba_token::discover(provider, &endpoint, &bearer).await,
+                        Some(provider) => {
+                            alibaba_token::discover(provider, &endpoint, &bearer).await
+                        }
                         None => None,
                     }
                 } else if key.provider_id == volcengine_coding::PROVIDER {
@@ -819,7 +860,8 @@ mod connections {
             Some((target.as_str().into(), hex::encode(Sha256::digest(provider_config))));
         if discover
             && (refresh
-                || CACHE.read(&key)
+                || CACHE
+                    .read(&key)
                     .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
             && let Some(ticket) = CACHE.begin(key.clone())
         {
@@ -874,13 +916,15 @@ mod connections {
         key.binding_revision = account.revision.clone();
         if discover
             && (refresh
-                || CACHE.read(&key)
+                || CACHE
+                    .read(&key)
                     .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
             && let Some(ticket) = CACHE.begin(key.clone())
         {
             ticket.finish(account.models().await.ok());
         }
-        let snapshot = CACHE.read(&key)
+        let snapshot = CACHE
+            .read(&key)
             .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
             .unwrap_or_default();
         Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
@@ -905,13 +949,15 @@ mod connections {
         key.binding_revision.clone_from(&account.revision);
         if discover
             && (refresh
-                || CACHE.read(&key)
+                || CACHE
+                    .read(&key)
                     .is_none_or(|snapshot| !snapshot.is_fresh(GRANT_TTL, RETRY_DELAY)))
             && let Some(ticket) = CACHE.begin(key.clone())
         {
             ticket.finish(account.models().await.ok());
         }
-        let snapshot = CACHE.read(&key)
+        let snapshot = CACHE
+            .read(&key)
             .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
             .unwrap_or_default();
         Ok(ConnectionCatalog::Selected { key, snapshot, public_metadata: None, profile: None })
@@ -984,8 +1030,8 @@ mod connections {
         } else {
             CACHE.read(&key)
         }
-            .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
-            .unwrap_or_default();
+        .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
+        .unwrap_or_default();
         let metadata = if discover {
             provider_model_cache::subscription_snapshot(profile, refresh).await
         } else {
@@ -1029,17 +1075,28 @@ mod connections {
             .filter(|provider| !provider.models.is_empty())
             && let Some(ticket) = subscription_discovery(&key, discover, refresh, renew)
         {
-            let grants = account.models().await.inspect_err(|status| {
-                tracing::warn!(status = status.as_u16(), "Codex account model discovery failed");
-            }).ok().map(|mut model_ids| {
-                model_ids.retain(|id| public_provider.models.contains_key(id));
-                AuthorizedModels::with_endpoint(model_ids, ApiInfo {
-                    id: String::new(),
-                    url: managed_codex::API_BASE.into(),
-                    adapter: "openai-responses".into(),
-                    protocols: None,
+            let grants = account
+                .models()
+                .await
+                .inspect_err(|status| {
+                    tracing::warn!(
+                        status = status.as_u16(),
+                        "Codex account model discovery failed"
+                    );
                 })
-            });
+                .ok()
+                .map(|mut model_ids| {
+                    model_ids.retain(|id| public_provider.models.contains_key(id));
+                    AuthorizedModels::with_endpoint(
+                        model_ids,
+                        ApiInfo {
+                            id: String::new(),
+                            url: managed_codex::API_BASE.into(),
+                            adapter: "openai-responses".into(),
+                            protocols: None,
+                        },
+                    )
+                });
             ticket.finish(grants);
         }
         let snapshot = if discover || renew {
@@ -1047,8 +1104,8 @@ mod connections {
         } else {
             CACHE.read(&key)
         }
-            .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
-            .unwrap_or_default();
+        .filter(|snapshot| snapshot.is_pending() || snapshot.is_fresh(GRANT_TTL, RETRY_DELAY))
+        .unwrap_or_default();
         Ok(ConnectionCatalog::Selected {
             key,
             snapshot,

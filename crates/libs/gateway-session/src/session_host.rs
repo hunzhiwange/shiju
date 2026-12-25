@@ -31,6 +31,7 @@ pub trait SessionHost: crate::message_host::MessageHost {
     fn remove_archived_locked(info: Info) -> impl Future<Output = Result<(), session_info::Error>> + Send;
     fn update(id: &str, action: impl FnOnce(&mut Info) + Send) -> impl Future<Output = Result<Info, session_info::Error>> + Send;
     fn update_any(id: &str, action: impl FnOnce(&mut Info) + Send) -> impl Future<Output = Result<Info, session_info::Error>> + Send;
+    fn move_to_project(id: &str, target_project_id: &str, target_directory: &str) -> impl Future<Output = Result<Info, session_info::Error>> + Send;
     fn fork(id: &str, message: Option<&str>) -> impl Future<Output = Result<Info, session_info::Error>> + Send;
     fn refresh_summary(id: &str) -> impl Future<Output = Result<session_info::Summary, String>> + Send;
     fn todo_get(id: &str) -> impl Future<Output = Vec<vw_api_session::session::GatewaySessionTodoItem>> + Send;

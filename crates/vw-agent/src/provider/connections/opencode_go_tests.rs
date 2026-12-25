@@ -53,10 +53,7 @@ pub async fn model_connection_opencode_go_gateway_routing() {
         let output = tokio::time::timeout(
             Duration::from_secs(90),
             tokio::process::Command::new(std::env::current_exe().unwrap())
-                .args([
-                    "model_connection_opencode_go_gateway_routing",
-                    "--nocapture",
-                ])
+                .args(["model_connection_opencode_go_gateway_routing", "--nocapture"])
                 .env_clear()
                 .env("PATH", std::env::var_os("PATH").unwrap_or_default())
                 .env("HOME", root.path())

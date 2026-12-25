@@ -6,7 +6,8 @@ pub(super) fn channel_runtime(state: &AppState) -> anyhow::Result<Arc<ChannelRun
         state,
         crate::session::ui_store::current_tenant_scope(),
         |config, model, native_tools| {
-            let timezone = crate::util::locale::parse_timezone(&config.app_ui.system_settings.timezone)?;
+            let timezone =
+                crate::util::locale::parse_timezone(&config.app_ui.system_settings.timezone)?;
             let skills = crate::skills::load_skills_with_config(&config.workspace_dir, &config);
             let system_prompt = crate::channels::build_system_prompt_with_mode(
                 &config.workspace_dir,

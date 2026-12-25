@@ -52,10 +52,10 @@ pub use install::{
     PluginInstallResult, install_plugin_from_marketplace, install_plugin_from_source,
     install_plugin_marketplace_entry,
 };
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-pub(crate) use install::{remove_installed_plugin, set_plugin_enabled};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use install::{install_dir_from_config, remove_installed_plugin, set_plugin_enabled};
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+pub(crate) use install::{remove_installed_plugin, set_plugin_enabled};
 pub use loader::{
     DiscoveredPlugin, PluginDiscovery, PluginDiscoveryDiagnostic, PluginDiscoveryOptions,
     discover_plugins,
@@ -93,10 +93,10 @@ pub(crate) use compat::mcp_app_execution;
 
 pub(crate) use compat::hook_async::AsyncHooks;
 
+pub(crate) use compat::hook_session;
 pub(crate) use plugin_hooks::hook_compact;
 pub(crate) use plugin_hooks::hook_model;
 pub(crate) use plugin_hooks::hook_prompt;
-pub(crate) use compat::hook_session;
 
 #[cfg(test)]
 pub(crate) use compat::t41_tests;

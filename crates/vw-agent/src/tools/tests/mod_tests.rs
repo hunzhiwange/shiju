@@ -5,35 +5,39 @@ use tempfile::TempDir;
 
 const MCP_TOOLSET_TOOL_ID: &str = "mcp__fixture_server__echo_tool_2fb49d0879816c90";
 
-
 use tool_assembly::host_migration_35_mcp_fixture::write_mcp_toolset_workspace;
 
 fn mcp_toolset_context(workspace: &Path) -> ToolRuntimeContext {
     ToolRuntimeContext::new("mcp-toolset-test", Some(workspace.to_string_lossy().to_string()))
 }
 
-
 #[test]
 fn all_tools_excludes_browser_when_disabled() {
-    tool_assembly::host_migration_35_factory_acceptance::all_tools_excludes_browser_when_disabled::<crate::tools::context::AgentContextHost>();
+    tool_assembly::host_migration_35_factory_acceptance::all_tools_excludes_browser_when_disabled::<
+        crate::tools::context::AgentContextHost,
+    >();
 }
 
 #[test]
 fn all_tools_includes_browser_when_enabled() {
-    tool_assembly::host_migration_35_factory_acceptance::all_tools_includes_browser_when_enabled::<crate::tools::context::AgentContextHost>();
+    tool_assembly::host_migration_35_factory_acceptance::all_tools_includes_browser_when_enabled::<
+        crate::tools::context::AgentContextHost,
+    >();
 }
-
 
 #[test]
 fn default_tools_all_have_descriptions() {
-    tool_assembly::host_migration_35_factory_acceptance::default_tools_all_have_descriptions::<crate::tools::context::AgentContextHost>();
+    tool_assembly::host_migration_35_factory_acceptance::default_tools_all_have_descriptions::<
+        crate::tools::context::AgentContextHost,
+    >();
 }
 
 #[test]
 fn default_tools_all_have_schemas() {
-    tool_assembly::host_migration_35_factory_acceptance::default_tools_all_have_schemas::<crate::tools::context::AgentContextHost>();
+    tool_assembly::host_migration_35_factory_acceptance::default_tools_all_have_schemas::<
+        crate::tools::context::AgentContextHost,
+    >();
 }
-
 
 #[test]
 fn registry_specs_include_apply_patch_by_default() {
@@ -50,9 +54,10 @@ fn registry_specs_include_apply_patch_for_explicit_models() {
 
 #[test]
 fn tool_spec_generation() {
-    tool_assembly::host_migration_35_factory_acceptance::tool_spec_generation::<crate::tools::context::AgentContextHost>();
+    tool_assembly::host_migration_35_factory_acceptance::tool_spec_generation::<
+        crate::tools::context::AgentContextHost,
+    >();
 }
-
 
 #[test]
 fn registry_specs_expose_bash_and_compact_search_surface() {
@@ -106,9 +111,6 @@ fn mcp_toolset_tools_can_be_executed_from_registry() {
     assert_eq!(result.data["tool"], json!("Echo Tool"));
 }
 
-
-
-
 #[test]
 fn all_tools_includes_agent_tool_when_agents_configured() {
     tool_assembly::host_migration_35_factory_acceptance::all_tools_includes_agent_tool_when_agents_configured::<crate::tools::context::AgentContextHost>();
@@ -158,7 +160,8 @@ async fn chat_knowledge_factory_restricted_catalog() {
     });
     let (tools, _) = execution_environment_for_config(&ctx, config.clone());
     let mut specs = tools.iter().map(|tool| tool.spec()).collect::<Vec<_>>();
-    assert!(specs.iter().any(|spec| spec.id == "knowledge_create"));
+    assert!(specs.iter().any(|spec| spec.id == "knowledge_import"));
+    assert!(!specs.iter().any(|spec| spec.id == "knowledge_create"));
     let allowed = session_engine::helpers::allowed_tool_ids_for_request_from_specs(
         &specs,
         &json!({"allowed_tools":["knowledge_list","tool_search","batch"]}),
@@ -172,16 +175,14 @@ async fn chat_knowledge_factory_restricted_catalog() {
     let search = tools.iter().find(|tool| tool.name() == "tool_search").unwrap();
     let result = crate::tools::context::scope_tool_use_context(
         context.clone(),
-        search.execute(
-            json!({"query":"knowledge_list,knowledge_create,knowledge_import,knowledge_reindex"}),
-        ),
+        search.execute(json!({"query":"knowledge_list,knowledge_import,knowledge_reindex"})),
     )
     .await
     .unwrap();
     let output: serde_json::Value = serde_json::from_str(&result.output).unwrap();
     assert_eq!(output["tools"].as_array().unwrap().len(), 1);
     assert_eq!(output["tools"][0]["id"], "knowledge_list");
-    for id in ["knowledge_create", "knowledge_import", "knowledge_reindex"] {
+    for id in ["knowledge_import", "knowledge_reindex"] {
         assert!(!discovery.authorizes(id));
         assert!(!tools.iter().any(|tool| tool.name() == id));
         assert!(

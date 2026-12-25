@@ -8,7 +8,10 @@ use vw_api_app_provider_base::create::ProviderSecretWrite;
 use vw_api_app_provider_terminal::pi::*;
 
 use vw_api_transport::id::TenantScope;
-use {gateway_endpoint::{GatewayEndpoint}, gateway_app_provider::{AgentAppsReadError, GatewayAppProviderClient}};
+use {
+    gateway_app_provider::{AgentAppsReadError, GatewayAppProviderClient},
+    gateway_endpoint::GatewayEndpoint,
+};
 const TOKEN: &str = "fixture-pi-token-with-at-least-32-chars";
 struct Fixture {
     root: tempfile::TempDir,
@@ -50,10 +53,13 @@ impl Fixture {
         let server = tokio::spawn(async move {
             axum::serve(listener, Router::new().nest("/v1", router)).await.unwrap()
         });
-        let client = GatewayAppProviderClient::new(gateway_http::GatewayTransport::new(
-            GatewayEndpoint::new("127.0.0.1", port)
-                .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
-        ).unwrap());
+        let client = GatewayAppProviderClient::new(
+            gateway_http::GatewayTransport::new(
+                GatewayEndpoint::new("127.0.0.1", port)
+                    .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
+            )
+            .unwrap(),
+        );
         Self { root, db, port, client, server }
     }
     fn file(&self) -> PathBuf {
@@ -115,9 +121,7 @@ async fn cc04_pi_sdk_api_member_edit_remove_and_catalog_delete() {
     assert!(String::from_utf8_lossy(&f.bytes()).contains("// keep\n\"future\":true"));
     let store = crate::app_providers::AppProviderStore::new(f.db.clone()).unwrap();
     let tenant = TenantScope::new("p", "a").unwrap();
-    assert!(
-        store.delete(&tenant, vw_api_app_identity::AppId::Pi, "one", f.root.path()).is_err()
-    );
+    assert!(store.delete(&tenant, vw_api_app_identity::AppId::Pi, "one", f.root.path()).is_err());
     assert_eq!(
         f.client.pi_provider_remove_live("one", &f.target(), TOKEN).await.unwrap().live,
         PiLiveResult::Applied
@@ -157,10 +161,13 @@ async fn cc04_pi_permission_tenant_and_host_denials_leave_no_changes() {
     let mut bad = f.request(PiActivation::Add);
     bad.target_host_id = "foreign".into();
     assert!(f.client.pi_provider_save("one", &bad, TOKEN).await.is_err());
-    let foreign = GatewayAppProviderClient::new(gateway_http::GatewayTransport::new(
-        GatewayEndpoint::new("127.0.0.1", f.port)
-            .with_tenant_scope(TenantScope::new("p", "b").unwrap()),
-    ).unwrap());
+    let foreign = GatewayAppProviderClient::new(
+        gateway_http::GatewayTransport::new(
+            GatewayEndpoint::new("127.0.0.1", f.port)
+                .with_tenant_scope(TenantScope::new("p", "b").unwrap()),
+        )
+        .unwrap(),
+    );
     assert!(foreign.pi_provider_save("one", &f.request(PiActivation::Add), TOKEN).await.is_err());
     let path = f.root.path().join("access.json");
     let mut policy: Value = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();

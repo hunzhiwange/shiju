@@ -1,23 +1,23 @@
 use super::server_test_source::*;
-use super::{GatewayWorkflowToolProvider, workflow_runtime, workflow_tool_call_error_text, workflow_tool_runtime_context, workflow_request_root};
+use super::{
+    GatewayWorkflowToolProvider, workflow_request_root, workflow_runtime,
+    workflow_tool_call_error_text, workflow_tool_runtime_context,
+};
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::state::AppState;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
 use crate::app::agent::observability::NoopObserver;
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::tools::ToolCallError;
 use crate::global_database::GlobalDatabase;
 use crate::global_database::config::DatabaseProvider;
-use crate::workflow::{
-    WorkflowToolProvider,
-    WorkflowToolRequest,
-};
+use crate::workflow::{WorkflowToolProvider, WorkflowToolRequest};
 use axum::{
     Json,
     extract::{Extension, Path, State},
     http::StatusCode,
 };
+use model_types::Provider;
 use parking_lot::Mutex;
 use rusqlite::params;
 use serde_json::json;
@@ -245,10 +245,9 @@ async fn workflow_handlers_keep_shared_uuid_isolated_by_request_tenant() {
         assert_eq!(created.name, name);
     }
 
-    let Json(record_a) =
-        workflow_application_get(Extension(tenant_a.clone()), Path(uuid.clone()))
-            .await
-            .expect("get tenant A workflow");
+    let Json(record_a) = workflow_application_get(Extension(tenant_a.clone()), Path(uuid.clone()))
+        .await
+        .expect("get tenant A workflow");
     let Json(record_b) = workflow_application_get(Extension(tenant_b.clone()), Path(uuid))
         .await
         .expect("get tenant B workflow");
@@ -274,10 +273,9 @@ async fn workflow_handlers_keep_shared_uuid_isolated_by_request_tenant() {
             .await
             .expect("delete tenant A workflow");
     assert!(deleted_a.deleted);
-    let missing_a =
-        workflow_application_get(Extension(tenant_a), Path(record_b.uuid.clone()))
-            .await
-            .expect_err("tenant A workflow should be deleted");
+    let missing_a = workflow_application_get(Extension(tenant_a), Path(record_b.uuid.clone()))
+        .await
+        .expect_err("tenant A workflow should be deleted");
     assert_eq!(missing_a.status, StatusCode::NOT_FOUND);
     let Json(record_b) = workflow_application_get(Extension(tenant_b), Path(record_b.uuid))
         .await
@@ -598,8 +596,7 @@ workflow:
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     let (status, saved) =
-        workflow_api_request(app.clone(), "/v1/workflow/applications", save, &company, true)
-            .await;
+        workflow_api_request(app.clone(), "/v1/workflow/applications", save, &company, true).await;
     assert_eq!(status, StatusCode::OK, "{saved}");
     let saved: serde_json::Value = serde_json::from_str(&saved).unwrap();
     let uuid = saved["uuid"].as_str().unwrap();

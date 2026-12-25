@@ -69,6 +69,10 @@ pub static BUNDLED_SKILLS: &[(&str, Dir<'static>)] = &[
         "mermaid",
         include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/mermaid"),
     ),
+    (
+        "ruejs-design",
+        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/ruejs-design"),
+    ),
 ];
 
 pub fn bundled_skill_dir(skill_id: &str) -> Option<&'static Dir<'static>> {

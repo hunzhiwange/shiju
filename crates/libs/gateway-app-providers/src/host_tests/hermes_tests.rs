@@ -175,11 +175,7 @@ async fn cc04_hermes_sdk_api_member_edit_remove_and_catalog_delete() {
     assert!(String::from_utf8_lossy(&f.bytes()).contains("# keep\nagent: {max_turns: 50}\n"));
     let store = crate::app_providers::AppProviderStore::new(f.db.clone()).unwrap();
     let tenant = TenantScope::new("p", "a").unwrap();
-    assert!(
-        store
-            .delete(&tenant, vw_api_app_identity::AppId::Hermes, "one", &f.root)
-            .is_err()
-    );
+    assert!(store.delete(&tenant, vw_api_app_identity::AppId::Hermes, "one", &f.root).is_err());
     assert_eq!(
         f.client.hermes_provider_remove_live("one", &f.target(), "").await.unwrap().live,
         HermesLiveResult::Applied
@@ -304,7 +300,7 @@ async fn cc04_hermes_partial_catalog_edit_preserves_credentials_and_future_field
 }
 
 fn editor_request(activation: HermesActivation) -> HermesFormWrite {
-use vw_api_app_provider_base::basic::ProviderBasic;
+    use vw_api_app_provider_base::basic::ProviderBasic;
     use vw_api_app_provider_base::create::ProviderSecretWrite;
     HermesFormWrite {
         target_host_id: local_app_auth::HOST_ID.into(),
@@ -331,7 +327,7 @@ async fn cc04_ui_hermes_sdk_form_edits_one_native_member_and_keeps_secrets() {
     if isolated("cc04_ui_hermes_sdk_form_edits_one_native_member_and_keeps_secrets").await {
         return;
     }
-use vw_api_app_provider_base::create::ProviderSecretWrite;
+    use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     let mut req = editor_request(HermesActivation::Add);
     let result = f.client.hermes_form_create("native", &req, "").await.unwrap();
@@ -421,7 +417,7 @@ async fn cc04_ui_hermes_sdk_can_edit_an_unimported_native_member() {
     if isolated("cc04_ui_hermes_sdk_can_edit_an_unimported_native_member").await {
         return;
     }
-use vw_api_app_provider_base::create::ProviderSecretWrite;
+    use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     assert!(f.record("other").is_none());
     let view = f.client.hermes_form_read("other", &f.target(), "").await.unwrap();

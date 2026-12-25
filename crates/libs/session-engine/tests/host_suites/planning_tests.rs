@@ -15,10 +15,6 @@ fn allowed(names: &[&str]) -> HashSet<String> {
     names.iter().map(|name| (*name).to_string()).collect()
 }
 
-
-
-
-
 #[test]
 fn ingest_planning_answer_records_explicit_todowrite_without_input() {
     let session_id = unique_session_id("explicit-empty");

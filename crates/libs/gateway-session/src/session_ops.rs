@@ -185,7 +185,35 @@ pub async fn ui_session_patch<H: SessionHost>(
 ) -> Result<Json<session::Info>, ApiError> {
     let tenant = H::current_tenant_scope();
     let title = body.title.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let target_directory =
+        body.directory.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
     let archived = body.time.and_then(|time| time.archived);
+
+    if let Some(target_dir) = target_directory {
+        let (target_project, _) = project::from_directory(&tenant, &target_dir)
+            .await
+            .map_err(|error| ApiError::bad_request(error.to_string()))?;
+        let mut moved = H::with_tenant_scope(
+            tenant.clone(),
+            H::move_to_project(&session_id, &target_project.id, &target_dir),
+        )
+        .await
+        .map_err(session_api_error)?;
+        if title.is_some() || archived.is_some() {
+            let update_fn = move |session: &mut session::Info| {
+                if let Some(title) = title.clone() {
+                    session.title = title;
+                }
+                if let Some(archived) = archived {
+                    session.time.archived = (archived != 0).then_some(archived);
+                }
+            };
+            moved = H::with_tenant_scope(tenant, H::update_any(&session_id, update_fn))
+                .await
+                .map_err(session_api_error)?;
+        }
+        return Ok(Json(moved));
+    }
 
     let update_fn = move |session: &mut session::Info| {
         if let Some(title) = title.clone() {
@@ -331,8 +359,59 @@ pub async fn session_fork<H: SessionHost>(
         .map_err(|error| ApiError::internal(error.to_string()))??;
         return Ok(Json(result));
     }
-    if body.target.is_some() {
-        return Err(ApiError::bad_request("a fork target requires beforeTurnId"));
+    if let Some(GatewaySessionForkTarget::Worktree { name }) = body.target {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = name;
+            return Err(ApiError::bad_request("worktree targets are unavailable on WASM"));
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let source_dir = if has_explicit_directory(&query, &headers) {
+                dir
+            } else {
+                H::with_tenant_scope(tenant.clone(), H::get_any(&session_id))
+                    .await
+                    .map_err(session_api_error)?
+                    .directory
+            };
+            let checkout = H::with_tenant_instance(tenant.clone(), source_dir, move || {
+                Box::pin(async move {
+                    H::create_checkout(name.as_deref())
+                        .await
+                        .map_err(ApiError::bad_request)
+                })
+            })
+            .await?;
+            let checkout_dir = checkout.directory;
+            let session_id_for_fork = session_id.clone();
+            let message_id = body.message_id;
+            let fork_res =
+                H::with_tenant_instance(tenant, checkout_dir.clone(), move || {
+                    Box::pin(async move {
+                        H::fork(&session_id_for_fork, message_id.as_deref())
+                            .await
+                            .map_err(|e| ApiError::bad_request(e.to_string()))
+                    })
+                })
+                .await;
+            let result = match fork_res {
+                Ok(info) => info,
+                Err(err) => {
+                    if let Err(cleanup_err) = H::remove_checkout(checkout_dir).await {
+                        tracing::warn!(
+                            %cleanup_err,
+                            "failed to remove worktree after full-session fork failure"
+                        );
+                    }
+                    return Err(err);
+                }
+            };
+            H::fork_engine(&state, &session_id, &result.id)
+                .await
+                .map_err(|e| ApiError::bad_request(e.to_string()))?;
+            return Ok(Json(result));
+        }
     }
     let session_id_for_fork = session_id.clone();
 

@@ -46,8 +46,6 @@ async fn acp_background_approval_plan_inherits_current_workspace_grant() {
     assert!(!runner.acp_full_access(&request).await.unwrap());
 }
 
-
-
 #[test]
 fn gateway_plan_run_preallocates_assistant_message_id() {
     let first =

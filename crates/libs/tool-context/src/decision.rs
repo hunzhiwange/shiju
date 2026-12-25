@@ -140,7 +140,7 @@ pub async fn resolve_permission_decision<H: ContextHost>(
         return initial;
     }
 
-    let display = matches!(spec.id.as_str(), "computer_control" | "knowledge_create" | "knowledge_import")
+    let display = matches!(spec.id.as_str(), "computer_control" | "knowledge_import")
         .then(|| tool.to_audit_input(initial.updated_input().unwrap_or(&Value::Null)));
     if agent_action == Action::Ask {
         let restricted = context.clone().with_bypass_non_cli_approval_for_turn(false);

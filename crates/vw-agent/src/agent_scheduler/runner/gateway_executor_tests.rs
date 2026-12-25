@@ -6,10 +6,9 @@ use serde_json::json;
 use vw_api_transport::common::TimestampMs;
 
 use super::*;
-use task_scheduler::gateway_executor_contract_tests::{execution_request, finite_task};
 use crate::agent_scheduler::domain::{RunId, TaskId};
 use crate::agent_scheduler::store::runs::ClaimTaskRunRequest;
-
+use task_scheduler::gateway_executor_contract_tests::{execution_request, finite_task};
 
 #[cfg(unix)]
 #[tokio::test]
@@ -77,7 +76,9 @@ fn gateway_executor_execute_propagates_stream_collection_error() -> Result<()> {
 
 #[tokio::test]
 async fn task_execution_logs_use_the_session_binding_from_the_run_project() -> Result<()> {
-    use gateway_agent_scheduler::{AgentSchedulerGateway, store_gateway::StoreBackedAgentSchedulerGateway};
+    use gateway_agent_scheduler::{
+        AgentSchedulerGateway, store_gateway::StoreBackedAgentSchedulerGateway,
+    };
     use task_scheduler::domain::AgentSchedulerContext;
     use vw_api_agent_scheduler::AgentSchedulerScope;
     use vw_api_transport::{ProjectId, ProjectScope};
@@ -122,10 +123,8 @@ async fn task_execution_logs_use_the_session_binding_from_the_run_project() -> R
     let home = crate::global::paths().home.clone();
     let save = session_engine::binding_store::save_scoped;
     save(home.clone(), tenant.clone(), "another-project", &session, &binding).await?;
-    let logs = gateway
-        .task_logs(context.clone(), task_id.as_str().into())
-        .await
-        .expect("task logs");
+    let logs =
+        gateway.task_logs(context.clone(), task_id.as_str().into()).await.expect("task logs");
     assert!(logs.executions[0].agent_binding.is_none());
 
     save(home, tenant, project, &session, &binding).await?;
@@ -138,15 +137,15 @@ async fn task_execution_logs_use_the_session_binding_from_the_run_project() -> R
 #[test]
 fn gateway_real_chat_client_is_disabled_in_unit_tests() -> Result<()> {
     let chat = RealGatewayChatStreamClient;
-    let chat_error = run_gateway_future(
-        "real chat stub",
-        async move { chat.collect_with_observer(
+    let chat_error = run_gateway_future("real chat stub", async move {
+        chat.collect_with_observer(
             "/repo".to_string(),
             gateway_local_agent_stream_request(&execution_request(None, None)?),
             tokio_util::sync::CancellationToken::new(),
             Box::new(|_| {}),
-        ).await },
-    )
+        )
+        .await
+    })
     .expect_err("real chat stream is disabled");
     assert!(chat_error.to_string().contains("disabled in tests"));
     Ok(())
@@ -207,7 +206,6 @@ async fn task_pool_background_run_preserves_loopback_subscription_authorization(
     }
 }
 
-
 #[test]
 fn task_pool_recovery_gateway_passes_stop_to_stream() -> Result<()> {
     task_scheduler::gateway_executor_contract_tests::task_pool_recovery_gateway_passes_stop_to_stream::<SchedulerGatewayHost>()
@@ -261,7 +259,12 @@ async fn exercise_task_pool_worktree(git: bool, fail_run: bool) -> Result<()> {
                 )
                 .with_run_worktree_owner(crate::tools::RunWorktreeOwner::new(
                     crate::tools::context::run_worktree::SchedulerWorktreeOwner {
-                        context: task_scheduler::domain::AgentSchedulerContext::new(task_scheduler::store::AgentSchedulerStorageContext::storage_scope(owned_path.as_path())?, owned_path.clone())?,
+                        context: task_scheduler::domain::AgentSchedulerContext::new(
+                            task_scheduler::store::AgentSchedulerStorageContext::storage_scope(
+                                owned_path.as_path(),
+                            )?,
+                            owned_path.clone(),
+                        )?,
                         agent_exists: |_, _| Ok(true),
                         claims: Default::default(),
                         store: owned_store.clone(),
@@ -390,19 +393,19 @@ fn task_board_handoff_e2e_handoff_llm_request_preserves_named_cli_profile() -> R
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn task_board_handoff_e2e_handoff_llm_request_native_validates_capabilities_before_model_io() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_llm_request_native_validates_capabilities_before_model_io()
+-> Result<()> {
     exercise_native_handoff_capability_validation(false).await
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn task_board_handoff_e2e_handoff_plan_run_gateway_reuses_handoff_capability_validation() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_plan_run_gateway_reuses_handoff_capability_validation()
+-> Result<()> {
     exercise_native_handoff_capability_validation(true).await
 }
 
 async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Result<()> {
-    use crate::gateway::api::handlers::session::stream::{
-        Host,
-    };
+    use crate::gateway::api::handlers::session::stream::Host;
     use gateway_session::stream_runtime_acceptance_host::RuntimeAcceptanceHost;
 
     let _env = Host::env_lock().lock().await;
@@ -437,7 +440,8 @@ async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Resul
             },
             "permission":{"move_workflow_step":"allow", "file_read":"allow", "skill":"allow"}
         }}
-    })).await?;
+    }))
+    .await?;
 
     let selected = tool_mcp::mcp_tool::mcp_tool_id("selected", "Echo Tool")?;
     let other = tool_mcp::mcp_tool::mcp_tool_id("excluded_server", "Echo Tool")?;
@@ -453,9 +457,17 @@ async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Resul
         (3, json!({"skill_ids":["removed-skill"]}), Some("skill selection")),
         (4, json!({"tool_ids":["file_write"]}), Some("selection is unavailable")),
         (5, json!({}), Some("未找到模型")),
-        (6, json!({"workflow_enabled":true,"tool_ids":["file_read","skill"],
-                  "skill_ids":["review"],"mcp_tool_ids":[selected]}), None),
-        (7, json!({"workflow_enabled":true,"tool_ids":["file_write"]}), Some("selection is unavailable")),
+        (
+            6,
+            json!({"workflow_enabled":true,"tool_ids":["file_read","skill"],
+                  "skill_ids":["review"],"mcp_tool_ids":[selected]}),
+            None,
+        ),
+        (
+            7,
+            json!({"workflow_enabled":true,"tool_ids":["file_write"]}),
+            Some("selection is unavailable"),
+        ),
     ] {
         if (index >= 6) != plan_turn {
             continue;
@@ -472,7 +484,9 @@ async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Resul
         request.workflow_execution = Some(serde_json::from_value(selection)?);
         let mut body = gateway_local_agent_stream_request(&request);
         if plan_turn {
-            task_plan_runner::enable_plan_modes(body.options.as_mut().unwrap().as_object_mut().unwrap());
+            task_plan_runner::enable_plan_modes(
+                body.options.as_mut().unwrap().as_object_mut().unwrap(),
+            );
         }
         let session = body.session_id.as_ref().unwrap().0.clone();
         let owner = task_scheduler::runner::worktree_owner::SchedulerWorktreeOwner {
@@ -526,7 +540,10 @@ async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Resul
         let messages = serde_json::to_string(&captured.messages)?;
         assert_eq!(messages.matches("Work instructions occur once").count(), 1);
         assert_eq!(messages.matches("CAPTURED_REVIEW_SKILL").count(), usize::from(with_selection));
-        assert_eq!(captured.tool_specs.iter().any(|tool| tool.id == "move_workflow_step"), !plan_turn);
+        assert_eq!(
+            captured.tool_specs.iter().any(|tool| tool.id == "move_workflow_step"),
+            !plan_turn
+        );
         assert_eq!(captured.tool_specs.iter().any(|tool| tool.id == "file_read"), with_selection);
         let mcp = captured.tool_specs.iter().find(|tool| tool.id == "tool_search");
         assert_eq!(mcp.is_some(), with_selection);
@@ -541,12 +558,14 @@ async fn exercise_native_handoff_capability_validation(plan_turn: bool) -> Resul
 }
 
 #[tokio::test]
-async fn task_board_handoff_e2e_handoff_llm_request_acp_uses_bound_route_and_noninteractive_permissions() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_llm_request_acp_uses_bound_route_and_noninteractive_permissions()
+-> Result<()> {
     exercise_acp_handoff_routing(false).await
 }
 
 #[tokio::test]
-async fn task_board_handoff_e2e_handoff_plan_run_preserves_acp_routing_and_approval() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_plan_run_preserves_acp_routing_and_approval() -> Result<()>
+{
     exercise_acp_handoff_routing(true).await
 }
 
@@ -708,7 +727,8 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
 }
 
 #[tokio::test]
-async fn task_board_handoff_e2e_handoff_plan_run_selects_gateway_path_and_finishes_the_owned_step() -> Result<()> {
+async fn task_board_handoff_e2e_handoff_plan_run_selects_gateway_path_and_finishes_the_owned_step()
+-> Result<()> {
     use std::sync::Mutex;
     use task_scheduler::{
         domain::AgentRunStatus,

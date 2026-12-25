@@ -44,8 +44,7 @@ fn assert_catalog_and_body(messages: &[ChatMessage]) {
 }
 
 #[tokio::test]
-async fn codex_skills_core_query_engine_discovers_inherited_and_fixed_defaults_without_preload()
-{
+async fn codex_skills_core_query_engine_discovers_inherited_and_fixed_defaults_without_preload() {
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
         "https://example.test/v1",
@@ -70,7 +69,8 @@ async fn codex_skills_core_query_engine_discovers_inherited_and_fixed_defaults_w
         let session = format!("core-skills-{}", uuid::Uuid::new_v4());
         let mut engine =
             QueryEngine::new_with_provider(config.clone(), &session, Some(Arc::new(provider)))
-                .await.unwrap();
+                .await
+                .unwrap();
         engine.submit_message("first task").await.unwrap();
         engine.submit_message("continue task").await.unwrap();
         let requests = handle.seen_messages();
@@ -82,9 +82,10 @@ async fn codex_skills_core_query_engine_discovers_inherited_and_fixed_defaults_w
             assert!(request.iter().all(|message| !message.content.contains("BODY_QUERY_REVIEW")));
         }
         assert_eq!(engine.history_snapshot().len(), 4);
-        assert!(engine.history_snapshot().iter().all(
-            |message| message.role != "developer" && !message.content.contains("BODY_QUERY_REVIEW")
-        ));
+        assert!(
+            engine.history_snapshot().iter().all(|message| message.role != "developer"
+                && !message.content.contains("BODY_QUERY_REVIEW"))
+        );
     }
 }
 

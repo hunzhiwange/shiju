@@ -1,6 +1,6 @@
 use super::*;
-use model_types::ProviderCapabilities;
 use async_trait::async_trait;
+use model_types::ProviderCapabilities;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -12,13 +12,9 @@ struct RecordingProvider {
 }
 
 impl RecordingProvider {
-    fn from_responses(
-        responses: Vec<model_types::ChatResponse>,
-        calls: Arc<AtomicUsize>,
-    ) -> Self {
+    fn from_responses(responses: Vec<model_types::ChatResponse>, calls: Arc<AtomicUsize>) -> Self {
         Self { responses: Mutex::new(responses.into()), calls }
     }
-
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
@@ -183,8 +179,12 @@ async fn query_engine_no_turn_replay_when_dispatch_fails_before_history_write() 
     };
     let mut history = vec![ChatMessage::user("run the tool")];
 
-    let (result, replay_blocked) = agent_loop::core::turn::track_replay_safety(
-        agent_loop::core::turn::agent_turn::<super::super::skills::NativeCoreSkillHost, _, _>(
+    let (result, replay_blocked) =
+        agent_loop::core::turn::track_replay_safety(agent_loop::core::turn::agent_turn::<
+            super::super::skills::NativeCoreSkillHost,
+            _,
+            _,
+        >(
             &services,
             &provider,
             &mut history,
@@ -198,14 +198,10 @@ async fn query_engine_no_turn_replay_when_dispatch_fails_before_history_write() 
             4,
             None,
             None,
-        ),
-    )
-    .await;
+        ))
+        .await;
 
-    assert_eq!(
-        result.unwrap_err().to_string(),
-        "prompt too long after dispatch began"
-    );
+    assert_eq!(result.unwrap_err().to_string(), "prompt too long after dispatch began");
     assert!(replay_blocked);
     assert_eq!(calls.load(Ordering::SeqCst), 1);
     assert_eq!(history.len(), 1);

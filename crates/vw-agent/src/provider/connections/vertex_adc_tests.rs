@@ -50,12 +50,14 @@ pub(super) mod integration {
         path: &str,
         body: Value,
     ) -> (StatusCode, String) {
-        let mut request = Request::builder()
-            .method(method).uri(path)
-            .header("content-type", "application/json");
+        let mut request =
+            Request::builder().method(method).uri(path).header("content-type", "application/json");
         if tenant.user_id().as_ref() != DEFAULT_USER_ID {
-            request = request.header(vw_api_transport::USER_ID_HEADER, tenant.user_id().as_ref())
-                .header("authorization", format!("Bearer fixture-vertex-{}", tenant.user_id().as_ref()));
+            request =
+                request.header(vw_api_transport::USER_ID_HEADER, tenant.user_id().as_ref()).header(
+                    "authorization",
+                    format!("Bearer fixture-vertex-{}", tenant.user_id().as_ref()),
+                );
         }
         let response = crate::gateway::api::handlers::provider::router()
             .layer(Extension(tenant))

@@ -1,11 +1,18 @@
 use crate::global_database::{GlobalDatabase, test_support::PostgresTestDatabase};
-use gateway_agent_apps::icon_acceptance::{roundtrip, rejection, disconnect, Gate, RequestCompletion};
+use gateway_agent_apps::icon_acceptance::{
+    Gate, RequestCompletion, disconnect, rejection, roundtrip,
+};
 
 fn router(key: &str, gate: Option<std::sync::Arc<Gate>>) -> axum::Router {
-    use axum::{body::{Body, to_bytes}, http::{Request, StatusCode}, middleware::{Next, from_fn}, response::IntoResponse};
+    use axum::{
+        body::{Body, to_bytes},
+        http::{Request, StatusCode},
+        middleware::{Next, from_fn},
+        response::IntoResponse,
+    };
     let guard = crate::security::pairing::PairingGuard::new(true, &[key.to_owned()]);
-    crate::gateway::router::build_router(Vec::new())
-        .layer(from_fn(move |req: Request<Body>, next: Next| {
+    crate::gateway::router::build_router(Vec::new()).layer(from_fn(
+        move |req: Request<Body>, next: Next| {
             let guard = guard.clone();
             let gate = gate.clone();
             async move {
@@ -17,8 +24,7 @@ fn router(key: &str, gate: Option<std::sync::Arc<Gate>>) -> axum::Router {
                 if req.headers().contains_key("x-acceptance-gate") {
                     let gate = gate.expect("disconnect test gate");
                     let (parts, body) = req.into_parts();
-                    let bytes =
-                        to_bytes(body, 128 * 1024).await.expect("complete request body");
+                    let bytes = to_bytes(body, 128 * 1024).await.expect("complete request body");
                     let _completion = RequestCompletion(gate.clone());
                     gate.received.notify_one();
                     gate.proceed.notified().await;
@@ -27,7 +33,8 @@ fn router(key: &str, gate: Option<std::sync::Arc<Gate>>) -> axum::Router {
                     next.run(req).await
                 }
             }
-        }))
+        },
+    ))
 }
 
 macro_rules! acceptance {

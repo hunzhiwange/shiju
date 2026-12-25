@@ -8,7 +8,12 @@ pub(crate) fn validate(config: &Config, delivery: &DeliveryConfig) -> Result<()>
 pub(crate) async fn validate_saved(config: &Config, delivery: &DeliveryConfig) -> Result<()> {
     agent_cron::delivery::validate_saved(&super::scheduler::Host, config, delivery).await
 }
-pub(crate) async fn apply_result(config: &Config, job: &super::CronJob, success: bool, output: &str) -> (bool, String) {
+pub(crate) async fn apply_result(
+    config: &Config,
+    job: &super::CronJob,
+    success: bool,
+    output: &str,
+) -> (bool, String) {
     agent_cron::delivery::apply_result(&super::scheduler::Host, config, job, success, output).await
 }
 #[cfg(not(target_arch = "wasm32"))]
@@ -29,18 +34,30 @@ pub(crate) fn cron_wecom_scope(
     config: &Config,
     id: &str,
 ) -> Result<crate::channels::wecom::runtime::WeComRuntimeScope> {
-    anyhow::ensure!(config_channel_services::WeComConfig::is_cron_instance(id), "企微通知实例选择无效");
+    anyhow::ensure!(
+        config_channel_services::WeComConfig::is_cron_instance(id),
+        "企微通知实例选择无效"
+    );
     Ok(crate::channels::wecom::runtime::WeComRuntimeScope::from_config(
         config,
         crate::session::ui_store::current_tenant_scope(),
-    )?.with_instance_id(id))
+    )?
+    .with_instance_id(id))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(crate) fn cron_wecom_bot<'a>(config: &'a Config, id: &str) -> Result<&'a config_channel_services::WeComConfig> {
-    anyhow::ensure!(config_channel_services::WeComConfig::is_cron_instance(id), "企微通知实例选择无效");
+pub(crate) fn cron_wecom_bot<'a>(
+    config: &'a Config,
+    id: &str,
+) -> Result<&'a config_channel_services::WeComConfig> {
+    anyhow::ensure!(
+        config_channel_services::WeComConfig::is_cron_instance(id),
+        "企微通知实例选择无效"
+    );
     let channels = &config.channels_config;
-    let bot = channels.wecom_instances.iter()
+    let bot = channels
+        .wecom_instances
+        .iter()
         .find(|instance| instance.id == id)
         .map(|instance| &instance.config)
         .filter(|bot| bot.has_required_credentials())
@@ -58,16 +75,26 @@ tokio::task_local! {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) async fn send_validated(config: &Config, channel: &str, target: &str, output: &str) -> Result<()> {
+pub(super) async fn send_validated(
+    config: &Config,
+    channel: &str,
+    target: &str,
+    output: &str,
+) -> Result<()> {
     match channel.to_ascii_lowercase().as_str() {
         "wecom_cron" => {
             let id = target;
             let scope = cron_wecom_scope(config, id)?;
             let bot = cron_wecom_bot(config, id)?;
-            let recipient = crate::channels::wecom::runtime::cron_recipient(&scope, &bot.bot_id, &bot.secret)?
-                .ok_or_else(|| anyhow::anyhow!("企微定时任务机器人尚未绑定接收会话，请前往通道绑定"))?;
+            let recipient =
+                crate::channels::wecom::runtime::cron_recipient(&scope, &bot.bot_id, &bot.secret)?
+                    .ok_or_else(|| {
+                        anyhow::anyhow!("企微定时任务机器人尚未绑定接收会话，请前往通道绑定")
+                    })?;
             let handle = crate::channels::wecom::runtime::connected_with_credentials(
-                &scope, &bot.bot_id, &bot.secret,
+                &scope,
+                &bot.bot_id,
+                &bot.secret,
             )?;
             handle.send_proactive(&recipient, output).await
         }

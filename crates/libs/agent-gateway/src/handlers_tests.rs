@@ -1,13 +1,13 @@
 use super::*;
-use channel_types::{ChannelMessage, SendMessage};
 use crate::app::agent::channels::QQChannel;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::body::{Bytes, to_bytes};
 use axum::extract::State;
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
+use channel_types::{ChannelMessage, SendMessage};
+use model_types::Provider;
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::Duration;

@@ -625,6 +625,7 @@ async fn session_api_routes_lifecycle_messages_ui_scope_and_title_calls() {
             &GatewaySessionPatchBody {
                 title: Some("Renamed".to_string()),
                 time: Some(GatewaySessionPatchTime { archived: Some(123) }),
+                ..Default::default()
             },
         )
         .await

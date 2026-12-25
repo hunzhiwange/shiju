@@ -233,6 +233,10 @@ async fn channel_session_history_part_changes_invalidate_confirmation() {
     channel_runtime::command_history_contracts::channel_session_history_part_changes_invalidate_confirmation(ctx, msg, id, ids, dispatch_contract).await;
 }
 
-fn dispatch_contract<'a>(ctx: &'a ChannelRuntimeContext, msg: &'a traits::ChannelMessage, text: &'a str) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send + 'a>> {
+fn dispatch_contract<'a>(
+    ctx: &'a ChannelRuntimeContext,
+    msg: &'a traits::ChannelMessage,
+    text: &'a str,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send + 'a>> {
     Box::pin(lifecycle_dispatch(ctx, msg, text))
 }

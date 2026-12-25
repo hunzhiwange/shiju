@@ -19,10 +19,11 @@ fn opencode_macos_title_uses_the_selected_responses_route_and_credential() {
     .unwrap();
     validate_cases(&apple).unwrap();
     validate_cases(&intel).unwrap();
-    assert!(intel.iter().all(|case| matches!(
-        &case.expected,
-        Expected::Reject { phase: Phase::Selection, .. }
-    )));
+    assert!(
+        intel
+            .iter()
+            .all(|case| matches!(&case.expected, Expected::Reject { phase: Phase::Selection, .. }))
+    );
 
     for (case, authorization) in
         [(&apple[0], format!("Bearer {KEY}")), (&apple[1], "Bearer fixture-rotated".into())]

@@ -1,5 +1,7 @@
 use anyhow::Result;
-pub use session_store::dynamic_tool_store::{PersistentToolPolicy, PersistedDynamicTools, rebind, interrupt_part};
+pub use session_store::dynamic_tool_store::{
+    PersistedDynamicTools, PersistentToolPolicy, interrupt_part, rebind,
+};
 
 pub(crate) fn load_scoped(
     project_id: &str,

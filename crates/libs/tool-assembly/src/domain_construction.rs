@@ -71,9 +71,9 @@ ToolConstruction::KnowledgeRead(action) => Arc::new(
     ),
 ),
 #[cfg(not(target_arch = "wasm32"))]
-ToolConstruction::KnowledgeWrite(action) => Arc::new(
+ToolConstruction::KnowledgeWrite => Arc::new(
     tool_services::knowledge::KnowledgeWriteTool::new::<H>(
-        *action, context.config.expect("full factory config").clone(),
+        context.config.expect("full factory config").clone(),
     ),
 ),
 #[cfg(not(target_arch = "wasm32"))]
@@ -81,6 +81,10 @@ ToolConstruction::KnowledgeIndex(action) => Arc::new(
     tool_services::knowledge::KnowledgeIndexTool::new::<H>(
         *action, context.config.expect("full factory config").clone(),
     ),
+),
+#[cfg(not(target_arch = "wasm32"))]
+ToolConstruction::NoteCreate(kind) => Arc::new(
+    tool_services::notes::NoteCreateTool::new::<H>(*kind),
 ),
 ToolConstruction::HttpRequestTool => { let http_config = context.http_config.expect("http config");
 let security = context.security;

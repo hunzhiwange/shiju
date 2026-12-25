@@ -68,23 +68,55 @@ async fn cancel_fixture(
 }
 
 #[tokio::test]
-async fn channel_command_cancel_qq_idle_is_idempotent() { channel_runtime::cancel_contracts::channel_command_cancel_qq_idle_is_idempotent(crate::channels::manager::contract_host()).await; }
+async fn channel_command_cancel_qq_idle_is_idempotent() {
+    channel_runtime::cancel_contracts::channel_command_cancel_qq_idle_is_idempotent(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
+}
 
 #[tokio::test]
-async fn channel_command_cancel_lark_idle_is_idempotent() { channel_runtime::cancel_contracts::channel_command_cancel_lark_idle_is_idempotent(crate::channels::manager::contract_host()).await; }
+async fn channel_command_cancel_lark_idle_is_idempotent() {
+    channel_runtime::cancel_contracts::channel_command_cancel_lark_idle_is_idempotent(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
+}
 
 #[tokio::test]
-async fn channel_command_cancel_qq_stops_active_chat() { channel_runtime::cancel_contracts::channel_command_cancel_qq_stops_active_chat(crate::channels::manager::contract_host()).await; }
+async fn channel_command_cancel_qq_stops_active_chat() {
+    channel_runtime::cancel_contracts::channel_command_cancel_qq_stops_active_chat(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
+}
 
 #[tokio::test]
-async fn channel_command_cancel_invalid_arguments_preserve_state() { channel_runtime::cancel_contracts::channel_command_cancel_invalid_arguments_preserve_state(crate::channels::manager::contract_host()).await; }
+async fn channel_command_cancel_invalid_arguments_preserve_state() {
+    channel_runtime::cancel_contracts::channel_command_cancel_invalid_arguments_preserve_state(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
+}
 
 #[tokio::test]
-async fn channel_command_cancel_help_describes_scope() { channel_runtime::cancel_contracts::channel_command_cancel_help_describes_scope(crate::channels::manager::contract_host()).await; }
+async fn channel_command_cancel_help_describes_scope() {
+    channel_runtime::cancel_contracts::channel_command_cancel_help_describes_scope(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
+}
 
 #[tokio::test]
 async fn channel_command_cancel_bypasses_full_slots_and_cleans_before_new_session() {
-    if isolated_cancel_test(concat!(module_path!(), "::channel_command_cancel_bypasses_full_slots_and_cleans_before_new_session")).await { return; }
+    if isolated_cancel_test(concat!(
+        module_path!(),
+        "::channel_command_cancel_bypasses_full_slots_and_cleans_before_new_session"
+    ))
+    .await
+    {
+        return;
+    }
     let (_tmp, ctx, channel, msg, stream, session) = cancel_fixture(false).await;
     let snapshot = channel_runtime::cancel_contracts::channel_command_cancel_bypasses_full_slots_and_cleans_before_new_session(crate::channels::manager::contract_host(), CancelFixture { ctx, channel, msg, stream: CancelSignals { started: &stream.started, exited: &stream.exited, release: &stream.release }, session: session.clone() }).await;
     let recorded = crate::session::processor::take_test_llm_messages(&session);
@@ -95,42 +127,84 @@ async fn channel_command_cancel_bypasses_full_slots_and_cleans_before_new_sessio
 
 #[tokio::test]
 async fn channel_command_cancel_isolates_instance_room_thread_sender_and_tenant() {
-    if isolated_cancel_test(concat!(module_path!(), "::channel_command_cancel_isolates_instance_room_thread_sender_and_tenant")).await { return; }
+    if isolated_cancel_test(concat!(
+        module_path!(),
+        "::channel_command_cancel_isolates_instance_room_thread_sender_and_tenant"
+    ))
+    .await
+    {
+        return;
+    }
     let (_tmp, ctx, channel, msg, stream, session) = cancel_fixture(false).await;
     channel_runtime::cancel_contracts::channel_command_cancel_isolates_instance_room_thread_sender_and_tenant(crate::channels::manager::contract_host(), CancelFixture { ctx, channel, msg, stream: CancelSignals { started: &stream.started, exited: &stream.exited, release: &stream.release }, session: session.clone() }).await;
 }
 
 #[tokio::test]
 async fn channel_command_cancel_unconfirmed_exit_keeps_mutations_busy() {
-    if isolated_cancel_test(concat!(module_path!(), "::channel_command_cancel_unconfirmed_exit_keeps_mutations_busy")).await { return; }
+    if isolated_cancel_test(concat!(
+        module_path!(),
+        "::channel_command_cancel_unconfirmed_exit_keeps_mutations_busy"
+    ))
+    .await
+    {
+        return;
+    }
     let (_tmp, ctx, channel, msg, stream, session) = cancel_fixture(true).await;
     channel_runtime::cancel_contracts::channel_command_cancel_unconfirmed_exit_keeps_mutations_busy(crate::channels::manager::contract_host(), CancelFixture { ctx, channel, msg, stream: CancelSignals { started: &stream.started, exited: &stream.exited, release: &stream.release }, session: session.clone() }).await;
 }
 
 #[tokio::test]
 async fn channel_command_cancel_busy_commands_preserve_state_and_status_responds() {
-    if isolated_cancel_test(concat!(module_path!(), "::channel_command_cancel_busy_commands_preserve_state_and_status_responds")).await { return; }
+    if isolated_cancel_test(concat!(
+        module_path!(),
+        "::channel_command_cancel_busy_commands_preserve_state_and_status_responds"
+    ))
+    .await
+    {
+        return;
+    }
     let (_tmp, ctx, channel, msg, stream, session) = cancel_fixture(false).await;
     channel_runtime::cancel_contracts::channel_command_cancel_busy_commands_preserve_state_and_status_responds(crate::channels::manager::contract_host(), CancelFixture { ctx, channel, msg, stream: CancelSignals { started: &stream.started, exited: &stream.exited, release: &stream.release }, session: session.clone() }).await;
 }
 
 #[tokio::test]
 async fn channel_command_cancel_natural_completion_then_stop_is_idempotent() {
-    if isolated_cancel_test(concat!(module_path!(), "::channel_command_cancel_natural_completion_then_stop_is_idempotent")).await { return; }
+    if isolated_cancel_test(concat!(
+        module_path!(),
+        "::channel_command_cancel_natural_completion_then_stop_is_idempotent"
+    ))
+    .await
+    {
+        return;
+    }
     let (_tmp, ctx, channel, msg, stream, session) = cancel_fixture(false).await;
     channel_runtime::cancel_contracts::channel_command_cancel_natural_completion_then_stop_is_idempotent(crate::channels::manager::contract_host(), CancelFixture { ctx, channel, msg, stream: CancelSignals { started: &stream.started, exited: &stream.exited, release: &stream.release }, session: session.clone() }).await;
 }
 
 #[tokio::test]
 async fn channel_command_cancel_waits_for_feedback_before_releasing_scope() {
-    if isolated_cancel_test(concat!(module_path!(), "::channel_command_cancel_waits_for_feedback_before_releasing_scope")).await { return; }
+    if isolated_cancel_test(concat!(
+        module_path!(),
+        "::channel_command_cancel_waits_for_feedback_before_releasing_scope"
+    ))
+    .await
+    {
+        return;
+    }
     let (_tmp, ctx, channel, msg, stream, session) = cancel_fixture(false).await;
     channel_runtime::cancel_contracts::channel_command_cancel_waits_for_feedback_before_releasing_scope(crate::channels::manager::contract_host(), CancelFixture { ctx, channel, msg, stream: CancelSignals { started: &stream.started, exited: &stream.exited, release: &stream.release }, session: session.clone() }).await;
 }
 
 #[tokio::test]
 async fn channel_command_cancel_dropped_caller_still_drains_processor() {
-    if isolated_cancel_test(concat!(module_path!(), "::channel_command_cancel_dropped_caller_still_drains_processor")).await { return; }
+    if isolated_cancel_test(concat!(
+        module_path!(),
+        "::channel_command_cancel_dropped_caller_still_drains_processor"
+    ))
+    .await
+    {
+        return;
+    }
     let (_tmp, ctx, channel, msg, stream, session) = cancel_fixture(false).await;
     channel_runtime::cancel_contracts::channel_command_cancel_dropped_caller_still_drains_processor(crate::channels::manager::contract_host(), CancelFixture { ctx, channel, msg, stream: CancelSignals { started: &stream.started, exited: &stream.exited, release: &stream.release }, session: session.clone() }).await;
 }

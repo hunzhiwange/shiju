@@ -12,12 +12,12 @@ pub(crate) use mcp_client::client::RunningMcpPeer;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use mcp_client::client::{RunningMcpPeer, unsupported_mcp_capabilities_json};
 
+#[cfg(test)]
+use mcp_client::{apply_mcp_server_override_values, merge_global_mcp_server_values};
 pub use mcp_client::{
     auth_method_names, find_server_by_name, management_for_server, management_timeout,
     mcp_tool_allowed, resource_contents_json, server_name, server_summary, server_transport,
 };
-#[cfg(test)]
-use mcp_client::{apply_mcp_server_override_values, merge_global_mcp_server_values};
 
 mod wire_http;
 mod wire_stdio;
@@ -26,7 +26,8 @@ mod wire_stdio;
 use wire_stdio::ProbeChild;
 
 pub async fn load_resolved_acp_config() -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
-    let session_root = crate::tools::current_tool_use_context().and_then(|context| context.root_path());
+    let session_root =
+        crate::tools::current_tool_use_context().and_then(|context| context.root_path());
     let workspace = match session_root {
         Some(root) => root,
         None => std::env::current_dir()?,
@@ -56,14 +57,19 @@ async fn load_resolved_mcp_config(
     cwd: &Path,
     project_id: Option<String>,
 ) -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
-    mcp_client::resolution::resolve_runtime_mcp_config(cwd, &ScopedMcpConfigHost { project_id }).await
+    mcp_client::resolution::resolve_runtime_mcp_config(cwd, &ScopedMcpConfigHost { project_id })
+        .await
 }
 
 pub(crate) async fn load_resolved_acp_config_from_with_plugin_options(
     cwd: impl AsRef<Path>,
     plugin_options: &PluginDiscoveryOptions,
 ) -> anyhow::Result<acp_config::ResolvedAcpxConfig> {
-    mcp_client::resolution::resolve_mcp_config_with_plugins(cwd.as_ref(), &PluginOptionsMcpConfigHost(plugin_options)).await
+    mcp_client::resolution::resolve_mcp_config_with_plugins(
+        cwd.as_ref(),
+        &PluginOptionsMcpConfigHost(plugin_options),
+    )
+    .await
 }
 
 struct ScopedMcpConfigHost {
@@ -87,7 +93,12 @@ impl mcp_client::resolution::McpConfigHost for ScopedMcpConfigHost {
         agent_mcp_config_values(&config.1)
     }
 
-    fn merge_plugins(&self, config: &mut Self::Config, workspace: &Path, servers: &mut Vec<McpServer>) -> anyhow::Result<()> {
+    fn merge_plugins(
+        &self,
+        config: &mut Self::Config,
+        workspace: &Path,
+        servers: &mut Vec<McpServer>,
+    ) -> anyhow::Result<()> {
         config.1.workspace_dir = workspace.to_path_buf();
         let options = plugin_mcp_discovery_options(&config.1);
         merge_enabled_plugin_mcp_servers(servers, &options)
@@ -95,11 +106,19 @@ impl mcp_client::resolution::McpConfigHost for ScopedMcpConfigHost {
 }
 
 impl mcp_client::resolution::RuntimeMcpConfigHost for ScopedMcpConfigHost {
-    fn managed_servers(&self, config: &Self::Config, workspace: &Path, servers: &[McpServer]) -> anyhow::Result<Vec<McpServer>> {
+    fn managed_servers(
+        &self,
+        config: &Self::Config,
+        workspace: &Path,
+        servers: &[McpServer],
+    ) -> anyhow::Result<Vec<McpServer>> {
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(project_id) = &self.project_id {
-            let project = vw_api_transport::ProjectScope::new(config.0.clone(), project_id.clone().into())?;
-            return crate::agent_apps::mcp::runtime::selected_runtime_servers(&project, workspace, servers);
+            let project =
+                vw_api_transport::ProjectScope::new(config.0.clone(), project_id.clone().into())?;
+            return crate::agent_apps::mcp::runtime::selected_runtime_servers(
+                &project, workspace, servers,
+            );
         }
         #[cfg(target_arch = "wasm32")]
         let _ = (&self.project_id, config, workspace, servers);
@@ -131,7 +150,12 @@ impl mcp_client::resolution::McpConfigHost for PluginOptionsMcpConfigHost<'_> {
         agent_mcp_config_values(config)
     }
 
-    fn merge_plugins(&self, _config: &mut Config, _workspace: &Path, servers: &mut Vec<McpServer>) -> anyhow::Result<()> {
+    fn merge_plugins(
+        &self,
+        _config: &mut Config,
+        _workspace: &Path,
+        servers: &mut Vec<McpServer>,
+    ) -> anyhow::Result<()> {
         merge_enabled_plugin_mcp_servers(servers, self.0)
     }
 }
@@ -183,7 +207,11 @@ pub(crate) async fn with_server_client_timeout<T>(
     match connections {
         Some(connections) => connections.with_client(server, timeout, f).await,
         None => {
-            crate::plugins::McpSessionConnections::new(crate::plugins::compat::mcp_connections::host()).with_client(server, timeout, f).await
+            crate::plugins::McpSessionConnections::new(
+                crate::plugins::compat::mcp_connections::host(),
+            )
+            .with_client(server, timeout, f)
+            .await
         }
     }
 }
@@ -208,8 +236,12 @@ pub(crate) async fn open_server_peer(
 ) -> anyhow::Result<RunningMcpPeer> {
     mcp_client::open_server_peer(
         std::sync::Arc::new(AgentMcpHost { supports_elicitation }),
-        server, timeout, closed, form_owner,
-    ).await
+        server,
+        timeout,
+        closed,
+        form_owner,
+    )
+    .await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -238,13 +270,24 @@ struct AgentMcpHost {
     supports_elicitation: bool,
 }
 impl mcp_client::client::ClientHost for AgentMcpHost {
-    fn supports_elicitation(&self) -> bool { self.supports_elicitation }
-    fn runtime_stdio_cwd(&self, server: &McpServerStdio) -> anyhow::Result<Option<std::path::PathBuf>> {
+    fn supports_elicitation(&self) -> bool {
+        self.supports_elicitation
+    }
+    fn runtime_stdio_cwd(
+        &self,
+        server: &McpServerStdio,
+    ) -> anyhow::Result<Option<std::path::PathBuf>> {
         runtime_stdio_cwd(server)
     }
-    fn http_headers<'a>(&'a self, server: &'a agent_client_protocol::McpServerHttp,
-        owner: Option<&'a mcp_client::FormOwner>)
-        -> std::pin::Pin<Box<dyn Future<Output = anyhow::Result<Option<reqwest_012::header::HeaderMap>>> + Send + 'a>> {
+    fn http_headers<'a>(
+        &'a self,
+        server: &'a agent_client_protocol::McpServerHttp,
+        owner: Option<&'a mcp_client::FormOwner>,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<Output = anyhow::Result<Option<reqwest_012::header::HeaderMap>>> + Send + 'a,
+        >,
+    > {
         Box::pin(async move {
             let oauth = match owner {
                 Some(owner) => crate::plugins::plugin_mcp_oauth_access(server, owner).await?,
@@ -256,11 +299,30 @@ impl mcp_client::client::ClientHost for AgentMcpHost {
             }
         })
     }
-    fn request_elicitation(&self, owner: mcp_client::FormOwner, server: String,
-        request: rmcp::model::CreateElicitationRequestParam, cancelled: tokio_util::sync::CancellationToken,
-        closed: tokio_util::sync::CancellationToken, wire_schema: Option<Value>)
-        -> std::pin::Pin<Box<dyn Future<Output = Result<rmcp::model::CreateElicitationResult, rmcp::model::ErrorData>> + Send + '_>> {
-        Box::pin(crate::plugins::mcp_elicitation::request(owner, server, request, cancelled, closed, wire_schema))
+    fn request_elicitation(
+        &self,
+        owner: mcp_client::FormOwner,
+        server: String,
+        request: rmcp::model::CreateElicitationRequestParam,
+        cancelled: tokio_util::sync::CancellationToken,
+        closed: tokio_util::sync::CancellationToken,
+        wire_schema: Option<Value>,
+    ) -> std::pin::Pin<
+        Box<
+            dyn Future<
+                    Output = Result<rmcp::model::CreateElicitationResult, rmcp::model::ErrorData>,
+                > + Send
+                + '_,
+        >,
+    > {
+        Box::pin(crate::plugins::mcp_elicitation::request(
+            owner,
+            server,
+            request,
+            cancelled,
+            closed,
+            wire_schema,
+        ))
     }
 }
 

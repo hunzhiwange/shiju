@@ -4,5 +4,6 @@ async fn fork_execution_uses_current_host_tenant_scope() {
     super::super::ui_store::with_tenant_scope(tenant.clone(), async {
         let (_, actual) = super::scope();
         assert_eq!(actual, tenant);
-    }).await;
+    })
+    .await;
 }

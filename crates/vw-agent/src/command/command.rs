@@ -1,7 +1,7 @@
 use crate::app::agent::{config, project::instance, skill};
 use std::sync::Arc;
 
-pub use agent_commands::{ExecutedEvent, Info, Source, State, event, hints, r#default};
+pub use agent_commands::{ExecutedEvent, Info, Source, State, r#default, event, hints};
 
 fn instance_state()
 -> impl Fn() -> crate::app::agent::project::BoxFuture<Arc<State>> + Send + Sync + 'static {

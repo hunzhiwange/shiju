@@ -1,30 +1,56 @@
 use super::super::types::{CronAddBody, CronUpdateBody};
 use crate::gateway::AppState;
 use crate::session::ui_store::with_tenant_scope;
-use axum::{Extension, extract::{State, Path}, http::{HeaderMap, StatusCode}, response::{IntoResponse, Json as JsonResponse}};
+use axum::{
+    Extension,
+    extract::{Path, State},
+    http::{HeaderMap, StatusCode},
+    response::{IntoResponse, Json as JsonResponse},
+};
 use vw_api_transport::id::TenantScope;
 
 fn cron_state(state: AppState) -> gateway_cron::state::CronState {
     gateway_cron::state::CronState {
         config: state.config.clone(),
-        authenticate: std::sync::Arc::new(move |headers| super::super::auth::require_auth(&state, headers)),
+        authenticate: std::sync::Arc::new(move |headers| {
+            super::super::auth::require_auth(&state, headers)
+        }),
         delivery: std::sync::Arc::new(crate::cron::scheduler::Host),
     }
 }
 
-pub async fn handle_api_cron_preview(State(state): State<AppState>, headers: HeaderMap, JsonResponse(body): JsonResponse<CronAddBody>) -> impl IntoResponse {
-    gateway_cron::handlers::handle_api_cron_preview(State(cron_state(state)), headers, JsonResponse(body)).await
+pub async fn handle_api_cron_preview(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    JsonResponse(body): JsonResponse<CronAddBody>,
+) -> impl IntoResponse {
+    gateway_cron::handlers::handle_api_cron_preview(
+        State(cron_state(state)),
+        headers,
+        JsonResponse(body),
+    )
+    .await
 }
 
-pub async fn handle_api_cron_list(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+pub async fn handle_api_cron_list(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     gateway_cron::handlers::handle_api_cron_list(State(cron_state(state)), headers).await
 }
 
-pub async fn handle_api_cron_history(State(state): State<AppState>, headers: HeaderMap) -> impl IntoResponse {
+pub async fn handle_api_cron_history(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
     gateway_cron::handlers::handle_api_cron_history(State(cron_state(state)), headers).await
 }
 
-pub async fn handle_api_cron_runs(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> impl IntoResponse {
+pub async fn handle_api_cron_runs(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
     gateway_cron::handlers::handle_api_cron_runs(State(cron_state(state)), headers, Path(id)).await
 }
 
@@ -43,16 +69,16 @@ pub async fn handle_api_cron_run(
         &config.security,
         &config.workspace_dir,
     ));
-    let tool = crate::tools::CronRunTool::new(config, security, crate::tools::cron_run::execute_job_now);
+    let tool =
+        crate::tools::CronRunTool::new(config, security, crate::tools::cron_run::execute_job_now);
     match tool.prepare_background_run(&id) {
         Ok(run) => {
             tokio::spawn(with_tenant_scope(tenant, run));
-            (StatusCode::ACCEPTED, JsonResponse(serde_json::json!({"status": "accepted"}))).into_response()
+            (StatusCode::ACCEPTED, JsonResponse(serde_json::json!({"status": "accepted"})))
+                .into_response()
         }
-        Err(error) => (
-            StatusCode::BAD_REQUEST,
-            JsonResponse(serde_json::json!({"error": error})),
-        ).into_response(),
+        Err(error) => (StatusCode::BAD_REQUEST, JsonResponse(serde_json::json!({"error": error})))
+            .into_response(),
     }
 }
 
@@ -65,8 +91,14 @@ pub async fn handle_api_cron_update(
 ) -> impl IntoResponse {
     with_tenant_scope(
         tenant,
-        gateway_cron::handlers::handle_api_cron_update(State(cron_state(state)), headers, Path(id), JsonResponse(body)),
-    ).await
+        gateway_cron::handlers::handle_api_cron_update(
+            State(cron_state(state)),
+            headers,
+            Path(id),
+            JsonResponse(body),
+        ),
+    )
+    .await
 }
 
 pub async fn handle_api_cron_add(
@@ -77,12 +109,22 @@ pub async fn handle_api_cron_add(
 ) -> impl IntoResponse {
     with_tenant_scope(
         tenant,
-        gateway_cron::handlers::handle_api_cron_add(State(cron_state(state)), headers, JsonResponse(body)),
-    ).await
+        gateway_cron::handlers::handle_api_cron_add(
+            State(cron_state(state)),
+            headers,
+            JsonResponse(body),
+        ),
+    )
+    .await
 }
 
-pub async fn handle_api_cron_delete(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<String>) -> impl IntoResponse {
-    gateway_cron::handlers::handle_api_cron_delete(State(cron_state(state)), headers, Path(id)).await
+pub async fn handle_api_cron_delete(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> impl IntoResponse {
+    gateway_cron::handlers::handle_api_cron_delete(State(cron_state(state)), headers, Path(id))
+        .await
 }
 
 #[cfg(test)]
@@ -130,10 +172,9 @@ pub async fn handle_api_cron_wecom_binding(
     .await;
     match result {
         Ok(status) => JsonResponse(status).into_response(),
-        Err(error) => (
-            StatusCode::BAD_REQUEST,
-            JsonResponse(serde_json::json!({"error": error.to_string()})),
-        )
-            .into_response(),
+        Err(error) => {
+            (StatusCode::BAD_REQUEST, JsonResponse(serde_json::json!({"error": error.to_string()})))
+                .into_response()
+        }
     }
 }

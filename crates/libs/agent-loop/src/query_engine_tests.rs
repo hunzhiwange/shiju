@@ -3,11 +3,11 @@ type QueryEngine = super::QueryEngine<crate::agent::loop_::core::skills::NativeC
 
 use crate::app::agent::config::Config;
 use crate::app::agent::observability::{NoopObserver, Observer, ObserverEvent};
-use model_types::TokenUsage;
-use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
 use crate::app::agent::tools::ToolResult;
 use crate::observability::traits::ObserverMetric;
 use model_types::ProviderCapabilities;
+use model_types::TokenUsage;
+use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider};
 use std::any::Any;
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -806,14 +806,7 @@ async fn query_engine_returns_provider_overflow_without_retry() {
     let mut engine = test_engine(provider.clone());
     engine.request_system_prompt = "fixed instruction ".repeat(840);
 
-    assert_eq!(
-        engine
-            .submit_message("latest")
-            .await
-            .unwrap_err()
-            .to_string(),
-        "prompt too long"
-    );
+    assert_eq!(engine.submit_message("latest").await.unwrap_err().to_string(), "prompt too long");
     assert_eq!(provider.seen_messages().len(), 1);
 }
 

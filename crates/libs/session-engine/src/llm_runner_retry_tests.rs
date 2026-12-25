@@ -647,3 +647,39 @@ fn model_recovery_partial_output_blocks_outer_empty_and_compaction_replay() {
         assert_eq!(take_test_llm_stream_tool_ids().len(), 1);
     }
 }
+
+#[test]
+fn empty_disconnect_retries_but_partial_disconnect_does_not() {
+    let _guard = test_llm_stream_guard();
+    for partial in [false, true] {
+        enqueue_test_llm_stream(if partial {
+            vec![llm::StreamEvent::Delta("partial".into())]
+        } else {
+            vec![]
+        });
+        enqueue_test_llm_stream(vec![
+            llm::StreamEvent::Delta("recovered".into()),
+            llm::StreamEvent::Done { usage: Default::default(), finish_reason: None },
+        ]);
+        let result = super::run_llm_step_with_retry::<ScriptedStreamHost>(
+            "disconnect",
+            &[],
+            &[],
+            None,
+            &serde_json::json!({}),
+            &[],
+            &HashSet::new(),
+            &mut |_| true,
+            1,
+            0,
+            None,
+        );
+        if partial {
+            assert!(result.is_err());
+            assert_eq!(take_test_llm_stream_tool_ids().len(), 1);
+        } else {
+            assert_eq!(result.unwrap().text, "recovered");
+            assert_eq!(take_test_llm_stream_tool_ids().len(), 2);
+        }
+    }
+}

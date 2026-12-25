@@ -7,7 +7,10 @@ async fn run_message_dispatch_loop_processes_runtime_commands_until_input_closes
 
 #[tokio::test]
 async fn run_message_dispatch_loop_limits_in_flight_workers() {
-    channel_runtime::dispatch_contracts::run_message_dispatch_loop_limits_in_flight_workers(crate::channels::manager::contract_host()).await;
+    channel_runtime::dispatch_contracts::run_message_dispatch_loop_limits_in_flight_workers(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
 }
 
 #[tokio::test]

@@ -1,25 +1,37 @@
 use super::CronJob;
 use crate::app::agent::config::Config;
-use anyhow::Result;
-#[cfg(test)]
-use agent_security::SecurityPolicy;
-#[cfg(test)]
-use chrono::{DateTime, Utc};
-#[cfg(test)]
-use std::sync::Arc;
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use agent_cron::scheduler::notify_schedule_changed;
 #[cfg(not(target_arch = "wasm32"))]
 use agent_cron::scheduler::{cron_gateway_agent_request, format_gateway_agent_output};
+#[cfg(test)]
+use agent_security::SecurityPolicy;
+use anyhow::Result;
+#[cfg(test)]
+use chrono::{DateTime, Utc};
+#[cfg(test)]
+use std::sync::Arc;
 
 pub(crate) struct Host;
 #[async_trait::async_trait]
 impl agent_cron::scheduler::SchedulerHost for Host {
     #[cfg(not(target_arch = "wasm32"))]
-    async fn run_gateway_agent_job(&self, config: &Config, job: &CronJob, prompt: &str, model_override: Option<String>) -> Result<String> {
+    async fn run_gateway_agent_job(
+        &self,
+        config: &Config,
+        job: &CronJob,
+        prompt: &str,
+        model_override: Option<String>,
+    ) -> Result<String> {
         run_gateway_agent_job(config, job, prompt, model_override).await
     }
-    async fn deliver_announcement(&self, config: &Config, channel: &str, target: &str, output: &str) -> Result<()> {
+    async fn deliver_announcement(
+        &self,
+        config: &Config,
+        channel: &str,
+        target: &str,
+        output: &str,
+    ) -> Result<()> {
         deliver_announcement(config, channel, target, output).await
     }
 }
@@ -44,9 +56,12 @@ async fn run_gateway_agent_job(
     Ok(format_gateway_agent_output(&session_id, &collected))
 }
 
-
-
-pub(crate) async fn deliver_announcement(config: &Config, channel: &str, target: &str, output: &str) -> Result<()> {
+pub(crate) async fn deliver_announcement(
+    config: &Config,
+    channel: &str,
+    target: &str,
+    output: &str,
+) -> Result<()> {
     agent_cron::announcement::deliver_announcement(&Host, config, channel, target, output).await
 }
 
@@ -86,7 +101,16 @@ async fn persist_job_result(
     started_at: DateTime<Utc>,
     finished_at: DateTime<Utc>,
 ) -> bool {
-    agent_cron::scheduler::persist_job_result(&Host, config, job, success, output, started_at, finished_at).await
+    agent_cron::scheduler::persist_job_result(
+        &Host,
+        config,
+        job,
+        success,
+        output,
+        started_at,
+        finished_at,
+    )
+    .await
 }
 
 #[cfg(test)]
@@ -108,7 +132,13 @@ impl agent_cron::delivery::DeliveryHost for Host {
         super::delivery::latest_config(config).await
     }
     #[cfg(not(target_arch = "wasm32"))]
-    async fn send_validated(&self, config: &Config, channel: &str, target: &str, output: &str) -> Result<()> {
+    async fn send_validated(
+        &self,
+        config: &Config,
+        channel: &str,
+        target: &str,
+        output: &str,
+    ) -> Result<()> {
         super::delivery::send_validated(config, channel, target, output).await
     }
 }

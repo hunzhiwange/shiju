@@ -1,9 +1,7 @@
 use super::*;
-use gateway_types::RATE_LIMIT_WINDOW_SECS;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
 use crate::app::agent::observability::traits::{Observer, ObserverEvent, ObserverMetric};
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use async_trait::async_trait;
 use axum::{
@@ -11,6 +9,8 @@ use axum::{
     extract::FromRequest,
     http::{HeaderValue, Request, header},
 };
+use gateway_types::RATE_LIMIT_WINDOW_SECS;
+use model_types::Provider;
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -116,12 +116,7 @@ fn state_with(
 }
 
 fn basic_state() -> AppState {
-    state_with(
-        Arc::new(StaticProvider::default()),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    )
+    state_with(Arc::new(StaticProvider::default()), PairingGuard::new(false, &[]), None, 100)
 }
 
 fn payload(response: (StatusCode, Json<Value>)) -> (StatusCode, Value) {
@@ -229,12 +224,8 @@ fn enforce_idempotency_treats_trimmed_equivalent_keys_as_duplicates() {
 
 #[test]
 fn enforce_rate_limit_returns_retry_after_after_limit_is_exceeded() {
-    let state = state_with(
-        Arc::new(StaticProvider::default()),
-        PairingGuard::new(false, &[]),
-        None,
-        1,
-    );
+    let state =
+        state_with(Arc::new(StaticProvider::default()), PairingGuard::new(false, &[]), None, 1);
     let headers = HeaderMap::new();
 
     assert!(enforce_rate_limit(&state, peer("127.0.0.1"), &headers).is_none());
@@ -249,12 +240,8 @@ fn enforce_rate_limit_returns_retry_after_after_limit_is_exceeded() {
 
 #[test]
 fn enforce_rate_limit_scopes_limits_to_each_peer_address() {
-    let state = state_with(
-        Arc::new(StaticProvider::default()),
-        PairingGuard::new(false, &[]),
-        None,
-        1,
-    );
+    let state =
+        state_with(Arc::new(StaticProvider::default()), PairingGuard::new(false, &[]), None, 1);
     let headers = HeaderMap::new();
     let first_peer = peer("192.0.2.10");
     let second_peer = peer("192.0.2.11");
@@ -357,12 +344,7 @@ fn authorize_webhook_request_requires_both_credentials_when_both_are_configured(
 #[tokio::test]
 async fn handle_webhook_inner_returns_success_payload_for_authorized_loopback_request() {
     let provider = Arc::new(StaticProvider::default());
-    let state = state_with(
-        provider.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    );
+    let state = state_with(provider.clone(), PairingGuard::new(false, &[]), None, 100);
 
     let (status, body) = payload(
         handle_webhook_inner(
@@ -383,12 +365,7 @@ async fn handle_webhook_inner_returns_success_payload_for_authorized_loopback_re
 #[tokio::test(flavor = "multi_thread")]
 async fn handle_webhook_inner_returns_rate_limit_before_provider_call() {
     let provider = Arc::new(StaticProvider::default());
-    let state = state_with(
-        provider.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        1,
-    );
+    let state = state_with(provider.clone(), PairingGuard::new(false, &[]), None, 1);
     let headers = HeaderMap::new();
 
     let (first_status, _) = payload(
@@ -419,12 +396,7 @@ async fn handle_webhook_inner_returns_rate_limit_before_provider_call() {
 #[tokio::test]
 async fn handle_webhook_inner_returns_auth_error_before_provider_call() {
     let provider = Arc::new(StaticProvider::default());
-    let state = state_with(
-        provider.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    );
+    let state = state_with(provider.clone(), PairingGuard::new(false, &[]), None, 100);
 
     let (status, body) = payload(
         handle_webhook_inner(
@@ -446,12 +418,7 @@ async fn handle_webhook_inner_returns_auth_error_before_provider_call() {
 #[tokio::test]
 async fn handle_webhook_inner_returns_bad_request_before_provider_call() {
     let provider = Arc::new(StaticProvider::default());
-    let state = state_with(
-        provider.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    );
+    let state = state_with(provider.clone(), PairingGuard::new(false, &[]), None, 100);
     let request = Request::builder()
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from("{"))
@@ -469,12 +436,7 @@ async fn handle_webhook_inner_returns_bad_request_before_provider_call() {
 #[tokio::test]
 async fn handle_webhook_inner_returns_duplicate_without_second_provider_call() {
     let provider = Arc::new(StaticProvider::default());
-    let state = state_with(
-        provider.clone(),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    );
+    let state = state_with(provider.clone(), PairingGuard::new(false, &[]), None, 100);
     let mut headers = HeaderMap::new();
     headers.insert("X-Idempotency-Key", HeaderValue::from_static("same-request"));
 
@@ -505,12 +467,7 @@ async fn handle_webhook_inner_returns_duplicate_without_second_provider_call() {
 
 #[tokio::test]
 async fn handle_webhook_inner_returns_provider_error_without_leaking_details() {
-    let state = state_with(
-        Arc::new(FailingProvider),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    );
+    let state = state_with(Arc::new(FailingProvider), PairingGuard::new(false, &[]), None, 100);
 
     let (status, body) = payload(
         handle_webhook_inner(
@@ -529,12 +486,8 @@ async fn handle_webhook_inner_returns_provider_error_without_leaking_details() {
 #[tokio::test]
 async fn handle_webhook_inner_records_success_telemetry() {
     let observer = Arc::new(RecordingObserver::default());
-    let mut state = state_with(
-        Arc::new(StaticProvider::default()),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    );
+    let mut state =
+        state_with(Arc::new(StaticProvider::default()), PairingGuard::new(false, &[]), None, 100);
     state.config.lock().default_provider = Some("configured-provider".to_string());
     state.observer = observer.clone();
 
@@ -582,12 +535,7 @@ async fn handle_webhook_inner_records_success_telemetry() {
 #[tokio::test]
 async fn handle_webhook_inner_records_error_telemetry_with_unknown_provider() {
     let observer = Arc::new(RecordingObserver::default());
-    let mut state = state_with(
-        Arc::new(FailingProvider),
-        PairingGuard::new(false, &[]),
-        None,
-        100,
-    );
+    let mut state = state_with(Arc::new(FailingProvider), PairingGuard::new(false, &[]), None, 100);
     state.config.lock().default_provider = None;
     state.observer = observer.clone();
 

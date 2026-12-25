@@ -100,12 +100,17 @@ async fn worktree_cleanup(source: &agent_session::session::Info, target: String)
 }
 
 fn acceptance_app() -> axum::Router {
-    super::super::super::router().with_state(state())
+    super::super::super::router()
+        .with_state(state())
         .layer(Extension(ui_store::current_tenant_scope()))
 }
 #[tokio::test]
 async fn session_fork_before_turn_keeps_only_complete_earlier_turns() {
-    gateway_session::fork_acceptance::session_fork_before_turn_keeps_only_complete_earlier_turns::<super::super::super::message_ops::Host, super::super::super::stream::Host>(acceptance_app).await;
+    gateway_session::fork_acceptance::session_fork_before_turn_keeps_only_complete_earlier_turns::<
+        super::super::super::message_ops::Host,
+        super::super::super::stream::Host,
+    >(acceptance_app)
+    .await;
 }
 
 #[tokio::test]
@@ -176,7 +181,11 @@ async fn fork_history_ui_reads_the_persisted_prefix() {
 async fn fork_selection_locks_when_own_request_starts() {
     let _env = crate::test_support::global_async_env_lock().lock().await;
     crate::session::llm::prompt::ensure_host();
-    gateway_session::fork_acceptance::fork_selection_locks_when_own_request_starts::<super::super::super::message_ops::Host, super::super::super::stream::Host>(acceptance_app).await;
+    gateway_session::fork_acceptance::fork_selection_locks_when_own_request_starts::<
+        super::super::super::message_ops::Host,
+        super::super::super::stream::Host,
+    >(acceptance_app)
+    .await;
 }
 
 #[cfg(unix)]

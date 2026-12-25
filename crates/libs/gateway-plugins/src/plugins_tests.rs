@@ -1,8 +1,8 @@
 use std::fs;
 use std::path::Path;
 
-use serde_json::json;
 use config_plugins::PluginsConfig;
+use serde_json::json;
 
 use axum::Json;
 use axum::extract::Query;
@@ -85,9 +85,8 @@ fn builtin_plugin_catalog_exposes_shipped_artwork_and_disables_delete() {
     fs::write(root.join("assets/icon.svg"), icon).unwrap();
     fs::write(root.join("assets/logo.svg"), logo).unwrap();
 
-    let catalog = || {
-        super::collect_plugin_catalog(&workspace, &config, PluginsConfig::default()).unwrap()
-    };
+    let catalog =
+        || super::collect_plugin_catalog(&workspace, &config, PluginsConfig::default()).unwrap();
     let item = catalog().remove(0);
     assert!(item.origin.is_builtin());
     let artwork = item.artwork.unwrap();
@@ -99,11 +98,8 @@ fn builtin_plugin_catalog_exposes_shipped_artwork_and_disables_delete() {
     assert!(detail.can_toggle);
     assert!(!detail.can_delete);
 
-    fs::write(
-        root.join("assets/logo.svg"),
-        r#"<svg><image href="file:///external.png"/></svg>"#,
-    )
-    .unwrap();
+    fs::write(root.join("assets/logo.svg"), r#"<svg><image href="file:///external.png"/></svg>"#)
+        .unwrap();
     let artwork = catalog().remove(0).artwork.unwrap();
     assert!(artwork.demo_icon);
     assert!(!artwork.demo_logo);

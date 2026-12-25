@@ -1,16 +1,15 @@
 use super::*;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::body::to_bytes;
 use axum::extract::{Extension, Query};
+use model_types::Provider;
 use parking_lot::Mutex;
 use std::ffi::{OsStr, OsString};
 use std::sync::Arc;
 use std::time::Duration;
 use tempfile::TempDir;
 use vw_api_transport::id::TenantScope;
-
 
 struct EnvGuard {
     key: &'static str,
@@ -114,7 +113,6 @@ async fn config_providers_returns_defaults_for_available_models() {
         assert!(response.default.contains_key(&provider.id));
     }
 }
-
 
 #[tokio::test]
 async fn handle_api_config_put_reports_config_save_failure_without_mutating_runtime_state() {
@@ -302,7 +300,6 @@ async fn config_put_hook_build_failure_is_atomic() {
     assert!(!current.config_path.exists());
 }
 
-
 #[tokio::test]
 async fn manual_agent_save_updates_live_resolution_and_survives_instance_restart() {
     let _env_lock = crate::test_support::global_async_env_lock().lock().await;
@@ -317,34 +314,52 @@ async fn manual_agent_save_updates_live_resolution_and_survives_instance_restart
     crate::session::ui_store::with_tenant_scope(
         tenant.clone(),
         gateway_config::host_acceptance::assert_manual_agent_save::<ConfigHost, _, _, _>(
-            tenant, home.path().to_path_buf(),
+            tenant,
+            home.path().to_path_buf(),
             || state(config::Config::default(), false, &[]),
-            |provider, model, restarted| Box::pin(async move {
-                let agent = crate::agent::get("main").await.expect("live main agent");
-                if restarted {
-                    assert_eq!(agent.provider, provider);
-                    assert_eq!(agent.model, model);
-                } else {
-                    let resolved = crate::agent::resolve_model_ref(&agent).unwrap();
-                    assert_eq!(resolved.provider_id, provider);
-                    assert_eq!(resolved.model_id, model);
-                    let default_model = crate::provider::provider::default_model().await.unwrap();
-                    assert_eq!(default_model.provider_id, provider);
-                    assert_eq!(default_model.model_id, model);
-                }
-                Ok(())
-            }),
-            || Box::pin(async { crate::project::instance::dispose().await; }),
+            |provider, model, restarted| {
+                Box::pin(async move {
+                    let agent = crate::agent::get("main").await.expect("live main agent");
+                    if restarted {
+                        assert_eq!(agent.provider, provider);
+                        assert_eq!(agent.model, model);
+                    } else {
+                        let resolved = crate::agent::resolve_model_ref(&agent).unwrap();
+                        assert_eq!(resolved.provider_id, provider);
+                        assert_eq!(resolved.model_id, model);
+                        let default_model =
+                            crate::provider::provider::default_model().await.unwrap();
+                        assert_eq!(default_model.provider_id, provider);
+                        assert_eq!(default_model.model_id, model);
+                    }
+                    Ok(())
+                })
+            },
+            || {
+                Box::pin(async {
+                    crate::project::instance::dispose().await;
+                })
+            },
         ),
-    ).await;
-
+    )
+    .await;
 }
 
 #[tokio::test]
 async fn config_host_enforces_pairing_before_parsing_put() {
     let token = "paired-token".to_string();
     let state = state(config::Config::default(), true, &[token]);
-    assert!(<ConfigHost as gateway_config::host::ConfigHost>::require_auth(&state, &HeaderMap::new()).is_err());
-    let response = handle_api_config_put(State(state), Extension(TenantScope::default()), HeaderMap::new(), "not = valid = toml".into()).await.into_response();
+    assert!(
+        <ConfigHost as gateway_config::host::ConfigHost>::require_auth(&state, &HeaderMap::new())
+            .is_err()
+    );
+    let response = handle_api_config_put(
+        State(state),
+        Extension(TenantScope::default()),
+        HeaderMap::new(),
+        "not = valid = toml".into(),
+    )
+    .await
+    .into_response();
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 }

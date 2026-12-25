@@ -1,6 +1,6 @@
 use super::*;
 use model_relay_http::relay_test_support::{self as checks, RelayHarness};
-use std::{sync::Arc, path::PathBuf};
+use std::{path::PathBuf, sync::Arc};
 struct EnvGuard(Option<std::ffi::OsString>);
 impl Drop for EnvGuard {
     fn drop(&mut self) {
@@ -13,16 +13,27 @@ impl Drop for EnvGuard {
     }
 }
 
-
-struct HostHarness { context: crate::project::instance::Context, root: PathBuf, id: RelayIdentity }
+struct HostHarness {
+    context: crate::project::instance::Context,
+    root: PathBuf,
+    id: RelayIdentity,
+}
 #[async_trait::async_trait]
 impl RelayHarness for HostHarness {
-    fn identity(&self) -> RelayIdentity { self.id.clone() }
-    fn scope_assertion(&self) -> fn(&RelayIdentity) { |identity| {
-        assert_eq!(crate::session::ui_store::current_tenant_scope(), identity.tenant);
-        assert_eq!(crate::project::instance::project().unwrap().id, identity.project);
-    } }
-    async fn start(&self, binding: Arc<RelayBinding>, backend: Arc<dyn RelayBackend>) -> model_relay_http::RelayServer {
+    fn identity(&self) -> RelayIdentity {
+        self.id.clone()
+    }
+    fn scope_assertion(&self) -> fn(&RelayIdentity) {
+        |identity| {
+            assert_eq!(crate::session::ui_store::current_tenant_scope(), identity.tenant);
+            assert_eq!(crate::project::instance::project().unwrap().id, identity.project);
+        }
+    }
+    async fn start(
+        &self,
+        binding: Arc<RelayBinding>,
+        backend: Arc<dyn RelayBackend>,
+    ) -> model_relay_http::RelayServer {
         RelayServer::start(binding, backend, self.context.clone()).await.unwrap().into()
     }
     async fn configure(&self, patch: serde_json::Value) {
@@ -30,13 +41,26 @@ impl RelayHarness for HostHarness {
     }
 }
 async fn harness(root: PathBuf, session: &str, namespace: &str) -> HostHarness {
-    let tenant = vw_api_transport::TenantScope::new(namespace, if session == "flag:kiro" { "local-flag" } else { "one" }).unwrap();
+    let tenant = vw_api_transport::TenantScope::new(
+        namespace,
+        if session == "flag:kiro" { "local-flag" } else { "one" },
+    )
+    .unwrap();
     std::fs::create_dir(&root).unwrap();
     let (project, _) = crate::project::from_directory(&tenant, &root).await.unwrap();
     let context = crate::project::instance::Context {
-        directory: root.to_string_lossy().into(), worktree: project.worktree.clone(), project: project.clone(),
+        directory: root.to_string_lossy().into(),
+        worktree: project.worktree.clone(),
+        project: project.clone(),
     };
-    let id = RelayIdentity { tenant, project: project.id, session: session.into(), provider: if session == "flag:kiro" { "missing-provider" } else { "relay-fixture" }.into(), model: if session == "flag:kiro" { "missing-model" } else { "model" }.into(), generation: 1 };
+    let id = RelayIdentity {
+        tenant,
+        project: project.id,
+        session: session.into(),
+        provider: if session == "flag:kiro" { "missing-provider" } else { "relay-fixture" }.into(),
+        model: if session == "flag:kiro" { "missing-model" } else { "model" }.into(),
+        generation: 1,
+    };
     let harness = HostHarness { context, root, id };
     if session != "flag:kiro" {
         harness.configure(serde_json::json!({"providers":{"relay-fixture":{"api":"http://127.0.0.1:1/v1","models":{"model":{"status":"active"}}}}})).await;

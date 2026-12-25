@@ -3,9 +3,9 @@ use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::AutonomyConfig;
 use crate::app::agent::hooks::{HookHandler, HookResult};
 use crate::app::agent::observability::NoopObserver;
-use model_types::Provider;
 use crate::app::agent::tools::{Tool, ToolResult};
 use crate::channels::outbound_delivery::{ChannelDeliveryError, DeliveryFailureKind};
+use model_types::Provider;
 
 #[derive(Default)]
 struct RecordingChannel {

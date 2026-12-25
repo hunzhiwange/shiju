@@ -1,7 +1,7 @@
-use std::{collections::HashMap, sync::Arc};
-use parking_lot::Mutex;
-use vw_api_transport::id::TenantScope;
 use crate::agent::loop_::query_engine::QueryEngine;
+use parking_lot::Mutex;
+use std::{collections::HashMap, sync::Arc};
+use vw_api_transport::id::TenantScope;
 
 pub(crate) type SharedQueryEngine = Arc<tokio::sync::Mutex<QueryEngine>>;
 pub(crate) type SessionQueryEngineStore =

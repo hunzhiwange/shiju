@@ -1,8 +1,8 @@
 mod binding;
 mod server;
 pub use binding::{RelayBinding, RelayIdentity};
-pub use server::{RelayBackend, RelayRequest, RelayServer};
 pub use model_transport::upstream_http_client;
+pub use server::{RelayBackend, RelayRequest, RelayServer};
 #[cfg(test)]
 mod server_tests;
 
@@ -10,15 +10,15 @@ mod chat;
 pub(crate) mod generation;
 mod protocol_bridge;
 mod protocol_bridge_stream;
-pub(crate) mod routing;
-mod transport;
 #[cfg(test)]
 mod relay_diagnostics_tests;
+pub(crate) mod routing;
+mod transport;
 pub use transport::ProviderRelayBackend;
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) use transport::{managed_model_backend, start_connection_relay};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use transport::{chat_url, official_deepseek_messages_url};
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use transport::{managed_model_backend, start_connection_relay};
 
 pub(crate) mod messages;
 pub(crate) mod messages_stream;
@@ -30,8 +30,6 @@ mod responses_chat_request;
 pub(crate) mod responses_compaction;
 mod responses_stream;
 
-
-
 mod gemini;
 mod gemini_stream;
 
@@ -39,11 +37,9 @@ mod kiro;
 
 pub(crate) mod stream_observer;
 
-
 pub(crate) mod sse_framing;
 
 pub(crate) mod native_chat;
-
 
 pub(crate) mod native_messages;
 
@@ -54,7 +50,6 @@ pub(crate) mod native_gemini;
 pub(crate) mod messages_chat_request;
 
 pub(crate) mod messages_chat_result;
-
 
 pub(crate) mod messages_gemini_request;
 
@@ -69,7 +64,6 @@ pub(crate) mod messages_gemini_stream;
 pub(crate) mod messages_responses_stream;
 
 pub(crate) mod gemini_shadow;
-
 
 pub(crate) mod hosted_search;
 
@@ -95,7 +89,6 @@ mod inline_think;
 
 pub(crate) mod late_arguments;
 
-
 pub(crate) mod signature_rectify;
 
 mod tool_media;
@@ -104,9 +97,7 @@ mod tool_media_request;
 #[cfg(target_os = "macos")]
 pub(crate) mod copilot_transport;
 
-
 pub(crate) mod quota_gate;
-
 
 pub(crate) mod gemini_oauth_transport;
 
@@ -118,12 +109,10 @@ pub(crate) mod models;
 
 pub(crate) mod gemini_metadata;
 
-
 pub(crate) mod alpha_search;
 
 pub(crate) mod image_generation;
 
 pub(crate) mod image_edit;
-
 
 pub(crate) mod forced_sse;

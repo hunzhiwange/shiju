@@ -178,7 +178,7 @@ pub async fn chat_knowledge_factory<H: crate::runtime::RuntimeHost>() {
         .with_chat_knowledge_scope(vec![])
         .admit_knowledge_selection(Some(vec![]));
     absent(&build(&ctx.clone().with_tool_use_context(turn.clone().as_task_reply())));
-    let child = turn.clone().for_child("child".into(), vec!["knowledge_create".into()]);
+    let child = turn.clone().for_child("child".into(), vec!["knowledge_import".into()]);
     absent(&build(&ctx.clone().with_tool_use_context(child)));
     let tools = build(&ctx.with_tool_use_context(turn));
     let catalog =
@@ -188,7 +188,6 @@ pub async fn chat_knowledge_factory<H: crate::runtime::RuntimeHost>() {
         ("knowledge_documents", json!({"dataset_id":"d"}), true),
         ("knowledge_search", json!({"query":"test"}), true),
         ("knowledge_read", json!({"dataset_id":"d","document_id":"doc","chunk_id":"c"}), true),
-        ("knowledge_create", json!({"name":"example"}), false),
         ("knowledge_import", json!({"dataset_id":"d","draft":"test"}), false),
         ("knowledge_status", json!({"job_id":"j"}), true),
         ("knowledge_reindex", json!({"dataset_id":"d"}), false),
@@ -211,9 +210,10 @@ pub async fn chat_knowledge_factory<H: crate::runtime::RuntimeHost>() {
         // A cached tool must fail closed when called outside the admitted turn.
         assert!(!tool.execute(input).await.unwrap().success, "{id}");
     }
+    assert!(!tools.iter().any(|tool| tool.name() == "knowledge_create"));
     let batch = tools.iter().find(|tool| tool.name() == "batch").unwrap();
     let result = batch
-        .execute(json!({"tool_calls":[{"tool":"knowledge_create","args":{"name":"x"}}]}))
+        .execute(json!({"tool_calls":[{"tool":"knowledge_import","args":{"dataset_id":"d","draft":"x"}}]}))
         .await
         .unwrap();
     assert!(result.output.contains("不在注册表中"));

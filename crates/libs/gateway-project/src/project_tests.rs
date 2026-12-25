@@ -1,10 +1,7 @@
 use super::*;
-use axum::Json;
-use vw_api_transport::{ProjectId, ProjectScope, TenantScope};
-use vw_api_project::{ListProjectsRequest, ProjectStatus, ResolveProjectRequest, ListProjectChangeRecordsRequest, UpdateProjectRequest};
-use vw_api_worktree::{CreateWorktreeRequest, DeleteWorktreeRequest, ResetWorktreeRequest, ResetMode};
 use crate::project;
 use agent_files as file;
+use axum::Json;
 use axum::body::Body;
 use axum::extract::{Extension, Path, Query};
 use axum::http::{Request, StatusCode};
@@ -13,6 +10,14 @@ use std::path::Path as FsPath;
 use tempfile::TempDir;
 use tower::ServiceExt;
 use uuid::Uuid;
+use vw_api_project::{
+    ListProjectChangeRecordsRequest, ListProjectsRequest, ProjectStatus, ResolveProjectRequest,
+    UpdateProjectRequest,
+};
+use vw_api_transport::{ProjectId, ProjectScope, TenantScope};
+use vw_api_worktree::{
+    CreateWorktreeRequest, DeleteWorktreeRequest, ResetMode, ResetWorktreeRequest,
+};
 
 struct PathGuard {
     old: Option<OsString>,
@@ -230,26 +235,28 @@ async fn project_get_and_update_round_trip_storage() {
     let info = project_info(&id, temp.path().to_string_lossy().to_string(), Vec::new());
     store_project(&info);
 
-    let Json(response) = project_get_v1(Extension(project_host()), default_tenant_scope(), local_project_path(id.clone()))
-        .await
-        .expect("project should get");
+    let Json(response) = project_get_v1(
+        Extension(project_host()),
+        default_tenant_scope(),
+        local_project_path(id.clone()),
+    )
+    .await
+    .expect("project should get");
     assert_eq!(response.project.id.0, id);
 
     let error = project_update_v1(
         Extension(project_host()),
         default_tenant_scope(),
         local_project_path(id.clone()),
-        Json(UpdateProjectRequest {
-            task_prefix: Some("DHB-".to_string()),
-            ..Default::default()
-        }),
+        Json(UpdateProjectRequest { task_prefix: Some("DHB-".to_string()), ..Default::default() }),
     )
     .await
     .expect_err("project update should reject a trailing separator");
     assert_eq!(error.status, axum::http::StatusCode::BAD_REQUEST);
     assert!(error.message.contains("task prefix must "));
 
-    let Json(response) = project_update_v1(Extension(project_host()),
+    let Json(response) = project_update_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_project_path(id.clone()),
         Json(UpdateProjectRequest {
@@ -275,7 +282,8 @@ async fn project_get_and_update_round_trip_storage() {
 
 #[tokio::test]
 async fn project_get_missing_project_returns_not_found() {
-    let error = project_get_v1(Extension(project_host()),
+    let error = project_get_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_project_path(format!("handler-project-get-missing-{}", Uuid::new_v4())),
     )
@@ -302,14 +310,20 @@ async fn project_routes_do_not_cross_tenant_for_same_project_id() {
     store.create(&first_tenant, &first).expect("first project");
     store.create(&second_tenant, &second).expect("second project");
 
-    let Json(first_response) =
-        project_get_v1(Extension(project_host()), Extension(first_tenant.clone()), Path(project_id.clone()))
-            .await
-            .expect("first response");
-    let Json(second_response) =
-        project_get_v1(Extension(project_host()), Extension(second_tenant.clone()), Path(project_id.clone()))
-            .await
-            .expect("second response");
+    let Json(first_response) = project_get_v1(
+        Extension(project_host()),
+        Extension(first_tenant.clone()),
+        Path(project_id.clone()),
+    )
+    .await
+    .expect("first response");
+    let Json(second_response) = project_get_v1(
+        Extension(project_host()),
+        Extension(second_tenant.clone()),
+        Path(project_id.clone()),
+    )
+    .await
+    .expect("second response");
 
     assert_eq!(first_response.project.directory, first_dir.to_string_lossy());
     assert_eq!(second_response.project.directory, second_dir.to_string_lossy());
@@ -325,7 +339,8 @@ async fn project_routes_do_not_cross_tenant_for_same_project_id() {
 
 #[tokio::test]
 async fn project_update_missing_project_returns_bad_request() {
-    let err = project_update_v1(Extension(project_host()),
+    let err = project_update_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_project_path(format!("handler-project-missing-{}", Uuid::new_v4())),
         Json(UpdateProjectRequest::default()),
@@ -360,7 +375,8 @@ async fn project_list_filters_sorts_limits_and_cursors() {
         assert_eq!(FsPath::new(directory).file_name().unwrap(), "beta");
         7
     };
-    let Json(page) = project_list_v1(Extension(host),
+    let Json(page) = project_list_v1(
+        Extension(host),
         default_tenant_scope(),
         Query(ListProjectsRequest {
             cursor: None,
@@ -376,7 +392,8 @@ async fn project_list_filters_sorts_limits_and_cursors() {
     assert_eq!(page.items[0].session_count, Some(7));
     assert_eq!(page.next_cursor.as_deref(), Some(beta_id.as_str()));
 
-    let Json(next_page) = project_list_v1(Extension(project_host()),
+    let Json(next_page) = project_list_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         Query(ListProjectsRequest {
             cursor: page.next_cursor,
@@ -400,7 +417,8 @@ async fn project_list_handles_missing_cursor_blank_query_and_status_miss() {
     let info = project_info(&id, temp.path().to_string_lossy().to_string(), Vec::new());
     store_project(&info);
 
-    let Json(page) = project_list_v1(Extension(project_host()),
+    let Json(page) = project_list_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         Query(ListProjectsRequest {
             cursor: Some("missing-cursor".to_string()),
@@ -443,7 +461,8 @@ async fn project_list_uses_name_directory_and_id_tie_breakers() {
         store_project(&info);
     }
 
-    let Json(page) = project_list_v1(Extension(project_host()),
+    let Json(page) = project_list_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         Query(ListProjectsRequest {
             cursor: None,
@@ -482,7 +501,8 @@ async fn project_list_searches_directory_case_insensitively() {
     info.name = Some("Neutral Project".to_string());
     store_project(&info);
 
-    let Json(page) = project_list_v1(Extension(project_host()),
+    let Json(page) = project_list_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         Query(ListProjectsRequest {
             cursor: None,
@@ -553,7 +573,8 @@ async fn project_change_records_rejects_blank_and_unowned_directory() {
 async fn project_resolve_and_change_records_handle_plain_directory() {
     let temp = TempDir::new().expect("tempdir");
 
-    let Json(resolved) = project_resolve_v1(Extension(project_host()),
+    let Json(resolved) = project_resolve_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         Json(ResolveProjectRequest {
             directory: temp.path().to_string_lossy().to_string(),
@@ -596,7 +617,8 @@ async fn project_resolve_without_create_does_not_persist_missing_directory() {
     let temp = TempDir::new().expect("tempdir");
     let directory = temp.path().to_string_lossy().to_string();
 
-    let error = project_resolve_v1(Extension(project_host()),
+    let error = project_resolve_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         Json(ResolveProjectRequest { directory: directory.clone(), create_if_missing: false }),
     )
@@ -711,10 +733,13 @@ async fn project_worktrees_return_empty_for_non_git_project() {
     let info = project_info(&id, temp.path().to_string_lossy().to_string(), Vec::new());
     store_project(&info);
 
-    let Json(response) =
-        project_worktrees_v1(Extension(project_host()), default_tenant_scope(), local_project_path(id.clone()))
-            .await
-            .expect("worktrees should list");
+    let Json(response) = project_worktrees_v1(
+        Extension(project_host()),
+        default_tenant_scope(),
+        local_project_path(id.clone()),
+    )
+    .await
+    .expect("worktrees should list");
 
     assert!(response.items.is_empty());
     remove_project(&id);
@@ -729,10 +754,13 @@ async fn project_worktrees_list_git_project_primary_worktree() {
     let tenant = project::default_tenant_scope();
     let (info, _) = project::from_directory(&tenant, temp.path()).await.expect("project discover");
 
-    let Json(response) =
-        project_worktrees_v1(Extension(project_host()), default_tenant_scope(), local_project_path(info.id.clone()))
-            .await
-            .expect("worktrees should list");
+    let Json(response) = project_worktrees_v1(
+        Extension(project_host()),
+        default_tenant_scope(),
+        local_project_path(info.id.clone()),
+    )
+    .await
+    .expect("worktrees should list");
     let expected_directory =
         std::fs::canonicalize(temp.path()).expect("canonical temp").to_string_lossy().to_string();
 
@@ -753,7 +781,8 @@ async fn project_store_rejects_project_without_directory() {
     let info = project_info(&id, missing.to_string_lossy().to_string(), Vec::new());
     store_project(&info);
 
-    let err = project_worktree_create_v1(Extension(project_host()),
+    let err = project_worktree_create_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_project_path(id.clone()),
         Json(CreateWorktreeRequest {
@@ -777,7 +806,8 @@ async fn project_worktree_create_rejects_non_git_project() {
     let info = project_info(&id, temp.path().to_string_lossy().to_string(), Vec::new());
     store_project(&info);
 
-    let err = project_worktree_create_v1(Extension(project_host()),
+    let err = project_worktree_create_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_project_path(id.clone()),
         Json(CreateWorktreeRequest {
@@ -849,7 +879,8 @@ async fn worktree_handlers_reject_directory_outside_project() {
     assert_eq!(get_error.status, axum::http::StatusCode::NOT_FOUND);
     assert_eq!(get_error.message, "worktree not found");
 
-    let delete_error = worktree_delete_v1(Extension(project_host()),
+    let delete_error = worktree_delete_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_worktree_path(id.clone(), unrelated_id.clone()),
         Json(DeleteWorktreeRequest { force: false }),
@@ -859,7 +890,8 @@ async fn worktree_handlers_reject_directory_outside_project() {
     assert_eq!(delete_error.status, axum::http::StatusCode::NOT_FOUND);
     assert_eq!(delete_error.message, "worktree not found");
 
-    let reset_error = worktree_reset_v1(Extension(project_host()),
+    let reset_error = worktree_reset_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_worktree_path(id.clone(), unrelated_id),
         Json(ResetWorktreeRequest {
@@ -877,7 +909,8 @@ async fn worktree_handlers_reject_directory_outside_project() {
 
 #[tokio::test]
 async fn worktree_delete_and_reset_reject_invalid_ids_before_project_lookup() {
-    let delete_err = worktree_delete_v1(Extension(project_host()),
+    let delete_err = worktree_delete_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_worktree_path("missing", "invalid!"),
         Json(DeleteWorktreeRequest { force: true }),
@@ -886,7 +919,8 @@ async fn worktree_delete_and_reset_reject_invalid_ids_before_project_lookup() {
     .expect_err("invalid delete id should fail");
     assert_eq!(delete_err.status, axum::http::StatusCode::NOT_FOUND);
 
-    let reset_err = worktree_reset_v1(Extension(project_host()),
+    let reset_err = worktree_reset_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_worktree_path("missing", "invalid!"),
         Json(ResetWorktreeRequest { mode: ResetMode::Hard, target_ref: Some("HEAD".to_string()) }),
@@ -904,7 +938,8 @@ async fn worktree_delete_and_reset_reject_non_git_project_after_lookup() {
     store_project(&info);
     let worktree_id = worktree_id_from_directory(&temp.path().to_string_lossy());
 
-    let delete_err = worktree_delete_v1(Extension(project_host()),
+    let delete_err = worktree_delete_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_worktree_path(id.clone(), worktree_id.clone()),
         Json(DeleteWorktreeRequest { force: true }),
@@ -913,7 +948,8 @@ async fn worktree_delete_and_reset_reject_non_git_project_after_lookup() {
     .expect_err("non git delete should fail");
     assert_eq!(delete_err.status, axum::http::StatusCode::BAD_REQUEST);
 
-    let reset_err = worktree_reset_v1(Extension(project_host()),
+    let reset_err = worktree_reset_v1(
+        Extension(project_host()),
         default_tenant_scope(),
         local_worktree_path(id.clone(), worktree_id),
         Json(ResetWorktreeRequest { mode: ResetMode::Soft, target_ref: Some("HEAD".to_string()) }),
@@ -940,7 +976,8 @@ async fn worktree_environment_ui_project_command_roundtrip_and_clear() {
     ));
     store_project(&project_info(&id, temp.path().to_string_lossy().into_owned(), vec![]));
     for start in [Some("echo 中文\ncargo build".to_string()), None] {
-        let Json(updated) = project_update_v1(Extension(project_host()),
+        let Json(updated) = project_update_v1(
+            Extension(project_host()),
             default_tenant_scope(),
             local_project_path(id.clone()),
             Json(UpdateProjectRequest {
@@ -951,13 +988,21 @@ async fn worktree_environment_ui_project_command_roundtrip_and_clear() {
         .await
         .unwrap();
         assert_eq!(updated.commands.and_then(|c| c.start), start);
-        let Json(loaded) =
-            project_get_v1(Extension(project_host()), default_tenant_scope(), local_project_path(id.clone())).await.unwrap();
+        let Json(loaded) = project_get_v1(
+            Extension(project_host()),
+            default_tenant_scope(),
+            local_project_path(id.clone()),
+        )
+        .await
+        .unwrap();
         assert_eq!(loaded.commands.and_then(|c| c.start), start);
-        let Json(other) =
-            project_get_v1(Extension(project_host()), default_tenant_scope(), local_project_path(other_id.clone()))
-                .await
-                .unwrap();
+        let Json(other) = project_get_v1(
+            Extension(project_host()),
+            default_tenant_scope(),
+            local_project_path(other_id.clone()),
+        )
+        .await
+        .unwrap();
         assert!(other.commands.is_none());
     }
     remove_project(&id);

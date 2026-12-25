@@ -10,7 +10,8 @@ async fn agcollab_end_to_end_team_workflow() {
     let directory = workspace.path().to_string_lossy().to_string();
     let parent = gateway_session::child_acceptance::create_collaboration_parent::<
         crate::session::session_io::NativeSessionIo,
-    >(directory.clone()).await;
+    >(directory.clone())
+    .await;
     crate::project::instance::provide(directory.clone(), None, move || Box::pin(async move {
     let coordinator = ChildAgentCoordinator::new(128);
     let barrier = Arc::new(Barrier::new(3));
@@ -152,7 +153,8 @@ async fn agcollab_end_to_end_cancel_and_budget() {
     let directory = workspace.path().to_string_lossy().to_string();
     let parent = gateway_session::child_acceptance::create_collaboration_parent::<
         crate::session::session_io::NativeSessionIo,
-    >(directory.clone()).await;
+    >(directory.clone())
+    .await;
     let coordinator = ChildAgentCoordinator::new(128);
     let make_tool = |owner: String| {
         AgentTool::new(
@@ -192,7 +194,15 @@ async fn agcollab_end_to_end_cancel_and_budget() {
         .unwrap();
     assert!(!outcome.timed_out);
     assert!(outcome.tasks.iter().all(|s| s.state == ChildAgentTaskState::Cancelled));
-    assert!(coordinator.followup_task(&parent.id, &ids[0], crate::session::child_agent::followup_request("cannot revive".into())).is_err());
+    assert!(
+        coordinator
+            .followup_task(
+                &parent.id,
+                &ids[0],
+                crate::session::child_agent::followup_request("cannot revive".into())
+            )
+            .is_err()
+    );
     let capacity = coordinator.team_capacity(&parent.id);
     let permits = tokio::time::timeout(
         Duration::from_secs(10),

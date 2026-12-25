@@ -33,6 +33,19 @@ pub async fn permission_list<H: PermissionHost>(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<permission_next::Request>>, ApiError> {
+    if !H::has_explicit_directory(&query, &headers) {
+        let managers = H::approval_managers_for_tenant(&tenant);
+        let mut seen = std::collections::HashSet::new();
+        let mut rows = Vec::new();
+        for manager in managers {
+            for pending in manager.list_non_cli_pending_requests(None, None, None) {
+                if seen.insert(pending.request_id.clone()) {
+                    rows.push(permission_request_from_pending(pending));
+                }
+            }
+        }
+        return Ok(Json(rows));
+    }
     let dir = H::resolve_directory(&query, &headers);
     let rows = H::with_tenant_scope(
         tenant,
@@ -64,17 +77,42 @@ pub async fn permission_reply<H: PermissionHost>(
     Path(request_id): Path<String>,
     Json(body): Json<PermissionReplyRequest>,
 ) -> Result<Json<bool>, ApiError> {
-    let dir = H::resolve_directory(&query, &headers);
-    let applied = H::with_tenant_scope(
-        tenant,
-        H::with_instance(dir, move || {
+    let applied = if !H::has_explicit_directory(&query, &headers) {
+        let managers = H::approval_managers_for_tenant(&tenant);
+        H::with_tenant_scope(
+            tenant,
             Box::pin(async move {
-                let manager = H::approval_manager_for_current_instance().await;
-                reply_pending_request(&manager, &request_id, body.reply, body.message).await
-            })
-        }),
-    )
-    .await?;
+                let mut message = body.message;
+                for manager in managers {
+                    if manager.has_non_cli_pending_request(&request_id)
+                        && reply_pending_request(
+                            &manager,
+                            &request_id,
+                            body.reply,
+                            message.take(),
+                        )
+                        .await?
+                    {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }),
+        )
+        .await?
+    } else {
+        let dir = H::resolve_directory(&query, &headers);
+        H::with_tenant_scope(
+            tenant,
+            H::with_instance(dir, move || {
+                Box::pin(async move {
+                    let manager = H::approval_manager_for_current_instance().await;
+                    reply_pending_request(&manager, &request_id, body.reply, body.message).await
+                })
+            }),
+        )
+        .await?
+    };
 
     if !applied {
         return Err(ApiError::not_found("request not found"));

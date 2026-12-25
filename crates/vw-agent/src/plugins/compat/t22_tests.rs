@@ -5,11 +5,24 @@ use serde_json::json;
 use std::sync::Arc;
 
 use plugin_mcp::resource_test_support::config;
-fn fixture(root: &std::path::Path, names: &[&str], mode: &str) -> (McpResourceTool, Arc<McpSessionConnections>, Vec<String>) {
-    let (config, pool, names) = plugin_mcp::resource_test_support::fixture(root, names, mode,
-        crate::plugins::compat::mcp_connections::host(), |servers, workspace, config| {
-            crate::plugins::merge_enabled_plugin_mcp_servers(servers, &PluginDiscoveryOptions::new(workspace, config, Default::default())).unwrap();
-        });
+fn fixture(
+    root: &std::path::Path,
+    names: &[&str],
+    mode: &str,
+) -> (McpResourceTool, Arc<McpSessionConnections>, Vec<String>) {
+    let (config, pool, names) = plugin_mcp::resource_test_support::fixture(
+        root,
+        names,
+        mode,
+        crate::plugins::compat::mcp_connections::host(),
+        |servers, workspace, config| {
+            crate::plugins::merge_enabled_plugin_mcp_servers(
+                servers,
+                &PluginDiscoveryOptions::new(workspace, config, Default::default()),
+            )
+            .unwrap();
+        },
+    );
     (McpResourceTool::new(config, pool.clone()), pool, names)
 }
 #[test]
@@ -48,6 +61,7 @@ async fn codex_plugin_compat_t22_inspection_retains_resource_and_prompt_metadata
     .unwrap();
     let result = crate::tools::mcp_inspect::inspect_mcp_servers(&config(servers)).await;
     plugin_mcp::resource_test_support::assert_inspection_metadata(
-        &result.servers[0].resources, &result.servers[0].prompts,
+        &result.servers[0].resources,
+        &result.servers[0].prompts,
     );
 }

@@ -1,9 +1,15 @@
-pub use session_engine::revert::{Error, RevertInput};
 use super::session_io::NativeSessionIo;
-pub async fn revert(input: RevertInput) -> Result<session_info::Info, Error> { session_engine::revert::revert::<NativeSessionIo>(input).await }
-pub async fn unrevert(id: &str) -> Result<session_info::Info, Error> { session_engine::revert::unrevert::<NativeSessionIo>(id).await }
-pub async fn cleanup(info: &session_info::Info) -> Result<(), Error> { session_engine::revert::cleanup::<NativeSessionIo>(info).await }
-pub use session_engine::revert::{cleanup_from_message, cleanup_after_message};
+pub use session_engine::revert::{Error, RevertInput};
+pub async fn revert(input: RevertInput) -> Result<session_info::Info, Error> {
+    session_engine::revert::revert::<NativeSessionIo>(input).await
+}
+pub async fn unrevert(id: &str) -> Result<session_info::Info, Error> {
+    session_engine::revert::unrevert::<NativeSessionIo>(id).await
+}
+pub async fn cleanup(info: &session_info::Info) -> Result<(), Error> {
+    session_engine::revert::cleanup::<NativeSessionIo>(info).await
+}
+pub use session_engine::revert::{cleanup_after_message, cleanup_from_message};
 #[cfg(test)]
 #[path = "../../../libs/session-engine/tests/host_suites/revert_tests.rs"]
 mod revert_tests;

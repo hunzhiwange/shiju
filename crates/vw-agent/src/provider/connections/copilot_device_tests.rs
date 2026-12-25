@@ -43,7 +43,8 @@ const INSTANCE_EXPIRED: &str = "ghe-expired.fixture.test";
 const INSTANCES: [&str; 4] = [INSTANCE_ONE, INSTANCE_TWO, INSTANCE_DENIED, INSTANCE_EXPIRED];
 
 #[cfg_attr(test, tokio::test)]
-pub async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts() {
+pub async fn model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts()
+ {
     const CHILD: &str = "SHIJU_COPILOT_DEVICE_TEST_CHILD";
     const TEST: &str =
         "model_connection_copilot_device_gateway_routes_enterprise_models_and_isolates_accounts";
@@ -271,15 +272,24 @@ async fn assert_native_stream(
     assert!(wire.contains("verified") && wire.contains(terminal), "{wire}");
 }
 
-async fn start(gateway: &super::end_to_end_tests::Gateway, instance: &str) -> (&'static str, String) {
+async fn start(
+    gateway: &super::end_to_end_tests::Gateway,
+    instance: &str,
+) -> (&'static str, String) {
     let (method, input) = if instance == PUBLIC {
         (METHOD_ID, Value::Null)
     } else {
         (ENTERPRISE_METHOD_ID, json!({"github_domain": instance}))
     };
-    let (status, response) = gateway.request(reqwest::Method::POST, "/provider/connections", json!({
-        "provider_id":PROVIDER,"method_id":method,"input":input,
-    })).await;
+    let (status, response) = gateway
+        .request(
+            reqwest::Method::POST,
+            "/provider/connections",
+            json!({
+                "provider_id":PROVIDER,"method_id":method,"input":input,
+            }),
+        )
+        .await;
     assert_eq!(status, StatusCode::OK, "{response}");
     let ProviderConnectResult::Pending {
         flow: ProviderConnectionFlow::Pending { flow_id, .. },
@@ -297,16 +307,20 @@ async fn poll(
     gateway: &super::end_to_end_tests::Gateway,
     (method, flow_id): &(&str, String),
 ) -> Result<ProviderConnectionFlow, StatusCode> {
-    let (status, result) = gateway.request(reqwest::Method::GET,
-        &format!("/provider/connections/flows/{method}/{flow_id}"), Value::Null).await;
-    if status == StatusCode::OK {
-        Ok(serde_json::from_value(result).unwrap())
-    } else {
-        Err(status)
-    }
+    let (status, result) = gateway
+        .request(
+            reqwest::Method::GET,
+            &format!("/provider/connections/flows/{method}/{flow_id}"),
+            Value::Null,
+        )
+        .await;
+    if status == StatusCode::OK { Ok(serde_json::from_value(result).unwrap()) } else { Err(status) }
 }
 
-async fn approved(gateway: &super::end_to_end_tests::Gateway, flow: ProviderConnectionFlow) -> ProviderConnectionSummary {
+async fn approved(
+    gateway: &super::end_to_end_tests::Gateway,
+    flow: ProviderConnectionFlow,
+) -> ProviderConnectionSummary {
     let ProviderConnectionFlow::Connected { connection } = flow else {
         panic!("expected approved Copilot account");
     };

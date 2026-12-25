@@ -1,12 +1,12 @@
 use crate::app::agent::agent::agent::Agent;
 use crate::app::agent::agent::dispatcher::{ToolDispatcher, ToolExecutionResult};
 use crate::app::agent::observability::{NoopObserver, Observer};
-use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider, ToolCall};
 use crate::app::agent::tools::{Tool, ToolResult};
 use anyhow::Result;
 use async_trait::async_trait;
-use std::sync::{Arc, Mutex};
 use config_agent::AgentDefinitionConfig;
+use model_types::{ChatMessage, ChatRequest, ChatResponse, Provider, ToolCall};
+use std::sync::{Arc, Mutex};
 
 pub(super) struct ScriptedProvider {
     responses: Mutex<Vec<ChatResponse>>,

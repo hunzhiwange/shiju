@@ -1,9 +1,9 @@
 use super::*;
-use model_types::ChatRequest;
 use agent_observability::ObserverEvent;
-use model_types::{ChatResponse, ProviderCapabilities, TokenUsage};
 use agent_observability::traits::ObserverMetric;
 use async_trait::async_trait;
+use model_types::ChatRequest;
+use model_types::{ChatResponse, ProviderCapabilities, TokenUsage};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 #[allow(clippy::too_many_arguments)]
@@ -71,9 +71,6 @@ impl TestProvider {
             delay,
         }
     }
-
-
-
 }
 
 #[async_trait]

@@ -7,9 +7,14 @@ pub(crate) async fn load_scoped(project: &str, session: &str) -> Result<Option<F
     let (home, tenant) = scope();
     session_engine::fork_execution::load_scoped(home, tenant, project, session).await
 }
-pub(crate) async fn create(project: &str, session: &str, inherited_message_ids: Vec<String>) -> Result<()> {
+pub(crate) async fn create(
+    project: &str,
+    session: &str,
+    inherited_message_ids: Vec<String>,
+) -> Result<()> {
     let (home, tenant) = scope();
-    session_engine::fork_execution::create(home, tenant, project, session, inherited_message_ids).await
+    session_engine::fork_execution::create(home, tenant, project, session, inherited_message_ids)
+        .await
 }
 pub(crate) async fn remove(project: &str, session: &str) -> Result<()> {
     let (home, tenant) = scope();

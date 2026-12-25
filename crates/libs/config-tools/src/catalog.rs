@@ -1,5 +1,7 @@
 pub const CHROME_DEVTOOLS_MCP_SERVER_ID: &str = "chrome-devtools";
 pub const COMPUTER_CONTROL_TOOL_ID: &str = "computer_control";
+pub const MEMO_CREATE_TOOL_ID: &str = "memo_create";
+pub const STICKY_CREATE_TOOL_ID: &str = "sticky_create";
 pub const RUSTCODEGRAPH_MCP_SERVER_ID: &str = "rustcodegraph";
 const OPENCODE_BROWSE_MCP_SERVER_ID: &str = "browse";
 

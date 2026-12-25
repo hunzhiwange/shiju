@@ -14,7 +14,14 @@ pub async fn handle_webhook(
     headers: HeaderMap,
     body: Result<Json<WebhookBody>, axum::extract::rejection::JsonRejection>,
 ) -> Response {
-    agent_gateway::webhook::handle_webhook(State(state), ConnectInfo(peer_addr), headers, body, |state, message| Box::pin(super::chat::run_gateway_chat_simple(state, message))).await
+    agent_gateway::webhook::handle_webhook(
+        State(state),
+        ConnectInfo(peer_addr),
+        headers,
+        body,
+        |state, message| Box::pin(super::chat::run_gateway_chat_simple(state, message)),
+    )
+    .await
 }
 
 #[cfg(test)]

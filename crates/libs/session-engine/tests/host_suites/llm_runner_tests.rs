@@ -10,7 +10,6 @@ use std::collections::VecDeque;
 use std::sync::mpsc;
 use std::time::Duration;
 
-
 pub(crate) struct RecordedLlmRequest {
     pub(crate) tool_specs: Vec<ToolSpec>,
     pub(crate) system: Vec<String>,
@@ -63,7 +62,9 @@ pub(crate) async fn test_llm_stream_guard_async() -> tokio::sync::MutexGuard<'st
     clear_test_llm_streams(TEST_LLM_STREAM_LOCK.lock().await)
 }
 
-fn clear_test_llm_streams(guard: tokio::sync::MutexGuard<'static, ()>) -> tokio::sync::MutexGuard<'static, ()> {
+fn clear_test_llm_streams(
+    guard: tokio::sync::MutexGuard<'static, ()>,
+) -> tokio::sync::MutexGuard<'static, ()> {
     TEST_LLM_STREAMS.lock().expect("lock scripted LLM streams").clear();
     TEST_LLM_MESSAGES.lock().unwrap().clear();
     TEST_LLM_STREAM_TOOL_IDS.lock().expect("lock scripted LLM tool ids").clear();
@@ -130,29 +131,6 @@ pub(super) fn spawn_test_llm_stream_thread(
         }
     })
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 #[derive(Default)]
 pub(crate) struct ChannelCancelStream {

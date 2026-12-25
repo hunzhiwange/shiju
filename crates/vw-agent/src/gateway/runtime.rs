@@ -1,11 +1,13 @@
-use std::net::SocketAddr;
 use gateway_types::{ApiError, ServeOptions};
+use std::net::SocketAddr;
 
 async fn runtime_router(cors: Vec<String>) -> Result<axum::Router, ApiError> {
     let database = tokio::task::spawn_blocking(|| {
         crate::global_database::GlobalDatabase::for_home(&crate::global::paths().home)
-    }).await.map_err(|_| ApiError::internal("settings backend unavailable"))?
-        .map_err(|_| ApiError::internal("settings backend unavailable"))?;
+    })
+    .await
+    .map_err(|_| ApiError::internal("settings backend unavailable"))?
+    .map_err(|_| ApiError::internal("settings backend unavailable"))?;
     Ok(super::router::build_router(cors).layer(axum::Extension(database)))
 }
 
@@ -14,9 +16,9 @@ pub async fn serve(opts: ServeOptions) -> Result<SocketAddr, ApiError> {
     agent_gateway::runtime::serve(opts, router).await
 }
 
-pub async fn start(opts: ServeOptions)
-    -> Result<(SocketAddr, tokio::task::JoinHandle<Result<(), ApiError>>), ApiError>
-{
+pub async fn start(
+    opts: ServeOptions,
+) -> Result<(SocketAddr, tokio::task::JoinHandle<Result<(), ApiError>>), ApiError> {
     let router = runtime_router(opts.cors.clone()).await?;
     agent_gateway::runtime::start(opts, router).await
 }

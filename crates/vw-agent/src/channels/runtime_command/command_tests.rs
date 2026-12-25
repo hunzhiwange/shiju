@@ -77,6 +77,9 @@ async fn channel_command_catalog_provider_catalog_isolated_by_tenant() {
     }).await;
 }
 
-fn dispatch_contract<'a>(ctx: &'a ChannelRuntimeContext, msg: &'a traits::ChannelMessage) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send + 'a>> {
+fn dispatch_contract<'a>(
+    ctx: &'a ChannelRuntimeContext,
+    msg: &'a traits::ChannelMessage,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = String> + Send + 'a>> {
     Box::pin(async move { catalog_dispatch(ctx, msg, &Arc::new(CatalogChannel::default())).await })
 }

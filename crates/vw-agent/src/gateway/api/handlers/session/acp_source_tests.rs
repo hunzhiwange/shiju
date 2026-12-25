@@ -1,5 +1,8 @@
-use axum::{Router, routing::{get,post,put}};
 use super::message_ops::Host;
+use axum::{
+    Router,
+    routing::{get, post, put},
+};
 
 #[tokio::test]
 async fn acp_model_source_ui_http_persists_and_rejects_without_local_fallback() {

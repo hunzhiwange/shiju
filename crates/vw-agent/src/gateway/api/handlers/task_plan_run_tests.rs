@@ -1,16 +1,15 @@
 use super::{Host, global_plan_run_control_registry, router};
-use gateway_task::task_plan_run::{task_plan_run_status, task_plan_run_stop};
-use axum::{Extension, extract::Path};
 use axum::Json;
 use axum::http::StatusCode;
-use vw_api_transport::id::TenantScope;
+use axum::{Extension, extract::Path};
+use gateway_task::task_plan_run::{task_plan_run_status, task_plan_run_stop};
 use vw_api_task::{TaskPlanRunStatus, TaskPlanRunStreamEventDto};
+use vw_api_transport::id::TenantScope;
 
 #[test]
 fn task_plan_run_router_is_wired() {
     let _router = router::<()>();
 }
-
 
 #[tokio::test]
 async fn task_plan_run_control_routes_are_tenant_scoped_and_stop_is_idempotent() {
@@ -34,9 +33,10 @@ async fn task_plan_run_control_routes_are_tenant_scoped_and_stop_is_idempotent()
         )
         .expect("observe planning");
 
-    let Json(status) = task_plan_run_status::<Host>(Extension(owner.clone()), Path(task_id.clone()))
-        .await
-        .expect("owner status");
+    let Json(status) =
+        task_plan_run_status::<Host>(Extension(owner.clone()), Path(task_id.clone()))
+            .await
+            .expect("owner status");
     assert_eq!(status.status, TaskPlanRunStatus::Running);
     assert_eq!(status.current_session_id.as_deref(), Some(session_id.as_str()));
 

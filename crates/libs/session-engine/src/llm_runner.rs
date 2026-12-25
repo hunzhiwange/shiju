@@ -90,6 +90,7 @@ fn collect_llm_step(
     let mut thinking_open = false;
     let mut streamed_reasoning_len = 0;
 
+    let mut saw_event = false;
     let mut monitor_idle = true;
     let mut last_event = Instant::now();
     let completion = loop {
@@ -99,6 +100,7 @@ fn collect_llm_step(
         }
         let ev = match rx.recv_timeout(idle_timeout.min(Duration::from_millis(50))) {
             Ok(v) => {
+                saw_event = true;
                 last_event = Instant::now();
                 v
             }
@@ -289,8 +291,20 @@ fn collect_llm_step(
     }
 
     let Some((usage, finish_reason)) = completion else {
-        let mut error = crate::message::AssistantError::Unknown {
-            message: "模型响应流中断".to_string(),
+        // A closed producer alone does not prove a network outage. Only a
+        // completely empty stream may use the bounded service retry budget.
+        let message = "模型响应流中断".to_string();
+        let mut error = if !saw_event && !employee {
+            crate::message::AssistantError::APIError {
+                message,
+                status_code: None,
+                is_retryable: true,
+                response_headers: None,
+                response_body: None,
+                metadata: None,
+            }
+        } else {
+            crate::message::AssistantError::Unknown { message }
         };
         if saw_tool_calls {
             crate::replay_safety::prevent_error_replay(&mut error);

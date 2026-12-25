@@ -1,10 +1,10 @@
 use crate::app::agent::project::instance;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::app::agent::{config, flag};
-use std::sync::Arc;
+pub use skill_core::project::{Info, State};
 #[cfg(not(target_arch = "wasm32"))]
 use std::path::PathBuf;
-pub use skill_core::project::{Info, State};
+use std::sync::Arc;
 
 fn instance_state()
 -> impl Fn() -> crate::app::agent::project::BoxFuture<Arc<State>> + Send + Sync + 'static {
@@ -38,9 +38,11 @@ async fn load_state() -> State {
     if !*flag::VIBEWINDOW_DISABLE_EXTERNAL_SKILLS {
         let start = instance::directory();
         let workspace_dir = if start.is_empty() { None } else { Some(PathBuf::from(&start)) };
-        external_dirs = crate::app::agent::skills::discover_local_skill_source_dirs(
-            workspace_dir.as_deref(),
-        ).into_iter().map(|source| source.path).collect();
+        external_dirs =
+            crate::app::agent::skills::discover_local_skill_source_dirs(workspace_dir.as_deref())
+                .into_iter()
+                .map(|source| source.path)
+                .collect();
     }
     skill_core::project::load_state(&external_dirs, || config::directories()).await
 }

@@ -477,10 +477,10 @@ fn bundled_skills_are_discovered_without_a_project_install() {
     }
     let root = crate::bundled::bundled_skills_root().unwrap();
     assert!(crate::bundled::is_bundled_skill_file(
-        &root.join("create-task-plans/references/rust.md")
+        &root.join("ruejs-design/references/index.md")
     ));
     assert!(!crate::bundled::is_bundled_skill_file(
-        &root.join("create-task-plans/references/unknown.md")
+        &root.join("ruejs-design/references/unknown.md")
     ));
     let project_root = workspace_skills_dir(&workspace);
     assert!(!project_root.exists());

@@ -1,9 +1,9 @@
 use super::ExitWorktreeTool;
-use agent_project::instance;
 use crate::app::agent::tools::context::{
     ToolUseContext, WorktreeBindingState, scope_tool_use_context,
 };
 use crate::app::agent::tools::{Tool, ToolCallResult};
+use agent_project::instance;
 use git2::{Repository, WorktreeAddOptions};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};

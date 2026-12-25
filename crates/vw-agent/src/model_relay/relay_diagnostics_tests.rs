@@ -1,7 +1,13 @@
-use std::{io, sync::{Arc, Mutex}};
+use std::{
+    io,
+    sync::{Arc, Mutex},
+};
 
 use axum::http::StatusCode;
-use model_transport::{RelayIdentity, relay_diagnostics::{self, Phase, Rejection}};
+use model_transport::{
+    RelayIdentity,
+    relay_diagnostics::{self, Phase, Rejection},
+};
 use tracing::Level;
 
 struct Capture(Arc<Mutex<Vec<u8>>>);
@@ -35,13 +41,43 @@ fn trace_rejections(level: Level) -> String {
         generation: 1739,
     };
     tracing::subscriber::with_default(subscriber, || {
-        relay_diagnostics::reject(&identity, Phase::BeforeCredential, Rejection::ProviderMissing, StatusCode::FORBIDDEN);
-        relay_diagnostics::reject(&identity, Phase::AfterCredential, Rejection::ModelUnavailable, StatusCode::FORBIDDEN);
-        relay_diagnostics::reject(&identity, Phase::Request, Rejection::UpstreamTarget, StatusCode::FORBIDDEN);
-        relay_diagnostics::reject(&identity, Phase::Request, Rejection::UpstreamHttp, StatusCode::FORBIDDEN);
-        relay_diagnostics::reject(&identity, Phase::Request, Rejection::UpstreamHttp, StatusCode::OK);
+        relay_diagnostics::reject(
+            &identity,
+            Phase::BeforeCredential,
+            Rejection::ProviderMissing,
+            StatusCode::FORBIDDEN,
+        );
+        relay_diagnostics::reject(
+            &identity,
+            Phase::AfterCredential,
+            Rejection::ModelUnavailable,
+            StatusCode::FORBIDDEN,
+        );
+        relay_diagnostics::reject(
+            &identity,
+            Phase::Request,
+            Rejection::UpstreamTarget,
+            StatusCode::FORBIDDEN,
+        );
+        relay_diagnostics::reject(
+            &identity,
+            Phase::Request,
+            Rejection::UpstreamHttp,
+            StatusCode::FORBIDDEN,
+        );
+        relay_diagnostics::reject(
+            &identity,
+            Phase::Request,
+            Rejection::UpstreamHttp,
+            StatusCode::OK,
+        );
         identity.session = "private-session:aionrs".into();
-        relay_diagnostics::reject(&identity, Phase::Request, Rejection::IngressProtocol, StatusCode::FORBIDDEN);
+        relay_diagnostics::reject(
+            &identity,
+            Phase::Request,
+            Rejection::IngressProtocol,
+            StatusCode::FORBIDDEN,
+        );
     });
     String::from_utf8(captured.lock().unwrap().clone()).unwrap()
 }

@@ -95,8 +95,22 @@ pub(super) async fn extract_transcription_audio(
         source,
         "mov",
         &[
-            "-map", "0:a:0", "-map_metadata", "-1", "-map_chapters", "-1", "-ac", "1", "-ar",
-            "16000", "-c:a", "libmp3lame", "-b:a", "64k", "-f", "mp3",
+            "-map",
+            "0:a:0",
+            "-map_metadata",
+            "-1",
+            "-map_chapters",
+            "-1",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-c:a",
+            "libmp3lame",
+            "-b:a",
+            "64k",
+            "-f",
+            "mp3",
         ],
         MAX_MP3_BYTES,
         None,
@@ -113,7 +127,8 @@ pub(super) async fn extract_macos_transcription_audio(
     const MAX_FLAC_BYTES: u64 = 7_400_000;
     let work = async {
         let scratch = blocking(|| tempfile::tempdir().map_err(|_| Code::Unavailable)).await?;
-        let scratch_path = tokio::fs::canonicalize(scratch.path()).await.map_err(|_| Code::Unavailable)?;
+        let scratch_path =
+            tokio::fs::canonicalize(scratch.path()).await.map_err(|_| Code::Unavailable)?;
         let track = scratch_path.join("audio.m4a");
         let source = if extension.eq_ignore_ascii_case("m4a") {
             source
@@ -255,11 +270,7 @@ async fn run(
     if let Some(duration) = duration {
         command.args(["-t", duration]);
     }
-    let mut child = command
-        .args(options)
-        .arg("pipe:1")
-        .spawn()
-        .map_err(|_| Code::Unavailable)?;
+    let mut child = command.args(options).arg("pipe:1").spawn().map_err(|_| Code::Unavailable)?;
     let mut output = Vec::new();
     child
         .stdout

@@ -1,23 +1,41 @@
-use std::collections::HashSet;
+use crate::{global_database::GlobalDatabase, session::runtime::SessionScope};
+use acp_server::server::BackendError;
 use acp_types::McpCatalogMount;
 use agent_client_protocol::McpServer;
-use acp_server::server::BackendError;
-use crate::{global_database::GlobalDatabase, session::runtime::SessionScope};
+use std::collections::HashSet;
 #[derive(Default)]
 pub(crate) struct ResolvedCatalogMounts {
     pub(crate) leases: Option<AcpMountLeases>,
     pub(crate) servers: Vec<McpServer>,
     pub(crate) reviewed_names: Vec<String>,
 }
-pub(crate) fn resolve_mounts(scope: &SessionScope, session: &str, project_id: &str, selected: &[McpCatalogMount], restoring: bool) -> Result<ResolvedCatalogMounts, BackendError> {
-    let resolved = agent_app_services::mcp::acp_mount::resolve_mounts(scope, session, project_id, selected, restoring,
-        || GlobalDatabase::for_home(&crate::global::paths().home))?;
-    Ok(ResolvedCatalogMounts { leases: resolved.leases.map(AcpMountLeases), servers: resolved.servers, reviewed_names: resolved.reviewed_names })
+pub(crate) fn resolve_mounts(
+    scope: &SessionScope,
+    session: &str,
+    project_id: &str,
+    selected: &[McpCatalogMount],
+    restoring: bool,
+) -> Result<ResolvedCatalogMounts, BackendError> {
+    let resolved = agent_app_services::mcp::acp_mount::resolve_mounts(
+        scope,
+        session,
+        project_id,
+        selected,
+        restoring,
+        || GlobalDatabase::for_home(&crate::global::paths().home),
+    )?;
+    Ok(ResolvedCatalogMounts {
+        leases: resolved.leases.map(AcpMountLeases),
+        servers: resolved.servers,
+        reviewed_names: resolved.reviewed_names,
+    })
 }
 pub(crate) struct AcpMountLeases(agent_app_services::mcp::acp_mount::AcpMountLeases);
 impl std::ops::Deref for AcpMountLeases {
     type Target = agent_app_services::mcp::acp_mount::AcpMountLeases;
-    fn deref(&self) -> &Self::Target { &self.0 }
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
 }
 impl AcpMountLeases {
     pub(crate) fn is_current(&self, name: &str) -> anyhow::Result<bool> {
@@ -28,10 +46,16 @@ impl AcpMountLeases {
             self.0.is_current(name, None)
         }
     }
-    pub(crate) fn revoked_names(&self) -> anyhow::Result<HashSet<&str>> { self.0.revoked_names() }
+    pub(crate) fn revoked_names(&self) -> anyhow::Result<HashSet<&str>> {
+        self.0.revoked_names()
+    }
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) fn reviewed_project_stdio(
     launch: std::sync::Arc<crate::model_relay::RelayBinding>,
     requested: &[McpServer],
@@ -66,11 +90,19 @@ pub(crate) fn reviewed_project_stdio(
     Ok((review, valid))
 }
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 #[path = "acp_mount_reviewed.rs"]
 mod reviewed;
 
-#[cfg(all(target_os = "linux", target_env = "gnu", any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[cfg(all(
+    target_os = "linux",
+    target_env = "gnu",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+))]
 pub(crate) use reviewed::{
     ReviewedStdioMount, ReviewedStdioSource, preflight_reviewed_linux_stdio,
     preflight_reviewed_linux_stdio_launch, reviewed_linux_stdio, reviewed_linux_stdio_list,

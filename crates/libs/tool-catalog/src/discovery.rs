@@ -353,6 +353,8 @@ fn builtin_keywords(id: &str) -> &'static str {
         "BrowserOpen" | "browser_open" => "打开浏览器 打开链接 打开网页",
         "http_request" => "网络请求 接口请求 发送请求 调用接口",
         "computer_control" => "电脑控制 操作电脑 操作桌面 键盘鼠标 控制电脑",
+        "memo_create" => "备忘录 新建备忘录 创建备忘录 保存备忘录 添加备忘录 笔记 memo",
+        "sticky_create" => "便签 便笺 新建便签 创建便签 保存便签 添加便签 便利贴 sticky",
         "media_submit" => "生成图片 生成视频 编辑图片 图片生成 视频生成",
         "media_status" => "媒体任务状态 生成进度",
         "schedule" => "安排任务 任务调度",

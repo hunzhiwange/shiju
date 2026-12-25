@@ -1,6 +1,6 @@
+use crate::gateway::ApiError;
 use axum::{Router, http::HeaderMap};
 use gateway_instance::host::{HostFuture, InstanceHost, InstanceQuery};
-use crate::gateway::ApiError;
 
 struct Host;
 
@@ -29,11 +29,11 @@ pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
 }
 
 #[cfg(test)]
+use crate::{bus, gateway::approval_state};
+#[cfg(test)]
 use gateway_instance::{PathInfo, VcsInfo, branch_for_worktree};
 #[cfg(test)]
-use gateway_instance::{path_get, vcs_get, instance_event_sse, instance_dispose};
-#[cfg(test)]
-use crate::{bus, gateway::approval_state};
+use gateway_instance::{instance_dispose, instance_event_sse, path_get, vcs_get};
 #[cfg(test)]
 #[path = "../../../../../libs/gateway-instance/src/instance_tests.rs"]
 mod instance_tests;

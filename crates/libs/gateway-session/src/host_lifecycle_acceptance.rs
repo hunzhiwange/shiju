@@ -195,8 +195,8 @@ pub async fn ui_session_patch_ignores_empty_fields_and_uses_header_scope<H: Sess
         Query(query_for(project_path)),
         HeaderMap::new(),
         Json(GatewaySessionPatchBody {
-            title: None,
             time: Some(GatewaySessionPatchTime { archived: Some(7) }),
+            ..Default::default()
         }),
     )
     .await
@@ -210,6 +210,7 @@ pub async fn ui_session_patch_ignores_empty_fields_and_uses_header_scope<H: Sess
         Json(GatewaySessionPatchBody {
             title: Some(" \n\t ".to_string()),
             time: Some(GatewaySessionPatchTime { archived: None }),
+            ..Default::default()
         }),
     )
     .await
@@ -304,7 +305,7 @@ pub async fn scoped_mutations_do_not_modify_sessions_from_another_instance<H: Se
         HeaderMap::new(),
         Json(GatewaySessionPatchBody {
             title: Some("Cross-instance mutation".to_string()),
-            time: None,
+            ..Default::default()
         }),
     )
     .await;
@@ -443,6 +444,7 @@ pub async fn session_ops_cover_lifecycle_filters_and_instance_boundaries<H: Sess
         Json(GatewaySessionPatchBody {
             title: Some("  Alpha Renamed  ".to_string()),
             time: Some(GatewaySessionPatchTime { archived: Some(42) }),
+            ..Default::default()
         }),
     )
     .await
@@ -457,6 +459,7 @@ pub async fn session_ops_cover_lifecycle_filters_and_instance_boundaries<H: Sess
         Json(GatewaySessionPatchBody {
             title: Some(" ".to_string()),
             time: Some(GatewaySessionPatchTime { archived: Some(0) }),
+            ..Default::default()
         }),
     )
     .await

@@ -1,6 +1,9 @@
 use super::*;
-pub(crate) use channel_runtime::session_contracts::{registered_context, channel_message};
-fn processor(req: channel_runtime::session_contracts::Request, delta: Option<tokio::sync::mpsc::Sender<String>>) -> std::pin::Pin<Box<dyn std::future::Future<Output=anyhow::Result<String>> + Send>> {
+pub(crate) use channel_runtime::session_contracts::{channel_message, registered_context};
+fn processor(
+    req: channel_runtime::session_contracts::Request,
+    delta: Option<tokio::sync::mpsc::Sender<String>>,
+) -> std::pin::Pin<Box<dyn std::future::Future<Output = anyhow::Result<String>> + Send>> {
     Box::pin(run_session_processor_for_channel(req, delta))
 }
 
@@ -12,8 +15,17 @@ async fn run_session_processor_for_channel_accumulates_and_forwards_docs_output(
 
 #[tokio::test]
 async fn run_session_processor_for_channel_propagates_docs_error() {
-    if isolated_processor_fixture("channels::session::session_tests::run_session_processor_for_channel_propagates_docs_error").await { return; }
-    channel_runtime::session_contracts::run_session_processor_for_channel_propagates_docs_error(processor).await;
+    if isolated_processor_fixture(
+        "channels::session::session_tests::run_session_processor_for_channel_propagates_docs_error",
+    )
+    .await
+    {
+        return;
+    }
+    channel_runtime::session_contracts::run_session_processor_for_channel_propagates_docs_error(
+        processor,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -28,14 +40,25 @@ async fn channel_project_scope_unavailable_directory_does_not_cache_fake_session
 
 #[tokio::test]
 async fn channel_project_scope_processor_uses_captured_directory() {
-    if isolated_processor_fixture("channels::session::session_tests::channel_project_scope_processor_uses_captured_directory").await { return; }
-    channel_runtime::session_contracts::channel_project_scope_processor_uses_captured_directory(crate::channels::manager::contract_host()).await;
+    if isolated_processor_fixture(
+        "channels::session::session_tests::channel_project_scope_processor_uses_captured_directory",
+    )
+    .await
+    {
+        return;
+    }
+    channel_runtime::session_contracts::channel_project_scope_processor_uses_captured_directory(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
 }
-
 
 #[tokio::test]
 async fn channel_project_scope_snapshot_rejects_different_sender() {
-    channel_runtime::session_contracts::channel_project_scope_snapshot_rejects_different_sender(crate::channels::manager::contract_host()).await;
+    channel_runtime::session_contracts::channel_project_scope_snapshot_rejects_different_sender(
+        crate::channels::manager::contract_host(),
+    )
+    .await;
 }
 
 async fn isolated_processor_fixture(test: &str) -> bool {

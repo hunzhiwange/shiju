@@ -1,10 +1,10 @@
 use super::*;
 use crate::app::agent::config::DelegateAgentConfig;
-use model_types::{ChatRequest, ChatResponse, Provider};
 use crate::app::agent::providers::ProviderRuntimeOptions;
 use crate::app::agent::security::{AutonomyLevel, SecurityPolicy};
 use anyhow::anyhow;
 use async_trait::async_trait;
+use model_types::{ChatRequest, ChatResponse, Provider};
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Arc;

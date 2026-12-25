@@ -1,9 +1,9 @@
 use super::router;
-use vw_api_voice::TranscriptionResponse;
-use std::{sync::Arc, time::Duration};
 use axum::http::StatusCode;
 use serde_json::json;
+use std::{sync::Arc, time::Duration};
 use vw_api_transport::id::TenantScope;
+use vw_api_voice::TranscriptionResponse;
 
 const TOKEN: &str = "sk-voice-fixture-06-private-token";
 struct Server {

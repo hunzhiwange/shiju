@@ -140,8 +140,20 @@ fn wants_visual_answer(reference: Option<ImageReference>, query: &str) -> bool {
         Some(ImageReference::Recent) => true,
         Some(ImageReference::Explicit) => {
             let query = query.to_lowercase();
-            ["描述", "分析", "识别", "是什么", "有什么", "是什么颜色", "describe", "analyze", "what", "identify"]
-                .iter().any(|term| query.contains(term))
+            [
+                "描述",
+                "分析",
+                "识别",
+                "是什么",
+                "有什么",
+                "是什么颜色",
+                "describe",
+                "analyze",
+                "what",
+                "identify",
+            ]
+            .iter()
+            .any(|term| query.contains(term))
         }
         None => false,
     }
@@ -350,15 +362,21 @@ fn image_job_references(content: &str) -> Vec<MediaJobId> {
             continue;
         };
         lines.next();
-        let single = payload.pointer("/metadata/media_job")
+        let single = payload
+            .pointer("/metadata/media_job")
             .and_then(|reference| JobReference::deserialize(reference).ok())
             .or_else(|| {
-                payload.get("output").and_then(Value::as_str)
+                payload
+                    .get("output")
+                    .and_then(Value::as_str)
                     .and_then(|value| serde_json::from_str(value).ok())
             });
         let batch = payload.pointer("/metadata/media_jobs").and_then(Value::as_array);
-        let images: Vec<_> = single.into_iter()
-            .chain(batch.into_iter().flatten().filter_map(|job| JobReference::deserialize(job).ok()))
+        let images: Vec<_> = single
+            .into_iter()
+            .chain(
+                batch.into_iter().flatten().filter_map(|job| JobReference::deserialize(job).ok()),
+            )
             .filter(|job| is_image_output(job.operation))
             .map(|job| job.id)
             .take(8)

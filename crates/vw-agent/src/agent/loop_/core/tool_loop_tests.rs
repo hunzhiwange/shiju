@@ -1,6 +1,6 @@
 use super::*;
-use model_types::ProviderCapabilities;
 use async_trait::async_trait;
+use model_types::ProviderCapabilities;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::sync::Mutex;
@@ -14,17 +14,9 @@ struct StaticProvider {
 }
 
 impl StaticProvider {
-    fn from_responses(
-        responses: Vec<model_types::ChatResponse>,
-        calls: Arc<AtomicUsize>,
-    ) -> Self {
-        Self {
-            completion: None,
-            responses: Mutex::new(responses.into()),
-            calls,
-        }
+    fn from_responses(responses: Vec<model_types::ChatResponse>, calls: Arc<AtomicUsize>) -> Self {
+        Self { completion: None, responses: Mutex::new(responses.into()), calls }
     }
-
 }
 
 #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]

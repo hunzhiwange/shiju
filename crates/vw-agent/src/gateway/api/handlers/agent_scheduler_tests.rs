@@ -1,11 +1,15 @@
 use super::*;
+use crate::agent_scheduler::runner::gateway_executor::GatewayLocalAgentExecutor;
+use agent_project as project;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
-use tower::ServiceExt;
 use std::{path::PathBuf, process::Command};
-use agent_project as project;
-use task_scheduler::{domain::{TaskId, RunId}, runner::local::{LocalAgentExecutor, LocalAgentWorkspaceRequest}, store::AgentSchedulerStorageContext};
-use crate::agent_scheduler::runner::gateway_executor::GatewayLocalAgentExecutor;
+use task_scheduler::{
+    domain::{RunId, TaskId},
+    runner::local::{LocalAgentExecutor, LocalAgentWorkspaceRequest},
+    store::AgentSchedulerStorageContext,
+};
+use tower::ServiceExt;
 #[tokio::test]
 async fn agent_scheduler_routes_require_header_tenant_scope() {
     let app = router::<()>()

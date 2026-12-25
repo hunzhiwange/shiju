@@ -28,16 +28,25 @@ pub(super) mod lifecycle;
 #[cfg(all(test, unix))]
 mod local_access_tests;
 
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-pub(super) use gateway_agent_apps::host_context::{provider_config_home, authorize_provider_config_access};
 #[cfg(any(test, target_arch = "wasm32"))]
-pub(super) use gateway_agent_apps::host_context::{provider_config_home, provider_preview_context, provider_editor_context, provider_editor_authorization, authorize_provider_config_access, authorize_provider_login};
+pub(super) use gateway_agent_apps::host_context::{
+    authorize_provider_config_access, authorize_provider_login, provider_config_home,
+    provider_editor_authorization, provider_editor_context, provider_preview_context,
+};
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+pub(super) use gateway_agent_apps::host_context::{
+    authorize_provider_config_access, provider_config_home,
+};
+#[cfg(target_os = "macos")]
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use gateway_agent_apps::host_context::{
+    claude_editor_authorization, provider_discovery_host, recover_providers_on_startup,
+};
 #[cfg(target_os = "macos")]
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
-pub(crate) use gateway_agent_apps::host_context::{provider_discovery_host, recover_providers_on_startup};
-#[cfg(target_os = "macos")]
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use gateway_agent_apps::host_context::{provider_discovery_host, recover_providers_on_startup, claude_editor_authorization};
+pub(crate) use gateway_agent_apps::host_context::{
+    provider_discovery_host, recover_providers_on_startup,
+};
 
 #[cfg(target_os = "macos")]
 mod usage_refresh;
@@ -59,7 +68,9 @@ mod apps_usage_script;
 
 #[cfg(target_os = "macos")]
 #[cfg(any(test, target_arch = "wasm32"))]
-pub(super) use access::{authorize_aggregation_read, authorize_aggregation_write, authorize_pi_directory};
+pub(super) use access::{
+    authorize_aggregation_read, authorize_aggregation_write, authorize_pi_directory,
+};
 
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(super) use access::{authorize_external_history, authorize_external_history_delete};

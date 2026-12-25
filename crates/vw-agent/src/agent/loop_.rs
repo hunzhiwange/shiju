@@ -1,6 +1,5 @@
 pub mod approval;
 
-
 pub mod core;
 
 pub mod execution;
@@ -27,13 +26,13 @@ pub use runner::process_message;
 #[cfg(test)]
 pub(crate) use core::tools_to_openai_format;
 
-#[cfg(test)]
-pub(crate) use core::{
-    DEFAULT_MAX_HISTORY_MESSAGES, DEFAULT_MAX_ITERATIONS,
-    build_native_assistant_history, looks_like_unverified_action_completion_without_tool_call,
-};
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(crate) use core::run_tool_call_loop;
+#[cfg(test)]
+pub(crate) use core::{
+    DEFAULT_MAX_HISTORY_MESSAGES, DEFAULT_MAX_ITERATIONS, build_native_assistant_history,
+    looks_like_unverified_action_completion_without_tool_call,
+};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use core::{
     ToolLoopCancelled, is_tool_iteration_limit_error, is_tool_loop_cancelled, run_tool_call_loop,

@@ -294,11 +294,15 @@ pub async fn model_connections_end_to_end_gateway_denies_unavailable_methods() {
     gateway.forwarded = true;
     for (provider, method, expected, reason) in [
         (
-            "xai", "supergrok-device", StatusCode::NOT_IMPLEMENTED,
+            "xai",
+            "supergrok-device",
+            StatusCode::NOT_IMPLEMENTED,
             "unsupported model connection method",
         ),
         (
-            "opencode", "opencode-console-oauth", StatusCode::NOT_IMPLEMENTED,
+            "opencode",
+            "opencode-console-oauth",
+            StatusCode::NOT_IMPLEMENTED,
             "unsupported model connection method",
         ),
         ("google-ai-plan", "google-ai-plan", StatusCode::NOT_IMPLEMENTED, "Google approval"),
@@ -359,7 +363,9 @@ pub async fn model_connections_end_to_end_managed_account_checks_owner() {
     }
 
     use agent_app_services::auth_accounts::AuthAccountMetadata;
-    use vw_agent_apps::auth::credential_file::{AccountCredential, CredentialFileStore, KimiCredential};
+    use vw_agent_apps::auth::credential_file::{
+        AccountCredential, CredentialFileStore, KimiCredential,
+    };
     use vw_api_app_auth::AuthRegion;
     use vw_api_transport::TimestampMs;
 
@@ -386,7 +392,8 @@ pub async fn model_connections_end_to_end_managed_account_checks_owner() {
             principal: &authorization.principal,
             service: AuthService::KimiOauth,
         };
-        let mut metadata = AuthAccountMetadata::new("legacy-managed-identity", TimestampMs(1)).unwrap();
+        let mut metadata =
+            AuthAccountMetadata::new("legacy-managed-identity", TimestampMs(1)).unwrap();
         metadata.region = Some(AuthRegion::Global);
         AuthAccountStore::new(database, &root)
             .unwrap()
@@ -410,17 +417,20 @@ pub async fn model_connections_end_to_end_managed_account_checks_owner() {
 
     let gateway = Gateway::start(tenant).await;
     let other = gateway.for_tenant(TenantScope::new("managed-fixture", "other").unwrap());
-    let (status, result) = gateway.request(HttpMethod::GET, "/provider/connection-methods", Value::Null).await;
+    let (status, result) =
+        gateway.request(HttpMethod::GET, "/provider/connection-methods", Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{result}");
     let methods: Vec<ProviderConnectionMethod> = serde_json::from_value(result).unwrap();
-    assert!(methods.iter().any(|method|
-        method.provider_id == PROVIDER && method.method_id == MANAGED_ACCOUNT_METHOD_ID
-    ));
+    assert!(
+        methods.iter().any(|method| method.provider_id == PROVIDER
+            && method.method_id == MANAGED_ACCOUNT_METHOD_ID)
+    );
     let (status, _) = other.request(HttpMethod::POST, "/provider/connections", json!({
         "provider_id":PROVIDER, "method_id":MANAGED_ACCOUNT_METHOD_ID, "input":{"account_id":ACCOUNT}
     })).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let connection = gateway.connect(PROVIDER, MANAGED_ACCOUNT_METHOD_ID, json!({"account_id":ACCOUNT})).await;
+    let connection =
+        gateway.connect(PROVIDER, MANAGED_ACCOUNT_METHOD_ID, json!({"account_id":ACCOUNT})).await;
     assert_eq!(connection.method_id, MANAGED_ACCOUNT_METHOD_ID);
     assert_eq!(other.select(&connection.connection_id).await.0, StatusCode::NOT_FOUND);
     let (status, selected) = gateway.select(&connection.connection_id).await;
@@ -898,10 +908,10 @@ pub use super::manual_key_tests::model_connection_manual_key_remote_gateway_life
 #[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
 #[path = "vtcode_linux_revocation.rs"]
 mod vtcode_linux_revocation;
-#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
-pub use vtcode_linux_revocation::vtcode_linux_arm64_gateway_binding_revocation;
 pub use super::openrouter_key_tests::model_connection_openrouter_key_gateway;
 pub use super::vertex_express_key_tests::model_connection_vertex_express_key_gateway;
+#[cfg(all(target_os = "linux", target_env = "gnu", target_arch = "aarch64"))]
+pub use vtcode_linux_revocation::vtcode_linux_arm64_gateway_binding_revocation;
 
 pub use super::poe_oauth_tests::model_connection_poe_oauth_gateway_lifecycle;
 

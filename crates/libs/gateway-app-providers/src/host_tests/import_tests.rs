@@ -6,7 +6,7 @@ use std::{os::unix::fs::PermissionsExt, path::Path};
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_edit::import::*;
 use vw_api_transport::id::TenantScope;
-use {gateway_endpoint::{GatewayEndpoint}, {vw_gateway_client::GatewayClient}};
+use {gateway_endpoint::GatewayEndpoint, vw_gateway_client::GatewayClient};
 const TOKEN: &str = "fixture-import-authorized-token-32-characters";
 fn write(home: &Path, name: &str, bytes: &[u8]) {
     let file = home.join(name);
@@ -81,7 +81,10 @@ async fn cc04_import_sdk_api_keeps_existing_catalog_and_native_files() {
         store.ensure_official_preset(&tenant(), app).unwrap();
         write(f.root.path(), path, bytes);
         let result =
-            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(app, &f.request(ImportTrigger::Startup), TOKEN).await.unwrap();
+            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                .provider_import(app, &f.request(ImportTrigger::Startup), TOKEN)
+                .await
+                .unwrap();
         assert_eq!(result.imported, 1, "{app:?}");
         assert_eq!(std::fs::read(f.root.path().join(path)).unwrap(), bytes);
         assert_eq!(serde_json::to_value(&result).unwrap(), json!({"imported":1}));
@@ -89,14 +92,16 @@ async fn cc04_import_sdk_api_keeps_existing_catalog_and_native_files() {
         assert!(!before.to_string().contains("fake-login-never-copy"));
         write(f.root.path(), path, b"invalid-native");
         assert_eq!(
-            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(app, &f.request(ImportTrigger::Startup), TOKEN)
+            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                .provider_import(app, &f.request(ImportTrigger::Startup), TOKEN)
                 .await
                 .unwrap()
                 .imported,
             0
         );
         assert_eq!(
-            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(app, &f.request(ImportTrigger::Manual), TOKEN)
+            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                .provider_import(app, &f.request(ImportTrigger::Manual), TOKEN)
                 .await
                 .unwrap()
                 .imported,
@@ -131,14 +136,16 @@ async fn cc04_import_incremental_pi_preserves_saved_row_and_rejects_generic_desk
         br#"{"providers":{"one":{"apiKey":"fake-old","models":[]}},"defaults":{"keep":true}}"#,
     );
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Pi, &f.request(ImportTrigger::Startup), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::Pi, &f.request(ImportTrigger::Startup), TOKEN)
             .await
             .unwrap()
             .imported,
         0
     );
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Pi, &f.request(ImportTrigger::Manual), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::Pi, &f.request(ImportTrigger::Manual), TOKEN)
             .await
             .unwrap()
             .imported,
@@ -148,7 +155,8 @@ async fn cc04_import_incremental_pi_preserves_saved_row_and_rejects_generic_desk
     let native = br#"{"providers":{"one":{"apiKey":"fake-new","models":[]},"two":{"apiKey":"fake-two","models":[]}},"defaults":{"keep":true}}"#;
     write(f.root.path(), path, native);
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Pi, &f.request(ImportTrigger::Manual), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::Pi, &f.request(ImportTrigger::Manual), TOKEN)
             .await
             .unwrap()
             .imported,
@@ -158,7 +166,8 @@ async fn cc04_import_incremental_pi_preserves_saved_row_and_rejects_generic_desk
     assert!(f.record(AppId::Pi, "two").to_string().contains("fake-two"));
     assert_eq!(std::fs::read(f.root.path().join(path)).unwrap(), native);
     for app in [AppId::ClaudeDesktop, AppId::Dsh] {
-        let e = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(app, &f.request(ImportTrigger::Manual), TOKEN)
+        let e = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(app, &f.request(ImportTrigger::Manual), TOKEN)
             .await
             .unwrap_err();
         assert!(!format!("{e:?}").contains("fake-"));
@@ -172,7 +181,8 @@ async fn cc04_import_denies_before_catalog_or_native_side_effects() {
     let f = Fixture::new().await;
     write(f.root.path(), ".gemini/.env", b"GEMINI_API_KEY=fake-key\n");
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Gemini, &f.request(ImportTrigger::Manual), "wrong-token")
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::Gemini, &f.request(ImportTrigger::Manual), "wrong-token")
             .await
             .is_err()
     );
@@ -182,7 +192,8 @@ async fn cc04_import_denies_before_catalog_or_native_side_effects() {
         policy["principals"][0]["grants"][0][missing] = json!(false);
         std::fs::write(&policy_path, policy.to_string()).unwrap();
         assert!(
-            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Gemini, &f.request(ImportTrigger::Manual), TOKEN)
+            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                .provider_import(AppId::Gemini, &f.request(ImportTrigger::Manual), TOKEN)
                 .await
                 .is_err()
         );
@@ -221,7 +232,8 @@ async fn cc04_import_existing_nondefault_official_card_blocks_startup() {
     write(f.root.path(), ".gemini/antigravity-cli/settings.json", br#"{"model":"Display Name"}"#);
     let before = f.record(AppId::Agy, "saved");
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Agy, &f.request(ImportTrigger::Startup), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::Agy, &f.request(ImportTrigger::Startup), TOKEN)
             .await
             .unwrap()
             .imported,
@@ -236,7 +248,8 @@ async fn cc04_import_omp_uses_native_yaml_without_changing_defaults() {
     let f = Fixture::new().await;
     let bytes = b"providers:\n  relay:\n    apiKey: fake-key\n    models: []\ndefaults:\n  model: fixture\n";
     write(f.root.path(), ".omp/agent/models.yml", bytes);
-    let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::Omp, &f.request(ImportTrigger::Manual), TOKEN)
+    let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .provider_import(AppId::Omp, &f.request(ImportTrigger::Manual), TOKEN)
         .await
         .unwrap();
     assert_eq!(result.imported, 1);
@@ -249,14 +262,16 @@ async fn cc04_import_grok_manual_official_is_separate_from_startup() {
     let f = Fixture::new().await;
     write(f.root.path(), ".grok/config.toml", b"# native official\n");
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Startup), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Startup), TOKEN)
             .await
             .unwrap()
             .imported,
         0
     );
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Manual), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Manual), TOKEN)
             .await
             .unwrap()
             .imported,
@@ -265,7 +280,8 @@ async fn cc04_import_grok_manual_official_is_separate_from_startup() {
     let before = f.record(AppId::GrokBuild, "grokbuild-official");
     assert_eq!(before["grok"]["config"]["kind"], "official");
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Manual), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Manual), TOKEN)
             .await
             .unwrap()
             .imported,
@@ -278,14 +294,16 @@ async fn cc04_import_grok_manual_official_is_separate_from_startup() {
     let native = b"[models]\ndefault='fixture'\n[model.fixture]\nmodel='fixture'\nname='fixture'\nbase_url='https://relay.example/v1'\napi_key='fake-key'\napi_backend='chat_completions'\ncontext_window=32000\n";
     write(f.root.path(), ".grok/config.toml", native);
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Startup), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Startup), TOKEN)
             .await
             .unwrap()
             .imported,
         0
     );
     assert_eq!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Manual), TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .provider_import(AppId::GrokBuild, &f.request(ImportTrigger::Manual), TOKEN)
             .await
             .unwrap()
             .imported,

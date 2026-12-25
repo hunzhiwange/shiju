@@ -2,13 +2,13 @@ use super::{
     CreateThreadTool, ForkThreadTool, ListThreadsTool, ReadThreadTool, SendMessageToThreadTool,
     SetThreadArchivedTool, SetThreadPinnedTool, SetThreadTitleTool, WaitThreadsTool,
 };
-use tool_types::Tool;
 use crate::session::runtime::{CreateSessionInput, SessionScope, create_session, load_session};
 use crate::session::task_session::TaskSessionCoordinator;
 use futures_util::FutureExt;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use tempfile::TempDir;
+use tool_types::Tool;
 use vw_api_transport::id::TenantScope;
 
 #[tokio::test]

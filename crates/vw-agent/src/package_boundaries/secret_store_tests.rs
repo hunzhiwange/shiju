@@ -13,7 +13,10 @@ fn secret_store_production_boundary() {
     let encrypted = root_store.encrypt("boundary-fixture-secret").expect("encrypt fixture");
     assert!(encrypted.starts_with("enc2:"));
     assert_ne!(encrypted, "boundary-fixture-secret");
-    assert_eq!(package_store.decrypt(&encrypted).expect("decrypt fixture"), "boundary-fixture-secret");
+    assert_eq!(
+        package_store.decrypt(&encrypted).expect("decrypt fixture"),
+        "boundary-fixture-secret"
+    );
 
     let reopened = secrets::SecretStore::new(dir.path(), true);
     assert_eq!(reopened.decrypt(&encrypted).expect("reopen fixture"), "boundary-fixture-secret");

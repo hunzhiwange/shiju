@@ -2,16 +2,27 @@ use crate::session::llm;
 use crate::session::message::AssistantError;
 use crate::tools::ToolSpec;
 use serde_json::Value;
-use session_engine::processor_events::StreamEvent;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
 pub(crate) use session_engine::llm_runner::LlmStep;
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use session_engine::llm_runner::{LlmStep, is_prompt_too_long_error, input_length_range_max, is_request_too_long_error};
 #[cfg(test)]
 use session_engine::llm_runner::collect_llm_step_from_stream;
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use session_engine::llm_runner::{
+    LlmStep, input_length_range_max, is_prompt_too_long_error, is_request_too_long_error,
+};
+use session_engine::processor_events::StreamEvent;
 pub(crate) struct AgentLlmStreamHost;
 impl session_engine::llm_runner::LlmStreamHost for AgentLlmStreamHost {
-    fn spawn(session_id: String, messages: Vec<Value>, system: Vec<String>, model: Option<String>, options: Value, tools: std::collections::HashMap<String, ToolSpec>, abort_rx: tokio::sync::watch::Receiver<bool>, tx: std::sync::mpsc::Sender<llm::StreamEvent>) -> std::thread::JoinHandle<()> {
+    fn spawn(
+        session_id: String,
+        messages: Vec<Value>,
+        system: Vec<String>,
+        model: Option<String>,
+        options: Value,
+        tools: std::collections::HashMap<String, ToolSpec>,
+        abort_rx: tokio::sync::watch::Receiver<bool>,
+        tx: std::sync::mpsc::Sender<llm::StreamEvent>,
+    ) -> std::thread::JoinHandle<()> {
         spawn_llm_stream_thread(session_id, messages, system, model, options, tools, abort_rx, tx)
     }
 }
@@ -137,7 +148,19 @@ pub(crate) fn run_llm_step(
     allowed_tools: &std::collections::HashSet<String>,
     on_event: &mut dyn FnMut(StreamEvent) -> bool,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
-) -> Result<LlmStep, String> { session_engine::llm_runner::run_llm_step::<AgentLlmStreamHost>(session_id, messages, system, model, options, available_tools, allowed_tools, on_event, cancellation) }
+) -> Result<LlmStep, String> {
+    session_engine::llm_runner::run_llm_step::<AgentLlmStreamHost>(
+        session_id,
+        messages,
+        system,
+        model,
+        options,
+        available_tools,
+        allowed_tools,
+        on_event,
+        cancellation,
+    )
+}
 pub(crate) fn run_llm_step_with_budget(
     session_id: &str,
     messages: &[Value],
@@ -149,12 +172,26 @@ pub(crate) fn run_llm_step_with_budget(
     on_event: &mut dyn FnMut(StreamEvent) -> bool,
     budget: &mut super::recovery::RetryBudget,
     cancellation: Option<&tokio_util::sync::CancellationToken>,
-) -> Result<LlmStep, String> { session_engine::llm_runner::run_llm_step_with_budget::<AgentLlmStreamHost>(session_id, messages, system, model, options, available_tools, allowed_tools, on_event, budget, cancellation) }
+) -> Result<LlmStep, String> {
+    session_engine::llm_runner::run_llm_step_with_budget::<AgentLlmStreamHost>(
+        session_id,
+        messages,
+        system,
+        model,
+        options,
+        available_tools,
+        allowed_tools,
+        on_event,
+        budget,
+        cancellation,
+    )
+}
 #[cfg(test)]
 #[path = "../../../../libs/session-engine/tests/host_suites/llm_runner_tests.rs"]
 mod llm_runner_tests;
 #[cfg(test)]
 pub(crate) use llm_runner_tests::{
     ChannelCancelStream, enqueue_test_llm_stream, register_channel_cancel_stream,
-    take_test_llm_messages, take_test_llm_stream_tool_ids, test_llm_stream_guard, test_llm_stream_guard_async,
+    take_test_llm_messages, take_test_llm_stream_tool_ids, test_llm_stream_guard,
+    test_llm_stream_guard_async,
 };

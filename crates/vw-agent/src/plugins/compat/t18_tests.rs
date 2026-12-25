@@ -1,9 +1,9 @@
 use super::mcp_connections::McpSessionConnections;
 use crate::plugins::{PluginDiscoveryOptions, merge_enabled_plugin_mcp_servers};
 use agent_client_protocol::{McpServer, McpServerStdio};
+use config_plugins::PluginsConfig;
 use serde_json::json;
 use std::{fs, path::Path, time::Duration};
-use config_plugins::PluginsConfig;
 
 fn server(root: &Path, name: &str) -> McpServer {
     let script = root.join("server.py");
@@ -65,7 +65,8 @@ async fn codex_plugin_compat_t18_keeps_tool_bindings_but_releases_session_lease(
     use std::sync::Arc;
     let root = tempfile::tempdir().unwrap();
     let server = server(root.path(), "local");
-    let pool = Arc::new(McpSessionConnections::new(crate::plugins::compat::mcp_connections::host()));
+    let pool =
+        Arc::new(McpSessionConnections::new(crate::plugins::compat::mcp_connections::host()));
     let tool: Arc<dyn Tool> = Arc::new(McpTool::from_session_server(
         server.clone(),
         "pid",

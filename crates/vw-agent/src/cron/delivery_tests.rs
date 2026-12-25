@@ -60,7 +60,8 @@ async fn cron_wecom_delivery_configuration_and_reload_fail_closed() {
         )
         .unwrap();
         let scope = crate::session::ui_store::current_tenant_scope();
-        let payload = json!({"channels_config":{"cli":true,"wecom":{"bot_id":"bot","secret":"enc2:broken"}}});
+        let payload =
+            json!({"channels_config":{"cli":true,"wecom":{"bot_id":"bot","secret":"enc2:broken"}}});
         store.upsert(&scope, &payload.to_string()).unwrap();
         let error = delivery::validate_saved(&config, &delivery).await.unwrap_err().to_string();
         assert!(error.contains("密钥不可用"), "{error}");
@@ -157,9 +158,11 @@ async fn cron_wecom_delivery_webhook_routes_and_checks_receipt() {
         let config = fixture(&tmp);
         save(&config).await;
         let target = agent_cron::delivery::protect_task_webhook(
-            &scheduler::Host, &config,
+            &scheduler::Host,
+            &config,
             "https://qyapi.weixin.qq.com/cgi-bin/webhook/send?key=fixture-secret",
-        ).unwrap();
+        )
+        .unwrap();
         for code in [0, 40014] {
             let app = axum::Router::new().route(
                 "/",

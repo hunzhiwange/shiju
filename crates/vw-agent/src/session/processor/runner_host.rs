@@ -9,11 +9,7 @@ use crate::{
 };
 use serde_json::Value;
 use session_engine::session_memory::Session;
-use std::{
-    collections::HashSet,
-    path::Path,
-    sync::Arc,
-};
+use std::{collections::HashSet, path::Path, sync::Arc};
 pub(crate) struct AgentRunnerHost;
 #[path = "runner_admission.rs"]
 mod admission;
@@ -144,10 +140,7 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
     ) -> Vec<crate::tools::ToolSpec> {
         discovery.exposed_specs()
     }
-    fn system_prompt(
-        model: Option<&str>,
-        root: Option<&str>,
-    ) -> Self::Prompt {
+    fn system_prompt(model: Option<&str>, root: Option<&str>) -> Self::Prompt {
         prompt::system_with_metadata(model, root)
     }
     fn runtime_prompt(
@@ -181,10 +174,12 @@ impl session_engine::runner_host::RunnerHost for AgentRunnerHost {
         active: bool,
         message: Option<&str>,
     ) -> anyhow::Result<plugin_hooks::hook_stop::Outcome> {
-        prompt::block_on(crate::plugins::hook_stop::emit::<crate::tools::context::AgentContextHost>(context, interrupt, active, message))
+        prompt::block_on(
+            crate::plugins::hook_stop::emit::<crate::tools::context::AgentContextHost>(
+                context, interrupt, active, message,
+            ),
+        )
     }
-
-
 }
 
 impl session_engine::runner_protocol::RunnerCheckpointHost for AgentRunnerHost {
@@ -225,13 +220,9 @@ impl session_engine::runner_protocol::RunnerCheckpointHost for AgentRunnerHost {
         automatic: bool,
         completed: bool,
     ) -> Result<(), String> {
-        prompt::block_on(crate::plugins::hook_compact::emit::<crate::tools::context::AgentContextHost>(
-            session,
-            conversation,
-            model,
-            automatic,
-            completed,
-        ))
+        prompt::block_on(crate::plugins::hook_compact::emit::<
+            crate::tools::context::AgentContextHost,
+        >(session, conversation, model, automatic, completed))
         .map_err(|error| error.to_string())
     }
 }

@@ -122,11 +122,7 @@ fn is_direct_loopback(request: &Request) -> bool {
             .any(|name| name.as_str() == "forwarded" || name.as_str().starts_with("x-forwarded-"))
 }
 
-pub(crate) async fn with_delegated_local(
-    local: Local,
-    request: Request,
-    next: Next,
-) -> Response {
+pub(crate) async fn with_delegated_local(local: Local, request: Request, next: Next) -> Response {
     let scope = if is_direct_loopback(&request) { local } else { Local::default() };
     with_local(scope, next.run(request)).await
 }
@@ -810,7 +806,8 @@ fn host_id(root: &Path) -> Result<String, ApiError> {
     let file = match open_credential_file(&path, false) {
         Ok(file) => file,
         Err(error) if error.kind() == ErrorKind::NotFound => {
-            let mut candidate = tempfile::NamedTempFile::new_in(&root).map_err(|_| unavailable())?;
+            let mut candidate =
+                tempfile::NamedTempFile::new_in(&root).map_err(|_| unavailable())?;
             verify_credential_file(candidate.as_file()).map_err(|_| unavailable())?;
             write!(candidate, "urn:uuid:{}", Uuid::new_v4()).map_err(|_| unavailable())?;
             candidate.as_file().sync_all().map_err(|_| unavailable())?;

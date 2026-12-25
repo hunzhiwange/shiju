@@ -67,8 +67,9 @@ fn subagent_can_discover_plugin_mcp_after_parent_turn_ends() {
     c.plugins.enabled = vec!["fixture@alpha".into()];
     let options = options(&c);
     let turn = PluginTurnSnapshot::capture(&c).unwrap();
-    let parent = ToolUseContext::new("parent", Some(c.workspace_dir.to_string_lossy().into_owned()))
-        .with_plugin_snapshot(turn.data.clone());
+    let parent =
+        ToolUseContext::new("parent", Some(c.workspace_dir.to_string_lossy().into_owned()))
+            .with_plugin_snapshot(turn.data.clone());
     drop(turn);
 
     let child = parent.clone().for_child("child".into(), vec!["mcp_status".into()]);

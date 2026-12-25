@@ -7,12 +7,9 @@ use vw_agent_apps::{
     providers::live::commit::{ExecutionHostId, ProviderTransactions},
 };
 use {
-    vw_api_transport::ProjectScope,
-    vw_api_transport::TenantScope,
-    vw_api_app_identity::AppId,
-    vw_api_mcp_management::McpCatalogScope,
-    vw_api_mcp_management::McpConnectionDefinition,
-    vw_api_mcp_management::McpDistributionOutcome,
+    vw_api_app_identity::AppId, vw_api_mcp_management::McpCatalogScope,
+    vw_api_mcp_management::McpConnectionDefinition, vw_api_mcp_management::McpDistributionOutcome,
+    vw_api_transport::ProjectScope, vw_api_transport::TenantScope,
 };
 
 use super::{
@@ -40,10 +37,7 @@ fn cc_mcp_t27_selected_record_exposes_and_calls_the_real_tool() -> anyhow::Resul
     let workspace = fixture.path().canonicalize()?;
     fs::write(workspace.join(".vwacprc.json"), r#"{"mcpServers":[]}"#)?;
     let script = workspace.join("server.py");
-    fs::write(
-        &script,
-        gateway_agent_apps::mcp_acceptance::servers::RUNTIME_SERVER,
-    )?;
+    fs::write(&script, gateway_agent_apps::mcp_acceptance::servers::RUNTIME_SERVER)?;
     let database = GlobalDatabase::for_home(&crate::global::paths().home)?;
     let tenant = TenantScope::new("mcp-runtime-fixture", "company")?;
     let project = ProjectScope::new(tenant.clone(), "managed-project".into())?;
@@ -93,7 +87,10 @@ fn cc_mcp_t27_selected_record_exposes_and_calls_the_real_tool() -> anyhow::Resul
             let context =
                 ToolRuntimeContext::new("managed-runtime", Some(workspace.display().to_string()));
             agent_app_services::mcp::acceptance::projection::selected_record(
-                &catalog, &scope, &project, binding.record,
+                &catalog,
+                &scope,
+                &project,
+                binding.record,
                 || tool_specs_for_context(&context),
                 |id, input| Ok(execute_tool_call(id, input, &context)?),
             )?;
@@ -122,7 +119,12 @@ async fn cc_mcp_t27_runtime_selection_keeps_project_and_acp_boundaries() -> anyh
     let catalog = McpCatalogStore::new(database).unwrap();
 
     gateway_agent_apps::mcp_acceptance::runtime_scope::prepare_and_assert(
-        &catalog, &scope, &tenant_catalog, &project, &other, &url,
+        &catalog,
+        &scope,
+        &tenant_catalog,
+        &project,
+        &other,
+        &url,
     );
 
     crate::session::ui_store::with_tenant_scope(tenant, instance::provide_context(context, async {

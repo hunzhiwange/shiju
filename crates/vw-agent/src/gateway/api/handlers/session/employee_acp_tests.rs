@@ -235,7 +235,10 @@ async fn assert_employee_binding(
                 None,
                 None,
                 &workspace,
-                EmployeeAdmission::Verified { target: Some(&changed), account_scope: "verified-fixture" },
+                EmployeeAdmission::Verified {
+                    target: Some(&changed),
+                    account_scope: "verified-fixture",
+                },
             )
             .await
             .err()
@@ -445,8 +448,7 @@ for line in sys.stdin:
         .append_pair("directory", directory.to_str().unwrap())
         .finish();
     let request = |path: &str, key: Option<&str>, body: Value| {
-        let mut request = Request::post(path)
-            .header("content-type", "application/json");
+        let mut request = Request::post(path).header("content-type", "application/json");
         if let Some(key) = key {
             request = request.header(SHIJU_CREDENTIAL_HEADER, key);
         }
@@ -520,10 +522,14 @@ for line in sys.stdin:
             assert!(!sse.contains("fixture-login-a"));
             let foreign = app
                 .clone()
-                .oneshot(request(&chat_path, Some("fixture-foreign"), json!({
-                    "session_id": session,
-                    "messages": [{"role": "user", "content": "must be denied"}],
-                })))
+                .oneshot(request(
+                    &chat_path,
+                    Some("fixture-foreign"),
+                    json!({
+                        "session_id": session,
+                        "messages": [{"role": "user", "content": "must be denied"}],
+                    }),
+                ))
                 .await
                 .unwrap();
             assert_eq!(foreign.status(), StatusCode::UNAUTHORIZED);
@@ -640,15 +646,16 @@ async fn check_employee_workbench(tenant: &TenantScope, directory: &std::path::P
     use gateway_shiju_account::SHIJU_CREDENTIAL_HEADER;
     use std::{net::SocketAddr, time::Duration};
 
-    let (project, _) = crate::project::from_directory(tenant, directory.to_str().unwrap()).await.unwrap();
+    let (project, _) =
+        crate::project::from_directory(tenant, directory.to_str().unwrap()).await.unwrap();
     let sessions = format!("/projects/{}/cli-workbench/sessions", project.id);
     let app = super::super::cli_workbench::router::<()>()
         .layer(Extension(tenant.clone()))
         .layer(Extension(super::employee_account::LocalEmployeeGateway))
         .layer(Extension(ConnectInfo("127.0.0.1:12345".parse::<SocketAddr>().unwrap())));
     let request = |method: Method, path: &str, key: Option<&str>, body: Value| {
-        let mut request = Request::builder().method(method).uri(path)
-            .header("content-type", "application/json");
+        let mut request =
+            Request::builder().method(method).uri(path).header("content-type", "application/json");
         if let Some(key) = key {
             request = request.header(SHIJU_CREDENTIAL_HEADER, key);
         }
@@ -675,8 +682,14 @@ async fn check_employee_workbench(tenant: &TenantScope, directory: &std::path::P
         let session = response_json(response).await;
         let id = session["id"].as_str().unwrap();
         let binding = session_engine::binding_store::load_scoped(
-            crate::global::paths().home.clone(), tenant.clone(), &project.id, id,
-        ).await.unwrap().unwrap();
+            crate::global::paths().home.clone(),
+            tenant.clone(),
+            &project.id,
+            id,
+        )
+        .await
+        .unwrap()
+        .unwrap();
         assert_eq!(serde_json::to_value(binding.employee_target().unwrap()).unwrap(), target);
         let send = format!("{sessions}/{id}/messages");
         let message = json!({"request_id":format!("request-{kind}"), "text":"reply"});
@@ -703,7 +716,9 @@ async fn check_employee_workbench(tenant: &TenantScope, directory: &std::path::P
                 }
                 revision = message["revision"].as_u64().unwrap();
             }
-        }).await.expect("employee workbench reply");
+        })
+        .await
+        .expect("employee workbench reply");
     }
     let hidden = request(Method::GET, &sessions, foreign, Value::Null).await.unwrap();
     assert_eq!(response_json(hidden).await, json!([]));

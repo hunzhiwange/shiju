@@ -6,10 +6,13 @@ pub(crate) fn router() -> Router {
 }
 
 pub(super) fn router_with_policy(path: Option<PathBuf>) -> Router {
-    gateway_model::router_with_policy(path, gateway_model::Authorization {
-        provider_config_home: super::agent_apps::provider_config_home,
-        authorize_provider_config_access: super::agent_apps::authorize_provider_config_access,
-        #[cfg(target_os = "macos")]
-        provider_discovery_host: super::agent_apps::provider_discovery_host,
-    })
+    gateway_model::router_with_policy(
+        path,
+        gateway_model::Authorization {
+            provider_config_home: super::agent_apps::provider_config_home,
+            authorize_provider_config_access: super::agent_apps::authorize_provider_config_access,
+            #[cfg(target_os = "macos")]
+            provider_discovery_host: super::agent_apps::provider_discovery_host,
+        },
+    )
 }

@@ -23,6 +23,5 @@ pub mod transform;
 #[cfg(not(target_arch = "wasm32"))]
 pub use agent_provider::voice;
 
-
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod model_catalog_tests;

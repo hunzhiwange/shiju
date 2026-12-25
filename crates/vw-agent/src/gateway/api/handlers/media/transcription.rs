@@ -5,7 +5,8 @@ use app_models::media_capabilities::MediaCapability;
 use session_engine::{processor_clock::now_ms, processor_events::StreamEvent};
 
 use super::{
-    Code, Identity, MediaFile, MediaOperation, WORKERS, attachment, deployments, failure_code, frames,
+    Code, Identity, MediaFile, MediaOperation, WORKERS, attachment, deployments, failure_code,
+    frames,
 };
 
 pub(super) fn run(
@@ -39,7 +40,8 @@ pub(super) fn run(
     let text = runtime.block_on(async {
         let work = async {
             let (_, source) = attachment::parse(&request.query)?;
-            let source = attachment::resolve_path(&identity, Path::new(&directory), &source).await?;
+            let source =
+                attachment::resolve_path(&identity, Path::new(&directory), &source).await?;
             let file = read_audio(&identity, &source).await?;
             let output = route
                 .endpoint
@@ -54,7 +56,15 @@ pub(super) fn run(
             result = work => result,
         }
     });
-    attachment::emit_result(&request.session, turn_id, model, MediaOperation::AudioTranscribe, text, &cancel, emit)
+    attachment::emit_result(
+        &request.session,
+        turn_id,
+        model,
+        MediaOperation::AudioTranscribe,
+        text,
+        &cancel,
+        emit,
+    )
 }
 
 async fn resolve_route(
@@ -98,7 +108,9 @@ async fn read_audio(identity: &Identity, path: &Path) -> Result<MediaFile, Code>
             if identity.principal() == super::native_media_principal() {
                 return frames::extract_macos_transcription_audio(path, extension).await;
             }
-            tracing::warn!("Transcription audio extraction requires a configured FFmpeg executable");
+            tracing::warn!(
+                "Transcription audio extraction requires a configured FFmpeg executable"
+            );
             return Err(Code::Unavailable);
         }
         _ => return Err(Code::UnsupportedMedia),

@@ -1,13 +1,11 @@
 use super::dynamic_tool_store::PersistentToolPolicy;
 use super::runtime::{CreateSessionInput, SessionScope, create_session};
 use crate::tools::ToolUseContext;
+use gateway_endpoint::GatewayEndpoint;
 use serde_json::json;
 use std::sync::Arc;
-use {
-    vw_api_transport::id::TenantScope,
-};
+use vw_api_transport::id::TenantScope;
 use vw_gateway_client::GatewayClient;
-use gateway_endpoint::GatewayEndpoint;
 
 struct Fixture {
     directory: tempfile::TempDir,
@@ -72,55 +70,115 @@ impl Drop for Fixture {
         self.server.abort();
     }
 }
-use session_engine::dynamic_tool_acceptance::{self as contracts, Fixture as _, replacement, response, host_stream, execute, next_call};
+use session_engine::dynamic_tool_acceptance::{
+    self as contracts, Fixture as _, execute, host_stream, next_call, replacement, response,
+};
 impl contracts::Fixture for Fixture {
     type Context = crate::tools::context::AgentContextHost;
     type Tools = super::runtime::dynamic_hosts::HostTools;
-    async fn new(trusted: bool) -> Self { Fixture::new(trusted).await }
-    fn directory(&self) -> &str { self.directory() }
-    fn session(&self) -> &str { &self.session }
-    fn scope(&self) -> &SessionScope { &self.scope }
-    fn transport(&self) -> gateway_http::GatewayTransport { self.client.transport().clone() }
-    fn context(&self) -> Arc<ToolUseContext> { self.context() }
+    async fn new(trusted: bool) -> Self {
+        Fixture::new(trusted).await
+    }
+    fn directory(&self) -> &str {
+        self.directory()
+    }
+    fn session(&self) -> &str {
+        &self.session
+    }
+    fn scope(&self) -> &SessionScope {
+        &self.scope
+    }
+    fn transport(&self) -> gateway_http::GatewayTransport {
+        self.client.transport().clone()
+    }
+    fn context(&self) -> Arc<ToolUseContext> {
+        self.context()
+    }
     fn wrong_tenant_transport(&self) -> gateway_http::GatewayTransport {
-        GatewayClient::new(self.client.endpoint().clone().with_tenant_scope(TenantScope::new("acceptance", "other").unwrap())).unwrap().transport().clone()
+        GatewayClient::new(
+            self.client
+                .endpoint()
+                .clone()
+                .with_tenant_scope(TenantScope::new("acceptance", "other").unwrap()),
+        )
+        .unwrap()
+        .transport()
+        .clone()
     }
     async fn update_ui_title(&self) {
-        let info = super::runtime::validate_session_scope(self.scope.clone(), &self.session).await.unwrap();
+        let info = super::runtime::validate_session_scope(self.scope.clone(), &self.session)
+            .await
+            .unwrap();
         super::ui_store::with_tenant_scope_sync(self.scope.tenant().clone(), || {
             super::ui_store::with_dynamic_tool_store(&info.project_id, |store, scope| {
                 let mut ui = store.load_session(scope, &self.session)?.unwrap();
-                ui.title = "UI title".into(); store.save_session(scope, &ui)
-            }).unwrap()
+                ui.title = "UI title".into();
+                store.save_session(scope, &ui)
+            })
+            .unwrap()
         });
     }
     async fn assert_ui_title(&self) {
-        let info = super::runtime::validate_session_scope(self.scope.clone(), &self.session).await.unwrap();
+        let info = super::runtime::validate_session_scope(self.scope.clone(), &self.session)
+            .await
+            .unwrap();
         super::ui_store::with_tenant_scope_sync(self.scope.tenant().clone(), || {
             super::ui_store::with_dynamic_tool_store(&info.project_id, |store, scope| {
-                assert_eq!(store.load_session_meta(scope, &self.session)?.unwrap().title, "UI title"); Ok(())
-            }).unwrap()
+                assert_eq!(
+                    store.load_session_meta(scope, &self.session)?.unwrap().title,
+                    "UI title"
+                );
+                Ok(())
+            })
+            .unwrap()
         });
     }
     async fn saved_tools(&self) -> session_store::dynamic_tool_store::PersistedDynamicTools {
-        super::runtime::load_session(self.scope.clone(), &self.session).await.unwrap().dynamic_tools.unwrap()
+        super::runtime::load_session(self.scope.clone(), &self.session)
+            .await
+            .unwrap()
+            .dynamic_tools
+            .unwrap()
     }
     async fn other_session(&self) -> String {
-        create_session(CreateSessionInput { scope: self.scope.clone(), parent_id: None, title: None, permission: None }).await.unwrap().info.id
+        create_session(CreateSessionInput {
+            scope: self.scope.clone(),
+            parent_id: None,
+            title: None,
+            permission: None,
+        })
+        .await
+        .unwrap()
+        .info
+        .id
     }
     async fn fork_session(&self) -> String {
-        let fork: serde_json::Value = gateway_session::GatewaySessionClient::new(self.client.transport().clone()).session_fork(&self.session, Some(self.directory()), &None).await.unwrap();
+        let fork: serde_json::Value =
+            gateway_session::GatewaySessionClient::new(self.client.transport().clone())
+                .session_fork(&self.session, Some(self.directory()), &None)
+                .await
+                .unwrap();
         fork["id"].as_str().unwrap().to_owned()
     }
 }
 #[tokio::test]
-async fn dynamic_tools_acceptance_replacement_survives_resume() { contracts::dynamic_tools_acceptance_replacement_survives_resume::<Fixture>().await; }
+async fn dynamic_tools_acceptance_replacement_survives_resume() {
+    contracts::dynamic_tools_acceptance_replacement_survives_resume::<Fixture>().await;
+}
 #[tokio::test]
-async fn dynamic_tools_acceptance_default_policy_and_cross_session_are_denied() { contracts::dynamic_tools_acceptance_default_policy_and_cross_session_are_denied::<Fixture>().await; }
+async fn dynamic_tools_acceptance_default_policy_and_cross_session_are_denied() {
+    contracts::dynamic_tools_acceptance_default_policy_and_cross_session_are_denied::<Fixture>()
+        .await;
+}
 #[tokio::test]
-async fn dynamic_tools_acceptance_replacement_cancellation_and_revocation() { contracts::dynamic_tools_acceptance_replacement_cancellation_and_revocation::<Fixture>().await; }
+async fn dynamic_tools_acceptance_replacement_cancellation_and_revocation() {
+    contracts::dynamic_tools_acceptance_replacement_cancellation_and_revocation::<Fixture>().await;
+}
 #[tokio::test]
-async fn dynamic_tools_acceptance_fork_requires_new_host_and_matching_specs() { contracts::dynamic_tools_acceptance_fork_requires_new_host_and_matching_specs::<Fixture>().await; }
+async fn dynamic_tools_acceptance_fork_requires_new_host_and_matching_specs() {
+    contracts::dynamic_tools_acceptance_fork_requires_new_host_and_matching_specs::<Fixture>()
+        .await;
+}
 #[test]
 fn dynamic_tools_acceptance_search_then_call_uses_gateway_model_boundary() {
     let runtime = tokio::runtime::Runtime::new().unwrap();

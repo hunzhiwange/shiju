@@ -3,9 +3,9 @@ use super::task_mode::{handle_task_mode_message_if_needed, set_sender_task_mode}
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::config::AutonomyConfig;
 use crate::app::agent::observability::NoopObserver;
-use model_types::{ChatMessage, Provider};
 use crate::app::agent::providers::ProviderRuntimeOptions;
 use crate::app::agent::tools::Tool;
+use model_types::{ChatMessage, Provider};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};

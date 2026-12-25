@@ -1,10 +1,13 @@
-use std::sync::Arc;
 use axum::Router;
 use gateway_skill_market::routes::SkillMarketConfig;
+use std::sync::Arc;
 
 struct RuntimeSkillMarketConfig;
 impl SkillMarketConfig for RuntimeSkillMarketConfig {
-    fn skills(&self) -> std::pin::Pin<Box<dyn std::future::Future<Output = config_skills::SkillsConfig> + Send + '_>> {
+    fn skills(
+        &self,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = config_skills::SkillsConfig> + Send + '_>>
+    {
         Box::pin(async { crate::app::agent::config::get().await.skills.clone() })
     }
 }

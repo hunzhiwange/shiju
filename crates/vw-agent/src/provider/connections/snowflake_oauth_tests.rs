@@ -106,10 +106,7 @@ pub(super) mod integration {
         assert_eq!(params["scope"], scope);
         let path = format!("/provider/connections/flows/snowflake-browser/{flow_id}");
         for verb in ["GET", "DELETE"] {
-            assert_eq!(
-                gateway(other, verb, &path, Value::Null).await.0,
-                StatusCode::NOT_FOUND
-            );
+            assert_eq!(gateway(other, verb, &path, Value::Null).await.0, StatusCode::NOT_FOUND);
         }
         let client = reqwest::Client::new();
         let callback = Url::parse(&params["redirect_uri"]).unwrap();
@@ -281,7 +278,7 @@ pub(super) mod integration {
             .collect();
         drop(callbacks);
         let output = super::super::end_to_end_tests::run_fixture(
-                tokio::process::Command::new(std::env::current_exe().unwrap())
+            tokio::process::Command::new(std::env::current_exe().unwrap())
                 .args([TEST, "--nocapture"])
                 .env_clear()
                 .env("HOME", root)
@@ -294,9 +291,10 @@ pub(super) mod integration {
                 .env("SHIJU_SNOWFLAKE_OAUTH_REGISTRATIONS", json!(registrations).to_string())
                 .env(CHILD, "1")
                 .current_dir(root),
-                root,
-                Duration::from_secs(90),
-            ).await;
+            root,
+            Duration::from_secs(90),
+        )
+        .await;
         assert!(
             output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
             "{}\n{}",
@@ -313,10 +311,8 @@ pub(super) mod integration {
         }
         let _upstream = [start_upstream("account-one").await, start_upstream("account-two").await];
         let user = tenant("snowflake-user");
-        let keys = [
-            ("snowflake-user", "fixture-gateway-owner"),
-            ("other-user", "fixture-gateway-other"),
-        ];
+        let keys =
+            [("snowflake-user", "fixture-gateway-owner"), ("other-user", "fixture-gateway-other")];
         let credentials = keys.map(|(user, key)| config_gateway::GatewaySkey {
             enabled: true,
             skey: None,
@@ -356,7 +352,9 @@ pub(super) mod integration {
             StatusCode::BAD_REQUEST
         );
         let error =
-            login(&gateway_user, &gateway_other, "account-one", None, "refresh_token", "bad-code").await.unwrap_err();
+            login(&gateway_user, &gateway_other, "account-one", None, "refresh_token", "bad-code")
+                .await
+                .unwrap_err();
         assert!(!error.contains("fixture-secret"));
         let mut previous = None;
         for (position, (account, role, scope)) in [
@@ -371,7 +369,9 @@ pub(super) mod integration {
         .into_iter()
         .enumerate()
         {
-            let id = login(&gateway_user, &gateway_other, account, role, scope, MODELS[position]).await.unwrap();
+            let id = login(&gateway_user, &gateway_other, account, role, scope, MODELS[position])
+                .await
+                .unwrap();
             let path = format!("/provider/connections/{id}/select");
             assert_eq!(
                 gateway(&gateway_other, "POST", &path, Value::Null).await.0,

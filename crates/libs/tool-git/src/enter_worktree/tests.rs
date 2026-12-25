@@ -1,7 +1,7 @@
 use super::EnterWorktreeTool;
-use agent_project::instance;
 use crate::app::agent::tools::Tool;
 use crate::app::agent::tools::context::{ToolUseContext, scope_tool_use_context};
+use agent_project::instance;
 use serde_json::json;
 use std::process::Command;
 use std::sync::Arc;

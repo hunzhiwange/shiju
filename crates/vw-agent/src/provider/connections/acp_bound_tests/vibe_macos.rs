@@ -12,13 +12,21 @@ impl TitleRequests {
 
     pub(super) fn respond(&self, case: &Case, request: &Parts, body: &Value) -> Option<Response> {
         self.respond_to_prefix(
-            case, request, body,
-            "You name coding-agent sessions so the user can find one", "Vibe fixture session",
+            case,
+            request,
+            body,
+            "You name coding-agent sessions so the user can find one",
+            "Vibe fixture session",
         )
     }
 
     pub(super) fn respond_to_prefix(
-        &self, case: &Case, request: &Parts, body: &Value, prefix: &str, marker: &str,
+        &self,
+        case: &Case,
+        request: &Parts,
+        body: &Value,
+        prefix: &str,
+        marker: &str,
     ) -> Option<Response> {
         let responses = case.upstream_protocol == ModelProtocol::Responses;
         let (messages, system_role) = match case.upstream_protocol {

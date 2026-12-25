@@ -1,11 +1,16 @@
-pub use agent_pty::{event, CreateInput, Error, Info, Size, Status, UpdateInput};
-use agent_pty::{State, host::{BoxFuture, PtyHost}};
 use crate::project::instance;
+pub use agent_pty::{CreateInput, Error, Info, Size, Status, UpdateInput, event};
+use agent_pty::{
+    State,
+    host::{BoxFuture, PtyHost},
+};
 use std::sync::Arc;
 
 struct ProjectPtyHost;
 impl PtyHost for ProjectPtyHost {
-    fn directory(&self) -> String { instance::directory() }
+    fn directory(&self) -> String {
+        instance::directory()
+    }
     fn state(&self) -> BoxFuture<Arc<State>> {
         instance::state(
             "pty",

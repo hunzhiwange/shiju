@@ -61,8 +61,5 @@ fn batch_trace_retains_every_image_job_for_follow_up_edits() {
         {"id": MediaJobId::new_v4(), "operation": "video_generate"},
         {"id": second, "operation": "image_edit"},
     ]}});
-    assert_eq!(
-        image_job_references(&format!("tool media_status\n{payload}")),
-        vec![first, second],
-    );
+    assert_eq!(image_job_references(&format!("tool media_status\n{payload}")), vec![first, second],);
 }

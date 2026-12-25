@@ -48,12 +48,17 @@ pub(super) fn has_dedicated_media_endpoint(model: &model_types::Model) -> bool {
     {
         return true;
     }
-    let Some(types) = model.options.get("media_endpoint_types").and_then(serde_json::Value::as_array)
-    else { return false };
-    !types.is_empty() && types.iter().all(|name| {
-        name.as_str().and_then(MediaProtocol::from_endpoint_type)
-            .is_some_and(|protocol| protocol != MediaProtocol::ChatVision)
-    })
+    let Some(types) =
+        model.options.get("media_endpoint_types").and_then(serde_json::Value::as_array)
+    else {
+        return false;
+    };
+    !types.is_empty()
+        && types.iter().all(|name| {
+            name.as_str()
+                .and_then(MediaProtocol::from_endpoint_type)
+                .is_some_and(|protocol| protocol != MediaProtocol::ChatVision)
+        })
 }
 
 pub(super) async fn legacy_selection(
@@ -63,7 +68,8 @@ pub(super) async fn legacy_selection(
     let (provider, id) = reference.split_once('/')?;
     let model = crate::provider::provider::get_model(provider, id).await.ok();
     if let Some(model) = &model
-        && model.capabilities.input.text && model.capabilities.output.text
+        && model.capabilities.input.text
+        && model.capabilities.output.text
         && !has_dedicated_media_endpoint(model)
     {
         return None;
@@ -75,7 +81,8 @@ pub(super) async fn legacy_selection(
     let routes = project_routes(selected).await.ok()?;
     use MediaOperation::*;
     let preferred = if has_image { ImageEdit } else { ImageGenerate };
-    let route = routes.into_iter()
+    let route = routes
+        .into_iter()
         .filter(|route| route.provider_id == provider && route.model.model_id == id)
         .filter(|route| operation(route.capability).runs_in_chat_workflow())
         .min_by_key(|route| match operation(route.capability) {

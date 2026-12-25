@@ -33,7 +33,8 @@ pub(super) fn parse(query: &str) -> Result<(&str, Cow<'_, Path>), Code> {
         Some(mention) => Cow::Borrowed(Path::new(mention)),
         None => Cow::Borrowed(Path::new(path)),
     };
-    if path.as_os_str().is_empty() || path.to_str().is_some_and(|p| p.contains(['\n', '\r', '\0'])) {
+    if path.as_os_str().is_empty() || path.to_str().is_some_and(|p| p.contains(['\n', '\r', '\0']))
+    {
         return Err(Code::UnsupportedMedia);
     }
     Ok((prompt, path))

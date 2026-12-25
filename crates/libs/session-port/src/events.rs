@@ -45,6 +45,7 @@ pub enum RecoveryPhase {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelRecovery {
     pub attempt: u64,
+    /// Zero denotes network reconnection outside the service retry budget.
     pub max_attempts: u64,
     pub wait_ms: u64,
     pub reason: String,

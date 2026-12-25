@@ -33,22 +33,32 @@ use gateway_types::ApiError;
 use agent_database::GlobalDatabase;
 use workflow_engine::{
     WorkflowNodeDeltaEvent, WorkflowNodeStartedEvent, WorkflowRunEvent, WorkflowRuntime,
-    resume_workflow, run_workflow,
-    run_workflow_with_events,
+    resume_workflow, run_workflow, run_workflow_with_events,
 };
 
 pub(super) const WORKFLOW_SSE_NODE_OUTPUT_MAX_CHARS: usize = 12_000;
 pub(super) const WORKFLOW_INPUT_FULL_ACCESS: &str = "__vw_full_access";
 pub(super) const WORKFLOW_INPUT_ROOT: &str = "__vw_root";
 
-pub struct RuntimeFactory<S>(pub fn(&S, TenantScope, &WorkflowRunRequest) -> Result<WorkflowRuntime, ApiError>);
-impl<S> Clone for RuntimeFactory<S> { fn clone(&self) -> Self { Self(self.0) } }
+pub struct RuntimeFactory<S>(
+    pub fn(&S, TenantScope, &WorkflowRunRequest) -> Result<WorkflowRuntime, ApiError>,
+);
+impl<S> Clone for RuntimeFactory<S> {
+    fn clone(&self) -> Self {
+        Self(self.0)
+    }
+}
 
 pub fn router<S>(factory: RuntimeFactory<S>) -> Router<S>
-where S: Clone + Send + Sync + 'static {
+where
+    S: Clone + Send + Sync + 'static,
+{
     Router::new()
         .route("/workflow/resume", post(workflow_resume::<S>))
-        .route("/workflow/applications/chat-messages", post(workflow_applications_chat_messages::<S>))
+        .route(
+            "/workflow/applications/chat-messages",
+            post(workflow_applications_chat_messages::<S>),
+        )
         .route(
             "/workflow/applications/{uuid}/chat-messages",
             post(workflow_application_chat_messages::<S>),
@@ -314,7 +324,8 @@ pub(super) async fn workflow_applications_list(
     Extension(tenant): Extension<TenantScope>,
 ) -> Result<Json<Vec<WorkflowRecordSummary>>, ApiError> {
     let database = workflow_database()?;
-    let records = workflow_core::store::list_records(database, tenant).await.map_err(workflow_store_error)?;
+    let records =
+        workflow_core::store::list_records(database, tenant).await.map_err(workflow_store_error)?;
     Ok(Json(records))
 }
 
@@ -323,7 +334,9 @@ pub(super) async fn workflow_application_get(
     Path(uuid): Path<String>,
 ) -> Result<Json<WorkflowRecord>, ApiError> {
     let database = workflow_database()?;
-    let record = workflow_core::store::get_record(database, tenant, uuid).await.map_err(workflow_store_error)?;
+    let record = workflow_core::store::get_record(database, tenant, uuid)
+        .await
+        .map_err(workflow_store_error)?;
     Ok(Json(record))
 }
 
@@ -331,7 +344,9 @@ pub(super) async fn workflow_application_create(
     Extension(tenant): Extension<TenantScope>,
     Json(body): Json<WorkflowRecordUpsertBody>,
 ) -> Result<Json<WorkflowRecord>, ApiError> {
-    let record = workflow_core::store::create_record(workflow_database()?, tenant, body).await.map_err(workflow_store_error)?;
+    let record = workflow_core::store::create_record(workflow_database()?, tenant, body)
+        .await
+        .map_err(workflow_store_error)?;
     Ok(Json(record))
 }
 
@@ -350,8 +365,9 @@ pub(super) async fn workflow_application_delete(
     Extension(tenant): Extension<TenantScope>,
     Path(uuid): Path<String>,
 ) -> Result<Json<WorkflowRecordDeleteResponse>, ApiError> {
-    let response =
-        workflow_core::store::delete_record(workflow_database()?, tenant, uuid).await.map_err(workflow_store_error)?;
+    let response = workflow_core::store::delete_record(workflow_database()?, tenant, uuid)
+        .await
+        .map_err(workflow_store_error)?;
     Ok(Json(response))
 }
 
@@ -416,7 +432,9 @@ pub(super) async fn hydrate_workflow_yaml_from_uuid(
         return Ok(());
     }
 
-    let record = workflow_core::store::get_record(database, tenant, uuid).await.map_err(workflow_store_error)?;
+    let record = workflow_core::store::get_record(database, tenant, uuid)
+        .await
+        .map_err(workflow_store_error)?;
     body.workflow_yaml = Some(record.workflow_yaml);
     Ok(())
 }
@@ -561,7 +579,11 @@ impl WorkflowSseContext {
         }
     }
 
-    pub(super) fn send_event(&mut self, tx: &mpsc::UnboundedSender<Event>, event: WorkflowRunEvent) {
+    pub(super) fn send_event(
+        &mut self,
+        tx: &mpsc::UnboundedSender<Event>,
+        event: WorkflowRunEvent,
+    ) {
         match event {
             WorkflowRunEvent::Child { context, event } => {
                 let mut event = *event;
@@ -634,7 +656,11 @@ impl WorkflowSseContext {
         }
     }
 
-    pub(super) fn send_finished(&mut self, tx: &mpsc::UnboundedSender<Event>, response: WorkflowRunResponse) {
+    pub(super) fn send_finished(
+        &mut self,
+        tx: &mpsc::UnboundedSender<Event>,
+        response: WorkflowRunResponse,
+    ) {
         let task_id = response.run_id.clone();
         self.run_id = Some(task_id.clone());
         let message_id = response.run_id.clone();
@@ -788,7 +814,10 @@ pub(super) fn workflow_response_to_sse_events(
     events
 }
 
-pub(super) fn workflow_started_data(run_id: &str, created_at: u64) -> VibeWindowWorkflowStartedData {
+pub(super) fn workflow_started_data(
+    run_id: &str,
+    created_at: u64,
+) -> VibeWindowWorkflowStartedData {
     VibeWindowWorkflowStartedData {
         id: run_id.to_string(),
         workflow_id: "vibewindow-workflow".to_string(),
@@ -924,7 +953,10 @@ pub(super) fn text_chunk_data(event: &WorkflowNodeDeltaEvent) -> VibeWindowTextC
     }
 }
 
-pub(super) fn workflow_delta_should_stream_text(event: &WorkflowNodeDeltaEvent, streamed_text: bool) -> bool {
+pub(super) fn workflow_delta_should_stream_text(
+    event: &WorkflowNodeDeltaEvent,
+    streamed_text: bool,
+) -> bool {
     match event.node_type.as_str() {
         "llm" => event.node_id == "final_response" && !event.replace,
         "answer" | "output" | "end" => !streamed_text,
@@ -998,11 +1030,11 @@ pub(super) fn now_unix_i64() -> i64 {
 }
 
 fn workflow_store_error(error: workflow_core::store::WorkflowStoreError) -> ApiError {
-        use workflow_core::store::WorkflowStoreError;
-        let status = match &error {
-            WorkflowStoreError::Invalid(_) => StatusCode::BAD_REQUEST,
-            WorkflowStoreError::NotFound(_) => StatusCode::NOT_FOUND,
-            WorkflowStoreError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
-        };
-        ApiError { status, message: error.to_string() }
+    use workflow_core::store::WorkflowStoreError;
+    let status = match &error {
+        WorkflowStoreError::Invalid(_) => StatusCode::BAD_REQUEST,
+        WorkflowStoreError::NotFound(_) => StatusCode::NOT_FOUND,
+        WorkflowStoreError::Internal(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    };
+    ApiError { status, message: error.to_string() }
 }

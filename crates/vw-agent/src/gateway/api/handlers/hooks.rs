@@ -3,7 +3,10 @@ pub(crate) fn router() -> axum::Router<crate::gateway::AppState> {
 }
 
 impl gateway_hooks::HookRuntime for crate::hooks::HookRuntime {
-    fn build_candidate(&self, config: &crate::config::Config) -> anyhow::Result<agent_hooks::HookRuntimeCandidate> {
+    fn build_candidate(
+        &self,
+        config: &crate::config::Config,
+    ) -> anyhow::Result<agent_hooks::HookRuntimeCandidate> {
         self.build_candidate(config)
     }
     fn replace(&self, candidate: agent_hooks::HookRuntimeCandidate) {

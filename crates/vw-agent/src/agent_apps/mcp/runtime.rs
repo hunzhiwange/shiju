@@ -1,9 +1,12 @@
-use std::path::Path;
-use agent_client_protocol::McpServer;
-use vw_api_transport::ProjectScope;
-use crate::{global_database::{GlobalDatabase, run_sync_database}, project::store::ProjectStore};
 use super::McpCatalogStore;
+use crate::{
+    global_database::{GlobalDatabase, run_sync_database},
+    project::store::ProjectStore,
+};
 pub use agent_app_services::mcp::runtime::*;
+use agent_client_protocol::McpServer;
+use std::path::Path;
+use vw_api_transport::ProjectScope;
 pub(crate) fn selected_runtime_servers(
     project: &ProjectScope,
     workspace: &Path,
@@ -17,9 +20,12 @@ pub(crate) fn selected_runtime_servers(
         let Some(info) = ProjectStore::new(database.clone())?.get(project)? else {
             return Ok(Vec::new());
         };
-        McpCatalogStore::new(database)
-            .map_err(catalog_error)?
-            .runtime_servers_for_project_roots(project, &workspace,
-                std::iter::once(info.worktree.as_str()).chain(info.sandboxes.iter().map(String::as_str)), existing)
+        McpCatalogStore::new(database).map_err(catalog_error)?.runtime_servers_for_project_roots(
+            project,
+            &workspace,
+            std::iter::once(info.worktree.as_str())
+                .chain(info.sandboxes.iter().map(String::as_str)),
+            existing,
+        )
     })
 }

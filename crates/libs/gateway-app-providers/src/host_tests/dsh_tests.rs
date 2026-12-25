@@ -1,14 +1,11 @@
 use crate::{gateway::settings_store::GatewaySettingsStore, global_database::GlobalDatabase};
 use axum::{Extension, Router, middleware};
+use gateway_app_provider::GatewayAppProviderClient;
+use gateway_endpoint::GatewayEndpoint;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
-use {
-    vw_api_app_provider_terminal::dsh::*,
-    vw_api_transport::id::TenantScope,
-};
-use gateway_endpoint::GatewayEndpoint;
-use gateway_app_provider::GatewayAppProviderClient;
+use {vw_api_app_provider_terminal::dsh::*, vw_api_transport::id::TenantScope};
 const TOKEN: &str = "fixture-dsh-token-with-at-least-32-chars";
 struct Fixture {
     root: tempfile::TempDir,
@@ -49,11 +46,13 @@ impl Fixture {
         let server = tokio::spawn(async move {
             axum::serve(listener, Router::new().nest("/v1", router)).await.unwrap()
         });
-        let client = GatewayAppProviderClient::new(gateway_http::GatewayTransport::new(
-            GatewayEndpoint::new("127.0.0.1", port)
-                .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
-        )
-        .unwrap());
+        let client = GatewayAppProviderClient::new(
+            gateway_http::GatewayTransport::new(
+                GatewayEndpoint::new("127.0.0.1", port)
+                    .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
+            )
+            .unwrap(),
+        );
         Self { root, db, port, client, server }
     }
     fn file(&self) -> PathBuf {
@@ -217,7 +216,7 @@ async fn cc04_dsh_catalog_first_add_and_current_edit_use_all_profiles() {
 
 #[tokio::test]
 async fn cc04_ui_dsh_native_form_preserves_credentials_and_removes_only_member() {
-use vw_api_app_provider_base::create::ProviderSecretWrite;
+    use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     let mut original = f.request(DshActivation::Add);
     original.profile.declaration["options"]["headers"] =
@@ -281,7 +280,7 @@ use vw_api_app_provider_base::create::ProviderSecretWrite;
 
 #[tokio::test]
 async fn cc04_ui_dsh_native_only_read_and_permission_denial_are_safe() {
-use vw_api_app_provider_base::basic::ProviderBasic;
+    use vw_api_app_provider_base::basic::ProviderBasic;
     use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     let body = DshFormWrite {

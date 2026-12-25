@@ -16,13 +16,18 @@ impl gateway_session::message_host::MessageHost for Host {
     fn current_tenant_scope() -> vw_api_transport::TenantScope {
         crate::session::ui_store::current_tenant_scope()
     }
-    fn resolve_directory(query: &gateway_instance::host::InstanceQuery, headers: &HeaderMap) -> String {
+    fn resolve_directory(
+        query: &gateway_instance::host::InstanceQuery,
+        headers: &HeaderMap,
+    ) -> String {
         resolve_directory(&InstanceQuery { directory: query.directory.clone() }, headers)
     }
     fn with_tenant_instance<T: Send + 'static>(
         tenant: vw_api_transport::TenantScope,
         directory: String,
-        action: impl FnOnce() -> gateway_instance::host::HostFuture<Result<T, ApiError>> + Send + 'static,
+        action: impl FnOnce() -> gateway_instance::host::HostFuture<Result<T, ApiError>>
+        + Send
+        + 'static,
     ) -> gateway_instance::host::HostFuture<Result<T, ApiError>> {
         Box::pin(with_tenant_instance(tenant, directory, action))
     }
@@ -33,7 +38,12 @@ pub(super) async fn session_message_list(
     Query(query): Query<GatewaySessionMessageListQuery>,
     headers: HeaderMap,
 ) -> Result<Json<Vec<agent_session::message::WithParts>>, ApiError> {
-    gateway_session::message_ops::session_message_list::<Host>(Path(session_id), Query(query), headers).await
+    gateway_session::message_ops::session_message_list::<Host>(
+        Path(session_id),
+        Query(query),
+        headers,
+    )
+    .await
 }
 
 pub(super) async fn session_message_get(
@@ -41,7 +51,12 @@ pub(super) async fn session_message_get(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<agent_session::message::WithParts>, ApiError> {
-    gateway_session::message_ops::session_message_get::<Host>(Path((session_id, message_id)), Query(gateway_instance::host::InstanceQuery { directory: query.directory }), headers).await
+    gateway_session::message_ops::session_message_get::<Host>(
+        Path((session_id, message_id)),
+        Query(gateway_instance::host::InstanceQuery { directory: query.directory }),
+        headers,
+    )
+    .await
 }
 
 pub(super) async fn session_message_part_delete(
@@ -49,7 +64,12 @@ pub(super) async fn session_message_part_delete(
     Query(query): Query<InstanceQuery>,
     headers: HeaderMap,
 ) -> Result<Json<bool>, ApiError> {
-    gateway_session::message_ops::session_message_part_delete::<Host>(Path((session_id, message_id, part_id)), Query(gateway_instance::host::InstanceQuery { directory: query.directory }), headers).await
+    gateway_session::message_ops::session_message_part_delete::<Host>(
+        Path((session_id, message_id, part_id)),
+        Query(gateway_instance::host::InstanceQuery { directory: query.directory }),
+        headers,
+    )
+    .await
 }
 
 pub(super) async fn session_message_part_patch(
@@ -58,9 +78,14 @@ pub(super) async fn session_message_part_patch(
     headers: HeaderMap,
     Json(part): Json<agent_session::message::Part>,
 ) -> Result<Json<agent_session::message::Part>, ApiError> {
-    gateway_session::message_ops::session_message_part_patch::<Host>(Path((session_id, message_id, part_id)), Query(gateway_instance::host::InstanceQuery { directory: query.directory }), headers, Json(part)).await
+    gateway_session::message_ops::session_message_part_patch::<Host>(
+        Path((session_id, message_id, part_id)),
+        Query(gateway_instance::host::InstanceQuery { directory: query.directory }),
+        headers,
+        Json(part),
+    )
+    .await
 }
-
 
 #[cfg(test)]
 #[path = "message_ops_tests.rs"]

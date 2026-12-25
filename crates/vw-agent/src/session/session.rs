@@ -1,5 +1,9 @@
-pub use session_engine::session_lifecycle::{event, now_ms, Session, Message, Role, Error, Info, RevertInfo, ShareInfo, Summary, TimeInfo, CreateInput, create_slug, is_default_title, lock_metadata_writes, children, children_including_pending};
 use super::session_io::NativeSessionIo;
+pub use session_engine::session_lifecycle::{
+    CreateInput, Error, Info, Message, RevertInfo, Role, Session, ShareInfo, Summary, TimeInfo,
+    children, children_including_pending, create_slug, event, is_default_title,
+    lock_metadata_writes, now_ms,
+};
 #[path = "turn_fork.rs"]
 mod turn_fork;
 pub(crate) use turn_fork::{TurnFork, forked_session, load_fork_history};
@@ -42,6 +46,18 @@ pub async fn get_any(session_id: &str) -> Result<Info, Error> {
 pub async fn update_any(session_id: &str, f: impl FnOnce(&mut Info)) -> Result<Info, Error> {
     session_engine::session_lifecycle::update_any::<NativeSessionIo>(session_id, f).await
 }
+pub async fn move_to_project(
+    session_id: &str,
+    target_project_id: &str,
+    target_directory: &str,
+) -> Result<Info, Error> {
+    session_engine::session_lifecycle::move_to_project::<NativeSessionIo>(
+        session_id,
+        target_project_id,
+        target_directory,
+    )
+    .await
+}
 pub async fn remove(session_id: &str) -> Result<(), Error> {
     session_engine::session_lifecycle::remove::<NativeSessionIo>(session_id).await
 }
@@ -55,8 +71,15 @@ pub async fn fork(session_id: &str, message_id: Option<&str>) -> Result<Info, Er
     fork_with_parent(session_id, message_id, None).await
 }
 
-pub(crate) async fn fork_with_parent(session_id: &str, message_id: Option<&str>, parent_id: Option<String>) -> Result<Info, Error> {
-    session_engine::session_fork::fork_with_parent::<super::session_io::NativeSessionIo>(session_id, message_id, parent_id).await
+pub(crate) async fn fork_with_parent(
+    session_id: &str,
+    message_id: Option<&str>,
+    parent_id: Option<String>,
+) -> Result<Info, Error> {
+    session_engine::session_fork::fork_with_parent::<super::session_io::NativeSessionIo>(
+        session_id, message_id, parent_id,
+    )
+    .await
 }
 
 #[cfg(test)]

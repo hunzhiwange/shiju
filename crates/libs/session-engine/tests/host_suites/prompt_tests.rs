@@ -21,8 +21,7 @@ fn system_prompt_records_project_agents_path() {
     let project_agents = project.path().join("AGENTS.md");
     std::fs::write(&project_agents, "selected project protocol").expect("write project agents");
 
-    let prompt =
-        super::system_with_metadata(None, project.path().to_str());
+    let prompt = super::system_with_metadata(None, project.path().to_str());
     let project_path = crate::app::agent::util::filesystem::normalize_path(&project_agents)
         .to_string_lossy()
         .to_string();

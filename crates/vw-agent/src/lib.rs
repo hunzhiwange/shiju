@@ -123,7 +123,7 @@ pub(crate) mod multimodal;
 
 pub use agent_observability as observability;
 
-pub use ::patch::patch as patch;
+pub use ::patch::patch;
 
 pub mod permission;
 
@@ -182,7 +182,7 @@ pub mod task_lifecycle;
 
 pub mod task_plan_run;
 
-pub use agent_util::test_capabilities as test_capabilities;
+pub use agent_util::test_capabilities;
 
 #[cfg(test)]
 pub(crate) mod test_support {
@@ -219,8 +219,8 @@ pub mod worktree;
 pub mod workflow;
 
 pub use agent_cli_types::{
-    ChannelCommands, CronCommands, IntegrationCommands,
-    PluginCommands, ServiceCommands, SkillCommands,
+    ChannelCommands, CronCommands, IntegrationCommands, PluginCommands, ServiceCommands,
+    SkillCommands,
 };
 pub use config::Config;
 pub use health::initialize_runtime_build_id;
@@ -230,5 +230,10 @@ pub use health::initialize_runtime_build_id;
 mod tests;
 
 pub use app_provider_services as app_providers;
+
+#[cfg(unix)]
+pub fn try_run_workbench_pty_host() -> Option<u8> {
+    vw_agent_apps::apps::launch::workbench_pty::pty_host::try_run_from_args()
+}
 
 pub(crate) mod usage_bridge;

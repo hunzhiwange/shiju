@@ -1,24 +1,43 @@
-use std::sync::Arc;
-use anyhow::Result;
-use crate::config::Config;
 use super::HookRunner;
 use super::builtin::CommandAuditStore;
+use crate::config::Config;
 pub use agent_hooks::HookRuntimeCandidate;
+use anyhow::Result;
+use std::sync::Arc;
 #[derive(Clone)]
 pub struct HookRuntime(agent_hooks::HookRuntime);
 impl HookRuntime {
-    pub(crate) fn shared(&self) -> agent_hooks::HookRuntime { self.0.clone() }
+    pub(crate) fn shared(&self) -> agent_hooks::HookRuntime {
+        self.0.clone()
+    }
     pub fn build(config: &Config) -> Result<Self> {
-        agent_hooks::HookRuntime::build(&config.hooks, || crate::plugins::trusted_plugin_hook_handlers(config), Arc::new(NativeHookCleanup)).map(Self)
+        agent_hooks::HookRuntime::build(
+            &config.hooks,
+            || crate::plugins::trusted_plugin_hook_handlers(config),
+            Arc::new(NativeHookCleanup),
+        )
+        .map(Self)
     }
     pub fn build_candidate(&self, config: &Config) -> Result<HookRuntimeCandidate> {
-        self.0.build_candidate(&config.hooks, || crate::plugins::trusted_plugin_hook_handlers(config), Arc::new(NativeHookCleanup))
+        self.0.build_candidate(
+            &config.hooks,
+            || crate::plugins::trusted_plugin_hook_handlers(config),
+            Arc::new(NativeHookCleanup),
+        )
     }
-    pub fn replace(&self, candidate: HookRuntimeCandidate) { self.0.replace(candidate); }
-    pub fn runner_snapshot(&self) -> Option<Arc<HookRunner>> { self.0.runner_snapshot() }
-    pub fn audit_store(&self) -> CommandAuditStore { self.0.audit_store() }
+    pub fn replace(&self, candidate: HookRuntimeCandidate) {
+        self.0.replace(candidate);
+    }
+    pub fn runner_snapshot(&self) -> Option<Arc<HookRunner>> {
+        self.0.runner_snapshot()
+    }
+    pub fn audit_store(&self) -> CommandAuditStore {
+        self.0.audit_store()
+    }
 }
-pub fn build_hook_runtime(config: &Config) -> Result<HookRuntime> { HookRuntime::build(config) }
+pub fn build_hook_runtime(config: &Config) -> Result<HookRuntime> {
+    HookRuntime::build(config)
+}
 
 pub(crate) fn execution_hook_runner(config: &Config) -> Result<Option<Arc<HookRunner>>> {
     let config = tool_assembly::hooks::execution_config(config)?;

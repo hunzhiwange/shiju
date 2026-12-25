@@ -55,8 +55,10 @@ impl StreamHost for Host {
         let context = context.unwrap_or_else(|| {
             std::sync::Arc::new(crate::tools::ToolUseContext::new(session, None))
         });
-        if context.session() != session || context.tenant_scope() != *tenant
-            || context.is_delegated() || context.is_task_reply()
+        if context.session() != session
+            || context.tenant_scope() != *tenant
+            || context.is_delegated()
+            || context.is_task_reply()
         {
             return (Some(context), execution);
         }
@@ -87,11 +89,16 @@ impl StreamHost for Host {
         let source = source.unwrap_or(AcpModelSource::SessionModel);
         for capability in options.model_source_capabilities {
             match capability {
-                AcpModelSourceCapability::Supported { source: supported } if source == supported => {
+                AcpModelSourceCapability::Supported { source: supported }
+                    if source == supported =>
+                {
                     return Ok(source);
                 }
                 AcpModelSourceCapability::Unsupported { source: unsupported, reason }
-                    if source == unsupported => return Err(reason.message()),
+                    if source == unsupported =>
+                {
+                    return Err(reason.message());
+                }
                 _ => {}
             }
         }
@@ -115,18 +122,18 @@ impl StreamHost for Host {
             return ((inherited, execution), None);
         };
         let Ok(identity) = super::super::media::authenticate_request(
-            tenant.clone(), headers, local_media_principal,
-        ).await
+            tenant.clone(),
+            headers,
+            local_media_principal,
+        )
+        .await
         else {
             return ((inherited, execution), None);
         };
         let principal = identity.principal();
         let context = inherited
             .filter(|context| context.session() == session && context.tenant_scope() == *tenant)
-            .map_or_else(
-                || crate::tools::ToolUseContext::new(session, None),
-                |ctx| (*ctx).clone(),
-            )
+            .map_or_else(|| crate::tools::ToolUseContext::new(session, None), |ctx| (*ctx).clone())
             .with_media_authority(Some((principal, tokio::runtime::Handle::current())));
         ((Some(std::sync::Arc::new(context)), execution), Some(principal))
     }
@@ -187,9 +194,10 @@ impl StreamHost for Host {
         employee: session_engine::admission::EmployeeAdmission<'_>,
     ) -> anyhow::Result<(session_engine::agent_binding::AgentBinding, config_aggregate::Config)>
     {
-        session_engine::admission::prepare_with_employee::<crate::session::agent_binding::AdmissionHost>(
-            session, agent, None, model, path, employee,
-        ).await
+        session_engine::admission::prepare_with_employee::<
+            crate::session::agent_binding::AdmissionHost,
+        >(session, agent, None, model, path, employee)
+        .await
     }
     async fn resolve_full_access(
         session: &str,
@@ -271,7 +279,12 @@ impl StreamHost for Host {
         }
         let employee = input.employee.take().map(|(target, authorization)| {
             crate::session::llm::employee_context::Launch::new(
-                tenant.clone(), input.session.clone(), target, authorization.account_scope, authorization.credential, authorization.stop,
+                tenant.clone(),
+                input.session.clone(),
+                target,
+                authorization.account_scope,
+                authorization.credential,
+                authorization.stop,
             )
         });
         crate::session::ui_store::with_tenant_scope_sync(tenant, || {
@@ -290,7 +303,9 @@ impl StreamHost for Host {
                         if employee.is_none() {
                             let context = match image_turn::chat_workflow(&mut request) {
                                 Ok(None) => {
-                                    if let Some(selection) = image_turn::selection(&request.options, &request.query) {
+                                    if let Some(selection) =
+                                        image_turn::selection(&request.options, &request.query)
+                                    {
                                         image_turn::run(selection, &request, emit);
                                         return;
                                     }
@@ -302,7 +317,9 @@ impl StreamHost for Host {
                             match context {
                                 Ok(Some(content)) => {
                                     if let Some(history) = persisted_history.as_mut() {
-                                        history.push(serde_json::json!({"role": "user", "content": content}));
+                                        history.push(
+                                            serde_json::json!({"role": "user", "content": content}),
+                                        );
                                     }
                                     request.history.push(session_ui_types::ChatMessage {
                                         role: session_ui_types::ChatRole::User,
@@ -314,22 +331,30 @@ impl StreamHost for Host {
                                 }
                                 Ok(None) => {}
                                 Err(error) => {
-                                    emit(session_engine::processor_events::StreamEvent::Error(error.into()));
+                                    emit(session_engine::processor_events::StreamEvent::Error(
+                                        error.into(),
+                                    ));
                                     return;
                                 }
                             }
                         }
                         let run = || {
-                            crate::session::llm::employee_context::with_processor_launch(employee, || {
-                                crate::session::processor::run_gateway_turn(
-                                    request,
-                                    persisted_history,
-                                    move |event| {
-                                        gateway_session::prompt_adapter::observe_event(&event, &mut before_emit);
-                                        emit(event)
-                                    },
-                                )
-                            })
+                            crate::session::llm::employee_context::with_processor_launch(
+                                employee,
+                                || {
+                                    crate::session::processor::run_gateway_turn(
+                                        request,
+                                        persisted_history,
+                                        move |event| {
+                                            gateway_session::prompt_adapter::observe_event(
+                                                &event,
+                                                &mut before_emit,
+                                            );
+                                            emit(event)
+                                        },
+                                    )
+                                },
+                            )
                         };
                         #[cfg(not(target_arch = "wasm32"))]
                         chatgpt::with_local_sync(_execution, run);
@@ -358,9 +383,7 @@ use axum::{Extension, Json, extract::Query, http::HeaderMap};
 #[cfg(test)]
 use gateway_session::stream::*;
 #[cfg(all(not(test), not(target_arch = "wasm32")))]
-pub(crate) use gateway_session::stream::{
-    GatewayChatStreamCollected, StreamTurnMessageIds,
-};
+pub(crate) use gateway_session::stream::{GatewayChatStreamCollected, StreamTurnMessageIds};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use gateway_session::stream::{
     GatewayChatStreamCollected, StreamTurnMessageIds, split_stream_model_ref,
@@ -392,8 +415,7 @@ pub(crate) async fn collect_controlled_child_chat_stream(
     let _cancel_on_drop = cancellation.clone().drop_guard();
     let receiver = Host::with_tenant_instance(tenant.clone(), dir.clone(), move || {
         Box::pin(async move {
-            domain::start_subagent_chat_stream::<Host>(tenant, dir, body, cancellation)
-                .await
+            domain::start_subagent_chat_stream::<Host>(tenant, dir, body, cancellation).await
         })
     })
     .await?;
@@ -505,9 +527,7 @@ pub(crate) fn reserve_stream_agent_session(
     directory: &str,
     created_ms: u64,
 ) -> anyhow::Result<()> {
-    domain::reserve_stream_agent_session(
-        tenant, project_id, session_id, directory, created_ms,
-    )
+    domain::reserve_stream_agent_session(tenant, project_id, session_id, directory, created_ms)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -523,7 +543,11 @@ pub(crate) async fn chat_stream(
     let local = super::employee_account::allowed(local, peer, &headers);
     let tenant = crate::session::ui_store::current_tenant_scope();
     let local_media = super::super::media::local_principal(
-        &tenant, media_access.as_deref(), peer, &uri, &headers,
+        &tenant,
+        media_access.as_deref(),
+        peer,
+        &uri,
+        &headers,
     );
     domain::chat_stream_with_employee::<Host>(
         Query(gateway_instance::host::InstanceQuery { directory: query.directory }),

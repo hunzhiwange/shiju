@@ -40,8 +40,7 @@ async fn channel_worker_panic_releases_busy_state_and_allows_retry() {
             panicked: AtomicBool::new(false),
             sends: AtomicU64::new(0),
         });
-        let ctx =
-            Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone())));
+        let ctx = Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone())));
         let mut msg = message("first", name, "sender", "room");
         msg.content = "hello".into();
         process_channel_message(ctx.clone(), msg.clone(), CancellationToken::new()).await;
@@ -91,8 +90,7 @@ async fn channel_worker_abort_releases_busy_state_and_notifies_stop() {
             entered: tokio::sync::Notify::new(),
             release: tokio::sync::Notify::new(),
         });
-        let ctx =
-            Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone())));
+        let ctx = Arc::new(context(&tmp.path().join("missing"), name, Some(channel.clone())));
         let mut msg = message("first", name, "sender", "room");
         msg.content = "hello".into();
         let cancellation = CancellationToken::new();

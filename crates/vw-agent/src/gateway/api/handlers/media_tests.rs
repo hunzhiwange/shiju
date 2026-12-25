@@ -88,7 +88,10 @@ fn media_gateway_flow_rechecks_input_shape() {
         validate_inputs(MediaOperation::AudioTranscribe, None, &[]),
         Err(Code::UnsupportedMedia)
     );
-    assert_eq!(validate_inputs(MediaOperation::AudioTranscribe, None, &[file("video/mp4")]), Ok(()));
+    assert_eq!(
+        validate_inputs(MediaOperation::AudioTranscribe, None, &[file("video/mp4")]),
+        Ok(())
+    );
     assert_eq!(
         validate_inputs(MediaOperation::AudioTranscribe, None, &[file("video/quicktime")]),
         Err(Code::UnsupportedMedia)
@@ -294,7 +297,14 @@ impl Fixture {
             .header("x-platform-id", &platform)
             .header("x-company-id", "owner")
             .query(&[("project_id", project.id.as_str())])
-            .send().await.unwrap().error_for_status().unwrap().json::<MediaModels>().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json::<MediaModels>()
+            .await
+            .unwrap();
         assert_eq!(project_models, models);
         let global_models = client
             .get(format!("{}{MEDIA_MODELS_PATH}", gateway.base))
@@ -302,7 +312,14 @@ impl Fixture {
             .header("x-platform-id", &platform)
             .header("x-company-id", "owner")
             .query(&[("global", true)])
-            .send().await.unwrap().error_for_status().unwrap().json::<MediaModels>().await.unwrap();
+            .send()
+            .await
+            .unwrap()
+            .error_for_status()
+            .unwrap()
+            .json::<MediaModels>()
+            .await
+            .unwrap();
         assert_eq!(global_models, models);
         let model = models
             .models
@@ -352,7 +369,10 @@ impl Fixture {
         self.image_posts.load(Ordering::Relaxed)
     }
 
-    pub(crate) async fn tool_context(&self, authenticated: bool) -> Option<Arc<crate::tools::ToolUseContext>> {
+    pub(crate) async fn tool_context(
+        &self,
+        authenticated: bool,
+    ) -> Option<Arc<crate::tools::ToolUseContext>> {
         self.context_for_token(authenticated.then_some(TOKEN)).await
     }
 
@@ -360,7 +380,10 @@ impl Fixture {
         self.context_for_token(Some(OTHER_TOKEN)).await.unwrap()
     }
 
-    async fn context_for_token(&self, token: Option<&str>) -> Option<Arc<crate::tools::ToolUseContext>> {
+    async fn context_for_token(
+        &self,
+        token: Option<&str>,
+    ) -> Option<Arc<crate::tools::ToolUseContext>> {
         use crate::gateway::api::handlers::session::stream::Host;
         use gateway_session::stream_host::StreamHost as _;
 

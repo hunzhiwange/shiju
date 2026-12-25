@@ -190,9 +190,10 @@ async fn path_get_reports_global_and_instance_paths() {
 #[tokio::test]
 async fn path_get_uses_directory_header_when_query_missing() {
     let temp = tempfile::tempdir().expect("tempdir");
-    let Json(info) = path_get::<Host>(Query(InstanceQuery { directory: None }), headers_for(temp.path()))
-        .await
-        .expect("path_get should succeed");
+    let Json(info) =
+        path_get::<Host>(Query(InstanceQuery { directory: None }), headers_for(temp.path()))
+            .await
+            .expect("path_get should succeed");
 
     assert_eq!(info.directory, temp.path().to_string_lossy());
 }

@@ -194,3 +194,26 @@ fn role_priorities_respect_missing_search_and_current_media_requests() {
         ["file_read", "glob", "grep"]
     );
 }
+
+#[test]
+fn note_tools_are_deferred_by_default_and_exposed_when_selected_or_searched() {
+    let specs = ["tool_search", "file_read", "memo_create", "sticky_create"].map(spec);
+    let session = ToolDiscoverySession::new(role("main").apply(specs.to_vec()));
+    let visible = || session.exposed_specs().into_iter().map(|s| s.id).collect::<Vec<_>>();
+    assert_eq!(visible(), ["file_read", "tool_search"]);
+    session.search(json!({"query": "备忘录 便笺"})).unwrap();
+    assert_eq!(visible(), ["file_read", "memo_create", "sticky_create", "tool_search"]);
+
+    let query = "保存总结\n\n<session_control_selection>\n工具：memo_create\n</session_control_selection>";
+    assert!(session_selected_tool(query, "memo_create"));
+    assert!(!session_selected_tool(query, "sticky_create"));
+    let selected = TurnToolExposure {
+        memo: session_selected_tool(query, "memo_create"),
+        sticky: session_selected_tool(query, "sticky_create"),
+        ..role("main")
+    };
+    assert_eq!(
+        first(selected, &["tool_search", "file_read", "memo_create", "sticky_create"]),
+        ["file_read", "memo_create", "tool_search"]
+    );
+}

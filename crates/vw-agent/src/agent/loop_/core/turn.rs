@@ -1,10 +1,10 @@
 use crate::app::agent::approval::ApprovalManager;
 use crate::app::agent::hooks::HookRunner;
 use crate::app::agent::observability::Observer;
-use model_types::{ChatMessage, Provider};
 use crate::app::agent::security::SecurityPolicy;
 use crate::app::agent::tools::Tool;
 use anyhow::Result;
+use model_types::{ChatMessage, Provider};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 
@@ -30,10 +30,21 @@ pub(crate) async fn agent_turn(
     skills: Option<&mut super::skills::CoreSkillSession>,
 ) -> Result<String> {
     agent_loop::core::turn::agent_turn::<super::skills::NativeCoreSkillHost, _, _>(
-        &super::tool_loop::services(), provider, history, tools_registry, observer,
-        provider_name, model, temperature, silent, multimodal_config,
-        max_iterations, hooks, skills,
-    ).await
+        &super::tool_loop::services(),
+        provider,
+        history,
+        tools_registry,
+        observer,
+        provider_name,
+        model,
+        temperature,
+        silent,
+        multimodal_config,
+        max_iterations,
+        hooks,
+        skills,
+    )
+    .await
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -57,10 +68,30 @@ pub(crate) async fn run_tool_call_loop_with_non_cli_approval_context(
     security: Option<Arc<SecurityPolicy>>,
     excluded_tools: &[String],
 ) -> Result<String> {
-    agent_loop::core::turn::run_tool_call_loop_with_non_cli_approval_context::<super::skills::NativeCoreSkillHost, _, _>(
-        &super::tool_loop::services(), provider, history, tools_registry, observer,
-        provider_name, model, temperature, silent, approval, channel_name, non_cli_approval_context,
-        multimodal_config, max_iterations, cancellation_token, on_delta, hooks, security,
+    agent_loop::core::turn::run_tool_call_loop_with_non_cli_approval_context::<
+        super::skills::NativeCoreSkillHost,
+        _,
+        _,
+    >(
+        &super::tool_loop::services(),
+        provider,
+        history,
+        tools_registry,
+        observer,
+        provider_name,
+        model,
+        temperature,
+        silent,
+        approval,
+        channel_name,
+        non_cli_approval_context,
+        multimodal_config,
+        max_iterations,
+        cancellation_token,
+        on_delta,
+        hooks,
+        security,
         excluded_tools,
-    ).await
+    )
+    .await
 }

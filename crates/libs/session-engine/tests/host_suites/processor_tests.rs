@@ -6,18 +6,6 @@ mod tests {
     use crate::app::agent::session::session::{Role, Session};
     use crate::app::agent::tools::ToolRuntimeContext;
 
-
-
-
-
-
-
-
-
-
-
-
-
     #[test]
     fn query_tool_call_detected() {
         let q = r#"
@@ -149,10 +137,4 @@ mod tests {
                 .is_some_and(|content| content.contains("先读取样式文件"))
         );
     }
-
-
-
-
-
-
 }

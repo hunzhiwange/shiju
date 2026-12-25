@@ -76,12 +76,12 @@ pub mod session_tool;
 pub mod shell;
 pub mod skill;
 pub mod sleep;
+#[cfg(not(target_arch = "wasm32"))]
+mod task_board;
 pub mod thread_tool;
 pub mod todo;
 pub(crate) mod tool_search;
 mod toolset;
-#[cfg(not(target_arch = "wasm32"))]
-mod task_board;
 pub mod traits;
 pub mod url_validation;
 pub mod web_fetch;
@@ -151,13 +151,23 @@ pub use shell::session_tools::{BashCancelTool, BashWaitTool};
 pub use skill::SkillTool;
 
 impl tool_services::skill::SkillHost for context::AgentContextHost {
-    fn load_session_skills(workspace: &std::path::Path, config: &crate::config::Config, sources: &Self::SessionSkillSources, full: bool) -> anyhow::Result<Vec<crate::skills::Skill>> {
+    fn load_session_skills(
+        workspace: &std::path::Path,
+        config: &crate::config::Config,
+        sources: &Self::SessionSkillSources,
+        full: bool,
+    ) -> anyhow::Result<Vec<crate::skills::Skill>> {
         crate::skills::load_session_skills(workspace, config, sources, full)
     }
-    fn load_skills_with_config(workspace: &std::path::Path, config: &crate::config::Config) -> Vec<crate::skills::Skill> {
+    fn load_skills_with_config(
+        workspace: &std::path::Path,
+        config: &crate::config::Config,
+    ) -> Vec<crate::skills::Skill> {
         crate::skills::load_skills_with_config(workspace, config)
     }
-    async fn default_agent() -> Result<String, String> { crate::agent::default_agent().await }
+    async fn default_agent() -> Result<String, String> {
+        crate::agent::default_agent().await
+    }
     async fn permission_rules(name: &str) -> Option<crate::permission::next::Ruleset> {
         crate::agent::permission_rules(name).await
     }
@@ -165,14 +175,19 @@ impl tool_services::skill::SkillHost for context::AgentContextHost {
         crate::question::ask(input).await.map_err(|error| error.to_string())
     }
     #[cfg(not(target_arch = "wasm32"))]
-    fn inherit_scope<F: std::future::Future + Send>(future: F) -> impl std::future::Future<Output = F::Output> + Send
-    where F::Output: Send {
+    fn inherit_scope<F: std::future::Future + Send>(
+        future: F,
+    ) -> impl std::future::Future<Output = F::Output> + Send
+    where
+        F::Output: Send,
+    {
         let tenant = crate::session::ui_store::current_tenant_scope();
-        let project = crate::project::instance::project().map(|project| crate::project::instance::Context {
-            directory: crate::project::instance::directory(),
-            worktree: crate::project::instance::worktree(),
-            project,
-        });
+        let project =
+            crate::project::instance::project().map(|project| crate::project::instance::Context {
+                directory: crate::project::instance::directory(),
+                worktree: crate::project::instance::worktree(),
+                project,
+            });
         crate::session::ui_store::with_tenant_scope(tenant, async move {
             match project {
                 Some(project) => crate::project::instance::provide_context(project, future).await,
@@ -192,21 +207,19 @@ pub use tool_types::{
     ToolResult, ToolSpec,
 };
 
-#[cfg(all(not(test), not(target_arch = "wasm32")))]
-pub(crate) use scheduler::{
-    PendingToolCall, ScheduledToolBatchMode, schedule_tool_calls,
-};
 #[cfg(any(test, target_arch = "wasm32"))]
 pub(crate) use scheduler::{
     PendingToolCall, ScheduledToolBatch, ScheduledToolBatchMode, schedule_tool_calls,
 };
+#[cfg(all(not(test), not(target_arch = "wasm32")))]
+pub(crate) use scheduler::{PendingToolCall, ScheduledToolBatchMode, schedule_tool_calls};
+#[cfg(any(test, target_arch = "wasm32"))]
+pub(crate) use toolset::execute_agent_tool_call;
 pub use toolset::{
     ExecutedToolCall, ToolCallError, ToolRuntimeContext, all_tools, all_tools_with_runtime,
     default_tools, default_tools_with_runtime, execute_tool_call, execute_tool_from_registry,
     is_binary, tool_specs_for_context,
 };
-#[cfg(any(test, target_arch = "wasm32"))]
-pub(crate) use toolset::execute_agent_tool_call;
 pub use web_fetch::WebFetchTool;
 pub use web_search_tool::WebSearchTool;
 
@@ -215,10 +228,10 @@ pub use tool_assembly::ids::*;
 #[cfg(test)]
 use crate::app::agent::config::DelegateAgentConfig;
 #[cfg(test)]
+use crate::app::agent::security::SecurityPolicy;
+#[cfg(test)]
 #[cfg(test)]
 use runtime_types::RuntimeAdapter;
-#[cfg(test)]
-use crate::app::agent::security::SecurityPolicy;
 #[cfg(test)]
 use std::collections::HashMap;
 #[cfg(test)]
@@ -239,7 +252,6 @@ mod tests;
 pub(crate) use delegate::DelegateTool;
 
 pub(crate) use toolset::execute_bound_app_tool;
-
 
 pub mod client_tool;
 #[cfg(test)]
@@ -264,16 +276,20 @@ impl tool_services::BatchHost for context::AgentContextHost {
 
 impl tool_files::FileToolHost for context::AgentContextHost {
     fn session_skill_allows_read(
-        path: &std::path::Path, security: &crate::security::SecurityPolicy,
+        path: &std::path::Path,
+        security: &crate::security::SecurityPolicy,
     ) -> bool {
         context::current_tool_use_context().is_some_and(|context| {
-            context::mounted_skill_allows_read(&context, security, path)
-                || {
-                    #[cfg(not(target_arch = "wasm32"))]
-                    { agent_skills::bundled::is_bundled_skill_file(path) }
-                    #[cfg(target_arch = "wasm32")]
-                    { false }
+            context::mounted_skill_allows_read(&context, security, path) || {
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    agent_skills::bundled::is_bundled_skill_file(path)
                 }
+                #[cfg(target_arch = "wasm32")]
+                {
+                    false
+                }
+            }
         })
     }
     async fn skill_directories() -> Vec<String> {

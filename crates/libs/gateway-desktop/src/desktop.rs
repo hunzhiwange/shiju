@@ -22,11 +22,14 @@ const COMPOSER_MODES_BY_USER: &str = "task_board_composer_modes_by_user";
 const USER_PREFERENCE_KEYS: &[&str] = &[
     gateway_desktop_settings::OPEN_PROJECT_TABS_PREF_KEY,
     gateway_desktop_settings::PROJECT_RESOURCE_TABS_PREF_KEY,
+    gateway_desktop_settings::SIDEBAR_CUSTOM_SECTIONS_PREF_KEY,
     "task_board_create_composer_mode",
     "task_board_reply_composer_mode",
     gateway_desktop_settings::TASK_DETAIL_COMMENT_ONLY_PREF_KEY,
     gateway_desktop_settings::TASK_DETAIL_REPLY_AGENT_PREF_KEY,
     gateway_desktop_settings::TASK_DETAIL_REPLY_MODEL_PREF_KEY,
+    gateway_desktop_settings::TASK_STATUS_COLLAPSED_GROUPS_PREF_KEY,
+    gateway_desktop_settings::WORK_EXPANDED_SPACES_PREF_KEY,
     gateway_desktop_settings::WORKBENCH_AGENT_LAUNCH_PREF_KEY,
 ];
 const DESKTOP_PROJECT_PREFERENCES_NAMESPACE: &str = "desktop.project_preferences";
@@ -203,9 +206,9 @@ pub fn preferences_router<S: Clone + Send + Sync + 'static>() -> Router<S> {
         .route("/desktop/note-files", post(note_files::upload)
             .layer(axum::extract::DefaultBodyLimit::max(gateway_desktop_settings::note_files::MAX_BYTES))
             .get(note_files::download))
-        .route("/desktop/memos", get(memos::load).put(memos::save))
+        .route("/desktop/memos", get(memos::load).post(memos::create).put(memos::save))
         .route("/desktop/memos/evaluate", post(memos::evaluate))
-        .route("/desktop/stickies", get(stickies::load).put(stickies::save))
+        .route("/desktop/stickies", get(stickies::load).post(stickies::create).put(stickies::save))
 }
 
 async fn preferences_get(

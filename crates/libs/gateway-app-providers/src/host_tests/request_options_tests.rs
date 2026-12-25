@@ -8,10 +8,10 @@ use sha2::{Digest, Sha256};
 use std::os::unix::fs::PermissionsExt;
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_base::claude::*;
-use vw_api_app_provider_profiles::codex_catalog::*;
 use vw_api_app_provider_edit::request_options::*;
+use vw_api_app_provider_profiles::codex_catalog::*;
 use vw_api_transport::id::TenantScope;
-use {gateway_endpoint::{GatewayEndpoint}, {vw_gateway_client::GatewayClient}};
+use {gateway_endpoint::GatewayEndpoint, vw_gateway_client::GatewayClient};
 const TOKEN: &str = "fixture-options-token-with-at-least-32-characters";
 struct Fixture {
     root: tempfile::TempDir,
@@ -99,9 +99,11 @@ fn request() -> RequestOptionsWrite {
 async fn cc04_ui_endpoints_options_survive_native_save_and_never_return_secrets() {
     let f = Fixture::new().await;
     for app in [AppId::Claude, AppId::Codex] {
-        let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(app, "fixture", &request(), TOKEN)
-            .await
-            .unwrap();
+        let result =
+            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                .app_provider_request_options_save(app, "fixture", &request(), TOKEN)
+                .await
+                .unwrap();
         assert!(result.headers_configured);
         assert_eq!(result.application, RequestOptionsApplication::NotApplied);
         let public = serde_json::to_string(&result).unwrap();
@@ -109,24 +111,30 @@ async fn cc04_ui_endpoints_options_survive_native_save_and_never_return_secrets(
         let before: Value = serde_json::from_str(&f.row(app)).unwrap();
         if app == AppId::Claude {
             let body=serde_json::from_value(json!({"targetHostId":"host","fields":{"name":"再次原生保存","category":null,"notes":null,"websiteUrl":null},"config":{"kind":"third_party","baseUrl":"https://fixture.test","apiKeyHeader":false,"apiKey":{"action":"keep"}},"model":null,"apply":false})).unwrap();
-            let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).claude_form_update("fixture", &body, TOKEN).await.unwrap();
+            let result =
+                gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                    .claude_form_update("fixture", &body, TOKEN)
+                    .await
+                    .unwrap();
             assert_eq!(result.live, ClaudeLiveResult::NotAttempted);
         } else {
             let mut profile: CodexProfile =
                 serde_json::from_value(before["codex"].clone()).unwrap();
             profile.name = "再次原生保存".into();
-            let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).codex_provider_save(
-                    "fixture",
-                    &CodexWrite {
-                        target_host_id: "host".into(),
-                        profile,
-                        catalog: None,
-                        activation: ClaudeActivation::CatalogOnly,
-                    },
-                    TOKEN,
-                )
-                .await
-                .unwrap();
+            let result =
+                gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                    .codex_provider_save(
+                        "fixture",
+                        &CodexWrite {
+                            target_host_id: "host".into(),
+                            profile,
+                            catalog: None,
+                            activation: ClaudeActivation::CatalogOnly,
+                        },
+                        TOKEN,
+                    )
+                    .await
+                    .unwrap();
             assert_eq!(result.live, ClaudeLiveResult::NotAttempted);
         }
         let after: Value = serde_json::from_str(&f.row(app)).unwrap();
@@ -137,7 +145,8 @@ async fn cc04_ui_endpoints_options_survive_native_save_and_never_return_secrets(
             "fake-sensitive-header"
         );
         assert_eq!(
-            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_read(app, "fixture", &target(), TOKEN)
+            gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+                .app_provider_request_options_read(app, "fixture", &target(), TOKEN)
                 .await
                 .unwrap(),
             result
@@ -159,42 +168,43 @@ async fn cc04_ui_endpoints_options_permissions_validation_and_explicit_clear() {
     let f = Fixture::new().await;
     let before = f.row(AppId::Claude);
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &request(), "invalid")
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .app_provider_request_options_save(AppId::Claude, "fixture", &request(), "invalid")
             .await
             .is_err()
     );
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_read(AppId::Claude, "fixture", &target(), "invalid")
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .app_provider_request_options_read(AppId::Claude, "fixture", &target(), "invalid")
             .await
             .is_err()
     );
     let mut invalid = request();
     invalid.target_host_id = "another-host".into();
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &invalid, TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .app_provider_request_options_save(AppId::Claude, "fixture", &invalid, TOKEN)
             .await
             .is_err()
     );
     invalid = request();
-    invalid
-        .options
-        .request_headers
-        .as_mut()
-        .unwrap()
-        .insert("Bad Header".into(), "fixture".into());
+    invalid.options.request_headers.as_mut().unwrap().insert("Bad Header".into(), "fixture".into());
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &invalid, TOKEN)
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .app_provider_request_options_save(AppId::Claude, "fixture", &invalid, TOKEN)
             .await
             .is_err()
     );
     assert_eq!(before, f.row(AppId::Claude));
-    gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &request(), TOKEN)
+    gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .app_provider_request_options_save(AppId::Claude, "fixture", &request(), TOKEN)
         .await
         .unwrap();
     let clear: RequestOptionsWrite =
         serde_json::from_value(json!({"targetHostId":"host","options":{"requestHeaders":{}}}))
             .unwrap();
-    let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_request_options_save(AppId::Claude, "fixture", &clear, TOKEN)
+    let result = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .app_provider_request_options_save(AppId::Claude, "fixture", &clear, TOKEN)
         .await
         .unwrap();
     assert!(!result.headers_configured);
@@ -203,10 +213,11 @@ async fn cc04_ui_endpoints_options_permissions_validation_and_explicit_clear() {
 #[tokio::test]
 async fn cc04_ui_endpoints_native_address_book_persists_full_url_and_server_time() {
     use vw_api_app_provider_edit::endpoints::AppProviderEndpointChange as Change;
-use vw_api_app_provider_edit::endpoints::AppProviderEndpointKind as Kind;
+    use vw_api_app_provider_edit::endpoints::AppProviderEndpointKind as Kind;
     let f = Fixture::new().await;
     let url = "https://fixture.test/v1/messages/".to_string();
-    let rows = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_endpoint_change(
+    let rows = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .app_provider_endpoint_change(
             AppId::Claude,
             "fixture",
             &Change::Add { url: url.clone(), kind: Kind::FullUrl },
@@ -217,7 +228,8 @@ use vw_api_app_provider_edit::endpoints::AppProviderEndpointKind as Kind;
     assert_eq!(rows[0].kind, Kind::FullUrl);
     assert!(rows[0].added_at > 0);
     assert_eq!(rows[0].last_used, None);
-    let rows = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_endpoint_change(
+    let rows = gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+        .app_provider_endpoint_change(
             AppId::Claude,
             "fixture",
             &Change::MarkUsed { url: url.clone(), kind: Kind::FullUrl },
@@ -225,13 +237,20 @@ use vw_api_app_provider_edit::endpoints::AppProviderEndpointKind as Kind;
         .await
         .unwrap();
     assert!(rows[0].last_used.unwrap() >= rows[0].added_at);
-    assert_eq!(gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_endpoints(AppId::Claude, "fixture").await.unwrap(), rows);
+    assert_eq!(
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .app_provider_endpoints(AppId::Claude, "fixture")
+            .await
+            .unwrap(),
+        rows
+    );
     let stored: Value = serde_json::from_str(&f.row(AppId::Claude)).unwrap();
     assert_eq!(stored["customEndpoints"], serde_json::to_value(&rows).unwrap());
     assert_eq!(stored["claude"]["config"]["api_key"], "fake-secret");
     let before = f.row(AppId::Claude);
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_endpoint_change(
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .app_provider_endpoint_change(
                 AppId::Claude,
                 "fixture",
                 &Change::Add {
@@ -244,7 +263,8 @@ use vw_api_app_provider_edit::endpoints::AppProviderEndpointKind as Kind;
     );
     assert_eq!(f.row(AppId::Claude), before);
     assert!(
-        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone()).app_provider_endpoint_change(
+        gateway_app_provider::GatewayAppProviderClient::new(f.client.transport().clone())
+            .app_provider_endpoint_change(
                 AppId::Claude,
                 "fixture",
                 &Change::Remove { url, kind: Kind::FullUrl }

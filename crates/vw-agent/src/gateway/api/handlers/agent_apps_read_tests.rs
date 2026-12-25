@@ -1,11 +1,11 @@
 use crate::global_database::GlobalDatabase;
-use gateway_agent_apps::icon_acceptance::check_scopes;
 use axum::{
     Extension, Router,
     body::Body,
     http::{Request, StatusCode},
     middleware,
 };
+use gateway_agent_apps::icon_acceptance::check_scopes;
 use tower::ServiceExt;
 
 fn router(database: GlobalDatabase) -> Router {

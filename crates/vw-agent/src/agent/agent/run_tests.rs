@@ -21,11 +21,17 @@ async fn run_propagates_default_agent_factory_error_for_unknown_provider() {
 }
 #[tokio::test]
 async fn run_applies_overrides_and_returns_agent_response() {
-    agent_loop::agent::test_support::run_tests::run_applies_overrides_and_returns_agent_response::<crate::agent::loop_::core::skills::NativeCoreSkillHost>().await;
+    agent_loop::agent::test_support::run_tests::run_applies_overrides_and_returns_agent_response::<
+        crate::agent::loop_::core::skills::NativeCoreSkillHost,
+    >()
+    .await;
 }
 #[tokio::test]
 async fn run_uses_documented_provider_and_model_fallbacks() {
-    agent_loop::agent::test_support::run_tests::run_uses_documented_provider_and_model_fallbacks::<crate::agent::loop_::core::skills::NativeCoreSkillHost>().await;
+    agent_loop::agent::test_support::run_tests::run_uses_documented_provider_and_model_fallbacks::<
+        crate::agent::loop_::core::skills::NativeCoreSkillHost,
+    >()
+    .await;
 }
 #[tokio::test]
 async fn run_propagates_provider_error_without_recording_end_event() {
@@ -33,5 +39,8 @@ async fn run_propagates_provider_error_without_recording_end_event() {
 }
 #[tokio::test]
 async fn run_accepts_empty_message_string() {
-    agent_loop::agent::test_support::run_tests::run_accepts_empty_message_string::<crate::agent::loop_::core::skills::NativeCoreSkillHost>().await;
+    agent_loop::agent::test_support::run_tests::run_accepts_empty_message_string::<
+        crate::agent::loop_::core::skills::NativeCoreSkillHost,
+    >()
+    .await;
 }

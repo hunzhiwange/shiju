@@ -21,7 +21,8 @@ async fn handle_command_list_accepts_default_config() {
 #[tokio::test]
 async fn handle_command_list_marks_configured_channel() {
     let mut config = Config::default();
-    config.channels_config.webhook = Some(agent_config::runtime_schema::WebhookConfig { port: 8787, secret: None });
+    config.channels_config.webhook =
+        Some(agent_config::runtime_schema::WebhookConfig { port: 8787, secret: None });
 
     handle_command(ChannelCommands::List, &config)
         .await

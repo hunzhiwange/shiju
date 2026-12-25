@@ -60,6 +60,8 @@ fn optional_tools_default_enabled_without_becoming_required() {
         "cron_run",
         "cron_runs",
         "exec_command",
+        "memo_create",
+        "sticky_create",
     ] {
         assert!(!super::DEFAULT_ENABLED_TOOL_IDS.contains(&id), "{id}");
     }

@@ -1,12 +1,12 @@
-pub use agent_multimodal::ocr::*;
+use crate::app::agent::provider::provider as model_catalog;
+use crate::app::agent::providers::session_llm::SessionLlmProvider;
 use agent_multimodal::analysis::{
     RawImageAnalysis, analysis_system_prompt, analysis_user_prompt_with_image,
     parse_analysis_model_output,
 };
-use crate::app::agent::provider::provider as model_catalog;
-use crate::app::agent::providers::session_llm::SessionLlmProvider;
-use model_types::Provider;
+pub use agent_multimodal::ocr::*;
 use async_trait::async_trait;
+use model_types::Provider;
 
 pub struct SessionImageTextExtractor {
     provider: SessionLlmProvider,

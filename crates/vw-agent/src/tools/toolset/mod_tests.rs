@@ -1,11 +1,9 @@
 use super::*;
-use crate::app::agent::config::{
-    Config,
-};
+use crate::app::agent::config::Config;
 use crate::app::agent::runtime::NativeRuntime;
-use runtime_types::RuntimeAdapter;
 use crate::app::agent::security::SecurityPolicy;
 use crate::app::agent::tools::traits::Tool;
+use runtime_types::RuntimeAdapter;
 use serde_json::json;
 use std::collections::HashMap;
 use std::path::Path;
@@ -65,7 +63,12 @@ fn retired_tools_are_absent_even_when_explicitly_requested() {
     let ctx = ToolRuntimeContext::new("tool-catalog", Some(dir.path().display().to_string()));
     let specs = tool_specs_for_context(&ctx);
     let retired = [
-        "git_operations", "ls", "enter_worktree", "exit_worktree", "EnterWorktree", "ExitWorktree",
+        "git_operations",
+        "ls",
+        "enter_worktree",
+        "exit_worktree",
+        "EnterWorktree",
+        "ExitWorktree",
     ];
     let allowed = crate::session::processor::allowed_tool_ids_for_request_from_specs(
         &specs,

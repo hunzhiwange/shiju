@@ -86,14 +86,19 @@ pub(super) fn local_principal(
             || gateway_types::tenant_scope::user_id(headers).ok()?.as_ref()
                 != vw_api_transport::DEFAULT_USER_ID
             || !gateway_provider::is_local_catalog_request(
-                tenant, Some(Extension(gateway_provider::LocalProviderCatalog)), peer, uri, headers,
+                tenant,
+                Some(Extension(gateway_provider::LocalProviderCatalog)),
+                peer,
+                uri,
+                headers,
             )
         {
             return None;
         }
         let mut credentials = headers.get_all(gateway_http::local_media::HEADER).iter();
         let credential = credentials.next()?.to_str().ok()?;
-        if credentials.next().is_some() || credential.len() != 64
+        if credentials.next().is_some()
+            || credential.len() != 64
             || !constant_time_eq(&access.0, &hash_skey(credential))
         {
             return None;
@@ -162,7 +167,9 @@ pub(super) async fn authenticate_request(
     let config = agent_config::runtime::get_global_for_tenant(&tenant)
         .await
         .map_err(|_| Code::Unavailable)?;
-    if !config.gateway.auth_enabled && let (None, Some(principal)) = (token, local) {
+    if !config.gateway.auth_enabled
+        && let (None, Some(principal)) = (token, local)
+    {
         return Ok(Identity { tenant, principal });
     }
     let token = token.ok_or(Code::Unauthorized)?;
@@ -285,14 +292,16 @@ fn is_unpaired_local_catalog(
     peer: Option<Extension<ConnectInfo<SocketAddr>>>,
     headers: &HeaderMap,
 ) -> bool {
-    matches!(query, Ok(Query(CatalogQuery { global: true, session_id: None, project_id: None, .. })))
-        && tenant == &TenantScope::default()
+    matches!(
+        query,
+        Ok(Query(CatalogQuery { global: true, session_id: None, project_id: None, .. }))
+    ) && tenant == &TenantScope::default()
         && local.is_some()
         && peer.is_some_and(|Extension(ConnectInfo(peer))| peer.ip().is_loopback())
         && !headers.contains_key(header::AUTHORIZATION)
-        && !headers.keys().any(|key| {
-            key == header::FORWARDED || key.as_str().starts_with("x-forwarded-")
-        })
+        && !headers
+            .keys()
+            .any(|key| key == header::FORWARDED || key.as_str().starts_with("x-forwarded-"))
 }
 
 async fn models(
@@ -334,8 +343,11 @@ async fn models(
                     let scope =
                         ProjectScope::new(identity.tenant.clone(), ProjectId::from(project_id))
                             .map_err(|_| Code::InvalidRequest)?;
-                    let directory = crate::project::get(&scope).await.map_err(|_| Code::Unavailable)?
-                        .ok_or(Code::NotFound)?.worktree;
+                    let directory = crate::project::get(&scope)
+                        .await
+                        .map_err(|_| Code::Unavailable)?
+                        .ok_or(Code::NotFound)?
+                        .worktree;
                     Some(directory)
                 }
                 _ => return Err(Code::InvalidRequest),
@@ -454,9 +466,9 @@ async fn submit(Extension(identity): Extension<Identity>, request: Request) -> R
                 Some(&request.deployment_id),
                 Some(&request.model_id),
             )?;
-            let (status, job) = reserve(
-                request, context, files, selection, tokio::runtime::Handle::current(),
-            ).await?;
+            let (status, job) =
+                reserve(request, context, files, selection, tokio::runtime::Handle::current())
+                    .await?;
             Ok((status, Json(job)))
         }
         .await,
@@ -497,9 +509,8 @@ async fn submit_for_context(
         .map(|index| context.media_image_source(index).ok_or(Code::NotFound))
         .transpose()?;
     let (identity, runtime) = Identity::from_tool_context(context)?;
-    let context = identity
-        .session(MediaSessionQuery { session_id: context.session().into() })
-        .await?;
+    let context =
+        identity.session(MediaSessionQuery { session_id: context.session().into() }).await?;
     let request_id = submission.request_id;
     let scope = context.scope.clone();
     match blocking(move || storage()?.jobs.get(&scope, request_id)).await {
@@ -517,11 +528,8 @@ async fn submit_for_context(
         preferred_model,
     )
     .await?;
-    let mut inputs: Vec<_> = submission
-        .asset_ids
-        .into_iter()
-        .map(|asset_id| MediaInput::Asset { asset_id })
-        .collect();
+    let mut inputs: Vec<_> =
+        submission.asset_ids.into_iter().map(|asset_id| MediaInput::Asset { asset_id }).collect();
     if let Some(source) = attachment {
         inputs.push(attached_image(&identity, &context, source).await?);
     }
@@ -579,7 +587,9 @@ async fn attached_image(
             reader.limits(limits);
             let image = reader.decode().map_err(|_| Code::UnsupportedMedia)?;
             let mut png = std::io::Cursor::new(Vec::new());
-            image.write_to(&mut png, image::ImageFormat::Png).map_err(|_| Code::UnsupportedMedia)?;
+            image
+                .write_to(&mut png, image::ImageFormat::Png)
+                .map_err(|_| Code::UnsupportedMedia)?;
             MediaInput::upload("image/png".into(), png.get_ref())
         })
         .await;
@@ -621,25 +631,22 @@ async fn select_context_route(
             (!selected, route.provider_id != deployments::SHIJU_PROVIDER_ID)
         });
     }
-    let qualified = model_id.as_deref().filter(|id| {
-        deployment_id.is_none()
-            && !routes.iter().any(|route| {
-                route.model.model_id == *id && route.model.operations.contains(&operation)
-            })
-    }).and_then(|id| id.split_once('/'));
+    let qualified = model_id
+        .as_deref()
+        .filter(|id| {
+            deployment_id.is_none()
+                && !routes.iter().any(|route| {
+                    route.model.model_id == *id && route.model.operations.contains(&operation)
+                })
+        })
+        .and_then(|id| id.split_once('/'));
     let model_id = if let Some((provider, model)) = qualified {
         routes.retain(|route| route.provider_id == provider);
         Some(model)
     } else {
         model_id.as_deref()
     };
-    deployments::select(
-        routes,
-        operation,
-        has_inputs,
-        deployment_id.as_deref(),
-        model_id,
-    )
+    deployments::select(routes, operation, has_inputs, deployment_id.as_deref(), model_id)
 }
 
 fn default_operation(operation: MediaOperation) -> Option<config_tools::MediaDefaultOperation> {
@@ -661,10 +668,8 @@ pub(crate) async fn jobs_for_tool(
 ) -> Result<Vec<Result<MediaJob, Code>>, Code> {
     let _slot = REQUESTS.try_acquire().map_err(|_| Code::Backpressure)?;
     let (identity, _) = Identity::from_tool_context(context)?;
-    let scope = identity
-        .session(MediaSessionQuery { session_id: context.session().into() })
-        .await?
-        .scope;
+    let scope =
+        identity.session(MediaSessionQuery { session_id: context.session().into() }).await?.scope;
     blocking(move || {
         let store = storage()?;
         Ok(ids.into_iter().map(|id| store.jobs.get(&scope, id)).collect())

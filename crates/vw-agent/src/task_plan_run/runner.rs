@@ -1,8 +1,8 @@
 use async_trait::async_trait;
 use serde_json::Value;
 use std::path::Path;
-use tokio_util::sync::CancellationToken;
 pub use task_plan_runner::{SessionRunRequest, SessionRunner};
+use tokio_util::sync::CancellationToken;
 #[derive(Debug, Default, Clone)]
 pub struct GatewaySessionRunner {
     tenant: vw_api_transport::TenantScope,
@@ -110,36 +110,127 @@ impl SessionRunner for GatewaySessionRunner {
             session_skills: Default::default(),
         };
 
-        let result =
-            crate::channels::session::run_session_processor_for_channel(processor_request, delta_tx)
-                .await
-                .map_err(|error| error.to_string());
+        let result = crate::channels::session::run_session_processor_for_channel(
+            processor_request,
+            delta_tx,
+        )
+        .await
+        .map_err(|error| error.to_string());
         cancel_on_drop.disarm();
         result
     }
 }
 
-
-pub async fn run_task_plan<R: SessionRunner + ?Sized, F: FnMut(vw_api_task::TaskPlanRunStreamEventDto) -> bool>(task_id: &str, request: &vw_api_task::TaskPlanRunRequest, runner: &R, on_event: F) -> Result<(), String> {
-    ensure_host(); task_plan_runner::run_task_plan(task_id, request, runner, on_event).await
+pub async fn run_task_plan<
+    R: SessionRunner + ?Sized,
+    F: FnMut(vw_api_task::TaskPlanRunStreamEventDto) -> bool,
+>(
+    task_id: &str,
+    request: &vw_api_task::TaskPlanRunRequest,
+    runner: &R,
+    on_event: F,
+) -> Result<(), String> {
+    ensure_host();
+    task_plan_runner::run_task_plan(task_id, request, runner, on_event).await
 }
-pub async fn run_task_plan_with_cancellation<R: SessionRunner + ?Sized, F: FnMut(vw_api_task::TaskPlanRunStreamEventDto) -> bool>(task_id: &str, request: &vw_api_task::TaskPlanRunRequest, runner: &R, cancellation: tokio_util::sync::CancellationToken, on_event: F) -> Result<(), String> {
-    ensure_host(); task_plan_runner::run_task_plan_with_cancellation(task_id, request, runner, cancellation, on_event).await
+pub async fn run_task_plan_with_cancellation<
+    R: SessionRunner + ?Sized,
+    F: FnMut(vw_api_task::TaskPlanRunStreamEventDto) -> bool,
+>(
+    task_id: &str,
+    request: &vw_api_task::TaskPlanRunRequest,
+    runner: &R,
+    cancellation: tokio_util::sync::CancellationToken,
+    on_event: F,
+) -> Result<(), String> {
+    ensure_host();
+    task_plan_runner::run_task_plan_with_cancellation(
+        task_id,
+        request,
+        runner,
+        cancellation,
+        on_event,
+    )
+    .await
 }
 struct Host;
 impl task_plan_runner::PlanRunHost for Host {
-    fn recursive_orchestration_policy(&self) -> &'static str { crate::agent::prompt::multi_agent::recursive_orchestration_policy() }
-    fn current_tenant_scope(&self) -> vw_api_transport::id::TenantScope { crate::session::ui_store::current_tenant_scope() }
-    fn reserve_pending_session(&self, tenant: &vw_api_transport::id::TenantScope, info: &crate::session::session::Info) -> anyhow::Result<crate::session::session::Info> { crate::session::ui_store::reserve_pending_session(tenant, info) }
-    fn load_agent_session_scoped_for_tenant(&self, tenant: &vw_api_transport::id::TenantScope, session_id: &str, scope: Option<&str>) -> Option<crate::session::session::Info> { crate::session::ui_store::load_agent_session_scoped_for_tenant(tenant, session_id, scope) }
-    fn load_session_scoped_for_tenant_fallible(&self, tenant: &vw_api_transport::id::TenantScope, id: &str, scope: Option<&str>) -> anyhow::Result<Option<crate::session::ui_types::ChatSession>> { crate::session::ui_store::load_session_scoped_for_tenant_fallible(tenant, id, scope) }
-    fn has_committed_first_response(&self, tenant: &vw_api_transport::id::TenantScope, project_id: &str, session_id: &str) -> anyhow::Result<bool> { crate::session::ui_store::has_committed_first_response(tenant, project_id, session_id) }
-    fn commit_first_response(&self, tenant: &vw_api_transport::id::TenantScope, project_id: &str, commit: crate::session::store::FirstResponseCommit<'_>) -> anyhow::Result<bool> { crate::session::ui_store::commit_first_response(tenant, project_id, commit) }
-    fn save_session_ui_scoped_for_tenant(&self, tenant: &vw_api_transport::id::TenantScope, session: &crate::session::ui_types::ChatSession, scope: Option<&str>, preserve_calls: bool) -> anyhow::Result<std::path::PathBuf> { crate::session::ui_store::save_session_ui_scoped_for_tenant(tenant, session, scope, preserve_calls) }
-    fn replace_session_ui_history_scoped_for_tenant(&self, tenant: &vw_api_transport::id::TenantScope, expected: &session_ui_types::ChatSession, session: &session_ui_types::ChatSession, scope: Option<&str>) -> anyhow::Result<()> { session_store::ui_store::replace_session_ui_history_scoped_for_tenant(tenant, expected, session, scope) }
-    fn now_ms(&self) -> u64 { crate::session::session::now_ms() }
-    fn create_slug(&self) -> String { crate::session::session::create_slug() }
-
+    fn recursive_orchestration_policy(&self) -> &'static str {
+        crate::agent::prompt::multi_agent::recursive_orchestration_policy()
+    }
+    fn current_tenant_scope(&self) -> vw_api_transport::id::TenantScope {
+        crate::session::ui_store::current_tenant_scope()
+    }
+    fn reserve_pending_session(
+        &self,
+        tenant: &vw_api_transport::id::TenantScope,
+        info: &crate::session::session::Info,
+    ) -> anyhow::Result<crate::session::session::Info> {
+        crate::session::ui_store::reserve_pending_session(tenant, info)
+    }
+    fn load_agent_session_scoped_for_tenant(
+        &self,
+        tenant: &vw_api_transport::id::TenantScope,
+        session_id: &str,
+        scope: Option<&str>,
+    ) -> Option<crate::session::session::Info> {
+        crate::session::ui_store::load_agent_session_scoped_for_tenant(tenant, session_id, scope)
+    }
+    fn load_session_scoped_for_tenant_fallible(
+        &self,
+        tenant: &vw_api_transport::id::TenantScope,
+        id: &str,
+        scope: Option<&str>,
+    ) -> anyhow::Result<Option<crate::session::ui_types::ChatSession>> {
+        crate::session::ui_store::load_session_scoped_for_tenant_fallible(tenant, id, scope)
+    }
+    fn has_committed_first_response(
+        &self,
+        tenant: &vw_api_transport::id::TenantScope,
+        project_id: &str,
+        session_id: &str,
+    ) -> anyhow::Result<bool> {
+        crate::session::ui_store::has_committed_first_response(tenant, project_id, session_id)
+    }
+    fn commit_first_response(
+        &self,
+        tenant: &vw_api_transport::id::TenantScope,
+        project_id: &str,
+        commit: crate::session::store::FirstResponseCommit<'_>,
+    ) -> anyhow::Result<bool> {
+        crate::session::ui_store::commit_first_response(tenant, project_id, commit)
+    }
+    fn save_session_ui_scoped_for_tenant(
+        &self,
+        tenant: &vw_api_transport::id::TenantScope,
+        session: &crate::session::ui_types::ChatSession,
+        scope: Option<&str>,
+        preserve_calls: bool,
+    ) -> anyhow::Result<std::path::PathBuf> {
+        crate::session::ui_store::save_session_ui_scoped_for_tenant(
+            tenant,
+            session,
+            scope,
+            preserve_calls,
+        )
+    }
+    fn replace_session_ui_history_scoped_for_tenant(
+        &self,
+        tenant: &vw_api_transport::id::TenantScope,
+        expected: &session_ui_types::ChatSession,
+        session: &session_ui_types::ChatSession,
+        scope: Option<&str>,
+    ) -> anyhow::Result<()> {
+        session_store::ui_store::replace_session_ui_history_scoped_for_tenant(
+            tenant, expected, session, scope,
+        )
+    }
+    fn now_ms(&self) -> u64 {
+        crate::session::session::now_ms()
+    }
+    fn create_slug(&self) -> String {
+        crate::session::session::create_slug()
+    }
 }
 pub(super) fn ensure_host() {
     static INIT: std::sync::Once = std::sync::Once::new();

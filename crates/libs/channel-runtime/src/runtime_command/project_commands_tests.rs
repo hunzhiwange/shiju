@@ -38,11 +38,10 @@ async fn channel_project_select_invalid_preserves_project_session_and_history() 
 async fn channel_project_select_default_recovers_invalid_override() {
     let (_a, ctx, a) = registered_context().await;
     let mut msg = channel_message(None);
-    ctx.project_state
-        .lock()
-        .unwrap()
-        .selections
-        .insert(ChannelChatScope::from_message(&msg, crate::session::ui_store::current_tenant_scope()), "missing".into());
+    ctx.project_state.lock().unwrap().selections.insert(
+        ChannelChatScope::from_message(&msg, crate::session::ui_store::current_tenant_scope()),
+        "missing".into(),
+    );
     msg.content = "/project default".into();
     assert!(handle_project_command(&ctx, &msg).await.contains("已切换"));
     assert_eq!(resolve_channel_message_snapshot(&ctx, &msg).await.unwrap().scope.project, a.id);

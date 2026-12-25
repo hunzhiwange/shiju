@@ -1,6 +1,6 @@
 use super::*;
-use channel_types::ChannelMessage;
 use crate::app::agent::config::schema::WebhookConfig;
+use channel_types::ChannelMessage;
 use std::future::pending;
 use std::sync::Arc;
 use std::time::Duration;

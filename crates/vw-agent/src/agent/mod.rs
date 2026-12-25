@@ -25,15 +25,19 @@ struct DefinitionHost;
 
 #[async_trait::async_trait]
 impl agent_loop::definitions::DefinitionHost for DefinitionHost {
-    async fn agent_configs() -> Result<std::collections::HashMap<String, config_agent::DelegateAgentConfig>, String> {
+    async fn agent_configs()
+    -> Result<std::collections::HashMap<String, config_agent::DelegateAgentConfig>, String> {
         Ok(crate::config::get_current().await.map_err(|error| error.to_string())?.agents.clone())
     }
 
     async fn app_config() -> Result<serde_json::Value, String> {
         let tenant = crate::session::ui_store::current_tenant_scope();
-        tokio::task::spawn_blocking(move || crate::session::ui_config::load_app_config_result(&tenant))
-            .await.map_err(|error| error.to_string())?
-            .map_err(|error| error.to_string())
+        tokio::task::spawn_blocking(move || {
+            crate::session::ui_config::load_app_config_result(&tenant)
+        })
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| error.to_string())
     }
 
     async fn skill_dirs() -> Vec<String> {
@@ -61,6 +65,8 @@ pub async fn permission_rules(name: &str) -> Option<permission_runtime::next::Ru
     agent_loop::definitions::permission_rules::<DefinitionHost>(name).await
 }
 
-pub(crate) async fn native_permission_ceiling(name: &str) -> Result<permission_runtime::next::Ruleset, String> {
+pub(crate) async fn native_permission_ceiling(
+    name: &str,
+) -> Result<permission_runtime::next::Ruleset, String> {
     agent_loop::definitions::native_permission_ceiling::<DefinitionHost>(name).await
 }

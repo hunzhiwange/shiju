@@ -104,8 +104,7 @@ async fn session_tool_first_response_keeps_running_task_out_of_history() {
         move |_directory: String, request: vw_api_chat::chat::GatewayChatStreamRequest| {
             let content = request.messages[0]["content"].as_str().expect("user prompt content");
             let source =
-                session_text::parse_task_session_source_marker(content)
-                    .expect("source marker");
+                session_text::parse_task_session_source_marker(content).expect("source marker");
             assert_eq!(source.content, "Work");
             started_tx.lock().expect("started lock").take().expect("one call").send(()).ok();
             let finish_rx = finish_rx.lock().expect("finish lock").take().expect("one call");

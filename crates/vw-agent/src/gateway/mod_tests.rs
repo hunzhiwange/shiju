@@ -1,20 +1,17 @@
 use super::*;
 
 use crate::app::agent::config::Config;
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::Router;
 use axum::body::Body;
 use axum::http::Request;
 use axum::http::StatusCode;
+use model_types::Provider;
 use parking_lot::Mutex;
 use std::sync::Arc;
 use std::time::Duration;
 use tower::util::ServiceExt;
-use {
-    vw_api_transport::id::COMPANY_ID_HEADER,
-    vw_api_transport::id::PLATFORM_ID_HEADER,
-};
+use {vw_api_transport::id::COMPANY_ID_HEADER, vw_api_transport::id::PLATFORM_ID_HEADER};
 
 struct StaticProvider;
 

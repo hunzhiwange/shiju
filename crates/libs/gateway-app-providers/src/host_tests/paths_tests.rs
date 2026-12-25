@@ -2,8 +2,8 @@
 use axum::{Router, middleware};
 use sha2::{Digest, Sha256};
 use std::{os::unix::fs::PermissionsExt, path::Path};
-use {vw_api_app_identity::AppId, vw_api_transport::id::TenantScope};
 use vw_api_app_provider_environment::paths::*;
+use {vw_api_app_identity::AppId, vw_api_transport::id::TenantScope};
 const TOKEN: &str = "fixture-config-reader-token-over-32-chars";
 fn policy(root: &Path) -> std::path::PathBuf {
     std::fs::set_permissions(root, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -26,7 +26,7 @@ fn policy(root: &Path) -> std::path::PathBuf {
 
 #[tokio::test]
 async fn cc04_paths_sdk_api_execution_home_and_permission_boundary() {
-    use {gateway_endpoint::{GatewayEndpoint}, {vw_gateway_client::GatewayClient}};
+    use {gateway_endpoint::GatewayEndpoint, vw_gateway_client::GatewayClient};
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir(root.path().join("custom")).unwrap();
     let path = root.path().join("custom/models.yaml");
@@ -48,7 +48,10 @@ async fn cc04_paths_sdk_api_execution_home_and_permission_boundary() {
         target_host_id: "host".into(),
         directory_override: Some("~/custom".into()),
     };
-    let result = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_paths(AppId::Omp, &request, TOKEN).await.unwrap();
+    let result = gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+        .app_provider_paths(AppId::Omp, &request, TOKEN)
+        .await
+        .unwrap();
     assert_eq!(result.directory, root.path().join("custom").to_str().unwrap());
     assert!(
         result
@@ -67,7 +70,10 @@ async fn cc04_paths_sdk_api_execution_home_and_permission_boundary() {
     }
     request.target_host_id = "host".into();
     assert!(matches!(
-        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_paths(AppId::Omp, &request, "invalid").await.unwrap_err(),
+        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+            .app_provider_paths(AppId::Omp, &request, "invalid")
+            .await
+            .unwrap_err(),
         gateway_http::AgentAppsReadError::Http { status: 401, .. }
     ));
     let foreign = GatewayClient::new(
@@ -76,12 +82,18 @@ async fn cc04_paths_sdk_api_execution_home_and_permission_boundary() {
     )
     .unwrap();
     assert!(matches!(
-        gateway_app_provider::GatewayAppProviderClient::new(foreign.transport().clone()).app_provider_paths(AppId::Omp, &request, TOKEN).await.unwrap_err(),
+        gateway_app_provider::GatewayAppProviderClient::new(foreign.transport().clone())
+            .app_provider_paths(AppId::Omp, &request, TOKEN)
+            .await
+            .unwrap_err(),
         gateway_http::AgentAppsReadError::Http { status: 403, .. }
     ));
     request.directory_override = Some("/outside-authorization".into());
     assert!(matches!(
-        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone()).app_provider_paths(AppId::Omp, &request, TOKEN).await.unwrap_err(),
+        gateway_app_provider::GatewayAppProviderClient::new(client.transport().clone())
+            .app_provider_paths(AppId::Omp, &request, TOKEN)
+            .await
+            .unwrap_err(),
         gateway_http::AgentAppsReadError::Http { status: 400, .. }
     ));
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "fixture-secret");

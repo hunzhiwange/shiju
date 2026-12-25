@@ -20,10 +20,16 @@ use sha2::{Digest, Sha256};
 use vw_api_app_identity::AppId;
 use vw_api_app_provider_base::AppProviderWrite;
 use vw_api_app_provider_base::ProviderProtocol;
+use vw_api_model_catalog::*;
 use vw_api_transport::id::ModelId;
 use vw_api_transport::id::TenantScope;
-use vw_api_model_catalog::*;
-use {gateway_endpoint::{GatewayAuth, GatewayEndpoint}, {gateway_http::AgentAppsReadError, vw_api_chat::GatewayChatStreamEvent, vw_api_chat::GatewayChatStreamRequest, vw_gateway_client::GatewayClient}};
+use {
+    gateway_endpoint::{GatewayAuth, GatewayEndpoint},
+    {
+        gateway_http::AgentAppsReadError, vw_api_chat::GatewayChatStreamEvent,
+        vw_api_chat::GatewayChatStreamRequest, vw_gateway_client::GatewayClient,
+    },
+};
 
 use crate::{
     app_providers::AppProviderStore, config, gateway, global_database::GlobalDatabase, project,
@@ -220,15 +226,7 @@ impl Fixture {
         );
         let server =
             Loopback::serve(gateway::dynamic_tools_acceptance_router().layer(Extension(db))).await;
-        Self {
-            tenant,
-            project,
-            deployment,
-            database_path,
-            server,
-            _upstream: upstream,
-            requests,
-        }
+        Self { tenant, project, deployment, database_path, server, _upstream: upstream, requests }
     }
 
     fn endpoint(&self) -> GatewayEndpoint {
@@ -239,7 +237,9 @@ impl Fixture {
     }
 
     fn client(&self) -> GatewayModelCatalogClient {
-        GatewayModelCatalogClient::new(gateway_http::GatewayTransport::new(self.endpoint()).unwrap())
+        GatewayModelCatalogClient::new(
+            gateway_http::GatewayTransport::new(self.endpoint()).unwrap(),
+        )
     }
 
     async fn read(&self, deployment: &ModelCatalogIdentity) -> ModelCatalogReadResponse {

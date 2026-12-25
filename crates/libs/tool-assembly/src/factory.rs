@@ -12,9 +12,11 @@ pub enum ToolConstruction {
 #[cfg(not(target_arch = "wasm32"))]
 KnowledgeRead(tool_services::knowledge::KnowledgeReadAction),
 #[cfg(not(target_arch = "wasm32"))]
-KnowledgeWrite(tool_services::knowledge::KnowledgeWriteAction),
+KnowledgeWrite,
 #[cfg(not(target_arch = "wasm32"))]
 KnowledgeIndex(tool_services::knowledge::KnowledgeIndexAction),
+#[cfg(not(target_arch = "wasm32"))]
+NoteCreate(tool_services::notes::NoteCreateKind),
 #[cfg(not(target_arch = "wasm32"))]
 ShellTool,
 #[cfg(not(target_arch = "wasm32"))]
@@ -338,19 +340,21 @@ pub fn all_tools_with_runtime<H: FactoryHost>(
         && !turn.is_task_reply()
     {
         use tool_services::knowledge::{
-            KnowledgeIndexAction as Index, KnowledgeReadAction as Read, KnowledgeWriteAction as Write,
+            KnowledgeIndexAction as Index, KnowledgeReadAction as Read,
         };
-        use ToolConstruction::{KnowledgeIndex, KnowledgeRead, KnowledgeWrite};
+        use tool_services::notes::NoteCreateKind as NoteKind;
+        use ToolConstruction::{KnowledgeIndex, KnowledgeRead, KnowledgeWrite, NoteCreate};
 
         for action in [
             KnowledgeRead(Read::List),
             KnowledgeRead(Read::Documents),
             KnowledgeRead(Read::Search),
             KnowledgeRead(Read::Read),
-            KnowledgeWrite(Write::Create),
-            KnowledgeWrite(Write::Import),
+            KnowledgeWrite,
             KnowledgeIndex(Index::Status),
             KnowledgeIndex(Index::Reindex),
+            NoteCreate(NoteKind::Memo),
+            NoteCreate(NoteKind::Sticky),
         ] {
             let tool = H::construct(action, &construction);
             if (tool.is_read_only() || security.can_act())

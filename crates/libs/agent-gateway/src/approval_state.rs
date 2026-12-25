@@ -28,6 +28,14 @@ pub async fn approval_manager_for_current_instance(tenant: TenantScope) -> Arc<A
     lock.entry(key).or_insert_with(|| manager.clone()).clone()
 }
 
+pub fn approval_managers_for_tenant(tenant: &TenantScope) -> Vec<Arc<ApprovalManager>> {
+    let lock = APPROVAL_MANAGERS.lock().unwrap_or_else(|error| error.into_inner());
+    lock.iter()
+        .filter(|((scope, _), _)| scope == tenant)
+        .map(|(_, manager)| manager.clone())
+        .collect()
+}
+
 pub fn clear_approval_manager_for_directory(directory: &str) {
     if let Ok(mut lock) = APPROVAL_MANAGERS.lock() {
         let directory = normalize_directory_key(directory);

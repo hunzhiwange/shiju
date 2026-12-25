@@ -64,7 +64,6 @@ fn dynamic_tool(result: CallToolResult, calls: Arc<Mutex<Vec<(String, JsonObject
     })
 }
 
-
 #[tokio::test]
 async fn mcp_tool_call_forwards_arguments() {
     let calls = Arc::new(Mutex::new(Vec::new()));
@@ -204,8 +203,6 @@ fn mcp_tool_from_spec_exposes_dynamic_tool_contract() {
     assert!(tool.is_read_only());
     assert!(tool.is_concurrency_safe());
 }
-
-
 
 #[tokio::test]
 async fn mcp_tool_call_rejects_non_object_input_without_invoking_handler() {

@@ -5,7 +5,11 @@ use std::sync::Arc;
 #[tokio::test]
 async fn expert_package_install_succeeds_without_connector_credentials() {
     let project = tempfile::tempdir().expect("fixture project");
-    let (status, body, calls) = gateway_skill_market::expert_fixture::install_expert_fixture(project.path(), Arc::new(super::RuntimeSkillMarketConfig)).await;
+    let (status, body, calls) = gateway_skill_market::expert_fixture::install_expert_fixture(
+        project.path(),
+        Arc::new(super::RuntimeSkillMarketConfig),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let root = project.path().join(".vibewindow/skills");
     assert!(root.join("fixture--skillset--fixture-suite/SKILL.md").is_file());
@@ -36,8 +40,5 @@ async fn expert_package_install_succeeds_without_connector_credentials() {
             .as_str()
             .is_some_and(|body| body.contains("# Workflow"))
     );
-    assert_eq!(
-        calls.as_slice(),
-        ["skill_set_artifact:fixture:fixture-suite"]
-    );
+    assert_eq!(calls.as_slice(), ["skill_set_artifact:fixture:fixture-suite"]);
 }

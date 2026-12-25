@@ -1,7 +1,6 @@
 use super::*;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore, hash_webhook_secret};
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use axum::Json;
 use axum::Router;
@@ -10,6 +9,7 @@ use axum::body::to_bytes;
 use axum::extract::{ConnectInfo, State};
 use axum::http::{HeaderMap, HeaderValue, Request, StatusCode, header};
 use axum::routing::post;
+use model_types::Provider;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};

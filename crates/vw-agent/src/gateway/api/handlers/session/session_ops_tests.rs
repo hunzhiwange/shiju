@@ -1,19 +1,17 @@
 use super::*;
 use crate::app::agent::config::Config;
 use crate::app::agent::gateway::{GatewayRateLimiter, IdempotencyStore};
-use model_types::Provider;
 use crate::app::agent::security::pairing::PairingGuard;
 use crate::app::agent::{project, session};
-use std::path::Path as FsPath;
 use axum::{extract::Query, http::HeaderMap};
-use tempfile::TempDir;
-use gateway_session::host_lifecycle_acceptance::{ensure_test_home, SESSION_OPS_TEST_LOCK};
+use gateway_session::host_lifecycle_acceptance::{SESSION_OPS_TEST_LOCK, ensure_test_home};
+use model_types::Provider;
+use std::path::Path as FsPath;
 use std::sync::Arc;
 use std::time::Duration;
+use tempfile::TempDir;
 use tokio::sync::broadcast;
-use vw_api_session::session::{
-    GatewaySessionCreateBody,
-};
+use vw_api_session::session::GatewaySessionCreateBody;
 
 struct StaticProvider;
 
@@ -110,7 +108,10 @@ async fn ui_session_patch_ignores_empty_fields_and_uses_header_scope() {
 
 #[tokio::test]
 async fn session_todo_put_replaces_and_clears_saved_items() {
-    gateway_session::host_lifecycle_acceptance::session_todo_put_replaces_and_clears_saved_items::<Host>(state()).await;
+    gateway_session::host_lifecycle_acceptance::session_todo_put_replaces_and_clears_saved_items::<
+        Host,
+    >(state())
+    .await;
 }
 
 #[tokio::test]

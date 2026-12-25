@@ -453,9 +453,10 @@ async fn cc_runtime_07_skill_observe_drag_observe_stop_uses_registry() {
         json!({"action":"native_observe","screenshot":true}),
         json!({"action":"stop"}),
     ] {
-        let result = execute_tool_from_registry(
-            &tools, "computer_control", args(action), context("chat"),
-        ).await.unwrap();
+        let result =
+            execute_tool_from_registry(&tools, "computer_control", args(action), context("chat"))
+                .await
+                .unwrap();
         assert!(result.result.is_success());
     }
     assert_eq!(os.inputs.load(Ordering::SeqCst), 1);

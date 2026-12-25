@@ -342,6 +342,168 @@ pub async fn update_any<H: LifecycleHost>(session_id: &str, f: impl FnOnce(&mut 
     apply_update::<H>(tenant, result, f).await
 }
 
+pub async fn move_to_project<H: LifecycleHost>(
+    session_id: &str,
+    target_project_id: &str,
+    target_directory: &str,
+) -> Result<Info, Error> {
+    let target_project_id = target_project_id.trim().to_owned();
+    let target_directory = target_directory.trim().to_owned();
+    if target_project_id.is_empty() || target_directory.is_empty() {
+        return Err(anyhow::anyhow!("target project and directory must not be empty").into());
+    }
+    let tenant = session_store::ui_store::current_tenant_scope();
+    let _history = super::message::lock_history(session_id).await;
+    let metadata = lock_metadata_writes(&tenant).await;
+
+    let session_id_owned = session_id.to_owned();
+    let Some(current) = agent_database::run_isolated({
+        let tenant = tenant.clone();
+        let session_id = session_id_owned.clone();
+        move || session_store::ui_store::load_agent_session_any_for_tenant(&tenant, &session_id)
+    })
+    .await?
+    else {
+        return Err(Error::Storage(storage::Error::NotFound(storage::NotFoundError {
+            message: format!("session not found: {session_id}"),
+        })));
+    };
+
+    if current.parent_id.as_deref().is_some_and(|pid| !pid.trim().is_empty()) {
+        return Err(anyhow::anyhow!("cannot move a child session across projects").into());
+    }
+
+    let old_project_id = current.project_id.clone();
+    let old_directory = current.directory.clone();
+    if old_project_id == target_project_id && old_directory == target_directory {
+        return Ok(current);
+    }
+
+    H::close_hooks(&current.id, std::path::Path::new(&old_directory)).await;
+    H::close_mcp(&current.id, std::path::Path::new(&old_directory));
+
+    let mut moved = current;
+    moved.project_id = target_project_id.clone();
+    moved.directory = target_directory.clone();
+    moved.time.updated = now_ms();
+
+    if old_project_id == target_project_id {
+        let updated = agent_database::run_isolated({
+            let tenant = tenant.clone();
+            let moved = moved.clone();
+            move || session_store::ui_store::update_agent_session(&tenant, moved, false)
+        })
+        .await??
+        .ok_or_else(|| {
+            Error::Storage(storage::Error::NotFound(storage::NotFoundError {
+                message: format!("session not found: {session_id}"),
+            }))
+        })?;
+        let old_cp = crate::compaction_checkpoint::scope_for_directory(&tenant, &old_directory);
+        let new_cp = crate::compaction_checkpoint::scope_for_directory(&tenant, &target_directory);
+        if old_cp != new_cp {
+            let _ = crate::compaction_checkpoint::copy_scoped(
+                &old_cp,
+                &new_cp,
+                session_id,
+                session_id,
+                None,
+            )
+            .await;
+            let _ = crate::compaction_checkpoint::remove(&old_cp, session_id).await;
+        }
+        drop(metadata);
+        return Ok(updated);
+    }
+
+    let settings = crate::binding_store::SessionSettings::load(
+        H::home(),
+        tenant.clone(),
+        &old_project_id,
+        session_id,
+    )
+    .await?;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = session_store::ui_store::with_dynamic_tool_store(&old_project_id, |store, scope| {
+        store.copy_dynamic_tools(scope, session_id, &moved)
+    });
+
+    settings
+        .save(H::home(), tenant.clone(), &target_project_id, session_id)
+        .await?;
+
+    let old_cp = crate::compaction_checkpoint::scope_for_directory(&tenant, &old_directory);
+    let new_cp = crate::compaction_checkpoint::scope_for_directory(&tenant, &target_directory);
+    if old_cp != new_cp {
+        let _ = crate::compaction_checkpoint::copy_scoped(
+            &old_cp,
+            &new_cp,
+            session_id,
+            session_id,
+            None,
+        )
+        .await;
+    }
+
+    agent_database::run_isolated({
+        let tenant = tenant.clone();
+        let old_project = old_project_id.clone();
+        let new_project = target_project_id.clone();
+        let sid = session_id_owned.clone();
+        let moved_info = moved.clone();
+        move || -> anyhow::Result<()> {
+            let ui_snapshot = session_store::ui_store::load_session_scoped_for_tenant_fallible(
+                &tenant,
+                &sid,
+                Some(&old_project),
+            )?;
+            if session_store::ui_store::save_agent_session_scoped_for_tenant(
+                &tenant,
+                &moved_info,
+                Some(&new_project),
+            )
+            .is_none()
+            {
+                anyhow::bail!("failed to save moved agent session into target project");
+            }
+            if let Some(snapshot) = ui_snapshot {
+                session_store::ui_store::save_session_ui_scoped_for_tenant(
+                    &tenant,
+                    &snapshot,
+                    Some(&new_project),
+                    true,
+                )?;
+            }
+            session_store::ui_store::with_tenant_scope_sync(tenant.clone(), || {
+                session_store::ui_store::delete_session_scoped(&sid, Some(&old_project));
+                session_store::ui_store::delete_agent_session_scoped_for_tenant(
+                    &tenant,
+                    &sid,
+                    Some(&old_project),
+                );
+            });
+            Ok(())
+        }
+    })
+    .await??;
+
+    let _ = settings.remove(H::home(), tenant, &old_project_id, session_id).await;
+    if old_cp != new_cp {
+        let _ = crate::compaction_checkpoint::remove(&old_cp, session_id).await;
+    }
+
+    drop(metadata);
+    if !moved.is_first_response_pending() {
+        let _ = bus::publish(
+            event::UPDATED,
+            json!({ "info": moved.clone() }),
+            Some(target_directory),
+        );
+    }
+    Ok(moved)
+}
+
 async fn apply_update<H: LifecycleHost>(
     tenant: vw_api_transport::TenantScope,
     info: Info,

@@ -1,7 +1,7 @@
 use agent_loop::prompt::*;
-use tool_types::{Tool, ToolResult};
 use async_trait::async_trait;
 use std::path::Path;
+use tool_types::{Tool, ToolResult};
 
 struct TestTool;
 

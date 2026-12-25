@@ -142,6 +142,8 @@ pub struct StartCliWorkbenchSession {
     pub acp: Option<CliWorkbenchAcpOptions>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_resume: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub continue_latest: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub initial_prompt: Option<String>,
 }
@@ -330,6 +332,8 @@ pub struct CliWorkbenchNativeApp {
     pub name: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub supports_initial_prompt: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub supports_continue: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

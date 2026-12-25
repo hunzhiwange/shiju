@@ -1,9 +1,9 @@
-use std::path::{Path, PathBuf};
-use anyhow::Result;
 use super::GlobalDatabase;
 use crate::agent_scheduler::store::AgentSchedulerStore;
 use crate::project::store::ProjectStore;
 use crate::session::store::SessionStore;
+use anyhow::Result;
+use std::path::{Path, PathBuf};
 
 #[test]
 fn global_database_configures_connection_and_secure_permissions() -> Result<()> {
@@ -43,7 +43,6 @@ fn global_database_configures_connection_and_secure_permissions() -> Result<()> 
 
     Ok(())
 }
-
 
 fn legacy_database_path(home: &Path) -> PathBuf {
     config_runtime_paths::home_config_dir(home).join("agent_scheduler").join("_index.sqlite3")

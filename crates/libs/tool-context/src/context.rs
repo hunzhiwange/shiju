@@ -617,7 +617,7 @@ impl<H: ContextHost> ToolUseContext<H> {
 
     pub fn can_bypass_non_cli_approval(&self, tool: &str) -> bool {
         self.bypass_non_cli_approval_for_turn()
-            && !matches!(tool, "knowledge_create" | "knowledge_import" | "knowledge_reindex")
+            && !matches!(tool, "knowledge_import" | "knowledge_reindex")
     }
 
     pub fn bypass_non_cli_approval_for_turn(&self) -> bool {

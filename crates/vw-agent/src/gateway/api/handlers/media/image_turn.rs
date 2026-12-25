@@ -1,9 +1,9 @@
 use std::borrow::Cow;
 
 use agent_gateway::api::media::{
-    IMAGE_EDIT_OPTION, IMAGE_GENERATION_AUTO_OPTION, MAX_MEDIA_TEXT_BYTES,
-    MEDIA_MODEL_SELECTION_OPTION, MEDIA_WORKFLOW_OPERATION_OPTION, VIDEO_UNDERSTANDING_AUTO_OPTION, ImageEditTurn, MediaJob,
-    MediaModelSelection, MediaSessionQuery,
+    IMAGE_EDIT_OPTION, IMAGE_GENERATION_AUTO_OPTION, ImageEditTurn, MAX_MEDIA_TEXT_BYTES,
+    MEDIA_MODEL_SELECTION_OPTION, MEDIA_WORKFLOW_OPERATION_OPTION, MediaJob, MediaModelSelection,
+    MediaSessionQuery, VIDEO_UNDERSTANDING_AUTO_OPTION,
 };
 use agent_multimodal::{MultimodalError, materialize_image_reference, parse_image_markers};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -96,7 +96,10 @@ fn supports_media_tools(model: &model_types::Model) -> bool {
     model.capabilities.input.text
         && model.capabilities.output.text
         && model.capabilities.toolcall
-        && !model.capabilities.catalog_execution.as_ref()
+        && !model
+            .capabilities
+            .catalog_execution
+            .as_ref()
             .is_some_and(|evidence| evidence.tool_calls_unsupported)
         && !crate::session::llm::is_acp_model(model)
         && !deployments::has_dedicated_media_endpoint(model)
@@ -104,7 +107,8 @@ fn supports_media_tools(model: &model_types::Model) -> bool {
 
 async fn can_plan(reference: &str) -> bool {
     let Some((provider, id)) = reference.split_once('/') else { return false };
-    crate::provider::provider::get_model(provider, id).await
+    crate::provider::provider::get_model(provider, id)
+        .await
         .is_ok_and(|model| supports_media_tools(&model))
 }
 
@@ -124,16 +128,19 @@ pub(in crate::gateway::api::handlers) async fn repair_native_media_model(
     };
     let selection = requested_media.clone().or_else(|| locked_media.clone())?;
     let mut planner = None;
-    for reference in [
-        locked.filter(|_| locked_media.is_none()),
-        requested.filter(|_| requested_media.is_none()),
-    ].into_iter().flatten() {
+    for reference in
+        [locked.filter(|_| locked_media.is_none()), requested.filter(|_| requested_media.is_none())]
+            .into_iter()
+            .flatten()
+    {
         if can_plan(reference).await {
             planner = Some(reference.to_owned());
             break;
         }
     }
-    if planner.is_none() && let Ok(default) = crate::provider::provider::default_model().await {
+    if planner.is_none()
+        && let Ok(default) = crate::provider::provider::default_model().await
+    {
         let reference = format!("{}/{}", default.provider_id, default.model_id);
         if can_plan(&reference).await {
             planner = Some(reference);
@@ -142,14 +149,19 @@ pub(in crate::gateway::api::handlers) async fn repair_native_media_model(
     if planner.is_none()
         && let Ok(providers) = crate::provider::provider::list_for_execution(None).await
     {
-        planner = model_types::sort(providers.into_values().flat_map(|info| info.models.into_values())
-            .filter(supports_media_tools)
-            .collect())
-            .first()
-            .map(|model| format!("{}/{}", model.provider_id, model.id));
+        planner = model_types::sort(
+            providers
+                .into_values()
+                .flat_map(|info| info.models.into_values())
+                .filter(supports_media_tools)
+                .collect(),
+        )
+        .first()
+        .map(|model| format!("{}/{}", model.provider_id, model.id));
     }
     let workflow = planner.is_some();
-    let model = planner.or_else(|| locked.filter(|_| locked_media.is_some()).map(str::to_owned))
+    let model = planner
+        .or_else(|| locked.filter(|_| locked_media.is_some()).map(str::to_owned))
         .or_else(|| requested.map(str::to_owned))?;
     Some(gateway_session::stream_host::NativeMediaRouting { model, selection, workflow })
 }
@@ -159,15 +171,17 @@ pub(in crate::gateway::api::handlers) fn selection(
     query: &str,
 ) -> Option<Result<ImageTurn, Code>> {
     if let Some(auto) = options.get(VIDEO_UNDERSTANDING_AUTO_OPTION) {
-        return Some(if auto.as_bool() == Some(true)
-            && options.get(MEDIA_MODEL_SELECTION_OPTION).is_none()
-            && options.get(IMAGE_EDIT_OPTION).is_none()
-            && options.get(IMAGE_GENERATION_AUTO_OPTION).is_none()
-        {
-            Ok(ImageTurn::UnderstandVideo(None))
-        } else {
-            Err(Code::InvalidRequest)
-        });
+        return Some(
+            if auto.as_bool() == Some(true)
+                && options.get(MEDIA_MODEL_SELECTION_OPTION).is_none()
+                && options.get(IMAGE_EDIT_OPTION).is_none()
+                && options.get(IMAGE_GENERATION_AUTO_OPTION).is_none()
+            {
+                Ok(ImageTurn::UnderstandVideo(None))
+            } else {
+                Err(Code::InvalidRequest)
+            },
+        );
     }
     if let Some(edit) = options.get(IMAGE_EDIT_OPTION) {
         return Some((|| {
@@ -187,15 +201,24 @@ pub(in crate::gateway::api::handlers) fn selection(
         })());
     }
     if let Some(auto) = options.get(IMAGE_GENERATION_AUTO_OPTION) {
-        return Some(if auto.as_bool() == Some(true) && options.get(MEDIA_MODEL_SELECTION_OPTION).is_none() {
-            Ok(ImageTurn::Generate { operation: MediaOperation::ImageGenerate, model: None, asset_id: None })
-        } else {
-            Err(Code::InvalidRequest)
-        });
+        return Some(
+            if auto.as_bool() == Some(true) && options.get(MEDIA_MODEL_SELECTION_OPTION).is_none() {
+                Ok(ImageTurn::Generate {
+                    operation: MediaOperation::ImageGenerate,
+                    model: None,
+                    asset_id: None,
+                })
+            } else {
+                Err(Code::InvalidRequest)
+            },
+        );
     }
     let value = options.get(MEDIA_MODEL_SELECTION_OPTION)?;
     match value.get("operation").and_then(Value::as_str) {
-        Some("image_generate" | "image_understand" | "video_understand" | "speech_synthesize" | "audio_transcribe") => {}
+        Some(
+            "image_generate" | "image_understand" | "video_understand" | "speech_synthesize"
+            | "audio_transcribe",
+        ) => {}
         Some("video_generate") if !has_attachment_markers(query) => {}
         _ => return None,
     }
@@ -207,13 +230,11 @@ pub(in crate::gateway::api::handlers) fn selection(
                 Ok(match selection.operation {
                     MediaOperation::ImageGenerate
                     | MediaOperation::VideoGenerate
-                    | MediaOperation::SpeechSynthesize => {
-                        ImageTurn::Generate {
-                            operation: selection.operation,
-                            model: Some(selection),
-                            asset_id: None,
-                        }
-                    }
+                    | MediaOperation::SpeechSynthesize => ImageTurn::Generate {
+                        operation: selection.operation,
+                        model: Some(selection),
+                        asset_id: None,
+                    },
                     MediaOperation::AudioTranscribe => ImageTurn::Transcribe(selection),
                     MediaOperation::VideoUnderstand => ImageTurn::UnderstandVideo(Some(selection)),
                     _ => ImageTurn::Understand(selection),
@@ -312,7 +333,10 @@ fn execute_turn(
         ImageTurn::Generate { operation, model, asset_id } => {
             if let Some(security) = context.security() {
                 security
-                    .enforce_tool_operation(agent_security::policy::ToolOperation::Act, "media_submit")
+                    .enforce_tool_operation(
+                        agent_security::policy::ToolOperation::Act,
+                        "media_submit",
+                    )
                     .map_err(|_| Code::Forbidden.message())?;
             }
             let started_ms = now_ms();
@@ -326,7 +350,10 @@ fn execute_turn(
         ImageTurn::UnderstandVideo(selection) => {
             if let Some(security) = context.security() {
                 security
-                    .enforce_tool_operation(agent_security::policy::ToolOperation::Act, "media_submit")
+                    .enforce_tool_operation(
+                        agent_security::policy::ToolOperation::Act,
+                        "media_submit",
+                    )
                     .map_err(|_| Code::Forbidden.message())?;
             }
             return super::video_turn::run(identity, runtime, selection, request, turn_id, emit);
@@ -334,7 +361,10 @@ fn execute_turn(
         ImageTurn::Transcribe(selection) => {
             if let Some(security) = context.security() {
                 security
-                    .enforce_tool_operation(agent_security::policy::ToolOperation::Act, "media_submit")
+                    .enforce_tool_operation(
+                        agent_security::policy::ToolOperation::Act,
+                        "media_submit",
+                    )
                     .map_err(|_| Code::Forbidden.message())?;
             }
             return super::transcription::run(identity, runtime, selection, request, turn_id, emit);
@@ -427,12 +457,12 @@ async fn generate(
     hash.update(domain.as_bytes());
     hash.update(turn_id.as_bytes());
     let digest = hash.finalize();
-    let request_id = uuid::Builder::from_random_bytes(
-        digest[..16].try_into().expect("hash prefix is 16 bytes"),
-    )
-    .into_uuid();
-    let (deployment_id, model_id) = selection
-        .map_or((None, None), |selection| (Some(selection.deployment_id), Some(selection.model_id)));
+    let request_id =
+        uuid::Builder::from_random_bytes(digest[..16].try_into().expect("hash prefix is 16 bytes"))
+            .into_uuid();
+    let (deployment_id, model_id) = selection.map_or((None, None), |selection| {
+        (Some(selection.deployment_id), Some(selection.model_id))
+    });
     submit_for_context(
         context,
         request.model.as_deref().and_then(|model| model.split_once('/')),
@@ -478,7 +508,11 @@ fn speech_text(query: &str) -> Cow<'_, str> {
     }
 }
 
-fn emit_generation_submission(job: MediaJob, started_ms: u64, emit: &mut impl FnMut(StreamEvent) -> bool) {
+fn emit_generation_submission(
+    job: MediaJob,
+    started_ms: u64,
+    emit: &mut impl FnMut(StreamEvent) -> bool,
+) {
     let usage = session_port::ui_types::TokenUsage::default();
     let submitted_ms = now_ms();
     let event = ToolEvent {

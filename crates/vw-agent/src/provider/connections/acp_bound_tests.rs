@@ -278,13 +278,12 @@ pub fn validate_cases(cases: &[Case]) -> Result<(), &'static str> {
 
 pub fn validate_prelaunch_rejections(cases: &[Case]) -> Result<(), &'static str> {
     validate_cases(cases)?;
-    if cases
-        .iter()
-        .all(|case| matches!(&case.expected, Expected::Reject {
-            phase: Phase::Connection | Phase::Selection,
-            ..
-        }))
-    {
+    if cases.iter().all(|case| {
+        matches!(
+            &case.expected,
+            Expected::Reject { phase: Phase::Connection | Phase::Selection, .. }
+        )
+    }) {
         Ok(())
     } else {
         Err("a card without an ACP artifact can only assert prelaunch rejection")
@@ -401,8 +400,11 @@ async fn inference(
     #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
     if let (Some(title), Some(body)) = (&capture.codebuddy_title, &json)
         && let Some(response) = title.respond_to_prefix(
-            &capture.case, &parts, body,
-            "Generate a concise, sentence-case title", "CodeBuddy fixture session",
+            &capture.case,
+            &parts,
+            body,
+            "Generate a concise, sentence-case title",
+            "CodeBuddy fixture session",
         )
     {
         return response;
@@ -429,11 +431,18 @@ async fn inference(
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             if capture.codebuddy_title.is_some() {
                 let request = json.as_ref().unwrap_or(&Value::Null);
-                let history = request["input"].as_array().or_else(|| request["messages"].as_array());
-                let encrypted = history.is_some_and(|items| items.iter().any(|item| item.get("encrypted_content").is_some()));
+                let history =
+                    request["input"].as_array().or_else(|| request["messages"].as_array());
+                let encrypted = history.is_some_and(|items| {
+                    items.iter().any(|item| item.get("encrypted_content").is_some())
+                });
                 println!(
                     "acp-bound-stage CodeBuddy request {} endpoint={} model={} authenticated={} fields={} tools={} encrypted_history={encrypted}",
-                    seen.len(), record.endpoint, record.model, record.authenticated, record.fields,
+                    seen.len(),
+                    record.endpoint,
+                    record.model,
+                    record.authenticated,
+                    record.fields,
                     request["tools"].as_array().map_or(0, Vec::len),
                 );
             }
@@ -823,7 +832,8 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
                 let send = goose_macos::with_tool_approval(send, &gateway, key, &session_id, turn);
                 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-                let send = stakpak_macos::with_tool_approval(send, &gateway, key, &session_id, turn);
+                let send =
+                    stakpak_macos::with_tool_approval(send, &gateway, key, &session_id, turn);
                 count += turn.requests.len();
                 let result = if turn.cancel {
                     let stop = async {
@@ -859,26 +869,24 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
                 } else {
                     send.await
                 };
-                let result = chat_result(
-                    result?,
-                    None,
-                    &turn.reply,
-                    turn.cancel,
-                )
-                .await;
+                let result = chat_result(result?, None, &turn.reply, turn.cancel).await;
                 assert_receipts(&capture.seen.lock().unwrap(), count)?;
                 result?;
             }
             println!("acp-bound-stage revocation");
-            let opencode_titles_before = capture.opencode_title.as_ref().map(|titles| titles.count());
+            let opencode_titles_before =
+                capture.opencode_title.as_ref().map(|titles| titles.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            let auxiliary_before = capture.goose_auxiliary.as_ref().map(|requests| requests.count());
+            let auxiliary_before =
+                capture.goose_auxiliary.as_ref().map(|requests| requests.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            let kilocode_titles_before = capture.kilocode_title.as_ref().map(|titles| titles.count());
+            let kilocode_titles_before =
+                capture.kilocode_title.as_ref().map(|titles| titles.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
             let vibe_titles_before = capture.vibe_title.as_ref().map(|requests| requests.count());
             #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-            let codebuddy_titles_before = capture.codebuddy_title.as_ref().map(|titles| titles.count());
+            let codebuddy_titles_before =
+                capture.codebuddy_title.as_ref().map(|titles| titles.count());
             let (status, removed) = gateway
                 .request(
                     Method::DELETE,
@@ -956,7 +964,8 @@ pub async fn run(case: &Case, key: &str) -> Result<(), &'static str> {
 pub fn assert_receipt_contract() {
     let text_parts: ChatToolResult = serde_json::from_value(json!({
         "call_id": "call_probe", "name": "read", "contains": "fixture marker", "text_parts": true,
-    })).unwrap();
+    }))
+    .unwrap();
     let mut history = json!({"messages": [
         {"role": "assistant", "tool_calls": [{"id": "call_probe", "function": {"name": "read"}}]},
         {"role": "tool", "tool_call_id": "call_probe",
@@ -1029,13 +1038,21 @@ pub fn assert_receipt_contract() {
     })).unwrap();
     let request: Request = serde_json::from_value(json!({
         "fields":{"/stream":false}, "frames":[{"object":"chat.completion"}]
-    })).unwrap();
+    }))
+    .unwrap();
     let uri = "/v1/chat/completions".parse().unwrap();
     let body = json!({"model":"bound-model","stream":false});
     assert_eq!(inspect(&chat, &uri, &headers, &body, Some(&request)), VALID);
-    assert!(!inspect(
-        &chat, &uri, &headers, &json!({"model":"bound-model","stream":true}), Some(&request)
-    ).model);
+    assert!(
+        !inspect(
+            &chat,
+            &uri,
+            &headers,
+            &json!({"model":"bound-model","stream":true}),
+            Some(&request)
+        )
+        .model
+    );
 }
 
 fn assert_chat_tool_result_contract() {

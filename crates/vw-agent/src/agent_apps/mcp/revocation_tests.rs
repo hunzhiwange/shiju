@@ -1,11 +1,9 @@
 use std::{fs, path::Path, sync::Arc, time::Duration};
 
 use {
-    vw_api_transport::ProjectScope,
+    vw_api_mcp_management::McpCatalogScope, vw_api_mcp_management::McpConnectionDefinition,
+    vw_api_mcp_management::McpRuntimeSelection, vw_api_transport::ProjectScope,
     vw_api_transport::TenantScope,
-    vw_api_mcp_management::McpCatalogScope,
-    vw_api_mcp_management::McpConnectionDefinition,
-    vw_api_mcp_management::McpRuntimeSelection,
 };
 
 use super::{McpCatalogStore, catalog_create_tests::http_draft, runtime_tests::register_project};
@@ -33,10 +31,7 @@ fn cc_mcp_t28_update_and_delete_revoke_cached_tools_without_interrupting_admitte
     fs::write(workspace.join(".vwacprc.json"), r#"{"mcpServers":[]}"#)?;
     let script = workspace.join("server.py");
     let calls = workspace.join("calls");
-    fs::write(
-        &script,
-        gateway_agent_apps::mcp_acceptance::servers::REVOCATION_SERVER,
-    )?;
+    fs::write(&script, gateway_agent_apps::mcp_acceptance::servers::REVOCATION_SERVER)?;
 
     let database = GlobalDatabase::for_home(&crate::global::paths().home)?;
     let tenant = TenantScope::new("mcp-runtime-revocation", "company")?;
@@ -140,7 +135,8 @@ fn cc_mcp_t28_disable_revokes_loopback_tools_until_a_fresh_selection() -> anyhow
                         .map(Arc::from)
                 };
                 agent_app_services::mcp::acceptance::revocation::disable_reselect(
-                    &catalog, &scope, &project, &other, &selection, &root, &id, &runtime, &pool, discover,
+                    &catalog, &scope, &project, &other, &selection, &root, &id, &runtime, &pool,
+                    discover,
                 )?;
                 runtime.block_on(child.kill())?;
             }

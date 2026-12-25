@@ -1,12 +1,12 @@
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod snowflake_oauth_tests;
 
-pub(super) mod digitalocean_oauth;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod digitalocean_oauth_tests;
 pub(super) mod azure_entra;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod azure_entra_tests;
+pub(super) mod digitalocean_oauth;
+#[cfg(any(test, feature = "model-connection-test-support"))]
+mod digitalocean_oauth_tests;
 
 #[cfg(unix)]
 pub(super) mod copilot_device;
@@ -15,10 +15,10 @@ pub(super) mod bedrock_key;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod bedrock_key_tests;
 
-pub(crate) mod chatgpt;
 pub(crate) mod bedrock_profile;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod bedrock_profile_tests;
+pub(crate) mod chatgpt;
 
 pub(super) mod alibaba_token;
 
@@ -26,23 +26,23 @@ pub(super) mod alibaba_token;
 mod alibaba_token_tests;
 
 pub(super) mod alibaba_coding;
+pub(super) mod azure_key;
+pub(super) mod environment_key;
 pub(crate) mod gitlab_oauth;
 pub(crate) mod gitlab_pat;
-pub(crate) mod relay;
-#[cfg(target_os = "macos")]
-pub(super) mod managed_codex;
 pub(crate) mod kimi_code;
-pub(super) mod poe_oauth;
-pub(super) mod azure_key;
-pub(super) mod manual_key;
-pub(super) mod openrouter_key;
-pub(super) mod minimax_token;
-pub(super) mod opencode_console_key;
-pub(super) mod opencode_go;
 pub(super) mod kuae_coding;
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod kuae_coding_tests;
-pub(super) mod environment_key;
+#[cfg(target_os = "macos")]
+pub(super) mod managed_codex;
+pub(super) mod manual_key;
+pub(super) mod minimax_token;
+pub(super) mod opencode_console_key;
+pub(super) mod opencode_go;
+pub(super) mod openrouter_key;
+pub(super) mod poe_oauth;
+pub(crate) mod relay;
 pub(super) mod scnet_token;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
@@ -52,9 +52,9 @@ mod scnet_token_tests;
 mod alibaba_coding_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
-mod opencode_go_tests;
-#[cfg(any(test, feature = "model-connection-test-support"))]
 mod opencode_console_key_tests;
+#[cfg(any(test, feature = "model-connection-test-support"))]
+mod opencode_go_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod minimax_token_tests;
@@ -63,15 +63,15 @@ mod minimax_token_tests;
 mod kimi_code_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
+mod chatgpt_tests;
+#[cfg(any(test, feature = "model-connection-test-support"))]
 mod environment_key_tests;
 #[cfg(test)]
 mod glm_coding_tests;
 #[cfg(test)]
-mod umans_coding_tests;
-#[cfg(test)]
 mod google_ai_plan_tests;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod chatgpt_tests;
+#[cfg(test)]
+mod umans_coding_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod volcengine_coding_tests;
@@ -269,7 +269,11 @@ impl Method {
             method_id: self.id.to_owned(),
             label: self.label.into(),
             kind: self.kind,
-            trusted_login_hosts: self.trusted_login_hosts.iter().map(|host| (*host).to_owned()).collect(),
+            trusted_login_hosts: self
+                .trusted_login_hosts
+                .iter()
+                .map(|host| (*host).to_owned())
+                .collect(),
             required_fields: self
                 .fields
                 .iter()
@@ -280,7 +284,11 @@ impl Method {
                     optional: self.id == snowflake_oauth::METHOD_ID && *id == "role",
                 })
                 .collect(),
-            capabilities: self.capabilities.iter().map(|capability| (*capability).to_owned()).collect(),
+            capabilities: self
+                .capabilities
+                .iter()
+                .map(|capability| (*capability).to_owned())
+                .collect(),
         }
     }
 }
@@ -314,14 +322,13 @@ pub(super) fn copilot_catalog_account(
         database.clone(),
         &config_runtime_paths::home_config_dir(&paths.home),
     )?;
-    let context =
-        ConnectionContext {
-            tenant,
-            directory,
-            headers: Default::default(),
-            database: None,
-            browser_on_gateway_host: false,
-        };
+    let context = ConnectionContext {
+        tenant,
+        directory,
+        headers: Default::default(),
+        database: None,
+        browser_on_gateway_host: false,
+    };
     let registry = Registry { context, database, store, providers: Vec::new() };
     copilot_device::selected_account(&registry, &selection)
 }
@@ -379,12 +386,14 @@ pub(crate) async fn dispatch(
             let (registry, id, method) = on_storage_thread(move || {
                 let (summary, _) = registry.resolve_connection(&registry.owner(), &id)?;
                 Ok((registry, id, summary.method_id))
-            }).await?;
+            })
+            .await?;
             match method.as_str() {
                 chatgpt::METHOD_ID => chatgpt::disconnect(registry, id).await,
                 digitalocean_oauth::METHOD_ID => digitalocean_oauth::disconnect(registry, id).await,
                 _ => {
-                    on_storage_thread(move || registry.apply(ConnectionAction::Disconnect(id))).await
+                    on_storage_thread(move || registry.apply(ConnectionAction::Disconnect(id)))
+                        .await
                 }
             }
         }
@@ -421,7 +430,8 @@ pub(super) async fn on_storage_thread<T: Send + 'static>(
 ) -> Result<T, ApiError> {
     let local = chatgpt::local();
     tokio::task::spawn_blocking(move || chatgpt::with_local_sync(local, action))
-        .await.map_err(|_| unavailable())?
+        .await
+        .map_err(|_| unavailable())?
 }
 
 async fn fetch_openai_account_models(
@@ -660,7 +670,12 @@ impl Registry {
             if require_ready {
                 #[cfg(unix)]
                 if copilot_device::is_method(&summary.method_id) {
-                    copilot_device::check_authority(self, &authorization, &summary.method_id, account_id)?;
+                    copilot_device::check_authority(
+                        self,
+                        &authorization,
+                        &summary.method_id,
+                        account_id,
+                    )?;
                 }
                 self.check_managed_account(&authorization, service, account_id)?;
             }
@@ -785,13 +800,13 @@ fn unavailable() -> ApiError {
 }
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
+mod azure_key_tests;
+#[cfg(any(test, feature = "model-connection-test-support"))]
 #[path = "connections/manual_key_tests.rs"]
 mod manual_key_tests;
-#[cfg(any(test, feature = "model-connection-test-support"))]
-mod vertex_express_key_tests;
 pub(super) mod vertex_express_key;
 #[cfg(any(test, feature = "model-connection-test-support"))]
-mod azure_key_tests;
+mod vertex_express_key_tests;
 
 #[cfg(any(test, feature = "model-connection-test-support"))]
 mod openrouter_key_tests;

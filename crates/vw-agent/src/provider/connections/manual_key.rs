@@ -38,9 +38,13 @@ pub(super) fn connect(
         let target = target(&config, &catalog, &request.provider_id);
         let target = match target {
             Ok(target) => Some(ApiKeyTarget { url: target.url, adapter: target.adapter }),
-            Err(error) if select
-                && error.status != StatusCode::BAD_REQUEST
-                && super::minimax_token::base(&request.provider_id).is_none() => None,
+            Err(error)
+                if select
+                    && error.status != StatusCode::BAD_REQUEST
+                    && super::minimax_token::base(&request.provider_id).is_none() =>
+            {
+                None
+            }
             Err(error) => return Err(error),
         };
         if !provider_model_discovery::is_real_bearer(&input.key)
@@ -179,7 +183,8 @@ pub(in crate::provider) fn target(
             .ok_or_else(super::unsupported);
     }
     if provider_id == super::opencode_go::PROVIDER {
-        return provider.and_then(super::opencode_go::default_target)
+        return provider
+            .and_then(super::opencode_go::default_target)
             .ok_or_else(super::unsupported);
     }
     let config = config.providers.get(provider_id).filter(|value| value.is_object());

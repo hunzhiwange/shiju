@@ -1,14 +1,11 @@
 use crate::{gateway::settings_store::GatewaySettingsStore, global_database::GlobalDatabase};
 use axum::{Extension, Router, middleware};
+use gateway_app_provider::GatewayAppProviderClient;
+use gateway_endpoint::GatewayEndpoint;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{os::unix::fs::PermissionsExt, path::PathBuf};
-use {
-    vw_api_app_provider_extended::grok::*,
-    vw_api_transport::id::TenantScope,
-};
-use gateway_endpoint::GatewayEndpoint;
-use gateway_app_provider::GatewayAppProviderClient;
+use {vw_api_app_provider_extended::grok::*, vw_api_transport::id::TenantScope};
 const TOKEN: &str = "fixture-grok-token-with-at-least-32-chars";
 struct Fixture {
     root: tempfile::TempDir,
@@ -46,11 +43,13 @@ impl Fixture {
         let server = tokio::spawn(async move {
             axum::serve(listener, Router::new().nest("/v1", router)).await.unwrap()
         });
-        let client = GatewayAppProviderClient::new(gateway_http::GatewayTransport::new(
-            GatewayEndpoint::new("127.0.0.1", port)
-                .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
-        )
-        .unwrap());
+        let client = GatewayAppProviderClient::new(
+            gateway_http::GatewayTransport::new(
+                GatewayEndpoint::new("127.0.0.1", port)
+                    .with_tenant_scope(TenantScope::new("p", "a").unwrap()),
+            )
+            .unwrap(),
+        );
         Self { root, db, client, server }
     }
     fn file(&self) -> PathBuf {
@@ -201,10 +200,7 @@ async fn cc04_grok_activation_scope_and_invalid_live_are_checked_before_save() {
     );
     assert!(
         store
-            .list(
-                &TenantScope::new("p", "other").unwrap(),
-                vw_api_app_identity::AppId::GrokBuild
-            )
+            .list(&TenantScope::new("p", "other").unwrap(), vw_api_app_identity::AppId::GrokBuild)
             .unwrap()
             .is_empty()
     );
@@ -263,7 +259,7 @@ async fn cc04_grok_managed_rows_and_missing_write_records_are_refused() {
 
 #[tokio::test]
 async fn cc04_ui_grok_form_keeps_inactive_values_and_uses_live_transaction() {
-use vw_api_app_provider_base::create::ProviderSecretWrite;
+    use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     let mut original = f.request(false, GrokActivation::First);
     let GrokConfig::ThirdParty { toml } = &mut original.profile.config else { unreachable!() };
@@ -336,7 +332,7 @@ use vw_api_app_provider_base::create::ProviderSecretWrite;
 
 #[tokio::test]
 async fn cc04_ui_grok_create_activates_only_first_provider() {
-use vw_api_app_provider_base::basic::ProviderBasic;
+    use vw_api_app_provider_base::basic::ProviderBasic;
     use vw_api_app_provider_base::create::ProviderSecretWrite;
     let f = Fixture::new().await;
     let mut form = GrokFormWrite {

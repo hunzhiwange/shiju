@@ -22,19 +22,9 @@ pub(super) mod onboarding;
 pub(super) mod skill_invocation;
 pub(super) mod skill_roots;
 
-
-
-
-
-
-
-
-
-
 #[cfg(test)]
 #[path = "t17_tests.rs"]
 mod t17_tests;
-
 
 #[cfg(test)]
 #[path = "t18_tests.rs"]
@@ -50,12 +40,8 @@ pub(crate) mod mcp_resources;
 #[cfg(test)]
 mod t20_tests;
 
-
-
 #[cfg(test)]
 mod t22_tests;
-
-
 
 #[cfg(test)]
 mod t24_tests;
@@ -64,13 +50,11 @@ pub mod mcp_oauth_discovery;
 
 pub use agent_plugins::mcp_oauth_flow;
 
-
 pub use agent_plugins::mcp_oauth_tokens;
 #[cfg(test)]
 mod t28_tests;
 
 pub(crate) mod mcp_apps;
-
 
 pub(crate) mod mcp_app_execution;
 #[cfg(test)]
@@ -81,9 +65,6 @@ pub(crate) mod hook_manifest;
 
 pub(crate) mod hook_matcher;
 
-
-
-
 pub(crate) mod hook_async;
 
 pub(crate) mod hook_pre_tool;
@@ -92,18 +73,10 @@ pub(crate) mod hook_permission;
 
 pub(crate) mod hook_post_tool;
 
-
-
 pub(crate) mod hook_session;
-
-
-
-
 
 #[cfg(test)]
 pub(crate) mod t42_tests;
-
-
 
 pub(crate) mod hook_trust_content;
 
@@ -111,15 +84,12 @@ pub(crate) mod marketplace;
 
 pub(crate) mod npm_source;
 
-
 pub(crate) mod upgrade;
-
 
 #[cfg(test)]
 mod t54_tests;
 
 pub(crate) use agent_plugins::dependencies;
-
 
 #[cfg(test)]
 mod plugin_window_fixture;
@@ -139,11 +109,8 @@ pub(crate) mod host_files;
 #[cfg(test)]
 mod t61_tests;
 
-
-
 #[cfg(test)]
 mod t64_tests;
-
 
 #[cfg(test)]
 pub(crate) mod t41_tests;

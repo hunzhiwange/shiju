@@ -49,7 +49,10 @@ async fn native_workflow_provider_names_preserve_tool_restrictions() {
         context: ToolRuntimeContext::default(),
         allowed_tools: Some(json!([])),
     };
-    workflow_engine::test_support::native_workflow_provider_names_preserve_tool_restrictions(&tools).await;
+    workflow_engine::test_support::native_workflow_provider_names_preserve_tool_restrictions(
+        &tools,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -64,10 +67,16 @@ async fn native_workflow_provider_names_preserve_agent_restrictions() {
         context: ToolRuntimeContext::default(),
         allowed_tools: Some(json!([])),
     });
-    workflow_engine::test_support::native_workflow_provider_names_preserve_agent_restrictions(&native, tools).await;
+    workflow_engine::test_support::native_workflow_provider_names_preserve_agent_restrictions(
+        &native, tools,
+    )
+    .await;
 }
 
-fn action_runtime(root: &std::path::Path, allowed: Vec<&str>) -> (WorkflowRuntime, tempfile::TempDir) {
+fn action_runtime(
+    root: &std::path::Path,
+    allowed: Vec<&str>,
+) -> (WorkflowRuntime, tempfile::TempDir) {
     let root = Some(root.to_string_lossy().into_owned());
     let config_dir = tempfile::tempdir().unwrap();
     let config = crate::config::Config {
@@ -101,7 +110,10 @@ fn action_runtime(root: &std::path::Path, allowed: Vec<&str>) -> (WorkflowRuntim
 
 #[tokio::test]
 async fn task_pool_actions_absent_steps_have_no_side_effects() {
-    workflow_engine::test_support::task_pool_actions_absent_steps_have_no_side_effects(action_runtime).await;
+    workflow_engine::test_support::task_pool_actions_absent_steps_have_no_side_effects(
+        action_runtime,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -111,5 +123,8 @@ async fn task_pool_actions_explicit_git_steps_use_native_tool_permissions() {
 
 #[tokio::test]
 async fn task_pool_actions_upstream_failure_skips_downstream_send() {
-    workflow_engine::test_support::task_pool_actions_upstream_failure_skips_downstream_send(action_runtime).await;
+    workflow_engine::test_support::task_pool_actions_upstream_failure_skips_downstream_send(
+        action_runtime,
+    )
+    .await;
 }

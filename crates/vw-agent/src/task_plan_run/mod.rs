@@ -30,7 +30,6 @@ mod runner_tests;
 #[path = "prompts_tests.rs"]
 mod prompts_tests;
 
-
 #[cfg(test)]
 #[path = "goal_tests.rs"]
 mod goal_tests;

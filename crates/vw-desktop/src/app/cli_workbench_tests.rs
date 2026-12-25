@@ -1067,6 +1067,7 @@ fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
         id: "codex".into(),
         name: "Codex".into(),
         supports_initial_prompt: true,
+        supports_continue: false,
     });
     assert!(update::launch_target_available(&workbench, &codex));
     let choices = view::launch_choices(&workbench, locale);
@@ -2451,6 +2452,7 @@ async fn dock_and_resource_terminals_share_agent_launch_and_keep_separate_acp_dr
         id: CODEX_APP_ID.into(),
         name: "Codex".into(),
         supports_initial_prompt: true,
+        supports_continue: false,
     });
     state.agents = serde_json::from_value(json!([{
         "key": "acp-codex", "label": "Codex", "runtime": {"kind": "acp", "backend": "codex"}
@@ -3230,6 +3232,9 @@ async fn disconnected_native_agy_tab_supports_resume_conversation_and_enrolls_re
         let pane = project.panes.focused;
         project.place_started(disconnected_agy, 1, pane, None);
         project.merge_sessions(vec![]);
+    }
+    {
+        let project = &app.cli_workbench.projects["a"];
         let tab = &project.tabs["agy-old"];
         assert!(tab.missing);
         assert!(update::can_reopen(&app.cli_workbench, project, tab));
@@ -3282,11 +3287,12 @@ fn live_gateway_restart_triggers_automatic_recovery_and_restores_focusable_view(
     app.cli_workbench.client = vw_gateway_client::GatewayClient::new(endpoint).ok();
     app.cli_workbench.terminal_available = true;
     {
+        let theme = app.theme();
         let project = app.cli_workbench.projects.get_mut("a").unwrap();
         let pane = project.panes.focused;
         project.place_started(live_agy.clone(), 1, pane, None);
         project.tabs.get_mut("agy-live").unwrap().terminal.view =
-            Some(AttachedTerminal::new("/projects/a".into(), &app.theme(), true));
+            Some(AttachedTerminal::new("/projects/a".into(), &theme, true));
     }
     let initial_snapshot = recovery_snapshot(record.clone(), vec![live_agy.clone()]);
     recovery::apply_snapshot(&mut app.cli_workbench, "a", &initial_snapshot);

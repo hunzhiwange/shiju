@@ -2000,7 +2000,8 @@ dependencies = [
  "app-versions",
  "base64 0.23.1",
  "libc",
- "sha2 0.11.0",
+ "serde",
+ "serde_json",
  "shell-command",
  "tempfile",
  "vw-api-app-identity",
@@ -2025,6 +2026,7 @@ dependencies = [
  "app-providers",
  "base64 0.23.1",
  "libc",
+ "serde",
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
@@ -4310,8 +4312,10 @@ dependencies = [
 name = "cli-gateway-capabilities"
 version = "0.7.10"
 dependencies = [
+ "acp-agent-registry",
  "cli-gateway-transport",
  "cli-interaction-model",
+ "config-agent",
  "gateway-config",
  "gateway-desktop-settings",
  "gateway-interaction",
@@ -6897,6 +6901,7 @@ dependencies = [
  "iced_runtime",
  "iced_winit",
  "image",
+ "mermaid-svg",
  "serde",
  "tokio",
  "url",
@@ -8107,6 +8112,7 @@ dependencies = [
  "hex",
  "local-app-auth",
  "model-transport",
+ "ordered-id",
  "parking_lot",
  "reqwest 0.13.4",
  "runtime-time",
@@ -12147,6 +12153,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "488016bfae457b036d996092f6cb448677611ce4449e970ceaf42695203f218a"
 dependencies = [
  "autocfg",
+]
+
+[[package]]
+name = "mermaid-svg"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "385c3195b4fe882d9f2f383060c9b1cb46511dfc5e2762dc617f132f2bb13543"
+dependencies = [
+ "thiserror 2.0.21",
 ]
 
 [[package]]
@@ -18215,6 +18230,7 @@ dependencies = [
  "config-agent",
  "config-agent-profile",
  "config-security",
+ "config-tools",
  "mcp-client",
  "model-types",
  "permission-runtime",
@@ -18433,6 +18449,7 @@ dependencies = [
  "agent-skills",
  "agent-util",
  "anyhow",
+ "app-settings-store",
  "async-trait",
  "base64 0.23.1",
  "chrono",
@@ -18441,6 +18458,7 @@ dependencies = [
  "config-tools",
  "directories",
  "futures-util",
+ "gateway-desktop-settings",
  "image",
  "patch",
  "permission-runtime",

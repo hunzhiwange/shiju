@@ -1,22 +1,22 @@
-# 工作台扩展原生终端启动与状态识别 计划
+# 原生CLI官方安装与路径注册 计划
 
-目标：打通工作台其余 28 款可交互扩展原生 CLI 的发现与 PTY 启动白名单，并为识矩 CLI 及全部扩展原生终端补齐分层状态识别与全目录 46 项身份跨层回归。
+目标：移除所有原生 CLI 的 `shiju/apps` 私有托管目录与旧兼容逻辑，改为在用户真实环境调用官方安装/升级命令，并由网关持久化探测与手动注册原生 CLI 路径，仅保留 ACP 受控运行时走识矩自有目录。
 
-范围：在 api-app-identity、app-auth、gateway-agent-apps 放开 28 款可交互扩展 NativeCli 的工作台发现、选用与启动（拦截桌面应用与 3 款纯 stdio ACP 桥接包）；将 app-launch 状态底座扩至 42 款可交互原生终端，按本机实证接入 shiju、copilot、cursor、droid、auggie、autohand、mimo-code、qoder、trae、nova、dimcode、dirac 12 款，为 17 款未安装扩展 CLI 固化同身份 OSC 7501 直通与零屏幕分配边界，并在 vw-agent 完成跨层回归。
+范围：扩展 `vw-api-app-operations`、`gateway-app-lifecycle`、`vw-gateway-client` 与 `desktop-i18n` 的原生 CLI 路径注册协议及词条；在 `app-discovery` 移除旧收据、新增原子持久化的 `NativeCliRegistry` 并基于真实 Shell `PATH` 判定 `is_path_default`；在 `app-lifecycle` 与 `app-uninstall`、`local-app-auth` 清理固定版本归档与私有 `prefix`/`HOME` 隔离，统一收口为真实环境官方安装/原位升级并自动注册路径；在 `app-access-service`、`gateway-agent-apps` 暴露路径注册路由并让工作台优先消费已注册路径；改造 `vw-desktop`“管理原生 CLI”弹窗支持路径查看、手动注册与自动定位。
 
-范围外：ACP 会话轮次状态、3 款纯 stdio ACP 适配器伪终端启动、自动写用户插件、为扩展 CLI 默认注入免审批参数、编译或修改桌面客户端。
+范围外：`acp-agent-registry` 下的 ACP 受控运行时（继续保留识矩自有受管目录）、自动篡改用户 `.zshrc`/`.zprofile`、对历史 `shiju/apps` 下旧原生 CLI 安装产物的兼容迁移。
 
-假设：AppId 共 46 项（1 款桌面应用 ClaudeDesktop、3 款纯 stdio ACP 桥接包 CorustAgent/DeepAgents/GlmAgent、13 款已接入标准 NativeCli、1 款内置 shiju 及 28 款可交互扩展 NativeCli）；桌面端已动态消费 CliWorkbenchNativeApp 与 CliWorkbenchAgentActivity。
+假设：46 项 `AppId` 中除 `ClaudeDesktop` 外共 45 款 CLI 身份；官方安装器自行维护其默认目录与用户 Shell 配置，识矩网关通过 `native-cli-registry.json` 记住可执行文件绝对路径即可供状态检测与工作台直接启动。
 
 ## 设计决策
 
-- 新增 `is_workbench_catalog_cli` 放行可交互 CLI 并拦截纯 stdio ACP 桥接包，保持 `is_standard_catalog_app` 不变。
-- 延续 OSC 协议→标题→有界底栏分层；未安装无样本的 17 款仅消费同身份 OSC 7501，零屏幕分配。
+- 原生 CLI 统一走真实 `HOME` 与官方默认目录（`InPlace` 或只读 `Unavailable`），彻底删除私有 `apps/bin`、归档哈希池与 SHA-256 收据。
+- 网关维护按主机隔离的路径注册表：自动探测/安装后自动记住，支持弹窗手动覆盖路径，仅真实位于用户 Shell `PATH` 首项才标 `PATH 默认`。
 
 ## 架构说明
 
-- gateway-agent-apps 结合 `catalog_with_acp` 与 `lifecycle::native_cli` 配方发现并启动 41+1 款原生终端。
-- app-launch 维护 42 槽 `KnownApp` 有界解析与 700ms 防抖，vw-agent 投影展示状态并隔离 Codex 恢复。
+- `app-discovery::registry` 校验绝对路径、目标可执行文件名及非 `acp-runtime` 边界；`app-uninstall::local` 统一驱动探测、注册与官方命令执行。
+- `gateway-agent-apps` 提供 `PUT /agent-apps/native-cli/{app_id}/registration` 并在工作台启动时优先选用已注册可运行路径。
 
 ## 开发策略
 
@@ -34,7 +34,7 @@
 - 使用执行技能 `$do-task-plans`（`/Users/xiangmin/.gemini/config/skills/do-task-plans/SKILL.md`）。代码导航优先使用 `rustcodegraph` 技能索引，未索引或图未覆盖时使用 `rg`；单元测试放独立文件，不与业务逻辑混放；应用标识与注册键保持稳定小写。
 - 按无人值守方式执行：常规、可逆、低风险事项自行选择符合仓库约定的最佳可行方案；记录影响后续执行的假设、决策及依据，不重复请求已有授权。仅在关键歧义无法消除或确需新增授权时集中询问，不将用户未回复视为批准。
 - 按本任务的实现和验证计划推进；遇到问题先调查底层根因，在已有授权内修复完成原目标所必需的相邻依赖或采用等效路径，记录调整依据，不扩展无关功能或削弱验收标准。局部受阻时继续不受影响的工作。
-- 产品状态信号必须来自仓库源码、本机已安装 CLI 源码/包产物、可复核终端样本或产品官方协议定义，严禁凭相似产品猜测规则或用固定超时伪造状态；严禁为新开放的 28 款扩展 CLI 默认追加免审批或关沙箱启动参数；严禁在日志、测试样本或代码中记录密钥、凭据、令牌和敏感载荷；弱信号仅供工作台状态展示，不得驱动自动审批、恢复或命令重发。
+- 安全与 UI 边界：严禁触碰或削弱 `acp-agent-registry` 受控 ACP 运行时隔离校验；路径注册必须校验本机规范绝对路径、拒绝 `acp-runtime` 路径、校验可执行文件名与目标 `AppId` 匹配并通过探针，防止注册任意系统命令；严禁在非 ASCII/中文文本上使用 `Font::MONOSPACE`；新增中文 UI 文案必须走 `desktop-i18n` 多语言词条；不兼容或保留旧 `shiju/apps` 托管逻辑。
 - 仅在对应编号任务文件中记录状态、阻塞原因、错误证据、已尝试路径和待运行检查；完成证据在最终回复中报告。状态和文件清理按下方“公共收尾规则”处理。
 
 ## 公共验证与资源规则

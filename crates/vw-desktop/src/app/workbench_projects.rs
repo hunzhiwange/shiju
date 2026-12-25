@@ -118,6 +118,13 @@ pub(crate) struct NewWorkProject {
     pub(crate) error: Option<String>,
 }
 
+struct WorkspacePicker {
+    mode: WorkspaceMode,
+    path: String,
+    inline: bool,
+    window_id: Option<iced::window::Id>,
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) menu: Option<Menu>,
@@ -126,7 +133,7 @@ pub(crate) struct State {
     pub(crate) new_project: Option<NewWorkProject>,
     new_project_generation: u64,
     search: Option<Search>,
-    workspace_picker: Option<(WorkspaceMode, String, bool)>,
+    workspace_picker: Option<WorkspacePicker>,
     pub(super) switcher_screen: Option<Screen>,
     linked_directory: Option<String>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
@@ -392,14 +399,19 @@ pub(super) fn workspace_picker_open_at(app: &App, inline: bool) -> bool {
     active_workspace_picker(app) == Some(inline)
 }
 
-fn active_workspace_picker(app: &App) -> Option<bool> {
-    let (mode, path, inline) = app.workbench_projects.workspace_picker.as_ref()?;
-    (*mode == app.navigation_mode.workspace_mode
-        && workspace_picker_target(app, *inline) == Some(path.as_str()))
-        .then_some(*inline)
+fn active_window_id(app: &App) -> Option<iced::window::Id> {
+    app.main_windows.active_id().or(app.main_window_id)
 }
 
-fn close_workspace_picker(app: &mut App) {
+fn active_workspace_picker(app: &App) -> Option<bool> {
+    let picker = app.workbench_projects.workspace_picker.as_ref()?;
+    (picker.window_id == active_window_id(app)
+        && picker.mode == app.navigation_mode.workspace_mode
+        && workspace_picker_target(app, picker.inline) == Some(picker.path.as_str()))
+        .then_some(picker.inline)
+}
+
+pub(super) fn close_workspace_picker(app: &mut App) {
     app.workbench_projects.workspace_picker = None;
     close_list_controls(app, ProjectList::WorkspacePicker);
 }
@@ -414,6 +426,9 @@ pub(super) fn close_list_controls(app: &mut App, list: ProjectList) {
 }
 
 pub(super) fn close_hidden_pickers(app: &mut App) {
+    if app.main_windows.is_background_update() {
+        return;
+    }
     if app.workbench_projects.workspace_picker.is_some() && !workspace_picker_open(app) {
         close_workspace_picker(app);
     }
@@ -715,8 +730,12 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                     close_workspace_picker(app);
                     app.navigation_mode.work_current_project_menu = None;
                     app.workspace_state.project_tools_menu_path = None;
-                    app.workbench_projects.workspace_picker =
-                        Some((app.navigation_mode.workspace_mode, path, inline));
+                    app.workbench_projects.workspace_picker = Some(WorkspacePicker {
+                        mode: app.navigation_mode.workspace_mode,
+                        path,
+                        inline,
+                        window_id: active_window_id(app),
+                    });
                     return Task::batch([
                         super::components::workbench_sidebar::reveal_workspace_project(),
                         ensure_project_catalog(app),

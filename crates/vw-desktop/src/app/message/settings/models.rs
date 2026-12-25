@@ -1,9 +1,52 @@
+use std::collections::{HashMap, HashSet};
+use std::sync::{LazyLock, Mutex};
+
 use crate::app::components::input_panel::MODEL_POPOVER_SCROLL_ID;
 use crate::app::config;
+use desktop_settings_providers::state::ProviderModelsSummary;
 use crate::app::{App, Message};
 use iced::Task;
 
 use super::messages::SettingsMessage;
+
+type CachedModelCatalog = (Vec<ProviderModelsSummary>, Option<String>);
+
+#[derive(Default)]
+struct ModelCatalogCache {
+    entries: HashMap<Option<String>, CachedModelCatalog>,
+    in_flight: HashSet<Option<String>>,
+}
+
+static MODEL_CATALOG_CACHE: LazyLock<Mutex<ModelCatalogCache>> =
+    LazyLock::new(|| Mutex::new(ModelCatalogCache::default()));
+
+fn cached_catalog(directory: &Option<String>) -> Option<CachedModelCatalog> {
+    let cache = MODEL_CATALOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.entries.get(directory).cloned()
+}
+
+fn cache_catalog(
+    directory: Option<String>,
+    providers: Vec<ProviderModelsSummary>,
+    default_model: Option<String>,
+) {
+    let mut cache = MODEL_CATALOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.entries.insert(directory, (providers, default_model));
+}
+
+fn finish_in_flight(directory: &Option<String>) {
+    let mut cache = MODEL_CATALOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    cache.in_flight.remove(directory);
+}
+
+fn try_begin_in_flight(directory: &Option<String>, force: bool) -> bool {
+    let mut cache = MODEL_CATALOG_CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if !force && cache.in_flight.contains(directory) {
+        return false;
+    }
+    cache.in_flight.insert(directory.clone());
+    true
+}
 
 fn persist_status_effect(
     app: &mut App,
@@ -48,12 +91,28 @@ pub(crate) fn models_refresh_task(app: &mut App) -> Task<Message> {
 
 fn load_models_task(app: &mut App, refresh: bool) -> Task<Message> {
     let directory = model_catalog_directory(app);
-    if app.model_settings.catalog_directory != directory {
-        app.model_settings.providers.clear();
-        app.model_settings.default_model = None;
-        app.model_settings.catalog_directory.clone_from(&directory);
+    let directory_changed = app.model_settings.catalog_directory != directory;
+    if !refresh && !directory_changed && app.model_settings.loading {
+        return Task::none();
     }
-    app.model_settings.loading = true;
+    if directory_changed {
+        if let Some((providers, default_model)) = cached_catalog(&directory) {
+            app.model_settings.providers = providers;
+            app.model_settings.default_model = default_model;
+            app.model_settings.catalog_directory.clone_from(&directory);
+            app.model_settings.loading = false;
+        } else {
+            app.model_settings.providers.clear();
+            app.model_settings.default_model = None;
+            app.model_settings.catalog_directory.clone_from(&directory);
+            app.model_settings.loading = true;
+        }
+    } else if refresh || app.model_settings.providers.is_empty() {
+        app.model_settings.loading = true;
+    }
+    if !try_begin_in_flight(&directory, refresh) {
+        return Task::none();
+    }
     let endpoint = config::gateway_client_endpoint();
     let request_directory = directory.clone();
     Task::perform(
@@ -74,12 +133,21 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
     let message = match message {
         SettingsMessage::ModelsRefresh => domain::ModelMessage::ModelsRefresh,
         SettingsMessage::ModelsRefreshed(directory, result) => {
+            finish_in_flight(&directory);
+            if let Ok(catalog) = &result {
+                cache_catalog(
+                    directory.clone(),
+                    catalog.providers.clone(),
+                    catalog.default_model.clone(),
+                );
+            }
             if directory != model_catalog_directory(app) {
-                if app.model_settings.catalog_directory == directory && app.model_settings.loading {
-                    return models_refresh_task(app);
+                if app.model_settings.catalog_directory == directory {
+                    app.model_settings.loading = false;
                 }
                 return Task::none();
             }
+            app.model_settings.catalog_directory = directory;
             domain::ModelMessage::ModelsRefreshed(result)
         }
         SettingsMessage::ModelQueryChanged(v0) => domain::ModelMessage::ModelQueryChanged(v0),
@@ -93,9 +161,16 @@ pub fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
         }
         SettingsMessage::ProviderModelsReset(v0) => domain::ModelMessage::ProviderModelsReset(v0),
         SettingsMessage::ProviderModelsResetCompleted(directory, changes, result) => {
+            if let Ok(catalog) = &result {
+                cache_catalog(
+                    directory.clone(),
+                    catalog.providers.clone(),
+                    catalog.default_model.clone(),
+                );
+            }
             if directory != model_catalog_directory(app) {
                 app.model_settings.saving = false;
-                return models_refresh_task(app);
+                return Task::none();
             }
             domain::ModelMessage::ProviderModelsResetCompleted(changes, result)
         }

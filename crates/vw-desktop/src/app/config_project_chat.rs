@@ -37,6 +37,11 @@ impl App {
         revision: u64,
         result: Result<Option<ChatModelPreferences>, String>,
     ) -> Task<Message> {
+        if self.main_windows.is_background_update()
+            || self.navigation_tabs.project_path.as_deref() != Some(scope.path.as_str())
+        {
+            return Task::none();
+        }
         if let Some((model, acp_agent)) =
             self.desktop_preferences_persistence.project_chat.loaded(
                 &gateway_client_endpoint(),

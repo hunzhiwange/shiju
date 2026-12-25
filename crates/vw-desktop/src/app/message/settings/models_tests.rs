@@ -34,26 +34,34 @@ fn model_catalog_uses_the_draft_worktree_then_the_project_directory() {
 }
 
 #[test]
-fn model_catalog_reloads_the_current_project_after_a_stale_response() {
+fn stale_model_catalog_response_updates_cache_without_reloading_current_project() {
     let mut app = app();
-    app.navigation_tabs.project_path = Some("/current-project".into());
-    app.model_settings.catalog_directory = Some("/previous-project".into());
+    let current = "/stale-test-current-project".to_owned();
+    let previous = "/stale-test-previous-project".to_owned();
+    app.navigation_tabs.project_path = Some(current);
+    app.model_settings.catalog_directory = Some(previous.clone());
     app.model_settings.loading = true;
 
     let task = update(
         &mut app,
         SettingsMessage::ModelsRefreshed(
-            Some("/previous-project".into()),
+            Some(previous.clone()),
             Ok(desktop_settings_providers::models::ModelCatalog {
                 providers: vec![provider_summary()],
-                default_model: None,
+                default_model: Some("openai/gpt-5".into()),
             }),
         ),
     );
 
-    assert!(iced_runtime::task::into_stream(task).is_some());
+    assert!(iced_runtime::task::into_stream(task).is_none());
+    assert!(!app.model_settings.loading);
     assert!(app.model_settings.providers.is_empty());
-    assert_eq!(app.model_settings.catalog_directory.as_deref(), Some("/current-project"));
+
+    app.navigation_tabs.project_path = Some(previous);
+    let _ = models_refresh_task(&mut app);
+    assert_eq!(app.model_settings.providers.len(), 1);
+    assert_eq!(app.model_settings.providers[0].id, "openai");
+    assert_eq!(app.model_settings.default_model.as_deref(), Some("openai/gpt-5"));
 }
 
 #[test]
@@ -116,4 +124,84 @@ fn enabling_model_updates_locally_and_schedules_save() {
     );
 
     assert!(iced_runtime::task::into_stream(task.collect()).is_some());
+}
+
+fn provider_summary_for(provider_id: &str, model_id: &str) -> ProviderModelsSummary {
+    ProviderModelsSummary {
+        id: provider_id.into(),
+        name: provider_id.into(),
+        models: vec![ModelSummary {
+            id: model_id.into(),
+            name: model_id.into(),
+            enabled: true,
+            toolcall: true,
+            attachment: true,
+            context_limit: 200_000,
+            detail: json!({"id": model_id, "status": "active"}),
+        }],
+    }
+}
+
+#[test]
+fn switching_model_catalog_directory_uses_cached_providers_without_clearing_or_looping() {
+    let mut app = app();
+    let dir_a = "/cache-test-project-a".to_owned();
+    let dir_b = "/cache-test-project-b".to_owned();
+
+    app.navigation_tabs.project_path = Some(dir_a.clone());
+    let _ = models_refresh_task(&mut app);
+    let _ = update(
+        &mut app,
+        SettingsMessage::ModelsRefreshed(
+            Some(dir_a.clone()),
+            Ok(desktop_settings_providers::models::ModelCatalog {
+                providers: vec![provider_summary_for("openai", "gpt-5")],
+                default_model: Some("openai/gpt-5".into()),
+            }),
+        ),
+    );
+
+    app.navigation_tabs.project_path = Some(dir_b.clone());
+    let _ = models_refresh_task(&mut app);
+    let _ = update(
+        &mut app,
+        SettingsMessage::ModelsRefreshed(
+            Some(dir_b.clone()),
+            Ok(desktop_settings_providers::models::ModelCatalog {
+                providers: vec![provider_summary_for("anthropic", "claude-4")],
+                default_model: Some("anthropic/claude-4".into()),
+            }),
+        ),
+    );
+
+    app.navigation_tabs.project_path = Some(dir_a.clone());
+    let refresh_a = models_refresh_task(&mut app);
+    assert!(iced_runtime::task::into_stream(refresh_a).is_some());
+    assert_eq!(app.model_settings.catalog_directory.as_deref(), Some(dir_a.as_str()));
+    assert!(!app.model_settings.loading);
+    assert_eq!(app.model_settings.providers.len(), 1);
+    assert_eq!(app.model_settings.providers[0].id, "openai");
+    assert_eq!(app.model_settings.default_model.as_deref(), Some("openai/gpt-5"));
+
+    let deduped = models_refresh_task(&mut app);
+    assert!(iced_runtime::task::into_stream(deduped).is_none());
+
+    let late_b = update(
+        &mut app,
+        SettingsMessage::ModelsRefreshed(
+            Some(dir_b.clone()),
+            Ok(desktop_settings_providers::models::ModelCatalog {
+                providers: vec![provider_summary_for("anthropic-v2", "claude-4-5")],
+                default_model: Some("anthropic-v2/claude-4-5".into()),
+            }),
+        ),
+    );
+    assert!(iced_runtime::task::into_stream(late_b).is_none());
+    assert_eq!(app.model_settings.providers[0].id, "openai");
+
+    app.navigation_tabs.project_path = Some(dir_b.clone());
+    let _ = models_refresh_task(&mut app);
+    assert_eq!(app.model_settings.providers.len(), 1);
+    assert_eq!(app.model_settings.providers[0].id, "anthropic-v2");
+    assert_eq!(app.model_settings.default_model.as_deref(), Some("anthropic-v2/claude-4-5"));
 }

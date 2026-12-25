@@ -250,3 +250,66 @@ fn catalog_before_preferences_respects_saved_order_and_closed_projects() {
     assert_eq!(app.navigation_tabs.screen, Screen::Home);
     assert_eq!(app.navigation_tabs.open_project_paths().count(), 0);
 }
+
+#[test]
+fn workspace_picker_tracks_owning_window_and_switches_project_cleanly() {
+    use crate::app::state::window_state::MainWindowState;
+
+    let (_lock, home, _guard) = temp_home();
+    set_gateway_port(1);
+    let alpha_dir = tempfile::tempdir_in(home.path()).unwrap();
+    let beta_dir = tempfile::tempdir_in(home.path()).unwrap();
+    let alpha = alpha_dir.path().to_str().unwrap().to_owned();
+    let beta = beta_dir.path().to_str().unwrap().to_owned();
+
+    let (mut app, _) = App::new();
+    let win_a = iced::window::Id::unique();
+    let win_b = iced::window::Id::unique();
+    app.register_window_ids(win_a, None);
+    let _ = app.open_project(alpha.clone());
+    app.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    apply_catalog(
+        &mut app,
+        vec![
+            CliWorkbenchProject {
+                id: "alpha".into(),
+                name: "Alpha".into(),
+                directory: alpha.clone(),
+                sessions: Vec::new(),
+            },
+            CliWorkbenchProject {
+                id: "beta".into(),
+                name: "Beta".into(),
+                directory: beta.clone(),
+                sessions: Vec::new(),
+            },
+        ],
+    );
+
+    let mut state_b = MainWindowState::new_default();
+    state_b.navigation_tabs.screen = Screen::Project;
+    state_b.navigation_tabs.project_path = Some(alpha.clone());
+    state_b.navigation_mode.workspace_mode = WorkspaceMode::Work;
+    app.insert_secondary_window(win_b, state_b);
+
+    let _ = app.update(Message::WorkbenchProjects(Event::WorkspacePickerChanged(true)));
+    assert!(workspace_picker_open(&app));
+
+    let _ = app.update(Message::ForWindow(
+        win_b,
+        Box::new(Message::View(ViewMessage::PointerMoved(10.0, 20.0))),
+    ));
+    assert!(workspace_picker_open(&app));
+
+    app.main_windows.enter_background_update();
+    assert!(app.swap_in_window(win_b));
+    assert_eq!(active_workspace_picker(&app), None);
+    assert!(!workspace_picker_open(&app));
+    assert!(app.swap_in_window(win_a));
+    app.main_windows.leave_background_update();
+    assert!(workspace_picker_open(&app));
+
+    let _ = app.update(Message::WorkbenchProjects(Event::WorkspaceProjectSelected(beta.clone())));
+    assert!(!workspace_picker_open(&app));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some(beta.as_str()));
+}

@@ -79,9 +79,7 @@ fn is_boundary(seq: &[u8]) -> bool {
     }
     if seq.starts_with(b"\x1b[?") && matches!(seq.last(), Some(b'h' | b'l')) {
         let params = &seq[3..seq.len() - 1];
-        return params
-            .split(|&b| b == b';')
-            .any(|mode| matches!(mode, b"1049" | b"1047" | b"47"));
+        return params.split(|&b| b == b';').any(|mode| matches!(mode, b"1049" | b"1047" | b"47"));
     }
     false
 }
@@ -93,7 +91,10 @@ pub(super) enum Input {
     #[default]
     Text,
     Escape,
-    String { osc: bool, escape: bool },
+    String {
+        osc: bool,
+        escape: bool,
+    },
 }
 
 impl Input {
@@ -121,7 +122,8 @@ impl Input {
                     }
                 },
                 Self::String { osc, escape } => {
-                    if matches!(byte, 0x18 | 0x1a) || (*osc && byte == 7)
+                    if matches!(byte, 0x18 | 0x1a)
+                        || (*osc && byte == 7)
                         || (*escape && byte == b'\\')
                     {
                         *self = Self::Text;
@@ -187,14 +189,11 @@ impl<'a> ScreenHandle<'a> {
         match self {
             Self::Unavailable => None,
             Self::Existing(screen) => Some(*screen),
-            Self::Lazy { size, replay, next, valid_tail, replay_input, cell } => {
-                cell.get_or_init(|| {
-                    build_from_replay(*size, replay, *next, *valid_tail, *replay_input)
-                })
+            Self::Lazy { size, replay, next, valid_tail, replay_input, cell } => cell
+                .get_or_init(|| build_from_replay(*size, replay, *next, *valid_tail, *replay_input))
                 .parser
                 .as_ref()
-                .map(|parser| parser.screen())
-            }
+                .map(|parser| parser.screen()),
         }
     }
 

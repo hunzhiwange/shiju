@@ -16,6 +16,7 @@ use std::{
 
 mod activity;
 mod opencode;
+pub mod pty_host;
 
 pub const REPLAY_CAPACITY: usize = 256 * 1024;
 const POLL_INTERVAL: Duration = Duration::from_millis(10);

@@ -19,8 +19,15 @@ use crate::provider::connections::chatgpt;
 
 use super::{ErrorCode, WORKBENCH, WorkbenchError, collaboration_routes, error, not_found};
 
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(super) struct ChildAccessRebind {
+    pub port: u16,
+    pub token_hash: String,
+}
+
 pub(super) struct ChildAccess {
     context: String,
+    rebind: ChildAccessRebind,
     server: tokio::task::JoinHandle<()>,
 }
 
@@ -34,15 +41,18 @@ struct Binding {
 impl ChildAccess {
     pub(super) async fn start(scope: &ProjectScope, session_id: &str) -> anyhow::Result<Self> {
         let listener = tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
+        let port = listener.local_addr()?.port();
         let token = uuid::Uuid::new_v4().to_string();
+        let token_hash = hash_skey(&token);
+        let rebind = ChildAccessRebind { port, token_hash: token_hash.clone() };
         let binding = Arc::new(Binding {
             scope: scope.clone(),
             session_id: session_id.to_owned(),
-            token_hash: hash_skey(&token),
+            token_hash,
             terminal_local: chatgpt::local(),
         });
         let context = serde_json::to_string(&CliWorkbenchChildContext {
-            port: listener.local_addr()?.port(),
+            port,
             project_id: scope.project_id().as_ref().to_owned(),
             token,
         })?;
@@ -50,17 +60,46 @@ impl ChildAccess {
             collaboration_routes::<()>().route_layer(from_fn_with_state(binding, authorize));
         let app = Router::new().nest("/v1", routes);
         let server = tokio::spawn(async move {
-            let _ = axum::serve(
-                listener,
-                app.into_make_service_with_connect_info::<SocketAddr>(),
-            )
-            .await;
+            let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+                .await;
         });
-        Ok(Self { context, server })
+        Ok(Self { context, rebind, server })
+    }
+
+    #[cfg(unix)]
+    pub(super) async fn rebind(
+        scope: &ProjectScope,
+        session_id: &str,
+        rebind: ChildAccessRebind,
+    ) -> Option<Self> {
+        if rebind.port == 0 || rebind.token_hash.is_empty() {
+            return None;
+        }
+        let listener =
+            tokio::net::TcpListener::bind((Ipv4Addr::LOCALHOST, rebind.port)).await.ok()?;
+        let binding = Arc::new(Binding {
+            scope: scope.clone(),
+            session_id: session_id.to_owned(),
+            token_hash: rebind.token_hash.clone(),
+            terminal_local: chatgpt::local(),
+        });
+        let routes =
+            collaboration_routes::<()>().route_layer(from_fn_with_state(binding, authorize));
+        let app = Router::new().nest("/v1", routes);
+        let server = tokio::spawn(async move {
+            let _ = axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+                .await;
+        });
+        Some(Self { context: String::new(), rebind, server })
     }
 
     pub(super) fn context(&self) -> &str {
         &self.context
+    }
+
+    #[cfg(unix)]
+    pub(super) fn rebind_info(&self) -> ChildAccessRebind {
+        self.rebind.clone()
     }
 }
 
@@ -79,10 +118,7 @@ pub(crate) fn cli_search_path(existing: Option<&OsStr>) -> Option<OsString> {
     }
     let fallback = existing.is_none().then(shell_command::effective_path_env).flatten();
     let existing = existing.or_else(|| fallback.as_deref().map(OsStr::new));
-    let paths = existing
-        .into_iter()
-        .flat_map(std::env::split_paths)
-        .filter(|dir| dir != bin);
+    let paths = existing.into_iter().flat_map(std::env::split_paths).filter(|dir| dir != bin);
     std::env::join_paths(std::iter::once(bin.to_owned()).chain(paths)).ok()
 }
 

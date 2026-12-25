@@ -26,7 +26,10 @@ fn cli_workbench_initial_prompt_requires_a_supported_new_native_terminal() {
         (&codex, false, "x\0y"),
         (&codex, false, &"x".repeat(MAX_TEXT + 1)),
     ] {
-        assert_eq!(validate_initial_prompt(target, resume, prompt).unwrap_err().0, StatusCode::BAD_REQUEST);
+        assert_eq!(
+            validate_initial_prompt(target, resume, prompt).unwrap_err().0,
+            StatusCode::BAD_REQUEST
+        );
     }
 }
 
@@ -96,33 +99,44 @@ fn cli_workbench_project_snapshot_only_attaches_sessions_in_scope() {
         ("other-tenant", "project", other_tenant),
     ] {
         let target = CliWorkbenchTarget::Acp { agent: "fixture".into() };
-        workbench.sessions.insert(id.into(), Session {
-            scope: project_scope(scope, project.into()).ok().unwrap(),
-            acp: None,
-            info: CliWorkbenchSession {
-                id: id.into(), project_id: project.into(), directory: "/fixture".into(),
-                capabilities: capabilities(&target), target,
-                agent_activity: None,
-                acp_model_source: None,
-                acp_model: None,
-                reasoning_effort: None,
-                ssh_surface: None,
-                recent_request_ids: Vec::new(),
-                state: CliWorkbenchProcessState::Running,
+        workbench.sessions.insert(
+            id.into(),
+            Session {
+                scope: project_scope(scope, project.into()).ok().unwrap(),
+                acp: None,
+                info: CliWorkbenchSession {
+                    id: id.into(),
+                    project_id: project.into(),
+                    directory: "/fixture".into(),
+                    capabilities: capabilities(&target),
+                    target,
+                    agent_activity: None,
+                    acp_model_source: None,
+                    acp_model: None,
+                    reasoning_effort: None,
+                    ssh_surface: None,
+                    recent_request_ids: Vec::new(),
+                    state: CliWorkbenchProcessState::Running,
+                },
+                turn: None,
+                #[cfg(unix)]
+                terminal: None,
+                #[cfg(not(target_arch = "wasm32"))]
+                child_access: None,
             },
-            turn: None,
-            #[cfg(unix)]
-            terminal: None,
-            #[cfg(not(target_arch = "wasm32"))]
-            child_access: None,
-        });
+        );
     }
     let mut projects = [CliWorkbenchProject {
-        id: "project".into(), name: "Project".into(), directory: "/fixture".into(),
+        id: "project".into(),
+        name: "Project".into(),
+        directory: "/fixture".into(),
         sessions: Vec::new(),
     }];
     attach_project_sessions(&mut workbench, &tenant, &mut projects, None);
-    assert_eq!(projects[0].sessions.iter().map(|session| session.id.as_str()).collect::<Vec<_>>(), ["visible"]);
+    assert_eq!(
+        projects[0].sessions.iter().map(|session| session.id.as_str()).collect::<Vec<_>>(),
+        ["visible"]
+    );
 }
 
 #[cfg(target_os = "macos")]
@@ -321,9 +335,8 @@ async fn cli_workbench_terminal_long_poll_wakes_immediately_on_input_echo() {
     .ok()
     .unwrap();
 
-    let app = router::<()>()
-        .layer(Extension(tenant))
-        .layer(Extension(LocalWorkbenchGateway::default()));
+    let app =
+        router::<()>().layer(Extension(tenant)).layer(Extension(LocalWorkbenchGateway::default()));
     let path = format!("/projects/{project}/cli-workbench/sessions/{session_id}/terminal");
     let peer = ConnectInfo(std::net::SocketAddr::from(([127, 0, 0, 1], 1234)));
 
@@ -388,7 +401,8 @@ async fn cli_workbench_native_activity_is_for_display_only() {
     let pty_dir = cwd.join("pty");
     std::fs::create_dir(&pty_dir).unwrap();
 
-    let tenant = TenantScope::new("native-fixture", format!("activity-{}", Uuid::new_v4())).unwrap();
+    let tenant =
+        TenantScope::new("native-fixture", format!("activity-{}", Uuid::new_v4())).unwrap();
     let project = "activity-project";
     let scope = project_scope(tenant.clone(), project.into()).ok().unwrap();
 
@@ -498,10 +512,7 @@ async fn cli_workbench_native_activity_is_for_display_only() {
             codex_id,
             attempt.generation,
             codex_child,
-            NativeSessionRef::Codex {
-                id: Uuid::new_v4(),
-                installation_id: "fixture-codex".into(),
-            },
+            NativeSessionRef::Codex { id: Uuid::new_v4(), installation_id: "fixture-codex".into() },
         )
         .unwrap();
     let codex_pty = terminal::recovery_fixture_pty(
@@ -517,11 +528,7 @@ async fn cli_workbench_native_activity_is_for_display_only() {
     let ssh_id = "native-ssh-activity";
 
     for (id, target, pty) in [
-        (
-            codex_id,
-            CliWorkbenchTarget::NativeCli { app_id: "codex".into() },
-            codex_pty.clone(),
-        ),
+        (codex_id, CliWorkbenchTarget::NativeCli { app_id: "codex".into() }, codex_pty.clone()),
         (
             managed_id,
             CliWorkbenchTarget::ManagedCodex { model: "gpt-5.4".into() },
@@ -542,7 +549,11 @@ async fn cli_workbench_native_activity_is_for_display_only() {
             CliWorkbenchTarget::NativeCli { app_id: "opencode".into() },
             terminal::fixture_pty(spawn_script(opencode_script)),
         ),
-        (shell_id, CliWorkbenchTarget::Shell, terminal::fixture_pty(spawn_script(non_agent_script))),
+        (
+            shell_id,
+            CliWorkbenchTarget::Shell,
+            terminal::fixture_pty(spawn_script(non_agent_script)),
+        ),
         (
             ssh_id,
             CliWorkbenchTarget::Ssh { connection_id: "ssh-fixture".into() },
@@ -836,19 +847,27 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
     }
 
     let projected = catalog_with_acp();
-    let adapters: HashSet<_> = projected.iter()
+    let adapters: HashSet<_> = projected
+        .iter()
         .filter(|app| app.metadata.runtime_kinds.contains(&AppRuntimeKind::AcpAdapter))
         .map(|app| app.metadata.id)
         .collect();
     assert_eq!(adapters.len(), 43);
-    let ids: HashSet<_> = projected.into_iter().chain(catalog()).map(|app| app.metadata.id).collect();
+    let ids: HashSet<_> =
+        projected.into_iter().chain(catalog()).map(|app| app.metadata.id).collect();
     assert_eq!(ids.len(), 46);
     assert_eq!(ids.iter().filter(|id| id.is_workbench_catalog_cli()).count(), 41);
-    let (interactive, excluded): (HashSet<_>, HashSet<_>) = ids.into_iter()
-        .partition(|id| id.is_workbench_catalog_cli() || *id == AppId::ShiJu);
-    assert_eq!(excluded, HashSet::from([
-        AppId::ClaudeDesktop, AppId::CorustAgent, AppId::DeepAgents, AppId::GlmAgent,
-    ]));
+    let (interactive, excluded): (HashSet<_>, HashSet<_>) =
+        ids.into_iter().partition(|id| id.is_workbench_catalog_cli() || *id == AppId::ShiJu);
+    assert_eq!(
+        excluded,
+        HashSet::from([
+            AppId::ClaudeDesktop,
+            AppId::CorustAgent,
+            AppId::DeepAgents,
+            AppId::GlmAgent,
+        ])
+    );
     for &id in interactive.iter().filter(|&&id| id != AppId::ShiJu) {
         assert_eq!(gateway_agent_apps::launch::workbench_catalog_cli(&app_id_key(id)), Ok(id));
     }
@@ -863,8 +882,7 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
     assert!(catalog_keys.contains("shiju"));
 
     let oc_border = "─".repeat(40);
-    let oc_footer =
-        " agent main | session wb-1 | claude-sonnet-4-6 | deliver:off | tokens 1k/200k";
+    let oc_footer = " agent main | session wb-1 | claude-sonnet-4-6 | deliver:off | tokens 1k/200k";
 
     let mut specs: BTreeMap<&str, AppMatrixSpec> = BTreeMap::from([
         (
@@ -1024,9 +1042,11 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
             AppMatrixSpec {
                 supported: true,
                 stages: [
-                    "\x1b]7501;state=working:id=subagent-1:app=omp\x1b\\Oh My Pi starting...".into(),
+                    "\x1b]7501;state=working:id=subagent-1:app=omp\x1b\\Oh My Pi starting..."
+                        .into(),
                     "\x1b]0;π ⠋ shiju\x07\x1b]7501;state=working:app=omp\x1b\\".into(),
-                    "\x1b]0;π ! shiju\x07\x1b]7501;state=blocked:kind=question:app=omp\x1b\\".into(),
+                    "\x1b]0;π ! shiju\x07\x1b]7501;state=blocked:kind=question:app=omp\x1b\\"
+                        .into(),
                     "\x1b]0;π > shiju\x07\x1b]7501;state=done:app=omp\x1b\\".into(),
                 ],
             },
@@ -1103,14 +1123,20 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
     for (key, working, blocked, idle) in [
         (
             "shiju",
-            redraw("• ⠋ Working (0s • esc to interrupt)\r\n\r\n› Compose a ShiJu task\r\n  esc interrupt"),
-            redraw("Command\r\n$ echo ok\r\nRun command?\r\n› 1. Allow\r\n  2. Deny\r\n  3. Cancel"),
+            redraw(
+                "• ⠋ Working (0s • esc to interrupt)\r\n\r\n› Compose a ShiJu task\r\n  esc interrupt",
+            ),
+            redraw(
+                "Command\r\n$ echo ok\r\nRun command?\r\n› 1. Allow\r\n  2. Deny\r\n  3. Cancel",
+            ),
             redraw("› Compose a ShiJu task\r\n  ? shortcuts"),
         ),
         (
             "copilot",
             "\x1b]9;4;3;0\x07".into(),
-            redraw("\x1b]9;4;0\x071. Yes\r\n2. No, and tell Copilot what to do differently\r\nenter to select · esc to cancel"),
+            redraw(
+                "\x1b]9;4;0\x071. Yes\r\n2. No, and tell Copilot what to do differently\r\nenter to select · esc to cancel",
+            ),
             redraw("/ commands · ? help"),
         ),
         (
@@ -1122,7 +1148,9 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
         (
             "droid",
             "\x1b]9;4;3;\x07".into(),
-            redraw("\x1b]9;4;0\x07Trust this folder?\r\n1. Trust this folder\r\n2. Exit without trusting\r\nEnter to confirm · Esc to exit"),
+            redraw(
+                "\x1b]9;4;0\x07Trust this folder?\r\n1. Trust this folder\r\n2. Exit without trusting\r\nEnter to confirm · Esc to exit",
+            ),
             redraw("Try \"Write unit tests for this file\""),
         ),
         (
@@ -1164,29 +1192,32 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
             redraw("Press Enter to finish\r\nEsc cancel & stop • ←/→ steps • ↑/↓ focus"),
             report("nova", "idle"),
         ),
-        (
-            "dimcode",
-            "\x1b]9;4;3;0\x07".into(),
-            "\x1b]9;4;4;100\x07".into(),
-            report("dim", "idle"),
-        ),
+        ("dimcode", "\x1b]9;4;3;0\x07".into(), "\x1b]9;4;4;100\x07".into(), report("dim", "idle")),
         (
             "dirac",
             dirac("⠋ Acting... (1s · esc to interrupt)", ""),
-            dirac("│ Permission required │\r\n│ y approve  n deny │\r\n╰──────────────────╯", "Needs input"),
+            dirac(
+                "│ Permission required │\r\n│ y approve  n deny │\r\n╰──────────────────╯",
+                "Needs input",
+            ),
             dirac("Earlier: Needs input", "Done"),
         ),
     ] {
-        assert!(specs.insert(key, AppMatrixSpec {
-            supported: true,
-            stages: ["booting".into(), working, blocked, idle],
-        }).is_none());
+        assert!(
+            specs
+                .insert(
+                    key,
+                    AppMatrixSpec {
+                        supported: true,
+                        stages: ["booting".into(), working, blocked, idle],
+                    }
+                )
+                .is_none()
+        );
     }
     assert_eq!(specs.values().filter(|spec| spec.supported).count(), 23);
-    let protocol_only: Vec<_> = catalog_keys.iter()
-        .map(String::as_str)
-        .filter(|key| !specs.contains_key(key))
-        .collect();
+    let protocol_only: Vec<_> =
+        catalog_keys.iter().map(String::as_str).filter(|key| !specs.contains_key(key)).collect();
     assert_eq!(protocol_only.len(), 17);
     for &key in &protocol_only {
         specs.insert(key, AppMatrixSpec {
@@ -1210,8 +1241,7 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
     let pty_dir = cwd.join("pty");
     std::fs::create_dir(&pty_dir).unwrap();
 
-    let tenant =
-        TenantScope::new("native-fixture", format!("matrix-{}", Uuid::new_v4())).unwrap();
+    let tenant = TenantScope::new("native-fixture", format!("matrix-{}", Uuid::new_v4())).unwrap();
     let project = "matrix-project";
     let scope = project_scope(tenant.clone(), project.into()).ok().unwrap();
 
@@ -1244,8 +1274,8 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
 
         let mut command = std::process::Command::new("/bin/cat");
         command.arg(&fifo).current_dir(&cwd);
-        let process = WorkbenchPty::spawn(command, &pty_dir, PtySize { rows: 24, cols: 80 })
-            .unwrap();
+        let process =
+            WorkbenchPty::spawn(command, &pty_dir, PtySize { rows: 24, cols: 80 }).unwrap();
         let tx = std::fs::OpenOptions::new().write(true).open(&fifo).unwrap();
 
         let session_id = format!("matrix-{app_key}");
@@ -1438,11 +1468,8 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
         let state = snapshot();
         for app_key in &catalog_keys {
             let session_id = format!("matrix-{app_key}");
-            let expected_activity = if specs[app_key.as_str()].supported {
-                expected_supported
-            } else {
-                None
-            };
+            let expected_activity =
+                if specs[app_key.as_str()].supported { expected_supported } else { None };
             assert_eq!(
                 state[&session_id],
                 (ProcessState::Running, expected_activity),
@@ -1464,12 +1491,30 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
     // Verify strong-protocol Working -> per-app clear on Kimi (`app=kimi-code`) settles immediately
     // while the child process is still running, without a 700ms weak-working hold.
     let kimi_session = "matrix-kimi".to_owned();
-    let s_work = emit_stage("kimi", "\x1b]7501;state=working:app=kimi-code\x1b\\", "kwork", &mut writers);
-    wait_for_sentinel(&app, peer, project, &kimi_session, cursors.get_mut(&kimi_session).unwrap(), &s_work).await;
+    let s_work =
+        emit_stage("kimi", "\x1b]7501;state=working:app=kimi-code\x1b\\", "kwork", &mut writers);
+    wait_for_sentinel(
+        &app,
+        peer,
+        project,
+        &kimi_session,
+        cursors.get_mut(&kimi_session).unwrap(),
+        &s_work,
+    )
+    .await;
     assert_eq!(snapshot()[&kimi_session], (ProcessState::Running, Some(Working)));
 
-    let s_clear = emit_stage("kimi", "\x1b]7501;state=clear:app=kimi-code\x1b\\", "kclear", &mut writers);
-    wait_for_sentinel(&app, peer, project, &kimi_session, cursors.get_mut(&kimi_session).unwrap(), &s_clear).await;
+    let s_clear =
+        emit_stage("kimi", "\x1b]7501;state=clear:app=kimi-code\x1b\\", "kclear", &mut writers);
+    wait_for_sentinel(
+        &app,
+        peer,
+        project,
+        &kimi_session,
+        cursors.get_mut(&kimi_session).unwrap(),
+        &s_clear,
+    )
+    .await;
     assert_eq!(snapshot()[&kimi_session], (ProcessState::Running, None));
 
     // Re-enter active state before exit so we prove child termination zeroes `agent_activity`.
@@ -1504,7 +1549,8 @@ async fn cli_workbench_native_full_catalog_forty_six_identities_matrix() {
     drop(writers);
     for app_key in &catalog_keys {
         let session_id = format!("matrix-{app_key}");
-        wait_for_exit(&app, peer, project, &session_id, cursors.get_mut(&session_id).unwrap()).await;
+        wait_for_exit(&app, peer, project, &session_id, cursors.get_mut(&session_id).unwrap())
+            .await;
     }
     let exited = snapshot();
     for app_key in &catalog_keys {
@@ -1533,8 +1579,10 @@ async fn cli_workbench_activity_mixed_background_sessions() {
 
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
-        "https://example.test/v1", None,
-    ).await;
+        "https://example.test/v1",
+        None,
+    )
+    .await;
     let tenant = TenantScope::new("workbench-fixture", "mixed-activity").unwrap();
     let root = tempfile::tempdir().unwrap();
     let cwd = root.path().canonicalize().unwrap();
@@ -1549,49 +1597,86 @@ async fn cli_workbench_activity_mixed_background_sessions() {
     impl Drop for Cleanup {
         fn drop(&mut self) {
             let mut workbench = WORKBENCH.lock();
-            let ids = workbench.sessions.iter()
+            let ids = workbench
+                .sessions
+                .iter()
                 .filter(|(_, s)| s.scope.tenant_scope() == &self.0)
-                .map(|(id, _)| id.clone()).collect::<Vec<_>>();
-            let removed = ids.iter().filter_map(|id| workbench.sessions.remove(id)).collect::<Vec<_>>();
+                .map(|(id, _)| id.clone())
+                .collect::<Vec<_>>();
+            let removed =
+                ids.iter().filter_map(|id| workbench.sessions.remove(id)).collect::<Vec<_>>();
             drop(workbench);
             drop(removed);
         }
     }
     let _cleanup = Cleanup(tenant.clone());
-    crate::config::update_global_for_tenant(&tenant, json!({
-        "agents":{"acp-claude":{"enabled":true,"defaults":{"full_access":false}}}
-    })).await.unwrap();
-    let (status, acp) = request(&tenant, "POST", &path, json!({
-        "target":{"kind":"acp","agent":"acp-claude"}, "acp":{"model_source":"cli_local"}
-    })).await;
+    crate::config::update_global_for_tenant(
+        &tenant,
+        json!({
+            "agents":{"acp-claude":{"enabled":true,"defaults":{"full_access":false}}}
+        }),
+    )
+    .await
+    .unwrap();
+    let (status, acp) = request(
+        &tenant,
+        "POST",
+        &path,
+        json!({
+            "target":{"kind":"acp","agent":"acp-claude"}, "acp":{"model_source":"cli_local"}
+        }),
+    )
+    .await;
     assert_eq!(status, StatusCode::CREATED);
     let acp_id = acp["id"].as_str().unwrap();
 
     // Each newline releases one frame. No echo, sleeps or product binaries.
     let spawn = |project: &str, id: &str, app: Option<&str>, frames: &[&str]| {
         let mut command = std::process::Command::new("/bin/sh");
-        command.current_dir(&cwd).args(["-c",
-            r#"stty -echo || exit 1
+        command
+            .current_dir(&cwd)
+            .args([
+                "-c",
+                r#"stty -echo || exit 1
                for frame in "$@"; do
                    printf '%s' "$frame"
                    IFS= read -r line || exit 1
-               done"#, "fixture"]).args(frames);
-        let process = WorkbenchPty::spawn(command, &pty_dir, PtySize { rows: 24, cols: 80 }).unwrap();
+               done"#,
+                "fixture",
+            ])
+            .args(frames);
+        let process =
+            WorkbenchPty::spawn(command, &pty_dir, PtySize { rows: 24, cols: 80 }).unwrap();
         let target = match app {
             Some(app_id) => CliWorkbenchTarget::NativeCli { app_id: app_id.into() },
             None => CliWorkbenchTarget::Shell,
         };
-        let _ = insert_session(Session {
-            scope: project_scope(tenant.clone(), project.into()).ok().unwrap(),
-            acp: None,
-            info: CliWorkbenchSession {
-                id: id.into(), project_id: project.into(), directory: cwd.to_string_lossy().into_owned(),
-                state: ProcessState::Running, capabilities: capabilities(&target), target,
-                agent_activity: None, acp_model_source: None, acp_model: None,
-                reasoning_effort: None, ssh_surface: None, recent_request_ids: Vec::new(),
+        let _ = insert_session(
+            Session {
+                scope: project_scope(tenant.clone(), project.into()).ok().unwrap(),
+                acp: None,
+                info: CliWorkbenchSession {
+                    id: id.into(),
+                    project_id: project.into(),
+                    directory: cwd.to_string_lossy().into_owned(),
+                    state: ProcessState::Running,
+                    capabilities: capabilities(&target),
+                    target,
+                    agent_activity: None,
+                    acp_model_source: None,
+                    acp_model: None,
+                    reasoning_effort: None,
+                    ssh_surface: None,
+                    recent_request_ids: Vec::new(),
+                },
+                turn: None,
+                terminal: Some(terminal::fixture_pty(process)),
+                child_access: None,
             },
-            turn: None, terminal: Some(terminal::fixture_pty(process)), child_access: None,
-        }, None).ok().unwrap();
+            None,
+        )
+        .ok()
+        .unwrap();
     };
     let boot = "\x1b]0;opencode\x07OpenCode booting";
     let work = "\x1b[2J\x1b[24;1H■■■■ thinking · esc to interrupt";
@@ -1625,9 +1710,18 @@ async fn cli_workbench_activity_mixed_background_sessions() {
         let app = app.clone();
         async move {
             let body = json!({"bytes":[10],"size":{"rows":24,"cols":cols}});
-            let response = app.oneshot(Request::builder().method("POST").uri(uri)
-                .extension(peer).header("content-type", "application/json")
-                .body(Body::from(body.to_string())).unwrap()).await.unwrap();
+            let response = app
+                .oneshot(
+                    Request::builder()
+                        .method("POST")
+                        .uri(uri)
+                        .extension(peer)
+                        .header("content-type", "application/json")
+                        .body(Body::from(body.to_string()))
+                        .unwrap(),
+                )
+                .await
+                .unwrap();
             assert_eq!(response.status(), StatusCode::OK);
         }
     };
@@ -1639,9 +1733,17 @@ async fn cli_workbench_activity_mixed_background_sessions() {
             tokio::time::timeout(Duration::from_secs(5), async {
                 let mut cursor = offset;
                 loop {
-                    let response = app.clone().oneshot(Request::builder()
-                        .uri(format!("{uri}?cursor={cursor}&wait_ms=500"))
-                        .extension(peer).body(Body::empty()).unwrap()).await.unwrap();
+                    let response = app
+                        .clone()
+                        .oneshot(
+                            Request::builder()
+                                .uri(format!("{uri}?cursor={cursor}&wait_ms=500"))
+                                .extension(peer)
+                                .body(Body::empty())
+                                .unwrap(),
+                        )
+                        .await
+                        .unwrap();
                     assert_eq!(response.status(), StatusCode::OK);
                     let bytes = to_bytes(response.into_body(), 32768).await.unwrap();
                     let out: CliWorkbenchTerminalOutput = serde_json::from_slice(&bytes).unwrap();
@@ -1662,7 +1764,9 @@ async fn cli_workbench_activity_mixed_background_sessions() {
                         }
                     }
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
         }
     };
 
@@ -1670,9 +1774,11 @@ async fn cli_workbench_activity_mixed_background_sessions() {
     let mut history = String::new();
     let mut root_cursor = 0;
     let mut mini_cursor = 0;
-    for (step, activity) in [
-        None, Some(Working), Some(NeedsInput), Some(Working), Some(Idle), Some(Working), None,
-    ].into_iter().enumerate() {
+    for (step, activity) in
+        [None, Some(Working), Some(NeedsInput), Some(Working), Some(Idle), Some(Working), None]
+            .into_iter()
+            .enumerate()
+    {
         if step > 0 {
             advance(&project, "mixed-open", if step == 2 { 100 } else { 80 }).await;
             if step < reports.len() {
@@ -1686,8 +1792,13 @@ async fn cli_workbench_activity_mixed_background_sessions() {
             advance(&project, "mixed-claude", 80).await;
         }
         if step == 0 || step == 2 {
-            read(&project, "mixed-claude", if step == 0 { 0 } else { claude[0].len() },
-                claude[step / 2]).await;
+            read(
+                &project,
+                "mixed-claude",
+                if step == 0 { 0 } else { claude[0].len() },
+                claude[step / 2],
+            )
+            .await;
         }
         if let Some(frame) = reports.get(step) {
             read(other, "mixed-root", root_cursor, frame).await;
@@ -1703,14 +1814,20 @@ async fn cli_workbench_activity_mixed_background_sessions() {
                 loop {
                     let (status, list) = request(&tenant, "GET", &path, Value::Null).await;
                     assert_eq!(status, StatusCode::OK);
-                    let open = list.as_array().unwrap().iter()
-                        .find(|session| session["id"] == "mixed-open").unwrap();
+                    let open = list
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .find(|session| session["id"] == "mixed-open")
+                        .unwrap();
                     if open["agent_activity"] == json!(activity) {
                         break;
                     }
                     tokio::time::sleep(Duration::from_millis(20)).await;
                 }
-            }).await.unwrap();
+            })
+            .await
+            .unwrap();
         }
         let frame = frames.get(step).copied().unwrap_or("");
         read(&project, "mixed-open", history.len(), frame).await;
@@ -1728,7 +1845,9 @@ async fn cli_workbench_activity_mixed_background_sessions() {
             let (status, list) = request(&tenant, "GET", &path, Value::Null).await;
             assert_eq!(status, StatusCode::OK);
             let mut projects = [project.as_str(), other].map(|id| CliWorkbenchProject {
-                id: id.into(), name: "Mixed".into(), directory: cwd.to_string_lossy().into_owned(),
+                id: id.into(),
+                name: "Mixed".into(),
+                directory: cwd.to_string_lossy().into_owned(),
                 sessions: Vec::new(),
             });
             attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, None);
@@ -1736,19 +1855,38 @@ async fn cli_workbench_activity_mixed_background_sessions() {
             assert_eq!(projects[1].sessions.len(), 1);
             let remote = &projects[1].sessions[0];
             assert_eq!(remote.id, "mixed-root");
-            assert_eq!(remote.agent_activity, Some([Working, NeedsInput, Working, Idle][step.min(3)]));
+            assert_eq!(
+                remote.agent_activity,
+                Some([Working, NeedsInput, Working, Idle][step.min(3)])
+            );
             let sessions = &projects[0].sessions;
             assert_eq!(sessions.len(), if exited { 6 } else { 5 });
             let check = |id: &str, state, expected| {
                 let session = sessions.iter().find(|s| s.id == id).unwrap();
                 assert_eq!(session.project_id, project);
-                assert_eq!((session.state, session.agent_activity), (state, expected), "{id} step {step}");
+                assert_eq!(
+                    (session.state, session.agent_activity),
+                    (state, expected),
+                    "{id} step {step}"
+                );
             };
             check(acp_id, ProcessState::Ready, None);
             check("mixed-shell", ProcessState::Running, None);
-            check("mixed-claude", ProcessState::Running, Some(if step < 2 { Working } else { Idle }));
-            check("mixed-mini", ProcessState::Running, Some([Working, NeedsInput, Idle][step.min(2)]));
-            check("mixed-open", if exited { ProcessState::Exited } else { ProcessState::Running }, activity);
+            check(
+                "mixed-claude",
+                ProcessState::Running,
+                Some(if step < 2 { Working } else { Idle }),
+            );
+            check(
+                "mixed-mini",
+                ProcessState::Running,
+                Some([Working, NeedsInput, Idle][step.min(2)]),
+            );
+            check(
+                "mixed-open",
+                if exited { ProcessState::Exited } else { ProcessState::Running },
+                activity,
+            );
             if exited {
                 check("mixed-new", ProcessState::Running, None);
             }

@@ -37,6 +37,19 @@ pub(super) struct HostIdentity {
 }
 
 impl Supervisor {
+    #[cfg(test)]
+    pub(super) fn fixture(
+        host: String,
+        owner: AttemptOwner,
+        store: Arc<RecoveryStore>,
+    ) -> Arc<Self> {
+        Arc::new(Self {
+            identity: OnceLock::from(Some(HostIdentity { host, owner, round: Uuid::new_v4() })),
+            journal: tokio::sync::OnceCell::new_with(Some(store)),
+            ..Self::default()
+        })
+    }
+
     pub(super) fn identity(&self) -> Result<&HostIdentity, WorkbenchError> {
         self.identity.get_or_init(HostIdentity::current).as_ref().ok_or_else(unavailable)
     }
@@ -78,7 +91,8 @@ impl Supervisor {
             if record.launch.host_id != host
                 || !supports_recovery(&record.launch.target)
                 || record.state == RecoveryState::Stopped
-                || record.reference.is_none()
+                || (record.reference.is_none()
+                    && !record.launch.target.allows_unreferenced_recovery())
                 || (matches!(request, RecoveryRequest::Automatic { .. })
                     && !record.can_recover_automatically())
             {
@@ -217,7 +231,8 @@ fn record_attempt_ended(record: &RecoveryRecord, attempt: RecoveryAttempt, boot:
             && ((record.acp_peer_closed && process_ended(attempt.owner.gateway))
                 || attempt.child.is_some_and(|child| {
                     process_ended(child)
-                        && i32::try_from(child.pid.get()).is_ok_and(|pid| pid > 1 && pid_absent(-pid))
+                        && i32::try_from(child.pid.get())
+                            .is_ok_and(|pid| pid > 1 && pid_absent(-pid))
                 })))
 }
 
@@ -303,11 +318,40 @@ async fn apply(
             authority.require()?;
             let result = supervisor
                 .dispatch(&scope, &id, &directories, request, move |store, record| async move {
-                    if matches!(record.launch.target, RecoveryTarget::Acp { .. }) {
-                        recovery_acp::reopen(launch_scope, store, record, authority).await
-                    } else {
-                        terminal::start_codex_recovery(launch_scope, store, record, host, authority)
-                            .await.map(|_| ())
+                    match record.launch.target {
+                        RecoveryTarget::Acp { .. } => {
+                            recovery_acp::reopen(launch_scope, store, record, authority).await
+                        }
+                        RecoveryTarget::NativeAgy => terminal::start_agy_recovery(
+                            launch_scope,
+                            store,
+                            record,
+                            host,
+                            false,
+                            authority,
+                        )
+                        .await
+                        .map(|_| ()),
+                        RecoveryTarget::NativeCli { .. } => terminal::start_extra_native_recovery(
+                            launch_scope,
+                            store,
+                            record,
+                            host,
+                            false,
+                            authority,
+                        )
+                        .await
+                        .map(|_| ()),
+                        _ => terminal::start_codex_recovery(
+                            launch_scope,
+                            store,
+                            record,
+                            host,
+                            false,
+                            authority,
+                        )
+                        .await
+                        .map(|_| ()),
                     }
                 })
                 .await;
@@ -356,17 +400,38 @@ async fn snapshot(
     };
     let scope = scope.clone();
     blocking(move || {
-        let supported_targets = if identity.is_some()
+        let mut supported_targets = Vec::new();
+        if identity.is_some()
             && gateway_agent_apps::launch::workbench_supports_codex_recovery(
                 &scope,
                 directories.iter().map(FsPath::new),
-            ) {
-            vec![codex()]
-        } else {
-            Vec::new()
-        };
+            )
+        {
+            supported_targets.push(codex());
+        }
+        if identity.is_some()
+            && gateway_agent_apps::launch::workbench_supports_agy_recovery(
+                &scope,
+                directories.iter().map(FsPath::new),
+            )
+        {
+            supported_targets.push(agy());
+        }
+        if identity.is_some() {
+            for &app_id in gateway_agent_apps::launch::RECOVERABLE_EXTRA_NATIVE_CLIS {
+                if gateway_agent_apps::launch::workbench_supports_extra_native_recovery(
+                    &scope,
+                    app_id,
+                    directories.iter().map(FsPath::new),
+                ) {
+                    supported_targets
+                        .push(CliWorkbenchTarget::NativeCli { app_id: app_id.to_owned() });
+                }
+            }
+        }
         #[cfg(target_arch = "aarch64")]
-        let supported_targets: Vec<_> = supported_targets.into_iter().chain(managed_targets).collect();
+        let supported_targets: Vec<_> =
+            supported_targets.into_iter().chain(managed_targets).collect();
         let supported_targets = supported_targets.into_iter().chain(acp_targets).collect();
         let sessions = records
             .into_iter()
@@ -379,7 +444,9 @@ async fn snapshot(
                 );
                 let (acp_model_source, acp_model, reasoning_effort) = match &record.launch.target {
                     RecoveryTarget::Acp { options, .. } => (
-                        Some(options.model_source), options.model.clone(), options.reasoning_effort,
+                        Some(options.model_source),
+                        options.model.clone(),
+                        options.reasoning_effort,
                     ),
                     _ => (None, None, None),
                 };
@@ -455,7 +522,7 @@ fn status(
     if let Some(reason) = record.reason {
         return (Status::Unavailable, Some(reason));
     }
-    if record.reference.is_none() {
+    if record.reference.is_none() && !record.launch.target.allows_unreferenced_recovery() {
         return (Status::Unavailable, Some(Reason::MissingReference));
     }
     (Status::Ready, None)
@@ -473,11 +540,19 @@ fn room(scope: &ProjectScope, id: &str) -> bool {
     let workbench = WORKBENCH.lock();
     let previous = workbench.sessions.get(id);
     if let Some(previous) = previous {
-        return &previous.scope == scope && if previous.acp.is_some() {
-            previous.turn.is_none() && matches!(previous.info.state, ProcessState::Exited | ProcessState::Disconnected)
-        } else {
-            previous.terminal.as_ref().is_some_and(|pty| pty.exit_status().is_ok_and(|status| status.is_some()))
-        };
+        return &previous.scope == scope
+            && if previous.acp.is_some() {
+                previous.turn.is_none()
+                    && matches!(
+                        previous.info.state,
+                        ProcessState::Exited | ProcessState::Disconnected
+                    )
+            } else {
+                previous
+                    .terminal
+                    .as_ref()
+                    .is_some_and(|pty| pty.exit_status().is_ok_and(|status| status.is_some()))
+            };
     }
     workbench.sessions.values().filter(|session| &session.scope == scope).count()
         < MAX_SESSIONS_PER_PROJECT
@@ -488,12 +563,24 @@ pub(super) async fn start(
     id: String,
     directory: String,
     target: CliWorkbenchTarget,
+    continue_latest: bool,
     authority: Authority,
 ) -> Result<(StatusCode, Json<CliWorkbenchSession>), WorkbenchError> {
     let target = match target {
-        CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex" => RecoveryTarget::NativeCodex,
+        CliWorkbenchTarget::NativeCli { app_id } if app_id == "codex" => {
+            RecoveryTarget::NativeCodex
+        }
+        CliWorkbenchTarget::NativeCli { app_id } if app_id == "agy" => RecoveryTarget::NativeAgy,
+        CliWorkbenchTarget::NativeCli { app_id }
+            if gateway_agent_apps::launch::RECOVERABLE_EXTRA_NATIVE_CLIS
+                .contains(&app_id.as_str()) =>
+        {
+            RecoveryTarget::NativeCli { app_id }
+        }
         #[cfg(target_arch = "aarch64")]
-        CliWorkbenchTarget::ManagedCodex { model } => RecoveryTarget::ManagedCodex { model },
+        CliWorkbenchTarget::ManagedCodex { model } if !continue_latest => {
+            RecoveryTarget::ManagedCodex { model }
+        }
         _ => return Err(unavailable()),
     };
     let supervisor = authority.recovery().ok_or_else(unavailable)?;
@@ -505,11 +592,8 @@ pub(super) async fn start(
         }
         let store = supervisor.journal().await?;
         let identity = supervisor.identity()?;
-        let launch = RecoveryLaunch {
-            host_id: identity.host.clone(),
-            directory,
-            target,
-        };
+        let launch_target = target.clone();
+        let launch = RecoveryLaunch { host_id: identity.host.clone(), directory, target };
         let (create_store, create_scope, create_id, owner) =
             (store.clone(), scope.clone(), id.clone(), identity.owner);
         let record = blocking(move || {
@@ -517,15 +601,42 @@ pub(super) async fn start(
         })
         .await?;
         let generation = record.attempt.expect("a new record owns an attempt").generation;
-        match terminal::start_codex_recovery(
-            scope.clone(),
-            store.clone(),
-            record,
-            &identity.host,
-            authority,
-        )
-        .await
-        {
+        let launched = match launch_target {
+            RecoveryTarget::NativeAgy => {
+                terminal::start_agy_recovery(
+                    scope.clone(),
+                    store.clone(),
+                    record,
+                    &identity.host,
+                    continue_latest,
+                    authority,
+                )
+                .await
+            }
+            RecoveryTarget::NativeCli { .. } => {
+                terminal::start_extra_native_recovery(
+                    scope.clone(),
+                    store.clone(),
+                    record,
+                    &identity.host,
+                    continue_latest,
+                    authority,
+                )
+                .await
+            }
+            _ => {
+                terminal::start_codex_recovery(
+                    scope.clone(),
+                    store.clone(),
+                    record,
+                    &identity.host,
+                    continue_latest,
+                    authority,
+                )
+                .await
+            }
+        };
+        match launched {
             Ok(session) => Ok(session),
             Err(cause) => {
                 let reason = launch_reason(&cause);
@@ -597,7 +708,11 @@ pub(super) async fn stop(
             Ok(session) if session.acp.is_some() => stop_acp(session, id),
             Ok(session) => terminal::stop(session),
             Err(_) => session_info(
-                &scope, id, record.launch.directory, target_info(record.launch.target), ProcessState::Exited,
+                &scope,
+                id,
+                record.launch.directory,
+                target_info(record.launch.target),
+                ProcessState::Exited,
             ),
         };
         Ok(Some(info))
@@ -692,7 +807,8 @@ pub(super) fn publish(
     {
         return Err(unavailable());
     }
-    let info = session_info(&tracked.scope, tracked.id.clone(), directory, target, ProcessState::Running);
+    let info =
+        session_info(&tracked.scope, tracked.id.clone(), directory, target, ProcessState::Running);
     workbench
         .deliveries
         .retain(|_, delivery| delivery.updates.borrow().id.target_session_id != tracked.id);
@@ -735,7 +851,12 @@ fn session_info(
 
 fn supports_recovery(target: &RecoveryTarget) -> bool {
     match target {
-        RecoveryTarget::NativeCodex | RecoveryTarget::Acp { .. } => true,
+        RecoveryTarget::NativeCodex | RecoveryTarget::NativeAgy | RecoveryTarget::Acp { .. } => {
+            true
+        }
+        RecoveryTarget::NativeCli { app_id } => {
+            gateway_agent_apps::launch::RECOVERABLE_EXTRA_NATIVE_CLIS.contains(&app_id.as_str())
+        }
         RecoveryTarget::ManagedCodex { .. } => cfg!(target_arch = "aarch64"),
     }
 }
@@ -743,6 +864,8 @@ fn supports_recovery(target: &RecoveryTarget) -> bool {
 fn target_info(target: RecoveryTarget) -> CliWorkbenchTarget {
     match target {
         RecoveryTarget::NativeCodex => codex(),
+        RecoveryTarget::NativeAgy => agy(),
+        RecoveryTarget::NativeCli { app_id } => CliWorkbenchTarget::NativeCli { app_id },
         RecoveryTarget::ManagedCodex { model } => CliWorkbenchTarget::ManagedCodex { model },
         RecoveryTarget::Acp { agent, .. } => CliWorkbenchTarget::Acp { agent },
     }
@@ -750,6 +873,10 @@ fn target_info(target: RecoveryTarget) -> CliWorkbenchTarget {
 
 fn codex() -> CliWorkbenchTarget {
     CliWorkbenchTarget::NativeCli { app_id: "codex".into() }
+}
+
+fn agy() -> CliWorkbenchTarget {
+    CliWorkbenchTarget::NativeCli { app_id: "agy".into() }
 }
 
 fn journal_handled(result: Result<RecoveryRecord, RecoveryStoreError>) -> bool {

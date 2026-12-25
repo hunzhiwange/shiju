@@ -51,13 +51,9 @@ async fn cli_workbench_acp_lists_sessions_for_registered_project() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, json!([]));
 
-    let (status, body) = request(
-        &tenant,
-        "POST",
-        &path,
-        json!({"target": {"kind": "acp", "agent": "acp-codex"}}),
-    )
-    .await;
+    let (status, body) =
+        request(&tenant, "POST", &path, json!({"target": {"kind": "acp", "agent": "acp-codex"}}))
+            .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["code"], "invalid_request");
 
@@ -101,8 +97,12 @@ async fn cli_workbench_acp_lists_sessions_for_registered_project() {
     let (status, body) = request(&tenant, "GET", &path, Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["preferred_project"], json!(project.id.as_str()));
-    let entry = body["projects"].as_array().unwrap().iter()
-        .find(|entry| entry["id"] == project.id.as_str()).unwrap();
+    let entry = body["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == project.id.as_str())
+        .unwrap();
     assert_eq!(entry["sessions"], json!([]));
     assert!(entry.get("git").is_none());
 
@@ -133,10 +133,7 @@ async fn cli_workbench_catalog_recovers_legacy_submodule_checkout() {
     git2::Repository::init(&unrelated).unwrap();
     git2::Repository::init_opts(
         legacy_worktree.join("app-web"),
-        git2::RepositoryInitOptions::new()
-            .no_dotgit_dir(true)
-            .mkpath(true)
-            .workdir_path(&checkout),
+        git2::RepositoryInitOptions::new().no_dotgit_dir(true).mkpath(true).workdir_path(&checkout),
     )
     .unwrap();
 
@@ -157,8 +154,12 @@ async fn cli_workbench_catalog_recovers_legacy_submodule_checkout() {
     let (status, body) = request(&tenant, "GET", &path, Value::Null).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["preferred_project"], json!(project.id.as_str()));
-    let entry = body["projects"].as_array().unwrap().iter()
-        .find(|entry| entry["id"] == project.id.as_str()).unwrap();
+    let entry = body["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == project.id.as_str())
+        .unwrap();
     assert_eq!(entry["directory"], json!(checkout.to_str().unwrap()));
 }
 
@@ -176,8 +177,10 @@ async fn cli_workbench_catalog_returns_the_full_gateway_project_list() {
     for index in 0..12 {
         let directory = root.path().join(format!("project-{index}"));
         std::fs::create_dir(&directory).unwrap();
-        let (project, _) = crate::project::from_directory(&tenant, directory.canonicalize().unwrap())
-            .await.unwrap();
+        let (project, _) =
+            crate::project::from_directory(&tenant, directory.canonicalize().unwrap())
+                .await
+                .unwrap();
         ids.push(project.id);
     }
     ids.sort();
@@ -189,8 +192,12 @@ async fn cli_workbench_catalog_returns_the_full_gateway_project_list() {
     ] {
         let (status, body) = request(&tenant, "GET", route, Value::Null).await;
         assert_eq!(status, StatusCode::OK, "{body}");
-        let mut returned: Vec<_> = body[field].as_array().unwrap().iter()
-            .map(|project| project["id"].as_str().unwrap()).collect();
+        let mut returned: Vec<_> = body[field]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|project| project["id"].as_str().unwrap())
+            .collect();
         returned.sort();
         assert_eq!(returned, ids.iter().map(String::as_str).collect::<Vec<_>>());
     }
@@ -395,7 +402,12 @@ pub(super) async fn wait_for_state(
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns() {
-    if run_isolated_acp_peer_test(concat!(module_path!(), "::cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns")).await {
+    if run_isolated_acp_peer_test(concat!(
+        module_path!(),
+        "::cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns"
+    ))
+    .await
+    {
         return;
     }
     let _guard = crate::test_support::global_async_env_lock().lock().await;
@@ -550,13 +562,8 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     let (status, reply) =
         request(&tenant, "POST", &foreign_permission, json!({"reply": "once"})).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
-    let (status, reply) = request(
-        &tenant,
-        "POST",
-        &format!("{foreign_sessions}/{id}/stop"),
-        Value::Null,
-    )
-    .await;
+    let (status, reply) =
+        request(&tenant, "POST", &format!("{foreign_sessions}/{id}/stop"), Value::Null).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
     assert_eq!(request(&tenant, "GET", &second_path, Value::Null).await.1, pending);
     let (status, reply) =
@@ -573,21 +580,26 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     assert!(transcript.ends_with("second result"));
     assert_eq!(second_result["approval_history"], json!([permission]));
     assert_eq!(request(&tenant, "GET", &first_path, Value::Null).await.1, first_result);
-    let (status, projects) = request(&tenant, "GET", "/v1/cli-workbench/projects", Value::Null).await;
+    let (status, projects) =
+        request(&tenant, "GET", "/v1/cli-workbench/projects", Value::Null).await;
     assert_eq!(status, StatusCode::OK);
-    let entry = projects["projects"].as_array().unwrap().iter()
-        .find(|entry| entry["id"] == project.id.as_str()).unwrap();
+    let entry = projects["projects"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == project.id.as_str())
+        .unwrap();
     assert_eq!(entry["sessions"][0]["recent_request_ids"], json!(["first", "second"]));
     assert_eq!(std::fs::read_to_string(&calls).unwrap(), "first turn\nsecond turn\n");
 
     let (status, third) =
-        request(&tenant, "POST", &send, json!({"request_id": "third", "text": "second turn"})).await;
+        request(&tenant, "POST", &send, json!({"request_id": "third", "text": "second turn"}))
+            .await;
     assert_eq!(status, StatusCode::OK, "{third}");
     let third_path = format!("{send}/third");
-    let pending = wait_for_state(&tenant, &third_path, |value| {
-        value["state"] == "waiting_for_approval"
-    })
-    .await;
+    let pending =
+        wait_for_state(&tenant, &third_path, |value| value["state"] == "waiting_for_approval")
+            .await;
     let cancelled_permission = pending["approval_request_id"].as_str().unwrap();
     assert_ne!(cancelled_permission, permission);
 
@@ -615,13 +627,11 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
     let (status, reply) = request(&tenant, "POST", &expired, json!({"reply": "once"})).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{reply}");
     let (status, closed) =
-        request(&tenant, "POST", &send, json!({"request_id": "fourth", "text": "fourth turn"})).await;
+        request(&tenant, "POST", &send, json!({"request_id": "fourth", "text": "fourth turn"}))
+            .await;
     assert_eq!(status, StatusCode::GONE);
     assert_eq!(closed["code"], "closed");
-    for (path, expected_id) in [
-        (&sessions, id),
-        (&foreign_sessions, foreign_id),
-    ] {
+    for (path, expected_id) in [(&sessions, id), (&foreign_sessions, foreign_id)] {
         let (status, list) = request(&tenant, "GET", path, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(list.as_array().unwrap().len(), 1);
@@ -670,8 +680,8 @@ async fn cli_workbench_acp_routes_isolate_projects_and_correlate_approved_turns(
 // Compare the entire sorted list, including visibility and request history.
 // A second catalog read models a client reattaching without sending a prompt.
 pub(super) fn assert_acp_projection(catalog: &Value, project: &str, list: &Value) {
-    let mut matches = catalog["projects"].as_array().unwrap().iter()
-        .filter(|row| row["id"] == project);
+    let mut matches =
+        catalog["projects"].as_array().unwrap().iter().filter(|row| row["id"] == project);
     assert_eq!(&matches.next().unwrap()["sessions"], list);
     assert!(matches.next().is_none());
     for session in list.as_array().unwrap() {

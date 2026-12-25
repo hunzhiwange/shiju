@@ -158,6 +158,8 @@ fn configure_pty_child(command: &mut Command, slave: &File) -> io::Result<()> {
     let slave_fd = slave.as_raw_fd();
     unsafe {
         command.pre_exec(move || {
+            libc::signal(libc::SIGHUP, libc::SIG_DFL);
+            libc::signal(libc::SIGPIPE, libc::SIG_DFL);
             if libc::setsid() < 0 || libc::ioctl(slave_fd, libc::TIOCSCTTY as _, 0) < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -341,13 +343,11 @@ fn wait_for_processes_to_exit(
     let deadline = Instant::now() + timeout;
     loop {
         let exited = child_exited();
-        if pids.iter().all(|&pid| {
-            if pid == child_pid && exited {
-                true
-            } else {
-                !process_exists(pid)
-            }
-        }) {
+        if pids.iter().all(
+            |&pid| {
+                if pid == child_pid && exited { true } else { !process_exists(pid) }
+            },
+        ) {
             return true;
         }
         if Instant::now() >= deadline {
@@ -366,11 +366,7 @@ fn process_exists(pid: u32) -> bool {
         return false;
     }
     let result = unsafe { libc::kill(pid as libc::pid_t, 0) };
-    if result == 0 {
-        true
-    } else {
-        io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
+    if result == 0 { true } else { io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
 }
 
 #[cfg(target_os = "linux")]
@@ -391,11 +387,7 @@ fn session_processes(child_pid: u32) -> Vec<u32> {
         return Vec::new();
     }
     let target_session = unsafe { libc::getsid(child_pid as libc::pid_t) };
-    let target_session = if target_session > 0 {
-        target_session
-    } else {
-        child_pid as libc::pid_t
-    };
+    let target_session = if target_session > 0 { target_session } else { child_pid as libc::pid_t };
 
     #[cfg(target_os = "macos")]
     {

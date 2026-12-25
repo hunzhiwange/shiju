@@ -283,7 +283,13 @@ fn workbench_recovery_store_limits_automatic_attempts_across_restarts() {
     let child = process(42, 84);
     store.record_process(&scope, "session", record.generation, child).unwrap();
     let confirmed = store
-        .confirm_native_start(&scope, "session", record.generation, child, reference("installation"))
+        .confirm_native_start(
+            &scope,
+            "session",
+            record.generation,
+            child,
+            reference("installation"),
+        )
         .unwrap();
     assert!(confirmed.can_recover_automatically());
 }
@@ -308,7 +314,10 @@ fn workbench_recovery_store_stops_automatic_attempts_when_history_is_missing() {
         .unwrap();
 
     let next_request = RecoveryRequest::Automatic { round: Uuid::from_u128(3) };
-    assert_eq!(store.claim(&scope, "session", "host", next_request, owner(3)), Err(Error::NotEligible));
+    assert_eq!(
+        store.claim(&scope, "session", "host", next_request, owner(3)),
+        Err(Error::NotEligible)
+    );
     assert!(store.claim(&scope, "session", "host", RecoveryRequest::Manual, owner(3)).is_ok());
 }
 

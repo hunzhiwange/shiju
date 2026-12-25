@@ -88,12 +88,7 @@ struct TrackerHarness {
 
 impl TrackerHarness {
     fn new(size: PtySize) -> Self {
-        Self {
-            tracker: ActivityTracker::default(),
-            size,
-            replay: VecDeque::new(),
-            next: 0,
-        }
+        Self { tracker: ActivityTracker::default(), size, replay: VecDeque::new(), next: 0 }
     }
 
     fn feed(&mut self, frame: &str) {

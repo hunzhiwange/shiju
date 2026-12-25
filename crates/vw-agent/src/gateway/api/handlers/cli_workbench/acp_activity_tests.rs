@@ -1,5 +1,5 @@
-use super::*;
 use super::super::cli_workbench_tests::{assert_acp_projection, request};
+use super::*;
 use std::collections::BTreeSet;
 use tokio::sync::mpsc::{self, UnboundedReceiver, UnboundedSender};
 
@@ -37,8 +37,9 @@ impl Peer<'_> {
         assert!(STREAMS.lock().insert(self.id.into(), rx).is_none());
         let path = format!("{}/{}/messages", self.sessions, self.id);
         let key = uuid::Uuid::new_v4().to_string();
-        let (status, body) = request(self.tenant, "POST", &path,
-            json!({"request_id": key, "text": "fixture"})).await;
+        let (status, body) =
+            request(self.tenant, "POST", &path, json!({"request_id": key, "text": "fixture"}))
+                .await;
         assert_eq!(status, StatusCode::OK, "{body}");
         let mut accepted: CliWorkbenchMessage = serde_json::from_value(body).unwrap();
         assert_eq!(accepted.id.request_id, key);
@@ -56,23 +57,33 @@ impl Peer<'_> {
         (bound, tx)
     }
 
-    async fn message(&self, sent: &CliWorkbenchMessage, expected: MessageState) -> CliWorkbenchMessage {
+    async fn message(
+        &self,
+        sent: &CliWorkbenchMessage,
+        expected: MessageState,
+    ) -> CliWorkbenchMessage {
         let mut updates = {
             let workbench = WORKBENCH.lock();
             let scope = &workbench.sessions[self.id].scope;
             workbench.deliveries[&(scope.clone(), sent.id.request_id.clone())].updates.clone()
         };
-        tokio::time::timeout(Duration::from_secs(10),
-            updates.wait_for(|m| m.state == expected || m.state.is_terminal()))
-            .await.unwrap().unwrap();
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            updates.wait_for(|m| m.state == expected || m.state.is_terminal()),
+        )
+        .await
+        .unwrap()
+        .unwrap();
         let path = format!("{}/{}/messages/{}", self.sessions, self.id, sent.id.request_id);
         let (status, body) = request(self.tenant, "GET", &path, Value::Null).await;
         assert_eq!(status, StatusCode::OK);
         #[cfg(unix)]
         {
-            let event = super::super::cli_workbench_tests::wait_for_state(
-                self.tenant, &path, |value| value["state"] == body["state"],
-            ).await;
+            let event =
+                super::super::cli_workbench_tests::wait_for_state(self.tenant, &path, |value| {
+                    value["state"] == body["state"]
+                })
+                .await;
             assert_eq!(event, body);
         }
         let message: CliWorkbenchMessage = serde_json::from_value(body).unwrap();
@@ -140,8 +151,13 @@ impl Peer<'_> {
         let (pending, tx) = self.begin().await;
         self.approval(&pending, "cancel", true);
         self.listed("waiting_for_approval").await;
-        let (status, stopped) = request(self.tenant, "POST",
-            &format!("{}/{}/stop", self.sessions, self.id), Value::Null).await;
+        let (status, stopped) = request(
+            self.tenant,
+            "POST",
+            &format!("{}/{}/stop", self.sessions, self.id),
+            Value::Null,
+        )
+        .await;
         assert_eq!(status, StatusCode::OK);
         assert_eq!(stopped["state"], "stopping");
         // Hold the channel open until the stop has won the race with the peer.
@@ -157,7 +173,9 @@ impl Peer<'_> {
             while WORKBENCH.lock().sessions[self.id].info.state == ProcessState::Stopping {
                 tokio::task::yield_now().await;
             }
-        }).await.unwrap();
+        })
+        .await
+        .unwrap();
         self.approval(&pending, "late", true);
         finish_turn(self.id, &pending.turn_id, Err(ErrorCode::Disconnected));
         self.listed("exited").await;
@@ -182,8 +200,10 @@ fn complete(tx: UnboundedSender<Value>, message: &CliWorkbenchMessage, reason: &
 async fn cli_workbench_acp_external_activity_by_backend() {
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
-        "https://example.test/v1", None,
-    ).await;
+        "https://example.test/v1",
+        None,
+    )
+    .await;
     let tenant = TenantScope::new("workbench-fixture", "external-activity").unwrap();
     let workspace = tempfile::tempdir().unwrap();
     let root = workspace.path().canonicalize().unwrap();
@@ -195,8 +215,9 @@ async fn cli_workbench_acp_external_activity_by_backend() {
         .collect::<Vec<_>>();
     let expected = keys.iter().copied().collect::<BTreeSet<_>>();
     assert_eq!(expected.len(), 42);
-    let agents = keys.iter().map(|key| (format!("acp-{key}"),
-        json!({"enabled":true,"defaults":{"full_access":false}})))
+    let agents = keys
+        .iter()
+        .map(|key| (format!("acp-{key}"), json!({"enabled":true,"defaults":{"full_access":false}})))
         .collect::<serde_json::Map<_, _>>();
     crate::config::update_global_for_tenant(&tenant, json!({"agents": agents})).await.unwrap();
 
@@ -209,8 +230,13 @@ async fn cli_workbench_acp_external_activity_by_backend() {
         let mut positive = false;
         for source in [AcpModelSource::CliLocal, AcpModelSource::SessionModel] {
             let target = json!({"kind":"acp","agent":format!("acp-{key}")});
-            let (status, body) = request(&tenant, "POST", &sessions,
-                json!({"target":target,"acp":{"model_source":source}})).await;
+            let (status, body) = request(
+                &tenant,
+                "POST",
+                &sessions,
+                json!({"target":target,"acp":{"model_source":source}}),
+            )
+            .await;
             let row = format!("{} | {key} | {source:?}", std::env::consts::OS);
             if capabilities.contains(&AcpModelSourceCapability::Supported { source }) {
                 assert_eq!(status, StatusCode::CREATED, "{row}: {body}");
@@ -221,8 +247,13 @@ async fn cli_workbench_acp_external_activity_by_backend() {
                 peer.replay().await;
                 peer.cleanup();
 
-                let (status, next) = request(&tenant, "POST", &sessions,
-                    json!({"target":target,"acp":{"model_source":source}})).await;
+                let (status, next) = request(
+                    &tenant,
+                    "POST",
+                    &sessions,
+                    json!({"target":target,"acp":{"model_source":source}}),
+                )
+                .await;
                 assert_eq!(status, StatusCode::CREATED, "{row}");
                 assert_eq!(next["target"], target);
                 assert_eq!(next["acp_model_source"], json!(source));
@@ -247,5 +278,8 @@ async fn cli_workbench_acp_external_activity_by_backend() {
         assert!(covered.insert(key));
     }
     assert_eq!(covered, expected);
-    eprintln!("ACP snapshot | external | ready/running/waiting={} completed/disconnected/exited={replayed} each | no positive replay={unavailable:?}", replayed * 2);
+    eprintln!(
+        "ACP snapshot | external | ready/running/waiting={} completed/disconnected/exited={replayed} each | no positive replay={unavailable:?}",
+        replayed * 2
+    );
 }

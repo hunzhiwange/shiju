@@ -91,9 +91,7 @@ pub(super) fn detect(app_id: &str, snapshot: &Snapshot<'_>) -> Option<ProgramSta
     {
         return Some(ProgramStatus::Working);
     }
-    if title_status == Some(ProgramStatus::Idle)
-        || screen_status == Some(ProgramStatus::Idle)
-    {
+    if title_status == Some(ProgramStatus::Idle) || screen_status == Some(ProgramStatus::Idle) {
         return Some(ProgramStatus::Idle);
     }
     None
@@ -306,9 +304,9 @@ fn is_gemini_confirmation_tail(tail: &[String]) -> bool {
         let t = row.trim_start();
         t.starts_with("│ Apply this change") || t.starts_with("│ Allow execution")
     });
-    if change_panel && tail.iter().any(|row| {
-        is_option_item_row(row, "Yes") || is_option_item_row(row, "Allow")
-    }) {
+    if change_panel
+        && tail.iter().any(|row| is_option_item_row(row, "Yes") || is_option_item_row(row, "Allow"))
+    {
         return true;
     }
     let has_dialog_footer = last_two.iter().any(|row| {
@@ -372,15 +370,15 @@ fn detect_grokbuild_screen(active: &[String], alt_screen: bool) -> Option<Progra
     if footer.ends_with("Ctrl+.:shortcuts")
         && footer.split_whitespace().next().is_some_and(|key| key.contains(':'))
     {
-        let cancelling = footer.split_whitespace().any(|key| {
-            matches!(key, "Esc:cancel" | "Ctrl+c:cancel")
-        });
+        let cancelling =
+            footer.split_whitespace().any(|key| matches!(key, "Esc:cancel" | "Ctrl+c:cancel"));
         if cancelling || bottom_four.iter().any(|row| is_grok_working_row(row.trim())) {
             return Some(ProgramStatus::Working);
         }
         return Some(ProgramStatus::Idle);
     }
-    if footer.starts_with("Ctrl+c:cancel") && footer.contains("Ctrl+Enter:interject")
+    if footer.starts_with("Ctrl+c:cancel")
+        && footer.contains("Ctrl+Enter:interject")
         && bottom_four.iter().any(|row| row.trim_start().starts_with("Waiting"))
     {
         return Some(ProgramStatus::Working);
@@ -404,7 +402,10 @@ fn detect_grokbuild_screen(active: &[String], alt_screen: bool) -> Option<Progra
         return Some(ProgramStatus::Working);
     }
 
-    if composer_floor.is_some() || is_grok_minimal_idle_band(bottom_four) || (alt_screen && prompt_idx.is_some()) {
+    if composer_floor.is_some()
+        || is_grok_minimal_idle_band(bottom_four)
+        || (alt_screen && prompt_idx.is_some())
+    {
         return Some(ProgramStatus::Idle);
     }
     None
@@ -418,7 +419,8 @@ fn is_grok_prompt_row(trimmed: &str) -> bool {
 }
 
 fn is_grok_idle_strip(trimmed: &str) -> bool {
-    trimmed.contains("agent idle") && (trimmed.contains('\u{2502}') || trimmed.starts_with("agent idle"))
+    trimmed.contains("agent idle")
+        && (trimmed.contains('\u{2502}') || trimmed.starts_with("agent idle"))
 }
 
 fn is_grok_minimal_idle_band(band: &[String]) -> bool {
@@ -468,9 +470,11 @@ fn is_grok_blocked_modal(tail: &[String]) -> bool {
         key.strip_suffix(":select").is_some_and(|range| {
             !range.is_empty() && range.bytes().all(|b| b.is_ascii_digit() || b == b'/')
         })
-    }) && footer.contains("Ctrl+o:yolo") && footer.ends_with("Ctrl+c:cancel"))
+    }) && footer.contains("Ctrl+o:yolo")
+        && footer.ends_with("Ctrl+c:cancel"))
         || ((footer.starts_with("Esc:unselect") || footer.starts_with("Tab:scrollback"))
-            && footer.contains("Tab:scrollback") && footer.ends_with("Shift+x:dismiss"))
+            && footer.contains("Tab:scrollback")
+            && footer.ends_with("Shift+x:dismiss"))
     {
         return true;
     }
@@ -492,7 +496,9 @@ fn is_grok_blocked_modal(tail: &[String]) -> bool {
     let has_question_bar = last_three.iter().any(|row| {
         let t = row.trim();
         t.contains("\u{2190}/\u{2192} question")
-            && (t.contains("enter confirm") || t.contains("next choice") || t.contains("esc cancel"))
+            && (t.contains("enter confirm")
+                || t.contains("next choice")
+                || t.contains("esc cancel"))
     });
     if has_question_bar {
         return true;
@@ -520,11 +526,14 @@ fn is_grok_blocked_modal(tail: &[String]) -> bool {
         return true;
     }
 
-    let has_plan_bar = last_three.iter().any(|row| {
-        let t = row.trim();
-        t.contains("request changes")
-            && (t.contains("approve") || t.contains("copy plan") || t.contains("No plan written yet"))
-    }) || last_three.iter().any(|row| row.trim().contains("Type revision notes..."));
+    let has_plan_bar =
+        last_three.iter().any(|row| {
+            let t = row.trim();
+            t.contains("request changes")
+                && (t.contains("approve")
+                    || t.contains("copy plan")
+                    || t.contains("No plan written yet"))
+        }) || last_three.iter().any(|row| row.trim().contains("Type revision notes..."));
     if has_plan_bar {
         return true;
     }
@@ -555,9 +564,8 @@ fn detect_hermes_screen(active: &[String], alt_screen: bool) -> Option<ProgramSt
 
     // Ink TUI (`hermes chat --tui`): when `$isBlocked` is active, the `❯` composer row is hidden
     // and `PromptZone` sits at the bottom (or immediately above `StatusRule` when `statusBar="bottom"`).
-    let has_unblocked_composer_below = tui_composer_idx.is_some_and(|c_idx| {
-        status_rule.is_none_or(|(s_idx, _)| c_idx + 1 >= s_idx)
-    });
+    let has_unblocked_composer_below = tui_composer_idx
+        .is_some_and(|c_idx| status_rule.is_none_or(|(s_idx, _)| c_idx + 1 >= s_idx));
     if !has_unblocked_composer_below {
         let modal_end = match status_rule {
             Some((s_idx, _)) if s_idx + 1 == active.len() => s_idx,
@@ -622,7 +630,14 @@ fn is_hermes_tui_composer_row(row: &str) -> bool {
     trimmed == "\u{276f}"
         || trimmed.starts_with("\u{276f} ")
         || (trimmed.contains(" \u{276f} ")
-            && !trimmed.starts_with(['\u{26a0}', '?', '\u{270e}', '\u{1f510}', '\u{1f511}', '\u{2695}'])
+            && !trimmed.starts_with([
+                '\u{26a0}',
+                '?',
+                '\u{270e}',
+                '\u{1f510}',
+                '\u{1f511}',
+                '\u{2695}',
+            ])
             && !starts_with_braille_label(trimmed))
 }
 
@@ -730,9 +745,15 @@ fn detect_hermes_classic_repl(active: &[String]) -> Option<ProgramStatus> {
 }
 
 fn is_hermes_classic_blocked_prompt(prompt: &str) -> bool {
-    ["\u{26a0} \u{276f}", "? \u{276f}", "\u{270e} \u{276f}", "\u{1f510} \u{276f}", "\u{1f511} \u{276f}"]
-        .iter()
-        .any(|prefix| prompt.starts_with(prefix))
+    [
+        "\u{26a0} \u{276f}",
+        "? \u{276f}",
+        "\u{270e} \u{276f}",
+        "\u{1f510} \u{276f}",
+        "\u{1f511} \u{276f}",
+    ]
+    .iter()
+    .any(|prefix| prompt.starts_with(prefix))
 }
 
 fn is_hermes_classic_working_prompt(prompt: &str) -> bool {
@@ -781,7 +802,8 @@ fn is_option_item_row(row: &str, label: &str) -> bool {
 fn is_horizontal_border(trimmed: &str) -> bool {
     let mut count = 0usize;
     for ch in trimmed.chars() {
-        if matches!(ch, '\u{2500}' | '\u{2550}' | '\u{256d}' | '\u{256e}' | '\u{2570}' | '\u{256f}') {
+        if matches!(ch, '\u{2500}' | '\u{2550}' | '\u{256d}' | '\u{256e}' | '\u{2570}' | '\u{256f}')
+        {
             count += 1;
         } else {
             return false;

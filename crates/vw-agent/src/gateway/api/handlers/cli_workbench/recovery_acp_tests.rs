@@ -19,7 +19,12 @@ fn workbench_recovery_acp_original_id_is_eligible_after_gateway_restart() {
         directory: directory.clone(),
         target: RecoveryTarget::Acp {
             agent: "codex".into(),
-            options: CliWorkbenchAcpOptions { model_source: AcpModelSource::CliLocal, model: None, reasoning_effort: None, employee_target: None },
+            options: CliWorkbenchAcpOptions {
+                model_source: AcpModelSource::CliLocal,
+                model: None,
+                reasoning_effort: None,
+                employee_target: None,
+            },
         },
     };
     let generation =

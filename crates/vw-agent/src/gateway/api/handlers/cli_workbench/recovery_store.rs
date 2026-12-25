@@ -43,6 +43,8 @@ use RecoveryStoreError as Error;
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum RecoveryTarget {
     NativeCodex,
+    NativeAgy,
+    NativeCli { app_id: String },
     ManagedCodex { model: String },
     Acp { agent: String, options: CliWorkbenchAcpOptions },
 }
@@ -50,12 +52,20 @@ pub(super) enum RecoveryTarget {
 impl RecoveryTarget {
     fn is_valid(&self) -> bool {
         match self {
-            Self::NativeCodex => true,
+            Self::NativeCodex | Self::NativeAgy => true,
+            Self::NativeCli { app_id } => {
+                gateway_agent_apps::launch::RECOVERABLE_EXTRA_NATIVE_CLIS.contains(&app_id.as_str())
+            }
             Self::ManagedCodex { model } => valid_identifier(model),
             Self::Acp { agent, options } => {
                 valid_identifier(agent) && options.model.as_deref().is_none_or(valid_identifier)
             }
         }
+    }
+
+    pub(super) fn allows_unreferenced_recovery(&self) -> bool {
+        matches!(self, Self::NativeAgy)
+            || matches!(self, Self::NativeCli { app_id } if app_id == "kimi")
     }
 }
 
@@ -70,6 +80,8 @@ pub(super) struct RecoveryLaunch {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(super) enum NativeSessionRef {
     Codex { id: Uuid, installation_id: String },
+    Agy { id: Uuid, installation_id: String },
+    NativeCli { app_id: String, id: String, installation_id: String },
     Acp { id: String, backend: String, installation_id: String },
 }
 
@@ -80,6 +92,19 @@ impl NativeSessionRef {
                 Self::Codex { id, installation_id },
                 RecoveryTarget::NativeCodex | RecoveryTarget::ManagedCodex { .. },
             ) => !id.is_nil() && valid_identifier(installation_id),
+            (Self::Agy { id, installation_id }, RecoveryTarget::NativeAgy) => {
+                !id.is_nil() && valid_identifier(installation_id)
+            }
+            (
+                Self::NativeCli { app_id, id, installation_id },
+                RecoveryTarget::NativeCli { app_id: target_app },
+            ) => {
+                app_id == target_app
+                    && gateway_agent_apps::launch::RECOVERABLE_EXTRA_NATIVE_CLIS
+                        .contains(&app_id.as_str())
+                    && valid_identifier(id)
+                    && valid_identifier(installation_id)
+            }
             (Self::Acp { id, backend, installation_id }, RecoveryTarget::Acp { .. }) => {
                 valid_identifier(id)
                     && valid_identifier(backend)
@@ -92,6 +117,8 @@ impl NativeSessionRef {
     fn occupancy_key(&self) -> (String, String) {
         match self {
             Self::Codex { id, .. } => ("codex".to_owned(), id.to_string()),
+            Self::Agy { id, .. } => ("agy".to_owned(), id.to_string()),
+            Self::NativeCli { app_id, id, .. } => (format!("native:{app_id}"), id.clone()),
             Self::Acp { id, backend, .. } => (format!("acp:{backend}"), id.clone()),
         }
     }
@@ -165,7 +192,7 @@ impl RecoveryRecord {
     pub fn can_recover_automatically(&self) -> bool {
         self.auto_resume
             && self.state != RecoveryState::Stopped
-            && self.reference.is_some()
+            && (self.reference.is_some() || self.launch.target.allows_unreferenced_recovery())
             && !self.automatic_attempts_exhausted()
             && !self.reason.is_some_and(CliWorkbenchRecoveryReason::blocks_automatic_recovery)
     }
@@ -317,6 +344,25 @@ impl RecoveryStore {
         rows.map(|row| decode(&row.map_err(database_error)?)).collect()
     }
 
+    pub fn occupied_references(
+        &self,
+        host_id: &str,
+        provider: &str,
+    ) -> Result<std::collections::HashSet<String>, Error> {
+        let database = self.database.lock();
+        let mut query = database
+            .prepare(
+                "SELECT occupied_reference FROM workbench_recovery
+                 WHERE occupied_host = ?1 AND occupied_provider = ?2
+                   AND occupied_reference IS NOT NULL",
+            )
+            .map_err(database_error)?;
+        let rows = query
+            .query_map(params![host_id, provider], |row| row.get::<_, String>(0))
+            .map_err(database_error)?;
+        rows.map(|row| row.map_err(database_error)).collect()
+    }
+
     pub fn claim(
         &self,
         scope: &ProjectScope,
@@ -331,7 +377,8 @@ impl RecoveryStore {
         self.change(scope, session_id, |record| {
             if record.launch.host_id != host_id
                 || record.state == RecoveryState::Stopped
-                || record.reference.is_none()
+                || (record.reference.is_none()
+                    && !record.launch.target.allows_unreferenced_recovery())
             {
                 return Err(Error::NotEligible);
             }
@@ -342,7 +389,8 @@ impl RecoveryStore {
                 if round.is_nil() {
                     return Err(Error::InvalidRecord);
                 }
-                if !record.can_recover_automatically() || record.last_automatic_round == Some(round) {
+                if !record.can_recover_automatically() || record.last_automatic_round == Some(round)
+                {
                     return Err(Error::NotEligible);
                 }
                 record.last_automatic_round = Some(round);
@@ -354,7 +402,9 @@ impl RecoveryStore {
                 && record.previous_turn_interrupted)
                 || matches!(
                     record.activity,
-                    Some(CliWorkbenchAgentActivity::Working | CliWorkbenchAgentActivity::NeedsInput)
+                    Some(
+                        CliWorkbenchAgentActivity::Working | CliWorkbenchAgentActivity::NeedsInput
+                    )
                 );
             record.reopened = false;
             record.acp_peer_closed = false;
@@ -511,6 +561,97 @@ impl RecoveryStore {
         })
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn confirm_unreferenced_native_start(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        child: ProcessIdentity,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            if !record.launch.target.allows_unreferenced_recovery()
+                || record.reference.is_some()
+                || record.state != RecoveryState::Starting
+                || record.attempt.and_then(|attempt| attempt.child) != Some(child)
+            {
+                return Err(Error::StaleAttempt);
+            }
+            record.reopened = false;
+            record.previous_turn_interrupted = false;
+            record.reason = None;
+            record.automatic_attempts = 0;
+            record.state = RecoveryState::Running;
+            record.activity = None;
+            Ok(())
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn confirm_agy_unreferenced_start(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        child: ProcessIdentity,
+    ) -> Result<RecoveryRecord, Error> {
+        self.confirm_unreferenced_native_start(scope, session_id, generation, child)
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn observe_runtime_native_reference(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        child: ProcessIdentity,
+        reference: NativeSessionRef,
+    ) -> Result<RecoveryRecord, Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            if !record.launch.target.allows_unreferenced_recovery()
+                || !reference.matches_target(&record.launch.target)
+                || record.attempt.and_then(|attempt| attempt.child) != Some(child)
+            {
+                return Err(Error::StaleAttempt);
+            }
+            match record.state {
+                RecoveryState::Starting => {
+                    if record.reference.as_ref().is_some_and(|current| current != &reference) {
+                        return Err(Error::Conflict);
+                    }
+                    record.reference = Some(reference);
+                    record.reopened = generation > 1;
+                    record.previous_turn_interrupted &= record.reopened;
+                    record.reason = None;
+                    record.automatic_attempts = 0;
+                    record.state = RecoveryState::Running;
+                    record.activity = None;
+                    Ok(())
+                }
+                RecoveryState::Running => {
+                    record.reference = Some(reference);
+                    record.reason = None;
+                    Ok(())
+                }
+                _ => Err(Error::StaleAttempt),
+            }
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn observe_agy_reference(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        child: ProcessIdentity,
+        reference: NativeSessionRef,
+    ) -> Result<RecoveryRecord, Error> {
+        self.observe_runtime_native_reference(scope, session_id, generation, child, reference)
+    }
+
     pub fn record_process(
         &self,
         scope: &ProjectScope,
@@ -587,6 +728,34 @@ impl RecoveryStore {
                 AttemptOutcome::Interrupted => RecoveryState::Interrupted,
             };
             record.attempt = None;
+            Ok(())
+        })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn adopt_attempt(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        owner: AttemptOwner,
+        child: ProcessIdentity,
+    ) -> Result<RecoveryRecord, Error> {
+        if owner.boot_id.is_nil() {
+            return Err(Error::InvalidRecord);
+        }
+        self.change(scope, session_id, |record| {
+            if record.state == RecoveryState::Stopped {
+                return Err(Error::NotEligible);
+            }
+            let attempt = record.attempt.as_mut().ok_or(Error::StaleAttempt)?;
+            if attempt.generation != generation
+                || attempt.owner.boot_id != owner.boot_id
+                || attempt.child != Some(child)
+            {
+                return Err(Error::StaleAttempt);
+            }
+            attempt.owner = owner;
             Ok(())
         })
     }

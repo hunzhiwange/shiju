@@ -226,8 +226,10 @@ impl OscTracker {
     }
 
     pub(super) fn has_strong_working(&self, app_id: &str) -> bool {
-        matches!(self.osc7501_for_app_id(app_id), Some(Osc7501State::Reported(ProgramStatus::Working)))
-            || matches!(self.progress_for(app_id), Some(OscProgress::InProgress))
+        matches!(
+            self.osc7501_for_app_id(app_id),
+            Some(Osc7501State::Reported(ProgramStatus::Working))
+        ) || matches!(self.progress_for(app_id), Some(OscProgress::InProgress))
     }
 
     pub(super) fn settle_epoch_for(&self, app_id: &str) -> u64 {
@@ -340,7 +342,8 @@ impl OscTracker {
         let (state, progress) = payload.split_once(';').unwrap_or((payload, ""));
         // GrokBuild emits -1 for indeterminate progress on supported terminals.
         let indeterminate = state == "1" && progress == "-1";
-        if !indeterminate && !progress.is_empty()
+        if !indeterminate
+            && !progress.is_empty()
             && (!progress.bytes().all(|b| b.is_ascii_digit())
                 || !matches!(progress.parse::<u8>(), Ok(0..=100)))
         {

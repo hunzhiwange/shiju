@@ -19,6 +19,7 @@ app-diagnostics-runtime = { path = "../app-diagnostics-runtime" }
 vw-api-app-diagnostics = { path = "../api-app-diagnostics" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
 anyhow = "1"
+ordered-id = { path = "../ordered-id" }
 local-app-auth = { path = "../local-app-auth" }
 app-access-service = { path = "../app-access-service" }
 agent-database = { path = "../agent-database" }

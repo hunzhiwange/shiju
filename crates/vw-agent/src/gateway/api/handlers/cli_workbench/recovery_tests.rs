@@ -120,7 +120,12 @@ impl Fixture {
         self.launches.fetch_add(1, Ordering::SeqCst);
         let mut command = if attempt.generation == 1 && !self.initial_output.is_empty() {
             let mut command = Command::new("/bin/sh");
-            command.args(["-c", r#"printf '%s' "$1"; exec /bin/cat"#, "fixture", self.initial_output]);
+            command.args([
+                "-c",
+                r#"printf '%s' "$1"; exec /bin/cat"#,
+                "fixture",
+                self.initial_output,
+            ]);
             command
         } else {
             Command::new("/bin/cat")
@@ -511,12 +516,8 @@ async fn workbench_recovery_screen_activity_never_controls_reopen() {
     let gateway = plain.gateway(Uuid::new_v4());
     let mut command = Command::new("/usr/bin/printf");
     command.current_dir(&plain.directory).args(["%s", PANEL]);
-    let process = WorkbenchPty::spawn(
-        command,
-        &plain.runtime,
-        PtySize { rows: 24, cols: 80 },
-    )
-    .unwrap();
+    let process =
+        WorkbenchPty::spawn(command, &plain.runtime, PtySize { rows: 24, cols: 80 }).unwrap();
     let untracked = terminal::fixture_pty(process);
     tokio::time::timeout(Duration::from_secs(5), async {
         while untracked.agent_activity("codex") != Some(Activity::Working) {

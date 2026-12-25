@@ -149,11 +149,8 @@ impl StabilityTable {
                 if strong_working {
                     slot.weak_working = None;
                 } else {
-                    slot.weak_working = Some(WorkingHold {
-                        observed_at: now,
-                        changed_at: None,
-                        osc_epoch,
-                    });
+                    slot.weak_working =
+                        Some(WorkingHold { observed_at: now, changed_at: None, osc_epoch });
                 }
                 Some(ProgramStatus::Working)
             }

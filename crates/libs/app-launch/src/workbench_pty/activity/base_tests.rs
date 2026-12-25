@@ -22,12 +22,7 @@ pub(super) struct Harness {
 
 impl Harness {
     pub(super) fn new(size: PtySize) -> Self {
-        Self {
-            tracker: ActivityTracker::default(),
-            size,
-            replay: VecDeque::new(),
-            next: 0,
-        }
+        Self { tracker: ActivityTracker::default(), size, replay: VecDeque::new(), next: 0 }
     }
 
     pub(super) fn feed(&mut self, bytes: &[u8]) {
@@ -119,17 +114,9 @@ fn cli_workbench_activity_base_is_bounded_and_debounce_safe() {
     assert!(!h.tracker.has_screen_parser(), "protocol-reported opencode/agy must not build screen");
 
     // Remaining 9 standard CLI stubs return None without allocating vt100::Parser.
-    for stub_id in [
-        "gemini",
-        "grokbuild",
-        "hermes",
-        "pi",
-        "kimi",
-        "omp",
-        "openclaw",
-        "mcode",
-        "dsh",
-    ] {
+    for stub_id in
+        ["gemini", "grokbuild", "hermes", "pi", "kimi", "omp", "openclaw", "mcode", "dsh"]
+    {
         assert_eq!(h.status_at(stub_id, t_dir), None, "stub {stub_id}");
     }
     for unknown_id in ["shell", "ssh", "claude-desktop", "grok", "mimo", ""] {
@@ -376,8 +363,15 @@ fn cli_workbench_activity_registry_covers_all_forty_two_interactive_apps_without
 
     h.feed(b"visible output");
     for id in [
-        "corust-agent", "deepagents", "glm-agent", "claude-desktop", "shell", "grok",
-        "antigravity", "cursor-agent", "Shiju",
+        "corust-agent",
+        "deepagents",
+        "glm-agent",
+        "claude-desktop",
+        "shell",
+        "grok",
+        "antigravity",
+        "cursor-agent",
+        "Shiju",
     ] {
         assert_eq!(KnownApp::from_id(id), None);
         assert_eq!(h.status_at(id, now), None);

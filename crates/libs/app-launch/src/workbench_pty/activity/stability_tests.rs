@@ -1,4 +1,7 @@
-use std::{collections::VecDeque, time::{Duration, Instant}};
+use std::{
+    collections::VecDeque,
+    time::{Duration, Instant},
+};
 
 use super::{ActivityTracker, ProgramStatus::*, PtySize, base_tests::Harness};
 

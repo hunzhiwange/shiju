@@ -74,11 +74,10 @@ fn detect_omp_title(title: &str) -> Option<ProgramStatus> {
     match separator {
         ">" => Some(ProgramStatus::Idle),
         "!" => Some(ProgramStatus::Blocked),
-        ":"
-        | "⠋" | "⠙" | "⠹" | "⠸" | "⠼" | "⠴" | "⠦" | "⠧" | "⠇" | "⠏"
-        | "○" | "◔" | "◑" | "◕" | "●"
-        | "⠁" | "⠂" | "⠄" | "⠠" | "⠐" | "⠈"
-        | "-" | "\\" | "|" | "/" => Some(ProgramStatus::Working),
+        ":" | "⠋" | "⠙" | "⠹" | "⠸" | "⠼" | "⠴" | "⠦" | "⠧" | "⠇" | "⠏" | "○" | "◔" | "◑" | "◕"
+        | "●" | "⠁" | "⠂" | "⠄" | "⠠" | "⠐" | "⠈" | "-" | "\\" | "|" | "/" => {
+            Some(ProgramStatus::Working)
+        }
         _ => None,
     }
 }
@@ -94,11 +93,8 @@ fn omp_screen_is_blocked(tail: &[String]) -> bool {
     }
 
     // A quoted shortcut in the transcript is not an active dialog.
-    let panel = if matches!(last, "╰─" | "└─" | "❯") {
-        &tail[..tail.len() - 1]
-    } else {
-        tail
-    };
+    let panel =
+        if matches!(last, "╰─" | "└─" | "❯") { &tail[..tail.len() - 1] } else { tail };
     let Some((bottom, rows)) = panel.split_last() else {
         return false;
     };
@@ -382,9 +378,7 @@ fn is_openclaw_tui_footer(footer: &str) -> bool {
         && footer.contains("| tokens ")
 }
 
-fn detect_openclaw_status_above_footer(
-    above_footer: &[String],
-) -> Option<(ProgramStatus, usize)> {
+fn detect_openclaw_status_above_footer(above_footer: &[String]) -> Option<(ProgramStatus, usize)> {
     let mut combined = String::new();
     for (idx, row) in above_footer.iter().enumerate().rev().take(3) {
         let trimmed = row.trim();
@@ -440,7 +434,8 @@ fn starts_with_braille(text: &str) -> bool {
 fn strip_leading_braille_spinner(text: &str) -> Option<&str> {
     let mut chars = text.chars();
     let first = chars.next()?;
-    if !matches!(first, '⠋' | '⠙' | '⠹' | '⠸' | '⠼' | '⠴' | '⠦' | '⠧' | '⠇' | '⠏') {
+    if !matches!(first, '⠋' | '⠙' | '⠹' | '⠸' | '⠼' | '⠴' | '⠦' | '⠧' | '⠇' | '⠏')
+    {
         return None;
     }
     chars.as_str().strip_prefix(' ')

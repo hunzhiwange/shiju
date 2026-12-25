@@ -17,9 +17,10 @@ pub(super) fn codex_title_status(title: &str) -> Option<ProgramStatus> {
     if title.contains("Action Required") {
         return Some(ProgramStatus::Blocked);
     }
-    if title.split_whitespace().any(|part| {
-        matches!(part, "⠋" | "⠙" | "⠹" | "⠸" | "⠼" | "⠴" | "⠦" | "⠧" | "⠇" | "⠏")
-    }) {
+    if title
+        .split_whitespace()
+        .any(|part| matches!(part, "⠋" | "⠙" | "⠹" | "⠸" | "⠼" | "⠴" | "⠦" | "⠧" | "⠇" | "⠏"))
+    {
         return Some(ProgramStatus::Working);
     }
     if title.split_whitespace().next() == Some("✳") {

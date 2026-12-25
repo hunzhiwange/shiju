@@ -63,7 +63,8 @@ pub(super) async fn check_recovery(
             .env_remove("SHIJU_CODEX_RELAY_TOKEN")
             .args(["-c", "cli_auth_credentials_store='ephemeral'"]);
     }
-    probe.args(["app-server", "--listen", "stdio://"])
+    probe
+        .args(["app-server", "--listen", "stdio://"])
         .kill_on_drop(true)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -202,6 +203,7 @@ pub(super) struct Binding {
     pub history_root: PathBuf,
     pub installation_id: String,
     pub expected: Option<Uuid>,
+    pub allow_resume_on_startup: bool,
 }
 
 impl Capture {
@@ -286,9 +288,15 @@ impl Drop for Capture {
 
 impl Binding {
     fn confirm(&self, report: Report, process: ProcessIdentity) -> io::Result<()> {
-        let expected_source = if self.expected.is_some() { "resume" } else { "startup" };
+        let source_matches = match self.expected {
+            Some(_) => report.source == "resume",
+            None if self.allow_resume_on_startup => {
+                matches!(report.source.as_str(), "startup" | "resume")
+            }
+            None => report.source == "startup",
+        };
         if report.hook_event_name != "SessionStart"
-            || report.source != expected_source
+            || !source_matches
             || self.expected.is_some_and(|id| id != report.session_id)
             || !report.cwd.is_absolute()
             || report.cwd.canonicalize()? != self.directory
@@ -320,6 +328,14 @@ impl Binding {
 
 pub(in super::super::super) fn process_identity(pid: u32) -> Option<ProcessIdentity> {
     source_identity(pid).map(|(identity, _)| identity)
+}
+
+pub(in super::super) fn same_or_descendant_of(pid: u32, process: ProcessIdentity) -> bool {
+    if pid == process.pid.get() {
+        process_identity(pid) == Some(process)
+    } else {
+        descends_from(pid, process)
+    }
 }
 
 fn source_identity(pid: u32) -> Option<(ProcessIdentity, u32)> {

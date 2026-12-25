@@ -410,10 +410,7 @@ fn cli_workbench_activity_gemini_grokbuild_hermes_screen_fallback_and_narrow_res
     );
     assert_eq!(grok.status("grokbuild"), Some(Working));
 
-    grok.emit(
-        "\x1b[2J\x1b[23;1H > Type a message...",
-        "\x1b[23;21H",
-    );
+    grok.emit("\x1b[2J\x1b[23;1H > Type a message...", "\x1b[23;21H");
     assert_eq!(grok.status("grokbuild"), Some(Idle));
 
     // 3. Hermes screen-only fallback:

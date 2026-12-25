@@ -9,7 +9,10 @@ use axum::{
     routing::{get, post},
 };
 use gateway_chat_stream::{GatewayChatToolEvent, normalize_chat_tool_event};
-use gateway_session::{message_host::MessageHost, stream_host::{EmployeeAuthorization, StreamHost}};
+use gateway_session::{
+    message_host::MessageHost,
+    stream_host::{EmployeeAuthorization, StreamHost},
+};
 use parking_lot::Mutex;
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -20,11 +23,12 @@ use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapabilit
 use vw_api_chat::chat::GatewayChatStreamRequest;
 use vw_api_transport::{ProjectScope, TenantScope};
 use vw_api_types::cli_workbench::{
-    CliWorkbenchAcpOptions, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability, CliWorkbenchError,
-    CliWorkbenchErrorCode as ErrorCode, CliWorkbenchMessage, CliWorkbenchMessageId,
-    CliWorkbenchMessageState as MessageState, CliWorkbenchProcessState as ProcessState,
-    CliWorkbenchProject, CliWorkbenchProjects, CliWorkbenchSession, CliWorkbenchTarget,
-    MAX_WORKBENCH_MESSAGE_BYTES as MAX_TEXT, SendCliWorkbenchMessage, StartCliWorkbenchSession,
+    CliWorkbenchAcpOptions, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability,
+    CliWorkbenchError, CliWorkbenchErrorCode as ErrorCode, CliWorkbenchMessage,
+    CliWorkbenchMessageId, CliWorkbenchMessageState as MessageState,
+    CliWorkbenchProcessState as ProcessState, CliWorkbenchProject, CliWorkbenchProjects,
+    CliWorkbenchSession, CliWorkbenchTarget, MAX_WORKBENCH_MESSAGE_BYTES as MAX_TEXT,
+    SendCliWorkbenchMessage, StartCliWorkbenchSession,
 };
 
 use super::session::stream::Host;
@@ -36,7 +40,9 @@ mod child_access;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use child_access::cli_search_path;
 #[cfg(target_os = "macos")]
-pub(crate) use recovery_acp::{anchor as acp_recovery_anchor, record_peer as record_acp_recovery_peer};
+pub(crate) use recovery_acp::{
+    anchor as acp_recovery_anchor, record_peer as record_acp_recovery_peer,
+};
 
 mod drafts;
 mod employee;
@@ -192,7 +198,8 @@ impl Workbench {
         request_id: String,
         account: Option<&str>,
     ) -> Result<&Delivery, WorkbenchError> {
-        self.sessions.get(session_id)
+        self.sessions
+            .get(session_id)
             .filter(|session| session.scope == scope && session.visible_to(account))
             .ok_or_else(not_found)?;
         self.deliveries
@@ -238,7 +245,8 @@ async fn projects(
     employee: EmployeeRequest,
     Query(query): Query<ProjectsQuery>,
 ) -> Result<Json<CliWorkbenchProjects>, WorkbenchError> {
-    let records = gateway_project::list_project_catalog(&tenant).await.map_err(|_| unavailable())?;
+    let records =
+        gateway_project::list_project_catalog(&tenant).await.map_err(|_| unavailable())?;
     let records = tokio::task::spawn_blocking(move || {
         let mut records = records;
         for record in &mut records {
@@ -250,7 +258,9 @@ async fn projects(
     })
     .await
     .map_err(|_| unavailable())?;
-    let mut preferred_project = query.directory.as_deref()
+    let mut preferred_project = query
+        .directory
+        .as_deref()
         .and_then(|directory| registered_project_at(&records, FsPath::new(directory)));
     if let Some(directory) =
         query.directory.as_deref().filter(|directory| FsPath::new(directory).is_absolute())
@@ -258,30 +268,40 @@ async fn projects(
         && let Ok(canonical) = tokio::fs::canonicalize(directory).await
         && tokio::fs::metadata(&canonical).await.is_ok_and(|metadata| metadata.is_dir())
     {
-        preferred_project = canonical.ancestors()
-            .find_map(|directory| registered_project_at(&records, directory));
+        preferred_project =
+            canonical.ancestors().find_map(|directory| registered_project_at(&records, directory));
     }
-    let mut projects: Vec<_> = records.iter().map(|record| {
-        let directory = gateway_project::project_context_directory(record).unwrap_or_default();
-        CliWorkbenchProject {
-            id: record.id.as_str().to_owned(),
-            name: gateway_project::project_display_name(record, &directory),
-            directory,
-            sessions: Vec::new(),
-        }
-    }).collect();
+    let mut projects: Vec<_> = records
+        .iter()
+        .map(|record| {
+            let directory = gateway_project::project_context_directory(record).unwrap_or_default();
+            CliWorkbenchProject {
+                id: record.id.as_str().to_owned(),
+                name: gateway_project::project_display_name(record, &directory),
+                directory,
+                sessions: Vec::new(),
+            }
+        })
+        .collect();
     if !query.catalog_only {
         let account = employee.active_scope(&tenant);
         attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, account.as_deref());
     }
-    Ok(Json(CliWorkbenchProjects { projects, preferred_project, terminal_available: terminal.available() }))
+    Ok(Json(CliWorkbenchProjects {
+        projects,
+        preferred_project,
+        terminal_available: terminal.available(),
+    }))
 }
 
 fn registered_project_at(records: &[agent_project::Info], directory: &FsPath) -> Option<String> {
     let directory = directory.to_str()?;
-    records.iter()
+    records
+        .iter()
         .find(|record| record.worktree == directory)
-        .or_else(|| records.iter().find(|record| gateway_project::project_owns_directory(record, directory)))
+        .or_else(|| {
+            records.iter().find(|record| gateway_project::project_owns_directory(record, directory))
+        })
         .map(|record| record.id.as_str().to_owned())
 }
 
@@ -299,7 +319,7 @@ fn legacy_submodule_checkout(project: &agent_project::Info) -> Option<String> {
         (repository.workdir == checkout
             && repository.common_root == checkout
             && repository.common_dir.parent() == Some(recorded.as_path()))
-            .then_some(checkout)
+        .then_some(checkout)
     });
     let checkout = checkouts.next()?;
     if checkouts.any(|other| other != checkout) {
@@ -312,12 +332,16 @@ async fn resolve_project(
     Extension(tenant): Extension<TenantScope>,
     Json(query): Json<ProjectsQuery>,
 ) -> Result<Json<String>, WorkbenchError> {
-    let invalid_directory = || error(
-        StatusCode::BAD_REQUEST,
-        ErrorCode::InvalidRequest,
-        "workbench directory must be an existing absolute directory on the gateway",
-    );
-    let directory = query.directory.as_deref()
+    let invalid_directory = || {
+        error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidRequest,
+            "workbench directory must be an existing absolute directory on the gateway",
+        )
+    };
+    let directory = query
+        .directory
+        .as_deref()
         .map(FsPath::new)
         .filter(|directory| directory.is_absolute())
         .ok_or_else(invalid_directory)?;
@@ -338,7 +362,9 @@ async fn resolve_project(
         }
         return Err(error(StatusCode::NOT_FOUND, ErrorCode::InvalidRequest, "project not found"));
     }
-    if let Ok((project, _)) = agent_project::from_directory_with_work_properties(&tenant, &canonical, None).await {
+    if let Ok((project, _)) =
+        agent_project::from_directory_with_work_properties(&tenant, &canonical, None).await
+    {
         return Ok(Json(project.id.as_str().to_owned()));
     }
     let records = agent_project::accessible_projects(&tenant).await.map_err(|_| unavailable())?;
@@ -351,10 +377,11 @@ fn attach_project_sessions(
     projects: &mut [CliWorkbenchProject],
     account: Option<&str>,
 ) {
-    let mut by_id: HashMap<_, _> = projects.iter_mut().map(|project| {
-        (project.id.as_str(), &mut project.sessions)
-    }).collect();
-    for session in workbench.sessions.values_mut().filter(|session| session.scope.tenant_scope() == tenant) {
+    let mut by_id: HashMap<_, _> =
+        projects.iter_mut().map(|project| (project.id.as_str(), &mut project.sessions)).collect();
+    for session in
+        workbench.sessions.values_mut().filter(|session| session.scope.tenant_scope() == tenant)
+    {
         if session.visible_to(account)
             && let Some(sessions) = by_id.get_mut(session.scope.project_id().as_ref())
         {
@@ -409,7 +436,9 @@ fn capabilities(target: &CliWorkbenchTarget) -> CliWorkbenchCapabilities {
     let has_pty = match target {
         CliWorkbenchTarget::Acp { .. } => false,
         CliWorkbenchTarget::Ssh { .. } => cfg!(unix),
-        CliWorkbenchTarget::ManagedCodex { .. } => cfg!(all(target_os = "macos", target_arch = "aarch64")),
+        CliWorkbenchTarget::ManagedCodex { .. } => {
+            cfg!(all(target_os = "macos", target_arch = "aarch64"))
+        }
         _ => cfg!(target_os = "macos"),
     };
     CliWorkbenchCapabilities {
@@ -440,6 +469,9 @@ async fn start(
     if let Some(prompt) = &request.initial_prompt {
         validate_initial_prompt(&request.target, request.auto_resume, prompt)?;
     }
+    if request.continue_latest {
+        validate_continue_latest(&request.target, request.initial_prompt.is_some())?;
+    }
     if request.auto_resume {
         if matches!(&request.target, CliWorkbenchTarget::Acp { .. }) {
             authority.require()?;
@@ -448,7 +480,11 @@ async fn start(
         }
     }
     if request.ssh_surface.is_some() && !matches!(&request.target, CliWorkbenchTarget::Ssh { .. }) {
-        return Err(error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, "surface requires SSH"));
+        return Err(error(
+            StatusCode::BAD_REQUEST,
+            ErrorCode::InvalidRequest,
+            "surface requires SSH",
+        ));
     }
     if matches!(&request.target, CliWorkbenchTarget::Acp { .. }) != request.acp.is_some() {
         return Err(error(
@@ -492,7 +528,9 @@ async fn start(
         Some(path) => path,
         None => match recovered_checkout {
             Some(path) => path,
-            None => gateway_project::project_context_directory(&project).map_err(|_| unavailable())?,
+            None => {
+                gateway_project::project_context_directory(&project).map_err(|_| unavailable())?
+            }
         },
     };
     let canonical = tokio::fs::canonicalize(directory).await.map_err(|_| unavailable())?;
@@ -521,10 +559,28 @@ async fn start(
     })?;
     #[cfg(target_os = "macos")]
     if request.auto_resume && request.acp.is_none() {
-        return recovery::start(scope, id, directory, request.target, authority).await;
+        return recovery::start(
+            scope,
+            id,
+            directory,
+            request.target,
+            request.continue_latest,
+            authority,
+        )
+        .await;
     }
     let (CliWorkbenchTarget::Acp { agent }, Some(acp)) = (&request.target, request.acp) else {
-        return terminal::start(scope, directory, id, request.target, request.ssh_surface, request.initial_prompt, authority).await;
+        return terminal::start(
+            scope,
+            directory,
+            id,
+            request.target,
+            request.ssh_surface,
+            request.initial_prompt,
+            request.continue_latest,
+            authority,
+        )
+        .await;
     };
     let workspace = directory.clone();
     let expected_project = project.id.clone();
@@ -543,7 +599,8 @@ async fn start(
                 auto_resume,
                 &tenant,
                 &employee,
-            ).await)
+            )
+            .await)
         })
     })
     .await
@@ -598,10 +655,30 @@ fn validate_initial_prompt(
     #[cfg(target_arch = "wasm32")]
     let supported = false;
     if auto_resume || !supported {
-        return Err(invalid("initial prompt requires a new native terminal that supports startup prompts"));
+        return Err(invalid(
+            "initial prompt requires a new native terminal that supports startup prompts",
+        ));
     }
     if prompt.trim().is_empty() || prompt.len() > MAX_TEXT || prompt.contains('\0') {
         return Err(invalid("invalid native terminal initial prompt"));
+    }
+    Ok(())
+}
+
+fn validate_continue_latest(
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))] target: &CliWorkbenchTarget,
+    has_initial_prompt: bool,
+) -> Result<(), WorkbenchError> {
+    let invalid = |message| error(StatusCode::BAD_REQUEST, ErrorCode::InvalidRequest, message);
+    #[cfg(not(target_arch = "wasm32"))]
+    let supported = matches!(target, CliWorkbenchTarget::NativeCli { app_id }
+        if gateway_agent_apps::launch::workbench_supports_continue(app_id));
+    #[cfg(target_arch = "wasm32")]
+    let supported = false;
+    if has_initial_prompt || !supported {
+        return Err(invalid(
+            "continue_latest requires a native terminal target that supports conversation continuation",
+        ));
     }
     Ok(())
 }
@@ -637,14 +714,17 @@ async fn validate_acp_start(
         return Err(invalid("ACP recovery is unavailable for this profile"));
     }
     let employee_backend = backend == acp_agent_registry::EMPLOYEE_ACP_BACKEND;
-    if !employee_backend && !llm_runtime::acp::model_source::drivers::capabilities(&backend)
-        .contains(&AcpModelSourceCapability::Supported { source })
+    if !employee_backend
+        && !llm_runtime::acp::model_source::drivers::capabilities(&backend)
+            .contains(&AcpModelSourceCapability::Supported { source })
     {
         return Err(invalid("ACP model source unavailable"));
     }
     let authorization = match (&options.employee_target, employee_backend) {
-        (Some(_), true) if selected == acp_agent_registry::EMPLOYEE_ACP_PROFILE
-            && source == AcpModelSource::CliLocal && options.model.is_none() =>
+        (Some(_), true)
+            if selected == acp_agent_registry::EMPLOYEE_ACP_PROFILE
+                && source == AcpModelSource::CliLocal
+                && options.model.is_none() =>
         {
             Some(employee.authorize(tenant).await?)
         }
@@ -658,22 +738,38 @@ async fn validate_acp_start(
         },
         None => EmployeeAdmission::Unverified,
     };
-    Host::prepare_binding(session_id, Some(selected), options.model.as_deref(), workspace, admission)
-        .await
-        .and_then(|(binding, _)| binding.validate_selection(Some(selected), Some(&backend)))
-        .map_err(|_| invalid("ACP profile unavailable"))?;
+    Host::prepare_binding(
+        session_id,
+        Some(selected),
+        options.model.as_deref(),
+        workspace,
+        admission,
+    )
+    .await
+    .and_then(|(binding, _)| binding.validate_selection(Some(selected), Some(&backend)))
+    .map_err(|_| invalid("ACP profile unavailable"))?;
     if let Some(effort) = options.reasoning_effort {
-        let (provider, model) = options.model.as_deref()
+        let (provider, model) = options
+            .model
+            .as_deref()
             .filter(|_| source == AcpModelSource::SessionModel)
             .and_then(|model| model.split_once('/'))
             .ok_or_else(|| invalid("reasoning effort requires a session model"))?;
-        let entry = crate::provider::provider::get_model(provider, model).await
+        let entry = crate::provider::provider::get_model(provider, model)
+            .await
             .map_err(|_| invalid("ACP model unavailable"))?;
         let level = json!(effort);
-        if !entry.capabilities.reasoning || !model_reasoning::reasoning_levels(
-            &entry.api.id, &entry.api.adapter, &entry.provider_id, &entry.api.url,
-            entry.capabilities.reasoning_options.as_deref(),
-        ).iter().any(|value| level.as_str() == Some(value.as_str())) {
+        if !entry.capabilities.reasoning
+            || !model_reasoning::reasoning_levels(
+                &entry.api.id,
+                &entry.api.adapter,
+                &entry.provider_id,
+                &entry.api.url,
+                entry.capabilities.reasoning_options.as_deref(),
+            )
+            .iter()
+            .any(|value| level.as_str() == Some(value.as_str()))
+        {
             return Err(invalid("reasoning effort unavailable for this model"));
         }
     }
@@ -736,7 +832,11 @@ fn stop_acp(session: &mut Session, session_id: String) -> CliWorkbenchSession {
             turn.cancel.cancel();
         } else {
             let directory = session.info.directory.clone();
-            tokio::spawn(close_session(session.scope.tenant_scope().clone(), session_id, directory));
+            tokio::spawn(close_session(
+                session.scope.tenant_scope().clone(),
+                session_id,
+                directory,
+            ));
         }
     }
     session.info.clone()
@@ -784,7 +884,8 @@ async fn send(
         ));
     }
     let scope = project_scope(tenant, project)?;
-    let bound = WORKBENCH.lock().session_mut(&scope, &session_id)?.employee_scope().map(str::to_owned);
+    let bound =
+        WORKBENCH.lock().session_mut(&scope, &session_id)?.employee_scope().map(str::to_owned);
     let authorization = if let Some(bound) = bound {
         let auth = employee.authorize(scope.tenant_scope()).await?;
         if auth.account_scope != bound || auth.revoked.is_cancelled() {
@@ -798,7 +899,9 @@ async fn send(
     {
         let local = chatgpt::local();
         return recovery::blocking(move || {
-            chatgpt::with_local_sync(local, || send_message(scope, session_id, request, authorization))
+            chatgpt::with_local_sync(local, || {
+                send_message(scope, session_id, request, authorization)
+            })
         })
         .await;
     }
@@ -963,7 +1066,8 @@ async fn receive(
     let scope = project_scope(tenant, project)?;
     let account = employee.active_scope(scope.tenant_scope());
     let workbench = WORKBENCH.lock();
-    let result = workbench.delivery(scope, &session, request, account.as_deref())?.updates.borrow().clone();
+    let result =
+        workbench.delivery(scope, &session, request, account.as_deref())?.updates.borrow().clone();
     Ok(Json(result))
 }
 
@@ -981,8 +1085,11 @@ async fn subscribe(
 ) -> Result<Json<CliWorkbenchMessage>, WorkbenchError> {
     let scope = project_scope(tenant, project)?;
     let account = employee.active_scope(scope.tenant_scope());
-    let mut updates = WORKBENCH.lock()
-        .delivery(scope.clone(), &session, request, account.as_deref())?.updates.clone();
+    let mut updates = WORKBENCH
+        .lock()
+        .delivery(scope.clone(), &session, request, account.as_deref())?
+        .updates
+        .clone();
     let _ = tokio::time::timeout(
         SUBSCRIPTION_WAIT,
         updates.wait_for(|message| message.revision > query.after_revision || message.is_settled()),
@@ -1107,8 +1214,8 @@ async fn run_turn(
     };
     let root = directory.clone();
     let employee_stop = authorization.as_ref().map(|auth| auth.stop.clone());
-    let producer_cancel = authorization.as_ref()
-        .map_or_else(|| cancel.clone(), |auth| auth.revoked.child_token());
+    let producer_cancel =
+        authorization.as_ref().map_or_else(|| cancel.clone(), |auth| auth.revoked.child_token());
     let abort = producer_cancel.clone();
     let deadline = tokio::time::Instant::now() + TURN_TIMEOUT;
     #[cfg(test)]
@@ -1129,8 +1236,13 @@ async fn run_turn(
             }
             if let Some(auth) = authorization {
                 return gateway_session::stream::start_employee_chat_stream::<Host>(
-                    tenant, root, body, auth, producer_cancel,
-                ).await;
+                    tenant,
+                    root,
+                    body,
+                    auth,
+                    producer_cancel,
+                )
+                .await;
             }
             gateway_session::stream::start_gateway_chat_stream::<Host>(
                 tenant,
@@ -1176,7 +1288,10 @@ async fn run_turn(
                 }
                 if tokio::time::timeout(SHUTDOWN_TIMEOUT, async {
                     while events.recv().await.is_some() {}
-                }).await.is_err() {
+                })
+                .await
+                .is_err()
+                {
                     abort.cancel();
                 }
             }

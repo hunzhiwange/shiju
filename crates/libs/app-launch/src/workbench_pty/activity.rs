@@ -15,28 +15,28 @@ mod stability_tests;
 const MAX_TAIL_ROWS: u16 = 32;
 
 mod auggie_autohand_mimo;
+mod claude_codex;
 mod copilot_cursor_droid;
 mod dim_dirac;
 mod extended_protocol_only;
-mod qoder_trae_nova;
-mod shiju_cli;
-mod claude_codex;
 mod indicators;
 mod interrupt;
 mod native_only;
 mod omp_openclaw;
 mod pi_kimi;
+mod qoder_trae_nova;
+mod shiju_cli;
 
 #[cfg(test)]
 mod base_tests;
 #[cfg(test)]
-#[path = "activity/native_only_tests.rs"]
-mod native_only_tests;
+#[path = "activity/indicators_tests.rs"]
+mod indicators_tests;
 #[cfg(test)]
 mod interrupt_tests;
 #[cfg(test)]
-#[path = "activity/indicators_tests.rs"]
-mod indicators_tests;
+#[path = "activity/native_only_tests.rs"]
+mod native_only_tests;
 
 pub(super) use osc::{Osc7501State, OscProgress};
 use stability::KnownApp;
@@ -124,7 +124,12 @@ impl<'a> Snapshot<'a> {
 }
 
 impl ActivityTracker {
-    pub(super) fn append_output(&mut self, output: &[u8], size: PtySize, replay: &mut VecDeque<u8>) {
+    pub(super) fn append_output(
+        &mut self,
+        output: &[u8],
+        size: PtySize,
+        replay: &mut VecDeque<u8>,
+    ) {
         self.observe(output, size);
         for chunk in output.chunks(super::REPLAY_CAPACITY) {
             let discard = (replay.len() + chunk.len()).saturating_sub(super::REPLAY_CAPACITY);
@@ -194,11 +199,8 @@ impl ActivityTracker {
         replay: &VecDeque<u8>,
         next: u64,
     ) -> Option<ProgramStatus> {
-        let snapshot = Snapshot {
-            app_id,
-            osc: &self.osc,
-            screen: self.screen.handle(size, replay, next),
-        };
+        let snapshot =
+            Snapshot { app_id, osc: &self.osc, screen: self.screen.handle(size, replay, next) };
         let detected = match known {
             KnownApp::OpenCode => opencode::detect(&snapshot),
             KnownApp::Claude | KnownApp::Codex => claude_codex::detect(app_id, &snapshot),
@@ -222,9 +224,7 @@ impl ActivityTracker {
             KnownApp::Qoder | KnownApp::Trae | KnownApp::Nova => {
                 qoder_trae_nova::detect(app_id, &snapshot)
             }
-            KnownApp::DimCode | KnownApp::Dirac => {
-                dim_dirac::detect(app_id, &snapshot)
-            }
+            KnownApp::DimCode | KnownApp::Dirac => dim_dirac::detect(app_id, &snapshot),
             KnownApp::Aionrs
             | KnownApp::Amp
             | KnownApp::CodeBuddy

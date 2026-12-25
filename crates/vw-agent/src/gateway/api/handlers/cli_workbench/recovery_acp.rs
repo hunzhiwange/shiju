@@ -53,7 +53,8 @@ pub(super) async fn supported_targets(
     let mut profiles = std::collections::BTreeSet::new();
     for directory in directories {
         let Ok(config) =
-            crate::config::get_project_for_tenant(scope.tenant_scope(), FsPath::new(directory)).await
+            crate::config::get_project_for_tenant(scope.tenant_scope(), FsPath::new(directory))
+                .await
         else {
             continue;
         };

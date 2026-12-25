@@ -31,12 +31,7 @@ fn interactive_cat(root: &tempfile::TempDir) -> Command {
     .unwrap()
 }
 
-fn emit_and_sync(
-    pty: &WorkbenchPty,
-    attachment: &mut PtyAttachment,
-    seq: &mut u32,
-    payload: &str,
-) {
+fn emit_and_sync(pty: &WorkbenchPty, attachment: &mut PtyAttachment, seq: &mut u32, payload: &str) {
     *seq += 1;
     let sentinel = format!("\x1b]9;sync-{}\x07", *seq);
     let mut frame = String::with_capacity(payload.len() + sentinel.len());
@@ -151,12 +146,7 @@ fn cli_workbench_activity_omp_openclaw_live_turns() {
     );
     assert_eq!(omp_pty.program_status("omp"), Some(Idle));
 
-    emit_and_sync(
-        &omp_pty,
-        &mut omp_att,
-        &mut omp_seq,
-        "\x1b]7501;state=clear\x1b\\\x1b]0;\x07",
-    );
+    emit_and_sync(&omp_pty, &mut omp_att, &mut omp_seq, "\x1b]7501;state=clear\x1b\\\x1b]0;\x07");
     assert_eq!(omp_pty.program_status("omp"), None);
     drop(omp_att);
     let _ = omp_pty.stop();
@@ -169,8 +159,7 @@ fn cli_workbench_activity_omp_openclaw_live_turns() {
     let mut oc_att = oc_pty.attach(0).unwrap();
     let mut oc_seq = 0;
     let border80 = rule(80);
-    let footer80 =
-        " agent main | session workbench-42 | claude-sonnet-4-6 | deliver:off | tokens 1.2k/200k (1%)";
+    let footer80 = " agent main | session workbench-42 | claude-sonnet-4-6 | deliver:off | tokens 1.2k/200k (1%)";
 
     // Negative A: background gateway service / health probe / heartbeat / queue logs + OSC 9;4.
     emit_and_sync(
@@ -470,12 +459,7 @@ struct TrackerHarness {
 
 impl TrackerHarness {
     fn new(size: PtySize) -> Self {
-        Self {
-            tracker: ActivityTracker::default(),
-            size,
-            replay: VecDeque::new(),
-            next: 0,
-        }
+        Self { tracker: ActivityTracker::default(), size, replay: VecDeque::new(), next: 0 }
     }
 
     fn feed(&mut self, bytes: &[u8]) {

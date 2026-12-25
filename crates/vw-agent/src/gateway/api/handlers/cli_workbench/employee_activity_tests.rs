@@ -1,5 +1,7 @@
 use super::*;
-use crate::gateway::api::handlers::cli_workbench_tests::{assert_acp_projection, run_isolated_acp_peer_test};
+use crate::gateway::api::handlers::cli_workbench_tests::{
+    assert_acp_projection, run_isolated_acp_peer_test,
+};
 use crate::session::llm::employee_context::TEST_EXECUTABLE;
 use acp_agent_registry::EMPLOYEE_ACP_PROFILE;
 use axum::{
@@ -87,7 +89,8 @@ async fn employee_snapshot(app: &Router, sessions: &str, id: &str, expected: &st
     assert_eq!(row["target"]["agent"], EMPLOYEE_ACP_PROFILE);
     assert_eq!(row["acp_model_source"], "cli_local");
     for _ in 0..2 {
-        let catalog = call(app, "GET", "/cli-workbench/projects", OWNER, Value::Null, StatusCode::OK).await;
+        let catalog =
+            call(app, "GET", "/cli-workbench/projects", OWNER, Value::Null, StatusCode::OK).await;
         assert_acp_projection(&catalog, row["project_id"].as_str().unwrap(), &list);
     }
 }
@@ -271,7 +274,8 @@ async fn exercise(app: &Router, tenant: &TenantScope, root: &FsPath, sessions: &
         for (path, key) in [(sessions, OTHER), (sessions, None), (other, OWNER)] {
             let hidden = call(app, "GET", path, key, Value::Null, Code::OK).await;
             assert_eq!(hidden, json!([]));
-            let catalog = call(app, "GET", "/cli-workbench/projects", key, Value::Null, Code::OK).await;
+            let catalog =
+                call(app, "GET", "/cli-workbench/projects", key, Value::Null, Code::OK).await;
             let project_id = path.split('/').nth(2).unwrap();
             assert_acp_projection(&catalog, project_id, &hidden);
             if key != OWNER {
@@ -323,7 +327,9 @@ async fn exercise(app: &Router, tenant: &TenantScope, root: &FsPath, sessions: &
         while state(app, sessions, id, OWNER).await != "exited" {
             tokio::time::sleep(Duration::from_millis(25)).await;
         }
-    }).await.expect("employee ACP exit");
+    })
+    .await
+    .expect("employee ACP exit");
     let (_, assistant) = previous.unwrap();
     approval_changed(tenant, id, Some(&assistant), "late", true);
     employee_snapshot(app, sessions, id, "exited").await;

@@ -23,9 +23,8 @@ pub(super) fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
         return osc_in_progress(snapshot);
     };
 
-    let has_pi_footer = rows[rows.len().saturating_sub(3)..]
-        .iter()
-        .any(|line| is_pi_footer_stats_line(line));
+    let has_pi_footer =
+        rows[rows.len().saturating_sub(3)..].iter().any(|line| is_pi_footer_stats_line(line));
     let has_pi_title = snapshot.title().is_some_and(is_pi_title);
 
     let tail_allowance = if has_pi_footer { 9 } else { 4 };
@@ -59,9 +58,8 @@ pub(super) fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     }
 
     let box_start = top_border_idx.map_or(0, |top| top + 1);
-    let unboxed_slot = !rows[box_start..bottom_idx]
-        .iter()
-        .any(|line| is_rounded_border_or_side(line.trim()));
+    let unboxed_slot =
+        !rows[box_start..bottom_idx].iter().any(|line| is_rounded_border_or_side(line.trim()));
 
     if unboxed_slot
         && (top_border_idx.is_some() || rows.len() < 24)
@@ -113,7 +111,10 @@ pub(super) fn detect_pi(snapshot: &Snapshot<'_>) -> Option<ProgramStatus> {
     None
 }
 
-pub(super) fn detect_kimi(snapshot: &Snapshot<'_>, moon: &mut Option<char>) -> Option<ProgramStatus> {
+pub(super) fn detect_kimi(
+    snapshot: &Snapshot<'_>,
+    moon: &mut Option<char>,
+) -> Option<ProgramStatus> {
     let previous_moon = moon.take();
     if let Some(reported) = snapshot.osc7501() {
         return reported.status();
@@ -131,9 +132,9 @@ pub(super) fn detect_kimi(snapshot: &Snapshot<'_>, moon: &mut Option<char>) -> O
     }
 
     let has_kimi_footer = bottom_tail.iter().any(|line| is_kimi_footer_line(line));
-    let has_kimi_title = snapshot
-        .title()
-        .is_some_and(|title| title.eq_ignore_ascii_case("kimi code") || title.starts_with("Kimi Code"));
+    let has_kimi_title = snapshot.title().is_some_and(|title| {
+        title.eq_ignore_ascii_case("kimi code") || title.starts_with("Kimi Code")
+    });
     let has_kimi_chrome = has_kimi_footer
         || has_kimi_title
         || rows.iter().any(|line| {
@@ -192,14 +193,20 @@ pub(super) fn detect_kimi(snapshot: &Snapshot<'_>, moon: &mut Option<char>) -> O
                         break;
                     }
                     // A lone moon needs a phase change or the compact turn layout.
-                    if idx + 1 == box_top && has_kimi_footer
-                        && let Some(phase) = trimmed.chars().next().filter(|ch| is_kimi_moon_frame(*ch))
+                    if idx + 1 == box_top
+                        && has_kimi_footer
+                        && let Some(phase) =
+                            trimmed.chars().next().filter(|ch| is_kimi_moon_frame(*ch))
                         && trimmed.len() == phase.len_utf8()
                     {
                         *moon = Some(phase);
-                        let compact_turn = snapshot.screen().is_some_and(|screen| screen.size().1 <= 30)
-                            && rows[..idx].iter().rev().find(|line| !line.trim().is_empty())
-                                .is_some_and(|line| line.trim_start().starts_with("❯ "));
+                        let compact_turn =
+                            snapshot.screen().is_some_and(|screen| screen.size().1 <= 30)
+                                && rows[..idx]
+                                    .iter()
+                                    .rev()
+                                    .find(|line| !line.trim().is_empty())
+                                    .is_some_and(|line| line.trim_start().starts_with("❯ "));
                         if compact_turn || previous_moon.is_some_and(|old| old != phase) {
                             return Some(ProgramStatus::Working);
                         }
@@ -424,15 +431,9 @@ fn is_pi_blocking_dialog(inner: &[String]) -> bool {
 
     let body = inner.join("\n").to_ascii_lowercase();
     (body.contains("login to ") || body.contains(" setup"))
-        && [
-            "waiting for authentication",
-            "enter code:",
-            "to cancel)",
-            "to close)",
-            "to submit)",
-        ]
-        .iter()
-        .any(|pat| body.contains(pat))
+        && ["waiting for authentication", "enter code:", "to cancel)", "to close)", "to submit)"]
+            .iter()
+            .any(|pat| body.contains(pat))
 }
 
 enum KimiBottomSlot {
@@ -600,12 +601,10 @@ fn is_kimi_rule_blocking_panel(inner: &[String]) -> bool {
         return true;
     }
 
-    let has_question_header = inner
-        .iter()
-        .take(3)
-        .any(|line| line.trim().eq_ignore_ascii_case("question"))
-        || body.contains("Ready to submit your answers?")
-        || body.contains("Review your answer before submit");
+    let has_question_header =
+        inner.iter().take(3).any(|line| line.trim().eq_ignore_ascii_case("question"))
+            || body.contains("Ready to submit your answers?")
+            || body.contains("Review your answer before submit");
     let is_question = has_question_header
         && (lower.contains("↑↓ select")
             || lower.contains("type answer")

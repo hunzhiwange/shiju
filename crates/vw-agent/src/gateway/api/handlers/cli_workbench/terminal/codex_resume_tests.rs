@@ -84,6 +84,7 @@ impl Fixture {
             history_root: self.history.clone(),
             installation_id: "fixture-codex".into(),
             expected,
+            allow_resume_on_startup: false,
         }
     }
 

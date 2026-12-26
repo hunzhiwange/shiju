@@ -54,6 +54,7 @@ pub fn update(
         | TerminalMessage::CloseGroup(_)
         | TerminalMessage::CloseGroups(..) => {
             let fullscreen = terminal.is_fullscreen;
+            let previous_group = terminal.active_group();
             let is_duplicate = matches!(message, TerminalMessage::DuplicateGroup(_));
             let replace_local_terminal = !matches!(message, TerminalMessage::CloseGroups(..))
                 || !terminal.tabs.is_empty();
@@ -76,13 +77,23 @@ pub fn update(
             if is_duplicate {
                 terminal.apply_app_theme(theme);
             }
-            if replace_local_terminal
-                && terminal.ensure_default_terminal(project_path.map(std::path::PathBuf::from))
-            {
+            if replace_local_terminal && terminal.panes.is_empty() {
+                if !terminal.ensure_default_terminal(project_path.map(std::path::PathBuf::from)) {
+                    if matches!(message, TerminalMessage::NewGroup) {
+                        let empty = terminal.active_group();
+                        terminal.select_group(previous_group);
+                        terminal.close_group(empty);
+                    }
+                    effects.push(Effect::LocalizedError {
+                        source: "无法启动终端",
+                        arguments: vec![],
+                    });
+                } else {
+                    terminal.apply_app_theme(theme);
+                }
                 if fullscreen != terminal.is_fullscreen {
                     terminal.set_fullscreen(fullscreen);
                 }
-                terminal.apply_app_theme(theme);
             }
             Task::batch([
                 tabs::reap_retired_task(terminal),

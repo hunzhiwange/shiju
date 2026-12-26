@@ -220,3 +220,36 @@ fn duplicate_inserts_new_terminal_after_source_tab_and_preserves_custom_title() 
     assert_eq!(dup_tab.title, "编译服务");
     assert!(!dup_tab.default_title);
 }
+
+#[cfg(all(unix, not(target_arch = "wasm32")))]
+#[test]
+fn unavailable_shell_keeps_the_previous_group_and_reports_failed_launches() {
+    use crate::updates::{Effect, config::ConfigPersistence};
+
+    let mut terminal = TerminalState::default();
+    terminal.set_visible(true);
+    terminal.shell = crate::Shell::Cmd;
+    let group = terminal.active_group();
+    let pane = terminal.panes.focused;
+    let instance = terminal.panes.instance.clone();
+    for message in [TerminalMessage::NewGroup, TerminalMessage::AddToPane(pane)] {
+        let mut effects = Vec::new();
+        let _task = crate::updates::update(
+            &mut terminal,
+            &mut ConfigPersistence::default(),
+            &iced::Theme::Dark,
+            None,
+            config_ui::DesktopLocale::default(),
+            0.0,
+            &mut false,
+            &mut effects,
+            message,
+        );
+        assert_eq!(terminal.groups().collect::<Vec<_>>(), vec![(group, true)]);
+        assert_eq!(terminal.panes.instance, instance);
+        assert!(effects.iter().any(|effect| matches!(
+            effect,
+            Effect::LocalizedError { source: "无法启动终端", .. }
+        )));
+    }
+}

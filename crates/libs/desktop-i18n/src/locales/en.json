@@ -2124,6 +2124,7 @@
   "向上拆分": "Split up",
   "向下拆分": "Split down",
   "当前窗格空间不足，无法拆分终端": "There is not enough room to split this terminal pane",
+  "无法启动终端": "Could not start the terminal",
   "无法启动拆分终端": "Could not start the split terminal",
   "新建终端": "New Terminal",
   "隐藏终端面板": "Hide Terminal Panel",

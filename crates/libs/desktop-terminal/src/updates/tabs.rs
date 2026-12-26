@@ -74,6 +74,9 @@ pub(super) fn add_to_pane(
     effects: &mut Vec<Effect>,
     pane: iced::widget::pane_grid::Pane,
 ) -> Task<TerminalMessage> {
+    if terminal.panes.grid.get(pane).is_none() {
+        return Task::none();
+    }
     terminal.tab_context_menu_id = None;
     terminal.tab_context_menu_pos = None;
     terminal.content_menu = None;
@@ -85,6 +88,7 @@ pub(super) fn add_to_pane(
         terminal.apply_app_theme(theme);
         return super::event::focus_active_terminal(terminal, focused, effects);
     }
+    effects.push(Effect::LocalizedError { source: "无法启动终端", arguments: vec![] });
     Task::none()
 }
 

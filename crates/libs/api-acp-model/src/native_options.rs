@@ -134,6 +134,8 @@ impl AcpNativeSelection {
     }
 }
 
+pub const ACP_NATIVE_SELECTION: &str = "acp_native_selection";
+
 /// Omitted keeps the previous intent, null clears it, an object replaces it in full.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

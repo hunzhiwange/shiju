@@ -23,6 +23,23 @@ pub fn with_request_model_context<H: RunnerHost>(
     context
 }
 
+pub(super) fn validate_native_request<H: RunnerHost>(req: &Request<H>) -> Result<(), String> {
+    let Some(selection) = vw_api_chat::chat::read_acp_native_selection(&req.options)? else {
+        return Ok(());
+    };
+    let backend = req.options["acp_agent"].as_str().filter(|name| !name.trim().is_empty());
+    if backend.is_none()
+        || req.model.is_some()
+        || req.options["acp_model_source"] != "cli_local"
+        || selection.is_some_and(|value| Some(value.backend.as_str()) != backend)
+        || ["acp_session_config", "acp_session_mode", "acp_session_model", "reasoning_effort",
+            "thought_level"].iter().any(|key| req.options.get(*key).is_some())
+    {
+        return Err("native selection conflicts with the ACP request".into());
+    }
+    Ok(())
+}
+
 pub fn resolve_request_model<H: RunnerHost>(
     req: &Request<H>,
 ) -> Result<ResolvedRequestModel, String> {

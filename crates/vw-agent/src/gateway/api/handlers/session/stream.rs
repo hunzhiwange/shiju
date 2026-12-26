@@ -77,7 +77,7 @@ impl StreamHost for Host {
                 && (context.run_worktree_owner().is_some() || context.is_task_reply())
         })
     }
-    fn scheduler_acp_source(
+    fn resolve_acp_source(
         backend: &str,
         source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
     ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, &'static str> {

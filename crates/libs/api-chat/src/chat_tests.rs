@@ -158,3 +158,33 @@ fn chat_knowledge_contract_status() {
         assert_eq!(serde_json::to_value(event).unwrap(), wire);
     }
 }
+
+#[test]
+fn acp_native_05_selection_round_trip_clear_and_inherit() {
+    let mut body = GatewayChatStreamRequest::default();
+    assert_eq!(body.acp_native_selection().unwrap(), None);
+    let selection = serde_json::from_value(json!({
+        "backend":"local", "values":[{"address":"model","value":"组织/模型 A"}]
+    })).unwrap();
+    body.set_acp_native_selection(Some(&selection)).unwrap();
+    let mut body: GatewayChatStreamRequest =
+        serde_json::from_value(serde_json::to_value(body).unwrap()).unwrap();
+    assert_eq!(body.acp_native_selection().unwrap(), Some(Some(selection)));
+    assert!(body.model.is_none());
+    body.set_acp_native_selection(None).unwrap();
+    assert_eq!(body.acp_native_selection().unwrap(), Some(None));
+}
+
+#[test]
+fn acp_native_05_rejects_forged_permission_and_invalid_write() {
+    let mut body = GatewayChatStreamRequest::default();
+    body.options = Some(json!({"acp_native_selection":{"backend":"local",
+        "values":[{"address":{"config":"approval_policy"},"value":"never"}]}}));
+    assert!(body.acp_native_selection().is_err());
+    let invalid = vw_api_acp_model::native_options::AcpNativeSelection {
+        backend: "local".into(), values: vec![],
+    };
+    let before = body.clone();
+    assert!(body.set_acp_native_selection(Some(&invalid)).is_err());
+    assert_eq!(body, before);
+}

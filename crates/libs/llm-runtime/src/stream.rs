@@ -176,12 +176,29 @@ async fn stream_inner<H: Host>(
                 );
             }
 
-    if let Some(agent) = input_options
-        .get("acp_agent")
-        .and_then(Value::as_str)
-        .filter(|agent| !agent.trim().is_empty())
-    {
-        merged_options["acp_agent"] = json!(agent);
+    // Restore request-owned fields atomically after provider, model and variant defaults.
+    // Deep merging a selection would let defaults supply a backend or resurrect a clear.
+    use vw_api_acp_model::native_options::ACP_NATIVE_SELECTION;
+    if let Some(fields) = merged_options.as_object_mut() {
+        for key in [
+            "acp_agent", "acp_test", "acp_session_config", "acp_session_model",
+            "acp_session_mode", "acp_auth_policy", "acp_permission_mode",
+            "acp_non_interactive_permissions", ACP_NATIVE_SELECTION,
+        ] {
+            fields.remove(key);
+            if let Some(value) = input_options.get(key) {
+                fields.insert(key.into(), value.clone());
+            }
+        }
+        if fields.contains_key(ACP_NATIVE_SELECTION) {
+            if !cli_local || !acp_requested_by_input {
+                return Err(Error::Api(message::AssistantError::Unknown {
+                    message: "native selection requires CLI-local ACP".into(),
+                }));
+            }
+            fields.remove("reasoning_effort");
+            fields.remove("thought_level");
+        }
     }
     if request_options_value_enable_acp(&merged_options)
         || super::prompt::is_acp_model(&input.model)

@@ -1,3 +1,4 @@
+use vw_api_acp_model::native_options::{ACP_NATIVE_SELECTION, AcpNativeSelection};
 use vw_api_transport::common::{JsonMap, TimestampMs};
 use vw_api_transport::id::{MessageId, ProjectId, RequestId, SessionId, WorktreeId};
 use vw_api_session::session::{SessionDto, SessionUsageDto};
@@ -158,7 +159,35 @@ fn deserialize_chat_options<'de, D: serde::Deserializer<'de>>(
     Ok(options)
 }
 
+/// Missing inherits the session, null clears it, and a value replaces the selection.
+pub fn read_acp_native_selection(
+    options: &serde_json::Value,
+) -> Result<Option<Option<AcpNativeSelection>>, &'static str> {
+    options.get(ACP_NATIVE_SELECTION)
+        .map(|value| serde_json::from_value(value.clone()).map_err(|_| "invalid acp_native_selection"))
+        .transpose()
+}
+
 impl GatewayChatStreamRequest {
+    pub fn acp_native_selection(&self) -> Result<Option<Option<AcpNativeSelection>>, &'static str> {
+        read_acp_native_selection(self.options.as_ref().unwrap_or(&serde_json::Value::Null))
+    }
+
+    /// Pass None to explicitly restore the native default.
+    pub fn set_acp_native_selection(
+        &mut self,
+        selection: Option<&AcpNativeSelection>,
+    ) -> Result<(), &'static str> {
+        if let Some(selection) = selection {
+            selection.validate().map_err(|_| "invalid acp_native_selection")?;
+        }
+        let value = serde_json::to_value(selection).map_err(|_| "invalid acp_native_selection")?;
+        self.options.get_or_insert_with(|| serde_json::json!({}))
+            .as_object_mut().ok_or("expected chat options object")?
+            .insert(ACP_NATIVE_SELECTION.into(), value);
+        Ok(())
+    }
+
     pub fn knowledge_dataset_ids(&self) -> Result<Vec<String>, &'static str> {
         self.options
             .as_ref()

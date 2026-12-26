@@ -11,6 +11,7 @@ use serde_json::{Map, Value};
 use tokio::sync::mpsc;
 use tokio::sync::mpsc::UnboundedReceiver;
 use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_acp_model::native_options::ACP_NATIVE_SELECTION;
 use vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION;
 use vw_api_chat::chat::{
     GatewayChatStreamRequest, INHERIT_MCP_TOOLS, SCHEDULER_EXECUTION_SESSION_PREFIX,
@@ -1159,21 +1160,95 @@ fn validate_agent_selection_options(options: Option<&Value>) -> Result<(), ApiEr
 pub(crate) fn validate_public_acp_chat_options(options: Option<&Value>) -> Result<(), ApiError> {
     validate_agent_selection_options(options)?;
     let Some(options) = options else { return Ok(()) };
-    if options.get("acp_session_mode").is_some() {
-        return Err(ApiError::bad_request("acp_session_mode is private; use full_access"));
+    vw_api_chat::chat::read_acp_native_selection(options).map_err(ApiError::bad_request)?;
+    validate_acp_fields(options, true)
+}
+
+fn validate_acp_fields(value: &Value, root: bool) -> Result<(), ApiError> {
+    match value {
+        Value::Object(fields) => {
+            for (key, child) in fields {
+                match key.as_str() {
+                    "acp_session_mode" | "acp_session_config" | "acp_session_model"
+                    | "acp_native_model" | "acp_model" | "acp_auth_policy" => {
+                        return Err(ApiError::bad_request(format!("{key} is private")));
+                    }
+                    ACP_NATIVE_SELECTION if root => continue,
+                    "acp_permission_mode" | "acp_non_interactive_permissions" | "full_access"
+                        if !root => {
+                            return Err(ApiError::bad_request("nested ACP permissions are not allowed"));
+                        }
+                    ACP_NATIVE_SELECTION | "acp_agent" | "acp_test" | "agent_binding" => {
+                        return Err(ApiError::bad_request("nested ACP overrides are not allowed"));
+                    }
+                    _ => validate_acp_fields(child, false)?,
+                }
+            }
+        }
+        Value::Array(items) => {
+            for item in items {
+                validate_acp_fields(item, false)?;
+            }
+        }
+        _ => {}
     }
-    if options
-        .get("acp_session_config")
-        .is_some_and(|value| !value.as_object().is_some_and(Map::is_empty))
+    Ok(())
+}
+
+pub(crate) fn validate_native_binding(
+    body: &GatewayChatStreamRequest,
+    backend: Option<&str>,
+    forced: bool,
+) -> Result<(), ApiError> {
+    let Some(selection) = body.acp_native_selection().map_err(ApiError::bad_request)? else {
+        return Ok(());
+    };
+    if backend.is_none() || forced || body.acp_model_source != AcpModelSource::CliLocal
+        || body.model.is_some()
+        || selection.is_some_and(|value| Some(value.backend.as_str()) != backend)
     {
-        return Err(ApiError::bad_request(
-            "acp_session_config is private; use the session ACP options endpoint for non-permission settings",
-        ));
+        return Err(ApiError::bad_request("native selection requires its bound CLI-local ACP backend"));
+    }
+    Ok(())
+}
+
+// Only the admitted scheduler handoff may supply a nested selection. Strip the
+// duplicate before forwarding options so later merges cannot resurrect it.
+pub(crate) fn normalize_handoff_selection(body: &mut GatewayChatStreamRequest) -> Result<(), ApiError> {
+    let direct = body.acp_native_selection().map_err(ApiError::bad_request)?;
+    let Some(handoff) = body.options.as_mut()
+        .and_then(|options| options.get_mut(SCHEDULER_HANDOFF_OPTION)) else {
+        return Ok(());
+    };
+    let selection = vw_api_chat::chat::read_acp_native_selection(handoff)
+        .map_err(ApiError::bad_request)?;
+    if direct.is_some() && direct != selection {
+        return Err(ApiError::bad_request("native selection conflicts with scheduler handoff"));
+    }
+    if let Some(selection) = selection {
+        if !handoff["reasoning_effort"].is_null() {
+            return Err(ApiError::bad_request("native selection conflicts with scheduler effort"));
+        }
+        if let Some(fields) = handoff.as_object_mut() {
+            fields.remove(ACP_NATIVE_SELECTION);
+        }
+        body.set_acp_native_selection(selection.as_ref()).map_err(ApiError::bad_request)?;
     }
     Ok(())
 }
 
 pub fn merge_acp_model_source(body: &mut GatewayChatStreamRequest) -> Result<(), ApiError> {
+    validate_public_acp_chat_options(body.options.as_ref())?;
+    if body.model.as_deref().is_some_and(|model| model.trim().starts_with("acp://") || model.trim().starts_with("acp/")) {
+        return Err(ApiError::bad_request("ACP source markers are not chat models"));
+    }
+    for message in &body.messages {
+        for key in ["metadata", "options"] {
+            if let Some(value) = message.get(key) {
+                validate_acp_fields(value, false)?;
+            }
+        }
+    }
     let mut options = match body.options.take() {
         None => Map::new(),
         Some(Value::Object(options)) => options,
@@ -1183,7 +1258,7 @@ pub fn merge_acp_model_source(body: &mut GatewayChatStreamRequest) -> Result<(),
         Some(value) => {
             let source: AcpModelSource = serde_json::from_value(value.clone())
                 .map_err(|_| ApiError::bad_request("invalid acp_model_source"))?;
-            if body.acp_model_source != AcpModelSource::SessionModel
+            if (body.acp_model_source != AcpModelSource::SessionModel || options.contains_key(ACP_NATIVE_SELECTION))
                 && body.acp_model_source != source
             {
                 return Err(ApiError::bad_request("conflicting ACP model sources"));
@@ -1192,6 +1267,19 @@ pub fn merge_acp_model_source(body: &mut GatewayChatStreamRequest) -> Result<(),
         }
         None => body.acp_model_source,
     };
+    if options.contains_key(ACP_NATIVE_SELECTION) {
+        if source != AcpModelSource::CliLocal || body.model.is_some()
+            || ["model", "provider_id", "model_id"].iter().any(|key| options.contains_key(*key))
+            || options.get(SCHEDULER_HANDOFF_OPTION).is_some_and(|handoff| {
+                handoff["acp_model_source"] != "cli_local" || !handoff["model"].is_null()
+            })
+        {
+            return Err(ApiError::bad_request("conflicting native ACP model or source"));
+        }
+        body.reasoning_effort = None;
+        options.remove("reasoning_effort");
+        options.remove("thought_level");
+    }
     body.acp_model_source = source;
     options.insert("acp_model_source".into(), serde_json::json!(source));
     body.options = Some(Value::Object(options));
@@ -1212,6 +1300,17 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     cron_run: bool,
 ) -> Result<DelegateRequestOverrides, ApiError> {
     let employee_verified = employee_account_scope.is_some();
+    if body.options.as_ref().is_some_and(|options| options.get(SCHEDULER_HANDOFF_OPTION).is_some()) {
+        let session = body.session_id.as_ref().map(|id| id.0.as_str()).unwrap_or_default();
+        if background_full_access != Some(false)
+            || !(session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX)
+                || session.starts_with(TASK_REPLY_SESSION_PREFIX))
+            || !H::scheduler_owns_session(session)
+        {
+            return Err(ApiError::bad_request("scheduler handoff options are server-owned"));
+        }
+        normalize_handoff_selection(body)?;
+    }
     merge_acp_model_source(body)?;
     let target = body.options.as_mut().and_then(Value::as_object_mut)
         .and_then(|options| options.remove("employee_target"));
@@ -1251,7 +1350,6 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         body.reasoning_effort = None;
     }
     let options = body.options.as_ref();
-    validate_agent_selection_options(options)?;
     let ephemeral =
         options.and_then(|options| options.get("goal_evaluation")).and_then(Value::as_bool)
             == Some(true)
@@ -1266,13 +1364,6 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
     let session = body.session_id.as_ref().map(|id| id.0.as_str()).unwrap_or_default();
     let handoff = body.options.as_ref().and_then(|options| options.get(SCHEDULER_HANDOFF_OPTION));
     let task_reply = session.starts_with(TASK_REPLY_SESSION_PREFIX);
-    if handoff.is_some()
-        && (background_full_access != Some(false)
-            || !(session.starts_with(SCHEDULER_EXECUTION_SESSION_PREFIX) || task_reply)
-            || !H::scheduler_owns_session(session))
-    {
-        return Err(ApiError::bad_request("scheduler handoff options are server-owned"));
-    }
     let (binding, config) = H::prepare_binding(
         session,
         body.agent.as_deref(),
@@ -1294,6 +1385,18 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         config_agent_profile::AgentRuntime::Acp { backend } => Some(backend.clone()),
     };
     let employee = acp_backend.as_deref() == Some("employee-acp");
+    let native = body.options.as_ref().is_some_and(|options| options.get(ACP_NATIVE_SELECTION).is_some());
+    if native {
+        validate_native_binding(body, acp_backend.as_deref(), binding.force_model_selection)?;
+    }
+    if native && (employee != employee_verified
+        || employee && (employee_target.is_none()
+            || background_full_access.is_some()
+            || cron_run
+            || !employee_account_scope.is_some_and(|scope| binding.employee_account_matches(scope))))
+    {
+        return Err(ApiError::bad_request("native selection requires the verified employee session"));
+    }
     if let Some(handoff) = handoff {
         if employee {
             return Err(ApiError::bad_request("employee ACP does not support workflow scheduling"));
@@ -1341,8 +1444,9 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
                 "CLI-local model source conflicts with a ShiJu model binding",
             ));
         }
-        H::scheduler_acp_source(backend, Some(AcpModelSource::CliLocal))
+        let resolved = H::scheduler_acp_source(backend, Some(AcpModelSource::CliLocal))
             .map_err(ApiError::bad_request)?;
+        validate_session_model_source(AcpModelSource::CliLocal, resolved)?;
     }
     if employee {
         body.acp_model_source = AcpModelSource::CliLocal;
@@ -1362,6 +1466,25 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         body.acp_model_source = source;
         model
     };
+    if native {
+        validate_session_model_source(body.acp_model_source, AcpModelSource::CliLocal)?;
+        if model.is_some() {
+            return Err(ApiError::bad_request("native selection conflicts with the locked model"));
+        }
+        if let Some(backend) = acp_backend.as_deref() {
+            if !scheduler_handoff_acp && !cron_acp {
+                let supported = H::resolve_acp_source(backend, Some(body.acp_model_source))
+                    .map_err(ApiError::bad_request)?;
+                validate_session_model_source(body.acp_model_source, supported)?;
+            }
+            if (employee || cron_run)
+                && let Some(locked) = H::locked_acp_model(session, &instance::directory())
+                    .map_err(ApiError::bad_request)?
+            {
+                validate_session_model_source(body.acp_model_source, locked.source)?;
+            }
+        }
+    }
     let explicit_full_access = body.options.as_ref()
         .and_then(|options| options.get("full_access"))
         .map(|value| {
@@ -1437,7 +1560,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         model,
     )
     .await?;
-    if employee
+    if employee || native
         || ((scheduler_handoff_acp || cron_acp) && body.acp_model_source == AcpModelSource::CliLocal)
     {
         overrides.model = None;
@@ -2635,6 +2758,9 @@ pub async fn chat_stream_with_employee<H: StreamHost>(
     local_media_principal: Option<[u8; 32]>,
 ) -> Result<impl IntoResponse, ApiError> {
     validate_public_acp_chat_options(body.options.as_ref())?;
+    if body.options.as_ref().is_some_and(|options| options.get(SCHEDULER_HANDOFF_OPTION).is_some()) {
+        return Err(ApiError::bad_request("scheduler handoff options are server-owned"));
+    }
     let background_full_access = (body
         .options
         .as_ref()

@@ -120,3 +120,106 @@ fn split_stream_model_ref_uses_model_id_when_provider_is_missing() {
     assert_eq!(model_ref.provider_id, "");
     assert_eq!(model_ref.model_id, "claude-sonnet-4");
 }
+
+#[test]
+fn acp_native_05_private_options_never_reach_dispatch() {
+    use serde_json::json;
+    for options in [
+        json!({"acp_session_config":{"sandbox":"off"}}),
+        json!({"acp_session_model":"private"}),
+        json!({"metadata":{"options":[{"acp_native_selection":null}]}}),
+        json!({"overrides":{"acp_session_mode":"bypassPermissions"}}),
+        json!({"acp_native_selection":{"backend":"local","values":[
+            {"address":{"config":"elevated_level"},"value":"high"}]}}),
+    ] {
+        assert!(validate_public_acp_chat_options(Some(&options)).is_err());
+    }
+}
+
+#[test]
+fn acp_native_05_bound_source_and_lock_gate_dispatch() {
+    use vw_api_acp_model::acp_model_source::AcpModelSource::{CliLocal, SessionModel};
+    use vw_api_chat::chat::GatewayChatStreamRequest;
+    use serde_json::json;
+    let mut body = GatewayChatStreamRequest {
+        acp_model_source: CliLocal,
+        options: Some(json!({"acp_native_selection":{"backend":"local",
+            "values":[{"address":"model","value":"组织/模型 A"}]}})),
+        ..Default::default()
+    };
+    merge_acp_model_source(&mut body).unwrap();
+    let mut calls = vec![];
+    for (backend, forced, source, locked, model) in [
+        (None, false, CliLocal, CliLocal, None),
+        (Some("other"), false, CliLocal, CliLocal, None),
+        (Some("local"), true, CliLocal, CliLocal, None),
+        (Some("local"), false, SessionModel, SessionModel, None),
+        (Some("local"), false, CliLocal, SessionModel, None),
+        (Some("local"), false, CliLocal, CliLocal, Some("acp://native")),
+        (Some("local"), false, CliLocal, CliLocal, None),
+    ] {
+        body.acp_model_source = source;
+        body.model = model.map(str::to_owned);
+        let result = validate_session_model_source(source, locked)
+            .and_then(|_| validate_native_binding(&body, backend, forced))
+            .map(|_| calls.push(merge_gateway_request_options(
+                body.options.clone(), None, None, None, None, backend.map(str::to_owned), None, None,
+            )));
+        assert_eq!(result.is_ok(), backend == Some("local") && !forced && source == CliLocal
+            && source == locked && model.is_none());
+    }
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["acp_native_selection"]["values"][0]["value"], "组织/模型 A");
+}
+
+#[test]
+fn acp_native_05_background_source_cannot_override_selection() {
+    use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_HANDOFF_OPTION};
+    use serde_json::json;
+    let mut body = GatewayChatStreamRequest {
+        acp_model_source: vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal,
+        options: Some(json!({"acp_native_selection":null,
+            (SCHEDULER_HANDOFF_OPTION):{"acp_model_source":"session_model"}})),
+        ..Default::default()
+    };
+    assert!(merge_acp_model_source(&mut body).is_err());
+}
+
+#[test]
+fn acp_native_05_only_admitted_handoff_can_supply_nested_selection() {
+    use serde_json::json;
+    use vw_api_chat::chat::{GatewayChatStreamRequest, SCHEDULER_HANDOFF_OPTION};
+    let mut body = GatewayChatStreamRequest {
+        acp_model_source: vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal,
+        options: Some(json!({(SCHEDULER_HANDOFF_OPTION):{
+            "acp_model_source":"cli_local",
+            "acp_native_selection":{"backend":"local","values":[{"address":"model","value":"foo"}]}
+        }})),
+        ..Default::default()
+    };
+    assert!(validate_public_acp_chat_options(body.options.as_ref()).is_err());
+    let mut conflict = body.clone();
+    conflict.set_acp_native_selection(None).unwrap();
+    assert!(normalize_handoff_selection(&mut conflict).is_err());
+    normalize_handoff_selection(&mut body).unwrap();
+    merge_acp_model_source(&mut body).unwrap();
+    assert_eq!(body.acp_native_selection().unwrap().flatten().unwrap().backend, "local");
+}
+
+#[test]
+fn acp_native_05_effort_is_preserved_only_for_ordinary_requests() {
+    use serde_json::json;
+    use vw_api_chat::chat::{GatewayChatStreamRequest, ReasoningEffortDto};
+    let mut body = GatewayChatStreamRequest {
+        reasoning_effort: Some(ReasoningEffortDto::High),
+        ..Default::default()
+    };
+    merge_acp_model_source(&mut body).unwrap();
+    assert_eq!(body.reasoning_effort, Some(ReasoningEffortDto::High));
+    body.acp_model_source = vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
+    body.options = Some(json!({"reasoning_effort":"low","acp_native_selection":{"backend":"local",
+        "values":[{"address":{"config":"thought_level"},"value":"fast"}]}}));
+    merge_acp_model_source(&mut body).unwrap();
+    assert!(body.reasoning_effort.is_none());
+    assert!(body.options.unwrap().get("reasoning_effort").is_none());
+}

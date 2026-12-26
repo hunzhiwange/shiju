@@ -47,6 +47,10 @@ pub fn run<H: RunnerHost>(
     persisted_history: Option<Vec<Value>>,
     mut on_event: impl FnMut(StreamEvent) -> bool + Send + 'static,
 ) {
+    if let Err(message) = model::validate_native_request::<H>(&req) {
+        on_event(StreamEvent::Error(message));
+        return;
+    }
     let sessionless = req.session.is_empty();
     let is_acp = is_acp_request(&req.options);
     if sessionless

@@ -51,6 +51,12 @@ pub trait StreamHost: crate::message_host::MessageHost {
         false
     }
     fn scheduler_acp_source(
+        backend: &str,
+        source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
+    ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, &'static str> {
+        Self::resolve_acp_source(backend, source)
+    }
+    fn resolve_acp_source(
         _backend: &str,
         source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
     ) -> Result<vw_api_acp_model::acp_model_source::AcpModelSource, &'static str> {

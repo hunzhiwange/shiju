@@ -4,7 +4,10 @@ pub use crate::views::project::components::custom_sections::{
     CustomSectionModalMode, CustomSectionModalState, CustomSectionSortMode, CustomSectionTarget,
     CustomSectionsCatalog, NewSessionPlacement, SECTION_HEADER_DROP_PREFIX,
     SIDEBAR_CUSTOM_SECTIONS_PREF_KEY, SPACE_GROUP_PINNED_KEY, SPACE_GROUP_PROJECTS_KEY,
-    SPACE_GROUP_UNSECTIONED_KEY, is_section_header_drop_target,
+    SPACE_GROUP_UNSECTIONED_KEY, STATUS_GROUP_COMPLETED_KEY, STATUS_GROUP_NEEDS_CONFIRMATION_KEY,
+    STATUS_GROUP_PENDING_KEY, STATUS_GROUP_RUNNING_KEY, STATUS_GROUP_UNREAD_KEY,
+    builtin_section_default_label, is_builtin_section_key, is_section_header_drop_target,
+    is_status_group_section_key,
 };
 pub use crate::views::project::components::task_status_group::{TaskGroupKey, TaskStatusGroup};
 

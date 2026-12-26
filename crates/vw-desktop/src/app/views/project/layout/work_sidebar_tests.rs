@@ -1364,7 +1364,10 @@ fn custom_section_codex_actions_support_new_chat_placement_mark_read_archive_and
     // 4. Mark all as read clears unread inside the section without clearing outside section
     let _ = crate::app::message::view::update(
         &mut app,
-        ViewMessage::MarkCustomSectionAllRead(sec_id.clone()),
+        ViewMessage::MarkCustomSectionAllRead {
+            section_id: sec_id.clone(),
+            project_path: None,
+        },
     );
     assert!(!app.get_session_runtime("s-new").has_unseen_success);
     assert!(app.get_session_runtime("s-outside").has_unseen_success);
@@ -1372,13 +1375,17 @@ fn custom_section_codex_actions_support_new_chat_placement_mark_read_archive_and
     // 5. Archive chats opens confirmation modal first; cancelling keeps chats, confirming archives them
     let _ = crate::app::message::view::update(
         &mut app,
-        ViewMessage::ArchiveCustomSectionChats(sec_id.clone()),
+        ViewMessage::ArchiveCustomSectionChats {
+            section_id: sec_id.clone(),
+            project_path: None,
+        },
     );
     assert_eq!(
         app.navigation_sidebar.custom_section_modal.as_ref().map(|modal| &modal.mode),
         Some(&crate::app::state::CustomSectionModalMode::ArchiveChats {
             section_id: sec_id.clone(),
             chat_count: 3,
+            project_path: None,
         })
     );
     let before_confirm = work_sidebar::model(&app);
@@ -1403,7 +1410,10 @@ fn custom_section_codex_actions_support_new_chat_placement_mark_read_archive_and
 
     let _ = crate::app::message::view::update(
         &mut app,
-        ViewMessage::ArchiveCustomSectionChats(sec_id.clone()),
+        ViewMessage::ArchiveCustomSectionChats {
+            section_id: sec_id.clone(),
+            project_path: None,
+        },
     );
     let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalSubmitted);
     assert!(app.navigation_sidebar.custom_section_modal.is_none());
@@ -1661,4 +1671,142 @@ fn sessions_with_pending_questions_or_permissions_group_under_needs_confirmation
     let _ = crate::app::message::chat::update(&mut app, ChatMessage::PermissionReject);
     let after_perm = work_sidebar::cached_model(&app);
     assert_eq!(after_perm.task_groups[0].key, TaskGroupKey::Status(TaskStatusGroup::Running));
+}
+
+#[test]
+fn builtin_status_sections_support_rename_manual_sort_mark_read_and_scoped_archive() {
+    use crate::app::state::{
+        CustomSectionItemKind, CustomSectionModalMode, CustomSectionSortMode, TaskGroupKey,
+    };
+    use desktop_workspace::project_order::view::DragEvent;
+    use desktop_workspace::views::project::components::custom_sections::{
+        STATUS_GROUP_COMPLETED_KEY, STATUS_GROUP_UNREAD_KEY,
+    };
+
+    let mut app = App::new().0;
+    let alpha = "/workspace/alpha";
+    let beta = "/workspace/beta";
+    app.workspace_state.recent_projects = vec![alpha.into(), beta.into()];
+    app.workspace_state.project_sessions.insert(
+        alpha.into(),
+        vec![
+            session("done-old", "较早完成", alpha, 10),
+            session("done-new", "最新完成", alpha, 30),
+            session("unread-a", "待读取A", alpha, 40),
+            session("custom-done", "自定义分区已完成", alpha, 50),
+        ],
+    );
+    app.workspace_state.project_sessions.insert(
+        beta.into(),
+        vec![session("done-beta", "其他项目完成", beta, 20)],
+    );
+    app.get_session_runtime_mut("unread-a").has_unseen_success = true;
+    let sec_id = app
+        .navigation_sidebar
+        .custom_sections
+        .create_section("我的分区")
+        .expect("custom section");
+    app.navigation_sidebar.custom_sections.assign_session("custom-done", Some(&sec_id));
+
+    // 1. Rename built-in Completed section
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::OpenRenameCustomSectionModal(STATUS_GROUP_COMPLETED_KEY.into()),
+    );
+    assert_eq!(
+        app.navigation_sidebar.custom_section_modal.as_ref().map(|m| m.name.as_str()),
+        Some("已完成")
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionModalNameChanged("收件箱".into()),
+    );
+    let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalSubmitted);
+    assert_eq!(
+        app.navigation_sidebar
+            .custom_sections
+            .section_display_name(STATUS_GROUP_COMPLETED_KEY, "已完成"),
+        "收件箱"
+    );
+
+    // 2. Manual sort & drag reorder inside Completed section
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::SetCustomSectionSortMode(
+            STATUS_GROUP_COMPLETED_KEY.into(),
+            CustomSectionSortMode::Manual,
+        ),
+    );
+    let visible = vec!["done-new".into(), "done-beta".into(), "done-old".into()];
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: STATUS_GROUP_COMPLETED_KEY.into(),
+            kind: CustomSectionItemKind::Session,
+            visible: visible.clone(),
+            event: DragEvent::Start("done-old".into()),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionDrag {
+            scope: "work_tasks".into(),
+            section_id: STATUS_GROUP_COMPLETED_KEY.into(),
+            kind: CustomSectionItemKind::Session,
+            visible,
+            event: DragEvent::Hover("done-new".into()),
+        },
+    );
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::CustomSectionFinishDrag(DragEvent::Drop),
+    );
+    let sorted = work_sidebar::model(&app);
+    let completed = sorted
+        .task_groups
+        .iter()
+        .find(|g| g.key == TaskGroupKey::Status(TaskStatusGroup::Completed))
+        .expect("completed group");
+    assert_eq!(
+        completed.items.iter().map(|i| i.id.as_str()).collect::<Vec<_>>(),
+        vec!["done-old", "done-new", "done-beta"]
+    );
+
+    // 3. Mark all as read on Unread section clears unread status
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::MarkCustomSectionAllRead {
+            section_id: STATUS_GROUP_UNREAD_KEY.into(),
+            project_path: None,
+        },
+    );
+    assert!(!app.get_session_runtime("unread-a").has_unseen_success);
+
+    // 4. Scoped archive on Completed for project alpha only archives alpha's unsectioned completed chats
+    let _ = crate::app::message::view::update(
+        &mut app,
+        ViewMessage::ArchiveCustomSectionChats {
+            section_id: STATUS_GROUP_COMPLETED_KEY.into(),
+            project_path: Some(alpha.into()),
+        },
+    );
+    assert_eq!(
+        app.navigation_sidebar.custom_section_modal.as_ref().map(|m| (&m.mode, m.name.as_str())),
+        Some((
+            &CustomSectionModalMode::ArchiveChats {
+                section_id: STATUS_GROUP_COMPLETED_KEY.into(),
+                chat_count: 3,
+                project_path: Some(alpha.into()),
+            },
+            "收件箱"
+        ))
+    );
+    let _ = crate::app::message::view::update(&mut app, ViewMessage::CustomSectionModalSubmitted);
+    let after_archive = work_sidebar::model(&app);
+    assert!(after_archive.tasks.iter().any(|t| t.id == "done-beta"));
+    assert!(after_archive.tasks.iter().any(|t| t.id == "custom-done"));
+    assert!(!after_archive.tasks.iter().any(|t| t.id == "done-old"));
+    assert!(!after_archive.tasks.iter().any(|t| t.id == "done-new"));
+    assert!(!after_archive.tasks.iter().any(|t| t.id == "unread-a"));
 }

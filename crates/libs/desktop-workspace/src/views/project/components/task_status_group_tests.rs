@@ -10,7 +10,8 @@ use super::{
     PinnedSectionHeaderSpec, TaskGroupKey, TaskStatusGroup, custom_section_group_header,
     header_action_button_style, partition_task_groups, partition_unified_task_groups_sorted,
     partition_unified_task_groups_sorted_with_order,
-    partition_unified_task_groups_sorted_with_pinned_order, pinned_section_group_header,
+    partition_unified_task_groups_sorted_with_pinned_order,
+    partition_unified_task_groups_sorted_with_status_orders, pinned_section_group_header,
     pinned_section_group_header_with_sort, task_status_group_header,
     task_status_group_header_style,
 };
@@ -275,17 +276,40 @@ fn header_builds_and_adapts_to_light_and_dark_themes() {
                     on_toggle: 1u8,
                     on_toggle_menu: 2u8,
                     on_close_menu: 3u8,
-                    on_new_chat: 4u8,
+                    on_new_chat: Some(4u8),
                     on_rename: 5u8,
                     on_sort_updated: 6u8,
                     on_sort_manual: 7u8,
                     on_mark_all_read: 8u8,
                     on_archive_chats: 9u8,
                     on_create_section: 10u8,
-                    on_delete_section: 11u8,
+                    on_delete_section: Some(11u8),
                 },
             );
             std::hint::black_box(custom);
+            let builtin = custom_section_group_header(
+                i18n,
+                CustomSectionHeaderSpec {
+                    name: "已完成".into(),
+                    collapsed: false,
+                    sort_mode,
+                    has_unread: false,
+                    has_chats: true,
+                    menu_open,
+                    on_toggle: 1u8,
+                    on_toggle_menu: 2u8,
+                    on_close_menu: 3u8,
+                    on_new_chat: None,
+                    on_rename: 5u8,
+                    on_sort_updated: 6u8,
+                    on_sort_manual: 7u8,
+                    on_mark_all_read: 8u8,
+                    on_archive_chats: 9u8,
+                    on_create_section: 10u8,
+                    on_delete_section: None,
+                },
+            );
+            std::hint::black_box(builtin);
         }
     }
     for theme in [Theme::Light, Theme::Dark] {
@@ -335,4 +359,51 @@ fn unified_partition_honors_pinned_manual_order_with_recency_fallback() {
         partition.sections[0].items.iter().map(|item| item.0).collect::<Vec<_>>(),
         vec!["pin-oldest", "pin-newest", "pin-middle"]
     );
+}
+
+#[test]
+fn unified_partition_honors_manual_order_for_completed_and_unread_status_groups() {
+    let items = vec![
+        ("done-newest", TaskStatusGroup::Completed, 300u64),
+        ("done-middle", TaskStatusGroup::Completed, 200u64),
+        ("done-oldest", TaskStatusGroup::Completed, 100u64),
+        ("unread-newest", TaskStatusGroup::Unread, 400u64),
+        ("unread-oldest", TaskStatusGroup::Unread, 50u64),
+    ];
+    let completed_order = vec!["done-oldest".to_owned(), "done-newest".to_owned()];
+    let unread_order = vec!["unread-oldest".to_owned(), "unread-newest".to_owned()];
+
+    let partition = partition_unified_task_groups_sorted_with_status_orders(
+        items,
+        10,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        |group| match group {
+            TaskStatusGroup::Completed => Some(completed_order.as_slice()),
+            TaskStatusGroup::Unread => Some(unread_order.as_slice()),
+            _ => None,
+        },
+        &[],
+        false,
+        |_| None,
+        |item| item.0,
+        |item| item.1 == TaskStatusGroup::Unread,
+        |item| item.1,
+        |left, right| right.2.cmp(&left.2),
+    );
+    assert_eq!(partition.sections[0].key, TaskGroupKey::Status(TaskStatusGroup::Unread));
+    assert_eq!(
+        partition.sections[0].items.iter().map(|item| item.0).collect::<Vec<_>>(),
+        vec!["unread-oldest", "unread-newest"]
+    );
+    assert!(partition.sections[0].has_unread);
+    assert_eq!(partition.sections[1].key, TaskGroupKey::Status(TaskStatusGroup::Completed));
+    assert_eq!(
+        partition.sections[1].items.iter().map(|item| item.0).collect::<Vec<_>>(),
+        vec!["done-oldest", "done-newest", "done-middle"]
+    );
+    assert!(!partition.sections[1].has_unread);
+    for group in TaskStatusGroup::ALL {
+        assert_eq!(TaskStatusGroup::from_section_key(group.section_key()), Some(group));
+    }
 }

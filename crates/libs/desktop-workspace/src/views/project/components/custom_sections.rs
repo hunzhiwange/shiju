@@ -6,10 +6,48 @@ pub const SIDEBAR_CUSTOM_SECTIONS_PREF_KEY: &str = "sidebar_custom_sections";
 pub const SPACE_GROUP_PINNED_KEY: &str = "__pinned__";
 pub const SPACE_GROUP_PROJECTS_KEY: &str = "__projects__";
 pub const SPACE_GROUP_UNSECTIONED_KEY: &str = "__unsectioned__";
+pub const STATUS_GROUP_NEEDS_CONFIRMATION_KEY: &str = "__status_needs_confirmation__";
+pub const STATUS_GROUP_RUNNING_KEY: &str = "__status_running__";
+pub const STATUS_GROUP_PENDING_KEY: &str = "__status_pending__";
+pub const STATUS_GROUP_UNREAD_KEY: &str = "__status_unread__";
+pub const STATUS_GROUP_COMPLETED_KEY: &str = "__status_completed__";
 pub const SECTION_HEADER_DROP_PREFIX: &str = "__section_header__:";
 
 pub fn is_section_header_drop_target(target: &str) -> bool {
     target.starts_with(SECTION_HEADER_DROP_PREFIX)
+}
+
+pub fn is_status_group_section_key(section_id: &str) -> bool {
+    matches!(
+        section_id,
+        STATUS_GROUP_NEEDS_CONFIRMATION_KEY
+            | STATUS_GROUP_RUNNING_KEY
+            | STATUS_GROUP_PENDING_KEY
+            | STATUS_GROUP_UNREAD_KEY
+            | STATUS_GROUP_COMPLETED_KEY
+    )
+}
+
+pub fn is_builtin_section_key(section_id: &str) -> bool {
+    matches!(section_id, SPACE_GROUP_PINNED_KEY | SPACE_GROUP_PROJECTS_KEY)
+        || is_status_group_section_key(section_id)
+}
+
+pub fn builtin_section_default_label(section_id: &str) -> Option<&'static str> {
+    match section_id {
+        SPACE_GROUP_PINNED_KEY => Some("置顶"),
+        SPACE_GROUP_PROJECTS_KEY => Some("项目"),
+        STATUS_GROUP_NEEDS_CONFIRMATION_KEY => Some("需要确认"),
+        STATUS_GROUP_RUNNING_KEY => Some("正在执行"),
+        STATUS_GROUP_PENDING_KEY => Some("待处理"),
+        STATUS_GROUP_UNREAD_KEY => Some("待读取"),
+        STATUS_GROUP_COMPLETED_KEY => Some("已完成"),
+        _ => None,
+    }
+}
+
+fn is_unsectioned_status_target(section_id: &str) -> bool {
+    section_id == SPACE_GROUP_UNSECTIONED_KEY || is_status_group_section_key(section_id)
 }
 
 fn is_zero(value: &u64) -> bool {
@@ -92,7 +130,7 @@ pub enum CustomSectionTarget {
 pub enum CustomSectionModalMode {
     Create { assign_to: Option<CustomSectionTarget> },
     Rename { section_id: String },
-    ArchiveChats { section_id: String, chat_count: usize },
+    ArchiveChats { section_id: String, chat_count: usize, project_path: Option<String> },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -109,6 +147,14 @@ pub struct CustomSectionsCatalog {
     pub pinned_sort_mode: CustomSectionSortMode,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub pinned_manual_session_order: Vec<String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub builtin_section_names: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub builtin_section_sort_modes: BTreeMap<String, CustomSectionSortMode>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub builtin_manual_session_orders: BTreeMap<String, Vec<String>>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub builtin_manual_project_orders: BTreeMap<String, Vec<String>>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub session_sections: BTreeMap<String, String>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -222,6 +268,37 @@ impl CustomSectionsCatalog {
         let mut pinned_seen = HashSet::new();
         self.pinned_manual_session_order
             .retain(|entry| !entry.trim().is_empty() && pinned_seen.insert(entry.clone()));
+        self.builtin_section_names.retain(|key, name| {
+            let trimmed = name.trim();
+            if !is_builtin_section_key(key) || trimmed.is_empty() {
+                return false;
+            }
+            if trimmed.len() != name.len() {
+                *name = trimmed.to_owned();
+            }
+            true
+        });
+        self.builtin_section_sort_modes.retain(|key, mode| {
+            is_builtin_section_key(key)
+                && key != SPACE_GROUP_PINNED_KEY
+                && *mode == CustomSectionSortMode::Manual
+        });
+        self.builtin_manual_session_orders.retain(|key, order| {
+            if !is_status_group_section_key(key) {
+                return false;
+            }
+            let mut seen_entries = HashSet::new();
+            order.retain(|entry| !entry.trim().is_empty() && seen_entries.insert(entry.clone()));
+            !order.is_empty()
+        });
+        self.builtin_manual_project_orders.retain(|key, order| {
+            if !matches!(key.as_str(), SPACE_GROUP_PINNED_KEY | SPACE_GROUP_PROJECTS_KEY) {
+                return false;
+            }
+            let mut seen_entries = HashSet::new();
+            order.retain(|entry| !entry.trim().is_empty() && seen_entries.insert(entry.clone()));
+            !order.is_empty()
+        });
         for section in &mut self.sections {
             dedup_assigned_order(
                 &mut section.manual_session_order,
@@ -258,17 +335,57 @@ impl CustomSectionsCatalog {
         self.section(section_id).map(|section| section.name.as_str())
     }
 
+    pub fn builtin_section_custom_name(&self, section_id: &str) -> Option<&str> {
+        self.builtin_section_names.get(section_id).map(String::as_str)
+    }
+
+    pub fn section_display_name<'a>(&'a self, section_id: &str, default_label: &'a str) -> &'a str {
+        if let Some(section) = self.section(section_id) {
+            return section.name.as_str();
+        }
+        if let Some(custom_name) = self.builtin_section_names.get(section_id) {
+            return custom_name.as_str();
+        }
+        default_label
+    }
+
     pub fn sort_mode(&self, section_id: &str) -> CustomSectionSortMode {
         if section_id == SPACE_GROUP_PINNED_KEY {
             return self.pinned_sort_mode;
         }
-        self.section(section_id).map(|section| section.sort_mode).unwrap_or_default()
+        if let Some(section) = self.section(section_id) {
+            return section.sort_mode;
+        }
+        if is_builtin_section_key(section_id) {
+            return self.builtin_section_sort_modes.get(section_id).copied().unwrap_or_default();
+        }
+        CustomSectionSortMode::Updated
+    }
+
+    pub fn manual_session_order_when_active(&self, section_id: &str) -> Option<&[String]> {
+        if self.sort_mode(section_id) != CustomSectionSortMode::Manual {
+            return None;
+        }
+        if section_id == SPACE_GROUP_PINNED_KEY {
+            return (!self.pinned_manual_session_order.is_empty())
+                .then_some(self.pinned_manual_session_order.as_slice());
+        }
+        if let Some(section) = self.section(section_id) {
+            return (!section.manual_session_order.is_empty())
+                .then_some(section.manual_session_order.as_slice());
+        }
+        if is_status_group_section_key(section_id) {
+            return self
+                .builtin_manual_session_orders
+                .get(section_id)
+                .filter(|order| !order.is_empty())
+                .map(Vec::as_slice);
+        }
+        None
     }
 
     pub fn pinned_manual_order_when_active(&self) -> Option<&[String]> {
-        (self.pinned_sort_mode == CustomSectionSortMode::Manual
-            && !self.pinned_manual_session_order.is_empty())
-        .then_some(self.pinned_manual_session_order.as_slice())
+        self.manual_session_order_when_active(SPACE_GROUP_PINNED_KEY)
     }
 
     pub fn record_pinned_session(&mut self, session_id: &str, pinned: bool) -> bool {
@@ -320,12 +437,18 @@ impl CustomSectionsCatalog {
         if name.is_empty() {
             return false;
         }
-        let Some(section) = self.sections.iter_mut().find(|section| section.id == section_id)
-        else {
-            return false;
-        };
-        section.name = name.to_owned();
-        true
+        if let Some(section) = self.sections.iter_mut().find(|section| section.id == section_id) {
+            section.name = name.to_owned();
+            return true;
+        }
+        if is_builtin_section_key(section_id) {
+            if builtin_section_default_label(section_id) == Some(name) {
+                return self.builtin_section_names.remove(section_id).is_some();
+            }
+            let prev = self.builtin_section_names.insert(section_id.to_owned(), name.to_owned());
+            return prev.as_deref() != Some(name);
+        }
+        false
     }
 
     pub fn delete_section(&mut self, section_id: &str) -> bool {
@@ -443,6 +566,48 @@ impl CustomSectionsCatalog {
                         changed = true;
                     }
                 }
+                if !seed_projects.is_empty() {
+                    let order = self
+                        .builtin_manual_project_orders
+                        .entry(SPACE_GROUP_PINNED_KEY.to_owned())
+                        .or_default();
+                    for path in seed_projects {
+                        if !path.trim().is_empty() && !order.contains(path) {
+                            order.push(path.clone());
+                            changed = true;
+                        }
+                    }
+                }
+            }
+            return changed;
+        }
+        if is_builtin_section_key(section_id) {
+            let prev = self.builtin_section_sort_modes.get(section_id).copied().unwrap_or_default();
+            let mut changed = prev != mode;
+            if mode == CustomSectionSortMode::Manual {
+                self.builtin_section_sort_modes.insert(section_id.to_owned(), mode);
+                if is_status_group_section_key(section_id) && !seed_sessions.is_empty() {
+                    let order =
+                        self.builtin_manual_session_orders.entry(section_id.to_owned()).or_default();
+                    for sid in seed_sessions {
+                        if !sid.trim().is_empty() && !order.contains(sid) {
+                            order.push(sid.clone());
+                            changed = true;
+                        }
+                    }
+                }
+                if section_id == SPACE_GROUP_PROJECTS_KEY && !seed_projects.is_empty() {
+                    let order =
+                        self.builtin_manual_project_orders.entry(section_id.to_owned()).or_default();
+                    for path in seed_projects {
+                        if !path.trim().is_empty() && !order.contains(path) {
+                            order.push(path.clone());
+                            changed = true;
+                        }
+                    }
+                }
+            } else {
+                self.builtin_section_sort_modes.remove(section_id);
             }
             return changed;
         }
@@ -498,6 +663,18 @@ impl CustomSectionsCatalog {
             }
             return false;
         }
+        if is_status_group_section_key(section_id) {
+            if !visible.iter().any(|s| s == source) || !visible.iter().any(|s| s == target) {
+                return false;
+            }
+            let order = self.builtin_manual_session_orders.entry(section_id.to_owned()).or_default();
+            if reorder_visible_entries(order, visible.iter().cloned(), visible, source, target) {
+                self.builtin_section_sort_modes
+                    .insert(section_id.to_owned(), CustomSectionSortMode::Manual);
+                return true;
+            }
+            return false;
+        }
         if self.section_id_for_session(source) != Some(section_id)
             || self.section_id_for_session(target) != Some(section_id)
         {
@@ -539,6 +716,22 @@ impl CustomSectionsCatalog {
         source: &str,
         target: &str,
     ) -> bool {
+        if matches!(section_id, SPACE_GROUP_PINNED_KEY | SPACE_GROUP_PROJECTS_KEY) {
+            if !visible.iter().any(|p| p == source) || !visible.iter().any(|p| p == target) {
+                return false;
+            }
+            let order = self.builtin_manual_project_orders.entry(section_id.to_owned()).or_default();
+            if reorder_visible_entries(order, visible.iter().cloned(), visible, source, target) {
+                if section_id == SPACE_GROUP_PINNED_KEY {
+                    self.pinned_sort_mode = CustomSectionSortMode::Manual;
+                } else {
+                    self.builtin_section_sort_modes
+                        .insert(section_id.to_owned(), CustomSectionSortMode::Manual);
+                }
+                return true;
+            }
+            return false;
+        }
         if self.section_id_for_project(source) != Some(section_id)
             || self.section_id_for_project(target) != Some(section_id)
         {
@@ -581,21 +774,19 @@ impl CustomSectionsCatalog {
         items: &mut [T],
         path_fn: impl Fn(&T) -> &'p str,
     ) {
-        let Some(section) = self
-            .section(section_id)
-            .filter(|sec| sec.sort_mode == CustomSectionSortMode::Manual)
-        else {
-            return;
-        };
-        if section.manual_project_order.is_empty() {
+        if self.sort_mode(section_id) != CustomSectionSortMode::Manual {
             return;
         }
-        let positions: HashMap<&str, usize> = section
-            .manual_project_order
-            .iter()
-            .enumerate()
-            .map(|(idx, path)| (path.as_str(), idx))
-            .collect();
+        let manual_order = self
+            .section(section_id)
+            .map(|sec| sec.manual_project_order.as_slice())
+            .or_else(|| self.builtin_manual_project_orders.get(section_id).map(Vec::as_slice))
+            .unwrap_or(&[]);
+        if manual_order.is_empty() {
+            return;
+        }
+        let positions: HashMap<&str, usize> =
+            manual_order.iter().enumerate().map(|(idx, path)| (path.as_str(), idx)).collect();
         items.sort_by_key(|item| positions.get(path_fn(item)).copied().unwrap_or(usize::MAX));
     }
 
@@ -629,12 +820,17 @@ impl CustomSectionsCatalog {
             return false;
         }
         let valid_section = target_section_id == SPACE_GROUP_PINNED_KEY
-            || target_section_id == SPACE_GROUP_UNSECTIONED_KEY
+            || is_unsectioned_status_target(target_section_id)
             || self.has_section(target_section_id);
         if !valid_section {
             return false;
         }
         if target_section_id != drag.section_id {
+            if is_unsectioned_status_target(&drag.section_id)
+                && is_unsectioned_status_target(target_section_id)
+            {
+                return false;
+            }
             return true;
         }
         let Some(target_id) = target.filter(|t| !is_section_header_drop_target(t)) else {
@@ -690,7 +886,7 @@ impl CustomSectionsCatalog {
             }
             return changed;
         }
-        if target_section_id == SPACE_GROUP_UNSECTIONED_KEY {
+        if is_unsectioned_status_target(target_section_id) {
             let mut changed = self.record_pinned_session(&drag.source, false);
             changed |= self.assign_session(&drag.source, None);
             return changed;

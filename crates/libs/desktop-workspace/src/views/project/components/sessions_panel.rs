@@ -25,15 +25,14 @@ use super::super::utils::mix_color;
 use super::custom_sections::{
     CustomSection, CustomSectionDragState, CustomSectionItemKind, CustomSectionMenuKey,
     CustomSectionSortMode, CustomSectionsCatalog, NewSessionPlacement, SECTION_HEADER_DROP_PREFIX,
-    SPACE_GROUP_PINNED_KEY, SPACE_GROUP_UNSECTIONED_KEY,
+    SPACE_GROUP_PINNED_KEY,
 };
 use super::new_session::new_session_button;
 use super::projects_list::title_tooltip;
 use super::session_row::{SessionRowDetails, SessionRowStatus, session_row};
 use super::task_status_group::{
-    CustomSectionHeaderSpec, PinnedSectionHeaderSpec, TaskGroupKey, TaskStatusGroup,
-    custom_section_group_header, partition_unified_task_groups_sorted_with_pinned_order,
-    pinned_section_group_header_with_sort, task_status_group_header,
+    CustomSectionHeaderSpec, TaskGroupKey, TaskStatusGroup, custom_section_group_header,
+    partition_unified_task_groups_sorted_with_status_orders,
 };
 
 const MENU_PIN_SVG: &[u8] = include_bytes!(concat!(
@@ -994,12 +993,12 @@ fn push_grouped_session_rows<'a>(
 ) -> (iced::widget::Column<'static, Message>, usize) {
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let scope = format!("code_tasks:{project_path}");
-    let partition = partition_unified_task_groups_sorted_with_pinned_order(
+    let partition = partition_unified_task_groups_sorted_with_status_orders(
         candidates,
         visible_limit,
         app.collapsed_groups,
         &app.custom_sections.collapsed_code_task_sections,
-        app.custom_sections.pinned_manual_order_when_active(),
+        |group| app.custom_sections.manual_session_order_when_active(group.section_key()),
         &app.custom_sections.sections,
         show_empty_custom_sections,
         |session| app.custom_sections.section_id_for_session(&session.id),
@@ -1045,7 +1044,7 @@ fn push_grouped_session_rows<'a>(
                 (id.clone(), format!("{SECTION_HEADER_DROP_PREFIX}{id}"), false)
             }
             TaskGroupKey::Status(group) => (
-                SPACE_GROUP_UNSECTIONED_KEY.to_owned(),
+                group.section_key().to_owned(),
                 format!("{SECTION_HEADER_DROP_PREFIX}status:{}", group.as_str()),
                 true,
             ),
@@ -1058,19 +1057,29 @@ fn push_grouped_session_rows<'a>(
                 };
                 let menu_open = app.custom_section_menu == Some(&menu_key);
                 let sort_mode = app.custom_sections.sort_mode(SPACE_GROUP_PINNED_KEY);
-                pinned_section_group_header_with_sort(
+                let name = app
+                    .custom_sections
+                    .section_display_name(SPACE_GROUP_PINNED_KEY, i18n.__("置顶"))
+                    .to_owned();
+                custom_section_group_header(
                     i18n,
-                    PinnedSectionHeaderSpec {
+                    CustomSectionHeaderSpec {
+                        name,
                         collapsed: section.collapsed,
                         sort_mode,
+                        has_unread: section.has_unread,
+                        has_chats: section.total > 0,
                         menu_open,
                         on_toggle: Message::TaskGroupToggled(TaskStatusGroup::Pinned),
                         on_toggle_menu: Message::CustomSectionMenuToggled(menu_key),
                         on_close_menu: Message::CustomSectionMenuClosed,
-                        on_new_chat: Message::CreateNewChatInSection {
+                        on_new_chat: Some(Message::CreateNewChatInSection {
                             placement: NewSessionPlacement::Pinned,
                             project_path: project_path.to_owned(),
-                        },
+                        }),
+                        on_rename: Message::OpenRenameCustomSectionModal(
+                            SPACE_GROUP_PINNED_KEY.to_owned(),
+                        ),
                         on_sort_updated: Message::SetCustomSectionSortMode(
                             SPACE_GROUP_PINNED_KEY.to_owned(),
                             CustomSectionSortMode::Updated,
@@ -1079,15 +1088,64 @@ fn push_grouped_session_rows<'a>(
                             SPACE_GROUP_PINNED_KEY.to_owned(),
                             CustomSectionSortMode::Manual,
                         ),
+                        on_mark_all_read: Message::MarkCustomSectionAllRead {
+                            section_id: SPACE_GROUP_PINNED_KEY.to_owned(),
+                            project_path: project_path.to_owned(),
+                        },
+                        on_archive_chats: Message::ArchiveCustomSectionChats {
+                            section_id: SPACE_GROUP_PINNED_KEY.to_owned(),
+                            project_path: project_path.to_owned(),
+                        },
+                        on_create_section: Message::OpenCreateCustomSectionModal,
+                        on_delete_section: None,
                     },
                 )
             }
-            TaskGroupKey::Status(group) => task_status_group_header(
-                i18n,
-                group,
-                section.collapsed,
-                Message::TaskGroupToggled(group),
-            ),
+            TaskGroupKey::Status(group) => {
+                let sec_key = group.section_key().to_owned();
+                let menu_key =
+                    CustomSectionMenuKey { scope: scope.clone(), section_id: sec_key.clone() };
+                let menu_open = app.custom_section_menu == Some(&menu_key);
+                let sort_mode = app.custom_sections.sort_mode(&sec_key);
+                let name = app
+                    .custom_sections
+                    .section_display_name(&sec_key, i18n.__(group.label()))
+                    .to_owned();
+                custom_section_group_header(
+                    i18n,
+                    CustomSectionHeaderSpec {
+                        name,
+                        collapsed: section.collapsed,
+                        sort_mode,
+                        has_unread: section.has_unread,
+                        has_chats: section.total > 0,
+                        menu_open,
+                        on_toggle: Message::TaskGroupToggled(group),
+                        on_toggle_menu: Message::CustomSectionMenuToggled(menu_key),
+                        on_close_menu: Message::CustomSectionMenuClosed,
+                        on_new_chat: None,
+                        on_rename: Message::OpenRenameCustomSectionModal(sec_key.clone()),
+                        on_sort_updated: Message::SetCustomSectionSortMode(
+                            sec_key.clone(),
+                            CustomSectionSortMode::Updated,
+                        ),
+                        on_sort_manual: Message::SetCustomSectionSortMode(
+                            sec_key.clone(),
+                            CustomSectionSortMode::Manual,
+                        ),
+                        on_mark_all_read: Message::MarkCustomSectionAllRead {
+                            section_id: sec_key.clone(),
+                            project_path: project_path.to_owned(),
+                        },
+                        on_archive_chats: Message::ArchiveCustomSectionChats {
+                            section_id: sec_key,
+                            project_path: project_path.to_owned(),
+                        },
+                        on_create_section: Message::OpenCreateCustomSectionModal,
+                        on_delete_section: None,
+                    },
+                )
+            }
             TaskGroupKey::Custom { id, name } => {
                 let menu_key =
                     CustomSectionMenuKey { scope: scope.clone(), section_id: id.clone() };
@@ -1105,10 +1163,10 @@ fn push_grouped_session_rows<'a>(
                         on_toggle: Message::CustomSectionToggled(id.clone()),
                         on_toggle_menu: Message::CustomSectionMenuToggled(menu_key),
                         on_close_menu: Message::CustomSectionMenuClosed,
-                        on_new_chat: Message::CreateNewChatInSection {
+                        on_new_chat: Some(Message::CreateNewChatInSection {
                             placement: NewSessionPlacement::CustomSection(id.clone()),
                             project_path: project_path.to_owned(),
-                        },
+                        }),
                         on_rename: Message::OpenRenameCustomSectionModal(id.clone()),
                         on_sort_updated: Message::SetCustomSectionSortMode(
                             id.clone(),
@@ -1118,10 +1176,16 @@ fn push_grouped_session_rows<'a>(
                             id.clone(),
                             CustomSectionSortMode::Manual,
                         ),
-                        on_mark_all_read: Message::MarkCustomSectionAllRead(id.clone()),
-                        on_archive_chats: Message::ArchiveCustomSectionChats(id.clone()),
+                        on_mark_all_read: Message::MarkCustomSectionAllRead {
+                            section_id: id.clone(),
+                            project_path: project_path.to_owned(),
+                        },
+                        on_archive_chats: Message::ArchiveCustomSectionChats {
+                            section_id: id.clone(),
+                            project_path: project_path.to_owned(),
+                        },
                         on_create_section: Message::OpenCreateCustomSectionModal,
-                        on_delete_section: Message::DeleteCustomSection(id),
+                        on_delete_section: Some(Message::DeleteCustomSection(id)),
                     },
                 )
             }
@@ -1184,9 +1248,8 @@ fn push_grouped_session_rows<'a>(
                 .filter(|s| !s.is_first_response_pending())
                 .map(|s| s.id.clone())
                 .collect();
-            let is_manual_section = (group_sec_id == SPACE_GROUP_PINNED_KEY
-                || app.custom_sections.has_section(&group_sec_id))
-                && app.custom_sections.sort_mode(&group_sec_id) == CustomSectionSortMode::Manual;
+            let is_manual_section =
+                app.custom_sections.sort_mode(&group_sec_id) == CustomSectionSortMode::Manual;
             for session in section.items {
                 let mut row_el =
                     session_tree_row(app, project_path, SessionTreeRow { session }, project_title);
@@ -1217,7 +1280,7 @@ fn push_grouped_session_rows<'a>(
                             },
                         );
                     }
-                    let on_start = (can_start_drag && !any_drag_active).then(|| {
+                    let on_start = ((can_start_drag || is_manual_section) && !any_drag_active).then(|| {
                         let scope = scope.clone();
                         let section_id = group_sec_id.clone();
                         let visible = visible_ids.clone();
@@ -1575,8 +1638,8 @@ pub enum Message {
     OpenRenameCustomSectionModal(String),
     DeleteCustomSection(String),
     SetCustomSectionSortMode(String, CustomSectionSortMode),
-    MarkCustomSectionAllRead(String),
-    ArchiveCustomSectionChats(String),
+    MarkCustomSectionAllRead { section_id: String, project_path: String },
+    ArchiveCustomSectionChats { section_id: String, project_path: String },
     CreateNewChatInSection { placement: NewSessionPlacement, project_path: String },
     CustomSectionDrag { scope: String, section_id: String, visible: Vec<String>, event: DragEvent },
     CreateCustomSectionForSession { project_id: String, session_id: String },

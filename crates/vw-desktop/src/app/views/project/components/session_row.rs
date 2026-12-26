@@ -22,7 +22,7 @@ pub(crate) fn session_needs_confirmation(app: &App, id: &str) -> bool {
             .is_some_and(|req| req.session_id == id)
 }
 
-pub(in crate::app::views::project) fn status_for_session(app: &App, id: &str) -> SessionRowStatus {
+pub(crate) fn status_for_session(app: &App, id: &str) -> SessionRowStatus {
  let runtime = app.session_state.session_runtime_states.get(id);
  domain::SessionRowStatus::from_activity_with_confirmation(
  session_needs_confirmation(app, id),

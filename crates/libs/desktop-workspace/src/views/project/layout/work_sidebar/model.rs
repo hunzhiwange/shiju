@@ -4,7 +4,7 @@ use crate::views::project::components::custom_sections::{
 };
 use crate::views::project::components::task_status_group::{
     TaskGroupKey, TaskStatusGroup, UnifiedTaskSection,
-    partition_unified_task_groups_sorted_with_pinned_order,
+    partition_unified_task_groups_sorted_with_status_orders,
 };
 
 #[derive(Clone)]
@@ -208,7 +208,7 @@ fn build_grouped_tasks<'a>(
             !pinned.is_empty() && pinned.contains(&(session.project_id.clone(), session.id.clone()));
         TaskStatusGroup::classify(is_pinned, session.is_first_response_pending(), status)
     };
-    let partition = partition_unified_task_groups_sorted_with_pinned_order(
+    let partition = partition_unified_task_groups_sorted_with_status_orders(
         sessions.into_iter().map(|entry| {
             let status = activity(&entry.1.id).2;
             (entry, status)
@@ -216,7 +216,7 @@ fn build_grouped_tasks<'a>(
         limit,
         collapsed_status,
         collapsed_custom,
-        custom_sections.pinned_manual_order_when_active(),
+        |group| custom_sections.manual_session_order_when_active(group.section_key()),
         &custom_sections.sections,
         show_empty_custom_sections,
         |&((_, session), _)| custom_sections.section_id_for_session(&session.id),
@@ -250,12 +250,14 @@ fn build_grouped_tasks<'a>(
     (flat, groups, partition.hidden_count)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn build_space_groups(
     spaces: &[WorkSpaceItem],
     active_project_path: Option<&str>,
     project_order: Option<&crate::project_order::ProjectOrder>,
     custom_sections: &CustomSectionsCatalog,
     section_chat_counts: &std::collections::HashMap<&str, (usize, bool)>,
+    pinned_chat_summary: (usize, bool),
     project_has_unread: &std::collections::HashSet<&str>,
     show_empty_custom_sections: bool,
 ) -> Vec<WorkSpaceGroup> {
@@ -305,16 +307,24 @@ fn build_space_groups(
                     .unwrap_or(0);
                 right_max.cmp(&left_max).then_with(|| left_idx.cmp(&right_idx))
             });
+        } else {
+            custom_sections.sort_projects_in_section(
+                SPACE_GROUP_PINNED_KEY,
+                &mut pinned_indices,
+                |&idx| spaces[idx].path.as_str(),
+            );
         }
         let collapsed = is_collapsed(SPACE_GROUP_PINNED_KEY);
         let default_project_path = preferred_path(&pinned_indices);
+        let space_unread =
+            pinned_indices.iter().any(|&idx| project_has_unread.contains(spaces[idx].path.as_str()));
         groups.push(WorkSpaceGroup {
             key: SpaceGroupKey::Pinned,
             collapsed,
             spaces: if collapsed { Vec::new() } else { pinned_indices },
             default_project_path,
-            has_unread: false,
-            has_chats: false,
+            has_unread: pinned_chat_summary.1 || space_unread,
+            has_chats: pinned_chat_summary.0 > 0,
         });
     }
 
@@ -342,14 +352,22 @@ fn build_space_groups(
     }
 
     if !project_indices.is_empty() {
+        custom_sections.sort_projects_in_section(
+            SPACE_GROUP_PROJECTS_KEY,
+            &mut project_indices,
+            |&idx| spaces[idx].path.as_str(),
+        );
         let collapsed = is_collapsed(SPACE_GROUP_PROJECTS_KEY);
         let default_project_path = preferred_path(&project_indices);
+        let space_unread = project_indices
+            .iter()
+            .any(|&idx| project_has_unread.contains(spaces[idx].path.as_str()));
         groups.push(WorkSpaceGroup {
             key: SpaceGroupKey::Projects,
             collapsed,
             spaces: if collapsed { Vec::new() } else { project_indices },
             default_project_path,
-            has_unread: false,
+            has_unread: space_unread,
             has_chats: false,
         });
     }
@@ -450,6 +468,7 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
     let mut sessions_by_project = HashMap::<_, Vec<_>>::new();
     let mut task_sessions = Vec::new();
     let mut section_chat_counts = HashMap::<&str, (usize, bool)>::new();
+    let mut pinned_chat_summary = (0usize, false);
     let mut project_has_unread = std::collections::HashSet::<&str>::new();
     for entry @ (path, session) in sessions_by_id.into_values() {
         let is_unread = (app.activity)(&session.id).2 == WorkTaskStatus::Updated;
@@ -463,6 +482,15 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
             }
             if is_unread {
                 slot.1 = true;
+            }
+        } else if !pinned.is_empty()
+            && pinned.contains(&(session.project_id.clone(), session.id.clone()))
+        {
+            if !session.is_first_response_pending() {
+                pinned_chat_summary.0 += 1;
+            }
+            if is_unread {
+                pinned_chat_summary.1 = true;
             }
         }
         if session_matches_status_filter(app, &session.id)
@@ -597,6 +625,7 @@ pub fn model(app: &ModelInput<'_>) -> WorkSidebarModel {
         app.project_order,
         app.custom_sections,
         &section_chat_counts,
+        pinned_chat_summary,
         &project_has_unread,
         !filtering,
     );

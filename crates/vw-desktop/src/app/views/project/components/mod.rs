@@ -1,6 +1,6 @@
 mod new_session;
 mod projects_list;
-pub(super) mod session_row;
+pub(crate) mod session_row;
 pub(in crate::app::views::project) mod sessions_panel;
 
 pub use new_session::new_session_picker_layer;

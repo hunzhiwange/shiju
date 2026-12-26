@@ -3,7 +3,7 @@ use iced::Element;
 use crate::app::state::WorkspaceMode;
 use crate::app::{App, Message};
 
-mod components;
+pub(crate) mod components;
 #[cfg(all(test, not(target_arch = "wasm32")))]
 pub(crate) use components::project_list_action_order;
 mod handles;

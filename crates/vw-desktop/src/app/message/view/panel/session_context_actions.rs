@@ -157,23 +157,6 @@ fn default_parent_directory(app: &App) -> String {
     String::new()
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-fn spawn_secondary_window(project: Option<&str>, session: Option<&str>) -> Result<(), String> {
-    let exe = std::env::current_exe().map_err(|err| err.to_string())?;
-    let mut cmd = std::process::Command::new(exe);
-    cmd.arg("--new-window");
-    if let Some(proj) = project.filter(|p| !p.trim().is_empty()) {
-        cmd.arg("--open-project").arg(proj);
-    }
-    if let Some(sid) = session.filter(|s| !s.trim().is_empty()) {
-        cmd.arg("--open-session").arg(sid);
-    }
-    cmd.stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null());
-    cmd.spawn().map(|_| ()).map_err(|err| err.to_string())
-}
-
 pub(super) fn open_create_project_modal(app: &mut App) -> Task<Message> {
     close_session_context_menus(app);
     let parent = default_parent_directory(app);
@@ -185,33 +168,12 @@ pub(super) fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
     match message {
         ViewMessage::OpenNewWindow => {
             close_session_context_menus(app);
-            #[cfg(not(target_arch = "wasm32"))]
-            if let Err(err) = spawn_secondary_window(None, None) {
-                return app.show_localized_toast(
-                    ToastKind::Error,
-                    "无法打开新窗口：%s",
-                    vec![err.into()],
-                );
-            }
-            Task::none()
+            app.open_new_main_window(None, None)
         }
         ViewMessage::OpenSessionInNewWindow { session_id, directory } => {
             close_session_context_menus(app);
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let project =
-                    find_owner_project_path(app, &session_id).unwrap_or_else(|| directory.clone());
-                if let Err(err) = spawn_secondary_window(Some(&project), Some(&session_id)) {
-                    return app.show_localized_toast(
-                        ToastKind::Error,
-                        "无法打开新窗口：%s",
-                        vec![err.into()],
-                    );
-                }
-            }
-            #[cfg(target_arch = "wasm32")]
-            let _ = (session_id, directory);
-            Task::none()
+            let project = find_owner_project_path(app, &session_id).unwrap_or(directory);
+            app.open_new_main_window(Some(project), Some(session_id))
         }
         ViewMessage::CopySessionDirectory(directory) => {
             close_session_context_menus(app);

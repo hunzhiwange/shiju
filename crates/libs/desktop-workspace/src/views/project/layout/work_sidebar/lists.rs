@@ -405,7 +405,7 @@ pub(super) fn load_more_button(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn render_custom_section_header(
+fn render_section_header(
     app: &ViewInput<'_>,
     i18n: desktop_i18n::I18n,
     scope: String,
@@ -414,7 +414,9 @@ fn render_custom_section_header(
     collapsed: bool,
     has_unread: bool,
     has_chats: bool,
-    project_path: Option<String>,
+    action_project_path: Option<String>,
+    new_chat: Option<(NewSessionPlacement, Option<String>)>,
+    allow_delete: bool,
     on_toggle: Message,
 ) -> Element<'static, Message> {
     use crate::views::project::components::task_status_group::{
@@ -436,9 +438,8 @@ fn render_custom_section_header(
             on_toggle,
             on_toggle_menu: Message::View(ViewMessage::CustomSectionMenuToggled(menu_key)),
             on_close_menu: Message::View(ViewMessage::CustomSectionMenuClosed),
-            on_new_chat: Message::View(ViewMessage::CreateNewChatInSection {
-                placement: NewSessionPlacement::CustomSection(id.clone()),
-                project_path,
+            on_new_chat: new_chat.map(|(placement, project_path)| {
+                Message::View(ViewMessage::CreateNewChatInSection { placement, project_path })
             }),
             on_rename: Message::View(ViewMessage::OpenRenameCustomSectionModal(id.clone())),
             on_sort_updated: Message::View(ViewMessage::SetCustomSectionSortMode(
@@ -449,10 +450,17 @@ fn render_custom_section_header(
                 id.clone(),
                 CustomSectionSortMode::Manual,
             )),
-            on_mark_all_read: Message::View(ViewMessage::MarkCustomSectionAllRead(id.clone())),
-            on_archive_chats: Message::View(ViewMessage::ArchiveCustomSectionChats(id.clone())),
+            on_mark_all_read: Message::View(ViewMessage::MarkCustomSectionAllRead {
+                section_id: id.clone(),
+                project_path: action_project_path.clone(),
+            }),
+            on_archive_chats: Message::View(ViewMessage::ArchiveCustomSectionChats {
+                section_id: id.clone(),
+                project_path: action_project_path,
+            }),
             on_create_section: Message::View(ViewMessage::OpenCreateCustomSectionModal),
-            on_delete_section: Message::View(ViewMessage::DeleteCustomSection(id)),
+            on_delete_section: allow_delete
+                .then(|| Message::View(ViewMessage::DeleteCustomSection(id))),
         },
     )
 }
@@ -518,49 +526,6 @@ fn wrap_manual_section_item(
                 visible: visible_owned.clone(),
                 event,
             })
-        },
-    )
-}
-
-fn render_pinned_section_header(
-    app: &ViewInput<'_>,
-    i18n: desktop_i18n::I18n,
-    scope: String,
-    collapsed: bool,
-    project_path: Option<String>,
-    on_toggle: Message,
-) -> Element<'static, Message> {
-    use crate::views::project::components::task_status_group::{
-        PinnedSectionHeaderSpec, pinned_section_group_header_with_sort,
-    };
-
-    let menu_key = CustomSectionMenuKey {
-        scope,
-        section_id: SPACE_GROUP_PINNED_KEY.to_owned(),
-    };
-    let menu_open = app.custom_section_menu == Some(&menu_key);
-    let sort_mode = app.custom_sections.sort_mode(SPACE_GROUP_PINNED_KEY);
-    pinned_section_group_header_with_sort(
-        i18n,
-        PinnedSectionHeaderSpec {
-            collapsed,
-            sort_mode,
-            menu_open,
-            on_toggle,
-            on_toggle_menu: Message::View(ViewMessage::CustomSectionMenuToggled(menu_key)),
-            on_close_menu: Message::View(ViewMessage::CustomSectionMenuClosed),
-            on_new_chat: Message::View(ViewMessage::CreateNewChatInSection {
-                placement: NewSessionPlacement::Pinned,
-                project_path,
-            }),
-            on_sort_updated: Message::View(ViewMessage::SetCustomSectionSortMode(
-                SPACE_GROUP_PINNED_KEY.to_owned(),
-                CustomSectionSortMode::Updated,
-            )),
-            on_sort_manual: Message::View(ViewMessage::SetCustomSectionSortMode(
-                SPACE_GROUP_PINNED_KEY.to_owned(),
-                CustomSectionSortMode::Manual,
-            )),
         },
     )
 }
@@ -659,9 +624,8 @@ fn wrap_session_item_drag_and_drop(
     let any_drag_active = app.custom_section_drag.is_some();
     let is_drag_source = session_drag.is_some_and(|drag| drag.source == session_id);
 
-    let is_manual_section = (group_section_id == SPACE_GROUP_PINNED_KEY
-        || app.custom_sections.has_section(group_section_id))
-        && app.custom_sections.sort_mode(group_section_id) == CustomSectionSortMode::Manual;
+    let is_manual_section =
+        app.custom_sections.sort_mode(group_section_id) == CustomSectionSortMode::Manual;
     if is_manual_section && (!any_drag_active || is_drag_source) {
         let active_view = session_drag
             .filter(|drag| drag.scope == scope && drag.section_id == group_section_id)
@@ -688,7 +652,7 @@ fn wrap_session_item_drag_and_drop(
         );
     }
 
-    let on_start = (can_start_drag && !any_drag_active).then(|| {
+    let on_start = ((can_start_drag || is_manual_section) && !any_drag_active).then(|| {
         let scope = scope.to_owned();
         let section_id = group_section_id.to_owned();
         let visible = visible.to_vec();
@@ -776,8 +740,6 @@ pub(super) fn push_grouped_tasks(
     toggle_status: impl Fn(TaskStatusGroup) -> Message,
     toggle_custom: impl Fn(String) -> Message,
 ) -> iced::widget::Column<'static, Message> {
-    use crate::views::project::components::task_status_group::task_status_group_header;
-
     let can_start_drag = !app.custom_sections.sections.is_empty()
         || groups
             .iter()
@@ -787,31 +749,64 @@ pub(super) fn push_grouped_tasks(
         if index > 0 {
             list = list.push(Space::new().height(Length::Fixed(4.0)));
         }
+        let action_project_path = project_path.map(str::to_owned);
         let (group_sec_id, header_target_id, is_status_group, header) = match &group.key {
-            TaskGroupKey::Status(TaskStatusGroup::Pinned) => (
-                SPACE_GROUP_PINNED_KEY,
-                format!("{SECTION_HEADER_DROP_PREFIX}{SPACE_GROUP_PINNED_KEY}"),
-                false,
-                render_pinned_section_header(
-                    app,
-                    i18n,
-                    scope.to_owned(),
-                    group.collapsed,
-                    project_path.map(str::to_owned),
-                    toggle_status(TaskStatusGroup::Pinned),
-                ),
-            ),
-            TaskGroupKey::Status(status) => (
-                SPACE_GROUP_UNSECTIONED_KEY,
-                format!("{SECTION_HEADER_DROP_PREFIX}status:{}", status.as_str()),
-                true,
-                task_status_group_header(i18n, *status, group.collapsed, toggle_status(*status)),
-            ),
+            TaskGroupKey::Status(TaskStatusGroup::Pinned) => {
+                let display_name = app
+                    .custom_sections
+                    .section_display_name(SPACE_GROUP_PINNED_KEY, i18n.__("置顶"))
+                    .to_owned();
+                (
+                    SPACE_GROUP_PINNED_KEY,
+                    format!("{SECTION_HEADER_DROP_PREFIX}{SPACE_GROUP_PINNED_KEY}"),
+                    false,
+                    render_section_header(
+                        app,
+                        i18n,
+                        scope.to_owned(),
+                        SPACE_GROUP_PINNED_KEY.to_owned(),
+                        display_name,
+                        group.collapsed,
+                        group.has_unread,
+                        group.total > 0,
+                        action_project_path.clone(),
+                        Some((NewSessionPlacement::Pinned, action_project_path)),
+                        false,
+                        toggle_status(TaskStatusGroup::Pinned),
+                    ),
+                )
+            }
+            TaskGroupKey::Status(status) => {
+                let sec_key = status.section_key();
+                let display_name = app
+                    .custom_sections
+                    .section_display_name(sec_key, i18n.__(status.label()))
+                    .to_owned();
+                (
+                    sec_key,
+                    format!("{SECTION_HEADER_DROP_PREFIX}status:{}", status.as_str()),
+                    true,
+                    render_section_header(
+                        app,
+                        i18n,
+                        scope.to_owned(),
+                        sec_key.to_owned(),
+                        display_name,
+                        group.collapsed,
+                        group.has_unread,
+                        group.total > 0,
+                        action_project_path,
+                        None,
+                        false,
+                        toggle_status(*status),
+                    ),
+                )
+            }
             TaskGroupKey::Custom { id, name } => (
                 id.as_str(),
                 format!("{SECTION_HEADER_DROP_PREFIX}{id}"),
                 false,
-                render_custom_section_header(
+                render_section_header(
                     app,
                     i18n,
                     scope.to_owned(),
@@ -820,7 +815,9 @@ pub(super) fn push_grouped_tasks(
                     group.collapsed,
                     group.has_unread,
                     group.total > 0,
-                    project_path.map(str::to_owned),
+                    action_project_path.clone(),
+                    Some((NewSessionPlacement::CustomSection(id.clone()), action_project_path)),
+                    true,
                     toggle_custom(id.clone()),
                 ),
             ),
@@ -912,8 +909,6 @@ pub(super) fn spaces_section(
     render: &dyn Fn(&WorkTaskItem) -> TaskPresentation,
     space_icon: &dyn Fn(&WorkSpaceItem) -> Element<'static, Message>,
 ) -> Element<'static, Message> {
-    use crate::views::project::components::task_status_group::section_group_header;
-
     let i18n = desktop_i18n::I18n::new(app.desktop_locale);
     let mut spaces = column![].spacing(2);
     if model.spaces.is_empty() && model.space_groups.is_empty() {
@@ -933,14 +928,27 @@ pub(super) fn spaces_section(
                 SpaceGroupKey::Pinned => {
                     let header_target_id =
                         format!("{SECTION_HEADER_DROP_PREFIX}space:{SPACE_GROUP_PINNED_KEY}");
+                    let display_name = app
+                        .custom_sections
+                        .section_display_name(SPACE_GROUP_PINNED_KEY, i18n.__("置顶"))
+                        .to_owned();
                     wrap_session_group_header_drop_target(
                         app,
-                        render_pinned_section_header(
+                        render_section_header(
                             app,
                             i18n,
                             "work_spaces".to_owned(),
+                            SPACE_GROUP_PINNED_KEY.to_owned(),
+                            display_name,
                             space_group.collapsed,
-                            space_group.default_project_path.clone(),
+                            space_group.has_unread,
+                            space_group.has_chats,
+                            None,
+                            Some((
+                                NewSessionPlacement::Pinned,
+                                space_group.default_project_path.clone(),
+                            )),
+                            false,
                             toggle,
                         ),
                         "work_spaces",
@@ -950,13 +958,30 @@ pub(super) fn spaces_section(
                     )
                 }
                 SpaceGroupKey::Projects => {
-                    section_group_header(i18n.__("项目").to_owned(), space_group.collapsed, toggle)
+                    let display_name = app
+                        .custom_sections
+                        .section_display_name(SPACE_GROUP_PROJECTS_KEY, i18n.__("项目"))
+                        .to_owned();
+                    render_section_header(
+                        app,
+                        i18n,
+                        "work_spaces".to_owned(),
+                        SPACE_GROUP_PROJECTS_KEY.to_owned(),
+                        display_name,
+                        space_group.collapsed,
+                        space_group.has_unread,
+                        space_group.has_chats,
+                        None,
+                        None,
+                        false,
+                        toggle,
+                    )
                 }
                 SpaceGroupKey::Custom { id, name } => {
                     let header_target_id = format!("{SECTION_HEADER_DROP_PREFIX}space:{id}");
                     wrap_session_group_header_drop_target(
                         app,
-                        render_custom_section_header(
+                        render_section_header(
                             app,
                             i18n,
                             "work_spaces".to_owned(),
@@ -965,7 +990,12 @@ pub(super) fn spaces_section(
                             space_group.collapsed,
                             space_group.has_unread,
                             space_group.has_chats,
-                            space_group.default_project_path.clone(),
+                            None,
+                            Some((
+                                NewSessionPlacement::CustomSection(id.clone()),
+                                space_group.default_project_path.clone(),
+                            )),
+                            true,
                             toggle,
                         ),
                         "work_spaces",
@@ -977,39 +1007,34 @@ pub(super) fn spaces_section(
             };
             spaces = spaces.push(header);
             if !space_group.collapsed {
-                let custom_space_sec_id = match &space_group.key {
-                    SpaceGroupKey::Custom { id, .. } => Some(id.as_str()),
-                    _ => None,
-                };
-                let visible_paths: Vec<String> = if custom_space_sec_id.is_some() {
-                    space_group
-                        .spaces
-                        .iter()
-                        .filter_map(|&idx| model.spaces.get(idx).map(|s| s.path.clone()))
-                        .collect()
-                } else {
-                    Vec::new()
-                };
+                let space_sec_id = space_group.key.collapse_key();
+                let visible_paths: Vec<String> =
+                    if app.custom_sections.sort_mode(space_sec_id) == CustomSectionSortMode::Manual
+                    {
+                        space_group
+                            .spaces
+                            .iter()
+                            .filter_map(|&idx| model.spaces.get(idx).map(|s| s.path.clone()))
+                            .collect()
+                    } else {
+                        Vec::new()
+                    };
                 for &space_idx in &space_group.spaces {
                     let Some(space) = model.spaces.get(space_idx) else {
                         continue;
                     };
                     let space_row = space_button(app, i18n, space, space_icon(space));
-                    let space_row = if let Some(sec_id) = custom_space_sec_id {
-                        wrap_manual_section_item(
-                            app,
-                            i18n,
-                            space_row,
-                            "work_spaces",
-                            sec_id,
-                            CustomSectionItemKind::Project,
-                            &space.path,
-                            &visible_paths,
-                            22.0,
-                        )
-                    } else {
-                        space_row
-                    };
+                    let space_row = wrap_manual_section_item(
+                        app,
+                        i18n,
+                        space_row,
+                        "work_spaces",
+                        space_sec_id,
+                        CustomSectionItemKind::Project,
+                        &space.path,
+                        &visible_paths,
+                        22.0,
+                    );
                     spaces = spaces.push(space_row);
                     if space.expanded {
                         let space_path = space.path.clone();

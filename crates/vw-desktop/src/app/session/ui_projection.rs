@@ -81,7 +81,7 @@ fn preserves_projection(message: &Message) -> bool {
             )
             | ViewMessage::OpenCreateCustomSectionModal(_)
             | ViewMessage::OpenRenameCustomSectionModal(_)
-            | ViewMessage::ArchiveCustomSectionChats(_)
+            | ViewMessage::ArchiveCustomSectionChats { .. }
             | ViewMessage::CustomSectionModalNameChanged(_)
             | ViewMessage::CustomSectionModalCancelled
             | ViewMessage::OpenCreateProjectModal

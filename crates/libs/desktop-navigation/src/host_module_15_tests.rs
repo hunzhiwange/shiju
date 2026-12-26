@@ -231,14 +231,24 @@ fn task_status_collapsed_groups_and_expanded_spaces_round_trip_through_config() 
 
     let _ = update(
         &mut sidebar,
-        Message::OpenArchiveCustomSectionChatsModal { section_id: sec_id.clone(), chat_count: 0 },
+        Message::OpenArchiveCustomSectionChatsModal {
+            section_id: sec_id.clone(),
+            chat_count: 0,
+            project_path: None,
+            fallback_name: None,
+        },
     );
     assert!(sidebar.custom_section_modal.is_none());
 
     let _ = update(&mut sidebar, Message::CustomSectionMenuToggled(menu_key));
     let _ = update(
         &mut sidebar,
-        Message::OpenArchiveCustomSectionChatsModal { section_id: sec_id.clone(), chat_count: 2 },
+        Message::OpenArchiveCustomSectionChatsModal {
+            section_id: sec_id.clone(),
+            chat_count: 2,
+            project_path: None,
+            fallback_name: None,
+        },
     );
     assert!(sidebar.custom_section_menu.is_none());
     assert_eq!(
@@ -247,8 +257,57 @@ fn task_status_collapsed_groups_and_expanded_spaces_round_trip_through_config() 
             mode: crate::presentation::CustomSectionModalMode::ArchiveChats {
                 section_id: sec_id.clone(),
                 chat_count: 2,
+                project_path: None,
             },
             name: "你好222".into(),
+        })
+    );
+    let _ = update(&mut sidebar, Message::CustomSectionModalCancelled);
+    assert!(sidebar.custom_section_modal.is_none());
+
+    // Built-in section rename and archive confirmation modal
+    let completed_key = crate::presentation::STATUS_GROUP_COMPLETED_KEY.to_owned();
+    let _ = update(
+        &mut sidebar,
+        Message::OpenRenameCustomSectionModal {
+            section_id: completed_key.clone(),
+            fallback_name: Some("Completed".into()),
+        },
+    );
+    assert_eq!(
+        sidebar.custom_section_modal,
+        Some(crate::presentation::CustomSectionModalState {
+            mode: crate::presentation::CustomSectionModalMode::Rename {
+                section_id: completed_key.clone(),
+            },
+            name: "Completed".into(),
+        })
+    );
+    let _ = update(&mut sidebar, Message::CustomSectionModalNameChanged("归档前".into()));
+    let rename_saved = update(&mut sidebar, Message::CustomSectionModalSubmitted);
+    assert!(rename_saved.is_some());
+    assert_eq!(
+        sidebar.custom_sections.section_display_name(&completed_key, "已完成"),
+        "归档前"
+    );
+    let _ = update(
+        &mut sidebar,
+        Message::OpenArchiveCustomSectionChatsModal {
+            section_id: completed_key.clone(),
+            chat_count: 3,
+            project_path: Some("/workspace/a".into()),
+            fallback_name: Some("已完成".into()),
+        },
+    );
+    assert_eq!(
+        sidebar.custom_section_modal,
+        Some(crate::presentation::CustomSectionModalState {
+            mode: crate::presentation::CustomSectionModalMode::ArchiveChats {
+                section_id: completed_key,
+                chat_count: 3,
+                project_path: Some("/workspace/a".into()),
+            },
+            name: "归档前".into(),
         })
     );
     let _ = update(&mut sidebar, Message::CustomSectionModalCancelled);

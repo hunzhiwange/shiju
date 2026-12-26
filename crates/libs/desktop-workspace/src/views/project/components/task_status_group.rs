@@ -11,7 +11,11 @@ use iced::{Alignment, Background, Border, Color, Element, Length, Theme};
 use serde::{Deserialize, Serialize};
 
 use super::super::row_styles::{is_dark_theme, session_row_highlight_color, tooltip_bubble};
-use super::custom_sections::{CustomSection, CustomSectionSortMode};
+use super::custom_sections::{
+    CustomSection, CustomSectionSortMode, SPACE_GROUP_PINNED_KEY, STATUS_GROUP_COMPLETED_KEY,
+    STATUS_GROUP_NEEDS_CONFIRMATION_KEY, STATUS_GROUP_PENDING_KEY, STATUS_GROUP_RUNNING_KEY,
+    STATUS_GROUP_UNREAD_KEY,
+};
 use super::session_row::SessionRowStatus;
 
 const HEADER_HORIZONTAL_PADDING: f32 = 8.0;
@@ -91,6 +95,29 @@ impl TaskStatusGroup {
             Self::Pending => "待处理",
             Self::Unread => "待读取",
             Self::Completed => "已完成",
+        }
+    }
+
+    pub const fn section_key(self) -> &'static str {
+        match self {
+            Self::Pinned => SPACE_GROUP_PINNED_KEY,
+            Self::NeedsConfirmation => STATUS_GROUP_NEEDS_CONFIRMATION_KEY,
+            Self::Running => STATUS_GROUP_RUNNING_KEY,
+            Self::Pending => STATUS_GROUP_PENDING_KEY,
+            Self::Unread => STATUS_GROUP_UNREAD_KEY,
+            Self::Completed => STATUS_GROUP_COMPLETED_KEY,
+        }
+    }
+
+    pub fn from_section_key(key: &str) -> Option<Self> {
+        match key {
+            SPACE_GROUP_PINNED_KEY => Some(Self::Pinned),
+            STATUS_GROUP_NEEDS_CONFIRMATION_KEY => Some(Self::NeedsConfirmation),
+            STATUS_GROUP_RUNNING_KEY => Some(Self::Running),
+            STATUS_GROUP_PENDING_KEY => Some(Self::Pending),
+            STATUS_GROUP_UNREAD_KEY => Some(Self::Unread),
+            STATUS_GROUP_COMPLETED_KEY => Some(Self::Completed),
+            _ => None,
         }
     }
 
@@ -254,12 +281,145 @@ pub fn partition_unified_task_groups_sorted_with_order<'s, T>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn partition_unified_task_groups_sorted_with_pinned_order<'s, T>(
+fn push_bucket_with_cmp<T>(
+    key: TaskGroupKey,
+    mut bucket: Vec<T>,
+    collapsed: bool,
+    keep_when_empty: bool,
+    remaining: &mut usize,
+    hidden_count: &mut usize,
+    sections: &mut Vec<UnifiedTaskSection<T>>,
+    is_unread: &impl Fn(&T) -> bool,
+    mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering,
+) {
+    if bucket.is_empty() {
+        if keep_when_empty {
+            sections.push(UnifiedTaskSection {
+                key,
+                collapsed,
+                items: Vec::new(),
+                total: 0,
+                has_unread: false,
+            });
+        }
+        return;
+    }
+    let total = bucket.len();
+    let has_unread = bucket.iter().any(is_unread);
+    if collapsed {
+        sections.push(UnifiedTaskSection {
+            key,
+            collapsed: true,
+            items: Vec::new(),
+            total,
+            has_unread,
+        });
+    } else {
+        let take = total.min(*remaining);
+        *remaining -= take;
+        *hidden_count += total - take;
+        if take > 0 {
+            if bucket.len() > take {
+                bucket.select_nth_unstable_by(take, &mut cmp);
+                bucket.truncate(take);
+            }
+            bucket.sort_unstable_by(&mut cmp);
+            sections.push(UnifiedTaskSection {
+                key,
+                collapsed: false,
+                items: bucket,
+                total,
+                has_unread,
+            });
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_status_bucket<T>(
+    group: TaskStatusGroup,
+    bucket: Vec<T>,
+    collapsed_status: &BTreeSet<TaskStatusGroup>,
+    manual_order: Option<&[String]>,
+    remaining: &mut usize,
+    hidden_count: &mut usize,
+    sections: &mut Vec<UnifiedTaskSection<T>>,
+    item_id: &impl Fn(&T) -> &str,
+    is_unread: &impl Fn(&T) -> bool,
+    compare: &mut impl FnMut(&T, &T) -> std::cmp::Ordering,
+) {
+    let collapsed = collapsed_status.contains(&group);
+    if let Some(order) = manual_order.filter(|order| !order.is_empty()) {
+        let positions: HashMap<&str, usize> =
+            order.iter().enumerate().map(|(idx, id)| (id.as_str(), idx)).collect();
+        push_bucket_with_cmp(
+            TaskGroupKey::Status(group),
+            bucket,
+            collapsed,
+            false,
+            remaining,
+            hidden_count,
+            sections,
+            is_unread,
+            |left, right| {
+                let left_pos = positions.get(item_id(left)).copied().unwrap_or(usize::MAX);
+                let right_pos = positions.get(item_id(right)).copied().unwrap_or(usize::MAX);
+                left_pos.cmp(&right_pos).then_with(|| compare(left, right))
+            },
+        );
+    } else {
+        push_bucket_with_cmp(
+            TaskGroupKey::Status(group),
+            bucket,
+            collapsed,
+            false,
+            remaining,
+            hidden_count,
+            sections,
+            is_unread,
+            |left, right| compare(left, right),
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn partition_unified_task_groups_sorted_with_pinned_order<'s, 'o, T>(
     items: impl IntoIterator<Item = T>,
     visible_limit: usize,
     collapsed_status: &BTreeSet<TaskStatusGroup>,
     collapsed_custom: &BTreeSet<String>,
-    pinned_manual_order: Option<&[String]>,
+    pinned_manual_order: Option<&'o [String]>,
+    custom_sections: &[CustomSection],
+    show_empty_custom_sections: bool,
+    custom_section_id: impl Fn(&T) -> Option<&'s str>,
+    item_id: impl Fn(&T) -> &str,
+    is_unread: impl Fn(&T) -> bool,
+    classify_status: impl Fn(&T) -> TaskStatusGroup,
+    compare: impl FnMut(&T, &T) -> std::cmp::Ordering,
+) -> UnifiedTaskPartition<T> {
+    partition_unified_task_groups_sorted_with_status_orders(
+        items,
+        visible_limit,
+        collapsed_status,
+        collapsed_custom,
+        |group| (group == TaskStatusGroup::Pinned).then_some(pinned_manual_order).flatten(),
+        custom_sections,
+        show_empty_custom_sections,
+        custom_section_id,
+        item_id,
+        is_unread,
+        classify_status,
+        compare,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn partition_unified_task_groups_sorted_with_status_orders<'s, 'o, T>(
+    items: impl IntoIterator<Item = T>,
+    visible_limit: usize,
+    collapsed_status: &BTreeSet<TaskStatusGroup>,
+    collapsed_custom: &BTreeSet<String>,
+    manual_order_for_status: impl Fn(TaskStatusGroup) -> Option<&'o [String]>,
     custom_sections: &[CustomSection],
     show_empty_custom_sections: bool,
     custom_section_id: impl Fn(&T) -> Option<&'s str>,
@@ -287,91 +447,19 @@ pub fn partition_unified_task_groups_sorted_with_pinned_order<'s, T>(
     let mut hidden_count = 0usize;
     let mut sections = Vec::new();
 
-    let push_bucket_with_cmp =
-        |key: TaskGroupKey,
-         mut bucket: Vec<T>,
-         collapsed: bool,
-         keep_when_empty: bool,
-         remaining: &mut usize,
-         hidden_count: &mut usize,
-         sections: &mut Vec<UnifiedTaskSection<T>>,
-         mut cmp: Box<dyn FnMut(&T, &T) -> std::cmp::Ordering + '_>| {
-            if bucket.is_empty() {
-                if keep_when_empty {
-                    sections.push(UnifiedTaskSection {
-                        key,
-                        collapsed,
-                        items: Vec::new(),
-                        total: 0,
-                        has_unread: false,
-                    });
-                }
-                return;
-            }
-            let total = bucket.len();
-            let has_unread = bucket.iter().any(&is_unread);
-            if collapsed {
-                sections.push(UnifiedTaskSection {
-                    key,
-                    collapsed: true,
-                    items: Vec::new(),
-                    total,
-                    has_unread,
-                });
-            } else {
-                let take = total.min(*remaining);
-                *remaining -= take;
-                *hidden_count += total - take;
-                if take > 0 {
-                    if bucket.len() > take {
-                        bucket.select_nth_unstable_by(take, &mut *cmp);
-                        bucket.truncate(take);
-                    }
-                    bucket.sort_unstable_by(&mut *cmp);
-                    sections.push(UnifiedTaskSection {
-                        key,
-                        collapsed: false,
-                        items: bucket,
-                        total,
-                        has_unread,
-                    });
-                }
-            }
-        };
-
     // 1. Pinned
-    let pinned_bucket = std::mem::take(&mut status_buckets[TaskStatusGroup::Pinned.index()]);
-    if let Some(order) = pinned_manual_order.filter(|order| !order.is_empty()) {
-        let positions: HashMap<&str, usize> =
-            order.iter().enumerate().map(|(idx, id)| (id.as_str(), idx)).collect();
-        let fallback = &mut compare;
-        let item_id_ref = &item_id;
-        push_bucket_with_cmp(
-            TaskGroupKey::Status(TaskStatusGroup::Pinned),
-            pinned_bucket,
-            collapsed_status.contains(&TaskStatusGroup::Pinned),
-            false,
-            &mut remaining,
-            &mut hidden_count,
-            &mut sections,
-            Box::new(move |left, right| {
-                let left_pos = positions.get(item_id_ref(left)).copied().unwrap_or(usize::MAX);
-                let right_pos = positions.get(item_id_ref(right)).copied().unwrap_or(usize::MAX);
-                left_pos.cmp(&right_pos).then_with(|| fallback(left, right))
-            }),
-        );
-    } else {
-        push_bucket_with_cmp(
-            TaskGroupKey::Status(TaskStatusGroup::Pinned),
-            pinned_bucket,
-            collapsed_status.contains(&TaskStatusGroup::Pinned),
-            false,
-            &mut remaining,
-            &mut hidden_count,
-            &mut sections,
-            Box::new(&mut compare),
-        );
-    }
+    push_status_bucket(
+        TaskStatusGroup::Pinned,
+        std::mem::take(&mut status_buckets[TaskStatusGroup::Pinned.index()]),
+        collapsed_status,
+        manual_order_for_status(TaskStatusGroup::Pinned),
+        &mut remaining,
+        &mut hidden_count,
+        &mut sections,
+        &item_id,
+        &is_unread,
+        &mut compare,
+    );
 
     // 2. User-defined custom sections
     for (sec, bucket) in custom_sections.iter().zip(custom_buckets) {
@@ -382,8 +470,6 @@ pub fn partition_unified_task_groups_sorted_with_pinned_order<'s, T>(
                 .enumerate()
                 .map(|(idx, id)| (id.as_str(), idx))
                 .collect();
-            let fallback = &mut compare;
-            let item_id_ref = &item_id;
             push_bucket_with_cmp(
                 TaskGroupKey::Custom { id: sec.id.clone(), name: sec.name.clone() },
                 bucket,
@@ -392,12 +478,12 @@ pub fn partition_unified_task_groups_sorted_with_pinned_order<'s, T>(
                 &mut remaining,
                 &mut hidden_count,
                 &mut sections,
-                Box::new(move |left, right| {
-                    let left_pos = positions.get(item_id_ref(left)).copied().unwrap_or(usize::MAX);
-                    let right_pos =
-                        positions.get(item_id_ref(right)).copied().unwrap_or(usize::MAX);
-                    left_pos.cmp(&right_pos).then_with(|| fallback(left, right))
-                }),
+                &is_unread,
+                |left, right| {
+                    let left_pos = positions.get(item_id(left)).copied().unwrap_or(usize::MAX);
+                    let right_pos = positions.get(item_id(right)).copied().unwrap_or(usize::MAX);
+                    left_pos.cmp(&right_pos).then_with(|| compare(left, right))
+                },
             );
         } else {
             push_bucket_with_cmp(
@@ -408,7 +494,8 @@ pub fn partition_unified_task_groups_sorted_with_pinned_order<'s, T>(
                 &mut remaining,
                 &mut hidden_count,
                 &mut sections,
-                Box::new(&mut compare),
+                &is_unread,
+                |left, right| compare(left, right),
             );
         }
     }
@@ -421,15 +508,17 @@ pub fn partition_unified_task_groups_sorted_with_pinned_order<'s, T>(
         TaskStatusGroup::Unread,
         TaskStatusGroup::Completed,
     ] {
-        push_bucket_with_cmp(
-            TaskGroupKey::Status(group),
+        push_status_bucket(
+            group,
             std::mem::take(&mut status_buckets[group.index()]),
-            collapsed_status.contains(&group),
-            false,
+            collapsed_status,
+            manual_order_for_status(group),
             &mut remaining,
             &mut hidden_count,
             &mut sections,
-            Box::new(&mut compare),
+            &item_id,
+            &is_unread,
+            &mut compare,
         );
     }
 
@@ -756,14 +845,14 @@ pub struct CustomSectionHeaderSpec<M> {
     pub on_toggle: M,
     pub on_toggle_menu: M,
     pub on_close_menu: M,
-    pub on_new_chat: M,
+    pub on_new_chat: Option<M>,
     pub on_rename: M,
     pub on_sort_updated: M,
     pub on_sort_manual: M,
     pub on_mark_all_read: M,
     pub on_archive_chats: M,
     pub on_create_section: M,
-    pub on_delete_section: M,
+    pub on_delete_section: Option<M>,
 }
 
 fn custom_section_menu_item_style(
@@ -946,7 +1035,7 @@ fn build_custom_section_menu<M: Clone + 'static>(
     .gap(6.0)
     .into();
 
-    let content = column![
+    let mut content = column![
         menu_item_row(
             assets::get_icon(Icon::Pencil),
             i18n.__("重命名"),
@@ -974,14 +1063,17 @@ fn build_custom_section_menu<M: Clone + 'static>(
             None,
             Some(spec.on_create_section.clone()),
         ),
-        menu_item_row(
+    ]
+    .spacing(3);
+
+    if let Some(on_delete) = spec.on_delete_section.as_ref() {
+        content = content.push(menu_item_row(
             assets::get_icon(Icon::X),
             i18n.__("移除分区"),
             None,
-            Some(spec.on_delete_section.clone()),
-        ),
-    ]
-    .spacing(3);
+            Some(on_delete.clone()),
+        ));
+    }
 
     container(content)
         .padding([8, 8])
@@ -995,8 +1087,12 @@ pub fn custom_section_group_header<M: Clone + 'static>(
     spec: CustomSectionHeaderSpec<M>,
 ) -> Element<'static, M> {
     let icon = header_chevron_icon(spec.collapsed);
-    let reserved_right =
-        2.0 * HEADER_ACTION_BTN_SIZE + HEADER_ACTION_GAP + HEADER_ACTION_RIGHT_INSET;
+    let has_new_chat = spec.on_new_chat.is_some();
+    let reserved_right = if has_new_chat {
+        2.0 * HEADER_ACTION_BTN_SIZE + HEADER_ACTION_GAP + HEADER_ACTION_RIGHT_INSET
+    } else {
+        HEADER_ACTION_BTN_SIZE + HEADER_ACTION_RIGHT_INSET
+    };
     let base = button(
         row![
             text(spec.name.clone()).size(12),
@@ -1036,23 +1132,23 @@ pub fn custom_section_group_header<M: Clone + 'static>(
             .on_close(spec.on_close_menu.clone())
             .into();
 
-    let new_chat_tooltip = i18n
-        .format("在 %s 中创建新聊天", &[spec.name.as_str().into()])
-        .unwrap_or_else(|_| spec.name.clone());
-    let new_chat_btn = header_action_icon_with_tooltip(
-        Icon::PencilSquare,
-        new_chat_tooltip,
-        spec.on_new_chat.clone(),
-    );
+    let mut action_row =
+        row![dots_with_menu].spacing(HEADER_ACTION_GAP).align_y(Alignment::Center);
+    if let Some(on_new_chat) = spec.on_new_chat.clone() {
+        let new_chat_tooltip = i18n
+            .format("在 %s 中创建新聊天", &[spec.name.as_str().into()])
+            .unwrap_or_else(|_| spec.name.clone());
+        let new_chat_btn =
+            header_action_icon_with_tooltip(Icon::PencilSquare, new_chat_tooltip, on_new_chat);
+        action_row = action_row.push(new_chat_btn);
+    }
 
-    let actions = container(
-        row![dots_with_menu, new_chat_btn].spacing(HEADER_ACTION_GAP).align_y(Alignment::Center),
-    )
-    .width(Length::Fill)
-    .height(Length::Fill)
-    .align_x(Alignment::End)
-    .align_y(Alignment::Center)
-    .padding(iced::Padding::default().right(HEADER_ACTION_RIGHT_INSET));
+    let actions = container(action_row)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .align_x(Alignment::End)
+        .align_y(Alignment::Center)
+        .padding(iced::Padding::default().right(HEADER_ACTION_RIGHT_INSET));
 
     let header_row: Element<'static, M> =
         if spec.menu_open { stack![base, actions].into() } else { hover(base, actions) };

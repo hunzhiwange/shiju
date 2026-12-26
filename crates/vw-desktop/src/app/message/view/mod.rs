@@ -235,8 +235,14 @@ pub enum ViewMessage {
     CustomSectionModalSubmitted,
     DeleteCustomSection(String),
     SetCustomSectionSortMode(String, crate::app::state::CustomSectionSortMode),
-    MarkCustomSectionAllRead(String),
-    ArchiveCustomSectionChats(String),
+    MarkCustomSectionAllRead {
+        section_id: String,
+        project_path: Option<String>,
+    },
+    ArchiveCustomSectionChats {
+        section_id: String,
+        project_path: Option<String>,
+    },
     CreateNewChatInSection {
         placement: crate::app::state::NewSessionPlacement,
         project_path: Option<String>,
@@ -1084,8 +1090,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::CustomSectionModalSubmitted
         | ViewMessage::DeleteCustomSection(_)
         | ViewMessage::SetCustomSectionSortMode(..)
-        | ViewMessage::MarkCustomSectionAllRead(_)
-        | ViewMessage::ArchiveCustomSectionChats(_)
+        | ViewMessage::MarkCustomSectionAllRead { .. }
+        | ViewMessage::ArchiveCustomSectionChats { .. }
         | ViewMessage::CreateNewChatInSection { .. }
         | ViewMessage::CustomSectionDrag { .. }
         | ViewMessage::CustomSectionFinishDrag(_)

@@ -53,8 +53,14 @@ pub enum ViewMessage {
     OpenRenameCustomSectionModal(String),
     DeleteCustomSection(String),
     SetCustomSectionSortMode(String, CustomSectionSortMode),
-    MarkCustomSectionAllRead(String),
-    ArchiveCustomSectionChats(String),
+    MarkCustomSectionAllRead {
+        section_id: String,
+        project_path: Option<String>,
+    },
+    ArchiveCustomSectionChats {
+        section_id: String,
+        project_path: Option<String>,
+    },
     CreateNewChatInSection {
         placement: NewSessionPlacement,
         project_path: Option<String>,

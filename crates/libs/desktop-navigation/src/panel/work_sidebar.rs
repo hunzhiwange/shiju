@@ -32,8 +32,16 @@ pub enum Message {
     CustomSectionMenuToggled(CustomSectionMenuKey),
     CustomSectionMenuClosed,
     OpenCreateCustomSectionModal(Option<CustomSectionTarget>),
-    OpenRenameCustomSectionModal(String),
-    OpenArchiveCustomSectionChatsModal { section_id: String, chat_count: usize },
+    OpenRenameCustomSectionModal {
+        section_id: String,
+        fallback_name: Option<String>,
+    },
+    OpenArchiveCustomSectionChatsModal {
+        section_id: String,
+        chat_count: usize,
+        project_path: Option<String>,
+        fallback_name: Option<String>,
+    },
     CustomSectionModalNameChanged(String),
     CustomSectionModalCancelled,
     CustomSectionModalSubmitted,
@@ -313,23 +321,62 @@ pub fn update(app: &mut State, message: Message) -> Option<(&'static str, serde_
                 name: String::new(),
             });
         }
-        Message::OpenRenameCustomSectionModal(section_id) => {
+        Message::OpenRenameCustomSectionModal { section_id, fallback_name } => {
             app.custom_section_menu = None;
-            if let Some(current_name) = app.custom_sections.section_name(&section_id) {
+            let current_name = app
+                .custom_sections
+                .section_name(&section_id)
+                .or_else(|| app.custom_sections.builtin_section_custom_name(&section_id))
+                .map(str::to_owned)
+                .or_else(|| {
+                    is_builtin_section_key(&section_id).then(|| {
+                        fallback_name
+                            .or_else(|| {
+                                builtin_section_default_label(&section_id).map(str::to_owned)
+                            })
+                            .unwrap_or_default()
+                    })
+                })
+                .filter(|name| !name.trim().is_empty());
+            if let Some(name) = current_name {
                 app.custom_section_modal = Some(CustomSectionModalState {
                     mode: CustomSectionModalMode::Rename { section_id },
-                    name: current_name.to_owned(),
+                    name,
                 });
             }
         }
-        Message::OpenArchiveCustomSectionChatsModal { section_id, chat_count } => {
+        Message::OpenArchiveCustomSectionChatsModal {
+            section_id,
+            chat_count,
+            project_path,
+            fallback_name,
+        } => {
             app.custom_section_menu = None;
+            let current_name = app
+                .custom_sections
+                .section_name(&section_id)
+                .or_else(|| app.custom_sections.builtin_section_custom_name(&section_id))
+                .map(str::to_owned)
+                .or_else(|| {
+                    is_builtin_section_key(&section_id).then(|| {
+                        fallback_name
+                            .or_else(|| {
+                                builtin_section_default_label(&section_id).map(str::to_owned)
+                            })
+                            .unwrap_or_default()
+                    })
+                })
+                .filter(|name| !name.trim().is_empty());
             if chat_count > 0
-                && let Some(current_name) = app.custom_sections.section_name(&section_id)
+                && let Some(name) = current_name
             {
                 app.custom_section_modal = Some(CustomSectionModalState {
-                    mode: CustomSectionModalMode::ArchiveChats { section_id, chat_count },
-                    name: current_name.to_owned(),
+                    mode: CustomSectionModalMode::ArchiveChats {
+                        section_id,
+                        chat_count,
+                        project_path,
+                    },
+                    name,
                 });
             }
         }

@@ -26,11 +26,19 @@ fn custom_section_modal_builds_create_rename_and_archive_confirm_states() {
             (CustomSectionModalMode::Create { assign_to: None }, "你好222"),
             (CustomSectionModalMode::Rename { section_id: "sec-1".into() }, "新名称"),
             (
-                CustomSectionModalMode::ArchiveChats { section_id: "sec-1".into(), chat_count: 1 },
+                CustomSectionModalMode::ArchiveChats {
+                    section_id: "sec-1".into(),
+                    chat_count: 1,
+                    project_path: None,
+                },
                 "高级分区",
             ),
             (
-                CustomSectionModalMode::ArchiveChats { section_id: "sec-1".into(), chat_count: 3 },
+                CustomSectionModalMode::ArchiveChats {
+                    section_id: "sec-1".into(),
+                    chat_count: 3,
+                    project_path: None,
+                },
                 "高级分区",
             ),
         ] {

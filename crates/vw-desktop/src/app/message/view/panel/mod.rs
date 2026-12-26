@@ -76,8 +76,8 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         | ViewMessage::CustomSectionModalSubmitted
         | ViewMessage::DeleteCustomSection(_)
         | ViewMessage::SetCustomSectionSortMode(..)
-        | ViewMessage::MarkCustomSectionAllRead(_)
-        | ViewMessage::ArchiveCustomSectionChats(_)
+        | ViewMessage::MarkCustomSectionAllRead { .. }
+        | ViewMessage::ArchiveCustomSectionChats { .. }
         | ViewMessage::CreateNewChatInSection { .. }
         | ViewMessage::CustomSectionDrag { .. }
         | ViewMessage::CustomSectionFinishDrag(_)

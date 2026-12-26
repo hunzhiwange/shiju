@@ -239,6 +239,7 @@ impl TryFrom<AgentTaskDto> for AgentTask {
 
     fn try_from(value: AgentTaskDto) -> Result<Self> {
         let AgentTaskDto {
+            acp_native_selection,
             id,
             title,
             kind,
@@ -255,8 +256,17 @@ impl TryFrom<AgentTaskDto> for AgentTask {
             dag,
             created_at_ms,
             updated_at_ms,
-            metadata,
+            mut metadata,
         } = value;
+        if let Some(selection) = acp_native_selection {
+            if metadata.is_null() {
+                metadata = serde_json::json!({});
+            }
+            let Some(fields) = metadata.as_object_mut() else {
+                bail!("task metadata must be an object");
+            };
+            fields.insert("acp_native_selection".into(), serde_json::to_value(selection)?);
+        }
 
         Ok(Self {
             id: TaskId::new(id)?,

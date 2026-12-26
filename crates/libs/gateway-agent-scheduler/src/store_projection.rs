@@ -47,6 +47,19 @@ pub fn task_board_write_command(command: AgentSchedulerCommandKindDto) -> bool {
 pub(super) fn new_task_from_request(
     request: AgentSchedulerCreateTaskRequest,
 ) -> Result<NewAgentTask, ApiError> {
+    let mut metadata = request.metadata;
+    if metadata.get("acp_native_selection").is_some() {
+        return Err(ApiError::bad_request("use the typed acp_native_selection field"));
+    }
+    if let Some(selection) = request.acp_native_selection {
+        vw_api_agent_scheduler::validate_task_native_selection(
+            &selection,
+            metadata.get("model").and_then(Value::as_str),
+            metadata.get("acp_agent").and_then(Value::as_str),
+            metadata.get("reasoning_effort").is_some_and(|value| !value.is_null()),
+        ).map_err(|error| ApiError::bad_request(error))?;
+        metadata["acp_native_selection"] = serde_json::json!(selection);
+    }
     let status = task_status_from_dto(request.status.unwrap_or(AgentTaskStatusDto::Queued));
     let kind = task_kind_from_dto(request.kind);
     let mut schedule = request.schedule;
@@ -73,7 +86,7 @@ pub(super) fn new_task_from_request(
         next_scheduled_at,
         last_executed_at: request.last_executed_at,
         dag: Vec::new(),
-        metadata: request.metadata,
+        metadata,
         created_at_ms: request.created_at_ms,
     })
 }
@@ -256,6 +269,25 @@ pub(super) fn task_board_task_to_dto(
     }.unwrap_or_else(|| (task.status, task_board_status_key(task.status, metadata)));
     let read_model = task_board_task_read_model(&task, metadata, &status_key);
 
+    let workflow_entry = task_scheduler::task_board::has_workflow_entry(&task);
+    let native_source = !workflow_entry
+        && metadata.get("model").and_then(Value::as_str) == Some(vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE);
+    let acp_agent = native_source.then(|| string_field(metadata, "acp_agent")).flatten();
+    let acp_native_selection = if workflow_entry {
+        None
+    } else {
+        metadata.get("acp_native_selection").cloned()
+            .map(serde_json::from_value::<vw_api_agent_scheduler::AcpNativeSelection>)
+            .transpose().map_err(|_| ApiError::bad_request("invalid stored acp_native_selection"))?
+    };
+    if let Some(selection) = &acp_native_selection {
+        vw_api_agent_scheduler::validate_task_native_selection(
+            selection,
+            metadata.get("model").and_then(Value::as_str),
+            acp_agent.as_deref(),
+            metadata.get("reasoning_effort").is_some_and(|value| !value.is_null()),
+        ).map_err(|error| ApiError::bad_request(error))?;
+    }
     Ok(AgentSchedulerTaskBoardTaskDto {
         project_id: project_id.into(),
         task_id: task.id.as_str().into(),
@@ -263,14 +295,23 @@ pub(super) fn task_board_task_to_dto(
         status: Some(task_status_to_dto(status)),
         priority: u32_field(metadata, "priority").unwrap_or_default(),
         order_no: i64_field(metadata, "order_no").unwrap_or_default(),
-        model: String::new(),
-        agent: task_scheduler::task_board::workflow_step_execution(&task)
-            .map_err(map_scheduler_error)?
-            .and_then(|entry| match entry.handoff {
-                vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => Some(agent_id),
-                _ => None,
-            }),
-        acp_agent: None,
+        model: if native_source {
+            vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE.to_owned()
+        } else {
+            String::new()
+        },
+        agent: if native_source {
+            string_field(metadata, "agent")
+        } else {
+            task_scheduler::task_board::workflow_step_execution(&task)
+                .map_err(map_scheduler_error)?
+                .and_then(|entry| match entry.handoff {
+                    vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => Some(agent_id),
+                    _ => None,
+                })
+        },
+        acp_agent,
+        acp_native_selection,
         reasoning_effort: None,
         prompt: metadata
             .get("prompt")
@@ -621,7 +662,11 @@ pub(super) fn task_to_dto(
             task_scheduler::task_board::clear_task_execution_routing(metadata);
         }
     }
+    let acp_native_selection = task.metadata.as_object_mut()
+        .and_then(|fields| fields.remove("acp_native_selection"))
+        .and_then(|value| serde_json::from_value(value).ok());
     AgentTaskDto {
+        acp_native_selection,
         id: task.id.as_str().to_string(),
         title: task.title,
         kind: task_kind_to_dto(task.kind),

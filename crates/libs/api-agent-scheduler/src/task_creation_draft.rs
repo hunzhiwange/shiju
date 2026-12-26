@@ -5,6 +5,8 @@ use vw_api_chat_identity::ReasoningEffortDto;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AgentSchedulerTaskCreationDraftRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<crate::AcpNativeSelection>,
     pub text: String,
     pub agent_id: String,
     #[serde(default)]
@@ -77,4 +79,14 @@ pub struct AgentSchedulerTaskCreationTreeRequest {
 pub struct AgentSchedulerTaskCreationTreeResponse {
     pub root_task_id: String,
     pub tasks: Vec<crate::AgentTaskDto>,
+}
+
+impl AgentSchedulerTaskCreationDraftRequest {
+    pub fn validate_native_selection(&self) -> Result<(), &'static str> {
+        crate::tasks::validate_native_selection(
+            self.acp_native_selection.as_ref(),
+            Some(self.model_source),
+            self.model.is_some() || self.reasoning_effort.is_some(),
+        )
+    }
 }

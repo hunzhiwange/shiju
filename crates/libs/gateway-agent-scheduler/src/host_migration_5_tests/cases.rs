@@ -87,6 +87,7 @@ async fn agent_scheduler_api_creates_task_and_wakes_dispatch_engine() {
     let created = agent_scheduler_create_task_with_gateway(
         &gateway,
         AgentSchedulerCreateTaskRequest {
+            acp_native_selection: None,
             task_id: "task-api-1".to_string(),
             generate_task_id: false,
             title: "Implement API route".to_string(),
@@ -1893,6 +1894,7 @@ async fn agent_scheduler_gateway_legacy_import_is_idempotent_and_persists_workfl
         workflow: Some(workflow),
         dry_run: false,
         tasks: vec![AgentSchedulerLegacyTaskImportDto {
+            acp_native_selection: None,
             task_id: "legacy-task-1".into(),
             title: "Imported legacy task".to_string(),
             status_key: Some("content_writing".to_string()),
@@ -2413,6 +2415,7 @@ async fn scheduler_task_board_command_payload_errors_are_reported_before_store_m
 
 pub(super) fn create_task_request(task_id: &str) -> AgentSchedulerCreateTaskRequest {
     AgentSchedulerCreateTaskRequest {
+        acp_native_selection: None,
         task_id: task_id.to_string(),
         generate_task_id: false,
         title: "Create through gateway".to_string(),

@@ -26,6 +26,7 @@ pub fn task_from_draft(draft: &TaskDraft, initial_status: TaskStatus) -> Option<
     let auto_promote_delay_ms = auto_promote_delay_seconds.saturating_mul(1000);
 
     let mut task = Task::new(priority);
+    task.apply_native_selection(draft.acp_native_selection.clone());
     task.task_type = draft.task_type;
     task.status = initial_status;
     task.description = title.to_owned();
@@ -36,6 +37,7 @@ pub fn task_from_draft(draft: &TaskDraft, initial_status: TaskStatus) -> Option<
 }
 
 pub fn apply_task_draft(task: &mut Task, draft: &TaskDraft, now_ms: u64) {
+    task.apply_native_selection(draft.acp_native_selection.clone());
     task.priority = draft.priority.parse().unwrap_or(task.priority);
     task.prompt = draft.prompt.clone();
     task.updated_at_ms = now_ms;
@@ -48,6 +50,12 @@ fn tasks_from_import(imported: Vec<TaskImportRecord>, default_priority: u32, dra
                 task.task_type = draft.task_type;
                 task.status = initial_status;
                 task.prompt = record.prompt;
+                if record.model.as_deref() == Some(desktop_task_model::TASK_MODEL_ACP_NATIVE) {
+                    task.model = desktop_task_model::TASK_MODEL_ACP_NATIVE.to_owned();
+                    task.agent = record.agent;
+                    task.acp_agent = record.acp_agent;
+                    task.apply_native_selection(record.acp_native_selection);
+                }
                 tasks_to_create.push(task);
             }
 
@@ -55,6 +63,7 @@ fn tasks_from_import(imported: Vec<TaskImportRecord>, default_priority: u32, dra
 }
 
 pub fn draft_from_task(draft: &mut TaskDraft, task: &Task) {
+    draft.acp_native_selection = task.acp_native_selection.clone().map(Some);
     draft.task_type = task.task_type;
     draft.priority =
         task.priority.to_string();

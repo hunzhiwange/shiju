@@ -31,7 +31,8 @@ pub const WORKFLOW_STEP_EXECUTION_KEY: &str = "task_board.step_execution";
 const LEGACY_EXECUTION_OVERRIDE_KEY: &str = "task_board.execution_agent_override";
 const STEP_ENTRY_REVISION_KEY: &str = "task_board.entry_revision";
 const STEP_INSTRUCTIONS_KEY: &str = "task_board.step_instructions";
-pub(crate) const EXECUTION_ROUTING_KEYS: [&str; 4] = ["agent", "acp_agent", "model", "reasoning_effort"];
+pub(crate) const EXECUTION_ROUTING_KEYS: [&str; 5] =
+    ["agent", "acp_agent", "model", "reasoning_effort", "acp_native_selection"];
 const WORKFLOW_MOVED_BY_RUN_KEY: &str = "task_board.workflow_moved_by_run";
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -475,7 +476,8 @@ impl<'a> AgentTaskBoardService<'a> {
             anyhow::ensure!(
                 patch.agent.is_none() && patch.acp_agent.is_none()
                     && (current.kind != AgentTaskKind::Finite
-                        || (patch.model.is_none() && patch.reasoning_effort.is_none())),
+                        || (patch.model.is_none() && patch.reasoning_effort.is_none()
+                            && patch.acp_native_selection.is_none())),
                 "use workflow step handoff to change execution routing",
             );
             if workflow.is_some() && (patch.status.clone().is_some_and(|s| task_status_from_dto(s) != current.status)
@@ -1035,10 +1037,34 @@ pub(super) fn apply_metadata_patch(
     }
     set_metadata_u32(metadata, "priority", patch.priority);
     set_metadata_i64(metadata, "order_no", patch.order_no);
+    let routing_changed = [
+        ("model", patch.model.as_deref()),
+        ("agent", patch.agent.as_deref()),
+        ("acp_agent", patch.acp_agent.as_deref()),
+    ].into_iter().any(|(key, next)| {
+        next.is_some_and(|value| metadata.get(key).and_then(Value::as_str) != Some(value))
+    });
     set_metadata_string(metadata, "model", patch.model)?;
     set_metadata_string(metadata, "agent", patch.agent)?;
     set_metadata_string(metadata, "acp_agent", patch.acp_agent)?;
     set_reasoning_effort(metadata, patch.reasoning_effort)?;
+    match patch.acp_native_selection {
+        Some(Some(selection)) => {
+            vw_api_agent_scheduler::validate_task_native_selection(
+                &selection,
+                metadata.get("model").and_then(Value::as_str),
+                metadata.get("acp_agent").and_then(Value::as_str),
+                metadata.get("reasoning_effort").is_some_and(|value| !value.is_null()),
+            ).map_err(anyhow::Error::msg)?;
+            metadata.insert("acp_native_selection".into(), json!(selection));
+        }
+        Some(None) => { metadata.remove("acp_native_selection"); }
+        None if routing_changed => { metadata.remove("acp_native_selection"); }
+        None => {
+            anyhow::ensure!(patch.reasoning_effort.is_none() || !metadata.contains_key("acp_native_selection"),
+                "native selection cannot use client reasoning effort");
+        }
+    }
     if let Some(prompt) = patch.prompt {
         anyhow::ensure!(!prompt.trim().is_empty(), "prompt must not be empty");
         metadata.insert("prompt".into(), json!(prompt));
@@ -1167,6 +1193,17 @@ pub(super) fn new_task_from_legacy_import(
     clear_workflow_step_metadata(&mut metadata);
     clear_task_execution_routing(&mut metadata);
     metadata.remove(TASK_RESOLVED_AT_METADATA_KEY);
+    if let Some(Some(selection)) = legacy.acp_native_selection {
+        vw_api_agent_scheduler::validate_task_native_selection(
+            &selection, Some(&legacy.model), legacy.acp_agent.as_deref(), legacy.reasoning_effort.is_some(),
+        ).map_err(anyhow::Error::msg)?;
+        if workflow.is_none() && legacy.workflow_id.is_none() {
+            metadata.insert("model".into(), json!(legacy.model));
+            metadata.insert("acp_agent".into(), json!(legacy.acp_agent));
+            set_metadata_string(&mut metadata, "agent", legacy.agent)?;
+            metadata.insert("acp_native_selection".into(), json!(selection));
+        }
+    }
     metadata.insert("priority".to_string(), json!(legacy.priority));
     metadata.insert("order_no".to_string(), json!(legacy.order_no));
     if let Some(workflow_id) =

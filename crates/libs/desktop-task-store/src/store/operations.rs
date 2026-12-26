@@ -88,6 +88,7 @@ pub fn rebuild_failed_task_from_current_branch(
         task.model = old_task.model;
         task.agent = old_task.agent;
         task.acp_agent = old_task.acp_agent;
+        task.acp_native_selection = old_task.acp_native_selection;
         task.reasoning_effort = old_task.reasoning_effort;
         task.description = old_task.description;
         task.prompt = old_task.prompt;

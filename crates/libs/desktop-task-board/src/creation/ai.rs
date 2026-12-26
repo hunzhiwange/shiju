@@ -94,6 +94,7 @@ impl AiState {
         let text =
             parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
         Some(AgentSchedulerTaskCreationDraftRequest {
+            acp_native_selection: None,
             text,
             agent_id: directory.selected.id.clone(),
             model_source: self.model.model.as_ref().map(|model| model.source).unwrap_or_default(),

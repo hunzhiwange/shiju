@@ -126,3 +126,34 @@ fn handoff_execution_contract_rejects_invalid_options() {
     payload["steps"][1]["handoff"]["execution"] = json!({});
     assert!(serde_json::from_value::<StepWorkflow>(payload).is_err());
 }
+
+#[test]
+fn acp_native_07_step_requires_explicit_source_and_preserves_resources() {
+    let (workflow, statuses) = content_workflow();
+    let mut wire = serde_json::to_value(workflow).unwrap();
+    wire["steps"][1]["handoff"]["execution"] = json!({
+        "acp_model_source":"cli_local",
+        "acp_native_selection":{"backend":"test","values":[
+            {"address":"model","value":"vendor/模型 A"},
+            {"address":{"config":"thinking"},"value":false}
+        ]},
+        "tool_ids":["read"],"skill_ids":["plan"],"mcp_tool_ids":["lookup"]
+    });
+    let step: StepWorkflow = serde_json::from_value(wire.clone()).unwrap();
+    step.validate(&statuses).unwrap();
+    assert_eq!(serde_json::to_value(step).unwrap(), wire);
+    for change in [
+        json!({"acp_model_source":null}),
+        json!({"acp_model_source":"session_model"}),
+        json!({"model":"client/model"}),
+        json!({"reasoning_effort":"high"}),
+    ] {
+        let mut invalid = wire.clone();
+        invalid["steps"][1]["handoff"]["execution"]
+            .as_object_mut()
+            .unwrap()
+            .extend(change.as_object().unwrap().clone());
+        let step: StepWorkflow = serde_json::from_value(invalid).unwrap();
+        assert!(step.validate(&statuses).is_err());
+    }
+}

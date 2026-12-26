@@ -153,6 +153,7 @@ async fn agent_scheduler_client_creates_tasks_with_native_scheduler_path() {
         }),
     )]);
     let request = AgentSchedulerCreateTaskRequest {
+        acp_native_selection: None,
         task_id: "task/create".to_string(),
         generate_task_id: false,
         title: "Create through Agent Scheduler".to_string(),
@@ -299,6 +300,7 @@ async fn agent_scheduler_client_uses_task_board_contract_paths() {
     let import_request = AgentSchedulerLegacyImportRequest {
         workflow: Some(workflow),
         tasks: vec![AgentSchedulerLegacyTaskImportDto {
+            acp_native_selection: None,
             task_id: "task/imported".into(),
             title: "Imported".to_string(),
             status_key: Some("content_writing".to_string()),

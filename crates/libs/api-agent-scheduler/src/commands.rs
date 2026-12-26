@@ -105,6 +105,12 @@ pub struct AgentSchedulerMoveTaskPayloadDto {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskMetadataPatchDto {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "vw_api_acp_model::native_options::deserialize_patch"
+    )]
+    pub acp_native_selection: Option<Option<crate::AcpNativeSelection>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -186,6 +192,12 @@ pub enum AgentSchedulerTaskTitleColorChange {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerLegacyTaskImportDto {
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "vw_api_acp_model::native_options::deserialize_patch"
+    )]
+    pub acp_native_selection: Option<Option<crate::AcpNativeSelection>>,
     pub task_id: TaskId,
     pub title: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -253,6 +265,8 @@ pub struct AgentSchedulerWorkspaceContextDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskBoardTaskDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<crate::AcpNativeSelection>,
     pub project_id: ProjectId,
     pub task_id: TaskId,
     #[serde(default, skip_serializing_if = "String::is_empty")]

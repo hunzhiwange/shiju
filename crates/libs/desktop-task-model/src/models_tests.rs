@@ -576,3 +576,62 @@ fn task_import_rejects_unknown_reasoning_effort_in_json_and_delimited_content() 
         .expect_err("unknown CSV reasoning effort must fail");
     assert!(csv_error.contains("非法 reasoning_effort 值: ultra"));
 }
+
+#[test]
+fn acp_native_07_task_import_roundtrip_and_executor_change() {
+    use serde_json::json;
+    let selection = json!({"backend":"test","values":[
+        {"address":"model","value":"vendor/模型 A"},
+        {"address":{"config":"thinking"},"value":true}
+    ]});
+    let mut row = json!({"prompt":"work","model":"acp://native","acp_agent":"test",
+        "acp_native_selection":selection});
+    let parse = |row| super::parse_task_import_content(&json!([row]).to_string());
+    let record = parse(row.clone()).unwrap().remove(0);
+    let mut task = super::Task::new(1);
+    task.apply_native_selection(record.acp_native_selection);
+    assert_eq!(task.model, super::TASK_MODEL_ACP_NATIVE);
+    let wire = serde_json::to_value(&task).unwrap();
+    assert_eq!(wire["acp_native_selection"], selection);
+    let mut restored: super::Task = serde_json::from_value(wire).unwrap();
+    restored.apply_native_selection(None);
+    assert_eq!(restored.acp_native_selection, task.acp_native_selection);
+    restored.set_acp_agent(Some("other".into()));
+    assert!(restored.acp_native_selection.is_none());
+    task.apply_native_selection(Some(None));
+    assert!(task.acp_native_selection.is_none());
+    assert_eq!(task.model, super::TASK_MODEL_ACP_NATIVE);
+    row["acp_agent"] = json!("other");
+    assert!(parse(row.clone()).is_err());
+    row["acp_agent"] = json!("test");
+    row["model"] = json!("client/model");
+    assert!(parse(row.clone()).is_err());
+    row["model"] = json!("acp://native");
+    row["acp_native_selection"]["values"][1]["value"] = json!(1);
+    assert!(parse(row).is_err());
+}
+
+#[test]
+fn acp_native_07_import_distinguishes_clear_and_omission() {
+    let records =
+        super::parse_task_import_content(r#"[{},{"acp_native_selection":null}]"#).unwrap();
+    assert_eq!(records[0].acp_native_selection, None);
+    assert_eq!(records[1].acp_native_selection, Some(None));
+    assert!(super::TaskDraft::default().acp_native_selection.is_none());
+}
+
+#[test]
+fn acp_native_07_delimited_import_preserves_typed_values() {
+    let selection = r#"{"backend":"test","values":[{"address":"model","value":"vendor/a,b"}]}"#;
+    let csv = format!(
+        "prompt,model,acp_agent,acp_native_selection\nwork,acp://native,test,\"{}\"",
+        selection.replace('"', "\"\"")
+    );
+    let tsv = format!(
+        "prompt\tmodel\tacp_agent\tacp_native_selection\nwork\tacp://native\ttest\t{selection}"
+    );
+    for content in [csv, tsv] {
+        let row = super::parse_task_import_content(&content).unwrap().remove(0);
+        assert_eq!(row.acp_native_selection, Some(Some(serde_json::from_str(selection).unwrap())));
+    }
+}

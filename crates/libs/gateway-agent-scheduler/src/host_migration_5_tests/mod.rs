@@ -161,6 +161,7 @@ impl AgentSchedulerGateway for FakeAgentSchedulerGateway {
         request: AgentSchedulerCreateTaskRequest,
     ) -> Result<AgentSchedulerCreateTaskResponse, ApiError> {
         let task = AgentTaskDto {
+            acp_native_selection: request.acp_native_selection,
             id: request.task_id,
             title: request.title,
             kind: request.kind,

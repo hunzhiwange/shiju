@@ -30,6 +30,7 @@ pub(crate) async fn generate(
 ) -> Result<AgentSchedulerTaskCreationDraft, ApiError> {
     use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
 
+    request.validate_native_selection().map_err(|error| ApiError::bad_request(error))?;
     let text = request.text.trim();
     let agent_id = request.agent_id.trim();
     let model = request.model.as_deref().map(str::trim);
@@ -106,7 +107,7 @@ pub(crate) async fn generate(
         prompt.push_str(context);
     }
 
-    let chat = GatewayChatStreamRequest {
+    let mut chat = GatewayChatStreamRequest {
         acp_model_source: source,
         session_id,
         messages: vec![json!({ "role": "user", "content": prompt })],
@@ -129,6 +130,10 @@ pub(crate) async fn generate(
         })),
         ..Default::default()
     };
+    if let Some(selection) = request.acp_native_selection.as_ref() {
+        chat.set_acp_native_selection(Some(selection))
+            .map_err(|error| ApiError::bad_request(error))?;
+    }
     let cancellation = CancellationToken::new();
     let _cancel_on_drop = cancellation.clone().drop_guard();
     let output = runtime.complete(context, chat, cancellation).await?;

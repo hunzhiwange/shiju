@@ -57,6 +57,9 @@ impl TaskReplyExecution {
         use vw_api_acp_model::acp_model_source::AcpModelSource;
         let source = self.options.acp_model_source.unwrap_or(AcpModelSource::SessionModel);
         requested.acp_model_source.is_none_or(|selected| selected == source)
+            && requested.acp_native_selection.as_ref().is_none_or(|selection| {
+                self.options.acp_native_selection.as_ref() == Some(selection)
+            })
             && requested.model.as_ref().is_none_or(|model| self.options.model.as_ref() == Some(model))
             && requested.reasoning_effort.is_none_or(|level| self.options.reasoning_effort == Some(level))
             && requested.tool_ids.as_ref().is_none_or(|ids| self.options.tool_ids.as_ref() == Some(ids))

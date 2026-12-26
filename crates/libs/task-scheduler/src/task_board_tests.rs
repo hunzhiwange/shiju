@@ -19,6 +19,7 @@ use super::task_board::{
 
 fn legacy_import(metadata: Value) -> AgentSchedulerLegacyTaskImportDto {
     AgentSchedulerLegacyTaskImportDto {
+        acp_native_selection: None,
         task_id: "task-import".into(),
         title: "Imported task".to_string(),
         status_key: None,
@@ -92,6 +93,7 @@ fn new_board_task(id: &str, status_key: &str, status: AgentTaskStatus) -> Result
 #[test]
 fn task_reasoning_effort_roundtrips_metadata() -> Result<()> {
     let legacy = AgentSchedulerLegacyTaskImportDto {
+        acp_native_selection: None,
         task_id: "task-reasoning".into(),
         title: "Reasoning task".to_string(),
         status_key: None,
@@ -570,5 +572,37 @@ fn released_and_unreleased_versions_can_be_linked_to_the_same_task() -> Result<(
     let stored = store.load_task(project.path(), &task_id)?.expect("stored task after clearing affected versions");
     assert_eq!(stored.metadata[TASK_AFFECTED_VERSION_IDS_METADATA_KEY], json!([]));
     assert_eq!(stored.metadata[TASK_RELEASE_IDS_METADATA_KEY], json!(["next", "previous"]));
+    Ok(())
+}
+
+#[test]
+fn acp_native_07_patch_preserves_resets_and_rebinds() -> Result<()> {
+    let mut legacy = legacy_import(json!({}));
+    legacy.model = "acp://native".into();
+    legacy.acp_agent = Some("test".into());
+    let selection = json!({"backend":"test","values":[{"address":"model","value":"vendor/id"}]});
+    legacy.acp_native_selection = Some(Some(serde_json::from_value(selection.clone())?));
+    let task = new_task_from_legacy_import(legacy, None)?;
+    let mut metadata = task.metadata.as_object().unwrap().clone();
+    apply_metadata_patch(&mut metadata, Default::default(), TimestampMs(3))?;
+    assert_eq!(metadata["acp_native_selection"], selection);
+    for (patch, present) in [
+        (json!({"acp_native_selection":null}), false),
+        (json!({"acp_native_selection":selection}), true),
+        (json!({"acp_agent":"other"}), false),
+    ] {
+        apply_metadata_patch(&mut metadata, serde_json::from_value(patch)?, TimestampMs(4))?;
+        assert_eq!(metadata.contains_key("acp_native_selection"), present);
+    }
+    assert!(
+        apply_metadata_patch(
+            &mut metadata,
+            serde_json::from_value(json!({
+                "metadata_merge":{"acp_native_selection":selection}
+            }))?,
+            TimestampMs(5)
+        )
+        .is_err()
+    );
     Ok(())
 }

@@ -41,6 +41,7 @@ fn snapshot(
     };
 
     AgentSchedulerTaskBoardTaskDto {
+        acp_native_selection: None,
         project_id: "project-test".into(),
         task_id: task_id.to_string().into(),
         status_key: status_key.to_string(),

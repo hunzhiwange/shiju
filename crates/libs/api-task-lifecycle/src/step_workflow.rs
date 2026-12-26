@@ -54,6 +54,8 @@ pub enum WorkflowStepHandoff {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct StepAgentExecutionOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<vw_api_acp_model::native_options::AcpNativeSelection>,
     #[serde(default, skip_serializing_if = "is_false")]
     pub workflow_enabled: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -72,6 +74,12 @@ pub struct StepAgentExecutionOptions {
 
 impl StepAgentExecutionOptions {
     fn validate(&self) -> Result<(), &'static str> {
+        if let Some(selection) = &self.acp_native_selection {
+            if self.acp_model_source != Some(AcpModelSource::CliLocal) || self.reasoning_effort.is_some() {
+                return Err("native selection requires cli_local without client reasoning effort");
+            }
+            selection.validate().map_err(|_| "invalid acp_native_selection")?;
+        }
         if let Some(model) = self.model.as_deref() {
             if self.acp_model_source == Some(AcpModelSource::CliLocal) {
                 return Err("cli_local cannot specify a ShiJu model");

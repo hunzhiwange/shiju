@@ -507,6 +507,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             workflow_execution: Some(StepAgentExecutionOptions {
                 workflow_enabled: false,
                 acp_model_source: execution.options.acp_model_source,
+                acp_native_selection: execution.options.acp_native_selection,
                 model: execution.options.model,
                 reasoning_effort: execution.options.reasoning_effort,
                 tool_ids: execution.options.tool_ids,
@@ -543,6 +544,7 @@ fn validate_target_id(agent: &str) -> Result<(), ApiError> {
 }
 
 fn normalize_options(options: &mut AgentSchedulerTaskReplyOptions) -> Result<(), ApiError> {
+    options.validate_native_selection().map_err(|error| ApiError::bad_request(error))?;
     if options.model.as_ref().is_some_and(|model| {
         model.len() > 1024 || !model.contains('/')
             || model.split('/').any(|part| part.is_empty() || part.trim() != part)

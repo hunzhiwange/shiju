@@ -233,6 +233,7 @@ async fn write(
                 .create_task_scoped(
                     project,
                     AgentSchedulerCreateTaskRequest {
+                        acp_native_selection: None,
                         spec_uri: format!("task-board/{request_id}/spec.md"),
                         meta_uri: format!("task-board/{request_id}/meta.json"),
                         task_id: request_id,

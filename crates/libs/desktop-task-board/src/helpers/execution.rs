@@ -97,6 +97,7 @@ pub fn agent_scheduler_create_task_request(
 ) -> vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
     let workflow = task_workflow_for_agent_scheduler(workflow_id);
     let mut request = create_task_request_with_workflow(task, workflow_id, workflow.as_ref());
+    request.acp_native_selection = task.acp_native_selection.clone();
     request.metadata["model"] = serde_json::json!(task.model);
     request.metadata["agent"] = serde_json::json!(task.agent);
     request.metadata["acp_agent"] = serde_json::json!(task.acp_agent);
@@ -156,6 +157,7 @@ fn create_task_request_with_workflow(
         metadata[vw_api_agent_scheduler::TASK_BOARD_CREATE_DETAILS_METADATA_KEY] = serde_json::json!(details);
     }
     vw_api_agent_scheduler::AgentSchedulerCreateTaskRequest {
+        acp_native_selection: None,
         task_id: task_id.clone(),
         generate_task_id: false,
         title: task_title_for_agent_scheduler(task),

@@ -362,6 +362,8 @@ pub struct AgentSchedulerTaskReplyDelivery {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AgentSchedulerTaskReplyOptions {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<crate::AcpNativeSelection>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -562,4 +564,14 @@ pub struct AgentSchedulerSubtaskBatchRequest {
 pub struct AgentSchedulerSubtaskBatchResponse {
     pub updated: Vec<String>,
     pub failed: std::collections::BTreeMap<String, String>,
+}
+
+impl AgentSchedulerTaskReplyOptions {
+    pub fn validate_native_selection(&self) -> Result<(), &'static str> {
+        crate::tasks::validate_native_selection(
+            self.acp_native_selection.as_ref(),
+            self.acp_model_source,
+            self.model.is_some() || self.reasoning_effort.is_some(),
+        )
+    }
 }

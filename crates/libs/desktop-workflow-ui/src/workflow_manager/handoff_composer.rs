@@ -457,6 +457,7 @@ impl HandoffComposer {
                             matches!(context.agent, models::Agent::Acp { .. })
                                 .then_some(model.source)
                         });
+                        execution.acp_native_selection = None;
                         execution.model =
                             self.model.model.as_ref().and_then(|model| model.model.clone());
                         execution.reasoning_effort = self.model.reasoning_effort;
@@ -577,6 +578,7 @@ pub(super) fn set_handoff(
                 if let Some(execution) = execution {
                     execution.model = None;
                     execution.acp_model_source = None;
+                    execution.acp_native_selection = None;
                     execution.reasoning_effort = None;
                 }
                 *composer = HandoffComposer::new(&updated);

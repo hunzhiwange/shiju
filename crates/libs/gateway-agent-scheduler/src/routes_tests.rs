@@ -139,6 +139,7 @@ impl AgentSchedulerGateway for MinimalGateway {
         request: AgentSchedulerCreateTaskRequest,
     ) -> Result<AgentSchedulerCreateTaskResponse, ApiError> {
         let task = AgentTaskDto {
+            acp_native_selection: request.acp_native_selection,
             id: request.task_id,
             title: request.title,
             kind: request.kind,
@@ -184,6 +185,7 @@ impl AgentSchedulerGateway for MinimalGateway {
 
 fn create_task_request(task_id: &str) -> AgentSchedulerCreateTaskRequest {
     AgentSchedulerCreateTaskRequest {
+        acp_native_selection: None,
         task_id: task_id.to_string(),
         generate_task_id: false,
         title: "Create through gateway".to_string(),

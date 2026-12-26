@@ -165,3 +165,93 @@ fn create_details_no_longer_accepts_execution_agent() {
         serde_json::json!({"execution_agent": {"agent": "main"}}),
     ).is_err());
 }
+
+fn native_selection_07() -> serde_json::Value {
+    serde_json::json!({"backend":"test","values":[
+        {"address":"model","value":"vendor/模型 A"},
+        {"address":{"config":"thinking"},"value":false},
+        {"address":{"config":"effort"},"value":"vendor-ultra"}
+    ]})
+}
+
+#[test]
+fn acp_native_07_metadata_patch_distinguishes_missing_null_and_replacement() {
+    for (wire, expected) in [
+        (json!({}), None),
+        (json!({"acp_native_selection":null}), Some(None)),
+        (
+            json!({"acp_native_selection":native_selection_07()}),
+            Some(Some(serde_json::from_value::<crate::AcpNativeSelection>(native_selection_07()).unwrap())),
+        ),
+    ] {
+        let patch: AgentSchedulerTaskMetadataPatchDto =
+            serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(patch.acp_native_selection, expected);
+        assert_eq!(serde_json::to_value(patch).unwrap(), wire);
+    }
+}
+
+#[test]
+fn acp_native_07_draft_and_reply_are_independent() {
+    let draft: crate::AgentSchedulerTaskCreationDraftRequest = serde_json::from_value(json!({
+        "text":"draft","agent_id":"profile","model_source":"cli_local",
+        "acp_native_selection":native_selection_07()
+    }))
+    .unwrap();
+    let mut reply: crate::AgentSchedulerTaskReplyOptions = serde_json::from_value(json!({
+        "acp_model_source":"cli_local","acp_native_selection":native_selection_07(),
+        "skill_ids":["plan"]
+    }))
+    .unwrap();
+    draft.validate_native_selection().unwrap();
+    reply.validate_native_selection().unwrap();
+    assert_eq!(
+        serde_json::to_value(&draft).unwrap()["acp_native_selection"],
+        native_selection_07()
+    );
+    assert_eq!(
+        serde_json::to_value(&reply).unwrap()["acp_native_selection"],
+        native_selection_07()
+    );
+    reply.model = Some("client/model".into());
+    assert!(reply.validate_native_selection().is_err());
+    let mut changed = draft.clone();
+    changed.model_source = Default::default();
+    assert!(changed.validate_native_selection().is_err());
+    assert!(
+        serde_json::from_value::<crate::AgentSchedulerTaskCreationDraft>(json!({
+            "title":"title","description":"body","acp_native_selection":native_selection_07()
+        }))
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<crate::AgentSchedulerTaskReplyOptions>(
+            json!({"reasoning_effort":"vendor-ultra"})
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn acp_native_07_task_create_read_and_import_roundtrip() {
+    let native = native_selection_07();
+    let create: AgentSchedulerCreateTaskRequest = serde_json::from_value(json!({
+        "task_id":"work","title":"work","kind":"finite","spec_uri":"spec","meta_uri":"meta",
+        "created_at_ms":1,"metadata":{"model":"acp://native","acp_agent":"test"},
+        "acp_native_selection":native
+    }))
+    .unwrap();
+    assert_eq!(serde_json::to_value(create).unwrap()["acp_native_selection"], native);
+    let read: AgentTaskDto = serde_json::from_value(json!({
+        "id":"work","title":"work","kind":"finite","status":"queued",
+        "created_at_ms":1,"updated_at_ms":2,"acp_native_selection":native
+    }))
+    .unwrap();
+    assert_eq!(serde_json::to_value(read).unwrap()["acp_native_selection"], native);
+    let legacy: AgentSchedulerLegacyTaskImportDto = serde_json::from_value(json!({
+        "task_id":"work","title":"work","created_at_ms":1,
+        "model":"acp://native","acp_agent":"test","acp_native_selection":native
+    }))
+    .unwrap();
+    assert_eq!(serde_json::to_value(legacy).unwrap()["acp_native_selection"], native);
+}

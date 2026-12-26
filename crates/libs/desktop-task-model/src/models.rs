@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use vw_api_chat_identity::ReasoningEffortDto;
 pub use vw_api_agent_scheduler::{
+    AcpNativeSelection,
     AgentSchedulerTaskResolution as TaskResolution, AgentSchedulerTaskType as TaskType,
     TASK_MODEL_ACP_NATIVE,
 };
@@ -100,6 +101,8 @@ impl TaskExecutorBackend {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskImportRecord {
+    /// Missing keeps the selection, explicit null resets to the backend default.
+    pub acp_native_selection: Option<Option<AcpNativeSelection>>,
     pub priority: Option<u32>,
     pub prompt: String,
     pub model: Option<String>,
@@ -129,6 +132,58 @@ fn parse_import_reasoning_effort_value(
     }
 }
 
+impl TaskImportRecord {
+    fn validate_native_selection(self) -> Result<Self, String> {
+        if let Some(Some(selection)) = &self.acp_native_selection {
+            vw_api_agent_scheduler::validate_task_native_selection(
+                selection,
+                self.model.as_deref(),
+                self.acp_agent.as_deref(),
+                self.reasoning_effort.is_some(),
+            )?;
+        }
+        Ok(self)
+    }
+}
+
+// Native JSON in CSV contains commas and double quotes. Decode quoted cells before serde.
+fn native_import_cells(line: &str, delimiter: char) -> Result<Vec<String>, String> {
+    let mut cells = Vec::new();
+    let mut rest = line;
+    loop {
+        let trimmed = rest.trim_start_matches(' ');
+        if let Some(quoted) = trimmed.strip_prefix('"') {
+            let mut cell = String::new();
+            rest = quoted;
+            loop {
+                let (segment, tail) = rest.split_once('"')
+                    .ok_or_else(|| "invalid quoted import field".to_owned())?;
+                cell.push_str(segment);
+                if let Some(next) = tail.strip_prefix('"') {
+                    cell.push('"');
+                    rest = next;
+                } else {
+                    rest = tail.trim_start_matches(' ');
+                    break;
+                }
+            }
+            cells.push(cell);
+            if rest.is_empty() {
+                break;
+            }
+            rest = rest.strip_prefix(delimiter)
+                .ok_or_else(|| "invalid quoted import field".to_owned())?;
+        } else if let Some((cell, tail)) = rest.split_once(delimiter) {
+            cells.push(cell.trim().to_owned());
+            rest = tail;
+        } else {
+            cells.push(rest.trim().to_owned());
+            break;
+        }
+    }
+    Ok(cells)
+}
+
 pub fn parse_task_import_content(content: &str) -> Result<Vec<TaskImportRecord>, String> {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(content) {
         let items = value.as_array().ok_or_else(|| "JSON 导入内容必须是数组".to_string())?;
@@ -146,7 +201,11 @@ pub fn parse_task_import_content(content: &str) -> Result<Vec<TaskImportRecord>,
                         .filter(|value| !value.is_empty())
                         .map(str::to_string)
                 };
-                Ok(TaskImportRecord {
+                let selection = object.get("acp_native_selection").cloned()
+                    .map(serde_json::from_value).transpose()
+                    .map_err(|_| "invalid acp_native_selection".to_owned())?;
+                TaskImportRecord {
+                    acp_native_selection: selection,
                     priority: object
                         .get("priority")
                         .and_then(serde_json::Value::as_u64)
@@ -158,7 +217,7 @@ pub fn parse_task_import_content(content: &str) -> Result<Vec<TaskImportRecord>,
                     reasoning_effort: parse_import_reasoning_effort_value(
                         object.get("reasoning_effort"),
                     )?,
-                })
+                }.validate_native_selection()
             })
             .collect();
     }
@@ -178,16 +237,23 @@ pub fn parse_task_import_content(content: &str) -> Result<Vec<TaskImportRecord>,
     let model_idx = column(&["model", "模型"]);
     let agent_idx = column(&["agent", "代理"]);
     let acp_agent_idx = column(&["acp_agent", "智能体", "acp智能体"]);
+    let native_idx = column(&["acp_native_selection"]);
     let reasoning_effort_idx = column(&["reasoning_effort", "推理强度"]);
     lines
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
-            let cells = line
-                .split(delimiter)
-                .map(|value| value.trim().trim_matches('"'))
-                .collect::<Vec<_>>();
-            let cell = |index: Option<usize>| index.and_then(|index| cells.get(index).copied());
-            Ok(TaskImportRecord {
+            let cells = if native_idx.is_some() {
+                native_import_cells(line, delimiter)?
+            } else {
+                line.split(delimiter)
+                    .map(|value| value.trim().trim_matches('"').to_owned())
+                    .collect()
+            };
+            let cell = |index: Option<usize>| index.and_then(|index| cells.get(index).map(String::as_str));
+            TaskImportRecord {
+                acp_native_selection: cell(native_idx).filter(|value| !value.is_empty())
+                    .map(serde_json::from_str).transpose()
+                    .map_err(|_| "invalid acp_native_selection".to_owned())?,
                 priority: cell(priority_idx).and_then(|value| value.parse().ok()),
                 prompt: cell(Some(prompt_idx)).unwrap_or_default().to_string(),
                 model: cell(model_idx)
@@ -203,7 +269,7 @@ pub fn parse_task_import_content(content: &str) -> Result<Vec<TaskImportRecord>,
                     .filter(|value| !value.is_empty())
                     .map(str::to_string),
                 reasoning_effort: parse_import_reasoning_effort(cell(reasoning_effort_idx))?,
-            })
+            }.validate_native_selection()
         })
         .collect()
 }
@@ -477,6 +543,8 @@ impl TaskVersionField {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Task {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<AcpNativeSelection>,
     pub id: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub resolved: bool,
@@ -580,6 +648,7 @@ impl Default for Task {
             model: String::new(),
             agent: Some(TASK_AGENT_MAIN.to_string()),
             acp_agent: None,
+            acp_native_selection: None,
             reasoning_effort: None,
             description: String::new(),
             title_color: None,
@@ -609,6 +678,24 @@ impl Default for Task {
 }
 
 impl Task {
+    pub fn set_acp_agent(&mut self, agent: Option<String>) {
+        if self.acp_agent != agent {
+            self.acp_native_selection = None;
+        }
+        self.acp_agent = agent;
+    }
+
+    pub fn apply_native_selection(&mut self, patch: Option<Option<AcpNativeSelection>>) {
+        if let Some(selection) = patch {
+            if let Some(native) = &selection {
+                self.acp_agent = Some(native.backend.clone());
+                self.model = TASK_MODEL_ACP_NATIVE.to_owned();
+                self.reasoning_effort = None;
+            }
+            self.acp_native_selection = selection;
+        }
+    }
+
     pub fn resolution(&self) -> TaskResolution {
         self.resolution.unwrap_or_else(|| self.resolved.into())
     }
@@ -651,6 +738,7 @@ impl Task {
             model: String::new(),
             agent: Some(TASK_AGENT_MAIN.to_string()),
             acp_agent: None,
+            acp_native_selection: None,
             reasoning_effort: None,
             description: String::new(),
             title_color: None,
@@ -959,6 +1047,8 @@ fn default_task_workflow_id() -> String {
 
 #[derive(Debug, Clone)]
 pub struct TaskDraft {
+    /// Missing keeps the selection, explicit null resets to the backend default.
+    pub acp_native_selection: Option<Option<AcpNativeSelection>>,
     pub task_type: TaskType,
     pub label_ids: Option<Vec<String>>,
     pub module_ids: Option<Vec<String>>,
@@ -997,6 +1087,7 @@ impl Default for TaskDraft {
             affected_version_ids: None,
             release_ids: None,
             property_changes: Default::default(),
+            acp_native_selection: None,
             priority: "999".to_string(),
             assignee: "VibeWindow".to_string(),
             description: String::new(),

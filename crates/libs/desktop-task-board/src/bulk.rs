@@ -231,6 +231,7 @@ pub fn task_metadata_patch_for_gateway(task: &Task) -> vw_api_agent_scheduler::A
         model: None,
         agent: None,
         acp_agent: None,
+        acp_native_selection: None,
         reasoning_effort: None,
         prompt: Some(task.prompt.clone()),
         last_error: task.last_error.clone(),

@@ -38,6 +38,7 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     GitCommitEnglish,
     WorkbenchTaskSchedulerPageChanged(Option<WorkbenchTaskSchedulerPage>),
     WorkbenchTaskAgentsLoaded(iced::widget::Id, Result<Vec<WorkbenchTaskAgent>, ()>),
+    WorkbenchTaskNative(super::input::popovers::WorkbenchNativeEvent),
     WorkbenchTaskModelSelected(Option<String>),
     WorkbenchTaskTuiSelected(String),
     MediaPromptSelected(String),

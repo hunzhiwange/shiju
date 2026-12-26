@@ -123,6 +123,17 @@ impl GatewayClient {
         .await
     }
 
+    pub async fn cli_workbench_native_options(
+        &self,
+        project_id: &str,
+        session_id: &str,
+        update: Option<&vw_api_acp_model::native_options::AcpNativeSessionUpdate>,
+    ) -> Result<vw_api_acp_model::native_options::AcpNativeResponse, CliWorkbenchError> {
+        let path = format!("{}/acp-native-options", session_path(project_id, session_id));
+        let method = if update.is_some() { reqwest::Method::PUT } else { reqwest::Method::GET };
+        self.cli_workbench_request(method, &path, update).await
+    }
+
     pub async fn cli_workbench_stop(
         &self,
         project_id: &str,

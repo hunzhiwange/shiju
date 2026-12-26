@@ -1085,6 +1085,230 @@ fn cli_workbench_launch_menu_merges_acp_profiles_with_their_native_apps() {
     assert!(!update::launch_target_available(&workbench, &codex));
 }
 
+fn native_23_entry(level: &str) -> vw_api_acp_model::native_options::AcpNativeEntry {
+    use vw_api_acp_model::native_options::*;
+    AcpNativeEntry {
+        address: AcpNativeAddress::Config("effort".into()),
+        value: AcpNativeValue::Select(level.into()),
+    }
+}
+
+fn native_23_catalog(level: &str) -> vw_api_acp_model::native_options::AcpNativeResponse {
+    use vw_api_acp_model::native_options::*;
+    let entry = native_23_entry(level);
+    AcpNativeResponse::Catalog(AcpNativeCatalog {
+        backend: "codex".into(),
+        options: vec![AcpNativeOption {
+            address: entry.address,
+            category: Some("thought_level".into()),
+            name: "Effort".into(),
+            description: None,
+            read_only: None,
+            current: Some(entry.value),
+            state: AcpNativeState::Confirmed,
+            kind: AcpNativeKind::Select(
+                ["low", "high"]
+                    .into_iter()
+                    .map(|id| AcpNativeChoice {
+                        name: id.into(),
+                        id: id.into(),
+                        group: None,
+                        description: None,
+                    })
+                    .collect(),
+            ),
+        }],
+    })
+}
+
+fn native_23_setup(app: &mut App) -> window::Id {
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+    let main = setup_agent_launch(app, Surface::Workbench);
+    let state = &mut app.cli_workbench;
+    state.agents = serde_json::from_value(serde_json::json!([
+        {"key":"acp-codex","runtime":{"kind":"acp","backend":"codex"}},
+        {"key":"bound","force_model_selection":true,"runtime":{"kind":"acp","backend":"codex"}}
+    ]))
+    .unwrap();
+    for agent in &mut state.agents {
+        agent.sources = vec![AcpModelSourceCapability::Supported {
+            source: AcpModelSource::CliLocal,
+        }];
+    }
+    main
+}
+
+#[tokio::test]
+async fn acp_native_23_launch_preview_requires_confirmation_and_scopes_preferences() {
+    use launch_models::{Action as Input, NativeAction};
+    use vw_api_types::cli_workbench::{AcpModelSource, StartCliWorkbenchSession};
+    let mut app = App::new().0;
+    let main = native_23_setup(&mut app);
+    let state = &mut app.cli_workbench;
+    let mut started = session("a", "started", Process::Ready);
+    started.acp_model_source = Some(AcpModelSource::CliLocal);
+    let (client, server) =
+        workbench_recovery_desktop_gateway(vec![("200 OK", serde_json::json!(started))]);
+    state.client = Some(client);
+    let bound = CliWorkbenchTarget::Acp {
+        agent: "bound".into(),
+    };
+    assert!(
+        !update::agent_launch_modes(state, &bound, false).contains(&WorkbenchTaskMode::NATIVE_ACP)
+    );
+    let project_a = &state.projects["a"];
+    let pane = project_a.panes.focused;
+    let start = Action::Start(
+        "a".into(),
+        project_a.active_layout,
+        started.target.clone(),
+        pane,
+    );
+    let _ = update::update_window(state, main, start, true);
+    let Some(Dialog::LaunchAgent(dialog)) = &mut state.dialog else {
+        panic!()
+    };
+    dialog.recovery_targets = Some(vec![]);
+    let context = native::context("codex");
+    let picker = &mut dialog.native_picker;
+    let _ = picker.update::<Message>(context, "launch", Input::Open);
+    let load = picker.take_native_request().unwrap();
+    assert!(picker.apply_native_response(load.generation, native_23_catalog("low")));
+    let _ = picker.update::<Message>(
+        context,
+        "launch",
+        Input::Native(NativeAction::Select(native_23_entry("high"))),
+    );
+    let preview = picker.take_native_request().unwrap();
+    assert!(!picker.can_submit(context));
+    assert!(!picker.apply_native_response(load.generation, native_23_catalog("low")));
+    assert!(picker.apply_native_response(preview.generation, native_23_catalog("high")));
+    let _ = picker.update::<Message>(context, "launch", Input::Close);
+    let Some(Dialog::LaunchAgent(dialog)) = &state.dialog else {
+        panic!()
+    };
+    let pref = native::preference_key(state, dialog).unwrap();
+    let (target, acp) = update::agent_launch_options(state, dialog).unwrap();
+    state.projects.insert("b".into(), project("b", vec![]));
+    let Some(Dialog::LaunchAgent(mut dialog)) = state.dialog.take() else {
+        panic!()
+    };
+    dialog.project = "b".into();
+    assert_ne!(native::preference_key(state, &dialog).unwrap(), pref);
+    assert!(update::agent_launch_options(state, &dialog).is_none());
+    let task = update::start(state, main, target, pane, None, acp, false);
+    apply_launch_outputs(&mut app, task).await;
+    let request: StartCliWorkbenchSession =
+        serde_json::from_str(&server.join().unwrap()[0].1).unwrap();
+    let options = request.acp.unwrap();
+    assert_eq!(options.acp_native_selection, preview.acp_native_selection);
+    assert!(options.model.is_none() && options.reasoning_effort.is_none());
+}
+
+#[tokio::test]
+async fn acp_native_23_live_edit_is_per_tab_and_recovery_prefers_live_selection() {
+    use launch_models::{Action as Input, NativeAction};
+    use vw_api_types::cli_workbench::{AcpModelSource, AcpNativeSelection};
+    let mut app = App::new().0;
+    let main = native_23_setup(&mut app);
+    let low = AcpNativeSelection {
+        backend: "codex".into(),
+        values: vec![native_23_entry("low")],
+    };
+    let high = AcpNativeSelection {
+        backend: "codex".into(),
+        values: vec![native_23_entry("high")],
+    };
+    let mut first = session("a", "one", Process::Ready);
+    first.acp_model_source = Some(AcpModelSource::CliLocal);
+    first.acp_native_selection = Some(low.clone());
+    let mut second = first.clone();
+    second.id = "two".into();
+    app.cli_workbench
+        .projects
+        .insert("a".into(), project("a", vec![first.clone(), second]));
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        ("200 OK", serde_json::json!(native_23_catalog("low"))),
+        ("200 OK", serde_json::json!(native_23_catalog("high"))),
+    ]);
+    app.cli_workbench.client = Some(client);
+    for action in [
+        Input::Open,
+        Input::Native(NativeAction::Select(native_23_entry("high"))),
+    ] {
+        let task = update::update_window(
+            &mut app.cli_workbench,
+            main,
+            Action::SessionNative(key("a", "one"), action),
+            true,
+        );
+        assert!(!app.cli_workbench.projects["a"].tabs["one"].can_send());
+        apply_launch_outputs(&mut app, task).await;
+    }
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0]
+            .0
+            .starts_with("GET /v1/projects/a/cli-workbench/sessions/one/acp-native-options ")
+    );
+    assert!(
+        requests[1]
+            .0
+            .starts_with("PUT /v1/projects/a/cli-workbench/sessions/one/acp-native-options ")
+    );
+    let tabs = &app.cli_workbench.projects["a"].tabs;
+    assert_eq!(
+        tabs["one"].session.acp_native_selection.as_ref(),
+        Some(&high)
+    );
+    assert_eq!(
+        tabs["two"].session.acp_native_selection.as_ref(),
+        Some(&low)
+    );
+    assert!(tabs["one"].can_send());
+    let mut saved = recovery_record(RecoveryStatus::Reopened);
+    saved.id = first.id.clone();
+    saved.target = first.target.clone();
+    saved.acp_model_source = first.acp_model_source;
+    saved.acp_native_selection = Some(low);
+    first.acp_native_selection = Some(high.clone());
+    let mut restored = project("a", vec![]);
+    restored.merge_recovery(&saved, Some(&first), false);
+    assert_eq!(
+        restored.tabs["one"].native_picker.acp_native_selection(),
+        Some(&high)
+    );
+}
+
+#[test]
+fn acp_native_23_reopen_rechecks_saved_selection_and_excludes_ssh_and_tui() {
+    use vw_api_types::cli_workbench::{AcpModelSource, AcpNativeSelection};
+    let mut app = App::new().0;
+    let main = native_23_setup(&mut app);
+    let state = &mut app.cli_workbench;
+    let mut saved = session("a", "saved", Process::Ready);
+    saved.acp_model_source = Some(AcpModelSource::CliLocal);
+    saved.acp_native_selection = Some(AcpNativeSelection {
+        backend: "codex".into(),
+        values: vec![native_23_entry("high")],
+    });
+    let mut restored = project("a", vec![saved.clone()]);
+    restored.merge_sessions(vec![]);
+    state.projects.insert("a".into(), restored);
+    let _ = update::update_window(state, main, Action::Reopen(key("a", "saved")), true);
+    let Some(Dialog::LaunchAgent(dialog)) = &state.dialog else { panic!() };
+    assert_eq!(dialog.native_picker.acp_native_selection(), saved.acp_native_selection.as_ref());
+    assert!(dialog.native_picker.native_pending());
+    assert!(!dialog.native_picker.can_submit(native::context("codex")));
+    for target in [
+        update::native_codex_target(),
+        CliWorkbenchTarget::Ssh { connection_id: "remote".into() },
+    ] {
+        saved.target = target;
+        assert!(native::backend(state, &Tab::new(saved.clone())).is_none());
+    }
+}
+
 fn launch_catalog(reference: &str) -> Vec<ProviderModelsSummary> {
     let (provider, model) = reference.split_once('/').unwrap();
     vec![ProviderModelsSummary {
@@ -1127,6 +1351,8 @@ fn cli_workbench_agent_launch_uses_the_selected_profiles_model_source_capabiliti
         auto_resume: true,
         employee: None,
         models: Some(Ok(launch_catalog(&model))),
+        native_picker: native::picker(None),
+        native_key: None,
         model_picker: Default::default(),
         model_edited: false,
     };

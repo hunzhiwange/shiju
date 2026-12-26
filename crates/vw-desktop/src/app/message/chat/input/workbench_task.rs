@@ -3,6 +3,10 @@ use desktop_session::message::chat::input::popovers::{
     WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskMode as Mode,
     WorkbenchTaskSchedulerPage as Page,
 };
+use desktop_session::message::chat::{
+    input::popovers::WorkbenchNativeEvent as Event,
+    native::{Native, NativeAction, NativeScope},
+};
 use iced::Task;
 use iced::widget::{Id, operation, scrollable::AbsoluteOffset};
 
@@ -54,6 +58,7 @@ fn task_directory(app: &App) -> Option<String> {
 
 fn load_agents(app: &App, mode: Mode, id: Id) -> Task<Message> {
     let directory = task_directory(app);
+    let scope = shortcut_scope(app, String::new(), String::new());
     let client = crate::app::gateway_client();
     Task::perform(
         async move {
@@ -65,7 +70,12 @@ fn load_agents(app: &App, mode: Mode, id: Id) -> Task<Message> {
                     Ok(agents
                         .into_iter()
                         .filter(|agent| agent.supports(source))
+                        .filter(|agent| source != vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
+                            || agent.matching_backend(None) != Some("employee-acp"))
                         .map(|agent| WorkbenchTaskAgent {
+                            native_scope: agent.matching_backend(None).map(|backend| NativeScope {
+                                agent: agent.key.clone(), backend: backend.into(), ..scope.clone()
+                            }),
                             label: agent.label().to_owned(),
                             key: agent.key,
                         })
@@ -86,7 +96,7 @@ fn load_agents(app: &App, mode: Mode, id: Id) -> Task<Message> {
                             app.id != vw_api_types::cli_workbench::SHIJU_CLI_APP_ID
                                 && app.supports_initial_prompt
                         })
-                        .map(|app| WorkbenchTaskAgent { key: app.id, label: app.name })
+                        .map(|app| WorkbenchTaskAgent { native_scope: None, key: app.id, label: app.name })
                         .collect();
                     agents.sort_by(|left, right| {
                         left.label.cmp(&right.label).then(left.key.cmp(&right.key))
@@ -114,6 +124,81 @@ pub(super) fn agents_loaded(
         };
     }
     Task::none()
+}
+
+fn shortcut_scope(app: &App, agent: String, backend: String) -> NativeScope {
+    let mut scope = NativeScope::draft(
+        &crate::app::config::gateway_client_endpoint(), app.main_window_id,
+        app.session_state.active_session_id.clone().unwrap_or_default(),
+        None, task_directory(app), agent, backend,
+    );
+    scope.account_generation = app.session_state.gateway_user_generation;
+    scope
+}
+
+pub(super) fn native(app: &mut App, event: Event) -> Task<Message> {
+    let popovers = &app.session_state.input_popovers;
+    if !popovers.media_shortcuts {
+        return Task::none();
+    }
+    let agent = match (&popovers.workbench_task_scheduler, &event) {
+        (Some(Page::Agents { mode: Mode::NATIVE_ACP, catalog: Catalog::Ready(agents) }), Event::Open(key)) => {
+            let Some(agent) = agents.iter().find(|agent| agent.key == *key) else { return Task::none() };
+            agent.clone()
+        }
+        (Some(Page::Native { agent, .. }), _) => agent.clone(),
+        _ => return Task::none(),
+    };
+    let Some(old) = &agent.native_scope else { return Task::none() };
+    let scope = shortcut_scope(app, agent.key.clone(), old.backend.clone());
+    if old != &scope || scope.backend == "employee-acp" {
+        return set_page(app, Some(Page::Modes));
+    }
+    let page = &mut app.session_state.input_popovers.workbench_task_scheduler;
+    let opening = matches!(event, Event::Open(_));
+    if opening {
+        let mut state = Native::default();
+        state.bind(&scope.backend);
+        *page = Some(Page::Native { agent, state, query: String::new() });
+    }
+    let Some(Page::Native { state, query, .. }) = page else { return Task::none() };
+    match event {
+        Event::Open(_) => state.start(NativeAction::Load),
+        Event::Change(change) => state.start(change),
+        Event::Search(value) => {
+            *query = value;
+            return operation::scroll_to(Id::new(shortcut::RESULTS_ID), AbsoluteOffset { x: 0.0, y: 0.0 });
+        }
+        Event::Loaded(reply) => {
+            state.apply_reply(&scope, reply);
+            return Task::none();
+        }
+        Event::Confirm => {
+            if !state.ready(&scope.backend) {
+                return Task::none();
+            }
+            use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+            let encoded = match state.acp_native_selection() {
+                Some(selection) => {
+                    let Ok(bytes) = serde_json::to_vec(selection) else { return Task::none() };
+                    Some(URL_SAFE_NO_PAD.encode(bytes))
+                }
+                None => None,
+            };
+            let i18n = I18n::new(app.general_settings.desktop_locale);
+            let Some(prompt) = shortcut::native_task_prompt(i18n, &scope.agent, encoded.as_deref()) else {
+                return app.show_localized_toast(ToastKind::Error, "无法确认原生选项", vec![]);
+            };
+            return super::append_media_prompt(app, prompt, None, None);
+        }
+    }
+    let task = state.task(scope, crate::app::gateway_client())
+        .map(|reply| Message::Chat(ChatMessage::WorkbenchTaskNative(Event::Loaded(reply))));
+    if opening {
+        Task::batch([operation::focus(Id::new(shortcut::SEARCH_ID)), task])
+    } else {
+        task
+    }
 }
 
 pub(super) fn select_tui(app: &mut App, app_id: &str) -> Task<Message> {

@@ -77,7 +77,7 @@ impl Agent {
         self.supports(source)
     }
 
-    pub(super) fn matching_backend(&self, filter: Option<&str>) -> Option<&str> {
+    pub(crate) fn matching_backend(&self, filter: Option<&str>) -> Option<&str> {
         match &self.runtime {
             config_agent_profile::AgentRuntime::Acp { backend }
                 if filter.is_none_or(|filter| filter == backend.as_str()) =>
@@ -211,6 +211,9 @@ pub(crate) enum Action {
     LaunchRecoveryTargets(u64, Vec<CliWorkbenchTarget>),
     ChangeRecovery(SessionKey, bool),
     LaunchModel(launch_models::Action),
+    LaunchNativeLoaded(desktop_session::message::chat::native::NativeReply),
+    SessionNative(SessionKey, launch_models::Action),
+    SessionNativeLoaded(SessionKey, u64, bool, vw_api_acp_model::native_options::AcpNativeResponse),
     LaunchModelsLoaded(u64, Result<Vec<ProviderModelsSummary>, ()>),
     Started(
         String,
@@ -519,6 +522,7 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
                 refresh_sessions(state, id, false),
                 start_default_shell(state, id, visible),
                 conversation::refresh_visible(state, id, &visible_groups),
+                super::native::refresh_visible(state, id, &visible_groups),
             ])
         }
         Event::Window(_, _) if !visible => Task::none(),
@@ -1603,6 +1607,7 @@ pub(super) fn update_window(
                 Ok(agents) => {
                     state.agents = agents;
                     reconcile_agent_launch(state);
+                    return super::native::prepare(state, id);
                 }
                 Err(()) => state.error = Some("无法读取可用的 ACP 智能体"),
             }
@@ -1624,7 +1629,8 @@ pub(super) fn update_window(
                 &target,
                 CliWorkbenchTarget::Acp { .. } | CliWorkbenchTarget::NativeCli { .. }
             ) {
-                return open_agent_launch(state, id, project, layout, pane, None, target);
+                let open = open_agent_launch(state, id, project, layout, pane, None, target);
+                return Task::batch([open, super::native::prepare(state, id)]);
             }
             return start(state, id, target, pane, None, None, false);
         }
@@ -1634,8 +1640,13 @@ pub(super) fn update_window(
                 && let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
             {
                 dialog.model_picker.open = false;
+                if dialog.mode != mode {
+                    dialog.native_picker = super::native::picker(None);
+                    dialog.native_key = None;
+                }
                 dialog.mode = mode;
                 dialog.mode_edited = true;
+                return super::native::prepare(state, id);
             }
         }
         Action::LaunchAutoResume(enabled) => {
@@ -1672,10 +1683,19 @@ pub(super) fn update_window(
                 ),
             )));
         }
+        Action::LaunchNativeLoaded(reply) => super::native::loaded(state, id, reply),
+        Action::SessionNative(key, action) => return super::native::session(state, id, key, action),
+        Action::SessionNativeLoaded(key, generation, write, result) => {
+            super::native::session_loaded(state, key, generation, write, result);
+        }
         Action::LaunchModel(action) => {
+            if matches!(&state.dialog, Some(Dialog::LaunchAgent(dialog)) if dialog.mode == WorkbenchTaskMode::NATIVE_ACP) {
+                return super::native::launch(state, id, action);
+            }
             if let Some(Dialog::LaunchAgent(dialog)) = state.dialog.as_mut()
                 && dialog.mode == WorkbenchTaskMode::CLIENT_ACP
                 && let Some(Ok(models)) = &dialog.models
+                && !matches!(action, launch_models::Action::Native(_))
                 && (dialog.model_picker.open || action == launch_models::Action::Open)
             {
                 if let launch_models::Action::Settings(settings) = action {
@@ -1710,6 +1730,7 @@ pub(super) fn update_window(
             {
                 dialog.models = Some(result);
                 reconcile_agent_launch(state);
+                return super::native::prepare(state, id);
             }
         }
         Action::TerminalEvent(key, event) => return super::terminal::event(state, id, key, event),
@@ -2475,7 +2496,10 @@ fn panel(
                 .and_then(|id| project.tab_for_view(id));
             if let Some(target) = split_target(state, current) {
                 if matches!(&target, CliWorkbenchTarget::Acp { .. }) {
-                    return open_agent_launch(
+                    let split_native = current.is_some_and(|tab| {
+                        tab.session.acp_model_source == Some(AcpModelSource::CliLocal)
+                    });
+                    let open = open_agent_launch(
                         state,
                         id,
                         project_id.into(),
@@ -2484,6 +2508,13 @@ fn panel(
                         Some(direction),
                         target,
                     );
+                    if split_native
+                        && let Some(Dialog::LaunchAgent(dialog)) = &mut state.dialog
+                    {
+                        dialog.mode = WorkbenchTaskMode::NATIVE_ACP;
+                        dialog.mode_edited = true;
+                    }
+                    return Task::batch([open, super::native::prepare(state, id)]);
                 }
                 return start(state, id, target, pane, Some(direction), None, false);
             }
@@ -2859,6 +2890,8 @@ fn open_agent_launch(
             auto_resume: false,
             employee: None,
             models: None,
+            native_picker: super::native::picker(None),
+            native_key: None,
             model_picker: Default::default(),
             model_edited: false,
         }));
@@ -2892,6 +2925,8 @@ fn open_agent_launch(
         auto_resume: true,
         employee: None,
         models: None,
+        native_picker: super::native::picker(None),
+        native_key: None,
         model_picker,
         model_edited: false,
     }));
@@ -2966,15 +3001,12 @@ pub(super) fn agent_launch_options(
         CliWorkbenchTarget::Acp { agent: agent.key.clone() },
         Some(CliWorkbenchAcpOptions {
             acp_native_selection: if source == AcpModelSource::CliLocal && employee_target.is_none() {
-                dialog.replace_session.as_ref().and_then(|key| {
-                    let tab = state.projects.get(&key.project)?.tabs.get(&key.session)?;
-                    if tab.session.target != dialog.target
-                        || tab.session.acp_model_source != Some(source)
-                    {
-                        return None;
-                    }
-                    tab.session.acp_native_selection.clone()
-                })
+                if !dialog.native_picker.can_submit(super::native::context(agent.matching_backend(None)?))
+                    || dialog.native_key.is_some() && dialog.native_key != super::native::preference_key(state, dialog)
+                {
+                    return None;
+                }
+                dialog.native_picker.acp_native_selection().cloned()
             } else {
                 None
             },
@@ -3085,6 +3117,9 @@ pub(super) fn can_duplicate_tab(state: &Workbench, project: &Project, tab: &supe
 }
 
 fn duplicate_tab_spec(state: &Workbench, tab: &super::Tab) -> Option<DuplicateTabSpec> {
+    if tab.native_picker.native_pending() {
+        return None;
+    }
     let target = tab.session.target.clone();
     if !launch_target_available(state, &target) {
         return None;
@@ -3405,6 +3440,7 @@ fn stop(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message>
 
 pub(super) fn can_reopen(state: &Workbench, project: &Project, tab: &super::Tab) -> bool {
     tab.missing
+        && !tab.native_picker.native_pending()
         && tab.recovery.is_none()
         && !project.recovery_pending
         && !tab.hidden
@@ -3527,7 +3563,7 @@ fn reopen(
                 dialog.model_edited = true;
             }
         }
-        return task;
+        return Task::batch([task, super::native::prepare(state, id)]);
     }
     reopen_saved_session(state, id, key, target, None, None, continue_latest)
 }
@@ -3669,6 +3705,12 @@ fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
             let auto_resume = dialog.auto_resume && dialog.supports_auto_resume(&target);
             let dialog_target = dialog.target.clone();
             let mode = dialog.mode;
+            let native = if mode == WorkbenchTaskMode::NATIVE_ACP && replace.is_none() {
+                super::native::preference_key(state, dialog)
+                    .map(|key| (key, dialog.native_picker.acp_native_selection().cloned()))
+            } else {
+                None
+            };
             let edited_client_model = dialog
                 .model_edited
                 .then(|| {
@@ -3704,7 +3746,7 @@ fn confirm(state: &mut Workbench, id: window::Id) -> Task<Message> {
                             .flatten()
                     })
                     .or(edited_client_model);
-                state.record_launch_preference(&dialog_target, update_mode, client_model);
+                state.record_launch_preference(&dialog_target, update_mode, client_model, native);
             }
             if let Some(key) = replace {
                 return reopen_saved_session(state, id, key, target, acp, Some(auto_resume), false);

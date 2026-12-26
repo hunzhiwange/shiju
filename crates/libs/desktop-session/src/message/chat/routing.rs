@@ -45,6 +45,7 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
             | ChatMessage::MediaShortcutMenuChanged(_)
             | ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
             | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
+            | ChatMessage::WorkbenchTaskNative(_)
             | ChatMessage::WorkbenchTaskModelSelected(_)
             | ChatMessage::WorkbenchTaskTuiSelected(_)
             | ChatMessage::MediaPromptSelected(_)

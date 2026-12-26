@@ -420,6 +420,7 @@ impl Project {
             tab.session.acp_model_source = record.acp_model_source;
             tab.session.acp_model.clone_from(&record.acp_model);
             tab.session.acp_native_selection.clone_from(&record.acp_native_selection);
+            tab.native_picker = super::native::picker(record.acp_native_selection.clone());
             tab.session.reasoning_effort = record.reasoning_effort;
             tab.session.directory.clone_from(&record.directory);
             tab.session.capabilities.available = true;
@@ -432,6 +433,7 @@ impl Project {
                     CliWorkbenchProcessState::Exited | CliWorkbenchProcessState::Disconnected
                 ))
         {
+            tab.native_picker = super::native::picker(live.acp_native_selection.clone());
             tab.session = live.clone();
             tab.missing = false;
             if terminal {

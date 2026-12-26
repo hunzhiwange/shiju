@@ -95,6 +95,16 @@ pub(super) fn view<'a>(
         )
     });
 
+    let selected_model = if let Some(backend) = super::native::backend(state, tab)
+        && editable && (tab.can_send() || tab.native_picker.native_pending())
+    {
+        let key = key.clone();
+        Some(tab.native_picker.view(
+            super::native::context(backend), i18n, &super::native::control_id(tab),
+        ).map(move |action| ui.msg(Action::SessionNative(key.clone(), action))))
+    } else {
+        selected_model
+    };
     let mut composer = Composer::new(editor, appearance);
     composer.toolbar = Toolbar::desktop(
         parts.attachment,

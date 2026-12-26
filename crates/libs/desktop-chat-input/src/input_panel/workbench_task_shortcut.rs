@@ -1,7 +1,7 @@
 use desktop_assets::assets::Icon;
 use desktop_i18n::I18n;
 use desktop_session::message::chat::input::popovers::{
-    WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskMode as Mode,
+    WorkbenchNativeEvent as Event, WorkbenchTaskAgent, WorkbenchTaskAgentCatalog as Catalog, WorkbenchTaskMode as Mode,
     WorkbenchTaskSchedulerPage as Page,
 };
 use desktop_settings_providers::state::{ModelSettingsState, ProviderModelsSummary};
@@ -29,6 +29,36 @@ pub struct Scheduler<'a> {
 
 pub(super) fn view(i18n: I18n, scheduler: Scheduler<'_>) -> Element<'_, Message> {
     match scheduler.page {
+        Page::Native { agent, state, query } => {
+            use super::execution_model_picker::{Action, Picker};
+            let picker = Picker::for_chat(state, query);
+            let (model, level) = picker.native_summary(i18n);
+            let controls = picker.native_controls(i18n, SEARCH_ID, true).map(|action| {
+                match action {
+                    Action::Native(change) => Message::WorkbenchTaskNative(Event::Change(change)),
+                    _ => Message::WorkbenchTaskSchedulerPageChanged(None),
+                }
+            });
+            let ready = agent.native_scope.as_ref().is_some_and(|scope| state.ready(&scope.backend));
+            column![
+                submenu_header(&agent.label, Some(open_agents(Mode::NATIVE_ACP))),
+                text_input(i18n.__("搜索模型…"), query)
+                    .id(Id::new(SEARCH_ID))
+                    .on_input(|query| Message::WorkbenchTaskNative(Event::Search(query)))
+                    .padding(SETTINGS_CONTROL_PADDING)
+                    .size(SETTINGS_CONTROL_TEXT_SIZE)
+                    .style(settings_text_input_style),
+                container(scrollable(controls).id(Id::new(RESULTS_ID)).direction(Direction::Vertical(
+                    Scrollbar::new().width(4).scroller_width(4).spacing(7),
+                ))).max_height(224),
+                shortcut_item(
+                    i18n.__("确认"),
+                    Some(level.map_or_else(|| model.clone(), |level| format!("{model} · {level}"))),
+                    Icon::Code,
+                    ready.then_some(Message::WorkbenchTaskNative(Event::Confirm)),
+                ),
+            ].spacing(5).width(Length::Fill).into()
+        }
         Page::Modes => modes(i18n),
         Page::Agents { mode, catalog } => agents(i18n, *mode, catalog),
         Page::Managed(agent) => managed(i18n, agent),
@@ -91,7 +121,7 @@ fn agents(i18n: I18n, mode: Mode, catalog: &Catalog) -> Element<'_, Message> {
                         Some(Page::Managed(agent.clone())),
                     ),
                     Mode::Acp(AcpModelSource::CliLocal) => {
-                        Message::MediaPromptSelected(acp_task_prompt(i18n, &agent.key, None))
+                        Message::WorkbenchTaskNative(Event::Open(agent.key.clone()))
                     }
                     Mode::Tui => Message::WorkbenchTaskTuiSelected(agent.key.clone()),
                 };
@@ -229,13 +259,30 @@ pub fn model_reference(model: &str, providers: &[ProviderModelsSummary]) -> Opti
 }
 
 pub fn acp_task_prompt(i18n: I18n, agent: &str, model: Option<&str>) -> String {
+    acp_prompt(i18n, agent, model, None)
+}
+
+pub fn native_task_prompt(i18n: I18n, agent: &str, encoded: Option<&str>) -> Option<String> {
+    if agent.chars().any(char::is_control) || encoded.is_some_and(|arg| {
+        arg.is_empty() || arg.len() > 256 * 1024
+            || !arg.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_'))
+    }) {
+        return None;
+    }
+    Some(acp_prompt(i18n, agent, None, encoded))
+}
+
+fn acp_prompt(i18n: I18n, agent: &str, model: Option<&str>, encoded: Option<&str>) -> String {
     let agent = agent.replace('\'', "'\"'\"'");
     let source = match model {
         Some(model) => {
             let model = model.replace('\'', "'\"'\"'");
             format!("session-model --model='{model}'")
         }
-        None => "cli-local".into(),
+        None => match encoded {
+            Some(value) => format!("cli-local --acp-native-selection={value}"),
+            None => "cli-local".into(),
+        },
     };
     let command = format!("shiju workbench start acp '{agent}' --model-source {source} --yes");
     task_prompt(

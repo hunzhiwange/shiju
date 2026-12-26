@@ -25,6 +25,8 @@ pub enum Message {
  #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskSchedulerPageChanged(Option<desktop_session::message::chat::input::popovers::WorkbenchTaskSchedulerPage>),
  #[cfg(not(target_arch = "wasm32"))]
+ WorkbenchTaskNative(desktop_session::message::chat::input::popovers::WorkbenchNativeEvent),
+ #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskModelSelected(Option<String>),
  #[cfg(not(target_arch = "wasm32"))]
  WorkbenchTaskTuiSelected(String),

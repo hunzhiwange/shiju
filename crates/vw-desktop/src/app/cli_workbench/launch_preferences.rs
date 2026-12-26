@@ -65,6 +65,9 @@ pub(crate) struct AgentLaunchPreference {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct LaunchPreferences {
+    // The enclosing preference scope already separates gateway, tenant and user.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(super) native: BTreeMap<String, vw_api_types::cli_workbench::AcpNativeSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) default: Option<AgentLaunchPreference>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

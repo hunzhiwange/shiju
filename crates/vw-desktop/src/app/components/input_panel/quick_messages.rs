@@ -80,6 +80,8 @@ pub(super) fn map_message(msg: desktop_chat_input::input_panel::quick_message::M
             Message::Chat(message::ChatMessage::WorkbenchTaskSchedulerPageChanged(page))
         }
         #[cfg(not(target_arch = "wasm32"))]
+        Local::WorkbenchTaskNative(event) => Message::Chat(message::ChatMessage::WorkbenchTaskNative(event)),
+        #[cfg(not(target_arch = "wasm32"))]
         Local::WorkbenchTaskModelSelected(model) => {
             Message::Chat(message::ChatMessage::WorkbenchTaskModelSelected(model))
         }

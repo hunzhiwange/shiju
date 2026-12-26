@@ -1749,6 +1749,15 @@ fn agent_launch_dialog<'a>(
             .width(Length::Fill);
         fields = fields.push(settings_field_label(ui.label("运行方式"))).push(mode);
     }
+    if dialog.mode == WorkbenchTaskMode::NATIVE_ACP && !dialog.is_employee()
+        && let Some(backend) = agent.filter(|agent| agent.supports(AcpModelSource::CliLocal))
+            .and_then(|agent| agent.matching_backend(None))
+    {
+        fields = fields.push(settings_field_label(ui.label("模型"))).push(
+            dialog.native_picker.view(super::native::context(backend), ui.i18n, AgentLaunch::MODEL_PICKER_ID)
+                .map(move |action| ui.msg(Action::LaunchModel(action))),
+        );
+    }
     if dialog.mode == WorkbenchTaskMode::CLIENT_ACP {
         fields = fields.push(settings_field_label(ui.label("模型")));
         let model: Element<'a, Message> = match &dialog.models {
@@ -1800,7 +1809,7 @@ fn agent_launch_dialog<'a>(
     )
     .width(Length::Fill)
     .max_width(480);
-    let dismiss = if dialog.model_picker.open {
+    let dismiss = if dialog.model_picker.open || dialog.native_picker.open {
         ui.msg(Action::LaunchModel(super::launch_models::Action::Close))
     } else {
         close

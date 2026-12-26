@@ -25,6 +25,7 @@ mod composer_context;
 mod conversation;
 pub(crate) mod history;
 mod launch_preferences;
+mod native;
 pub(in crate::app) mod recovery;
 mod ssh;
 mod terminal;
@@ -375,6 +376,7 @@ struct Project {
 struct Tab {
     view_id: u64,
     session: CliWorkbenchSession,
+    native_picker: launch_models::Picker,
     name: Option<String>,
     employee_target: Option<desktop_session::session::agent::EmployeeTarget>,
     hidden: bool,
@@ -426,6 +428,8 @@ struct AgentLaunch {
     employee: Option<super::digital_employees::chat::Selection>,
     models: Option<Result<Vec<ProviderModelsSummary>, ()>>,
     model_picker: launch_models::Picker,
+    native_picker: launch_models::Picker,
+    native_key: Option<String>,
     model_edited: bool,
 }
 
@@ -475,6 +479,7 @@ impl Tab {
         static NEXT_VIEW_ID: AtomicU64 = AtomicU64::new(1);
         let mut tab = Self {
             view_id: NEXT_VIEW_ID.fetch_add(1, Ordering::Relaxed),
+            native_picker: native::picker(session.acp_native_selection.clone()),
             session,
             name: None,
             employee_target: None,
@@ -535,7 +540,7 @@ impl Tab {
     }
 
     fn can_send(&self) -> bool {
-        !self.stopping
+        !self.native_picker.native_pending() && !self.stopping
             && match self.session.capabilities.delivery {
                 CliWorkbenchDeliveryCapability::Structured => {
                     self.session.state == Process::Ready
@@ -952,6 +957,13 @@ impl Project {
                 if tab.session.state == Process::Exited && session.state == Process::Disconnected {
                     session.state = Process::Exited;
                 }
+                if !tab.native_picker.native_pending()
+                    && (tab.session.acp_native_selection != session.acp_native_selection
+                        || tab.missing || tab.session.state != session.state
+                        || tab.session.recent_request_ids != session.recent_request_ids)
+                {
+                    tab.native_picker = native::picker(session.acp_native_selection.clone());
+                }
                 tab.session = session;
                 tab.missing = false;
                 tab.discover_turns();
@@ -1233,15 +1245,22 @@ impl Workbench {
         target: &CliWorkbenchTarget,
         update_mode: Option<WorkbenchTaskMode>,
         client_model: Option<launch_preferences::ClientModelPreference>,
+        native: Option<(String, Option<vw_api_types::cli_workbench::AcpNativeSelection>)>,
     ) {
         let scope = self.preference_scope();
-        let changed = self.launch_preferences.entry(scope.clone()).or_default().record_launch(
+        let prefs = self.launch_preferences.entry(scope.clone()).or_default();
+        let native_changed = match native {
+            Some((key, Some(selection))) => prefs.native.insert(key, selection.clone()) != Some(selection),
+            Some((key, None)) => prefs.native.remove(&key).is_some(),
+            None => false,
+        };
+        let changed = prefs.record_launch(
             &self.agents,
             target,
             update_mode,
             client_model,
         );
-        if changed {
+        if changed || native_changed {
             let prefs = self.launch_preferences[&scope].clone();
             let persist_remote = self.scope.as_ref().is_some_and(|bound| {
                 bound == &update::Scope(super::config::gateway_client_endpoint())

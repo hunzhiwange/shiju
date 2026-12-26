@@ -12,6 +12,7 @@ pub enum ComposerScene {
 pub enum WorkbenchTaskSchedulerPage {
     Modes,
     Agents { mode: WorkbenchTaskMode, catalog: WorkbenchTaskAgentCatalog },
+    Native { agent: WorkbenchTaskAgent, state: super::super::native::Native, query: String },
     Managed(WorkbenchTaskAgent),
     Models { agent: WorkbenchTaskAgent, query: String },
 }
@@ -51,8 +52,18 @@ impl std::fmt::Display for WorkbenchTaskMode {
 
 #[derive(Debug, Clone)]
 pub struct WorkbenchTaskAgent {
+    pub native_scope: Option<super::super::native::NativeScope>,
     pub key: String,
     pub label: String,
+}
+
+#[derive(Debug, Clone)]
+pub enum WorkbenchNativeEvent {
+    Open(String),
+    Search(String),
+    Change(super::super::native::NativeAction),
+    Loaded(super::super::native::NativeReply),
+    Confirm,
 }
 
 #[derive(Debug, Clone)]

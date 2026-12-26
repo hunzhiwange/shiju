@@ -175,6 +175,7 @@ pub(crate) fn is_composer_event(message: &ChatMessage) -> bool {
             | ChatMessage::MediaShortcutMenuChanged(_)
             | ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
             | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
+            | ChatMessage::WorkbenchTaskNative(_)
             | ChatMessage::WorkbenchTaskModelSelected(_)
             | ChatMessage::WorkbenchTaskTuiSelected(_)
             | ChatMessage::MediaPromptSelected(_)
@@ -319,12 +320,15 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::WorkbenchTaskAgentsLoaded(id, result) => workbench_task::agents_loaded(app, id, result),
         #[cfg(not(target_arch = "wasm32"))]
+        ChatMessage::WorkbenchTaskNative(event) => workbench_task::native(app, event),
+        #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::WorkbenchTaskModelSelected(model) => workbench_task::select_model(app, model),
         #[cfg(not(target_arch = "wasm32"))]
         ChatMessage::WorkbenchTaskTuiSelected(app_id) => workbench_task::select_tui(app, &app_id),
         #[cfg(target_arch = "wasm32")]
         ChatMessage::WorkbenchTaskSchedulerPageChanged(_)
         | ChatMessage::WorkbenchTaskAgentsLoaded(_, _)
+        | ChatMessage::WorkbenchTaskNative(_)
         | ChatMessage::WorkbenchTaskModelSelected(_)
         | ChatMessage::WorkbenchTaskTuiSelected(_) => Task::none(),
         ChatMessage::MediaPromptSelected(prompt) => append_media_prompt(app, prompt, None, None),

@@ -8,6 +8,98 @@ use iced::widget::text_editor;
 use vw_gateway_client::media::MediaOperation;
 
 #[test]
+fn acp_native_23_shortcut_roundtrips_vendor_values_only_after_confirmation() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use desktop_session::message::chat::{
+        input::popovers::WorkbenchNativeEvent as NativeEvent,
+        native::{NativeAction, NativeReply, NativeScope},
+    };
+    use vw_api_acp_model::native_options::*;
+    let mut app = App::new().0;
+    app.session_state.active_session_id = Some("dispatch".into());
+    app.navigation_tabs.project_path = Some("/projects/a".into());
+    app.session_state.input_popovers.set_media_shortcuts(true);
+    let mut scope = NativeScope::draft(
+        &crate::app::config::gateway_client_endpoint(),
+        app.main_window_id,
+        "dispatch".into(),
+        None,
+        app.navigation_tabs.project_path.clone(),
+        "writer".into(),
+        "codex".into(),
+    );
+    scope.account_generation = app.session_state.gateway_user_generation;
+    app.session_state.input_popovers.workbench_task_scheduler = Some(Page::Agents {
+        mode: WorkbenchTaskMode::NATIVE_ACP,
+        catalog: WorkbenchTaskAgentCatalog::Ready(vec![WorkbenchTaskAgent {
+            key: scope.agent.clone(),
+            label: "Writer".into(),
+            native_scope: Some(scope.clone()),
+        }]),
+    });
+    let emit = |event| Message::Chat(ChatMessage::WorkbenchTaskNative(event));
+    let _ = app.update(emit(NativeEvent::Open("writer".into())));
+    let value = "组织/模型 '$(echo unsafe)'";
+    let respond = |app: &mut App| {
+        let Some(Page::Native { state, .. }) =
+            &app.session_state.input_popovers.workbench_task_scheduler
+        else {
+            panic!()
+        };
+        let reply = NativeReply {
+            scope: scope.clone(),
+            generation: state.generation(),
+            response: AcpNativeResponse::Catalog(AcpNativeCatalog {
+                backend: "codex".into(),
+                options: vec![AcpNativeOption {
+                    address: AcpNativeAddress::Model,
+                    category: Some("model".into()),
+                    name: "Model".into(),
+                    description: None,
+                    read_only: None,
+                    current: Some(AcpNativeValue::Select(value.into())),
+                    state: AcpNativeState::Confirmed,
+                    kind: AcpNativeKind::Select(vec![AcpNativeChoice {
+                        id: value.into(),
+                        name: value.into(),
+                        group: None,
+                        description: None,
+                    }]),
+                }],
+            }),
+        };
+        let _ = app.update(emit(NativeEvent::Loaded(reply)));
+    };
+    respond(&mut app);
+    let entry = AcpNativeEntry {
+        address: AcpNativeAddress::Model,
+        value: AcpNativeValue::Select(value.into()),
+    };
+    let _ = app.update(emit(NativeEvent::Change(NativeAction::Select(
+        entry.clone(),
+    ))));
+    let _ = app.update(emit(NativeEvent::Confirm));
+    assert!(app.session_state.input_text.is_empty());
+    respond(&mut app);
+    let _ = app.update(emit(NativeEvent::Confirm));
+    let draft = &app.session_state.input_text;
+    assert!(!draft.contains("unsafe"));
+    let encoded = draft
+        .split_whitespace()
+        .find_map(|part| part.strip_prefix("--acp-native-selection="))
+        .unwrap();
+    let selection: AcpNativeSelection =
+        serde_json::from_slice(&URL_SAFE_NO_PAD.decode(encoded).unwrap()).unwrap();
+    assert_eq!(selection.values, vec![entry]);
+    assert_eq!(selection.backend, "codex");
+    assert!(
+        !app.current_session_runtime()
+            .request_lifecycle
+            .is_requesting
+    );
+}
+
+#[test]
 fn workbench_task_shortcut_uses_the_current_session_model_in_the_draft() {
     let mut app = App::new().0;
     app.session_state.active_session_id = Some("workbench-dispatch".into());
@@ -17,7 +109,7 @@ fn workbench_task_shortcut_uses_the_current_session_model_in_the_draft() {
     runtime.input_editor = text_editor::Content::with_text("已有任务");
     app.session_state.input_popovers.set_media_shortcuts(true);
     let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
-        Page::Managed(WorkbenchTaskAgent { key: "acp-claude".into(), label: "Claude Code".into() }),
+        Page::Managed(WorkbenchTaskAgent { native_scope: None, key: "acp-claude".into(), label: "Claude Code".into() }),
     ))));
 
     let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskModelSelected(None)));
@@ -37,7 +129,7 @@ fn workbench_task_shortcut_opens_model_search_without_a_default_and_does_not_cha
     let runtime = app.current_session_runtime_mut();
     runtime.model.clear();
     app.session_state.input_popovers.set_media_shortcuts(true);
-    let agent = WorkbenchTaskAgent { key: "acp-gemini".into(), label: "Gemini".into() };
+    let agent = WorkbenchTaskAgent { native_scope: None, key: "acp-gemini".into(), label: "Gemini".into() };
     let _ = app.update(Message::Chat(ChatMessage::WorkbenchTaskSchedulerPageChanged(Some(
         Page::Managed(agent.clone()),
     ))));
@@ -76,6 +168,7 @@ fn workbench_tui_shortcut_passes_the_selected_terminal_to_the_chat_agent() {
     app.session_state.input_popovers.workbench_task_scheduler = Some(Page::Agents {
         mode: WorkbenchTaskMode::Tui,
         catalog: WorkbenchTaskAgentCatalog::Ready(vec![WorkbenchTaskAgent {
+            native_scope: None,
             key: "claude".into(),
             label: "Claude Code".into(),
         }]),

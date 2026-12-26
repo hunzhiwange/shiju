@@ -61,6 +61,15 @@ pub(crate) fn gateway_stream_request_from_state(
                 "acp_permission_mode": acp_permission_mode,
             }))
         });
+    // A running session owns its saved intent. Omission on subsequent turns
+    // lets the gateway revalidate it without replaying stale client preferences.
+    if acp_model_source == AcpModelSource::CliLocal
+        && (submission.execution.acp_force_new_session || submission.session_id.is_none())
+        && let Some(selection) = &submission.execution.acp_native_selection
+    {
+        options.get_or_insert_with(|| json!({}))
+            [vw_api_acp_model::native_options::ACP_NATIVE_SELECTION] = json!(selection);
+    }
     if subagent_mode_enabled {
         let options = options.get_or_insert_with(|| json!({}));
         options["allowed_tools"] = json!(allowed_tools);
@@ -92,6 +101,7 @@ pub(crate) fn gateway_stream_request_from_state(
             })
             .cloned(),
         reasoning_effort: match submission.execution.effort {
+            _ if acp_model_source == AcpModelSource::CliLocal => None,
             ReasoningEffort::Auto => None,
             ReasoningEffort::None => {
                 Some(vw_api_chat_identity::ReasoningEffortDto::None)

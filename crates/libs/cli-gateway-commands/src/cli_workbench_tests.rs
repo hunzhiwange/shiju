@@ -584,3 +584,41 @@ fn serve<const N: usize>(replies: [Reply; N]) -> (u16, Receiver<RecordedRequest>
     });
     (port, received)
 }
+
+#[test]
+fn acp_native_18_workbench_one_argument_roundtrip_and_rejections() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join("unexpected");
+    let raw = format!("模型 ' \" `touch {}` $(false)", marker.display());
+    let selection = json!({"backend":"codex","values":[
+        {"address":"model","value":raw},
+        {"address":{"config":"quick mode"},"value":false}
+    ]});
+    let parse = |source: &str, payload: &str, extra: &[&str]| {
+        let arg = format!("--acp-native-selection={}", URL_SAFE_NO_PAD.encode(payload));
+        let cli = Cli::try_parse_from(
+            ["shiju", "workbench", "start", "acp", "acp-codex", "--model-source", source, &arg]
+                .into_iter()
+                .chain(extra.iter().copied()),
+        )
+        .ok()?;
+        let Commands::Workbench(args) = cli.command else { return None };
+        let super::WorkbenchCommand::Start { target } = args.command else { return None };
+        target.into_request(None, &mut Cursor::new(b"")).ok()
+    };
+    let payload = selection.to_string();
+    let request = parse("cli-local", &payload, &[]).unwrap();
+    assert_eq!(json!(request.acp.unwrap().acp_native_selection), selection);
+    assert!(!marker.exists());
+    assert!(parse("session-model", &payload, &[]).is_none());
+    assert!(parse("cli-local", &payload, &["--model", "x"]).is_none());
+    for invalid in [
+        payload.replace("quick mode", "quick\\nmode"),
+        payload.replace("\"backend\":", "\"backend\":\"other\",\"backend\":"),
+        payload.replace(r#"{"config":"quick mode"}"#, r#""model""#),
+        "bad".into(),
+    ] {
+        assert!(parse("cli-local", &invalid, &[]).is_none());
+    }
+}

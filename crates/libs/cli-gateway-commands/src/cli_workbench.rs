@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Result;
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::{Args, Subcommand, ValueEnum};
 use cli_api_core::{ApiOptions, context::ApiContext, ensure_confirmed, output::write_json};
 use cli_gateway_transport::gateway::GatewayClientBootstrapConfig;
@@ -74,6 +75,9 @@ enum StartTarget {
         model_source: ModelSource,
         #[arg(long)]
         model: Option<String>,
+        /// Cli-local only. Pass --acp-native-selection=<base64url-no-pad of UTF-8 AcpNativeSelection JSON> as one argv element.
+        #[arg(long, conflicts_with = "model", require_equals = true)]
+        acp_native_selection: Option<String>,
     },
     NativeCli {
         app_id: String,
@@ -143,8 +147,25 @@ impl StartTarget {
                 }),
                 None,
             ),
-            Self::Acp { agent, model_source, model } => {
-                (CliWorkbenchTarget::Acp { agent }, Some(model_source.options(model)?), None)
+            Self::Acp { agent, model_source, model, acp_native_selection } => {
+                let mut options = model_source.options(model)?;
+                if let Some(encoded) = acp_native_selection {
+                    let invalid =
+                        || Failure::invalid("invalid --acp-native-selection (requires cli-local)");
+                    if encoded.len() > 256 * 1024 {
+                        return Err(invalid());
+                    }
+                    let bytes = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| invalid())?;
+                    if bytes.iter().any(u8::is_ascii_control) {
+                        return Err(invalid());
+                    }
+                    options.acp_native_selection =
+                        Some(serde_json::from_slice(&bytes).map_err(|_| invalid())?);
+                    if !options.valid_native_selection() {
+                        return Err(invalid());
+                    }
+                }
+                (CliWorkbenchTarget::Acp { agent }, Some(options), None)
             }
             Self::NativeCli { app_id, prompt_stdin } => (
                 CliWorkbenchTarget::NativeCli { app_id },

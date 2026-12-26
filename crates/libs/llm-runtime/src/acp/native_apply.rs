@@ -64,27 +64,24 @@ pub(super) fn saved(record: &SessionRecord) -> Option<&NativeControls> {
 }
 
 pub(super) fn display(mut cat: AcpNativeCatalog, record: &SessionRecord) -> AcpNativeCatalog {
-    if let Some(state) = saved(record) {
-        for o in &mut cat.options {
-            if state.needs_resync {
-                o.state = AcpNativeState::Invalidated;
-            } else if o.address == AcpNativeAddress::Model
-                && let Some(entry) = state
-                    .acp_native_selection
-                    .iter()
-                    .flat_map(|s| &s.values)
-                    .find(|e| e.address == o.address)
-            {
+    // A current value alone is not an explicit selection. Session editors must
+    // be able to round-trip the saved intent without pinning agent defaults.
+    let state = saved(record);
+    for o in &mut cat.options {
+        let selected = state
+            .and_then(|s| s.acp_native_selection.as_ref())
+            .and_then(|s| s.values.iter().find(|entry| entry.address == o.address));
+        if state.is_some_and(|s| s.needs_resync) {
+            o.state = AcpNativeState::Invalidated;
+        } else if let Some(entry) = selected {
+            if o.address == AcpNativeAddress::Model {
                 o.current = Some(entry.value.clone());
                 o.state = AcpNativeState::Acknowledged;
-            } else if state
-                .acp_native_selection
-                .iter()
-                .flat_map(|s| &s.values)
-                .any(|e| e.address == o.address && o.current.as_ref() != Some(&e.value))
-            {
+            } else if o.current.as_ref() != Some(&entry.value) {
                 o.state = AcpNativeState::Invalidated;
             }
+        } else {
+            o.state = AcpNativeState::Default;
         }
     }
     cat

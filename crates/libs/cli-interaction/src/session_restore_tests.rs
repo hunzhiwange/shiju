@@ -701,3 +701,23 @@ fn read_request_path(stream: &mut TcpStream) -> String {
         .expect("session gateway request path")
         .to_string()
 }
+
+#[test]
+fn acp_native_18_restore_only_explicit_values() {
+    let mut restored = json!(snapshot("explicit", "Recovered", "answer"));
+    restored["agent_binding"] = json!({"agent":"acp-codex","acp_agent":"codex"});
+    let (endpoint, _requests, server) = gateway_fixture(vec![
+        GatewayResponse::ok(navigation_info("explicit", "ordinary", None)),
+        GatewayResponse::ok(restored),
+        GatewayResponse::ok(json!({"acp_model_source":"cli_local","connected":true,"options":[]})),
+        GatewayResponse::ok(json!({"catalog":{"backend":"codex","options":[
+            {"address":"model","category":"model","kind":{"select":[{"id":"A B","name":"Alpha"}]},"name":"Model","current":"A B","state":"acknowledged"},
+            {"address":{"config":"fast"},"category":"speed","kind":"boolean","name":"Fast","current":false,"state":"default"}
+        ]}})),
+    ]);
+    let mut runtime = test_runtime(endpoint, "explicit");
+    let state = restore_or_create_session_state(&mut runtime).unwrap();
+    assert_eq!(state.session_options.acp_native_selection.as_ref().unwrap().values.len(), 1);
+    assert!(GatewayV3Bridge::session_display_data(&runtime, &state).model.contains("Alpha"));
+    server.join().unwrap();
+}

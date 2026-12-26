@@ -294,6 +294,11 @@ pub(crate) fn encode_acp_option_selection(config_id: &str, value: &str) -> Strin
 }
 
 pub(super) fn parse_acp_option_selection(item_id: &str) -> Result<CommandRoute, String> {
+    if let Some(payload) = item_id.strip_prefix("native:") {
+        return serde_json::from_str(payload)
+            .map(CommandRoute::ApplyNativeOption)
+            .map_err(|_| "无效的 ACP 选项".to_string());
+    }
     let rest = item_id
         .strip_prefix("acp_config:")
         .ok_or_else(|| format!("invalid ACP option selection: {item_id}"))?;
@@ -308,9 +313,9 @@ pub(super) fn parse_acp_option_selection(item_id: &str) -> Result<CommandRoute, 
     {
         return Err(format!("malformed ACP option selection: {item_id}"));
     }
-    let config_id = payload[..len].trim();
-    let value = payload[len + 1..].trim();
-    if config_id.is_empty() || value.is_empty() {
+    let config_id = &payload[..len];
+    let value = &payload[len + 1..];
+    if config_id.trim().is_empty() || value.trim().is_empty() {
         return Err("ACP option selection requires non-empty option id and choice".to_string());
     }
     Ok(CommandRoute::ApplyAcpSessionOption {

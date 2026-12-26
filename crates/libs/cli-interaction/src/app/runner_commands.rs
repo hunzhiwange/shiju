@@ -345,6 +345,16 @@ impl ActiveRunner {
                     }
                     RunnerControl::Continue
                 }
+                CommandRoute::ApplyNativeOption(entry) => {
+                    if self.session_bootstrap_in_flight {
+                        push_runner_error(app, "会话历史正在加载");
+                    } else if let Err(error) = self.ensure_session_mutation_idle(app) {
+                        push_runner_error(app, error);
+                    } else {
+                        app.apply_native_option(entry);
+                    }
+                    RunnerControl::Continue
+                }
                 CommandRoute::ApplyAcpSessionOption { config_id, value } => {
                     if self.session_bootstrap_in_flight {
                         push_runner_error(app, "会话历史正在加载");

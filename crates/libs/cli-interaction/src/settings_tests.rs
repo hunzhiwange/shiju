@@ -228,7 +228,7 @@ fn source_command_switches_model_source_and_surfaces_unsupported_reason() {
     assert_eq!(app.state().session_options.acp_model_source, AcpModelSource::CliLocal);
     assert_eq!(
         GatewayV3Bridge::session_display_data(app.runtime(), app.state()).model,
-        "codex · 智能体模型"
+        "codex · 智能体默认"
     );
 
     runner
@@ -245,65 +245,127 @@ fn source_command_switches_model_source_and_surfaces_unsupported_reason() {
 }
 
 #[test]
-fn acp_effort_reads_and_commits_live_acp_session_options_and_echoes_header() {
-    let get_options = r#"{
-        "acp_model_source": "cli_local",
-        "connected": true,
-        "options": [{
-            "kind": {"kind": "config", "id": "reasoning_effort"},
-            "name": "推理强度",
-            "current": "medium",
-            "choices": [
-                {"id": "low", "name": "低"},
-                {"id": "medium", "name": "中"},
-                {"id": "high", "name": "高"}
-            ]
-        }]
-    }"#;
-    let put_confirmed = r#"{
-        "acp_model_source": "cli_local",
-        "connected": true,
-        "options": [{
-            "kind": {"kind": "config", "id": "reasoning_effort"},
-            "name": "推理强度",
-            "current": "high",
-            "choices": [
-                {"id": "low", "name": "低"},
-                {"id": "medium", "name": "中"},
-                {"id": "high", "name": "高"}
-            ]
-        }]
-    }"#;
-    let (port, server) = spawn_json_sequence_server(vec![get_options, put_confirmed]);
-    let mut state = TuiState::default();
+fn acp_native_18_active_category_readback_and_failed_update() {
+    let before = r#"{"catalog":{"backend":"codex","options":[{"address":{"config":"custom effort"},"category":"thought_level","name":"强度","kind":{"select":[{"id":"mid","name":"中"},{"id":"high 2","name":"高"}]},"current":"mid","state":"default"}]}}"#;
+    let after = r#"{"catalog":{"backend":"codex","options":[{"address":{"config":"custom effort"},"category":"thought_level","name":"强度","kind":{"select":[{"id":"high 2","name":"高"}]},"current":"high 2","state":"confirmed"}]}}"#;
+    let (port, server) = spawn_json_sequence_server(vec![before, after, r#"{"failed":"busy"}"#]);
+    let mut state = native_state();
     state.session.session_id = Some("settings-session".into());
-    state.session_options.select_acp_backend(Some("codex".into()));
-    state.session_options.acp_model_source =
-        vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
-
     let mut app = V3GatewayApp::new(runtime_for_port(port), state);
     let mut runner = ActiveRunner::new();
-
-    runner
-        .execute_action(&mut app, V3Action::Submit { text: "/effort".into(), attachments: vec![] });
-    assert_eq!(
-        GatewayV3Bridge::session_display_data(app.runtime(), app.state()).model,
-        "codex · 智能体模型 · 中"
+    runner.execute_action(
+        &mut app,
+        V3Action::Submit { text: "/effort high 2".into(), attachments: vec![] },
     );
-
+    let label = GatewayV3Bridge::session_display_data(app.runtime(), app.state()).model;
+    assert!(label.contains("高"));
     runner.execute_action(
         &mut app,
         V3Action::Select {
             surface: SETTINGS_ACP_OPTIONS_SURFACE.into(),
-            item_id: encode_acp_option_selection("reasoning_effort", "high"),
+            item_id: "native:null".into(),
         },
     );
-    assert_eq!(
-        GatewayV3Bridge::session_display_data(app.runtime(), app.state()).model,
-        "codex · 智能体模型 · 高"
-    );
-
-    let requests = server.join().expect("acp options fixture");
+    assert_eq!(label, GatewayV3Bridge::session_display_data(app.runtime(), app.state()).model);
+    let requests = server.join().unwrap();
     assert!(requests[0].starts_with("GET /v1/session/settings-session/acp-options"));
-    assert!(requests[1].starts_with("PUT /v1/session/settings-session/acp-options"));
+    assert!(requests[0].contains("native=true"));
+    assert!(requests[1].starts_with("PUT "));
+}
+
+fn native_state() -> TuiState {
+    let mut state = TuiState::default();
+    state.session_options.select_acp_backend(Some("codex".into()));
+    state.session_options.acp_model_source =
+        vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
+    state
+}
+
+#[test]
+fn acp_native_18_draft_boolean_no_effort_cancel_and_first_send() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let project = r#"{"project":{"id":"demo","name":"demo","directory":"/tmp/settings-work","display_path":"demo","status":"ready","created_at_ms":1,"updated_at_ms":2,"git":{"is_repo":false,"has_uncommitted_changes":false}}}"#;
+    let before = r#"{"catalog":{"backend":"codex","options":[{"address":{"config":"fast mode"},"category":"speed","name":"快速","kind":"boolean","current":true,"state":"confirmed"}]}}"#;
+    let after = r#"{"catalog":{"backend":"codex","options":[{"address":{"config":"fast mode"},"category":"speed","name":"快速","kind":"boolean","current":false,"state":"confirmed"}]}}"#;
+    let (port, server) = spawn_json_sequence_server(vec![
+        project, before, project, before, project, before, project, after,
+    ]);
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(GatewayEndpoint::new("127.0.0.1", port)).unwrap(),
+        GatewaySessionSeed::new(PathBuf::from("/tmp/settings-work")),
+    );
+    let mut app = V3GatewayApp::new(runtime, native_state());
+    let mut runner = ActiveRunner::new();
+    runner
+        .execute_action(&mut app, V3Action::Submit { text: "/effort".into(), attachments: vec![] });
+    assert!(app.state().session_options.acp_reasoning_label().is_none());
+    runner.execute_action(
+        &mut app,
+        V3Action::Submit { text: "/acp-options".into(), attachments: vec![] },
+    );
+    let cancel = app.widget_mut().handle_key_event(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    runner.execute_action(&mut app, cancel);
+    assert!(app.state().session_options.acp_native_selection.is_none());
+    runner.execute_action(
+        &mut app,
+        V3Action::Submit { text: "/acp-options".into(), attachments: vec![] },
+    );
+    for key in [
+        KeyCode::Char('f'),
+        KeyCode::Char('a'),
+        KeyCode::Char('l'),
+        KeyCode::Char('s'),
+        KeyCode::Char('e'),
+        KeyCode::Enter,
+    ] {
+        let action = app.widget_mut().handle_key_event(KeyEvent::new(key, KeyModifiers::NONE));
+        runner.execute_action(&mut app, action);
+    }
+    let submission = build_prompt_submission(app.state(), "hello").unwrap();
+    let request = gateway_stream_request_from_state(app.state(), &submission);
+    assert_eq!(
+        request.options.unwrap()["acp_native_selection"]["values"][0],
+        serde_json::json!({"address":{"config":"fast mode"},"value":false})
+    );
+    assert_eq!(
+        server.join().unwrap().iter().filter(|r| r.contains("/v1/acp-native-draft")).count(),
+        4
+    );
+}
+
+#[test]
+fn acp_native_18_locked_model_replaces_dependent_catalog_and_clears() {
+    let initial = r#"{"catalog":{"backend":"codex","options":[
+        {"address":{"config":"vendor model"},"category":"model","name":"模型","kind":{"select":[{"id":"A","name":"Alpha"},{"id":" B / 2 ","name":"Beta"}]},"current":"A","state":"default"},
+        {"address":{"config":"effort"},"category":"thought_level","name":"思考","kind":{"select":[{"id":"high","name":"High"}]},"current":"high","state":"confirmed"}
+    ]}}"#;
+    let changed = r#"{"catalog":{"backend":"codex","options":[
+        {"address":{"config":"vendor model"},"category":"model","name":"模型","kind":{"select":[{"id":" B / 2 ","name":"Beta"}]},"current":" B / 2 ","state":"confirmed"}
+    ]}}"#;
+    let cleared = r#"{"catalog":{"backend":"codex","options":[
+        {"address":{"config":"vendor model"},"category":"model","name":"模型","kind":{"select":[{"id":"A","name":"Alpha"}]},"current":"A","state":"default"}
+    ]}}"#;
+    let (port, server) = spawn_json_sequence_server(vec![initial, changed, cleared]);
+    let mut state = native_state();
+    state.session.session_id = Some("settings-session".into());
+    let mut app = V3GatewayApp::new(runtime_for_port(port), state);
+    let mut runner = ActiveRunner::new();
+    runner
+        .execute_action(&mut app, V3Action::Submit { text: "/model".into(), attachments: vec![] });
+    let select = |id: &str| V3Action::Select {
+        surface: SETTINGS_ACP_OPTIONS_SURFACE.into(),
+        item_id: id.into(),
+    };
+    runner.execute_action(
+        &mut app,
+        select(r#"native:{"address":{"config":"vendor model"},"value":" B / 2 "}"#),
+    );
+    let options = &app.state().session_options;
+    assert_eq!(options.native_label("model"), Some("Beta"));
+    assert!(options.acp_reasoning_label().is_none());
+    assert_eq!(options.acp_native_selection.as_ref().unwrap().values.len(), 1);
+    runner.execute_action(&mut app, select("native:null"));
+    assert!(app.state().session_options.acp_native_selection.is_none());
+    assert_eq!(app.state().session_options.native_label("model"), Some("Alpha"));
+    assert_eq!(server.join().unwrap().len(), 3);
 }

@@ -179,7 +179,9 @@ impl SettingsPanel {
         panel.acp_backend_options.clone_from(&capabilities.acp_backends);
         for row in &mut panel.rows {
             row.unavailable_reason = match row.key {
-                SettingKey::Model if capabilities.models.is_empty() => {
+                SettingKey::Model
+                    if panel.pending.acp_backend.is_none() && capabilities.models.is_empty() =>
+                {
                     Some("当前没有发现可选模型".to_string())
                 }
                 SettingKey::DelegateAgent if capabilities.delegate_agents.len() <= 1 => {
@@ -200,9 +202,10 @@ impl SettingsPanel {
                     Some("Gateway 安全配置未声明完整访问能力".to_string())
                 }
                 SettingKey::Effort
-                    if capabilities
-                        .efforts_for_model(panel.pending.model.as_deref())
-                        .is_empty() =>
+                    if panel.pending.acp_backend.is_none()
+                        && capabilities
+                            .efforts_for_model(panel.pending.model.as_deref())
+                            .is_empty() =>
                 {
                     Some("当前 provider 未声明推理强度能力".to_string())
                 }

@@ -68,6 +68,16 @@ pub(super) fn resumed_state(
             )?;
             options.acp_model_source = acp.acp_model_source;
             options.sync_acp_options(&acp);
+            if options.uses_native()
+                && acp.connected
+                && fork_execution_started != Some(false)
+                && let Ok(vw_api_acp_model::native_options::AcpNativeResponse::Catalog(catalog)) =
+                    block_on_gateway(
+                        client.acp_native_options(&loaded.session.id, directory.as_deref()),
+                    )
+            {
+                options.restore_native(catalog);
+            }
             if let Some(selection) = acp.selected_model {
                 options.model = selection.model.map(|model| match selection.provider_id {
                     Some(provider) if !model.starts_with(&format!("{provider}/")) => {

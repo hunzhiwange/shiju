@@ -136,6 +136,13 @@ impl ActiveRunner {
                 if app.state.session.fork_execution_started == Some(false) {
                     app.state.session.fork_execution_started = Some(true);
                 }
+                if app.state.session_options.uses_native()
+                    && app.state.session.session_id.is_some()
+                    && app.state.session_options.native_catalog.is_some()
+                    && let Err(error) = app.refresh_native()
+                {
+                    push_runner_error(app, error);
+                }
             }
             if let Some((text, attachments)) = self.chat_submission.take()
                 && app.pending_first_response

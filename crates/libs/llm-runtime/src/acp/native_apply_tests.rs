@@ -124,3 +124,24 @@ fn acp_native_10_legacy_ack_and_async_invalidation_are_distinct() {
     assert_eq!(shown.options[1].current, Some(AcpNativeValue::Select("B".into())));
     assert_eq!(info.models.unwrap().current_model_id.to_string(), "A");
 }
+
+#[test]
+fn acp_native_18_live_default_is_not_an_explicit_choice() {
+    let record = record(std::path::Path::new("/fixture"));
+    let catalog = AcpNativeCatalog {
+        backend: "fixture".into(),
+        options: vec![AcpNativeOption {
+            address: AcpNativeAddress::Config("fast".into()),
+            category: Some("speed".into()),
+            name: "Fast".into(),
+            description: None,
+            kind: AcpNativeKind::Boolean,
+            current: Some(AcpNativeValue::Boolean(false)),
+            state: AcpNativeState::Confirmed,
+            read_only: None,
+        }],
+    };
+    let shown = display(catalog, &record);
+    assert_eq!(shown.options[0].state, AcpNativeState::Default);
+    assert_eq!(shown.options[0].current, Some(AcpNativeValue::Boolean(false)));
+}

@@ -46,7 +46,6 @@ impl V3GatewayApp {
         if self.state.session_options.acp_backend.is_some() {
             self.state.session_options.acp_session_mode =
                 cli_interaction_model::session_mode::AcpSessionMode::ForceNew;
-            self.state.session_options.acp_options.clear();
         }
         Ok(())
     }
@@ -317,6 +316,10 @@ impl V3GatewayApp {
             next_state.session_options.acp_model_source = restored_options.acp_model_source;
             next_state.session_options.acp_session_mode = restored_options.acp_session_mode;
             next_state.session_options.acp_options = restored_options.acp_options;
+            next_state.session_options.native_catalog = restored_options.native_catalog;
+            next_state.session_options.acp_native_selection = restored_options.acp_native_selection;
+        } else {
+            next_state.session_options.reset_acp_options();
         }
         next_state.session_capabilities = self.state.session_capabilities.clone();
         next_state.model_catalog = self.state.model_catalog.clone();
@@ -351,6 +354,11 @@ impl V3GatewayApp {
         let model = state.session_options.model.take();
         state.session_options = self.state.session_options.clone();
         state.session_options.model = model;
+        state.session_options.reset_acp_options();
+        if state.session_options.acp_backend.is_some() {
+            state.session_options.acp_session_mode =
+                cli_interaction_model::session_mode::AcpSessionMode::ForceNew;
+        }
         state.theme_name = self.state.theme_name.clone();
         state.status.provider_name = self.state.status.provider_name.clone();
         if state.status.model_name.is_none() {

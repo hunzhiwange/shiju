@@ -710,3 +710,23 @@ fn read_request(stream: &mut TcpStream) -> GatewayRequest {
     }
     GatewayRequest { path, body: bytes[body_start..body_start + content_length].to_vec() }
 }
+
+#[test]
+fn acp_native_18_default_omitted_explicit_snapshot_preserves_raw_id() {
+    let mut state = TuiState::default();
+    state.session_options.select_acp_backend(Some("codex".into()));
+    state.session_options.acp_model_source =
+        vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
+    state.session_options.effort = cli_interaction_model::ReasoningEffort::High;
+    let intent = json!({"backend":"codex","values":[{"address":"model","value":" A / B "}]});
+    for expected in [None, Some(intent)] {
+        state.session_options.acp_native_selection =
+            expected.clone().map(|v| serde_json::from_value(v).unwrap());
+        let submission = super::controller::build_prompt_submission(&state, "test").unwrap();
+        state.session_options.acp_native_selection = None;
+        let body = super::request::gateway_stream_request_from_state(&state, &submission);
+        assert_eq!(body.options.unwrap().get("acp_native_selection"), expected.as_ref());
+        assert_eq!(body.reasoning_effort, None);
+        assert_eq!(body.model, None);
+    }
+}

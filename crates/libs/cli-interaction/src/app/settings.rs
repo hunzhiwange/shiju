@@ -1,3 +1,4 @@
+mod native;
 use super::{
     GatewayV3Bridge, PermissionMode, ReasoningEffort, Result, SETTINGS_ACCESS_SURFACE,
     SETTINGS_ACP_OPTIONS_SURFACE, SETTINGS_ACP_SURFACE, SETTINGS_DELEGATE_SURFACE,
@@ -9,7 +10,7 @@ use super::{
 };
 
 use cli_gateway_transport::gateway::block_on_gateway;
-use cli_interaction_model::session_mode::acp_reasoning_effort_option;
+use cli_interaction_model::session_mode::managed_reasoning_effort_option;
 use gateway_session::GatewaySessionClient;
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource, AcpModelSourceCapability, AcpModelSourceRejectionReason, AcpModelSourceUpdate,
@@ -138,7 +139,7 @@ impl V3GatewayApp {
                     && self.state.session_options.acp_backend.is_some()
                     && self.state.session_options.acp_model_source == AcpModelSource::CliLocal
                 {
-                    "ACP 智能体模型".to_string()
+                    self.state.session_options.native_summary()
                 } else if row.key == SettingKey::Effort
                     && self.state.session_options.acp_backend.is_some()
                 {
@@ -151,6 +152,11 @@ impl V3GatewayApp {
                     panel.value_label(row.key)
                 };
                 let unavailable_reason = match row.key {
+                    SettingKey::Model | SettingKey::Effort | SettingKey::AcpOptions
+                        if self.state.session_options.uses_native() =>
+                    {
+                        None
+                    }
                     SettingKey::Model | SettingKey::DelegateAgent | SettingKey::AcpBackend
                         if self.model_and_agent_locked() =>
                     {
@@ -282,6 +288,10 @@ impl V3GatewayApp {
     }
 
     pub(super) fn open_model_picker(&mut self) {
+        if self.state.session_options.uses_native() {
+            self.open_native(SettingKey::Model, None);
+            return;
+        }
         if self.model_and_agent_locked() {
             push_runner_error(self, "会话开始后不能切换模型，请使用 /new");
             return;
@@ -359,6 +369,10 @@ impl V3GatewayApp {
     }
 
     pub(super) fn open_effort_picker(&mut self) {
+        if self.state.session_options.uses_native() {
+            self.open_native(SettingKey::Effort, None);
+            return;
+        }
         if self.state.session_options.acp_backend.is_some() {
             let Some(session_id) = self.state.session.session_id.clone() else {
                 push_runner_error(
@@ -374,7 +388,7 @@ impl V3GatewayApp {
                     return;
                 }
             };
-            let Some(option) = acp_reasoning_effort_option(&loaded.options) else {
+            let Some(option) = managed_reasoning_effort_option(&loaded.options) else {
                 let message = if !loaded.connected {
                     "ACP 会话当前未连接，发送消息建立连接后可读取后端支持的推理强度"
                 } else {
@@ -438,6 +452,10 @@ impl V3GatewayApp {
     }
 
     pub(super) fn open_acp_options_picker(&mut self) {
+        if self.state.session_options.uses_native() {
+            self.open_native(SettingKey::AcpOptions, None);
+            return;
+        }
         if self.state.session_options.acp_backend.is_none() {
             push_runner_error(self, "请先通过 /agent 选择 ACP 智能体");
             return;
@@ -458,7 +476,10 @@ impl V3GatewayApp {
             let AcpOptionKind::Config { id: ref config_id } = option.kind else {
                 continue;
             };
-            if config_id == "model" || option.choices.is_empty() {
+            if config_id == "model"
+                || option.choices.is_empty()
+                || managed_reasoning_effort_option(&loaded.options) == Some(option)
+            {
                 continue;
             }
             for choice in &option.choices {
@@ -636,6 +657,10 @@ impl V3GatewayApp {
     }
 
     pub(super) fn apply_model(&mut self, model: String) {
+        if self.state.session_options.uses_native() && model == CLI_LOCAL_MODEL {
+            self.open_model_picker();
+            return;
+        }
         if self.model_and_agent_locked() {
             push_runner_error(self, "会话开始后不能切换模型，请使用 /new");
             return;
@@ -669,7 +694,7 @@ impl V3GatewayApp {
         if self.state.session_options.acp_backend.is_some() {
             self.state.session_options.acp_session_mode =
                 cli_interaction_model::session_mode::AcpSessionMode::ForceNew;
-            self.state.session_options.acp_options.clear();
+            self.state.session_options.reset_acp_options();
         }
         self.show_settings_updated();
     }
@@ -684,6 +709,9 @@ impl V3GatewayApp {
             return;
         }
         let mut values = self.settings_values();
+        if source == AcpModelSource::CliLocal && self.state.session_options.uses_native() {
+            return;
+        }
         if source == AcpModelSource::SessionModel && values.model.is_none() {
             values.model = self.state.session_capabilities.models.first().cloned();
             if values.model.is_none() {
@@ -706,7 +734,7 @@ impl V3GatewayApp {
         self.state.session_options.acp_model_source = source;
         self.state.session_options.acp_session_mode =
             cli_interaction_model::session_mode::AcpSessionMode::ForceNew;
-        self.state.session_options.acp_options.clear();
+        self.state.session_options.reset_acp_options();
         self.show_settings_updated();
     }
 
@@ -770,6 +798,10 @@ impl V3GatewayApp {
     }
 
     pub(super) fn apply_effort_query(&mut self, query: String) {
+        if self.state.session_options.uses_native() {
+            self.open_native(SettingKey::Effort, Some(&query));
+            return;
+        }
         if self.state.session_options.acp_backend.is_none() {
             match parse_effort(&query) {
                 Ok(effort) => self.apply_effort(effort),
@@ -788,7 +820,7 @@ impl V3GatewayApp {
                 return;
             }
         };
-        let Some(option) = acp_reasoning_effort_option(&loaded.options) else {
+        let Some(option) = managed_reasoning_effort_option(&loaded.options) else {
             let message = if !loaded.connected {
                 "ACP 会话当前未连接，发送消息建立连接后可读取后端支持的推理强度"
             } else {
@@ -823,6 +855,10 @@ impl V3GatewayApp {
     pub(super) fn apply_acp_session_option(&mut self, config_id: String, value: String) {
         if self.state.session_options.acp_backend.is_none() {
             push_runner_error(self, "请先选择 ACP 智能体");
+            return;
+        }
+        if self.state.session_options.uses_native() {
+            push_runner_error(self, "请重新打开原生选项");
             return;
         }
         if config_id == "model" {
@@ -1027,6 +1063,9 @@ impl V3GatewayApp {
         self.state.session_options.delegate_agent.clone_from(&values.delegate_agent);
         self.state.session_options.select_acp_backend(values.acp_backend.clone());
         self.state.session_options.acp_model_source = source;
+        if agent_changed {
+            self.state.session_options.reset_acp_options();
+        }
         if agent_changed && values.acp_backend.is_some() {
             self.state.session_options.acp_session_mode =
                 cli_interaction_model::session_mode::AcpSessionMode::ForceNew;

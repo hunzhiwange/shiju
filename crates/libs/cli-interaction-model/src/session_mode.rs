@@ -1,7 +1,9 @@
 use vw_api_acp_model::acp_model_source::AcpModelSource;
 use vw_api_acp_model::acp_session::{AcpOptionKind, AcpSessionOption, AcpSessionOptions};
+use vw_api_acp_model::native_options::*;
 
-pub fn acp_reasoning_effort_option(options: &[AcpSessionOption]) -> Option<&AcpSessionOption> {
+/// Compatibility path for managed SessionModel connections without native categories.
+pub fn managed_reasoning_effort_option(options: &[AcpSessionOption]) -> Option<&AcpSessionOption> {
     options.iter().find(|option| {
         !option.choices.is_empty()
             && matches!(
@@ -65,6 +67,7 @@ pub struct SessionExecutionSnapshot {
     pub delegate_agent: Option<String>,
     pub acp_backend: Option<String>,
     pub acp_model_source: AcpModelSource,
+    pub acp_native_selection: Option<AcpNativeSelection>,
     pub acp_force_new_session: bool,
     pub full_access_enabled: bool,
     pub subagent_mode_enabled: bool,
@@ -159,6 +162,8 @@ pub struct SessionOptions {
     pub acp_backend: Option<String>,
     pub acp_model_source: AcpModelSource,
     pub acp_session_mode: AcpSessionMode,
+    pub acp_native_selection: Option<AcpNativeSelection>,
+    pub native_catalog: Option<AcpNativeCatalog>,
     pub acp_options: Vec<AcpSessionOption>,
     pub access_mode: AccessMode,
     pub subagent_mode: SubagentMode,
@@ -180,6 +185,7 @@ impl SessionOptions {
             delegate_agent: self.delegate_agent.clone(),
             acp_backend: self.acp_backend.clone(),
             acp_model_source: self.acp_model_source,
+            acp_native_selection: self.acp_native_selection.clone(),
             acp_force_new_session: self.acp_session_mode == AcpSessionMode::ForceNew,
             full_access_enabled: self.full_access_enabled(),
             subagent_mode_enabled: self.subagent_mode == SubagentMode::Enabled,
@@ -196,7 +202,82 @@ impl SessionOptions {
             if backend.is_some() { AcpSessionMode::ForceNew } else { AcpSessionMode::Reuse };
         self.acp_backend = backend;
         self.acp_model_source = AcpModelSource::default();
+        self.reset_acp_options();
+    }
+
+    pub fn reset_acp_options(&mut self) {
         self.acp_options.clear();
+        self.native_catalog = None;
+        self.acp_native_selection = None;
+    }
+
+    pub fn uses_native(&self) -> bool {
+        self.acp_backend.is_some() && self.acp_model_source == AcpModelSource::CliLocal
+    }
+
+    pub fn restore_native(&mut self, catalog: AcpNativeCatalog) {
+        if !self.uses_native() || self.acp_backend.as_ref() != Some(&catalog.backend) {
+            return;
+        }
+        let values: Vec<_> = catalog
+            .options
+            .iter()
+            .filter(|option| {
+                option.read_only.is_none()
+                    && matches!(
+                        option.state,
+                        AcpNativeState::Confirmed | AcpNativeState::Acknowledged
+                    )
+            })
+            .filter_map(|option| {
+                Some(AcpNativeEntry {
+                    address: option.address.clone(),
+                    value: option.current.clone()?,
+                })
+            })
+            .collect();
+        self.acp_native_selection = (!values.is_empty())
+            .then(|| AcpNativeSelection { backend: catalog.backend.clone(), values });
+        self.native_catalog = Some(catalog);
+    }
+
+    pub fn native_label(&self, category: &str) -> Option<&str> {
+        let option = self
+            .native_catalog
+            .as_ref()?
+            .options
+            .iter()
+            .find(|o| o.category.as_deref() == Some(category))?;
+        if option.state == AcpNativeState::Invalidated {
+            return Some("已失效，请重选");
+        }
+        match (&option.kind, option.current.as_ref()?) {
+            (AcpNativeKind::Select(values), AcpNativeValue::Select(id)) => {
+                Some(values.iter().find(|c| &c.id == id).map_or(id.as_str(), |c| c.name.as_str()))
+            }
+            (_, AcpNativeValue::Boolean(value)) => Some(if *value { "true" } else { "false" }),
+            _ => None,
+        }
+    }
+
+    pub fn native_summary(&self) -> String {
+        if self.native_catalog.is_none() && self.acp_session_mode == AcpSessionMode::Reuse {
+            return "智能体模型 · 待读取".into();
+        }
+        let options = self.native_catalog.iter().flat_map(|c| &c.options);
+        let status = if options.clone().any(|o| o.state == AcpNativeState::Invalidated) {
+            "已失效，请重选"
+        } else if self.acp_native_selection.is_none() {
+            "智能体默认"
+        } else if options.clone().any(|o| o.state == AcpNativeState::Pending) {
+            "待确认"
+        } else if options.clone().any(|o| o.state == AcpNativeState::Acknowledged) {
+            "已应答"
+        } else {
+            "已选择"
+        };
+        self.native_label("model")
+            .map_or_else(|| status.into(), |model| format!("{model} · {status}"))
     }
 
     pub fn sync_acp_options(&mut self, options: &AcpSessionOptions) {
@@ -204,7 +285,10 @@ impl SessionOptions {
     }
 
     pub fn acp_reasoning_label(&self) -> Option<&str> {
-        let option = acp_reasoning_effort_option(&self.acp_options)?;
+        if self.uses_native() {
+            return self.native_label("thought_level");
+        }
+        let option = managed_reasoning_effort_option(&self.acp_options)?;
         option
             .choices
             .iter()

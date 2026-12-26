@@ -48,7 +48,7 @@ impl GatewayV3Bridge {
             let prefix = if state.session_options.acp_model_source
                 == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
             {
-                format!("{backend} · 智能体模型")
+                format!("{backend} · {}", state.session_options.native_summary())
             } else {
                 format!("{backend} · {model}")
             };

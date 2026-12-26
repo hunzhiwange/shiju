@@ -4336,6 +4336,7 @@ name = "cli-gateway-commands"
 version = "0.7.10"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "clap",
  "cli-api-automation",
  "cli-api-core",

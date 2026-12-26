@@ -875,3 +875,19 @@ fn block_on_gateway_runs_ready_future_and_preserves_errors() {
 async fn block_on_gateway_uses_current_tokio_runtime_handle() {
     assert_eq!(block_on_gateway(async { Ok::<_, String>("inside-runtime") }), Ok("inside-runtime"));
 }
+
+#[test]
+fn acp_native_18_transport_preserves_typed_selection_and_omission() {
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(GatewayEndpoint::new("127.0.0.1", 9)).unwrap(),
+        GatewaySessionSeed::new(PathBuf::from("/workspace")).with_id(Some("active".into())),
+    );
+    let mut request = GatewayChatStreamRequest::default();
+    assert!(runtime.prepare_stream_request(&request).acp_native_selection().unwrap().is_none());
+    request.options = Some(serde_json::json!({"acp_native_selection":{
+        "backend":"codex","values":[{"address":{"config":"fast mode"},"value":false}]
+    }}));
+    let prepared = runtime.prepare_stream_request(&request);
+    assert_eq!(prepared.options, request.options);
+    assert!(prepared.acp_native_selection().unwrap().unwrap().is_some());
+}

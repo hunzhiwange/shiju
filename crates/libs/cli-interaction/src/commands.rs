@@ -69,6 +69,7 @@ pub(crate) enum CommandRoute {
     ApplyAcpBackend(Option<String>),
     ApplyDelegateAgent(Option<String>),
     ApplyAgentQuery(String),
+    ApplyNativeOption(Option<vw_api_acp_model::native_options::AcpNativeEntry>),
     ApplyAcpSessionOption { config_id: String, value: String },
     ApplyFullAccess(bool),
     ApplySubagentMode(bool),

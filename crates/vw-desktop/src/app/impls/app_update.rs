@@ -20,6 +20,7 @@ pub(in crate::app) fn task_board_paste_shortcut(app: &App) -> Option<Task<Messag
     if app.navigation_tabs.screen != Screen::TaskBoard
         || app.navigation_panels.show_system_settings
         || app.task_board.task_board_settings_modal_open
+        || app.task_board.create.editing_handoff
         || app.task_board.work_search.is_some()
         || app.task_board.work_log.is_some()
         || crate::app::views::task_board::project_access_open(app)

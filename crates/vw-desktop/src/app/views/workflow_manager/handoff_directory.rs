@@ -28,7 +28,8 @@ pub(super) fn project_path(app: &App) -> Option<String> {
     } else {
         app.navigation_tabs.screen == Screen::WorkflowManager
     };
-    active_drawer_path(app)
+    super::creation_handoff_path(app)
+        .or_else(|| active_drawer_path(app))
         .or_else(|| {
             app.workflow_manager
                 .handoff_editor_project()

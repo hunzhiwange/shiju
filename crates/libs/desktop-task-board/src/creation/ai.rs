@@ -8,6 +8,10 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskCreationDraft, AgentSchedulerTaskCreationDraftRequest,
 };
 
+#[cfg(test)]
+#[path = "ai_native_tests.rs"]
+mod ai_native_tests;
+
 pub const MODEL_PICKER_ID: &str = "task-create-draft-model";
 pub const AGENT_PICKER_ID: &str = "task-create-draft-agent";
 pub const PREVIEW_TITLE_ID: &str = "task-create-preview-title";
@@ -37,10 +41,7 @@ pub struct AiDirectory {
 impl AiDirectory {
     pub fn model_context(&self) -> models::Context<'_> {
         let agent = match &self.acp_backend {
-            Some(backend) => models::Agent::Acp {
-                backend,
-                sources: self.acp_sources.as_deref(),
-            },
+            Some(backend) => models::Agent::Acp { backend, sources: self.acp_sources.as_deref() },
             None => models::Agent::ShiJu { default_model: self.default_model.as_deref() },
         };
         models::Context {
@@ -59,6 +60,7 @@ pub struct AiState {
     pub selected_agent: Option<String>,
     pub directory: Option<AiDirectory>,
     pub model: models::Picker,
+    pub native_scope: Option<models::NativeScope>,
     pub agent_picker: AgentPicker,
     pub references: AiReferences,
     pub use_plan_skill: bool,
@@ -93,7 +95,7 @@ impl AiState {
         let text =
             parts.into_iter().filter(|part| !part.is_empty()).collect::<Vec<_>>().join("\n\n");
         Some(AgentSchedulerTaskCreationDraftRequest {
-            acp_native_selection: None,
+            acp_native_selection: self.model.acp_native_selection().cloned(),
             text,
             agent_id: directory.selected.id.clone(),
             model_source: self.model.model.as_ref().map(|model| model.source).unwrap_or_default(),
@@ -152,6 +154,7 @@ pub enum AiEvent {
     ReloadDirectory,
     DirectoryLoaded { generation: u64, result: Result<(AiDirectory, AiReferenceCatalog), String> },
     Model(models::Action),
+    NativeLoaded(Box<models::NativeReply>),
     Reference(AiReferenceAction),
     UsePlanSkill(bool),
     Generate,

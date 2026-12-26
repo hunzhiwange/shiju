@@ -712,7 +712,8 @@ fn update_with_parent(
             }
             return iced::Task::none();
         }
-        TaskBoardMessage::CreateTaskCancelled if app.task_board.create.submitting => {
+        TaskBoardMessage::CreateTaskCancelled if app.task_board.create.submitting
+            || app.task_board.create.editing_handoff => {
             return iced::Task::none();
         }
         TaskBoardMessage::ToggleImportMode(true) if app.task_board.create.creating_subtask

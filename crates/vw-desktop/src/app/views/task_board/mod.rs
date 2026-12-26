@@ -213,5 +213,10 @@ pub(in crate::app) fn with_create_modal<'a>(
         close.into(),
         panel::build_create_panel(app),
     );
-    crate::app::components::system_settings::task_settings::releases::overlay(app, modal)
+    let modal = crate::app::components::system_settings::task_settings::releases::overlay(app, modal);
+    if crate::app::views::workflow_manager::creation_handoff_path(app).is_some() {
+        crate::app::views::workflow_manager::settings_overlay(app, modal)
+    } else {
+        modal
+    }
 }

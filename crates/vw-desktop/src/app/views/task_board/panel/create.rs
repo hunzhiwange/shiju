@@ -349,6 +349,35 @@ fn comment_source(i18n: I18n, source: &CommentSource, enabled: bool) -> Element<
     container(context).style(settings_panel_style).into()
 }
 
+pub(super) fn execution_summary(i18n: I18n, handoff: &TaskLifecycleStepHandoffDto) -> String {
+    use desktop_chat_input::input_panel::execution_model_picker::Picker;
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+    match handoff {
+        TaskLifecycleStepHandoffDto::KeepAssignee => i18n.__("保留负责人").into(),
+        TaskLifecycleStepHandoffDto::Member { member_id } => member_id.clone(),
+        TaskLifecycleStepHandoffDto::Agent { execution, .. } => {
+            let default = i18n.__("跟随智能体默认模型");
+            let Some(options) = execution else { return default.into() };
+            if options.acp_model_source == Some(AcpModelSource::CliLocal) {
+                let model = options
+                    .acp_native_selection
+                    .as_ref()
+                    .map(|selection| Picker::saved_native_summary(selection, i18n))
+                    .unwrap_or_else(|| default.into());
+                format!("{} · {model}", i18n.__("智能体原生模型"))
+            } else if options.model.is_some() || options.acp_model_source.is_some() {
+                format!(
+                    "{} · {}",
+                    i18n.__("客户端模型"),
+                    options.model.as_deref().unwrap_or(default)
+                )
+            } else {
+                default.into()
+            }
+        }
+    }
+}
+
 fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
     let board = &app.task_board;
     let create = &board.create;
@@ -359,20 +388,20 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
     let rank =
         desktop_task_board::draft::parse_priority_or_default(&board.task_board_draft.priority, 999);
     let draft_assignee = &board.task_board_draft.assignee;
-    let fixed_assignee = workflow.and_then(|workflow| {
-        let definition = status?;
-        let step = workflow.steps.iter().find(|step| step.status_key == definition.key())?;
-        match &step.handoff {
-            TaskLifecycleStepHandoffDto::KeepAssignee => None,
-            TaskLifecycleStepHandoffDto::Member { member_id } => Some(member_id.as_str()),
-            TaskLifecycleStepHandoffDto::Agent { agent_id, .. } => Some(
-                app.agents_settings
-                    .entries
-                    .iter()
-                    .find(|entry| entry.key == *agent_id)
-                    .map_or(agent_id.as_str(), |entry| entry.label.as_str()),
-            ),
-        }
+    let stage = workflow.and_then(|workflow| {
+        let definition = status.filter(|status| !status.is_terminal)?;
+        workflow.steps.iter().find(|step| step.status_key == definition.key())
+    });
+    let fixed_assignee = stage.and_then(|step| match &step.handoff {
+        TaskLifecycleStepHandoffDto::KeepAssignee => None,
+        TaskLifecycleStepHandoffDto::Member { member_id } => Some(member_id.as_str()),
+        TaskLifecycleStepHandoffDto::Agent { agent_id, .. } => Some(
+            app.agents_settings
+                .entries
+                .iter()
+                .find(|entry| entry.key == *agent_id)
+                .map_or(agent_id.as_str(), |entry| entry.label.as_str()),
+        ),
     });
     let assignee = fixed_assignee.unwrap_or(draft_assignee);
     let has_project = project.is_some();
@@ -504,12 +533,34 @@ fn toolbar(app: &App, i18n: I18n) -> Element<'_, Message> {
         || project_picker(app, i18n),
     );
 
-    let mut fields =
-        row![project, kind_control, status_control, priority, people, resolution, archive, labels]
-            .extend(versions)
-            .push(modules)
-            .spacing(6)
-            .align_y(Alignment::Center);
+    let execution =
+        stage.zip(create.project_path.as_ref()).filter(|_| scoped_ready).map(|(step, path)| {
+            use crate::app::views::workflow_manager::{
+                ProjectWorkflowDrawerEvent, WorkflowManagerMessage,
+            };
+            let edit = Message::WorkflowManager(WorkflowManagerMessage::ProjectDrawer(
+                ProjectWorkflowDrawerEvent::OpenStageModal {
+                    path: path.clone(),
+                    status_key: step.status_key.clone(),
+                },
+            ));
+            let summary = execution_summary(i18n, &step.handoff);
+            let label = format!("{} · {summary}", i18n.__("编辑项目交接"));
+            let button = button(text(label).size(12).wrapping(text::Wrapping::WordOrGlyph))
+                .padding([5, 8])
+                .style(rounded_action_btn_style)
+                .on_press_maybe(enabled(app).then_some(edit));
+            Element::from(container(button).max_width(320))
+        });
+    let mut fields = row![project, kind_control, status_control, priority, people]
+        .extend(execution)
+        .push(resolution)
+        .push(archive)
+        .push(labels)
+        .extend(versions)
+        .push(modules)
+        .spacing(6)
+        .align_y(Alignment::Center);
     for (field, value) in
         [(Field::StartDate, &create.start_date), (Field::DueDate, &create.due_date)]
     {

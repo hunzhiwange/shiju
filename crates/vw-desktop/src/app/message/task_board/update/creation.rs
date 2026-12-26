@@ -219,7 +219,9 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             }
             return Task::none();
         }
-        _ if state.submitting || board.task_board_is_import_mode => return Task::none(),
+        _ if state.submitting || state.editing_handoff || board.task_board_is_import_mode => {
+            return Task::none();
+        }
         Event::ToggleCommentSource => {
             if let Some(source) = &mut state.comment_source {
                 source.expanded = !source.expanded;
@@ -548,9 +550,11 @@ fn pick_project(app: &mut App, path: String) -> Task<Message> {
     state.retry_request = None;
     state.retry_tree_draft = None;
     if let Some(ai) = &mut state.ai {
-        ai.generation = None;
-        ai.preview = None;
-        ai.references = Default::default();
+        *ai = desktop_task_board::creation::AiState {
+            selected_agent: ai.selected_agent.take(),
+            use_plan_skill: ai.use_plan_skill,
+            ..Default::default()
+        };
     }
     board.task_board_draft.label_ids = None;
     board.task_board_draft.affected_version_ids = None;
@@ -654,6 +658,7 @@ pub(super) fn submit(app: &mut App, confirm_ai: bool) -> Task<Message> {
     let state = &mut board.create;
     if !board.task_board_create_modal_open
         || state.submitting
+        || state.editing_handoff
         || state.ai.is_some() != confirm_ai
         || state.candidates_loading
         || state.label_request.is_some()
@@ -683,6 +688,8 @@ pub(super) fn submit(app: &mut App, confirm_ai: bool) -> Task<Message> {
         None
     };
     let mut form = board.task_board_draft.clone();
+    // All finite board creations enter the selected workflow, including scheduled roots.
+    form.acp_native_selection = None;
     if let Some(preview) = &preview {
         form.description.clone_from(&preview.title);
         form.prompt.clone_from(&preview.description);
@@ -935,6 +942,8 @@ fn finish(
     board.create.retry_tree_draft = None;
     if let Some(ai) = board.create.ai.as_mut() {
         ai.preview = None;
+        ai.model = Default::default();
+        ai.native_scope = None;
         if board.task_board_clear_prompt_after_create {
             ai.references.selection = Default::default();
         }

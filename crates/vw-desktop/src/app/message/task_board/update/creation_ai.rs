@@ -16,7 +16,26 @@ use desktop_workflow_ui::workflow_manager::{HandoffModelAgent, ReferenceKind as 
 use iced::Task;
 use iced::widget::{operation, scrollable};
 
+fn native_scope(
+    app: &App,
+) -> Option<desktop_chat_input::input_panel::execution_model_picker::NativeScope> {
+    let state = &app.task_board.create;
+    let directory = state.ai.as_ref()?.directory.as_ref()?;
+    let mut scope = desktop_chat_input::input_panel::execution_model_picker::NativeScope::draft(
+        &crate::app::config::gateway_client_endpoint(),
+        app.main_window_id,
+        format!("{MODEL_PICKER_ID}-{}", state.project_request),
+        None,
+        Some(state.project_path.clone()?),
+        directory.selected.id.clone(),
+        directory.acp_backend.clone()?,
+    );
+    scope.account_generation = app.session_state.gateway_user_generation;
+    Some(scope)
+}
+
 pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
+    let scope = native_scope(app);
     let board = &mut app.task_board;
     let state = &mut board.create;
     if state.submitting || board.task_board_is_import_mode {
@@ -37,7 +56,19 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
     let Some(ai) = &mut state.ai else {
         return Task::none();
     };
+    if ai.native_scope.is_some() && ai.native_scope != scope {
+        ai.model = Default::default();
+        ai.native_scope = None;
+        if matches!(event, AiEvent::Generate | AiEvent::Model(_) | AiEvent::NativeLoaded(_)) {
+            return reload_directory(app, None);
+        }
+    }
     match event {
+        AiEvent::NativeLoaded(reply) => {
+            if let Some(scope) = scope.as_ref() {
+                ai.model.finish_native(scope, *reply);
+            }
+        }
         AiEvent::DirectoryLoaded { generation, result }
             if ai.directory_request == Some(generation) =>
         {
@@ -102,7 +133,18 @@ pub(super) fn update(app: &mut App, event: AiEvent) -> Task<Message> {
                 state.editor = None;
                 board.form_prompt.toolbar_menu = None;
                 board.form_prompt.context_menu = Default::default();
-                return ai.model.update(directory.model_context(), MODEL_PICKER_ID, action);
+                let focus = ai.model.update(directory.model_context(), MODEL_PICKER_ID, action);
+                if ai.model.native_pending()
+                    && let Some(scope) = scope
+                {
+                    ai.native_scope = Some(scope.clone());
+                    let load = ai
+                        .model
+                        .native_task(scope, crate::app::gateway_client())
+                        .map(|reply| message(Event::Ai(AiEvent::NativeLoaded(Box::new(reply)))));
+                    return Task::batch([focus, load]);
+                }
+                return focus;
             }
         }
         AiEvent::UsePlanSkill(enabled) if ai.generation.is_none() && ai.preview.is_none() => {
@@ -282,6 +324,8 @@ pub(super) fn reload_directory(app: &mut App, selected: Option<String>) -> Task<
     let generation = next_agent_scheduler_status_generation();
     ai.directory_request = Some(generation);
     ai.directory = None;
+    ai.native_scope = None;
+    ai.model.cancel_native();
     ai.model.open = false;
     ai.agent_picker.open = false;
     ai.references.set_picker(None);

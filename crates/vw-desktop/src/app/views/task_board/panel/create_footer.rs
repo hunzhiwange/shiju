@@ -21,6 +21,7 @@ pub(super) fn can_submit(app: &App) -> bool {
     let board = &app.task_board;
     let create = &board.create;
     if create.submitting
+        || create.editing_handoff
         || create.project_path.is_none()
         || create.candidates_loading
         || create.candidates_error.is_some()

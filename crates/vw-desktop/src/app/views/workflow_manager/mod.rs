@@ -126,8 +126,18 @@ pub(crate) fn active_drawer_path(app: &App) -> Option<&str> {
     })
 }
 
+pub(crate) fn creation_handoff_path(app: &App) -> Option<&str> {
+    let board = &app.task_board;
+    board.create.project_path.as_deref().filter(|path| {
+        board.task_board_create_modal_open && board.create.editing_handoff
+            && !app.navigation_panels.show_system_settings
+            && app.navigation_tabs.screen == Screen::TaskBoard
+            && app.workflow_manager.project_handoff_modal_path() == Some(*path)
+    })
+}
+
 fn workflow_project_path(app: &App) -> Option<&str> {
-    active_drawer_path(app).or_else(|| project_path(app))
+    creation_handoff_path(app).or_else(|| active_drawer_path(app)).or_else(|| project_path(app))
 }
 
 fn workflow_preview_project_path(app: &App) -> Option<&str> {
@@ -193,7 +203,7 @@ fn confirms_handoff(
 }
 
 fn save_project_handoff(app: &mut App) -> Task<Message> {
-    let path = active_drawer_path(app).or_else(|| {
+    let path = creation_handoff_path(app).or_else(|| active_drawer_path(app)).or_else(|| {
         app.workflow_manager
             .project_handoff_modal_path()
             .filter(|path| workflow_preview_project_path(app) == Some(*path))
@@ -211,6 +221,9 @@ fn save_project_handoff(app: &mut App) -> Task<Message> {
     };
     let request_path = path.clone();
     let generation = edit.generation;
+    if creation_handoff_path(app).is_some() {
+        app.task_board.create.handoff_save = Some(generation);
+    }
     Task::perform(async move {
         let scope = resolve_task_board_scheduler_scope(&request_path).await?;
         let client = crate::app::gateway_client()?;
@@ -325,6 +338,31 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
             WorkflowManagerMessage::RefreshLifecycles
         }
         WorkflowManagerMessage::ProjectDrawer(OpenStageModal { path, status_key }) => {
+            let board = &mut app.task_board;
+            if board.task_board_create_modal_open && !app.navigation_panels.show_system_settings
+                && app.navigation_tabs.screen == Screen::TaskBoard
+            {
+                let state = &mut board.create;
+                let Some(settings) = state.settings.as_ref() else { return Task::none() };
+                if state.project_path.as_ref() != Some(&path) || state.candidates_loading
+                    || state.candidates_error.is_some() || state.submitting || state.editing_handoff
+                    || !settings.workflow().is_some_and(|workflow| state.selected_status(&workflow)
+                        .is_some_and(|status| !status.is_terminal && status.key == status_key))
+                {
+                    return Task::none();
+                }
+                // Use the same gateway snapshot as the creation form for optimistic concurrency.
+                if let Some(generation) = app.workflow_manager.begin_project_workflow_load(&path)
+                    && app.workflow_manager.finish_project_workflow(
+                        &path, generation, Ok(settings.workflow_snapshot.clone()), false)
+                    && app.workflow_manager.open_project_handoff_modal(path, &status_key)
+                {
+                    state.editing_handoff = true;
+                    state.editor = None;
+                    refresh_handoff_identities(app);
+                }
+                return Task::none();
+            }
             if workflow_preview_project_path(app) == Some(path.as_str())
                 && app.workflow_manager.open_project_handoff_modal(path, &status_key)
             {
@@ -333,6 +371,10 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
             return Task::none();
         }
         WorkflowManagerMessage::ProjectDrawer(Close) => {
+            if app.task_board.create.handoff_save.is_some() {
+                return Task::none();
+            }
+            app.task_board.create.editing_handoff = false;
             app.workflow_manager.close_project_drawer();
             return Task::none();
         }
@@ -388,6 +430,19 @@ fn update_workflow(app: &mut App, message: WorkflowManagerMessage) -> Task<Messa
             let current = app.workflow_manager.finish_project_workflow(
                 &path, generation, result.clone(), true,
             );
+            let create = &mut app.task_board.create;
+            if current && app.task_board.task_board_create_modal_open
+                && create.editing_handoff && create.handoff_save == Some(generation)
+                && create.project_path.as_ref() == Some(&path)
+            {
+                create.handoff_save = None;
+                if let Ok(snapshot) = &result {
+                    create.editing_handoff = false;
+                    if let Some(settings) = &mut create.settings {
+                        settings.apply_workflow_snapshot(snapshot.clone());
+                    }
+                }
+            }
             return match result {
                 Ok(snapshot) => {
                     let refresh = if app.navigation_tabs.project_path.as_deref() == Some(path.as_str()) {

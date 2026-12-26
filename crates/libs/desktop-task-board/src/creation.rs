@@ -134,6 +134,8 @@ pub struct State {
     pub submitting: bool,
     pub error: Option<String>,
     pub project_request: u64,
+    pub editing_handoff: bool,
+    pub handoff_save: Option<u64>,
     pub submit_request: u64,
     pub label_request: Option<u64>,
     pub module_request: Option<u64>,

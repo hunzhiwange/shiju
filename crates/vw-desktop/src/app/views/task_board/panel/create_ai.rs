@@ -48,7 +48,27 @@ pub(super) fn configure_composer<'a>(
             AiEvent::CancelDraft,
             !create.submitting,
         );
-        composer.toolbar = Toolbar::desktop(None, [cancel.into()], None);
+        let summary = ai.directory.as_ref().and_then(|directory| {
+            let selection = ai.model.model.as_ref()?;
+            let label = if selection.source
+                == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
+            {
+                ai.model.native_summary(i18n).0
+            } else {
+                selection.model.clone()?
+            };
+            let label =
+                format!("{} · {} · {label}", i18n.__("智能体起草"), directory.selected.label);
+            Some(
+                container(
+                    desktop_ui_controls::single_line_label::SingleLineLabel::new(label, 12.0)
+                        .shrink(),
+                )
+                .max_width(220)
+                .into(),
+            )
+        });
+        composer.toolbar = Toolbar::desktop(None, [cancel.into()], summary);
         return;
     }
     let has_project = create.project_path.is_some();

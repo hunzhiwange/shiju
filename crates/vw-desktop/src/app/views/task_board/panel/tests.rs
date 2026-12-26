@@ -520,3 +520,125 @@ mod help_rollout {
         }
     }
 }
+
+#[test]
+fn acp_native_25_project_change_discards_pending_draft_and_late_reply() {
+    use crate::app::message::task_board::update;
+    use desktop_chat_input::input_panel::execution_model_picker::{Action, NativeReply};
+    use desktop_task_board::creation::{AiEvent, Event};
+    use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::AcpNativeResponse};
+    let (mut app, _) = crate::app::App::new();
+    super::super::board::board_adapter_tests::ai_create_fixture(&mut app, true);
+    let send = |event| TaskBoardMessage::Creation(Event::Ai(event));
+    for action in [Action::Open, Action::Source(AcpModelSource::CliLocal)] {
+        let _ = update(&mut app, send(AiEvent::Model(action)));
+    }
+    let ai = app.task_board.create.ai.as_ref().unwrap();
+    assert!(ai.model.native_pending());
+    let scope = ai.native_scope.clone().unwrap();
+    app.navigation_tabs.project_path = Some("/other".into());
+    let _ = update(&mut app, TaskBoardMessage::Creation(Event::PickProject("/other".into())));
+    let _ = update(
+        &mut app,
+        send(AiEvent::NativeLoaded(Box::new(NativeReply {
+            scope,
+            generation: 1,
+            response: AcpNativeResponse::NoCapability,
+        }))),
+    );
+    let ai = app.task_board.create.ai.as_ref().unwrap();
+    assert!(ai.native_scope.is_none() && !ai.model.native_pending());
+    assert!(ai.model.model.is_none() && ai.directory.is_none());
+}
+
+#[test]
+fn acp_native_25_stage_summary_and_scheduled_creation_keep_execution_in_workflow() {
+    use crate::app::message::task_board::update;
+    use desktop_task_board::creation::{AiEvent, Event, ScheduleDraft};
+    use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::*};
+    use vw_api_task_lifecycle::{
+        TaskLifecycleStepHandoffDto as Handoff, step_workflow::StepAgentExecutionOptions,
+    };
+    let (mut app, _) = crate::app::App::new();
+    super::super::board::board_adapter_tests::ai_create_fixture(&mut app, true);
+    let selection = AcpNativeSelection {
+        backend: "codex".into(),
+        values: vec![AcpNativeEntry {
+            address: AcpNativeAddress::Model,
+            value: AcpNativeValue::Select("B/执行".into()),
+        }],
+    };
+    let handoff = Handoff::Agent {
+        agent_id: "worker".into(),
+        instructions: "Run".into(),
+        completion_status_key: None,
+        return_status_key: None,
+        execution: Some(StepAgentExecutionOptions {
+            acp_model_source: Some(AcpModelSource::CliLocal),
+            acp_native_selection: Some(selection.clone()),
+            ..Default::default()
+        }),
+    };
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    assert!(super::create::execution_summary(i18n, &handoff).contains("B/执行"));
+    let state = &mut app.task_board.create;
+    let workflow = state.settings.as_ref().unwrap().workflow().unwrap();
+    let mut snapshot = desktop_task_model::workflow::task_workflow_snapshot_for_gateway(&workflow);
+    snapshot
+        .steps
+        .iter_mut()
+        .find(|s| s.status_key == workflow.initial_status_key)
+        .unwrap()
+        .handoff = handoff;
+    state.settings.as_mut().unwrap().apply_workflow_snapshot(Some(snapshot.clone()));
+    use crate::app::views::workflow_manager::{
+        ProjectWorkflowDrawerEvent, WorkflowManagerMessage, update_app,
+    };
+    app.navigation_tabs.screen = crate::app::Screen::TaskBoard;
+    let open = WorkflowManagerMessage::ProjectDrawer(ProjectWorkflowDrawerEvent::OpenStageModal {
+        path: "/project-a".into(),
+        status_key: workflow.initial_status_key.clone(),
+    });
+    let _ = update_app(&mut app, open);
+    assert!(app.task_board.create.editing_handoff);
+    assert!(crate::app::impls::task_board_paste_shortcut(&app).is_none());
+    assert_eq!(app.workflow_manager.project_handoff_modal_path(), Some("/project-a"));
+    let _ = update_app(
+        &mut app,
+        WorkflowManagerMessage::ProjectDrawer(ProjectWorkflowDrawerEvent::Close),
+    );
+    let state = &mut app.task_board.create;
+    assert!(!state.editing_handoff);
+    assert_eq!(state.settings.as_ref().unwrap().workflow_snapshot.as_ref(), Some(&snapshot));
+    state.schedule = Some(ScheduleDraft { date: Some("2099-01-01".into()), time: "12:00".into() });
+    let mut draft = vw_api_agent_scheduler::AgentSchedulerTaskCreationDraft {
+        title: "Title".into(),
+        description: "Body".into(),
+        subtask_phase: None,
+        children: vec![],
+    };
+    draft.children.push(draft.clone());
+    state.ai.as_mut().unwrap().preview = Some(draft.into());
+    let confirm = TaskBoardMessage::Creation(Event::Ai(AiEvent::Confirm));
+    let _ = update(&mut app, confirm.clone());
+    assert!(app.task_board.create.retry_request.is_none());
+    let schedule = app.task_board.create.schedule.take();
+    let _ = update(&mut app, confirm.clone());
+    let state = &mut app.task_board.create;
+    assert_eq!(state.retry_tree_draft.as_ref().unwrap().children.len(), 1);
+    let tree_request = state.retry_request.clone().unwrap();
+    assert!(tree_request.acp_native_selection.is_none());
+    assert!(tree_request.next_scheduled_at.is_none());
+    state.submitting = false;
+    let _ = update(&mut app, confirm.clone());
+    assert_eq!(app.task_board.create.retry_request.as_ref(), Some(&tree_request));
+    app.task_board.create.submitting = false;
+    app.task_board.create.schedule = schedule;
+    app.task_board.create.ai.as_mut().unwrap().preview.as_mut().unwrap().children.clear();
+    app.task_board.task_board_draft.acp_native_selection = Some(Some(selection));
+    let _ = update(&mut app, confirm);
+    let request = app.task_board.create.retry_request.as_ref().unwrap();
+    assert!(request.next_scheduled_at.is_some());
+    assert!(request.acp_native_selection.is_none() && request.assigned_to.is_none());
+    assert!(!request.metadata.to_string().contains("acp_native_selection"));
+}

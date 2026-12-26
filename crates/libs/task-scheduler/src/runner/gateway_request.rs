@@ -126,6 +126,8 @@ pub fn gateway_local_agent_stream_request(
     let mut options = gateway_local_agent_options(request.workspace.path.clone());
     if let Some(handoff) = &request.workflow_execution {
         options.insert(SCHEDULER_HANDOFF_OPTION.into(), json!(handoff));
+    } else if let Some(selection) = &request.acp_native_selection {
+        options.insert(vw_api_acp_model::native_options::ACP_NATIVE_SELECTION.into(), json!(selection));
     }
     if let Some(agent) = agent {
         options.insert("agent".to_string(), json!(agent));

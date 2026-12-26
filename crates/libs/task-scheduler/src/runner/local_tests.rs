@@ -1007,3 +1007,70 @@ fn handoff_llm_request_uses_recorded_step_model_and_instructions() -> Result<()>
     );
     Ok(())
 }
+
+#[test]
+fn acp_native_13_ordinary_projects_keep_distinct_native_routes() -> Result<()> {
+    let store = AgentSchedulerStore::new();
+    let id = TaskId::new("same-id")?;
+    let projects = [tempfile::tempdir()?, tempfile::tempdir()?];
+    for (dir, backend) in projects.iter().zip(["codex", "custom"]) {
+        let path = dir.path();
+        store.initialize_project(path)?;
+        store.save_task_board_workflow(path, &crate::lifecycle_bridge_tests::workflow())?;
+        let mut task = finite_task(&id)?;
+        let selection =
+            json!({"backend":backend,"values":[{"address":"model","value":"共享 / id"}]});
+        task.metadata = json!({"task_board.status_key":"agent","model":"acp://native",
+            "agent":"main", "acp_agent":backend,"acp_native_selection":selection});
+        task.schedule = Some(crate::scheduler::one_shot::SCHEDULE_KIND.into());
+        task.next_scheduled_at = Some("2020-01-01T00:00:00Z".into());
+        store.create_task(path, task)?;
+        let mut first = RecordingExecutor::succeeding_without_changes("");
+        first.output = Err("retry".into());
+        let failed = LocalAgentRunner::new(&store, &first)
+            .run_once(
+                path,
+                LocalAgentRunnerRequest { task_id: id.clone(), now_ms: TimestampMs(500) },
+            )?
+            .expect("due task runs");
+        assert_eq!(failed.run.status, AgentRunStatus::Failed);
+        let stored = store.load_task(path, &id)?.unwrap();
+        assert!(stored.next_scheduled_at.is_none());
+        store.transition_task_status_with_metadata(
+            path,
+            &id,
+            AgentTaskStatus::Queued,
+            stored.metadata,
+            TimestampMs(800),
+        )?;
+        let executor = RecordingExecutor::succeeding("completed");
+        LocalAgentRunner::new(&store, &executor)
+            .run_once(
+                path,
+                LocalAgentRunnerRequest { task_id: id.clone(), now_ms: TimestampMs(1000) },
+            )?
+            .expect("ordinary task runs");
+        let requests = executor.requests.lock().unwrap();
+        let body = crate::runner::gateway_request::gateway_local_agent_stream_request(&requests[0]);
+        assert_eq!(body.model, None);
+        let original = crate::runner::gateway_request::gateway_local_agent_stream_request(
+            &first.requests.lock().unwrap()[0],
+        );
+        assert_ne!(original.session_id, body.session_id);
+        assert_eq!(original.options.unwrap()["acp_native_selection"], selection);
+        assert_eq!(body.agent, Some(format!("acp-{backend}")));
+        assert_eq!(
+            body.acp_model_source,
+            vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
+        );
+        let options = body.options.unwrap();
+        assert_eq!(options["acp_native_selection"], selection);
+        assert_eq!(options["acp_non_interactive_permissions"], "deny");
+        assert_eq!(options["acp_force_new_session"], true);
+        assert_eq!(
+            store.load_task(path, &id)?.unwrap().metadata["acp_native_selection"],
+            selection
+        );
+    }
+    Ok(())
+}

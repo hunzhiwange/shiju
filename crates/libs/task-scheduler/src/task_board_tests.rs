@@ -606,3 +606,54 @@ fn acp_native_07_patch_preserves_resets_and_rebinds() -> Result<()> {
     );
     Ok(())
 }
+
+#[test]
+fn acp_native_13_runtime_metadata_cannot_replace_route() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let store = AgentSchedulerStore::new();
+    store.initialize_project(dir.path())?;
+    let id = crate::domain::TaskId::new("protected-route")?;
+    let mut task = crate::local_runner_tests::finite_task(&id)?;
+    task.metadata = json!({"model":"acp://native","acp_agent":"custom",
+        "acp_native_selection":{"backend":"custom","values":[{"address":"model","value":"a"}]}});
+    let expected = task.metadata.clone();
+    store.create_task(dir.path(), task)?;
+    let updated = store
+        .transition_task_status_with_metadata(
+            dir.path(),
+            &id,
+            AgentTaskStatus::Assigned,
+            json!({"model":"forged","acp_native_selection":false}),
+            TimestampMs(3),
+        )?
+        .unwrap();
+    assert_eq!(updated.metadata["model"], expected["model"]);
+    assert_eq!(updated.metadata["acp_native_selection"], expected["acp_native_selection"]);
+    Ok(())
+}
+
+#[test]
+fn acp_native_13_legacy_route_validates_binding_and_rejects_forgery() -> Result<()> {
+    use crate::runner::local::task_native_selection;
+    let selection = json!({"backend":"custom","values":[{"address":"model","value":"model / 一"}]});
+    assert!(
+        new_task_from_legacy_import(legacy_import(json!({"acp_native_selection":selection})), None)
+            .is_err()
+    );
+    let mut legacy = legacy_import(json!({}));
+    legacy.model = "acp://native".into();
+    legacy.acp_agent = Some("custom".into());
+    legacy.acp_native_selection = Some(Some(serde_json::from_value(selection.clone())?));
+    let imported = new_task_from_legacy_import(legacy, None)?;
+    let mut task = stored_task(AgentTaskStatus::Queued, imported.metadata);
+    assert!(!crate::task_board::has_workflow_entry(&task));
+    assert_eq!(serde_json::to_value(task_native_selection(&task)?)?, selection);
+    for backend in [json!(null), json!("default"), json!("changed")] {
+        task.metadata["acp_agent"] = backend;
+        assert!(task_native_selection(&task).is_err());
+    }
+    task.metadata["acp_agent"] = json!("custom");
+    task.metadata["acp_native_selection"]["values"] = json!([]);
+    assert!(task_native_selection(&task).is_err());
+    Ok(())
+}

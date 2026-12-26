@@ -2158,6 +2158,7 @@ fn gateway_local_agent_stream_request_forwards_execution_selection() {
         agent: None,
         acp_agent: Some("codex".to_string()),
         reasoning_effort: Some(vw_api_chat_identity::ReasoningEffortDto::High),
+        acp_native_selection: None,
         workflow_execution: None,
         workspace: task_scheduler::runner::local::LocalAgentWorkspace {
             slot_id: Some("slot-deepseek".to_string()),

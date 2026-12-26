@@ -206,7 +206,15 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 }
                 Ok(())
             },
-            TaskPoolWorkflowStepHandoffDto::Agent { agent_id, .. } => {
+            TaskPoolWorkflowStepHandoffDto::Agent { agent_id, execution, .. } => {
+                if let Some(options) = execution {
+                    options.validate().map_err(ApiError::bad_request)?;
+                    if let Some(selection) = &options.acp_native_selection
+                        && !H::execution_agent_matches(tenant, agent_id, Some(&selection.backend)).await
+                    {
+                        return Err(ApiError::bad_request("workflow ACP backend has changed"));
+                    }
+                }
                 if !H::agent_exists(tenant, agent_id).await {
                     return Err(ApiError::bad_request(format!("unknown agent: {agent_id}")));
                 }

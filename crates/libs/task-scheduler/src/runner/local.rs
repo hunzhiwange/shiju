@@ -69,6 +69,8 @@ pub struct LocalAgentExecutionRequest {
     pub agent: Option<String>,
     pub acp_agent: Option<String>,
     pub reasoning_effort: Option<ReasoningEffortDto>,
+    /// Ordinary tasks only. Workflow choices belong to the recorded handoff.
+    pub acp_native_selection: Option<vw_api_agent_scheduler::AcpNativeSelection>,
     pub workflow_execution: Option<StepAgentExecutionOptions>,
     pub workspace: LocalAgentWorkspace,
 }
@@ -382,24 +384,37 @@ where
                 );
             }
         };
-        let entry = crate::task_board::workflow_step_execution(task)?;
-        let step = entry.as_ref().map(|entry| &entry.handoff).or_else(|| {
-            crate::task_board::has_workflow_entry(task)
-                .then(|| LifecycleBridge::new(&workflow).step(&dispatch_status_key(task)).ok())
-                .flatten()
-                .map(|step| &step.handoff)
-        });
-        let (agent, acp_agent, model, reasoning_effort, workflow_execution) = match step {
-            Some(TaskPoolWorkflowStepHandoffDto::Agent { agent_id, execution, .. }) => {
+        let route = (|| -> Result<_> {
+            let entry = crate::task_board::workflow_step_execution(task)?;
+            let step = if let Some(entry) = &entry {
+                Some(&entry.handoff)
+            } else if crate::task_board::has_workflow_entry(task) {
+                let key = dispatch_status_key(task);
+                Some(&LifecycleBridge::new(&workflow).step(&key)?.handoff)
+            } else {
+                None
+            };
+            if let Some(step) = step {
+                let TaskPoolWorkflowStepHandoffDto::Agent { agent_id, execution, .. } = step else {
+                    bail!("workflow step does not hand off to an agent");
+                };
                 let options = execution.clone().unwrap_or_default();
-                (Some(agent_id.clone()), None, options.model.clone(), options.reasoning_effort, Some(options))
+                return Ok((Some(agent_id.clone()), None, options.model.clone(),
+                    options.reasoning_effort, None, Some(options)));
             }
-            _ => {
-                let acp_agent = execution_acp_agent(task);
-                let agent = execution_agent(task, acp_agent.as_deref());
-                (agent, acp_agent, execution_model(task), reasoning_effort_from_metadata(&task.metadata)?, None)
-            }
-        };
+            let acp_agent = execution_acp_agent(task);
+            let agent = execution_agent(task, acp_agent.as_deref());
+            let selection = task_native_selection(task)?;
+            Ok((agent, acp_agent, execution_model(task), reasoning_effort_from_metadata(&task.metadata)?,
+                selection, None))
+        })();
+        let (agent, acp_agent, model, reasoning_effort, acp_native_selection, workflow_execution) =
+            match route {
+                Ok(route) => route,
+                Err(error) => return self.fail_running_task(
+                    project_path, task, run_id, request, None, error.to_string(),
+                ),
+            };
         let scope = project_path.storage_scope()?;
         let tenant = scope.project_scope().tenant_scope();
         let workspace_request = LocalAgentWorkspaceRequest {
@@ -452,6 +467,7 @@ where
                 agent,
                 acp_agent,
                 reasoning_effort,
+                acp_native_selection,
                 workflow_execution,
                 workspace: workspace.clone(),
             })
@@ -981,6 +997,40 @@ pub fn execution_prompt(task: &StoredAgentTask, workflow: &TaskPoolWorkflowSnaps
         prompt.push_str(FINAL_REPLY_INSTRUCTION);
     }
     prompt
+}
+
+pub fn task_native_selection(
+    task: &StoredAgentTask,
+) -> Result<Option<vw_api_agent_scheduler::AcpNativeSelection>> {
+    if crate::task_board::has_workflow_entry(task) {
+        return Ok(None);
+    }
+    match task.metadata.as_object() {
+        Some(fields) => native_selection_from_metadata(fields),
+        None => Ok(None),
+    }
+}
+
+pub fn native_selection_from_metadata(
+    metadata: &Map<String, Value>,
+) -> Result<Option<vw_api_agent_scheduler::AcpNativeSelection>> {
+    let model = metadata.get("model").and_then(Value::as_str).map(str::trim);
+    let backend = metadata.get("acp_agent").and_then(Value::as_str)
+        .map(str::trim).filter(|name| !name.is_empty())
+        .and_then(|name| normalize_acp_agent(name.to_owned()));
+    if model == Some(vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE) {
+        anyhow::ensure!(backend.is_some(), "native task requires an ACP backend");
+    }
+    let Some(value) = metadata.get("acp_native_selection") else {
+        return Ok(None);
+    };
+    let selection = serde_json::from_value(value.clone())
+        .map_err(|_| anyhow::anyhow!("invalid stored acp_native_selection"))?;
+    vw_api_agent_scheduler::validate_task_native_selection(
+        &selection, model, backend.as_deref(),
+        metadata.get("reasoning_effort").is_some_and(|value| !value.is_null()),
+    ).map_err(anyhow::Error::msg)?;
+    Ok(Some(selection))
 }
 
 pub fn execution_model(task: &StoredAgentTask) -> Option<String> {

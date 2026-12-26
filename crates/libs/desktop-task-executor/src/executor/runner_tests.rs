@@ -346,8 +346,9 @@ fn task_reasoning_effort_is_reused_for_plan_execution_review_and_continue() {
             None,
             Some("codex".to_string()),
             Some(ReasoningEffortDto::Xhigh),
+            None,
             mode,
-        );
+        ).unwrap();
         assert_eq!(request.reasoning_effort, Some(ReasoningEffortDto::Xhigh), "{stage}");
         assert_eq!(request.agent.as_deref(), Some("acp-codex"), "{stage}");
     }
@@ -360,8 +361,9 @@ fn task_reasoning_effort_is_reused_for_plan_execution_review_and_continue() {
         None,
         None,
         Some(ReasoningEffortDto::Xhigh),
+        None,
         super::GatewayPromptSessionMode::Fresh,
-    );
+    ).unwrap();
     assert_eq!(non_acp.reasoning_effort, Some(ReasoningEffortDto::Xhigh));
 }
 
@@ -790,8 +792,9 @@ fn gateway_task_stream_request_uses_selected_acp_backend_native_model() {
         Some("reviewer".to_owned()),
         Some("codex".to_owned()),
         None,
+        None,
         super::GatewayPromptSessionMode::Fresh,
-    );
+    ).unwrap();
     assert_eq!(request.agent.as_deref(), Some("acp-codex"));
     assert_eq!(request.acp_model_source, AcpModelSource::CliLocal);
     assert_eq!(request.model, None);
@@ -808,8 +811,9 @@ fn gateway_task_stream_request_maps_delegate_route_and_default_model() {
         Some("delegate-agent".to_string()),
         None,
         Some(vw_api_chat_identity::ReasoningEffortDto::Xhigh),
+        None,
         super::GatewayPromptSessionMode::Fresh,
-    );
+    ).unwrap();
     let value = serde_json::to_value(request).expect("request should serialize");
 
     assert_eq!(value["session_id"], "task-session");
@@ -1106,4 +1110,52 @@ fn resolve_task_execution_delegate_agent_uses_main_without_acp_agent() {
     assert_eq!(delegate_agent.as_deref(), Some(desktop_task_model::TASK_AGENT_MAIN));
 }
 
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn acp_native_13_fresh_and_continue_keep_native_choice() {
+    use super::GatewayPromptSessionMode::{ContinueExisting, Fresh};
+    let selection =
+        serde_json::json!({"backend":"codex","values":[{"address":"model","value":"共享 / id"}]});
+    for (mode, fresh) in [(Fresh, true), (ContinueExisting, false)] {
+        let request = super::gateway_task_stream_request(
+            "task-session",
+            "/tmp/project",
+            desktop_task_model::TASK_MODEL_ACP_NATIVE,
+            "work",
+            Some("main".into()),
+            Some("codex".into()),
+            None,
+            Some(serde_json::from_value(selection.clone()).unwrap()),
+            mode,
+        )
+        .unwrap();
+        assert_eq!(request.agent.as_deref(), Some("acp-codex"));
+        assert_eq!(request.model, None);
+        assert_eq!(
+            request.acp_model_source,
+            vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
+        );
+        let options = request.options.unwrap();
+        assert_eq!(options["acp_native_selection"], selection);
+        assert_eq!(options["acp_force_new_session"], fresh);
+        assert_eq!(options["acp_non_interactive_permissions"], "deny");
+    }
+    for backend in [None, Some("other".into())] {
+        assert!(
+            super::gateway_task_stream_request(
+                "task-session",
+                "/tmp/project",
+                desktop_task_model::TASK_MODEL_ACP_NATIVE,
+                "work",
+                None,
+                backend,
+                None,
+                Some(serde_json::from_value(selection.clone()).unwrap()),
+                Fresh,
+            )
+            .is_err()
+        );
+    }
 }

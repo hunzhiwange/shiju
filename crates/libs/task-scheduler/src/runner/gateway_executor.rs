@@ -310,10 +310,29 @@ fn collect_gateway_local_agent_output<H: GatewayExecutorHost>(
     let run_id = request.run_id.clone();
     let tenant = request.scheduler_context.scope().project_scope().tenant_scope().clone();
     let mut body = gateway_local_agent_stream_request(&request);
-    if let (Some(agent), Some(backend)) = (request.agent.as_ref(), request.acp_agent.as_ref())
-        && store.load_task(&project_path, &task_id)?.is_some_and(|task| {
+    let native_handoff = request.workflow_execution.as_ref()
+        .and_then(|options| options.acp_native_selection.as_ref());
+    if native_handoff.is_some() {
+        let task = store.load_task(&project_path, &task_id)?.context("workflow task disappeared")?;
+        anyhow::ensure!(
+            task.metadata["task_board.active_run_id"].as_str() == Some(run_id.as_str())
+                && request.agent.is_some(),
+            "workflow run no longer owns this step",
+        );
+        if let Some(entry) = crate::task_board::workflow_step_execution(&task)? {
+            anyhow::ensure!(
+                matches!(entry.handoff, vw_api_task::TaskPoolWorkflowStepHandoffDto::Agent {
+                    agent_id, execution, ..
+                } if Some(&agent_id) == request.agent.as_ref() && execution == request.workflow_execution),
+                "workflow execution changed before dispatch",
+            );
+        }
+    }
+    let backend = native_handoff.map(|selection| &selection.backend).or(request.acp_agent.as_ref());
+    if let (Some(agent), Some(backend)) = (request.agent.as_ref(), backend)
+        && (native_handoff.is_some() || store.load_task(&project_path, &task_id)?.is_some_and(|task| {
             task.metadata.get("task_board.entry_revision").is_some()
-        })
+        }))
     {
         let (profile, backend) = (agent.clone(), backend.clone());
         let agent_tenant = tenant.clone();

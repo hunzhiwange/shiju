@@ -451,6 +451,11 @@ impl AgentSchedulerStore {
         run_id: &crate::domain::RunId, status: Option<AgentTaskStatus>,
         metadata_patch: serde_json::Map<String, Value>, now: TimestampMs,
     ) -> Result<bool> {
+        anyhow::ensure!(
+            !metadata_patch.keys().any(|key| key.starts_with("task_board.")
+                || crate::task_board::EXECUTION_ROUTING_KEYS.contains(&key.as_str())),
+            "runtime patch cannot replace task execution routing",
+        );
         let outcome = self.edit_task_board_task(context, task_id, Default::default(), |current| {
             let owned = current.metadata.get("task_board.active_run_id").and_then(Value::as_str) == Some(run_id.as_str())
                 && super::runs::task_status_allows_run(current.status)
@@ -1079,18 +1084,10 @@ pub(super) fn preserve_runtime_step(current: &Value, metadata: &mut Value) -> Re
     for key in ["task_board.status_key", "task_board.workflow_id", "task_board.status_category",
         "task_board.entry_revision", "task_board.active_run_id", "task_board.step_instructions",
         "task_board.workflow_moved_by_run", crate::task_board::WORKFLOW_STEP_EXECUTION_KEY,
-        crate::task_board::detail::REPLY_PROFILE_KEY, "agent", "acp_agent"] {
+        crate::task_board::detail::REPLY_PROFILE_KEY]
+        .into_iter().chain(crate::task_board::EXECUTION_ROUTING_KEYS) {
         if let Some(value) = current.get(key) { metadata[key] = value.clone(); }
         else if let Some(map) = metadata.as_object_mut() { map.remove(key); }
-    }
-    if current.get("task_board.entry_revision").is_some() {
-        for key in ["model", "reasoning_effort"] {
-            if let Some(value) = current.get(key) {
-                metadata[key] = value.clone();
-            } else if let Some(map) = metadata.as_object_mut() {
-                map.remove(key);
-            }
-        }
     }
     Ok(())
 }
@@ -1288,6 +1285,15 @@ pub(super) fn workflow_task_updates<'a>(
 
 fn validate_new_task(task: &NewAgentTask) -> Result<()> {
     ensure_non_empty(&task.title, "task title")?;
+    if let Some(fields) = task.metadata.as_object() {
+        anyhow::ensure!(
+            !fields.contains_key("acp_native_selection")
+                || (!fields.contains_key("task_board.entry_revision")
+                    && !fields.contains_key(crate::task_board::WORKFLOW_STEP_EXECUTION_KEY)),
+            "workflow native selection belongs to the step handoff",
+        );
+        crate::runner::local::native_selection_from_metadata(fields)?;
+    }
     ensure_non_empty(&task.spec_uri, "task spec uri")?;
     ensure_non_empty(&task.meta_uri, "task meta uri")?;
     if task.metadata.get(crate::task_board::detail::COLLABORATION_KEY).is_some() {

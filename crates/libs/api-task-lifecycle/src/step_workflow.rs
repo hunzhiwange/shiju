@@ -73,7 +73,7 @@ pub struct StepAgentExecutionOptions {
 }
 
 impl StepAgentExecutionOptions {
-    fn validate(&self) -> Result<(), &'static str> {
+    pub fn validate(&self) -> Result<(), &'static str> {
         if let Some(selection) = &self.acp_native_selection {
             if self.acp_model_source != Some(AcpModelSource::CliLocal) || self.reasoning_effort.is_some() {
                 return Err("native selection requires cli_local without client reasoning effort");

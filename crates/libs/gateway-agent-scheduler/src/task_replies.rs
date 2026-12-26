@@ -504,6 +504,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             agent: profile.map(str::to_owned),
             acp_agent: execution.backend.clone(),
             reasoning_effort: execution.options.reasoning_effort,
+            acp_native_selection: None,
             workflow_execution: Some(StepAgentExecutionOptions {
                 workflow_enabled: false,
                 acp_model_source: execution.options.acp_model_source,

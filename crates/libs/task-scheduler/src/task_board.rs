@@ -54,6 +54,9 @@ pub fn workflow_step_execution(task: &StoredAgentTask) -> Result<Option<Workflow
             && matches!(execution.handoff, TaskPoolWorkflowStepHandoffDto::Agent { .. }),
         "workflow step execution snapshot does not match the current entry",
     );
+    if let TaskPoolWorkflowStepHandoffDto::Agent { execution: Some(options), .. } = &execution.handoff {
+        options.validate().map_err(anyhow::Error::msg)?;
+    }
     Ok(Some(execution))
 }
 
@@ -61,7 +64,9 @@ pub fn has_workflow_entry(task: &StoredAgentTask) -> bool {
     task.kind == AgentTaskKind::Finite
         && (task.metadata.get(STEP_ENTRY_REVISION_KEY).is_some()
             || task.metadata.get("task_board.workflow_id").is_some()
-            || task.metadata.get("task_board.legacy_updated_at_ms").is_some())
+            || (task.metadata.get("task_board.legacy_updated_at_ms").is_some()
+                && task.metadata.get("model").and_then(Value::as_str)
+                    != Some(vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE)))
 }
 
 pub fn clear_workflow_step_metadata(metadata: &mut Map<String, Value>) {
@@ -476,8 +481,10 @@ impl<'a> AgentTaskBoardService<'a> {
             anyhow::ensure!(
                 patch.agent.is_none() && patch.acp_agent.is_none()
                     && (current.kind != AgentTaskKind::Finite
-                        || (patch.model.is_none() && patch.reasoning_effort.is_none()
-                            && patch.acp_native_selection.is_none())),
+                        || (patch.model.is_none() && patch.reasoning_effort.is_none()))
+                    && (patch.acp_native_selection.is_none()
+                        || (!has_workflow_entry(current) && patch.status_key.is_none()
+                            && !crate::store::runs::task_status_allows_run(current.status))),
                 "use workflow step handoff to change execution routing",
             );
             if workflow.is_some() && (patch.status.clone().is_some_and(|s| task_status_from_dto(s) != current.status)
@@ -1050,12 +1057,6 @@ pub(super) fn apply_metadata_patch(
     set_reasoning_effort(metadata, patch.reasoning_effort)?;
     match patch.acp_native_selection {
         Some(Some(selection)) => {
-            vw_api_agent_scheduler::validate_task_native_selection(
-                &selection,
-                metadata.get("model").and_then(Value::as_str),
-                metadata.get("acp_agent").and_then(Value::as_str),
-                metadata.get("reasoning_effort").is_some_and(|value| !value.is_null()),
-            ).map_err(anyhow::Error::msg)?;
             metadata.insert("acp_native_selection".into(), json!(selection));
         }
         Some(None) => { metadata.remove("acp_native_selection"); }
@@ -1064,6 +1065,9 @@ pub(super) fn apply_metadata_patch(
             anyhow::ensure!(patch.reasoning_effort.is_none() || !metadata.contains_key("acp_native_selection"),
                 "native selection cannot use client reasoning effort");
         }
+    }
+    if routing_changed || metadata.contains_key("acp_native_selection") {
+        crate::runner::local::native_selection_from_metadata(metadata)?;
     }
     if let Some(prompt) = patch.prompt {
         anyhow::ensure!(!prompt.trim().is_empty(), "prompt must not be empty");
@@ -1187,22 +1191,30 @@ pub(super) fn new_task_from_legacy_import(
 ) -> Result<NewAgentTask> {
     let task_id = TaskId::new(legacy.task_id.as_ref().to_string())?;
     let mut metadata = object_metadata(legacy.metadata)?;
+    anyhow::ensure!(!metadata.contains_key("acp_native_selection"),
+        "use the typed acp_native_selection field");
     metadata.remove(detail::COLLABORATION_KEY);
     metadata.remove(detail::CREATOR_KEY);
     metadata.remove(detail::REPLY_PROFILE_KEY);
     clear_workflow_step_metadata(&mut metadata);
     clear_task_execution_routing(&mut metadata);
     metadata.remove(TASK_RESOLVED_AT_METADATA_KEY);
-    if let Some(Some(selection)) = legacy.acp_native_selection {
+    let selection = legacy.acp_native_selection.flatten();
+    if let Some(selection) = &selection {
         vw_api_agent_scheduler::validate_task_native_selection(
-            &selection, Some(&legacy.model), legacy.acp_agent.as_deref(), legacy.reasoning_effort.is_some(),
+            selection, Some(&legacy.model), legacy.acp_agent.as_deref(), legacy.reasoning_effort.is_some(),
         ).map_err(anyhow::Error::msg)?;
-        if workflow.is_none() && legacy.workflow_id.is_none() {
-            metadata.insert("model".into(), json!(legacy.model));
-            metadata.insert("acp_agent".into(), json!(legacy.acp_agent));
-            set_metadata_string(&mut metadata, "agent", legacy.agent)?;
+    }
+    if workflow.is_none() && legacy.workflow_id.is_none()
+        && legacy.model == vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE
+    {
+        metadata.insert("model".into(), json!(legacy.model));
+        set_metadata_string(&mut metadata, "acp_agent", legacy.acp_agent)?;
+        set_metadata_string(&mut metadata, "agent", legacy.agent)?;
+        if let Some(selection) = selection {
             metadata.insert("acp_native_selection".into(), json!(selection));
         }
+        crate::runner::local::native_selection_from_metadata(&metadata)?;
     }
     metadata.insert("priority".to_string(), json!(legacy.priority));
     metadata.insert("order_no".to_string(), json!(legacy.order_no));

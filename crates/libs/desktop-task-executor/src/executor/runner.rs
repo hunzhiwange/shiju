@@ -73,6 +73,7 @@ fn gateway_prompt_options_for_mode(
     options.insert("cwd".to_string(), json!(execution_path));
     options.insert("acp_background".to_string(), json!(true));
     if acp_enabled {
+        options.insert("acp_non_interactive_permissions".into(), json!("deny"));
         options.insert("acp_permission_mode".to_string(), json!("approve-reads"));
         options.insert(
             "acp_force_new_session".to_string(),
@@ -211,6 +212,7 @@ pub fn execute_gateway_prompt_with_streaming(endpoint: fn() -> vw_gateway_client
             agent,
             acp_agent,
             reasoning_effort: None,
+            acp_native_selection: None,
             session_mode: GatewayPromptSessionMode::Fresh,
         },
         sender,
@@ -223,6 +225,7 @@ struct GatewayPromptRoute {
     agent: Option<String>,
     acp_agent: Option<String>,
     reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
+    acp_native_selection: Option<desktop_task_model::AcpNativeSelection>,
     session_mode: GatewayPromptSessionMode,
 }
 
@@ -236,7 +239,7 @@ fn execute_gateway_prompt_with_streaming_in_mode(endpoint: fn() -> vw_gateway_cl
     sender: Option<&Sender<TaskLogStream>>,
     idle_timeout: Option<Duration>,
 ) -> Result<String, String> {
-    let GatewayPromptRoute { agent, acp_agent, reasoning_effort, session_mode } = route;
+    let GatewayPromptRoute { agent, acp_agent, reasoning_effort, acp_native_selection, session_mode } = route;
     let endpoint = endpoint();
     let acp_enabled = acp_agent.is_some();
     let agent_enabled = agent.is_some();
@@ -282,8 +285,9 @@ fn execute_gateway_prompt_with_streaming_in_mode(endpoint: fn() -> vw_gateway_cl
         agent,
         acp_agent,
         reasoning_effort,
+        acp_native_selection,
         session_mode,
-    );
+    )?;
 
     let result = if let Some(idle_timeout) = idle_timeout {
         gateway_chat_stream::stream_chat_blocking_with_idle_timeout(
@@ -349,19 +353,29 @@ fn gateway_task_stream_request(
     agent: Option<String>,
     acp_agent: Option<String>,
     reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
+    acp_native_selection: Option<desktop_task_model::AcpNativeSelection>,
     session_mode: GatewayPromptSessionMode,
-) -> gateway_chat_stream::GatewayChatStreamRequest {
+) -> Result<gateway_chat_stream::GatewayChatStreamRequest, String> {
     use vw_api_acp_model::acp_model_source::AcpModelSource;
 
     let acp_enabled = acp_agent.is_some();
     let native_model = model == desktop_task_model::TASK_MODEL_ACP_NATIVE;
+    if native_model && !acp_enabled {
+        return Err("native task requires an ACP backend".into());
+    }
     let cli_local = native_model && acp_enabled;
     let agent = if cli_local { None } else { agent };
     let mut options = gateway_prompt_options_for_mode(execution_path, acp_enabled, session_mode);
     if agent.is_some() {
         options.insert("agent".to_string(), json!(agent));
     }
-    gateway_chat_stream::GatewayChatStreamRequest {
+    if let Some(selection) = acp_native_selection {
+        desktop_task_model::validate_task_native_selection(
+            &selection, Some(model), acp_agent.as_deref(), reasoning_effort.is_some(),
+        )?;
+        options.insert(vw_api_acp_model::native_options::ACP_NATIVE_SELECTION.into(), json!(selection));
+    }
+    Ok(gateway_chat_stream::GatewayChatStreamRequest {
         acp_model_source: if cli_local {
             AcpModelSource::CliLocal
         } else {
@@ -376,7 +390,7 @@ fn gateway_task_stream_request(
         allowed_tools: None,
         acp_allowed_tools: None,
         options: Some(serde_json::Value::Object(options)),
-    }
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -431,6 +445,7 @@ fn execute_task_with_selected_backend_in_session(endpoint: fn() -> vw_gateway_cl
             agent: resolve_task_execution_delegate_agent(task),
             acp_agent: resolve_task_execution_acp_agent(task),
             reasoning_effort: task.reasoning_effort,
+            acp_native_selection: task.acp_native_selection.clone(),
             session_mode,
         },
         sender,

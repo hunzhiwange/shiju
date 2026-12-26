@@ -24,6 +24,7 @@ pub fn execution_request(
         agent: agent.map(str::to_string),
         acp_agent: acp_agent.map(str::to_string),
         reasoning_effort: None,
+        acp_native_selection: None,
         workflow_execution: None,
         workspace: LocalAgentWorkspace {
             slot_id: Some("slot-1".to_string()),

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::fmt;
 use vw_api_chat_identity::ReasoningEffortDto;
 pub use vw_api_agent_scheduler::{
-    AcpNativeSelection,
+    AcpNativeSelection, validate_task_native_selection,
     AgentSchedulerTaskResolution as TaskResolution, AgentSchedulerTaskType as TaskType,
     TASK_MODEL_ACP_NATIVE,
 };

@@ -207,3 +207,65 @@ fn workflow_metadata_removal_cannot_bypass_step_ownership() -> Result<()> {
     assert!(human.metadata.get("task_board.step_instructions").is_none());
     Ok(())
 }
+
+#[test]
+fn acp_native_13_handoff_reentry_replaces_snapshot_and_fences_stale_writes() -> Result<()> {
+    use crate::task_board::workflow_step_execution;
+    use vw_api_task::TaskPoolWorkflowStepHandoffDto;
+    let dir = tempfile::tempdir()?;
+    let path = dir.path();
+    let (store, id) = setup(path)?;
+    let mut workflow = crate::lifecycle_bridge_tests::workflow();
+    for backend in ["codex", "custom"] {
+        let step = workflow.steps.iter_mut().find(|step| step.status_key == "agent").unwrap();
+        let TaskPoolWorkflowStepHandoffDto::Agent { execution, .. } = &mut step.handoff else {
+            panic!("expected agent step")
+        };
+        let selection =
+            json!({"backend":backend,"values":[{"address":"model","value":"same/model"}]});
+        *execution = Some(serde_json::from_value(json!({
+            "acp_model_source":"cli_local","acp_native_selection":selection
+        }))?);
+        store.save_task_board_workflow(path, &workflow)?;
+        move_to(&store, path, &id, "agent")?;
+        let task = store.load_task(path, &id)?.unwrap();
+        let snapshot = workflow_step_execution(&task)?.unwrap();
+        let TaskPoolWorkflowStepHandoffDto::Agent { execution: Some(options), .. } =
+            snapshot.handoff
+        else {
+            panic!("expected saved execution")
+        };
+        assert_eq!(serde_json::to_value(options.acp_native_selection)?, selection);
+        assert!(task.metadata.get("acp_native_selection").is_none());
+        let executor = Executor { fail: false, move_to_human: None };
+        let outcome = LocalAgentRunner::new(&store, &executor)
+            .run_once(
+                path,
+                LocalAgentRunnerRequest {
+                    task_id: id.clone(),
+                    now_ms: TimestampMs(if backend == "codex" { 1000 } else { 2000 }),
+                },
+            )?
+            .expect("recorded agent step runs");
+        assert_eq!(outcome.run.status, AgentRunStatus::Succeeded);
+        move_to(&store, path, &id, "human")?;
+        let human = store.load_task(path, &id)?.unwrap();
+        assert!(workflow_step_execution(&human)?.is_none());
+        assert!(
+            store
+                .transition_task_status_with_metadata(
+                    path,
+                    &id,
+                    AgentTaskStatus::Queued,
+                    task.metadata,
+                    TimestampMs(200)
+                )
+                .is_err()
+        );
+    }
+    move_to(&store, path, &id, "done")?;
+    let done = store.load_task(path, &id)?.unwrap();
+    assert!(workflow_step_execution(&done)?.is_none());
+    assert!(done.metadata.get("acp_native_selection").is_none());
+    Ok(())
+}

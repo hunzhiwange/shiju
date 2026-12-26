@@ -27,7 +27,7 @@ fn task_tree_response(
     let root = tasks.first().ok_or_else(|| ApiError::internal("task tree is empty"))?;
     Ok(AgentSchedulerTaskCreationTreeResponse {
         root_task_id: root.id.as_str().to_owned(),
-        tasks: tasks.into_iter().map(task_to_dto).collect(),
+        tasks: tasks.into_iter().map(task_to_dto).collect::<Result<_, _>>()?,
     })
 }
 
@@ -101,7 +101,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
 
         Ok(AgentSchedulerCreateTaskResponse {
             task_id: stored.id.as_str().to_string(),
-            task: task_to_dto(stored),
+            task: task_to_dto(stored)?,
         })
     }
 
@@ -239,7 +239,7 @@ impl<H: GatewayExecutorHost> AgentSchedulerGateway for StoreBackedAgentScheduler
             .into_iter()
             .filter(|task| !task_is_archived(task))
             .map(task_to_dto)
-            .collect();
+            .collect::<Result<_, _>>()?;
         Ok(AgentSchedulerTasksResponse { tasks })
     }
 

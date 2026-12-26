@@ -60,6 +60,9 @@ pub(super) fn new_task_from_request(
         ).map_err(|error| ApiError::bad_request(error))?;
         metadata["acp_native_selection"] = serde_json::json!(selection);
     }
+    if let Some(fields) = metadata.as_object() {
+        task_scheduler::runner::local::native_selection_from_metadata(fields).map_err(map_bad_request)?;
+    }
     let status = task_status_from_dto(request.status.unwrap_or(AgentTaskStatusDto::Queued));
     let kind = task_kind_from_dto(request.kind);
     let mut schedule = request.schedule;
@@ -271,23 +274,10 @@ pub(super) fn task_board_task_to_dto(
 
     let workflow_entry = task_scheduler::task_board::has_workflow_entry(&task);
     let native_source = !workflow_entry
-        && metadata.get("model").and_then(Value::as_str) == Some(vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE);
+        && metadata.get("model").and_then(Value::as_str).map(str::trim) == Some(vw_api_agent_scheduler::TASK_MODEL_ACP_NATIVE);
     let acp_agent = native_source.then(|| string_field(metadata, "acp_agent")).flatten();
-    let acp_native_selection = if workflow_entry {
-        None
-    } else {
-        metadata.get("acp_native_selection").cloned()
-            .map(serde_json::from_value::<vw_api_agent_scheduler::AcpNativeSelection>)
-            .transpose().map_err(|_| ApiError::bad_request("invalid stored acp_native_selection"))?
-    };
-    if let Some(selection) = &acp_native_selection {
-        vw_api_agent_scheduler::validate_task_native_selection(
-            selection,
-            metadata.get("model").and_then(Value::as_str),
-            acp_agent.as_deref(),
-            metadata.get("reasoning_effort").is_some_and(|value| !value.is_null()),
-        ).map_err(|error| ApiError::bad_request(error))?;
-    }
+    let acp_native_selection = task_scheduler::runner::local::task_native_selection(&task)
+        .map_err(map_bad_request)?;
     Ok(AgentSchedulerTaskBoardTaskDto {
         project_id: project_id.into(),
         task_id: task.id.as_str().into(),
@@ -647,7 +637,9 @@ pub(super) fn task_graph_task_to_dto(
 
 pub(super) fn task_to_dto(
     mut task: StoredAgentTask,
-) -> AgentTaskDto {
+) -> Result<AgentTaskDto, ApiError> {
+    let acp_native_selection = task_scheduler::runner::local::task_native_selection(&task)
+        .map_err(map_bad_request)?;
     let workflow_entry = task_scheduler::task_board::has_workflow_entry(&task);
     if let Some(metadata) = task.metadata.as_object_mut() {
         metadata.remove(task_scheduler::task_board::detail::COLLABORATION_KEY);
@@ -660,12 +652,11 @@ pub(super) fn task_to_dto(
         }
         if workflow_entry {
             task_scheduler::task_board::clear_task_execution_routing(metadata);
+        } else {
+            metadata.remove("acp_native_selection");
         }
     }
-    let acp_native_selection = task.metadata.as_object_mut()
-        .and_then(|fields| fields.remove("acp_native_selection"))
-        .and_then(|value| serde_json::from_value(value).ok());
-    AgentTaskDto {
+    Ok(AgentTaskDto {
         acp_native_selection,
         id: task.id.as_str().to_string(),
         title: task.title,
@@ -684,7 +675,7 @@ pub(super) fn task_to_dto(
         created_at_ms: task.created_at_ms,
         updated_at_ms: task.updated_at_ms,
         metadata: task.metadata,
-    }
+    })
 }
 
 pub(super) fn dag_node_to_dto(node: AgentTaskDagNode) -> TaskDependencyNodeDto {

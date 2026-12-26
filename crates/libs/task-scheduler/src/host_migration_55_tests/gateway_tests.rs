@@ -485,6 +485,7 @@ fn execution_request(
         agent: agent.map(str::to_string),
         acp_agent: acp_agent.map(str::to_string),
         reasoning_effort: None,
+        acp_native_selection: None,
         workflow_execution: None,
         workspace: LocalAgentWorkspace {
             slot_id: Some("slot-1".to_string()),
@@ -570,4 +571,26 @@ fn task_scheduler_context_for_fixture() -> anyhow::Result<crate::domain::AgentSc
     use crate::store::AgentSchedulerStorageContext;
     let path = std::path::Path::new("/repo");
     crate::domain::AgentSchedulerContext::new(path.storage_scope()?, path)
+}
+
+#[test]
+fn acp_native_13_handoff_owns_native_route() -> Result<()> {
+    let mut request = execution_request(Some("reviewer"), None)?;
+    request.model = None;
+    request.reasoning_effort = None;
+    let selection = json!({"backend":"custom","values":[{"address":"model","value":"same/model"}]});
+    request.workflow_execution = Some(serde_json::from_value(json!({
+        "acp_model_source":"cli_local", "acp_native_selection":selection
+    }))?);
+    let body = gateway_local_agent_stream_request(&request);
+    assert_eq!(body.agent.as_deref(), Some("reviewer"));
+    assert_eq!(body.acp_model_source, vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal);
+    assert_eq!(body.model, None);
+    let options = body.options.unwrap();
+    assert_eq!(
+        options[vw_api_chat::chat::SCHEDULER_HANDOFF_OPTION]["acp_native_selection"],
+        selection
+    );
+    assert!(options.get("acp_native_selection").is_none());
+    Ok(())
 }

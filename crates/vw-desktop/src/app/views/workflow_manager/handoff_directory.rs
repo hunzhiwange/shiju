@@ -113,12 +113,19 @@ pub(crate) async fn load_agent_directory(
     let transport = client.transport();
     let interaction = GatewayInteractionClient::new(transport.clone());
     let skills_client = GatewayDesktopSettingsClient::new(transport.clone());
-    let (providers, tools, skills) = tokio::join!(
+    let agent = &profile.definition;
+    // This only reads source support. The editor requests native options on
+    // demand through Picker::native_task, independently of provider_list.
+    let sources = async {
+        let AgentRuntime::Acp { backend } = &agent.runtime else { return None };
+        client.acp_model_source_capabilities(backend).await.ok()
+    };
+    let (providers, tools, skills, sources) = tokio::join!(
         client.provider_list(project),
         interaction.tools_list(),
-        skills_client.desktop_skills_get(project)
+        skills_client.desktop_skills_get(project),
+        sources,
     );
-    let agent = &profile.definition;
     let native = matches!(agent.runtime, AgentRuntime::Native);
     let mut references = Vec::new();
     let mut unavailable = Vec::new();
@@ -187,7 +194,7 @@ pub(crate) async fn load_agent_directory(
         },
         AgentRuntime::Acp { backend } => {
             let sources =
-                client.acp_model_source_capabilities(backend).await.ok().map(|options| {
+                sources.map(|options| {
                     options
                         .model_source_capabilities
                         .into_iter()

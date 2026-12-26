@@ -17,14 +17,9 @@ pub fn select_agent<R>(
         runtime.fork_agent_selected = true;
         runtime.restore_model_from_history = false;
     }
-    runtime.acp_options_state.model_input_draft = None;
-    runtime.acp_options_state.source_pending = None;
-    runtime.acp_options_state.source_request_id = None;
-    runtime.acp_options_state.open = false;
+    runtime.acp_options_state = Default::default();
     runtime.last_effective_acp_agent = None;
     runtime.acp_rebuild_required = acp_agent.is_some();
-    runtime.acp_options_state.options = Default::default();
-    runtime.acp_options_state.pending = false;
     runtime.acp_model_source = Default::default();
     runtime.tool_selector.reset();
 }

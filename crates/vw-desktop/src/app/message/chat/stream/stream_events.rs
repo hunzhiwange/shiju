@@ -1126,7 +1126,13 @@ pub(super) fn complete_agent_stream(
     .chain(trajectory_raw_task)
     .chain(next)
     .chain(handoff_task.unwrap_or_else(Task::none));
+    let native = if is_active_session && !has_pending_queue {
+        super::super::acp_options::native(app, &session_id, desktop_session::message::chat::native::NativeAction::Load)
+    } else {
+        Task::none()
+    };
     Task::batch([
+        native,
         completion,
         notification,
         refresh_title,
@@ -1288,6 +1294,7 @@ pub(super) fn settle_agent_stream_error(
 
     let runtime = app.get_session_runtime_mut(&session_id);
     runtime.draft_request_failed = runtime.draft.is_some();
+    runtime.acp_options_state.invalidate_native_session();
     let terminal = domain::begin_terminal(runtime);
     if is_active_session {
         app.popover_visibility.send_mode = false;

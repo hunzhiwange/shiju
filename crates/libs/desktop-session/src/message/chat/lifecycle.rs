@@ -371,6 +371,7 @@ pub fn complete_cancel<R>(
     chat: &mut [ChatMessage],
     completed_ms: u64,
 ) {
+    runtime.acp_options_state.invalidate_native_session();
     let lifecycle = &mut runtime.request_lifecycle;
     let elapsed = super::processing_timing::pause_runtime_processing_timers(
         &mut lifecycle.processing_timer,
@@ -419,6 +420,9 @@ pub fn send_gate<R>(
     preparing: bool,
     ready: bool,
 ) -> Option<&'static str> {
+    if runtime.is_some_and(SessionRuntimeState::native_blocked) {
+        return Some("请等待原生选项确认或重新选择");
+    }
     if runtime.is_some_and(|runtime| {
         runtime.acp_options_state.source_pending.is_some() || runtime.acp_options_state.pending
     }) {

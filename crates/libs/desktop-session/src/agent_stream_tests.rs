@@ -524,6 +524,7 @@ fn gateway_stream_retries_incomplete_attempts_until_terminal() {
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::message::chat::request::AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,
@@ -557,6 +558,7 @@ fn autonomous_agent_tool_request_does_not_add_desktop_prompt_or_requirement() {
         agent: None,
         allowed_tools: Some(vec!["AgentTool".to_string(), "shell".to_string()]),
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::message::chat::request::AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,
@@ -1507,6 +1509,7 @@ fn agent_stream_wrapper_returns_stream_without_polling() {
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::message::chat::request::AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,
@@ -2187,6 +2190,7 @@ async fn workflow_mode_without_project_root_emits_error_without_network() {
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::message::chat::request::AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,
@@ -2230,6 +2234,7 @@ fn sample_agent_request(
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::message::chat::request::AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,
@@ -2810,4 +2815,23 @@ fn chat_knowledge_request_preferences_restore_and_clear() {
         selection.clear();
         assert!(selection.validated_snapshot().is_none());
     }
+}
+
+#[test]
+fn acp_native_17_gateway_stream_keeps_typed_values_and_omits_inheritance() {
+    use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::*};
+    let mut request = sample_agent_request(false, false, Some("/repo"));
+    request.model = None;
+    request.acp_test = true;
+    request.acp_model_source = AcpModelSource::CliLocal;
+    request.acp_agent = Some("local".into());
+    assert!(super::gateway_request_options(&request, "rpc", "UTC").unwrap().get("acp_native_selection").is_none());
+    request.acp_native_selection = Some(AcpNativeSelection {
+        backend: "local".into(),
+        values: vec![AcpNativeEntry {
+            address: AcpNativeAddress::Config("fast".into()), value: AcpNativeValue::Boolean(false),
+        }],
+    });
+    let options = super::gateway_request_options(&request, "rpc", "UTC").unwrap();
+    assert_eq!(options["acp_native_selection"]["values"][0]["value"], false);
 }

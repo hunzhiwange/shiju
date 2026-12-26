@@ -150,11 +150,7 @@ pub fn apply_draft_preferences<R>(
         runtime.agent = None;
         runtime.agent_label = None;
         runtime.acp_model_source = Default::default();
-        runtime.acp_options_state.options = Default::default();
-        runtime.acp_options_state.pending = false;
-        runtime.acp_options_state.model_input_draft = None;
-        runtime.acp_options_state.source_pending = None;
-        runtime.acp_options_state.source_request_id = None;
+        runtime.acp_options_state = Default::default();
     }
 }
 
@@ -188,6 +184,7 @@ pub fn restore_session_model_from_history<R>(
 }
 
 pub fn mark_session_acp_rebuild_required<R>(runtime: &mut super::agent::SessionRuntimeState<R>) {
+    runtime.acp_options_state.invalidate_native_session();
     runtime.acp_rebuild_required = true;
     runtime.last_effective_acp_agent = None;
 }

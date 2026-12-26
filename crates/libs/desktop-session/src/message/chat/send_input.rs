@@ -39,6 +39,9 @@ pub fn prepare_send_input<R>(
     send_behavior: ChatSendBehavior,
     created_ms: u64,
 ) -> SendInputEffect {
+    if runtime.native_blocked() {
+        return SendInputEffect::None;
+    }
     let mut query = runtime.input_editor.text().to_string();
     if runtime.is_employee_chat() {
         if query.trim().is_empty() {
@@ -57,6 +60,7 @@ pub fn prepare_send_input<R>(
             reasoning_effort: None,
             acp_test: false,
             acp_model_source: AcpModelSource::CliLocal,
+            acp_native_selection: None,
             acp_agent: Some("employee-acp".into()),
             acp_allowed_tools: None,
             agent: Some(crate::session::agent::EMPLOYEE_CHAT_PROFILE.into()),
@@ -178,7 +182,15 @@ pub fn prepare_send_input<R>(
     } else {
         Some(runtime.model.clone())
     };
-    let reasoning_effort = runtime.reasoning_effort;
+    let native = runtime.acp_agent.is_some() && acp_model_source == AcpModelSource::CliLocal;
+    let reasoning_effort = if native { None } else { runtime.reasoning_effort };
+    let acp_native_selection = if native && !runtime.request_lifecycle.is_requesting
+        && runtime.acp_options_state.native_scope.as_ref().is_some_and(|scope| scope.session.is_none())
+    {
+        runtime.acp_options_state.native.acp_native_selection().cloned()
+    } else {
+        None
+    };
     let acp_agent = runtime.acp_agent.clone();
     let agent = request_delegate_agent(runtime.agent.clone());
     let acp_test = acp_agent.is_some();
@@ -220,6 +232,7 @@ pub fn prepare_send_input<R>(
         reasoning_effort,
         acp_test,
         acp_model_source,
+        acp_native_selection,
         acp_agent,
         acp_allowed_tools,
         agent,

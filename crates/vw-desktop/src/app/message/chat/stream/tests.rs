@@ -50,6 +50,7 @@ fn agent_request(id: u64, session_id: &str) -> std::sync::Arc<crate::app::state:
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::app::state::AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,

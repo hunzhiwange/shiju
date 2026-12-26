@@ -54,3 +54,89 @@ fn chat_send_behavior_parsing_accepts_stop_aliases_and_defaults_to_queue() {
     assert_eq!(ChatSendBehavior::from_str("unsupported"), ChatSendBehavior::Queue);
     assert_eq!(ChatSendBehavior::from_str(""), ChatSendBehavior::Queue);
 }
+
+#[test]
+fn acp_native_17_first_send_carries_only_confirmed_intent_then_inherits() {
+    use crate::message::chat::{
+        lifecycle::send_gate,
+        native::{NativeAction, NativeScope},
+        send_input::{SendInputEffect, prepare_send_input},
+    };
+    use crate::session::agent::SessionRuntimeState;
+    use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::*};
+
+    let mut runtime = SessionRuntimeState::<()>::with_defaults("provider/other".into());
+    runtime.agent = Some("writer".into());
+    runtime.acp_agent = Some("local".into());
+    runtime.acp_model_source = AcpModelSource::CliLocal;
+    runtime.acp_options_state.native_scope = Some(NativeScope::draft(
+        &gateway_endpoint::GatewayEndpoint::new("localhost", 1),
+        None,
+        "__empty__".into(),
+        Some("p".into()),
+        Some("/p".into()),
+        "writer".into(),
+        "local".into(),
+    ));
+    let model = "组织/模型 A";
+    let entry = AcpNativeEntry {
+        address: AcpNativeAddress::Model,
+        value: AcpNativeValue::Select(model.into()),
+    };
+    let mut catalog = AcpNativeCatalog {
+        backend: "local".into(),
+        options: vec![AcpNativeOption {
+            address: entry.address.clone(),
+            category: Some("model".into()),
+            name: "Model".into(),
+            description: None,
+            read_only: None,
+            state: AcpNativeState::Default,
+            current: None,
+            kind: AcpNativeKind::Select(vec![AcpNativeChoice {
+                id: model.into(),
+                name: "Model A".into(),
+                group: None,
+                description: None,
+            }]),
+        }],
+    };
+    let native = &mut runtime.acp_options_state.native;
+    native.bind("local");
+    native.start(NativeAction::Load);
+    assert!(
+        native.apply_native_response(
+            native.generation(),
+            AcpNativeResponse::Catalog(catalog.clone())
+        )
+    );
+    assert!(native.acp_native_selection().is_none());
+    native.start(NativeAction::Select(entry.clone()));
+    let generation = native.generation();
+    assert!(send_gate(Some(&runtime), false, false, true).is_some());
+    catalog.options[0].state = AcpNativeState::Confirmed;
+    catalog.options[0].current = Some(entry.value.clone());
+    assert!(
+        runtime
+            .acp_options_state
+            .native
+            .apply_native_response(generation, AcpNativeResponse::Catalog(catalog))
+    );
+    assert!(send_gate(Some(&runtime), false, false, true).is_none());
+
+    let send = |runtime: &mut SessionRuntimeState<()>| {
+        runtime.input_editor = iced::widget::text_editor::Content::with_text("hello");
+        let SendInputEffect::Send(item) =
+            prepare_send_input(runtime, &mut vec![], None, None, false, ChatSendBehavior::Queue, 1)
+        else {
+            panic!("expected chat request")
+        };
+        item.into_request(1, "s".into(), "hello".into(), vec![], None)
+    };
+    let first = send(&mut runtime);
+    assert_eq!(first.agent.as_deref(), Some("writer"));
+    assert!(first.model.is_none() && first.reasoning_effort.is_none());
+    assert_eq!(first.acp_native_selection.unwrap().values, vec![entry]);
+    runtime.acp_options_state.native_scope.as_mut().unwrap().session = Some("s".into());
+    assert!(send(&mut runtime).acp_native_selection.is_none());
+}

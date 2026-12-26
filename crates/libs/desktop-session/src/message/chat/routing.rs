@@ -12,12 +12,16 @@ impl<M, P, V, D, T, G, Media> ChatMessage<M, P, V, D, T, G, Media> {
     pub fn route(&self) -> Route {
         match self {
             ChatMessage::AcpModelInputDraftChanged(_)
+            | ChatMessage::AcpNative(_)
+            | ChatMessage::AcpNativeSearch(_)
+            | ChatMessage::AcpNativeLoaded(_)
             | ChatMessage::AcpSourceRefresh
             | ChatMessage::AcpSourceLoaded { .. }
             | ChatMessage::AcpModelSourceSaved { .. }
             | ChatMessage::AcpOptionsOpen
             | ChatMessage::AcpOptionsClose
             | ChatMessage::AcpOptionSelected(_)
+            | ChatMessage::AcpSessionRead { .. }
             | ChatMessage::AcpOptionsLoaded { .. } => Route::AcpOptions,
             #[cfg(not(target_arch = "wasm32"))]
             ChatMessage::SelectComputerControl

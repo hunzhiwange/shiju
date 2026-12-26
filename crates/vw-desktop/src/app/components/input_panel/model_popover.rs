@@ -9,6 +9,22 @@ use desktop_chat_input::input_panel::reasoning_selector::{
     localized_reasoning_effort_label, reasoning_effort_control,
 };
 use super::reasoning_selector::session_reasoning;
+use desktop_chat_input::input_panel::execution_model_picker::{Action, Picker};
+
+pub(super) fn native_picker(runtime: &crate::app::state::SessionRuntimeState) -> Picker {
+    let options = &runtime.acp_options_state;
+    Picker::for_chat(&options.native, &options.native_query)
+}
+
+pub(super) fn emit_native(action: Action) -> Message {
+    match action {
+        Action::Native(action) => Message::Chat(message::ChatMessage::AcpNative(action)),
+        Action::Search(query) => Message::Chat(message::ChatMessage::AcpNativeSearch(query)),
+        Action::Close => Message::View(message::ViewMessage::CloseModelPopover),
+        _ => Message::None,
+    }
+}
+
 fn emit(action: shared::Action) -> Message {
     match action {
         shared::Action::ToggleModelPopover => {
@@ -88,6 +104,10 @@ pub(super) fn model_button(
     let acp = runtime.filter(|runtime| runtime.acp_agent.is_some());
     let cli_local = forced.is_none()
         && acp.is_some_and(|runtime| runtime.acp_model_source == AcpModelSource::CliLocal);
+    if let Some(runtime) = acp.filter(|_| cli_local) {
+        return shared::native_model_button(&native_picker(runtime), i18n, compact, expanded,
+            emit(shared::Action::ToggleModelPopover));
+    }
     let reasoning_label = if let Some(runtime) = acp {
         app.session_state
             .active_session_id
@@ -124,6 +144,10 @@ pub fn model_popover_content<'a>(app: &'a App, model: &str) -> Element<'a, Messa
         cli_local: runtime.acp_agent.is_some() && runtime.acp_model_source == AcpModelSource::CliLocal,
         started, can_select, is_acp: runtime.acp_agent.is_some(),
     };
+    if input.cli_local && forced.is_none() {
+        return native_picker(&runtime).native_popover(i18n, "chat", can_select,
+            Some(super::acp_options::source_switch(app, &runtime)), emit_native);
+    }
     let reasoning = if input.is_acp {
         super::acp_options::reasoning_control(app, &runtime)
     } else {

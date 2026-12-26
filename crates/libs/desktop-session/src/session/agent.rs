@@ -247,8 +247,11 @@ impl<R> SessionRuntimeState<R> {
         self.fork_execution_started = None;
         self.fork_request_submitted = false;
         self.fork_agent_selected = false;
+        self.acp_options_state.clear_native();
         self.acp_options_state.source_pending = None;
         self.acp_options_state.source_request_id = None;
+        self.acp_options_state.option_request_id = None;
+        self.acp_options_state.pending = false;
         self.draft = Some(SessionDraft { project_path, directory, history_len: 0 });
     }
     pub fn apply_open_execution_state(&mut self, started: Option<bool>) {
@@ -263,6 +266,12 @@ impl<R> SessionRuntimeState<R> {
 impl<R> SessionRuntimeState<R> {
     pub fn restore_open_binding(&mut self, binding: &vw_api_chat_identity::SessionAgentIdentity) {
         if !self.fork_agent_selected {
+            if self.acp_agent != binding.acp_agent
+                || self.agent.as_deref().unwrap_or(desktop_settings_agents::state::MAIN_AGENT_KEY) != binding.agent
+            {
+                self.acp_options_state = Default::default();
+                self.acp_model_source = Default::default();
+            }
             self.agent = (binding.agent != desktop_settings_agents::state::MAIN_AGENT_KEY).then(|| binding.agent.clone());
             self.acp_agent = binding.acp_agent.clone();
             self.agent_label = binding.label.clone();

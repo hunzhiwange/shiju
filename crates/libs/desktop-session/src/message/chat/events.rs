@@ -113,6 +113,9 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
         result: Result<vw_api_acp_model::acp_session::AcpSessionOptions, String>,
     },
     AcpModelInputDraftChanged(String),
+    AcpNative(super::native::NativeAction),
+    AcpNativeSearch(String),
+    AcpNativeLoaded(super::native::NativeReply),
     AcpSourceRefresh,
     AcpSourceLoaded {
         session_id: String,
@@ -123,6 +126,11 @@ pub enum ChatMessage<Measurement, PreparedOpen, PanelMode, DetailsTab, TodoPlace
     AcpOptionsOpen,
     AcpOptionsClose,
     AcpOptionSelected(vw_api_acp_model::acp_session::AcpSessionSelection),
+    AcpSessionRead {
+        session_id: String,
+        request_id: u64,
+        result: Result<vw_api_acp_model::acp_session::AcpSessionOptions, String>,
+    },
     AcpOptionsLoaded {
         session_id: String,
         result: Result<vw_api_acp_model::acp_session::AcpSessionOptions, String>,

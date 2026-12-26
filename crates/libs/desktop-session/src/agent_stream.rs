@@ -73,6 +73,7 @@ pub fn employee_agent_stream(
     let mut request = req.clone();
     request.model = None;
     request.reasoning_effort = None;
+    request.acp_native_selection = None;
     request.acp_model_source = vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal;
     gateway_agent_stream(request, config, endpoint, Some((credential, target)))
 }
@@ -391,6 +392,9 @@ fn gateway_request_options(
     if req.acp_test {
         if let Some(acp_allowed_tools) = &req.acp_allowed_tools {
             options.insert("acp_allowed_tools".to_string(), json!(acp_allowed_tools));
+        }
+        if let Some(selection) = &req.acp_native_selection {
+            options.insert("acp_native_selection".into(), json!(selection));
         }
         options.insert("acp_force_new_session".to_string(), json!(req.acp_force_new_session));
         options.insert("acp_history_strategy".to_string(), json!(req.acp_history_mode.as_str()));

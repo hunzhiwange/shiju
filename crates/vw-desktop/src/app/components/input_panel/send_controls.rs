@@ -30,6 +30,8 @@ pub fn send_button(app: &App, enabled: bool, can_send: bool, is_requesting: bool
     };
     #[cfg(target_arch = "wasm32")]
     let voice_available = false;
+    let blocked = app.current_session_runtime_ref().is_some_and(|runtime| runtime.native_blocked());
+    let (enabled, can_send) = (enabled && !blocked, can_send && !blocked);
     controls::send_button(crate::app::i18n::I18n::new(app.general_settings.desktop_locale), app.session_state.chat_send_behavior, app.popover_visibility.send_mode, voice_available, enabled, can_send, is_requesting).map(map)
 }
 pub fn pool_button(

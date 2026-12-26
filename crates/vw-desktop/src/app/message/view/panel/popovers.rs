@@ -86,6 +86,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         models_loading: app.model_settings.saving || (app.model_settings.loading && !stale_catalog),
         acp_agents_empty: app.session_state.acp_agents.is_empty(),
     };
+    let was_model = app.popover_visibility.model;
     let effect = domain::update(
         domain::Context {
             visibility: &mut app.popover_visibility,
@@ -95,6 +96,11 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         inputs,
         message,
     );
+    if was_model && !app.popover_visibility.model && app.current_session_runtime_ref().is_some() {
+        let options = &mut app.current_session_runtime_mut().acp_options_state;
+        options.native.cancel_load();
+        options.native_query.clear();
+    }
     let task = match effect {
         None => Task::none(),
         Some(domain::Effect::SaveCollapsedProviders(value)) => {
@@ -122,7 +128,12 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         return Task::batch([
             task,
             iced::widget::operation::focus(
-                desktop_chat_input::input_panel::model_views::model_search_id(),
+                if app.current_session_runtime_ref().is_some_and(|runtime| runtime.acp_agent.is_some()
+                    && runtime.acp_model_source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal) {
+                    desktop_chat_input::input_panel::execution_model_picker::control_id("chat", "search")
+                } else {
+                    desktop_chat_input::input_panel::model_views::model_search_id()
+                },
             ),
         ]);
     }

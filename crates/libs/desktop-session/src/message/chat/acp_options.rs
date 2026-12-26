@@ -47,15 +47,36 @@ pub async fn save_source_options(
 
 #[derive(Debug, Clone, Default)]
 pub struct AcpOptionsState {
+    pub native: super::native::Native,
+    pub native_scope: Option<super::native::NativeScope>,
+    pub native_query: String,
     pub options: AcpSessionOptions,
     pub model_input_draft: Option<String>,
     pub source_request_id: Option<u64>,
+    pub source_project: Option<String>,
+    pub option_request_id: Option<u64>,
     pub open: bool,
     pub pending: bool,
     pub source_pending: Option<AcpModelSourceUpdate>,
 }
 
 impl AcpOptionsState {
+    pub fn invalidate_native_session(&mut self) {
+        if self.native_scope.as_ref().is_some_and(|scope| scope.session.is_none())
+            && self.native.acp_native_selection().is_some()
+        {
+            self.native.invalidate_native();
+        } else {
+            self.clear_native();
+        }
+    }
+
+    pub fn clear_native(&mut self) {
+        self.native.clear();
+        self.native_scope = None;
+        self.native_query.clear();
+    }
+
     pub fn set_model_input_draft(&mut self, value: String, is_requesting: bool) -> bool {
         if is_requesting || self.source_pending.is_some() {
             return false;
@@ -68,6 +89,7 @@ impl AcpOptionsState {
         &mut self,
         result: Result<AcpSessionOptions, String>,
     ) -> Result<(), String> {
+        self.option_request_id = None;
         self.pending = false;
         match result {
             Ok(options) => {
@@ -168,11 +190,6 @@ impl AcpOptionsState {
     ) -> Result<bool, &'static str> {
         use vw_api_acp_model::acp_session::AcpOptionKind;
         if let Some(selection) = selection {
-            if matches!(&selection.kind, AcpOptionKind::Model)
-                || matches!(&selection.kind, AcpOptionKind::Config { id } if id == "model")
-            {
-                return Err("会话开始后不能切换模型");
-            }
             if matches!(&selection.kind, AcpOptionKind::Mode)
                 || !self.options.options.iter().any(|option| {
                     option.kind == selection.kind
@@ -197,7 +214,7 @@ impl AcpOptionsState {
         is_requesting: bool,
     ) -> Result<AcpModelSourceUpdate, &'static str> {
         use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpSessionModelSelection};
-        if is_requesting || self.pending || self.source_pending.is_some() {
+        if is_requesting || self.pending || self.native.native_pending() || self.source_pending.is_some() {
             return Err("请等待当前请求结束后切换模型来源");
         }
         if let Some(reason) = self.options.model_source_capabilities.iter().find_map(|capability| match capability {
@@ -245,12 +262,24 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
         Ok(())
     }
 
+    pub fn acp_draft(&self, session_id: &str) -> bool {
+        session_id == "__empty__"
+            || (self.draft.is_some() && !self.draft_publication_pending)
+            || (!self.fork_request_submitted && self.fork_execution_started == Some(false))
+    }
+
+    pub fn native_blocked(&self) -> bool {
+        !self.task_mode_enabled && !self.is_employee_chat()
+            && self.acp_model_source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
+            && self.acp_agent.as_deref().is_some_and(|backend| !self.acp_options_state.native.ready(backend))
+    }
+
     pub fn begin_acp_source_refresh(
         &mut self,
         session_id: &str,
     ) -> Option<(String, u64, Option<AcpSessionOptions>)> {
         let agent = self.acp_agent.clone()?;
-        if self.acp_options_state.pending
+        if self.acp_options_state.native.native_pending() || self.acp_options_state.pending
             || self.acp_options_state.source_pending.is_some()
             || self.request_lifecycle.is_requesting
         {
@@ -259,12 +288,8 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
         let request_id = next_source_request_id();
         self.acp_options_state.source_request_id = Some(request_id);
         self.acp_options_state.pending = true;
-        let draft_options = (session_id == "__empty__"
-            || self.draft.is_some()
-            || (self.fork_agent_selected
-                && !self.fork_request_submitted
-                && self.fork_execution_started == Some(false)))
-        .then(|| self.acp_options_state.options.clone());
+        let draft_options = self.acp_draft(session_id)
+            .then(|| self.acp_options_state.options.clone());
         Some((agent, request_id, draft_options))
     }
 
@@ -286,6 +311,9 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
     }
 
     fn apply_confirmed_source(&mut self, confirmed: ConfirmedSource) {
+        if self.acp_model_source != confirmed.source {
+            self.acp_options_state.clear_native();
+        }
         self.acp_model_source = confirmed.source;
         if let Some(model) = confirmed.model {
             self.model = model;
@@ -296,6 +324,9 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
 impl<R> crate::session::agent::SessionRuntimeState<R> {
     pub fn confirm_acp_source_saved(&mut self, confirmed: ConfirmedSource) -> (bool, bool) {
         let boundary = self.acp_model_source != confirmed.source;
+        if boundary {
+            self.acp_options_state.clear_native();
+        }
         self.acp_model_source = confirmed.source;
         if let Some(model) = confirmed.model {
             self.model = model.clone();

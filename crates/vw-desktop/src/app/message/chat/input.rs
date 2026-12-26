@@ -5,6 +5,9 @@ mod editor_actions;
 mod file_search;
 mod shared;
 mod slash_palette;
+// TaskModeNativeLoaded and WorkbenchTaskNativeLoaded belong on Route::Input,
+// next to TaskModeModelChanged and WorkbenchTaskModelSelected respectively.
+// Each child owns its Picker and handles NativeReply using its own current scope.
 mod task_mode;
 mod tool_detail;
 #[cfg(not(target_arch = "wasm32"))]
@@ -396,6 +399,9 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             });
             match effect {
                 Effect::Draft { text, send } => {
+                    if send && app.current_session_runtime_ref().is_some_and(|runtime| runtime.native_blocked()) {
+                        return app.show_localized_toast(crate::app::state::ToastKind::Warning, "请等待原生选项确认或重新选择", vec![]);
+                    }
                     quick_actions::apply_draft(&mut app.current_session_runtime_mut().input_editor, &text, send);
                     shared::sync_global_input_editor_if_needed(app);
                     if send { Task::done(Message::Chat(ChatMessage::SendPressed)) } else { Task::none() }

@@ -303,7 +303,7 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
         (agent, tools, Some(skills))
     };
 
-    let acp_btn = app.session_state.active_session_id.as_ref().and_then(|_| acp_options::entry(app, runtime));
+    let acp_btn = acp_options::entry(app, runtime);
     #[cfg(not(target_arch = "wasm32"))]
     let acp_btn = if runtime.is_some_and(|runtime| runtime.is_employee_chat()) {
         (!crate::app::digital_employees::chat_picker::employee_locked(app)).then(|| {

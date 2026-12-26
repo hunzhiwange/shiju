@@ -214,6 +214,11 @@ impl<R, S> State<R, S> {
     ) {
         self.model = model;
         if self.active_session_id.is_none() {
+            if let Some(runtime) = self.session_runtime_states.get_mut("__empty__")
+                && runtime.acp_agent != acp_agent
+            {
+                runtime.acp_options_state.clear_native();
+            }
             self.acp_agent = acp_agent;
         }
     }

@@ -589,3 +589,137 @@ async fn windows_acp_options_refresh_preserves_session_model_and_replaces_permis
     let layout = bounds(&mut ui, &renderer);
     label(&layout, "Approvals follow workspace safety boundaries. Native tools may have additional restrictions.");
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_native_17_draft_click_confirm_and_first_send_without_providers() {
+    use desktop_session::message::chat::native::{NativeAction, NativeReply};
+    use vw_api_acp_model::native_options::*;
+    if !isolated("acp_native_17_draft_click_confirm_and_first_send_without_providers") {
+        return;
+    }
+    let mut app = fixture();
+    app.model_settings.providers.clear();
+    app.session_state.active_session_id = None;
+    app.navigation_tabs.project_path = Some("/workspace".into());
+    app.workspace_state.project_id = Some("workspace".into());
+    app.popover_visibility.model = true;
+    let runtime = app.current_session_runtime_mut();
+    runtime.agent = Some("writer".into());
+    runtime.acp_agent = Some("codex".into());
+    runtime.acp_model_source = AcpModelSource::CliLocal;
+    runtime.acp_options_state.options.model_source_capabilities = vec![
+        AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal },
+    ];
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("keep this draft");
+    let _ = chat::update(&mut app, ChatMessage::AcpNative(NativeAction::Load));
+    let respond = |app: &mut App, id: &str| {
+        let options = &app.current_session_runtime_ref().unwrap().acp_options_state;
+        let reply = NativeReply {
+            scope: options.native_scope.clone().unwrap(),
+            generation: options.native.generation(),
+            response: AcpNativeResponse::Catalog(AcpNativeCatalog {
+                backend: "codex".into(),
+                options: vec![AcpNativeOption {
+                    address: AcpNativeAddress::Model, category: Some("model".into()),
+                    name: "Model".into(), description: None, read_only: None,
+                    current: Some(AcpNativeValue::Select(id.into())),
+                    state: AcpNativeState::Confirmed,
+                    kind: AcpNativeKind::Select(["A", "组织/B 2"].into_iter().map(|value| {
+                        AcpNativeChoice { id: value.into(), name: value.into(), group: None, description: None }
+                    }).collect()),
+                }],
+            }),
+        };
+        assert_eq!(reply.scope.agent, "writer");
+        assert!(reply.scope.session.is_none());
+        let _ = chat::update(app, ChatMessage::AcpNativeLoaded(reply));
+    };
+    respond(&mut app, "A");
+    let mut renderer = renderer().await;
+    let message = {
+        let mut ui = scene(model_overlay(&app), &mut renderer, Size::new(640, 700));
+        let point = label(&bounds(&mut ui, &renderer), "组织/B 2").center();
+        let mut messages = click(&mut ui, &mut renderer, point);
+        let Message::Chat(message @ ChatMessage::AcpNative(NativeAction::Select(_))) = messages.remove(0)
+            else { panic!("expected typed model selection") };
+        message
+    };
+    let _ = chat::update(&mut app, message);
+    assert!(app.current_session_runtime().native_blocked());
+    respond(&mut app, "组织/B 2");
+    assert_eq!(app.current_session_runtime().input_editor.text(), "keep this draft");
+    assert_eq!(model_popover::native_picker(&app.current_session_runtime())
+        .native_summary(I18n::new(app.general_settings.desktop_locale)).0, "组织/B 2");
+    let _ = chat::update(&mut app, ChatMessage::AgentInstallationChecked {
+        session_id: None, agent: Some("writer".into()), backend: "codex".into(),
+        query: Some("keep this draft".into()), result: Ok([("codex".into(), true)].into()),
+    });
+    let runtime = app.current_session_runtime();
+    let request = runtime.request_lifecycle.active_agent_request.unwrap();
+    assert!(request.model.is_none() && request.reasoning_effort.is_none());
+    assert_eq!(request.acp_native_selection.as_ref().unwrap().values[0].value,
+        AcpNativeValue::Select("组织/B 2".into()));
+    let _ = chat::update(&mut app, ChatMessage::AcpNative(NativeAction::Reset));
+    assert!(!app.current_session_runtime().acp_options_state.native.native_pending());
+}
+
+#[test]
+fn acp_native_17_live_change_reopen_and_rejection_keep_input() {
+    use desktop_session::message::chat::native::{NativeAction, NativeReply};
+    use vw_api_acp_model::native_options::*;
+    if !isolated("acp_native_17_live_change_reopen_and_rejection_keep_input") {
+        return;
+    }
+    let mut app = fixture();
+    app.navigation_tabs.project_path = Some("/workspace".into());
+    let runtime = app.current_session_runtime_mut();
+    runtime.draft = None;
+    runtime.agent = Some("writer".into());
+    runtime.acp_model_source = AcpModelSource::CliLocal;
+    runtime.acp_options_state.options.model_source_capabilities = vec![
+        AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal },
+    ];
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("next");
+    let address = AcpNativeAddress::Config("fast".into());
+    let apply = |app: &mut App, value| {
+        let options = &app.current_session_runtime_ref().unwrap().acp_options_state;
+        let scope = options.native_scope.clone().unwrap();
+        assert_eq!(scope.session.as_deref(), Some("fixture-a"));
+        let reply = NativeReply {
+            scope, generation: options.native.generation(),
+            response: AcpNativeResponse::Catalog(AcpNativeCatalog {
+                backend: "codex".into(),
+                options: vec![AcpNativeOption {
+                    address: address.clone(), category: Some("speed".into()), name: "Fast".into(),
+                    description: None, read_only: None, state: AcpNativeState::Confirmed,
+                    kind: AcpNativeKind::Boolean, current: Some(AcpNativeValue::Boolean(value)),
+                }],
+            }),
+        };
+        let _ = chat::update(app, ChatMessage::AcpNativeLoaded(reply));
+    };
+    let select = |value| ChatMessage::AcpNative(NativeAction::Select(AcpNativeEntry {
+        address: address.clone(), value: AcpNativeValue::Boolean(value),
+    }));
+    let _ = chat::update(&mut app, ChatMessage::AcpNative(NativeAction::Load));
+    apply(&mut app, false);
+    let _ = chat::update(&mut app, select(true));
+    assert!(app.current_session_runtime().native_blocked());
+    apply(&mut app, true);
+    assert!(!app.current_session_runtime().native_blocked());
+    app.current_session_runtime_mut().acp_options_state.clear_native();
+    let _ = chat::update(&mut app, ChatMessage::AcpNative(NativeAction::Load));
+    apply(&mut app, true);
+    let runtime = app.current_session_runtime();
+    assert_eq!(runtime.acp_options_state.native.acp_native_selection().unwrap().values[0].value,
+        AcpNativeValue::Boolean(true));
+    let _ = chat::update(&mut app, select(false));
+    let options = &app.current_session_runtime_ref().unwrap().acp_options_state;
+    let rejection = NativeReply {
+        scope: options.native_scope.clone().unwrap(), generation: options.native.generation(),
+        response: AcpNativeResponse::Failed(AcpNativeError::Rejected),
+    };
+    let _ = chat::update(&mut app, ChatMessage::AcpNativeLoaded(rejection));
+    assert!(app.current_session_runtime().native_blocked());
+    assert_eq!(app.current_session_runtime().input_editor.text(), "next");
+}

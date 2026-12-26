@@ -8,209 +8,44 @@ use iced::{
 };
 use vw_api_acp_model::native_options::*;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum NativeAction {
-    Load,
-    Retry,
-    Select(AcpNativeEntry),
-    Reset,
-}
-
-/// The host binds this request to its window, draft or session before dispatch.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct NativeRequest {
-    pub generation: u64,
-    pub backend: String,
-    pub action: NativeAction,
-    pub acp_native_selection: Option<AcpNativeSelection>,
-}
-
-#[derive(Clone, Debug, Default)]
-pub(super) struct Native {
-    backend: Option<String>,
-    catalog: Option<AcpNativeCatalog>,
-    pub(super) selection: Option<AcpNativeSelection>,
-    generation: u64,
-    pending: Option<NativeAction>,
-    request: Option<NativeRequest>,
-    error: Option<AcpNativeError>,
-    retry_reset: bool,
-}
-
-impl Native {
-    pub(super) fn clear(&mut self) {
-        *self = Self { generation: self.generation.wrapping_add(1), ..Self::default() };
-    }
-
-    pub(super) fn bind(&mut self, backend: &str) {
-        if self.backend.as_deref().is_some_and(|old| old != backend) {
-            self.clear();
-        }
-        self.backend = Some(backend.into());
-    }
-
-    pub(super) fn ready(&self, backend: &str) -> bool {
-        if self.pending.is_some() {
-            return false;
-        }
-        let Some(selection) = &self.selection else { return true };
-        self.error.is_none()
-            && selection.backend == backend
-            && self.catalog.as_ref().is_some_and(|catalog| {
-                selection.values.iter().all(|entry| {
-                    catalog.options.iter().any(|option| {
-                        option.address == entry.address
-                            && option.state == AcpNativeState::Confirmed
-                            && option.current.as_ref() == Some(&entry.value)
-                    })
-                })
-            })
-    }
-
-    pub(super) fn start(&mut self, action: NativeAction) {
-        let Some(backend) = self.backend.clone() else { return };
-        if self.pending.is_some() {
-            return;
-        }
-        let action = if action == NativeAction::Retry && self.retry_reset {
-            NativeAction::Reset
-        } else {
-            action
-        };
-        match &action {
-            NativeAction::Load if self.catalog.is_some() || self.error.is_some() => return,
-            NativeAction::Select(entry) => {
-                let Some(catalog) = &self.catalog else { return };
-                if self.error.is_some() {
-                    return;
-                }
-                let mut values =
-                    self.selection.as_ref().map(|s| s.values.clone()).unwrap_or_default();
-                if let Some(current) = values.iter_mut().find(|v| v.address == entry.address) {
-                    *current = entry.clone();
-                } else {
-                    values.push(entry.clone());
-                }
-                let selection = AcpNativeSelection { backend: backend.clone(), values };
-                if catalog.validate_selection(&selection).is_err() {
-                    return;
-                }
-                self.selection = Some(selection);
-            }
-            NativeAction::Reset if self.selection.is_none() => return,
-            _ => {}
-        }
-        self.generation = self.generation.wrapping_add(1);
-        self.pending = Some(action.clone());
-        self.request = Some(NativeRequest {
-            backend,
-            generation: self.generation,
-            acp_native_selection: if action == NativeAction::Reset {
-                None
-            } else {
-                self.selection.clone()
-            },
-            action,
-        });
-    }
-}
+pub use desktop_session::message::chat::native::{Native, NativeAction, NativeRequest, is_model};
 
 impl Picker {
+    pub fn for_chat(native: &Native, query: &str) -> Self {
+        Self { native: native.clone(), query: query.into(), ..Self::default() }
+    }
+
     pub fn acp_native_selection(&self) -> Option<&AcpNativeSelection> {
-        self.native.selection.as_ref()
+        self.native.acp_native_selection()
     }
 
     pub fn native_catalog(&self) -> Option<&AcpNativeCatalog> {
-        self.native.catalog.as_ref()
+        self.native.native_catalog()
     }
 
     pub fn restore_native(&mut self, selection: Option<AcpNativeSelection>) {
-        self.native.clear();
-        self.native.backend = selection.as_ref().map(|s| s.backend.clone());
-        self.native.selection = selection;
+        self.native.restore_native(selection);
     }
 
-    /// Drain after update. A non-empty selection requires preview or live confirmation.
     pub fn take_native_request(&mut self) -> Option<NativeRequest> {
-        self.native.request.take()
+        self.native.take_native_request()
     }
 
     pub fn native_error(&self) -> Option<AcpNativeError> {
-        self.native.error
+        self.native.native_error()
     }
 
     pub fn native_pending(&self) -> bool {
-        self.native.pending.is_some()
+        self.native.native_pending()
     }
 
     pub fn invalidate_native(&mut self) {
-        self.restore_native(self.native.selection.clone());
-        self.native.error = Some(AcpNativeError::Stale);
+        self.native.invalidate_native();
     }
 
     pub fn apply_native_response(&mut self, generation: u64, response: AcpNativeResponse) -> bool {
-        let state = &mut self.native;
-        if generation != state.generation {
-            return false;
-        }
-        let Some(action) = state.pending.take() else { return false };
-        state.request = None;
-        let backend = state.backend.clone().unwrap_or_default();
-        state.retry_reset = action == NativeAction::Reset;
-        let catalog = match response {
-            AcpNativeResponse::Failed(error) => {
-                state.error = Some(error);
-                return true;
-            }
-            AcpNativeResponse::NoCapability => {
-                AcpNativeCatalog { backend: backend.clone(), options: vec![] }
-            }
-            AcpNativeResponse::Catalog(catalog) => catalog,
-        };
-        if catalog.backend != backend || catalog.validate().is_err() {
-            state.error = Some(AcpNativeError::Stale);
-            return true;
-        }
-        if action == NativeAction::Reset {
-            state.retry_reset = false;
-            state.selection = None;
-        }
-        // A model preview may replace the dependent choices. Never silently drop
-        // the requested value itself, or a restored value on refresh.
-        if let NativeAction::Select(changed) = action
-            && catalog.options.iter().any(|o| {
-                is_model(o)
-                    && o.address == changed.address
-                    && o.state == AcpNativeState::Confirmed
-                    && o.current.as_ref() == Some(&changed.value)
-            })
-            && let Some(selection) = &mut state.selection
-        {
-            selection.values.retain(|value| {
-                value.address == changed.address
-                    || catalog
-                        .validate_selection(&AcpNativeSelection {
-                            backend: backend.clone(),
-                            values: vec![value.clone()],
-                        })
-                        .is_ok()
-            });
-        }
-        state.error = if catalog.options.iter().any(|o| o.state == AcpNativeState::Invalidated) {
-            Some(AcpNativeError::Stale)
-        } else {
-            state.selection.as_ref().and_then(|s| catalog.validate_selection(s).err())
-        };
-        state.catalog = Some(catalog);
-        if !state.ready(&backend) && state.error.is_none() {
-            state.error = Some(AcpNativeError::Stale);
-        }
-        true
+        self.native.apply_native_response(generation, response)
     }
-}
-
-fn is_model(option: &AcpNativeOption) -> bool {
-    option.address == AcpNativeAddress::Model || option.category.as_deref() == Some("model")
 }
 
 // Catalog validation rejects control characters. Also strip bidi overrides
@@ -237,15 +72,15 @@ impl Picker {
         let state = &self.native;
         Some(i18n.__(if self.native_pending() {
             "加载中…"
-        } else if state.error == Some(AcpNativeError::Stale)
-            && state.catalog.as_ref().is_some_and(|c| {
+        } else if state.native_error() == Some(AcpNativeError::Stale)
+            && state.native_catalog().is_some_and(|c| {
                 c.options.iter().any(|o| {
                     matches!(o.state, AcpNativeState::Pending | AcpNativeState::Acknowledged)
                 })
             })
         {
             "原生选项待确认"
-        } else if let Some(error) = state.error {
+        } else if let Some(error) = state.native_error() {
             match error {
                 AcpNativeError::LoginRequired => "请先登录智能体",
                 AcpNativeError::ConnectionRequired => "连接会话后可读取后端支持的选项",
@@ -253,9 +88,9 @@ impl Picker {
                 AcpNativeError::ReadOnly => "只读",
                 _ => "无法确认原生选项",
             }
-        } else if state.catalog.as_ref().is_some_and(|c| c.options.is_empty()) {
+        } else if state.native_catalog().is_some_and(|c| c.options.is_empty()) {
             "当前会话没有可调整的选项"
-        } else if state.selection.is_some() && state.catalog.is_none() {
+        } else if state.acp_native_selection().is_some() && state.native_catalog().is_none() {
             "原生选项待确认"
         } else {
             return None;
@@ -310,7 +145,7 @@ impl Picker {
         ))
     }
 
-    fn native_controls(&self, i18n: I18n, id: &str, editable: bool) -> Element<'static, Action> {
+    pub fn native_controls(&self, i18n: I18n, id: &str, editable: bool) -> Element<'static, Action> {
         let enabled = editable && !self.native_pending();
         let control = |target: &str, label: &str, selected, action: NativeAction, allowed| {
             let action = Action::Native(action);
@@ -327,15 +162,15 @@ impl Picker {
         if let Some(status) = self.native_status(i18n) {
             body = body.push(text(status).size(12).style(settings_muted_text_style));
         }
-        let retry = self.native.error.is_some();
+        let retry = self.native_error().is_some();
         body = body.push(
             row![
                 control(
                     "native-default",
                     i18n.__("使用智能体默认设置"),
-                    self.native.selection.is_none(),
+                    self.acp_native_selection().is_none(),
                     NativeAction::Reset,
-                    self.native.selection.is_some()
+                    self.acp_native_selection().is_some()
                 ),
                 control(
                     "native-refresh",
@@ -454,5 +289,29 @@ impl Picker {
             body = body.push(text(i18n.__("无匹配选项")).size(12));
         }
         body.into()
+    }
+}
+
+impl Picker {
+    /// After update, map this task into the owning form message. On disposal
+    /// call cancel_native before reusing the picker.
+    pub fn native_task(
+        &mut self,
+        scope: desktop_session::message::chat::native::NativeScope,
+        client: Result<desktop_session::message::chat::native::GatewayClient, String>,
+    ) -> iced::Task<desktop_session::message::chat::native::NativeReply> {
+        self.native.task(scope, client)
+    }
+
+    pub fn cancel_native(&mut self) {
+        self.restore_native(self.acp_native_selection().cloned());
+    }
+
+    pub fn finish_native(
+        &mut self,
+        current: &desktop_session::message::chat::native::NativeScope,
+        reply: desktop_session::message::chat::native::NativeReply,
+    ) -> bool {
+        self.native.apply_reply(current, reply)
     }
 }

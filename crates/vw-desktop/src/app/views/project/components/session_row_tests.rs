@@ -82,6 +82,7 @@ fn running_draft_title_uses_first_non_empty_input_line() {
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::app::state::AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,

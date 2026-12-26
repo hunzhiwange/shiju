@@ -142,9 +142,9 @@ pub fn with_modal<'a, Message: Clone + 'static>(
     // Native models use the typed picker so the gateway controls writability.
     let options = runtime.acp_options.options.iter().filter(|option| {
         option.kind != AcpOptionKind::Mode
-            && !(runtime.acp_model_source == AcpModelSource::CliLocal && is_model(&option.kind))
+            && runtime.acp_model_source != AcpModelSource::CliLocal
     });
-    if options.clone().next().is_none() {
+    if runtime.acp_model_source != AcpModelSource::CliLocal && options.clone().next().is_none() {
         let hint = if runtime.acp_options.connected || started {
             "当前会话没有可调整的选项"
         } else {

@@ -6,6 +6,7 @@ pub mod message {
         #[cfg(test)]
         mod orchestration_tests;
         pub mod acp_options;
+        pub mod native;
         pub mod context;
         pub mod fork;
         pub mod session;

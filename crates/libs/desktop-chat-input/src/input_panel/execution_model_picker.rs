@@ -27,7 +27,7 @@ mod focus;
 mod native;
 use focus::Focus;
 pub use native::{NativeAction, NativeRequest};
-pub(super) fn control_id(picker: &str, target: &str) -> Id {
+pub fn control_id(picker: &str, target: &str) -> Id {
     focus::id(picker, target)
 }
 
@@ -170,7 +170,7 @@ impl Picker {
         self.model = saved.model;
         self.reasoning_effort = saved.reasoning_effort;
         self.invalid_model = saved.invalid_model;
-        self.restore_native(saved.native.selection);
+        self.restore_native(saved.native.acp_native_selection().cloned());
     }
 
     pub fn reconcile(&mut self, context: Context<'_>) {
@@ -318,6 +318,7 @@ impl Picker {
                 return focus::focus(self.initial_focus(context, id));
             }
             Action::Close | Action::Settings(_) => {
+                self.native.cancel_load();
                 self.open = false;
                 return focus::unfocus(focus::id(id, "trigger"));
             }

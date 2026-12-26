@@ -604,6 +604,9 @@ fn send_current_session_input(app: &mut App) -> Task<Message> {
 }
 
 fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
+    if !super::acp_options::ensure_scope(app) {
+        return app.show_localized_toast(crate::app::state::ToastKind::Warning, "原生选项目录已过期", vec![]);
+    }
     if let Some(message) = desktop_session::message::chat::lifecycle::send_gate(
         app.current_session_runtime_ref(),
         app.session_state.active_session_id.is_some(),
@@ -723,6 +726,7 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
         })),
         SendInputEffect::Send(mut item) => {
             match item.media_model.as_ref().map(|pending| pending.selection.operation()) {
+                None if local_model => item.model = None,
                 None => item.model = model,
                 Some(MediaOperation::VideoUnderstand | MediaOperation::AudioTranscribe) => {
                     item.model = if request_runtime.restore_model_from_history { None } else { model };
@@ -1582,6 +1586,7 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
         }
         item.model = Some(model);
         item.acp_model_source = AcpModelSource::SessionModel;
+        item.acp_native_selection = None;
     }
     let active = app.session_state.active_session_id.is_some();
     let preparing = app.chat_view.active_session_view_state.ui_preparing;
@@ -1669,6 +1674,11 @@ pub(super) fn start(app: &mut App, mut item: QueueItem, keep: bool) -> Task<Mess
             project_path,
             app.chat_view.chat.len(),
         );
+        if let Some(scope) = &mut runtime.acp_options_state.native_scope {
+            scope.form = id.clone();
+            scope.project = app.workspace_state.project_id.clone();
+        }
+        app.current_session_runtime_mut().acp_options_state.clear_native();
         app.current_session_runtime_mut().input_editor = Default::default();
         app.session_state.input_editor = Default::default();
         app.session_state.input_text.clear();

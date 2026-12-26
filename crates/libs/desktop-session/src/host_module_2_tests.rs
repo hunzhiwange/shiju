@@ -41,6 +41,7 @@ fn queue_item(
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: crate::message::chat::request::AcpHistoryReplayMode::Discard,
         acp_recent_count: 3,

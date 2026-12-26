@@ -169,6 +169,7 @@ fn agent_request(id: u64, session: &str) -> Arc<crate::message::chat::request::A
         agent: None,
         allowed_tools: None,
         require_agent_tool: false,
+        acp_native_selection: None,
         acp_force_new_session: false,
         acp_history_mode: AcpHistoryReplayMode::Discard,
         acp_recent_count: 0,

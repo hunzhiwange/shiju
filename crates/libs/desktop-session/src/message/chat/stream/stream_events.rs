@@ -367,6 +367,7 @@ pub fn continuation_item(
         reasoning_effort: active_request.reasoning_effort,
         acp_test: active_request.acp_test,
         acp_model_source: active_request.acp_model_source,
+        acp_native_selection: None, // Resume inherits the gateway binding.
         acp_agent: active_request.acp_agent.clone(),
         acp_allowed_tools: active_request.acp_allowed_tools.clone(),
         agent: active_request.agent.clone(),

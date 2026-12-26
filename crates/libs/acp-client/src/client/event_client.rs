@@ -49,7 +49,14 @@ impl AcpClient {
         let on_session_update: SessionUpdateCallback = Arc::new(move |notification| {
             if let Some(state) = actor_state.upgrade() {
                 let mut state = state.lock();
-                if let Some(info) = state.session_capabilities.as_mut()
+                let apply_config =
+                    !matches!(&notification.update, acp::SessionUpdate::ConfigOptionUpdate(_))
+                        || state
+                            .config_order
+                            .lock()
+                            .accept_update(notification.session_id.0.as_ref());
+                if apply_config
+                    && let Some(info) = state.session_capabilities.as_mut()
                     && info.session_id == notification.session_id.to_string()
                 {
                     match &notification.update {

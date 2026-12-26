@@ -5,9 +5,9 @@ use crate::session_mode_preference::{
 };
 
 #[cfg(not(test))]
-const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const CONTROL_TIMEOUT: Duration = Duration::from_secs(30);
 #[cfg(test)]
-const CONTROL_TIMEOUT: Duration = Duration::from_millis(100);
+pub(super) const CONTROL_TIMEOUT: Duration = Duration::from_millis(100);
 
 impl AcpClient {
     pub(super) fn ensure_session_controls_ready(&self, session_id: &str) -> Result<(), AcpError> {
@@ -16,7 +16,13 @@ impl AcpClient {
                 "ACP session cancellation is in progress; retry later".into(),
             ));
         }
-        if self.actor_state.lock().pending_controls.keys().any(|(id, _)| id == session_id) {
+        let state = self.actor_state.lock();
+        if state
+            .pending_controls
+            .keys()
+            .chain(state.pending_native.iter())
+            .any(|(id, _)| id == session_id)
+        {
             return Err(AcpError::Prompt(
                 "ACP session control is not confirmed; retry the failed control before prompting"
                     .into(),
@@ -76,55 +82,125 @@ impl AcpClient {
         option_name: &str,
         value_id: &str,
     ) -> Result<acp::SetSessionConfigOptionResponse, AcpError> {
+        self.confirmed_typed_control(
+            conn,
+            session_id,
+            option_name,
+            acp::SessionConfigOptionValue::value_id(value_id.to_owned()),
+            None,
+        )
+        .await
+    }
+
+    pub(super) async fn confirmed_typed_control(
+        &self,
+        conn: &acp::ClientSideConnection,
+        session_id: &str,
+        option_name: &str,
+        value: acp::SessionConfigOptionValue,
+        native_option: Option<&acp::SessionConfigOption>,
+    ) -> Result<acp::SetSessionConfigOptionResponse, AcpError> {
+        let native = native_option.is_some();
+        let mode = native_option
+            .is_some_and(|opt| opt.category == Some(acp::SessionConfigOptionCategory::Mode));
+        let select = value.as_value_id().map(|id| id.0.as_ref());
+        let guarded = || {
+            select.ok_or_else(|| {
+                AcpError::SetSessionConfigOption("Permission controls require named values".into())
+            })
+        };
         if option_name == "permission" {
-            self.guard_dimcode_permission(session_id, value_id).await?;
+            self.guard_dimcode_permission(session_id, guarded()?).await?;
         }
         if self.agent_name == "hermes" && option_name == "edit_approval_policy" {
-            let mode = if value_id == "ask" { "default" } else { "dont_ask" };
+            let mode = if guarded()? == "ask" { "default" } else { "dont_ask" };
             self.guard_hermes_mode(session_id, mode).await?;
         }
-        if option_name == "mode" {
-            self.guard_native_mode(session_id, value_id).await?;
+        if mode || option_name == "mode" {
+            self.guard_native_mode(session_id, guarded()?).await?;
         }
         let key = (session_id.to_string(), option_name.to_string());
-        self.actor_state.lock().pending_controls.insert(key.clone(), value_id.to_string());
+        if native {
+            let mut state = self.actor_state.lock();
+            state.pending_native.insert(key.clone());
+            let mut order = state.config_order.lock();
+            if order.session != session_id {
+                *order = ConfigOrder { session: session_id.to_owned(), ..Default::default() };
+            }
+            order.active = true;
+            order.request = None;
+            order.replied = false;
+            order.newer_update = false;
+        } else {
+            self.actor_state.lock().pending_controls.insert(key.clone(), guarded()?.into());
+        }
         let response = timeout(
             CONTROL_TIMEOUT,
             conn.set_session_config_option(acp::SetSessionConfigOptionRequest::new(
                 session_id.to_string(),
                 option_name.to_string(),
-                acp::SessionConfigValueId::new(value_id.to_string()),
+                value.clone(),
             )),
         )
-        .await
-        .map_err(|_| {
-            AcpError::SetSessionConfigOption(
-                "session/set_config_option timed out; retry before prompting".into(),
-            )
-        })?
-        .map_err(|err| {
-            wrap_session_control_error(
-                "session/set_config_option",
-                Some(format!(r#"for "{}"="{}""#, option_name, value_id)),
-                err,
-                AcpError::SetSessionConfigOption,
-            )
+        .await;
+        let newer_update = if native {
+            let state = self.actor_state.lock();
+            let mut order = state.config_order.lock();
+            order.active = false;
+            order.newer_update
+        } else {
+            false
+        };
+        let response = response
+            .map_err(|_| {
+                AcpError::SetSessionConfigOption(
+                    "session/set_config_option timed out; retry before prompting".into(),
+                )
+            })?
+            .map_err(|err| {
+                if native {
+                    return AcpError::SetSessionConfigOption(format!(
+                        "session/set_config_option rejected (ACP {})",
+                        err.code
+                    ));
+                }
+                wrap_session_control_error(
+                    "session/set_config_option",
+                    select.map(|id| format!(r#"for "{}"="{}""#, option_name, id)),
+                    err,
+                    AcpError::SetSessionConfigOption,
+                )
+            })?;
+        let mut matches =
+            response.config_options.iter().filter(|option| option.id.0.as_ref() == option_name);
+        let option = matches.next().ok_or_else(|| {
+            AcpError::SetSessionConfigOption("Requested option missing from response".into())
         })?;
-        let confirmed = response.config_options.iter().any(|option| {
-            option.id.0.as_ref() == option_name && matches!(&option.kind,
-                acp::SessionConfigKind::Select(select) if select.current_value.0.as_ref() == value_id)
-        });
-        if !confirmed {
-            return Err(AcpError::SetSessionConfigOption("session/set_config_option did not confirm the requested value; retry before prompting".into()));
+        let confirmed = match &option.kind {
+            acp::SessionConfigKind::Select(s) => value.as_value_id() == Some(&s.current_value),
+            acp::SessionConfigKind::Boolean(b) => value.as_bool() == Some(b.current_value),
+            _ => false,
+        };
+        if !confirmed || matches.next().is_some() {
+            return Err(AcpError::SetSessionConfigOption(
+                "Agent returned a different or ambiguous value; retry before prompting".into(),
+            ));
         }
         let mut state = self.actor_state.lock();
-        if state.pending_controls.get(&key).is_some_and(|desired| desired == value_id) {
+        if native {
+            state.pending_native.remove(&key);
+        } else if state.pending_controls.get(&key).map(String::as_str) == select {
             state.pending_controls.remove(&key);
-            if let Some(info) = state.session_capabilities.as_mut()
-                && info.session_id == session_id
-            {
-                info.config_options = Some(response.config_options.clone());
-            }
+        } else {
+            return Err(AcpError::SetSessionConfigOption(
+                "Superseded configuration response".into(),
+            ));
+        }
+        if !newer_update
+            && let Some(info) = state.session_capabilities.as_mut()
+            && info.session_id == session_id
+        {
+            info.config_options = Some(response.config_options.clone());
         }
         Ok(response)
     }

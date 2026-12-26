@@ -107,6 +107,9 @@ pub(super) struct AcpClientActorState {
     pub(super) codex_runtime_verified: bool,
     pub(super) codex_confirmed_session: Option<String>,
     pub(super) iflow_acknowledged_mode: Option<(String, String)>,
+    pub(super) config_order: Arc<Mutex<ConfigOrder>>,
+    // Arbitrary config IDs must never clear pending approval or mode controls.
+    pub(super) pending_native: HashSet<(String, String)>,
     pub(super) pending_controls: HashMap<(String, String), String>,
 }
 
@@ -197,11 +200,18 @@ pub(super) enum ActorCommand {
         value_id: String,
         response_tx: oneshot::Sender<Result<acp::SetSessionConfigOptionResponse, AcpError>>,
     },
+    SetSessionConfigValue {
+        session_id: String,
+        cwd: PathBuf,
+        option_name: String,
+        value: acp::SessionConfigOptionValue,
+        response_tx: oneshot::Sender<Result<acp::SetSessionConfigOptionResponse, AcpError>>,
+    },
     SetSessionModel {
         session_id: String,
         cwd: PathBuf,
         model: String,
-        response_tx: oneshot::Sender<Result<(), AcpError>>,
+        response_tx: oneshot::Sender<Result<crate::ModelControlEvidence, AcpError>>,
     },
     RunPrompt {
         request: PromptRequest,
@@ -225,8 +235,19 @@ pub(crate) struct FinalizedChild {
     pub(super) stderr_output: String,
 }
 
+#[derive(Default)]
+pub(super) struct ConfigOrder {
+    pub(super) active: bool,
+    pub(super) session: String,
+    pub(super) request: Option<Value>,
+    pub(super) replied: bool,
+    pub(super) queued_before_reply: usize,
+    pub(super) newer_update: bool,
+}
+
 #[derive(Clone)]
 pub(super) struct MessageTap {
+    pub(super) config_order: Option<Arc<Mutex<ConfigOrder>>>,
     pub(super) direction: AcpMessageDirection,
     pub(super) on_message: Option<AcpMessageCallback>,
     pub(super) on_output_message: Option<AcpMessageCallback>,

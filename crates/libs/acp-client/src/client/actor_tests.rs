@@ -556,7 +556,7 @@ async fn send_model(
             response_tx,
         })
         .expect("send model");
-    response_rx.await.expect("model response")
+    response_rx.await.expect("model response").map(|_| ())
 }
 
 #[cfg(unix)]
@@ -768,4 +768,149 @@ for raw_line in sys.stdin:
 
 fn assert_empty_command<T>(result: Result<T, AcpError>) {
     assert!(matches!(result, Err(AcpError::EmptyCommand)));
+}
+
+#[cfg(unix)]
+fn native_agent(flag_result: &str) -> MockActorAgentFixture {
+    let script = r#"import sys, json, time
+def emit(**kwargs):
+    print(json.dumps(dict(jsonrpc="2.0", **kwargs)), flush=True)
+def notify(sid, **update):
+    emit(method="session/update", params=dict(sessionId=sid, update=update))
+flag = dict(id="fast /快", name="Fast", type="boolean", currentValue=False)
+model = dict(id="engine key", name="Engine", category="model", type="select", currentValue="a",
+             options=[dict(group="g", name="Group", options=[dict(value=v,name=v) for v in ["a","b /二"]])])
+for line in sys.stdin:
+    req = json.loads(line)
+    with open(sys.argv[1], "a") as log:
+        log.write(line)
+    m, p, i = req["method"], req["params"], req["id"]
+    if m == "initialize":
+        result = dict(protocolVersion=p["protocolVersion"],agentCapabilities={})
+    elif m == "session/new":
+        result = dict(sessionId="s",configOptions=[flag,model],
+            modes=dict(currentModeId="one",availableModes=[dict(id=v,name=v) for v in ["one","two"]]),
+            models=dict(currentModelId="a",availableModels=[dict(modelId=v,name=v) for v in ["a","b"]]))
+    elif m == "session/set_config_option":
+        if p["configId"] == flag["id"]:
+            FLAG_RESULT
+        else:
+            notify("s",sessionUpdate="config_option_update",configOptions=[flag,model])
+            emit(id=99999,result=dict(configOptions=[]))
+            model["currentValue"] = p["value"]
+            result = dict(configOptions=[model])
+    elif m == "session/set_model":
+        notify("s",sessionUpdate="current_mode_update",currentModeId="two")
+        notify("s",sessionUpdate="config_option_update",configOptions=[flag])
+        notify("other",sessionUpdate="config_option_update",configOptions=[])
+        result = {}
+    else:
+        emit(id=i,error=dict(code=-32601,message="unsupported"))
+        continue
+    emit(id=i,result=result)
+"#;
+    MockActorAgentFixture::with_script(&script.replace("FLAG_RESULT", flag_result))
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn acp_native_02_wire_types_groups_full_replacement_and_notifications() {
+    use agent_client_protocol::{
+        SessionConfigKind, SessionConfigOptionValue as V, SessionConfigSelectOptions,
+    };
+    let fixture = native_agent(
+        r#"flag["currentValue"] = p["value"]; result = dict(configOptions=[model,flag])"#,
+    );
+    let client = fixture.client(Duration::from_secs(10));
+    assert!(client.session_options_without_session().is_err());
+    client.create_session(&fixture.cwd).await.unwrap();
+    let set =
+        |id: &'static str, value| client.set_session_config_value("s", &fixture.cwd, id, value);
+    assert!(set("fast /快", V::value_id("true")).await.is_err());
+    assert!(set("unknown", V::boolean(true)).await.is_err());
+    assert!(set("engine key", V::value_id("x")).await.is_err());
+    set("fast /快", V::boolean(true)).await.unwrap();
+    let snapshot = || client.session_capabilities("s").unwrap();
+    let options = snapshot().config_options.unwrap();
+    assert!(matches!(&options[1].kind, SessionConfigKind::Boolean(b) if b.current_value));
+    assert!(
+        matches!(&options[0].kind, SessionConfigKind::Select(s) if matches!(&s.options, SessionConfigSelectOptions::Grouped(g) if g[0].group.to_string()=="g"))
+    );
+    set("engine key", V::value_id("b /二")).await.unwrap();
+    assert_eq!(snapshot().config_options.unwrap().len(), 1);
+    assert_eq!(
+        client.set_session_model_with_evidence("s", &fixture.cwd, "b").await.unwrap(),
+        crate::ModelControlEvidence::Acknowledged
+    );
+    timeout(Duration::from_secs(2), async {
+        while snapshot().config_options.unwrap()[0].id.to_string() != "fast /快" {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(snapshot().models.unwrap().current_model_id.to_string(), "a");
+    assert_eq!(snapshot().modes.unwrap().current_mode_id.to_string(), "two");
+    assert!(client.session_capabilities("other").is_none());
+    client.close().await.unwrap();
+    assert_eq!(
+        fixture.logged_methods(),
+        [
+            "initialize",
+            "session/new",
+            "session/set_config_option",
+            "session/set_config_option",
+            "session/set_model"
+        ]
+    );
+    let frames: Vec<serde_json::Value> = fs::read_to_string(&fixture.calls_log)
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(
+        frames[0]["params"]["clientCapabilities"]["session"]["configOptions"]["boolean"],
+        serde_json::json!({})
+    );
+    assert_eq!(frames[2]["params"]["type"], "boolean");
+    assert_eq!(frames[2]["params"]["value"], true);
+    assert_eq!(frames[3]["params"]["value"], "b /二");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn acp_native_02_failed_confirmation_and_cancel() {
+    use agent_client_protocol::SessionConfigOptionValue as V;
+    for (body, reason) in [
+        ("result = dict(configOptions=[])", "missing"),
+        ("result = dict(configOptions=[flag])", "different"),
+        ("emit(id=i,error=dict(code=-32602,message='reject')); continue", "reject"),
+        ("time.sleep(2)", "timed out"),
+        ("time.sleep(2)", "cancel"),
+    ] {
+        let fixture = native_agent(body);
+        let client = fixture.client(Duration::from_secs(10));
+        let before = client.create_session(&fixture.cwd).await.unwrap();
+        let call = client.set_session_config_value("s", &fixture.cwd, "fast /快", V::boolean(true));
+        if reason == "cancel" {
+            tokio::select! {
+                result = call => panic!("unexpected result {result:?}"),
+                _ = async {
+                    while fixture.logged_methods().len() < 3 {
+                        tokio::time::sleep(Duration::from_millis(1)).await;
+                    }
+                } => {}
+            }
+            assert!(wait_for_shutdown_reason(&client, "config_cancelled").await.is_some());
+        } else {
+            let error = call.await.unwrap_err();
+            assert!(error.to_string().to_lowercase().contains(reason), "{error}");
+            assert_eq!(
+                client.session_capabilities("s").unwrap().config_options,
+                before.config_options
+            );
+            assert!(client.ensure_session_controls_ready("s").is_err());
+        }
+        client.close().await.unwrap();
+    }
 }

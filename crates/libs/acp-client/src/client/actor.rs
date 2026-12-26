@@ -126,6 +126,35 @@ impl AcpClient {
                         .await,
                     );
                 }
+                ActorCommand::SetSessionConfigValue {
+                    session_id,
+                    cwd,
+                    option_name,
+                    value,
+                    mut response_tx,
+                } => {
+                    if response_tx.is_closed() {
+                        continue;
+                    }
+                    let Some(active) = runtime.as_ref() else {
+                        let _ = response_tx.send(Err(AcpError::SetSessionConfigOption(
+                            "Native session is disconnected".into(),
+                        )));
+                        continue;
+                    };
+                    let result = tokio::select! {
+                        biased;
+                        _ = response_tx.closed() => None,
+                        result = self.actor_set_session_config_value(
+                            active, &session_id, &cwd, &option_name, value,
+                        ) => Some(result),
+                    };
+                    if let Some(result) = result {
+                        let _ = response_tx.send(result);
+                    } else if let Some(active) = runtime.take() {
+                        self.shutdown_actor_runtime(active, Some("config_cancelled"), false).await;
+                    }
+                }
                 ActorCommand::SetSessionModel { session_id, cwd, model, response_tx } => {
                     let _ = response_tx.send(
                         self.actor_set_session_model(&mut runtime, session_id, cwd, model).await,

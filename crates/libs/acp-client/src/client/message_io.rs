@@ -28,7 +28,13 @@ fn diagnostic_stage(value: &Value) -> Option<&'static str> {
 
 impl AcpClient {
     pub(super) fn make_message_tap(&self, direction: AcpMessageDirection) -> MessageTap {
-        MessageTap::new(direction, self.on_acp_message.clone(), self.on_acp_output_message.clone())
+        let mut tap = MessageTap::new(
+            direction,
+            self.on_acp_message.clone(),
+            self.on_acp_output_message.clone(),
+        );
+        tap.config_order = Some(self.actor_state.lock().config_order.clone());
+        tap
     }
 }
 
@@ -38,11 +44,15 @@ impl MessageTap {
         on_message: Option<AcpMessageCallback>,
         on_output_message: Option<AcpMessageCallback>,
     ) -> Self {
-        Self { direction, on_message, on_output_message, buffer: Vec::new() }
+        Self { config_order: None, direction, on_message, on_output_message, buffer: Vec::new() }
     }
 
     fn consume(&mut self, bytes: &[u8]) {
-        if self.on_message.is_none() && self.on_output_message.is_none() {
+        if self.on_message.is_none()
+            && self.on_output_message.is_none()
+            && !self.config_order.as_ref().is_some_and(|order| order.lock().active)
+        {
+            self.buffer.clear();
             return;
         }
         self.buffer.extend_from_slice(bytes);
@@ -64,6 +74,9 @@ impl MessageTap {
         };
         if !is_acp_json_rpc_message(&value) {
             return;
+        }
+        if let Some(order) = &self.config_order {
+            order.lock().observe(self.direction, &value);
         }
         if let Some(stage) = diagnostic_stage(&value) {
             tracing::debug!(
@@ -141,5 +154,54 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for TappedWriter<W> {
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
         Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}
+
+// The SDK wakes response futures and schedules notifications independently.
+// Track only the active request ID and the number of older callbacks still queued.
+impl ConfigOrder {
+    fn observe(&mut self, direction: AcpMessageDirection, frame: &Value) {
+        if !self.active || self.replied {
+            return;
+        }
+        match direction {
+            AcpMessageDirection::Outbound if frame["method"] == "session/set_config_option" => {
+                self.request = frame.get("id").cloned();
+            }
+            AcpMessageDirection::Inbound
+                if frame.get("method").is_none()
+                    && self.request.is_some()
+                    && frame.get("id") == self.request.as_ref() =>
+            {
+                self.replied = true;
+            }
+            AcpMessageDirection::Inbound
+                if frame["method"] == "session/update"
+                    && frame.get("id").is_none()
+                    && frame["params"]["sessionId"] == self.session
+                    && frame["params"]["update"]["sessionUpdate"] == "config_option_update"
+                    && serde_json::from_value::<acp::SessionNotification>(
+                        frame["params"].clone(),
+                    )
+                    .is_ok() =>
+            {
+                self.queued_before_reply += 1;
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn accept_update(&mut self, session: &str) -> bool {
+        if self.session != session {
+            return true;
+        }
+        if self.queued_before_reply != 0 {
+            self.queued_before_reply -= 1;
+            return false;
+        }
+        if self.active {
+            self.newer_update = true;
+        }
+        true
     }
 }

@@ -716,11 +716,12 @@ async fn managed_omp_model_selection_uses_confirmed_config_option() {
         let session_id = "model-session".to_string();
         let model = "shiju-session/selected-model".to_string();
 
-        fixture
+        let evidence = fixture
             .client
             .actor_set_session_model(&mut fixture.runtime, session_id.clone(), cwd.clone(), model.clone())
             .await
             .expect("OMP model must be confirmed through config options");
+        assert_eq!(evidence, crate::ModelControlEvidence::ConfigReadback);
 
         assert_eq!(
             agent.calls(),
@@ -735,3 +736,49 @@ async fn managed_omp_model_selection_uses_confirmed_config_option() {
 
 #[path = "corust_tests.rs"]
 mod corust_tests;
+
+#[tokio::test]
+async fn acp_native_02_typed_control_cannot_retarget_or_clear_approval() {
+    let agent = TestAgent::default();
+    with_fixture(agent.clone(), async |fixture| {
+        let client = &fixture.client;
+        let runtime = fixture.runtime.as_ref().unwrap();
+        client.record_actor_start(runtime.child.id());
+        client.store_reusable_session(Some("s".into()));
+        *runtime.expected_session_id.lock() = Some("s".into());
+        {
+            let mut state = client.actor_state.lock();
+            state.pending_controls.insert(("s".into(), "mode".into()), "default".into());
+            state.session_capabilities = Some(crate::SessionCapabilities {
+                session_id: "s".into(),
+                modes: None,
+                models: None,
+                config_options: Some(vec![
+                    acp::SessionConfigOption::boolean("mode", "Mode", false),
+                    acp::SessionConfigOption::boolean("flag", "Flag", false),
+                ]),
+            });
+        }
+        for (id, cwd, option) in [
+            ("s", runtime.cwd.as_path(), "mode"),
+            ("other", runtime.cwd.as_path(), "flag"),
+            ("s", Path::new("elsewhere"), "flag"),
+        ] {
+            assert!(
+                client
+                    .actor_set_session_config_value(
+                        runtime,
+                        id,
+                        cwd,
+                        option,
+                        acp::SessionConfigOptionValue::boolean(true),
+                    )
+                    .await
+                    .is_err()
+            );
+        }
+        assert!(agent.calls().is_empty());
+        assert!(client.ensure_session_controls_ready("s").is_err());
+    })
+    .await;
+}

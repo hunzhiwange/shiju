@@ -24,6 +24,11 @@ pub(super) fn control_future<'a>(
                 let _ = response_tx.send(result);
             }))
         }
+        ActorCommand::SetSessionConfigValue { response_tx, .. } => Ok(Box::pin(async move {
+            let _ = response_tx.send(Err(AcpError::SetSessionConfigOption(
+                "Cannot edit native options during an active prompt".into(),
+            )));
+        })),
         ActorCommand::SetSessionModel { session_id, cwd, model, response_tx } => {
             let invalid = invalid_target(&session_id, &cwd);
             Ok(Box::pin(async move {
@@ -35,7 +40,7 @@ pub(super) fn control_future<'a>(
                     connection
                         .set_session_model(acp::SetSessionModelRequest::new(session_id, model))
                         .await
-                        .map(|_| ())
+                        .map(|_| crate::ModelControlEvidence::Acknowledged)
                         .map_err(|error| AcpError::SetSessionModel(error.to_string()))
                 };
                 let _ = response_tx.send(result);

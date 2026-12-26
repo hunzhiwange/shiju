@@ -129,7 +129,11 @@ impl AcpClient {
         outgoing: Pin<Box<dyn AsyncWrite + Unpin>>,
     ) -> Result<ActorRuntime, AcpError> {
         let pid = child.id();
-        let outgoing = TappedWriter::new(outgoing, self.make_message_tap(AcpMessageDirection::Outbound)).compat_write();
+        let outgoing = protocol::InitializeWriter::new(TappedWriter::new(
+            outgoing,
+            self.make_message_tap(AcpMessageDirection::Outbound),
+        ))
+        .compat_write();
         let expected_session_id = Arc::new(Mutex::new(None::<String>));
         let (event_tx, event_rx) = mpsc::unbounded_channel::<InternalEvent>();
         let incoming = TappedReader::new(
@@ -205,8 +209,8 @@ impl AcpClient {
         drop(expected_session_id);
         drop(io_closed_rx);
         self.shutdown_io_task(io_task).await;
-        let finalized =
-            self.finalize_actor_child(child, stderr_task, cleanup_targets).await;
+        let finalized = self.finalize_actor_child(child, stderr_task, cleanup_targets).await;
+        *self.actor_state.lock().config_order.lock() = ConfigOrder::default();
         self.record_actor_exit(finalized.summary.clone(), reason, unexpected_during_prompt);
         self.store_reusable_session(None);
         finalized

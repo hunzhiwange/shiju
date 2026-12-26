@@ -983,3 +983,48 @@ fn acp_platform_iflow_v4_validates_every_projected_service() {
             .validate_linux_iflow_mcp().is_err());
     }
 }
+
+#[tokio::test]
+async fn acp_native_02_initialize_short_writes_preserve_managed_capabilities() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let (writer, mut reader) = tokio::io::duplex(7);
+    let mut writer = super::protocol::InitializeWriter::new(writer);
+    let request = json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "clientCapabilities":{"terminal":false,"_meta":{"compass.owner-approval.v1":true}}
+    }});
+    let send = async {
+        writer.write_all(format!("{request}\n").as_bytes()).await.unwrap();
+        writer.write_all(b"second\n").await.unwrap();
+        writer.shutdown().await.unwrap();
+    };
+    let mut wire = String::new();
+    let (_, read) = tokio::join!(send, reader.read_to_string(&mut wire));
+    read.unwrap();
+    let mut lines = wire.lines();
+    let mut expected = request;
+    expected["params"]["clientCapabilities"]["session"]["configOptions"]["boolean"] = json!({});
+    assert_eq!(serde_json::from_str::<serde_json::Value>(lines.next().unwrap()).unwrap(), expected);
+    assert_eq!(lines.collect::<Vec<_>>(), ["second"]);
+}
+
+#[tokio::test]
+async fn acp_native_02_restore_replaces_previous_boolean_catalog() {
+    let agent = TestAgent::with_new_session_capabilities(
+        acp::SessionModelState::new("x", vec![acp::ModelInfo::new("x", "X")]),
+        vec![acp::SessionConfigOption::boolean("fast", "Fast", true)],
+    );
+    with_connection(agent, async |conn, _| {
+        let client = client("agent", &[]);
+        let cwd = Path::new("/tmp/vw-acp-protocol-existing");
+        let new = client.new_session_info(&conn, cwd).await.unwrap();
+        assert!(matches!(&new.config_options.unwrap()[0].kind, acp::SessionConfigKind::Boolean(b) if b.current_value));
+        for restored in [
+            client.load_session_info(&conn, cwd, "loaded".into()).await.unwrap(),
+            client.resume_session_info(&conn, cwd, "resumed".into()).await.unwrap(),
+        ] {
+            assert!(restored.config_options.is_none());
+            assert!(restored.models.is_none());
+        }
+        assert_eq!(client.actor_state.lock().session_capabilities.as_ref().unwrap().session_id, "resumed");
+    }).await;
+}

@@ -76,12 +76,50 @@ impl AcpClient {
         .await
     }
 
+    /// SDK 0.10.4 has neither session/options nor its agent capability.
+    /// Callers must explicitly authorize a draft session before calling create_session.
+    pub fn session_options_without_session(
+        &self,
+    ) -> Result<Vec<acp::SessionConfigOption>, AcpError> {
+        Err(AcpError::Initialize("session/options unavailable in this ACP SDK".into()))
+    }
+
+    /// Exact IDs from the current live session. Does not restore or create a session.
+    pub async fn set_session_config_value(
+        &self,
+        session_id: impl Into<String>,
+        cwd: impl AsRef<Path>,
+        option_name: impl Into<String>,
+        value: acp::SessionConfigOptionValue,
+    ) -> Result<acp::SetSessionConfigOptionResponse, AcpError> {
+        let session_id = session_id.into();
+        let cwd = cwd.as_ref().to_path_buf();
+        let option_name = option_name.into();
+        self.send_actor_request(move |response_tx| ActorCommand::SetSessionConfigValue {
+            session_id,
+            cwd,
+            option_name,
+            value,
+            response_tx,
+        })
+        .await
+    }
+
     pub async fn set_session_model(
         &self,
         session_id: impl Into<String>,
         cwd: impl AsRef<Path>,
         model: impl Into<String>,
     ) -> Result<(), AcpError> {
+        self.set_session_model_with_evidence(session_id, cwd, model).await.map(|_| ())
+    }
+
+    pub async fn set_session_model_with_evidence(
+        &self,
+        session_id: impl Into<String>,
+        cwd: impl AsRef<Path>,
+        model: impl Into<String>,
+    ) -> Result<crate::ModelControlEvidence, AcpError> {
         let session_id = session_id.into();
         let cwd = cwd.as_ref().to_path_buf();
         let model = model.into();

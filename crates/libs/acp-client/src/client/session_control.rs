@@ -114,13 +114,59 @@ impl AcpClient {
         Ok(response)
     }
 
+    pub(super) async fn actor_set_session_config_value(
+        &self,
+        runtime: &ActorRuntime,
+        session_id: &str,
+        cwd: &Path,
+        option_name: &str,
+        value: acp::SessionConfigOptionValue,
+    ) -> Result<acp::SetSessionConfigOptionResponse, AcpError> {
+        if runtime.cwd != cwd
+            || runtime.expected_session_id.lock().as_deref() != Some(session_id)
+            || self.cancelling_session_ids.lock().contains(session_id)
+        {
+            return Err(AcpError::SetSessionConfigOption("Native session is unavailable".into()));
+        }
+        let info = self.session_capabilities(session_id).ok_or_else(|| {
+            AcpError::SetSessionConfigOption("Native session is disconnected".into())
+        })?;
+        let mut matches = info
+            .config_options
+            .iter()
+            .flatten()
+            .filter(|option| option.id.0.as_ref() == option_name);
+        let option = matches.next().filter(|_| matches.next().is_none()).ok_or_else(|| {
+            AcpError::SetSessionConfigOption("Missing or ambiguous native option".into())
+        })?;
+        match &option.kind {
+            acp::SessionConfigKind::Select(_) => {
+                let id = value.as_value_id().ok_or_else(|| {
+                    AcpError::SetSessionConfigOption("Expected a select value".into())
+                })?;
+                crate::session_mode_preference::validate_select_value(option, id.0.as_ref())
+                    .map_err(|_| {
+                        AcpError::SetSessionConfigOption("Unadvertised select value".into())
+                    })?;
+            }
+            acp::SessionConfigKind::Boolean(_) if value.as_bool().is_some() => {}
+            _ => {
+                return Err(AcpError::SetSessionConfigOption(
+                    "Unsupported native value type".into(),
+                ));
+            }
+        }
+        self.confirmed_typed_control(&runtime.conn, session_id, option_name, value, Some(option))
+            .await
+    }
+
     pub(super) async fn actor_set_session_model(
         &self,
         runtime: &mut Option<ActorRuntime>,
         session_id: String,
         cwd: PathBuf,
         model: String,
-    ) -> Result<(), AcpError> {
+    ) -> Result<crate::ModelControlEvidence, AcpError> {
         self.prepare_actor_runtime(runtime, cwd.clone()).await?;
         let runtime = runtime
             .as_mut()
@@ -138,7 +184,7 @@ impl AcpClient {
             self.confirmed_config_control(&runtime.conn, &session_id, "model", &model)
                 .await?;
             self.store_reusable_session(Some(session_id));
-            return Ok(());
+            return Ok(crate::ModelControlEvidence::ConfigReadback);
         }
         if matches!(self.agent_name.as_str(), "harn" | "poolside" | "vtcode" | "aionrs")
             || (self.agent_name == "antigravity" && self.config.env.contains_key("VW_ACP_LAUNCH_REFERENCE"))
@@ -148,7 +194,7 @@ impl AcpClient {
             self.confirmed_config_control(&runtime.conn, &session_id, "model", &model)
                 .await?;
             self.store_reusable_session(Some(session_id));
-            return Ok(());
+            return Ok(crate::ModelControlEvidence::ConfigReadback);
         }
         if self.agent_name == "nova" {
             let state = self.actor_state.lock();
@@ -169,27 +215,24 @@ impl AcpClient {
             }
         }
         let error_context = format!(r#"for model "{}""#, model);
-        runtime
-            .conn
-            .set_session_model(acp::SetSessionModelRequest::new(
+        timeout(
+            access_policy::CONTROL_TIMEOUT,
+            runtime.conn.set_session_model(acp::SetSessionModelRequest::new(
                 acp::SessionId::new(session_id.clone()),
                 model.clone(),
-            ))
-            .await
-            .map_err(|err| {
-                wrap_session_control_error(
-                    "session/set_model",
-                    Some(error_context),
-                    err,
-                    AcpError::SetSessionModel,
-                )
-            })?;
-        if let Some(info) = self.actor_state.lock().session_capabilities.as_mut()
-            && let Some(models) = info.models.as_mut()
-        {
-            models.current_model_id = model.into();
-        }
+            )),
+        )
+        .await
+        .map_err(|_| AcpError::SetSessionModel("session/set_model timed out".into()))?
+        .map_err(|err| {
+            wrap_session_control_error(
+                "session/set_model",
+                Some(error_context),
+                err,
+                AcpError::SetSessionModel,
+            )
+        })?;
         self.store_reusable_session(Some(session_id));
-        Ok(())
+        Ok(crate::ModelControlEvidence::Acknowledged)
     }
 }

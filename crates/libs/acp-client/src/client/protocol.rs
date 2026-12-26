@@ -779,3 +779,62 @@ impl AcpClient {
             || self.config.args.iter().any(|arg| arg.contains("claude-agent-acp"))
     }
 }
+
+// Schema 0.11.4 supports typed boolean requests and updates, but ClientCapabilities
+// lacks session.configOptions. RPC 0.10.4 submits each line in one write_all.
+// Extend just the initialize frame, before the message tap, preserving short writes.
+pub(super) struct InitializeWriter<W> {
+    inner: W,
+    first: bool,
+    frame: Vec<u8>,
+    offset: usize,
+}
+
+impl<W> InitializeWriter<W> {
+    pub(super) fn new(inner: W) -> Self {
+        Self { inner, first: true, frame: Vec::new(), offset: 0 }
+    }
+}
+
+impl<W: AsyncWrite + Unpin> AsyncWrite for InitializeWriter<W> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<std::io::Result<usize>> {
+        let this = self.get_mut();
+        if !this.first || buf.is_empty() {
+            return Pin::new(&mut this.inner).poll_write(cx, buf);
+        }
+        if this.frame.is_empty() {
+            let mut request: Value = serde_json::from_slice(buf)?;
+            if request["method"] != "initialize" {
+                return Pin::new(&mut this.inner).poll_write(cx, buf);
+            }
+            request["params"]["clientCapabilities"]["session"]["configOptions"]["boolean"] =
+                json!({});
+            serde_json::to_writer(&mut this.frame, &request)?;
+            this.frame.push(b'\n');
+        }
+        while this.offset < this.frame.len() {
+            let n = std::task::ready!(
+                Pin::new(&mut this.inner).poll_write(cx, &this.frame[this.offset..])
+            )?;
+            if n == 0 {
+                return Poll::Ready(Err(std::io::ErrorKind::WriteZero.into()));
+            }
+            this.offset += n;
+        }
+        this.first = false;
+        this.frame = Vec::new();
+        Poll::Ready(Ok(buf.len()))
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<std::io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
+    }
+}

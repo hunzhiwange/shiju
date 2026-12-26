@@ -130,7 +130,9 @@ async fn session_commands_forward_payloads_and_return_actor_responses() {
                 assert_eq!(session_id, "model-session");
                 assert_cwd(&actual_cwd, &cwd);
                 assert_eq!(model, "sonnet");
-                response_tx.send(Ok(())).expect("model response should send");
+                response_tx
+                    .send(Ok(crate::ModelControlEvidence::Acknowledged))
+                    .expect("model response should send");
             }
             _ => panic!("expected set model command"),
         }

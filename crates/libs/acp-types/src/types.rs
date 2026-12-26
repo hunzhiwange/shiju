@@ -662,3 +662,10 @@ pub struct SessionCapabilities {
     pub models: Option<SessionModelState>,
     pub config_options: Option<Vec<SessionConfigOption>>,
 }
+
+/// Evidence returned by the model control itself. A legacy ACK has no current value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ModelControlEvidence {
+    Acknowledged,
+    ConfigReadback,
+}

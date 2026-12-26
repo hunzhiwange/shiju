@@ -367,3 +367,93 @@ async fn desktop_language_stale_save_keeps_latest_selection_pending() {
     assert_eq!(app.general_settings.desktop_locale, DesktopLocale::TraditionalChinese);
     assert_eq!(app.toast_state.active_toast.as_ref().unwrap().message, "儲存失敗：用户/%s/%n");
 }
+
+#[test]
+fn in_process_multi_window_open_focus_and_close_lifecycle() {
+    use crate::app::message::ViewMessage;
+
+    let (mut app, _) = App::new();
+    let win_a = iced::window::Id::unique();
+    app.register_window_ids(win_a, None);
+    app.navigation_tabs.project_path = Some("/workspace/alpha".to_owned());
+    app.navigation_tabs.screen = crate::app::Screen::Project;
+
+    let _ = app.update(Message::View(ViewMessage::OpenNewWindow));
+    assert_eq!(app.main_windows.len(), 2);
+    let win_b = app.main_windows.ordered_ids()[1];
+    assert_ne!(win_a, win_b);
+    assert_eq!(app.main_windows.active_id(), Some(win_b));
+
+    let _ = app.update(Message::View(ViewMessage::WindowFocused(win_a)));
+    assert_eq!(app.main_windows.active_id(), Some(win_a));
+    assert_eq!(app.navigation_tabs.project_path.as_deref(), Some("/workspace/alpha"));
+
+    app.session_state.sessions.push(session_info::Info {
+        id: "sess-99".to_owned(),
+        slug: "sess-99-slug".to_owned(),
+        project_id: "proj-beta".to_owned(),
+        directory: "/workspace/beta".to_owned(),
+        parent_id: None,
+        summary: None,
+        share: None,
+        title: "Beta Session".to_owned(),
+        version: "0.0.0".to_owned(),
+        time: session_info::TimeInfo { created: 1, updated: 2, compacting: None, archived: None },
+        permission: None,
+        fork_execution_started: None,
+        revert: None,
+    });
+    let _ = app.update(Message::View(ViewMessage::OpenSessionInNewWindow {
+        session_id: "sess-99".to_owned(),
+        directory: "/workspace/beta".to_owned(),
+    }));
+    assert_eq!(app.main_windows.len(), 3);
+    let win_c = app.main_windows.ordered_ids()[2];
+    let snap_c = app.window_snapshot(win_c).expect("window C snapshot");
+    assert_eq!(snap_c.project_path, Some("/workspace/beta"));
+    assert_eq!(snap_c.active_session_id, Some("sess-99"));
+
+    let _ = app.update(Message::View(ViewMessage::WindowClosed(win_c)));
+    assert_eq!(app.main_windows.len(), 2);
+    assert!(!app.main_windows.contains(win_c));
+    assert!(app.main_windows.active_id().is_some());
+
+    #[cfg(any(unix, windows))]
+    {
+        app.session_state.sessions.push(session_info::Info {
+            id: "sess-gamma".to_owned(),
+            slug: "sess-gamma-slug".to_owned(),
+            project_id: "proj-gamma".to_owned(),
+            directory: "/workspace/gamma".to_owned(),
+            parent_id: None,
+            summary: None,
+            share: None,
+            title: "Gamma Session".to_owned(),
+            version: "0.0.0".to_owned(),
+            time: session_info::TimeInfo {
+                created: 1,
+                updated: 2,
+                compacting: None,
+                archived: None,
+            },
+            permission: None,
+            fork_execution_started: None,
+            revert: None,
+        });
+        let _ = crate::app::single_instance::take_window_open_requests();
+        crate::app::single_instance::receive_arguments(vec![
+            "--new-window".into(),
+            "--open-project".into(),
+            "/workspace/gamma".into(),
+            "--open-session".into(),
+            "sess-gamma".into(),
+        ])
+        .expect("queue launch request");
+        let _ = update(&mut app, SettingsMessage::General(GeneralSettingsMessage::InstanceTick));
+        assert_eq!(app.main_windows.len(), 3);
+        let win_d = app.main_windows.ordered_ids()[2];
+        let snap_d = app.window_snapshot(win_d).expect("window D snapshot");
+        assert_eq!(snap_d.project_path, Some("/workspace/gamma"));
+        assert_eq!(snap_d.active_session_id, Some("sess-gamma"));
+    }
+}

@@ -33,6 +33,8 @@ pub mod files;
 pub mod git;
 pub mod i18n;
 mod impls;
+mod window_host;
+pub use window_host::WindowHost;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod installer_update;
 pub mod lsp;
@@ -151,6 +153,8 @@ pub use runtime_time as time;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod multi_window_integration_tests;
 
 pub(crate) mod mcp_form;
 

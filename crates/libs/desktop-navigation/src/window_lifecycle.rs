@@ -51,6 +51,71 @@ pub fn close_requested_windows(
     CloseRequestedWindows { main_window_id: None, task_pet_window_id: None }
 }
 
+pub fn mark_main_window_closed(
+    main_windows: &mut Vec<iced::window::Id>,
+    task_pet_window_id: &mut Option<iced::window::Id>,
+    closed_window_id: iced::window::Id,
+) -> WindowClosedOutcome {
+    if let Some(index) = main_windows.iter().position(|id| *id == closed_window_id) {
+        main_windows.remove(index);
+        if main_windows.is_empty() {
+            *task_pet_window_id = None;
+            return WindowClosedOutcome::Exit;
+        }
+        return WindowClosedOutcome::Continue;
+    }
+
+    if *task_pet_window_id == Some(closed_window_id) {
+        *task_pet_window_id = None;
+    }
+
+    if main_windows.is_empty() && task_pet_window_id.is_none() {
+        WindowClosedOutcome::Exit
+    } else {
+        WindowClosedOutcome::Continue
+    }
+}
+
+pub fn close_requested_windows_multi(
+    main_windows: &[iced::window::Id],
+    task_pet_window_id: Option<iced::window::Id>,
+    requested_window_id: iced::window::Id,
+    shutdown_requested: bool,
+) -> Vec<iced::window::Id> {
+    let mut windows = Vec::new();
+    let mut push_unique = |id: iced::window::Id| {
+        if !windows.contains(&id) {
+            windows.push(id);
+        }
+    };
+
+    if shutdown_requested {
+        for &id in main_windows {
+            push_unique(id);
+        }
+        if let Some(pet_id) = task_pet_window_id {
+            push_unique(pet_id);
+        }
+        return windows;
+    }
+
+    if main_windows.contains(&requested_window_id) {
+        push_unique(requested_window_id);
+        if main_windows.len() <= 1
+            && let Some(pet_id) = task_pet_window_id
+        {
+            push_unique(pet_id);
+        }
+        return windows;
+    }
+
+    if task_pet_window_id == Some(requested_window_id) {
+        push_unique(requested_window_id);
+    }
+
+    windows
+}
+
 pub fn begin_shutdown(shutdown_requested: &mut bool) -> bool {
     if *shutdown_requested {
         return false;
@@ -141,6 +206,47 @@ pub fn title(screen: crate::ui_types::Screen, locale: config_ui::DesktopLocale) 
             }
         }
     }
+}
+
+pub fn window_title(
+    screen: crate::ui_types::Screen,
+    locale: config_ui::DesktopLocale,
+    project_path: Option<&str>,
+    active_session_title: Option<&str>,
+) -> String {
+    const TITLE_LIMIT: usize = 48;
+    let fallback = title(screen, locale);
+    let raw = if screen == crate::ui_types::Screen::Project {
+        let project_name = project_path
+            .map(|path| path.trim().trim_end_matches(['/', '\\']))
+            .filter(|path| !path.is_empty())
+            .map(|path| {
+                std::path::Path::new(path)
+                    .file_name()
+                    .and_then(|name| name.to_str())
+                    .filter(|name| !name.is_empty())
+                    .unwrap_or(path)
+                    .to_owned()
+            });
+        let session_title = active_session_title
+            .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
+            .filter(|value| !value.is_empty());
+        match (project_name, session_title) {
+            (Some(project), Some(session)) => format!("{project} — {session}"),
+            (Some(project), None) => project,
+            (None, Some(session)) => session,
+            (None, None) => fallback.clone(),
+        }
+    } else {
+        fallback.clone()
+    };
+
+    let mut chars = raw.chars();
+    let mut label: String = chars.by_ref().take(TITLE_LIMIT).collect();
+    if chars.next().is_some() {
+        label.push('…');
+    }
+    if label.is_empty() { fallback } else { label }
 }
 
 pub fn theme_for_surface(theme: &iced::Theme, companion: bool) -> iced::Theme {

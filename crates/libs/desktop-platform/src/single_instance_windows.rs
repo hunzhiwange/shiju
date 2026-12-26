@@ -7,13 +7,7 @@ use std::sync::OnceLock;
 static REQUESTS: OnceLock<PathBuf> = OnceLock::new();
 
 pub struct InstanceGuard {
-    _lock: Option<File>,
-}
-
-impl InstanceGuard {
-    pub(super) fn secondary() -> Self {
-        Self { _lock: None }
-    }
+    _lock: File,
 }
 
 pub(super) fn acquire_or_forward(args: Vec<String>) -> io::Result<Option<InstanceGuard>> {
@@ -33,12 +27,10 @@ pub(super) fn acquire_or_forward(args: Vec<String>) -> io::Result<Option<Instanc
         Ok(()) => {
             super::receive_arguments(args)?;
             REQUESTS.set(requests).map_err(|_| io::Error::other("实例已初始化"))?;
-            Ok(Some(InstanceGuard { _lock: Some(lock) }))
+            Ok(Some(InstanceGuard { _lock: lock }))
         }
         Err(TryLockError::WouldBlock) => {
-            let files: Vec<_> =
-                args.into_iter().filter(|arg| Path::new(arg).is_absolute()).collect();
-            let payload = serde_json::to_vec(&files)?;
+            let payload = serde_json::to_vec(&args)?;
             if payload.len() > MAX_REQUEST {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput, "启动参数超过 16 KiB"));
             }

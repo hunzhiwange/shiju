@@ -194,6 +194,7 @@ impl App {
             cursor_position: iced::Point::ORIGIN,
             window_position: (0.0, 0.0),
             main_window_id: None,
+            main_windows: Default::default(),
             #[cfg(windows)]
             windows_title_bar: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
@@ -236,17 +237,7 @@ impl App {
             lifecycle: desktop_platform::lifecycle::State {
                 launch_at_login: crate::app::desktop_lifecycle::launch_at_login_enabled(),
                 launch_at_login_busy: false,
-                close_to_tray: {
-                    #[cfg(any(unix, windows))]
-                    {
-                        !crate::app::single_instance::is_secondary_window()
-                            && crate::app::desktop_lifecycle::close_to_tray_enabled()
-                    }
-                    #[cfg(not(any(unix, windows)))]
-                    {
-                        crate::app::desktop_lifecycle::close_to_tray_enabled()
-                    }
-                },
+                close_to_tray: crate::app::desktop_lifecycle::close_to_tray_enabled(),
             },
 
             archived_chats: super::state::ArchivedChatsState::default(),

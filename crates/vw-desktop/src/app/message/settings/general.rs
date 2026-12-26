@@ -186,6 +186,7 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                     Err(_) => receive_failed = true,
                 }
             }
+            let window_requests = single_instance::take_window_open_requests();
             #[cfg(target_os = "macos")]
             {
                 wake |= crate::app::deep_links::take_notification();
@@ -205,7 +206,10 @@ pub(super) fn update(app: &mut App, message: SettingsMessage) -> Task<Message> {
                 Vec::new()
             };
             let mut tasks = Vec::new();
-            if wake || !files.is_empty() {
+            for req in &window_requests {
+                tasks.push(app.open_new_main_window(req.project.clone(), req.session.clone()));
+            }
+            if window_requests.is_empty() && (wake || !files.is_empty()) {
                 tasks.push(app.reopen_main_window());
             }
             for path in files {

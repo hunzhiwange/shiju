@@ -314,6 +314,50 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 }
 
 pub fn close_requested(app: &mut App, window_id: iced::window::Id) -> Task<Message> {
+    if !app.main_windows.is_empty() {
+        let targets = desktop_navigation::window_lifecycle::close_requested_windows_multi(
+            app.main_windows.ordered_ids(),
+            app.task_pet_window_id,
+            window_id,
+            app.shutdown_requested,
+        );
+        if app.main_windows.contains(window_id) {
+            if app.main_windows.len() > 1 && !app.shutdown_requested {
+                return iced::window::close(window_id);
+            }
+            if app.lifecycle.close_to_tray && !app.shutdown_requested {
+                if let Err(error) =
+                    crate::app::desktop_lifecycle::ensure_tray(app.general_settings.desktop_locale)
+                {
+                    return app.show_localized_toast(
+                        crate::app::state::ToastKind::Error,
+                        "无法关闭到托盘：%s",
+                        vec![error.into()],
+                    );
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                let hide_webviews = {
+                    app.work_browser.window_focused = false;
+                    crate::app::webview_runtime::hide_embedded_webviews(app)
+                };
+                #[cfg(target_os = "macos")]
+                let hide_window = app.release_main_window();
+                #[cfg(not(target_os = "macos"))]
+                let hide_window = crate::app::desktop_lifecycle::hide_main_window(window_id);
+                #[cfg(not(target_arch = "wasm32"))]
+                return Task::batch([hide_webviews, hide_window]);
+                #[cfg(target_arch = "wasm32")]
+                return hide_window;
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            return start_shutdown(app, window_id);
+
+            #[cfg(target_arch = "wasm32")]
+            return iced::window::close(window_id);
+        }
+        return Task::batch(targets.into_iter().map(iced::window::close));
+    }
+
     let windows = close_requested_windows(app.main_window_id, app.task_pet_window_id, window_id);
 
     if windows.main_window_id.is_some() {
@@ -386,10 +430,22 @@ pub(crate) fn shutdown(app: &mut App, window_id: Option<iced::window::Id>) -> Ta
     }
     app.web_navigation.independent_webview_children.clear();
 
+    let hide_windows = if !app.main_windows.is_empty() {
+        Task::batch(
+            app.main_windows
+                .ordered_ids()
+                .iter()
+                .copied()
+                .map(|id| iced::window::set_mode(id, iced::window::Mode::Hidden)),
+        )
+    } else {
+        window_id
+            .map_or_else(Task::none, |id| iced::window::set_mode(id, iced::window::Mode::Hidden))
+    };
+
     Task::batch([
         editor_commit,
-        window_id
-            .map_or_else(Task::none, |id| iced::window::set_mode(id, iced::window::Mode::Hidden)),
+        hide_windows,
         Task::perform(
             async move {
                 tokio::join!(

@@ -90,7 +90,7 @@ fn identities(tabs: &[AppTab]) -> Vec<(String, Option<String>)> {
         .collect()
 }
 
-fn target(app: &App, tab: &AppTab) -> Option<OpenTab> {
+pub(super) fn target(app: &App, tab: &AppTab) -> Option<OpenTab> {
     if let Some(path) = project_path(tab) {
         return Some(OpenTab::Project(path.to_owned()));
     }
@@ -115,6 +115,10 @@ fn snapshot(app: &App) -> Vec<SavedTab> {
 }
 
 impl State {
+    pub(crate) fn for_secondary() -> Self {
+        Self { saved: Some(Vec::new()), ..Self::default() }
+    }
+
     pub(super) fn take_deferred(&mut self, id: Option<&str>) -> bool {
         id.is_some_and(|id| self.deferred.remove(id))
     }
@@ -180,7 +184,7 @@ impl App {
         let activate = super::resource_tabs::sync(self, &mut fields);
         #[cfg(target_arch = "wasm32")]
         let activate = Task::none();
-        if self.main_tabs_changed() {
+        if self.main_tabs_changed() && self.main_windows.len() <= 1 {
             fields.insert(KEY.into(), json!(snapshot(self)));
         }
         if fields.is_empty() {

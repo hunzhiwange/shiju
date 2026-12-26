@@ -15,6 +15,14 @@ pub fn show_main_window<T: MaybeSend + 'static>(id: window::Id) -> Task<T> {
 
 #[cfg(target_os = "macos")]
 pub fn restore_native_frame(handle: &dyn window::Window) -> Result<(), &'static str> {
+    restore_native_frame_with_autosave(handle, true)
+}
+
+#[cfg(target_os = "macos")]
+pub fn restore_native_frame_with_autosave(
+    handle: &dyn window::Window,
+    autosave: bool,
+) -> Result<(), &'static str> {
     use iced::window::raw_window_handle::RawWindowHandle;
     use objc2_app_kit::{NSScreen, NSView};
     use objc2_foundation::NSString;
@@ -31,7 +39,9 @@ pub fn restore_native_frame(handle: &dyn window::Window) -> Result<(), &'static 
     } else {
         "ShiJu.main-window"
     });
-    native.setFrameUsingName_force(&name, true);
+    if autosave {
+        native.setFrameUsingName_force(&name, true);
+    }
     let frame = native.frame();
     let screens = NSScreen::screens(mtm);
     let mut screen = NSScreen::mainScreen(mtm).ok_or("没有可用屏幕")?;
@@ -52,11 +62,13 @@ pub fn restore_native_frame(handle: &dyn window::Window) -> Result<(), &'static 
         }
     }
     let corrected = constrain_saved_frame(frame, screen.visibleFrame());
-    if !native.setFrameAutosaveName(&name) {
+    if autosave && !native.setFrameAutosaveName(&name) {
         return Err("主窗口保存名称已被占用");
     }
     native.setFrame_display(corrected, true);
-    native.saveFrameUsingName(&name);
+    if autosave {
+        native.saveFrameUsingName(&name);
+    }
     Ok(())
 }
 

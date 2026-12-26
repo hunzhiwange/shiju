@@ -35,6 +35,7 @@ pub(crate) struct MainWindowState {
     pub(crate) model: String,
     pub(crate) reasoning_effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
     pub(crate) acp_agent: Option<String>,
+    navigation_generation: u64,
     pub(crate) parked_project_tab_sessions: HashMap<String, String>,
     pub(crate) session_rename_id: Option<String>,
     pub(crate) session_rename_value: String,
@@ -118,6 +119,7 @@ impl MainWindowState {
             model: String::new(),
             reasoning_effort: None,
             acp_agent: None,
+            navigation_generation: 0,
             parked_project_tab_sessions: HashMap::new(),
             session_rename_id: None,
             session_rename_value: String::new(),
@@ -200,6 +202,10 @@ impl MainWindowState {
         std::mem::swap(&mut self.reasoning_effort, &mut app.session_state.reasoning_effort);
         std::mem::swap(&mut self.acp_agent, &mut app.session_state.acp_agent);
         std::mem::swap(
+            &mut self.navigation_generation,
+            &mut app.session_state.session_view_cache.navigation_generation,
+        );
+        std::mem::swap(
             &mut self.parked_project_tab_sessions,
             &mut app.session_state.parked_project_tab_sessions,
         );
@@ -260,6 +266,8 @@ pub(crate) struct MainWindows {
     ordered_ids: Vec<iced::window::Id>,
     active_id: Option<iced::window::Id>,
     background_update_depth: usize,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) recovery: crate::app::desktop_lifecycle::WindowRecovery,
 }
 
 impl MainWindows {
@@ -443,6 +451,9 @@ impl App {
                 self.main_windows.active_id = None;
                 self.main_window_id = None;
             }
+        }
+        if self.main_windows.len() == 1 {
+            self.main_tabs.content_changed = true;
         }
         true
     }

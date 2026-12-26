@@ -81,7 +81,10 @@ pub fn take_notification() -> bool {
 
 #[path = "deep_links_macos.rs"]
 mod native;
-pub use native::{install_application_delegate_handlers, install_url_handler, take_reopen_request};
+pub use native::{
+    install_application_delegate_handlers, install_url_handler, set_dock_menu_locale,
+    take_reopen_request,
+};
 
 #[cfg(test)]
 #[path = "desktop_integration_38_tests.rs"]

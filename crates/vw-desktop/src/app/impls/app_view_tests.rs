@@ -373,81 +373,11 @@ fn view_window_renders_multiple_main_windows_independently() {
     state_b.navigation_tabs.project_path = Some("/workspace/vibe-game".to_owned());
     app.insert_secondary_window(win_b, state_b);
 
-    std::hint::black_box(app.view_window(win_a));
-    std::hint::black_box(app.view_window(win_b));
-    assert_eq!(app.main_windows.active_id(), Some(win_a));
-    assert_eq!(app.title_for_window(win_a), "shiju");
-    assert_eq!(app.title_for_window(win_b), "识矩 - 任务看板");
-}
-
-#[test]
-fn inactive_main_window_renders_themed_summary_with_i18n_and_no_panic() {
-    use crate::app::state::window_state::MainWindowState;
-    use config_ui::DesktopLocale;
-
-    let mut app = test_app();
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        app.startup_state = crate::app::state::NativeStartupState::Ready;
-    }
-    let win_a = iced::window::Id::unique();
-    let win_b = iced::window::Id::unique();
-    app.register_window_ids(win_a, None);
-    app.navigation_tabs.screen = Screen::Project;
-    app.navigation_tabs.project_path = Some("/workspace/shiju".to_owned());
-
-    let project_b = "/workspace/中文目录/vibe-game".to_owned();
-    app.workspace_state.project_sessions.insert(
-        project_b.clone(),
-        vec![session_info::Info {
-            id: "ses_b".to_owned(),
-            slug: "ses_b-slug".to_owned(),
-            project_id: "proj_b".to_owned(),
-            directory: project_b.clone(),
-            parent_id: None,
-            summary: None,
-            share: None,
-            title: "多窗口焦点排查".to_owned(),
-            version: "0.0.0".to_owned(),
-            time: session_info::TimeInfo {
-                created: 1,
-                updated: 2,
-                compacting: None,
-                archived: None,
-            },
-            permission: None,
-            fork_execution_started: None,
-            revert: None,
-        }],
-    );
-
-    let mut state_b = MainWindowState::new_default();
-    state_b.navigation_tabs.screen = Screen::Project;
-    state_b.navigation_tabs.project_path = Some(project_b.clone());
-    state_b.active_session_id = Some("ses_b".to_owned());
-    app.insert_secondary_window(win_b, state_b);
-
-    let cases = [
-        (DesktopLocale::SimplifiedChinese, "当前项目", "当前会话", "点击激活此窗口"),
-        (DesktopLocale::TraditionalChinese, "目前專案", "目前對話", "點擊啟用此視窗"),
-        (DesktopLocale::English, "Current project", "Current conversation", "Click to activate this window"),
-    ];
-
-    for theme in [iced::Theme::Light, iced::Theme::Dark] {
-        app.appearance.app_theme = theme;
-        for (locale, expected_project_label, expected_session_label, expected_hint) in cases {
-            app.general_settings.desktop_locale = locale;
-            let snapshot = app.window_snapshot(win_b).expect("inactive window snapshot");
-            let summary = app.inactive_window_summary(win_b, snapshot);
-            assert_eq!(summary.project_label, expected_project_label);
-            assert_eq!(summary.session_label, expected_session_label);
-            assert_eq!(summary.activate_hint, expected_hint);
-            assert_eq!(summary.project_name.as_deref(), Some("vibe-game"));
-            assert_eq!(summary.project_path.as_deref(), Some(project_b.as_str()));
-            assert_eq!(summary.session_title.as_deref(), Some("多窗口焦点排查"));
-            std::hint::black_box(app.view_window(win_b));
-        }
-    }
+    let host = crate::app::WindowHost::new(app);
+    std::hint::black_box(host.view_window(win_a));
+    std::hint::black_box(host.view_window(win_b));
+    assert_eq!(host.title_for_window(win_a), "shiju");
+    assert_eq!(host.title_for_window(win_b), "识矩 - 任务看板");
 }
 
 #[test]

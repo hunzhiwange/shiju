@@ -20,7 +20,7 @@ impl App {
         main_window_id: iced::window::Id,
         task_pet_window_id: Option<iced::window::Id>,
     ) {
-        self.main_window_id = Some(main_window_id);
+        self.register_primary_window(main_window_id);
         self.task_pet_window_id = task_pet_window_id;
     }
 

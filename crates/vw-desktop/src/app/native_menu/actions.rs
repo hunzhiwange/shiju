@@ -34,7 +34,7 @@ pub(crate) fn resolve_native_menu_action(app: &App, action: NativeMenuAction) ->
         if !app.work_browser.window_focused || app.voice.settings.recording_hotkey.is_some() {
             return None;
         }
-        let id = app.main_window_id?;
+        let id = app.main_windows.active_id().or(app.main_window_id)?;
         return Some(Message::View(ViewMessage::NavigateHistory(direction, Some(id))));
     }
     desktop_navigation::native_menu::resolve_native_menu_action(&snapshot(app), action)

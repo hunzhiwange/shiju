@@ -36,6 +36,8 @@ pub(crate) fn poll_tray() -> Vec<crate::app::message::GeneralSettingsMessage> {
 }
 
 mod window;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use window::recovery::WindowRecovery;
 #[cfg(windows)]
 pub(crate) use window::windows_title_bar_insets;
 #[cfg(not(target_os = "macos"))]

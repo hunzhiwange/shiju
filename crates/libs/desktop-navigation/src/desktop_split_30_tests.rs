@@ -132,3 +132,38 @@ fn shared_window_id_is_closed_only_once() {
     assert_eq!(windows.main_window_id, Some(shared_window_id));
     assert_eq!(windows.task_pet_window_id, None);
 }
+
+#[test]
+fn multi_main_window_close_and_exit_semantics() {
+    let win_a = iced::window::Id::unique();
+    let win_b = iced::window::Id::unique();
+    let pet = iced::window::Id::unique();
+    let mut main_windows = vec![win_a, win_b];
+    let mut task_pet = Some(pet);
+
+    assert_eq!(
+        crate::window_lifecycle::close_requested_windows_multi(&main_windows, task_pet, win_a, false),
+        vec![win_a]
+    );
+    assert_eq!(
+        crate::window_lifecycle::close_requested_windows_multi(&main_windows, task_pet, win_a, true),
+        vec![win_a, win_b, pet]
+    );
+
+    let first_outcome =
+        crate::window_lifecycle::mark_main_window_closed(&mut main_windows, &mut task_pet, win_a);
+    assert_eq!(first_outcome, crate::window_lifecycle::WindowClosedOutcome::Continue);
+    assert_eq!(main_windows, vec![win_b]);
+    assert_eq!(task_pet, Some(pet));
+
+    assert_eq!(
+        crate::window_lifecycle::close_requested_windows_multi(&main_windows, task_pet, win_b, false),
+        vec![win_b, pet]
+    );
+
+    let last_outcome =
+        crate::window_lifecycle::mark_main_window_closed(&mut main_windows, &mut task_pet, win_b);
+    assert_eq!(last_outcome, crate::window_lifecycle::WindowClosedOutcome::Exit);
+    assert!(main_windows.is_empty());
+    assert_eq!(task_pet, None);
+}

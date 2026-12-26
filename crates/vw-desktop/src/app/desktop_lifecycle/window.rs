@@ -1,6 +1,10 @@
 use iced::advanced::graphics::futures::MaybeSend;
 use iced::{Task, window};
 
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "window_recovery.rs"]
+pub(super) mod recovery;
+
 const MAIN_WINDOW_SIZE: iced::Size = iced::Size { width: 1720.0, height: 1000.0 };
 const CASCADE_WINDOW_OFFSET: f32 = 28.0;
 const CASCADE_MIN_COORD: f32 = -4096.0;
@@ -73,6 +77,11 @@ impl crate::app::App {
 
     #[cfg(windows)]
     pub fn prepare_windows_main_window(id: window::Id) -> Task<crate::app::Message> {
+        Self::prepare_windows_window(id, true)
+    }
+
+    #[cfg(windows)]
+    fn prepare_windows_window(id: window::Id, maximized: bool) -> Task<crate::app::Message> {
         window::run(id, |handle| {
             if let Err(error) = desktop_platform::windows_title_bar::install(handle) {
                 tracing::warn!(%error, "Windows 主窗口使用默认标题栏");
@@ -80,7 +89,7 @@ impl crate::app::App {
         })
         .discard()
         .chain(window::set_mode(id, window::Mode::Windowed))
-        .chain(window::maximize(id, true))
+        .chain(window::maximize(id, maximized))
         .chain(windows_title_bar_insets(id))
     }
 
@@ -110,6 +119,9 @@ impl crate::app::App {
         let position = Self::next_main_window_position(is_primary, self.window_position);
         let (new_id, open) = window::open(main_window_settings_with_position(is_primary, position));
         let mut state = crate::app::state::window_state::MainWindowState::for_new_window(self);
+        if !is_primary {
+            state.main_tabs = crate::app::main_tabs::State::for_secondary();
+        }
         if let window::Position::Specific(point) = position {
             state.window_position = (point.x, point.y);
         }

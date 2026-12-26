@@ -72,6 +72,7 @@ pub(crate) fn checkpoint(app: &mut App) {
 }
 
 pub(crate) fn flush(app: &mut App) {
+    app.checkpoint_windows();
     checkpoint(app);
     for (project, terminal) in &mut app.terminals_by_project {
         save(project, terminal);
@@ -101,7 +102,8 @@ pub(crate) fn flush(app: &mut App) {
 }
 
 pub(crate) fn reopen(app: &mut App) -> Task<Message> {
-    if app.shutdown_requested
+    if app.main_windows.len() > 1
+        || app.shutdown_requested
         || !app.startup_configuration.preferences_loaded()
         || app.navigation_tabs.screen != Screen::Home
         || app.navigation_panels.show_system_settings

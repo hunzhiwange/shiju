@@ -3,24 +3,24 @@ use std::io;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt};
 use std::os::unix::net::UnixDatagram;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use super::MAX_REQUEST;
+
 static REQUESTS: Mutex<Option<UnixDatagram>> = Mutex::new(None);
 
 pub struct InstanceGuard {
-    _lock: Option<File>,
-}
-
-impl InstanceGuard {
-    pub(super) fn secondary() -> Self {
-        Self { _lock: None }
-    }
+    _lock: File,
 }
 
 pub(super) fn acquire_or_forward(args: Vec<String>) -> io::Result<Option<InstanceGuard>> {
+    let directory = ensure_instance_directory()?;
+    acquire_at(&directory, args)
+}
+
+fn ensure_instance_directory() -> io::Result<PathBuf> {
     let uid = unsafe { libc::geteuid() };
     let directory = if cfg!(debug_assertions)
         || std::env::var_os("SHIJU_RELAX_DESKTOP").as_deref() == Some(std::ffi::OsStr::new("1"))
@@ -29,17 +29,22 @@ pub(super) fn acquire_or_forward(args: Vec<String>) -> io::Result<Option<Instanc
     } else {
         format!("/tmp/shiju-desktop-{uid}")
     };
-    let directory = std::path::PathBuf::from(directory);
-    match std::fs::DirBuilder::new().mode(0o700).create(&directory) {
+    let directory = PathBuf::from(directory);
+    ensure_secure_dir(&directory, uid)?;
+    Ok(directory)
+}
+
+fn ensure_secure_dir(directory: &Path, uid: u32) -> io::Result<()> {
+    match std::fs::DirBuilder::new().mode(0o700).create(directory) {
         Ok(()) => {}
         Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
         Err(error) => return Err(error),
     }
-    let metadata = std::fs::symlink_metadata(&directory)?;
+    let metadata = std::fs::symlink_metadata(directory)?;
     if !metadata.is_dir() || metadata.uid() != uid || metadata.mode() & 0o077 != 0 {
         return Err(io::Error::new(io::ErrorKind::PermissionDenied, "实例目录不安全"));
     }
-    acquire_at(&directory, args)
+    Ok(())
 }
 
 fn acquire_at(directory: &Path, args: Vec<String>) -> io::Result<Option<InstanceGuard>> {
@@ -47,8 +52,13 @@ fn acquire_at(directory: &Path, args: Vec<String>) -> io::Result<Option<Instance
     if payload.len() > MAX_REQUEST {
         return Err(io::Error::new(io::ErrorKind::InvalidInput, "启动参数超过 16 KiB"));
     }
-    let lock = OpenOptions::new().read(true).write(true).create(true).mode(0o600)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC).open(directory.join("instance.lock"))?;
+    let lock = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(directory.join("instance.lock"))?;
     let socket_path = directory.join("launch.sock");
     if unsafe { libc::flock(lock.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         let error = io::Error::last_os_error();
@@ -61,8 +71,15 @@ fn acquire_at(directory: &Path, args: Vec<String>) -> io::Result<Option<Instance
         loop {
             match sender.send_to(&payload, &socket_path) {
                 Ok(_) => return Ok(None),
-                Err(error) if Instant::now() < deadline && matches!(error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::ConnectionRefused | io::ErrorKind::WouldBlock) => {
+                Err(error)
+                    if Instant::now() < deadline
+                        && matches!(
+                            error.kind(),
+                            io::ErrorKind::NotFound
+                                | io::ErrorKind::ConnectionRefused
+                                | io::ErrorKind::WouldBlock
+                        ) =>
+                {
                     std::thread::sleep(Duration::from_millis(25));
                 }
                 Err(error) => return Err(error),
@@ -78,7 +95,7 @@ fn acquire_at(directory: &Path, args: Vec<String>) -> io::Result<Option<Instance
     receiver.set_nonblocking(true)?;
     *REQUESTS.lock().map_err(|_| io::Error::other("实例接收锁不可用"))? = Some(receiver);
     super::receive_arguments(args)?;
-    Ok(Some(InstanceGuard { _lock: Some(lock) }))
+    Ok(Some(InstanceGuard { _lock: lock }))
 }
 
 pub(super) fn poll() -> Vec<Vec<String>> {

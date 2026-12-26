@@ -20660,6 +20660,7 @@ dependencies = [
  "rfd",
  "runtime-log",
  "runtime-time",
+ "self_cell",
  "serde",
  "serde_json",
  "session-artifact-store",

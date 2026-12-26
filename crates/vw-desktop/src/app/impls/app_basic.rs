@@ -68,18 +68,68 @@ impl App {
         desktop_navigation::window_lifecycle::title(self.navigation_tabs.screen, self.general_settings.desktop_locale)
     }
 
+    pub(crate) fn session_display_title(&self, session_id: &str) -> Option<String> {
+        self.session_state
+            .sessions
+            .iter()
+            .chain(self.workspace_state.project_sessions.values().flatten())
+            .find(|session| session.id == session_id)
+            .map(|session| {
+                crate::app::i18n::other::session_title(self, &session.id, &session.title)
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .filter(|title| !title.is_empty())
+    }
+
+    pub fn dock_window_title(&self) -> String {
+        let session_title = self
+            .session_state
+            .active_session_id
+            .as_deref()
+            .and_then(|id| self.session_display_title(id));
+        desktop_navigation::window_lifecycle::window_title(
+            self.navigation_tabs.screen,
+            self.general_settings.desktop_locale,
+            self.navigation_tabs.project_path.as_deref(),
+            session_title.as_deref(),
+        )
+    }
+
     pub fn title_for_window(&self, window: iced::window::Id) -> String {
         if crate::app::resource_tabs::memos::owns_window(self, window) {
-            return desktop_i18n::I18n::new(self.general_settings.desktop_locale).__("备忘录").to_owned();
+            return desktop_i18n::I18n::new(self.general_settings.desktop_locale)
+                .__("备忘录")
+                .to_owned();
         }
         if crate::app::resource_tabs::stickies::owns_window(self, window) {
-            return desktop_i18n::I18n::new(self.general_settings.desktop_locale).__("便签").to_owned();
+            return desktop_i18n::I18n::new(self.general_settings.desktop_locale)
+                .__("便签")
+                .to_owned();
         }
         if self.task_pet_window_id == Some(window) {
-            desktop_i18n::I18n::new(self.general_settings.desktop_locale).__("VibeWindow 伙伴").to_owned()
-        } else {
-            self.title()
+            return desktop_i18n::I18n::new(self.general_settings.desktop_locale)
+                .__("VibeWindow 伙伴")
+                .to_owned();
         }
+        if let Some(snapshot) = self.window_snapshot(window) {
+            if self.main_windows.active_id() == Some(window)
+                && crate::app::resource_tabs::main_launcher_active(self)
+            {
+                let i18n = desktop_i18n::I18n::new(self.general_settings.desktop_locale);
+                return format!("{} - {}", i18n.__("识矩"), i18n.__("新建标签页"));
+            }
+            let session_title =
+                snapshot.active_session_id.and_then(|id| self.session_display_title(id));
+            return desktop_navigation::window_lifecycle::window_title(
+                snapshot.screen,
+                self.general_settings.desktop_locale,
+                snapshot.project_path,
+                session_title.as_deref(),
+            );
+        }
+        self.title()
     }
 
     pub(crate) fn current_file_index(&self) -> &[String] {

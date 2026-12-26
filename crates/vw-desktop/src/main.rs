@@ -182,7 +182,7 @@ fn iced_settings() -> iced::Settings {
     iced::Settings { default_font: default_font(), fonts: fonts::load_all(), ..Default::default() }
 }
 
-fn boot_app() -> (app::App, iced::Task<app::Message>) {
+fn boot_app() -> (app::WindowHost, iced::Task<app::Message>) {
     #[cfg(target_os = "macos")]
     app::deep_links::install_application_delegate_handlers();
 
@@ -194,7 +194,7 @@ fn boot_app() -> (app::App, iced::Task<app::Message>) {
         app.register_window_ids(main_window_id, None);
 
         return (
-            app,
+            app::WindowHost::new(app),
             iced::Task::batch([startup_task, main_window_task.map(|_| app::Message::None)]),
         );
     }
@@ -206,13 +206,9 @@ fn boot_app() -> (app::App, iced::Task<app::Message>) {
         #[cfg(windows)]
         let prepare_window = app::App::prepare_windows_main_window(main_window_id);
         #[cfg(not(windows))]
-        let prepare_window = if app::single_instance::is_secondary_window() {
-            iced::Task::none()
-        } else {
-            app.restore_main_window_state()
-        };
+        let prepare_window = app.restore_main_window_state();
         (
-            app,
+            app::WindowHost::new(app),
             iced::Task::batch([startup_task, main_window_task.discard().chain(prepare_window)]),
         )
     }
@@ -274,11 +270,11 @@ pub fn main() -> iced::Result {
     #[cfg(target_os = "macos")]
     macos_file_associations::prune_packaging_registrations();
 
-    let result = iced::daemon(boot_app, app::App::update, app::App::view_window)
-        .title(app::App::title_for_window)
-        .theme(app::App::theme_for_window)
-        .style(app::App::window_style)
-        .subscription(app::App::subscription)
+    let result = iced::daemon(boot_app, app::WindowHost::update, app::WindowHost::view_window)
+        .title(app::WindowHost::title_for_window)
+        .theme(app::WindowHost::theme_for_window)
+        .style(app::WindowHost::window_style)
+        .subscription(app::WindowHost::subscription)
         .settings(iced_settings())
         .run();
     #[cfg(not(target_arch = "wasm32"))]

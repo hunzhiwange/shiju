@@ -48,15 +48,16 @@ fn two_main_windows_isolate_project_session_titles_and_views() {
     assert_eq!(app.title_for_window(win_a), "shiju — 重构主窗口");
     assert_eq!(app.title_for_window(win_b), "vibe-game — 渲染测试");
 
-    std::hint::black_box(app.view_window(win_a));
-    std::hint::black_box(app.view_window(win_b));
-
     let snap_a = app.window_snapshot(win_a).expect("window A snapshot");
     let snap_b = app.window_snapshot(win_b).expect("window B snapshot");
     assert_eq!(snap_a.project_path, Some("/workspace/shiju"));
     assert_eq!(snap_b.project_path, Some("/workspace/vibe-game"));
     assert_eq!(snap_a.active_session_id, Some("ses-a"));
     assert_eq!(snap_b.active_session_id, Some("ses-b"));
+
+    let host = crate::app::WindowHost::new(app);
+    std::hint::black_box(host.view_window(win_a));
+    std::hint::black_box(host.view_window(win_b));
 }
 
 #[test]

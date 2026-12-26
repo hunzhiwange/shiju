@@ -145,6 +145,7 @@ pub enum Message {
     CloseError,
     None,
     Batch(Vec<Message>),
+    ForWindow(iced::window::Id, Box<Message>),
 }
 
 

@@ -18,6 +18,9 @@ mod presentation;
 mod project_worktrees;
 mod runtime_tools;
 mod settings;
+pub(crate) mod window_state;
+#[cfg(test)]
+mod window_state_tests;
 mod workspace;
 
 

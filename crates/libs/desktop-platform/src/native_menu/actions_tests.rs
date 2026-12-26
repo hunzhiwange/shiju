@@ -79,3 +79,38 @@ fn parse_secondary_window_args_extracts_project_and_session_targets() {
         })
     );
 }
+
+#[test]
+fn single_instance_queues_new_window_launch_requests() {
+    use crate::single_instance::{
+        SecondaryWindowTarget, receive_arguments, take_window_open_requests,
+    };
+
+    let _ = take_window_open_requests();
+
+    let unsupported = receive_arguments(vec![
+        "--new-window".into(),
+        "--open-project".into(),
+        "/workspace/shiju".into(),
+        "--open-session".into(),
+        "sess-1".into(),
+    ])
+    .expect("receive_arguments should succeed");
+    assert!(!unsupported);
+
+    let unsupported_plain =
+        receive_arguments(vec!["--new-window".into()]).expect("plain --new-window should succeed");
+    assert!(!unsupported_plain);
+
+    assert_eq!(
+        take_window_open_requests(),
+        vec![
+            SecondaryWindowTarget {
+                project: Some("/workspace/shiju".into()),
+                session: Some("sess-1".into()),
+            },
+            SecondaryWindowTarget { project: None, session: None },
+        ]
+    );
+    assert!(take_window_open_requests().is_empty());
+}

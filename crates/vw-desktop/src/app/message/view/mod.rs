@@ -1237,7 +1237,7 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
 
         #[cfg(windows)]
         ViewMessage::WindowsTitleBarRescaled(window) => {
-            if app.main_window_id == Some(window) {
+            if app.main_windows.contains(window) || app.main_window_id == Some(window) {
                 crate::app::desktop_lifecycle::windows_title_bar_insets(window)
             } else {
                 Task::none()
@@ -1245,7 +1245,24 @@ pub fn update(app: &mut App, message: ViewMessage) -> Task<Message> {
         }
         #[cfg(windows)]
         ViewMessage::WindowsTitleBar(window, insets) => {
-            if app.main_window_id == Some(window) && app.windows_title_bar != insets {
+            if app.main_windows.contains(window) {
+                let is_active = app.main_windows.active_id() == Some(window);
+                let changed = app
+                    .with_window_context(window, |app| {
+                        if app.windows_title_bar != insets {
+                            app.windows_title_bar = insets;
+                            true
+                        } else {
+                            false
+                        }
+                    })
+                    .unwrap_or(false);
+                if changed && is_active {
+                    panel::sync_work_browser(app)
+                } else {
+                    Task::none()
+                }
+            } else if app.main_window_id == Some(window) && app.windows_title_bar != insets {
                 app.windows_title_bar = insets;
                 panel::sync_work_browser(app)
             } else {

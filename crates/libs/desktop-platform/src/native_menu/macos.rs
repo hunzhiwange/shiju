@@ -26,6 +26,8 @@ pub fn install_or_sync(snapshot: NativeMenuSnapshot) {
         return;
     }
 
+    crate::deep_links::set_dock_menu_locale(snapshot.locale);
+
     let Some((menu, window_menu, help_menu)) = build_menu(&snapshot) else {
         return;
     };

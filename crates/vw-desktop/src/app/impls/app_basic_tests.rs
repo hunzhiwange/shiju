@@ -71,3 +71,67 @@ fn theme_helpers_select_app_editor_and_pet_themes() {
     assert_eq!(app.theme_for_window(main_window).to_string(), Theme::Dark.to_string());
     assert_eq!(app.theme_for_window(pet_window).to_string(), "VibeWindow Pet");
 }
+
+#[test]
+fn dock_window_title_prefers_project_and_active_session_and_falls_back_to_screen_title() {
+    let mut app = new_app();
+    app.navigation_tabs.screen = Screen::TaskBoard;
+    assert_eq!(app.dock_window_title(), "识矩 - 任务看板");
+
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/Users/demo/code/shiju/".to_owned());
+    assert_eq!(app.dock_window_title(), "shiju");
+
+    app.session_state.sessions.push(session_info::Info {
+        id: "ses_1".to_owned(),
+        slug: "ses_1-slug".to_owned(),
+        project_id: "proj_1".to_owned(),
+        directory: "/Users/demo/code/shiju".to_owned(),
+        parent_id: None,
+        summary: None,
+        share: None,
+        title: "修复   Dock 窗口切换".to_owned(),
+        version: "0.0.0".to_owned(),
+        time: session_info::TimeInfo { created: 10, updated: 20, compacting: None, archived: None },
+        permission: None,
+        fork_execution_started: None,
+        revert: None,
+    });
+    app.session_state.active_session_id = Some("ses_1".to_owned());
+    assert_eq!(app.dock_window_title(), "shiju — 修复 Dock 窗口切换");
+}
+
+#[test]
+fn title_for_window_returns_distinct_titles_per_main_window() {
+    use crate::app::state::window_state::MainWindowState;
+
+    let mut app = new_app();
+    let win_a = iced::window::Id::unique();
+    let win_b = iced::window::Id::unique();
+    app.register_window_ids(win_a, None);
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/workspace/shiju".to_owned());
+    app.session_state.sessions.push(session_info::Info {
+        id: "ses_a".to_owned(),
+        slug: "ses_a-slug".to_owned(),
+        project_id: "proj_a".to_owned(),
+        directory: "/workspace/shiju".to_owned(),
+        parent_id: None,
+        summary: None,
+        share: None,
+        title: "窗口A会话".to_owned(),
+        version: "0.0.0".to_owned(),
+        time: session_info::TimeInfo { created: 1, updated: 2, compacting: None, archived: None },
+        permission: None,
+        fork_execution_started: None,
+        revert: None,
+    });
+    app.session_state.active_session_id = Some("ses_a".to_owned());
+
+    let mut state_b = MainWindowState::new_default();
+    state_b.navigation_tabs.screen = Screen::TaskBoard;
+    app.insert_secondary_window(win_b, state_b);
+
+    assert_eq!(app.title_for_window(win_a), "shiju — 窗口A会话");
+    assert_eq!(app.title_for_window(win_b), "识矩 - 任务看板");
+}

@@ -89,6 +89,7 @@ pub struct App {
     pub(crate) startup_resize_checked: bool,
     pub(crate) window_position: (f32, f32),
     pub(crate) main_window_id: Option<iced::window::Id>,
+    pub(crate) main_windows: crate::app::state::window_state::MainWindows,
     #[cfg(windows)]
     pub(crate) windows_title_bar: desktop_platform::windows_title_bar::Insets,
     #[cfg(not(target_arch = "wasm32"))]

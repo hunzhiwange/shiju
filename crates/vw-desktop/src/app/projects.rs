@@ -390,7 +390,7 @@ impl App {
     pub fn open_project(&mut self, path: String) -> Task<Message> {
         self.session_state.session_view_cache.navigation_generation += 1;
         let previous_project_path = self.navigation_tabs.begin_project(&path);
-        self.start_project(path, previous_project_path)
+        self.start_project(path, previous_project_path, None)
     }
 
     pub(crate) fn start_restored_project(
@@ -398,11 +398,18 @@ impl App {
         path: String,
         previous_project_path: Option<String>,
     ) -> Task<Message> {
-        let open = self.start_project(path, previous_project_path);
+        let restore = self.session_state.parked_project_tab_sessions.contains_key(&path)
+            .then_some(self.session_state.session_view_cache.navigation_generation);
+        let open = self.start_project(path, previous_project_path, restore);
         Task::batch([open, self.refresh_project_files_and_git()])
     }
 
-    fn start_project(&mut self, path: String, previous_project_path: Option<String>) -> Task<Message> {
+    fn start_project(
+        &mut self,
+        path: String,
+        previous_project_path: Option<String>,
+        restore: Option<u64>,
+    ) -> Task<Message> {
         let project_changed = previous_project_path.as_deref() != Some(path.as_str());
         if project_changed {
             self.reset_project_file_panel();
@@ -432,7 +439,11 @@ impl App {
         if project_changed {
             self.workspace_state.project_id = None;
         }
-        let reload_task = self.reload_sessions_for_project(Some(path.clone()));
+        let reload_task = if restore.is_some() {
+            self.reload_sessions_for_tab(Some(path.clone()), restore)
+        } else {
+            self.reload_sessions_for_project(Some(path.clone()))
+        };
 
         self.clear_expanded_files();
         self.refresh_search_panel_file_cache();

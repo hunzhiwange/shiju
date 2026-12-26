@@ -80,7 +80,11 @@ impl App {
         if let Some(Ok(mut preferences)) = snapshot.preferences {
             self.startup_configuration
                 .prepare_preferences_agent(&mut preferences, &self.session_state.acp_agents);
+            let layout = self.load_window_layout();
             tasks.push(self.update(Message::StartupAppConfigLoaded(Ok(preferences))));
+            if let Some(layout) = layout {
+                tasks.push(self.restore_window_layout(layout));
+            }
             tasks.push(crate::app::message::terminal::workspace::reopen(self));
         } else if agents_loaded
             && let Some(agent) =

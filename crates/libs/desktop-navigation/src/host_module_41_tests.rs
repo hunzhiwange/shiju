@@ -183,6 +183,42 @@ fn title_covers_each_screen() {
 }
 
 #[test]
+fn window_title_formats_project_session_and_fallback() {
+    let locale = config_ui::DesktopLocale::SimplifiedChinese;
+    assert_eq!(
+        crate::window_lifecycle::window_title(
+            Screen::Project,
+            locale,
+            Some("/workspace/shiju/"),
+            Some("  修复   多窗口  "),
+        ),
+        "shiju — 修复 多窗口"
+    );
+    assert_eq!(
+        crate::window_lifecycle::window_title(Screen::Project, locale, Some("/workspace/shiju"), None),
+        "shiju"
+    );
+    assert_eq!(
+        crate::window_lifecycle::window_title(
+            Screen::TaskBoard,
+            locale,
+            Some("/workspace/shiju"),
+            Some("ignored"),
+        ),
+        "识矩 - 任务看板"
+    );
+    let long_session = "a".repeat(60);
+    let truncated = crate::window_lifecycle::window_title(
+        Screen::Project,
+        locale,
+        Some("/workspace/shiju"),
+        Some(&long_session),
+    );
+    assert!(truncated.ends_with('…'));
+    assert_eq!(truncated.chars().count(), 49);
+}
+
+#[test]
 fn push_notification_assigns_incrementing_ids() {
     let mut notifications = Vec::new();
     let mut next_notification_id = 7;

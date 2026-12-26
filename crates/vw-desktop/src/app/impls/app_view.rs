@@ -14,7 +14,9 @@ pub(crate) enum MainWindowViewKind {
 }
 
 impl App {
+    /// The host selects the matching window state before borrowing the view.
     pub fn view_window(&self, window: iced::window::Id) -> Element<'_, Message> {
+        debug_assert!(!self.main_windows.contains(window) || self.main_window_id == Some(window));
         if crate::app::resource_tabs::memos::owns_window(self, window) {
             let base = crate::app::resource_tabs::memos::floating_view(self, window);
             #[cfg(not(target_arch = "wasm32"))]
@@ -30,12 +32,12 @@ impl App {
         if self.task_pet_window_id == Some(window) {
             components::task_pet::window(self)
         } else {
-            let content = self.view_main_window(window);
+            let content = self.view_main_window();
             content.map(move |msg| super::app_update::wrap_for_window(window, msg))
         }
     }
 
-    fn view_main_window(&self, window: iced::window::Id) -> Element<'_, Message> {
+    fn view_main_window(&self) -> Element<'_, Message> {
         #[cfg(not(target_arch = "wasm32"))]
         if self.main_window_view_kind() == MainWindowViewKind::StartupTransition {
             return components::startup_transition::view(
@@ -46,182 +48,8 @@ impl App {
             );
         }
 
-        if self.main_windows.contains(window) && self.main_windows.active_id() != Some(window) {
-            if let Some(snapshot) = self.window_snapshot(window) {
-                return self.view_inactive_main_window(window, snapshot);
-            }
-        }
-
         self.view()
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) struct InactiveWindowSummary {
-    pub(crate) title: String,
-    pub(crate) project_label: String,
-    pub(crate) project_name: Option<String>,
-    pub(crate) project_path: Option<String>,
-    pub(crate) session_label: String,
-    pub(crate) session_title: Option<String>,
-    pub(crate) activate_hint: String,
-}
-
-impl App {
-    pub(crate) fn inactive_window_summary(
-        &self,
-        window: iced::window::Id,
-        snapshot: crate::app::state::window_state::WindowSnapshot<'_>,
-    ) -> InactiveWindowSummary {
-        let i18n = crate::app::i18n::I18n::new(self.general_settings.desktop_locale);
-        let project_path = snapshot
-            .project_path
-            .map(str::trim)
-            .filter(|path| !path.is_empty())
-            .map(str::to_owned);
-        let project_name = project_path
-            .as_deref()
-            .and_then(|path| std::path::Path::new(path).file_name().and_then(|name| name.to_str()))
-            .filter(|name| !name.is_empty())
-            .map(str::to_owned);
-        let session_title = snapshot.active_session_id.and_then(|id| {
-            self.session_display_title(id)
-                .or_else(|| (!id.trim().is_empty()).then(|| id.to_owned()))
-        });
-        InactiveWindowSummary {
-            title: self.title_for_window(window),
-            project_label: i18n.__("当前项目").to_owned(),
-            project_name,
-            project_path,
-            session_label: i18n.__("当前会话").to_owned(),
-            session_title,
-            activate_hint: i18n.__("点击激活此窗口").to_owned(),
-        }
-    }
-
-    fn view_inactive_main_window(
-        &self,
-        window: iced::window::Id,
-        snapshot: crate::app::state::window_state::WindowSnapshot<'_>,
-    ) -> Element<'_, Message> {
-        let summary = self.inactive_window_summary(window, snapshot);
-        let mut details = iced::widget::column![
-            iced::widget::text(summary.title).size(18).style(|theme: &iced::Theme| {
-                iced::widget::text::Style { color: Some(theme.palette().text) }
-            }),
-        ]
-        .spacing(12)
-        .align_x(iced::alignment::Horizontal::Center);
-
-        if let Some(project_path) = summary.project_path {
-            let mut project_block = iced::widget::column![
-                iced::widget::text(summary.project_label).size(12).style(|theme: &iced::Theme| {
-                    let palette = theme.extended_palette();
-                    iced::widget::text::Style { color: Some(palette.background.weak.text) }
-                }),
-            ]
-            .spacing(4)
-            .align_x(iced::alignment::Horizontal::Center);
-
-            if let Some(project_name) = summary.project_name {
-                project_block = project_block.push(
-                    iced::widget::text(project_name).size(14).style(|theme: &iced::Theme| {
-                        iced::widget::text::Style { color: Some(theme.palette().text) }
-                    }),
-                );
-            }
-
-            let is_ascii_path = project_path.is_ascii();
-            let mut path_text = iced::widget::text(project_path).size(12).style(|theme: &iced::Theme| {
-                let palette = theme.extended_palette();
-                iced::widget::text::Style { color: Some(palette.background.weak.text) }
-            });
-            if is_ascii_path {
-                path_text = path_text.font(iced::Font::MONOSPACE);
-            }
-            project_block = project_block.push(path_text);
-            details = details.push(project_block);
-        }
-
-        if let Some(session_title) = summary.session_title {
-            let session_block = iced::widget::column![
-                iced::widget::text(summary.session_label).size(12).style(|theme: &iced::Theme| {
-                    let palette = theme.extended_palette();
-                    iced::widget::text::Style { color: Some(palette.background.weak.text) }
-                }),
-                iced::widget::text(session_title).size(14).style(|theme: &iced::Theme| {
-                    iced::widget::text::Style { color: Some(theme.palette().text) }
-                }),
-            ]
-            .spacing(4)
-            .align_x(iced::alignment::Horizontal::Center);
-            details = details.push(session_block);
-        }
-
-        let hint_badge = iced::widget::container(
-            iced::widget::text(summary.activate_hint).size(13).style(|theme: &iced::Theme| {
-                let palette = theme.extended_palette();
-                iced::widget::text::Style { color: Some(palette.primary.strong.color) }
-            }),
-        )
-        .padding([6, 14])
-        .style(|theme: &iced::Theme| {
-            let palette = theme.extended_palette();
-            iced::widget::container::Style {
-                background: Some(palette.background.base.color.into()),
-                border: iced::Border {
-                    color: palette.background.strong.color,
-                    width: 1.0,
-                    radius: 999.0.into(),
-                },
-                ..Default::default()
-            }
-        });
-        details = details.push(hint_badge);
-
-        let card = iced::widget::container(details)
-            .max_width(480)
-            .width(iced::Length::Fill)
-            .padding([24, 28])
-            .center_x(iced::Length::Fill)
-            .style(|theme: &iced::Theme| {
-                let palette = theme.extended_palette();
-                iced::widget::container::Style {
-                    background: Some(palette.background.weak.color.into()),
-                    border: iced::Border {
-                        color: palette.background.strong.color,
-                        width: 1.0,
-                        radius: 12.0.into(),
-                    },
-                    shadow: iced::Shadow {
-                        color: iced::Color {
-                            a: if palette.is_dark { 0.35 } else { 0.10 },
-                            ..iced::Color::BLACK
-                        },
-                        offset: iced::Vector::new(0.0, 6.0),
-                        blur_radius: 18.0,
-                    },
-                    ..Default::default()
-                }
-            });
-
-        let body = iced::widget::container(card)
-            .width(iced::Length::Fill)
-            .height(iced::Length::Fill)
-            .padding(24)
-            .center_x(iced::Length::Fill)
-            .center_y(iced::Length::Fill)
-            .style(|theme: &iced::Theme| {
-                iced::widget::container::background(theme.palette().background)
-            });
-
-        iced::widget::mouse_area(body)
-            .on_press(Message::View(crate::app::message::ViewMessage::WindowFocused(window)))
-            .into()
-    }
-}
-
-impl App {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn main_window_view_kind(&self) -> MainWindowViewKind {
@@ -427,6 +255,17 @@ impl App {
         } else {
             crate::app::project_switcher::with_switcher(self, main_view)
         };
+
+        // Process-wide dialogs and notifications belong to the foreground window.
+        if self.main_windows.is_background_update() {
+            let base = desktop_navigation::view_layout::with_toast(
+                main_view,
+                iced::widget::Space::new().into(),
+                0,
+                iced::alignment::Horizontal::Right,
+            );
+            return desktop_navigation::view_layout::with_wallpaper(base, wallpaper);
+        }
 
         let main_view = if components::system_settings_skills::is_visible(self) {
             components::system_settings_skills::view_overlays(self, main_view)

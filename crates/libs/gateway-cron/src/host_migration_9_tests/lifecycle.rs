@@ -330,3 +330,39 @@ async fn cron_update_handler_reports_missing_job_after_valid_patch() {
     assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert!(body["error"].as_str().unwrap().contains("Failed to update cron job"));
 }
+
+#[tokio::test]
+async fn acp_native_06_handlers_preserve_replace_and_clear_selection() {
+    use serde_json::json;
+    let dir = tempfile::tempdir().unwrap();
+    let config = temp_config(dir.path());
+    let state = || State(state_with_config(config.clone(), false));
+    let saved = json!({"backend":"local","values":[{"address":"model","value":"组织/模型 A"}]});
+    let add = CronAddBody {
+        job_type: Some("agent".into()), prompt: Some("run".into()),
+        acp_agent: Some("local".into()), acp_model_source: Some(crate::AcpModelSource::CliLocal),
+        acp_native_selection: Some(serde_json::from_value(saved.clone()).unwrap()),
+        ..add_body()
+    };
+    let (status, result) = response_json(handle_api_cron_add(
+        state(), HeaderMap::new(), JsonResponse(add)).await).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(result["job"]["acp_native_selection"], saved);
+    assert!(result["job"]["model"].is_null());
+    let id = result["job"]["id"].as_str().unwrap();
+    let replacement = json!({"backend":"local","values":[{"address":{"config":"fast"},"value":false}]});
+    for (patch, expected) in [
+        (json!({"name":"changed"}), saved),
+        (json!({"acp_native_selection":replacement}), replacement),
+        (json!({"acp_native_selection":null}), json!(null)),
+    ] {
+        let request: crate::CronUpdateRequest = serde_json::from_value(patch.clone()).unwrap();
+        let wire = serde_json::to_value(request).unwrap();
+        assert_eq!(wire.get("acp_native_selection"), patch.get("acp_native_selection"));
+        let (status, response) = response_json(handle_api_cron_update(
+            state(), HeaderMap::new(), Path(id.to_owned()),
+            JsonResponse(serde_json::from_value(wire).unwrap())).await).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(response["job"]["acp_native_selection"], expected);
+    }
+}

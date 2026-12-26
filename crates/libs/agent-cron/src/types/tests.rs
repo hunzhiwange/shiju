@@ -131,6 +131,7 @@ mod cases {
             model: Some("model-a".to_string()),
             reasoning_effort: None,
             acp_model_source: None,
+            acp_native_selection: None,
             tool_ids: None,
             agent: Some("agent-a".to_string()),
             acp_agent: Some("acp-a".to_string()),

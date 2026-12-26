@@ -410,3 +410,22 @@ async fn cron_tool_persists_agent_configuration_at_creation() {
     assert!(!job.enabled);
     assert!(job.wake);
 }
+
+#[tokio::test]
+async fn acp_native_06_tools_create_and_clear_native_options() {
+    let tmp = TempDir::new().unwrap();
+    let cfg = test_config(&tmp).await;
+    let selection = json!({"backend":"local","values":[{"address":"model","value":"组织/模型 A"}]});
+    let added = CronAddTool::new(cfg.clone(), test_security(&cfg)).execute(json!({
+        "schedule":{"kind":"every","every_ms":60000},"job_type":"agent","prompt":"run",
+        "acp_agent":"local","acp_model_source":"cli_local","acp_native_selection":selection
+    })).await.unwrap();
+    assert!(added.success, "{:?}", added.error);
+    let job = list_jobs(&cfg).unwrap().remove(0);
+    assert_eq!(serde_json::to_value(job.acp_native_selection).unwrap(), selection);
+    let updated = CronUpdateTool::new(cfg.clone(), test_security(&cfg)).execute(json!({
+        "job_id":job.id,"patch":{"acp_native_selection":null}
+    })).await.unwrap();
+    assert!(updated.success, "{:?}", updated.error);
+    assert!(list_jobs(&cfg).unwrap()[0].acp_native_selection.is_none());
+}

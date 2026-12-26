@@ -646,3 +646,82 @@ fn cron_history_query_is_bounded() {
     assert_eq!(rows[0].run.started_at, now + ChronoDuration::seconds(201));
     assert_eq!(rows[200].run.started_at, now + ChronoDuration::seconds(1));
 }
+
+fn native_options() -> CronJobPatch {
+    serde_json::from_value(serde_json::json!({
+        "job_type":"agent","prompt":"run","acp_agent":"local","acp_model_source":"cli_local",
+        "acp_native_selection":{"backend":"local","values":[
+            {"address":"model","value":"组织/模型 A"},{"address":{"config":"fast"},"value":false}
+        ]},
+        "tool_ids":["read"],"project_path":"/work","fallbacks":["client/backup"]
+    })).unwrap()
+}
+
+#[test]
+fn acp_native_06_reopens_lists_and_updates_without_shifting_columns() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let job = create_job(&config, Schedule::Every { every_ms: 60000 }, native_options()).unwrap();
+    let saved = native_options().acp_native_selection.unwrap().unwrap();
+    let config = test_config(&tmp);
+    let renamed = update_job(&config, &job.id, CronJobPatch {
+        name: Some("new".into()), ..Default::default()
+    }).unwrap();
+    for row in [renamed, get_job(&config, &job.id).unwrap(), list_jobs(&config).unwrap().remove(0),
+        super::store::due_jobs(&config, job.next_run).unwrap().remove(0)] {
+        assert_eq!(row.acp_native_selection.as_ref(), Some(&saved));
+        assert_eq!(row.model, None);
+        assert_eq!(row.tool_ids, Some(vec!["read".to_owned()]));
+        assert_eq!(row.project_path.as_deref(), Some("/work"));
+        assert_eq!(row.fallbacks, ["client/backup"]);
+        assert_eq!(row.next_run, job.next_run);
+    }
+    with_connection(&config, |conn| {
+        conn.execute("UPDATE cron_jobs SET acp_native_selection = 'broken'", [])?;
+        Ok(())
+    }).unwrap();
+    assert!(get_job(&config, &job.id).is_err());
+    assert!(list_jobs(&config).is_err());
+    assert!(super::store::due_jobs(&config, job.next_run).is_err());
+}
+
+#[test]
+fn acp_native_06_binding_changes_and_explicit_clear_remove_intent() {
+    use serde_json::json;
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    for change in [json!({"acp_native_selection":null}), json!({"acp_agent":"other"}),
+        json!({"acp_model_source":"session_model"}), json!({"job_type":"shell","command":"date"})] {
+        let job = create_job(&config, Schedule::Every { every_ms: 60000 }, native_options()).unwrap();
+        let updated = update_job(&config, &job.id, serde_json::from_value(change).unwrap()).unwrap();
+        assert!(updated.acp_native_selection.is_none());
+    }
+    for options in [
+        CronJobPatch { acp_agent: Some("different".into()), ..native_options() },
+        CronJobPatch { acp_model_source: None, ..native_options() },
+        CronJobPatch { job_type: Some(JobType::Shell), ..native_options() },
+    ] {
+        assert!(create_job(&config, Schedule::Every { every_ms: 60000 }, options).is_err());
+    }
+}
+
+#[test]
+fn acp_native_06_migrates_old_jobs_and_rejects_invalid_replacement_atomically() {
+    let tmp = TempDir::new().unwrap();
+    let config = test_config(&tmp);
+    let job = create_job(&config, Schedule::Every { every_ms: 60000 }, native_options()).unwrap();
+    with_connection(&config, |conn| {
+        conn.execute("ALTER TABLE cron_jobs DROP COLUMN acp_native_selection", [])?;
+        Ok(())
+    }).unwrap();
+    assert!(get_job(&config, &job.id).unwrap().acp_native_selection.is_none());
+    let patch = CronJobPatch {
+        acp_native_selection: Some(job.acp_native_selection.clone()), ..Default::default()
+    };
+    update_job(&config, &job.id, patch.clone()).unwrap();
+    let invalid = CronJobPatch { acp_agent: Some("other".into()), ..patch };
+    assert!(update_job(&config, &job.id, invalid).is_err());
+    let unchanged = get_job(&config, &job.id).unwrap();
+    assert_eq!(unchanged.acp_agent, job.acp_agent);
+    assert_eq!(unchanged.acp_native_selection, job.acp_native_selection);
+}

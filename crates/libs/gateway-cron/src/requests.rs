@@ -1,6 +1,6 @@
 use agent_cron::schedule::input::deserialize_window_field;
 use serde::Deserialize;
-pub use vw_api_acp_model::acp_model_source::AcpModelSource;
+pub use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::AcpNativeSelection};
 use vw_api_chat_identity::ReasoningEffortDto;
 
 use crate::types::deserialize_nullable_patch;
@@ -67,6 +67,7 @@ pub struct CronAddBody {
 
     pub reasoning_effort: Option<ReasoningEffortDto>,
     pub acp_model_source: Option<AcpModelSource>,
+    pub acp_native_selection: Option<AcpNativeSelection>,
     pub tool_ids: Option<Vec<String>>,
 
     #[serde(default)]
@@ -148,6 +149,8 @@ pub struct CronUpdateBody {
     pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
     #[serde(default, deserialize_with = "deserialize_nullable_patch")]
     pub acp_model_source: Option<Option<AcpModelSource>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch")]
+    pub acp_native_selection: Option<Option<AcpNativeSelection>>,
     #[serde(default, deserialize_with = "deserialize_nullable_patch")]
     pub tool_ids: Option<Option<Vec<String>>>,
 

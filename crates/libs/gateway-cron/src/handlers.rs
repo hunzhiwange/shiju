@@ -37,6 +37,7 @@ pub fn cron_job_json(job: &agent_cron::CronJob) -> serde_json::Value {
         "model": job.model,
         "reasoning_effort": job.reasoning_effort,
         "acp_model_source": job.acp_model_source,
+        "acp_native_selection": job.acp_native_selection,
         "tool_ids": job.tool_ids,
         "agent": job.agent,
         "acp_agent": job.acp_agent,
@@ -132,6 +133,8 @@ fn set_task_webhook(
 pub fn cron_add_patch(body: &CronAddBody) -> agent_cron::CronJobPatch {
     agent_cron::CronJobPatch {
         delivery: Some(cron_add_delivery(body)),
+        acp_model_source: body.acp_model_source.map(Some),
+        acp_native_selection: body.acp_native_selection.clone().map(Some),
         delete_after_run: body.delete_after_run,
         agent: trimmed_optional(body.agent.clone()),
         acp_agent: body.acp_agent.clone(),
@@ -236,6 +239,7 @@ pub async fn handle_api_cron_list(
             let jobs_json: Vec<serde_json::Value> = jobs.iter().map(cron_job_json).collect();
             JsonResponse(serde_json::json!({
                 "jobs": jobs_json, "execution_options_supported": true,
+                "acp_native_selection_supported": true,
             })).into_response()
         }
         Err(e) => (
@@ -426,6 +430,7 @@ pub async fn handle_api_cron_update(
         model: body.model,
         reasoning_effort: body.reasoning_effort,
         acp_model_source: body.acp_model_source,
+        acp_native_selection: body.acp_native_selection,
         tool_ids: body.tool_ids,
         session_target: body
             .session_target
@@ -446,6 +451,9 @@ pub async fn handle_api_cron_update(
             "job": cron_job_json(&job),
         }))
         .into_response(),
+        Err(e) if e.is::<vw_api_acp_model::native_options::AcpNativeError>() => {
+            cron_field_error(e.to_string())
+        }
         Err(e) => (
             StatusCode::INTERNAL_SERVER_ERROR,
             JsonResponse(serde_json::json!({"error": format!("Failed to update cron job: {e}")})),
@@ -562,7 +570,6 @@ pub async fn handle_api_cron_add(
             patch.session_target = body.session_target.as_deref().map(agent_cron::SessionTarget::parse);
             patch.model = trimmed_optional(body.model.clone());
             patch.reasoning_effort = body.reasoning_effort.map(Some);
-            patch.acp_model_source = body.acp_model_source.map(Some);
             patch.tool_ids = body.tool_ids.clone().map(Some);
             patch.delete_after_run = Some(body.delete_after_run.unwrap_or(false));
         }
@@ -586,7 +593,8 @@ pub async fn handle_api_cron_add(
                 "cron add failed"
             );
             let error = e.to_string();
-            let status = if error.contains("Invalid cron expression")
+            let status = if e.is::<vw_api_acp_model::native_options::AcpNativeError>()
+                || error.contains("Invalid cron expression")
                 || error.contains("schedule")
                 || error.contains("Cron expression")
             {

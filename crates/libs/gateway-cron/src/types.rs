@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-pub use vw_api_acp_model::acp_model_source::AcpModelSource;
+pub use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::AcpNativeSelection};
 use vw_api_chat_identity::ReasoningEffortDto;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -30,6 +30,8 @@ pub struct CronJobDto {
     pub reasoning_effort: Option<ReasoningEffortDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<AcpNativeSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Vec<String>>,
     pub agent: Option<String>,
@@ -65,6 +67,8 @@ fn default_true() -> bool {
 pub struct CronJobsResponse {
     #[serde(default)]
     pub execution_options_supported: bool,
+    #[serde(default)]
+    pub acp_native_selection_supported: bool,
     #[serde(default)]
     pub jobs: Vec<CronJobDto>,
 }
@@ -188,6 +192,8 @@ pub struct CronAddRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<AcpNativeSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Vec<String>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<String>,
@@ -282,6 +288,8 @@ pub struct CronUpdateRequest {
     pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
     #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<Option<AcpModelSource>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<Option<AcpNativeSelection>>,
     #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Option<Vec<String>>>,
     #[serde(skip_serializing_if = "Option::is_none")]

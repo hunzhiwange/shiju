@@ -973,6 +973,7 @@ fn runner_cron_job(id: &str) -> CronJobDto {
         model: Some("auto".to_string()),
         reasoning_effort: None,
         acp_model_source: None,
+        acp_native_selection: None,
         tool_ids: None,
         agent: None,
         acp_agent: None,

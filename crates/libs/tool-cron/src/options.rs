@@ -18,6 +18,21 @@ pub(super) fn job_properties(update: bool) -> Map<String, Value> {
         ("fallbacks".into(), json!({"type": "array", "items": {"type": "string"}, "description": "Fallback Agent models in retry order; [] clears the list"})),
         ("agent".into(), json!({"type": "string", "description": "Delegate Agent configuration key; empty uses the default"})),
         ("acp_agent".into(), json!({"type": "string", "description": "ACP Agent backend key; empty selects the native Agent"})),
+        ("acp_model_source".into(), json!({"enum":["session_model","cli_local",null]})),
+        ("acp_native_selection".into(), json!({
+            "type":["object","null"], "description":"Explicit cli_local options for acp_agent. Omit to preserve, null to clear.",
+            "required":["backend","values"], "additionalProperties":false,
+            "properties":{
+                "backend":{"type":"string"},
+                "values":{"type":"array","minItems":1,"items":{
+                    "type":"object","required":["address","value"],"additionalProperties":false,
+                    "properties":{
+                        "address":{"oneOf":[{"enum":["model","mode"]},{"type":"object","required":["config"],"properties":{"config":{"type":"string"}},"additionalProperties":false}]},
+                        "value":{"type":["string","boolean"]}
+                    }
+                }}
+            }
+        })),
         ("project_path".into(), json!({"type": "string", "description": if update { "Absolute project directory; empty clears it" } else { "Absolute project directory; defaults to the current workspace" }})),
         ("full_access".into(), json!({"type": "boolean", "description": "Run the task with full access when permitted by the current session"})),
         ("wake".into(), json!({"type": "boolean", "description": "Wake or notify the desktop when this task runs"})),

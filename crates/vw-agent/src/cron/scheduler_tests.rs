@@ -16,6 +16,7 @@ fn shell_job(command: &str) -> CronJob {
         model: None,
         reasoning_effort: None,
         acp_model_source: None,
+        acp_native_selection: None,
         tool_ids: None,
         agent: None,
         acp_agent: None,

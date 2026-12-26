@@ -162,6 +162,8 @@ impl Tool for CronAddTool {
                         "enabled": job.enabled,
                         "agent": job.agent,
                         "acp_agent": job.acp_agent,
+                        "acp_model_source": job.acp_model_source,
+                        "acp_native_selection": job.acp_native_selection,
                         "model": job.model,
                         "fallbacks": job.fallbacks,
                         "project_path": job.project_path,

@@ -217,6 +217,9 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                             ModelAgent::Acp { .. } => picker.model.as_ref().map(|model| model.source),
                             ModelAgent::ShiJu { .. } => None,
                         };
+                        if draft.acp_model_source != Some(AcpModelSource::CliLocal) {
+                            draft.acp_native_selection = None;
+                        }
                         draft.reasoning_effort = picker.reasoning_effort;
                     }
                     state.date_time_picker = None;
@@ -233,6 +236,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                         set_model(draft, String::new());
                         draft.reasoning_effort = None;
                         draft.acp_model_source = None;
+                        draft.acp_native_selection = None;
                         draft.tool_ids = None;
                     }
                     draft.agent = id;
@@ -789,6 +793,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 app.cron_settings.edit_draft.model = job.model.clone().unwrap_or_default();
                 app.cron_settings.edit_draft.reasoning_effort = job.reasoning_effort;
                 app.cron_settings.edit_draft.acp_model_source = job.acp_model_source;
+                app.cron_settings.edit_draft.acp_native_selection = job.acp_native_selection.clone();
                 app.cron_settings.edit_draft.tool_ids = job.tool_ids.clone();
                 app.cron_settings.edit_draft.model_picker = Default::default();
                 app.cron_settings.edit_draft.model_provider =
@@ -840,6 +845,9 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             Task::none()
         }
         SettingsMessage::CronJobEditJobTypeChanged(value) => {
+            if value == CronAddJobType::Shell {
+                app.cron_settings.edit_draft.acp_native_selection = None;
+            }
             app.cron_settings.edit_draft.job_type = value;
             Task::none()
         }
@@ -942,6 +950,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             if draft.agent != value {
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
+                draft.acp_native_selection = None;
                 draft.tool_ids = None;
                 draft.agent = value;
             }
@@ -957,6 +966,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 draft.model.clear();
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
+                draft.acp_native_selection = None;
                 draft.model_provider = value;
             }
             Task::none()
@@ -1031,6 +1041,10 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             }
             app.cron_settings.save_error = None;
             app.cron_settings.save_error_translation = None;
+            let native = &app.cron_settings.edit_draft.acp_native_selection;
+            let previous = app.cron_settings.jobs.iter().find(|job| job.id == job_id)
+                .and_then(|job| job.acp_native_selection.as_ref());
+            let native_patch = (previous != native.as_ref()).then(|| native.clone());
             app.cron_settings.edit_draft.submitting = true;
             cron_editor_save_task(
                 true,
@@ -1053,6 +1067,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.edit_draft.model.clone(),
                     app.cron_settings.edit_draft.reasoning_effort,
                     app.cron_settings.edit_draft.acp_model_source,
+                    native_patch,
                     app.cron_settings.edit_draft.tool_ids.clone(),
                     app.cron_settings.edit_draft.fallbacks.clone(),
                     app.cron_settings.edit_draft.full_access,
@@ -1133,6 +1148,9 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             Task::none()
         }
         SettingsMessage::CronAddJobTypeChanged(value) => {
+            if value == CronAddJobType::Shell {
+                app.cron_settings.add_draft.acp_native_selection = None;
+            }
             app.cron_settings.add_draft.job_type = value;
             Task::none()
         }
@@ -1238,6 +1256,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             if draft.agent != value {
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
+                draft.acp_native_selection = None;
                 draft.tool_ids = None;
                 draft.agent = value;
             }
@@ -1253,6 +1272,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 draft.model.clear();
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
+                draft.acp_native_selection = None;
                 draft.model_provider = value;
             }
             Task::none()
@@ -1342,6 +1362,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     app.cron_settings.add_draft.model.clone(),
                     app.cron_settings.add_draft.reasoning_effort,
                     app.cron_settings.add_draft.acp_model_source,
+                    app.cron_settings.add_draft.acp_native_selection.clone(),
                     app.cron_settings.add_draft.tool_ids.clone(),
                     app.cron_settings.add_draft.fallbacks.clone(),
                     app.cron_settings.add_draft.full_access,

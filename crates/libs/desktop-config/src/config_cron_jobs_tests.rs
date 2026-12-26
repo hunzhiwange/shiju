@@ -123,7 +123,7 @@ fn response_for(method: &str, path: &str) -> String {
     let (status, body) = match (method, path) {
         ("GET", "/v1/cron") => (
             "200 OK",
-            r#"{"jobs":[{"id":"job-1","name":"Nightly","job_type":"shell","schedule_kind":"cron","expression":"0 0 * * * *","at":null,"every_ms":null,"command":"echo ok","prompt":null,"model":null,"agent":null,"acp_agent":null,"project_path":null,"wake":false,"fallbacks":[],"full_access":false,"task_pool":false,"delivery_mode":"none","delivery_channel":null,"delivery_to":null,"delivery_best_effort":true,"delete_after_run":false,"next_run":"later","last_run":"now","last_status":"ok","last_output":"done","enabled":true}]}"#,
+            r#"{"execution_options_supported":true,"acp_native_selection_supported":true,"jobs":[{"id":"job-1","name":"Nightly","job_type":"agent","acp_model_source":"cli_local","acp_native_selection":{"backend":"local","values":[{"address":"model","value":"org/model A"}]},"schedule_kind":"cron","expression":"0 0 * * * *","at":null,"every_ms":null,"command":"","prompt":"run","model":null,"agent":null,"acp_agent":"local","project_path":null,"wake":false,"fallbacks":[],"full_access":false,"task_pool":false,"delivery_mode":"none","delivery_channel":null,"delivery_to":null,"delivery_best_effort":true,"delete_after_run":false,"next_run":"later","last_run":"now","last_status":"ok","last_output":"done","enabled":true}]}"#,
         ),
         ("GET", "/v1/cron/job-1/runs") => (
             "200 OK",
@@ -280,6 +280,7 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             None,
             None,
             None,
+            None,
             String::new(),
             false,
             false,
@@ -311,6 +312,7 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             None,
             None,
             None,
+            None,
             String::new(),
             false,
             false,
@@ -339,6 +341,7 @@ async fn add_cron_job_async_rejects_invalid_inputs_before_gateway() {
             String::new(),
             false,
             String::new(),
+            None,
             None,
             None,
             None,
@@ -375,6 +378,7 @@ async fn update_cron_job_async_rejects_missing_webhook_before_gateway() {
             String::new(),
             false,
             String::new(),
+            None,
             None,
             None,
             None,
@@ -415,6 +419,7 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             None,
             None,
             None,
+            None,
             String::new(),
             false,
             false,
@@ -448,6 +453,7 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             None,
             None,
             None,
+            None,
             String::new(),
             false,
             false,
@@ -478,6 +484,7 @@ async fn update_cron_job_async_rejects_schedule_and_payload_requirements_before_
             String::new(),
             false,
             String::new(),
+            None,
             None,
             None,
             None,
@@ -540,6 +547,7 @@ async fn add_cron_job_async_sends_trimmed_agent_request() {
         Some(vw_api_chat_identity::ReasoningEffortDto::High),
         None,
         None,
+        None,
         " fallback-a,\nfallback-b ".to_string(),
         true,
         true,
@@ -599,6 +607,7 @@ async fn update_cron_job_async_sends_cron_request_without_extended_probe() {
         None,
         None,
         None,
+        None,
         String::new(),
         false,
         false,
@@ -646,6 +655,7 @@ async fn update_cron_job_async_clears_removed_fallback_models_and_reasoning_effo
         String::new(),
         false,
         "fixture/primary".into(),
+        None,
         None,
         None,
         None,
@@ -754,6 +764,7 @@ async fn wb_schedule_draft_typed_rule_clears_stale_legacy_inputs_before_validati
         None,
         None,
         None,
+        None,
         String::new(),
         false,
         false,
@@ -788,4 +799,25 @@ fn test_client() -> Result<vw_gateway_client::GatewayClient, String> {
     let server = config.active_server();
     let scope = vw_api_transport::id::TenantScope::new(server.platform_id, server.company_id).unwrap();
     vw_gateway_client::GatewayClient::new(gateway_endpoint::GatewayEndpoint::new(server.host, server.port).with_tenant_scope(scope).with_auth(gateway_endpoint::GatewayAuth { skey: Some(if server.skey.is_empty() { server.bearer_token } else { server.skey }) }))
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn acp_native_06_config_load_and_update_keep_native_values_separate() {
+    let _guard = CRON_JOBS_ENV_LOCK.lock().await;
+    let gateway = TestGateway::start(4).await;
+    let job = super::load_cron_jobs_async(test_client()).await.unwrap().remove(0);
+    let selection = job.acp_native_selection.unwrap();
+    assert_eq!(selection.backend, "local");
+    super::update_cron_job_async(
+        test_client(), job.id, "renamed".into(), job.job_type, job.schedule_kind, job.expression,
+        String::new(), String::new(), job.command, job.prompt.unwrap(), "isolated".into(),
+        String::new(), job.acp_agent.unwrap(), String::new(), false, String::new(), None,
+        job.acp_model_source, Some(Some(selection.clone())), None, String::new(),
+        false, false, None, false, None, true, false, None,
+    ).await.unwrap();
+    let requests = gateway.requests().await;
+    let patch = &requests.last().unwrap().body;
+    assert_eq!(patch["acp_native_selection"], serde_json::to_value(selection).unwrap());
+    assert_eq!(patch["acp_model_source"], "cli_local");
+    assert_eq!(patch["model"], "");
 }

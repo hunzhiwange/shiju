@@ -1,4 +1,4 @@
-use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::AcpNativeSelection};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use vw_api_chat::chat::ReasoningEffortDto;
@@ -136,6 +136,8 @@ pub struct CronJob {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<AcpModelSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<AcpNativeSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Vec<String>>,
     pub agent: Option<String>,
     pub acp_agent: Option<String>,
@@ -213,6 +215,8 @@ pub struct CronJobPatch {
     pub reasoning_effort: Option<Option<ReasoningEffortDto>>,
     #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
     pub acp_model_source: Option<Option<AcpModelSource>>,
+    #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<Option<AcpNativeSelection>>,
     #[serde(default, deserialize_with = "deserialize_nullable_patch", skip_serializing_if = "Option::is_none")]
     pub tool_ids: Option<Option<Vec<String>>>,
     pub session_target: Option<SessionTarget>,

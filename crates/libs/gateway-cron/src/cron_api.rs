@@ -88,9 +88,9 @@ impl GatewayCronClient {
         }
     }
 
-    async fn require_execution_options_api(&self) -> Result<(), String> {
+    async fn require_execution_options_api(&self, native: bool) -> Result<(), String> {
         let response: CronJobsResponse = self.transport.get_json("/v1/cron", &[]).await?;
-        if response.execution_options_supported {
+        if response.execution_options_supported && (!native || response.acp_native_selection_supported) {
             Ok(())
         } else {
             Err("当前网关不支持定时任务的模型来源与工具选择，请升级网关".into())
@@ -101,8 +101,11 @@ impl GatewayCronClient {
         &self,
         request: &CronAddRequest,
     ) -> Result<CronJobMutationResponse, String> {
-        if request.acp_model_source.is_some() || request.tool_ids.is_some() {
-            self.require_execution_options_api().await?;
+        if request.acp_native_selection.is_some()
+            || request.acp_model_source.is_some()
+            || request.tool_ids.is_some()
+        {
+            self.require_execution_options_api(request.acp_native_selection.is_some()).await?;
         }
         if request.schedule_kind == "biweekly"
             || request.timezone.is_some()
@@ -119,6 +122,9 @@ impl GatewayCronClient {
             self.require_schedule_api().await?;
             return self.transport.post_json("/v1/cron", &[], request).await;
         }
+        if request.acp_native_selection.is_some() {
+            return self.transport.post_json("/v1/cron", &[], request).await;
+        }
         match self.transport.post_json("/v1/cron", &[], request).await {
             Ok(response) => Ok(response),
             Err(err) => legacy_mutation_success(&err).ok_or(err),
@@ -132,8 +138,11 @@ impl GatewayCronClient {
     ) -> Result<CronJobMutationResponse, String> {
         let job_id = required_job_id(job_id)?;
         let job_id = encode_path_segment(job_id);
-        if request.acp_model_source.flatten().is_some() || request.tool_ids.as_ref().is_some_and(Option::is_some) {
-            self.require_execution_options_api().await?;
+        if request.acp_native_selection.is_some()
+            || request.acp_model_source.flatten().is_some()
+            || request.tool_ids.as_ref().is_some_and(Option::is_some)
+        {
+            self.require_execution_options_api(request.acp_native_selection.is_some()).await?;
         }
         let path = format!("/v1/cron/{job_id}");
         if request.schedule_kind.as_deref() == Some("biweekly")
@@ -149,6 +158,9 @@ impl GatewayCronClient {
             || request.end_date.is_some()
         {
             self.require_schedule_api().await?;
+            return self.transport.patch_json(&path, &[], request).await;
+        }
+        if request.acp_native_selection.is_some() {
             return self.transport.patch_json(&path, &[], request).await;
         }
         match self.transport.patch_json(&path, &[], request).await {

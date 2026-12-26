@@ -10,6 +10,27 @@ use rusqlite::types::{FromSqlResult, ValueRef};
 #[cfg(not(target_arch = "wasm32"))]
 use rusqlite::{Connection, params};
 use uuid::Uuid;
+#[cfg(not(target_arch = "wasm32"))]
+use vw_api_acp_model::{
+    acp_model_source::AcpModelSource,
+    native_options::{AcpNativeError, AcpNativeSelection},
+};
+
+#[cfg(not(target_arch = "wasm32"))]
+fn validate_native_selection(
+    kind: &JobType,
+    source: Option<AcpModelSource>,
+    backend: Option<&str>,
+    selection: Option<&AcpNativeSelection>,
+) -> Result<()> {
+    if let Some(selection) = selection {
+        if *kind != JobType::Agent {
+            return Err(AcpNativeError::SourceMismatch.into());
+        }
+        source.unwrap_or_default().validate_native(backend.unwrap_or_default().trim(), selection)?;
+    }
+    Ok(())
+}
 
 pub const MAX_CRON_OUTPUT_BYTES: usize = 16 * 1024;
 pub const TRUNCATED_OUTPUT_MARKER: &str = "\n...[truncated]";
@@ -178,6 +199,10 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
     let job_type = options.job_type.unwrap_or_default();
     let reasoning_effort = options.reasoning_effort.flatten().filter(|_| job_type == JobType::Agent);
     let acp_model_source = options.acp_model_source.flatten().filter(|_| job_type == JobType::Agent);
+    let acp_native_selection = options.acp_native_selection.flatten();
+    validate_native_selection(
+        &job_type, acp_model_source, options.acp_agent.as_deref(), acp_native_selection.as_ref(),
+    )?;
     let tool_ids = options.tool_ids.flatten().filter(|_| job_type == JobType::Agent);
     let job_type: &str = job_type.into();
     let id = Uuid::new_v4().to_string();
@@ -188,9 +213,9 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
             "INSERT INTO cron_jobs (
                 id, expression, command, schedule, job_type, prompt, name, session_target, model,
                 enabled, delivery, delete_after_run, created_at, next_run, agent, acp_agent,
-                project_path, wake, fallbacks, full_access, starts_at, ends_at, reasoning_effort, acp_model_source, tool_ids
+                project_path, wake, fallbacks, full_access, starts_at, ends_at, reasoning_effort, acp_model_source, tool_ids, acp_native_selection
              ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15,
-                       ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)",
+                       ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)",
             params![
                 id,
                 schedule_cron_expression(&schedule).unwrap_or_default(),
@@ -217,6 +242,7 @@ pub fn create_job(config: &Config, schedule: Schedule, options: CronJobPatch) ->
                 reasoning_effort.map(|value| serde_json::to_string(&value)).transpose()?,
                 acp_model_source.map(|value| serde_json::to_string(&value)).transpose()?,
                 tool_ids.map(|value| serde_json::to_string(&value)).transpose()?,
+                acp_native_selection.as_ref().map(serde_json::to_string).transpose()?,
             ],
         )
         .context("Failed to insert cron job")?;
@@ -240,7 +266,7 @@ pub fn list_jobs(config: &Config) -> Result<Vec<CronJob>> {
             "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                     enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
                     agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
-                    reasoning_effort, acp_model_source, tool_ids
+                    reasoning_effort, acp_model_source, tool_ids, acp_native_selection
              FROM cron_jobs ORDER BY next_run ASC",
         )?;
 
@@ -270,7 +296,7 @@ fn read_job(conn: &Connection, job_id: &str) -> Result<CronJob> {
         "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                 enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
                 agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
-                reasoning_effort, acp_model_source, tool_ids
+                reasoning_effort, acp_model_source, tool_ids, acp_native_selection
          FROM cron_jobs WHERE id = ?1",
     )?;
 
@@ -316,7 +342,7 @@ pub fn due_jobs(config: &Config, now: DateTime<Utc>) -> Result<Vec<CronJob>> {
             "SELECT id, expression, command, schedule, job_type, prompt, name, session_target, model,
                     enabled, delivery, delete_after_run, created_at, next_run, last_run, last_status, last_output,
                     agent, acp_agent, project_path, wake, fallbacks, full_access, starts_at, ends_at,
-                    reasoning_effort, acp_model_source, tool_ids
+                    reasoning_effort, acp_model_source, tool_ids, acp_native_selection
              FROM cron_jobs WHERE enabled = 1 ORDER BY next_run ASC",
         )?;
         let rows = stmt.query_map([], map_cron_job_row)?;
@@ -421,12 +447,27 @@ fn update_job_record(
     if let Some(delete_after_run) = patch.delete_after_run {
         job.delete_after_run = delete_after_run;
     }
+    let agent_changed = patch.agent.as_deref().is_some_and(|agent| {
+        agent.trim() != job.agent.as_deref().unwrap_or_default().trim()
+    });
     if let Some(agent) = patch.agent {
         job.agent = Some(agent);
     }
     if let Some(acp_agent) = patch.acp_agent {
         job.acp_agent = Some(acp_agent);
     }
+    job.acp_native_selection = match patch.acp_native_selection {
+        Some(selection) => selection,
+        None => job.acp_native_selection.filter(|selection| {
+            !agent_changed
+                && job.job_type == JobType::Agent
+                && job.acp_model_source == Some(AcpModelSource::CliLocal)
+                && job.acp_agent.as_deref().map(str::trim) == Some(selection.backend.as_str())
+        }),
+    };
+    validate_native_selection(
+        &job.job_type, job.acp_model_source, job.acp_agent.as_deref(), job.acp_native_selection.as_ref(),
+    )?;
     if let Some(project_path) = patch.project_path {
         job.project_path = Some(project_path).filter(|path| !path.trim().is_empty());
     }
@@ -453,8 +494,8 @@ fn update_job_record(
              session_target = ?7, model = ?8, enabled = ?9, delivery = COALESCE(?10, delivery), delete_after_run = ?11,
              agent = ?12, acp_agent = ?13, project_path = ?14, wake = ?15, fallbacks = ?16,
              full_access = ?17, next_run = ?18, starts_at = ?19, ends_at = ?20,
-             reasoning_effort = ?21, acp_model_source = ?22, tool_ids = ?23
-         WHERE id = ?24",
+             reasoning_effort = ?21, acp_model_source = ?22, tool_ids = ?23, acp_native_selection = ?24
+         WHERE id = ?25",
         params![
             job.expression,
             job.command,
@@ -479,6 +520,7 @@ fn update_job_record(
             job.reasoning_effort.map(|value| serde_json::to_string(&value)).transpose()?,
             job.acp_model_source.map(|value| serde_json::to_string(&value)).transpose()?,
             job.tool_ids.map(|value| serde_json::to_string(&value)).transpose()?,
+            job.acp_native_selection.as_ref().map(serde_json::to_string).transpose()?,
             job.id,
         ],
     )
@@ -772,7 +814,7 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJob> {
     let last_run_raw: Option<String> = row.get(14)?;
     let created_at_raw: String = row.get(12)?;
 
-    Ok(CronJob {
+    let job = CronJob {
         id: row.get(0)?,
         expression,
         schedule,
@@ -791,6 +833,9 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJob> {
             .map(|raw| serde_json::from_str(&raw)).transpose()
             .map_err(|err| sql_conversion_error(err.into()))?,
         tool_ids: row.get::<_, Option<String>>(27)?
+            .map(|raw| serde_json::from_str(&raw)).transpose()
+            .map_err(|err| sql_conversion_error(err.into()))?,
+        acp_native_selection: row.get::<_, Option<String>>(28)?
             .map(|raw| serde_json::from_str(&raw)).transpose()
             .map_err(|err| sql_conversion_error(err.into()))?,
         agent: row.get(17)?,
@@ -820,7 +865,11 @@ fn map_cron_job_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<CronJob> {
         },
         last_status: row.get(15)?,
         last_output: row.get(16)?,
-    })
+    };
+    validate_native_selection(
+        &job.job_type, job.acp_model_source, job.acp_agent.as_deref(), job.acp_native_selection.as_ref(),
+    ).map_err(sql_conversion_error)?;
+    Ok(job)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -960,7 +1009,8 @@ pub fn with_connection<T>(
             ends_at          TEXT,
             reasoning_effort TEXT,
             acp_model_source TEXT,
-            tool_ids         TEXT
+            tool_ids         TEXT,
+            acp_native_selection TEXT
         );
         CREATE INDEX IF NOT EXISTS idx_cron_jobs_next_run ON cron_jobs(next_run);
 
@@ -1000,6 +1050,7 @@ pub fn with_connection<T>(
     add_column_if_missing(&conn, "reasoning_effort", "TEXT")?;
     add_column_if_missing(&conn, "acp_model_source", "TEXT")?;
     add_column_if_missing(&conn, "tool_ids", "TEXT")?;
+    add_column_if_missing(&conn, "acp_native_selection", "TEXT")?;
     migrate_retired_task_pool(&conn)?;
 
     f(&conn)

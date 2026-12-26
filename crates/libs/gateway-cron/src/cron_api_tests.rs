@@ -551,3 +551,40 @@ async fn wb_schedule_acceptance_transport_preserves_configuration_through_edit()
     server.take_request();
     server.join();
 }
+
+#[tokio::test]
+async fn acp_native_06_client_checks_support_and_transmits_explicit_null() {
+    let selection = json!({"backend":"local","values":[{"address":"model","value":"组织/模型 A"}]});
+    let request = CronAddRequest {
+        job_type: "agent".into(),
+        prompt: Some("run".into()),
+        command: None,
+        acp_agent: Some("local".into()),
+        acp_model_source: Some(crate::AcpModelSource::CliLocal),
+        acp_native_selection: Some(serde_json::from_value(selection.clone()).unwrap()),
+        ..add_request()
+    };
+    let supported = json!({"execution_options_supported":true,"acp_native_selection_supported":true});
+    let server = test_support::server(vec![
+        (200, json!({"execution_options_supported":true})),
+        (200, supported.clone()),
+        (200, json!({"status":"ok"})),
+        (200, supported),
+        (200, json!({"status":"ok"})),
+    ]);
+    let client = server.client();
+    assert!(client.cron_job_add(&request).await.is_err());
+    client.cron_job_add(&request).await.unwrap();
+    let patch = CronUpdateRequest { acp_native_selection: Some(None), ..Default::default() };
+    client.cron_job_update("job", &patch).await.unwrap();
+    assert_eq!(server.take_request().method, "GET");
+    assert_eq!(server.take_request().method, "GET");
+    let create = server.take_request();
+    assert_eq!(create.body["acp_native_selection"], selection);
+    assert!(create.body["model"].is_null());
+    assert_eq!(server.take_request().method, "GET");
+    let update = server.take_request();
+    assert_eq!(update.method, "PATCH");
+    assert_eq!(update.body.get("acp_native_selection"), Some(&serde_json::Value::Null));
+    server.join();
+}

@@ -34,6 +34,9 @@ pub fn handle_command(command: CronCommands, config: &Config) -> Result<()> {
                 if !job.command.is_empty() {
                     println!("    cmd: {}", job.command);
                 }
+                if let Some(selection) = &job.acp_native_selection {
+                    println!("    acp_native_selection: {}", serde_json::to_string(selection)?);
+                }
                 if let Some(prompt) = &job.prompt {
                     println!("    prompt: {prompt}");
                 }

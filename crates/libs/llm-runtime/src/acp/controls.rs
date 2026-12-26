@@ -33,20 +33,8 @@ pub fn is_managed_effort_config(
         }
 }
 
-fn is_permission_config_id(id: &str) -> bool {
-    matches!(id, "mode" | "edit_approval_policy" | "brave_mode" | "sandbox")
-}
-
-pub fn is_permission_config(option: &agent_client_protocol::SessionConfigOption) -> bool {
-    is_permission_config_id(option.id.0.as_ref())
-        || match &option.category {
-            Some(SessionConfigOptionCategory::Mode) => true,
-            Some(SessionConfigOptionCategory::Other(category)) => {
-                matches!(category.as_str(), "permission" | "permissions" | "approval" | "sandbox")
-            }
-            _ => false,
-        }
-}
+pub use acp_access_policy::session_mode_preference::is_private_config as is_permission_config;
+use acp_access_policy::session_mode_preference::is_private_config_key as is_permission_config_id;
 
 fn reject_public_permission_selection(
     kind: &AcpOptionKind,

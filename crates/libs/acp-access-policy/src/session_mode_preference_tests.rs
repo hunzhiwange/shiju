@@ -310,3 +310,36 @@ fn resolve_config_value_accepts_values_from_grouped_options() {
 
     assert_eq!(resolve_config_value(Some(&[grouped]), "effort", "high"), Ok("effort".to_string()));
 }
+
+#[test]
+fn acp_native_04_private_ids_override_claimed_categories() {
+    for id in [
+        "elevated_level",
+        "editApprovalPolicy",
+        "brave-mode",
+        "sandbox",
+        "policyPreset",
+        "full_access",
+        "permissionMode",
+    ] {
+        let option = effort_option(id, SessionConfigOptionCategory::ThoughtLevel);
+        assert!(!is_reasoning_config(&option));
+        let disguised = effort_option(id, SessionConfigOptionCategory::Model);
+        assert!(resolve_model_config_value(Some(&[disguised]), "high").is_err());
+    }
+}
+
+#[test]
+fn acp_native_04_custom_model_id_wins_over_alias() {
+    let options = [
+        SessionConfigOption::select(
+            "model",
+            "Legacy",
+            "low",
+            vec![SessionConfigSelectOption::new("low", "Low")],
+        ),
+        effort_option("vendor/model", SessionConfigOptionCategory::Model),
+    ];
+    assert_eq!(resolve_model_config_value(Some(&options), "high"), Ok(Some("vendor/model".into())));
+    assert!(resolve_model_config_value(Some(&options), "low").is_err());
+}

@@ -140,7 +140,72 @@ pub fn resolve_model_config_value(
         .iter()
         .find(|option| option.category == Some(SessionConfigOptionCategory::Model))
         .or_else(|| options.iter().find(|option| option.id.0.as_ref() == "model"));
+    if option.is_some_and(is_private_config) {
+        return Err("Private ACP control cannot select a model".into());
+    }
     option.map(|option| validate_select_value(option, value)).transpose()
+}
+
+/// Compare protocol identifiers only. Labels are untrusted presentation text.
+pub fn is_private_config_key(key: &str) -> bool {
+    let key: String =
+        key.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_lowercase()).collect();
+    matches!(
+        key.as_str(),
+        "mode"
+            | "auth"
+            | "token"
+            | "command"
+            | "writable"
+            | "yolo"
+            | "provider"
+            | "mcp"
+            | "env"
+            | "access"
+            | "tools"
+            | "role"
+            | "agent"
+            | "security"
+    ) || [
+        "permission",
+        "approval",
+        "sandbox",
+        "elevated",
+        "bravemode",
+        "fullaccess",
+        "policypreset",
+        "authorization",
+        "apikey",
+        "password",
+        "credential",
+        "accesstoken",
+        "secret",
+        "allowlist",
+        "accesslevel",
+        "accessmode",
+        "autonomy",
+        "autoedit",
+        "autoapprove",
+        "allowedtools",
+        "toolpolicy",
+        "autonomous",
+        "bypass",
+        "toolaccess",
+        "writemode",
+        "autoconfirm",
+        "trustmode",
+    ]
+    .iter()
+    .any(|part| key.contains(*part))
+}
+
+pub fn is_private_config(option: &SessionConfigOption) -> bool {
+    is_private_config_key(option.id.0.as_ref())
+        || match &option.category {
+            Some(SessionConfigOptionCategory::Mode) => true,
+            Some(SessionConfigOptionCategory::Other(category)) => is_private_config_key(category),
+            _ => false,
+        }
 }
 
 pub fn is_reasoning_config_id(id: &str) -> bool {
@@ -149,17 +214,9 @@ pub fn is_reasoning_config_id(id: &str) -> bool {
 
 pub fn is_reasoning_config(option: &SessionConfigOption) -> bool {
     let id = option.id.0.as_ref();
-    if matches!(
-        id,
-        "mode"
-            | "model"
-            | "permission"
-            | "permissions"
-            | "approval"
-            | "edit_approval_policy"
-            | "brave_mode"
-            | "sandbox"
-    ) || !matches!(&option.kind, SessionConfigKind::Select(_))
+    if id == "model"
+        || is_private_config(option)
+        || !matches!(&option.kind, SessionConfigKind::Select(_))
     {
         return false;
     }

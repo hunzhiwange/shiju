@@ -262,3 +262,190 @@ fn host() -> Host {
         capabilities: super::super::model_source::drivers::capabilities,
     }
 }
+
+use super::super::native_options::{
+    NativeAccess, project_native_catalog, validate_native_selection,
+};
+use vw_api_acp_model::{acp_model_source::AcpModelSource, native_options::*};
+
+fn native_info(config: serde_json::Value) -> acp_types::SessionCapabilities {
+    acp_types::SessionCapabilities {
+        session_id: "fixture".into(),
+        models: serde_json::from_value(json!({"currentModelId":"old","availableModels":[{"modelId":"old","name":"Old"}]})).unwrap(),
+        modes: serde_json::from_value(json!({"currentModeId":"low","availableModes":[{"id":"low","name":"Low"},{"id":"high","name":"High"}]})).unwrap(),
+        config_options: Some(serde_json::from_value(config).unwrap()),
+    }
+}
+
+fn native_select(id: &str, category: &str) -> serde_json::Value {
+    json!({"id":id,"category":category,"name":"Option","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]})
+}
+
+#[test]
+fn acp_native_04_grouped_model_and_typed_settings() {
+    let info = native_info(json!([
+        {"id":"engine","category":"model","name":"Model","description":"Details","type":"select","currentValue":"",
+         "options":[{"group":"g","name":"Group","options":[{"value":"vendor/模型 A/high","name":"A","description":"First"},{"value":"b","name":"B"}]}]},
+        native_select("thinking","thought_level"),native_select("tier","speed"),
+        native_select("context_window","model_config"),
+        {"id":"stream","type":"boolean","name":"Stream","currentValue":false},
+        native_select("unknown","_vendor")
+    ]));
+    let catalog = project_native_catalog(
+        "project-demo",
+        NativeAccess::Custom,
+        AcpModelSource::CliLocal,
+        &info,
+    )
+    .unwrap();
+    let options = &catalog.options;
+    assert!(!options.iter().any(|o| o.address == AcpNativeAddress::Model));
+    assert_eq!(options[0].current, None);
+    let AcpNativeKind::Select(items) = &options[0].kind else { panic!() };
+    assert_eq!(items[0].group.as_ref().unwrap().id, "g");
+    assert_eq!(items[0].description.as_deref(), Some("First"));
+    assert_eq!(items[1].id, "b");
+    assert!(options[..5].iter().all(|o| o.read_only.is_none()));
+    assert_eq!(options[4].current, Some(AcpNativeValue::Boolean(false)));
+    assert_eq!(options[5].read_only, Some(AcpNativeReadOnly::UnknownSemantics));
+    let mut selection = AcpNativeSelection {
+        backend: "project-demo".into(),
+        values: vec![
+            AcpNativeEntry {
+                address: AcpNativeAddress::Config("engine".into()),
+                value: AcpNativeValue::Select("vendor/模型 A/high".into()),
+            },
+            AcpNativeEntry {
+                address: AcpNativeAddress::Config("stream".into()),
+                value: AcpNativeValue::Boolean(true),
+            },
+        ],
+    };
+    let validate = |selection: &AcpNativeSelection| {
+        validate_native_selection(
+            "project-demo",
+            NativeAccess::Custom,
+            AcpModelSource::CliLocal,
+            &info,
+            selection,
+        )
+    };
+    validate(&selection).unwrap();
+    selection.values[1].value = AcpNativeValue::Select("true".into());
+    assert_eq!(validate(&selection), Err(AcpNativeError::InvalidType));
+}
+
+#[test]
+fn acp_native_04_mode_requires_trusted_binding_and_safe_values() {
+    let mut info = native_info(json!([
+        native_select("elevated_level", "thought_level"),
+        native_select("sandbox", "model"),
+        native_select("custom", "approval")
+    ]));
+    let project = |backend, access, info: &acp_types::SessionCapabilities| {
+        project_native_catalog(backend, access, AcpModelSource::CliLocal, info).unwrap()
+    };
+    let trusted = project("pi", NativeAccess::VerifiedBuiltin, &info);
+    assert!(trusted.options[..3].iter().all(|o| o.read_only.is_some()));
+    let mode = trusted.options.last().unwrap();
+    assert_eq!(mode.category.as_deref(), Some("thought_level"));
+    assert!(mode.read_only.is_none());
+    for (backend, access) in [
+        ("pi", NativeAccess::Custom),
+        ("unknown", NativeAccess::Custom),
+        ("opencode", NativeAccess::VerifiedBuiltin),
+    ] {
+        assert!(project(backend, access, &info).options.last().unwrap().read_only.is_some());
+    }
+    info.config_options.as_mut().unwrap().push(native_select("thinking", "thought_level"));
+    assert!(
+        !project("pi", NativeAccess::VerifiedBuiltin, &info)
+            .options
+            .iter()
+            .any(|o| o.address == AcpNativeAddress::Mode)
+    );
+    info.config_options = None;
+    info.modes.as_mut().unwrap().available_modes[1].id = "full".into();
+    assert!(
+        project("openclaw", NativeAccess::VerifiedBuiltin, &info)
+            .options
+            .last()
+            .unwrap()
+            .read_only
+            .is_some()
+    );
+}
+
+#[test]
+fn acp_native_04_source_employee_and_process_locks() {
+    let info = native_info(json!([native_select("effort", "effort")]));
+    for (backend, access) in
+        [("employee-acp", NativeAccess::VerifiedBuiltin), ("pi", NativeAccess::Restricted)]
+    {
+        let catalog =
+            project_native_catalog(backend, access, AcpModelSource::CliLocal, &info).unwrap();
+        assert!(catalog.options.iter().all(|o| o.read_only.is_some()));
+    }
+    assert_eq!(
+        project_native_catalog(
+            "claude",
+            NativeAccess::VerifiedBuiltin,
+            AcpModelSource::SessionModel,
+            &info
+        ),
+        Err(AcpNativeError::SourceMismatch)
+    );
+    assert_eq!(advertised(info).options.len(), 1);
+}
+
+#[test]
+fn acp_native_04_role_and_approval_are_separate() {
+    let mut info = native_info(json!([native_select("approval_policy", "speed")]));
+    info.modes = serde_json::from_value(json!({"currentModeId":"plan","availableModes":[{"id":"agent","name":"Agent"},{"id":"plan","name":"Plan"}]})).unwrap();
+    let catalog = project_native_catalog(
+        "deepagents",
+        NativeAccess::VerifiedBuiltin,
+        AcpModelSource::CliLocal,
+        &info,
+    )
+    .unwrap();
+    assert_eq!(catalog.options[0].read_only, Some(AcpNativeReadOnly::Permission));
+    assert!(catalog.options[0].current.is_none());
+    assert_eq!(catalog.options[1].address, AcpNativeAddress::Model);
+    assert_eq!(catalog.options[2].address, AcpNativeAddress::Mode);
+    assert!(catalog.options[2].read_only.is_none());
+}
+
+#[test]
+fn acp_native_04_unknown_wire_kind_and_duplicate_ids_fail_closed() {
+    // The pinned schema rejects unknown kinds before SessionCapabilities is constructed.
+    let mut unknown = native_select("thinking", "thought_level");
+    unknown["type"] = json!("range");
+    assert!(serde_json::from_value::<agent_client_protocol::SessionConfigOption>(unknown).is_err());
+    let info =
+        native_info(json!([native_select("engine", "model"), native_select("engine", "speed")]));
+    assert_eq!(
+        project_native_catalog("demo", NativeAccess::Custom, AcpModelSource::CliLocal, &info),
+        Err(AcpNativeError::Duplicate)
+    );
+}
+
+#[test]
+fn acp_native_04_empty_catalog_and_missing_categories() {
+    let mut info = native_info(json!([]));
+    info.models = None;
+    info.modes = None;
+    let project = |info: &acp_types::SessionCapabilities| {
+        project_native_catalog("demo", NativeAccess::Custom, AcpModelSource::CliLocal, info)
+            .unwrap()
+    };
+    assert!(project(&info).options.is_empty());
+    let mut thinking = native_select("thinking", "thought_level");
+    thinking.as_object_mut().unwrap().remove("category");
+    info.config_options =
+        Some(serde_json::from_value(json!([thinking, native_select("effort", "speed")])).unwrap());
+    let catalog = project(&info);
+    assert_eq!(catalog.options[0].category.as_deref(), Some("thought_level"));
+    assert_eq!(catalog.options[1].category.as_deref(), Some("speed"));
+    assert_eq!(catalog.options[0].current, Some(AcpNativeValue::Select("low".into())));
+}

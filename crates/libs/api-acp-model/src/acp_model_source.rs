@@ -54,3 +54,20 @@ pub struct AcpModelSourceUpdate {
     pub agent: String,
     pub selection: AcpSessionModelSelection,
 }
+
+impl AcpModelSource {
+    pub fn validate_native(
+        self,
+        backend: &str,
+        selection: &crate::native_options::AcpNativeSelection,
+    ) -> Result<(), crate::native_options::AcpNativeError> {
+        use crate::native_options::AcpNativeError;
+        if self != Self::CliLocal {
+            return Err(AcpNativeError::SourceMismatch);
+        }
+        if selection.backend != backend {
+            return Err(AcpNativeError::BackendMismatch);
+        }
+        selection.validate()
+    }
+}

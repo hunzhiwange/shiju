@@ -31,3 +31,22 @@ fn acp_model_source_contract_saved_selection_defaults_without_copying_credential
         serde_json::from_value::<AcpSessionModelSelection>(json!({"api_key":"secret"})).is_err()
     );
 }
+
+#[test]
+fn acp_native_01_requires_local_source_and_bound_backend() {
+    use crate::acp_model_source::AcpModelSource;
+    use crate::native_options::{AcpNativeError, AcpNativeSelection};
+    let selection: AcpNativeSelection = serde_json::from_value(json!({
+        "backend":"local","values":[{"address":"model","value":"org/模型 A"}]
+    }))
+    .unwrap();
+    assert_eq!(AcpModelSource::CliLocal.validate_native("local", &selection), Ok(()));
+    assert_eq!(
+        AcpModelSource::SessionModel.validate_native("local", &selection),
+        Err(AcpNativeError::SourceMismatch)
+    );
+    assert_eq!(
+        AcpModelSource::CliLocal.validate_native("other", &selection),
+        Err(AcpNativeError::BackendMismatch)
+    );
+}

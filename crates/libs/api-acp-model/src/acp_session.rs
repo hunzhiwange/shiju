@@ -98,3 +98,13 @@ pub struct AcpSessionSelection {
     pub kind: AcpOptionKind,
     pub value: String,
 }
+
+impl From<&AcpOptionKind> for crate::native_options::AcpNativeAddress {
+    fn from(kind: &AcpOptionKind) -> Self {
+        match kind {
+            AcpOptionKind::Model => Self::Model,
+            AcpOptionKind::Mode => Self::Mode,
+            AcpOptionKind::Config { id } => Self::Config(id.clone()),
+        }
+    }
+}

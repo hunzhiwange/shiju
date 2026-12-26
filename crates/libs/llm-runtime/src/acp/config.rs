@@ -54,7 +54,7 @@ pub fn build_acp_command_line(acp_cfg: &config::schema::AcpAgentConfig) -> Strin
         .join(" ")
 }
 
-fn acp_override_specs(
+pub(super) fn acp_override_specs(
     cfg: &config::schema::Config,
 ) -> std::collections::HashMap<String, acp_agent_registry::AgentCommandSpec> {
     cfg.acp

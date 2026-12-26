@@ -251,3 +251,7 @@ async fn probe_isolated_corust(
     }
     result
 }
+
+#[path = "draft.rs"]
+mod draft;
+pub use draft::DraftFailure;

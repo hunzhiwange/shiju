@@ -113,3 +113,42 @@ fn missing_session_error_treats_blank_name_as_unnamed() {
     assert!(message.contains("vwacp claude-code sessions new"));
     assert!(!message.contains("--name"));
 }
+
+#[test]
+fn acp_native_11_draft_supersession_is_scoped_and_old_drop_cannot_remove_new_request() {
+    use crate::acp::{cache::DraftRequest, host::DraftScope};
+    let mut scope = DraftScope {
+        gateway: "gateway",
+        identity: "one",
+        form: "window/form",
+        project: "project",
+        directory: Path::new("/one"),
+        backend: "agent",
+    };
+    let start = |scope: &DraftScope<'_>| DraftRequest::begin(Default::default(), scope);
+    let old = start(&scope);
+    scope.identity = "two";
+    let account = start(&scope);
+    scope.identity = "one";
+    scope.directory = Path::new("/two");
+    let directory = start(&scope);
+    scope.directory = Path::new("/one");
+    let current = start(&scope);
+    assert!(old.stop.is_cancelled());
+    drop(old);
+    let latest = start(&scope);
+    assert!(current.stop.is_cancelled());
+    for request in [latest, account, directory] {
+        assert!(!request.stop.is_cancelled());
+    }
+}
+
+#[test]
+fn acp_native_11_draft_requires_existing_absolute_workspace() {
+    use crate::acp::host_migration_20_tests::CacheHost;
+    use vw_api_acp_model::native_options::AcpNativeError::MissingDirectory;
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(draft_workspace::<CacheHost>(Path::new(".")), Err(MissingDirectory));
+    assert_eq!(draft_workspace::<CacheHost>(&dir.path().join("missing")), Err(MissingDirectory));
+    assert_eq!(draft_workspace::<CacheHost>(dir.path()).unwrap(), dir.path().canonicalize().unwrap());
+}

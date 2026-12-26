@@ -51,3 +51,4 @@ pub type ApprovalValidity = Box<dyn Fn() -> bool + Send + Sync>;
     any(target_arch = "x86_64", target_arch = "aarch64")
 ))]
 pub use client::SigitSkillSnapshot;
+pub use client::DraftFailure;

@@ -143,3 +143,5 @@ pub trait SelectionHost: super::host::Host {
         model: &model_types::Model,
     ) -> super::host::HostFuture<'_, anyhow::Result<Option<model_types::Info>>>;
 }
+
+pub mod discovery;

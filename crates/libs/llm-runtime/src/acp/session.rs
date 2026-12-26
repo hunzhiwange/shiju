@@ -57,6 +57,30 @@ pub fn acp_session_name(session_id: &str) -> Option<String> {
     (!trimmed.is_empty()).then(|| format!("vw-session:{trimmed}"))
 }
 
+/// A draft must use the execution host's project root. Never inherit a chat's
+/// session identity, fallback cwd, or full-access grant.
+pub(super) fn draft_workspace<H: Host>(
+    requested: &Path,
+) -> Result<PathBuf, vw_api_acp_model::native_options::AcpNativeError> {
+    use vw_api_acp_model::native_options::AcpNativeError as Failure;
+    if !requested.is_absolute() {
+        return Err(Failure::MissingDirectory);
+    }
+    let root = requested.canonicalize().map_err(|_| Failure::MissingDirectory)?;
+    if !root.is_dir() {
+        return Err(Failure::MissingDirectory);
+    }
+    if let Some(context) = H::tool_context() {
+        let workspace = H::scoped_workspace_context(&context)
+            .and_then(|context| context.workspace)
+            .and_then(|path| path.canonicalize().ok());
+        if workspace.as_ref() != Some(&root) {
+            return Err(Failure::ConnectionRequired);
+        }
+    }
+    Ok(root)
+}
+
 pub fn desktop_workspace(
     context: &super::host::DesktopContext,
     session: &str,

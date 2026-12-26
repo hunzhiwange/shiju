@@ -135,3 +135,23 @@ pub trait Host: Send + Sync + 'static {
     fn tool_input_preview(arguments: &str) -> String;
     fn record_usage(provider: &str, model: &str, session: &str, agent: &str, request: &str, usage: vw_api_usage::UsageTokens);
 }
+
+/// Resolved on the gateway after profile, project and execution identity checks.
+/// The form ID is scoped to this gateway instance. Never derived from a chat ID.
+pub struct DraftScope<'a> {
+    pub gateway: &'a str,
+    pub identity: &'a str,
+    pub form: &'a str,
+    pub project: &'a str,
+    pub directory: &'a Path,
+    pub backend: &'a str,
+}
+
+/// Granted by the host for the exact resolved command, arguments and environment.
+/// Session access requires a non-interactive, non-persistent, workspace-safe launch.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DraftAccess {
+    StatelessOnly,
+    Inspect,
+    Preview,
+}

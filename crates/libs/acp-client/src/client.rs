@@ -270,7 +270,7 @@ pub struct AcpClient {
 #[path = "client_tests.rs"]
 mod tests;
 
-pub use lifecycle::ConnectionDiagnostic;
+pub use lifecycle::{ConnectionDiagnostic, DraftFailure};
 
 #[cfg(test)]
 #[path = "client/junie_tests.rs"]

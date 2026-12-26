@@ -2248,6 +2248,7 @@ fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<(
                 attachments: Vec::new(),
                 file_ids: Vec::new(),
                 delivery: Some(AgentSchedulerTaskReplyDelivery {
+                    session_id: None,
                     agent: agent.into(),
                     mode: AgentSchedulerTaskReplyMode::Start,
                     active_turn_id: None,
@@ -2280,6 +2281,7 @@ fn task_reply_turn_options_snapshot_survives_reopen_and_is_private() -> Result<(
         assert!(!serde_json::to_string(&replay.0)?.contains("reply_executions"));
 
         let execution = AgentSchedulerTaskReplyExecutionDto {
+            acp_native_selection: None,
             duration_ms: 62_500,
             started_at_ms: Some(TimestampMs(10_000)),
             model: Some("actual/model".into()),

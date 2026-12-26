@@ -18,7 +18,8 @@ use vw_api_agent_scheduler::{
     AgentSchedulerTaskReplySession as Session, AgentSchedulerTaskReplyStepDto as Step,
     AgentSchedulerTaskReplyTarget, TASK_REPLY_PROFILE_PREFIX,
 };
-use vw_api_chat::chat::TASK_REPLY_SESSION_PREFIX;
+use vw_api_acp_model::acp_model_source::AcpModelSource;
+use vw_api_chat::chat::{SCHEDULER_HANDOFF_OPTION, TASK_REPLY_SESSION_PREFIX};
 use vw_api_task_lifecycle::step_workflow::StepAgentExecutionOptions;
 
 #[cfg(test)]
@@ -182,7 +183,22 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 .map_err(map_scheduler_error)?
                 .ok_or_else(|| ApiError::not_found("task not found"))?;
             if !detail.collaboration.comments.iter().any(|comment| comment.id == *id) {
-                let agent = match (delivery.agent.as_str(), delivery.execution.is_some()) {
+                let previous = if let Some(session) = &delivery.session_id {
+                    let (prior, turn) = detail.collaboration.comments.iter().rev()
+                        .filter(|comment| !comment.deleted && comment.author == author)
+                        .filter_map(|comment| Some((comment, comment.agent_turn.as_ref()?)))
+                        .find(|(_, turn)| turn.session_id == *session && turn.status == Status::Completed)
+                        .filter(|_| session.starts_with(TASK_REPLY_SESSION_PREFIX))
+                        .ok_or_else(|| ApiError::bad_request("reply session unavailable"))?;
+                    if !delivery.agent.is_empty() && delivery.agent != turn.agent {
+                        return Err(ApiError::bad_request("reply session agent conflict"));
+                    }
+                    delivery.agent.clone_from(&turn.agent);
+                    Some(prior)
+                } else {
+                    None
+                };
+                let agent = match (delivery.agent.as_str(), delivery.execution.is_some() || previous.is_some()) {
                     ("", _) => detail.reply_agent.clone()
                         .ok_or_else(|| ApiError::bad_request("the task has no default reply agent"))?,
                     (agent, true) => agent.to_owned(),
@@ -196,10 +212,37 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                 if is_archived(&task) {
                     return Err(ApiError::bad_request("task has been archived"));
                 }
-                let options = delivery.execution.clone().unwrap_or_default();
+                let mut options = delivery.execution.clone().unwrap_or_default();
+                let mut locked_backend = None;
+                if let Some(prior) = previous {
+                    let bound = task_reply_executions(&task).map_err(map_scheduler_error)?
+                        .remove(&prior.id)
+                        .ok_or_else(|| ApiError::bad_request("reply snapshot unavailable"))?;
+                    if bound.backend.is_none()
+                        || bound.options.acp_model_source != Some(AcpModelSource::CliLocal)
+                        || options.acp_model_source.is_some_and(|s| s != AcpModelSource::CliLocal)
+                        || options.model.is_some() || options.reasoning_effort.is_some()
+                        || options.tool_ids.is_some() || options.skill_ids.is_some()
+                        || options.mcp_tool_ids.is_some()
+                    {
+                        return Err(ApiError::bad_request("reply session configuration conflict"));
+                    }
+                    locked_backend = bound.backend;
+                    if options.acp_model_source.is_none() {
+                        options = bound.options;
+                    }
+                }
+                let selected = options.acp_native_selection.clone();
                 let execution = H::resolve_task_reply_execution(&context, &agent, options)
                     .await
                     .map_err(|_| ApiError::bad_request("agent or reply execution selection is unavailable"))?;
+                if execution.options.acp_native_selection != selected
+                    || (locked_backend.is_some() && (execution.backend != locked_backend
+                        || execution.options.acp_model_source != Some(AcpModelSource::CliLocal)))
+                {
+                    return Err(ApiError::bad_request("reply session binding changed"));
+                }
+                validate_reply_binding(&execution)?;
                 let key = (context.scope().clone(), task_id.clone(), agent.clone());
                 let queues = self.reply_queues.0.lock().unwrap_or_else(|error| error.into_inner());
                 let queue = queues.get(&key);
@@ -216,15 +259,16 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
                             "agent session shutdown could not be confirmed",
                         ));
                     }
-                    if delivery.mode == Mode::Start {
+                    if delivery.mode == Mode::Start || delivery.session_id.is_some() {
                         return Err(ApiError::bad_request("an agent reply is already running"));
                     }
                     if queue.waiting.len() >= 16 {
                         return Err(ApiError::bad_request("the agent reply queue is full"));
                     }
                 }
-                let session_id =
-                    format!("{TASK_REPLY_SESSION_PREFIX}{}", uuid::Uuid::new_v4().simple());
+                let session_id = delivery.session_id.clone().unwrap_or_else(|| {
+                    format!("{TASK_REPLY_SESSION_PREFIX}{}", uuid::Uuid::new_v4().simple())
+                });
                 turn = Some(PendingTaskReply {
                     turn: Turn {
                         agent,
@@ -403,6 +447,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             })
             .await;
         let execution = Execution {
+            acp_native_selection: None,
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             started_at_ms: Some(started_at_ms),
             model,
@@ -451,6 +496,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let execution = task_reply_executions(&task)?
             .remove(comment_id)
             .ok_or_else(|| anyhow::anyhow!("task reply execution snapshot is missing"))?;
+        validate_reply_binding(&execution).map_err(|_| anyhow::anyhow!("invalid reply binding"))?;
         let current = H::resolve_task_reply_execution(context, &turn.agent, execution.options.clone()).await?;
         anyhow::ensure!(current == execution, "task reply execution target has changed");
         let tenant = context.scope().project_scope().tenant_scope().clone();
@@ -493,6 +539,13 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             "Write only the user-facing result. Answer the latest comment directly and keep the reply concise. ",
             "Leave out progress updates, plans, internal reasoning, and tool transcripts.",
         ));
+        // On an existing session, explicitly restore the default after a prior selection.
+        let reset_native = execution.options.acp_native_selection.is_none()
+            && execution.options.acp_model_source == Some(AcpModelSource::CliLocal)
+            && detail.collaboration.comments.iter().any(|other| {
+                other.id != comment.id && other.agent_turn.as_ref()
+                    .is_some_and(|prior| prior.session_id == turn.session_id)
+            });
         let request = LocalAgentExecutionRequest {
             project_path: context.project_path().into(),
             scheduler_context: context.clone(),
@@ -520,6 +573,11 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
         let mut body = gateway_local_agent_stream_request(&request);
         body.session_id = Some(turn.session_id.clone().into());
         if let Some(options) = body.options.as_mut().and_then(Value::as_object_mut) {
+            if reset_native {
+                let handoff = options.get_mut(SCHEDULER_HANDOFF_OPTION)
+                    .ok_or_else(|| anyhow::anyhow!("missing reply handoff"))?;
+                handoff[vw_api_acp_model::native_options::ACP_NATIVE_SELECTION] = Value::Null;
+            }
             options.remove("acp_force_new_session");
             options.insert("full_access".into(), json!(false));
         }
@@ -528,6 +586,20 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             .await?;
         Ok(result.output)
     }
+}
+
+fn validate_reply_binding(
+    execution: &task_scheduler::task_board::detail::TaskReplyExecution,
+) -> Result<(), ApiError> {
+    let options = &execution.options;
+    options.validate_native_selection().map_err(ApiError::bad_request)?;
+    if options.acp_native_selection.as_ref().is_some_and(|selection| {
+        execution.backend.as_ref() != Some(&selection.backend)
+    }) || (options.acp_model_source == Some(AcpModelSource::CliLocal) && options.model.is_some())
+    {
+        return Err(ApiError::bad_request("invalid CLI-local reply configuration"));
+    }
+    Ok(())
 }
 
 fn is_archived(task: &StoredAgentTask) -> bool {

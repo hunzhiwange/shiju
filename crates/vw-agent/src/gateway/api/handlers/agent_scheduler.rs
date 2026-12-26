@@ -84,6 +84,7 @@ impl TaskCreationDraftRuntime for DraftRuntime {
                         let mut options = AcpSessionOptions::default();
                         crate::session::llm::annotate_acp_model_source(&mut options, &backend);
                         Ok(TaskCreationDraftAgent::Acp {
+                            backend,
                             capabilities: options.model_source_capabilities,
                             force_model_selection: profile.force_model_selection,
                         })
@@ -129,6 +130,13 @@ impl TaskCreationDraftRuntime for DraftRuntime {
                         config_agent::AgentRuntime::Acp { backend }
                             if !session.is_empty() && backend == "codex" =>
                         {
+                            if request.acp_native_selection().map_err(ApiError::bad_request)?
+                                .flatten().is_some_and(|selection| {
+                                    selection.backend != backend || profile.force_model_selection
+                                })
+                            {
+                                return Err(ApiError::bad_request("task draft ACP binding changed"));
+                            }
                             crate::session::llm::validate_acp_model_source(
                                 session,
                                 &AcpModelSourceUpdate {

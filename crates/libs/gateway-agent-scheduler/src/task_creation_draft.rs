@@ -65,7 +65,10 @@ pub(crate) async fn generate(
             }
             None
         }
-        TaskCreationDraftAgent::Acp { capabilities, force_model_selection } => {
+        TaskCreationDraftAgent::Acp { backend, capabilities, force_model_selection } => {
+            if request.acp_native_selection.as_ref().is_some_and(|value| value.backend != backend) {
+                return Err(ApiError::bad_request("task draft ACP backend mismatch"));
+            }
             if source == AcpModelSource::CliLocal {
                 if force_model_selection {
                     return Err(ApiError::bad_request("this agent requires a ShiJu model"));

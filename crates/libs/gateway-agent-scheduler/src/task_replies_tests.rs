@@ -150,7 +150,7 @@ fn comment(id: &str, parent: Option<&str>, delivery: Option<Value>) -> Change {
 }
 
 #[tokio::test]
-async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns() -> Result<()> {
+async fn acp_native_16_task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns() -> Result<()> {
     let directory = tempfile::tempdir()?;
     let context = owned_scheduler_context(directory.path())?;
     let cwd = context.project_path().to_str().unwrap().to_owned();
@@ -227,7 +227,7 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
     );
     assert!(
         gateway
-            .change_task_detail(other, id.clone(), Change::StopReply { id: "first".into() })
+            .change_task_detail(other.clone(), id.clone(), Change::StopReply { id: "first".into() })
             .await
             .is_err()
     );
@@ -358,6 +358,72 @@ async fn task_reply_turn_options_dispatches_persisted_choices_and_isolates_turns
     assert_eq!(turn.status, Status::Completed);
     assert_eq!(turn.execution.as_ref().unwrap().model.as_deref(), Some("runtime/codex"));
     assert_eq!(turn.agent_binding.as_ref().unwrap().acp_agent.as_deref(), Some("codex"));
+    // An old CLI-local reply has no native snapshot. Explicit edits are scoped to this session.
+    let session = turn.session_id.clone();
+    let resume = |key: &str, level: &str| {
+        comment(key, None, Some(json!({
+            "agent":"profile:acp-codex", "session_id":session, "mode":"start",
+            "execution":{"acp_model_source":"cli_local","acp_native_selection":{
+                "backend":"codex","values":[{"address":{"config":"effort"},"value":level}]
+            }}
+        })))
+    };
+    let resumed = |change| restarted_gateway.change_task_detail(context.clone(), id.clone(), change);
+    for (key, level) in [("high", "high"), ("low", "low"), ("inherit", "low")] {
+        let change = if key == "inherit" {
+            comment(key, None, Some(json!({
+                "agent":"profile:acp-codex", "mode":"start", "session_id":session
+            })))
+        } else {
+            resume(key, level)
+        };
+        resumed(change.clone()).await?;
+        let request = next_reply(&mut receiver).await;
+        assert_eq!(request.body.session_id.as_ref().unwrap().0, session);
+        assert!(request.body.model.is_none());
+        let handoff = &request.body.options.as_ref().unwrap()[SCHEDULER_HANDOFF_OPTION];
+        assert_eq!(handoff["acp_native_selection"]["values"][0]["value"], level);
+        resumed(change).await?;
+        assert!(resumed(resume(key, "different")).await.is_err());
+        assert!(resumed(resume("busy", "high")).await.is_err());
+        request.finish.send("done").unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                let detail = restarted_gateway.task_detail(context.clone(), id.clone()).await.unwrap();
+                let turn = detail.collaboration.comments.iter().find(|c| c.id == key)
+                    .unwrap().agent_turn.as_ref().unwrap();
+                if turn.status == Status::Completed {
+                    let selection = turn.execution.as_ref().unwrap().acp_native_selection.as_ref().unwrap();
+                    assert_eq!(serde_json::to_value(selection).unwrap()["values"][0]["value"], level);
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+        }).await?;
+    }
+    assert!(restarted_gateway.change_task_detail(other, id.clone(), resume("foreign", "high")).await.is_err());
+    assert!(restarted_gateway.change_task_detail(
+        context.clone(), task_without_default.id.as_str().to_owned(), resume("other-task", "high")
+    ).await.is_err());
+    for invalid in [
+        json!({"agent":"profile:acp-codex","mode":"start","session_id":"task-reply-unknown"}),
+        json!({"agent":"profile:acp-claude","mode":"start","session_id":session}),
+        json!({"agent":"profile:acp-codex","mode":"start","execution":{
+            "acp_model_source":"cli_local","acp_native_selection":{
+                "backend":"claude","values":[{"address":"model","value":"other"}]
+            }
+        }}),
+    ] {
+        assert!(resumed(comment("invalid", None, Some(invalid))).await.is_err());
+    }
+    resumed(comment("reset", None, Some(json!({
+        "session_id":session, "mode":"start", "execution":{"acp_model_source":"cli_local"}
+    })))).await?;
+    let reset = next_reply(&mut receiver).await;
+    let handoff = &reset.body.options.as_ref().unwrap()[SCHEDULER_HANDOFF_OPTION];
+    assert_eq!(handoff.get("acp_native_selection"), Some(&Value::Null));
+    reset.finish.send("reset").unwrap();
+    assert_eq!(gateway.store.load_task(&context, &task.id)?.unwrap().metadata["model"], "old/task-model");
     restarted_gateway.change_task_detail(context.clone(), id.clone(), queued).await?;
     assert!(receiver.try_recv().is_err());
     let no_default_id = task_without_default.id.as_str().to_owned();

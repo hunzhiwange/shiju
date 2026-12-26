@@ -87,6 +87,7 @@ impl TaskCreationDraftRuntime for Model {
         match agent_id {
             "main" => Ok(TaskCreationDraftAgent::Native),
             "acp-codex" | "acp-limited" => Ok(TaskCreationDraftAgent::Acp {
+                backend: "codex".into(),
                 capabilities: vec![
                     Supported { source: CliLocal },
                     if agent_id == "acp-codex" {
@@ -581,4 +582,59 @@ async fn task_board_handoff_e2e_drafts_and_confirms_the_desktop_plan_contract() 
             assert!(task.metadata.get(key).is_none());
         }
     }
+}
+
+#[tokio::test]
+async fn acp_native_16_draft_retry_and_tree_keep_selection_private_and_read_only() {
+    let fixture = Fixture::new(Model::new(SINGLE_TASK)).await;
+    let selection = json!({"backend":"codex","values":[
+        {"address":"model","value":"团队/模型 A"},
+        {"address":{"config":"effort"},"value":"high"}
+    ]});
+    let mut payload = json!({
+        "agent_id":"acp-codex", "text":"Plan", "model_source":"cli_local",
+        "references":{"skill_ids":["review"]}, "acp_native_selection":selection
+    });
+    let tree_fixture = Fixture::new(Model::new(json!({
+        "title":"Root","description":"Plan",
+        "children":[{"title":"First","description":"Prepare","subtask_phase":1}]
+    }).to_string())).await;
+    for tree in [false, false, true] {
+        let fixture = if tree { &tree_fixture } else { &fixture };
+        payload["use_plan_skill"] = json!(tree);
+        let response = fixture.submit(payload.clone()).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let draft = body(response).await;
+        assert!(draft.get("acp_native_selection").is_none());
+        if tree {
+            assert_eq!(draft["children"][0]["subtask_phase"], 1);
+        }
+        assert!(draft["description"].as_str().unwrap().contains("$review"));
+    }
+    for patch in [
+        json!({"model":"provider/model"}), json!({"model_source":"session_model"}),
+        json!({"acp_native_selection":{"backend":"other","values":selection["values"]}}),
+        json!({"acp_native_selection":{"backend":"codex","values":[
+            {"address":{"config":"permission_mode"},"value":"approve-all"}
+        ]}}),
+        json!({"acp_session_config":{"sandbox":"off"}}),
+    ] {
+        let mut invalid = payload.clone();
+        invalid.as_object_mut().unwrap().extend(patch.as_object().unwrap().clone());
+        assert!(fixture.submit(invalid).await.status().is_client_error());
+    }
+    let calls = fixture.model.calls.lock().unwrap();
+    let trees = tree_fixture.model.calls.lock().unwrap();
+    assert_eq!(calls.len(), 2);
+    assert_eq!(trees.len(), 1);
+    assert_ne!(calls[0].1.session_id, calls[1].1.session_id);
+    tree_fixture.assert_empty_pool();
+    for (index, (_, request)) in calls.iter().chain(trees.iter()).enumerate() {
+        assert_eq!(request.options.as_ref().unwrap()["acp_native_selection"], selection);
+        assert_eq!(request.options.as_ref().unwrap()["full_access"], false);
+        assert_eq!(request.acp_allowed_tools.as_deref(), Some(&[][..]));
+        assert!(request.model.is_none() && request.reasoning_effort.is_none());
+        assert_eq!(request.messages[0]["content"].as_str().unwrap().contains(PLAN_SKILL), index == 2);
+    }
+    fixture.assert_empty_pool();
 }

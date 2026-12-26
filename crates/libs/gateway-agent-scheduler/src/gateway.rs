@@ -66,6 +66,7 @@ pub trait TaskCreationDraftRuntime: Send + Sync {
 pub enum TaskCreationDraftAgent {
     Native,
     Acp {
+        backend: String,
         capabilities: Vec<vw_api_acp_model::acp_model_source::AcpModelSourceCapability>,
         force_model_selection: bool,
     },

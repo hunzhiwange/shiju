@@ -713,8 +713,8 @@ async fn exercise_acp_handoff_routing(workflow_enabled: bool) -> Result<()> {
                     )
                     .await?;
                     let options = body.options.unwrap();
-                    assert_eq!(options["full_access"], true);
-                    assert_eq!(options["acp_permission_mode"], "approve-all");
+                    assert_eq!(options["full_access"], false);
+                    assert_eq!(options["acp_permission_mode"], "approve-reads");
                     assert_eq!(options["acp_non_interactive_permissions"], "deny");
                     assert_eq!(options["acp_force_new_session"], false);
                 }

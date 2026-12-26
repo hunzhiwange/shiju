@@ -350,6 +350,9 @@ pub enum AgentSchedulerTaskReplyMode {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskReplyDelivery {
+    /// Resume an owned CLI-local reply. Omit execution to reuse the last completed selection.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session_id: Option<String>,
     #[serde(default)]
     pub agent: String,
     pub mode: AgentSchedulerTaskReplyMode,
@@ -416,6 +419,8 @@ pub struct AgentSchedulerTaskAgentTurnDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskReplyExecutionDto {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<crate::AcpNativeSelection>,
     pub duration_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at_ms: Option<TimestampMs>,

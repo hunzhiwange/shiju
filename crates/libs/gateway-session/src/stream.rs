@@ -1496,7 +1496,7 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
         false
     } else {
         match background_acp_access {
-            Some(granted) => granted || scheduler_handoff_acp,
+            Some(granted) => granted || (scheduler_handoff_acp && !task_reply),
             None => {
                 let initial_access = binding.defaults.full_access
                     && !session.starts_with(TASK_REPLY_SESSION_PREFIX);
@@ -1518,7 +1518,11 @@ async fn prepare_gateway_agent_request_with_employee<H: StreamHost>(
             ("acp_close_client_after_request", serde_json::json!(true)),
             ("acp_history_strategy", serde_json::json!("discard")),
             ("acp_history_recent_count", serde_json::json!(1)),
-            ("acp_permission_mode", serde_json::json!("approve-all")),
+            ("acp_permission_mode", serde_json::json!(if task_reply {
+                "approve-reads"
+            } else {
+                "approve-all"
+            })),
             ("acp_non_interactive_permissions", serde_json::json!("deny")),
         ] {
             values.insert(key.into(), value);

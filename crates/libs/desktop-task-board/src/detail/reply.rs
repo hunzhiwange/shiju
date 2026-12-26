@@ -354,6 +354,7 @@ impl State {
         let mode = self.reply_mode(draft)?;
         let options = draft.reply.options();
         Some(Delivery {
+            session_id: None,
             agent: agent.to_owned(),
             mode,
             execution: (draft.reply.agent.is_some() || options != Options::default())

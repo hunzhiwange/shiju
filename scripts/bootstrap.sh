@@ -1544,9 +1544,9 @@ if [[ "$PREBUILT_ONLY" == true ]]; then
 fi
 
 ensure_bundled_skills_checkout() {
-  if [[ ! -f skills/create-task-plan-skills/create-task-plans/SKILL.md ]]; then
+  if [[ ! -f assets/create-task-plan-skills/create-task-plans/SKILL.md ]]; then
     git -c url.https://github.com/.insteadOf=git@github.com: \
-      submodule update --init --recursive -- skills/create-task-plan-skills
+      submodule update --init --recursive -- assets/create-task-plan-skills
   fi
 }
 

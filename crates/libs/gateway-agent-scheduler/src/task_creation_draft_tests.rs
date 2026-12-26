@@ -25,7 +25,7 @@ use vw_api_transport::{ProjectScope, TenantScope, UserId};
 use crate::{TaskCreationDraftAgent, TaskCreationDraftRuntime, routes_tests::scheduler_project_id};
 
 const PLAN_SKILL: &str =
-    include_str!("../../../../skills/create-task-plan-skills/create-task-plans/SKILL.md");
+    include_str!("../../../../assets/create-task-plan-skills/create-task-plans/SKILL.md");
 const SINGLE_TASK: &str = r#"{"title":" Test permissions ","description":" Add coverage. "}"#;
 
 fn draft_request(project_id: &str, payload: serde_json::Value) -> Request<Body> {

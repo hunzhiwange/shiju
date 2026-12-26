@@ -8,70 +8,70 @@ pub static BUNDLED_SKILLS: &[(&str, Dir<'static>)] = &[
     (
         "create-task-plans",
         include_dir!(
-            "$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/create-task-plans"
+            "$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/create-task-plans"
         ),
     ),
     (
         "do-task-plans",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/do-task-plans"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/do-task-plans"),
     ),
     (
         "do-task-plans-speed",
         include_dir!(
-            "$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/do-task-plans-speed"
+            "$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/do-task-plans-speed"
         ),
     ),
     (
         "git-commit",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/git-commit"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/git-commit"),
     ),
     (
         "rustcodegraph",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/rustcodegraph"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/rustcodegraph"),
     ),
     (
         "shiju-cli-workbench",
         include_dir!(
-            "$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/shiju-cli-workbench"
+            "$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/shiju-cli-workbench"
         ),
     ),
     (
         "run-task-plan-sessions",
         include_dir!(
-            "$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/run-task-plan-sessions"
+            "$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/run-task-plan-sessions"
         ),
     ),
     (
         "skill-creator",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/skill-creator"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/skill-creator"),
     ),
     (
         "officecli",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/officecli"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/officecli"),
     ),
     (
         "officecli-docx",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/officecli-docx"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/officecli-docx"),
     ),
     (
         "officecli-xlsx",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/officecli-xlsx"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/officecli-xlsx"),
     ),
     (
         "officecli-pptx",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/officecli-pptx"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/officecli-pptx"),
     ),
     (
         "pdf",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/pdf"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/pdf"),
     ),
     (
         "mermaid",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/mermaid"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/mermaid"),
     ),
     (
         "ruejs-design",
-        include_dir!("$CARGO_MANIFEST_DIR/../../../skills/create-task-plan-skills/ruejs-design"),
+        include_dir!("$CARGO_MANIFEST_DIR/../../../assets/create-task-plan-skills/ruejs-design"),
     ),
 ];
 

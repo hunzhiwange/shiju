@@ -758,9 +758,12 @@ fn handoff_directory_fixture() -> super::HandoffDirectory {
 
 fn directory_scope() -> super::HandoffDirectoryScope {
     super::HandoffDirectoryScope {
+        window: None,
+        account_generation: 1,
+        template_directory: Some("/project".into()),
         gateway: "http://gateway.example".into(),
         tenant: vw_api_transport::TenantScope::new("platform", "company").unwrap(),
-        user: "reviewer".into(),
+        user: vw_api_transport::id::UserId::new("reviewer").unwrap(),
     }
 }
 
@@ -1134,4 +1137,207 @@ fn project_handoff_modal_reopens_config_and_rejects_stale_directory() {
         Ok(handoff_directory_fixture())
     ));
     assert!(state.begin_project_handoff_edit(path).is_none());
+}
+
+mod native_handoffs {
+    use super::*;
+    use super::super::{HandoffComposerAction as Action, HandoffTarget, HandoffModelAgent};
+    use desktop_chat_input::input_panel::execution_model_picker::{Action as Model, NativeAction, NativeReply};
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+    use vw_api_acp_model::native_options::*;
+
+    fn catalog(fast: bool) -> AcpNativeResponse {
+        AcpNativeResponse::Catalog(AcpNativeCatalog {
+            backend: "codex".into(),
+            options: vec![AcpNativeOption {
+                address: AcpNativeAddress::Config("fast".into()),
+                category: Some("speed".into()),
+                name: "Fast".into(),
+                description: None,
+                kind: AcpNativeKind::Boolean,
+                current: Some(AcpNativeValue::Boolean(fast)),
+                state: AcpNativeState::Confirmed,
+                read_only: None,
+            }],
+        })
+    }
+
+    fn configure(state: &mut WorkflowManagerState, path: Option<&str>) {
+        let scope = directory_scope();
+        let request = state.begin_handoff_directories(&scope, path).pop().unwrap();
+        let mut directory = handoff_directory_fixture();
+        directory.models = None;
+        directory.agent = HandoffModelAgent::Acp {
+            backend: "codex".into(),
+            sources: Some(vec![AcpModelSourceCapability::Supported {
+                source: AcpModelSource::CliLocal,
+            }]),
+        };
+        assert!(state.finish_handoff_directory(&scope, path, &request, Ok(directory)));
+    }
+
+    fn act(state: &mut WorkflowManagerState, target: HandoffTarget, action: Action) {
+        let _ = state.update_handoff_composer(target, action, I18n::new(Default::default()));
+    }
+
+    fn reply(state: &mut WorkflowManagerState, target: HandoffTarget, fast: bool) -> NativeReply {
+        let (request, backend, picker) = state.handoff_native_picker(target).unwrap();
+        let pending = picker.take_native_request().unwrap();
+        NativeReply {
+            scope: request.native_scope(backend),
+            generation: pending.generation,
+            response: catalog(fast),
+        }
+    }
+
+    fn select(state: &mut WorkflowManagerState, target: HandoffTarget, fast: bool) -> NativeReply {
+        act(state, target, Action::Model(Model::Open));
+        act(state, target, Action::Model(Model::Source(AcpModelSource::CliLocal)));
+        let initial = reply(state, target, !fast);
+        act(state, target, Action::NativeLoaded(initial));
+        let entry = AcpNativeEntry {
+            address: AcpNativeAddress::Config("fast".into()),
+            value: AcpNativeValue::Boolean(fast),
+        };
+        act(state, target, Action::Model(Model::Native(NativeAction::Select(entry))));
+        reply(state, target, fast)
+    }
+
+    fn assert_fast(handoff: &StepHandoff, fast: bool) {
+        let StepHandoff::Agent { execution: Some(options), .. } = handoff else { panic!() };
+        assert_eq!(options.acp_model_source, Some(AcpModelSource::CliLocal));
+        assert_eq!(options.model, None);
+        assert_eq!(options.reasoning_effort, None);
+        let selection = options.acp_native_selection.as_ref().unwrap();
+        assert_eq!(selection.values[0].value, AcpNativeValue::Boolean(fast));
+    }
+
+    #[test]
+    fn acp_native_22_steps_confirm_save_reopen_and_cancel() {
+        let mut registry = TaskWorkflowRegistry::new();
+        let mut state = WorkflowManagerState::from_registry(&registry);
+        let mut draft = WorkflowDraft::empty();
+        draft.id = "native_steps".into();
+        draft.label = "Native".into();
+        draft.statuses = vec![
+            WorkflowDraftStatus::new("triage", "Triage", StatusRole::Backlog),
+            WorkflowDraftStatus::new("work", "Work", StatusRole::Custom),
+            WorkflowDraftStatus::new("done", "Done", StatusRole::Done),
+        ];
+        for step in &mut draft.statuses[..2] {
+            step.set_handoff(worker_handoff("worker", "Review"));
+        }
+        state.draft = Some(draft);
+        for index in 0..2 {
+            update(&mut state, &mut registry, WorkflowManagerMessage::SelectDraftStep(index));
+            configure(&mut state, None);
+            let target = HandoffTarget::Draft(index);
+            let pending = select(&mut state, target, index == 0);
+            assert!(!state.draft.as_ref().unwrap().can_save_models());
+            act(&mut state, target, Action::NativeLoaded(pending));
+            act(&mut state, target, Action::Model(Model::Close));
+        }
+        update(&mut state, &mut registry, WorkflowManagerMessage::SaveDraft);
+        let Some(super::super::WorkflowManagerEffect::SaveLifecycle { body, .. }) = state.take_pending_effect()
+        else { panic!("expected save") };
+        let dto: super::super::TaskLifecycleWorkflowDto =
+            serde_json::from_value(serde_json::to_value(&body.workflow).unwrap()).unwrap();
+        assert_fast(&dto.steps[0].handoff, true);
+        assert_fast(&dto.steps[1].handoff, false);
+        let saved = owned_workflow_from_draft(state.draft.as_ref().unwrap()).unwrap();
+        state.draft = Some(WorkflowDraft::from_workflow(saved.into()));
+        state.lifecycles_loading = false;
+        let target = HandoffTarget::Draft(0);
+        configure(&mut state, None);
+        act(&mut state, target, Action::Model(Model::Open));
+        let mut stale = reply(&mut state, target, true);
+        stale.response = AcpNativeResponse::NoCapability;
+        act(&mut state, target, Action::NativeLoaded(stale));
+        assert!(!state.draft.as_ref().unwrap().statuses[0].model_ready());
+        act(&mut state, target, Action::Model(Model::Native(NativeAction::Retry)));
+        let confirmed = reply(&mut state, target, true);
+        act(&mut state, target, Action::NativeLoaded(confirmed));
+        assert!(state.draft.as_ref().unwrap().statuses[0].model_ready());
+        act(&mut state, target, Action::Model(Model::Native(NativeAction::Reset)));
+        let late = reply(&mut state, target, false);
+        act(&mut state, target, Action::Model(Model::Close));
+        act(&mut state, target, Action::NativeLoaded(late));
+        assert_fast(&state.draft.as_ref().unwrap().statuses[0].handoff, true);
+        update(&mut state, &mut registry, WorkflowManagerMessage::DraftStatusHandoffChanged {
+            index: 0, handoff: StepHandoff::Member { member_id: "alice".into() },
+        });
+        assert!(state.draft.as_ref().unwrap().statuses[0].composer.is_none());
+        assert_fast(&state.draft.as_ref().unwrap().statuses[1].handoff, false);
+    }
+
+    #[test]
+    fn acp_native_22_switch_source_and_terminal_clear_only_model_settings() {
+        let mut registry = TaskWorkflowRegistry::new();
+        let mut state = WorkflowManagerState::from_registry(&registry);
+        let mut draft = WorkflowDraft::empty();
+        let mut step = WorkflowDraftStatus::new("work", "Work", StatusRole::Custom);
+        step.set_handoff(worker_handoff("worker", "Review"));
+        draft.add_step(step);
+        state.draft = Some(draft);
+        let scope = directory_scope();
+        let request = state.begin_handoff_directories(&scope, None).pop().unwrap();
+        let mut directory = handoff_directory_fixture();
+        directory.agent = HandoffModelAgent::Acp {
+            backend: "codex".into(),
+            sources: Some([AcpModelSource::CliLocal, AcpModelSource::SessionModel]
+                .into_iter().map(|source| AcpModelSourceCapability::Supported { source }).collect()),
+        };
+        assert!(state.finish_handoff_directory(&scope, None, &request, Ok(directory)));
+        let target = HandoffTarget::Draft(0);
+        let pending = select(&mut state, target, true);
+        act(&mut state, target, Action::NativeLoaded(pending));
+        act(&mut state, target, Action::Workflow(true));
+        act(&mut state, target, Action::Model(Model::Source(AcpModelSource::SessionModel)));
+        act(&mut state, target, Action::Model(Model::Model {
+            provider_id: "cloud".into(), model: "team/reasoning".into(),
+        }));
+        let StepHandoff::Agent { execution: Some(options), .. } =
+            &state.draft.as_ref().unwrap().statuses[0].handoff else { panic!() };
+        assert!(options.acp_native_selection.is_none());
+        assert_eq!(options.model.as_deref(), Some("cloud/team/reasoning"));
+        assert!(options.workflow_enabled);
+        update(&mut state, &mut registry, WorkflowManagerMessage::DraftStatusCategoryChanged {
+            index: 0, category: StatusCategory::Done,
+        });
+        let step = &state.draft.as_ref().unwrap().statuses[0];
+        assert_eq!(step.handoff, StepHandoff::KeepAssignee);
+        assert!(step.composer.is_none());
+    }
+
+    #[test]
+    fn acp_native_22_projects_reject_previous_scope_and_keep_template() {
+        use desktop_task_model::workflow::{default_task_workflow, task_workflow_snapshot_for_gateway};
+        let registry = TaskWorkflowRegistry::new();
+        let mut state = WorkflowManagerState::from_registry(&registry);
+        let preset = registry.workflow_by_id(default_task_workflow().id).unwrap();
+        let mut snapshot = task_workflow_snapshot_for_gateway(&preset);
+        let key = preset.initial_status_key.as_str();
+        snapshot.steps.iter_mut().find(|s| s.status_key == key).unwrap().handoff =
+            worker_handoff("worker", "Review");
+        let target = HandoffTarget::Project;
+        let mut previous: Option<NativeReply> = None;
+        for path in ["/one", "/two"] {
+            let generation = state.begin_project_workflow_load(path).unwrap();
+            assert!(state.finish_project_workflow(path, generation, Ok(Some(snapshot.clone())), false));
+            assert!(state.open_project_handoff_modal(path.into(), key));
+            configure(&mut state, Some(path));
+            let pending = select(&mut state, target, path == "/one");
+            if let Some(mut old) = previous {
+                old.generation = pending.generation;
+                act(&mut state, target, Action::NativeLoaded(old));
+                assert!(state.begin_project_handoff_edit(path).is_none());
+            }
+            previous = Some(pending.clone());
+            act(&mut state, target, Action::NativeLoaded(pending));
+            let edit = state.begin_project_handoff_edit(path).unwrap();
+            assert_fast(&edit.handoff, path == "/one");
+            assert_eq!(edit.expected_workflow.as_ref(), Some(&snapshot));
+            state.close_project_drawer();
+        }
+    }
 }

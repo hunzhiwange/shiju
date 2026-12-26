@@ -421,6 +421,13 @@ struct WorkflowDraft {
 }
 
 impl WorkflowDraft {
+    fn can_save_models(&self) -> bool {
+        self.statuses.iter().enumerate().all(|(index, status)| {
+            !status.in_workflow || self.focused_status.is_some_and(|active| active != index)
+                || status.model_ready()
+        })
+    }
+
     fn active_status(&self) -> usize {
         self.focused_status.unwrap_or(self.selected_step)
     }
@@ -498,6 +505,10 @@ pub struct WorkflowDraftStatus {
 }
 
 impl WorkflowDraftStatus {
+    fn model_ready(&self) -> bool {
+        self.composer.as_ref().is_none_or(|composer| composer.can_save(&self.handoff))
+    }
+
     pub fn new(key: &str, label: &str, role: StatusRole) -> Self {
         Self {
             key: key.to_string(),
@@ -1116,6 +1127,9 @@ fn save_draft(state: &mut WorkflowManagerState, registry: &mut TaskWorkflowRegis
         ));
         return false;
     };
+    if !draft.can_save_models() {
+        return false;
+    }
     match lifecycle_save_command_from_draft(&draft, registry) {
         Ok(command) => {
             state.lifecycles_loading = true;
@@ -1302,12 +1316,13 @@ fn apply_lifecycle_workflow_saved(
         }
         Err(error) => {
             state.lifecycles_loading = false;
+            let feedback = if error == effects::SAVE_UNCONFIRMED {
+                desktop_i18n::workflow::Feedback::new(effects::SAVE_UNCONFIRMED, vec![])
+            } else {
+                desktop_i18n::workflow::Feedback::new("工作流保存失败：%s", vec![error])
+            };
             state.feedback = Some(WorkflowManagerFeedback::localized(
-                WorkflowManagerFeedbackKind::Error,
-                desktop_i18n::workflow::Feedback::new(
-                    "工作流保存失败：%s",
-                    vec![error.to_string()],
-                ),
+                WorkflowManagerFeedbackKind::Error, feedback,
             ));
         }
     }

@@ -86,6 +86,10 @@ impl TaskPoolWorkflowSnapshotDto {
         .validate(&self.statuses)
     }
 
+    pub fn handoff(&self, status_key: &str) -> Option<&TaskPoolWorkflowStepHandoffDto> {
+        self.steps.iter().find(|step| step.status_key == status_key).map(|step| &step.handoff)
+    }
+
     pub fn completion_status_key(&self, status_key: &str) -> Option<&str> {
         let index = self.steps.iter().position(|step| step.status_key == status_key)?;
         let TaskPoolWorkflowStepHandoffDto::Agent { completion_status_key, .. } =

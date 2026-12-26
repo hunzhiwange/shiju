@@ -37,7 +37,7 @@ pub(super) struct ProjectWorkflowDrawer {
 
 #[derive(Debug, Clone)]
 pub(super) struct StepEditor {
-    key: String,
+    pub(super) key: String,
     original: StepHandoff,
     pub(super) handoff: StepHandoff,
     pub(super) composer: Option<HandoffComposer>,
@@ -193,6 +193,7 @@ impl StepEditor {
 
     fn can_save(&self) -> bool {
         self.handoff != self.original
+            && self.composer.as_ref().is_none_or(|composer| composer.can_save(&self.handoff))
             && match &self.handoff {
                 StepHandoff::KeepAssignee => true,
                 StepHandoff::Member { member_id } => !member_id.is_empty(),
@@ -382,8 +383,10 @@ fn step_row<'a>(
             }
         }
     };
+    let label = handoff_composer::saved_native_label(i18n, handoff)
+        .map_or_else(|| label.to_owned(), |model| format!("{label} · {model}"));
     let trailing = row(icon)
-        .push(muted(label))
+        .push(text(label).size(12).wrapping(text::Wrapping::WordOrGlyph).style(settings_muted_text_style))
         .extend(editable.then(|| {
             icon_svg(if editing { Icon::ChevronDown } else { Icon::ChevronRight }, 13.0)
                 .style(icon_btn_svg_style)

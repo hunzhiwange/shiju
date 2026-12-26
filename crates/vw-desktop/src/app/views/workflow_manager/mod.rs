@@ -1,4 +1,6 @@
 pub(crate) mod handoff_directory;
+#[cfg(test)]
+mod tests;
 use crate::app::components::input_panel::composer_appearance;
 use crate::app::{App, Message, Screen};
 use crate::app::components::system_settings::task_settings::project_path;
@@ -163,7 +165,7 @@ pub(crate) async fn select_project_workflow(
         return Err("网关返回了其他项目的工作流".into());
     }
     response.workflow
-        .filter(|workflow| workflow.id == request.workflow_id)
+        .filter(|workflow| workflow.id == request.workflow_id && workflow.validate_for_schedule().is_ok())
         .ok_or_else(|| "网关未确认所选项目工作流".into())
 }
 
@@ -180,6 +182,14 @@ fn load_project_workflow_task(app: &mut App) -> Task<Message> {
             path: path.clone(), generation, result,
         })
     })
+}
+
+fn confirms_handoff(
+    snapshot: &TaskPoolWorkflowSnapshotDto,
+    request: &AgentSchedulerUpdateWorkflowHandoffRequest,
+) -> bool {
+    request.expected_workflow.as_ref().is_none_or(|expected| expected.id == snapshot.id)
+        && snapshot.handoff(&request.status_key) == Some(&request.handoff)
 }
 
 fn save_project_handoff(app: &mut App) -> Task<Message> {
@@ -210,14 +220,25 @@ fn save_project_handoff(app: &mut App) -> Task<Message> {
             return Err("网关返回了其他项目的工作流".into());
         }
         let snapshot = response.workflow
-            .filter(|workflow| workflow.steps.iter().any(|step| {
-                step.status_key == request.status_key && step.handoff == request.handoff
-            }))
+            .filter(|workflow| confirms_handoff(workflow, &request))
             .ok_or_else(|| "网关未确认项目工作流交接设置".to_string())?;
         Ok(Some(snapshot))
     }, move |result| Message::WorkflowManager(WorkflowManagerMessage::ProjectWorkflowApplied {
         path: path.clone(), generation, result,
     }))
+}
+
+fn native_task(app: &mut App, target: domain::HandoffTarget) -> Task<Message> {
+    let Some((request, backend, picker)) = app.workflow_manager.handoff_native_picker(target)
+    else { return Task::none() };
+    if !picker.native_pending() { return Task::none() }
+    let scope = request.native_scope(backend);
+    picker.native_task(scope, crate::app::config::gateway_client()).map(move |reply| {
+        Message::WorkflowManager(WorkflowManagerMessage::HandoffComposer {
+            target,
+            action: domain::HandoffComposerAction::NativeLoaded(reply),
+        })
+    })
 }
 
 pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Message> {
@@ -258,6 +279,9 @@ pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Messag
                 }
                 action => action,
             };
+            let retry = matches!(action, HandoffComposerAction::Model(ModelAction::Native(
+                desktop_chat_input::input_panel::execution_model_picker::NativeAction::Retry
+            )));
             let refresh_after = matches!(
                 action,
                 HandoffComposerAction::RefreshDirectory | HandoffComposerAction::SelectAgent(_)
@@ -265,11 +289,17 @@ pub fn update_app(app: &mut App, message: WorkflowManagerMessage) -> Task<Messag
             let scope_task =
                 if refresh_after { Task::none() } else { handoff_directory::refresh(app) };
             let editor_task = app.workflow_manager.update_handoff_composer(target, action, i18n);
-            if refresh_after {
-                Task::batch([handoff_directory::refresh(app), editor_task.map(map_message)])
+            let reload = if refresh_after || retry {
+                handoff_directory::refresh(app)
             } else {
-                Task::batch([scope_task, editor_task.map(map_message)])
-            }
+                Task::none()
+            };
+            Task::batch([scope_task, reload, editor_task.map(map_message), native_task(app, target)])
+        }
+        WorkflowManagerMessage::SaveDraft
+        | WorkflowManagerMessage::ProjectDrawer(ProjectWorkflowDrawerEvent::SaveHandoff) => {
+            let refresh = handoff_directory::refresh(app);
+            Task::batch([refresh, update_workflow(app, message)])
         }
         message => {
             let task = update_workflow(app, message);

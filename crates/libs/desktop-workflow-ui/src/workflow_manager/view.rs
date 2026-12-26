@@ -746,12 +746,13 @@ fn build_workflow_status_view<'a>(
     {
         let model = match execution {
             Some(options) if options.acp_model_source == Some(AcpModelSource::CliLocal) => {
-                i18n.__("智能体原生模型")
+                handoff_composer::saved_native_label(i18n, handoff)
+                    .unwrap_or_else(|| i18n.__("智能体原生模型").to_owned())
             }
             _ => execution
                 .as_ref()
                 .and_then(|options| options.model.as_deref())
-                .unwrap_or_else(|| i18n.__("跟随智能体默认模型")),
+                .unwrap_or_else(|| i18n.__("跟随智能体默认模型")).to_owned(),
         };
         let completion = completion_status_key.as_deref().and_then(status_for_key).or(next);
         let returned = return_status_key.as_deref().and_then(status_for_key);
@@ -796,10 +797,10 @@ fn build_workflow_status_view<'a>(
     .into()
 }
 
-fn stage_summary_field<'a>(label: &'static str, value: &'a str) -> Element<'a, Message> {
+fn stage_summary_field<'a>(label: &'static str, value: impl Into<String>) -> Element<'a, Message> {
     column![
         text(label).size(12).wrapping(text::Wrapping::WordOrGlyph).style(settings_muted_text_style),
-        text(value).size(14).wrapping(text::Wrapping::WordOrGlyph),
+        text(value.into()).size(14).wrapping(text::Wrapping::WordOrGlyph),
     ]
     .spacing(3)
     .width(128)
@@ -830,6 +831,11 @@ fn build_draft_editor<'a>(
                 i18n.__("步骤")
             } else {
                 status.label.as_str()
+            };
+            let label = if status.model_ready() {
+                label.to_owned()
+            } else {
+                format!("{label} · {}", i18n.__("未验证"))
             };
             tabs = tabs.push(
                 button(text(format!("{}. {label}", index + 1)).size(13))
@@ -890,11 +896,10 @@ fn build_draft_editor<'a>(
             WorkflowManagerMessage::CancelDraft,
             rounded_action_btn_style
         ),
-        workflow_action(
-            i18n.__("保存"),
-            WorkflowManagerMessage::SaveDraft,
-            primary_action_btn_style
-        ),
+        workflow_action_button(i18n.__("保存"), primary_action_btn_style)
+            .on_press_maybe(draft.can_save_models().then_some(
+                Message::WorkflowManager(WorkflowManagerMessage::SaveDraft)
+            )),
     ]
     .align_y(Alignment::Center)
     .spacing(8);

@@ -1,5 +1,7 @@
 use super::*;
 
+pub(super) const SAVE_UNCONFIRMED: &str = "读取或保存结果未确认，请刷新后再操作。";
+
 pub fn load_lifecycle_workflows_task(notify_error: bool, client: ClientResult) -> Task<Message> {
     Task::perform(load_lifecycle_workflows_via_gateway(client), move |result| {
         Message::WorkflowManager(WorkflowManagerMessage::LifecycleWorkflowsLoaded {
@@ -55,7 +57,13 @@ async fn save_lifecycle_workflow_via_gateway(
 ) -> LifecycleWorkflowListResult {
     let client = client?;
     save_lifecycle_workflow_with_client(&client, original_id.as_deref(), &body).await?;
-    client.task_lifecycle_workflows_list().await
+    let workflows = client.task_lifecycle_workflows_list().await?;
+    if !workflows.iter().any(|saved| {
+        saved.id == body.workflow.id && saved.steps == body.workflow.steps
+    }) {
+        return Err(SAVE_UNCONFIRMED.into());
+    }
+    Ok(workflows)
 }
 
 async fn save_lifecycle_workflow_with_client(

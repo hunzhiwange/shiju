@@ -48,17 +48,42 @@ impl HandoffTarget {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoffDirectoryScope {
+    pub window: Option<iced::window::Id>,
+    pub account_generation: u64,
+    pub template_directory: Option<String>,
     pub gateway: String,
     pub tenant: vw_api_transport::TenantScope,
-    pub user: String,
+    pub user: vw_api_transport::id::UserId,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HandoffDirectoryRequest {
     pub generation: u64,
+    pub workflow: String,
+    pub step: String,
+    pub version: u64,
     pub project: Option<String>,
     pub agent: String,
     pub scope: HandoffDirectoryScope,
+}
+
+impl HandoffDirectoryRequest {
+    pub fn native_scope(&self, backend: &str) -> models::NativeScope {
+        models::NativeScope {
+            window: self.scope.window,
+            account_generation: self.scope.account_generation,
+            form: format!("workflow:{}:{}:{}", self.workflow, self.version, self.generation),
+            step: Some(self.step.clone()),
+            project: None,
+            directory: self.project.clone().or_else(|| self.scope.template_directory.clone()),
+            agent: self.agent.clone(),
+            backend: backend.to_owned(),
+            session: None,
+            gateway: self.scope.gateway.clone(),
+            tenant: self.scope.tenant.clone(),
+            user: self.scope.user.clone(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -194,6 +219,7 @@ pub enum HandoffComposerAction {
     Toggle(ReferenceKind, String),
     ClearReferences,
     Model(models::Action),
+    NativeLoaded(models::NativeReply),
     RefreshDirectory,
 }
 
@@ -227,12 +253,19 @@ impl HandoffComposer {
         generation: &mut u64,
         project: Option<&str>,
         scope: &HandoffDirectoryScope,
-        agent: &str,
+        handoff: &StepHandoff,
+        workflow: &str,
+        step: &str,
+        version: u64,
     ) -> Option<HandoffDirectoryRequest> {
+        let (agent, execution) = step_agent(handoff)?;
         if agent.is_empty()
             || self.request.as_ref().is_some_and(|request| {
                 &request.scope == scope
                     && request.project.as_deref() == project
+                    && request.workflow == workflow
+                    && request.step == step
+                    && request.version == version
                     && request.agent == agent
             })
         {
@@ -241,10 +274,14 @@ impl HandoffComposer {
         *generation = generation.wrapping_add(1);
         let request = HandoffDirectoryRequest {
             generation: *generation,
+            workflow: workflow.into(),
+            step: step.into(),
+            version,
             scope: scope.clone(),
             project: project.map(str::to_owned),
             agent: agent.to_owned(),
         };
+        self.model.restore_selection(model_from_options(execution));
         self.request = Some(request.clone());
         self.directory = None;
         self.model.open = false;
@@ -447,30 +484,94 @@ impl HandoffComposer {
                             | models::Action::Reasoning(_)
                     );
                     let closing = action == models::Action::Close;
+                    // A profile can be rebound while the template is stored. A passive
+                    // load for the new backend must never erase the old intent.
+                    let action = if let models::Agent::Acp { backend, .. } = context.agent
+                        && self.model.acp_native_selection().is_some_and(|s| s.backend != backend)
+                    {
+                        match action {
+                            models::Action::Source(_) | models::Action::Close => action,
+                            models::Action::Native(models::NativeAction::Reset) => {
+                                self.model.restore_native(None);
+                                models::Action::Native(models::NativeAction::Retry)
+                            }
+                            models::Action::Native(models::NativeAction::Retry) => {
+                                self.invalidate_directory(execution.as_ref());
+                                return Task::none();
+                            }
+                            _ => {
+                                self.model.open = true;
+                                self.model.invalidate_native();
+                                return Task::none();
+                            }
+                        }
+                    } else {
+                        action
+                    };
                     let task = self.model.update(context, &target.id("model"), action);
                     if closing {
-                        self.model.restore_selection(model_from_options(execution.as_ref()));
-                    }
-                    if changes_selection && self.model.can_submit(context) {
-                        let execution = execution.get_or_insert_with(Default::default);
-                        execution.acp_model_source = self.model.model.as_ref().and_then(|model| {
-                            matches!(context.agent, models::Agent::Acp { .. })
-                                .then_some(model.source)
-                        });
-                        execution.acp_native_selection = None;
-                        execution.model =
-                            self.model.model.as_ref().and_then(|model| model.model.clone());
-                        execution.reasoning_effort = self.model.reasoning_effort;
+                        self.dismiss_model(execution.as_ref());
+                    } else if changes_selection {
+                        self.commit_model(execution);
                     }
                     return task;
                 }
             }
+            HandoffComposerAction::NativeLoaded(reply) => {
+                if let (Some(request), Some(Ok(directory))) = (&self.request, &self.directory)
+                    && let HandoffModelAgent::Acp { backend, .. } = &directory.agent
+                    && self.model.finish_native(&request.native_scope(backend), reply)
+                {
+                    self.commit_model(execution);
+                }
+            }
             HandoffComposerAction::RefreshDirectory => {
-                self.request = None;
-                self.directory = None;
+                self.invalidate_directory(execution.as_ref());
             }
         }
         Task::none()
+    }
+
+    fn commit_model(&self, execution: &mut Option<StepAgentExecutionOptions>) {
+        let Some(directory) = self.directory() else { return };
+        let context = directory.model_context();
+        if !self.model.can_submit(context) {
+            return;
+        }
+        let options = execution.get_or_insert_with(Default::default);
+        options.acp_model_source = self.model.model.as_ref().and_then(|model| {
+            matches!(context.agent, models::Agent::Acp { .. }).then_some(model.source)
+        });
+        options.acp_native_selection = self.model.acp_native_selection().cloned();
+        options.model = self.model.model.as_ref().and_then(|model| model.model.clone());
+        options.reasoning_effort = self.model.reasoning_effort;
+    }
+
+    fn dismiss_model(&mut self, execution: Option<&StepAgentExecutionOptions>) {
+        self.model.open = false;
+        let saved = model_from_options(execution);
+        if self.model.native_pending()
+            || self.model.model != saved.model
+            || self.model.reasoning_effort != saved.reasoning_effort
+            || self.model.acp_native_selection() != saved.acp_native_selection()
+        {
+            self.model.restore_selection(saved);
+        }
+    }
+
+    pub(super) fn can_save(&self, handoff: &StepHandoff) -> bool {
+        let StepHandoff::Agent { execution, .. } = handoff else { return true };
+        if self.model.native_pending() {
+            return false;
+        }
+        let saved = execution.as_ref().and_then(|o| o.acp_native_selection.as_ref());
+        if saved.is_none() && self.model.acp_native_selection().is_none() {
+            return self.model.native_error() != Some(
+                vw_api_acp_model::native_options::AcpNativeError::Stale,
+            );
+        }
+        saved == self.model.acp_native_selection()
+            && self.directory().is_some_and(|dir| self.model.can_submit(dir.model_context()))
     }
 
     fn toggle_reference(
@@ -561,7 +662,9 @@ fn model_from_options(execution: Option<&StepAgentExecutionOptions>) -> models::
                 .map(|(provider, _)| provider.to_owned()),
             model: execution.model.clone(),
         });
-    models::Picker::new(selection, execution.reasoning_effort)
+    let mut picker = models::Picker::new(selection, execution.reasoning_effort);
+    picker.restore_native(execution.acp_native_selection.clone());
+    picker
 }
 
 pub(super) fn set_handoff(
@@ -599,6 +702,26 @@ fn action_button<'a>(
         .padding([5, 9])
         .style(rounded_action_btn_style)
         .on_press(action)
+}
+
+pub(super) fn saved_native_label(i18n: I18n, handoff: &StepHandoff) -> Option<String> {
+    use vw_api_acp_model::native_options::{AcpNativeAddress, AcpNativeValue};
+    let StepHandoff::Agent { execution: Some(options), .. } = handoff else { return None };
+    let selection = options.acp_native_selection.as_ref()?;
+    let clean = |value: &str| value.chars()
+        .filter(|c| !c.is_control() && !matches!(*c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+        .take(80).collect::<String>();
+    let values = selection.values.iter().map(|entry| {
+        let value = match &entry.value {
+            AcpNativeValue::Select(id) => clean(id),
+            AcpNativeValue::Boolean(on) => i18n.__(if *on { "开启" } else { "关" }).to_owned(),
+        };
+        match &entry.address {
+            AcpNativeAddress::Config(id) => format!("{} = {value}", clean(id)),
+            _ => value,
+        }
+    }).collect::<Vec<_>>();
+    Some(values.join(" · "))
 }
 
 pub(super) fn view<'a>(
@@ -771,7 +894,12 @@ pub(super) fn view<'a>(
                 )
             });
     }
-    fields.push(composer.view()).into()
+    let mut fields = fields.push(composer.view());
+    if !state.can_save(handoff) && let Some(label) = saved_native_label(i18n, handoff) {
+        fields = fields.push(text(format!("{} · {label}", i18n.__("未验证")))
+            .size(12).wrapping(text::Wrapping::WordOrGlyph).style(settings_muted_text_style));
+    }
+    fields.into()
 }
 
 fn handoff_picker<'a>(
@@ -930,7 +1058,8 @@ fn reference_list<'a>(
 }
 
 impl HandoffComposer {
-    fn invalidate_directory(&mut self) {
+    fn invalidate_directory(&mut self, execution: Option<&StepAgentExecutionOptions>) {
+        self.model.restore_selection(model_from_options(execution));
         self.request = None;
         self.directory = None;
         self.menu = None;
@@ -938,9 +1067,9 @@ impl HandoffComposer {
     }
 }
 
-fn step_agent(handoff: &StepHandoff) -> Option<&str> {
+fn step_agent(handoff: &StepHandoff) -> Option<(&str, Option<&StepAgentExecutionOptions>)> {
     match handoff {
-        StepHandoff::Agent { agent_id, .. } => Some(agent_id),
+        StepHandoff::Agent { agent_id, execution, .. } => Some((agent_id, execution.as_ref())),
         _ => None,
     }
 }
@@ -961,30 +1090,40 @@ impl WorkflowManagerState {
         if let Some(draft) = &mut self.draft {
             let active = draft.active_status();
             for (index, status) in draft.statuses.iter_mut().enumerate() {
-                if let (Some(composer), Some(agent)) =
+                if let (Some(composer), Some((_, execution))) =
                     (&mut status.composer, step_agent(&status.handoff))
                 {
                     if index == active {
-                        requests.extend(composer.begin_directory(generation, None, scope, agent));
-                    } else {
-                        composer.invalidate_directory();
+                        requests.extend(composer.begin_directory(
+                            generation, None, scope, &status.handoff, &draft.id, &status.key, 0,
+                        ));
+                    } else if composer.request.as_ref().is_some_and(|r|
+                        composer.directory.is_none() || &r.scope != scope || r.workflow != draft.id || r.step != status.key
+                    ) {
+                        composer.invalidate_directory(execution);
+                    } else if composer.model.open || composer.model.native_pending() {
+                        composer.dismiss_model(execution);
                     }
                 }
             }
         }
         if let Some(drawer) = &mut self.project_drawer
             && let Some(step) = &mut drawer.step
-            && let (Some(composer), Some(agent)) = (&mut step.composer, step_agent(&step.handoff))
+            && let (Some(composer), Some((_, execution))) = (&mut step.composer, step_agent(&step.handoff))
         {
             if visible_project == Some(drawer.path.as_str()) {
                 requests.extend(composer.begin_directory(
                     generation,
                     visible_project,
                     scope,
-                    agent,
+                    &step.handoff,
+                    self.project_workflow.as_ref().and_then(|p| p.definition.as_ref())
+                        .map_or("", |w| w.id.as_str()),
+                    &step.key,
+                    self.project_generation,
                 ));
             } else {
-                composer.invalidate_directory();
+                composer.invalidate_directory(execution);
             }
         }
         requests
@@ -1020,6 +1159,23 @@ impl WorkflowManagerState {
         }
         composer.directory = Some(result);
         true
+    }
+
+    pub fn handoff_native_picker(
+        &mut self,
+        target: HandoffTarget,
+    ) -> Option<(&HandoffDirectoryRequest, &str, &mut models::Picker)> {
+        let composer = match target {
+            HandoffTarget::Draft(index) => {
+                let draft = self.draft.as_mut()?;
+                if draft.active_status() != index { return None; }
+                draft.statuses.get_mut(index)?.composer.as_mut()?
+            }
+            HandoffTarget::Project => self.project_drawer.as_mut()?.step.as_mut()?.composer.as_mut()?,
+        };
+        let HandoffModelAgent::Acp { backend, .. } =
+            &composer.directory.as_ref()?.as_ref().ok()?.agent else { return None };
+        Some((composer.request.as_ref()?, backend, &mut composer.model))
     }
 
     pub fn update_handoff_composer(

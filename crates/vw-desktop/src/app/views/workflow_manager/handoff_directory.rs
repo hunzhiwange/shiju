@@ -37,11 +37,14 @@ pub(super) fn project_path(app: &App) -> Option<String> {
         .map(str::to_owned)
 }
 
-fn scope(endpoint: &gateway_endpoint::GatewayEndpoint) -> HandoffDirectoryScope {
+fn scope(app: &App, endpoint: &gateway_endpoint::GatewayEndpoint) -> HandoffDirectoryScope {
     HandoffDirectoryScope {
+        window: app.main_window_id,
+        account_generation: app.session_state.gateway_user_generation,
+        template_directory: super::project_path(app).map(str::to_owned),
         gateway: endpoint.base_url(),
         tenant: endpoint.tenant_scope().clone(),
-        user: endpoint.user_id().as_ref().to_owned(),
+        user: endpoint.user_id().clone(),
     }
 }
 
@@ -49,7 +52,7 @@ pub(super) fn refresh(app: &mut App) -> Task<Message> {
     let project = project_path(app);
     let endpoint = crate::app::config::gateway_client_endpoint();
     let requests =
-        app.workflow_manager.begin_handoff_directories(&scope(&endpoint), project.as_deref());
+        app.workflow_manager.begin_handoff_directories(&scope(app, &endpoint), project.as_deref());
     if requests.is_empty() {
         return Task::none();
     }
@@ -74,7 +77,7 @@ pub(super) fn loaded(
     let endpoint = crate::app::config::gateway_client_endpoint();
     let project = project_path(app);
     app.workflow_manager.finish_handoff_directory(
-        &scope(&endpoint),
+        &scope(app, &endpoint),
         project.as_deref(),
         &request,
         result,

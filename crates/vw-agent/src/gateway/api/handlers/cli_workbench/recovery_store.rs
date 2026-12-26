@@ -11,6 +11,8 @@ use rusqlite::{
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+#[cfg(target_os = "macos")]
+use vw_api_acp_model::native_options::AcpNativeSelection;
 use vw_api_transport::ProjectScope;
 use vw_api_types::cli_workbench::{
     CliWorkbenchAcpOptions, CliWorkbenchAgentActivity, CliWorkbenchRecoveryReason,
@@ -206,6 +208,20 @@ impl RecoveryRecord {
 
     pub(super) fn automatic_attempts_exhausted(&self) -> bool {
         self.automatic_attempts >= MAX_AUTOMATIC_RECOVERY_ATTEMPTS
+    }
+
+    #[cfg(target_os = "macos")]
+    fn set_native(&mut self, selection: Option<AcpNativeSelection>) -> Result<(), Error> {
+        let RecoveryTarget::Acp { options, .. } = &mut self.launch.target else {
+            return Err(Error::NotEligible);
+        };
+        options.acp_native_selection = selection;
+        if !self.launch.target.is_valid()
+            || !self.reference.as_ref().is_some_and(|r| r.matches_target(&self.launch.target))
+        {
+            return Err(Error::InvalidRecord);
+        }
+        Ok(())
     }
 
     fn ensure_active(&self, generation: i64) -> Result<(), Error> {
@@ -499,14 +515,35 @@ impl RecoveryStore {
     }
 
     #[cfg(target_os = "macos")]
+    pub fn update_acp_native(
+        &self,
+        scope: &ProjectScope,
+        session_id: &str,
+        generation: i64,
+        owner: AttemptOwner,
+        selection: Option<AcpNativeSelection>,
+    ) -> Result<(), Error> {
+        self.change(scope, session_id, |record| {
+            record.ensure_active(generation)?;
+            if record.attempt.is_none_or(|attempt| attempt.owner != owner) {
+                return Err(Error::StaleAttempt);
+            }
+            record.set_native(selection)
+        })
+        .map(|_| ())
+    }
+
+    #[cfg(target_os = "macos")]
     pub fn confirm_acp_reopen(
         &self,
         scope: &ProjectScope,
         session_id: &str,
         generation: i64,
+        selection: Option<AcpNativeSelection>,
     ) -> Result<RecoveryRecord, Error> {
         self.change(scope, session_id, |record| {
             record.ensure_active(generation)?;
+            record.set_native(selection)?;
             record.reopened = true;
             record.automatic_attempts = 0;
             record.state = RecoveryState::Running;

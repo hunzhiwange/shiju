@@ -4,7 +4,7 @@ pub(super) use llm_runtime::acp::controls::{
     prepare_access_restore,
 };
 use vw_api_acp_model::acp_session::{AcpSessionOptions, AcpSessionSelection};
-fn host() -> llm_runtime::acp::controls::Host {
+pub(crate) fn host() -> llm_runtime::acp::controls::Host {
     llm_runtime::acp::controls::Host {
         tenant: crate::session::ui_store::current_tenant_scope,
         open: super::lifecycle::Store::open,

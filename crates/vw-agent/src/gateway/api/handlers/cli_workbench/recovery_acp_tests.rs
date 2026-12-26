@@ -57,9 +57,7 @@ fn workbench_recovery_acp_original_id_is_eligible_after_gateway_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
-    use crate::gateway::api::handlers::cli_workbench_tests::{
-        ACP_PEER, request, run_isolated_acp_peer_test, wait_for_state,
-    };
+    use crate::gateway::api::handlers::cli_workbench_tests::run_isolated_acp_peer_test;
 
     if run_isolated_acp_peer_test(concat!(
         module_path!(),
@@ -70,6 +68,25 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
         return;
     }
 
+    exercise_reopen(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn acp_native_15_reopen_uses_confirmed_model_without_resubmitting() {
+    use crate::gateway::api::handlers::cli_workbench_tests::run_isolated_acp_peer_test;
+    if !run_isolated_acp_peer_test(concat!(
+        module_path!(),
+        "::acp_native_15_reopen_uses_confirmed_model_without_resubmitting"
+    ))
+    .await
+    {
+        exercise_reopen(true).await;
+    }
+}
+
+async fn exercise_reopen(with_model: bool) {
+    use crate::gateway::api::handlers::cli_workbench_tests::{ACP_PEER, request, wait_for_state};
+    use vw_api_acp_model::native_options::{AcpNativeResponse, AcpNativeSessionUpdate};
     let _guard = crate::test_support::global_async_env_lock().lock().await;
     let _config = crate::session::llm::recovery_test_support::RecoveryConfig::new(
         "https://example.test/v1",
@@ -85,7 +102,32 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
     let script = root.join("peer.py");
     let prompts = root.join("prompts.txt");
     let rpc = root.join("rpc.txt");
-    std::fs::write(&script, ACP_PEER).unwrap();
+    let peer = if with_model {
+        ACP_PEER.replace(
+            "    if method == 'session/prompt':",
+            r#"    if method in ('session/new', 'session/load', 'session/set_config_option'):
+        choices = ['default', 'first']
+        if not os.path.exists(os.path.join(os.path.dirname(__file__), 'removed')):
+            choices.append('second')
+        if method == 'session/set_config_option':
+            current = req['params']['value']
+            assert current in choices
+        else:
+            current = 'default'
+        result['configOptions'] = [dict(id='model', name='Model', category='model',
+            type='select', currentValue=current, options=[dict(value=v, name=v) for v in choices])]
+    if method == 'session/prompt':
+        assert current == ('first' if not os.path.exists(sys.argv[1]) else 'second')"#,
+        )
+    } else {
+        ACP_PEER.to_owned()
+    };
+    std::fs::write(&script, peer).unwrap();
+    let selection = |value: &str| {
+        json!({"backend":"claude","values":[
+            {"address":{"config":"model"},"value":value}
+        ]})
+    };
     crate::config::update_global_for_tenant(
         &tenant,
         json!({"agents": {"acp-claude": {"defaults": {"full_access": false}}}}),
@@ -129,7 +171,8 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
         Json(
             serde_json::from_value(json!({
                 "target": {"kind": "acp", "agent": "acp-claude"},
-                "acp": {"model_source": "cli_local"},
+                "acp": {"model_source": "cli_local",
+                    "acp_native_selection": with_model.then(|| selection("first"))},
                 "auto_resume": true,
             }))
             .unwrap(),
@@ -143,6 +186,20 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
     assert_eq!(request(&tenant, "POST", &messages, original.clone()).await.0, StatusCode::OK);
     wait_for_state(&tenant, &format!("{messages}/original"), |value| value["state"] == "completed")
         .await;
+    if with_model {
+        let update = AcpNativeSessionUpdate::Set {
+            acp_native_selection: serde_json::from_value(selection("second")).unwrap(),
+        };
+        let Json(reply) = native_options::access(
+            scope.clone(),
+            id.clone(),
+            first_authority.clone(),
+            Some(update),
+        )
+        .await
+        .unwrap();
+        assert!(matches!(reply, AcpNativeResponse::Catalog(_)), "{reply:?}");
+    }
     let (_, accepted) =
         request(&tenant, "POST", &messages, json!({"request_id":"pending","text":"second turn"}))
             .await;
@@ -154,6 +211,18 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
     let directories = HashSet::from([directory.clone()]);
     let attached = snapshot(&first, &scope, directories.clone()).await.unwrap();
     assert_eq!(attached.sessions[0].status, Status::Attached);
+    if with_model {
+        assert_eq!(json!(attached.sessions[0].acp_native_selection), selection("second"));
+        let Json(reply) = native_options::access(
+            scope.clone(),
+            id.clone(),
+            first_authority.clone(),
+            Some(AcpNativeSessionUpdate::Clear),
+        )
+        .await
+        .unwrap();
+        assert_eq!(json!(reply), json!({"failed":"busy"}));
+    }
     assert_eq!(pending["turn_id"], accepted["turn_id"]);
     assert_eq!(
         request(&tenant, "GET", &format!("{messages}/pending"), Value::Null).await.1,
@@ -179,6 +248,19 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
         workbench.deliveries.retain(|(project, _), _| project != &scope);
     }
 
+    if with_model {
+        // Simulate interruption between the runtime commit and journal refresh.
+        let attempt = before.attempt.unwrap();
+        let old = serde_json::from_value(selection("first")).unwrap();
+        assert!(
+            journal
+                .update_acp_native(&scope, &id, attempt.generation + 1, attempt.owner, None,)
+                .is_err()
+        );
+        journal
+            .update_acp_native(&scope, &id, attempt.generation, attempt.owner, Some(old))
+            .unwrap();
+    }
     let restarted = gateway();
     let status_before = snapshot(&restarted, &scope, directories.clone()).await.unwrap();
     assert!(status_before.sessions[0].previous_turn_interrupted);
@@ -200,6 +282,9 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
     };
     let restored = recover(restarted.clone(), Action::Automatic).await;
     assert_eq!(restored.id, id);
+    if with_model {
+        assert_eq!(json!(restored.acp_native_selection), selection("second"));
+    }
     assert_eq!(restored.status, Status::Reopened);
     assert!(restored.previous_turn_interrupted);
     let repeated = recover(restarted, Action::Automatic).await;
@@ -242,6 +327,13 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
         workbench.sessions.remove(&id);
         workbench.acp_recovery.remove(&id);
         workbench.deliveries.retain(|(project, _), _| project != &scope);
+    }
+    if with_model {
+        std::fs::write(root.join("removed"), "").unwrap();
+        let stale = recover(gateway(), Action::Retry { session_id: id.clone() }).await;
+        assert_eq!(stale.status, Status::Unavailable);
+        assert_eq!(stale.reason, Some(Reason::HistoryMismatch));
+        assert_eq!(json!(stale.acp_native_selection), selection("second"));
     }
     std::fs::write(root.join("unsupported"), "").unwrap();
     let unsupported = recover(gateway(), Action::Retry { session_id: id.clone() }).await;

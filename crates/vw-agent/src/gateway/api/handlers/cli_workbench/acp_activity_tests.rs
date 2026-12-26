@@ -283,3 +283,63 @@ async fn cli_workbench_acp_external_activity_by_backend() {
         replayed * 2
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn acp_native_15_tab_routes_keep_project_directory_and_selection_together() {
+    let _guard = crate::test_support::global_async_env_lock().lock().await;
+    let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
+        "https://example.test/v1",
+        None,
+    )
+    .await;
+    let tenant = TenantScope::new("workbench-fixture", "native-tabs").unwrap();
+    crate::config::update_global_for_tenant(
+        &tenant,
+        json!({
+            "agents":{"acp-claude":{"defaults":{"full_access":false}}}
+        }),
+    )
+    .await
+    .unwrap();
+    let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    let mut tabs = Vec::new();
+    for (index, root) in roots.iter().enumerate() {
+        let directory = root.path().canonicalize().unwrap();
+        let (project, _) = crate::project::from_directory(&tenant, &directory).await.unwrap();
+        let sessions = format!("/v1/projects/{}/cli-workbench/sessions", project.id);
+        let selection = json!({"backend":"claude","values":[
+            {"address":"model","value":format!("组织/模型 {index}")}
+        ]});
+        let (status, body) = request(
+            &tenant,
+            "POST",
+            &sessions,
+            json!({
+                "target":{"kind":"acp","agent":"acp-claude"},
+                "acp":{"model_source":"cli_local","acp_native_selection":selection}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::CREATED, "{body}");
+        assert_eq!(body["acp_native_selection"], selection);
+        tabs.push((sessions, body["id"].as_str().unwrap().to_owned(), directory, selection));
+    }
+    for (index, (sessions, id, directory, selection)) in tabs.iter().enumerate() {
+        let path = format!("{sessions}/{}/acp-native-options", tabs[1 - index].1);
+        assert_eq!(request(&tenant, "PUT", &path, json!("clear")).await.0, StatusCode::NOT_FOUND);
+        let path = format!("{sessions}/{id}/acp-native-options");
+        let (_, reply) = request(&tenant, "GET", &path, Value::Null).await;
+        assert_eq!(reply, json!({"failed":"connection_required"}));
+        let workbench = WORKBENCH.lock();
+        let session = &workbench.sessions[id];
+        let options =
+            turn_options(&session.acp.as_ref().unwrap().options, &session.info.directory, "turn");
+        assert_eq!(options["cwd"], json!(directory));
+        assert_eq!(options["acp_native_selection"], *selection);
+        assert_eq!(options[TURN_OPTION], "turn");
+    }
+    for (sessions, id, _, _) in &tabs {
+        Peer { tenant: &tenant, sessions, id }.cleanup();
+    }
+}

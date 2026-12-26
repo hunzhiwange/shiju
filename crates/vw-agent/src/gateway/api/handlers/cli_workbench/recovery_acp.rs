@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use vw_api_acp_model::native_options::AcpNativeSelection;
 
 use llm_runtime::acp::recovery::{WorkbenchAnchor, WorkbenchReopenError};
 use vw_api_types::cli_workbench::{
@@ -33,6 +34,17 @@ impl Tracked {
             self.store.begin_acp_turn(scope, session, self.owner, request).map_err(store_error)?;
         self.generation = record.attempt.expect("an accepted turn owns an attempt").generation;
         Ok(())
+    }
+
+    pub(super) fn confirm_native(
+        &self,
+        scope: &ProjectScope,
+        session: &str,
+        selection: Option<AcpNativeSelection>,
+    ) -> Result<(), WorkbenchError> {
+        self.store
+            .update_acp_native(scope, session, self.generation, self.owner, selection)
+            .map_err(store_error)
     }
 
     pub(super) fn release_stopped(&self, scope: &ProjectScope, session: &str) {
@@ -181,7 +193,7 @@ pub(super) async fn reopen(
     authority: Authority,
 ) -> Result<(), WorkbenchError> {
     authority.require()?;
-    let RecoveryTarget::Acp { agent, options } = record.launch.target else {
+    let RecoveryTarget::Acp { agent, mut options } = record.launch.target else {
         return Err(unavailable());
     };
     let Some(NativeSessionRef::Acp { id, backend, installation_id }) = record.reference else {
@@ -202,12 +214,13 @@ pub(super) async fn reopen(
         anchor.clone(),
     )
     .await;
-    result.map_err(reopen_error)?;
+    options.acp_native_selection = result.map_err(reopen_error)?;
+    let confirmed = options.acp_native_selection.clone();
     authority.require()?;
     let (journal, journal_scope, journal_id) = (store.clone(), scope.clone(), session_id.clone());
     blocking(move || {
         journal
-            .confirm_acp_reopen(&journal_scope, &journal_id, attempt.generation)
+            .confirm_acp_reopen(&journal_scope, &journal_id, attempt.generation, confirmed)
             .map_err(store_error)
     })
     .await?;
@@ -251,7 +264,7 @@ async fn load_original(
     agent: String,
     options: CliWorkbenchAcpOptions,
     anchor: WorkbenchAnchor,
-) -> Result<(), WorkbenchReopenError> {
+) -> Result<Option<AcpNativeSelection>, WorkbenchReopenError> {
     use WorkbenchReopenError as ReopenError;
     Host::with_tenant_instance(scope.tenant_scope().clone(), directory.clone(), move || {
         Box::pin(async move {
@@ -287,6 +300,11 @@ async fn load_original(
                     options: Some(json!({"cwd": directory})),
                     ..Default::default()
                 };
+                if let Some(selection) = &options.acp_native_selection {
+                    request
+                        .set_acp_native_selection(Some(selection))
+                        .map_err(|_| ReopenError::HistoryMismatch)?;
+                }
                 let binding = gateway_session::stream::prepare_gateway_agent_request::<Host>(
                     &mut request,
                     Some(false),
@@ -302,6 +320,9 @@ async fn load_original(
                     "agent": binding.agent, "acp_agent": backend, "cwd": directory,
                     "acp_model_source": request.acp_model_source, "full_access": false,
                 });
+                if let Some(selection) = &options.acp_native_selection {
+                    route["acp_native_selection"] = json!(selection);
+                }
                 if let Some(effort) = request.reasoning_effort {
                     route["reasoning_effort"] = json!(effort);
                 }

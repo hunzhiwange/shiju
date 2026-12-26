@@ -56,6 +56,8 @@ mod recovery_store;
 #[cfg(unix)]
 mod ssh;
 mod terminal;
+#[cfg(not(target_arch = "wasm32"))]
+mod native_options;
 pub(crate) use terminal::LocalWorkbenchGateway;
 
 const SESSIONS: &str = "/projects/{project}/cli-workbench/sessions";
@@ -72,6 +74,8 @@ static WORKBENCH: LazyLock<Mutex<Workbench>> = LazyLock::new(|| Mutex::new(Workb
 
 #[derive(Default)]
 struct Workbench {
+    #[cfg(not(target_arch = "wasm32"))]
+    native_edits: std::collections::HashSet<String>,
     sessions: HashMap<String, Session>,
     #[cfg(target_os = "macos")]
     acp_recovery: HashMap<String, recovery_acp::Tracked>,
@@ -222,7 +226,10 @@ impl Turn {
 }
 
 pub(crate) fn router<S: Clone + Send + Sync + 'static>() -> Router<S> {
-    collaboration_routes()
+    let router = collaboration_routes();
+    #[cfg(not(target_arch = "wasm32"))]
+    let router = router.merge(native_options::routes());
+    router
         .route("/cli-workbench/projects", get(projects))
         .route("/cli-workbench/projects/resolve", post(resolve_project))
         .merge(terminal::routes())
@@ -954,6 +961,10 @@ fn send_message(
         .iter()
         .filter(|((project, _), delivery)| project == &scope && delivery.draft.is_some())
         .count();
+    #[cfg(not(target_arch = "wasm32"))]
+    if workbench.native_edits.contains(&session_id) {
+        return Err(error(StatusCode::CONFLICT, ErrorCode::Busy, "ACP options are being updated"));
+    }
     let session = workbench.session_mut(&scope, &session_id)?;
     let delivery = session.info.capabilities.delivery;
     if delivery == CliWorkbenchDeliveryCapability::Unavailable {
@@ -1193,6 +1204,14 @@ pub(crate) fn approval_changed(
     });
 }
 
+fn turn_options(acp: &CliWorkbenchAcpOptions, directory: &str, turn_id: &str) -> Value {
+    let mut options = json!({ (TURN_OPTION): turn_id, "cwd": directory });
+    if let Some(selection) = &acp.acp_native_selection {
+        options["acp_native_selection"] = json!(selection);
+    }
+    options
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn run_turn(
     scope: ProjectScope,
@@ -1206,6 +1225,7 @@ async fn run_turn(
     cancel: CancellationToken,
 ) {
     let tenant = scope.tenant_scope().clone();
+    let options = turn_options(&acp, &directory, &turn_id);
     let body = GatewayChatStreamRequest {
         session_id: Some(session_id.clone().into()),
         agent: Some(agent),
@@ -1213,7 +1233,7 @@ async fn run_turn(
         model: acp.model,
         reasoning_effort: acp.reasoning_effort,
         messages: vec![json!({ "role": "user", "content": text })],
-        options: Some(json!({ (TURN_OPTION): turn_id.as_str(), "cwd": directory.as_str() })),
+        options: Some(options),
         ..Default::default()
     };
     let root = directory.clone();

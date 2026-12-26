@@ -10,6 +10,8 @@ mod types;
 
 #[cfg(not(target_arch = "wasm32"))]
 mod acp;
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use acp::controls::host as workbench_controls_host;
 #[cfg(target_os = "macos")]
 pub(crate) use acp::AcpRuntimeHost;
 #[cfg(all(

@@ -618,3 +618,18 @@ async fn workbench_recovery_screen_activity_never_controls_reopen() {
         }
     }
 }
+
+#[test]
+fn acp_native_15_recovery_rejects_terminal_selection_updates() {
+    let fixture = Fixture::new();
+    let gateway = fixture.gateway(Uuid::new_v4());
+    let before = fixture.seed(&gateway);
+    let attempt = before.attempt.unwrap();
+    let store = gateway.journal.get().unwrap();
+    assert!(
+        store
+            .update_acp_native(&fixture.scope, &fixture.id, attempt.generation, attempt.owner, None)
+            .is_err()
+    );
+    assert_eq!(fixture.record(&gateway).launch, before.launch);
+}

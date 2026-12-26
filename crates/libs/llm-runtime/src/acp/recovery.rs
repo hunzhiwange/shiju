@@ -301,7 +301,7 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
     provider: &model_types::Info,
     auth: Option<&agent_auth::Info>,
     options: &serde_json::Value,
-) -> Result<(), ReopenError> {
+) -> Result<Option<vw_api_acp_model::native_options::AcpNativeSelection>, ReopenError> {
     use vw_api_acp_model::acp_model_source::AcpModelSource;
     let directory = cwd.to_str().ok_or(ReopenError::HistoryMismatch)?;
     #[cfg(windows)]
@@ -390,8 +390,14 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
         if source == AcpModelSource::CliLocal {
             super::native_apply::migrate(&mut record, &backend);
             validate_native_model(&peer.client, &record, &backend)?;
+            // A committed clear also supersedes an older launch snapshot.
+            let saved = super::native_apply::saved(&record);
+            if saved.is_none() && options.get("acp_native_selection").is_some() {
+                return Err(ReopenError::HistoryMismatch);
+            }
+            return Ok(saved.and_then(|state| state.acp_native_selection.clone()));
         }
-        Ok(())
+        Ok(None)
     });
     tokio::time::timeout(std::time::Duration::from_secs(15), peer.client.close())
         .await
@@ -415,16 +421,25 @@ fn validate_native_model(
     let Some(state) = super::native_apply::saved(record) else { return Ok(()) };
     if state.needs_resync { return Err(ReopenError::HistoryMismatch); }
     let Some(selection) = &state.acp_native_selection else { return Ok(()) };
+    if selection.backend != backend {
+        return Err(ReopenError::HistoryMismatch);
+    }
     let catalog = super::native_apply::catalog(peer, record, backend)
         .map_err(|_| ReopenError::HistoryMismatch)?;
+    let mut switching = false;
     for entry in &selection.values {
+        let option = catalog.options.iter().find(|o| o.address == entry.address);
         if entry.address == AcpNativeAddress::Model
-            || catalog.options.iter().any(|o| o.address == entry.address && o.category.as_deref() == Some("model"))
+            || option.is_some_and(|o| o.category.as_deref() == Some("model"))
         {
             catalog.validate_selection(&AcpNativeSelection {
                 backend: selection.backend.clone(), values: vec![entry.clone()],
             }).map_err(|_| ReopenError::HistoryMismatch)?;
+            switching |= option.and_then(|o| o.current.as_ref()) != Some(&entry.value);
         }
+    }
+    if !switching {
+        catalog.validate_selection(selection).map_err(|_| ReopenError::HistoryMismatch)?;
     }
     Ok(())
 }

@@ -159,6 +159,10 @@ mod fork_acceptance_tests;
 #[path = "session/acp_source_tests.rs"]
 mod acp_source_tests;
 
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "session/acp_native_execution_tests.rs"]
+mod acp_native_execution_tests;
+
 #[cfg(test)]
 #[path = "session/archived_delete_tests.rs"]
 mod archived_delete_tests;

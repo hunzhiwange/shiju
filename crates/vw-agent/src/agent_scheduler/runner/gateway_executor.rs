@@ -379,3 +379,6 @@ async fn resolve_reply_options(
 #[cfg(test)]
 #[path = "gateway_executor_tests.rs"]
 mod gateway_executor_tests;
+
+#[cfg(test)]
+pub(crate) use gateway_executor_tests::FixtureGatewayClient;

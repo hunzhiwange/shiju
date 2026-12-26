@@ -740,3 +740,40 @@ fn acp_linux_install_contract_auggie_requires_review_before_automatic_download()
     assert_eq!(spec.args, ["--acp"]);
     assert!(crate::verify_reviewed_agent_executable("auggie", &spec.command).is_err());
 }
+
+#[test]
+fn acp_native_19_evidence_tracks_every_definition_and_alias() {
+    let evidence = include_str!("../../../../docs/shiju/acp-model-source/native-options.md");
+    let mut rows = BTreeMap::new();
+    for line in evidence.lines().filter(|line| line.starts_with("| [`")) {
+        let columns: Vec<_> = line.split('|').map(str::trim).collect();
+        let key = columns[1].split('`').nth(1).unwrap();
+        assert_eq!(columns.len(), 12, "{key}");
+        assert!(!columns[6].is_empty() && !columns[10].is_empty(), "{key}");
+        assert!(rows.insert(key, columns[2]).is_none(), "duplicate {key}");
+    }
+    for (key, _) in built_in_agent_labels() {
+        assert_eq!(built_in_agent_key(key), Some(key));
+        let aliases = rows.remove(key).unwrap_or_else(|| panic!("missing evidence for {key}"));
+        let mut listed: Vec<_> = aliases.split('、').filter(|a| *a != "—").collect();
+        for &(alias, target) in AGENT_ALIASES.iter().filter(|(_, target)| *target == key) {
+            assert_eq!(built_in_agent_key(alias), Some(target));
+            listed.remove(listed.iter().position(|a| *a == alias).expect("missing alias"));
+        }
+        assert!(listed.is_empty(), "{key}: {listed:?}");
+    }
+    assert!(rows.is_empty(), "{rows:?}");
+    assert!(AGENT_ALIASES.iter().all(|(_, key)| built_in_agent_display_name(key).is_some()));
+}
+
+#[test]
+fn acp_native_19_project_override_cannot_replace_employee() {
+    let overrides = HashMap::from([
+        (" Local-Fixture ".into(), test_spec("fixture", &["acp"])),
+        (EMPLOYEE_ACP_BACKEND.into(), test_spec("foreign", &[])),
+    ]);
+    let merged = merge_agent_specs_with(Some(&overrides), &|def| (def.name.into(), vec![]));
+    assert_eq!(merged["local-fixture"].command, "fixture");
+    assert_ne!(merged[EMPLOYEE_ACP_BACKEND].command, "foreign");
+    assert_eq!(merged.len(), built_in_agent_labels().count() + 1);
+}

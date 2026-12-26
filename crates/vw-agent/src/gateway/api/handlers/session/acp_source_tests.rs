@@ -26,8 +26,22 @@ async fn acp_public_permission_options_reject_direct_put_and_chat_over_http() {
     gateway_session::acp_source_acceptance::acp_public_permission_options_reject_direct_put_and_chat_over_http::<Host>(router).await;
 }
 
-#[tokio::test(flavor = "multi_thread")]
-async fn acp_native_14_http_scope_preview_and_session_conflicts() {
+mod acp_native_19_chat {
+    use super::*;
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn acp_native_14_http_scope_preview_and_session_conflicts() {
+        use crate::gateway::api::handlers::cli_workbench_tests::run_isolated_acp_peer_test;
+        if !run_isolated_acp_peer_test(concat!(
+            module_path!(),
+            "::acp_native_14_http_scope_preview_and_session_conflicts"
+        )).await {
+            gateway_session::acp_source_acceptance::native_http::<Host>(native_router()).await;
+        }
+    }
+}
+
+pub(super) fn native_router() -> Router {
     let router = Router::new()
         .route("/session", post(super::session_ops::ui_session_create))
         .route("/acp-native-draft", post(super::acp_options::draft))
@@ -46,5 +60,5 @@ async fn acp_native_14_http_scope_preview_and_session_conflicts() {
         .layer(axum::Extension(
             vw_api_transport::TenantScope::new("native-other", "test").unwrap(),
         ));
-    gateway_session::acp_source_acceptance::native_http::<Host>(router.merge(other)).await;
+    router.merge(other)
 }

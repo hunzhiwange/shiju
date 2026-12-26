@@ -1009,3 +1009,35 @@ async fn task_board_handoff_e2e_handoff_plan_run_selects_gateway_path_and_finish
     }
     Ok(())
 }
+
+// Only the isolated ACP fixture supplies this client. Keep the default unit-test
+// client disabled, including when another scheduler test runs concurrently.
+#[derive(Debug)]
+pub(crate) struct FixtureGatewayClient;
+
+impl GatewayChatStreamClient for FixtureGatewayClient {
+    fn collect_with_observer<'a>(
+        &'a self,
+        workspace: String,
+        body: GatewayChatStreamRequest,
+        cancellation: tokio_util::sync::CancellationToken,
+        observer: GatewayPayloadObserver<'a>,
+    ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
+        assert_eq!(body.agent.as_deref(), Some("acp-claude"));
+        Box::pin(collect_gateway_turn(workspace, body, cancellation, false, observer))
+    }
+
+    fn collect_scoped<'a>(
+        &'a self,
+        tenant: TenantScope,
+        workspace: String,
+        body: GatewayChatStreamRequest,
+        cancellation: tokio_util::sync::CancellationToken,
+        observer: GatewayPayloadObserver<'a>,
+    ) -> GatewayFuture<'a, GatewayChatStreamCollected> {
+        Box::pin(crate::session::ui_store::with_tenant_scope(
+            tenant,
+            self.collect_with_observer(workspace, body, cancellation, observer),
+        ))
+    }
+}

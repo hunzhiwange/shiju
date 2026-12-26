@@ -76,4 +76,20 @@
 
 按 [BUILT_IN_AGENT_DEFINITIONS](../../../crates/libs/acp-agent-registry/src/agent_registry.rs#L258) 顺序逐行对照，43 个定义对应 43 行，含员工，缺失、重复、额外 key 各 0。[AGENT_ALIASES](../../../crates/libs/acp-agent-registry/src/agent_registry.rs#L651) 的 31 对映射归入目标行。claude-legacy 仅见于[兼容注册](../../../crates/libs/acp-agent-registry/src/agent_registry.rs#L765)与权限归一化，不增加定义。
 
-[旧权限矩阵](../acp-full-access/support-matrix.md)覆盖 22 项，另 21 项为员工、aionrs 至 autohand 的 18 项、Antigravity 和 DeepAgents。旧矩阵中的 Codex 2.5.0、Qoder 1.1.83 等证据不跨版本沿用。[历史来源快照](support-status.md)中的五项限制也不能代替当前执行主机的来源查询。本次仅整理资料，最终运行覆盖由任务 19 统一核对。
+[旧权限矩阵](../acp-full-access/support-matrix.md)覆盖 22 项，另 21 项为员工、aionrs 至 autohand 的 18 项、Antigravity 和 DeepAgents。旧矩阵中的 Codex 2.5.0、Qoder 1.1.83 等证据不跨版本沿用。[历史来源快照](support-status.md)中的五项限制也不能代替当前执行主机的来源查询。注册表用例逐行比对定义、别名和证据列。新定义即使尚无实测结果，也要以问号记录缺口。
+
+## 网关执行回归（2026-12-26）
+
+**用例已编写，未编译、未运行，没有通过数或实机结论。** 统一验证时分别在 `acp-agent-registry` 和 `vw-agent` 的库测试中筛选 `acp_native_19_`，记录实际执行数及失败项。脚本对端需要 Python 3。以下为预期断言。
+
+| 入口 | 预期证据 |
+|---|---|
+| 注册表、目录 | 动态枚举内置定义和项目自定义样本，分别投影 C、M、D 与空目录。员工和受限来源不可写，伪装成模型的沙箱项不泄露值 |
+| 聊天 HTTP | 首轮使用 b，空闲修改后下一轮省略补丁仍使用 a。拒绝跨租户、错误目录、并发写入、权限注入及强制绑定冲突 |
+| 控制失败 | 先改模型再校验关联档位。对端忽略 max 时恢复 base，失败轮不发 prompt。重选后使用完整组合 ID 和 max。空目录拒绝显式选择，默认可发 |
+| 定时 | 到期与立即运行读取同一保存值。模拟账号目录收缩后阻止发送和客户端回退，清除后新进程采用当前默认 |
+| 任务与阶段 | 普通任务从存储读取组合 ID。阶段退回人工后清除快照，再进入按新指派配置执行 |
+| 起草 | 生产路由拒绝未受审命令，非 macOS arm64 受平台限制。成功路径在测试路由注入脚本代理，检查禁用工具、独立两次选择和预览结果。未证明受审 Codex 实机起草 |
+| 回复与工作台 | 回复重连继承后可清除。工作台重开原会话不重发历史，下一轮使用已确认值，过期写入或选项消失时拒绝覆盖 |
+
+[注册表断言](../../../crates/libs/acp-agent-registry/src/agent_registry_tests.rs)、[网关执行夹具](../../../crates/vw-agent/src/gateway/api/handlers/session/acp_native_execution_tests.rs)、[聊天路由](../../../crates/libs/gateway-session/src/acp_source_acceptance.rs)和[工作台重开](../../../crates/vw-agent/src/gateway/api/handlers/cli_workbench/recovery_acp_tests.rs)分别覆盖不同层次。源码或版本线索、协议握手、公开目录、控制回读、prompt 时的对端配置、供应商实际请求应逐层记账。脚本仅记录合成 ID 与方法类型。Codex、Antigravity、Claude 和其他真实账号的握手、选项目录、控制及供应商请求均未在本轮验证。

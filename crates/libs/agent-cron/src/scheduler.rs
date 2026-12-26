@@ -361,6 +361,12 @@ pub fn cron_gateway_agent_request(
     if let Some(selection) = native {
         request.reasoning_effort = None;
         request.set_acp_native_selection(Some(selection)).map_err(|_| AcpNativeError::Rejected)?;
+    } else if acp_agent.is_some() && request.acp_model_source == AcpModelSource::CliLocal
+        && request.reasoning_effort.is_none()
+    {
+        // Each run uses a fresh peer but shares the job's logical session. A
+        // cleared job must not inherit an earlier run's explicit selection.
+        request.set_acp_native_selection(None).map_err(|_| AcpNativeError::Rejected)?;
     }
     Ok((session_id, request))
 }

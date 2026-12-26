@@ -1385,8 +1385,12 @@ pub async fn do_stream_request_acp<H: Host>(
             if locked_selection.is_some() || recovered.is_some() {
                 super::native_apply::migrate(&mut record, &acp_agent_name);
             }
-            if force_new_session && let Some(previous) = previous_native.as_ref()
-                && let Some(state) = record.vwacp.as_mut() {
+            // A fresh peer supplies its own defaults. Only an omitted patch
+            // inherits controls across a forced restart of the logical session.
+            if force_new_session && native_patch.is_none()
+                && let Some(previous) = previous_native.as_ref()
+                && let Some(state) = record.vwacp.as_mut()
+            {
                 state.native_controls = Some(previous.clone());
             }
         }

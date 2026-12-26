@@ -71,16 +71,19 @@ async fn workbench_recovery_acp_loads_original_without_replaying_a_turn() {
     exercise_reopen(false).await;
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn acp_native_15_reopen_uses_confirmed_model_without_resubmitting() {
-    use crate::gateway::api::handlers::cli_workbench_tests::run_isolated_acp_peer_test;
-    if !run_isolated_acp_peer_test(concat!(
-        module_path!(),
-        "::acp_native_15_reopen_uses_confirmed_model_without_resubmitting"
-    ))
-    .await
-    {
-        exercise_reopen(true).await;
+#[cfg(test)]
+mod acp_native_19_workbench {
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn acp_native_15_reopen_uses_confirmed_model_without_resubmitting() {
+        use crate::gateway::api::handlers::cli_workbench_tests::run_isolated_acp_peer_test;
+        if !run_isolated_acp_peer_test(concat!(
+            module_path!(),
+            "::acp_native_15_reopen_uses_confirmed_model_without_resubmitting"
+        ))
+        .await
+        {
+            super::exercise_reopen(true).await;
+        }
     }
 }
 
@@ -103,7 +106,7 @@ async fn exercise_reopen(with_model: bool) {
     let prompts = root.join("prompts.txt");
     let rpc = root.join("rpc.txt");
     let peer = if with_model {
-        ACP_PEER.replace(
+        ACP_PEER.replace("out.write(marker +", "out.write(current +").replace(
             "    if method == 'session/prompt':",
             r#"    if method in ('session/new', 'session/load', 'session/set_config_option'):
         choices = ['default', 'first']
@@ -296,7 +299,7 @@ async fn exercise_reopen(with_model: bool) {
         seen.lines().filter(|line| line.starts_with("session/load:")).collect::<Vec<_>>(),
         [format!("session/load:{native}")]
     );
-    assert_eq!(std::fs::read_to_string(&prompts).unwrap(), "first turn\nsecond turn\n");
+    assert_eq!(std::fs::read_to_string(&prompts).unwrap(), if with_model { "first\nsecond\n" } else { "first turn\nsecond turn\n" });
 
     let directory_query = url::form_urlencoded::Serializer::new(String::new())
         .append_pair("directory", &directory)
@@ -320,7 +323,7 @@ async fn exercise_reopen(with_model: bool) {
     );
     wait_for_state(&tenant, &format!("{messages}/fresh"), |value| value["state"] == "completed")
         .await;
-    assert_eq!(std::fs::read_to_string(&prompts).unwrap(), "first turn\nsecond turn\nfirst turn\n");
+    assert_eq!(std::fs::read_to_string(&prompts).unwrap(), if with_model { "first\nsecond\nsecond\n" } else { "first turn\nsecond turn\nfirst turn\n" });
     llm_runtime::acp::session::close_logical_session(&tenant, &id, &directory).await.unwrap();
     {
         let mut workbench = WORKBENCH.lock();

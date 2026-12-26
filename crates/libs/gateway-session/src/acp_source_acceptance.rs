@@ -330,7 +330,7 @@ for line in sys.stdin:
         model["currentValue"] = r["params"]["value"]
         result = dict(configOptions=[model])
     elif m == "session/prompt":
-        assert model["currentValue"] == "b"
+        with open(sys.argv[1],"a") as log: print("model:"+model["currentValue"], file=log)
         print(json.dumps(dict(jsonrpc="2.0",method="session/update",params=dict(sessionId="native14",
             update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text="fixture-answer"))))),flush=True)
         result = dict(stopReason="end_turn")
@@ -517,6 +517,14 @@ for line in sys.stdin:
         current(http.get(&options).send().await.unwrap().json().await.unwrap()),
         Some(Select("a".into()))
     );
+    // An omitted patch on the next message must inherit the confirmed idle edit.
+    let next = http.post(format!("{base}/chat/stream"))
+        .query(&[("directory", directory)])
+        .json(&json!({"session_id":session.id,"agent":"acp-claude","acp_model_source":"cli_local",
+            "options":{"cwd":directory,"full_access":false},
+            "messages":[{"role":"user","content":"continue"}]}))
+        .send().await.unwrap().error_for_status().unwrap().text().await.unwrap();
+    assert!(next.contains("fixture-answer") && next.contains("chat.done"));
     let mut forced = H::load_binding(&session.project_id, &session.id).await.unwrap().unwrap();
     forced.force_model_selection = true;
     H::save_binding(&session.project_id, &session.id, &forced).await.unwrap();
@@ -535,7 +543,8 @@ for line in sys.stdin:
     assert_eq!(locked.status(), reqwest::StatusCode::BAD_REQUEST);
     let calls = std::fs::read_to_string(log).unwrap();
     assert_eq!(calls.lines().filter(|m| *m == "session/new").count(), 1);
-    assert_eq!(calls.lines().filter(|m| *m == "session/prompt").count(), 1);
+    assert_eq!(calls.lines().filter(|m| *m == "session/prompt").count(), 2);
+    assert_eq!(calls.lines().filter_map(|m| m.strip_prefix("model:")).collect::<Vec<_>>(), ["b", "a"]);
     assert_eq!(calls.lines().filter(|m| *m == "session/set_config_option").count(), 2);
     server.abort();
 }

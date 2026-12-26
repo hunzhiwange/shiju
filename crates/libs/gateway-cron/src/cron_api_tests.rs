@@ -588,3 +588,28 @@ async fn acp_native_06_client_checks_support_and_transmits_explicit_null() {
     assert_eq!(update.body.get("acp_native_selection"), Some(&serde_json::Value::Null));
     server.join();
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn acp_native_12_api_patch_reaches_cron_gateway_without_generic_effort() {
+    use crate::{handlers::cron_add_patch, requests::CronAddBody};
+    let saved = json!({"backend":"local","values":[{"address":"model","value":"组织/模型 A"}]});
+    let body: CronAddBody = serde_json::from_value(json!({
+        "job_type":"agent","prompt":"run","acp_agent":"local","acp_model_source":"cli_local",
+        "acp_native_selection":saved,"reasoning_effort":"high","fallbacks":["client/backup"]
+    })).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let config = agent_config::runtime::Config {
+        workspace_dir: dir.path().to_owned(), ..Default::default()
+    };
+    let mut patch = cron_add_patch(&body);
+    patch.job_type = Some(agent_cron::JobType::Agent);
+    patch.prompt = body.prompt;
+    patch.reasoning_effort = body.reasoning_effort.map(Some);
+    let job = agent_cron::create_job(&config, agent_cron::Schedule::Every { every_ms: 60000 }, patch).unwrap();
+    let job = agent_cron::get_job(&config, &job.id).unwrap();
+    let (_, request) = agent_cron::scheduler::cron_gateway_agent_request(&config, &job, "run", None).unwrap();
+    assert_eq!(request.options.unwrap()["acp_native_selection"], saved);
+    assert!(request.reasoning_effort.is_none() && request.model.is_none());
+    assert_eq!(job.fallbacks, ["client/backup"]);
+}

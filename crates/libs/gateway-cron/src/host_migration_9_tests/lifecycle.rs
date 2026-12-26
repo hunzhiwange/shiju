@@ -26,7 +26,7 @@ async fn cron_reasoning_effort_reaches_execution_and_distinguishes_default_from_
     let id = body["job"]["id"].as_str().unwrap().to_owned();
     let job = agent_cron::get_job(&config.lock(), &id).unwrap();
     let (_, request) =
-        agent_cron::scheduler::cron_gateway_agent_request(&config.lock(), &job, "test", job.model.clone());
+        agent_cron::scheduler::cron_gateway_agent_request(&config.lock(), &job, "test", job.model.clone()).unwrap();
     assert_eq!(request.reasoning_effort, Some(ReasoningEffortDto::High));
 
     for (patch, expected) in [

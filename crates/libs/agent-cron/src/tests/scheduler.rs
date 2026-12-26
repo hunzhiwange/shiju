@@ -433,7 +433,7 @@ async fn cron_gateway_agent_request_includes_session_prompt_agent_model_and_acp_
     job.acp_agent = Some(" codex ".into());
 
     let (session_id, request) =
-        cron_gateway_agent_request(&config, &job, "do the thing", Some("model-a".into()));
+        cron_gateway_agent_request(&config, &job, "do the thing", Some("model-a".into())).unwrap();
 
     assert_eq!(session_id, "cron-nightly");
     assert_eq!(request.session_id.as_ref().map(AsRef::as_ref), Some("cron-nightly"));
@@ -454,13 +454,13 @@ async fn cron_gateway_agent_request_includes_session_prompt_agent_model_and_acp_
 
     use vw_api_acp_model::acp_model_source::AcpModelSource;
     job.acp_model_source = Some(AcpModelSource::CliLocal);
-    let (_, request) = cron_gateway_agent_request(&config, &job, "do the thing", None);
+    let (_, request) = cron_gateway_agent_request(&config, &job, "do the thing", None).unwrap();
     assert_eq!(request.acp_model_source, AcpModelSource::CliLocal);
 
     job.acp_agent = None;
     job.acp_model_source = None;
     job.tool_ids = Some(vec!["file_read".into()]);
-    let (_, request) = cron_gateway_agent_request(&config, &job, "do the thing", None);
+    let (_, request) = cron_gateway_agent_request(&config, &job, "do the thing", None).unwrap();
     assert_eq!(request.allowed_tools, Some(vec!["file_read".into()]));
 
 }

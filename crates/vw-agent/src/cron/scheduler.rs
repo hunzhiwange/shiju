@@ -42,7 +42,8 @@ async fn run_gateway_agent_job(
     prompt: &str,
     model_override: Option<String>,
 ) -> anyhow::Result<String> {
-    let (session_id, request) = cron_gateway_agent_request(config, job, prompt, model_override);
+    let native = job.acp_native_selection.is_some() && model_override.is_none();
+    let (session_id, request) = cron_gateway_agent_request(config, job, prompt, model_override)?;
 
     let collected =
         crate::app::agent::gateway::api::handlers::session::stream::collect_cron_gateway_chat_stream(
@@ -51,7 +52,13 @@ async fn run_gateway_agent_job(
             job.full_access,
         )
         .await
-        .map_err(|err| anyhow::anyhow!("{err}"))?;
+        .map_err(|err| {
+            if native && matches!(err.status.as_u16(), 400 | 409 | 422) {
+                anyhow::Error::from(vw_api_acp_model::native_options::AcpNativeError::Rejected)
+            } else {
+                anyhow::Error::from(err)
+            }
+        })?;
 
     Ok(format_gateway_agent_output(&session_id, &collected))
 }

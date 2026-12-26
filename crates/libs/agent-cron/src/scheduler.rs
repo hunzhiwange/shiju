@@ -5,6 +5,9 @@ use super::{
 };
 use agent_config::runtime::Config;
 use anyhow::Result;
+use vw_api_acp_model::acp_model_source::AcpModelSource;
+#[cfg(not(target_arch = "wasm32"))]
+use vw_api_acp_model::native_options::AcpNativeError;
 use chrono::{DateTime, Utc};
 use futures_util::{StreamExt, stream};
 use serde_json::json;
@@ -17,6 +20,8 @@ use tokio::time::{self, Duration};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(60);
 const JOB_RETRIES: u32 = 3;
+const NATIVE_SELECTION_FAILED: &str =
+    "agent job failed: cannot confirm ACP native options; reselect them for the current account";
 
 const SHELL_JOB_TIMEOUT_SECS: u64 = 120;
 
@@ -124,7 +129,9 @@ pub async fn execute_job_with_retry(host: &dyn SchedulerHost,
             return (true, last_output);
         }
 
-        if last_output.starts_with("blocked by security policy:") {
+        if last_output.starts_with("blocked by security policy:")
+            || last_output == NATIVE_SELECTION_FAILED
+        {
             return (false, last_output);
         }
 
@@ -239,7 +246,14 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
     let name = job.name.clone().unwrap_or_else(|| "cron-job".to_string());
     let prompt = job.prompt.clone().unwrap_or_default();
     let prefixed_prompt = cron_agent_prompt(job, &name, &prompt);
-    let primary_model = job.model.clone();
+    // A saved client model must never override the native first attempt.
+    let primary_model = if job.acp_model_source == Some(AcpModelSource::CliLocal)
+        || job.acp_native_selection.is_some()
+    {
+        None
+    } else {
+        job.model.clone()
+    };
 
     let delegate_agent_key = job.agent.as_deref().map(str::trim).filter(|value| !value.is_empty());
     if let Some(agent_key) = delegate_agent_key {
@@ -255,6 +269,7 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
 
     let mut last_error = None;
     for model_override in model_candidates {
+        let native = model_override.is_none() && job.acp_native_selection.is_some();
         let run_result: anyhow::Result<String> = {
             #[cfg(not(target_arch = "wasm32"))]
             {
@@ -263,6 +278,9 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
             #[cfg(target_arch = "wasm32")]
             {
                 let _ = model_override;
+                if native {
+                    return (false, NATIVE_SELECTION_FAILED.to_owned());
+                }
                 Ok("agent job executed".to_string())
             }
         };
@@ -270,6 +288,9 @@ pub async fn run_agent_job(host: &dyn SchedulerHost,
         match run_result {
             Ok(output) => {
                 return (true, normalize_agent_job_success_output(&output));
+            }
+            Err(err) if native && crate::execution::native_selection_error(&err) => {
+                return (false, NATIVE_SELECTION_FAILED.to_owned());
             }
             Err(err) => {
                 last_error = Some(err);
@@ -295,7 +316,7 @@ pub fn cron_gateway_agent_request(
     job: &CronJob,
     prompt: &str,
     model_override: Option<String>,
-) -> (String, vw_api_chat::chat::GatewayChatStreamRequest) {
+) -> Result<(String, vw_api_chat::chat::GatewayChatStreamRequest)> {
     let agent = job
         .agent
         .as_deref()
@@ -312,12 +333,17 @@ pub fn cron_gateway_agent_request(
 
     let options = cron_gateway_options(config, job, acp_agent.as_deref());
     let agent = agent
-        .or_else(|| acp_agent.map(|backend| format!("acp-{backend}")))
+        .or_else(|| acp_agent.as_deref().map(|backend| format!("acp-{backend}")))
         .unwrap_or_else(|| "main".into());
 
-    let request = vw_api_chat::chat::GatewayChatStreamRequest {
+    let native = job.acp_native_selection.as_ref().filter(|_| model_override.is_none());
+    if let Some(selection) = native {
+        job.acp_model_source.unwrap_or_default()
+            .validate_native(acp_agent.as_deref().unwrap_or_default(), selection)?;
+    }
+    let mut request = vw_api_chat::chat::GatewayChatStreamRequest {
         acp_model_source: if model_override.is_some() {
-            vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
+            AcpModelSource::SessionModel
         } else {
             job.acp_model_source.unwrap_or_default()
         },
@@ -332,7 +358,11 @@ pub fn cron_gateway_agent_request(
         options: (!options.is_empty()).then_some(serde_json::Value::Object(options)),
     };
 
-    (session_id, request)
+    if let Some(selection) = native {
+        request.reasoning_effort = None;
+        request.set_acp_native_selection(Some(selection)).map_err(|_| AcpNativeError::Rejected)?;
+    }
+    Ok((session_id, request))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

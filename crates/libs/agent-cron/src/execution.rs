@@ -63,3 +63,16 @@ pub fn agent_model_candidates(
     }
     model_candidates
 }
+
+pub(crate) fn native_selection_error(error: &anyhow::Error) -> bool {
+    if error.is::<vw_api_acp_model::native_options::AcpNativeError>() {
+        return true;
+    }
+    // The session stream carries runtime errors as text in chat.error.
+    error.chain().any(|cause| {
+        let message = cause.to_string();
+        message.contains("ACP native options:")
+            || message.contains("native selection conflicts")
+            || message.contains("invalid acp_native_selection")
+    })
+}

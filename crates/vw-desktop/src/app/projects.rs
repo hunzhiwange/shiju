@@ -138,7 +138,8 @@ impl App {
         }
 
         let created = if let Some(path) = new_project_path {
-            if let Some(state) = self.terminals_by_project.remove(&path) {
+            if let Some(mut state) = self.terminals_by_project.remove(&path) {
+                state.reap_inactive();
                 let old = std::mem::replace(&mut self.terminal, state);
                 self.terminal.shell = terminal_shell;
                 self.terminal.absorb_replaced(old);

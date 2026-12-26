@@ -349,6 +349,11 @@ impl Backend {
         }
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(crate) fn local_process_exited(&self) -> bool {
+        matches!(&self.transport, Transport::Local(_)) && self.working_directory.has_exited()
+    }
+
     pub(crate) fn working_directory(&self) -> Option<std::path::PathBuf> {
         self.working_directory.get()
     }

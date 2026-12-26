@@ -316,6 +316,7 @@ pub(super) fn link_project(app: &mut App, directory: &str) -> Task<Message> {
             app.terminal.set_fullscreen(visible && fullscreen);
             if visible {
                 app.terminal.ensure_default_terminal(Some(PathBuf::from(directory)));
+                app.terminal.apply_app_theme(&app.appearance.app_theme);
             }
         }
         let focus = if changed && visible && focused {

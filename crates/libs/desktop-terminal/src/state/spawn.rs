@@ -73,6 +73,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         cwd: Option<std::path::PathBuf>,
         command: String,
     ) -> Option<u64> {
+        self.resume_workspace();
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
 
@@ -107,6 +108,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         cwd: Option<std::path::PathBuf>,
         init_script: String,
     ) -> Option<u64> {
+        self.resume_workspace();
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
 
@@ -168,6 +170,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         cwd: Option<std::path::PathBuf>,
         init_script: String,
     ) -> Option<u64> {
+        self.resume_workspace();
         let id = self.next_id;
         self.next_id = self.next_id.wrapping_add(1);
 

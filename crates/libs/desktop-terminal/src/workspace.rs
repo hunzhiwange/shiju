@@ -169,6 +169,9 @@ impl<T> SavedLayout<T> {
 
 impl<S: Copy + Into<&'static str>> TerminalState<S> {
     pub fn needs_workspace_checkpoint(&self) -> bool {
+        if self.deferred_workspace.is_some() {
+            return false;
+        }
         !self.tabs.is_empty() || !self.parked_groups.is_empty() || !self.group_names.is_empty()
             || self.saved_workspace.as_ref().is_some_and(|workspace| {
                 !workspace.tabs.is_empty() || !workspace.parked_groups.is_empty()
@@ -176,6 +179,10 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn save_workspace(&mut self, path: &Path) -> io::Result<()> {
+        // A hidden project has no live PTYs yet. Keep its complete snapshot intact.
+        if self.deferred_workspace.is_some() {
+            return Ok(());
+        }
         if !self.is_visible && !self.needs_workspace_checkpoint() && self.saved_workspace.is_none() {
             return Ok(());
         }
@@ -215,6 +222,29 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         let Some(workspace): Option<Workspace> = read_json(path)? else {
             return Ok(false);
         };
+        if workspace.height.is_finite() && workspace.height > 0.0 {
+            self.height = workspace.height;
+        }
+        self.deferred_workspace = None;
+        self.set_visible(workspace.visible);
+        self.set_fullscreen(workspace.visible && workspace.fullscreen);
+        if self.is_displayed() || workspace.tabs.is_empty() {
+            self.restore_tabs(workspace, project);
+        } else {
+            self.deferred_workspace = Some((project.to_owned(), workspace));
+        }
+        Ok(true)
+    }
+
+    pub fn resume_workspace(&mut self) -> bool {
+        let Some((project, workspace)) = self.deferred_workspace.take() else {
+            return false;
+        };
+        self.restore_tabs(workspace, &project);
+        true
+    }
+
+    fn restore_tabs(&mut self, workspace: Workspace, project: &Path) {
         let mut placed = HashSet::new();
         workspace.active.collect_tabs(&mut placed);
         for (id, group) in &workspace.parked_groups {
@@ -267,13 +297,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             .filter(|(id, name)| self.has_group(**id) && !name.trim().is_empty())
             .map(|(&id, name)| (id, name.clone()))
             .collect();
-        self.set_visible(workspace.visible);
-        self.set_fullscreen(workspace.visible && workspace.fullscreen);
-        if workspace.height.is_finite() && workspace.height > 0.0 {
-            self.height = workspace.height;
-        }
         self.saved_workspace = Some(workspace);
-        Ok(true)
     }
 }
 

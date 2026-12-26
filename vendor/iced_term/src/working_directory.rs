@@ -25,6 +25,11 @@ impl WorkingDirectory {
         self.pid.store(0, std::sync::atomic::Ordering::Release);
     }
 
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub(super) fn has_exited(&self) -> bool {
+        self.pid.load(std::sync::atomic::Ordering::Acquire) == 0
+    }
+
     pub(crate) fn get(&self) -> Option<PathBuf> {
         let directory = self.last_known.lock().ok()?;
         #[cfg(any(target_os = "linux", target_os = "macos"))]

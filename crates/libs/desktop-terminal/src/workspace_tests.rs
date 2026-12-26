@@ -230,3 +230,55 @@ fn duplicate_group_clones_split_panes_custom_titles_and_inserts_adjacent_group()
             .any(|tab| tab.title == "主终端" && !tab.default_title)
     );
 }
+
+#[test]
+fn hidden_workspace_defers_shells_and_preserves_groups_until_opened() {
+    let temp = tempfile::tempdir().unwrap();
+    let project = temp.path().canonicalize().unwrap();
+    let snapshot = project.join("hidden.json");
+    let mut original = new_state();
+    assert!(original.add_terminal(Some(project.clone())));
+    assert!(original.new_group());
+    assert!(original.add_terminal(Some(project.clone())));
+    original.rename_group(2, "Worker");
+    let active = original.active_id;
+    original.set_visible(false);
+    original.save_workspace(&snapshot).unwrap();
+    drop(original);
+
+    let before = std::fs::read(&snapshot).unwrap();
+    let mut restored = new_state();
+    assert!(restored.restore_workspace(&snapshot, &project).unwrap());
+    assert!(restored.tabs.is_empty());
+    assert!(!restored.needs_workspace_checkpoint());
+    restored.reap_inactive();
+    restored.save_workspace(&snapshot).unwrap();
+    assert_eq!(std::fs::read(&snapshot).unwrap(), before);
+
+    restored.set_visible(true);
+    assert_eq!(restored.active_group(), 2);
+    assert_eq!(restored.group_name(2), Some("Worker"));
+    assert_eq!(restored.active_id, active);
+    assert_eq!(restored.tabs.len(), 2);
+    restored.set_visible(false);
+    restored.set_visible(true);
+    assert_eq!(restored.tabs.len(), 2);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn inactive_project_reaps_only_exited_shells_without_a_subscription() {
+    let mut state = new_state();
+    assert!(state.add_terminal(None));
+    let live = state.active_id;
+    let exited = state.add_terminal_with_command("done".into(), None, "exit 0".into()).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while state.tabs.iter().any(|tab| tab.id == exited) {
+        state.reap_inactive();
+        assert!(Instant::now() < deadline, "terminal exit was not observed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert_eq!(state.tabs.len(), 1);
+    assert_eq!(state.active_id, live);
+    assert!(!state.has_retired());
+}

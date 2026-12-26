@@ -160,6 +160,10 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
             Task::none()
         }),
         Message::GatewayHealthTick => Update::Continue({
+            #[cfg(not(target_arch = "wasm32"))]
+            for terminal in app.terminals_by_project.values_mut() {
+                terminal.reap_inactive();
+            }
             let servers = app.gateway_client_settings.servers.clone();
             if servers.is_empty() {
                 Task::none()

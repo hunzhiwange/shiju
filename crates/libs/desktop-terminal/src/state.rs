@@ -223,6 +223,8 @@ pub struct TerminalState<S> {
     #[cfg(not(target_arch = "wasm32"))]
     retiring: Vec<iced_term::Terminal>,
     #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) deferred_workspace: Option<(std::path::PathBuf, crate::workspace::Workspace)>,
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) saved_workspace: Option<crate::workspace::Workspace>,
 }
 
@@ -314,6 +316,8 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
             #[cfg(not(target_arch = "wasm32"))]
             retiring: Vec::new(),
             #[cfg(not(target_arch = "wasm32"))]
+            deferred_workspace: None,
+            #[cfg(not(target_arch = "wasm32"))]
             saved_workspace: None,
         }
     }
@@ -336,8 +340,9 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
 
     #[cfg(not(target_arch = "wasm32"))]
     pub fn ensure_default_terminal(&mut self, cwd: Option<std::path::PathBuf>) -> bool {
+        let restored = self.resume_workspace();
         if !self.panes.is_empty() {
-            return false;
+            return restored;
         }
         self.add_terminal(cwd.or_else(|| std::env::current_dir().ok()))
     }
@@ -358,6 +363,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         pane: Pane,
         cwd: Option<std::path::PathBuf>,
     ) -> bool {
+        let pane = if self.resume_workspace() { self.panes.focused } else { pane };
         if self.panes.grid.get(pane).is_none() {
             return false;
         }
@@ -518,6 +524,10 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         if self.standalone == standalone {
             return;
         }
+        #[cfg(not(target_arch = "wasm32"))]
+        if standalone {
+            self.resume_workspace();
+        }
         self.standalone = standalone;
         self.reset_view_interaction();
     }
@@ -538,6 +548,10 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn set_visible(&mut self, visible: bool) {
+        #[cfg(not(target_arch = "wasm32"))]
+        if visible {
+            self.resume_workspace();
+        }
         self.is_visible = visible && !cfg!(target_arch = "wasm32");
         if !self.is_visible {
             self.set_fullscreen(false);
@@ -623,6 +637,22 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
         {
             false
         }
+    }
+
+    /// Inactive projects have no event subscription. Only discard shells whose
+    /// backend already received an exit event, never a live background job.
+    pub fn reap_inactive(&mut self) {
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let exited: Vec<_> = self.tabs.iter()
+                .filter(|tab| tab.term.local_process_exited())
+                .map(|tab| tab.id)
+                .collect();
+            for id in exited {
+                self.close_terminal(id);
+            }
+        }
+        self.reap_retired();
     }
 
     pub fn reap_retired(&mut self) {

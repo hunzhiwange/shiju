@@ -103,6 +103,9 @@ pub(crate) fn sync_resource_tab(app: &mut super::App, relocated: bool) -> iced::
     let project = project.to_owned();
     app.select_terminal_project(project.clone());
 
+    if app.terminal.resume_workspace() {
+        app.terminal.apply_app_theme(&app.appearance.app_theme);
+    }
     let dock = dock_group(app);
     if !group.is_some_and(|id| {
         app.terminal.group_resource(id) == Some(tab_id)

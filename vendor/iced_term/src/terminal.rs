@@ -166,6 +166,12 @@ impl Terminal {
         self.backend.working_directory()
     }
 
+    /// The backend records exit even when the UI is no longer subscribed.
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    pub fn local_process_exited(&self) -> bool {
+        self.backend.local_process_exited()
+    }
+
     pub fn widget_id(&self) -> &iced::widget::Id {
         &self.widget_id
     }

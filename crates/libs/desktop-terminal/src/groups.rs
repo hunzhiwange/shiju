@@ -53,6 +53,7 @@ impl<S: Copy + Into<&'static str>> TerminalState<S> {
     }
 
     pub fn new_group(&mut self) -> bool {
+        self.resume_workspace();
         let last = self.parked_groups.last_key_value().map_or(0, |(&id, _)| id);
         let Some(id) = last.max(self.active_group).checked_add(1) else {
             return false;

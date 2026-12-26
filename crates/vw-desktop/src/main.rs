@@ -214,6 +214,25 @@ fn boot_app() -> (app::WindowHost, iced::Task<app::Message>) {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn raise_desktop_open_file_limit() {
+    // All windows share the descriptor budget for PTYs, event loops and sockets.
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: limit is valid writable storage for the current process's limits.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        tracing::warn!(error = %std::io::Error::last_os_error(), "could not read desktop open-file limit");
+        return;
+    }
+    let target = limit.rlim_max.min(65_536);
+    if target > limit.rlim_cur {
+        limit.rlim_cur = target;
+        // SAFETY: preserve the hard limit and only raise the process soft limit.
+        if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } != 0 {
+            tracing::warn!(error = %std::io::Error::last_os_error(), "could not raise desktop open-file limit");
+        }
+    }
+}
+
 pub fn main() -> iced::Result {
     #[cfg(target_os = "macos")]
     if std::env::args_os().nth(1).is_some_and(|arg| arg == config_runtime_paths::INSTALL_COMPUTER_USE_ARG) {
@@ -259,6 +278,8 @@ pub fn main() -> iced::Result {
         install_macos_native_stderr_filter();
 
         init_native_tracing();
+        #[cfg(target_os = "macos")]
+        raise_desktop_open_file_limit();
         #[cfg(windows)]
         tracing::info!(target: "vw_desktop", "Windows renderer forced: ICED_BACKEND=wgpu WGPU_BACKEND=dx12");
     }

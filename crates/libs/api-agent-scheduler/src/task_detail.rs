@@ -419,6 +419,9 @@ pub struct AgentSchedulerTaskAgentTurnDto {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentSchedulerTaskReplyExecutionDto {
+    /// Only returned to the owner of a completed CLI-local reply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_backend: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_native_selection: Option<crate::AcpNativeSelection>,
     pub duration_ms: u64,

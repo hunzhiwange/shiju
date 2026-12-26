@@ -205,6 +205,10 @@ fn comment_draft(app: &mut App, target: CommentTarget) -> &mut CommentDraft {
 }
 
 fn update_event(app: &mut App, event: Event) -> Task<Message> {
+    let posting_scope = match &event {
+        Event::PostComment(target) => reply::native_scope(app, target),
+        _ => None,
+    };
     let event = match event {
         Event::ReplyStream { comment_id, request, update } => {
             return comment_stream::update(app, &comment_id, request, update);
@@ -1645,8 +1649,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.reply_menu_target = None;
             if let Some(draft) = state.comment_drafts.get_mut(&target) {
                 if delivery == CommentDelivery::CommentOnly {
-                    draft.reply.model.open = false;
-                    draft.reply.reference_picker = None;
+                    draft.reply.close_popups();
                 }
                 if draft.delivery != delivery {
                     draft.comment_id = None;
@@ -1663,7 +1666,13 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         {
             let draft = &state.comment_drafts[&target];
             let delivery = state.comment_delivery(draft);
-            if delivery.as_ref().is_some_and(|delivery| delivery.execution.is_some())
+            if delivery.is_some() && (draft.reply.session_id.is_some() || draft.reply.native_scope.is_some())
+                && (draft.reply.native_scope.is_none() || draft.reply.native_scope != posting_scope)
+            {
+                return app.show_localized_toast(crate::app::state::ToastKind::Error,
+                    "回复的智能体、模型或引用不可用。", vec![]);
+            }
+            if delivery.as_ref().is_some_and(|delivery| delivery.execution.is_some() || delivery.session_id.is_some())
                 && draft.reply.scope.as_ref() != Some(&desktop_config::config_desktop::preferences_scope(
                     &crate::app::config::gateway_client_endpoint(),
                 ))

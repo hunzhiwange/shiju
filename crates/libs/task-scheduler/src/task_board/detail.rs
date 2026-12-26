@@ -678,6 +678,10 @@ fn project_detail(
                 if execution.model.is_none() {
                     execution.model = bound.and_then(|bound| bound.options.model.clone());
                 }
+                execution.resume_backend = bound.filter(|bound| {
+                    comment.can_manage && bound.options.acp_model_source
+                        == Some(vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
+                }).and_then(|bound| bound.backend.clone());
                 if comment.can_manage {
                     execution.acp_native_selection =
                         bound.and_then(|bound| bound.options.acp_native_selection.clone());

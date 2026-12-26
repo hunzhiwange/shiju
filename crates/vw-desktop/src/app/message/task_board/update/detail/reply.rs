@@ -190,9 +190,60 @@ async fn get_session(
         .await
 }
 
+pub(super) fn native_scope(app: &App, target: &CommentTarget) -> Option<models::NativeScope> {
+    let state = &app.task_board.detail;
+    let draft = state.comment_drafts.get(target)?;
+    let reply = &draft.reply;
+    let agent = state.reply_agent(draft)?;
+    if reply.loaded_agent.as_deref() != Some(agent) {
+        return None;
+    }
+    let execution = reply.directory.as_ref()?.execution.as_ref()?;
+    let backend = execution.acp_backend.as_ref()?;
+    if !reply.supports_native() {
+        return None;
+    }
+    if let Some(session) = &reply.session_id {
+        if &state.resumable_turn(target, agent, backend)?.session_id != session {
+            return None;
+        }
+    }
+    let mut scope = models::NativeScope::draft(
+        &crate::app::config::gateway_client_endpoint(),
+        app.main_window_id,
+        state.task_id.clone(),
+        None,
+        Some(state.project.clone()),
+        execution.selected.id.clone(),
+        backend.clone(),
+    );
+    scope.step = Some(picker_id(target));
+    scope.account_generation = app.session_state.gateway_user_generation;
+    scope.session.clone_from(&reply.session_id);
+    Some(scope)
+}
+
+fn dispatch_native(app: &mut App, target: CommentTarget) -> Task<Message> {
+    let Some(scope) = native_scope(app, &target) else { return Task::none() };
+    let Some(draft) = app.task_board.detail.comment_drafts.get_mut(&target) else {
+        return Task::none();
+    };
+    let reply = &mut draft.reply;
+    reply.native_scope = Some(scope.clone());
+    reply.model.native_task(scope, crate::app::gateway_client()).map(move |response| {
+        TaskBoardMessage::Detail(Event::ReplyOptions(
+            target.clone(),
+            Action::NativeLoaded(Box::new(response)),
+        ))
+        .into()
+    })
+}
+
 pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Task<Message> {
     use desktop_chat_input::input_panel::panel::AgentPickerAction;
 
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpSessionModelSelection};
+    let current = native_scope(app, &target);
     let state = &mut app.task_board.detail;
     if (state.posting_comment.as_ref() == Some(&target)
         && !matches!(action, Action::SessionLoaded { .. } | Action::Loaded { .. }))
@@ -202,6 +253,29 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
     }
     let Some(draft) = state.comment_drafts.get(&target) else { return Task::none() };
     let comment_only = state.is_comment_only(draft);
+    let editable = state.session_editable(draft);
+    let live = draft.reply.session_id.is_some();
+    if live
+        && !matches!(
+            &action,
+            Action::NewSession
+                | Action::Loaded { .. }
+                | Action::SessionLoaded { .. }
+                | Action::Load
+                | Action::NativeLoaded(_)
+                | Action::Model(
+                    models::Action::Open
+                        | models::Action::Close
+                        | models::Action::Search(_)
+                        | models::Action::Native(_)
+                )
+        )
+    {
+        return Task::none();
+    }
+    if live && !editable && matches!(action, Action::Model(models::Action::Native(_))) {
+        return Task::none();
+    }
     let agent = state.reply_agent(draft).map(str::to_owned);
     if (!comment_only
         && matches!(
@@ -215,6 +289,15 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
         state.close_reply_popups();
         state.comment_editor_menu = None;
     }
+    let resume = if let Action::Resume(session) = &action {
+        current.as_ref().and_then(|scope| {
+            let turn = state.resumable_turn(&target, agent.as_deref()?, &scope.backend)?;
+            (turn.session_id == *session)
+                .then(|| turn.execution.as_ref()?.acp_native_selection.clone())
+        })
+    } else {
+        None
+    };
     let default_agent = state.data.as_ref().and_then(|data| data.reply_agent.as_deref());
     let Some(draft) = state.comment_drafts.get_mut(&target) else { return Task::none() };
     let reply = &mut draft.reply;
@@ -225,6 +308,52 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
     let can_pick_references = !comment_only && reply.can_pick_references(agent.as_deref());
     let kind = reply.reference_picker.and_then(ReferencePicker::kind);
     match action {
+        Action::NativeLoaded(response) => {
+            if reply.native_scope.as_ref() == Some(&response.scope) && current != reply.native_scope
+            {
+                reply.model.restore_native(None);
+                reply.model.invalidate_native();
+                reply.native_scope = None;
+                reply.close_popups();
+            } else if let Some(current) = current.as_ref()
+                && reply.native_scope.as_ref() == Some(current)
+            {
+                reply.model.finish_native(current, *response);
+            }
+        }
+        Action::Resume(session)
+            if !comment_only
+                && editable
+                && reply.request.is_none()
+                && !reply.model.native_pending()
+                && reply.scope.as_ref()
+                    == Some(&preferences_scope(&crate::app::config::gateway_client_endpoint())) =>
+        {
+            let Some(selection) = resume else { return Task::none() };
+            reply.close_popups();
+            reply.session_id = Some(session);
+            reply.session_edited = false;
+            reply.native_scope = None;
+            reply.resources = Default::default();
+            reply.model = models::Picker::new(
+                Some(AcpSessionModelSelection {
+                    source: AcpModelSource::CliLocal,
+                    ..Default::default()
+                }),
+                None,
+            );
+            reply.model.restore_native(selection);
+            draft.comment_id = None;
+            draft.delivery = CommentDelivery::Agent;
+            return update(app, target, Action::Model(models::Action::Open));
+        }
+        Action::NewSession if live && !reply.model.native_pending() => {
+            reply.session_id = None;
+            reply.session_edited = false;
+            reply.native_scope = None;
+            reply.model = Default::default();
+            draft.comment_id = None;
+        }
         Action::SessionLoaded { generation, scope, result }
             if reply.session_request == Some(generation) =>
         {
@@ -285,6 +414,7 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
                 app.task_board.detail_reply_preferences.get(&scope).and_then(|preferences| {
                     preferences.model_for(selected.as_deref().or(default_agent))
                 });
+            reply.native_scope = None;
             reply.agent.clone_from(&selected);
             reply.model = models::Picker::new(remembered_model, None);
             reply.resources = Default::default();
@@ -302,7 +432,7 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
             return Task::batch([save, load(app, target)]);
         }
         Action::Model(models::Action::Close) if comment_only => {
-            reply.model.open = false;
+            reply.model.dismiss();
         }
         Action::Model(models::Action::Settings(settings)) if !comment_only && reply.model.open => {
             reply.close_popups();
@@ -315,15 +445,42 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
             if reply.scope.as_ref() != Some(&scope) {
                 return load(app, target);
             }
+            if reply.model.native_pending() && matches!(action, models::Action::Native(_)) {
+                return Task::none();
+            }
             if let Some(execution) =
                 reply.directory.as_ref().and_then(|directory| directory.execution.as_ref())
             {
-                if matches!(action, models::Action::Open | models::Action::Close) {
+                if matches!(action, models::Action::Native(_)) && !reply.model.open {
+                    return Task::none();
+                }
+                if matches!(action, models::Action::Open | models::Action::Close)
+                    && reply.options().acp_model_source != Some(AcpModelSource::CliLocal)
+                {
                     let mut popup = reply.model.clone();
                     let effect = popup.update(execution.model_context(), &id, action);
                     reply.model.open = popup.open;
                     return effect;
                 }
+                if reply.native_scope.is_some() && current != reply.native_scope {
+                    reply.model.restore_native(None);
+                    reply.model.invalidate_native();
+                    reply.native_scope = None;
+                    reply.close_popups();
+                    return Task::none();
+                }
+                if live && current.is_none() {
+                    return Task::none();
+                }
+                if matches!(action, models::Action::Open) && live && !reply.model.native_pending() {
+                    reply.model.cancel_native();
+                }
+                let write = matches!(
+                    action,
+                    models::Action::Native(
+                        models::NativeAction::Select(_) | models::NativeAction::Reset
+                    )
+                );
                 let previous = reply.options();
                 let context = execution.model_context();
                 let reset = matches!(action, models::Action::DefaultModel)
@@ -331,8 +488,19 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
                 let choose_model =
                     matches!(action, models::Action::Model { .. } | models::Action::Source(_));
                 let effect = reply.model.update(context, &id, action);
-                if reply.options() != previous {
+                if reply.options() != previous || write {
                     draft.comment_id = None;
+                }
+                if live && write && reply.model.native_pending() {
+                    reply.session_edited = true;
+                }
+                if reply.model.native_pending() {
+                    return Task::batch([effect, dispatch_native(app, target)]);
+                }
+                if reply.options().acp_model_source != Some(AcpModelSource::CliLocal) {
+                    reply.native_scope = None;
+                } else if choose_model {
+                    return effect;
                 }
                 if reset {
                     return Task::batch([effect, app.remember_task_comment_model(None)]);
@@ -358,6 +526,7 @@ pub(super) fn update(app: &mut App, target: CommentTarget, action: Action) -> Ta
             if reply.scope.as_ref() != Some(&scope) {
                 return load(app, target);
             }
+            reply.native_scope = None;
             reply.model = Default::default();
             draft.comment_id = None;
             return app.remember_task_comment_model(None);

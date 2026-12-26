@@ -447,6 +447,7 @@ impl<H: GatewayExecutorHost> StoreBackedAgentSchedulerGateway<H> {
             })
             .await;
         let execution = Execution {
+            resume_backend: None,
             acp_native_selection: None,
             duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
             started_at_ms: Some(started_at_ms),

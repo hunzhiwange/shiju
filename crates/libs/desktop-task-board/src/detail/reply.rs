@@ -3,7 +3,11 @@ use crate::creation::{AiAgent, AiDirectory};
 use desktop_chat_input::input_panel::execution_model_picker as models;
 use desktop_chat_input::input_panel::panel::{AgentPicker, AgentPickerAction};
 use serde::{Deserialize, Serialize};
-use vw_api_acp_model::acp_model_source::AcpSessionModelSelection;
+use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpSessionModelSelection};
+
+#[cfg(test)]
+#[path = "reply_native_tests.rs"]
+mod reply_native_tests;
 use vw_api_agent_scheduler::{
     AgentSchedulerTaskReplyDelivery as Delivery, AgentSchedulerTaskReplyMode as Mode,
     AgentSchedulerTaskReplyOptions as Options, AgentSchedulerTaskReplySession as Session,
@@ -165,6 +169,9 @@ pub enum Action {
     AgentPicker(AgentPickerAction),
     Model(models::Action),
     InheritModel,
+    Resume(String),
+    NewSession,
+    NativeLoaded(Box<models::NativeReply>),
     OpenReferences,
     OpenReferencePicker(ReferenceKind),
     CloseReferences,
@@ -184,6 +191,9 @@ pub enum Action {
 pub struct ReplyDraft {
     pub agent: Option<String>,
     pub model: models::Picker,
+    pub native_scope: Option<models::NativeScope>,
+    pub session_id: Option<String>,
+    pub session_edited: bool,
     pub agent_picker: AgentPicker,
     pub resources: Options,
     pub request: Option<u64>,
@@ -198,12 +208,26 @@ pub struct ReplyDraft {
 }
 
 impl ReplyDraft {
+    pub fn supports_native(&self) -> bool {
+        self.directory
+            .as_ref()
+            .and_then(|d| d.execution.as_ref())
+            .and_then(|e| e.acp_sources.as_ref())
+            .is_some_and(|sources| {
+                sources.contains(
+                    &vw_api_acp_model::acp_model_source::AcpModelSourceCapability::Supported {
+                        source: AcpModelSource::CliLocal,
+                    },
+                )
+            })
+    }
+
     pub fn loading_session(&self) -> bool {
         self.agent.is_some() && (self.request.is_some() || self.session_request.is_some())
     }
 
     pub fn close_popups(&mut self) {
-        self.model.open = false;
+        self.model.dismiss();
         self.agent_picker.open = false;
         self.reference_picker = None;
     }
@@ -234,6 +258,7 @@ impl ReplyDraft {
 
     pub fn options(&self) -> Options {
         let mut options = self.resources.clone();
+        options.acp_native_selection = None;
         if let Some(model) = &self.model.model {
             if self
                 .directory
@@ -242,6 +267,12 @@ impl ReplyDraft {
                 .is_some_and(|d| d.acp_backend.is_some())
             {
                 options.acp_model_source = Some(model.source);
+                if model.source == AcpModelSource::CliLocal {
+                    options.acp_native_selection = self.model.acp_native_selection().cloned();
+                    options.model = None;
+                    options.reasoning_effort = None;
+                    return options;
+                }
             }
             options.model.clone_from(&model.model);
         }
@@ -250,6 +281,18 @@ impl ReplyDraft {
     }
 
     fn settings_valid(&self, agent: &str) -> bool {
+        if self.session_id.is_some()
+            && (!self.supports_native()
+                || self.native_scope.is_none()
+                || self.model.model.as_ref().is_none_or(|m| m.source != AcpModelSource::CliLocal))
+        {
+            return false;
+        }
+        if self.model.native_pending()
+            || (self.session_edited && self.model.native_error().is_some())
+        {
+            return false;
+        }
         if self.agent.is_none()
             && self.model.model.is_none()
             && self.options() == Options::default()
@@ -278,11 +321,56 @@ impl ReplyDraft {
 }
 
 impl State {
+    pub fn resumable_turn(
+        &self,
+        target: &CommentTarget,
+        agent: &str,
+        backend: &str,
+    ) -> Option<&vw_api_agent_scheduler::AgentSchedulerTaskAgentTurnDto> {
+        let CommentTarget::Reply(root) = target else { return None };
+        self.data
+            .as_ref()?
+            .collaboration
+            .comments
+            .iter()
+            .rev()
+            .filter(|c| {
+                c.can_manage && !c.deleted && (&c.id == root || c.reply_to.as_ref() == Some(root))
+            })
+            .filter_map(|c| c.agent_turn.as_ref())
+            .find(|turn| {
+                turn.agent == agent
+                    && turn.status
+                        == vw_api_agent_scheduler::AgentSchedulerTaskAgentTurnStatus::Completed
+                    && turn.execution.as_ref().and_then(|e| e.resume_backend.as_deref())
+                        == Some(backend)
+            })
+    }
+
+    pub fn session_editable(&self, draft: &CommentDraft) -> bool {
+        use vw_api_acp_model::native_options::AcpNativeError;
+        matches!(self.reply_session(draft).0, Session::Missing | Session::Idle)
+            && (draft.reply.session_id.is_none()
+                || !matches!(
+                    draft.reply.model.native_error(),
+                    Some(AcpNativeError::ReadOnly | AcpNativeError::Busy)
+                ))
+    }
+
     pub fn reply_agent<'a>(&'a self, draft: &'a CommentDraft) -> Option<&'a str> {
         draft.reply.agent.as_deref().or_else(|| self.data.as_ref()?.reply_agent.as_deref())
     }
 
     pub fn reply_session<'a>(&'a self, draft: &'a CommentDraft) -> (Session, Option<&'a str>) {
+        let (session, turn) = self.reply_queue(draft);
+        if draft.reply.session_id.is_some() && session == Session::Missing {
+            // The scheduler reports an empty agent queue, even for a saved session.
+            return (Session::Idle, None);
+        }
+        (session, turn)
+    }
+
+    fn reply_queue<'a>(&'a self, draft: &'a CommentDraft) -> (Session, Option<&'a str>) {
         if let Some(agent) = &draft.reply.agent {
             if draft.reply.loading_session() {
                 return (Session::Unavailable, None);
@@ -307,6 +395,9 @@ impl State {
             return false;
         }
         let (session, turn) = self.reply_session(draft);
+        if draft.reply.session_id.is_some() && mode != Mode::Start {
+            return false;
+        }
         match mode {
             Mode::Start => matches!(session, Session::Missing | Session::Idle),
             Mode::Queue => session == Session::Busy,
@@ -354,11 +445,15 @@ impl State {
         let mode = self.reply_mode(draft)?;
         let options = draft.reply.options();
         Some(Delivery {
-            session_id: None,
+            session_id: draft.reply.session_id.clone(),
             agent: agent.to_owned(),
             mode,
-            execution: (draft.reply.agent.is_some() || options != Options::default())
-                .then_some(options),
+            execution: (if draft.reply.session_id.is_some() {
+                draft.reply.session_edited
+            } else {
+                draft.reply.agent.is_some() || options != Options::default()
+            })
+            .then_some(options),
             active_turn_id: match &draft.delivery {
                 CommentDelivery::Restart(id) => Some(id.clone()),
                 _ => None,

@@ -27,6 +27,7 @@ mod focus;
 mod native;
 use focus::Focus;
 pub use native::{NativeAction, NativeRequest};
+pub use desktop_session::message::chat::native::{NativeReply, NativeScope};
 pub fn control_id(picker: &str, target: &str) -> Id {
     focus::id(picker, target)
 }
@@ -392,6 +393,21 @@ impl Picker {
             "trigger"
         };
         focus::id(id, target)
+    }
+
+    pub fn dismiss(&mut self) {
+        self.open = false;
+        self.native.cancel_load();
+    }
+
+    pub fn session_view(&self, i18n: I18n, id: &str, editable: bool) -> Element<'static, Action> {
+        let toggle = if self.open { Action::Close } else { Action::Open };
+        let trigger = super::model_views::native_model_button(self, i18n, false, self.open, toggle.clone());
+        let trigger = Focus::target(trigger, focus::id(id, "trigger"), move |key| {
+            focus::activate(key).then(|| toggle.clone())
+        });
+        let panel = self.open.then(|| self.native_popover(i18n, id, editable, None, |action| action));
+        super::composer::Picker::new(panel, Action::Close).align_right().view(trigger)
     }
 
     pub fn view(&self, context: Context<'_>, i18n: I18n, id: &str) -> Element<'static, Action> {

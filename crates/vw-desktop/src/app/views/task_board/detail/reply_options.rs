@@ -34,7 +34,13 @@ pub(super) fn summary(i18n: I18n, draft: &CommentDraft) -> Option<Element<'stati
     let reply = &draft.reply;
     let options = reply.options();
     let mut labels = Vec::new();
-    if let Some(model) = &options.model {
+    if options.acp_model_source
+        == Some(vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
+    {
+        let (model, level) = reply.model.native_summary(i18n);
+        labels.push(model);
+        labels.extend(level);
+    } else if let Some(model) = &options.model {
         labels.push(model.clone());
     } else if let Some(source) = options.acp_model_source {
         use vw_api_acp_model::acp_model_source::AcpModelSource;
@@ -127,10 +133,27 @@ pub(super) fn controls<'a>(
     let comment_only = app.task_board.detail.is_comment_only(draft);
     let reply = &draft.reply;
     let id = picker_id(target);
+    let state = &app.task_board.detail;
+    let live = reply.session_id.is_some();
+    let editable = state.session_editable(draft);
+    let resume = agent.and_then(|agent| {
+        let execution = reply.directory.as_ref()?.execution.as_ref()?;
+        state.resumable_turn(target, agent, execution.acp_backend.as_deref()?)
+    });
     let target = target.clone();
     let action = move |action| event(Event::ReplyOptions(target.clone(), action));
     let mut controls = Controls::default();
     let loading = reply.request.is_some();
+    if live && !comment_only {
+        controls.context.push(
+            control(
+                i18n.__("新建会话"),
+                (!pending && !loading && !reply.model.native_pending())
+                    .then(|| action(Action::NewSession)),
+            )
+            .into(),
+        );
+    }
     if let Some(directory) = reply.directory.as_ref().filter(|_| !comment_only) {
         let default =
             AiAgent { id: String::new(), label: i18n.__("任务默认智能体").to_owned() };
@@ -150,18 +173,33 @@ pub(super) fn controls<'a>(
             agent_choices(app, i18n, agents, current, |id| {
                 action(Action::PickAgent((!id.is_empty()).then_some(id)))
             }),
-            !pending && !loading,
+            !pending && !loading && !live,
             move |event| picker(Action::AgentPicker(event)),
             configure,
         ));
         if reply.loaded_agent.as_deref() == agent && !pending && !loading {
             if let Some(execution) = &directory.execution {
-                controls.model =
-                    Some(reply.model.view(execution.model_context(), i18n, &id).map({
-                        let action = action.clone();
-                        move |value| action(Action::Model(value))
-                    }));
-                if execution.acp_backend.is_some()
+                let picker = if live {
+                    reply.model.session_view(i18n, &id, editable)
+                } else {
+                    if let Some(turn) = resume.filter(|_| reply.supports_native()) {
+                        controls.context.push(
+                            control(
+                                i18n.__("恢复会话"),
+                                (editable && !reply.model.native_pending())
+                                    .then(|| action(Action::Resume(turn.session_id.clone()))),
+                            )
+                            .into(),
+                        );
+                    }
+                    reply.model.view(execution.model_context(), i18n, &id)
+                };
+                controls.model = Some(picker.map({
+                    let action = action.clone();
+                    move |value| action(Action::Model(value))
+                }));
+                if !live
+                    && execution.acp_backend.is_some()
                     && (reply.model.model.is_some() || reply.model.reasoning_effort.is_some())
                 {
                     controls.context.push(
@@ -201,7 +239,7 @@ pub(super) fn controls<'a>(
             && reply.directory.as_ref().is_some_and(|directory| {
                 !directory.unavailable.is_empty()
                     || directory.execution.as_ref().is_some_and(|agent| {
-                        agent.models.is_none()
+                        (agent.models.is_none() && !reply.supports_native())
                             || agent.acp_backend.is_some() && agent.acp_sources.is_none()
                     })
             }))

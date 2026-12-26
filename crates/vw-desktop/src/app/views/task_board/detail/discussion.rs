@@ -239,7 +239,7 @@ fn composer_body<'a>(app: &'a App, i18n: I18n, target: CommentTarget) -> Element
     if !state.reply_selection_current(draft) {
         options.context.push(muted(i18n.__("会话状态已变化，请重新选择发送方式。")).into());
     }
-    if !state.reply_settings_valid(draft) && draft.reply.request.is_none() {
+    if !state.reply_settings_valid(draft) && draft.reply.request.is_none() && !draft.reply.model.native_pending() {
         options.context.push(
             muted(i18n.__("回复的智能体、模型或引用不可用。"))
                 .wrapping(text::Wrapping::WordOrGlyph)

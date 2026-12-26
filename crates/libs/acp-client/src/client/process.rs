@@ -160,6 +160,17 @@ impl AcpClient {
         discard_stderr: bool,
         directory: Option<&Path>,
     ) -> Result<ProcessHandles, AcpError> {
+        self.spawn_scoped(discard_stderr, directory, false)
+    }
+
+    pub(super) fn spawn_scoped(
+        &self,
+        discard_stderr: bool,
+        directory: Option<&Path>,
+        draft: bool,
+    ) -> Result<ProcessHandles, AcpError> {
+        #[cfg(not(target_os = "macos"))]
+        let _ = draft;
         #[cfg(windows)]
         if self.agent_name == "junie" && self.config.env.contains_key("SHIJU_JUNIE_CONFIG") {
             return junie_windows::spawn(self, directory);
@@ -821,6 +832,23 @@ impl AcpClient {
                 }
                 _ => {}
             }
+        }
+        #[cfg(target_os = "macos")]
+        if draft && acp_agent_registry::agent_registry::built_in_agent_key(&self.agent_name).is_some() {
+            // Wrap the validated command only after all native launch checks. Deny
+            // history/config writes and remote calls even during initialize.
+            let inner = cmd.as_std();
+            let mut sandbox = tokio::process::Command::new("/usr/bin/sandbox-exec");
+            sandbox.args(["-p", "(version 1)(deny default)(allow process-exec file-read* sysctl-read mach-lookup)(allow file-write* (literal \"/dev/null\"))"])
+                .arg(inner.get_program()).args(inner.get_args())
+                .current_dir(directory.ok_or_else(|| AcpError::Initialize("Missing ACP draft workspace".into()))?)
+                .env_clear();
+            for key in ["HOME", "LANG", "LC_ALL", "PATH", "TMPDIR"] {
+                if let Some(value) = std::env::var_os(key) {
+                    sandbox.env(key, value);
+                }
+            }
+            cmd = sandbox;
         }
         cmd
             .stdin(Stdio::piped())

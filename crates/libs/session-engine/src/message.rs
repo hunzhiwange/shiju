@@ -24,19 +24,28 @@ pub async fn lock_stream_prompt(
     lock_history_key(&format!("stream-prompt/{scope}")).await
 }
 
+pub fn try_lock_stream_prompt(
+    tenant: &vw_api_transport::TenantScope,
+    project_id: &str,
+    session_id: &str,
+) -> Option<tokio::sync::OwnedMutexGuard<()>> {
+    let scope = json!([tenant, project_id, session_id]);
+    history_lock(&format!("stream-prompt/{scope}")).try_lock_owned().ok()
+}
+
 async fn lock_history_key(session_id: &str) -> tokio::sync::OwnedMutexGuard<()> {
-    let lock = {
-        let mut locks = HISTORY_LOCKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        if let Some(lock) = locks.get(session_id).and_then(Weak::upgrade) {
-            lock
-        } else {
-            locks.retain(|_, lock| lock.strong_count() > 0);
-            let lock = Arc::new(HistoryLock::new(()));
-            locks.insert(session_id.to_string(), Arc::downgrade(&lock));
-            lock
-        }
-    };
-    lock.lock_owned().await
+    history_lock(session_id).lock_owned().await
+}
+
+fn history_lock(session_id: &str) -> Arc<HistoryLock> {
+    let mut locks = HISTORY_LOCKS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if let Some(lock) = locks.get(session_id).and_then(Weak::upgrade) {
+        return lock;
+    }
+    locks.retain(|_, lock| lock.strong_count() > 0);
+    let lock = Arc::new(HistoryLock::new(()));
+    locks.insert(session_id.to_string(), Arc::downgrade(&lock));
+    lock
 }
 
 pub mod event {

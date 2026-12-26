@@ -60,3 +60,6 @@ pub(crate) use acp::{
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod native_tools;
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use acp::request::RuntimeHost as NativeOptionsHost;

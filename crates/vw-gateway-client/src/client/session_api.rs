@@ -1,3 +1,4 @@
+use vw_api_acp_model::native_options::{AcpNativeDraftRequest, AcpNativeResponse, AcpNativeSessionUpdate};
 use serde::de::DeserializeOwned;
 
 
@@ -18,6 +19,37 @@ use todo_types::Todo;
 pub use gateway_session::SessionUiLoadResult;
 
 impl GatewayClient {
+    pub async fn acp_native_draft(
+        &self,
+        form: &str,
+        request: &AcpNativeDraftRequest,
+    ) -> Result<AcpNativeResponse, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .acp_native_draft(form, request)
+            .await
+    }
+
+    pub async fn acp_native_options(
+        &self,
+        session_id: &str,
+        directory: Option<&str>,
+    ) -> Result<AcpNativeResponse, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .acp_native_options(session_id, directory)
+            .await
+    }
+
+    pub async fn acp_native_update(
+        &self,
+        session_id: &str,
+        directory: Option<&str>,
+        update: &AcpNativeSessionUpdate,
+    ) -> Result<AcpNativeResponse, String> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .acp_native_update(session_id, directory, update)
+            .await
+    }
+
     pub async fn acp_model_source_capabilities(
         &self,
         agent: &str,

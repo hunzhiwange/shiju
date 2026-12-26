@@ -37,6 +37,12 @@ pub async fn discover<H: SelectionHost>(
         }
         if let Some(intent) = &intent {
             intent.validate()?;
+            if intent.values.iter().any(|entry| {
+                matches!(&entry.address, AcpNativeAddress::Config(id)
+                    if acp_access_policy::session_mode_preference::is_private_config_key(id))
+            }) {
+                return Err(Failure::ReadOnly);
+            }
             if intent.backend != backend {
                 return Err(Failure::BackendMismatch);
             }

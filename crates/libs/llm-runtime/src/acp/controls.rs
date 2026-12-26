@@ -396,9 +396,19 @@ pub async fn read(host: &Host, session_id: &str, directory: &str) -> Result<AcpS
 pub async fn native_session(
     host: &Host, session_id: &str, directory: &str, update: Option<AcpNativeSessionUpdate>,
 ) -> Result<AcpNativeCatalog, AcpNativeError> {
+    bound_native_session(host, session_id, directory, None, update).await
+}
+
+pub async fn bound_native_session(
+    host: &Host, session_id: &str, directory: &str, backend: Option<&str>,
+    update: Option<AcpNativeSessionUpdate>,
+) -> Result<AcpNativeCatalog, AcpNativeError> {
     let _session = super::lifecycle::try_lock(&(host.tenant)(), session_id, directory).map_err(|_| AcpNativeError::Busy)?;
     let saved = (host.open)(session_id, directory).and_then(|s| s.read()).map_err(|_| AcpNativeError::Rejected)?
         .filter(|s| s.has_started()).ok_or(AcpNativeError::ConnectionRequired)?;
+    if backend.is_some_and(|expected| expected != saved.agent) {
+        return Err(AcpNativeError::BackendMismatch);
+    }
     if saved.model.source != AcpModelSource::CliLocal || saved.agent == acp_agent_registry::EMPLOYEE_ACP_BACKEND {
         return Err(AcpNativeError::SourceMismatch);
     }

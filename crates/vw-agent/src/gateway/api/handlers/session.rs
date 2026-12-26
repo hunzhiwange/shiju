@@ -39,6 +39,7 @@ pub(crate) fn router() -> Router<AppState> {
             "/acp-model-source/{agent}",
             get(acp_options::source_capabilities).post(acp_options::validate_source),
         )
+        .route("/acp-native-draft", post(acp_options::draft))
         .route("/chat/stream", post(chat_stream))
         .route("/chat/employee-account/revoke", post(employee_account::revoke_account))
         .route("/chat/stream/{request_id}/stop", post(chat_stream_stop))

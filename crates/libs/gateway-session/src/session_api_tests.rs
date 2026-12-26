@@ -996,3 +996,42 @@ async fn scoped_diff_request_reconnects_with_same_scope_and_keeps_cli_vector() {
     assert_eq!(server.take_request().path, "/v1/session/s/diff");
     server.join();
 }
+
+#[tokio::test]
+async fn acp_native_14_client_keeps_draft_and_session_scopes_separate() {
+    use vw_api_acp_model::native_options::*;
+    let server = test_support::server(vec![
+        (200, json!("no_capability")),
+        (200, json!({"failed":"busy"})),
+        (200, json!({"failed":"connection_required"})),
+    ]);
+    let client = server.client();
+    let request = AcpNativeDraftRequest::Query(AcpNativeDraft {
+        project_id: "p".into(),
+        agent: "profile".into(),
+    });
+    assert_eq!(
+        client.acp_native_draft("window 2", &request).await.unwrap(),
+        AcpNativeResponse::NoCapability
+    );
+    let sent = server.take_request();
+    assert_eq!(sent.path, "/v1/acp-native-draft?form=window+2");
+    assert_eq!(sent.body, json!({"query":{"project_id":"p","agent":"profile"}}));
+    assert_eq!(
+        client.acp_native_options("s/1", Some("/repo")).await.unwrap(),
+        AcpNativeResponse::Failed(AcpNativeError::Busy)
+    );
+    assert_eq!(
+        server.take_request().path,
+        "/v1/session/s%2F1/acp-options?directory=%2Frepo&native=true"
+    );
+    assert_eq!(
+        client.acp_native_update("s/1", None, &AcpNativeSessionUpdate::Clear).await.unwrap(),
+        AcpNativeResponse::Failed(AcpNativeError::ConnectionRequired)
+    );
+    let sent = server.take_request();
+    assert_eq!(sent.method, "PUT");
+    assert_eq!(sent.path, "/v1/session/s%2F1/acp-options?native=true");
+    assert_eq!(sent.body, json!("clear"));
+    server.join();
+}

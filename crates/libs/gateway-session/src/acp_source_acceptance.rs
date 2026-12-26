@@ -302,3 +302,240 @@ pub async fn acp_public_permission_options_reject_direct_put_and_chat_over_http<
     }
     server.abort();
 }
+
+pub async fn native_http<H: ProfileAcceptanceHost>(router: Router) {
+    use vw_api_acp_model::native_options::{AcpNativeError as E, AcpNativeResponse as R};
+    let _env = H::env_lock().lock().await;
+    let _fixture = H::recovery("https://example.test/v1", Some("fixture-key")).await;
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = workspace.path().to_str().unwrap();
+    let peer = workspace.path().join("peer.py");
+    let log = workspace.path().join("methods");
+    std::fs::write(&peer, r#"
+import json, sys
+model = dict(id="engine", name="Engine", type="select", category="model", currentValue="a",
+             options=[dict(value=v, name=v) for v in ("a","b")])
+for line in sys.stdin:
+    r = json.loads(line)
+    if "id" not in r or "method" not in r: continue
+    m = r["method"]
+    with open(sys.argv[1],"a") as log: print(m, file=log)
+    result = {}
+    if m == "initialize": result = dict(protocolVersion=1, agentCapabilities={}, authMethods=[])
+    elif m == "session/new":
+        result = dict(sessionId="native14", configOptions=[model],
+                      modes=dict(currentModeId="default",availableModes=[dict(id="default",name="Default")]))
+    elif m == "session/set_config_option":
+        assert r["params"]["configId"] == "engine"
+        model["currentValue"] = r["params"]["value"]
+        result = dict(configOptions=[model])
+    elif m == "session/prompt":
+        assert model["currentValue"] == "b"
+        print(json.dumps(dict(jsonrpc="2.0",method="session/update",params=dict(sessionId="native14",
+            update=dict(sessionUpdate="agent_message_chunk",content=dict(type="text",text="fixture-answer"))))),flush=True)
+        result = dict(stopReason="end_turn")
+    print(json.dumps(dict(jsonrpc="2.0",id=r["id"],result=result)),flush=True)
+"#).unwrap();
+    agent_config::runtime::update(json!({
+        "acp":{"claude":{"command":"python3","args":[peer,log],"env":{}}},
+        "agents":{"acp-claude":{"enabled":true}}
+    }))
+    .await
+    .unwrap();
+    H::invalidate_cache().await;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    let http = reqwest::Client::builder()
+        .no_proxy()
+        .timeout(std::time::Duration::from_secs(25))
+        .build()
+        .unwrap();
+    let session = http
+        .post(format!("{base}/session"))
+        .query(&[("directory", directory)])
+        .json(&json!({"title":"native options"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json::<session_info::Info>()
+        .await
+        .unwrap();
+    let url = format!("{base}/acp-native-draft?form=window-1");
+    let draft = json!({"project_id":session.project_id,"agent":"acp-claude"});
+    let query = json!({"query":draft});
+    assert_eq!(
+        http.post(format!("{base}/other/acp-native-draft?form=window-1"))
+            .json(&query)
+            .send()
+            .await
+            .unwrap()
+            .json::<R>()
+            .await
+            .unwrap(),
+        R::Failed(E::MissingDirectory)
+    );
+    assert_eq!(
+        http.get(format!("{base}/other/session/{}/acp-options?native=true", session.id))
+            .send()
+            .await
+            .unwrap()
+            .json::<R>()
+            .await
+            .unwrap(),
+        R::Failed(E::MissingDirectory)
+    );
+    for body in [
+        json!({"query":{"project_id":"missing-project","agent":"acp-claude"}}),
+        json!({"query":{"project_id":session.project_id,"agent":"unknown-profile"}}),
+    ] {
+        assert!(matches!(
+            http.post(&url).json(&body).send().await.unwrap().json::<R>().await.unwrap(),
+            R::Failed(E::MissingDirectory | E::BackendMismatch)
+        ));
+    }
+    for body in [
+        json!({"query":{"project_id":session.project_id,"agent":"acp-claude","command":"private"}}),
+        json!({"preview":{"draft":draft,"acp_native_selection":{"backend":"claude",
+            "values":[{"address":{"config":"sandbox"},"value":"off"}]}}}),
+    ] {
+        let reply = http.post(&url).json(&body).send().await.unwrap();
+        assert!(reply.status().is_client_error());
+        assert!(!reply.text().await.unwrap().contains("private"));
+    }
+    assert!(
+        http.post(&url)
+            .header("x-directory", directory)
+            .json(&query)
+            .send()
+            .await
+            .unwrap()
+            .status()
+            .is_client_error()
+    );
+    let wrong = json!({"backend":"qoder","values":[{"address":"model","value":"b"}]});
+    let preview = json!({"preview":{"draft":draft,"acp_native_selection":wrong}});
+    assert_eq!(
+        http.post(&url).json(&preview).send().await.unwrap().json::<R>().await.unwrap(),
+        R::Failed(E::BackendMismatch)
+    );
+    let selection = |value: &str| json!({"backend":"claude","values":[{"address":{"config":"engine"},"value":value}]});
+    let private = json!({"preview":{"draft":draft,"acp_native_selection":{
+        "backend":"claude","values":[{"address":{"config":"edit_approval_policy"},"value":"never"}]
+    }}});
+    assert_eq!(
+        http.post(&url).json(&private).send().await.unwrap().json::<R>().await.unwrap(),
+        R::Failed(E::ReadOnly)
+    );
+    // Unreviewed project commands must not launch for either draft operation.
+    for body in [query, json!({"preview":{"draft":draft,"acp_native_selection":selection("b")}})] {
+        assert_eq!(
+            http.post(&url).json(&body).send().await.unwrap().json::<R>().await.unwrap(),
+            R::Failed(E::ConnectionRequired)
+        );
+    }
+    let options = format!("{base}/session/{}/acp-options?native=true", session.id);
+    assert_eq!(
+        http.get(&options).send().await.unwrap().json::<R>().await.unwrap(),
+        R::Failed(E::ConnectionRequired)
+    );
+    let guard = session_engine::message::lock_stream_prompt(
+        &H::current_tenant_scope(),
+        &session.project_id,
+        &session.id,
+    )
+    .await;
+    assert_eq!(
+        http.put(&options).json("clear").send().await.unwrap().json::<R>().await.unwrap(),
+        R::Failed(E::Busy)
+    );
+    drop(guard);
+    let rejected = http.post(format!("{base}/chat/stream")).query(&[("directory",directory)])
+        .json(&json!({"session_id":session.id,"agent":"acp-claude","acp_model_source":"cli_local",
+            "options":{"acp_native_selection":wrong},"messages":[{"role":"user","content":"reject"}]}))
+        .send().await.unwrap();
+    assert!(
+        rejected.status().is_client_error()
+            || rejected.text().await.unwrap().contains("chat.error")
+    );
+    let other = tempfile::tempdir().unwrap();
+    assert_eq!(
+        http.get(&options)
+            .query(&[("directory", other.path().to_str().unwrap())])
+            .send()
+            .await
+            .unwrap()
+            .json::<R>()
+            .await
+            .unwrap(),
+        R::Failed(E::MissingDirectory)
+    );
+    assert!(!log.exists());
+    let config = H::config().await.unwrap();
+    assert_eq!(config.acp["claude"].args[0], peer.to_str().unwrap());
+    let result = http
+        .post(format!("{base}/chat/stream"))
+        .query(&[("directory", directory)])
+        .json(&json!({"session_id":session.id,"agent":"acp-claude","acp_model_source":"cli_local",
+            "options":{"cwd":directory,"full_access":false,"acp_native_selection":selection("b")},
+            "messages":[{"role":"user","content":"fixture"}]}))
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(result.contains("fixture-answer") && result.contains("chat.done"), "{result}");
+    let current = |response: R| {
+        let R::Catalog(catalog) = response else { panic!("expected live catalog") };
+        catalog
+            .options
+            .into_iter()
+            .find(|o| o.category.as_deref() == Some("model"))
+            .unwrap()
+            .current
+    };
+    use vw_api_acp_model::native_options::AcpNativeValue::Select;
+    assert_eq!(
+        current(http.get(&options).send().await.unwrap().json().await.unwrap()),
+        Some(Select("b".into()))
+    );
+    let change = |value: &str| {
+        http.put(&options).json(&json!({"set":{"acp_native_selection":selection(value)}}))
+    };
+    assert_eq!(
+        change("unavailable").send().await.unwrap().json::<R>().await.unwrap(),
+        R::Failed(E::InvalidChoice)
+    );
+    assert_eq!(
+        current(change("a").send().await.unwrap().json().await.unwrap()),
+        Some(Select("a".into()))
+    );
+    assert_eq!(
+        current(http.get(&options).send().await.unwrap().json().await.unwrap()),
+        Some(Select("a".into()))
+    );
+    let mut forced = H::load_binding(&session.project_id, &session.id).await.unwrap().unwrap();
+    forced.force_model_selection = true;
+    H::save_binding(&session.project_id, &session.id, &forced).await.unwrap();
+    assert_eq!(
+        change("b").send().await.unwrap().json::<R>().await.unwrap(),
+        R::Failed(E::SourceMismatch)
+    );
+    forced.force_model_selection = false;
+    H::save_binding(&session.project_id, &session.id, &forced).await.unwrap();
+    let locked = http
+        .put(format!("{base}/session/{}/acp-model-source", session.id))
+        .json(&json!({"agent":"qoder","selection":{"source":"cli_local"}}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(locked.status(), reqwest::StatusCode::BAD_REQUEST);
+    let calls = std::fs::read_to_string(log).unwrap();
+    assert_eq!(calls.lines().filter(|m| *m == "session/new").count(), 1);
+    assert_eq!(calls.lines().filter(|m| *m == "session/prompt").count(), 1);
+    assert_eq!(calls.lines().filter(|m| *m == "session/set_config_option").count(), 2);
+    server.abort();
+}

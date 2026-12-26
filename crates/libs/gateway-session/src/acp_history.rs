@@ -14,7 +14,7 @@ pub(super) fn requires_persisted_history(source: AcpModelSource, backend: Option
         && matches!(backend, Some("aionrs" | "harn"))
 }
 
-fn validate_scope(
+pub(crate) fn validate_scope(
     info: &session_info::Info,
     session: &str,
     project: &str,

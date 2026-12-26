@@ -38,7 +38,7 @@ use session_port::child_agent::ChildAgentTerminalState;
 use session_ui_types as ui_models;
 
 #[path = "acp_history.rs"]
-mod acp_history;
+pub(crate) mod acp_history;
 #[path = "stream_transcript.rs"]
 mod stream_transcript;
 

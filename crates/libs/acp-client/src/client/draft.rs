@@ -44,7 +44,7 @@ impl AcpClient {
                     return;
                 }
                 let ProcessHandles { mut child, stderr_task } =
-                    match client.spawn_child_at(true, Some(&cwd)) {
+                    match client.spawn_scoped(true, Some(&cwd), true) {
                         Ok(process) => process,
                         Err(err) => {
                             let failure = match err {

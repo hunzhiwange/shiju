@@ -1,3 +1,4 @@
+use vw_api_acp_model::native_options::{AcpNativeDraftRequest, AcpNativeResponse, AcpNativeSessionUpdate};
 use std::collections::HashMap;
 
 use serde::{Deserialize};
@@ -97,6 +98,39 @@ impl From<ChatSessionWithRaw> for SessionUiLoadResult {
 }
 
 impl GatewaySessionClient {
+    pub async fn acp_native_draft(
+        &self,
+        form: &str,
+        request: &AcpNativeDraftRequest,
+    ) -> Result<AcpNativeResponse, String> {
+        self.transport
+            .post_json("/v1/acp-native-draft", &[("form".into(), form.into())], request)
+            .await
+    }
+
+    pub async fn acp_native_options(
+        &self,
+        session_id: &str,
+        directory: Option<&str>,
+    ) -> Result<AcpNativeResponse, String> {
+        let mut query = directory_query(directory);
+        query.push(("native".into(), "true".into()));
+        self.transport.get_json(&format!("{}/acp-options", session_path(session_id)?), &query).await
+    }
+
+    pub async fn acp_native_update(
+        &self,
+        session_id: &str,
+        directory: Option<&str>,
+        update: &AcpNativeSessionUpdate,
+    ) -> Result<AcpNativeResponse, String> {
+        let mut query = directory_query(directory);
+        query.push(("native".into(), "true".into()));
+        self.transport
+            .put_json(&format!("{}/acp-options", session_path(session_id)?), &query, update)
+            .await
+    }
+
     pub async fn acp_model_source_capabilities(
         &self,
         agent: &str,

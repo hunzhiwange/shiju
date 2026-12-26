@@ -2965,6 +2965,19 @@ pub(super) fn agent_launch_options(
     Some((
         CliWorkbenchTarget::Acp { agent: agent.key.clone() },
         Some(CliWorkbenchAcpOptions {
+            acp_native_selection: if source == AcpModelSource::CliLocal && employee_target.is_none() {
+                dialog.replace_session.as_ref().and_then(|key| {
+                    let tab = state.projects.get(&key.project)?.tabs.get(&key.session)?;
+                    if tab.session.target != dialog.target
+                        || tab.session.acp_model_source != Some(source)
+                    {
+                        return None;
+                    }
+                    tab.session.acp_native_selection.clone()
+                })
+            } else {
+                None
+            },
             model_source: source,
             model,
             reasoning_effort,
@@ -3089,6 +3102,7 @@ fn duplicate_tab_spec(state: &Workbench, tab: &super::Tab) -> Option<DuplicateTa
                 }
                 (
                     Some(CliWorkbenchAcpOptions {
+                        acp_native_selection: None,
                         model_source: AcpModelSource::CliLocal,
                         model: None,
                         reasoning_effort: None,
@@ -3112,6 +3126,8 @@ fn duplicate_tab_spec(state: &Workbench, tab: &super::Tab) -> Option<DuplicateTa
                 };
                 (
                     Some(CliWorkbenchAcpOptions {
+                        acp_native_selection: tab.session.acp_native_selection.clone()
+                            .filter(|_| model_source == AcpModelSource::CliLocal),
                         model_source,
                         model,
                         reasoning_effort,

@@ -20,6 +20,7 @@ fn workbench_recovery_acp_original_id_is_eligible_after_gateway_restart() {
         target: RecoveryTarget::Acp {
             agent: "codex".into(),
             options: CliWorkbenchAcpOptions {
+                acp_native_selection: None,
                 model_source: AcpModelSource::CliLocal,
                 model: None,
                 reasoning_effort: None,

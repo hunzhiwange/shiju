@@ -105,6 +105,7 @@ impl ModelSource {
             }
         };
         Ok(CliWorkbenchAcpOptions {
+            acp_native_selection: None,
             model_source,
             model,
             reasoning_effort: None,
@@ -134,6 +135,7 @@ impl StartTarget {
             Self::Codex { engine: CodexEngine::Acp, model, .. } => (
                 CliWorkbenchTarget::Acp { agent: "acp-codex".into() },
                 Some(CliWorkbenchAcpOptions {
+                    acp_native_selection: None,
                     model_source: AcpModelSource::SessionModel,
                     model,
                     reasoning_effort: None,

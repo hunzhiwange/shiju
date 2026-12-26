@@ -1,5 +1,6 @@
 use serde::{Deserialize, Serialize};
 pub use vw_api_acp_model::acp_model_source::AcpModelSource;
+pub use vw_api_acp_model::native_options::AcpNativeSelection;
 
 pub const CHILD_CONTEXT_ENV: &str = "SHIJU_WORKBENCH_CONTEXT";
 pub const SHIJU_CLI_APP_ID: &str = "shiju";
@@ -105,6 +106,8 @@ pub struct CliWorkbenchSession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<AcpNativeSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<crate::ReasoningEffortDto>,
     pub state: CliWorkbenchProcessState,
     pub capabilities: CliWorkbenchCapabilities,
@@ -173,6 +176,8 @@ pub struct CliWorkbenchRecoverySession {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub acp_model: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<AcpNativeSelection>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<crate::ReasoningEffortDto>,
     pub auto_resume: bool,
     #[serde(default)]
@@ -233,6 +238,8 @@ pub struct CliWorkbenchAcpOptions {
     pub model_source: AcpModelSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub acp_native_selection: Option<AcpNativeSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reasoning_effort: Option<crate::ReasoningEffortDto>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -373,3 +380,60 @@ pub enum CliWorkbenchDraftAction {
     MarkSubmitted,
     Cancel,
 }
+
+impl StartCliWorkbenchSession {
+    pub fn valid_acp_options(&self) -> bool {
+        match (&self.target, &self.acp) {
+            (CliWorkbenchTarget::Acp { .. }, Some(options)) => options.valid_native_selection(),
+            (CliWorkbenchTarget::Acp { .. }, None) => false,
+            (_, options) => options.is_none(),
+        }
+    }
+}
+
+impl CliWorkbenchAcpOptions {
+    /// The gateway separately checks the profile binding and the live catalog.
+    pub fn valid_native_selection(&self) -> bool {
+        self.acp_native_selection.as_ref().is_none_or(|selection| {
+            self.model_source == AcpModelSource::CliLocal
+                && self.model.is_none()
+                && self.reasoning_effort.is_none()
+                && self.employee_target.is_none()
+                && selection.validate().is_ok()
+        })
+    }
+}
+
+impl CliWorkbenchSession {
+    pub fn native_summary(&self) -> Option<CliWorkbenchNativeSummary> {
+        self.acp_native_selection.as_ref().map(Into::into)
+    }
+}
+
+impl CliWorkbenchRecoverySession {
+    pub fn native_summary(&self) -> Option<CliWorkbenchNativeSummary> {
+        self.acp_native_selection.as_ref().map(Into::into)
+    }
+}
+
+/// Derived from intent only. Never echo raw option identifiers or values as labels.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CliWorkbenchNativeSummary {
+    pub option_count: usize,
+    pub has_model: bool,
+}
+
+impl From<&AcpNativeSelection> for CliWorkbenchNativeSummary {
+    fn from(selection: &AcpNativeSelection) -> Self {
+        Self {
+            option_count: selection.values.len(),
+            has_model: selection.values.iter().any(|entry| {
+                matches!(entry.address, vw_api_acp_model::native_options::AcpNativeAddress::Model)
+            }),
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "cli_workbench_native_tests.rs"]
+mod native_tests;

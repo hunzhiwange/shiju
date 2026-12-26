@@ -220,6 +220,7 @@ pub(super) async fn reopen(
         target,
         acp_model_source: Some(options.model_source),
         acp_model: options.model.clone(),
+        acp_native_selection: options.acp_native_selection.clone(),
         reasoning_effort: options.reasoning_effort,
         state: ProcessState::Ready,
         agent_activity: None,

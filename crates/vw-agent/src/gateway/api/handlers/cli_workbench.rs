@@ -486,11 +486,11 @@ async fn start(
             "surface requires SSH",
         ));
     }
-    if matches!(&request.target, CliWorkbenchTarget::Acp { .. }) != request.acp.is_some() {
+    if !request.valid_acp_options() {
         return Err(error(
             StatusCode::BAD_REQUEST,
             ErrorCode::InvalidRequest,
-            "ACP options are required for ACP targets and forbidden for terminal targets",
+            "ACP options do not match the target or model source",
         ));
     }
     if let Some(acp) = &request.acp
@@ -619,6 +619,7 @@ async fn start(
         target: request.target,
         acp_model_source: Some(acp.model_source),
         acp_model: acp.model.clone(),
+        acp_native_selection: acp.acp_native_selection.clone(),
         reasoning_effort: acp.reasoning_effort,
         state: ProcessState::Ready,
         capabilities,
@@ -704,6 +705,9 @@ async fn validate_acp_start(
     let config_agent_profile::AgentRuntime::Acp { backend } = profile.runtime else {
         return Err(invalid("ACP profile required"));
     };
+    if options.acp_native_selection.as_ref().is_some_and(|selection| selection.backend != backend) {
+        return Err(invalid("ACP native selection backend mismatch"));
+    }
     if source == AcpModelSource::CliLocal && profile.force_model_selection {
         return Err(invalid("ACP profile requires its bound gateway model"));
     }

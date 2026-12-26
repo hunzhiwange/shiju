@@ -427,3 +427,48 @@ fn workbench_recovery_store_uses_private_paths_and_rejects_links() {
     symlink(database, link).unwrap();
     assert!(matches!(RecoveryStore::open(third.path()), Err(Error::Unavailable)));
 }
+
+#[test]
+fn acp_native_09_recovery_keeps_tab_intents_separate() {
+    let state = tempfile::tempdir().unwrap();
+    let cwd = tempfile::tempdir().unwrap();
+    let scope = scope();
+    let make_launch = |level: &str| RecoveryLaunch {
+        target: RecoveryTarget::Acp {
+            agent: "custom-profile".into(),
+            options: serde_json::from_value(serde_json::json!({
+                "model_source":"cli_local",
+                "acp_native_selection":{"backend":"codex","values":[
+                    {"address":"model","value":"org/模型 Pro"},
+                    {"address":{"config":"effort"},"value":level}
+                ]}
+            }))
+            .unwrap(),
+        },
+        ..launch(cwd.path())
+    };
+    let store = RecoveryStore::open(state.path()).unwrap();
+    seed(&store, &scope, "first", make_launch("low"));
+    seed(&store, &scope, "second", make_launch("high"));
+    drop(store);
+    let store = RecoveryStore::open(state.path()).unwrap();
+    for (id, level) in [("first", "low"), ("second", "high")] {
+        let record = store.get(&scope, id).unwrap();
+        assert_eq!(record.launch, make_launch(level));
+        let snapshot = encode(&record).unwrap();
+        for field in ["token", "credential", "authorization", "catalog", "draft", "employee_target"]
+        {
+            assert!(!snapshot.contains(field));
+        }
+        let wrong = NativeSessionRef::Acp {
+            id: "remote".into(),
+            backend: "other".into(),
+            installation_id: "install".into(),
+        };
+        assert!(!wrong.matches_target(&record.launch.target));
+    }
+    let mut invalid = make_launch("low");
+    let RecoveryTarget::Acp { options, .. } = &mut invalid.target else { unreachable!() };
+    options.model = Some("provider/client".into());
+    assert_eq!(store.create(&scope, "mixed", invalid, true, owner(1)), Err(Error::InvalidRecord));
+}

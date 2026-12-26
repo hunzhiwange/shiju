@@ -58,7 +58,10 @@ impl RecoveryTarget {
             }
             Self::ManagedCodex { model } => valid_identifier(model),
             Self::Acp { agent, options } => {
-                valid_identifier(agent) && options.model.as_deref().is_none_or(valid_identifier)
+                valid_identifier(agent)
+                    && options.employee_target.is_none()
+                    && options.valid_native_selection()
+                    && options.model.as_deref().is_none_or(valid_identifier)
             }
         }
     }
@@ -105,8 +108,12 @@ impl NativeSessionRef {
                     && valid_identifier(id)
                     && valid_identifier(installation_id)
             }
-            (Self::Acp { id, backend, installation_id }, RecoveryTarget::Acp { .. }) => {
-                valid_identifier(id)
+            (Self::Acp { id, backend, installation_id }, RecoveryTarget::Acp { options, .. }) => {
+                options
+                    .acp_native_selection
+                    .as_ref()
+                    .is_none_or(|selection| &selection.backend == backend)
+                    && valid_identifier(id)
                     && valid_identifier(backend)
                     && valid_identifier(installation_id)
             }
@@ -904,7 +911,18 @@ fn encode(record: &RecoveryRecord) -> Result<String, Error> {
 }
 
 fn decode(snapshot: &str) -> Result<RecoveryRecord, Error> {
-    serde_json::from_str(snapshot).map_err(|_| Error::Unavailable)
+    let record: RecoveryRecord = serde_json::from_str(snapshot).map_err(|_| Error::Unavailable)?;
+    if let RecoveryTarget::Acp { options, .. } = &record.launch.target
+        && (!record.launch.target.is_valid()
+            || (options.acp_native_selection.is_some()
+                && record
+                    .reference
+                    .as_ref()
+                    .is_some_and(|reference| !reference.matches_target(&record.launch.target))))
+    {
+        return Err(Error::InvalidRecord);
+    }
+    Ok(record)
 }
 
 fn database_error(error: rusqlite::Error) -> Error {

@@ -7,7 +7,7 @@ use iced::widget::pane_grid::{Node, ResizeEvent};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use vw_api_types::cli_workbench::{
-    AcpModelSource, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability,
+    AcpModelSource, AcpNativeSelection, CliWorkbenchCapabilities, CliWorkbenchDeliveryCapability,
     CliWorkbenchProcessState, CliWorkbenchRecoverySession, CliWorkbenchRecoveryStatus as Status,
     CliWorkbenchSession, CliWorkbenchTarget,
 };
@@ -61,6 +61,8 @@ struct SavedTab {
     acp_model_source: Option<AcpModelSource>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     acp_model: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    acp_native_selection: Option<AcpNativeSelection>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     reasoning_effort: Option<vw_api_types::ReasoningEffortDto>,
 }
@@ -274,6 +276,7 @@ impl ProjectLayout {
                             directory: tab.session.directory.clone(),
                             acp_model_source: tab.session.acp_model_source,
                             acp_model: tab.session.acp_model.clone(),
+                            acp_native_selection: tab.session.acp_native_selection.clone(),
                             reasoning_effort: tab.session.reasoning_effort,
                         },
                     )
@@ -318,6 +321,7 @@ impl ProjectLayout {
                 target,
                 acp_model_source: saved.and_then(|tab| tab.acp_model_source),
                 acp_model: saved.and_then(|tab| tab.acp_model.clone()),
+                acp_native_selection: saved.and_then(|tab| tab.acp_native_selection.clone()),
                 reasoning_effort: saved.and_then(|tab| tab.reasoning_effort),
                 state: CliWorkbenchProcessState::Disconnected,
                 agent_activity: None,
@@ -386,6 +390,7 @@ impl Project {
                 target: record.target.clone(),
                 acp_model_source: record.acp_model_source,
                 acp_model: record.acp_model.clone(),
+                acp_native_selection: record.acp_native_selection.clone(),
                 reasoning_effort: record.reasoning_effort,
                 capabilities: CliWorkbenchCapabilities {
                     available: true,
@@ -414,6 +419,7 @@ impl Project {
             tab.session.target.clone_from(&record.target);
             tab.session.acp_model_source = record.acp_model_source;
             tab.session.acp_model.clone_from(&record.acp_model);
+            tab.session.acp_native_selection.clone_from(&record.acp_native_selection);
             tab.session.reasoning_effort = record.reasoning_effort;
             tab.session.directory.clone_from(&record.directory);
             tab.session.capabilities.available = true;

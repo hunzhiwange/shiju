@@ -442,14 +442,16 @@ async fn snapshot(
                     identity.as_ref().map(|(host, boot)| (host.as_str(), *boot)),
                     &directories,
                 );
-                let (acp_model_source, acp_model, reasoning_effort) = match &record.launch.target {
-                    RecoveryTarget::Acp { options, .. } => (
-                        Some(options.model_source),
-                        options.model.clone(),
-                        options.reasoning_effort,
-                    ),
-                    _ => (None, None, None),
-                };
+                let (acp_model_source, acp_model, acp_native_selection, reasoning_effort) =
+                    match &record.launch.target {
+                        RecoveryTarget::Acp { options, .. } => (
+                            Some(options.model_source),
+                            options.model.clone(),
+                            options.acp_native_selection.clone(),
+                            options.reasoning_effort,
+                        ),
+                        _ => (None, None, None, None),
+                    };
                 let automatic_attempts_exhausted = record.automatic_attempts_exhausted();
                 CliWorkbenchRecoverySession {
                     id: record.session_id,
@@ -458,6 +460,7 @@ async fn snapshot(
                     target: target_info(record.launch.target),
                     acp_model_source,
                     acp_model,
+                    acp_native_selection,
                     reasoning_effort,
                     auto_resume: record.auto_resume,
                     automatic_attempts_exhausted,
@@ -844,6 +847,7 @@ fn session_info(
         target,
         acp_model_source: None,
         acp_model: None,
+        acp_native_selection: None,
         reasoning_effort: None,
         state,
     }

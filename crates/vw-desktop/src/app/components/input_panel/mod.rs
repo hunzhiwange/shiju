@@ -351,7 +351,8 @@ pub fn view_for_width(app: &App, width: f32) -> Element<'_, Message> {
         .then(|| workflow_mode_button(i18n, runtime.is_some_and(|r| r.workflow_mode_enabled)));
     let input_text = input_editor.text().to_string();
     let enabled = desktop_chat_input::input_panel::send_controls::has_sendable_input(&input_text, !app.session_state.files.is_empty());
-    let selected_task_model = app.task_model_for_send(task_mode_model);
+    let selected_task_model = app.task_model_for_send(task_mode_model)
+        .filter(|_| !task_mode_enabled || crate::app::message::chat::input::task_mode::ready(app));
     let can_send = enabled && (if task_mode_enabled {
         selected_task_model.is_some()
     } else {

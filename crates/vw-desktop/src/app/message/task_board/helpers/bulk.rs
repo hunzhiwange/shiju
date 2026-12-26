@@ -5,7 +5,7 @@ use vw_api_agent_scheduler::{
     AgentSchedulerBulkCommandRequest, AgentSchedulerBulkCommandResponse, AgentSchedulerCommandRequest,
 };
 
-async fn submit_agent_scheduler_bulk_command(
+pub(crate) async fn submit_agent_scheduler_bulk_command(
     project_path: &str,
     commands: Vec<AgentSchedulerCommandRequest>,
     action_label: &str,

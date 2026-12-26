@@ -285,6 +285,29 @@ pub fn prepare_manual_merge(
     ManualMergeEffect::Dispatch(task)
 }
 
+/// A reset is meaningful only on the exact standalone execution identity.
+pub fn native_selection_commands(
+    tasks: &[Task], source: &Task, selection: Option<vw_api_agent_scheduler::AcpNativeSelection>,
+) -> Vec<vw_api_agent_scheduler::AgentSchedulerCommandRequest> {
+    use vw_api_agent_scheduler::*;
+    let Some(backend) = crate::draft::independent_native_backend(source) else { return vec![] };
+    if selection.as_ref().is_some_and(|value| validate_task_native_selection(
+        value, Some(&source.model), Some(backend), false,
+    ).is_err()) { return vec![]; }
+    tasks.iter().filter(|task| {
+        !task.deleted && !task.archived && task.agent == source.agent && crate::draft::independent_native_backend(task) == Some(backend)
+            && task.acp_native_selection != selection
+            && !matches!(task.status, TaskStatus::Running | TaskStatus::Pending)
+    }).map(|task| agent_scheduler_command_request(
+        &task.id, AgentSchedulerCommandKindDto::UpdateMetadata, None,
+        AgentSchedulerCommandPayloadDto {
+            metadata_update: Some(AgentSchedulerTaskMetadataPatchDto {
+                acp_native_selection: Some(selection.clone()), ..Default::default()
+            }), ..Default::default()
+        },
+    )).collect()
+}
+
 pub fn persist_updated_tasks_commands(
     tasks: &[Task],
     action_label: &str,

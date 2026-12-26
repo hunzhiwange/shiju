@@ -41,7 +41,7 @@ pub enum LocalEffect {
     None,
     OpenDetail(desktop_task_model::Task),
     CloseDetail,
-    Persist(desktop_task_model::Task),
+    Persist(desktop_task_model::Task, Option<Option<desktop_task_model::AcpNativeSelection>>),
     OpenSession(String),
     SyncLogs,
     Import(Result<Vec<desktop_task_model::Task>, String>),
@@ -169,12 +169,17 @@ pub fn update_local(
         TaskBoardMessage::SaveEditingTask => {
             if let Some(id) = state.editing_task_id.as_ref()
                 && let Some(task) = state.tasks.iter_mut().find(|t| &t.id == id) {
+                    let previous = task.acp_native_selection.clone();
                     crate::update::forms::apply_task_draft(
                         task,
                         state.draft,
                         runtime_time::now_ms(),
                     );
-                    return Ok(LocalEffect::Persist(task.clone()));
+                    let updated = task.clone();
+                    let patch = (previous != updated.acp_native_selection).then(|| updated.acp_native_selection.clone());
+                    // Keep the last confirmed route until the gateway refresh succeeds.
+                    task.acp_native_selection = previous;
+                    return Ok(LocalEffect::Persist(updated, patch));
                 }
         }
         TaskBoardMessage::CreateTaskSubmitted => {

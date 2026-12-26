@@ -597,14 +597,14 @@ fn send_current_session_input(app: &mut App) -> Task<Message> {
         return app.show_localized_toast(crate::app::state::ToastKind::Warning, "请先选择要对话的数字员工", vec![]);
     }
     let runtime = app.current_session_runtime();
-    if let Some(backend) = runtime.acp_agent.clone().filter(|_| !runtime.is_employee_chat()) {
+    if let Some(backend) = runtime.acp_agent.clone().filter(|_| !runtime.is_employee_chat() && !runtime.task_mode_enabled) {
         return check_agent_installation(app, backend, Some(runtime.input_editor.text()));
     }
     send_current_session_input_checked(app)
 }
 
 fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
-    if !super::acp_options::ensure_scope(app) {
+    if !app.current_session_runtime_ref().is_some_and(|r| r.task_mode_enabled) && !super::acp_options::ensure_scope(app) {
         return app.show_localized_toast(crate::app::state::ToastKind::Warning, "原生选项目录已过期", vec![]);
     }
     if let Some(message) = desktop_session::message::chat::lifecycle::send_gate(
@@ -670,7 +670,16 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
         }
     }
     let model = app.chat_model_for_send(&request_runtime);
-    let task_model = request_runtime.task_mode_enabled
+    if request_runtime.task_mode_enabled && request_runtime.pending_media_model.is_none()
+        && !crate::app::message::task_board::accepts_task_mode_selection(app)
+        && desktop_session::message::chat::session::parse_inline_mode_command(
+            &request_runtime.input_editor.text(),
+        ).is_none()
+    {
+        return app.show_localized_toast(crate::app::state::ToastKind::Warning,
+            "该任务由工作流接管，请在阶段交接中修改原生选项。", vec![]);
+    }
+    let task_model = (request_runtime.task_mode_enabled && super::input::task_mode::ready(app))
         .then(|| app.task_model_for_send(&request_runtime.task_mode_model).map(str::to_owned))
         .flatten();
     let local_model = request_runtime.is_employee_chat()
@@ -718,12 +727,12 @@ fn send_current_session_input_checked(app: &mut App) -> Task<Message> {
             priority,
             model,
             reasoning_effort,
-        } => Task::done(Message::TaskBoard(TaskBoardMessage::AddTaskFromInputWithOptions {
+        } => crate::app::message::task_board::update(app, TaskBoardMessage::AddTaskFromInputWithOptions {
             content,
             priority,
             model: task_model.unwrap_or(model),
             reasoning_effort,
-        })),
+        }),
         SendInputEffect::Send(mut item) => {
             match item.media_model.as_ref().map(|pending| pending.selection.operation()) {
                 None if local_model => item.model = None,
@@ -1072,7 +1081,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             let reset_effort = desktop_session::message::chat::session::reconcile_reasoning_effort(
                 &mut runtime.reasoning_effort,
                 &mut runtime.task_mode_reasoning_effort,
-                runtime.task_mode_executor.is_some(),
+                runtime.task_mode_executor.is_some() || runtime.task_picker.edited || runtime.task_mode_enabled,
                 &options,
             );
             app.session_state.model = model.clone();
@@ -1103,7 +1112,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             let reset_effort = desktop_session::message::chat::session::reconcile_reasoning_effort(
                 &mut runtime.reasoning_effort,
                 &mut runtime.task_mode_reasoning_effort,
-                runtime.task_mode_executor.is_some(),
+                runtime.task_mode_executor.is_some() || runtime.task_picker.edited || runtime.task_mode_enabled,
                 &options,
             );
             app.session_state.model = model.clone();

@@ -332,3 +332,42 @@ impl Picker {
         self.native.apply_reply(current, reply)
     }
 }
+
+impl Picker {
+    pub fn for_task(
+        state: &desktop_session::message::chat::input::task_mode::TaskPicker,
+        model: &str,
+        effort: Option<vw_api_chat_identity::ReasoningEffortDto>,
+    ) -> Self {
+        use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpSessionModelSelection};
+        let model = match model.trim() {
+            "" | "auto" => None,
+            desktop_task_model::TASK_MODEL_ACP_NATIVE => Some(AcpSessionModelSelection {
+                source: AcpModelSource::CliLocal, ..Default::default()
+            }),
+            value => Some(AcpSessionModelSelection {
+                model: Some(value.into()), ..Default::default()
+            }),
+        };
+        Self {
+            model, reasoning_effort: effort, open: state.open,
+            native: state.native.clone(), query: state.query.clone(),
+            collapsed: state.collapsed.clone(), ..Default::default()
+        }
+    }
+
+    pub fn save_task<R>(self, runtime: &mut desktop_session::session::agent::SessionRuntimeState<R>) {
+        runtime.task_mode_model = match self.model {
+            Some(model) if model.source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal =>
+                desktop_task_model::TASK_MODEL_ACP_NATIVE.into(),
+            other => other.and_then(|selection| selection.model).unwrap_or_default(),
+        };
+        runtime.task_mode_reasoning_effort = self.reasoning_effort;
+        let state = &mut runtime.task_picker;
+        state.native = self.native;
+        state.open = self.open;
+        state.query = self.query;
+        state.collapsed = self.collapsed;
+        state.edited = true;
+    }
+}

@@ -92,7 +92,7 @@ pub(super) fn handle_agent_step_finish(
             .and_then(|request| request.model.as_deref()) == Some(runtime.model.as_str())
         && runtime.model != *model
     {
-        if runtime.task_mode_model == runtime.model {
+        if !runtime.task_picker.edited && !runtime.task_mode_enabled && runtime.task_mode_executor.is_none() && runtime.task_mode_model == runtime.model {
             runtime.task_mode_model.clone_from(model);
         }
         runtime.model.clone_from(model);

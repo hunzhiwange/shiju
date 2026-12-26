@@ -77,6 +77,7 @@ pub struct SessionRuntimeState<RenderState> {
     pub workflow_mode_enabled: bool,
     pub goal_mode_enabled: bool,
     pub task_mode_priority: String,
+    pub task_picker: crate::message::chat::input::task_mode::TaskPicker,
     pub task_mode_model: String,
     pub task_mode_executor: Option<String>,
     pub task_mode_reasoning_effort:
@@ -151,6 +152,7 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             workflow_mode_enabled: false,
             goal_mode_enabled: true,
             task_mode_priority: "999".to_string(),
+            task_picker: Default::default(),
             task_mode_model,
             task_mode_executor: None,
             task_mode_reasoning_effort: None,

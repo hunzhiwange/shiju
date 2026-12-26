@@ -29,6 +29,7 @@ pub(crate) use update::{
 };
 pub(in crate::app) use work_view_prefs::filter as work_filter_draft;
 pub use update::update;
+pub(crate) use update::accepts_task_mode_selection;
 pub(in crate::app) use update::project_lead_member;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use update::shift_project_calendar_month;

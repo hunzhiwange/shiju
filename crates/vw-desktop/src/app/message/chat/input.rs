@@ -5,10 +5,7 @@ mod editor_actions;
 mod file_search;
 mod shared;
 mod slash_palette;
-// TaskModeNativeLoaded and WorkbenchTaskNativeLoaded belong on Route::Input,
-// next to TaskModeModelChanged and WorkbenchTaskModelSelected respectively.
-// Each child owns its Picker and handles NativeReply using its own current scope.
-mod task_mode;
+pub(crate) mod task_mode;
 mod tool_detail;
 #[cfg(not(target_arch = "wasm32"))]
 mod workbench_task;

@@ -10,6 +10,8 @@ use super::*;
 
 #[path = "update/detail.rs"]
 mod detail_update;
+#[path = "update/native_edit.rs"]
+mod native_edit;
 #[cfg(not(target_arch = "wasm32"))]
 pub(in crate::app) use detail_update::{decode_inline_image, prepare_file, preview_bytes, save_bytes};
 #[path = "update/history.rs"]
@@ -208,6 +210,15 @@ fn prepare_table_row_action(app: &mut App, task_id: &str) -> bool {
     true
 }
 
+pub(crate) fn accepts_task_mode_selection(app: &App) -> bool {
+    let Some(runtime) = app.current_session_runtime_ref() else { return true };
+    board_accepts_native_selection(
+        &app.task_board.task_board_settings, initial_task_status_for_app(app),
+        runtime.task_picker.scope.as_ref().map(|s| s.agent.as_str()),
+        runtime.task_picker.native.acp_native_selection(),
+    )
+}
+
 fn initial_task_status_for_app(app: &crate::app::App) -> TaskStatus {
     app.task_board.task_board_settings.workflow()
         .and_then(|workflow| workflow.statuses.into_iter().find(|status| status.enabled))
@@ -296,6 +307,9 @@ pub fn update(
     use taskboard::{creation, message::AdvancedWorkFilterAction, work_log::Event as WorkLogEvent};
 
     let message = match message {
+        TaskBoardMessage::EditNative(..) | TaskBoardMessage::EditNativeLoaded(..)
+        | TaskBoardMessage::ApplyNativeToSelected(_) => return native_edit::update(app, message),
+        TaskBoardMessage::TaskModePicker(event) => return crate::app::message::chat::input::task_mode::update_picker(app, event),
         TaskBoardMessage::ExecutionSessions(event) => return execution_sessions::update(app, event),
         TaskBoardMessage::LoadWorkProjectActivity { append } => {
             return work_project_activity::load(app, append);
@@ -1217,6 +1231,15 @@ fn update_with_parent(
         Err(message) => message,
     };
 
+    if matches!(&message, TaskBoardMessage::SaveEditingTask)
+        && !native_edit::prepare_save(app)
+    {
+        return app.show_localized_toast(crate::app::state::ToastKind::Warning, "请等待原生选项确认或重新选择", vec![]);
+    }
+    let saved_native = matches!(&message, TaskBoardMessage::EditingTaskSaved { project_path, task_id, result: Ok(()) }
+        if app.navigation_tabs.project_path.as_ref() == Some(project_path)
+            && app.task_board.task_board_editing_task_id.as_ref() == Some(task_id)
+            && app.task_board.task_board_draft.acp_native_selection.is_some());
     let focus_create_title = matches!(
         &message,
         TaskBoardMessage::CreateTask | TaskBoardMessage::ToggleImportMode(false)
@@ -1260,6 +1283,9 @@ fn update_with_parent(
     ) {
         Ok(effect) => {
             let task = apply_local_effect(app, effect, presentation);
+            if saved_native {
+                return iced::Task::batch([task, sync_agent_scheduler_status_for_current_project(app)]);
+            }
             if let Some(parent) = subtask_parent
                 && app.task_board.task_board_create_modal_open
                 && let Some(project) = app.navigation_tabs.project_path.clone()
@@ -1508,6 +1534,10 @@ fn update_with_parent(
             model,
             reasoning_effort,
         } => {
+            if !accepts_task_mode_selection(app) {
+                return app.show_localized_toast(crate::app::state::ToastKind::Warning, "该任务由工作流接管，请在阶段交接中修改原生选项。", vec![]);
+            }
+            if !crate::app::message::chat::input::task_mode::ready(app) { return iced::Task::none(); }
             let task = {
                 let runtime = app.current_session_runtime();
                 let chat_model = app.chat_model_for_send(&runtime);
@@ -1521,6 +1551,8 @@ fn update_with_parent(
                         executor: runtime.task_mode_executor.clone(),
                     },
                     Some(taskboard::update::forms::InputTaskOptions {
+                        agent: runtime.task_picker.scope.as_ref().map(|scope| scope.agent.clone()),
+                        acp_native_selection: runtime.task_picker.native.acp_native_selection().cloned(),
                         priority,
                         model,
                         reasoning_effort,
@@ -2010,6 +2042,7 @@ fn update_with_parent(
                 })
                 .collect();
             let updated_tasks = apply_agent_scheduler_status(app, response);
+            native_edit::refresh(app);
             let followup_ticks =
                 schedule_agent_scheduler_status_followup_ticks(app, &updated_tasks);
             let due_refresh = if app.navigation_tabs.screen == Screen::TaskBoard {
@@ -2188,6 +2221,7 @@ fn apply_local_effect(
             }))
         }
         LocalEffect::OpenDetail(task) => {
+            app.task_board.native_editor = native_edit::editor(app, &task);
             let close_employees = set_employee_panel(app, false);
             let automatic = matches!(presentation, DetailPresentation::Inline { automatic: true });
             app.task_board.work_detail_inline = matches!(presentation, DetailPresentation::Inline { .. });
@@ -2254,6 +2288,7 @@ fn apply_local_effect(
         },
         LocalEffect::None => iced::Task::none(),
         LocalEffect::CloseDetail => {
+            app.task_board.native_editor = None;
             crate::app::subagents::execution::close(app);
             app.task_board.work_detail_inline = false;
             app.task_board.work_detail_automatic = false;
@@ -2278,7 +2313,7 @@ fn apply_local_effect(
                 TaskBoardMessage::ClearEditSubmitSuccess
             }),
         ),
-        LocalEffect::Persist(task) => {
+        LocalEffect::Persist(task, native_patch) => {
             let Some(path) = app.navigation_tabs.project_path.clone() else {
                 return iced::Task::none();
             };
@@ -2287,8 +2322,11 @@ fn apply_local_effect(
             let workflow_id = app.task_board.task_board_settings.workflow_id.clone();
             iced::Task::perform(
                 async move {
-                    persist_updated_tasks_via_gateway(&path, &[task], "保存任务编辑", &workflow_id)
-                        .await
+                    let mut commands = taskboard::bulk::persist_updated_tasks_commands(&[task], "保存任务编辑", &workflow_id);
+                    if let Some(patch) = commands.first_mut().and_then(|cmd| cmd.payload.metadata_update.as_mut()) {
+                        patch.acp_native_selection = native_patch;
+                    }
+                    submit_agent_scheduler_bulk_command(&path, commands, "保存任务编辑").await
                 },
                 move |result| Message::TaskBoard(TaskBoardMessage::EditingTaskSaved {
                     project_path: result_project_path.clone(),
@@ -2298,6 +2336,11 @@ fn apply_local_effect(
             )
         }
         LocalEffect::Create(task) => {
+            if !board_accepts_native_selection(
+                &app.task_board.task_board_settings, task.status, task.agent.as_deref(), task.acp_native_selection.as_ref(),
+            ) {
+                return app.show_localized_toast(crate::app::state::ToastKind::Warning, "该任务由工作流接管，请在阶段交接中修改原生选项。", vec![]);
+            }
             let Some(path) = app.navigation_tabs.project_path.clone() else {
                 return iced::Task::none();
             };

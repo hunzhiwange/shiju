@@ -360,3 +360,73 @@ fn task_metadata_patch_uses_id_for_empty_title() {
     assert_eq!(patch.title.as_deref(), Some("T-fallback-title"));
     assert!(patch.workflow_id.is_none());
 }
+
+#[test]
+fn acp_native_21_quick_create_copy_import_and_identity_guard() {
+    use crate::update::forms::*;
+    use desktop_task_model::{TaskDraft, TASK_MODEL_ACP_NATIVE};
+    let native = serde_json::json!({"backend":"custom","values":[{"address":"model","value":"a/模型 B"}]});
+    let task = task_from_input("work", 20, TaskStatus::Pool,
+        InputModelSelection { model: "chat/model", task_mode_enabled: true, executor: Some("custom".into()) },
+        Some(InputTaskOptions { priority: "3".into(), model: TASK_MODEL_ACP_NATIVE.into(),
+            reasoning_effort: None, agent: Some("profile".into()),
+            acp_native_selection: Some(serde_json::from_value(native.clone()).unwrap()) })).unwrap();
+    let request = crate::helpers::execution::agent_scheduler_create_task_request(&task, "");
+    assert_eq!(request.metadata["model"], TASK_MODEL_ACP_NATIVE);
+    assert_eq!(request.metadata["agent"], "profile");
+    assert_eq!(serde_json::to_value(request.acp_native_selection).unwrap(), native);
+    assert!(request.metadata.get("acp_native_selection").is_none());
+    assert!(!crate::helpers::execution::board_accepts_native_selection(
+        &desktop_task_model::TaskBoardSettings::new(), task.status, task.agent.as_deref(),
+        task.acp_native_selection.as_ref(),
+    ));
+    let stage_request = crate::helpers::execution::agent_scheduler_new_board_task_request(
+        &task, "", &Default::default(),
+    );
+    assert!(stage_request.acp_native_selection.is_none());
+    assert!(stage_request.metadata.get("model").is_none());
+    let mut copy = duplicate_task(task.clone(), TaskStatus::Pool);
+    let mut draft = TaskDraft::default();
+    draft_from_task(&mut draft, &copy);
+    draft.priority = "9".into();
+    apply_task_draft(&mut copy, &draft, 1);
+    assert_eq!(copy.priority, 9);
+    assert_eq!(copy.acp_native_selection, task.acp_native_selection);
+    assert!(crate::bulk::task_metadata_patch_for_gateway(&copy).acp_native_selection.is_none());
+    copy.acp_native_selection.as_mut().unwrap().values.clear();
+    assert_eq!(task.acp_native_selection.as_ref().unwrap().values.len(), 1);
+    crate::draft::set_task_executor_selection(&mut copy, None);
+    assert!(copy.acp_native_selection.is_none());
+    assert!(copy.model.is_empty());
+    apply_task_draft(&mut copy, &draft, 2);
+    assert!(copy.acp_native_selection.is_none());
+    let rows = serde_json::json!([{"prompt":"work","model":"acp://native","acp_agent":"custom","acp_native_selection":native}]);
+    let imported = tasks_from_import_content(&rows.to_string(), 10, &draft, TaskStatus::Pool).unwrap();
+    assert_eq!(imported[0].acp_native_selection, task.acp_native_selection);
+    let mut different = task.clone();
+    different.agent = Some("other".into());
+    let commands = crate::bulk::native_selection_commands(&[task.clone(), different, copy], &task, None);
+    assert_eq!(commands.len(), 1);
+    assert_eq!(commands[0].payload.metadata_update.as_ref().unwrap().acp_native_selection, Some(None));
+}
+
+#[test]
+fn acp_native_21_stage_requires_matching_profile_and_selection() {
+    use crate::helpers::execution::{agent_scheduler_status_key_for_task_status, board_accepts_native_selection};
+    let mut settings = desktop_task_model::TaskBoardSettings::new();
+    let status = TaskStatus::Pool;
+    let key = agent_scheduler_status_key_for_task_status(status, &settings.workflow_id);
+    let selection: desktop_task_model::AcpNativeSelection = serde_json::from_value(serde_json::json!({
+        "backend":"custom","values":[{"address":"model","value":"team/a"}]
+    })).unwrap();
+    settings.workflow_snapshot = Some(serde_json::from_value(serde_json::json!({
+        "id":settings.workflow_id, "label":"flow", "statuses":[], "initial_status_key":key,
+        "steps":[{"status_key":key,"handoff":{"kind":"agent","agent_id":"review","instructions":"review",
+            "execution":{"acp_model_source":"cli_local","acp_native_selection":selection}}}]
+    })).unwrap());
+    assert!(board_accepts_native_selection(&settings, status, Some("review"), Some(&selection)));
+    assert!(!board_accepts_native_selection(&settings, status, Some("other"), Some(&selection)));
+    let mut changed = selection;
+    changed.backend = "other".into();
+    assert!(!board_accepts_native_selection(&settings, status, Some("review"), Some(&changed)));
+}

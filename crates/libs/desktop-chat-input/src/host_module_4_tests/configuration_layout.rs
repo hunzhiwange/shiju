@@ -114,6 +114,7 @@ async fn ui_refresh_42_layout_and_interaction() {
         let size = Size::new(viewport_width, 560);
         let form = task_mode::task_mode_form(
             task_mode::Input {
+                picker: None,
                 default_model: None,
                 i18n,
                 theme: &app.app_theme,

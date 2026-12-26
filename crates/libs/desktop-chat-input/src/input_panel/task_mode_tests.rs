@@ -1,5 +1,6 @@
-use super::task_mode::task_mode_reasoning_effort_options;
-use super::task_mode::TaskModeReasoningEffortOption;
+use super::reasoning_selector::{
+    model_reasoning_effort_options, reasoning_effort_label, reasoning_effort_options,
+};
 use vw_api_chat_identity::ReasoningEffortDto;
 #[test]
 fn task_mode_reasoning_effort_option_displays_every_shared_label() {
@@ -14,35 +15,21 @@ fn task_mode_reasoning_effort_option_displays_every_shared_label() {
     ];
 
     for (effort, expected) in cases {
-        assert_eq!(
-            TaskModeReasoningEffortOption(
-                effort,
-                super::reasoning_selector::reasoning_effort_label(effort)
-            )
-            .to_string(),
-            expected
-        );
+        assert_eq!(reasoning_effort_label(effort), expected);
     }
 }
 #[test]
 fn task_mode_reasoning_effort_handles_missing_and_claude_agents() {
+    assert_eq!(model_reasoning_effort_options(&[], "auto"), vec![None]);
     assert_eq!(
-        task_mode_reasoning_effort_options(&[], "auto", None),
-        vec![None]
-    );
-    assert_eq!(
-        task_mode_reasoning_effort_options(
-            &[],
-            "auto",
-            Some(" CLAUDE-CODE ")
-        ),
+        reasoning_effort_options(" CLAUDE-CODE ").to_vec(),
         vec![None, Some(ReasoningEffortDto::High), Some(ReasoningEffortDto::Max),]
     );
 }
 #[test]
 fn task_mode_reasoning_effort_uses_shared_agent_fallback_options() {
     assert_eq!(
-        task_mode_reasoning_effort_options(&[], "auto", Some("codex")),
+        reasoning_effort_options("codex").to_vec(),
         vec![
             None,
             Some(ReasoningEffortDto::None),
@@ -52,15 +39,12 @@ fn task_mode_reasoning_effort_uses_shared_agent_fallback_options() {
             Some(ReasoningEffortDto::Xhigh),
         ]
     );
-    assert_eq!(
-        task_mode_reasoning_effort_options(&[], "auto", Some("unknown")),
-        vec![None]
-    );
+    assert_eq!(reasoning_effort_options("unknown").to_vec(), vec![None]);
 }
 #[test]
 fn task_mode_reasoning_effort_accepts_codex_cli_alias() {
     assert_eq!(
-        task_mode_reasoning_effort_options(&[], "auto", Some(" CoDeX CLI ")),
+        reasoning_effort_options(" CoDeX CLI ").to_vec(),
         vec![
             None,
             Some(ReasoningEffortDto::None),

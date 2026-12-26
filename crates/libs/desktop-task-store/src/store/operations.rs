@@ -71,6 +71,22 @@ pub fn create_task(project_path: &str, task: Task) -> io::Result<Task> {
     }
 }
 
+#[cfg(any(test, target_arch = "wasm32"))]
+fn rebuilt_task(old_task: Task) -> Task {
+    let mut task = Task::new(old_task.priority);
+    task.assignee = old_task.assignee;
+    task.model = old_task.model;
+    task.agent = old_task.agent;
+    task.acp_agent = old_task.acp_agent;
+    task.acp_native_selection = old_task.acp_native_selection;
+    task.reasoning_effort = old_task.reasoning_effort;
+    task.description = old_task.description;
+    task.prompt = old_task.prompt;
+    task.status = TaskStatus::Pool;
+    task.auto_promote_delay_ms = old_task.auto_promote_delay_ms;
+    task
+}
+
 pub fn rebuild_failed_task_from_current_branch(
     project_path: &str,
     old_task: Task,
@@ -83,17 +99,7 @@ pub fn rebuild_failed_task_from_current_branch(
     #[cfg(target_arch = "wasm32")]
     {
         let old_task_id = old_task.id.clone();
-        let mut task = Task::new(old_task.priority);
-        task.assignee = old_task.assignee;
-        task.model = old_task.model;
-        task.agent = old_task.agent;
-        task.acp_agent = old_task.acp_agent;
-        task.acp_native_selection = old_task.acp_native_selection;
-        task.reasoning_effort = old_task.reasoning_effort;
-        task.description = old_task.description;
-        task.prompt = old_task.prompt;
-        task.status = TaskStatus::Pool;
-        task.auto_promote_delay_ms = old_task.auto_promote_delay_ms;
+        let task = rebuilt_task(old_task);
         delete_task_file(project_path, &old_task_id)?;
         let log_directory = get_task_log_dir(project_path);
         for file_name in [format!("[{old_task_id}].log"), format!("[{old_task_id}].review.log")] {

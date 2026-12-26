@@ -330,7 +330,9 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
         self.acp_model_source = confirmed.source;
         if let Some(model) = confirmed.model {
             self.model = model.clone();
-            self.task_mode_model = model;
+            if !self.task_picker.edited && self.task_mode_executor.is_none() && !self.task_mode_enabled {
+                self.task_mode_model = model;
+            }
         }
         self.acp_rebuild_required = true;
         self.restore_model_from_history = false;

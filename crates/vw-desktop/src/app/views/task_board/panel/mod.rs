@@ -92,6 +92,7 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
             if over_detail {
                 return Some(
                     column![task_flags(app, task)]
+                        .extend(native_editor(app, task))
                         .extend(catalogs)
                         .extend(super::properties::task_editor(app, task))
                         .spacing(12)
@@ -122,6 +123,7 @@ pub(super) fn build_panel(app: &App, edit: bool, over_detail: bool) -> iced::Ele
             let actions = actions.extend(super::modals::quick_actions::entry(app, &task.id));
             Some(
                 column![actions.wrap(), task_flags(app, task)]
+                    .extend(native_editor(app, task))
                     .extend(catalogs)
                     .extend(super::properties::task_editor(app, task))
                     .spacing(12)
@@ -296,3 +298,26 @@ fn task_catalog<'a>(
 
 #[cfg(test)]
 mod tests;
+
+fn native_editor(app: &App, task: &desktop_task_model::Task) -> Option<iced::Element<'static, Message>> {
+    use crate::app::message::TaskBoardMessage;
+    use desktop_task_board::draft::NativeEditor;
+    use iced::widget::{button, row, text};
+    let editor = app.task_board.native_editor.as_ref()?;
+    if editor.scope.form != task.id { return None; }
+    let i18n = crate::app::i18n::I18n::new(app.general_settings.desktop_locale);
+    let id = task.id.clone();
+    let context = NativeEditor::context(&editor.scope.backend);
+    let control = editor.picker.view(context, i18n, "edit-task-native")
+        .map(move |action| Message::TaskBoard(TaskBoardMessage::EditNative(id.clone(), action)));
+    let mut controls = row![control].spacing(8);
+    let selected = &app.task_board.task_board_selected_tasks;
+    if selected.len() > 1 && selected.contains(&task.id) {
+        controls = controls.push(button(text(i18n.__("应用到已选的同执行者任务")))
+            .padding([6, 10])
+            .style(crate::app::components::system_settings_common::rounded_action_btn_style)
+            .on_press_maybe(editor.picker.can_submit(context).then(|| Message::TaskBoard(
+                TaskBoardMessage::ApplyNativeToSelected(task.id.clone())))));
+    }
+    Some(controls.wrap().into())
+}

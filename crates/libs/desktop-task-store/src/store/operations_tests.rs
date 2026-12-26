@@ -65,3 +65,19 @@ fn native_reorder_tasks_fails_closed_without_creating_task_storage() {
     assert!(error.to_string().contains("global Agent Scheduler"));
     assert!(!super::super::paths::get_task_log_dir(&path).exists());
 }
+
+#[test]
+fn acp_native_21_rebuild_serialized_task_keeps_typed_selection() {
+    let mut task = Task::new(2);
+    task.apply_native_selection(Some(Some(serde_json::from_value(serde_json::json!({
+        "backend":"custom","values":[{"address":{"config":"thinking"},"value":true}]
+    })).unwrap())));
+    let rebuilt = rebuilt_task(task.clone());
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("task.json");
+    std::fs::write(&path, serde_json::to_vec_pretty(&rebuilt).unwrap()).unwrap();
+    let restored: Task = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    assert_eq!(restored.acp_native_selection, task.acp_native_selection);
+    assert_eq!(restored.acp_agent, task.acp_agent);
+    assert_eq!(restored.model, task.model);
+}

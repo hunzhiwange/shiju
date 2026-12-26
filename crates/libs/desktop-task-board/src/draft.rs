@@ -11,8 +11,20 @@ pub fn normalize_task_acp_agent(value: Option<&str>) -> Option<String> {
     value.and_then(normalize_task_acp_agent_input)
 }
 
+// The gateway only projects this source and backend for standalone tasks.
+pub fn independent_native_backend(task: &Task) -> Option<&str> {
+    let backend = task.acp_agent.as_deref().filter(|id| !id.is_empty())?;
+    (task.model == desktop_task_model::TASK_MODEL_ACP_NATIVE
+        && task.acp_native_selection.as_ref().is_none_or(|s| s.backend == backend)).then_some(backend)
+}
+
 pub fn set_task_executor_selection(task: &mut Task, value: Option<String>) {
-    task.set_acp_agent(normalize_task_acp_agent(value.as_deref()));
+    let next = normalize_task_acp_agent(value.as_deref());
+    if task.acp_agent.is_some() && task.acp_agent != next {
+        task.agent = None;
+        task.reasoning_effort = None;
+    }
+    task.set_acp_agent(next);
     if task.acp_agent.is_none() && task.model == desktop_task_model::TASK_MODEL_ACP_NATIVE {
         task.model.clear();
     }
@@ -63,4 +75,32 @@ pub fn reset_create_draft(
 ) {
     *draft = TaskDraft::default();
     *prompt_editor = iced::widget::text_editor::Content::with_text(&draft.prompt);
+}
+
+use desktop_chat_input::input_panel::{execution_model_picker as picker, task_mode::NativeScope};
+use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability, AcpSessionModelSelection};
+
+pub struct NativeEditor {
+    pub scope: NativeScope,
+    pub picker: picker::Picker,
+    pub original: Option<desktop_task_model::AcpNativeSelection>,
+}
+
+impl NativeEditor {
+    pub fn new(task: &Task, scope: NativeScope) -> Self {
+        let mut picker = picker::Picker::new(Some(AcpSessionModelSelection {
+            source: AcpModelSource::CliLocal, ..Default::default()
+        }), None);
+        picker.restore_native(task.acp_native_selection.clone());
+        Self { scope, picker, original: task.acp_native_selection.clone() }
+    }
+
+    pub fn context(backend: &str) -> picker::Context<'_> {
+        picker::Context {
+            agent: picker::Agent::Acp { backend, sources: Some(&[AcpModelSourceCapability::Supported {
+                source: AcpModelSource::CliLocal,
+            }]) },
+            catalog: picker::Catalog::Unavailable,
+        }
+    }
 }

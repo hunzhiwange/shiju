@@ -162,3 +162,27 @@ fn workflow_step_refresh_applies_member_handoff_and_terminal_category() {
     assert!(!tasks[0].resolved);
     assert_eq!(tasks[0].resolved_at_ms, None);
 }
+
+#[test]
+fn acp_native_21_snapshot_refresh_drops_route_when_stage_takes_over() {
+    let mut row = snapshot("task", "pool");
+    row.model = desktop_task_model::TASK_MODEL_ACP_NATIVE.into();
+    row.acp_agent = Some("custom".into());
+    row.acp_native_selection = Some(serde_json::from_value(serde_json::json!({
+        "backend":"custom","values":[{"address":"model","value":"a/b"}]
+    })).unwrap());
+    let mut task = task_from_agent_scheduler_snapshot(&row);
+    assert_eq!(task.acp_native_selection, row.acp_native_selection);
+    row.model.clear();
+    row.acp_agent = None;
+    row.agent = Some("stage".into());
+    apply_agent_scheduler_task_snapshot(&mut task, &row);
+    assert!(task.acp_native_selection.is_none());
+    let mut draft = desktop_task_model::TaskDraft::default();
+    draft.acp_native_selection = Some(row.acp_native_selection);
+    crate::update::forms::apply_task_draft(&mut task, &draft, 1);
+    assert!(task.acp_native_selection.is_none());
+    let request = crate::helpers::execution::agent_scheduler_new_board_task_request(&task, "", &Default::default());
+    assert!(request.acp_native_selection.is_none());
+    assert!(request.metadata.get("agent").is_none());
+}

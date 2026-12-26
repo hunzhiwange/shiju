@@ -11,9 +11,8 @@ fn map_message(value: domain::Message) -> Message {
  Local::OpenUrl(url) => crate::app::components::text_editor_context_menu::text_context_message(desktop_ui_controls::text_editor_context_menu::TextContextEffect::OpenUrl(url)),
  Local::Selection { session_id, message_idx, text_idx, text } => Message::ChatMarkdownSelectionChanged { session_id, message_idx, text_idx, text },
  Local::PriorityChanged(v) => Message::Chat(message::ChatMessage::TaskModePriorityChanged(v)),
- Local::ModelChanged(v) => Message::Chat(message::ChatMessage::TaskModeModelChanged(v)),
+ Local::Picker(action) => Message::TaskBoard(desktop_task_board::message::TaskBoardMessage::TaskModePicker(domain::PickerEvent::Action(action))),
  Local::ExecutorChanged(v) => Message::Chat(message::ChatMessage::TaskModeExecutorChanged(v)),
- Local::ReasoningEffortChanged(v) => Message::Chat(message::ChatMessage::TaskModeReasoningEffortChanged(v)),
  Local::ToggleExecutorPopover => Message::View(message::ViewMessage::ToggleExecutorPopover),
  Local::CloseExecutorPopover => Message::View(message::ViewMessage::CloseExecutorPopover),
 }
@@ -27,6 +26,7 @@ pub fn task_mode_form<'a>(
     task_mode_reasoning_effort: Option<ReasoningEffortDto>,
 ) -> Element<'a, Message> {
 domain::task_mode_form(domain::Input {
+ picker: app.current_session_runtime_ref().map(|runtime| &runtime.task_picker),
  i18n: crate::app::i18n::I18n::new(app.general_settings.desktop_locale), theme: &app.appearance.app_theme,
  default_model: app.chat_default_model(), providers: &app.model_settings.providers, agents: &app.session_state.acp_agents, expanded: app.popover_visibility.executor,
 }, task_mode_enabled, task_mode_priority,

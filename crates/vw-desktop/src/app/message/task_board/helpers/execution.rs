@@ -201,6 +201,12 @@ pub(crate) async fn create_task_via_agent_scheduler(
     let created = gateway_scheduler::GatewaySchedulerClient::new(client.transport().clone())
         .agent_scheduler_create_task(&scope, &request)
         .await?;
+    // The authoritative stage routing arrives with the board snapshot.
+    task.model.clear();
+    task.agent = None;
+    task.acp_agent = None;
+    task.acp_native_selection = None;
+    task.reasoning_effort = None;
     task.id = created.task_id;
     Ok(task)
 }

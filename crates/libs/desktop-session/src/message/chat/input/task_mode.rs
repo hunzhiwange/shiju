@@ -37,3 +37,31 @@ pub fn handle_task_mode_reasoning_effort_changed(
 ) {
     (*task_mode_reasoning_effort) = reasoning_effort;
 }
+
+use crate::message::chat::native::{Native, NativeScope};
+use vw_api_acp_model::acp_model_source::AcpModelSourceCapability;
+
+#[derive(Debug, Clone, Default)]
+pub struct TaskPicker {
+    pub native: Native,
+    pub open: bool,
+    pub query: String,
+    pub collapsed: std::collections::BTreeSet<String>,
+    pub scope: Option<NativeScope>,
+    pub sources: Option<Vec<AcpModelSourceCapability>>,
+    pub loading: Option<u64>,
+    pub edited: bool,
+}
+
+impl<R> crate::session::agent::SessionRuntimeState<R> {
+    pub fn change_task_executor(&mut self, executor: Option<String>) {
+        if self.task_mode_executor == executor { return; }
+        self.task_picker.native.clear();
+        self.task_picker = TaskPicker { edited: true, ..Default::default() };
+        self.task_mode_executor = executor;
+        self.task_mode_reasoning_effort = None;
+        if self.task_mode_model == desktop_task_model::TASK_MODEL_ACP_NATIVE {
+            self.task_mode_model.clear();
+        }
+    }
+}

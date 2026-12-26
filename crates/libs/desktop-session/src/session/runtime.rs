@@ -141,7 +141,7 @@ pub fn apply_draft_preferences<R>(
     if runtime.is_employee_chat() {
         return;
     }
-    if runtime.task_mode_executor.is_none() && runtime.task_mode_model == runtime.model {
+    if !runtime.task_picker.edited && !runtime.task_mode_enabled && runtime.task_mode_executor.is_none() && runtime.task_mode_model == runtime.model {
         runtime.task_mode_model = model.clone();
     }
     runtime.model = model;
@@ -178,7 +178,9 @@ pub fn restore_session_model_from_history<R>(
     }
 
     runtime.model = model.to_string();
-    runtime.task_mode_model = runtime.model.clone();
+    if !runtime.task_picker.edited && runtime.task_mode_executor.is_none() && !runtime.task_mode_enabled {
+        runtime.task_mode_model = runtime.model.clone();
+    }
     runtime.restore_model_from_history = false;
     true
 }

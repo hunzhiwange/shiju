@@ -105,6 +105,26 @@ pub fn agent_scheduler_create_task_request(
     request
 }
 
+/// Finite board creation always enters a workflow in create_task_scoped.
+/// An explicit task choice may only agree with the stage, never replace it.
+pub fn board_accepts_native_selection(
+    settings: &TaskBoardSettings, status: TaskStatus, agent: Option<&str>,
+    selection: Option<&desktop_task_model::AcpNativeSelection>,
+) -> bool {
+    use desktop_task_model::workflow::TaskPoolWorkflowStepHandoffDto;
+    let Some(selection) = selection else { return true };
+    let key = agent_scheduler_status_key_for_task_status(status, &settings.workflow_id);
+    let Some(handoff) = settings.workflow_snapshot.as_ref()
+        .filter(|workflow| workflow.id == settings.workflow_id)
+        .and_then(|workflow| workflow.handoff(&key))
+    else { return false };
+    matches!(handoff, TaskPoolWorkflowStepHandoffDto::Agent {
+        agent_id, execution: Some(options), ..
+    } if Some(agent_id.as_str()) == agent
+        && options.acp_model_source == Some(vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal)
+        && options.acp_native_selection.as_ref() == Some(selection))
+}
+
 pub fn agent_scheduler_new_board_task_request(
     task: &Task,
     workflow_id: &str,

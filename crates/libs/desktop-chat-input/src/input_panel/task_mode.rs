@@ -1,4 +1,3 @@
-use std::fmt;
 
 use iced::widget::scrollable;
 use iced::widget::scrollable::{Direction, Scrollbar};
@@ -8,20 +7,43 @@ use iced::{Alignment, Element, Length, Theme};
 
 use desktop_assets::assets::Icon;
 use super::icons::{acp_agent_icon, icon_svg};
-use super::reasoning_selector::{
-    localized_reasoning_effort_label, model_reasoning_effort_options, reasoning_effort_options,
-};
 use super::styles::{
     popover_style, selectable_list_button_style, selector_chevron_color, selector_label_font,
     selector_pill_button_style, selector_text_color,
 };
 use desktop_ui_controls::overlays::AboveOverlay;
 use desktop_settings_providers::state::ProviderModelsSummary;
-use desktop_task_model::{TASK_MODEL_ACP_NATIVE, normalize_task_model_input};
+use desktop_session::message::chat::input::task_mode::TaskPicker;
+pub use desktop_session::message::chat::native::{NativeReply, NativeScope};
+use super::execution_model_picker as picker;
+use vw_api_acp_model::acp_model_source::AcpModelSourceCapability;
+pub const PICKER_ID: &str = "chat-task-model";
+#[derive(Debug, Clone)]
+pub enum PickerEvent {
+    Action(picker::Action),
+    Sources(NativeScope, u64, Result<Vec<AcpModelSourceCapability>, ()>),
+    Loaded(NativeReply),
+}
+
+pub fn picker_context<'a>(providers: &'a [ProviderModelsSummary], default_model: Option<&'a str>,
+    executor: Option<&'a str>, sources: Option<&'a [AcpModelSourceCapability]>) -> picker::Context<'a> {
+    picker::Context {
+        agent: match executor {
+            Some(backend) => picker::Agent::Acp { backend, sources },
+            None => picker::Agent::ShiJu { default_model },
+        },
+        catalog: picker::Catalog::Ready(providers),
+    }
+}
+
+#[cfg(test)]
+#[path = "task_mode_native_tests.rs"]
+mod native_tests;
+
 #[derive(Debug, Clone)]
 pub enum Message {
- PriorityChanged(String), ModelChanged(String),
- ExecutorChanged(Option<String>), ReasoningEffortChanged(Option<ReasoningEffortDto>),
+ PriorityChanged(String), Picker(picker::Action),
+ ExecutorChanged(Option<String>),
  ToggleExecutorPopover, CloseExecutorPopover,
  None, Copy(String), Append(String), OpenUrl(String),
  Selection { session_id: String, message_idx: usize, text_idx: usize, text: Option<String> },
@@ -42,42 +64,20 @@ pub struct Input<'a> {
  pub providers: &'a [ProviderModelsSummary],
  pub agents: &'a [String],
  pub expanded: bool,
+ pub picker: Option<&'a TaskPicker>,
 }
 use vw_api_chat_identity::ReasoningEffortDto;
 
 use desktop_ui_controls::system_settings_common::help::settings_hover_help_label;
 use desktop_ui_controls::system_settings_common::{
     SETTINGS_CONTROL_PADDING, SETTINGS_CONTROL_TEXT_SIZE,
-    settings_field_label, settings_section_content, settings_select,
+    settings_field_label, settings_section_content,
     settings_text_input_style,
 };
 
 const ACP_SELECTOR_MAX_HEIGHT: f32 = 240.0;
 const ACP_SELECTOR_SCROLLBAR_WIDTH: f32 = 4.0;
 const ACP_SELECTOR_LIST_RIGHT_PADDING: f32 = 7.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TaskModeReasoningEffortOption(
-    pub Option<ReasoningEffortDto>,
-    pub &'static str,
-);
-
-impl fmt::Display for TaskModeReasoningEffortOption {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str(self.1)
-    }
-}
-
-
-pub fn task_mode_reasoning_effort_options(
-    providers: &[ProviderModelsSummary],
-    model: &str,
-    agent: Option<&str>,
-) -> Vec<Option<ReasoningEffortDto>> {
-    agent
-        .map(|agent| reasoning_effort_options(agent).to_vec())
-        .unwrap_or_else(|| model_reasoning_effort_options(providers, model))
-}
 
 pub fn task_mode_form<'a>(
     input: Input<'a>,
@@ -108,53 +108,11 @@ pub fn task_mode_form<'a>(
     .align_y(Alignment::Center)
     .spacing(10);
 
-    let current = normalize_task_model_input(task_mode_model);
-    let mut models = input.default_model.into_iter().map(|default| {
-        (String::new(), super::model_popover::model_toggle_label(input.providers, default))
-    }).collect::<Vec<_>>();
-    models.extend(input.providers.iter()
-        .filter(|provider| desktop_settings_providers::provider_state::provider_visible(&provider.id))
-        .flat_map(|provider| {
-        provider.models.iter().filter(|model| model.enabled).map(|model| {
-            (
-                format!("{}/{}", provider.id, model.id),
-                format!("{} / {}", provider.name, model.name),
-            )
-        })
-    }));
-    let model_select = settings_select(
-        models.iter().map(|(id, _)| id.clone()),
-        Some(current),
-        Message::ModelChanged,
-    )
-    .format_labels(|id| {
-        models.iter().find(|(value, _)| value == id).map_or_else(
-            || super::model_popover::model_toggle_label(input.providers, id),
-            |(_, label)| label.clone(),
-        )
-    })
-    .width(Length::Fixed(180.0));
-
-    let model_control: Element<'_, Message> = if task_mode_executor.is_some() {
-        let cli_local = task_mode_model == TASK_MODEL_ACP_NATIVE;
-        let client = i18n.__("客户端模型");
-        let native = i18n.__("智能体原生模型");
-        let source = settings_select(
-            vec![client, native],
-            Some(if cli_local { native } else { client }),
-            move |label| Message::ModelChanged(
-                if label == native { TASK_MODEL_ACP_NATIVE } else { "" }.to_owned(),
-            ),
-        )
-        .width(Length::Fixed(180.0));
-        let mut controls = column![source].spacing(6);
-        if !cli_local {
-            controls = controls.push(model_select);
-        }
-        controls.into()
-    } else {
-        model_select.into()
-    };
+    let fallback = TaskPicker::default();
+    let state = input.picker.unwrap_or(&fallback);
+    let context = picker_context(input.providers, input.default_model, task_mode_executor.as_deref(), state.sources.as_deref());
+    let picker = picker::Picker::for_task(state, task_mode_model, task_mode_reasoning_effort);
+    let model_control = picker.view(context, i18n, PICKER_ID).map(Message::Picker);
 
     let model_row = row![
         settings_field_label(input.i18n.__("大模型")),
@@ -300,42 +258,7 @@ pub fn task_mode_form<'a>(
     ]
     .align_y(Alignment::Center);
 
-    let effort_options =
-        task_mode_reasoning_effort_options(input.providers, if task_mode_model.is_empty() { input.default_model.unwrap_or_default() } else { task_mode_model }, effective_acp_agent.as_deref());
-    let show_effort = effort_options.len() > 1;
-    let reasoning_effort_field = settings_select(
-        effort_options
-            .into_iter()
-            .map(|value| {
-                TaskModeReasoningEffortOption(
-                    value,
-                    localized_reasoning_effort_label(
-                        input.i18n,
-                        value,
-                    ),
-                )
-            })
-            .collect::<Vec<_>>(),
-        Some(TaskModeReasoningEffortOption(
-            task_mode_reasoning_effort,
-            localized_reasoning_effort_label(
-                input.i18n,
-                task_mode_reasoning_effort,
-            ),
-        )),
-        |option| Message::ReasoningEffortChanged(option.0),
-    )
-    .width(Length::Fixed(180.0));
-    let reasoning_effort_row = row![
-        settings_field_label(input.i18n.__("推理强度")),
-        Space::new().width(Length::Fill),
-        reasoning_effort_field
-    ]
-    .align_y(Alignment::Center)
-    .spacing(10);
-
-    let form = column![priority_row, model_row, executor_row,]
-        .extend(show_effort.then_some(reasoning_effort_row.into()))
+    let form = column![priority_row, model_row, executor_row]
         .spacing(6)
         .width(Length::Fill);
 

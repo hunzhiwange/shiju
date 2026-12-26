@@ -58,6 +58,10 @@ pub enum WorkProjectAccessEvent {
 
 #[derive(Debug, Clone)]
 pub enum TaskBoardMessage {
+    EditNative(String, desktop_chat_input::input_panel::execution_model_picker::Action),
+    EditNativeLoaded(desktop_chat_input::input_panel::task_mode::NativeReply),
+    ApplyNativeToSelected(String),
+    TaskModePicker(desktop_chat_input::input_panel::task_mode::PickerEvent),
     Detail(crate::detail::Event),
     ExecutionSessions(crate::execution_sessions::Event),
     FormPrompt(crate::detail::PromptEditorEvent),

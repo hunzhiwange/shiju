@@ -28,7 +28,9 @@ pub fn select_model<R>(
     model: &str,
 ) -> String {
     runtime.model = super::session::normalize_model(model);
-    runtime.task_mode_model = runtime.model.clone();
+    if !runtime.task_picker.edited && runtime.task_mode_executor.is_none() && !runtime.task_mode_enabled {
+        runtime.task_mode_model = runtime.model.clone();
+    }
     runtime.model.clone()
 }
 pub fn prepare_tool_selection<R>(runtime: &mut SessionRuntimeState<R>, started: bool) {

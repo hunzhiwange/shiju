@@ -17,6 +17,7 @@ fn test_app() -> Fixture {
 }
 fn input(fixture: &Fixture) -> Input<'_> {
     Input {
+        picker: None,
         i18n: desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese),
         theme: &fixture.theme,
         providers: &[],

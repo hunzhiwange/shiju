@@ -3740,8 +3740,18 @@ fn session_mode_badges_compact_tui_and_adapt_muted_colors_to_dark_theme() {
 
     assert_eq!(view::SIDEBAR_AGENT_ICON_SIZE, 13.0);
     assert_eq!(SessionModeIcon::HEIGHT, 12.0);
-    assert_eq!(SessionModeIcon::Tui.width(), 13.0);
-    assert!(SessionModeIcon::Tui.width() < SessionModeIcon::Cli.width());
+    assert_eq!(SessionModeIcon::CIRCLE_SIZE, 13.0);
+    for circular in [SessionModeIcon::Tui, SessionModeIcon::Cli] {
+        assert_eq!(circular.width(), SessionModeIcon::CIRCLE_SIZE);
+        assert_eq!(circular.height(), circular.width());
+        assert_eq!(circular.border_radius(), circular.height() / 2.0);
+    }
+    assert_eq!(SessionModeIcon::AcpClient.height(), SessionModeIcon::HEIGHT);
+    assert_eq!(SessionModeIcon::AcpClient.border_radius(), 3.0);
+
+    let cli_svg = include_str!("cli_workbench/cli_mode.svg");
+    assert!(cli_svg.contains(r#"viewBox="0 0 12 12""#));
+    assert_eq!(cli_svg.matches('M').count(), 1);
 
     let tui_svg = include_str!("cli_workbench/tui_mode.svg");
     assert!(tui_svg.contains(r#"viewBox="0 0 12 12""#));

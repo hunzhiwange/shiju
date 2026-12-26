@@ -1902,18 +1902,33 @@ pub(super) enum SessionModeIcon {
 
 impl SessionModeIcon {
     pub(super) const HEIGHT: f32 = 12.0;
+    pub(super) const CIRCLE_SIZE: f32 = 13.0;
 
     pub(super) const fn width(self) -> f32 {
         match self {
-            Self::AcpClient | Self::AcpNative | Self::Cli => 21.0,
-            Self::Tui => 13.0,
+            Self::AcpClient | Self::AcpNative => 21.0,
+            Self::Cli | Self::Tui => Self::CIRCLE_SIZE,
+        }
+    }
+
+    pub(super) const fn height(self) -> f32 {
+        match self {
+            Self::AcpClient | Self::AcpNative => Self::HEIGHT,
+            Self::Cli | Self::Tui => Self::CIRCLE_SIZE,
+        }
+    }
+
+    pub(super) const fn border_radius(self) -> f32 {
+        match self {
+            Self::AcpClient | Self::AcpNative => 3.0,
+            Self::Cli | Self::Tui => Self::CIRCLE_SIZE / 2.0,
         }
     }
 
     const fn glyph_width(self) -> f32 {
         match self {
-            Self::AcpClient | Self::AcpNative | Self::Cli => 18.0,
-            Self::Tui => 12.0,
+            Self::AcpClient | Self::AcpNative => 18.0,
+            Self::Cli | Self::Tui => Self::HEIGHT,
         }
     }
 
@@ -1963,9 +1978,10 @@ impl SessionModeIcon {
             .style(move |theme, _| svg::Style { color: Some(self.colors(theme).0) });
         container(icon)
             .center_x(self.width())
-            .center_y(Self::HEIGHT)
+            .center_y(self.height())
             .style(move |theme| {
-                container::background(self.colors(theme).1).border(Border::default().rounded(3))
+                container::background(self.colors(theme).1)
+                    .border(Border::default().rounded(self.border_radius()))
             })
             .into()
     }

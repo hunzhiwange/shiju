@@ -405,6 +405,7 @@ pub(super) fn persist_session_options(
             available_commands: None,
             config_options: None,
             desired_config_options: None,
+            native_controls: None,
             session_options: None,
         });
         vwacp.session_options = next;

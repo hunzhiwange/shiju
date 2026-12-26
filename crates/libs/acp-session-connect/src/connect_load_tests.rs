@@ -248,6 +248,7 @@ fn sample_record() -> SessionRecord {
             available_commands: None,
             config_options: None,
             desired_config_options: None,
+            native_controls: None,
             session_options: Some(SessionStateOptions {
                 model: Some("model-b".to_string()),
                 allowed_tools: None,
@@ -311,6 +312,7 @@ async fn session_reasoning_effort_validates_and_replays_after_model() {
     record.pid = Some(1_999_999_999);
     record.vwacp.as_mut().expect("vwacp state").desired_config_options = Some(
         [
+            ("model_choice".to_string(), "model-b".to_string()),
             ("reasoning_effort".to_string(), "low".to_string()),
             ("effort".to_string(), "high".to_string()),
             ("temperature".to_string(), "0.2".to_string()),
@@ -359,6 +361,10 @@ async fn session_reasoning_effort_validates_and_replays_after_model() {
     assert!(state.set_model_calls.is_empty(), "model config must precede legacy set_model");
     drop(state);
 
+    let saved = record.vwacp.as_ref().unwrap().desired_config_options.as_ref().unwrap();
+    assert_eq!(saved["model_choice"], "model-b");
+    assert!(!saved.contains_key("reasoning_effort"));
+    assert!(acp_access_policy::session_mode_preference::get_desired_model_id(record.vwacp.as_ref()).is_none());
     let available_error = acp_access_policy::session_mode_preference::resolve_config_value(
         record.vwacp.as_ref().and_then(|state| state.config_options.as_deref()),
         "reasoning_effort",

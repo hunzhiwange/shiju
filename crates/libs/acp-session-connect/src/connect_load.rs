@@ -212,7 +212,7 @@ where
     let original_session_id = record.acp_session_id.clone();
     let original_agent_session_id = record.agent_session_id.clone();
     let desired_mode_id = get_desired_mode_id(record.vwacp.as_ref());
-    let desired_model_id = get_desired_model_id(record.vwacp.as_ref());
+    let mut desired_model_id = get_desired_model_id(record.vwacp.as_ref());
     let mut desired_config_options = get_desired_config_options(record.vwacp.as_ref());
     let stored_process_alive = is_process_alive(record.pid);
     let should_reconnect = record.pid.is_some() && !stored_process_alive;
@@ -321,6 +321,13 @@ where
         session_config_options = created_session.config_options;
     }
 
+    if created_fresh_session {
+        desired_model_id = acp_access_policy::session_mode_preference::take_saved_model(
+            record.vwacp.as_ref(), &mut desired_config_options,
+            session_config_options.as_deref().unwrap_or_default(),
+        );
+    }
+    let mut replayed_model_key = None;
     if created_fresh_session && let Some(desired_model_id) = desired_model_id.as_deref() {
         let model_config_id =
             resolve_model_config_value(session_config_options.as_deref(), desired_model_id)
@@ -336,7 +343,10 @@ where
                 timeout_ms,
             )
             .await
-            .map(|response| session_config_options = Some(response.config_options))
+            .map(|response| {
+                session_config_options = Some(response.config_options);
+                replayed_model_key = Some(config_id);
+            })
         } else if session_models
             .as_ref()
             .is_none_or(|models| desired_model_id != models.current_model_id.to_string())
@@ -385,6 +395,7 @@ where
                 2
             }
         });
+        let mut replayed = std::collections::BTreeMap::new();
         for (config_id, value) in desired {
             let resolved_id =
                 resolve_config_value(session_config_options.as_deref(), config_id, value)
@@ -394,7 +405,20 @@ where
                 timeout_ms,
             )
             .await?;
+            replayed.insert(resolved_id, value.clone());
             session_config_options = Some(response.config_options);
+        }
+        if let Some(model) = desired_model_id.as_deref() {
+            let legacy = if let Some(key) = replayed_model_key {
+                replayed.insert(key, model.to_owned());
+                None
+            } else {
+                Some(model)
+            };
+            acp_access_policy::session_mode_preference::set_desired_model_id(record, legacy);
+        }
+        if let Some(state) = record.vwacp.as_mut() {
+            state.desired_config_options = (!replayed.is_empty()).then_some(replayed);
         }
     }
 

@@ -20,6 +20,7 @@ fn empty_session_vwacp_state() -> SessionAcpxState {
         available_commands: None,
         config_options: None,
         desired_config_options: None,
+        native_controls: None,
         session_options: None,
     }
 }
@@ -127,6 +128,26 @@ pub fn sync_config_options(record: &mut SessionRecord, options: Option<Vec<Sessi
     if let Some(options) = options {
         ensure_vwacp_state(record).config_options = Some(options);
     }
+}
+
+/// Old records can contain both model channels. Prefer the raw config key and
+/// resolve its value against the newly advertised catalog only once.
+pub fn take_saved_model(
+    state: Option<&SessionAcpxState>,
+    desired: &mut BTreeMap<String, String>,
+    advertised: &[SessionConfigOption],
+) -> Option<String> {
+    let mut model = None;
+    for option in advertised.iter().chain(state.into_iter().flat_map(|s| s.config_options.iter().flatten())) {
+        if !is_private_config(option)
+            && (option.category == Some(SessionConfigOptionCategory::Model) || option.id.0.as_ref() == "model")
+            && let Some(value) = desired.remove(option.id.0.as_ref())
+        {
+            model.get_or_insert(value);
+        }
+    }
+    let fallback = desired.remove("model");
+    model.or(fallback).or_else(|| get_desired_model_id(state))
 }
 
 pub fn resolve_model_config_value(

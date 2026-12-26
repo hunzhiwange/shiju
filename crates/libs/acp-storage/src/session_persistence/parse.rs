@@ -112,6 +112,7 @@ fn parse_vwacp_state(raw: Option<&Value>) -> Option<Option<SessionAcpxState>> {
         available_commands: None,
         config_options: None,
         desired_config_options: None,
+        native_controls: None,
         session_options: None,
     };
 
@@ -135,6 +136,9 @@ fn parse_vwacp_state(raw: Option<&Value>) -> Option<Option<SessionAcpxState>> {
     {
         state.config_options =
             serde_json::from_value::<Vec<SessionConfigOption>>(config_options.clone()).ok();
+    }
+    if let Some(native) = record.get("native_controls") {
+        state.native_controls = Some(serde_json::from_value(native.clone()).ok()?);
     }
     if let Some(desired_config_options) = record.get("desired_config_options") {
         state.desired_config_options = serde_json::from_value(desired_config_options.clone()).ok();

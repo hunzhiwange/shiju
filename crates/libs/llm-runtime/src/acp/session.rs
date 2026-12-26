@@ -527,6 +527,14 @@ async fn create_cached_session_record<H: Host>(
 ) -> Result<SessionRecord, Error> {
     let session_info = cached_client.client.create_session(cwd).await.map_err(to_api_error)?;
     let session_id = session_info.session_id;
+    // Remote IDs are controlled by the peer. A fork must never overwrite a
+    // different logical session even when two processes return the same ID.
+    if let Ok(existing) = acp_storage::resolve_session_record(&session_id).await
+        && existing.vwacp_record_id == session_id
+        && (existing.name != session_name || std::path::Path::new(&existing.cwd) != cwd)
+    {
+        return Err(to_api_error("ACP session id belongs to another session"));
+    }
     let now = acp_storage::iso_now();
     let conversation = create_session_conversation(Some(&now));
     let cwd_text = cwd.to_string_lossy().into_owned();
@@ -581,6 +589,7 @@ async fn create_cached_session_record<H: Host>(
             available_commands: None,
             config_options: None,
             desired_config_options: None,
+            native_controls: None,
             session_options: None,
         });
         state.session_options = Some(session_options);

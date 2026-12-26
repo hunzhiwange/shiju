@@ -1,0 +1,126 @@
+use super::*;
+use serde_json::json;
+
+fn record(root: &std::path::Path) -> SessionRecord {
+    acp_storage::parse_session_record(&json!({
+        "schema": acp_types::SESSION_RECORD_SCHEMA, "vwacp_record_id":"s",
+        "acp_session_id":"s", "agent_command":"python3", "cwd":root,
+        "created_at":"2026-11-03T00:00:00Z", "last_used_at":"2026-11-03T00:00:00Z",
+        "last_seq":0, "messages":[], "updated_at":"2026-11-03T00:00:00Z",
+    }))
+    .unwrap()
+}
+
+#[test]
+fn acp_native_10_migration_keeps_tools_and_prefers_raw_model_channel() {
+    let mut r = record(std::path::Path::new("/fixture"));
+    preference::set_desired_model_id(&mut r, Some("old"));
+    let state = r.vwacp.as_mut().unwrap();
+    state.session_options.as_mut().unwrap().allowed_tools = Some(vec!["read".into()]);
+    state.config_options = Some(serde_json::from_value(json!([
+        {"id":"engine /模型","name":"Engine","category":"model","type":"select","currentValue":"new","options":[{"value":"new","name":"New"}]},
+        {"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"}]}
+    ])).unwrap());
+    for (id, value) in [
+        ("engine /模型", "new"),
+        ("reasoning_effort", "obsolete"),
+        ("effort", "low"),
+        ("mode", "ask"),
+    ] {
+        preference::set_desired_config_option(&mut r, id, value);
+    }
+    migrate(&mut r, "fixture");
+    let restored =
+        acp_storage::parse_session_record(&acp_storage::serialize_session_record_for_disk(&r))
+            .unwrap();
+    let values = &saved(&restored).unwrap().acp_native_selection.as_ref().unwrap().values;
+    assert_eq!(values.len(), 2);
+    assert!(values.iter().any(|e| e.address == AcpNativeAddress::Config("engine /模型".into())
+        && e.value == AcpNativeValue::Select("new".into())));
+    let state = restored.vwacp.unwrap();
+    assert_eq!(state.desired_config_options.unwrap()["mode"], "ask");
+    let tools = state.session_options.unwrap();
+    assert_eq!(tools.allowed_tools.unwrap(), ["read"]);
+    assert!(tools.model.is_none());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn acp_native_10_failed_save_restores_model_and_dependent_or_blocks_resend() {
+    use std::cell::Cell;
+    let dir = tempfile::tempdir().unwrap();
+    let script = dir.path().join("peer.py");
+    std::fs::write(&script, include_str!("native_peer_test.py")).unwrap();
+    let client = AcpClient::new(
+        "fixture",
+        acp_types::AcpAgentConfig {
+            command: "python3".into(),
+            args: vec![script.display().to_string()],
+            env: Default::default(),
+        },
+    );
+    client.create_session(dir.path()).await.unwrap();
+    let mut r = record(dir.path());
+    let change = || {
+        Some(Some(
+            serde_json::from_value(json!({
+                "backend":"fixture","values":[
+                    {"address":{"config":"effort"},"value":"max"},
+                    {"address":{"config":"engine /模型"},"value":"B"}
+                ]
+            }))
+            .unwrap(),
+        ))
+    };
+    let attempts = Cell::new(0);
+    let save = |_: SessionRecord, applying: bool| {
+        attempts.set(attempts.get() + 1);
+        std::future::ready(!applying)
+    };
+    assert_eq!(
+        transact(&client, &mut r, "fixture", change(), save).await,
+        Err(AcpNativeError::Rejected)
+    );
+    assert_eq!(attempts.get(), 3);
+    let values = snapshot(&catalog(&client, &r, "fixture").unwrap());
+    assert_eq!(values[0].value, AcpNativeValue::Select("A".into()));
+    assert_eq!(values[1].value, AcpNativeValue::Select("low".into()));
+    assert!(saved(&r).is_none());
+    std::fs::write(dir.path().join("deny-rollback"), "").unwrap();
+    assert_eq!(
+        transact(&client, &mut r, "fixture", change(), |_, applying| std::future::ready(!applying))
+            .await,
+        Err(AcpNativeError::Stale)
+    );
+    assert!(saved(&r).unwrap().needs_resync);
+    assert_eq!(transact(&client, &mut r, "fixture", None, save).await, Err(AcpNativeError::Stale));
+}
+
+#[test]
+fn acp_native_10_legacy_ack_and_async_invalidation_are_distinct() {
+    let mut r = record(std::path::Path::new("/fixture"));
+    preference::set_desired_model_id(&mut r, Some("B"));
+    preference::set_desired_config_option(&mut r, "effort", "high");
+    migrate(&mut r, "fixture");
+    let info = acp_types::SessionCapabilities {
+        session_id:"s".into(), modes:None,
+        models:Some(serde_json::from_value(json!({"currentModelId":"A","availableModels":[
+            {"modelId":"A","name":"A"},{"modelId":"B","name":"B"}
+        ]})).unwrap()),
+        config_options:Some(serde_json::from_value(json!([
+            {"id":"effort","name":"Effort","category":"thought_level","type":"select","currentValue":"low","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}
+        ])).unwrap()),
+    };
+    let live =
+        project_native_catalog("fixture", NativeAccess::Custom, AcpModelSource::CliLocal, &info)
+            .unwrap();
+    assert_eq!(
+        confirm(&live, &saved(&r).unwrap().acp_native_selection.as_ref().unwrap().values),
+        Err(AcpNativeError::Stale)
+    );
+    let shown = display(live, &r);
+    assert_eq!(shown.options[0].state, AcpNativeState::Invalidated);
+    assert_eq!(shown.options[1].state, AcpNativeState::Acknowledged);
+    assert_eq!(shown.options[1].current, Some(AcpNativeValue::Select("B".into())));
+    assert_eq!(info.models.unwrap().current_model_id.to_string(), "A");
+}

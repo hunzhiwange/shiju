@@ -17,6 +17,7 @@ fn empty_state() -> SessionAcpxState {
         available_commands: None,
         config_options: None,
         desired_config_options: None,
+        native_controls: None,
         session_options: None,
     }
 }

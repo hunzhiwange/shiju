@@ -317,6 +317,8 @@ pub enum SessionStrategy {
     Load(String),
     Resume(String),
     ResumeOrLoad(String),
+    /// Controls were confirmed on this connection. Reconnecting requires a fresh replay.
+    ReuseOnly(String),
     ResumeLoadOrNew(String),
     LoadOrNew(String),
 }
@@ -494,6 +496,15 @@ pub struct SessionStateOptions {
     pub max_turns: Option<i64>,
 }
 
+/// User intent and pre-edit values are persisted together with the session anchor.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NativeControls {
+    pub acp_native_selection: Option<vw_api_acp_model::native_options::AcpNativeSelection>,
+    pub defaults: Vec<vw_api_acp_model::native_options::AcpNativeEntry>,
+    pub model_defaults: Vec<vw_api_acp_model::native_options::AcpNativeEntry>,
+    pub needs_resync: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionAcpxState {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -510,6 +521,8 @@ pub struct SessionAcpxState {
     pub config_options: Option<Vec<SessionConfigOption>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub desired_config_options: Option<BTreeMap<String, String>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_controls: Option<NativeControls>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session_options: Option<SessionStateOptions>,
 }

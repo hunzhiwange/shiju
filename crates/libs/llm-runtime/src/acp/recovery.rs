@@ -354,7 +354,7 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
     };
     let mut launch = profile.as_ref().map_or(&config, |profile| profile.config()).clone();
     let name = super::session::acp_session_name(&scoped);
-    let record = workbench_record(
+    let mut record = workbench_record(
         Some(&selection),
         anchor,
         directory,
@@ -388,7 +388,8 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
     .unwrap_or(Err(ReopenError::HistoryUnavailable))
     .and_then(|()| {
         if source == AcpModelSource::CliLocal {
-            validate_native_model(&peer.client, &record)?;
+            super::native_apply::migrate(&mut record, &backend);
+            validate_native_model(&peer.client, &record, &backend)?;
         }
         Ok(())
     });
@@ -406,30 +407,23 @@ pub async fn reopen_workbench_session<H: super::host::Host>(
 fn validate_native_model(
     peer: &acp_client::AcpClient,
     record: &SessionRecord,
+    backend: &str,
 ) -> Result<(), ReopenError> {
-    use acp_access_policy::session_mode_preference::{
-        get_desired_config_options, get_desired_model_id,
-    };
-    let Some(info) = peer.session_capabilities(&record.acp_session_id) else { return Ok(()) };
-    if let Some((models, desired)) =
-        info.models.as_ref().zip(get_desired_model_id(record.vwacp.as_ref()))
-        && models.current_model_id.0.as_ref() != desired
-    {
-        return Err(ReopenError::HistoryMismatch);
-    }
-    let desired = get_desired_config_options(record.vwacp.as_ref());
-    for config in info
-        .config_options
-        .iter()
-        .flatten()
-        .filter(|option| super::controls::is_model_config(option))
-    {
-        if let agent_client_protocol::SessionConfigKind::Select(current) = &config.kind
-            && desired
-                .get(config.id.0.as_ref())
-                .is_some_and(|model| model != current.current_value.0.as_ref())
+    // Reopen is read-only. A fresh process may report defaults until the first turn
+    // replays the confirmed selection. Dependent choices are checked after that switch.
+    use vw_api_acp_model::native_options::{AcpNativeAddress, AcpNativeSelection};
+    let Some(state) = super::native_apply::saved(record) else { return Ok(()) };
+    if state.needs_resync { return Err(ReopenError::HistoryMismatch); }
+    let Some(selection) = &state.acp_native_selection else { return Ok(()) };
+    let catalog = super::native_apply::catalog(peer, record, backend)
+        .map_err(|_| ReopenError::HistoryMismatch)?;
+    for entry in &selection.values {
+        if entry.address == AcpNativeAddress::Model
+            || catalog.options.iter().any(|o| o.address == entry.address && o.category.as_deref() == Some("model"))
         {
-            return Err(ReopenError::HistoryMismatch);
+            catalog.validate_selection(&AcpNativeSelection {
+                backend: selection.backend.clone(), values: vec![entry.clone()],
+            }).map_err(|_| ReopenError::HistoryMismatch)?;
         }
     }
     Ok(())

@@ -579,6 +579,7 @@ fn ensure_vwacp_state(state: Option<&SessionAcpxState>) -> SessionAcpxState {
         available_commands: None,
         config_options: None,
         desired_config_options: None,
+        native_controls: None,
         session_options: None,
     })
 }

@@ -855,3 +855,70 @@ fn auggie_bound_environment_allows_only_the_pinned_update_guard() {
     config.env.insert("AUGMENT_DISABLE_AUTO_UPDATE".into(), "0".into());
     assert!(validate_connection_environment("auggie", &config).is_err());
 }
+
+#[test]
+fn acp_native_10_rejects_source_backend_and_legacy_conflicts() {
+    use crate::acp::config::native_patch;
+    let mut fields = json!({"acp_native_selection":{"backend":"fixture","values":[{"address":"model","value":"A"}]}});
+    assert!(native_patch(&fields,"fixture",false).is_err());
+    assert!(native_patch(&fields,"other",true).is_err());
+    fields["acp_session_config"] = json!({"effort":"high"});
+    assert!(native_patch(&fields,"fixture",true).is_err());
+    assert_eq!(native_patch(&json!({}),"fixture",true).unwrap(),None);
+    assert_eq!(native_patch(&json!({"acp_native_selection":null}),"fixture",true).unwrap(),Some(None));
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn acp_native_10_first_prompt_switch_reconnect_clear_and_fork() {
+    use crate::acp::host_migration_20_tests::{CacheHost, REQUEST_CONFIG};
+    use std::{fs,path::PathBuf};
+    const ROOT: &str = "SHIJU_NATIVE_10_FIXTURE";
+    let Some(root) = std::env::var_os(ROOT) else {
+        let root = tempfile::tempdir().unwrap();
+        let name = format!("{}::acp_native_10_first_prompt_switch_reconnect_clear_and_fork",
+            module_path!().split_once("::").unwrap().1);
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact",&name,"--nocapture"])
+            .env(ROOT,root.path()).env("HOME",root.path())
+            .env("VIBEWINDOW_CONFIG_DIR",root.path()).env("VIBEWINDOW_TEST_ROOT",root.path())
+            .status().unwrap();
+        assert!(status.success());
+        assert!(root.path().join("prompts").is_file());
+        return;
+    };
+    let root = PathBuf::from(root).canonicalize().unwrap();
+    let script = root.join("fixture.py");
+    fs::write(&script,include_str!("native_peer_test.py")).unwrap();
+    let mut cfg = agent_config::schema::Config::default();
+    cfg.acp.insert("local-fixture".into(),agent_config::schema::AcpAgentConfig {
+        command:"python3".into(),args:vec![script.display().to_string()],env:Default::default()
+    });
+    let send = async |session: &str, patch: Option<Value>| {
+        let mut options = json!({"acp_agent":"local-fixture","cwd":root,"acp_model_source":"cli_local",
+            "acp_close_client_after_request":true});
+        if let Some(value) = patch { options["acp_native_selection"] = value; }
+        do_stream_request_acp::<CacheHost>(&test_model("acp"),&test_provider(None),None,&options,
+            &json!([{"role":"user","content":"hello"}]),session,None,&mut |_|{}).await
+    };
+    let select = |model:&str,effort:&str| Some(json!({"backend":"local-fixture","values":[
+        {"address":{"config":"effort"},"value":effort},
+        {"address":{"config":"engine /模型"},"value":model},
+        {"address":{"config":"fast"},"value":true}
+    ]}));
+    REQUEST_CONFIG.scope(cfg, async {
+        send("original",select("A","high")).await.unwrap();
+        assert!(send("original",select("B","high")).await.is_err());
+        send("original",select("B","max")).await.unwrap();
+        fs::write(root.join("fork"),"").unwrap();
+        send("fork",None).await.unwrap();
+        send("original",None).await.unwrap();
+        send("original",Some(Value::Null)).await.unwrap();
+        let rows: Vec<Value> = fs::read_to_string(root.join("prompts")).unwrap().lines()
+            .map(|line|serde_json::from_str(line).unwrap()).collect();
+        assert_eq!(rows,[
+            json!(["s","A","high",true]),json!(["s","B","max",true]),
+            json!(["fork","A","low",false]),json!(["s","B","max",true]),json!(["s","A","low",false])
+        ]);
+    }).await;
+}

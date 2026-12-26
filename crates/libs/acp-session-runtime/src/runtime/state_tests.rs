@@ -152,6 +152,7 @@ fn test_record() -> SessionRecord {
             available_commands: None,
             config_options: None,
             desired_config_options: None,
+            native_controls: None,
             session_options: Some(SessionStateOptions {
                 model: Some("stored-model".to_string()),
                 allowed_tools: Some(vec!["shell".to_string()]),
@@ -702,6 +703,7 @@ fn session_options_from_record_returns_none_without_stored_options() {
         available_commands: None,
         config_options: None,
         desired_config_options: None,
+        native_controls: None,
         session_options: None,
     });
 

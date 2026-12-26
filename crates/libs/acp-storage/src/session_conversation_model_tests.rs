@@ -82,6 +82,7 @@ fn populated_state() -> SessionAcpxState {
             .expect("valid config options"),
         ),
         desired_config_options: None,
+        native_controls: None,
         session_options: Some(SessionStateOptions {
             model: Some("model-a".to_string()),
             allowed_tools: Some(vec!["shell".to_string()]),
@@ -240,6 +241,7 @@ fn clone_helpers_preserve_or_create_values() {
         available_commands: Some(vec!["run".to_string()]),
         config_options: None,
         desired_config_options: None,
+        native_controls: None,
         session_options: None,
     };
     assert_eq!(clone_session_vwacp_state(Some(&state)), Some(state));
@@ -783,6 +785,7 @@ fn record_client_operation_updates_timestamp_and_preserves_state() {
         available_commands: None,
         config_options: None,
         desired_config_options: None,
+        native_controls: None,
         session_options: None,
     };
     let operation = ClientOperation {

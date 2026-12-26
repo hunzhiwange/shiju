@@ -288,6 +288,22 @@ pub fn parse_acp_options<S>(
 }
 
 
+pub(super) fn native_patch(
+    options: &Value, backend: &str, local: bool,
+) -> Result<Option<Option<vw_api_acp_model::native_options::AcpNativeSelection>>, Error> {
+    use vw_api_acp_model::native_options::{ACP_NATIVE_SELECTION, AcpNativeSelection};
+    let Some(value) = options.get(ACP_NATIVE_SELECTION) else { return Ok(None) };
+    let selection: Option<AcpNativeSelection> = serde_json::from_value(value.clone())
+        .map_err(|_| acp_option_error("Invalid ACP native selection"))?;
+    if !local || selection.as_ref().is_some_and(|s| s.backend != backend)
+        || ["acp_session_model", "acp_session_config", "acp_session_mode"].iter()
+            .any(|key| options.get(*key).is_some_and(|v| !v.is_null()))
+    {
+        return Err(acp_option_error("ACP native selection conflicts with the session binding or controls"));
+    }
+    Ok(Some(selection))
+}
+
 #[cfg(test)]
 #[path = "config_tests.rs"]
 mod config_tests;

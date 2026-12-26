@@ -50,6 +50,7 @@ fn test_record() -> SessionRecord {
             available_commands: None,
             config_options: None,
             desired_config_options: None,
+            native_controls: None,
             session_options: Some(SessionStateOptions {
                 model: Some("gpt".to_string()),
                 allowed_tools: None,

@@ -8,6 +8,7 @@ license = "MIT"
 doctest = false
 
 [dependencies]
+vw-api-acp-model = { path = "../api-acp-model" }
 vw-api-mcp-management = { path = "../api-mcp-management" }
 vw-api-tools = { path = "../api-tools" }
 acp-paths = { path = "../acp-paths" }

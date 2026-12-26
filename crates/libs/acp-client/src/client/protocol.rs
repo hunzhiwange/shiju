@@ -191,12 +191,14 @@ impl AcpClient {
             SessionStrategy::New => {}
             SessionStrategy::Load(id)
             | SessionStrategy::Resume(id)
+            | SessionStrategy::ReuseOnly(id)
             | SessionStrategy::ResumeOrLoad(id)
             | SessionStrategy::ResumeLoadOrNew(id)
             | SessionStrategy::LoadOrNew(id) => self.ensure_session_controls_ready(id)?,
         }
         let session_id = match session_strategy {
-            SessionStrategy::ResumeOrLoad(session_id)
+            SessionStrategy::ReuseOnly(session_id)
+            | SessionStrategy::ResumeOrLoad(session_id)
             | SessionStrategy::ResumeLoadOrNew(session_id)
             | SessionStrategy::LoadOrNew(session_id)
                 if self.has_reusable_session(session_id)
@@ -204,6 +206,9 @@ impl AcpClient {
             {
                 session_id.clone()
             }
+            SessionStrategy::ReuseOnly(_) => return Err(AcpError::Prompt(
+                "ACP session changed: native controls require resynchronization".into(),
+            )),
             SessionStrategy::New => self.new_session_id(conn, cwd).await?,
             SessionStrategy::Load(session_id) => {
                 self.load_session_id(conn, cwd, session_id.clone()).await?

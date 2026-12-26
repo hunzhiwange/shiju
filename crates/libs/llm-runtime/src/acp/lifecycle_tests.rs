@@ -40,3 +40,14 @@ fn acp_model_source_session_controls_failed_commit_preserves_recovery_anchor() {
     let raw = store.store.get(&store.tenant, NAMESPACE, &store.key).unwrap().unwrap();
     assert!(!raw.contains("token"));
 }
+
+#[test]
+fn acp_native_10_edit_and_prompt_are_exclusive_but_forks_are_independent() {
+    let tenant = TenantScope::default();
+    let guard = try_lock(&tenant,"original","/workspace").unwrap();
+    assert!(try_lock(&tenant,"original","/workspace").is_err());
+    assert!(try_lock(&tenant,"fork","/workspace").is_ok());
+    assert!(try_lock(&tenant,"original","/elsewhere").is_ok());
+    drop(guard);
+    assert!(try_lock(&tenant,"original","/workspace").is_ok());
+}

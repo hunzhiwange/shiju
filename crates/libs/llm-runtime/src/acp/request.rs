@@ -156,6 +156,8 @@ pub async fn do_stream_request_acp<H: Host>(
         (acp_agent_name, acp_cfg, None, None, source)
     };
 
+    let local = !employee && source == AcpModelSource::CliLocal;
+    let native_patch = super::config::native_patch(merged_options, &acp_agent_name, local)?;
     let tool_context = H::tool_context();
     let desktop_context = tool_context.as_ref().and_then(H::desktop_context).or_else(|| {
         (super::model_source::LINUX_GNU && acp_agent_name == "auggie" && source == AcpModelSource::SessionModel)
@@ -684,22 +686,22 @@ pub async fn do_stream_request_acp<H: Host>(
             .map_err(acp_option_error)?;
     }
 
-    let previous_native = if !employee && source == vw_api_acp_model::acp_model_source::AcpModelSource::CliLocal
-        && (recovered.is_some() || locked_selection.is_some())
-    {
-        let state = if let Some(recovered) = &recovered {
-            recovered.record.vwacp.clone()
-        } else if let Some(previous) = locked_selection {
-            acp_storage::resolve_session_record(&previous.record_id).await.map_err(to_api_error)?.vwacp
-        } else {
-            None
-        };
-        let model = acp_access_policy::session_mode_preference::get_desired_model_id(state.as_ref());
-        parsed_options.session_options.get_or_insert_with(Default::default).model = model;
-        state
-    } else {
-        None
-    };
+    // Selection values are session controls. They must not change the process cache key.
+    let previous_native = if local && let Some(previous) = locked_selection {
+        let mut anchor = acp_storage::resolve_session_record(&previous.record_id).await.map_err(to_api_error)?;
+        if anchor.vwacp_record_id != previous.record_id || anchor.cwd != cwd_text
+            || anchor.name != acp_session_name(&scoped_session)
+            || anchor.agent_command.starts_with("vw-session-model:")
+        {
+            return Err(acp_option_error("ACP native session binding changed"));
+        }
+        super::native_apply::migrate(&mut anchor, &acp_agent_name);
+        super::native_apply::saved(&anchor).cloned()
+    } else { None };
+    if local && (native_patch.is_some() || previous_native.is_some() || recovered.is_some()) {
+        if let Some(options) = parsed_options.session_options.as_mut() { options.model = None; }
+        parsed_options.session_config_options.retain(|(id, _)| !is_reasoning_config_id(id));
+    }
 
     let vtcode_selected = acp_agent_name == "vtcode" && parsed_options.skill_view.is_some();
     let vtcode_reads = parsed_options.permission_mode != Some(acp_types::PermissionMode::DenyAll)
@@ -1365,6 +1367,30 @@ pub async fn do_stream_request_acp<H: Host>(
             }
             record.agent_command.clone_from(reference);
         }
+        if local {
+            if record.cwd != cwd_text || record.name != session_name
+                || record.agent_command != super::session::record_command(&normalized_acp_cfg)
+                || (!force_new_session && locked_selection.is_some_and(|s| s.record_id != record.vwacp_record_id))
+            {
+                return Err(acp_option_error("ACP native record identity changed"));
+            }
+            if !cached_client.client.has_reusable_session(&acp_session_id) {
+                if workbench_anchor.is_some() {
+                    super::recovery::load_workbench_history(&cached_client.client, &acp_session_id, &cwd)
+                        .await.map_err(|_| acp_option_error("Original ACP workbench history is unavailable"))?;
+                } else if cached_client.client.resume_session(&acp_session_id, &cwd).await.is_err() {
+                    cached_client.client.load_session(&acp_session_id, &cwd).await.map_err(to_api_error)?;
+                }
+            }
+            if locked_selection.is_some() || recovered.is_some() {
+                super::native_apply::migrate(&mut record, &acp_agent_name);
+            }
+            if force_new_session && let Some(previous) = previous_native.as_ref()
+                && let Some(state) = record.vwacp.as_mut() {
+                state.native_controls = Some(previous.clone());
+            }
+        }
+        let native = local && (native_patch.is_some() || super::native_apply::saved(&record).is_some());
         if !employee {
             let bound_model_id =
                 launch_profile.as_ref().and_then(|profile| profile.session_model_id.as_deref());
@@ -1403,7 +1429,7 @@ pub async fn do_stream_request_acp<H: Host>(
                     .await;
                     return Err(err);
                 }
-            if (bound_model_id.is_some()
+            if !native && (bound_model_id.is_some()
                 || (launch_profile.is_none()
                     && !super::controls::has_saved_config_category(
                         &record,
@@ -1480,25 +1506,8 @@ pub async fn do_stream_request_acp<H: Host>(
                 dedup_reasoning_aliases(&mut config_options, advertised);
             }
             config_options.extend(saved_config);
-            if let Some(state) = previous_native.as_ref() {
-                for option in state
-                    .config_options
-                    .iter()
-                    .flatten()
-                    .filter(|option| super::controls::is_model_config(option))
-                {
-                    let agent_client_protocol::SessionConfigKind::Select(select) = &option.kind else {
-                        continue;
-                    };
-                    let id = option.id.to_string();
-                    let value = state
-                        .desired_config_options
-                        .as_ref()
-                        .and_then(|values| values.get(&id))
-                        .cloned()
-                        .unwrap_or_else(|| select.current_value.to_string());
-                    config_options.insert(id, value);
-                }
+            if native {
+                config_options.retain(|id, _| acp_access_policy::session_mode_preference::is_private_config_key(id));
             }
             if launch_profile.is_some() {
                 config_options.retain(|id, _| id != "model" && native_config(id).is_none());
@@ -1555,49 +1564,40 @@ pub async fn do_stream_request_acp<H: Host>(
                 profile.set_claude_responses_effort(responses_effort).map_err(to_api_error)?;
             }
 
-            if launch_profile.is_none()
-                && let Some(info) = cached_client.client.session_capabilities(&acp_session_id)
-            {
-                if acp_access_policy::session_mode_preference::get_desired_model_id(record.vwacp.as_ref()).is_none()
-                    && let Some(models) = info.models.as_ref()
-                    && !info.config_options.iter().flatten().any(super::controls::is_model_config)
-                {
-                    acp_access_policy::session_mode_preference::set_desired_model_id(&mut record, Some(models.current_model_id.0.as_ref()));
-                }
-                for option in info
-                    .config_options
-                    .iter()
-                    .flatten()
-                    .filter(|option| super::controls::is_model_config(option))
-                {
-                    if let agent_client_protocol::SessionConfigKind::Select(select) = &option.kind {
-                        acp_access_policy::session_mode_preference::set_desired_config_option(
-                            &mut record,
-                            option.id.0.as_ref(),
-                            select.current_value.0.as_ref(),
-                        );
-                    }
-                }
-                acp_access_policy::session_mode_preference::sync_config_options(&mut record, info.config_options);
+            if local && !native {
+                super::native_apply::sync(&cached_client.client, &mut record);
             }
         }
         apply_lifecycle_snapshot_to_record(
             &mut record,
             &cached_client.client.get_agent_lifecycle_snapshot(),
         );
-        if let Err(err) = write_session_record(&record).await.map_err(to_api_error) {
-            close_client_after_request_if_needed(close_client_after_request, &cached_client_entry)
-                .await;
-            return Err(err);
-        }
-
         let selection = super::lifecycle::Selection {
             agent: acp_agent_name.clone(),
             model: selected_model.clone(),
             generation,
             record_id: record.vwacp_record_id.clone(),
         };
-        if recovered.is_none()
+        if native {
+            let commit = recovered.is_none().then_some((&selection_store, &selection));
+            let result = super::native_apply::transact(
+                &cached_client.client, &mut record, &acp_agent_name, native_patch.clone(),
+                |candidate, applying| async move {
+                    write_session_record(&candidate).await.is_ok()
+                        && (!applying || commit.is_none_or(|(store, value)| store.commit(value).is_ok()))
+                },
+            ).await;
+            if let Err(error) = result {
+                close_client_after_request_if_needed(close_client_after_request, &cached_client_entry).await;
+                return Err(acp_option_error(format!("{error}. Refresh the native options and select again.")));
+            }
+        } else if let Err(err) = write_session_record(&record).await.map_err(to_api_error) {
+            close_client_after_request_if_needed(close_client_after_request, &cached_client_entry)
+                .await;
+            return Err(err);
+        }
+
+        if !native && recovered.is_none()
             && let Err(error) = selection_store.commit(&selection)
         {
             close_client_after_request_if_needed(true, &cached_client_entry).await;
@@ -1673,13 +1673,17 @@ pub async fn do_stream_request_acp<H: Host>(
         {
             view.validate()?;
         }
+        if native && let Some(expected) = super::native_apply::saved(&record).and_then(|s| s.acp_native_selection.as_ref()) {
+            let current = super::native_apply::catalog(&cached_client.client, &record, &acp_agent_name).map_err(to_api_error)?;
+            super::native_apply::confirm(&current, &expected.values).map_err(to_api_error)?;
+        }
         let approval = H::approval(&cached_client.permission_confirmation, session_id);
         let mut acp_task = tokio::spawn(async move {
             let mut on_prompt_event = |_event: acp_types::PromptEvent| {};
             prompt_client
                 .run_prompt(
                     PromptRequest::from_content(prompt_cwd, prompt_text)
-                        .with_session_strategy(SessionStrategy::ResumeOrLoad(prompt_session_id)),
+                        .with_session_strategy(if native { SessionStrategy::ReuseOnly(prompt_session_id) } else { SessionStrategy::ResumeOrLoad(prompt_session_id) }),
                     &mut on_prompt_event,
                 )
                 .await
@@ -1976,6 +1980,9 @@ pub async fn do_stream_request_acp<H: Host>(
                 })
                 .collect();
             acp_access_policy::session_mode_preference::sync_config_options(&mut record, Some(effort));
+        }
+        if local {
+            super::native_apply::sync(&cached_client.client, &mut record);
         }
         record.last_used_at = now.clone();
         record.last_prompt_at = Some(now);

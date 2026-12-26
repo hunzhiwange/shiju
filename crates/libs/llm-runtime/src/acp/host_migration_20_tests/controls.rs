@@ -156,7 +156,7 @@ fn acp_model_source_defaults_follow_verified_cli_capabilities() {
 }
 
 #[test]
-fn acp_model_source_session_controls_model_config_is_read_only_and_mode_is_private() {
+fn acp_native_10_model_config_keeps_raw_id_only_for_bound_local_session() {
     let info = acp_types::SessionCapabilities {
         session_id: "managed".into(), models: None, modes: None,
         config_options: Some(serde_json::from_value(json!([
@@ -170,6 +170,19 @@ fn acp_model_source_session_controls_model_config_is_read_only_and_mode_is_priva
     assert_eq!(native.options[0].choices.len(), 1);
     assert_eq!(native.options[0].choices[0].id, "native");
     assert_eq!(native.options.len(), 1);
+    let mut selection = super::super::lifecycle::Selection {
+        agent: "fixture".into(),
+        model: vw_api_acp_model::acp_model_source::AcpSessionModelSelection {
+            source: AcpModelSource::CliLocal, provider_id: None, model: None,
+        },
+        generation: 1, record_id: "bound".into(),
+    };
+    let editable = project_options(&host(), Some(info.clone()), Some(&selection));
+    assert_eq!(editable.options.len(), 1);
+    assert_eq!(editable.options[0].kind, AcpOptionKind::Config { id: "llm".into() });
+    assert_eq!(editable.options[0].choices.len(), 2);
+    selection.model.source = AcpModelSource::SessionModel;
+    assert!(project_options(&host(), Some(info.clone()), Some(&selection)).options.is_empty());
     assert!(advertised(info).options.is_empty());
 }
 

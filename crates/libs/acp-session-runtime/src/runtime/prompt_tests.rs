@@ -199,6 +199,7 @@ fn test_session_record(cwd: &Path, agent: &MockPromptAgent) -> crate::SessionRec
             available_commands: None,
             config_options: None,
             desired_config_options: None,
+            native_controls: None,
             session_options: Some(SessionStateOptions {
                 model: Some("stored-model".to_string()),
                 allowed_tools: Some(vec!["shell".to_string()]),

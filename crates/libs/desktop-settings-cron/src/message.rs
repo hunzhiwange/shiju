@@ -28,6 +28,7 @@ pub enum ListMessage {
     HoverChanged(String, bool),
     OpenHistory(String),
     OpenTask(String),
+    Duplicate(String),
     CloseTask,
     CancelDelete,
     ConfirmDelete,

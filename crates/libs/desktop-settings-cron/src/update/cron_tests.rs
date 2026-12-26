@@ -120,3 +120,38 @@ fn job_type_and_model_provider_infer_legacy_values() {
     assert_eq!(model_provider_from_model("/gpt-5"), "");
     assert_eq!(model_provider_from_model("gpt-5"), "");
 }
+
+#[test]
+fn acp_native_20_saved_selection_survives_loading_and_rejects_old_generation() {
+    use crate::state::{CronExecutionCatalog, CronJobDraft};
+    use desktop_chat_input::input_panel::execution_model_picker::{Action, NativeAction};
+    use vw_api_acp_model::{acp_model_source::AcpModelSourceCapability, native_options::*};
+    let mut draft = CronJobDraft::default();
+    draft.acp_agent = "codex".into();
+    draft.acp_model_source = Some(gateway_cron::AcpModelSource::CliLocal);
+    draft.acp_native_selection = Some(AcpNativeSelection {
+        backend: "codex".into(),
+        values: vec![AcpNativeEntry {
+            address: AcpNativeAddress::Model,
+            value: AcpNativeValue::Select("saved".into()),
+        }],
+    });
+    let loading = CronExecutionCatalog::model_context(None, "codex");
+    let mut picker = draft.model_picker(loading);
+    assert_eq!(picker.acp_native_selection(), draft.acp_native_selection.as_ref());
+    let catalog = Ok(CronExecutionCatalog {
+        acp_backend: Some("codex".into()),
+        acp_sources: Some(vec![AcpModelSourceCapability::Supported {
+            source: gateway_cron::AcpModelSource::CliLocal,
+        }]),
+        ..Default::default()
+    });
+    let context = CronExecutionCatalog::model_context(Some(&catalog), "codex");
+    drop(picker.update::<()>(context, "edit", Action::Native(NativeAction::Load)));
+    let request = picker.take_native_request().unwrap();
+    draft.model_picker = picker;
+    assert!(draft.model_picker(context).native_pending());
+    draft.change_project("/another".into());
+    assert!(!draft.model_picker.apply_native_response(request.generation, AcpNativeResponse::NoCapability));
+    assert!(draft.acp_native_selection.is_none());
+}

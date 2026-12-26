@@ -97,7 +97,24 @@ impl Picker {
         }))
     }
 
+    pub fn saved_native_summary(selection: &AcpNativeSelection, i18n: I18n) -> String {
+        selection.values.iter().map(|entry| {
+            let value = match &entry.value {
+                AcpNativeValue::Boolean(value) => i18n.__(if *value { "开启" } else { "关" }).to_owned(),
+                AcpNativeValue::Select(value) => display(value),
+            };
+            match &entry.address {
+                AcpNativeAddress::Model => value,
+                AcpNativeAddress::Mode => format!("{} = {value}", i18n.__("模式")),
+                AcpNativeAddress::Config(id) => format!("{} = {value}", display(id)),
+            }
+        }).collect::<Vec<_>>().join(" · ")
+    }
+
     pub fn native_summary(&self, i18n: I18n) -> (String, Option<String>) {
+        if self.native_catalog().is_none() && let Some(saved) = self.acp_native_selection() {
+            return (Self::saved_native_summary(saved, i18n), self.native_status(i18n).map(str::to_owned));
+        }
         let options = self.native_catalog().map(|c| c.options.as_slice()).unwrap_or_default();
         let label = options
             .iter()

@@ -212,7 +212,7 @@ pub(super) fn set_model(draft: &mut crate::state::CronJobDraft, model: String) {
     if draft.model != model {
         draft.reasoning_effort = None;
         draft.acp_model_source = None;
-        draft.acp_native_selection = None;
+        draft.reset_native();
     }
     draft.model_provider = model_provider_from_model(&model);
     draft.model = model;

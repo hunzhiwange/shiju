@@ -148,3 +148,101 @@ fn select_tab(app: &mut Fixture, tab: CronSettingsTab) {
         drop(update(app, SettingsMessage::CronHistory(crate::message::HistoryMessage::Refresh)));
     }
 }
+
+#[test]
+fn acp_native_20_reopen_copy_schedule_delivery_and_shell_are_isolated() {
+    use crate::message::ListMessage;
+    use gateway_cron::AcpModelSource;
+    let mut app = app();
+    for id in ["first", "second"] {
+        let mut item = job(id);
+        item.job_type = "agent".into();
+        item.expression = "0 8 * * *".into();
+        item.prompt = Some("run".into());
+        item.model = None;
+        item.acp_model_source = Some(AcpModelSource::CliLocal);
+        item.acp_native_selection = Some(serde_json::from_value(serde_json::json!({
+            "backend":"codex","values":[{"address":"model","value":id}]
+        })).unwrap());
+        app.cron_settings.jobs.push(item);
+    }
+    let saved = app.cron_settings.jobs[0].acp_native_selection.clone();
+    drop(update(&mut app, SettingsMessage::CronJobEditStarted("first".into())));
+    drop(update(&mut app, SettingsMessage::CronJobEditScheduleChanged("0 8 * * *".into())));
+    drop(update(&mut app, SettingsMessage::CronJobEditDeliveryEnabledToggled(false)));
+    assert_eq!(app.cron_settings.edit_draft.acp_native_selection, saved);
+    drop(update(&mut app, SettingsMessage::CronJobEditCanceled));
+    drop(update(&mut app, SettingsMessage::CronList(ListMessage::Duplicate("first".into()))));
+    assert!(app.cron_settings.show_add_modal);
+    assert!(app.cron_settings.editing_job_id.is_none());
+    assert_eq!(app.cron_settings.add_draft.acp_native_selection, saved);
+    drop(update(&mut app, SettingsMessage::CronAddJobTypeChanged(CronAddJobType::Shell)));
+    assert!(app.cron_settings.add_draft.acp_native_selection.is_none());
+    assert!(app.cron_settings.add_draft.acp_model_source.is_none());
+    drop(update(&mut app, SettingsMessage::CronJobEditStarted("second".into())));
+    assert_ne!(app.cron_settings.edit_draft.acp_native_selection, saved);
+    drop(update(&mut app, SettingsMessage::CronJobEditStarted("first".into())));
+    assert_eq!(app.cron_settings.edit_draft.acp_native_selection, saved);
+    assert_ne!(model_picker_id(true), model_picker_id(false));
+}
+
+#[test]
+fn acp_native_20_preview_retry_and_source_switch_share_the_form_picker() {
+    use desktop_chat_input::input_panel::execution_model_picker::{Action, NativeAction};
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+    use vw_api_acp_model::native_options::*;
+    let mut app = app();
+    app.cron_settings.show_add_modal = true;
+    app.cron_settings.add_draft.acp_agent = "codex".into();
+    app.cron_settings.execution_catalog = Some(Ok(CronExecutionCatalog {
+        acp_backend: Some("codex".into()),
+        acp_sources: Some(vec![
+            AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal },
+            AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel },
+        ]),
+        ..Default::default()
+    }));
+    let send = |app: &mut Fixture, action| {
+        drop(update(app, SettingsMessage::CronEditorPickerChanged {
+            editing: false, action: CronEditorPickerAction::Model(action),
+        }));
+    };
+    send(&mut app, Action::Open);
+    send(&mut app, Action::Source(AcpModelSource::CliLocal));
+    let picker = &mut app.cron_settings.add_draft.model_picker;
+    let load = picker.take_native_request().unwrap();
+    let catalog = |value| AcpNativeResponse::Catalog(AcpNativeCatalog {
+        backend: "codex".into(),
+        options: vec![AcpNativeOption {
+            address: AcpNativeAddress::Config("thinking".into()),
+            name: "Thinking".into(),
+            category: Some("model_config".into()),
+            description: None,
+            kind: AcpNativeKind::Boolean,
+            current: Some(AcpNativeValue::Boolean(value)),
+            state: AcpNativeState::Confirmed,
+            read_only: None,
+        }],
+    });
+    assert!(picker.apply_native_response(load.generation, catalog(false)));
+    send(&mut app, Action::Native(NativeAction::Select(AcpNativeEntry {
+        address: AcpNativeAddress::Config("thinking".into()),
+        value: AcpNativeValue::Boolean(true),
+    })));
+    let draft = &mut app.cron_settings.add_draft;
+    let request = draft.model_picker.take_native_request().unwrap();
+    assert!(request.acp_native_selection.is_some());
+    assert_eq!(request.acp_native_selection, draft.acp_native_selection);
+    assert!(draft.model_picker.apply_native_response(
+        request.generation, AcpNativeResponse::Failed(AcpNativeError::Stale),
+    ));
+    send(&mut app, Action::Native(NativeAction::Retry));
+    let draft = &mut app.cron_settings.add_draft;
+    let retry = draft.model_picker.take_native_request().unwrap();
+    assert_eq!(request.acp_native_selection, retry.acp_native_selection);
+    assert!(!draft.model_picker.apply_native_response(request.generation, catalog(false)));
+    assert!(draft.model_picker.apply_native_response(retry.generation, catalog(true)));
+    send(&mut app, Action::Source(AcpModelSource::SessionModel));
+    assert!(app.cron_settings.add_draft.acp_native_selection.is_none());
+    assert!(app.cron_settings.add_draft.model_picker.native_catalog().is_none());
+}

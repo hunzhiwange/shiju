@@ -7,7 +7,10 @@ use vw_api_acp_model::acp_model_source::{
 use vw_api_chat_identity::ReasoningEffortDto;
 use super::{CronFrequency, CronHistoryState, CronScheduleDraft};
 
-pub(crate) const MODEL_PICKER_ID: &str = "cron-editor-model";
+pub fn model_picker_id(editing: bool) -> &'static str {
+    if editing { "cron-edit-model" } else { "cron-add-model" }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[derive(Default)]
 pub enum CronSettingsTab {
@@ -110,6 +113,7 @@ pub enum CronEditorPickerAction {
     BrowseProject,
     PermissionSelected(bool),
     Model(models::Action),
+    NativeLoaded(Box<models::NativeReply>),
     AgentSelected { id: String, backend: Option<String> },
     ToggleTool(String),
     ResetTools,
@@ -218,6 +222,7 @@ impl Default for CronJobDraft {
 
 #[derive(Debug, Clone, Default)]
 pub struct CronExecutionCatalog {
+    pub workspace_project: Option<String>,
     pub models: Option<Vec<ProviderModelsSummary>>,
     pub default_model: Option<String>,
     pub acp_backend: Option<String>,
@@ -443,20 +448,66 @@ impl CronJobDraft {
         }
     }
 
+    pub(crate) fn reset_native(&mut self) {
+        self.acp_native_selection = None;
+        self.model_picker = models::Picker::default();
+    }
+
+    pub(crate) fn change_project(&mut self, path: String) {
+        if self.project_path.trim() != path.trim() {
+            self.reset_native();
+        }
+        self.project_path = path;
+    }
+
     pub(crate) fn model_picker(&self, context: models::Context<'_>) -> models::Picker {
         let source = self.acp_model_source.or_else(|| {
             (!self.model.trim().is_empty()).then_some(AcpModelSource::SessionModel)
         });
+        let local = source == Some(AcpModelSource::CliLocal);
+        let model = if local { "" } else { self.model.as_str() };
+        let effort = if local { None } else { self.reasoning_effort };
         let selection = source.map(|source| AcpSessionModelSelection {
             source,
-            provider_id: self.model.split_once('/').map(|(provider, _)| provider.to_owned()),
-            model: (!self.model.trim().is_empty()).then(|| self.model.clone()),
+            provider_id: model.split_once('/').map(|(provider, _)| provider.to_owned()),
+            model: (!model.trim().is_empty()).then(|| model.to_owned()),
         });
         let mut picker = self.model_picker.clone();
-        picker.restore_selection(models::Picker::new(selection, self.reasoning_effort));
-        picker.reconcile(context);
+        // Restoring clears the picker’s pending preview, so only hydrate changed drafts.
+        if picker.model != selection || picker.reasoning_effort != effort
+            || picker.acp_native_selection() != self.acp_native_selection.as_ref()
+        {
+            picker.restore_selection(models::Picker::new(selection, effort));
+            if self.acp_native_selection.is_some() {
+                picker.restore_native(self.acp_native_selection.clone());
+            }
+        }
+        if !matches!(context.catalog, models::Catalog::Loading)
+            || !matches!(context.agent, models::Agent::ShiJu { .. })
+        {
+            picker.reconcile(context);
+        }
         picker.open = self.editor_picker == Some(CronEditorPicker::Model);
         picker
+    }
+
+    pub fn prepare_native(&mut self, editing: bool, catalog: Option<&Result<CronExecutionCatalog, String>>) {
+        if self.job_type != CronAddJobType::Agent
+            || self.acp_model_source != Some(AcpModelSource::CliLocal)
+            || (self.editor_picker != Some(CronEditorPicker::Model) && self.acp_native_selection.is_none())
+        {
+            return;
+        }
+        let context = CronExecutionCatalog::model_context(catalog, self.acp_agent.trim());
+        let models::Agent::Acp { backend, sources: Some(_) } = context.agent else { return };
+        if self.acp_native_selection.as_ref().is_some_and(|saved| saved.backend != backend) {
+            self.model_picker.invalidate_native();
+            return;
+        }
+        let mut picker = self.model_picker(context);
+        drop(picker.update::<()>(context, model_picker_id(editing),
+            models::Action::Native(models::NativeAction::Load)));
+        self.model_picker = picker;
     }
 
     pub(crate) fn preview_ready(&self) -> bool {

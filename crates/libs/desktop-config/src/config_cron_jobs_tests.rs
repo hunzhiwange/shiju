@@ -821,3 +821,31 @@ async fn acp_native_06_config_load_and_update_keep_native_values_separate() {
     assert_eq!(patch["acp_model_source"], "cli_local");
     assert_eq!(patch["model"], "");
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn acp_native_20_copy_and_clear_send_distinct_requests() {
+    let _guard = CRON_JOBS_ENV_LOCK.lock().await;
+    let gateway = TestGateway::start(10).await;
+    let job = super::load_cron_jobs_async(test_client()).await.unwrap().remove(0);
+    let selection = job.acp_native_selection.unwrap();
+    super::add_cron_job_async(
+        test_client(), "copy".into(), "agent".into(), "cron".into(), job.expression.clone(),
+        String::new(), String::new(), String::new(), "run".into(), "isolated".into(),
+        String::new(), "local".into(), String::new(), false, String::new(), None,
+        job.acp_model_source, Some(selection.clone()), None, String::new(),
+        false, false, None, None, true, false, None,
+    ).await.unwrap();
+    super::update_cron_job_async(
+        test_client(), job.id, "original".into(), job.job_type, job.schedule_kind, job.expression,
+        String::new(), String::new(), job.command, job.prompt.unwrap(), "isolated".into(),
+        String::new(), "local".into(), String::new(), false, String::new(), None,
+        job.acp_model_source, Some(None), None, String::new(),
+        false, false, None, false, None, true, false, None,
+    ).await.unwrap();
+    let requests = gateway.requests().await;
+    let copy = &requests.iter().find(|r| r.method == "POST").unwrap().body;
+    assert_eq!(copy["acp_native_selection"], serde_json::to_value(selection).unwrap());
+    assert_eq!(copy["acp_model_source"], "cli_local");
+    let patch = &requests.iter().find(|r| r.method == "PATCH").unwrap().body;
+    assert_eq!(patch.get("acp_native_selection"), Some(&serde_json::Value::Null));
+}

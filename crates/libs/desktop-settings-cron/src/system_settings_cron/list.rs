@@ -15,6 +15,20 @@ use desktop_ui_controls::system_settings_common::{
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Space, column, mouse_area, responsive, scrollable, stack, svg, tooltip};
 
+pub(super) fn saved_model(job: &CronJobDto, tr: I18n) -> Option<String> {
+    if !job_is_agent(job) {
+        return None;
+    }
+    if job.acp_model_source == Some(gateway_cron::AcpModelSource::CliLocal) {
+        use desktop_chat_input::input_panel::execution_model_picker::Picker;
+        return Some(job.acp_native_selection.as_ref().map_or_else(
+            || tr.__("跟随智能体默认模型").to_owned(),
+            |selection| Picker::saved_native_summary(selection, tr),
+        ));
+    }
+    job.model.clone()
+}
+
 fn summary(job: &CronJobDto) -> String {
     let source =
         if job_is_agent(job) { job.prompt.as_deref().unwrap_or_default() } else { &job.command };
@@ -304,6 +318,12 @@ fn task_actions(
                     Some(event(Action::OpenHistory(id.clone())))
                 ),
                 menu_item(
+                    Icon::Copy,
+                    tr.__("复制"),
+                    false,
+                    Some(event(Action::Duplicate(id.clone())))
+                ),
+                menu_item(
                     Icon::Trash,
                     tr.__("删除"),
                     true,
@@ -392,8 +412,12 @@ fn job_card<'a>(
     }
     .push(toggle);
 
+    let description = match saved_model(job, tr) {
+        Some(model) => format!("{model} · {}", summary(job)),
+        None => summary(job),
+    };
     let excerpt = container(
-        text(summary(job))
+        text(description)
             .size(13)
             .line_height(iced::widget::text::LineHeight::Absolute(iced::Pixels(20.0)))
             .style(settings_muted_text_style)

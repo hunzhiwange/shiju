@@ -187,7 +187,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     draft.editor_picker_query = query;
                 }
                 CronEditorPickerAction::ProjectSelected(path) if project_open => {
-                    draft.project_path = path;
+                    draft.change_project(path);
                     draft.editor_picker = None;
                 }
                 CronEditorPickerAction::PermissionSelected(full_access)
@@ -206,9 +206,9 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                     let mut picker = draft.model_picker(context);
                     let save_selection = matches!(action,
                         ModelAction::Source(_) | ModelAction::Model { .. }
-                        | ModelAction::DefaultModel | ModelAction::Reasoning(_)
+                        | ModelAction::DefaultModel | ModelAction::Reasoning(_) | ModelAction::Native(_)
                     );
-                    let task = picker.update(context, crate::state::MODEL_PICKER_ID, action);
+                    let task = picker.update(context, crate::state::model_picker_id(editing), action);
                     if save_selection {
                         draft.model = picker.model.as_ref().and_then(|model| model.model.clone())
                             .unwrap_or_default();
@@ -217,9 +217,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                             ModelAgent::Acp { .. } => picker.model.as_ref().map(|model| model.source),
                             ModelAgent::ShiJu { .. } => None,
                         };
-                        if draft.acp_model_source != Some(AcpModelSource::CliLocal) {
-                            draft.acp_native_selection = None;
-                        }
+                        draft.acp_native_selection = picker.acp_native_selection().cloned();
                         draft.reasoning_effort = picker.reasoning_effort;
                     }
                     state.date_time_picker = None;
@@ -236,7 +234,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                         set_model(draft, String::new());
                         draft.reasoning_effort = None;
                         draft.acp_model_source = None;
-                        draft.acp_native_selection = None;
+                        draft.reset_native();
                         draft.tool_ids = None;
                     }
                     draft.agent = id;
@@ -796,6 +794,10 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 app.cron_settings.edit_draft.acp_native_selection = job.acp_native_selection.clone();
                 app.cron_settings.edit_draft.tool_ids = job.tool_ids.clone();
                 app.cron_settings.edit_draft.model_picker = Default::default();
+                if job.acp_model_source == Some(AcpModelSource::CliLocal) {
+                    app.cron_settings.edit_draft.model.clear();
+                    app.cron_settings.edit_draft.reasoning_effort = None;
+                }
                 app.cron_settings.edit_draft.model_provider =
                     model_provider_from_model(&app.cron_settings.edit_draft.model);
                 app.cron_settings.edit_draft.wake = job.wake;
@@ -846,7 +848,10 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
         }
         SettingsMessage::CronJobEditJobTypeChanged(value) => {
             if value == CronAddJobType::Shell {
-                app.cron_settings.edit_draft.acp_native_selection = None;
+                let draft = &mut app.cron_settings.edit_draft;
+                draft.reset_native();
+                draft.acp_model_source = None;
+                draft.editor_picker = None;
             }
             app.cron_settings.edit_draft.job_type = value;
             Task::none()
@@ -950,14 +955,15 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             if draft.agent != value {
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
-                draft.acp_native_selection = None;
+                draft.reset_native();
                 draft.tool_ids = None;
+                draft.acp_agent.clear();
                 draft.agent = value;
             }
             Task::none()
         }
         SettingsMessage::CronJobEditProjectPathChanged(value) => {
-            app.cron_settings.edit_draft.project_path = value;
+            app.cron_settings.edit_draft.change_project(value);
             Task::none()
         }
         SettingsMessage::CronJobEditModelProviderChanged(value) => {
@@ -966,7 +972,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 draft.model.clear();
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
-                draft.acp_native_selection = None;
+                draft.reset_native();
                 draft.model_provider = value;
             }
             Task::none()
@@ -1033,7 +1039,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 return Task::none();
             };
             if let Err(error) = crate::delivery::validate(&app.cron_settings.edit_draft)
-                .and_then(|()| validate_modal_payload(&app.cron_settings.edit_draft))
+                .and_then(|()| validate_modal_payload(&app.cron_settings.edit_draft, app.cron_settings.execution_catalog.as_ref()))
             {
                 app.cron_settings.save_error = Some(error.clone());
                 app.cron_settings.save_error_translation = None;
@@ -1149,7 +1155,10 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
         }
         SettingsMessage::CronAddJobTypeChanged(value) => {
             if value == CronAddJobType::Shell {
-                app.cron_settings.add_draft.acp_native_selection = None;
+                let draft = &mut app.cron_settings.add_draft;
+                draft.reset_native();
+                draft.acp_model_source = None;
+                draft.editor_picker = None;
             }
             app.cron_settings.add_draft.job_type = value;
             Task::none()
@@ -1256,14 +1265,15 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             if draft.agent != value {
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
-                draft.acp_native_selection = None;
+                draft.reset_native();
                 draft.tool_ids = None;
+                draft.acp_agent.clear();
                 draft.agent = value;
             }
             Task::none()
         }
         SettingsMessage::CronAddProjectPathChanged(value) => {
-            app.cron_settings.add_draft.project_path = value;
+            app.cron_settings.add_draft.change_project(value);
             Task::none()
         }
         SettingsMessage::CronAddModelProviderChanged(value) => {
@@ -1272,7 +1282,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
                 draft.model.clear();
                 draft.reasoning_effort = None;
                 draft.acp_model_source = None;
-                draft.acp_native_selection = None;
+                draft.reset_native();
                 draft.model_provider = value;
             }
             Task::none()
@@ -1333,7 +1343,7 @@ pub fn update(app: &mut Inputs<'_>, message: SettingsMessage) -> Task<Message> {
             };
 
             if let Err(error) = crate::delivery::validate(&app.cron_settings.add_draft)
-                .and_then(|()| validate_modal_payload(&app.cron_settings.add_draft))
+                .and_then(|()| validate_modal_payload(&app.cron_settings.add_draft, app.cron_settings.execution_catalog.as_ref()))
             {
                 app.cron_settings.save_error = Some(error.clone());
                 app.cron_settings.save_error_translation = None;
@@ -1475,6 +1485,25 @@ fn update_list(app: &mut Inputs<'_>, action: ListMessage) -> Task<Message> {
             state.action_status = None;
             return Task::done(Message::Settings(SettingsMessage::CronHistory(HistoryMessage::ForJob(id))));
         }
+        ListMessage::Duplicate(id) => {
+            if state.show_add_modal || state.editing_job_id.is_some() {
+                return Task::none();
+            }
+            let task = update(app, SettingsMessage::CronJobEditStarted(id.clone()));
+            let state = &mut app.cron_settings;
+            if state.editing_job_id.as_ref() == Some(&id) {
+                let mut copy = std::mem::take(&mut state.edit_draft);
+                state.edit_draft.schedule_revision = copy.schedule_revision + 1;
+                copy.schedule_revision = state.add_draft.schedule_revision + 1;
+                // A configured webhook belongs to the original job only.
+                copy.delivery_webhook_configured = false;
+                state.add_draft = copy;
+                state.editing_job_id = None;
+                state.show_add_modal = true;
+                state.date_time_picker = None;
+            }
+            return task;
+        }
         ListMessage::OpenTask(id) => {
             state.list_menu = None;
             if state.jobs.iter().any(|job| job.id == id) {
@@ -1574,7 +1603,20 @@ pub fn refresh_system_timezone(
     state.date_time_picker = None;
 }
 
-fn validate_modal_payload(draft: &crate::state::CronJobDraft) -> Result<(), String> {
+fn validate_modal_payload(
+    draft: &CronJobDraft,
+    catalog: Option<&Result<CronExecutionCatalog, String>>,
+) -> Result<(), String> {
+    if draft.job_type == CronAddJobType::Agent && draft.acp_native_selection.is_some() {
+        let context = CronExecutionCatalog::model_context(catalog, draft.acp_agent.trim());
+        let picker = &draft.model_picker;
+        if draft.acp_model_source != Some(AcpModelSource::CliLocal)
+            || picker.acp_native_selection() != draft.acp_native_selection.as_ref()
+            || !picker.can_submit(context)
+        {
+            return Err("原生选项待确认".into());
+        }
+    }
     if draft.full_access_confirmation {
         return Err("请先确认或取消完全访问授权".into());
     }

@@ -1486,3 +1486,42 @@ async fn cron_template_acceptance_card_columns_and_selection() {
 }
 
 mod list_tests;
+
+#[tokio::test(flavor = "multi_thread")]
+async fn acp_native_20_native_refresh_without_provider_directory() {
+    if !isolated("acp_native_20_native_refresh_without_provider_directory") {
+        return;
+    }
+    use desktop_chat_input::input_panel::execution_model_picker::{Action, NativeAction};
+    use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
+    let mut renderer = renderer().await;
+    let mut app = fixture();
+    app.desktop_locale = DesktopLocale::SimplifiedChinese;
+    app.cron_settings.show_add_modal = true;
+    app.cron_settings.active_tab = CronSettingsTab::Add;
+    let draft = &mut app.cron_settings.add_draft;
+    draft.project_path = PROJECT.into();
+    draft.editor_picker = Some(CronEditorPicker::Model);
+    draft.acp_agent = "codex".into();
+    draft.acp_model_source = Some(AcpModelSource::CliLocal);
+    app.cron_settings.execution_catalog = Some(Ok(CronExecutionCatalog {
+        acp_backend: Some("codex".into()),
+        acp_sources: Some(vec![AcpModelSourceCapability::Supported {
+            source: AcpModelSource::CliLocal,
+        }]),
+        ..Default::default()
+    }));
+    for theme in [Theme::Light, Theme::Dark] {
+        app.app_theme = theme;
+        let size = Size::new(960, 740);
+        let mut ui = scene(gap_10_view(&app), &mut renderer, size);
+        let bounds = geometry(&mut ui, &renderer).label("刷新");
+        assert_fits(bounds, size);
+        assert!(matches!(
+            click(&mut ui, &mut renderer, bounds.center()).as_slice(),
+            [Message::Settings(SettingsMessage::CronEditorPickerChanged {
+                editing: false, action: CronEditorPickerAction::Model(Action::Native(NativeAction::Retry)),
+            })]
+        ));
+    }
+}

@@ -71,6 +71,7 @@ pub(super) fn overlays<'a, M: Clone + 'static>(
             tr.__("查看运行记录"),
             Message::Settings(S::CronList(Action::OpenHistory(id.clone())))
         ),
+        secondary_button(tr.__("复制"), Message::Settings(S::CronList(Action::Duplicate(id.clone())))),
         primary_button(tr.__("编辑"), Message::Settings(S::CronJobEditStarted(id.clone()))),
     ]
     .spacing(8)
@@ -163,7 +164,7 @@ fn job_details<'a>(app: &ViewData<'a>, job: &'a CronJobDto) -> Element<'a, Messa
                     .map(str::trim)
                     .filter(|value| !value.is_empty())
                     .unwrap_or(i18n.__("未使用")),
-                job.model.as_deref().unwrap_or(i18n.__("默认")),
+                list::saved_model(job, i18n).unwrap_or_else(|| i18n.__("默认").to_owned()),
                 job.fallbacks.len(),
                 if job.full_access { i18n.__("是") } else { i18n.__("否") },
                 if job.wake { i18n.__("是") } else { i18n.__("否") },

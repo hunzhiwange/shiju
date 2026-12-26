@@ -51,7 +51,7 @@ pub(super) fn controls<'a>(
         CronExecutionCatalog::model_context(app.cron_settings.execution_catalog.as_ref(), backend);
     let model_control = draft
         .model_picker(context)
-        .view(context, i18n, crate::state::MODEL_PICKER_ID)
+        .view(context, i18n, crate::state::model_picker_id(editing))
         .map(move |event| action(editing, Action::Model(event)));
 
     let close = action(editing, Action::Close);

@@ -52,6 +52,7 @@ pub(super) fn map_menu(menu: desktop_navigation::components::top_bar::Menu) -> c
      Menu::OpenExternal => MenuType::OpenExternal,
      Menu::GatewayServices => MenuType::GatewayServices,
      Menu::TabOverflow => MenuType::TabOverflow,
+     Menu::ProjectTabs => MenuType::ProjectTabs,
  }
 }
 pub(super) fn local_menu(menu: Option<crate::app::message::view::MenuType>) -> Option<desktop_navigation::components::top_bar::Menu> {
@@ -61,6 +62,7 @@ pub(super) fn local_menu(menu: Option<crate::app::message::view::MenuType>) -> O
      Some(MenuType::OpenExternal) => Some(Menu::OpenExternal),
      Some(MenuType::GatewayServices) => Some(Menu::GatewayServices),
      Some(MenuType::TabOverflow) => Some(Menu::TabOverflow),
+     Some(MenuType::ProjectTabs) => Some(Menu::ProjectTabs),
      _ => None,
  }
 }

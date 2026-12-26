@@ -20,6 +20,7 @@ pub struct State<'a> {
     pub hovered_tab_id: &'a Option<String>,
     pub screen: Screen,
     pub desktop_locale: config_ui::DesktopLocale,
+    pub projects_open: bool,
     pub overflow_open: bool,
     pub context_menu: Option<&'a (String, Point)>,
 }
@@ -304,6 +305,7 @@ fn tab_btn<'a>(
     id: String,
     label: String,
     icon: Option<Icon>,
+    picker: Option<Element<'a, Message>>,
     active: bool,
     hovered: bool,
 ) -> Element<'a, Message> {
@@ -377,6 +379,14 @@ fn tab_btn<'a>(
         }
     };
 
+    let label_inner = if let Some(picker) = picker {
+        iced::widget::row![label_inner, picker]
+            .spacing(4)
+            .align_y(iced::Alignment::Center)
+            .into()
+    } else {
+        label_inner
+    };
     let label_content = container(label_inner)
         .width(Length::Fill)
         .height(Length::Fill)

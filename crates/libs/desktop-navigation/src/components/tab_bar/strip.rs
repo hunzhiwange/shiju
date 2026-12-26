@@ -27,6 +27,7 @@ struct Press {
     dragging: bool,
 }
 
+#[derive(Clone)]
 struct Tab {
     id: String,
     title: String,
@@ -35,6 +36,10 @@ struct Tab {
 }
 
 pub(super) struct TabStrip {
+    projects: Vec<Tab>,
+    project_slot: Option<usize>,
+    projects_open: bool,
+    projects_label: &'static str,
     tabs: Vec<Tab>,
     visible: Vec<usize>,
     hovered_tab_id: Option<String>,
@@ -48,11 +53,12 @@ pub(super) struct TabStrip {
 impl TabStrip {
     pub(super) fn new(app: &State<'_>) -> Self {
         let i18n = desktop_i18n::I18n::new(app.desktop_locale);
-        let tabs =
-            app.open_tabs
-                .iter()
-                .filter(|tab| !tab.id.starts_with("find:"))
-                .map(|tab| Tab {
+        let mut tabs = Vec::new();
+        let mut projects = Vec::new();
+        let mut project_slot = None;
+        for tab in app.open_tabs.iter().filter(|tab| !tab.id.starts_with("find:")) {
+            let item =
+                Tab {
                     title: app.aliases.get(&tab.id).cloned().unwrap_or_else(|| {
                         desktop_i18n::other::tab_label(i18n, &tab.id, &tab.title)
                     }),
@@ -62,9 +68,23 @@ impl TabStrip {
                         .find_map(|&(id, icon)| (id == tab.id.as_str()).then_some(icon)),
                     active: app.active_tab_id.as_deref() == Some(tab.id.as_str()),
                     id: tab.id.clone(),
-                })
-                .collect();
+                };
+            if crate::panel::project_workspace::project_path(tab).is_some() {
+                project_slot.get_or_insert(tabs.len());
+                projects.push(item);
+            } else {
+                tabs.push(item);
+            }
+        }
+        if let Some(slot) = project_slot {
+            let current = projects.iter().find(|tab| tab.active).unwrap_or(&projects[0]);
+            tabs.insert(slot, current.clone());
+        }
         Self {
+            projects,
+            project_slot,
+            projects_open: app.projects_open,
+            projects_label: i18n.__("项目"),
             tabs,
             visible: Vec::new(),
             hovered_tab_id: app.hovered_tab_id.clone(),
@@ -135,8 +155,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         Size::new(Length::Fill, Length::Fill)
     }
 
-    fn diff(&self, _tree: &mut widget::Tree) {
-    }
+    fn diff(&self, _tree: &mut widget::Tree) {}
 
     fn layout(
         &mut self,
@@ -147,11 +166,20 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         let available = limits.max();
         let measurement_limits =
             layout::Limits::new(Size::ZERO, Size::new(f32::INFINITY, available.height));
-        let measure = |tab: &Tab| {
+        let measure = |index: usize, tab: &Tab| {
+            let picker = (self.project_slot == Some(index) && self.projects.len() > 1).then(|| {
+                menu_button(
+                    self.projects.iter(),
+                    self.projects_open,
+                    self.projects_label,
+                    Menu::ProjectTabs,
+                )
+            });
             let mut button = tab_btn(
                 tab.id.clone(),
                 tab.title.clone(),
                 tab.icon,
+                picker,
                 tab.active,
                 self.hovered_tab_id.as_deref() == Some(tab.id.as_str()),
             );
@@ -165,8 +193,8 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         };
         let mut buttons = Vec::new();
         let mut measured = Vec::new();
-        let widths = self.tabs.iter().map(|tab| {
-            let (width, button) = measure(tab);
+        let widths = self.tabs.iter().enumerate().map(|(index, tab)| {
+            let (width, button) = measure(index, tab);
             measured.push(width);
             buttons.push(button);
             width
@@ -177,7 +205,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
         self.visible.extend(0..prefix);
         if let Some(selected) = self.tabs.iter().position(|tab| tab.active).filter(|&i| i >= prefix)
         {
-            let (width, button) = measure(&self.tabs[selected]);
+            let (width, button) = measure(selected, &self.tabs[selected]);
             let keep = visible_tab_count(measured, available.width - width - TAB_SPACING);
             if keep > 0 {
                 prefix = keep;
@@ -200,8 +228,20 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 .iter()
                 .enumerate()
                 .skip(prefix)
-                .filter_map(|(i, tab)| (Some(i) != pinned).then_some(tab));
-            buttons.push(overflow_button(hidden, self.overflow_open, self.overflow_label));
+                .filter(move |(i, _)| Some(*i) != pinned)
+                .flat_map(|(i, tab)| {
+                    if self.project_slot == Some(i) {
+                        self.projects.iter()
+                    } else {
+                        std::slice::from_ref(tab).iter()
+                    }
+                });
+            buttons.push(menu_button(
+                hidden,
+                self.overflow_open,
+                self.overflow_label,
+                Menu::TabOverflow,
+            ));
         }
         self.content = Row::with_children(buttons)
             .width(Length::Fill)
@@ -378,7 +418,7 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
                 shell.publish(Message::TabHovered(self.hovered_tab_id.clone()));
             }
         }
-        if self.overflow_open
+        if (self.overflow_open || self.projects_open)
             && matches!(event, Event::Window(window::Event::Resized(_) | window::Event::Unfocused))
         {
             shell.publish(Message::ToggleMenu(None));
@@ -456,26 +496,32 @@ impl Widget<Message, Theme, Renderer> for TabStrip {
     }
 }
 
-fn overflow_button<'a>(
+fn menu_button<'a>(
     hidden: impl Iterator<Item = &'a Tab> + Clone,
     open: bool,
     label: &'static str,
+    menu: Menu,
 ) -> Element<'static, Message> {
-    let trigger = button(container(icon_svg(Icon::ChevronDown, 14.0)).center(Length::Fill))
-        .on_press(Message::ToggleMenu(Some(Menu::TabOverflow)))
-        .width(NEW_TAB_SIZE)
-        .height(NEW_TAB_SIZE)
+    let (size, icon_size) = match menu {
+        Menu::ProjectTabs => (21.0, 12.0),
+        _ => (NEW_TAB_SIZE, 14.0),
+    };
+    let trigger = button(container(icon_svg(Icon::ChevronDown, icon_size)).center(Length::Fill))
+        .on_press(Message::ToggleMenu(Some(menu)))
+        .width(size)
+        .height(size)
         .padding(0)
         .style(icon_btn_style);
     if !open {
         return resource_tooltip(trigger, label, None);
     }
     let show_checks = hidden.clone().any(|tab| tab.active);
+    let align_right = matches!(menu, Menu::TabOverflow);
     let menu = tab_overflow::menu(hidden.map(|tab| overflow_item(tab, show_checks)));
     BelowOverlay::new(trigger, menu)
         .show(true)
         .gap(4.0)
-        .align_right(true)
+        .align_right(align_right)
         .on_close(Message::ToggleMenu(None))
         .dismiss_on_escape()
         .into()

@@ -22,6 +22,7 @@ fn test_app() -> State<'static> {
         hovered_tab_id: &None,
         screen: Screen::Home,
         desktop_locale: config_ui::DesktopLocale::SimplifiedChinese,
+        projects_open: false,
         overflow_open: false,
         context_menu: None,
     }
@@ -87,6 +88,46 @@ async fn view_filters_internal_tabs_and_keeps_add_button_when_projects_is_open()
     tabs.push(tab("projects", "Projects", Screen::Projects));
     let app = State { open_tabs: &tabs, ..test_app() };
     assert_eq!(row_bounds(&app, &renderer, 640.0).len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn project_paths_share_one_tab_with_a_switcher_beside_project_management() {
+    let mut renderer =
+        <Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia")).await.unwrap();
+    let project = |path: &str| AppTab {
+        project_path: Some(path.to_owned()),
+        ..tab(&format!("project_{path}"), path, Screen::Project)
+    };
+    let tabs = [
+        tab("home", "Home", Screen::Home),
+        project("/a"),
+        tab("projects", "Projects", Screen::Projects),
+        project("/b"),
+    ];
+    let active = Some("project_/b".to_owned());
+    let app = State { open_tabs: &tabs, active_tab_id: &active, ..test_app() };
+    let bounds = Size::new(640.0, 400.0);
+    let items = row_bounds(&app, &renderer, bounds.width);
+    assert_eq!(items.len(), 4);
+    let mut ui = UserInterface::build(view(&app), bounds, Cache::new(), &mut renderer);
+    let mut messages = Vec::new();
+    ui.update(
+        &[
+            Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+            Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        ],
+        mouse::Cursor::Available(Point::new(
+            items[1].x + items[1].width - 40.0,
+            items[1].center_y(),
+        )),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    assert!(matches!(
+        messages.as_slice(),
+        [Message::ToggleMenu(Some(super::super::top_bar::Menu::ProjectTabs))]
+    ));
 }
 
 #[test]
@@ -368,11 +409,11 @@ async fn open_overflow_captures_an_outside_press_over_a_visible_tab() {
 
 #[test]
 fn tab_button_close_layer_requires_hovered_non_home_tab() {
-    let home = element_tree(tab_btn("home".to_string(), "Home".to_string(), None, true, true));
+    let home = element_tree(tab_btn("home".to_string(), "Home".to_string(), None, None, true, true));
     let idle =
-        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, false, false));
+        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, None, false, false));
     let hovered =
-        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, false, true));
+        element_tree(tab_btn("project".to_string(), "Project".to_string(), None, None, false, true));
 
     assert_eq!(max_child_count(&home), 1);
     assert_eq!(max_child_count(&idle), 1);
@@ -445,7 +486,7 @@ async fn moving_left_between_tabs_keeps_the_close_button_available() {
 #[test]
 fn tab_button_keeps_shrink_width_and_full_height() {
     let element =
-        tab_btn("editor".to_string(), "文件编辑器".to_string(), Some(Icon::Rust), false, false);
+        tab_btn("editor".to_string(), "文件编辑器".to_string(), Some(Icon::Rust), None, false, false);
 
     assert_eq!(element.as_widget().size().width, Length::Shrink);
     assert_eq!(element.as_widget().size().height, Length::Fill);

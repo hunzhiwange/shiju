@@ -39,6 +39,7 @@ pub fn view(app: &App) -> iced::Element<'_, Message> {
         hovered_tab_id: &app.navigation_tabs.hovered_tab_id,
         screen: app.navigation_tabs.screen,
         desktop_locale: app.general_settings.desktop_locale,
+        projects_open: app.navigation_panels.active_menu == Some(MenuType::ProjectTabs),
         overflow_open: app.navigation_panels.active_menu == Some(MenuType::TabOverflow),
         context_menu: app.navigation_panels.tab_context_menu.as_ref(),
     })

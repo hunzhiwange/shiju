@@ -304,8 +304,11 @@ pub(crate) fn menu_open(app: &App) -> bool {
             && work_resources::panel_visible(app, app.navigation_mode.workspace_mode)
             && matches!(app.resource_tabs.menu, Some(Menu::Tab(..) | Menu::More)))
         || app.navigation_panels.tab_context_menu.is_some()
-        || app.navigation_panels.active_menu
-            == Some(crate::app::message::view::MenuType::TabOverflow)
+        || matches!(
+            app.navigation_panels.active_menu,
+            Some(crate::app::message::view::MenuType::TabOverflow
+                | crate::app::message::view::MenuType::ProjectTabs)
+        )
 }
 
 pub(crate) fn title(app: &App, id: u64) -> String {

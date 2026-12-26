@@ -1,10 +1,11 @@
-use super::execution_model_picker::{Action, Agent, Catalog, Context, Picker};
+use super::execution_model_picker::{Action, Agent, Catalog, Context, NativeAction, Picker};
 use desktop_settings_providers::state::{ModelSummary, ProviderModelsSummary};
 use vw_api_acp_model::acp_model_source::{
     AcpModelSource::{CliLocal, SessionModel},
     AcpModelSourceCapability::{Supported, Unsupported},
     AcpModelSourceRejectionReason, AcpSessionModelSelection,
 };
+use vw_api_acp_model::native_options::*;
 use vw_api_chat_identity::ReasoningEffortDto::{High, Low, Max, Xhigh};
 
 const ID: &str = "test-execution-picker";
@@ -46,10 +47,7 @@ fn shiju(catalog: Catalog<'_>) -> Context<'_> {
 }
 
 fn codex(catalog: Catalog<'_>) -> Context<'_> {
-    Context {
-        agent: Agent::Acp { backend: "codex", sources: Some(BOTH), native_efforts: None },
-        catalog,
-    }
+    Context { agent: Agent::Acp { backend: "codex", sources: Some(BOTH) }, catalog }
 }
 
 fn select(picker: &mut Picker, context: Context<'_>, model: &str) {
@@ -103,26 +101,23 @@ fn execution_model_picker_switches_acp_sources_and_intersects_efforts() {
     assert_eq!(picker.reasoning_effort, None);
     apply(&mut picker, context, Action::Reasoning(Some(High)));
     apply(&mut picker, context, Action::Source(CliLocal));
-    assert_eq!(picker.reasoning_effort, Some(High));
+    assert_eq!(picker.reasoning_effort, None);
     assert_eq!(
         picker.model,
         Some(AcpSessionModelSelection { source: CliLocal, ..Default::default() }),
     );
     apply(&mut picker, context, Action::Reasoning(Some(Xhigh)));
-    assert_eq!(picker.reasoning_effort, Some(Xhigh));
+    assert_eq!(picker.reasoning_effort, None);
     apply(&mut picker, context, Action::Source(SessionModel));
     assert_eq!(picker.reasoning_effort, None);
     assert!(!picker.can_submit(context));
 }
 
 #[test]
-fn execution_model_picker_handles_missing_capabilities_and_gateway_efforts() {
+fn execution_model_picker_ignores_undeclared_native_efforts() {
     let mut picker = Picker::default();
     let catalog = Catalog::Ready(&[]);
-    let context = Context {
-        agent: Agent::Acp { backend: "codex", sources: None, native_efforts: None },
-        catalog,
-    };
+    let context = Context { agent: Agent::Acp { backend: "codex", sources: None }, catalog };
     picker.reconcile(context);
     assert_eq!(picker.model, None);
     assert!(!picker.can_submit(context));
@@ -131,14 +126,8 @@ fn execution_model_picker_handles_missing_capabilities_and_gateway_efforts() {
         Supported { source: CliLocal },
         Unsupported { source: SessionModel, reason: AcpModelSourceRejectionReason::UnsupportedCli },
     ];
-    let context = Context {
-        agent: Agent::Acp {
-            backend: "codex",
-            sources: Some(&capabilities),
-            native_efforts: Some(&[High]),
-        },
-        catalog,
-    };
+    let context =
+        Context { agent: Agent::Acp { backend: "codex", sources: Some(&capabilities) }, catalog };
     apply(&mut picker, context, Action::Source(SessionModel));
     assert_eq!(picker.model, None);
     assert!(!picker.can_submit(context));
@@ -147,10 +136,10 @@ fn execution_model_picker_handles_missing_capabilities_and_gateway_efforts() {
     apply(&mut picker, context, Action::Reasoning(Some(Xhigh)));
     assert_eq!(picker.reasoning_effort, None);
     apply(&mut picker, context, Action::Reasoning(Some(High)));
-    assert_eq!(picker.reasoning_effort, Some(High));
+    assert_eq!(picker.reasoning_effort, None);
 
     picker.reconcile(Context {
-        agent: Agent::Acp { backend: "codex", sources: Some(&[]), native_efforts: Some(&[High]) },
+        agent: Agent::Acp { backend: "codex", sources: Some(&[]) },
         ..context
     });
     assert_eq!(picker.model, None);
@@ -284,7 +273,7 @@ async fn focus_task(
 }
 
 #[tokio::test]
-async fn execution_model_picker_focus_order_and_modal_event_capture() {
+async fn acp_native_08_execution_model_picker_focus_order_and_modal_event_capture() {
     let providers = [provider()];
     let context = codex(Catalog::Ready(&providers));
     let mut picker = Picker::default();
@@ -298,20 +287,10 @@ async fn execution_model_picker_focus_order_and_modal_event_capture() {
 
     let mut probe = LayoutProbe::default();
     ui.operate(&renderer, &mut probe);
-    assert_eq!(probe.focus, Some(id("reasoning")));
-    assert_eq!(
-        probe.controls.iter().map(|(id, _)| id).collect::<Vec<_>>(),
-        [&id("trigger"), &id("reasoning"), &id("source")],
-    );
-    assert!(probe.controls[1].1.y < probe.controls[2].1.y);
-
+    assert_eq!(probe.focus, Some(id("search")));
+    assert!(probe.controls.iter().all(|(control, _)| *control != id("reasoning")));
     let outside = Point::new(size.width - 8.0, size.height - 8.0);
     assert!(probe.controls.iter().all(|(_, bounds)| !bounds.contains(outside)));
-    assert!(deliver(&mut ui, &mut renderer, key(Named::Enter), outside).is_empty());
-    assert_eq!(
-        deliver(&mut ui, &mut renderer, key(Named::ArrowRight), outside),
-        [Form::Picker(Action::Reasoning(Some(vw_api_chat_identity::ReasoningEffortDto::None)))]
-    );
     assert!(deliver(&mut ui, &mut renderer, key(Named::Tab), outside).is_empty());
     assert_eq!(
         deliver(&mut ui, &mut renderer, key(Named::Enter), outside),
@@ -460,5 +439,220 @@ async fn execution_model_picker_catalog_feedback_and_model_press() {
             provider_id: "shiju".into(),
             model: "team/reasoning".into()
         })],
+    );
+}
+
+fn native_catalog() -> AcpNativeCatalog {
+    let option = |address, category: &str, name: &str, kind, current| AcpNativeOption {
+        address,
+        category: Some(category.into()),
+        name: name.into(),
+        description: None,
+        kind,
+        current: Some(current),
+        state: AcpNativeState::Confirmed,
+        read_only: None,
+    };
+    let choice = |id: &str, name: &str| AcpNativeChoice {
+        id: id.into(),
+        name: name.into(),
+        description: None,
+        group: Some(AcpNativeGroup { id: "g".into(), name: "本地模型".into() }),
+    };
+    AcpNativeCatalog {
+        backend: "codex".into(),
+        options: vec![
+            option(
+                AcpNativeAddress::Model,
+                "model",
+                "模型",
+                AcpNativeKind::Select(vec![choice("原生/模型 a", "模型甲")]),
+                AcpNativeValue::Select("原生/模型 a".into()),
+            ),
+            option(
+                AcpNativeAddress::Config("level".into()),
+                "thought_level",
+                "强度",
+                AcpNativeKind::Select(vec![choice("low", "低"), choice("high", "高")]),
+                AcpNativeValue::Select("low".into()),
+            ),
+            option(
+                AcpNativeAddress::Config("fast".into()),
+                "speed",
+                "快速模式",
+                AcpNativeKind::Boolean,
+                AcpNativeValue::Boolean(true),
+            ),
+        ],
+    }
+}
+
+fn open_native(context: Context<'_>, catalog: AcpNativeCatalog) -> Picker {
+    let mut picker = Picker::default();
+    apply(&mut picker, context, Action::Source(CliLocal));
+    apply(&mut picker, context, Action::Open);
+    let load = picker.take_native_request().unwrap();
+    assert_eq!(load.action, NativeAction::Load);
+    assert!(!picker.can_submit(context));
+    assert!(picker.apply_native_response(load.generation, AcpNativeResponse::Catalog(catalog)));
+    assert!(picker.can_submit(context));
+    picker
+}
+
+#[test]
+fn acp_native_08_boolean_confirmation_reset_and_stale_response() {
+    let context = codex(Catalog::Unavailable);
+    let mut catalog = native_catalog();
+    let mut picker = open_native(context, catalog.clone());
+    let entry = AcpNativeEntry {
+        address: catalog.options[2].address.clone(),
+        value: AcpNativeValue::Boolean(false),
+    };
+    apply(&mut picker, context, Action::Native(NativeAction::Select(entry.clone())));
+    let request = picker.take_native_request().unwrap();
+    assert_eq!(request.acp_native_selection.unwrap().values, [entry.clone()]);
+    assert!(!picker.can_submit(context));
+    catalog.options[2].current = Some(entry.value);
+    catalog.options[2].state = AcpNativeState::Acknowledged;
+    assert!(
+        picker
+            .apply_native_response(request.generation, AcpNativeResponse::Catalog(catalog.clone()))
+    );
+    assert!(!picker.can_submit(context));
+    apply(&mut picker, context, Action::Native(NativeAction::Retry));
+    let retry = picker.take_native_request().unwrap();
+    catalog.options[2].state = AcpNativeState::Confirmed;
+    assert!(picker.apply_native_response(retry.generation, AcpNativeResponse::Catalog(catalog)));
+    assert!(picker.can_submit(context));
+    apply(&mut picker, context, Action::Native(NativeAction::Reset));
+    let clear = picker.take_native_request().unwrap();
+    assert!(clear.acp_native_selection.is_none());
+    assert!(!picker.can_submit(context));
+    assert!(picker.apply_native_response(
+        clear.generation,
+        AcpNativeResponse::Failed(AcpNativeError::Timeout)
+    ));
+    assert!(!picker.can_submit(context));
+    apply(&mut picker, context, Action::Native(NativeAction::Retry));
+    let clear = picker.take_native_request().unwrap();
+    assert_eq!(clear.action, NativeAction::Reset);
+    assert!(clear.acp_native_selection.is_none());
+    assert!(picker.apply_native_response(clear.generation, AcpNativeResponse::NoCapability));
+    assert!(picker.acp_native_selection().is_none());
+    assert!(picker.can_submit(context));
+    apply(&mut picker, context, Action::Native(NativeAction::Retry));
+    let late = picker.take_native_request().unwrap();
+    apply(&mut picker, context, Action::Source(SessionModel));
+    assert!(
+        !picker
+            .apply_native_response(late.generation, AcpNativeResponse::Catalog(native_catalog()))
+    );
+    assert!(picker.native_catalog().is_none());
+    assert!(!picker.can_submit(context));
+}
+
+#[test]
+fn acp_native_08_read_only_and_relinked_choices() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut catalog = native_catalog();
+    catalog.options[2].read_only = Some(AcpNativeReadOnly::Policy);
+    let mut picker = open_native(context, catalog.clone());
+    for index in [2, 1, 0] {
+        let option = &catalog.options[index];
+        let entry = AcpNativeEntry {
+            address: option.address.clone(),
+            value: option.current.clone().unwrap(),
+        };
+        apply(&mut picker, context, Action::Native(NativeAction::Select(entry)));
+        if index == 2 {
+            assert!(picker.take_native_request().is_none());
+            continue;
+        }
+        let request = picker.take_native_request().unwrap();
+        if index == 0 {
+            catalog.options.remove(1);
+        }
+        picker
+            .apply_native_response(request.generation, AcpNativeResponse::Catalog(catalog.clone()));
+    }
+    assert!(picker.can_submit(context));
+    assert_eq!(picker.acp_native_selection().unwrap().values.len(), 1);
+    assert_eq!(picker.acp_native_selection().unwrap().values[0].address, AcpNativeAddress::Model);
+    picker.invalidate_native();
+    assert!(!picker.can_submit(context));
+}
+
+#[tokio::test]
+async fn acp_native_08_click_search_keyboard_refresh_and_scroll() {
+    let context = codex(Catalog::Ready(&[]));
+    let mut catalog = native_catalog();
+    let long = "长中文名称".repeat(20);
+    catalog.options[2].name = long.clone();
+    for i in 0..20 {
+        let mut extra = catalog.options[2].clone();
+        extra.address = AcpNativeAddress::Config(format!("extra-{i}"));
+        extra.category = None;
+        catalog.options.push(extra);
+    }
+    let mut picker = open_native(context, catalog.clone());
+    let mut renderer = renderer().await;
+    let size = Size::new(680.0, 720.0);
+    let mut ui = UserInterface::build(view(&picker, context), size, Cache::new(), &mut renderer);
+    let mut probe = LayoutProbe::default();
+    ui.operate(&renderer, &mut probe);
+    assert!(probe.text.iter().any(|t| t.contains(&long)));
+    assert!(probe.text.iter().any(|t| t == "本地模型"));
+    let point =
+        probe.controls.iter().find(|(control, _)| *control == id("native:0:0")).unwrap().1.center();
+    let click = |pressed| {
+        Event::Mouse(if pressed {
+            mouse::Event::ButtonPressed(mouse::Button::Left)
+        } else {
+            mouse::Event::ButtonReleased(mouse::Button::Left)
+        })
+    };
+    assert!(deliver(&mut ui, &mut renderer, click(true), point).is_empty());
+    let selected = deliver(&mut ui, &mut renderer, click(false), point);
+    let [Form::Picker(action @ Action::Native(NativeAction::Select(entry)))] = selected.as_slice()
+    else {
+        panic!("{selected:?}");
+    };
+    assert_eq!(entry.value, AcpNativeValue::Select("原生/模型 a".into()));
+    apply(&mut picker, context, action.clone());
+    let preview = picker.take_native_request().unwrap();
+    assert!(!picker.can_submit(context));
+    picker.apply_native_response(preview.generation, AcpNativeResponse::Catalog(catalog));
+    assert!(
+        deliver(
+            &mut ui,
+            &mut renderer,
+            Event::Mouse(mouse::Event::WheelScrolled {
+                delta: mouse::ScrollDelta::Lines { x: 0.0, y: -3.0 },
+            }),
+            point
+        )
+        .is_empty()
+    );
+    assert_eq!(
+        deliver(&mut ui, &mut renderer, key(Named::Escape), point),
+        [Form::Picker(Action::Close)]
+    );
+    apply(&mut picker, context, Action::Search("high".into()));
+    let mut ui = UserInterface::build(view(&picker, context), size, Cache::new(), &mut renderer);
+    let mut filtered = LayoutProbe::default();
+    ui.operate(&renderer, &mut filtered);
+    assert!(!filtered.controls.iter().any(|(control, _)| *control == id("native:0:0")));
+    focus_task(&mut ui, &renderer, iced::widget::operation::focus(id("native:1:1"))).await;
+    assert_eq!(
+        deliver(&mut ui, &mut renderer, key(Named::Enter), point),
+        [Form::Picker(Action::Native(NativeAction::Select(AcpNativeEntry {
+            address: AcpNativeAddress::Config("level".into()),
+            value: AcpNativeValue::Select("high".into()),
+        })))]
+    );
+    focus_task(&mut ui, &renderer, iced::widget::operation::focus(id("native-refresh"))).await;
+    assert_eq!(
+        deliver(&mut ui, &mut renderer, key(Named::Enter), point),
+        [Form::Picker(Action::Native(NativeAction::Retry))]
     );
 }

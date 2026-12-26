@@ -467,3 +467,17 @@ async fn help_rollout_09_session_model_source_groups_status_in_help() {
         app.current_session_runtime_mut().draft = draft;
     }
 }
+
+#[test]
+fn acp_native_08_started_session_locks_client_but_obeys_native_busy_state() {
+    let mut app = fixture();
+    assert!(!model_views::can_select_model(&app.state(), true));
+    app.runtime.acp_model_source = AcpModelSource::CliLocal;
+    assert!(!model_views::can_select_model(&app.state(), true));
+    app.runtime.acp_options_state.options.model_source_capabilities = vec![
+        AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal },
+    ];
+    assert!(model_views::can_select_model(&app.state(), true));
+    app.runtime.acp_options_state.pending = true;
+    assert!(!model_views::can_select_model(&app.state(), true));
+}

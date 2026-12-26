@@ -126,7 +126,7 @@ impl HandoffDirectory {
                 models::Agent::ShiJu { default_model: default_model.as_deref() }
             }
             HandoffModelAgent::Acp { backend, sources } => {
-                models::Agent::Acp { backend, sources: sources.as_deref(), native_efforts: None }
+                models::Agent::Acp { backend, sources: sources.as_deref() }
             }
         };
         models::Context {

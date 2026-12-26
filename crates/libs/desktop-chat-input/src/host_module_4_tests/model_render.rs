@@ -202,3 +202,27 @@ async fn acp_model_source_ui_controls_render_chinese_labels_in_both_themes() {
 
 #[path = "model_results.rs"]
 mod model_results;
+
+#[test]
+fn acp_native_08_summary_distinguishes_default_loading_empty_and_login() {
+    use crate::input_panel::execution_model_picker::{Action, Agent, Catalog, Context, NativeAction, Picker};
+    use vw_api_acp_model::{acp_model_source::AcpModelSourceCapability, native_options::*};
+    let sources = [AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal }];
+    let context = Context {
+        agent: Agent::Acp { backend: "custom", sources: Some(&sources) },
+        catalog: Catalog::Unavailable,
+    };
+    let mut picker = Picker::default();
+    drop(picker.update::<()>(context, "chat", Action::Source(AcpModelSource::CliLocal)));
+    assert_eq!(picker.native_summary(i18n()), ("跟随智能体默认模型".into(), None));
+    drop(picker.update::<()>(context, "chat", Action::Open));
+    assert_eq!(picker.native_summary(i18n()).1.as_deref(), Some("加载中…"));
+    let request = picker.take_native_request().unwrap();
+    picker.apply_native_response(request.generation, AcpNativeResponse::NoCapability);
+    assert_eq!(picker.native_summary(i18n()).1.as_deref(), Some("当前会话没有可调整的选项"));
+    assert!(picker.can_submit(context));
+    drop(picker.update::<()>(context, "chat", Action::Native(NativeAction::Retry)));
+    let request = picker.take_native_request().unwrap();
+    picker.apply_native_response(request.generation, AcpNativeResponse::Failed(AcpNativeError::LoginRequired));
+    assert_eq!(picker.native_summary(i18n()).1.as_deref(), Some("请先登录智能体"));
+}

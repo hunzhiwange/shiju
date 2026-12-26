@@ -444,7 +444,6 @@ impl AgentLaunch {
             agent: launch_models::Agent::Acp {
                 backend,
                 sources: Some(SOURCES),
-                native_efforts: None,
             },
             catalog: launch_models::Catalog::Ready(providers),
         }

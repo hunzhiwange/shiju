@@ -51,7 +51,7 @@ pub fn reasoning_effort_option(options: &AcpSessionOptions) -> Option<&AcpSessio
     })
 }
 
-fn options_editable(runtime: &OptionsState<'_>) -> bool {
+pub(super) fn options_editable(runtime: &OptionsState<'_>) -> bool {
     !runtime.acp_options_pending && !runtime.is_requesting && !runtime.source_pending
 }
 
@@ -136,8 +136,14 @@ pub fn with_modal<'a, Message: Clone + 'static>(
                 .style(settings_muted_text_style),
         );
     }
-    let options =
-        runtime.acp_options.options.iter().filter(|option| option.kind != AcpOptionKind::Mode);
+    let is_model = |kind: &AcpOptionKind| {
+        *kind == AcpOptionKind::Model || matches!(kind, AcpOptionKind::Config { id } if id == "model")
+    };
+    // Native models use the typed picker so the gateway controls writability.
+    let options = runtime.acp_options.options.iter().filter(|option| {
+        option.kind != AcpOptionKind::Mode
+            && !(runtime.acp_model_source == AcpModelSource::CliLocal && is_model(&option.kind))
+    });
     if options.clone().next().is_none() {
         let hint = if runtime.acp_options.connected || started {
             "当前会话没有可调整的选项"
@@ -148,8 +154,7 @@ pub fn with_modal<'a, Message: Clone + 'static>(
     }
     let can_select = options_editable(runtime);
     for option in options {
-        let model_locked = option.kind == AcpOptionKind::Model
-            || matches!(&option.kind, AcpOptionKind::Config { id } if id == "model");
+        let model_locked = is_model(&option.kind);
         let can_confirm_current = can_confirm_current_option(runtime, &option.kind);
         let label: Element<'a, Message> = if can_confirm_current {
             settings_hover_help_label(
@@ -354,7 +359,7 @@ pub(super) fn model_source_option<'a, M: Clone + 'a>(
     selected: bool,
     on_pick: Option<M>,
 ) -> iced::widget::Button<'a, M> {
-    action(text(format!("{}{}", if selected { "✓ " } else { "" }, label)).size(13))
+    action(text(format!("{}{}", if selected { "✓ " } else { "" }, label)).size(13).wrapping(text::Wrapping::WordOrGlyph))
         .width(Length::Fill)
         .padding([8, 10])
         .style(move |theme: &Theme, status| {

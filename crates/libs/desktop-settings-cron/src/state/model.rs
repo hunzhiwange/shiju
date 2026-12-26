@@ -243,7 +243,6 @@ impl CronExecutionCatalog {
             Some(backend) => models::Agent::Acp {
                 backend,
                 sources: directory.and_then(|value| value.acp_sources.as_deref()),
-                native_efforts: None,
             },
             None => models::Agent::ShiJu {
                 default_model: directory.and_then(|value| value.default_model.as_deref()),

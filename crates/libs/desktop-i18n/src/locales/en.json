@@ -1,4 +1,9 @@
 {
+  "关": "Off",
+  "请先登录智能体": "Sign in to the agent first",
+  "原生选项目录已过期": "Native options are out of date",
+  "无法确认原生选项": "Could not confirm native options",
+  "原生选项待确认": "Native options pending confirmation",
   "删除选区内的空行": "Delete blank rows in selection",
   "复制显示值": "Copy displayed values",
   "复制原始内容": "Copy original contents",

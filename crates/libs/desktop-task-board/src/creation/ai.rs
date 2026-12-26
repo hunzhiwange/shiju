@@ -40,7 +40,6 @@ impl AiDirectory {
             Some(backend) => models::Agent::Acp {
                 backend,
                 sources: self.acp_sources.as_deref(),
-                native_efforts: None,
             },
             None => models::Agent::ShiJu { default_model: self.default_model.as_deref() },
         };

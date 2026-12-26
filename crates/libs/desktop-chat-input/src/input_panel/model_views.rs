@@ -97,6 +97,24 @@ pub fn compact_model_button<Message: Clone + 'static>(
     super::panel::composer_icon_toggle(icon, label, expanded, Some(emit(Action::ToggleModelPopover)))
 }
 
+/// Both chat layouts use the same confirmed names as the form trigger.
+pub fn native_model_button<M: Clone + 'static>(
+    picker: &super::execution_model_picker::Picker,
+    i18n: I18n, compact: bool, expanded: bool, toggle: M,
+) -> Element<'static, M> {
+    let (mut label, detail) = picker.native_summary(i18n);
+    let icon = ComposerIcon::Agent.svg(BOTTOM_BAR_ICON_SIZE);
+    if compact {
+        if let Some(detail) = detail {
+            label.push_str(" · ");
+            label.push_str(&detail);
+        }
+        super::panel::composer_icon_toggle(icon, label, expanded, Some(toggle))
+    } else {
+        composer_model_button(icon.into(), label, detail.as_deref(), expanded, toggle)
+    }
+}
+
 pub fn composer_model_button<Message: Clone + 'static>(
     icon: Element<'static, Message>,
     label: String,
@@ -282,6 +300,7 @@ pub fn model_popover_content<'a, Message: Clone + 'static>(
     model_picker_panel(
         i18n,
         catalog,
+        None,
         reasoning,
         None,
         input.is_acp.then_some(source),
@@ -310,6 +329,7 @@ pub fn model_popover_content<'a, Message: Clone + 'static>(
 pub(super) fn model_picker_panel<'a, M: Clone + 'a>(
     i18n: I18n,
     catalog: Option<CatalogBrowser<'_>>,
+    native: Option<(&str, &str)>,
     reasoning: Option<Element<'a, M>>,
     controls: Option<Element<'a, M>>,
     footer_leading: Option<Element<'a, M>>,
@@ -341,7 +361,12 @@ pub(super) fn model_picker_panel<'a, M: Clone + 'a>(
             .into()
     });
     let mut content = column![].spacing(10);
-    let Some(catalog) = catalog else {
+    let (query, search_id, scroll_id) = if let Some(catalog) = &catalog {
+        (catalog.query, catalog.search_id.clone(), catalog.scroll_id.clone())
+    } else if let Some((query, id)) = native {
+        use super::execution_model_picker::control_id;
+        (query, control_id(id, "search"), control_id(id, "scroll"))
+    } else {
         content = content.extend(reasoning).extend(controls.map(|controls| model_scroll(controls).into()));
         return container(content.extend(footer))
             .style(popover_style)
@@ -355,19 +380,22 @@ pub(super) fn model_picker_panel<'a, M: Clone + 'a>(
     }
 
     let search_action = emit.clone();
-    let search = text_input(i18n.__("搜索模型…"), catalog.query)
-        .id(catalog.search_id.clone())
+    let search = text_input(i18n.__("搜索模型…"), query)
+        .id(search_id)
         .on_input(move |query| search_action(CatalogAction::Search(query)))
         .padding(SETTINGS_CONTROL_PADDING)
         .size(SETTINGS_CONTROL_TEXT_SIZE)
         .style(settings_text_input_style)
         .width(Length::Fill);
-    let models = catalog_rows(i18n, &catalog, eligible, &emit);
-    let mut body = column![models].spacing(10);
-    if let Some(controls) = controls {
-        body = body.push(settings_divider()).push(controls);
+    let mut body = column![].spacing(10);
+    if let Some(catalog) = &catalog {
+        body = body.push(catalog_rows(i18n, catalog, eligible, &emit));
+        if controls.is_some() { body = body.push(settings_divider()); }
     }
-    let body = model_scroll(body.into()).height(Length::Fill).id(catalog.scroll_id);
+    if let Some(controls) = controls {
+        body = body.push(controls);
+    }
+    let body = model_scroll(body.into()).height(Length::Fill).id(scroll_id);
     container(content.push(search).push(body).extend(footer))
         .style(popover_style)
         .padding(10)
@@ -541,9 +569,20 @@ fn catalog_target<'a, M: Clone + 'a>(
     }
 }
 
+pub fn can_edit_native(runtime: &super::acp_options::OptionsState<'_>) -> bool {
+    use vw_api_acp_model::acp_model_source::AcpModelSource;
+    runtime.acp_agent.is_some() && runtime.acp_model_source == AcpModelSource::CliLocal
+        && runtime.acp_options.model_source_capabilities.contains(
+            &vw_api_acp_model::acp_model_source::AcpModelSourceCapability::Supported { source: AcpModelSource::CliLocal })
+        && super::acp_options::options_editable(runtime)
+}
+
 pub fn can_select_model(runtime: &super::acp_options::OptionsState<'_>, started: bool) -> bool {
     use vw_api_acp_model::acp_model_source::{AcpModelSource, AcpModelSourceCapability};
-    !started && !runtime.is_requesting && !runtime.acp_options_pending && !runtime.source_pending
+    if runtime.acp_model_source == AcpModelSource::CliLocal && runtime.acp_agent.is_some() {
+        return can_edit_native(runtime);
+    }
+    !started && super::acp_options::options_editable(runtime)
         && (runtime.acp_agent.is_none() || runtime.acp_options.model_source_capabilities.iter().any(|c| matches!(c, AcpModelSourceCapability::Supported { source: AcpModelSource::SessionModel })))
 }
 

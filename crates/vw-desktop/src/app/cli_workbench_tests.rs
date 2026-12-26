@@ -80,6 +80,138 @@ fn key(project: &str, session: &str) -> SessionKey {
 }
 
 #[test]
+fn transient_session_refresh_preserves_attached_terminal_but_auth_failure_blocks_it() {
+    use desktop_terminal::attached::AttachedTerminal;
+    use vw_api_types::cli_workbench::CliWorkbenchErrorCode as Code;
+
+    let mut state = Workbench::default();
+    let mut native = session("a", "agy", Process::Running);
+    native.target = CliWorkbenchTarget::NativeCli { app_id: "agy".into() };
+    native.capabilities.terminal = true;
+    let mut current = project("a", vec![native]);
+    current.tabs.get_mut("agy").unwrap().terminal.view =
+        Some(AttachedTerminal::new("/projects/a".into(), &iced::Theme::Dark, true));
+    state.projects.insert("a".into(), current);
+    let window = window::Id::unique();
+    for code in [Code::TimedOut, Code::Disconnected, Code::Unauthorized] {
+        let action = Action::SessionsLoaded(state.epoch, state.projects_epoch, Err(code));
+        let _ = update::update_window(&mut state, window, action, false);
+        assert_eq!(state.projects["a"].disconnected, code == Code::Unauthorized);
+    }
+}
+
+#[test]
+fn manual_terminal_reconnect_skips_backoff_and_keeps_attachment() {
+    use desktop_terminal::attached::AttachedTerminal;
+    use vw_api_types::cli_workbench::{CliWorkbenchErrorCode, CliWorkbenchTerminalOutput};
+
+    let mut state = Workbench::default();
+    state.selected = Some("a".into());
+    state.terminal_available = true;
+    let mut current = project("a", vec![native_recovery_session()]);
+    current.select("native");
+    let view = AttachedTerminal::new("/projects/a".into(), &iced::Theme::Dark, true);
+    let widget = view.widget_id();
+    current.tabs.get_mut("native").unwrap().terminal.view = Some(view);
+    state.projects.insert("a".into(), current);
+    let window = window::Id::unique();
+    let key = key("a", "native");
+    let _ = terminal::output(
+        &mut state,
+        window,
+        key.clone(),
+        widget.clone(),
+        0,
+        Err(CliWorkbenchError { code: CliWorkbenchErrorCode::TimedOut, message: String::new() }),
+        true,
+    );
+    assert!(state.projects["a"].tabs["native"].terminal.waiting_to_retry());
+    let task =
+        update::update_window(&mut state, window, Action::ReconnectTerminal(key.clone()), true);
+    assert!(task.units() > 0);
+    assert!(!state.projects["a"].tabs["native"].terminal.waiting_to_retry());
+    let _ = terminal::output(
+        &mut state,
+        window,
+        key,
+        widget,
+        0,
+        Ok(CliWorkbenchTerminalOutput {
+            bytes: vec![b'x'],
+            start: 0,
+            next: 1,
+            truncated: false,
+            finished: false,
+        }),
+        true,
+    );
+    let terminal = &state.projects["a"].tabs["native"].terminal;
+    assert_eq!(terminal.error, None);
+    assert!(terminal.has_live_output());
+}
+
+#[test]
+fn transient_terminal_write_error_and_session_heal_preserve_live_view_and_connection() {
+    use desktop_terminal::attached::AttachedTerminal;
+    use vw_api_types::cli_workbench::{CliWorkbenchErrorCode, CliWorkbenchTerminalOutput};
+
+    let mut state = Workbench::default();
+    state.selected = Some("a".into());
+    state.terminal_available = true;
+    let live = native_recovery_session();
+    let mut current = project("a", vec![live.clone()]);
+    current.select("native");
+    let view = AttachedTerminal::new("/projects/a".into(), &iced::Theme::Dark, true);
+    let widget = view.widget_id();
+    current.tabs.get_mut("native").unwrap().terminal.view = Some(view);
+    state.projects.insert("a".into(), current);
+    let window = window::Id::unique();
+    let key = key("a", "native");
+
+    let _ = terminal::output(
+        &mut state,
+        window,
+        key.clone(),
+        widget.clone(),
+        0,
+        Ok(CliWorkbenchTerminalOutput {
+            bytes: vec![b'>'],
+            start: 0,
+            next: 1,
+            truncated: false,
+            finished: false,
+        }),
+        true,
+    );
+    assert!(state.projects["a"].tabs["native"].terminal.has_live_output());
+
+    // A transient write failure while connected must not tear down connection or freeze input.
+    let _ = terminal::written(
+        &mut state,
+        window,
+        key,
+        widget.clone(),
+        Err(CliWorkbenchError { code: CliWorkbenchErrorCode::TimedOut, message: String::new() }),
+        true,
+    );
+    let terminal = &state.projects["a"].tabs["native"].terminal;
+    assert!(terminal.has_live_output());
+    assert_eq!(terminal.error, Some("终端连接已断开"));
+
+    // When a non-missing session temporarily reports Disconnected and heals back to Running,
+    // the existing AttachedTerminal view and cursor are preserved.
+    let proj = state.projects.get_mut("a").unwrap();
+    proj.merge_sessions(vec![CliWorkbenchSession { state: Process::Disconnected, ..live.clone() }]);
+    assert_eq!(proj.tabs["native"].session.state, Process::Disconnected);
+    proj.merge_sessions(vec![live]);
+    let tab = &proj.tabs["native"];
+    assert_eq!(tab.session.state, Process::Running);
+    assert_eq!(tab.terminal.error, None);
+    assert_eq!(tab.terminal.view.as_ref().map(AttachedTerminal::cursor), Some(1));
+    assert_eq!(tab.terminal.view.as_ref().map(AttachedTerminal::widget_id), Some(widget));
+}
+
+#[test]
 fn cli_workbench_sidebar_defaults_to_twenty_percent_and_clamps_to_ten() {
     use iced::widget::pane_grid::{Node, ResizeEvent};
 
@@ -308,7 +440,7 @@ fn cli_workbench_sidebar_activity_follows_gateway_snapshots() {
         assert_eq!(state.has_working_agent(), expected == Status::Working);
     }
 
-    refresh(&mut state, Err(()));
+    refresh(&mut state, Err(vw_api_types::cli_workbench::CliWorkbenchErrorCode::Disconnected));
     assert_eq!(status(&state, "a", "codex"), Some(Status::Disconnected));
     sessions[3].agent_activity = Some(Activity::Working);
     let mut missing = sessions.clone();

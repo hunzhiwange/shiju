@@ -182,7 +182,7 @@ pub(crate) enum Action {
     RefreshAgentStatus,
     ProjectsLoaded(u64, u64, Result<(CliWorkbenchProjects, bool), Code>),
     NativeAppsLoaded(u64, Result<CliWorkbenchTerminalCapability, Code>),
-    SessionsLoaded(u64, u64, Result<CliWorkbenchProjects, ()>),
+    SessionsLoaded(u64, u64, Result<CliWorkbenchProjects, Code>),
     LegacySessionsLoaded(
         u64,
         u64,
@@ -241,6 +241,7 @@ pub(crate) enum Action {
         desktop_terminal::workspace::SavedLayout<Option<usize>>,
         Vec<DuplicateOutcome>,
     ),
+    ReconnectTerminal(SessionKey),
     Reopen(SessionKey),
     ResumeConversation(SessionKey),
     Reopened(SessionKey, CliWorkbenchTarget, bool, Result<CliWorkbenchSession, CliWorkbenchError>),
@@ -994,6 +995,42 @@ pub(crate) async fn load_agent_profiles(
     Ok(agents)
 }
 
+pub(super) async fn workbench_request<T>(
+    wait_ms: u64,
+    request: impl std::future::Future<Output = Result<T, CliWorkbenchError>>,
+) -> Result<T, CliWorkbenchError> {
+    tokio::time::timeout(std::time::Duration::from_millis(wait_ms + 5_000), request).await.map_err(
+        |_| CliWorkbenchError {
+            code: Code::TimedOut,
+            message: "workbench request timed out".into(),
+        },
+    )?
+}
+
+pub(super) fn transient_gateway_error(code: Code) -> bool {
+    matches!(
+        code,
+        Code::Busy | Code::Unavailable | Code::Disconnected | Code::TimedOut | Code::GatewayFailure
+    )
+}
+
+impl Project {
+    fn session_refresh_failed(&mut self, code: Code) {
+        // A failed listing must not stop an attached PTY from polling its own endpoint.
+        if transient_gateway_error(code)
+            && self.tabs.values().any(|tab| {
+                tab.session.state == Process::Running
+                    && !tab.missing
+                    && tab.terminal.view.is_some()
+                    && !tab.terminal.finished
+            })
+        {
+            return;
+        }
+        self.disconnected = true;
+    }
+}
+
 fn refresh_sessions(state: &mut Workbench, id: window::Id, all_projects: bool) -> Task<Message> {
     if state.refreshing || state.discovering {
         return Task::none();
@@ -1015,7 +1052,8 @@ fn refresh_sessions(state: &mut Workbench, id: window::Id, all_projects: bool) -
                     .map(|project| {
                         let client = client.clone();
                         async move {
-                            let sessions = client.cli_workbench_list(&project).await;
+                            let sessions =
+                                workbench_request(0, client.cli_workbench_list(&project)).await;
                             (project, sessions)
                         }
                     })
@@ -1034,7 +1072,11 @@ fn refresh_sessions(state: &mut Workbench, id: window::Id, all_projects: bool) -
     }
     state.refreshing = true;
     Task::perform(
-        async move { client.cli_workbench_projects(None).await.map_err(|_| ()) },
+        async move {
+            workbench_request(0, client.cli_workbench_projects(None))
+                .await
+                .map_err(|error| error.code)
+        },
         move |result| {
             response(id, generation, Action::SessionsLoaded(epoch, projects_epoch, result))
         },
@@ -1388,9 +1430,9 @@ pub(super) fn update_window(
                             automatic_recovery_after_session_sync(state),
                         ]);
                     }
-                    Err(()) => {
+                    Err(code) => {
                         for project in state.projects.values_mut() {
-                            project.disconnected = true;
+                            project.session_refresh_failed(code);
                         }
                     }
                 }
@@ -1427,7 +1469,7 @@ pub(super) fn update_window(
                             }
                         }
                         Err(error) => {
-                            project.disconnected = true;
+                            project.session_refresh_failed(error.code);
                             if state.selected.as_ref() == Some(&id) && error.code == Code::NotFound
                             {
                                 state.error = Some("当前网关未提供工作台会话接口，请更新网关");
@@ -1989,6 +2031,25 @@ pub(super) fn update_window(
                 start_default_shell(state, id, visible)
             };
             return Task::batch([tick, track, fallback]);
+        }
+        Action::ReconnectTerminal(key) if visible => {
+            if state.selected.as_ref() != Some(&key.project) {
+                return Task::none();
+            }
+            let Some(tab) = state.tab_mut(&key) else { return Task::none() };
+            if !tab.session.capabilities.terminal || tab.stopping || tab.terminal.finished {
+                return Task::none();
+            }
+            tab.terminal.retry_now();
+            let focus =
+                tab.terminal.view.as_ref().map_or_else(Task::none, |view| {
+                    iced_term::TerminalView::focus(view.widget_id())
+                });
+            return Task::batch([
+                focus,
+                refresh_sessions(state, id, false),
+                Task::done(Message::CliWorkbench(Event::TerminalTick)),
+            ]);
         }
         Action::Reopen(key) => return reopen(state, id, key, false),
         Action::ResumeConversation(key) => return reopen(state, id, key, true),

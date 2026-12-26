@@ -372,3 +372,107 @@ async fn gateway_restart_adopts_recovery_enrolled_native_cli_without_relaunching
     let _ = pty_host.remove(session_id);
     gateway_2.shutdown().await;
 }
+
+#[tokio::test]
+async fn hosted_session_self_heals_after_transient_ipc_errors_without_revoking_child_access() {
+    let _guard = crate::test_support::global_async_env_lock().lock().await;
+    let root = tempfile::tempdir().unwrap();
+    let base = root.path().canonicalize().unwrap();
+    let state_dir = base.join("state");
+    let workspace = base.join("repo");
+    std::fs::create_dir_all(&state_dir).unwrap();
+    std::fs::create_dir_all(&workspace).unwrap();
+
+    let (pty_host, _host_guard) =
+        PtyHostClient::in_process(state_dir.clone(), Duration::from_secs(30)).unwrap();
+
+    let tenant = TenantScope::new("pty-host-heal", Uuid::new_v4().to_string()).unwrap();
+    let (project_record, _) = crate::project::from_directory(&tenant, &workspace).await.unwrap();
+    let project_id = project_record.id.to_string();
+    let scope = ProjectScope::new(tenant.clone(), project_id.clone().into()).unwrap();
+
+    struct Cleanup(ProjectScope);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            WORKBENCH.lock().sessions.retain(|_, session| session.scope != self.0);
+        }
+    }
+    let _cleanup = Cleanup(scope.clone());
+
+    let store = Arc::new(RecoveryStore::open(&state_dir).unwrap());
+    let owner = AttemptOwner {
+        boot_id: Uuid::new_v4(),
+        gateway: process_identity(std::process::id()).unwrap(),
+    };
+    let supervisor = Supervisor::fixture("local-host".into(), owner, store);
+    let gateway = LocalWorkbenchGateway::with_pty_host_for_test(pty_host.clone(), supervisor).await;
+    let app = router::<()>().layer(Extension(tenant)).layer(Extension(gateway.clone()));
+
+    let start_uri = format!("/projects/{project_id}/cli-workbench/sessions");
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri(&start_uri)
+                .extension(peer())
+                .header("content-type", "application/json")
+                .body(Body::from(json!({"target": {"kind": "shell"}}).to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let created: CliWorkbenchSession =
+        serde_json::from_slice(&to_bytes(response.into_body(), 16384).await.unwrap()).unwrap();
+    let session_id = created.id;
+
+    let access = super::child_access::ChildAccess::start(&scope, &session_id).await.unwrap();
+    {
+        let mut workbench = WORKBENCH.lock();
+        let session = workbench.sessions.get_mut(&session_id).unwrap();
+        session.child_access = Some(access);
+
+        // Two transient wake/IPC timeouts keep the hosted session Running and preserve child_access.
+        for _ in 0..2 {
+            session.refresh_process_state_with(Some(Err(std::io::Error::new(
+                std::io::ErrorKind::TimedOut,
+                "transient wake timeout",
+            ))));
+            assert_eq!(session.info.state, CliWorkbenchProcessState::Running);
+            assert!(session.child_access.is_some());
+        }
+
+        // Sustained transient failures surface Disconnected without revoking child_access.
+        session.refresh_process_state_with(Some(Err(std::io::Error::new(
+            std::io::ErrorKind::TimedOut,
+            "sustained wake timeout",
+        ))));
+        assert_eq!(session.info.state, CliWorkbenchProcessState::Disconnected);
+        assert!(session.child_access.is_some());
+    }
+
+    // Next normal project listing against the live pty-host automatically heals back to Running.
+    let projects_resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("GET")
+                .uri("/cli-workbench/projects")
+                .extension(peer())
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(projects_resp.status(), StatusCode::OK);
+    let projects: CliWorkbenchProjects =
+        serde_json::from_slice(&to_bytes(projects_resp.into_body(), 65536).await.unwrap()).unwrap();
+    let proj = projects.projects.iter().find(|p| p.id == project_id).unwrap();
+    let healed = proj.sessions.iter().find(|s| s.id == session_id).unwrap();
+    assert_eq!(healed.state, CliWorkbenchProcessState::Running);
+    assert!(WORKBENCH.lock().sessions[&session_id].child_access.is_some());
+
+    let _ = pty_host.remove(&session_id);
+    gateway.shutdown().await;
+}

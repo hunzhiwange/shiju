@@ -123,3 +123,30 @@ fn pty_host_singleton_flock_and_idle_auto_exit_clean_up_resources() {
     assert!(!paths.auth_path.exists());
     assert!(!paths.socket_path.exists());
 }
+
+#[test]
+fn hosted_pty_combined_status_populates_cached_exit_after_process_finishes() {
+    let temp = tempfile::tempdir().unwrap();
+    let state_root = temp.path().canonicalize().unwrap();
+    let workspace = state_root.join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+
+    let (client, _server) = PtyHostClient::in_process(state_root, Duration::from_secs(30)).unwrap();
+
+    let mut cmd = Command::new("/bin/sh");
+    cmd.current_dir(&workspace).args(["-c", "exit 0"]);
+    let pty =
+        client.spawn("ses-short".into(), &cmd, PtySize { rows: 24, cols: 80 }, json!({})).unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let status = pty.status(Some("agy")).unwrap();
+        if let Some(exit) = status.exit_status() {
+            assert!(exit.success());
+            assert_eq!(pty.cached_exit_status(), Some(exit));
+            break;
+        }
+        assert!(Instant::now() < deadline, "hosted process did not exit in time");
+        thread::sleep(Duration::from_millis(15));
+    }
+}

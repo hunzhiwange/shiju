@@ -158,6 +158,7 @@ impl Surface {
                             && tab.session.state != Process::Disconnected
                             && state.pty_available(&tab.session.target)
                             && panes.is_visible_tab(tab.view_id)
+                            && !tab.terminal.waiting_to_retry()
                             && !tab.terminal.reading
                             && !tab.terminal.finished
                     })
@@ -948,11 +949,22 @@ impl Project {
                     && (tab.missing
                         || matches!(tab.session.state, Process::Exited | Process::Disconnected))
                 {
-                    tab.terminal = if tab.terminal.view.is_some() {
-                        terminal::Attachment::default()
+                    if !tab.missing
+                        && tab.session.state == Process::Disconnected
+                        && tab.terminal.view.is_some()
+                    {
+                        tab.terminal.finished = false;
+                        tab.terminal.retry_now();
+                        if matches!(tab.terminal.error, Some("终端连接已断开")) {
+                            tab.terminal.error = None;
+                        }
                     } else {
-                        terminal::Attachment::recovered()
-                    };
+                        tab.terminal = if tab.terminal.view.is_some() {
+                            terminal::Attachment::default()
+                        } else {
+                            terminal::Attachment::recovered()
+                        };
+                    }
                 }
                 if tab.session.state == Process::Exited && session.state == Process::Disconnected {
                     session.state = Process::Exited;

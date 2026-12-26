@@ -10,7 +10,7 @@ use vw_api_types::cli_workbench::{
 
 use super::{
     Message, Project, SessionKey, Workbench,
-    update::{Action, client, current_scope, response},
+    update::{Action, client, current_scope, response, workbench_request},
 };
 
 const POLL_WAIT_MS: u64 = 5_000;
@@ -28,6 +28,8 @@ pub(super) struct Attachment {
     pending_paste: Option<String>,
     writing: bool,
     connected: bool,
+    retry_at: Option<Instant>,
+    failures: u8,
     last_output_at: Option<Instant>,
     burst_frames: u8,
     size: Option<CliWorkbenchTerminalSize>,
@@ -41,6 +43,21 @@ impl Attachment {
 
     pub(super) fn has_live_output(&self) -> bool {
         self.connected && self.view.as_ref().is_some_and(|view| view.cursor() > 0)
+    }
+
+    pub(super) fn waiting_to_retry(&self) -> bool {
+        self.retry_at.is_some_and(|deadline| Instant::now() < deadline)
+    }
+
+    pub(super) fn retry_now(&mut self) {
+        self.retry_at = None;
+        self.failures = 0;
+    }
+
+    fn schedule_retry(&mut self) {
+        let delay = Duration::from_millis(500 << self.failures.min(4));
+        self.failures = self.failures.saturating_add(1);
+        self.retry_at = Some(Instant::now() + delay);
     }
 
     fn disconnect(&mut self) {
@@ -184,6 +201,7 @@ pub(super) fn tick(
             && focused_pane
             && state.dialog.is_none();
         let fresh = terminal.fresh;
+        let waiting_to_retry = terminal.waiting_to_retry();
         let view = terminal.view.get_or_insert_with(|| {
             let view = AttachedTerminal::new(tab.session.directory.as_str().into(), theme, fresh);
             match &tab.session.target {
@@ -197,7 +215,7 @@ pub(super) fn tick(
         if focus_new {
             tasks.push(iced_term::TerminalView::focus(view.widget_id()));
         }
-        if terminal.reading || terminal.finished {
+        if terminal.reading || terminal.finished || waiting_to_retry {
             continue;
         }
         terminal.reading = true;
@@ -248,9 +266,26 @@ fn spawn_poll(
             if !delay.is_zero() {
                 tokio::time::sleep(delay).await;
             }
-            let result = gateway
-                .cli_workbench_terminal_poll(&key.project, &key.session, cursor, wait_ms)
+            let mut result = workbench_request(
+                wait_ms,
+                gateway.cli_workbench_terminal_poll(&key.project, &key.session, cursor, wait_ms),
+            )
+            .await;
+            // Re-read the same cursor across transient transport hiccups without replaying writes.
+            for backoff in
+                [Duration::from_millis(50), Duration::from_millis(150), Duration::from_millis(400)]
+            {
+                let Err(error) = &result else { break };
+                if !super::update::transient_gateway_error(error.code) {
+                    break;
+                }
+                tokio::time::sleep(backoff).await;
+                result = workbench_request(
+                    0,
+                    gateway.cli_workbench_terminal_read(&key.project, &key.session, cursor),
+                )
                 .await;
+            }
             (key, result)
         },
         move |(key, result)| {
@@ -291,6 +326,7 @@ pub(super) fn output(
             }) {
                 terminal.disconnect();
                 terminal.error = Some("终端输出无效");
+                terminal.schedule_retry();
                 return Task::none();
             }
             let now = Instant::now();
@@ -307,6 +343,7 @@ pub(super) fn output(
             } else {
                 terminal.burst_frames = 0;
             }
+            terminal.retry_now();
             terminal.connected = reply && !output.finished;
             terminal.finished = output.finished;
             terminal.truncated |= output.truncated;
@@ -320,8 +357,25 @@ pub(super) fn output(
             output.finished && !was_exited
         }
         Err(error) => {
+            if cursor > 0 && error.code == Code::InvalidRequest {
+                *terminal = Attachment::default();
+                return if surface_visible {
+                    Task::done(Message::CliWorkbench(
+                        state.surface.event(super::Event::TerminalTick),
+                    ))
+                } else {
+                    Task::none()
+                };
+            }
             terminal.disconnect();
+            if error.code == Code::Closed {
+                terminal.finished = true;
+                terminal.error = None;
+                tab.session.state = Process::Exited;
+                return Task::none();
+            }
             terminal.error = Some("终端连接已断开");
+            terminal.schedule_retry();
             if error.code == Code::NotFound && !was_exited {
                 tab.session.state = Process::Disconnected;
                 let should_recover = tab.recovery.as_ref().is_some_and(|record| {
@@ -478,8 +532,24 @@ pub(super) fn event(
     if scrollbar {
         return Task::none();
     }
+    let wake_reconnect = writable(state, &key)
+        && state.tab_mut(&key).is_some_and(|tab| {
+            if !tab.terminal.connected
+                && !tab.terminal.reading
+                && !tab.terminal.finished
+                && !tab.stopping
+                && tab.session.state == Process::Running
+            {
+                tab.terminal.retry_now();
+                true
+            } else {
+                false
+            }
+        });
     let focus = if clicked { focus(state) } else { Task::none() };
-    Task::batch([focus, flush(state, id, key)])
+    let write = flush(state, id, key.clone());
+    let read = if wake_reconnect { continue_reading(state, id, key) } else { Task::none() };
+    Task::batch([focus, write, read])
 }
 
 pub(super) fn written(
@@ -496,8 +566,33 @@ pub(super) fn written(
     }
     tab.terminal.writing = false;
     if let Err(error) = result {
+        if super::update::transient_gateway_error(error.code)
+            && tab.session.state == Process::Running
+            && !tab.terminal.finished
+            && tab.terminal.connected
+        {
+            tab.terminal.size_pending = tab.terminal.size.is_some();
+            tab.terminal.error = Some("终端连接已断开");
+            return if surface_visible && !tab.terminal.reading {
+                tab.terminal.retry_now();
+                continue_reading(state, id, key)
+            } else {
+                Task::none()
+            };
+        }
         tab.terminal.disconnect();
-        tab.terminal.error = Some(super::update::error_label(error.code));
+        if error.code == Code::Closed {
+            tab.terminal.finished = true;
+            tab.terminal.error = None;
+            tab.session.state = Process::Exited;
+            return Task::none();
+        }
+        tab.terminal.schedule_retry();
+        tab.terminal.error = Some(if super::update::transient_gateway_error(error.code) {
+            "终端连接已断开"
+        } else {
+            super::update::error_label(error.code)
+        });
         return Task::none();
     }
     if surface_visible {
@@ -531,7 +626,12 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
     let Some(tab) = state.tab_mut(&key) else { return Task::none() };
     let terminal = &mut tab.terminal;
     let Some(view) = terminal.view.as_mut() else { return Task::none() };
-    if terminal.writing && send {
+    let connecting = !terminal.connected
+        && !terminal.finished
+        && !tab.stopping
+        && tab.session.state == Process::Running
+        && (terminal.reading || view.cursor() > 0 || terminal.fresh);
+    if (terminal.writing || connecting) && send {
         return Task::none();
     }
     let (mut bytes, size, overflow) = view.take_input();
@@ -582,8 +682,11 @@ fn flush(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message
     Task::perform(
         async move {
             let input = CliWorkbenchTerminalInput { bytes, size };
-            let result =
-                gateway.cli_workbench_terminal_write(&key.project, &key.session, &input).await;
+            let result = workbench_request(
+                0,
+                gateway.cli_workbench_terminal_write(&key.project, &key.session, &input),
+            )
+            .await;
             (key, result)
         },
         move |(key, result)| {

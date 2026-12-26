@@ -156,10 +156,15 @@ impl NativeCapture {
     }
 }
 
+pub(in super::super) type RefreshStatusOutcome =
+    io::Result<(Option<std::process::ExitStatus>, Option<CliWorkbenchAgentActivity>)>;
+
 pub(in super::super) struct Pty {
     process: PtyProcess,
     gateway_id: Option<uuid::Uuid>,
     detached: AtomicBool,
+    ipc_failures: std::sync::atomic::AtomicU32,
+    ipc_disconnected: AtomicBool,
     #[cfg(all(test, target_os = "macos"))]
     pub(in super::super) supervision_cycle: tokio::sync::Notify,
     #[cfg(all(test, target_os = "macos"))]
@@ -198,6 +203,8 @@ impl Pty {
             process,
             gateway_id,
             detached: AtomicBool::new(false),
+            ipc_failures: Default::default(),
+            ipc_disconnected: AtomicBool::new(false),
             #[cfg(all(test, target_os = "macos"))]
             supervision_cycle: Default::default(),
             #[cfg(all(test, target_os = "macos"))]
@@ -213,6 +220,99 @@ impl Pty {
             #[cfg(target_os = "macos")]
             recovery,
         })
+    }
+
+    pub(in super::super) fn is_hosted(&self) -> bool {
+        self.process.is_hosted()
+    }
+
+    pub(in super::super) fn is_ipc_disconnected(&self) -> bool {
+        self.ipc_disconnected.load(Ordering::Relaxed)
+    }
+
+    fn map_program_status(status: ProgramStatus) -> CliWorkbenchAgentActivity {
+        match status {
+            ProgramStatus::Idle => CliWorkbenchAgentActivity::Idle,
+            ProgramStatus::Working => CliWorkbenchAgentActivity::Working,
+            ProgramStatus::Blocked => CliWorkbenchAgentActivity::NeedsInput,
+        }
+    }
+
+    pub(in super::super) fn query_status(&self, app_id: Option<&str>) -> RefreshStatusOutcome {
+        match &self.process {
+            PtyProcess::InProcess(pty) => {
+                let exit = pty.exit_status()?;
+                let activity = if exit.is_none() {
+                    app_id.and_then(|id| pty.program_status(id)).map(Self::map_program_status)
+                } else {
+                    None
+                };
+                Ok((exit, activity))
+            }
+            PtyProcess::Hosted(hosted) => {
+                if let Some(exit) = hosted.cached_exit_status() {
+                    return Ok((Some(exit), None));
+                }
+                let status = hosted.status(app_id)?;
+                let exit = status.exit_status();
+                let activity = if exit.is_none() {
+                    status.program_status().map(Self::map_program_status)
+                } else {
+                    None
+                };
+                Ok((exit, activity))
+            }
+        }
+    }
+
+    pub(in super::super) fn apply_refresh_outcome(
+        &self,
+        state: &mut ProcessState,
+        agent_activity: &mut Option<CliWorkbenchAgentActivity>,
+        outcome: RefreshStatusOutcome,
+    ) -> bool {
+        const TRANSIENT_FAILURE_THRESHOLD: u32 = 3;
+
+        match outcome {
+            Ok((Some(_), _)) => {
+                self.ipc_failures.store(0, Ordering::Relaxed);
+                self.ipc_disconnected.store(false, Ordering::Relaxed);
+                *state = ProcessState::Exited;
+                *agent_activity = None;
+                true
+            }
+            Ok((None, activity)) => {
+                self.ipc_failures.store(0, Ordering::Relaxed);
+                if self.ipc_disconnected.swap(false, Ordering::Relaxed)
+                    && *state == ProcessState::Disconnected
+                {
+                    *state = ProcessState::Running;
+                }
+                *agent_activity = (*state == ProcessState::Running).then_some(activity).flatten();
+                matches!(*state, ProcessState::Exited | ProcessState::Disconnected)
+                    && !self.is_hosted()
+            }
+            Err(err) => {
+                if !self.is_hosted() {
+                    *state = ProcessState::Disconnected;
+                    *agent_activity = None;
+                    return true;
+                }
+                if err.kind() == io::ErrorKind::NotFound {
+                    self.ipc_disconnected.store(true, Ordering::Relaxed);
+                    *state = ProcessState::Disconnected;
+                    *agent_activity = None;
+                    return true;
+                }
+                let failures = self.ipc_failures.fetch_add(1, Ordering::Relaxed) + 1;
+                if failures >= TRANSIENT_FAILURE_THRESHOLD {
+                    self.ipc_disconnected.store(true, Ordering::Relaxed);
+                    *state = ProcessState::Disconnected;
+                    *agent_activity = None;
+                }
+                false
+            }
+        }
     }
 
     pub(in super::super) fn exit_status(&self) -> io::Result<Option<std::process::ExitStatus>> {
@@ -239,11 +339,35 @@ impl Pty {
         &self,
         app_id: &str,
     ) -> Option<CliWorkbenchAgentActivity> {
-        self.process.program_status(app_id).map(|status| match status {
-            ProgramStatus::Idle => CliWorkbenchAgentActivity::Idle,
-            ProgramStatus::Working => CliWorkbenchAgentActivity::Working,
-            ProgramStatus::Blocked => CliWorkbenchAgentActivity::NeedsInput,
-        })
+        self.process.program_status(app_id).map(Self::map_program_status)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn supervision_poll(&self) -> RefreshStatusOutcome {
+        match &self.process {
+            PtyProcess::InProcess(_) => {
+                let exit = self.exit_status()?;
+                let activity = if exit.is_none() { self.recovery_activity() } else { None };
+                Ok((exit, activity))
+            }
+            PtyProcess::Hosted(hosted) => {
+                if let Some(exit) = hosted.cached_exit_status() {
+                    return Ok((Some(exit), None));
+                }
+                let status = hosted.status(self.recovery_app_id.as_deref())?;
+                let exit = status.exit_status();
+                let activity = if exit.is_none() {
+                    if self.recovery_app_id.is_some() {
+                        status.program_status().map(Self::map_program_status)
+                    } else {
+                        status.terminal_title.as_deref().and_then(Self::parse_codex_title_activity)
+                    }
+                } else {
+                    None
+                };
+                Ok((exit, activity))
+            }
+        }
     }
 
     #[cfg(target_os = "macos")]
@@ -257,9 +381,14 @@ impl Pty {
 
     #[cfg(target_os = "macos")]
     fn codex_recovery_activity(&self) -> Option<CliWorkbenchAgentActivity> {
+        let title = self.process.terminal_title()?;
+        Self::parse_codex_title_activity(&title)
+    }
+
+    #[cfg(target_os = "macos")]
+    fn parse_codex_title_activity(title: &str) -> Option<CliWorkbenchAgentActivity> {
         use CliWorkbenchAgentActivity::{Idle, NeedsInput, Working};
 
-        let title = self.process.terminal_title()?;
         title.split_whitespace().next()?;
         if title.contains("Action Required") {
             Some(NeedsInput)
@@ -1118,9 +1247,21 @@ fn supervise(pty: Arc<Pty>) {
             if pty.detached.load(Ordering::SeqCst) {
                 break;
             }
-            let Ok(exit) = pty.exit_status() else { break };
-            let activity =
-                pty.recovery_activity().filter(|activity| Some(*activity) != previous_activity);
+            let poll = if pty.is_hosted() {
+                let query = pty.clone();
+                match tokio::task::spawn_blocking(move || query.supervision_poll()).await {
+                    Ok(res) => res,
+                    Err(_) => break,
+                }
+            } else {
+                pty.supervision_poll()
+            };
+            let (exit, observed) = match poll {
+                Ok(pair) => pair,
+                Err(err) if pty.is_hosted() && err.kind() != io::ErrorKind::NotFound => continue,
+                Err(_) => break,
+            };
+            let activity = observed.filter(|activity| Some(*activity) != previous_activity);
             if exit.is_none() && activity.is_none() && !pty.needs_capture_poll {
                 continue;
             }

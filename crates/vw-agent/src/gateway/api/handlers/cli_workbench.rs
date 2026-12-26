@@ -104,28 +104,47 @@ struct Turn {
 }
 
 impl Session {
+    #[cfg(unix)]
+    fn status_app_id(&self) -> Option<&str> {
+        match &self.info.target {
+            CliWorkbenchTarget::NativeCli { app_id } => Some(app_id.as_str()),
+            CliWorkbenchTarget::ManagedCodex { .. } => Some("codex"),
+            _ => None,
+        }
+    }
+
+    #[cfg(unix)]
+    fn needs_activity_refresh(&self, pty: &terminal::Pty) -> bool {
+        self.info.state == ProcessState::Running
+            || (self.info.state == ProcessState::Disconnected && pty.is_ipc_disconnected())
+    }
+
     fn refresh_process_state(&mut self) {
         #[cfg(unix)]
+        self.refresh_process_state_with(None);
+        #[cfg(not(unix))]
+        self.refresh_non_terminal_process_state();
+    }
+
+    #[cfg(unix)]
+    fn refresh_process_state_with(&mut self, prefetched: Option<terminal::RefreshStatusOutcome>) {
         if let Some(pty) = &self.terminal {
-            self.info.state = match pty.exit_status() {
-                Ok(Some(_)) => ProcessState::Exited,
-                Ok(None) => self.info.state,
-                Err(_) => ProcessState::Disconnected,
-            };
-            self.info.agent_activity = match (&self.info.target, self.info.state) {
-                (CliWorkbenchTarget::NativeCli { app_id }, ProcessState::Running) => {
-                    pty.agent_activity(app_id)
-                }
-                (CliWorkbenchTarget::ManagedCodex { .. }, ProcessState::Running) => {
-                    pty.agent_activity("codex")
-                }
-                _ => None,
-            };
-            if matches!(self.info.state, ProcessState::Exited | ProcessState::Disconnected) {
+            let app_id = self.needs_activity_refresh(pty).then(|| self.status_app_id()).flatten();
+            let outcome = prefetched.unwrap_or_else(|| pty.query_status(app_id));
+            let revoke = pty.apply_refresh_outcome(
+                &mut self.info.state,
+                &mut self.info.agent_activity,
+                outcome,
+            );
+            if revoke {
                 self.revoke_child_access();
             }
             return;
         }
+        self.refresh_non_terminal_process_state();
+    }
+
+    fn refresh_non_terminal_process_state(&mut self) {
         if self.info.state == ProcessState::Ready
             && self.employee_scope().is_none()
             && llm_runtime::acp::session::logical_session_exited(
@@ -292,6 +311,21 @@ async fn projects(
         .collect();
     if !query.catalog_only {
         let account = employee.active_scope(&tenant);
+        #[cfg(unix)]
+        let mut prefetched = prefetch_hosted_statuses(
+            |session| session.scope.tenant_scope() == &tenant,
+            account.as_deref(),
+        )
+        .await;
+        #[cfg(unix)]
+        attach_project_sessions_with_prefetch(
+            &mut WORKBENCH.lock(),
+            &tenant,
+            &mut projects,
+            account.as_deref(),
+            Some(&mut prefetched),
+        );
+        #[cfg(not(unix))]
         attach_project_sessions(&mut WORKBENCH.lock(), &tenant, &mut projects, account.as_deref());
     }
     Ok(Json(CliWorkbenchProjects {
@@ -378,11 +412,77 @@ async fn resolve_project(
     find_project(&records).map(Json).ok_or_else(unavailable)
 }
 
+#[cfg(unix)]
+async fn prefetch_hosted_statuses(
+    matches_scope: impl Fn(&Session) -> bool,
+    account: Option<&str>,
+) -> HashMap<String, terminal::RefreshStatusOutcome> {
+    let targets: Vec<_> = {
+        let workbench = WORKBENCH.lock();
+        workbench
+            .sessions
+            .values()
+            .filter(|session| matches_scope(session) && session.visible_to(account))
+            .filter_map(|session| {
+                let pty = session.terminal.as_ref().filter(|pty| pty.is_hosted())?;
+                let app_id = session
+                    .needs_activity_refresh(pty)
+                    .then(|| session.status_app_id().map(str::to_owned))
+                    .flatten();
+                Some((session.info.id.clone(), app_id, std::sync::Arc::clone(pty)))
+            })
+            .collect()
+    };
+    if targets.is_empty() {
+        return HashMap::new();
+    }
+    tokio::task::spawn_blocking(move || {
+        targets
+            .into_iter()
+            .map(|(id, app_id, pty)| (id, pty.query_status(app_id.as_deref())))
+            .collect()
+    })
+    .await
+    .unwrap_or_default()
+}
+
 fn attach_project_sessions(
     workbench: &mut Workbench,
     tenant: &TenantScope,
     projects: &mut [CliWorkbenchProject],
     account: Option<&str>,
+) {
+    #[cfg(unix)]
+    attach_project_sessions_with_prefetch(workbench, tenant, projects, account, None);
+    #[cfg(not(unix))]
+    {
+        let mut by_id: HashMap<_, _> = projects
+            .iter_mut()
+            .map(|project| (project.id.as_str(), &mut project.sessions))
+            .collect();
+        for session in
+            workbench.sessions.values_mut().filter(|session| session.scope.tenant_scope() == tenant)
+        {
+            if session.visible_to(account)
+                && let Some(sessions) = by_id.get_mut(session.scope.project_id().as_ref())
+            {
+                session.refresh_process_state();
+                sessions.push(session.info.clone());
+            }
+        }
+        for sessions in by_id.values_mut() {
+            sessions.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+        }
+    }
+}
+
+#[cfg(unix)]
+fn attach_project_sessions_with_prefetch(
+    workbench: &mut Workbench,
+    tenant: &TenantScope,
+    projects: &mut [CliWorkbenchProject],
+    account: Option<&str>,
+    mut prefetched: Option<&mut HashMap<String, terminal::RefreshStatusOutcome>>,
 ) {
     let mut by_id: HashMap<_, _> =
         projects.iter_mut().map(|project| (project.id.as_str(), &mut project.sessions)).collect();
@@ -392,7 +492,8 @@ fn attach_project_sessions(
         if session.visible_to(account)
             && let Some(sessions) = by_id.get_mut(session.scope.project_id().as_ref())
         {
-            session.refresh_process_state();
+            let outcome = prefetched.as_mut().and_then(|map| map.remove(&session.info.id));
+            session.refresh_process_state_with(outcome);
             sessions.push(session.info.clone());
         }
     }
@@ -417,6 +518,17 @@ async fn list(
     let scope = project_scope(tenant, project)?;
     gateway_project::load_project(&scope).await.map_err(|_| not_found())?;
     let account = employee.active_scope(scope.tenant_scope());
+    #[cfg(unix)]
+    let mut prefetched =
+        prefetch_hosted_statuses(|session| session.scope == scope, account.as_deref()).await;
+    #[cfg(unix)]
+    return Ok(Json(list_project_sessions_with_prefetch(
+        &mut WORKBENCH.lock(),
+        &scope,
+        account.as_deref(),
+        Some(&mut prefetched),
+    )));
+    #[cfg(not(unix))]
     Ok(Json(list_project_sessions(&mut WORKBENCH.lock(), &scope, account.as_deref())))
 }
 
@@ -425,12 +537,38 @@ fn list_project_sessions(
     scope: &ProjectScope,
     account: Option<&str>,
 ) -> Vec<CliWorkbenchSession> {
+    #[cfg(unix)]
+    return list_project_sessions_with_prefetch(workbench, scope, account, None);
+    #[cfg(not(unix))]
+    {
+        let mut sessions: Vec<_> = workbench
+            .sessions
+            .values_mut()
+            .filter(|session| &session.scope == scope && session.visible_to(account))
+            .map(|session| {
+                session.refresh_process_state();
+                session.info.clone()
+            })
+            .collect();
+        sessions.sort_unstable_by(|a, b| a.id.cmp(&b.id));
+        sessions
+    }
+}
+
+#[cfg(unix)]
+fn list_project_sessions_with_prefetch(
+    workbench: &mut Workbench,
+    scope: &ProjectScope,
+    account: Option<&str>,
+    mut prefetched: Option<&mut HashMap<String, terminal::RefreshStatusOutcome>>,
+) -> Vec<CliWorkbenchSession> {
     let mut sessions: Vec<_> = workbench
         .sessions
         .values_mut()
         .filter(|session| &session.scope == scope && session.visible_to(account))
         .map(|session| {
-            session.refresh_process_state();
+            let outcome = prefetched.as_mut().and_then(|map| map.remove(&session.info.id));
+            session.refresh_process_state_with(outcome);
             session.info.clone()
         })
         .collect();

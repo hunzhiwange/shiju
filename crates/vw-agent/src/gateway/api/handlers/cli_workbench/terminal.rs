@@ -287,7 +287,7 @@ pub(super) use native::{
     start_extra_native_recovery, stop_recovery_pty,
 };
 #[cfg(unix)]
-pub(super) use native::{Pty, start, stop};
+pub(super) use native::{Pty, RefreshStatusOutcome, start, stop};
 
 #[cfg(all(test, unix))]
 pub(super) use native::fixture_pty;

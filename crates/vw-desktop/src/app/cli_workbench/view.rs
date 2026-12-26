@@ -1468,13 +1468,29 @@ fn session_content<'a>(
             container(text(ui.label(label)).size(13)).center(Length::Fill).into()
         };
         let mut notices: Vec<Element<'a, Message>> = Vec::new();
-        if (disconnected || tab.session.state == Process::Disconnected)
-            && !(tab.missing && tab.recovery.is_some())
-        {
-            notices.push(settings_error_banner(ui.label("终端连接已断开")));
+        let connection_error = disconnected
+            || tab.session.state == Process::Disconnected
+            || matches!(tab.terminal.error, Some("终端连接已断开" | "终端输出无效"));
+        if connection_error && !(tab.missing && tab.recovery.is_some() && !disconnected) {
+            let label = if tab.terminal.error == Some("终端输出无效") {
+                "终端输出无效"
+            } else {
+                "终端连接已断开"
+            };
+            notices.push(settings_error_banner(ui.label(label)));
+            if !tab.stopping && !tab.terminal.finished && (!tab.missing || disconnected) {
+                notices.push(
+                    control(
+                        ui.label("重新连接"),
+                        Some(ui.msg(Action::ReconnectTerminal(key.clone()))),
+                        false,
+                    )
+                    .into(),
+                );
+            }
         }
         if let Some(error) = tab.action_error.or(tab.terminal.error) {
-            if !disconnected || error != "终端连接已断开" {
+            if !matches!(error, "终端连接已断开" | "终端输出无效") {
                 notices.push(settings_error_banner(ui.label(error)));
             }
         }

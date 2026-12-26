@@ -142,11 +142,28 @@ pub struct HostedStatus {
     pub terminal_title: Option<String>,
 }
 
+impl HostedStatus {
+    pub fn exit_status(&self) -> Option<ExitStatus> {
+        self.exit_raw.map(ExitStatus::from_raw)
+    }
+
+    pub fn program_status(&self) -> Option<ProgramStatus> {
+        self.program_status.map(ProgramStatus::from)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 struct RequestEnvelope {
     version: u32,
     auth: String,
     request: HostRequest,
+}
+
+#[derive(Serialize)]
+struct OutboundEnvelope<'a> {
+    version: u32,
+    auth: &'a str,
+    request: &'a HostRequest,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -161,6 +178,19 @@ enum HostRequest {
     Write { id: String, size: Option<(u16, u16)> },
     Stop { id: String },
     Remove { id: String },
+}
+
+impl HostRequest {
+    fn is_idempotent(&self) -> bool {
+        matches!(
+            self,
+            Self::Ping
+                | Self::List
+                | Self::UpdateMetadata { .. }
+                | Self::Status { .. }
+                | Self::Read { .. }
+        )
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -941,21 +971,39 @@ impl PtyHostClient {
         payload: &[u8],
         autostart: bool,
     ) -> io::Result<(HostResponse, Vec<u8>)> {
+        const FRAME_RETRY_DELAYS: [Duration; 2] =
+            [Duration::from_millis(15), Duration::from_millis(40)];
+
         let paths = HostPaths::resolve(&self.inner.state_root)?;
-        let (mut stream, auth) = match connect_once(&paths) {
-            Ok(pair) => pair,
-            Err(err) if autostart && self.inner.daemon_executable.is_some() => {
-                let _ = err;
-                self.start_daemon_and_connect(&paths)?
+        let mut attempt = 0;
+        loop {
+            let (mut stream, auth) = match connect_with_retry(&paths) {
+                Ok(pair) => pair,
+                Err(err) if autostart && self.inner.daemon_executable.is_some() => {
+                    let _ = err;
+                    self.start_daemon_and_connect(&paths)?
+                }
+                Err(err) => return Err(err),
+            };
+            let envelope =
+                OutboundEnvelope { version: PROTOCOL_VERSION, auth: &auth, request: &request };
+            let io_result = write_frame(&mut stream, &envelope, payload)
+                .and_then(|()| read_frame::<HostResponse>(&mut stream));
+            match io_result {
+                Ok((HostResponse::Error { kind, message }, _)) => {
+                    return Err(kind.into_io(message));
+                }
+                Ok(other) => return Ok(other),
+                Err(err)
+                    if request.is_idempotent()
+                        && is_transient_frame_error(&err)
+                        && attempt < FRAME_RETRY_DELAYS.len() =>
+                {
+                    thread::sleep(FRAME_RETRY_DELAYS[attempt]);
+                    attempt += 1;
+                }
+                Err(err) => return Err(err),
             }
-            Err(err) => return Err(err),
-        };
-        let envelope = RequestEnvelope { version: PROTOCOL_VERSION, auth, request };
-        write_frame(&mut stream, &envelope, payload)?;
-        let (response, bytes) = read_frame::<HostResponse>(&mut stream)?;
-        match response {
-            HostResponse::Error { kind, message } => Err(kind.into_io(message)),
-            other => Ok((other, bytes)),
         }
     }
 
@@ -1008,6 +1056,51 @@ impl PtyHostClient {
     }
 }
 
+fn connect_with_retry(paths: &HostPaths) -> io::Result<(UnixStream, String)> {
+    const CONNECT_RETRY_DELAYS: [Duration; 3] =
+        [Duration::from_millis(10), Duration::from_millis(25), Duration::from_millis(50)];
+
+    let mut attempt = 0;
+    loop {
+        match connect_once(paths) {
+            Ok(pair) => return Ok(pair),
+            Err(err)
+                if attempt < CONNECT_RETRY_DELAYS.len()
+                    && is_transient_connect_error(&err, paths) =>
+            {
+                thread::sleep(CONNECT_RETRY_DELAYS[attempt]);
+                attempt += 1;
+            }
+            Err(err) => return Err(err),
+        }
+    }
+}
+
+fn is_transient_connect_error(err: &io::Error, paths: &HostPaths) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::WouldBlock
+            | io::ErrorKind::Interrupted
+            | io::ErrorKind::TimedOut
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::ConnectionRefused
+    ) && paths.auth_path.exists()
+        && paths.socket_path.exists()
+}
+
+fn is_transient_frame_error(err: &io::Error) -> bool {
+    matches!(
+        err.kind(),
+        io::ErrorKind::WouldBlock
+            | io::ErrorKind::TimedOut
+            | io::ErrorKind::Interrupted
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::UnexpectedEof
+    )
+}
+
 fn connect_once(paths: &HostPaths) -> io::Result<(UnixStream, String)> {
     let auth_meta = fs::symlink_metadata(&paths.auth_path)?;
     if !auth_meta.is_file() || auth_meta.file_type().is_symlink() || (auth_meta.mode() & 0o077) != 0
@@ -1046,6 +1139,10 @@ impl HostedPty {
 
     pub fn pid(&self) -> u32 {
         self.pid
+    }
+
+    pub fn cached_exit_status(&self) -> Option<ExitStatus> {
+        *self.cached_exit.lock().unwrap()
     }
 
     pub fn update_metadata(&self, metadata: serde_json::Value) -> io::Result<()> {

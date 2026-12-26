@@ -124,18 +124,17 @@ pub fn strip<'a, Message: Clone + 'a>(
     more_label: &'static str,
     on_blank_double_click: Option<Message>,
 ) -> Element<'a, Message> {
-    responsive(move |size| {
-        let (mut strip, _) = strip_row(&tabs, size.width, height, spacing, more_label);
-        if let Some(message) = &on_blank_double_click {
-            strip = strip.push(
-                mouse_area(Space::new().width(Length::Fill).height(height))
-                    .on_double_click(message.clone()),
-            );
-        }
+    let strip = responsive(move |size| {
+        let (strip, _) = strip_row(&tabs, size.width, height, spacing, more_label);
         strip.into()
     })
-    .height(height)
-    .into()
+    .height(height);
+    // Tab buttons consume their own presses. Keep blank clicks outside the responsive row
+    // so rebuilding the visible tab list preserves the first click.
+    match on_blank_double_click {
+        Some(message) => mouse_area(strip).on_double_click(message).into(),
+        None => strip.into(),
+    }
 }
 
 pub fn strip_row<'a, Message: Clone + 'a>(

@@ -94,9 +94,6 @@ pub(super) fn shared<'a, M: Clone + 'a>(
         let make_message = on_message.clone();
         let mut grid = PaneGrid::new(grid, |pane, state, _| {
             let (header, body) = content(pane, state, Some(pane) == top_right);
-            let header = iced::widget::mouse_area(header).on_double_click(
-                on_message(TerminalMessage::TogglePaneMaximized(panes.instance.clone(), pane)),
-            );
             pane_grid::Content::new(body).title_bar(pane_grid::TitleBar::new(header))
         })
         .width(Length::Fill)

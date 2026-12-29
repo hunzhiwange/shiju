@@ -17,6 +17,15 @@ mod workflow;
 
 impl ActiveRunner {
     pub(crate) fn drain(&mut self, app: &mut V3GatewayApp) -> bool {
+        // Paste bursts and history navigation can change the query outside a key action.
+        let query = app.widget().search_query();
+        if self.file_search_query.as_deref() != query
+            || (app.widget().needs_agent_catalog() && !self.catalog_requested)
+        {
+            self.start_file_search(app, query.map(str::to_owned));
+        } else if !app.widget().needs_agent_catalog() {
+            self.catalog_requested = false;
+        }
         if app.take_interaction_refresh_requested() {
             self.request_interaction_refresh(app);
         }
@@ -93,6 +102,7 @@ impl ActiveRunner {
                 Ok(HostMessage::EditorFinished(result)) => {
                     self.editor_in_flight = false;
                     match result {
+                        Ok(Some(text)) if app.widget().draft() == text => {}
                         Ok(Some(text)) => app.widget_mut().replace_draft(text.as_str()),
                         Ok(None) => {}
                         Err(error) => {
@@ -163,6 +173,36 @@ impl ActiveRunner {
                 }
                 Ok(HostMessage::WorkflowResumeFinished { pause_request_id, result }) => {
                     self.finish_workflow_resume(app, pause_request_id, result);
+                }
+                Ok(HostMessage::AgentCatalogFinished { generation, directory, result }) => {
+                    if generation != self.file_search_generation
+                        || directory != app.runtime().directory()
+                        || self.file_search_query.as_deref() != app.widget().search_query()
+                    {
+                        continue;
+                    }
+                    match result {
+                        Ok(agents) => {
+                            if let Some(query) = self.file_search_query.as_deref() {
+                                app.widget_mut().set_agent_matches(query, &agents);
+                            }
+                            if app.widget().needs_agent_catalog()
+                                && !app.widget_mut().revalidate_agents(&agents)
+                            {
+                                push_runner_error(
+                                    app,
+                                    "Selected agents are unavailable. Remove or reselect the tags.",
+                                );
+                            }
+                        }
+                        Err(_) if app.widget().needs_agent_catalog() => {
+                            push_runner_error(
+                                app,
+                                "Agent catalog unavailable. Reselect the tags to retry.",
+                            );
+                        }
+                        Err(_) => {}
+                    }
                 }
                 Ok(HostMessage::FileSearchFinished { generation, query, result }) => {
                     if generation != self.file_search_generation

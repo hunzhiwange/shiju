@@ -131,6 +131,25 @@ pub(super) fn spawn_session_title_read(
     });
 }
 
+pub(super) fn spawn_agent_catalog(
+    runtime: GatewayUiRuntime,
+    generation: u64,
+    sender: mpsc::Sender<HostMessage>,
+) {
+    std::thread::spawn(move || {
+        let directory = runtime.directory().to_path_buf();
+        let result = cli_gateway_transport::gateway::block_on_gateway(async {
+            runtime
+                .client()
+                .collaboration_agents(runtime.directory_value().as_deref())
+                .await
+                .map(|catalog| catalog.agents)
+                .map_err(|error| error.to_string())
+        });
+        let _ = sender.send(HostMessage::AgentCatalogFinished { generation, directory, result });
+    });
+}
+
 pub(super) fn spawn_file_search(
     runtime: GatewayUiRuntime,
     generation: u64,

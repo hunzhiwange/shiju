@@ -228,21 +228,11 @@ impl V3GatewayApp {
     }
 
     pub(super) fn restore_recovered_chat(&mut self, snapshot: &ChatSession) {
-        let draft = self.widget.draft().to_string();
-        let attachments = self.widget.attachments().to_vec();
-        let mut queued = Vec::new();
-        while let Some(prompt) = self.widget.pop_queued_input() {
-            queued.push(prompt);
-        }
         let mut state = TuiState::from_chat_session(snapshot);
         state.session.scope.clone_from(&self.state.session.scope);
         state.session_options = self.state.session_options.clone();
         state.session.fork_execution_started = self.state.session.fork_execution_started;
         self.commit_initial_session_state(state);
-        self.widget.restore_submission(&draft, attachments);
-        for (text, attachments) in queued {
-            self.widget.queue_input(text, attachments);
-        }
     }
 
     pub(super) fn apply_chat_publication(&mut self, preview: ChatSessionMeta) -> bool {
@@ -293,8 +283,9 @@ impl V3GatewayApp {
             next_state.session.scope.clone(),
             title,
         );
-        let draft = self.widget.draft().to_string();
-        let next_widget = build_session_widget(&next_runtime, &next_state, Some(draft.as_str()));
+        let draft = self.widget.snapshot_message();
+        let mut next_widget = build_session_widget(&next_runtime, &next_state, None);
+        next_widget.restore_message(draft);
 
         self.runtime = next_runtime;
         self.pending_first_response = false;
@@ -340,8 +331,9 @@ impl V3GatewayApp {
             next_state.session.scope.clone(),
             title,
         );
-        let draft = self.widget.draft().to_string();
-        self.widget = build_session_widget(&self.runtime, &next_state, Some(draft.as_str()));
+        let mut widget = build_session_widget(&self.runtime, &next_state, None);
+        widget.resume_input_from(&mut self.widget);
+        self.widget = widget;
         self.pending_first_response = next_state.session.session_id.is_none();
         self.state = next_state;
         self.bridge = GatewayV3Bridge::default();
@@ -365,8 +357,9 @@ impl V3GatewayApp {
             state.status.model_name = self.state.status.model_name.clone();
         }
 
-        let draft = self.widget.draft().to_string();
-        let widget = build_session_widget(&runtime, &state, Some(draft.as_str()));
+        let draft = self.widget.snapshot_message();
+        let mut widget = build_session_widget(&runtime, &state, None);
+        widget.restore_message(draft);
         self.runtime = runtime;
         self.pending_first_response = state.session.session_id.is_none();
         self.state = state;

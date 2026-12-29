@@ -21,8 +21,8 @@ impl ActiveRunner {
                 self.file_search_generation =
                     self.file_search_generation.wrapping_add(1);
                 self.file_search_query = None;
-                self.session_diff_generation =
-                    self.session_diff_generation.wrapping_add(1);
+                self.catalog_requested = false;
+                self.session_diff_generation = self.session_diff_generation.wrapping_add(1);
                 self.doctor_generation = self.doctor_generation.wrapping_add(1);
                 self.cron_generation = self.cron_generation.wrapping_add(1);
                 self.task_detail_generation =

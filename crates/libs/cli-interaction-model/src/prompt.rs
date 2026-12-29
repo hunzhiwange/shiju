@@ -148,6 +148,7 @@ pub struct QueuedPromptCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptSubmission {
+    pub mentions: Vec<vw_tui::CollaborationMention>,
     pub stream_id: Option<u64>,
     pub session_id: Option<String>,
     pub text: String,
@@ -162,6 +163,7 @@ pub struct PromptSubmission {
 impl PromptSubmission {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
+            mentions: Vec::new(),
             stream_id: None,
             session_id: None,
             text: text.into(),

@@ -4,11 +4,24 @@ use crate::event::V3Attachment;
 pub struct UserMessage {
     pub text: String,
     pub attachments: Vec<V3Attachment>,
+    pub mentions: Vec<crate::event::CollaborationMention>,
+    pub editor: Option<(tui_input::textarea::TextAreaDraft, Vec<MentionBinding>)>,
 }
 
 impl UserMessage {
     pub fn new(text: impl Into<String>, attachments: Vec<V3Attachment>) -> Self {
-        Self { text: text.into(), attachments }
+        Self { text: text.into(), attachments, mentions: Vec::new(), editor: None }
+    }
+
+    pub fn into_action(self, queue: bool) -> crate::action::V3Action {
+        use crate::action::V3Action;
+        if self.editor.is_some() || !self.mentions.is_empty() {
+            V3Action::BoundPrompt { message: Box::new(self), queue }
+        } else if queue {
+            V3Action::Queue { text: self.text, attachments: self.attachments }
+        } else {
+            V3Action::Submit { text: self.text, attachments: self.attachments }
+        }
     }
 }
 

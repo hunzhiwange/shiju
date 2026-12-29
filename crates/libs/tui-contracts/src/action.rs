@@ -174,6 +174,7 @@ pub struct V3FooterData {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum V3Action {
+    BoundPrompt { message: Box<crate::presentation::UserMessage>, queue: bool },
     None,
     FileSearchQueryChanged {
         query: Option<String>,

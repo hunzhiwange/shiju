@@ -723,9 +723,17 @@ fn out_of_order_file_search_fixture()
         let mut requests = Vec::new();
         let mut old_stream = None;
         let mut new_stream = None;
-        for _ in 0..2 {
+        for _ in 0..4 {
             let (mut stream, _) = listener.accept().expect("accept file search request");
             let request = read_request(&mut stream);
+            if request.path.starts_with("/v1/chat/collaboration/agents") {
+                write_response(
+                    &mut stream,
+                    "application/json",
+                    r#"{"agents":[],"modes":[],"actions":[]}"#,
+                );
+                continue;
+            }
             if request.path.contains("query=old") {
                 old_stream = Some(stream);
             } else if request.path.contains("query=new") {
@@ -758,8 +766,19 @@ fn failing_file_search_fixture() -> (GatewayEndpoint, mpsc::Receiver<String>, th
     let port = listener.local_addr().expect("gateway fixture address").port();
     let (sender, receiver) = mpsc::channel();
     let handle = thread::spawn(move || {
-        let (mut stream, _) = listener.accept().expect("accept failing file search request");
-        let request = read_request(&mut stream);
+        let (mut stream, request) = loop {
+            let (mut stream, _) = listener.accept().expect("accept failing file search request");
+            let request = read_request(&mut stream);
+            if request.path.starts_with("/v1/chat/collaboration/agents") {
+                write_response(
+                    &mut stream,
+                    "application/json",
+                    r#"{"agents":[],"modes":[],"actions":[]}"#,
+                );
+                continue;
+            }
+            break (stream, request);
+        };
         sender.send(request.path).expect("record failing file search request");
         write_status_response(
             &mut stream,
@@ -1231,4 +1250,96 @@ fn tui_first_response_failure_keeps_the_draft_and_replay_publishes_one_session()
     assert_eq!(candidates[0].id, id);
     assert_eq!(candidates[0].title, "修复终端标题");
     server.join().unwrap();
+}
+
+#[test]
+fn collab_22_runner_ignores_late_catalog_and_queues_only_on_tab() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = GatewayEndpoint::new("127.0.0.1", listener.local_addr().unwrap().port());
+    let (tx, rx) = mpsc::channel();
+    let server = thread::spawn(move || {
+        let mut old = None;
+        for _ in 0..4 {
+            let (mut stream, _) = listener.accept().unwrap();
+            let path = read_request(&mut stream).path;
+            if path.starts_with("/v1/chat/collaboration/agents") {
+                if old.is_none() {
+                    old = Some(stream);
+                    tx.send(()).unwrap();
+                } else {
+                    write_response(
+                        &mut stream,
+                        "application/json",
+                        r#"{"agents":[{"key":"fresh","display_name":"Astra","runtime":"local","model_source":"inherited"}],"modes":["direct"],"actions":[]}"#,
+                    );
+                }
+            } else {
+                assert!(path.starts_with("/v1/find/file"));
+                write_response(&mut stream, "application/json", "[]");
+            }
+        }
+        write_response(
+            &mut old.unwrap(),
+            "application/json",
+            r#"{"agents":[],"modes":[],"actions":[]}"#,
+        );
+    });
+    let mut app = test_app(endpoint);
+    let mut runner = ActiveRunner::new_with_editor(Arc::new(|_| Ok(None)));
+
+    for token in ["@a", "@as"] {
+        app.widget_mut().replace_draft(token);
+        runner.execute_action(
+            &mut app,
+            V3Action::FileSearchQueryChanged { query: Some(token[1..].into()) },
+        );
+        if token == "@a" {
+            rx.recv_timeout(Duration::from_secs(3)).unwrap();
+        }
+    }
+    server.join().unwrap();
+    drain_until(&mut runner, &mut app, |_, app| render_widget(app).contains("Astra"));
+    runner.install_test_stream([]);
+    app.widget_mut().set_status(vw_tui::V3ChatStatus::running("running", None));
+    let select = app.widget_mut().handle_key_event(KeyEvent::from(KeyCode::Enter));
+    assert_eq!(select, V3Action::FileSearchQueryChanged { query: None });
+    runner.execute_action(&mut app, select);
+    assert_eq!(app.widget().draft(), "@Astra");
+    assert!(app.state().messages.is_empty());
+    assert_eq!(app.widget().queued_input_count(), 0);
+    let action = app.widget_mut().handle_key_event(KeyEvent::from(KeyCode::Tab));
+    runner.execute_action(&mut app, action);
+    let message = app.widget_mut().pop_queued_message().unwrap();
+    let super::controller::TuiControllerCommand::SubmitBoundPrompt(prompt) =
+        app.handle_action(message.into_action(false)).unwrap()
+    else {
+        panic!("submit")
+    };
+    assert_eq!(prompt.mentions[0].key, "fresh");
+}
+
+#[test]
+fn collab_22_directory_switch_requires_revalidation_even_for_identical_labels() {
+    let mut app = test_app(GatewayEndpoint::new("127.0.0.1", 9));
+    let mut agent = vw_tui::CollaborationAgent {
+        key: "original".into(),
+        display_name: "Astra".into(),
+        runtime: "local".into(),
+        model_source: vw_tui::CollaborationModelSource::Inherited,
+        unavailable_reason: None,
+        effective_model: None,
+    };
+    app.widget_mut().handle_paste("@As".into());
+    app.widget_mut().set_agent_matches("As", std::slice::from_ref(&agent));
+    app.widget_mut().handle_key_event(KeyEvent::from(KeyCode::Enter));
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(GatewayEndpoint::new("127.0.0.1", 9)).unwrap(),
+        GatewaySessionSeed::new(PathBuf::from("/other")),
+    );
+    app.commit_directory_switch(super::app::DirectorySwitchBootstrap::new(runtime, TuiState::default()));
+    assert!(app.widget().needs_agent_catalog());
+    agent.key = "different".into();
+    assert!(!app.widget_mut().revalidate_agents(&[agent]));
+    assert_eq!(app.widget_mut().handle_key_event(KeyEvent::from(KeyCode::Enter)), V3Action::None);
+    assert_eq!(app.widget().snapshot_message().mentions[0].key, "original");
 }

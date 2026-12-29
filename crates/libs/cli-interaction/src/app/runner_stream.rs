@@ -144,13 +144,13 @@ impl ActiveRunner {
                     push_runner_error(app, error);
                 }
             }
-            if let Some((text, attachments)) = self.chat_submission.take()
+            if let Some(message) = self.chat_submission.take()
                 && app.pending_first_response
                 && !matches!(app.state.status.turn_terminal, UiTurnTerminal::Done { .. })
                 && app.widget().draft().is_empty()
                 && app.widget().attachments().is_empty()
             {
-                app.widget_mut().restore_submission(&text, attachments);
+                app.widget_mut().restore_message(message);
             }
         } else if let Err(error) = app.persist_session_snapshot() {
             push_runner_error(app, format!("session save failed: {error}"));

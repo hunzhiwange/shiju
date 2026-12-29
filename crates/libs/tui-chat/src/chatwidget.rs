@@ -190,6 +190,44 @@ impl ChatWidget {
         self.bottom_pane.command_palette_visible()
     }
 
+    pub fn search_query(&self) -> Option<&str> {
+        self.bottom_pane.search_query()
+    }
+
+    pub fn set_agent_matches(
+        &mut self,
+        query: &str,
+        agents: &[tui_contracts::event::CollaborationAgent],
+    ) {
+        self.bottom_pane.set_agent_matches(query, agents);
+    }
+
+    pub fn needs_agent_catalog(&self) -> bool {
+        self.bottom_pane.composer().needs_agent_catalog()
+    }
+
+    pub fn revalidate_agents(
+        &mut self,
+        agents: &[tui_contracts::event::CollaborationAgent],
+    ) -> bool {
+        self.bottom_pane.composer_mut().revalidate_agents(agents)
+    }
+
+    pub fn snapshot_message(&self) -> UserMessage {
+        self.bottom_pane.composer().snapshot_message()
+    }
+
+    pub fn recover_message(&mut self, message: UserMessage) {
+        if !self.draft().is_empty() || !self.attachments().is_empty() {
+            self.input_queue.save_draft(self.snapshot_message());
+        }
+        self.restore_message(message);
+    }
+
+    pub fn restore_message(&mut self, message: UserMessage) {
+        self.bottom_pane.restore_message(message);
+    }
+
     pub fn set_file_search_matches(&mut self, query: &str, matches: Vec<V3FileSearchMatch>) {
         self.bottom_pane.set_file_search_matches(query, matches);
     }
@@ -248,10 +286,14 @@ impl ChatWidget {
             };
         }
 
-        if is_edit_queued_message_key(event) && self.queued_input_count() > 0 {
-            if let Some(message) = self.input_queue.pop_back() {
+        if !self.bottom_pane.file_search_visible()
+            && is_edit_queued_message_key(event)
+            && self.queued_input_count() > 0
+        {
+            self.bottom_pane.composer_mut().flush_pending_input();
+            if let Some(message) = self.input_queue.begin_edit(self.snapshot_message()) {
                 self.bottom_pane.pop_last_queued_input();
-                self.bottom_pane.restore_submission(message.text.as_str(), message.attachments);
+                self.restore_message(message);
             }
             return V3Action::None;
         }
@@ -278,7 +320,22 @@ impl ChatWidget {
             }
         }
 
-        self.bottom_pane.handle_key_event(event)
+        let action = self.bottom_pane.handle_key_event(event);
+        if matches!(
+            action,
+            V3Action::Queue { .. }
+                | V3Action::Submit { .. }
+                | V3Action::BoundPrompt { .. }
+                | V3Action::Cancel
+                | V3Action::Interrupt
+        ) && let Some(draft) = self.input_queue.finish_edit()
+        {
+            self.restore_message(draft);
+            if matches!(action, V3Action::Cancel | V3Action::Interrupt) {
+                return V3Action::None;
+            }
+        }
+        action
     }
 
     pub fn handle_mouse_event(&mut self, event: MouseEvent) -> V3Action {
@@ -328,15 +385,39 @@ impl ChatWidget {
         self.input_queue.len()
     }
 
-    pub fn queue_input(&mut self, text: String, attachments: Vec<tui_contracts::event::V3Attachment>) {
-        self.bottom_pane.push_queued_input(text.clone());
-        self.input_queue.push(UserMessage::new(text, attachments));
+    pub fn queue_input(
+        &mut self,
+        text: String,
+        attachments: Vec<tui_contracts::event::V3Attachment>,
+    ) {
+        self.queue_message(UserMessage::new(text, attachments));
     }
 
-    pub fn pop_queued_input(&mut self) -> Option<(String, Vec<tui_contracts::event::V3Attachment>)> {
+    pub fn resume_input_from(&mut self, previous: &mut Self) {
+        previous.bottom_pane.composer_mut().flush_pending_input();
+        self.restore_message(previous.snapshot_message());
+        self.input_queue = std::mem::take(&mut previous.input_queue);
+        for message in self.input_queue.messages() {
+            self.bottom_pane.push_queued_input(message.text.clone());
+        }
+    }
+
+    pub fn queue_message(&mut self, message: UserMessage) {
+        self.bottom_pane.push_queued_input(message.text.clone());
+        self.input_queue.push(message);
+    }
+
+    pub fn pop_queued_input(
+        &mut self,
+    ) -> Option<(String, Vec<tui_contracts::event::V3Attachment>)> {
+        let message = self.pop_queued_message()?;
+        Some((message.text, message.attachments))
+    }
+
+    pub fn pop_queued_message(&mut self) -> Option<UserMessage> {
         let message = self.input_queue.pop()?;
         self.bottom_pane.pop_queued_input();
-        Some((message.text, message.attachments))
+        Some(message)
     }
 
     pub fn set_vim_enabled(&mut self, enabled: bool) {

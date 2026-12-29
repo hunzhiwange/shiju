@@ -18842,6 +18842,10 @@ dependencies = [
 [[package]]
 name = "tui-contracts"
 version = "0.7.10"
+dependencies = [
+ "tui-input",
+ "vw-api-session",
+]
 
 [[package]]
 name = "tui-exec-state"

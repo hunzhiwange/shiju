@@ -17,7 +17,7 @@ use ratatui::widgets::{Paragraph, StatefulWidgetRef, Widget};
 use session_ui_types::{CollaborationDraft, CollaborationDraftSnapshot, DraftError};
 use tui_contracts::action::{V3Action, V3FooterData};
 use tui_contracts::event::V3Attachment;
-use tui_contracts::presentation::MentionBinding;
+use tui_contracts::presentation::{MentionBinding, UserMessage};
 use tui_input::textarea::{TextArea, TextAreaDraft, TextAreaState};
 use tui_render::renderable::Renderable;
 use vw_api_session::{CollaborationAgent, CollaborationMention, CollaborationMode};
@@ -394,9 +394,31 @@ impl ChatComposer {
         }
     }
 
-    fn flush_pending_input(&mut self) {
+    pub fn flush_pending_input(&mut self) {
         if let Some(text) = self.paste_burst.flush_before_modified_input() {
             self.insert_pasted_text(&text);
+        }
+    }
+
+    pub fn snapshot_message(&self) -> UserMessage {
+        let mut message = UserMessage::new(self.expanded_text(), self.attachments.clone());
+        message.editor = Some((self.textarea.draft(), self.bindings.clone()));
+        if let Ok(draft) = self.collaboration_draft() {
+            message.mentions = draft.mentions().to_vec();
+        }
+        message
+    }
+
+    pub fn restore_message(&mut self, message: UserMessage) {
+        if let Some((draft, bindings)) = message.editor {
+            let mut entry = HistoryEntry::new(message.text);
+            entry.draft = Some(draft);
+            entry.mention_bindings = bindings;
+            entry.attachments = message.attachments;
+            self.history.reset_navigation();
+            self.restore_history_entry(entry);
+        } else {
+            self.restore_submission(&message.text, message.attachments);
         }
     }
 
@@ -404,24 +426,27 @@ impl ChatComposer {
         if self.textarea.is_empty() && self.attachments.is_empty() {
             return V3Action::None;
         }
-        if self.needs_catalog || (!self.bindings.is_empty() && self.collaboration_draft().is_err())
-        {
+        if self.needs_catalog {
             return V3Action::None;
         }
-        let text = self.textarea.expanded_text();
-        if text.trim().is_empty() && self.attachments.is_empty() {
+        let mut message = UserMessage::new(self.expanded_text(), Vec::new());
+        if message.text.trim().is_empty() && self.attachments.is_empty() {
             return V3Action::None;
         }
-        self.history.record_local_submission(self.history_entry());
-        let attachments = std::mem::take(&mut self.attachments);
+        let entry = self.history_entry();
+        if !self.bindings.is_empty() {
+            let Ok(draft) = self.collaboration_draft() else {
+                return V3Action::None;
+            };
+            message.mentions = draft.mentions().to_vec();
+            message.editor = Some((self.textarea.draft(), std::mem::take(&mut self.bindings)));
+        }
+        self.history.record_local_submission(entry);
+        message.attachments = std::mem::take(&mut self.attachments);
         self.reset_bindings();
         self.textarea.set_text_clearing_elements("");
         self.footer.set_mode(FooterMode::ComposerEmpty);
-        if queue {
-            V3Action::Queue { text, attachments }
-        } else {
-            V3Action::Submit { text, attachments }
-        }
+        message.into_action(queue)
     }
 
     fn history_entry(&self) -> HistoryEntry {

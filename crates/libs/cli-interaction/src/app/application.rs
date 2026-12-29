@@ -102,6 +102,7 @@ impl V3GatewayApp {
         action: V3Action,
     ) -> Result<TuiControllerCommand, String> {
         let visible_attachments = match &action {
+            V3Action::BoundPrompt { message, queue: false } => message.attachments.clone(),
             V3Action::Submit { attachments, .. } => attachments.clone(),
             _ => Vec::new(),
         };

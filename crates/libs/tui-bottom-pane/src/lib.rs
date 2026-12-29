@@ -45,7 +45,36 @@ impl BottomPane {
         &mut self.composer
     }
 
+    pub fn search_query(&self) -> Option<&str> {
+        self.file_search_query.as_deref()
+    }
+
+    pub fn set_agent_matches(
+        &mut self,
+        query: &str,
+        agents: &[tui_contracts::event::CollaborationAgent],
+    ) {
+        if let Some(popup) = &mut self.file_search_popup {
+            popup.set_agents(query, agents);
+        }
+    }
+
+    pub fn restore_message(&mut self, message: tui_contracts::presentation::UserMessage) {
+        self.composer.restore_message(message);
+        self.close_file_search();
+        self.sync_popups();
+    }
+
     pub fn handle_key_event(&mut self, event: KeyEvent) -> V3Action {
+        if event.kind == crossterm::event::KeyEventKind::Release {
+            return V3Action::None;
+        }
+        if event.code == KeyCode::Enter && self.composer.next_paste_flush_deadline().is_some() {
+            self.composer.flush_pending_input();
+            if let Some(action) = self.sync_popups() {
+                return action;
+            }
+        }
         if let Some(popup) = self.file_search_popup.as_mut() {
             match event.code {
                 KeyCode::Esc => {
@@ -53,12 +82,19 @@ impl BottomPane {
                     return V3Action::FileSearchQueryChanged { query: None };
                 }
                 KeyCode::Up | KeyCode::Down => return popup.handle_key_event(event),
-                KeyCode::Enter => {
-                    if let Some(path) = popup.selected_match().map(|item| item.path.clone()) {
-                        self.composer.replace_file_search_token(path.as_str());
-                        self.close_file_search();
-                        return V3Action::FileSearchQueryChanged { query: None };
+                KeyCode::Enter if event.modifiers.is_empty() => {
+                    use file_search_popup::SearchSelection;
+                    match popup.selection() {
+                        Some(SearchSelection::Agent(agent)) => {
+                            self.composer.replace_agent_search_token(agent);
+                        }
+                        Some(SearchSelection::File(file)) => {
+                            self.composer.replace_file_search_token(&file.path);
+                        }
+                        None => {}
                     }
+                    self.close_file_search();
+                    return V3Action::FileSearchQueryChanged { query: None };
                 }
                 _ => {}
             }

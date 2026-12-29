@@ -184,28 +184,14 @@ impl GatewayV3Bridge {
                 route_selection(surface.as_str(), item_id.as_str())
                     .map(TuiControllerCommand::Command)
             }
+            V3Action::BoundPrompt { message, queue } => {
+                Self::prompt_command(state, *message, queue)
+            }
             V3Action::Submit { text, attachments } => {
-                if attachments.is_empty()
-                    && let Some(route) = route_slash_submission(text.as_str())?
-                {
-                    return Ok(TuiControllerCommand::Command(route));
-                }
-                if text.trim().is_empty() && attachments.is_empty() {
-                    return Ok(TuiControllerCommand::Continue);
-                }
-                let prepared = prepare_prompt_attachments(
-                    state.project.workspace_root.as_deref(),
-                    &attachments,
-                )?;
-                reduce_tui_state(state, TuiAction::PromptValueSet(text));
-                let submission = build_attachment_submission(state, state.prompt.value.as_str())
-                    .with_attachments(prepared);
-                reduce_tui_state(state, TuiAction::PromptSubmissionStarted(submission.clone()));
-                Ok(TuiControllerCommand::SubmitPrompt(submission))
+                Self::prompt_command(state, vw_tui::UserMessage::new(text, attachments), false)
             }
             V3Action::Queue { text, attachments } => {
-                prepare_prompt_attachments(state.project.workspace_root.as_deref(), &attachments)?;
-                Ok(TuiControllerCommand::QueuePrompt { text, attachments })
+                Self::prompt_command(state, vw_tui::UserMessage::new(text, attachments), true)
             }
             V3Action::Interrupt | V3Action::Cancel => {
                 Ok(TuiControllerCommand::CancelActiveSubmission)
@@ -232,6 +218,39 @@ impl GatewayV3Bridge {
                 question_command(state, request_id.as_str(), answers)
             }
         }
+    }
+
+    fn prompt_command(
+        state: &mut TuiState,
+        message: vw_tui::UserMessage,
+        queue: bool,
+    ) -> Result<TuiControllerCommand, String> {
+        if !queue
+            && message.mentions.is_empty()
+            && message.attachments.is_empty()
+            && let Some(route) = route_slash_submission(&message.text)?
+        {
+            return Ok(TuiControllerCommand::Command(route));
+        }
+        if message.text.trim().is_empty() && message.attachments.is_empty() {
+            return Ok(TuiControllerCommand::Continue);
+        }
+        let prepared = prepare_prompt_attachments(
+            state.project.workspace_root.as_deref(),
+            &message.attachments,
+        )?;
+        if queue {
+            return Ok(TuiControllerCommand::QueuePrompt(message));
+        }
+        let mut submission =
+            build_attachment_submission(state, &message.text).with_attachments(prepared);
+        if !message.mentions.is_empty() {
+            submission.mentions = message.mentions;
+            return Ok(TuiControllerCommand::SubmitBoundPrompt(submission));
+        }
+        reduce_tui_state(state, TuiAction::PromptValueSet(message.text));
+        reduce_tui_state(state, TuiAction::PromptSubmissionStarted(submission.clone()));
+        Ok(TuiControllerCommand::SubmitPrompt(submission))
     }
 
     pub(crate) fn request_for_command(

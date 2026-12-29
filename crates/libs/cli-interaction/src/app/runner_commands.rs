@@ -1,7 +1,7 @@
 use super::{
     ActiveRunner, ActiveStreamKind, CommandRoute, Ordering, RunnerControl, SESSION_COMPACT_SURFACE,
     SESSION_RESET_SURFACE, TuiControllerCommand, UiRuntimeEvent, UiRuntimeTerminalEvent, V3Action,
-    V3Attachment, V3DisplayEvent, V3GatewayApp, help_text, load_owned_workflow_detail_blocking,
+    V3DisplayEvent, V3GatewayApp, help_text, load_owned_workflow_detail_blocking,
     next_stream_request_id, push_runner_error, spawn_plan_run_stop, spawn_stop, spawn_stream,
     terminal_from_error_message,
 };
@@ -11,7 +11,7 @@ impl ActiveRunner {
         &mut self,
         app: &mut V3GatewayApp,
         command: TuiControllerCommand,
-        recovery: Option<(String, Vec<V3Attachment>)>,
+        recovery: Option<vw_tui::UserMessage>,
     ) -> RunnerControl {
         match command {
             TuiControllerCommand::Continue => RunnerControl::Continue,
@@ -90,8 +90,8 @@ impl ActiveRunner {
                     RunnerControl::Quit
                 }
             }
-            TuiControllerCommand::QueuePrompt { text, attachments } => {
-                app.widget_mut().queue_input(text, attachments);
+            TuiControllerCommand::QueuePrompt(message) => {
+                app.widget_mut().queue_message(message);
                 self.start_next_queued_prompt(app);
                 RunnerControl::Continue
             }
@@ -449,6 +449,17 @@ impl ActiveRunner {
             },
             TuiControllerCommand::Overlay(command) => {
                 self.execute_overlay_command(app, command);
+                RunnerControl::Continue
+            }
+            TuiControllerCommand::SubmitBoundPrompt(_) => {
+                // A bound request must never be sent through ordinary chat.
+                if let Some(message) = recovery {
+                    app.widget_mut().recover_message(message);
+                }
+                push_runner_error(
+                    app,
+                    "Collaboration stream unavailable. The prompt was kept for editing.",
+                );
                 RunnerControl::Continue
             }
             TuiControllerCommand::SubmitPrompt(ref submission) => {

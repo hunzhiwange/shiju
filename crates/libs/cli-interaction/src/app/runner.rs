@@ -50,6 +50,7 @@ impl ActiveRunner {
             directory_switch_source: None,
             editor_in_flight: false,
             interaction_in_flight: false,
+            catalog_requested: false,
             file_search_generation: 0,
             file_search_query: None,
             session_diff_generation: 0,
@@ -75,23 +76,27 @@ impl ActiveRunner {
         action: V3Action,
     ) -> RunnerControl {
         let recovery = match &action {
+            V3Action::BoundPrompt { message, .. } => Some(*message.clone()),
             V3Action::Submit { text, attachments } | V3Action::Queue { text, attachments } => {
-                Some((text.clone(), attachments.clone()))
+                Some(vw_tui::UserMessage::new(text.clone(), attachments.clone()))
             }
             _ => None,
         };
-        if self.session_bootstrap_in_flight
-            && matches!(action, V3Action::Submit { .. } | V3Action::Queue { .. })
-        {
-            if let Some((text, attachments)) = recovery {
-                app.widget_mut().restore_submission(text.as_str(), attachments);
+        if self.session_bootstrap_in_flight && recovery.is_some() {
+            if let Some(message) = recovery {
+                app.widget_mut().recover_message(message);
             }
             push_runner_error(app, "session history is still loading; retry in a moment");
             return RunnerControl::Continue;
         }
-        if self.active_stream.is_some() && matches!(action, V3Action::Submit { .. }) {
-            if let Some((text, attachments)) = recovery {
-                app.widget_mut().restore_submission(text.as_str(), attachments);
+        if self.active_stream.is_some()
+            && matches!(
+                action,
+                V3Action::Submit { .. } | V3Action::BoundPrompt { queue: false, .. }
+            )
+        {
+            if let Some(message) = recovery {
+                app.widget_mut().recover_message(message);
             }
             push_runner_error(
                 app,
@@ -99,11 +104,9 @@ impl ActiveRunner {
             );
             return RunnerControl::Continue;
         }
-        if self.directory_switch_source.is_some()
-            && matches!(action, V3Action::Submit { .. } | V3Action::Queue { .. })
-        {
-            if let Some((text, attachments)) = recovery {
-                app.widget_mut().restore_submission(text.as_str(), attachments);
+        if self.directory_switch_source.is_some() && recovery.is_some() {
+            if let Some(message) = recovery {
+                app.widget_mut().recover_message(message);
             }
             push_runner_error(app, "a directory switch is already in progress");
             return RunnerControl::Continue;
@@ -111,8 +114,8 @@ impl ActiveRunner {
         let command = match app.handle_action(action) {
             Ok(command) => command,
             Err(error) => {
-                if let Some((text, attachments)) = recovery {
-                    app.widget_mut().restore_submission(text.as_str(), attachments);
+                if let Some(message) = recovery {
+                    app.widget_mut().recover_message(message);
                 }
                 push_runner_error(app, error);
                 app.show_next_interaction();
@@ -143,10 +146,10 @@ impl ActiveRunner {
         if self.active_stream.is_some() || self.native_copy_requested {
             return;
         }
-        let Some((text, attachments)) = app.widget_mut().pop_queued_input() else {
+        let Some(message) = app.widget_mut().pop_queued_message() else {
             return;
         };
-        let _ = self.execute_action(app, V3Action::Submit { text, attachments });
+        let _ = self.execute_action(app, message.into_action(false));
     }
 
     pub(super) fn refresh_pager(&mut self, app: &V3GatewayApp, _width: u16) {

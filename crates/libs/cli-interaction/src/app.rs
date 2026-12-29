@@ -179,6 +179,11 @@ enum HostMessage {
         pause_request_id: String,
         result: Result<Box<WorkflowRunResponse>, String>,
     },
+    AgentCatalogFinished {
+        generation: u64,
+        directory: PathBuf,
+        result: Result<Vec<vw_tui::CollaborationAgent>, String>,
+    },
     FileSearchFinished {
         generation: u64,
         query: String,
@@ -246,7 +251,7 @@ pub(crate) enum RunnerControl {
 
 pub(crate) struct ActiveRunner {
     active_stream: Option<ActiveStream>,
-    chat_submission: Option<(String, Vec<V3Attachment>)>,
+    chat_submission: Option<vw_tui::UserMessage>,
     title_request_id: Option<String>,
     workflow_run: Option<WorkflowRunOwnership>,
     transcript_pager: Option<TranscriptPager>,
@@ -256,6 +261,7 @@ pub(crate) struct ActiveRunner {
     directory_switch_source: Option<PathBuf>,
     editor_in_flight: bool,
     interaction_in_flight: bool,
+    catalog_requested: bool,
     file_search_generation: u64,
     file_search_query: Option<String>,
     session_diff_generation: u64,

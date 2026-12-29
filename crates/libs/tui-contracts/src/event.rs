@@ -173,3 +173,5 @@ pub enum V3StepStatus {
     Completed,
     Failed,
 }
+
+pub use vw_api_session::{CollaborationAgent, CollaborationMention, CollaborationModelSource};

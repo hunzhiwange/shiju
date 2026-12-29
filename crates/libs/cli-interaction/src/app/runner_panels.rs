@@ -56,6 +56,14 @@ impl ActiveRunner {
     pub(super) fn start_file_search(&mut self, app: &V3GatewayApp, query: Option<String>) {
         self.file_search_generation = self.file_search_generation.wrapping_add(1);
         self.file_search_query.clone_from(&query);
+        self.catalog_requested = app.widget().needs_agent_catalog();
+        if query.is_some() || self.catalog_requested {
+            super::workers::spawn_agent_catalog(
+                app.runtime().clone(),
+                self.file_search_generation,
+                self.host_sender.clone(),
+            );
+        }
         let Some(query) = query else {
             return;
         };

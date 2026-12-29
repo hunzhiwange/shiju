@@ -43,4 +43,9 @@ pub use vibe::event::{
     V3Attachment, V3AttachmentKind, V3DisplayEvent, V3Event, V3FileChange, V3FileDiff,
     V3FileDiffEntry, V3StepStatus,
 };
+
 pub use tui_surface::V3Surface;
+pub use tui_contracts::{
+    event::{CollaborationAgent, CollaborationMention, CollaborationModelSource},
+    presentation::UserMessage,
+};

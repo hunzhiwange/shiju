@@ -106,7 +106,10 @@ fn collab_15_expanded_offsets_repeated_keys_and_history() {
         draft.mentions().iter().map(|m| (m.key.as_str(), m.start)).collect::<Vec<_>>(),
         [("review", prefix.len()), ("review", prefix.len() + 7)]
     );
-    assert!(matches!(c.handle_key_event(key(KeyCode::Enter)), V3Action::Submit { .. }));
+    assert!(matches!(
+        c.handle_key_event(key(KeyCode::Enter)),
+        V3Action::BoundPrompt { queue: false, .. }
+    ));
     assert!(c.collaboration_draft().unwrap().mentions().is_empty());
     assert_eq!(c.handle_key_event(key(KeyCode::Up)), V3Action::HistoryPrevious);
     assert_eq!(c.collaboration_draft().unwrap().mentions(), draft.mentions());

@@ -33,3 +33,17 @@ impl PostgresSessionStore {
             .collect()
     }
 }
+
+impl PostgresSessionStore {
+    pub(in crate::store) fn collaboration_transaction<T>(
+        &self,
+        operation: impl FnOnce(&mut crate::store::collaboration::WriteTransaction<'_, '_>) -> Result<T>,
+    ) -> Result<T> {
+        let mut client = self.database.connect_postgres()?;
+        let mut tx = client.transaction()?;
+        let result =
+            operation(&mut crate::store::collaboration::WriteTransaction::Postgres(&mut tx))?;
+        tx.commit()?;
+        Ok(result)
+    }
+}

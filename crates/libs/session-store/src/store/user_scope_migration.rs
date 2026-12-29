@@ -39,6 +39,9 @@ pub(super) fn initialize_sqlite(connection: &Connection) -> Result<()> {
         transaction.execute_batch(dynamic_tool_store::SCHEMA)
     };
     create().context("initialize SQLite session tables")?;
+    if !sqlite_columns(&transaction, "session_collaboration_runs")?.contains("owner_id") {
+        transaction.execute_batch("ALTER TABLE session_collaboration_runs ADD COLUMN owner_id TEXT")?;
+    }
     if !legacy.is_empty() {
         for (table, columns) in &legacy {
             let target_columns = sqlite_columns(&transaction, table)?;
@@ -64,6 +67,7 @@ pub(super) fn initialize_postgres(transaction: &mut ::postgres::Transaction<'_>)
         }
     }
     create_postgres_schema(transaction)?;
+    transaction.batch_execute("ALTER TABLE session_collaboration_runs ADD COLUMN IF NOT EXISTS owner_id TEXT")?;
     if !legacy.is_empty() {
         for (table, columns) in &legacy {
             let target_columns = postgres_columns(transaction, table)?;

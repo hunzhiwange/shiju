@@ -20,7 +20,7 @@ use agent_database::{GlobalDatabase, run_sync_database};
 use session_port::llm_raw::{LlmRawArtifact, LlmRawRound, LlmRawTurnContext};
 
 mod collaboration;
-pub use collaboration::CollaborationCursor;
+pub use collaboration::{CollaborationCursor, CollaborationRegistration};
 mod history;
 mod postgres;
 mod user_scope_migration;

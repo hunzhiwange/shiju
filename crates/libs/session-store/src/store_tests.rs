@@ -1907,3 +1907,6 @@ fn collaboration_history_cases(fixture: &StoreFixture) -> Result<()> {
     assert_eq!(counts()?, [0, 0, 0]);
     Ok(())
 }
+
+#[path = "store/collaboration_write_tests.rs"]
+mod collaboration_write_tests;

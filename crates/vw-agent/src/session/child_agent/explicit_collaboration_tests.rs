@@ -3,7 +3,6 @@ use axum::{
     Extension, Json, Router,
     body::{Body, to_bytes},
     http::{Request, StatusCode},
-    response::Response,
 };
 use gateway_resumable_stream::{CollaborationScope, global_stream_store};
 use gateway_session::child_acceptance::{HttpMode, create_collaboration_parent};
@@ -13,6 +12,8 @@ use tokio::sync::{Notify, mpsc};
 use tower::ServiceExt;
 use vw_api_session::CollaborationStatus as Status;
 use vw_api_transport::{ProjectScope, TenantScope};
+
+use super::collaboration_model_fixture::{Client, events};
 
 const STREAM: &str = "/chat/collaboration/stream";
 const TASK: &str = "collab34-ordered";
@@ -103,42 +104,6 @@ async fn endpoint(
         }),
     );
     (url, tokio::spawn(async move { axum::serve(listener, app).await.unwrap() }))
-}
-
-struct Client {
-    router: Router,
-    dir: String,
-    key: String,
-}
-
-impl Client {
-    async fn post(&self, path: &str, body: &Value, replay: bool) -> Response {
-        let mut req = Request::post(path)
-            .header("content-type", "application/json")
-            .header("x-directory", &self.dir)
-            .header("x-vw-stream-request-id", &self.key);
-        if replay {
-            req = req.header("last-event-id", "1");
-        }
-        let response = self
-            .router
-            .clone()
-            .oneshot(req.body(Body::from(body.to_string())).unwrap())
-            .await
-            .unwrap();
-        assert_eq!(response.status(), StatusCode::OK);
-        response
-    }
-}
-
-async fn events(response: Response) -> Vec<Value> {
-    let bytes = to_bytes(response.into_body(), 4 << 20).await.unwrap();
-    std::str::from_utf8(&bytes)
-        .unwrap()
-        .lines()
-        .filter_map(|line| line.strip_prefix("data:"))
-        .map(|data| serde_json::from_str(data).unwrap())
-        .collect()
 }
 
 async fn exercise(case: Case) {

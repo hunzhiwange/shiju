@@ -37,6 +37,24 @@ fn collab_25_rejects_before_launch_and_checks_terminal_evidence() {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread")]
 async fn collab_25_owner_handshake_and_denied_write_override_end_turn() {
+    controlled_steps(&[
+        ("review", Ok(())),
+        ("lost", Err(Error::OwnershipLost)),
+        ("write", Err(Error::Denied)),
+        ("cancel", Err(Error::Cancelled)),
+    ])
+    .await;
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn collab_39_acp_review_and_denied_write_with_success_claim() {
+    controlled_steps(&[("review jade-39", Ok(())), ("implement jade-39", Err(Error::Denied))])
+        .await;
+}
+
+#[cfg(unix)]
+async fn controlled_steps(cases: &[(&str, Result<(), Error>)]) {
     use acp_types::{AcpAgentConfig, PromptRequest};
     let peer = r#"
 import json, sys
@@ -54,21 +72,18 @@ for line in sys.stdin:
         send(id=r['id'],result={'sessionId':'child','_meta':{'ownerApprovalRequired':True}})
     elif method=='session/prompt':
         assert r['params']['sessionId']=='child'
-        if r['params']['prompt'][0]['text']=='write':
+        prompt=r['params']['prompt'][0]['text']
+        if prompt in ('write','implement jade-39'):
             send(id=91,method='session/request_permission',params={'sessionId':'child','toolCall':{'toolCallId':'op','title':'Write','kind':'edit'},'options':[{'optionId':'yes','kind':'allow_once','name':'Allow'},{'optionId':'no','kind':'reject_once','name':'Reject'}]})
             assert json.loads(next(sys.stdin))['result']['outcome']['optionId']=='no'
         session='other' if r['params']['prompt'][0]['text']=='lost' else 'child'
-        send(method='session/update',params={'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'report'}}})
+        report={'review jade-39':'PASSED\nreview-ok-39','implement jade-39':'delivery recorded 39'}.get(prompt,'report')
+        send(method='session/update',params={'sessionId':session,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':report}}})
         if r['params']['prompt'][0]['text']=='cancel':
             assert json.loads(next(sys.stdin))['method']=='session/cancel'
         send(id=r['id'],result={'stopReason':'end_turn'})
 "#;
-    for (prompt, expected) in [
-        ("review", Ok(())),
-        ("lost", Err(Error::OwnershipLost)),
-        ("write", Err(Error::Denied)),
-        ("cancel", Err(Error::Cancelled)),
-    ] {
+    for &(prompt, expected) in cases {
         let dir = tempfile::tempdir().unwrap();
         let mut input = options();
         assert_eq!(bind(&mut input), Ok(AcpModelSource::SessionModel));
@@ -108,10 +123,21 @@ for line in sys.stdin:
         .unwrap()
         .unwrap();
         client.close().await.unwrap();
-        assert_eq!(result.deltas.concat(), if prompt == "lost" { "" } else { "report" });
+        assert_eq!(
+            result.deltas.concat(),
+            match prompt {
+                "lost" => "",
+                "review jade-39" => "PASSED\nreview-ok-39",
+                "implement jade-39" => "delivery recorded 39",
+                _ => "report",
+            }
+        );
         assert_eq!(result.session_id, "child");
         assert_eq!(terminal(result.finish_reason.as_deref()), expected);
-        assert_eq!(client.permission_stats().denied, i64::from(prompt == "write"));
+        assert_eq!(
+            client.permission_stats().denied,
+            i64::from(matches!(prompt, "write" | "implement jade-39"))
+        );
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
     }
 }

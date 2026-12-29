@@ -99,3 +99,8 @@ async fn agcollab_end_to_end_gateway_and_query_engine_entries() {
 
 #[path = "explicit_collaboration_tests.rs"]
 mod explicit_collaboration_tests;
+
+#[path = "collaboration_model_fixture.rs"]
+mod collaboration_model_fixture;
+#[path = "planned_collaboration_tests.rs"]
+mod planned_collaboration_tests;

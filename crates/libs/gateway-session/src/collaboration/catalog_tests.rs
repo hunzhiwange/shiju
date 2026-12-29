@@ -69,3 +69,31 @@ fn collab_08_model_priority_conflict_and_acp() {
     agent.runtime = AgentRuntime::Acp { backend: "employee-acp".into() };
     assert_eq!(row(&agent, None).unavailable_reason, Some(Error::InsufficientCapability));
 }
+
+#[test]
+fn collab_25_only_owner_approval_with_session_model() {
+    use vw_api_acp_model::acp_model_source::AcpModelSource::*;
+    let mut role = worker();
+    for backend in ["employee-acp", "native_cli", "codex", "p/m", "unknown", "nova"] {
+        role.runtime = AgentRuntime::Acp { backend: backend.into() };
+        let row = describe("custom".into(), &role, Some("p/m"), None).unwrap();
+        if backend == "nova" {
+            assert_eq!(row.effective_model.as_deref(), Some("p/m"));
+            assert_eq!(row.unavailable_reason, None);
+            assert_eq!(row.runtime, "acp");
+        } else {
+            assert_eq!(row.unavailable_reason, Some(Error::InsufficientCapability));
+        }
+    }
+    assert_eq!(
+        crate::acp_options::controlled_backend("nova", CliLocal),
+        Err(Error::InsufficientCapability)
+    );
+    assert_eq!(crate::acp_options::controlled_backend("nova", SessionModel), Ok(()));
+    for model in ["acp/nova", "nova", "p/", "/m"] {
+        assert_eq!(
+            describe("custom".into(), &role, Some(model), None).unwrap().unavailable_reason,
+            Some(Error::MissingModel)
+        );
+    }
+}

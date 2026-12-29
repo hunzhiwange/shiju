@@ -62,6 +62,10 @@ impl AcpClient {
         let mut controls = Vec::<super::prompt_controls::PromptControlFuture<'_>>::new();
         while runtime.event_rx.try_recv().is_ok() {}
 
+        let guarded = self.agent_name == "nova"
+            && self.permission_mode == PermissionMode::DenyAll
+            && self.non_interactive_permissions == Some(NonInteractivePermissionPolicy::Deny);
+        let before = guarded.then(|| self.permission_stats());
         let mut session_id = self
             .resolve_session(
                 &runtime.conn,
@@ -74,6 +78,7 @@ impl AcpClient {
         self.ensure_session_controls_ready(&session_id)?;
         self.store_reusable_session(Some(session_id.clone()));
 
+        let mut session_lost = false;
         let (cancel_tx, mut cancel_rx) = watch::channel(false);
         let (completed_tx, completed_rx) = watch::channel(false);
         self.register_active_prompt(session_id.clone(), cancel_tx, completed_rx);
@@ -121,6 +126,12 @@ impl AcpClient {
                 }
 
                 while let Ok(event) = runtime.event_rx.try_recv() {
+                    if session_lost
+                        || (guarded && matches!(event, InternalEvent::SessionChanged { .. }))
+                    {
+                        session_lost = true;
+                        continue;
+                    }
                     self.handle_prompt_internal_event(
                         event,
                         &mut session_id,
@@ -156,7 +167,13 @@ impl AcpClient {
                     prompt_finished = true;
                     match joined {
                         Ok(response) => {
-                            finish_reason = Some(acp_finish_reason(response.stop_reason));
+                            finish_reason = if guarded && !matches!(response.stop_reason,
+                                acp::StopReason::EndTurn | acp::StopReason::Refusal | acp::StopReason::Cancelled)
+                            {
+                                None
+                            } else {
+                                Some(acp_finish_reason(response.stop_reason))
+                            };
                             usage = response.usage.as_ref().map(map_usage);
                         }
                         Err(err) => {
@@ -198,6 +215,10 @@ impl AcpClient {
                 maybe_event = runtime.event_rx.recv() => {
                     match maybe_event {
                         Some(event) => {
+                            if session_lost || (guarded && matches!(event, InternalEvent::SessionChanged { .. })) {
+                                session_lost = true;
+                                continue;
+                            }
                             self.handle_prompt_internal_event(
                                 event,
                                 &mut session_id,
@@ -217,13 +238,25 @@ impl AcpClient {
         }
 
         let _ = completed_tx.send(true);
-        self.cancelling_session_ids.lock().remove(&session_id);
+        let cancel_requested_for_turn = self.cancelling_session_ids.lock().remove(&session_id);
         self.clear_active_prompt(&session_id);
 
         if let Some(err) = prompt_error {
             return Err(err);
         }
 
+        // A peer can return end_turn after a rejected operation or a session swap.
+        // Preserve that evidence before the client is closed.
+        if let Some(before) = before {
+            let after = self.permission_stats();
+            if cancel_sent || cancel_requested_for_turn {
+                finish_reason = Some("cancelled".into());
+            } else if session_lost {
+                finish_reason = Some("session_changed".into());
+            } else if after != before {
+                finish_reason = Some("refusal".into());
+            }
+        }
         Ok(PromptResult { session_id, deltas, finish_reason, usage })
     }
 

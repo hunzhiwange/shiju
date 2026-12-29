@@ -1,3 +1,5 @@
+pub(crate) mod collaboration_acp;
+
 use crate::gateway::api::handlers::session::collaboration::executor::Dispatch;
 use crate::tools::context::ToolUseContext;
 use anyhow::Result;

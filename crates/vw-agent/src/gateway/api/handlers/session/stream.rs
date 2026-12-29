@@ -273,8 +273,9 @@ impl StreamHost for Host {
     ) -> session_port::PromptTurn {
         use super::super::cli_workbench;
         let (context, (_execution, observer)) = context.clone();
-        let observer =
-            observer.filter(|o| o.begin(&input.session, input.assistant_message_id.clone()));
+        let authorized = observer.as_ref().is_none_or(|o| {
+            o.begin(&input.session, input.assistant_message_id.clone()) && o.bind(&mut input.options)
+        });
         let workbench_turn = input
             .options
             .as_object_mut()
@@ -306,6 +307,12 @@ impl StreamHost for Host {
                 crate::session::runtime::start_prompt_with_runner(
                     request,
                     move |request, mut emit| {
+                        if !authorized {
+                            emit(session_engine::processor_events::StreamEvent::Error(
+                                "Child session binding changed".into(),
+                            ));
+                            return;
+                        }
                         let _approval_prompt_rx = prompt_rx;
                         #[cfg(not(target_arch = "wasm32"))]
                         use super::super::media::image_turn;
@@ -361,6 +368,9 @@ impl StreamHost for Host {
                                             if let Some(observer) = &observer
                                                 && !observer.observe(&event)
                                             {
+                                                emit(session_engine::processor_events::StreamEvent::Error(
+                                                    "Controlled child step rejected".into(),
+                                                ));
                                                 return false;
                                             }
                                             gateway_session::prompt_adapter::observe_event(

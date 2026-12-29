@@ -301,7 +301,6 @@ pub fn launch_route(
     agent: &str,
     profile: &AcpLaunchProfile,
 ) -> anyhow::Result<provider_protocol_routes::ProtocolRoute> {
-    use provider_protocol_routes::RouteCapability as C;
     let api = profile
         .model_api
         .as_ref()
@@ -311,13 +310,24 @@ pub fn launch_route(
             .map_err(anyhow::Error::msg)? == model_protocols::ModelProtocol::Chat,
             "Harn Linux read-only binding requires a native Chat upstream");
     }
+    validate_model_route(agent, api, &profile.binding.identity().provider, profile.model_supports_tool_call)
+}
+
+/// Check relay compatibility without allocating a launch profile or starting a relay.
+pub fn validate_model_route(
+    agent: &str,
+    api: &model_types::ApiInfo,
+    provider: &str,
+    supports_tools: bool,
+) -> anyhow::Result<provider_protocol_routes::ProtocolRoute> {
+    use provider_protocol_routes::RouteCapability as C;
     let source = source_protocol(agent, api)?;
     let required = [C::Text, C::Streaming, C::Tools];
-    let available = if profile.model_supports_tool_call { &required[..] } else { &required[..2] };
+    let available = if supports_tools { &required[..] } else { &required[..2] };
     let conversions = model_transport::routing_selection::relay_conversions(agent == "codex");
     model_transport::routing_selection::select_api(
         api,
-        &profile.binding.identity().provider,
+        provider,
         source,
         &required,
         available,

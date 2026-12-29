@@ -103,7 +103,8 @@ pub async fn apply_agent_defaults<H: DefaultsHost, S>(
             return Err(acp_option_error("ACP cannot enforce selective host permission denials"));
         }
     }
-    if options.get("goal_evaluation").and_then(Value::as_bool) == Some(true)
+    if (options.get("goal_evaluation").and_then(Value::as_bool) == Some(true)
+        || (backend == "nova" && parsed.permission_mode == Some(PermissionMode::DenyAll)))
         && options.get("disable_tools").and_then(Value::as_bool) == Some(true)
     {
         parsed.full_access = false;

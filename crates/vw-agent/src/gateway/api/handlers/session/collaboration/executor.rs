@@ -1,5 +1,6 @@
 //! A single host-owned child turn. Only notices cross the progress boundary.
 use super::{ApiError, CatalogQuery, Error, Grant, HeaderMap, fail, resolve_authority};
+use crate::tools::collaboration_acp;
 use crate::tools::{AgentTool, ToolUseContext, scope_tool_use_context};
 use serde_json::json;
 use session_engine::processor_events::StreamEvent;
@@ -46,6 +47,7 @@ pub(crate) struct Outcome {
 
 #[derive(Default)]
 pub(crate) struct Trace {
+    pub acp_source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
     pub turns: Vec<Turn>,
     pub calls: BTreeMap<(usize, u32, String), ToolCallStatus>,
     error: Option<Error>,
@@ -127,6 +129,8 @@ impl Trace {
 pub(crate) struct Observer {
     trace: Arc<Mutex<Trace>>,
     allowed: Vec<String>,
+    acp: bool,
+    agent: String,
     child: String,
     model: String,
     pub prompts: mpsc::UnboundedSender<NonCliApprovalPrompt>,
@@ -147,9 +151,54 @@ impl Observer {
         true
     }
 
+    pub fn bind(&self, options: &mut serde_json::Value) -> bool {
+        let mut trace = self.trace.lock().unwrap();
+        if options["agent"].as_str() != Some(self.agent.as_str()) {
+            trace.error = Some(Error::Denied);
+        } else if self.acp {
+            match collaboration_acp::bind(options) {
+                Ok(source) => trace.acp_source = Some(source),
+                Err(error) => trace.error = Some(error),
+            }
+        } else if session_engine::helpers::is_acp_request(options) {
+            trace.error = Some(Error::Denied);
+        }
+        trace.error.is_none()
+    }
+
     pub fn observe(&self, event: &StreamEvent) -> bool {
         let mut trace = self.trace.lock().unwrap();
         trace.observe(event, &self.allowed);
+        if self.acp {
+            let failure = match event {
+                StreamEvent::StepFinish { finish_reason, model, .. } => {
+                    if model.as_ref() != Some(&self.model) {
+                        Some(Error::ModelConflict)
+                    } else {
+                        collaboration_acp::terminal(finish_reason.as_deref()).err()
+                    }
+                }
+                StreamEvent::Done(_)
+                    if trace.turns.last().is_none_or(|turn| {
+                        turn.models.is_empty() || turn.models.iter().any(|(_, m)| m.is_none())
+                    }) =>
+                {
+                    Some(Error::MissingEvidence)
+                }
+                StreamEvent::ModelToolCalls(_) | StreamEvent::Tool(_) => Some(Error::Denied),
+                StreamEvent::Error(message)
+                    if llm_runtime::acp::is_acp_session_changed_message(message) =>
+                {
+                    Some(Error::OwnershipLost)
+                }
+                StreamEvent::Error(_) => Some(Error::ToolFailed),
+                _ => None,
+            };
+            if let Some(error) = failure {
+                trace.error.get_or_insert(error);
+                return false;
+            }
+        }
         // StepStart precedes the actual provider call.
         if let StreamEvent::StepStart { model, .. } = event
             && model.as_ref() != Some(&self.model)
@@ -173,6 +222,7 @@ pub(crate) fn observer() -> Option<Observer> {
 
 #[derive(Clone)]
 pub(crate) struct Dispatch {
+    acp: bool,
     query: CatalogQuery,
     tenant: TenantScope,
     agent: String,
@@ -210,19 +260,46 @@ impl Dispatch {
             self.trace.lock().unwrap().error = Some(error);
             return Err(fail(error));
         }
+        if self.acp
+            && (body.acp_model_source
+                != vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel
+                || !matches!(body.acp_native_selection(), Ok(None))
+                || !body.allowed_tools.as_ref().is_some_and(Vec::is_empty))
+        {
+            self.trace.lock().unwrap().error = Some(Error::Denied);
+            return Err(fail(Error::Denied));
+        }
         let observer = Observer {
+            acp: self.acp,
+            agent: self.agent.clone(),
             model: self.model.clone(),
             child: body.session_id.as_ref().ok_or_else(|| fail(Error::MissingContext))?.0.clone(),
             allowed: body.allowed_tools.clone().ok_or_else(|| fail(Error::Denied))?,
             trace: self.trace.clone(),
             prompts: self.prompts.clone(),
         };
-        OBSERVER
+        let result = OBSERVER
             .scope(
                 observer,
-                super::super::stream::collect_controlled_child_chat_stream(dir, body, cancel),
+                super::super::stream::collect_controlled_child_chat_stream(
+                    dir,
+                    body,
+                    cancel.clone(),
+                ),
             )
-            .await
+            .await;
+        if self.acp {
+            let mut trace = self.trace.lock().unwrap();
+            if cancel.is_cancelled() {
+                trace.error = Some(Error::Cancelled);
+            } else if result.is_err() || trace.acp_source.is_none() {
+                trace.error.get_or_insert(Error::OwnershipLost);
+            }
+            if let Some(error) = trace.failure() {
+                return Err(fail(error));
+            }
+        }
+        result
     }
 }
 
@@ -318,7 +395,9 @@ pub(crate) async fn execute(step: Step) -> Result<Outcome, ApiError> {
     }
     let (prompts, mut approvals) = mpsc::unbounded_channel();
     let trace = Arc::new(Mutex::new(Trace::default()));
+    let acp = matches!(grant.role.runtime, config_agent_profile::AgentRuntime::Acp { .. });
     let dispatch = Dispatch {
+        acp,
         query,
         tenant,
         agent: step.agent.clone(),
@@ -346,6 +425,9 @@ pub(crate) async fn execute(step: Step) -> Result<Outcome, ApiError> {
             grant.role.allowed_tools.clone()
         }
     });
+    if acp {
+        tools.clear();
+    }
     for ruleset in &rules {
         let disabled = permission_runtime::next::disabled(&tools, ruleset);
         tools.retain(|id| !disabled.contains(id));
@@ -355,7 +437,7 @@ pub(crate) async fn execute(step: Step) -> Result<Outcome, ApiError> {
         config_agent_profile::AgentDefault::Inherit => &grant.role.allowed_skills,
     };
     let skills = parent.trusted_user_selected_skills().iter().filter(|id| {
-        role_skills.contains(id)
+        !acp && role_skills.contains(id)
             && parent.native_permission_action("skill", &[], id) != permission_types::Action::Deny
             && rules.iter().all(|r| {
                 permission_runtime::next::evaluate("skill", id, std::slice::from_ref(r)).action
@@ -400,7 +482,7 @@ pub(crate) async fn execute(step: Step) -> Result<Outcome, ApiError> {
                         agent: &step.agent,
                         prompt: &step.prompt,
                         context: None,
-                        fork_turns: ForkTurns::All,
+                        fork_turns: if acp { ForkTurns::None } else { ForkTurns::All },
                     },
                     ChildToolScope { policy, tools: Some(&tools) },
                 ),
@@ -442,6 +524,7 @@ pub(crate) async fn execute(step: Step) -> Result<Outcome, ApiError> {
         }
         _ => None,
     };
+    let answer = answer.filter(|_| !acp || error.is_none());
     Ok(Outcome { child_id, requested_model: model, terminal, error, answer, trace })
 }
 

@@ -275,3 +275,16 @@ pub async fn native<H: AcpHost + SessionHost>(
     };
     H::native_session(&id, &session.directory, &backend, update).await
 }
+
+/// A delegated child has an explicit provider/model and no CLI-local selection.
+/// Nova requires owner approval at both initialize and session/new.
+pub fn controlled_backend(
+    backend: &str,
+    source: vw_api_acp_model::acp_model_source::AcpModelSource,
+) -> Result<(), vw_api_session::CollaborationError> {
+    if backend == "nova" && source == vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel {
+        Ok(())
+    } else {
+        Err(vw_api_session::CollaborationError::InsufficientCapability)
+    }
+}

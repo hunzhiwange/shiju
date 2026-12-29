@@ -318,6 +318,15 @@ async fn resolve_authority(
                 if let Some(child) = row.effective_model.as_deref() {
                     if child != model && !catalog::available_model(child).await {
                         row.unavailable_reason = Some(Error::MissingModel)
+                    } else if let config_agent_profile::AgentRuntime::Acp { backend } = &agent.runtime {
+                        use vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel;
+                        if Host::resolve_acp_source(backend, Some(SessionModel)) != Ok(SessionModel) {
+                            row.unavailable_reason = Some(Error::InsufficientCapability);
+                        } else {
+                            row.unavailable_reason =
+                                crate::tools::collaboration_acp::preflight(&config, &row.key, &dir, backend, child)
+                                    .await.err();
+                        }
                     } else if Host::native_agent_defaults(
                         &config,
                         &row.key,

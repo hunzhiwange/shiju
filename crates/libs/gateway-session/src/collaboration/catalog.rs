@@ -71,7 +71,11 @@ pub fn describe(
         AgentRuntime::Native => ("native", None),
         AgentRuntime::Acp { backend } => (
             if backend == "employee-acp" { "employee" } else { "acp" },
-            Some(Error::InsufficientCapability),
+            crate::acp_options::controlled_backend(
+                backend,
+                vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel,
+            )
+            .err(),
         ),
     };
     let source = if agent.force_model_selection {
@@ -110,7 +114,14 @@ pub fn describe(
         resolve_delegate_policy(row.key.clone(), agent.clone(), None, None, inherited)
             .map_err(|_| Error::ModelConflict)?
             .model;
-    if row.effective_model.is_none() {
+    if row.effective_model.is_none()
+        || (runtime == "acp"
+            && !row
+                .effective_model
+                .as_deref()
+                .and_then(|m| m.split_once('/'))
+                .is_some_and(|(p, m)| !p.trim().is_empty() && p != "acp" && !m.trim().is_empty()))
+    {
         row.unavailable_reason = Some(Error::MissingModel)
     } else if requested.is_some() && row.effective_model.as_deref() != requested {
         return Err(Error::ModelConflict);

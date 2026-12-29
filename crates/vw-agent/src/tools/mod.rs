@@ -1,4 +1,5 @@
 mod agent_hosts;
+pub(crate) use agent_hosts::collaboration_acp;
 pub mod agent_tool;
 #[cfg(not(target_arch = "wasm32"))]
 #[cfg(not(target_arch = "wasm32"))]

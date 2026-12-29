@@ -17,6 +17,10 @@ pub struct HistoryEntry {
 }
 
 impl HistoryEntry {
+    pub fn has_agents(&self) -> bool {
+        self.mention_bindings.iter().any(|binding| matches!(binding, MentionBinding::Agent { .. }))
+    }
+
     pub fn new(text: impl Into<String>) -> Self {
         Self {
             text: text.into(),

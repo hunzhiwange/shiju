@@ -14,10 +14,13 @@ use ratatui::layout::{Constraint, Direction, Layout, Rect};
 use ratatui::style::Stylize;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Paragraph, StatefulWidgetRef, Widget};
+use session_ui_types::{CollaborationDraft, CollaborationDraftSnapshot, DraftError};
 use tui_contracts::action::{V3Action, V3FooterData};
 use tui_contracts::event::V3Attachment;
-use tui_input::textarea::{TextArea, TextAreaState};
+use tui_contracts::presentation::MentionBinding;
+use tui_input::textarea::{TextArea, TextAreaDraft, TextAreaState};
 use tui_render::renderable::Renderable;
+use vw_api_session::{CollaborationAgent, CollaborationMention, CollaborationMode};
 
 const LARGE_PASTE_CHAR_THRESHOLD: usize = 1000;
 
@@ -31,6 +34,10 @@ struct HistorySearchSession {
 
 pub struct ChatComposer {
     textarea: TextArea,
+    bindings: Vec<MentionBinding>,
+    anchor: Option<usize>,
+    undo: Option<(TextAreaDraft, Vec<MentionBinding>, bool)>,
+    needs_catalog: bool,
     textarea_state: RefCell<TextAreaState>,
     history: ChatComposerHistory,
     history_search: Option<HistorySearchSession>,
@@ -50,6 +57,10 @@ impl ChatComposer {
     pub fn with_data(placeholder: String, footer_data: V3FooterData) -> Self {
         Self {
             textarea: TextArea::new(),
+            bindings: Vec::new(),
+            anchor: None,
+            undo: None,
+            needs_catalog: false,
             textarea_state: RefCell::new(TextAreaState::default()),
             history: ChatComposerHistory::new(),
             history_search: None,
@@ -98,6 +109,7 @@ impl ChatComposer {
         self.history_search = None;
         self.history.reset_navigation();
         self.paste_burst.clear_after_explicit_paste();
+        self.reset_bindings();
         self.textarea.set_text_clearing_elements(text);
         self.textarea.set_cursor(text.len());
         self.footer.set_mode(if text.is_empty() {
@@ -107,26 +119,152 @@ impl ChatComposer {
         });
     }
 
-    pub fn active_file_search_query(&self) -> Option<&str> {
-        if self.history_search.is_some() {
-            return None;
+    fn selection(&self) -> Range<usize> {
+        let cursor = self.textarea.cursor();
+        let anchor = self.anchor.unwrap_or(cursor);
+        anchor.min(cursor)..anchor.max(cursor)
+    }
+
+    /// Elements track edits in the visible buffer. Project their stable IDs onto
+    /// expanded byte ranges only at the shared draft boundary.
+    pub fn collaboration_draft(&self) -> Result<CollaborationDraft, DraftError> {
+        let selection = self.selection();
+        let mut snapshot = CollaborationDraftSnapshot {
+            body: self.expanded_text(),
+            selection: self.textarea.expanded_offset(selection.start)
+                ..self.textarea.expanded_offset(selection.end),
+            ..Default::default()
+        };
+        for binding in &self.bindings {
+            if let MentionBinding::Agent { element_id, key, label } = binding {
+                let range =
+                    self.textarea.element_range(*element_id).ok_or(DraftError::LostBinding)?;
+                snapshot.mentions.push(CollaborationMention {
+                    key: key.clone(),
+                    label: label.clone(),
+                    start: self.textarea.expanded_offset(range.start),
+                    end: self.textarea.expanded_offset(range.end),
+                });
+            }
         }
+        snapshot.mentions.sort_by_key(|m| m.start);
+        CollaborationDraft::restore(snapshot)
+    }
+
+    pub fn revalidate_agents(&mut self, agents: &[CollaborationAgent]) -> bool {
+        if let Some((_, bindings, needs_catalog)) = &mut self.undo {
+            *needs_catalog = bindings.iter().any(|b| matches!(b, MentionBinding::Agent { .. }));
+        }
+        self.needs_catalog = self
+            .collaboration_draft()
+            .and_then(|draft| {
+                if draft.mentions().is_empty() {
+                    return Ok(());
+                }
+                draft.intent(CollaborationMode::Direct, agents).map(|_| ())
+            })
+            .is_err();
+        !self.needs_catalog
+    }
+
+    pub fn needs_agent_catalog(&self) -> bool {
+        self.needs_catalog
+    }
+
+    fn reset_bindings(&mut self) {
+        self.bindings.clear();
+        self.anchor = None;
+        self.undo = None;
+        self.needs_catalog = false;
+    }
+
+    fn edit<T>(&mut self, candidate: bool, change: impl FnOnce(&mut TextArea) -> T) -> T {
+        let before = (candidate || !self.bindings.is_empty() || self.undo.is_some())
+            .then(|| self.textarea.draft());
+        let result = change(&mut self.textarea);
+        if let Some(before) = before
+            && !before.same_content(&self.textarea)
+        {
+            self.undo = (candidate || !self.bindings.is_empty())
+                .then(|| (before, self.bindings.clone(), self.needs_catalog));
+            self.bindings.retain(|b| self.textarea.element_range(b.element_id()).is_some());
+            if !self.bindings.iter().any(|b| matches!(b, MentionBinding::Agent { .. })) {
+                self.needs_catalog = false;
+            }
+        }
+        result
+    }
+
+    fn editor_input(&mut self, event: KeyEvent) {
+        self.edit(false, |area| area.input(event));
+    }
+
+    pub fn replace_agent_search_token(&mut self, agent: &CollaborationAgent) -> bool {
+        self.flush_pending_input();
+        self.paste_burst.clear_after_explicit_paste();
+        let Some(range) = self.file_search_token_range() else {
+            return false;
+        };
+        let Ok(mut draft) = self.collaboration_draft() else {
+            return false;
+        };
+        let byte_start = self.textarea.expanded_offset(range.start);
+        let Some(start) = draft.byte_to_char(byte_start) else {
+            return false;
+        };
+        let end = draft.selection_chars().end;
+        if draft.select_chars(start..end).and_then(|_| draft.insert_agent(agent)).is_err() {
+            return false;
+        }
+        let Some(tag) = draft.mentions().iter().find(|m| m.start == byte_start) else {
+            return false;
+        };
+        let label = tag.label.clone();
+        let element_id = self.edit(true, |area| {
+            area.replace_range(range, "");
+            area.insert_element(&label)
+        });
+        self.bindings.push(MentionBinding::Agent { element_id, key: agent.key.clone(), label });
+        self.footer.set_mode(FooterMode::ComposerHasDraft);
+        true
+    }
+
+    pub fn active_file_search_query(&self) -> Option<&str> {
         let range = self.file_search_token_range()?;
         self.textarea.text().get(range.start + '@'.len_utf8()..range.end)
     }
 
     pub fn replace_file_search_token(&mut self, path: &str) -> bool {
+        self.flush_pending_input();
+        self.paste_burst.clear_after_explicit_paste();
         let Some(range) = self.file_search_token_range() else {
             return false;
         };
         let normalized_path = path.replace('\\', "/");
-        self.textarea.replace_range(range, &format!("@{normalized_path} "));
+        if normalized_path.is_empty() || normalized_path.contains(['\n', '\r', '"']) {
+            return false;
+        }
+        let label = if normalized_path.contains(char::is_whitespace) {
+            format!("@\"{normalized_path}\"")
+        } else {
+            format!("@{normalized_path}")
+        };
+        let element_id = self.edit(true, |area| {
+            area.replace_range(range, "");
+            let id = area.insert_element(&label);
+            area.insert_str(" ");
+            id
+        });
+        self.bindings.push(MentionBinding::File { element_id, path: normalized_path });
         self.footer.set_mode(FooterMode::ComposerHasDraft);
         true
     }
 
     fn file_search_token_range(&self) -> Option<Range<usize>> {
         let cursor = self.textarea.cursor();
+        if self.history_search.is_some() || self.anchor.is_some() {
+            return None;
+        }
         let before_cursor = self.textarea.text().get(..cursor)?;
         let token_start = before_cursor
             .char_indices()
@@ -138,7 +276,10 @@ impl ChatComposer {
         let token = &before_cursor[token_start..];
         let at_offset = token.rfind('@')?;
         let query = &token[at_offset + '@'.len_utf8()..];
-        query.chars().all(is_file_search_char).then_some(token_start + at_offset..cursor)
+        let range = token_start + at_offset..cursor;
+        (query.chars().all(is_file_search_char)
+            && self.textarea.text_element_ranges_overlapping(range.clone()).next().is_none())
+        .then_some(range)
     }
 
     pub fn restore_submission(&mut self, text: &str, attachments: Vec<V3Attachment>) {
@@ -147,7 +288,9 @@ impl ChatComposer {
             .entries()
             .iter()
             .rev()
-            .find(|entry| entry.text == text && entry.attachments == attachments)
+            .find(|entry| {
+                !entry.has_agents() && entry.text == text && entry.attachments == attachments
+            })
             .cloned();
         self.history.reset_navigation();
         if let Some(entry) = entry {
@@ -192,6 +335,7 @@ impl ChatComposer {
         self.history_search = None;
         self.history.reset_navigation();
         self.paste_burst.clear_after_explicit_paste();
+        self.reset_bindings();
         self.textarea.set_text_clearing_elements("");
         self.attachments.clear();
         self.footer.set_mode(FooterMode::ComposerEmpty);
@@ -213,12 +357,21 @@ impl ChatComposer {
     fn insert_pasted_text(&mut self, pasted: &str) {
         if !pasted.is_empty() {
             let chars = pasted.chars().count();
-            if chars > LARGE_PASTE_CHAR_THRESHOLD {
-                self.textarea
-                    .insert_element_with_payload(&format!("[Pasted text: {chars} chars]"), pasted);
-            } else {
-                self.textarea.insert_str(pasted);
-            }
+            let range = self.selection();
+            self.anchor = None;
+            self.edit(false, |area| {
+                if !range.is_empty() {
+                    area.replace_range(range, "");
+                }
+                if chars > LARGE_PASTE_CHAR_THRESHOLD {
+                    area.insert_element_with_payload(
+                        &format!("[Pasted text: {chars} chars]"),
+                        pasted,
+                    );
+                } else {
+                    area.insert_str(pasted);
+                }
+            });
             self.footer.set_mode(FooterMode::ComposerHasDraft);
         }
     }
@@ -251,12 +404,17 @@ impl ChatComposer {
         if self.textarea.is_empty() && self.attachments.is_empty() {
             return V3Action::None;
         }
+        if self.needs_catalog || (!self.bindings.is_empty() && self.collaboration_draft().is_err())
+        {
+            return V3Action::None;
+        }
         let text = self.textarea.expanded_text();
         if text.trim().is_empty() && self.attachments.is_empty() {
             return V3Action::None;
         }
         self.history.record_local_submission(self.history_entry());
         let attachments = std::mem::take(&mut self.attachments);
+        self.reset_bindings();
         self.textarea.set_text_clearing_elements("");
         self.footer.set_mode(FooterMode::ComposerEmpty);
         if queue {
@@ -268,6 +426,7 @@ impl ChatComposer {
 
     fn history_entry(&self) -> HistoryEntry {
         let mut entry = HistoryEntry::new(self.textarea.expanded_text());
+        entry.mention_bindings = self.bindings.clone();
         entry.attachments = self.attachments.clone();
         entry.draft = Some(self.textarea.draft());
         entry
@@ -275,7 +434,10 @@ impl ChatComposer {
 
     fn restore_history_entry(&mut self, entry: HistoryEntry) {
         self.paste_burst.clear_after_explicit_paste();
+        self.reset_bindings();
+        self.needs_catalog = entry.has_agents();
         if let Some(draft) = entry.draft {
+            self.bindings = entry.mention_bindings;
             self.textarea.restore_draft(&draft);
         } else {
             self.textarea.set_text_clearing_elements(&entry.text);
@@ -337,9 +499,13 @@ impl ChatComposer {
             }
             (KeyCode::Char(ch), modifiers)
                 if !modifiers.intersects(
-                    KeyModifiers::CONTROL | KeyModifiers::ALT | KeyModifiers::SUPER
-                        | KeyModifiers::HYPER | KeyModifiers::META,
-                ) => {
+                    KeyModifiers::CONTROL
+                        | KeyModifiers::ALT
+                        | KeyModifiers::SUPER
+                        | KeyModifiers::HYPER
+                        | KeyModifiers::META,
+                ) =>
+            {
                 self.history_search.as_mut().unwrap().query.push(ch);
                 self.update_history_search(true);
             }
@@ -391,10 +557,72 @@ impl ChatComposer {
                 V3Action::Cancel
             };
         }
+        if (event.code == KeyCode::Char('z') && event.modifiers == KeyModifiers::CONTROL)
+            || (self.textarea.is_vim_normal_mode()
+                && event.code == KeyCode::Char('u')
+                && event.modifiers.is_empty())
+        {
+            self.flush_pending_input();
+            self.paste_burst.clear_after_explicit_paste();
+            if let Some((draft, bindings, needs_catalog)) = self.undo.take() {
+                self.anchor = None;
+                self.textarea.restore_draft(&draft);
+                self.bindings = bindings;
+                self.needs_catalog = needs_catalog;
+                self.footer.set_mode(if self.is_empty() {
+                    FooterMode::ComposerEmpty
+                } else {
+                    FooterMode::ComposerHasDraft
+                });
+            }
+            return V3Action::None;
+        }
+        if !self.textarea.is_vim_normal_mode()
+            && event.modifiers == KeyModifiers::SHIFT
+            && matches!(event.code, KeyCode::Left | KeyCode::Right)
+        {
+            self.flush_pending_input();
+            self.paste_burst.clear_after_explicit_paste();
+            self.anchor.get_or_insert(self.textarea.cursor());
+            if event.code == KeyCode::Left {
+                self.textarea.move_cursor_left();
+            } else {
+                self.textarea.move_cursor_right();
+            }
+            if self.selection().is_empty() {
+                self.anchor = None;
+            }
+            return V3Action::None;
+        }
+        if self.anchor.is_some() {
+            match (event.code, event.modifiers) {
+                (KeyCode::Backspace | KeyCode::Delete, KeyModifiers::NONE) => {
+                    let range = self.selection();
+                    self.anchor = None;
+                    self.edit(false, |area| area.replace_range(range, ""));
+                    if self.is_empty() {
+                        self.footer.set_mode(FooterMode::ComposerEmpty);
+                    }
+                    return V3Action::None;
+                }
+                (KeyCode::Char(ch), KeyModifiers::NONE | KeyModifiers::SHIFT) => {
+                    self.insert_pasted_text(&ch.to_string());
+                    return V3Action::None;
+                }
+                (
+                    KeyCode::Enter,
+                    KeyModifiers::SHIFT | KeyModifiers::ALT | KeyModifiers::CONTROL,
+                ) => {
+                    self.insert_pasted_text("\n");
+                    return V3Action::InsertNewline;
+                }
+                _ => self.anchor = None,
+            }
+        }
         if event.code == KeyCode::Esc && self.textarea.is_vim_enabled() {
             self.flush_pending_input();
             self.paste_burst.clear_after_explicit_paste();
-            self.textarea.input(event);
+            self.editor_input(event);
             return V3Action::None;
         }
         if self.textarea.is_vim_normal_mode()
@@ -403,7 +631,7 @@ impl ChatComposer {
         {
             self.flush_pending_input();
             self.paste_burst.clear_after_explicit_paste();
-            self.textarea.input(event);
+            self.editor_input(event);
             return V3Action::None;
         }
         if event.code == KeyCode::Esc {
@@ -471,7 +699,7 @@ impl ChatComposer {
                     }
                     None => {}
                 }
-                self.textarea.input(event);
+                self.editor_input(event);
                 self.footer.set_mode(FooterMode::ComposerHasDraft);
                 return V3Action::None;
             }
@@ -484,9 +712,9 @@ impl ChatComposer {
                 .intersects(KeyModifiers::SHIFT | KeyModifiers::CONTROL | KeyModifiers::ALT)
             {
                 if self.textarea.is_vim_normal_mode() {
-                    self.textarea.insert_str("\n");
+                    self.insert_pasted_text("\n");
                 } else {
-                    self.textarea.input(event);
+                    self.editor_input(event);
                 }
                 self.footer.set_mode(FooterMode::ComposerHasDraft);
                 return V3Action::InsertNewline;
@@ -533,7 +761,7 @@ impl ChatComposer {
             return V3Action::ShowTranscript;
         }
 
-        self.textarea.input(event);
+        self.editor_input(event);
         if !self.is_empty() {
             self.footer.set_mode(FooterMode::ComposerHasDraft);
         } else if !self.footer.shortcuts_visible() {
@@ -574,8 +802,7 @@ impl Default for ChatComposer {
 }
 
 fn is_file_search_char(character: char) -> bool {
-    character.is_ascii_alphanumeric()
-        || matches!(character, '/' | '\\' | '.' | '_' | '-' | ':' | '#')
+    character.is_alphanumeric() || matches!(character, '/' | '\\' | '.' | '_' | '-' | ':' | '#')
 }
 
 impl Renderable for ChatComposer {
@@ -598,15 +825,30 @@ impl Renderable for ChatComposer {
             .render(body, buf);
         } else if !text_area.is_empty() {
             let mut state = self.textarea_state.borrow_mut();
-            StatefulWidgetRef::render_ref(&&self.textarea, text_area, buf, &mut state);
+            if self.anchor.is_some() {
+                self.textarea.render_ref_styled_with_highlights(
+                    text_area,
+                    buf,
+                    &mut state,
+                    ratatui::style::Style::default(),
+                    &[(self.selection(), ratatui::style::Style::default().reversed())],
+                );
+            } else {
+                StatefulWidgetRef::render_ref(&&self.textarea, text_area, buf, &mut state);
+            }
             Paragraph::new(Span::from("›").magenta()).render(Rect::new(body.x, body.y, 1, 1), buf);
         }
         footer::render_footer(&self.footer_props(), footer_area, buf);
         if let Some(search) = &self.history_search {
             let status = if search.matched { "reverse search" } else { "no further match" };
             Paragraph::new(format!("  {status}: {}", search.query)).render(
-                Rect::new(footer_area.x, footer_area.y + 1, footer_area.width,
-                    footer_area.height.saturating_sub(1)), buf,
+                Rect::new(
+                    footer_area.x,
+                    footer_area.y + 1,
+                    footer_area.width,
+                    footer_area.height.saturating_sub(1),
+                ),
+                buf,
             );
         }
     }

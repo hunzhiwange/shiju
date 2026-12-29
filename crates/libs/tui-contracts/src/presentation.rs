@@ -13,10 +13,17 @@ impl UserMessage {
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct MentionBinding {
-    pub sigil: char,
-    pub mention: String,
-    pub path: String,
+pub enum MentionBinding {
+    Agent { element_id: u64, key: String, label: String },
+    File { element_id: u64, path: String },
+}
+
+impl MentionBinding {
+    pub fn element_id(&self) -> u64 {
+        match self {
+            Self::Agent { element_id, .. } | Self::File { element_id, .. } => *element_id,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]

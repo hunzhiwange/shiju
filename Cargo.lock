@@ -18835,6 +18835,7 @@ dependencies = [
  "tui-render",
  "tui-text",
  "unicode-width",
+ "vw-api-session",
 ]
 
 [[package]]

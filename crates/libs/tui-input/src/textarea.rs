@@ -9,7 +9,6 @@ use crate::keymap::RuntimeKeymap;
 use crate::keymap::VimNormalKeymap;
 use crate::keymap::VimOperatorKeymap;
 use crate::keymap::VimTextObjectKeymap;
-use tui_text::width::display_width;
 use crossterm::event::KeyCode;
 use crossterm::event::KeyEvent;
 use crossterm::event::KeyEventKind;
@@ -25,6 +24,7 @@ use std::cell::Ref;
 use std::cell::RefCell;
 use std::ops::Range;
 use std::sync::Arc;
+use tui_text::width::display_width;
 use unicode_segmentation::UnicodeSegmentation;
 
 #[path = "textarea/vim.rs"]
@@ -75,7 +75,7 @@ fn text_for_display(text: &str) -> Cow<'_, str> {
     if text.contains('\t') { Cow::Owned(text.replace('\t', " ")) } else { Cow::Borrowed(text) }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct TextElement {
     payload: Option<String>,
     id: u64,
@@ -88,6 +88,12 @@ pub struct TextAreaDraft {
     cursor: usize,
     elements: Vec<TextElement>,
     next_element_id: u64,
+}
+
+impl TextAreaDraft {
+    pub fn same_content(&self, area: &TextArea) -> bool {
+        self.text == area.text && self.elements == area.elements
+    }
 }
 
 impl Eq for TextAreaDraft {}
@@ -1280,6 +1286,17 @@ impl TextArea {
         result
     }
 
+    /// Translate a visible element boundary into the submitted UTF-8 body.
+    pub fn expanded_offset(&self, boundary: usize) -> usize {
+        self.elements.iter().take_while(|e| e.range.end <= boundary).fold(boundary, |offset, e| {
+            e.payload.as_ref().map_or(offset, |payload| offset - e.range.len() + payload.len())
+        })
+    }
+
+    pub fn element_range(&self, id: u64) -> Option<Range<usize>> {
+        self.elements.iter().find(|e| e.id == id).map(|e| e.range.clone())
+    }
+
     pub fn element_payloads(&self) -> Vec<String> {
         self.elements
             .iter()
@@ -1770,8 +1787,7 @@ impl TextArea {
         self.render_lines_masked(area, buf, &lines, start..end, mask_char);
     }
 
-    #[cfg(test)]
-    pub(crate) fn render_ref_styled_with_highlights(
+    pub fn render_ref_styled_with_highlights(
         &self,
         area: Rect,
         buf: &mut Buffer,

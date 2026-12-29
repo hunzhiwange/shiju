@@ -28,3 +28,21 @@ fn reverse_search_walks_local_history_and_reports_boundaries() {
         HistorySearchResult::AtBoundary
     );
 }
+
+#[test]
+fn collab_15_history_distinguishes_same_label_and_preserves_current_draft() {
+    let mut history = ChatComposerHistory::new();
+    let mut tagged = HistoryEntry::new("@same");
+    tagged.mention_bindings.push(MentionBinding::Agent {
+        element_id: 1,
+        key: "one".into(),
+        label: "@same".into(),
+    });
+    let plain = HistoryEntry::new("@same");
+    history.record_local_submission(tagged.clone());
+    history.record_local_submission(plain.clone());
+    assert_eq!(history.navigate_up_with_draft(tagged.clone()), Some(plain.clone()));
+    assert_eq!(history.navigate_up(""), Some(tagged.clone()));
+    assert_eq!(history.navigate_down(), Some(plain));
+    assert_eq!(history.navigate_down(), Some(tagged));
+}

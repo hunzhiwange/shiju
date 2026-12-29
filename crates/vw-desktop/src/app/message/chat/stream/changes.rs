@@ -119,7 +119,7 @@ pub(super) fn refresh_card(app: &mut App, turn: &str) -> Task<Message> {
         app.chat_view.chat_virtualizer.preserve_current_anchor_around();
     }
     app.apply_stream_tail_estimated_height(idx, base + extra);
-    super::super::measure_visible_chat_messages_task()
+    super::super::measure_visible_chat_messages_task(app)
 }
 
 pub(super) fn on_card(

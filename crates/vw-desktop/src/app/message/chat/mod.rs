@@ -81,7 +81,7 @@ pub(super) fn scroll_chat_to_turn_top_task(app: &mut App, user_index: usize) -> 
             scrollable::RelativeOffset { x: Some(0.0), y: Some(relative_y) },
         )
         .map(|_: ()| Message::CopyDone),
-        measure_visible_chat_messages_task(),
+        measure_visible_chat_messages_task(app),
     ])
 }
 
@@ -135,9 +135,21 @@ pub(super) fn scroll_chat_to_bottom_with_followups(app: &mut App) -> Task<Messag
     ])
 }
 
-pub(super) fn measure_visible_chat_messages_task() -> Task<Message> {
-    iced::advanced::widget::operate(collect_visible_chat_message_measurements())
-        .map(|measurements| Message::Chat(ChatMessage::VisibleMessageMeasurements(measurements)))
+pub(super) fn measure_visible_chat_messages_task(app: &App) -> Task<Message> {
+    // Widget operations visit every window. Mixing heights for the same row index
+    // from different chats can keep the measurement feedback loop alive forever.
+    let operation = iced::advanced::widget::operation::scope(
+        app.chat_view.chat_scroll_id.clone(),
+        collect_visible_chat_message_measurements(),
+    );
+    let owner = app.main_window_id;
+    iced::advanced::widget::operate(operation).map(move |measurements| {
+        let message = Message::Chat(ChatMessage::VisibleMessageMeasurements(measurements));
+        match owner {
+            Some(id) => crate::app::impls::wrap_for_window(id, message),
+            None => message,
+        }
+    })
 }
 
 pub use desktop_session::message::chat::input::clipboard::ClipboardPastePayload;

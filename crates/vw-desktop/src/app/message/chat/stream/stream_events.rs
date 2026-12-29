@@ -166,8 +166,10 @@ fn finish_active_stream_tail_update(
     mark_agent_stream_session_dirty(app, &session_id, changed_idx, now, previous_content_len);
     let save_task = schedule_agent_stream_session_save(app, &session_id);
 
-    if should_snap_to_bottom {
-        Task::batch(vec![scroll_chat_to_bottom_task(app), save_task])
+    if should_snap_to_bottom
+        && let Some(scroll) = super::super::throttled_stream_autoscroll_task(app)
+    {
+        Task::batch([scroll, save_task])
     } else {
         save_task
     }

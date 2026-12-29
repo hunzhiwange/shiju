@@ -79,7 +79,8 @@ fn turn_top_scroll_task_focuses_requested_user_and_requests_measurement() {
 
 #[test]
 fn measure_visible_chat_messages_task_schedules_widget_operation() {
-    let task = super::measure_visible_chat_messages_task();
+    let (app, _) = crate::app::App::new();
+    let task = super::measure_visible_chat_messages_task(&app);
 
     assert!(iced_runtime::task::into_stream(task.collect()).is_some());
 }

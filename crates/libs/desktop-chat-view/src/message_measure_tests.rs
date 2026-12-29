@@ -144,6 +144,34 @@ fn chat_message_measure_operation_ignores_foreign_custom_state() {
     assert!(measurements.is_empty());
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test(flavor = "multi_thread")]
+async fn measurement_scope_isolates_same_index_in_two_conversations() {
+    use iced::advanced::renderer::Headless;
+    let renderer = <iced::Renderer as Headless>::new(
+        iced::Font::DEFAULT, iced::Pixels(16.0), Some("tiny-skia"),
+    ).await.expect("headless renderer");
+    let target = widget::Id::unique();
+    let mut operation = widget::operation::scope(
+        target.clone(), collect_visible_chat_message_measurements(),
+    );
+    for (id, height) in [(target, 44.0), (widget::Id::unique(), 96.0)] {
+        let row = MeasuredChatMessage::new(0, iced::widget::Space::new().height(height));
+        let mut chat: Element<'_, TestMessage> = crate::panel::conversation_scrollable(row, id).into();
+        let mut tree = widget::Tree::new(chat.as_widget());
+        let limits = layout::Limits::new(Size::ZERO, Size::new(600.0, 400.0));
+        let node = chat.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        chat.as_widget_mut().operate(
+            &mut tree, Layout::new(&node), &renderer, &mut black_box(&mut operation),
+        );
+    }
+    let widget::operation::Outcome::Some(rows) = operation.finish() else {
+        panic!("expected measurement outcome");
+    };
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].height, 44.0);
+}
+
 #[test]
 fn chat_message_measure_operation_accumulates_multiple_widgets_in_order() {
     let renderer = RecordingRenderer::default();

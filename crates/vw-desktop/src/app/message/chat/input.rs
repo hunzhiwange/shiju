@@ -633,19 +633,24 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             } else {
                 None
             };
-            let measure_task =
-                outcome.measure_visible_messages.then(super::measure_visible_chat_messages_task);
+            let measure_task = outcome.measure_visible_messages
+                .then(|| super::measure_visible_chat_messages_task(app));
 
             let tasks =
                 [history_task, chunk_task, measure_task].into_iter().flatten().collect::<Vec<_>>();
             if tasks.is_empty() { Task::none() } else { Task::batch(tasks) }
         }
         ChatMessage::VisibleMessageMeasurements(measurements) => {
+            let before = app.chat_view.chat_virtualizer.window();
             if apply_chat_message_measurements(app, measurements) {
-                super::measure_visible_chat_messages_task()
-            } else {
-                Task::none()
+                let after = app.chat_view.chat_virtualizer.window();
+                if after.render_start_idx < before.render_start_idx
+                    || after.render_end_idx > before.render_end_idx
+                {
+                    return super::measure_visible_chat_messages_task(app);
+                }
             }
+            Task::none()
         }
         ChatMessage::ScrollToBottom => super::scroll_chat_to_bottom_task(app),
         ChatMessage::FollowupScrollToBottom { session_id, generation } => {
@@ -729,7 +734,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             app.chat_view.chat_message_measured_heights.remove(&idx);
             app.chat_view.chat_virtualizer.preserve_current_anchor_around();
             app.refine_chat_message_estimated_heights(idx, idx.saturating_add(1));
-            super::measure_visible_chat_messages_task()
+            super::measure_visible_chat_messages_task(app)
         }
         ChatMessage::ToggleThink(msg_idx, think_idx, default_expanded) => {
             let next_expanded = desktop_session::message::chat::input::interactions::toggle_think(
@@ -749,7 +754,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 app.refine_chat_message_estimated_heights(msg_idx, msg_idx.saturating_add(1));
             }
 
-            super::measure_visible_chat_messages_task()
+            super::measure_visible_chat_messages_task(app)
         }
         ChatMessage::ThinkHover(msg_idx, think_idx) => {
             let key = desktop_session::message::chat::input::interactions::block_key(msg_idx, think_idx);
@@ -773,7 +778,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 app.chat_view.chat_virtualizer.preserve_current_anchor_around();
                 app.refine_chat_message_estimated_heights(msg_idx, msg_idx.saturating_add(1));
             }
-            super::measure_visible_chat_messages_task()
+            super::measure_visible_chat_messages_task(app)
         }
         ChatMessage::ToggleTool(msg_idx, tool_idx) => {
             desktop_session::message::chat::input::interactions::toggle_tool_block(
@@ -788,7 +793,7 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                 app.chat_view.chat_virtualizer.preserve_current_anchor_around();
                 app.refine_chat_message_estimated_heights(msg_idx, msg_idx.saturating_add(1));
             }
-            super::measure_visible_chat_messages_task()
+            super::measure_visible_chat_messages_task(app)
         }
         ChatMessage::ToolFileHover(key) => {
             app.chat_interaction.chat_tool_file_hovered = Some(key);
@@ -1015,7 +1020,7 @@ fn finish_chat_layout_toggle(app: &mut App) -> Task<Message> {
         },
     )
     .map(|_: ()| Message::CopyDone);
-    Task::batch([restore, super::measure_visible_chat_messages_task(), settled])
+    Task::batch([restore, super::measure_visible_chat_messages_task(app), settled])
 }
 
 pub(crate) fn apply_chat_scroll_changed(

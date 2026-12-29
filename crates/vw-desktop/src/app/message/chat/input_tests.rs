@@ -894,7 +894,7 @@ fn visible_message_measurements_message_updates_virtualizer_when_height_changes(
     let _ = super::update(&mut app, ChatMessage::VisibleMessageMeasurements(Vec::new()));
     assert!(app.chat_view.chat_message_measured_heights.is_empty());
 
-    let _ = super::update(
+    let task = super::input::update(
         &mut app,
         ChatMessage::VisibleMessageMeasurements(vec![ChatMessageMeasurement {
             message_idx: 0,
@@ -905,6 +905,7 @@ fn visible_message_measurements_message_updates_virtualizer_when_height_changes(
     );
 
     assert_eq!(app.chat_view.chat_message_measured_heights.get(&0), Some(&104.0));
+    assert_eq!(task.units(), 0, "the rendered range did not gain any rows");
 }
 
 #[test]

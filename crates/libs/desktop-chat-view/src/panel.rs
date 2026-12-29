@@ -45,7 +45,8 @@ pub fn conversation_scrollable<'a, M: 'a>(
     content: impl Into<Element<'a, M>>,
     id: iced::widget::Id,
 ) -> iced::widget::Scrollable<'a, M> {
-    iced::widget::scrollable(conversation_reading_column(content, CONVERSATION_GUTTER))
+    // Iced scopes operations to containers, not to the scrollable itself.
+    iced::widget::scrollable(conversation_reading_column(content, CONVERSATION_GUTTER).id(id.clone()))
         .direction(crate::utils::theme::chat_scroll_direction())
         .id(id)
 }

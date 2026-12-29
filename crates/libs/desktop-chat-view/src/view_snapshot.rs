@@ -146,7 +146,7 @@ impl<A: Default, M: Default> SessionViewSnapshot<A, M> {
             chat_tool_expanded: std::collections::HashSet::new(),
             chat_explore_expanded: std::collections::HashSet::new(),
             chat_auto_scroll: true,
-            chat_scroll_id: iced::widget::Id::new("chat"),
+            chat_scroll_id: iced::widget::Id::unique(),
             chat_scroll_offset_y: 1.0,
             chat_scroll_viewport_h: 0.0,
         }

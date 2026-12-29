@@ -623,8 +623,11 @@ fn active_stream_followup_deltas_are_coalesced_until_flush() {
     assert!(second_task.units() > 0);
     assert_eq!(third_task.units(), 0);
 
+    let generation = app.chat_interaction.chat_autoscroll_generation;
+    app.chat_interaction.chat_stream_autoscroll_last_ms = u64::MAX;
     let _flush_task = super::flush_agent_stream_delta(&mut app, session_id.clone());
-
+    assert_eq!(app.chat_view.chat.last().unwrap().content, "hello world!");
+    assert_eq!(app.chat_interaction.chat_autoscroll_generation, generation);
 }
 
 #[test]

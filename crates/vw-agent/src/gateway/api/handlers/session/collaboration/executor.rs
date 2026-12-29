@@ -386,6 +386,9 @@ pub(crate) async fn execute(step: Step) -> Result<Outcome, ApiError> {
     let parent = &step.parent;
     let policy = match step.phase {
         Phase::Implement => ChildToolPolicy::NonRecursive,
+        // Direct requests have no inferred implementation phase. Keep implicit
+        // tool selection read-only, even for roles that inherit write access.
+        Phase::Delegate if step.allowed_tools.is_some() => ChildToolPolicy::NonRecursive,
         Phase::Review | Phase::Delegate | Phase::Verify => ChildToolPolicy::ReadOnly,
         _ => return Err(fail(Error::InvalidInput)),
     };
@@ -450,6 +453,14 @@ pub(crate) async fn execute(step: Step) -> Result<Outcome, ApiError> {
             grant.role.allowed_tools.clone()
         }
     });
+    if step.phase == Phase::Delegate {
+        // Both the explicit selection and role must name each write tool.
+        tools.retain(|id| {
+            !matches!(id.as_str(), "file_write" | "file_edit")
+                || (grant.role.allowed_tools.contains(id)
+                    && dispatch.query.allowed_tools.as_ref().is_some_and(|ids| ids.contains(id)))
+        });
+    }
     if acp {
         tools.clear();
     }

@@ -96,3 +96,6 @@ async fn agcollab_end_to_end_gateway_and_query_engine_entries() {
     drop(fixture);
     drop(http);
 }
+
+#[path = "explicit_collaboration_tests.rs"]
+mod explicit_collaboration_tests;

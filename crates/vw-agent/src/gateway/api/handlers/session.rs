@@ -8,6 +8,8 @@ mod mcp_tools;
 mod message_ops;
 mod raw_commit;
 mod session_ops;
+#[cfg(test)]
+pub(crate) use session_ops::session_ops_tests::state as test_state;
 mod shared;
 pub(crate) mod stream;
 mod ui_ops;

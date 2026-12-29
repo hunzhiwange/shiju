@@ -11,6 +11,7 @@ pub mod context_governance;
 pub mod llm_messages;
 
 pub mod child_agent;
+pub mod collaboration;
 pub mod context_injection;
 pub mod compaction_budget;
 pub mod invoked_skill_context;

@@ -730,3 +730,33 @@ fn acp_native_18_default_omitted_explicit_snapshot_preserves_raw_id() {
         assert_eq!(body.model, None);
     }
 }
+
+#[test]
+fn collab_30_question_refresh_and_workflow_route_remain_distinct() {
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(GatewayEndpoint::new("127.0.0.1", 9)).unwrap(),
+        GatewaySessionSeed::new("/workspace".into()).with_id(Some("parent".into())),
+    );
+    let mut state = TuiState::default();
+    state.session.session_id = Some("parent".into());
+    let mut app = V3GatewayApp::new(runtime, state);
+    let command = app
+        .handle_action(V3Action::Submit {
+            text: "/workflow:review inspect".into(),
+            attachments: vec![],
+        })
+        .unwrap();
+    assert!(
+        matches!(command,TuiControllerCommand::Command(super::commands::CommandRoute::StartWorkflowRun{uuid,query}) if uuid=="review" && query=="inspect")
+    );
+    let mut bridge = GatewayV3Bridge::default();
+    bridge.adapt_runtime_event(
+        app.state_mut(),
+        cli_interaction_model::UiRuntimeEvent::TaskStateChanged {
+            session_id: Some("parent".into()),
+        },
+    );
+    assert!(bridge.take_interaction_refresh_requested());
+    assert!(!bridge.take_interaction_refresh_requested());
+    assert!(!matches!(app.state().status.turn_terminal, UiTurnTerminal::Done { .. }));
+}

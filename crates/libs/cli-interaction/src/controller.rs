@@ -119,3 +119,30 @@ fn now_ms() -> u64 {
         .map(|duration| u64::try_from(duration.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or_default()
 }
+
+pub(crate) fn validate_collaboration(
+    state: &TuiState,
+    body: &str,
+    explicit: bool,
+) -> Result<(), String> {
+    use cli_interaction_model::session_mode::WorkflowMode;
+    let options = &state.session_options;
+    if body.trim().is_empty() {
+        return Err("Usage: /collab <task>".into());
+    }
+    if (!explicit && body.trim_start().starts_with('/'))
+        || options.workflow_mode == WorkflowMode::Enabled
+        || options.permission_mode == cli_interaction_model::PermissionMode::Plan
+        || options.acp_backend.is_some()
+        || options
+            .delegate_agent
+            .as_deref()
+            .is_some_and(|key| !matches!(key, "main" | "shiju-butler"))
+    {
+        return Err(
+            "Use main or shiju-butler outside workflow, plan and ACP modes for collaboration."
+                .into(),
+        );
+    }
+    Ok(())
+}

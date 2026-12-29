@@ -22,6 +22,14 @@ impl ActiveRunner {
             TuiControllerCommand::CancelActiveSubmission => {
                 if let Some(stream) = self.active_stream.as_ref() {
                     match stream.kind {
+                        ActiveStreamKind::Collaboration => {
+                            if let Some(turn) =
+                                self.collaboration.as_mut().filter(|turn| turn.owns(app))
+                            {
+                                turn.stop_pending = true;
+                                turn.send_stop(app, self.host_sender.clone());
+                            }
+                        }
                         ActiveStreamKind::Chat => {
                             stream.cancel.store(true, Ordering::Release);
                             app.accept_runtime_event(UiRuntimeEvent::Terminal(
@@ -441,6 +449,10 @@ impl ActiveRunner {
                     app.open_task_control_confirmation(id.as_str(), action);
                     RunnerControl::Continue
                 }
+                CommandRoute::ComposeCollaboration => app.prime_session_command(
+                    "/collab ",
+                    "Describe the task or select agents with @ in delegation order.",
+                ),
                 CommandRoute::StartGoalRun { query } => self.start_goal_run(app, query),
                 CommandRoute::Unavailable { command_id, reason } => {
                     push_runner_error(app, format!("/{command_id} unavailable: {reason}"));
@@ -451,15 +463,22 @@ impl ActiveRunner {
                 self.execute_overlay_command(app, command);
                 RunnerControl::Continue
             }
-            TuiControllerCommand::SubmitBoundPrompt(_) => {
-                // A bound request must never be sent through ordinary chat.
-                if let Some(message) = recovery {
-                    app.widget_mut().recover_message(message);
-                }
-                push_runner_error(
-                    app,
-                    "Collaboration stream unavailable. The prompt was kept for editing.",
-                );
+            TuiControllerCommand::SubmitBoundPrompt(submission) => {
+                self.chat_submission = recovery;
+                self.collaboration = Some(super::CollaborationTurn {
+                    directory: app.runtime().directory().to_owned(),
+                    parent: submission.session_id.clone(),
+                    view: Default::default(),
+                    started: false,
+                    stop_pending: false,
+                    stopping: false,
+                    next_interaction_poll: std::time::Instant::now()
+                        + super::Duration::from_secs(2),
+                    received_text: String::new(),
+                    outcome_unknown: false,
+                });
+                self.active_stream =
+                    Some(super::workers::prepare_collaboration(app.runtime().clone(), submission));
                 RunnerControl::Continue
             }
             TuiControllerCommand::SubmitPrompt(ref submission) => {
@@ -481,6 +500,7 @@ impl ActiveRunner {
                     request.messages = vec![current_prompt];
                 }
                 let request_id = next_stream_request_id();
+                self.collaboration = None;
                 self.chat_submission = recovery;
                 self.active_stream = Some(spawn_stream(
                     app.runtime().clone(),

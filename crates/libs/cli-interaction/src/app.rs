@@ -106,6 +106,12 @@ pub(crate) const STREAM_EVENT_BUDGET: usize = 64;
 pub(crate) const TERMINAL_EVENT_BUDGET: usize = 64;
 
 enum StreamMessage {
+    CollaborationCatalog(
+        Box<PromptSubmission>,
+        Result<vw_api_session::CollaborationCatalog, String>,
+    ),
+    CollaborationProgress(Box<vw_api_session::CollaborationSnapshot>),
+    CollaborationFinished(Box<cli_gateway_transport::collaboration::CollaborationResult>),
     ChatEvent(GatewayChatStreamEvent),
     ChatPublished { preview: ChatSessionMeta, recovered: Option<Box<ChatSession>> },
     WorkflowEvent(GatewayWorkflowStreamEvent),
@@ -115,6 +121,7 @@ enum StreamMessage {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ActiveStreamKind {
+    Collaboration,
     Chat,
     PlanRun,
     Workflow,
@@ -157,6 +164,10 @@ enum HostMessage {
         result: Result<Box<DirectorySwitchBootstrap>, String>,
     },
     EditorFinished(Result<Option<String>, String>),
+    CollaborationStop {
+        request_id: String,
+        result: Result<(), String>,
+    },
     StopFinished {
         request_id: String,
         result: Result<bool, String>,
@@ -166,7 +177,11 @@ enum HostMessage {
         task_id: String,
         result: Result<bool, String>,
     },
-    InteractionsRefreshed(Result<InteractionSnapshot, String>),
+    InteractionsRefreshed {
+        directory: PathBuf,
+        collaboration_request: Option<String>,
+        result: Result<InteractionSnapshot, String>,
+    },
     PermissionReplyFinished {
         request_id: String,
         result: Result<(), String>,
@@ -249,7 +264,20 @@ pub(crate) enum RunnerControl {
     Quit,
 }
 
+struct CollaborationTurn {
+    directory: PathBuf,
+    parent: Option<String>,
+    view: session_ui_types::CollaborationView,
+    started: bool,
+    stop_pending: bool,
+    stopping: bool,
+    next_interaction_poll: std::time::Instant,
+    received_text: String,
+    outcome_unknown: bool,
+}
+
 pub(crate) struct ActiveRunner {
+    collaboration: Option<CollaborationTurn>,
     active_stream: Option<ActiveStream>,
     chat_submission: Option<vw_tui::UserMessage>,
     title_request_id: Option<String>,

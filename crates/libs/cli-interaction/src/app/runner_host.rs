@@ -26,6 +26,19 @@ impl ActiveRunner {
         } else if !app.widget().needs_agent_catalog() {
             self.catalog_requested = false;
         }
+        // Permission requests can arrive without a chat frame while the gateway waits.
+        if self.collaboration_request_id().is_some()
+            && !self.interaction_in_flight
+            && app.state.overlays.active().is_none()
+            && let Some(turn) = self.collaboration.as_mut()
+            && turn.owns(app)
+            && turn.started
+            && turn.view.terminal().is_none()
+            && std::time::Instant::now() >= turn.next_interaction_poll
+        {
+            turn.next_interaction_poll = std::time::Instant::now() + super::Duration::from_secs(2);
+            app.request_interaction_refresh();
+        }
         if app.take_interaction_refresh_requested() {
             self.request_interaction_refresh(app);
         }
@@ -57,7 +70,19 @@ impl ActiveRunner {
             return;
         };
         self.interaction_in_flight = true;
-        spawn_interaction_refresh(app.runtime().clone(), session_id, self.host_sender.clone());
+        spawn_interaction_refresh(
+            app.runtime().clone(),
+            self.collaboration_request_id().map(str::to_owned),
+            session_id,
+            self.host_sender.clone(),
+        );
+    }
+
+    fn collaboration_request_id(&self) -> Option<&str> {
+        self.active_stream
+            .as_ref()
+            .filter(|s| s.kind == super::ActiveStreamKind::Collaboration)
+            .map(|s| s.request_id.as_str())
     }
 
     pub(crate) fn drain_host_messages(&mut self, app: &mut V3GatewayApp) -> bool {
@@ -103,11 +128,38 @@ impl ActiveRunner {
                     self.editor_in_flight = false;
                     match result {
                         Ok(Some(text)) if app.widget().draft() == text => {}
-                        Ok(Some(text)) => app.widget_mut().replace_draft(text.as_str()),
+                        Ok(Some(text)) => {
+                            let mut message = app.widget().snapshot_message();
+                            if let Some((draft, bindings)) = &mut message.editor
+                                && !bindings.is_empty()
+                            {
+                                if draft.apply_external_edit(&text) {
+                                    message.text = text;
+                                    app.widget_mut().restore_message(message);
+                                } else {
+                                    push_runner_error(
+                                        app,
+                                        "Edit overlaps bound tags. Original draft kept. Edit tags in the composer.",
+                                    );
+                                }
+                            } else {
+                                app.widget_mut().replace_draft(text.as_str());
+                            }
+                        }
                         Ok(None) => {}
                         Err(error) => {
                             push_runner_error(app, format!("external editor failed: {error}"));
                         }
+                    }
+                }
+                Ok(HostMessage::CollaborationStop { request_id, result }) => {
+                    if let Err(error) = result
+                        && self.active_stream.as_ref().is_some_and(|s| s.request_id == request_id)
+                        && let Some(turn) =
+                            self.collaboration.as_mut().filter(|turn| turn.owns(app))
+                    {
+                        turn.stopping = false;
+                        push_runner_error(app, format!("Collaboration stop failed: {error}"));
                     }
                 }
                 Ok(HostMessage::StopFinished { request_id, result }) => match result {
@@ -138,8 +190,17 @@ impl ActiveRunner {
                         ),
                     }
                 }
-                Ok(HostMessage::InteractionsRefreshed(result)) => {
+                Ok(HostMessage::InteractionsRefreshed {
+                    directory,
+                    collaboration_request,
+                    result,
+                }) => {
                     self.interaction_in_flight = false;
+                    if directory != app.runtime().directory()
+                        || collaboration_request.as_deref() != self.collaboration_request_id()
+                    {
+                        continue;
+                    }
                     match result {
                         Ok(snapshot) => app.apply_interaction_snapshot(snapshot),
                         Err(error) => app.record_interaction_error(format!(

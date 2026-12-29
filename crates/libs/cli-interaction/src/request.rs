@@ -15,6 +15,14 @@ pub(crate) fn gateway_stream_request_from_state(
     state: &TuiState,
     submission: &PromptSubmission,
 ) -> GatewayChatStreamRequest {
+    base_stream_request(state, submission, false)
+}
+
+fn base_stream_request(
+    state: &TuiState,
+    submission: &PromptSubmission,
+    collaboration: bool,
+) -> GatewayChatStreamRequest {
     let snapshot = state.to_chat_session();
     let acp_agent = submission.execution.acp_backend.clone();
     let acp_model_source = if acp_agent.is_some() {
@@ -29,7 +37,7 @@ pub(crate) fn gateway_stream_request_from_state(
         } else {
             "approve-reads"
         };
-    let subagent_mode_enabled = submission.execution.subagent_mode_enabled;
+    let subagent_mode_enabled = !collaboration && submission.execution.subagent_mode_enabled;
     let mut allowed_tools = (!full_access_enabled
         && submission.execution.permission_mode == PermissionMode::Plan)
         .then(|| vec!["todowrite".to_string()]);
@@ -78,13 +86,14 @@ pub(crate) fn gateway_stream_request_from_state(
     let acp_allowed_tools = acp_agent.is_some().then(|| allowed_tools.clone()).flatten();
     let mut messages: Vec<_> =
         snapshot.messages.iter().map(gateway_message_from_chat_message).collect();
-    if !submission.attachments.is_empty()
+    if !collaboration
+        && !submission.attachments.is_empty()
         && let Some(message) = messages
             .iter_mut()
             .rev()
             .find(|message| message.get("role").and_then(serde_json::Value::as_str) == Some("user"))
     {
-        message["content"] = gateway_structured_content(submission);
+        message["content"] = gateway_structured_content(submission, false);
     }
 
     GatewayChatStreamRequest {
@@ -130,12 +139,27 @@ pub(crate) fn gateway_stream_request_from_state(
     }
 }
 
-fn gateway_structured_content(submission: &PromptSubmission) -> serde_json::Value {
+fn gateway_structured_content(
+    submission: &PromptSubmission,
+    collaboration: bool,
+) -> serde_json::Value {
     let mut blocks = Vec::with_capacity(submission.attachments.len().saturating_add(1));
     if !submission.text.trim().is_empty() {
         blocks.push(json!({"type": "text", "text": submission.text}));
     }
-    blocks.extend(submission.attachments.iter().map(gateway_attachment_block));
+    blocks.extend(submission.attachments.iter().map(|attachment| {
+        if collaboration && attachment.kind == PromptAttachmentKind::PastedText {
+            json!({
+                "type": "resource",
+                "resource": {
+                    "uri": format!("paste:{}", attachment.id),
+                    "text": attachment.text.as_deref().unwrap_or_default(),
+                }
+            })
+        } else {
+            gateway_attachment_block(attachment)
+        }
+    }));
     serde_json::Value::Array(blocks)
 }
 
@@ -181,4 +205,46 @@ fn gateway_role(role: ChatRole) -> &'static str {
         ChatRole::Developer => "developer",
         ChatRole::Tool => "tool",
     }
+}
+
+/// The current turn is not committed to the UI until its bindings and body validate.
+pub(crate) fn collaboration_request(
+    state: &TuiState,
+    runtime: &cli_gateway_transport::gateway::GatewayUiRuntime,
+    submission: &PromptSubmission,
+    catalog: vw_api_session::CollaborationCatalog,
+    first: bool,
+) -> Result<GatewayChatStreamRequest, String> {
+    use session_ui_types::{CollaborationDraft, CollaborationDraftSnapshot};
+    use vw_api_session::CollaborationMode::{Direct, Plan};
+    let mode = if submission.mentions.is_empty()
+        || (!submission.explicit_collaboration && catalog.modes.contains(&Plan))
+    {
+        Plan
+    } else {
+        Direct
+    };
+    if !catalog.modes.contains(&mode)
+        || !catalog.agents.iter().any(|a| a.unavailable_reason.is_none())
+    {
+        return Err(format!("No available agents or unsupported collaboration mode ({mode:?})."));
+    }
+    let intent = CollaborationDraft::restore(CollaborationDraftSnapshot {
+        body: submission.text.clone(),
+        mentions: submission.mentions.clone(),
+        ..Default::default()
+    })
+    .and_then(|draft| draft.intent(mode, &catalog.agents))
+    .map_err(|_| "Agent binding changed. Select the agent again.".to_owned())?;
+    let mut request = base_stream_request(state, submission, true);
+    if first {
+        request.messages.clear();
+    }
+    let content = if submission.attachments.is_empty() {
+        json!(submission.text)
+    } else {
+        gateway_structured_content(submission, true)
+    };
+    request.messages.push(json!({"role":"user","content":content}));
+    runtime.collaboration_request(&request, &intent)
 }

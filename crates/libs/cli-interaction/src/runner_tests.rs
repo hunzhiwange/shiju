@@ -1343,3 +1343,249 @@ fn collab_22_directory_switch_requires_revalidation_even_for_identical_labels() 
     assert_eq!(app.widget_mut().handle_key_event(KeyEvent::from(KeyCode::Enter)), V3Action::None);
     assert_eq!(app.widget().snapshot_message().mentions[0].key, "original");
 }
+
+fn collab_30_frame(request: &str, run: &str, seq: u64, status: &str) -> serde_json::Value {
+    serde_json::json!({"type":"chat.collaboration","parent_session_id":"runner-session",
+        "parent_message_id":format!("message-{run}"),"request_id":request,"run_id":run,
+        "seq":seq,"status":status,"plan_version":1,"created_at_ms":1,"updated_at_ms":2,
+        "summary":format!("answer-{run}"),"actions":["stop"],"changed_attempts":[]})
+}
+
+fn serve_collab_catalog(listener: &TcpListener) {
+    let (mut socket, _) = listener.accept().unwrap();
+    assert_eq!(
+        read_request(&mut socket).path,
+        "/v1/chat/collaboration/agents?directory=%2Fworkspace"
+    );
+    write_response(
+        &mut socket,
+        "application/json",
+        r#"{"agents":[{"key":"review","display_name":"星","runtime":"local","model_source":"inherited"}],"modes":["direct","plan"],"actions":["stop"]}"#,
+    );
+}
+
+#[test]
+fn collab_30_submit_attachment_reconnect_and_queue_are_isolated() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = GatewayEndpoint::new("127.0.0.1", listener.local_addr().unwrap().port());
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(endpoint).unwrap(),
+        GatewaySessionSeed::new("/workspace".into()),
+    );
+    let mut app = V3GatewayApp::new(runtime, TuiState::default());
+    app.state_mut().project.workspace_root = Some("/workspace".into());
+    app.state_mut().session_options.model = Some("provider/main".into());
+    app.state_mut().session_options.delegate_agent = Some("main".into());
+    let server = thread::spawn(move || {
+        let mut ids = vec![];
+        for run in ["first", "second"] {
+            serve_collab_catalog(&listener);
+            let (mut socket, _) = listener.accept().unwrap();
+            let req = read_request(&mut socket);
+            assert_eq!(req.path, "/v1/chat/collaboration/stream?directory=%2Fworkspace");
+            let id = req.header("x-vw-stream-request-id").unwrap();
+            ids.push(id.to_owned());
+            let body: serde_json::Value = serde_json::from_str(&req.body).unwrap();
+            let intent = &body["options"]["collaboration"];
+            assert_eq!(body["agent"], "main");
+            assert_eq!(body["model"], "provider/main");
+            if run == "first" {
+                assert!(body.get("session_id").is_none());
+                assert_eq!(intent["mode"], "direct");
+                assert_eq!(intent["body"], "请@星 审查");
+                assert_eq!(
+                    intent["selection"]["mentions"][0],
+                    serde_json::json!({"key":"review","label":"@星","start":3,"end":7})
+                );
+                assert_eq!(body["messages"][0]["content"][1]["type"], "image");
+            } else {
+                assert_eq!(body["session_id"], "runner-session");
+                assert_eq!(intent["mode"], "plan");
+                assert_eq!(intent["body"], "继续");
+                assert!(intent.get("selection").is_none());
+            }
+            let accepted = format!("id: 1\ndata: {}\n\n", collab_30_frame(id, run, 1, "accepted"));
+            if run == "first" {
+                write_response(&mut socket, "text/event-stream", &accepted);
+                drop(socket);
+                socket = listener.accept().unwrap().0;
+                let retry = read_request(&mut socket);
+                assert_eq!(retry.header("last-event-id"), Some("1"));
+                assert_eq!(retry.header("x-vw-stream-request-id"), Some(id));
+                assert_eq!(retry.body, req.body);
+            }
+            let done = collab_30_frame(id, run, 2, "succeeded");
+            write_response(
+                &mut socket,
+                "text/event-stream",
+                &format!(
+                    "{accepted}id: 2\ndata: {{\"type\":\"chat.delta\",\"delta\":\"answer-{run}\"}}\n\nid: 3\ndata: {done}\n\nid: 4\ndata: {done}\n\nid: 5\ndata: {{\"type\":\"chat.done\"}}\n\n"
+                ),
+            );
+            if run == "first" {
+                drop(socket);
+                let (mut preview, _) = listener.accept().unwrap();
+                assert_eq!(
+                    read_request(&mut preview).path,
+                    "/v1/session/runner-session/preview?directory=%2Fworkspace"
+                );
+                write_response(
+                    &mut preview,
+                    "application/json",
+                    r#"{"id":"runner-session","title":"Collaboration","last_content":"answer-first","updated_ms":1,"message_count":2,"call_count":0}"#,
+                );
+            }
+        }
+        assert_ne!(ids[0], ids[1]);
+    });
+    let mut runner = ActiveRunner::new_with_editor(Arc::new(|_| Ok(None)));
+    let mut message = vw_tui::UserMessage::new(
+        "/collab 请@星 审查",
+        vec![vw_tui::V3Attachment {
+            kind: vw_tui::V3AttachmentKind::Image,
+            label: "a.png".into(),
+            path: None,
+            media_type: Some("image/png".into()),
+            text: None,
+            bytes: Some(vec![1, 2, 3]),
+        }],
+    );
+    message.mentions.push(vw_tui::CollaborationMention {
+        key: "review".into(),
+        label: "@星".into(),
+        start: 11,
+        end: 15,
+    });
+    runner.execute_action(&mut app, message.into_action(false));
+    runner.execute_action(
+        &mut app,
+        V3Action::Queue { text: "/collab 继续".into(), attachments: vec![] },
+    );
+    drain_until(&mut runner, &mut app, |r, a| {
+        !r.has_active_stream() && a.widget().queued_input_count() == 0
+    });
+    server.join().unwrap();
+    let transcript =
+        app.transcript_lines(100, true).iter().map(ToString::to_string).collect::<String>();
+    for answer in ["answer-first", "answer-second"] {
+        assert_eq!(transcript.matches(answer).count(), 1);
+    }
+}
+
+#[test]
+fn collab_30_interrupt_stops_only_owned_run_and_waits_for_terminal() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut app =
+        test_app(GatewayEndpoint::new("127.0.0.1", listener.local_addr().unwrap().port()));
+    let server = thread::spawn(move || {
+        serve_collab_catalog(&listener);
+        let (mut stream, _) = listener.accept().unwrap();
+        let req = read_request(&mut stream);
+        let id = req.header("x-vw-stream-request-id").unwrap();
+        let accepted = collab_30_frame(id, "owned", 1, "accepted");
+        write!(stream,"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\nid: 1\ndata: {accepted}\n\n").unwrap();
+        stream.flush().unwrap();
+        let (mut socket, _) = listener.accept().unwrap();
+        let stop = read_request(&mut socket);
+        assert_eq!(
+            stop.path,
+            "/v1/session/runner-session/collaborations/owned/stop?directory=%2Fworkspace"
+        );
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&stop.body).unwrap(),
+            serde_json::json!({"expected_seq":1})
+        );
+        let mut snapshot = accepted;
+        snapshot.as_object_mut().unwrap().remove("type");
+        snapshot.as_object_mut().unwrap().remove("changed_attempts");
+        snapshot["attempts"] = serde_json::json!([]);
+        write_response(&mut socket, "application/json", &snapshot.to_string());
+        let cancelled = collab_30_frame(id, "owned", 2, "cancelled");
+        write!(stream, "id: 2\ndata: {cancelled}\n\nid: 3\ndata: {{\"type\":\"chat.done\"}}\n\n")
+            .unwrap();
+    });
+    let mut runner = ActiveRunner::new_with_editor(Arc::new(|_| Ok(None)));
+    runner.execute_action(
+        &mut app,
+        V3Action::Submit { text: "/collab review".into(), attachments: vec![] },
+    );
+    drain_until(&mut runner, &mut app, |r, _| r.collaboration_view().is_some_and(|v| v.seq() == 1));
+    runner.execute_action(&mut app, V3Action::Interrupt);
+    assert!(runner.has_active_stream());
+    drain_until(&mut runner, &mut app, |r, _| !r.has_active_stream());
+    server.join().unwrap();
+    assert_eq!(
+        runner.collaboration_view().unwrap().terminal(),
+        Some(vw_api_session::CollaborationStatus::Cancelled)
+    );
+}
+
+#[test]
+fn collab_30_conflicts_keep_draft_and_plain_agent_tool_stays_chat() {
+    use cli_interaction_model::session_mode::WorkflowMode;
+    let mut app = test_app(GatewayEndpoint::new("127.0.0.1", 9));
+    let submit = |text: &str| V3Action::Submit { text: text.into(), attachments: vec![] };
+    assert!(app.handle_action(submit("/collab ")).is_err());
+    app.state_mut().session_options.workflow_mode = WorkflowMode::Enabled;
+    let mut runner = ActiveRunner::new_with_editor(Arc::new(|_| Ok(None)));
+    runner.execute_action(&mut app, submit("/collab review"));
+    assert_eq!(app.widget().draft(), "/collab review");
+    assert!(!runner.has_active_stream());
+    app.state_mut().session_options.workflow_mode = WorkflowMode::Disabled;
+    app.state_mut().session_options.set_subagent_mode(true);
+    let cmd = app.handle_action(submit("ask @星")).unwrap();
+    let request = app.request_for_command(&cmd).unwrap();
+    assert!(request.collaboration().unwrap().is_none());
+    assert_eq!(request.allowed_tools.unwrap(), ["AgentTool"]);
+}
+
+#[test]
+fn collab_30_switch_drops_late_catalog_before_post() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let endpoint = GatewayEndpoint::new("127.0.0.1", listener.local_addr().unwrap().port());
+    let mut app = test_app(endpoint.clone());
+    let mut runner = ActiveRunner::new_with_editor(Arc::new(|_| Ok(None)));
+    runner.execute_action(
+        &mut app,
+        V3Action::Submit { text: "/collab review".into(), attachments: vec![] },
+    );
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(endpoint).unwrap(),
+        GatewaySessionSeed::new("/other".into()),
+    );
+    app.commit_directory_switch(super::app::DirectorySwitchBootstrap::new(
+        runtime,
+        TuiState::default(),
+    ));
+    serve_collab_catalog(&listener);
+    runner.drain(&mut app);
+    assert!(!runner.has_active_stream());
+    assert!(app.state().messages.is_empty());
+    assert!(app.runtime().session_id().is_none());
+}
+
+#[test]
+fn collab_30_editor_preserves_bound_identity_and_rejects_tag_changes() {
+    let mut app = test_app(GatewayEndpoint::new("127.0.0.1", 9));
+    let agent = vw_tui::CollaborationAgent {
+        key: "review".into(),
+        display_name: "Astra".into(),
+        runtime: "local".into(),
+        model_source: vw_tui::CollaborationModelSource::Inherited,
+        unavailable_reason: None,
+        effective_model: None,
+    };
+    app.widget_mut().handle_paste("@As".into());
+    app.widget_mut().set_agent_matches("As", std::slice::from_ref(&agent));
+    app.widget_mut().handle_key_event(KeyEvent::from(KeyCode::Enter));
+    let mut msg = app.widget().snapshot_message();
+    let draft = &mut msg.editor.as_mut().unwrap().0;
+    assert!(!draft.apply_external_edit("@Another"));
+    assert!(draft.apply_external_edit("请@Astra"));
+    app.widget_mut().restore_message(msg);
+    assert!(app.widget().needs_agent_catalog());
+    assert!(app.widget_mut().revalidate_agents(&[agent]));
+    let tag = app.widget().snapshot_message().mentions.remove(0);
+    assert_eq!(tag.key, "review");
+    assert_eq!(tag.start, 3);
+}

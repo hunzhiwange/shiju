@@ -148,6 +148,8 @@ pub struct QueuedPromptCommand {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PromptSubmission {
+    /// Explicit /collab with bound agents requests ordered direct delegation.
+    pub explicit_collaboration: bool,
     pub mentions: Vec<vw_tui::CollaborationMention>,
     pub stream_id: Option<u64>,
     pub session_id: Option<String>,
@@ -163,6 +165,7 @@ pub struct PromptSubmission {
 impl PromptSubmission {
     pub fn new(text: impl Into<String>) -> Self {
         Self {
+            explicit_collaboration: false,
             mentions: Vec::new(),
             stream_id: None,
             session_id: None,
@@ -312,7 +315,11 @@ impl PromptState {
     }
 
     pub fn start_submission(&mut self, mut submission: PromptSubmission) {
-        self.history.push(submission.text.clone());
+        // The widget history owns the original command and structured bindings.
+        // Plain history cannot reconstruct them safely.
+        if !submission.explicit_collaboration && submission.mentions.is_empty() {
+            self.history.push(submission.text.clone());
+        }
         submission.status = PromptSubmissionStatus::Streaming;
         self.value.clear();
         self.cursor = PromptCursor::default();

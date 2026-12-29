@@ -376,12 +376,17 @@ pub(super) fn spawn_plan_run_stop(
 
 pub(super) fn spawn_interaction_refresh(
     runtime: GatewayUiRuntime,
+    collaboration_request: Option<String>,
     session_id: String,
     sender: mpsc::Sender<HostMessage>,
 ) {
     std::thread::spawn(move || {
         let result = runtime.interaction_snapshot_blocking(Some(session_id.as_str()));
-        let _ = sender.send(HostMessage::InteractionsRefreshed(result));
+        let _ = sender.send(HostMessage::InteractionsRefreshed {
+            directory: runtime.directory().to_owned(),
+            collaboration_request,
+            result,
+        });
     });
 }
 
@@ -463,5 +468,96 @@ pub(super) fn spawn_session_candidates(
         let _ = sender.send(HostMessage::SessionCandidatesFinished {
             generation, directory, session_id, result,
         });
+    });
+}
+
+pub(super) fn prepare_collaboration(
+    runtime: GatewayUiRuntime,
+    submission: super::PromptSubmission,
+) -> ActiveStream {
+    let (sender, receiver) = mpsc::channel();
+    std::thread::spawn(move || {
+        let result = cli_gateway_transport::gateway::block_on_gateway(async {
+            runtime.collaboration_agents().await.map_err(|e| e.to_string())
+        });
+        let _ = sender.send(StreamMessage::CollaborationCatalog(Box::new(submission), result));
+    });
+    ActiveStream {
+        kind: ActiveStreamKind::Collaboration,
+        request_id: super::next_stream_request_id(),
+        receiver,
+        cancel: Arc::new(AtomicBool::new(false)),
+    }
+}
+
+pub(super) fn start_collaboration(
+    stream: &mut ActiveStream,
+    mut runtime: GatewayUiRuntime,
+    request: GatewayChatStreamRequest,
+    first: bool,
+) {
+    use cli_gateway_transport::collaboration::{CollaborationEvent, CollaborationWait};
+    let (sender, receiver) = mpsc::channel();
+    stream.receiver = receiver;
+    let id = stream.request_id.clone();
+    std::thread::spawn(move || {
+        let result = runtime.stream_collaboration_blocking(
+            &request,
+            &id,
+            CollaborationWait::Terminal,
+            |event| {
+                sender
+                    .send(match event {
+                        CollaborationEvent::Progress(snapshot) => {
+                            StreamMessage::CollaborationProgress(Box::new(snapshot.clone()))
+                        }
+                        CollaborationEvent::Chat(event) => StreamMessage::RuntimeEvent(event),
+                    })
+                    .is_ok()
+            },
+        );
+        match result {
+            Ok(result) => {
+                let published = first && result.exit.success();
+                if published {
+                    runtime.bind_session_seed(
+                        result.parent_session_id.clone(),
+                        runtime.scope().map(str::to_owned),
+                        None,
+                    );
+                }
+                let _ = sender.send(StreamMessage::CollaborationFinished(Box::new(result)));
+                if published && let Ok(Some(preview)) = runtime.session_publication_blocking() {
+                    let _ = sender.send(StreamMessage::ChatPublished { preview, recovered: None });
+                }
+                let _ = sender
+                    .send(StreamMessage::Finished(Ok(GatewayStreamAttemptResult::Terminated)));
+            }
+            Err(error) => {
+                let _ = sender.send(StreamMessage::Finished(Err(error)));
+            }
+        }
+    });
+}
+
+pub(super) fn stop_collaboration(
+    runtime: GatewayUiRuntime,
+    run: vw_api_session::CollaborationRun,
+    sender: mpsc::Sender<HostMessage>,
+) {
+    std::thread::spawn(move || {
+        let result = cli_gateway_transport::gateway::block_on_gateway(async {
+            let snapshot = runtime
+                .stop_collaboration(&run.parent_session_id, &run.run_id, run.seq)
+                .await
+                .map_err(|e| e.to_string())?;
+            if snapshot.run.request_id != run.request_id
+                || snapshot.run.parent_message_id != run.parent_message_id
+            {
+                return Err("Collaboration stop identity mismatch".into());
+            }
+            Ok(())
+        });
+        let _ = sender.send(HostMessage::CollaborationStop { request_id: run.request_id, result });
     });
 }

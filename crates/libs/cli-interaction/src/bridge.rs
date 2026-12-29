@@ -225,8 +225,17 @@ impl GatewayV3Bridge {
         message: vw_tui::UserMessage,
         queue: bool,
     ) -> Result<TuiControllerCommand, String> {
+        let explicit = super::commands::collaboration_body(&message.text);
+        let collaboration = explicit.is_some() || !message.mentions.is_empty();
+        if collaboration {
+            super::controller::validate_collaboration(
+                state,
+                explicit.unwrap_or(&message.text),
+                explicit.is_some(),
+            )?;
+        }
         if !queue
-            && message.mentions.is_empty()
+            && !collaboration
             && message.attachments.is_empty()
             && let Some(route) = route_slash_submission(&message.text)?
         {
@@ -244,8 +253,18 @@ impl GatewayV3Bridge {
         }
         let mut submission =
             build_attachment_submission(state, &message.text).with_attachments(prepared);
-        if !message.mentions.is_empty() {
+        if collaboration {
             submission.mentions = message.mentions;
+            if let Some(body) = explicit {
+                let prefix = message.text.len() - body.len();
+                submission.explicit_collaboration = true;
+                submission.text = body.to_owned();
+                for tag in &mut submission.mentions {
+                    tag.start =
+                        tag.start.checked_sub(prefix).ok_or("Invalid collaboration binding")?;
+                    tag.end = tag.end.checked_sub(prefix).ok_or("Invalid collaboration binding")?;
+                }
+            }
             return Ok(TuiControllerCommand::SubmitBoundPrompt(submission));
         }
         reduce_tui_state(state, TuiAction::PromptValueSet(message.text));

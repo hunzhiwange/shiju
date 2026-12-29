@@ -81,6 +81,7 @@ impl V3GatewayApp {
         let previous_display = GatewayV3Bridge::session_display_data(&self.runtime, &self.state);
         let before_len = self.state.messages.len();
         let events = self.bridge.adapt_runtime_event(&mut self.state, event);
+        self.interaction_refresh_requested |= self.bridge.take_interaction_refresh_requested();
         for message in self.state.messages.iter().skip(before_len) {
             if matches!(message, UiMessage::Progress(_)) {
                 self.widget.push_history(display_event_from_message(message));

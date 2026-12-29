@@ -5,6 +5,7 @@ edition = "2024"
 license = "MIT"
 
 [dependencies]
+vw-api-session = { path = "../api-session" }
 product-version = { path = "../product-version" }
 gateway-session = { path = "../gateway-session" }
 gateway-cron = { path = "../gateway-cron" }

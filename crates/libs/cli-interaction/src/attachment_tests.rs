@@ -107,3 +107,64 @@ fn clipboard_image_reaches_gateway_without_a_workspace_file() {
     assert_eq!(content[0]["mimeType"], "image/png");
     assert_eq!(content[0]["data"], "ZW5jb2RlZC1wbmc=");
 }
+
+#[test]
+fn collab_30_natural_mentions_use_catalog_and_keep_resources_out_of_body() {
+    let temp = tempfile::tempdir().unwrap();
+    let path = temp.path().join("notes.md");
+    std::fs::write(&path, "@Astra in file").unwrap();
+    let mut app = test_app(temp.path().to_owned());
+    app.state_mut().session_options.set_subagent_mode(true);
+    let mut msg = vw_tui::UserMessage::new(
+        "@Astra review",
+        vec![
+            text_attachment(path),
+            V3Attachment {
+                kind: V3AttachmentKind::PastedText,
+                label: "paste".into(),
+                text: Some("@Astra in paste".into()),
+                bytes: None,
+                path: None,
+                media_type: None,
+            },
+        ],
+    );
+    msg.mentions.push(vw_tui::CollaborationMention {
+        key: "review".into(),
+        label: "@Astra".into(),
+        start: 0,
+        end: 6,
+    });
+    let super::controller::TuiControllerCommand::SubmitBoundPrompt(submission) =
+        app.handle_action(msg.into_action(false)).unwrap()
+    else {
+        panic!("expected collaboration")
+    };
+    let mut catalog:vw_api_session::CollaborationCatalog=serde_json::from_value(serde_json::json!({
+        "agents":[{"key":"review","display_name":"Astra","runtime":"local","model_source":"forced","effective_model":"provider/child"}],
+        "modes":["direct","plan"],"actions":[]
+    })).unwrap();
+    let request = |catalog| {
+        super::request::collaboration_request(
+            app.state(),
+            app.runtime(),
+            &submission,
+            catalog,
+            false,
+        )
+    };
+    let body = request(catalog.clone()).unwrap();
+    let intent = body.collaboration().unwrap().unwrap();
+    assert_eq!(intent.mode, vw_api_session::CollaborationMode::Plan);
+    assert_eq!(intent.body, "@Astra review");
+    assert!(body.system.is_none() && body.allowed_tools.is_none() && body.model.is_none());
+    assert_eq!(body.messages[0]["content"][1]["resource"]["text"], "@Astra in file");
+    assert_eq!(body.messages[0]["content"][2]["resource"]["text"], "@Astra in paste");
+    catalog.modes.pop();
+    assert_eq!(
+        request(catalog.clone()).unwrap().collaboration().unwrap().unwrap().mode,
+        vw_api_session::CollaborationMode::Direct
+    );
+    catalog.agents[0].key = "another".into();
+    assert!(request(catalog).is_err());
+}

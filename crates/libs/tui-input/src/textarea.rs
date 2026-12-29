@@ -91,6 +91,34 @@ pub struct TextAreaDraft {
 }
 
 impl TextAreaDraft {
+    /// An external editor returns plain text. Keep element IDs only when the
+    /// changed span is entirely outside the original atomic elements.
+    pub fn apply_external_edit(&mut self, text: &str) -> bool {
+        let start = self
+            .text
+            .chars()
+            .zip(text.chars())
+            .take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf8())
+            .sum::<usize>();
+        let suffix = self.text[start..]
+            .chars()
+            .rev()
+            .zip(text[start..].chars().rev())
+            .take_while(|(a, b)| a == b)
+            .map(|(c, _)| c.len_utf8())
+            .sum::<usize>();
+        let end = self.text.len() - suffix;
+        if self.elements.iter().any(|e| e.range.start < end && start < e.range.end) {
+            return false;
+        }
+        let mut area = TextArea::new();
+        area.restore_draft(self);
+        area.replace_range(start..end, &text[start..text.len() - suffix]);
+        *self = area.draft();
+        true
+    }
+
     pub fn same_content(&self, area: &TextArea) -> bool {
         self.text == area.text && self.elements == area.elements
     }

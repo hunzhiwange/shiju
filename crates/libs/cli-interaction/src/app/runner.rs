@@ -40,6 +40,7 @@ impl ActiveRunner {
         let (host_sender, host_receiver) = mpsc::channel();
         Self {
             active_stream: None,
+            collaboration: None,
             chat_submission: None,
             title_request_id: None,
             workflow_run: None,
@@ -143,7 +144,15 @@ impl ActiveRunner {
     }
 
     pub(super) fn start_next_queued_prompt(&mut self, app: &mut V3GatewayApp) {
-        if self.active_stream.is_some() || self.native_copy_requested {
+        if self.active_stream.is_some()
+            || self.native_copy_requested
+            || self.directory_switch_source.is_some()
+            || self.session_bootstrap_in_flight
+            || self
+                .collaboration
+                .as_ref()
+                .is_some_and(|turn| turn.outcome_unknown && turn.owns(app))
+        {
             return;
         }
         let Some(message) = app.widget_mut().pop_queued_message() else {
@@ -182,6 +191,7 @@ impl ActiveRunner {
     #[cfg(test)]
     pub(crate) fn active_stream_kind(&self) -> Option<&'static str> {
         self.active_stream.as_ref().map(|stream| match stream.kind {
+            ActiveStreamKind::Collaboration => "collaboration",
             ActiveStreamKind::Chat => "chat",
             ActiveStreamKind::PlanRun => "plan-run",
             ActiveStreamKind::Workflow => "workflow",

@@ -4453,6 +4453,7 @@ dependencies = [
  "vw-api-acp-model",
  "vw-api-agent-scheduler",
  "vw-api-chat-identity",
+ "vw-api-session",
  "vw-api-task",
  "vw-api-tools",
  "vw-api-transport",

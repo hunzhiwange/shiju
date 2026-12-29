@@ -86,6 +86,7 @@ pub(crate) enum CommandRoute {
     ConfirmCronDelete { job_id: String },
     StartWorkflowRun { uuid: String, query: String },
     ConfirmTaskControl { id: String, action: TaskControlAction },
+    ComposeCollaboration,
     StartGoalRun { query: String },
     Unavailable { command_id: String, reason: String },
 }
@@ -240,6 +241,7 @@ const COMMANDS: &[CommandSpec] = &[
     CommandSpec::local("tasks", "查看后台任务", || {
         CommandRoute::OpenOrchestration(OrchestrationPanelKind::Tasks)
     }),
+    CommandSpec::local("collab", "Collaborate with agents", || CommandRoute::ComposeCollaboration),
     CommandSpec::local("goal", "运行持续目标", || CommandRoute::StartGoalRun {
         query: String::new(),
     }),
@@ -411,6 +413,7 @@ pub(crate) fn help_text() -> String {
         .join("\n")
 }
 
+pub(crate) use routes::collaboration_body;
 pub(crate) use routes::encode_acp_option_selection;
 use routes::optional_setting_value;
 use routes::parse_acp_option_selection;

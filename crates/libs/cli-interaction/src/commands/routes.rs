@@ -5,6 +5,11 @@ use super::{
     SettingsTarget, TaskControlAction, normalize_workspace_relative_path,
 };
 
+pub(crate) fn collaboration_body(text: &str) -> Option<&str> {
+    let rest = text.trim_start().strip_prefix("/collab")?;
+    (rest.is_empty() || rest.starts_with(char::is_whitespace)).then(|| rest.trim_start())
+}
+
 pub(super) fn route_command_id(item_id: &str) -> Result<CommandRoute, String> {
     if let Some(id) = item_id.strip_prefix("integration:skill:") {
         return stable_integration_id(IntegrationKind::Skill, id, "").map(

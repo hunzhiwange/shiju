@@ -127,7 +127,7 @@ pub fn bind(server: &mut McpServer, settings: ConnectionSettings) -> Result<()> 
 pub fn settings(server: &McpServer) -> Result<ConnectionSettings> {
     let settings: ConnectionSettings = meta(server)
         .and_then(|m| m.get(KEY))
-        .map(|v| serde_json::from_value(v.clone()))
+        .map(ConnectionSettings::deserialize)
         .transpose()
         .context("invalid plugin MCP connection settings")?
         .unwrap_or_default();
@@ -153,8 +153,14 @@ fn string_list(value: Option<Value>, field: &str) -> Result<Option<Vec<String>>>
         })
         .transpose()
 }
+
+impl ConnectionSettings {
+    pub fn tool_allowed(&self, name: &str) -> bool {
+        !self.disabled_tools.iter().any(|v| v == name)
+            && self.enabled_tools.as_ref().is_none_or(|v| v.iter().any(|n| n == name))
+    }
+}
+
 pub fn tool_allowed(server: &McpServer, name: &str) -> Result<bool> {
-    let settings = settings(server)?;
-    Ok(!settings.disabled_tools.iter().any(|v| v == name)
-        && settings.enabled_tools.as_ref().is_none_or(|v| v.iter().any(|n| n == name)))
+    Ok(settings(server)?.tool_allowed(name))
 }

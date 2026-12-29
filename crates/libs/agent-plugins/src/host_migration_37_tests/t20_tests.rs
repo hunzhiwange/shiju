@@ -56,12 +56,11 @@ async fn codex_plugin_compat_t20_unadvertised_changes_do_not_enable_persistent_c
     let fixture = Fixture::with_service(service).await;
     let pool = McpSessionConnections::new(super::connection_host());
     let first = tools(&pool, &fixture.server).await;
-    let before = fixture.service.lists.load(Ordering::SeqCst);
-    assert_eq!(tools(&pool, &fixture.server).await, first);
-    assert!(
-        fixture.service.lists.load(Ordering::SeqCst) > before,
-        "servers that cannot invalidate must be listed anew"
-    );
+    assert_eq!(fixture.service.lists.load(Ordering::SeqCst), 1, "reuse the startup list");
+    fixture.service.generation.store(1, Ordering::SeqCst);
+    let next = tools(&pool, &fixture.server).await;
+    assert_ne!(next, first, "servers that cannot invalidate must be listed anew");
+    assert_eq!(fixture.service.lists.load(Ordering::SeqCst), 2);
     pool.shutdown();
     let unsupported = mcp_client::client::unsupported_mcp_capabilities_json();
     assert!(

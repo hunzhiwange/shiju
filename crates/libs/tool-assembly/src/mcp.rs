@@ -1,5 +1,5 @@
 use anyhow::Context;
-use std::sync::Arc;
+use std::{collections::BTreeSet, sync::Arc};
 use tool_types::Tool;
 use tool_mcp::McpToolHost;
 use plugin_mcp::mcp_connections::McpSessionConnections;
@@ -30,6 +30,7 @@ pub async fn register_dynamic_mcp_tools<H: McpToolHost<Connections = McpSessionC
     }
 
     let mut has_resources_or_prompts = false;
+    let mut reserved_ids = None;
     for server in &config.mcp_servers {
         let server_label = mcp_client::server_name(server).to_string();
         let management = mcp_client::management_for_server(&config, server);
@@ -40,24 +41,27 @@ pub async fn register_dynamic_mcp_tools<H: McpToolHost<Connections = McpSessionC
             );
             continue;
         }
-        let existing_ids = tool_arcs.iter().map(|tool| tool.spec().id).collect::<Vec<_>>();
-        let existing_refs = existing_ids.iter().map(String::as_str).collect::<Vec<_>>();
+        let ids = reserved_ids.get_or_insert_with(|| {
+            Arc::new(tool_arcs.iter().map(|tool| tool.spec().id).collect::<BTreeSet<_>>())
+        });
 
-        match discover_dynamic_mcp_tools::<H>(
+        match discover_with_reserved_ids::<H>(
             server.clone(),
             management.clone(),
-            &existing_refs,
+            Arc::clone(ids),
             connections.clone(),
         ).await {
             Ok(discovered) => {
-                connections.register_tool_source(server.clone(), management.clone());
+                connections.register_tool_source(server.clone(), management);
                 has_resources_or_prompts |= discovered.has_resources_or_prompts;
+                let ids = Arc::make_mut(ids);
                 for tool in discovered.tools {
                     tracing::debug!(
                         server = server_label.as_str(),
                         tool_id = tool.name(),
                         "MCP toolset: registered dynamic tool"
                     );
+                    ids.insert(tool.name().to_owned());
                     tool_arcs.push(Arc::new(tool));
                 }
             }
@@ -96,20 +100,24 @@ pub async fn discover_dynamic_mcp_tools<H: McpToolHost<Connections = McpSessionC
     existing_tool_ids: &[&str],
     connections: Arc<McpSessionConnections>,
 ) -> anyhow::Result<DiscoveredMcpTools<H>> {
+    let reserved_ids = existing_tool_ids.iter().map(|id| (*id).to_owned()).collect();
+    discover_with_reserved_ids::<H>(server, management, Arc::new(reserved_ids), connections).await
+}
+
+async fn discover_with_reserved_ids<H: McpToolHost<Connections = McpSessionConnections>>(
+    server: agent_client_protocol::McpServer,
+    management: acp_config::McpServerManagement,
+    reserved_ids: Arc<BTreeSet<String>>,
+    connections: Arc<McpSessionConnections>,
+) -> anyhow::Result<DiscoveredMcpTools<H>> {
     let server_label = mcp_client::server_name(&server).to_string();
-    let existing_tool_ids =
-        existing_tool_ids.iter().map(|id| (*id).to_string()).collect::<Vec<_>>();
     let configured_server = server.clone();
 
     let timeout = mcp_client::management_timeout(&management);
 
     let tool_connections = connections.clone();
     connections
-        .with_client(&server, timeout, move |client| {
-            let server_label = server_label.clone();
-            let existing_tool_ids = existing_tool_ids.clone();
-            let configured_server = configured_server.clone();
-            let management = management.clone();
+        .with_client_context(&server, timeout, move |client, settings, initial_tools| {
             Box::pin(async move {
                 let peer = client.peer();
                 let has_resources_or_prompts = peer.peer_info().is_some_and(|info| {
@@ -118,41 +126,30 @@ pub async fn discover_dynamic_mcp_tools<H: McpToolHost<Connections = McpSessionC
                 if peer.peer_info().is_some_and(|info| info.capabilities.tools.is_none()) {
                     return Ok(DiscoveredMcpTools { tools: Vec::new(), has_resources_or_prompts });
                 }
-                let tools = client
-                    .service()
-                    .catalogs
-                    .tools(peer)
-                    .await
-                    .context("failed to list MCP tools")?;
+                let tools = match initial_tools {
+                    Some(tools) => tools,
+                    None => client.service().catalogs.tools(peer).await
+                        .context("failed to list MCP tools")?,
+                };
                 let server_instructions =
                     peer.peer_info().and_then(|info| info.instructions.as_deref());
                 let mut allowed_tools = Vec::new();
-                for tool in tools.iter().cloned() {
+                for tool in tools.iter() {
                     let tool_id = tool_mcp::mcp_tool::mcp_tool_id(&server_label, tool.name.as_ref())?;
-                    if mcp_client::mcp_tool_allowed(
-                        &management,
-                        tool.name.as_ref(),
-                        &tool_id,
-                    ) && plugin_mcp::mcp_connection_settings::tool_allowed(
-                        &configured_server,
-                        tool.name.as_ref(),
-                    )? {
-                        allowed_tools.push(tool);
+                    if mcp_client::mcp_tool_allowed(&management, tool.name.as_ref(), &tool_id)
+                        && settings.tool_allowed(tool.name.as_ref())
+                    {
+                        allowed_tools.push(tool.clone());
                     }
                 }
-                let existing_refs =
-                    existing_tool_ids.iter().map(String::as_str).collect::<Vec<_>>();
-                let mut specs = tool_mcp::mcp_tool::mcp_tools_to_specs(
+                let mut specs = tool_mcp::mcp_tool::mcp_tools_to_specs_with_reserved_ids(
                     &server_label,
                     server_instructions,
                     &allowed_tools,
-                    &existing_refs,
+                    reserved_ids.as_ref(),
                 )?;
 
-                if plugin_mcp::mcp_connection_settings::settings(&configured_server)?
-                    .supports_parallel_tool_calls
-                    == Some(false)
-                {
+                if settings.supports_parallel_tool_calls == Some(false) {
                     for spec in &mut specs {
                         spec.concurrency_safe = false;
                     }
@@ -166,7 +163,7 @@ pub async fn discover_dynamic_mcp_tools<H: McpToolHost<Connections = McpSessionC
                             tool.name.to_string(),
                             spec,
                             tool_connections.clone(),
-                            mcp_client::management_timeout(&management),
+                            timeout,
                         )
                     })
                     .collect();

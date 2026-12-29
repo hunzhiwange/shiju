@@ -1,4 +1,4 @@
-use super::mcp_connection_settings::settings;
+use super::mcp_connection_settings::{ConnectionSettings, settings};
 use super::connection_host::{ConnectionHost, MountLease};
 use agent_client_protocol::McpServer;
 use anyhow::{Context, Result, bail};
@@ -150,9 +150,13 @@ impl McpSessionConnections {
         server: &McpServer,
         timeout: Option<Duration>,
     ) -> Result<Vec<rmcp::model::Tool>> {
-        self.with_client(server, timeout, |client| {
+        self.with_client_context(server, timeout, |client, _, initial_tools| {
             Box::pin(async move {
-                Ok(client.service().catalogs.tools(client.peer()).await?.as_ref().clone())
+                let tools = match initial_tools {
+                    Some(tools) => tools,
+                    None => client.service().catalogs.tools(client.peer()).await?,
+                };
+                Ok(tools.as_ref().clone())
             })
         })
         .await
@@ -245,6 +249,20 @@ impl McpSessionConnections {
         server: &McpServer,
         timeout: Option<Duration>,
         f: impl for<'a> FnOnce(&'a RunningPeer) -> PeerFuture<'a, T>,
+    ) -> Result<T> {
+        self.with_client_context(server, timeout, |client, _, _| f(client)).await
+    }
+
+    /// The initial list is available only to the operation that opened the connection.
+    pub async fn with_client_context<T>(
+        &self,
+        server: &McpServer,
+        timeout: Option<Duration>,
+        f: impl for<'a> FnOnce(
+            &'a RunningPeer,
+            &'a ConnectionSettings,
+            Option<Arc<Vec<rmcp::model::Tool>>>,
+        ) -> PeerFuture<'a, T>,
     ) -> Result<T> {
         let abort = self.host.request_abort()?;
         if abort.as_ref().is_some_and(CancellationToken::is_cancelled) {
@@ -347,6 +365,7 @@ impl McpSessionConnections {
         if active.client.as_ref().is_some_and(|c| c.peer().is_transport_closed()) {
             active.client.take();
         }
+        let mut initial_tools = None;
         if active.client.is_none() {
             let startup_server = server.clone();
             let closed = entry.closed.child_token();
@@ -357,21 +376,27 @@ impl McpSessionConnections {
                     startup,
                     host.open_peer(startup_server, startup, closed, form_owner),
                 ).await.with_context(|| format!("MCP initialization timed out after {startup:?}"))??;
-                if client.peer_info().is_some_and(|info| info.capabilities.tools.is_some()) {
-                    tokio::time::timeout(startup, client.service().catalogs.tools(client.peer()))
+                let capability = client.peer_info().and_then(|info| info.capabilities.tools.as_ref());
+                let tools = if let Some(capability) = capability {
+                    let list = client.service().catalogs.tools(client.peer());
+                    let tools = tokio::time::timeout(startup, list)
                         .await
                         .with_context(|| format!("MCP initial tools/list timed out after {startup:?}"))?
                         .context("failed to obtain initial MCP tool catalog")?;
-                }
-                Ok::<_, anyhow::Error>(client)
+                    // Notification-capable peers must recheck the catalog revision after startup.
+                    (capability.list_changed != Some(true)).then_some(tools)
+                } else {
+                    None
+                };
+                Ok::<_, anyhow::Error>((client, tools))
             });
             let _abort = AbortOnDrop(task.abort_handle());
-            let client = tokio::select! {
+            let (client, tools) = tokio::select! {
                 biased;
                 _ = entry.closed.cancelled() => bail!("MCP session connection was closed"),
                 _ = async { match &abort { Some(token) => token.cancelled().await, None => std::future::pending().await } } => bail!("MCP startup cancelled"),
                 result = task => match result.context("MCP connection task stopped").and_then(|result| result) {
-                    Ok(client) => client,
+                    Ok(ready) => ready,
                     Err(error) => {
                         if settings.required { self.record_required_failure(name); }
                         return Err(error);
@@ -385,6 +410,7 @@ impl McpSessionConnections {
             }
             *entry.catalogs.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
                 Arc::downgrade(&client.service().catalogs);
+            initial_tools = tools;
             *active.client = Some(client);
         }
         let client = active.client.as_ref().expect("initialized MCP connection");
@@ -392,7 +418,7 @@ impl McpSessionConnections {
             biased;
             _ = entry.closed.cancelled() => Err(anyhow::anyhow!("MCP session connection was closed")),
             _ = async { match &abort { Some(token) => token.cancelled().await, None => std::future::pending().await } } => Err(anyhow::anyhow!("MCP call cancelled")),
-            result = tokio::time::timeout(call, f(client)) => result.context("MCP operation timed out")?,
+            result = tokio::time::timeout(call, f(client, &settings, initial_tools)) => result.context("MCP operation timed out")?,
         };
         active.keep = result.is_ok() && !client.peer().is_transport_closed();
         result

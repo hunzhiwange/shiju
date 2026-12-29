@@ -702,6 +702,59 @@ async fn execute_tool_from_registry_uses_supplied_tool_list() {
 }
 
 #[test]
+fn register_dynamic_mcp_tools_reads_existing_specs_once_and_preserves_collisions() {
+    use plugin_mcp::mcp_connection_settings::{ConnectionSettings, bind};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    struct ReservedTool(AtomicUsize);
+
+    #[cfg_attr(target_arch = "wasm32", async_trait(?Send))]
+    #[cfg_attr(not(target_arch = "wasm32"), async_trait)]
+    impl Tool for ReservedTool {
+        fn name(&self) -> &str {
+            "existing"
+        }
+        fn description(&self) -> &str {
+            "existing tool"
+        }
+        fn parameters_schema(&self) -> Value {
+            json!({"type": "object"})
+        }
+        fn spec(&self) -> crate::ToolSpec {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            crate::ToolSpec::new(MCP_FIXTURE_TOOL_ID, self.description(), self.parameters_schema())
+        }
+        async fn execute(&self, _: Value) -> anyhow::Result<ToolResult> {
+            unreachable!()
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let workspace = write_mcp_fixture_workspace(dir.path());
+    let mut config = Host::load_runtime_mcp_config(&workspace).unwrap();
+    let mut second = config.mcp_servers[0].clone();
+    let agent_client_protocol::McpServer::Stdio(server) = &mut second else { unreachable!() };
+    server.name = "second".into();
+    bind(&mut second, ConnectionSettings {
+        enabled_tools: Some(vec!["Echo Tool".into()]),
+        supports_parallel_tool_calls: Some(false),
+        ..Default::default()
+    }).unwrap();
+    config.mcp_servers.push(second);
+    let existing = Arc::new(ReservedTool(AtomicUsize::new(0)));
+    let mut tools: Vec<Arc<dyn Tool>> = vec![existing.clone()];
+    Host::block_on(crate::mcp::register_dynamic_mcp_tools::<Host>(
+        &mut tools,
+        Ok(config),
+        Arc::new(<Host as tool_mcp::McpToolHost>::new_connections()),
+    ));
+    assert_eq!(existing.0.load(Ordering::SeqCst), 1);
+    assert_eq!(tools.len(), 2);
+    assert_eq!(tools[1].name(), tool_mcp::mcp_tool::mcp_tool_id("second", "Echo Tool").unwrap());
+    assert!(!tools[1].is_concurrency_safe());
+}
+
+#[test]
 fn register_dynamic_mcp_tools_skips_disabled_servers_and_keeps_existing_tools() {
     let dir = tempfile::tempdir().unwrap();
     let workspace = dir.path().join("workspace");

@@ -215,6 +215,15 @@ pub fn mcp_tools_to_specs(
     existing_tool_ids: &[&str],
 ) -> anyhow::Result<Vec<ToolSpec>> {
     let reserved_ids = existing_tool_ids.iter().copied().collect::<BTreeSet<_>>();
+    mcp_tools_to_specs_with_reserved_ids(server_name, server_instructions, tools, &reserved_ids)
+}
+
+pub fn mcp_tools_to_specs_with_reserved_ids(
+    server_name: &str,
+    server_instructions: Option<&str>,
+    tools: &[McpToolDefinition],
+    reserved_ids: &BTreeSet<impl Ord + std::borrow::Borrow<str>>,
+) -> anyhow::Result<Vec<ToolSpec>> {
     let mut seen_ids = BTreeSet::new();
     let mut specs = Vec::with_capacity(tools.len());
 

@@ -32,7 +32,8 @@ pub(crate) fn view(app: &App, separate_pane: bool) -> Element<'_, Message> {
         notice(i18n.__("加载中…"), None, i18n)
     } else if let Some(detail) = &app.subagents.selected {
         let entry = entry(app, &detail.id);
-        let stop = stop_plan_run(app, &entry);
+        let stop = (!super::collaboration::controlled(app, &detail.id))
+            .then(|| stop_plan_run(app, &entry)).flatten();
         conversation(app, detail, entry, None, stop, action_message)
     } else if app.subagents.roster.value.is_some() {
         let now = crate::app::time::now_ms();
@@ -76,9 +77,15 @@ pub(super) fn conversation<'a>(
         .padding(iced::Padding { top: 12.0, ..iced::Padding::ZERO });
     let summary = detail.summary.value.as_ref();
     let composer = app.subagents.composers.get(&detail.id)
+        .filter(|_| !super::collaboration::controlled(app, &detail.id))
         .filter(|_| !summary.is_some_and(|summary| summary.plan_run))
         .map(|state| composer::view(app, i18n, detail, state, summary));
-    let body = conversation_layout(transcript.into(), composer, 0.0, 0.0, false);
+    let transcript = if super::collaboration::controlled(app, &detail.id) {
+        column![text(i18n.__("只读历史，不含隐藏推理")).size(12), transcript].into()
+    } else {
+        transcript.into()
+    };
+    let body = conversation_layout(transcript, composer, 0.0, 0.0, false);
     let model = detail.displayed_history().and_then(super::Transcript::model).or(model);
     shared::detail(i18n, entry, model, body, stop, action)
 }
@@ -116,6 +123,11 @@ fn transcript_view<'a>(app: &'a App, detail: &'a Detail, i18n: I18n) -> Element<
     let run = super::execution::current_run(app).filter(|run| run.session_id == detail.id);
     let execution = run.is_some();
     let unavailable = i18n.__(if execution { "无法读取对话" } else { "无法读取子会话" });
+    if super::collaboration::controlled(app, &detail.id)
+        && (detail.history.failed || detail.summary.failed || !super::collaboration::may_open(app, &detail.id))
+    {
+        return notice(i18n.__("无权查看或会话记录不存在"), Some(Event::Refresh), i18n);
+    }
     let transcript = match detail.displayed_history() {
         Some(transcript) if !transcript.is_empty() => transcript,
         _ if run.is_some_and(|run| run.is_active()) => {

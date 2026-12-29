@@ -200,6 +200,7 @@ fn reset_runtime_history_snapshots(
     retained_chat: &[models::ChatMessage],
 ) {
     let runtime = app.get_session_runtime_mut(session_id);
+    runtime.collaboration_cards.reset();
     runtime.request_lifecycle.collaboration_runs.clear();
     if runtime
         .request_lifecycle
@@ -1692,7 +1693,10 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
                         crate::app::session::shared_chat_messages(retained_chat),
                         retained_message_ids,
                     );
-                    stream::start_next(app, &session_id)
+                    let history = stream::changes::context(app)
+                        .filter(|ctx| ctx.session_id == session_id)
+                        .map_or_else(Task::none, |ctx| crate::app::subagents::collaboration::history(app, ctx));
+                    Task::batch([history, stream::start_next(app, &session_id)])
                 }
                 Err(error) => {
                     app.push_localized_notification(

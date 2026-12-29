@@ -67,11 +67,13 @@ pub(super) fn handle_collaboration(
     }
     let parent = parent.clone();
     let lifecycle = &mut app.get_session_runtime_mut(&parent).request_lifecycle;
-    lifecycle.collaboration_runs.insert(id, snapshot);
-    if lifecycle.pending_collaboration_stop.take() == Some(id) {
-        return super::stop_agent_stream(app, &parent);
+    lifecycle.collaboration_runs.insert(id, snapshot.clone());
+    let stop = lifecycle.pending_collaboration_stop.take() == Some(id);
+    let refresh = crate::app::subagents::collaboration::stream(app, &parent, snapshot);
+    if stop {
+        return Task::batch([refresh, super::stop_agent_stream(app, &parent)]);
     }
-    Task::none()
+    refresh
 }
 
 pub(super) fn stream_delta_flush_interval(app: &App, session_id: &str) -> Duration {

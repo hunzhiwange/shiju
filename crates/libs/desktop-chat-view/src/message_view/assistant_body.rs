@@ -337,3 +337,21 @@ pub(super) fn knowledge_view<'a, M: Clone + 'static>(
     }
     Some(body.into())
 }
+
+/// Only the active request may temporarily use the uncommitted tail user row.
+pub fn collaboration_row(
+    users: impl Iterator<Item = bool>,
+    ids: &[Option<String>],
+    turn: &str,
+    active: bool,
+) -> Option<usize> {
+    let mut tail = None;
+    for (idx, _) in users.enumerate().filter(|(_, user)| *user) {
+        let id = ids.get(idx).and_then(Option::as_deref);
+        if id == Some(turn) {
+            return Some(idx);
+        }
+        tail = (active && id.is_none()).then_some(idx);
+    }
+    tail
+}

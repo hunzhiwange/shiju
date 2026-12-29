@@ -313,3 +313,18 @@ fn render_cache_rebuilds_tool_metadata_when_content_changes() {
     assert_eq!(metadata.name.as_deref(), Some("bash"));
     assert_eq!(metadata.identity.as_deref(), Some("bash:ls"));
 }
+
+#[test]
+fn collab_36_graph_revision_invalidates_without_text_change() {
+    use super::render_cache::CollaborationKey;
+    let key = CollaborationKey {
+        run: "r".into(),
+        revision: 1,
+        expanded: false,
+        stopping: false,
+        locale: 0,
+    };
+    assert_ne!(key, CollaborationKey { revision: 2, ..key.clone() });
+    assert_ne!(key, CollaborationKey { expanded: true, ..key.clone() });
+    assert_ne!(key, CollaborationKey { stopping: true, ..key.clone() });
+}

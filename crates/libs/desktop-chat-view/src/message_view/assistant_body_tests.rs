@@ -152,3 +152,19 @@ fn chat_knowledge_display_source_button_and_status() {
         "Knowledge search failed"
     );
 }
+
+#[test]
+fn collab_36_one_user_anchor_survives_prepend_and_persistence() {
+    use super::assistant_body::collaboration_row;
+    let roles = [true, false, true, false];
+    let mut ids = vec![Some("first".into()), None, None, None];
+    let find = |ids: &[Option<String>], turn, active| {
+        collaboration_row(roles.iter().copied(), ids, turn, active)
+    };
+    assert_eq!(find(&ids, "second", true), Some(2));
+    assert_eq!(find(&ids, "first", true), Some(0));
+    ids[2] = Some("second".into());
+    assert_eq!(find(&ids, "second", false), Some(2));
+    assert_eq!(find(&ids, "deleted", true), None);
+    assert_eq!(collaboration_row([true, false].into_iter(), &ids[2..], "second", false), Some(0));
+}

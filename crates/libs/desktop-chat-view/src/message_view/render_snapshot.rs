@@ -53,6 +53,7 @@ pub struct ToolViews<'a, M> {
 pub type ChangePreviewRenderer<M> = fn(&str, &str, bool) -> Option<Element<'static, M>>;
 
 pub struct MessageViewSnapshot<'a, M> {
+    pub collaboration: Option<Rc<dyn Fn(usize) -> Option<Element<'a, M>> + 'a>>,
     pub knowledge: Option<(
         desktop_session::session_gateway::changes::ChangeContext,
         &'a desktop_session::knowledge::Cache,

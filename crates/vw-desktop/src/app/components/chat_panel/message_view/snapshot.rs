@@ -9,6 +9,7 @@ pub(in crate::app::components::chat_panel) fn snapshot(app: &App) -> MessageView
     let seq_base = runtime.map_or(0, |runtime| runtime.stream_save.seq_base);
     let recovery = runtime.and_then(|r| r.model_recovery.as_ref()).map(|(_, event)| event);
     MessageViewSnapshot {
+        collaboration: Some(Rc::new(move |idx| crate::app::subagents::collaboration::card(app, idx))),
         knowledge: message::chat::stream::changes::context(app).map(|ctx| (
             ctx, &app.session_state.knowledge_answers,
             runtime.and_then(|r| r.request_lifecycle.active_agent_request.as_ref()).map(|req| req.id),

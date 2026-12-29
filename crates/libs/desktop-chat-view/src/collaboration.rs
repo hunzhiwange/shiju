@@ -68,6 +68,8 @@ impl Report {
 
 #[derive(Default)]
 pub struct Facts {
+    /// Host can expand the already public node summary locally.
+    pub public_report: bool,
     pub display_name: Option<String>,
     pub report: Option<Report>,
 }
@@ -121,6 +123,7 @@ fn node_label(i: I18n, n: &Attempt, facts: &Facts) -> String {
     label
 }
 
+#[derive(Clone)]
 pub struct Graph {
     run_id: String,
     size: Size,

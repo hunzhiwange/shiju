@@ -14,6 +14,7 @@ use crate::app::session::SharedChatMessages;
 use crate::app::state::{LayoutMode, WorkResourceMode, WorkspaceMode};
 use crate::app::{App, Message, Screen};
 
+pub(crate) mod collaboration;
 mod composer;
 mod composer_context;
 pub(crate) mod execution;
@@ -26,6 +27,7 @@ pub(crate) use pane::{summary, view};
 
 #[derive(Clone)]
 pub enum Event {
+    Collaboration(collaboration::Event),
     OpenRoster,
     Open(String),
     Back,
@@ -53,6 +55,7 @@ pub enum ReplySource {
 impl fmt::Debug for Event {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
+            Self::Collaboration(..) => "Collaboration",
             Self::OpenRoster => "OpenRoster",
             Self::Open(_) => "Open",
             Self::Back => "Back",
@@ -75,6 +78,7 @@ impl fmt::Debug for Event {
 
 #[derive(Default)]
 pub(crate) struct State {
+    graphs: collaboration::GraphCache,
     scope: Option<Scope>,
     roster: Load<Vec<GatewaySubagentSummary>>,
     last_roster_request: Option<Instant>,
@@ -126,6 +130,7 @@ impl<T> Load<T> {
 }
 
 struct Detail {
+    collaboration: bool,
     id: String,
     summary: Load<GatewaySubagentSummary>,
     history: Load<Arc<Transcript>>,
@@ -144,6 +149,7 @@ impl Detail {
     fn new(id: String) -> Self {
         Self {
             id,
+            collaboration: false,
             summary: Load::default(),
             history: Load::default(),
             mcp_tools: Load::default(),
@@ -470,6 +476,7 @@ fn reveal(app: &mut App) {
 
 pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
     match event {
+        Event::Collaboration(event) => collaboration::update(app, event),
         Event::OpenRoster => {
             if !project_visible(app) || !bind_scope(app) {
                 return Task::none();
@@ -483,7 +490,9 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             }
             app.subagents.composers.entry(id.clone()).or_default();
-            app.subagents.selected = Some(Detail::new(id));
+            let mut detail = Detail::new(id);
+            detail.collaboration = collaboration::controlled(app, &detail.id);
+            app.subagents.selected = Some(detail);
             reveal(app);
             refresh(app, true)
         }
@@ -544,7 +553,7 @@ pub(crate) fn update(app: &mut App, event: Event) -> Task<Message> {
             Task::batch([
                 sync_plan_run_history(app, &child),
                 refresh_history(app, false),
-                live::subscribe(app),
+                if collaboration::controlled(app, &child) { Task::none() } else { live::subscribe(app) },
             ])
         }
         Event::Transcript(id, history::Action::Tool(tools::Action::OpenDetail(message, tool, raw))) => {
@@ -656,6 +665,10 @@ fn refresh_history(app: &mut App, force: bool) -> Task<Message> {
     }
 
     let child = detail.id.clone();
+    let controlled = collaboration::controlled(app, &child);
+    if controlled && !collaboration::may_open(app, &child) {
+        return Task::none();
+    }
     let request = app.subagents.next_request();
     let detail = app.subagents.selected.as_mut().expect("selected subagent");
     detail.history.pending = Some(request);
@@ -668,7 +681,10 @@ fn refresh_history(app: &mut App, force: bool) -> Task<Message> {
             let client = client.ok()?;
             gateway_session::GatewaySessionClient::new(client.transport().clone())
                 .session_subagent_history(&parent, &child, directory.as_deref()).await
-                .ok().map(|records| Arc::new(Transcript::from_records(records)))
+                .ok().map(|mut records| {
+                    if controlled { collaboration::redact(&mut records); }
+                    Arc::new(Transcript::from_records(records))
+                })
         },
         move |result| message(Event::HistoryLoaded(request, result)),
     )
@@ -680,6 +696,7 @@ fn handle_composer(app: &mut App, id: iced::widget::Id, action: composer::Action
     let Some(detail) = visible_detail(app).filter(|detail| detail.scroll == id) else {
         return Task::none();
     };
+    if collaboration::controlled(app, &detail.id) { return Task::none(); }
     let child = detail.id.clone();
     let summary = detail.summary.value.as_ref();
     let action = match action {

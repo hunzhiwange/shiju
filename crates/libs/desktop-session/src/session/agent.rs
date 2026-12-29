@@ -34,12 +34,16 @@ pub struct SessionDraft {
     pub history_len: usize,
 }
 
+mod cards;
+pub use cards::{Card as CollaborationCard, CollaborationCards};
+
 pub const EMPLOYEE_CHAT_PROFILE: &str = "acp-employee-acp";
 
 pub use vw_api_acp_model::acp_session::{EmployeeKind, EmployeeTarget};
 
 #[derive(Debug, Clone)]
 pub struct SessionRuntimeState<RenderState> {
+    pub collaboration_cards: CollaborationCards,
     pub request_lifecycle: crate::message::chat::request::RequestLifecycle,
     pub draft: Option<SessionDraft>,
     pub draft_publication_pending: bool,
@@ -141,6 +145,7 @@ impl<RenderState: Default> SessionRuntimeState<RenderState> {
             pending_compaction_status_index: None,
             stream_tail_state: StreamTailState::default(),
             stream_render_state: RenderState::default(),
+            collaboration_cards: Default::default(),
             collaboration: Default::default(),
             input_editor: text_editor::Content::new(),
             draft_media_prompt: None,

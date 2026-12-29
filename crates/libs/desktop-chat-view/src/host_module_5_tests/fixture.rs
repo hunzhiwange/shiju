@@ -243,6 +243,7 @@ impl RenderFixture {
         let links = self.workspace_links();
         let open = links.clone();
         MessageViewSnapshot {
+            collaboration: None,
             knowledge: None,
             changes: None,
             chat: &self.chat,

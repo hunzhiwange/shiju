@@ -135,7 +135,7 @@ pub(super) fn scroll_chat_to_bottom_with_followups(app: &mut App) -> Task<Messag
     ])
 }
 
-pub(super) fn measure_visible_chat_messages_task(app: &App) -> Task<Message> {
+pub(crate) fn measure_visible_chat_messages_task(app: &App) -> Task<Message> {
     // Widget operations visit every window. Mixing heights for the same row index
     // from different chats can keep the measurement feedback loop alive forever.
     let operation = iced::advanced::widget::operation::scope(

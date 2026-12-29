@@ -288,3 +288,13 @@ pub fn assistant_render_blocks<'a>(
         (Cow::Borrowed(render_cache.blocks.as_slice()), render_cache.has_special_blocks)
     }
 }
+
+/// Independent of the text cache. Permissions can change at the same run sequence.
+#[derive(Clone, Debug, Hash, PartialEq, Eq)]
+pub struct CollaborationKey {
+    pub run: String,
+    pub revision: u64,
+    pub expanded: bool,
+    pub stopping: bool,
+    pub locale: u8,
+}

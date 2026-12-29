@@ -390,3 +390,129 @@ fn transcript_projects_visible_text_and_tool_state_without_internal_content() {
         [ParsedChatBlock::Tool { raw }] if raw.starts_with("tool read\n")
     ));
 }
+
+fn collab_36_snapshot(turn: &str, seq: u64) -> vw_api_session::CollaborationSnapshot {
+    serde_json::from_value(serde_json::json!({
+        "parent_session_id":"parent", "parent_message_id":turn, "request_id":turn,
+        "run_id":format!("run-{turn}"), "seq":seq, "plan_version":1,
+        "created_at_ms":1, "updated_at_ms":seq, "summary":"ok", "status":"running",
+        "actions":["stop"], "attempts":[{
+            "step_id":"review","agent_key":"Astra","phase":"review","attempt":1,"version":1,
+            "dependencies":[],"status":"running","summary":"","evidence_refs":[],
+            "child_session_id":format!("child-{turn}"),"actions":["open_session"]
+        }]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn collab_36_pages_replay_and_stop_target_are_bound_to_turn() {
+    use desktop_session::session::agent::CollaborationCards;
+    let mut cards = CollaborationCards::default();
+    assert!(cards.merge("parent", collab_36_snapshot("b", 2).into(), false));
+    cards.rows.get_mut("b").unwrap().expanded = true;
+    assert!(cards.merge("parent", collab_36_snapshot("a", 1).into(), true));
+    assert!(!cards.merge("parent", collab_36_snapshot("b", 1).into(), true));
+    assert!(!cards.merge("other", collab_36_snapshot("b", 3).into(), false));
+    assert_eq!(cards.rows.len(), 2);
+    for (turn, run, child) in [("a", "run-a", "child-a"), ("b", "run-b", "child-b")] {
+        let card = &cards.rows[turn];
+        assert_eq!(card.stop_target().unwrap().0, run);
+        assert_eq!(card.snapshot.attempts[0].child_session_id.as_deref(), Some(child));
+    }
+    assert!(cards.merge("parent", collab_36_snapshot("b", 3).into(), false));
+    let card = cards.rows.get_mut("b").unwrap();
+    assert!(card.expanded);
+    card.stopping = true;
+    assert!(card.stop_target().is_none());
+    let generation = cards.generation;
+    cards.reset();
+    assert_ne!(cards.generation, generation);
+    assert!(cards.rows.is_empty());
+}
+
+#[test]
+fn collab_36_no_child_authority_and_no_hidden_history() {
+    let mut snapshot = collab_36_snapshot("b", 1);
+    snapshot.attempts[0].actions.clear();
+    let mut view = session_ui_types::CollaborationView::default();
+    view.apply_snapshot(snapshot);
+    assert_eq!(view.detail("review", 1), None);
+    assert_eq!(collaboration::public_text("<think>private</think>report"), "report");
+}
+
+#[test]
+fn collab_36_old_page_click_and_reconnect_cannot_cross_sessions() {
+    use collaboration::{Event as CardEvent, Scope as CardScope};
+    use desktop_chat_view::collaboration::{GraphAction, NodeId, Target};
+    let (mut app, _) = App::new();
+    app.navigation_tabs.screen = Screen::Project;
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.session_state.active_session_id = Some("parent".into());
+    app.chat_view.chat.push(ChatMessage {
+        role: ChatRole::User,
+        content: "review".into(),
+        model: None,
+        think_timing: vec![],
+        processing_timing: None,
+    });
+    app.chat_view.chat_message_ids.push(Some("a".into()));
+    app.get_session_runtime_mut("parent").collaboration_cards.history_request = 2;
+    let scope = CardScope {
+        context: crate::app::message::chat::stream::changes::context(&app).unwrap(),
+        generation: 0,
+        window: app.main_window_id,
+    };
+    let page = |request| {
+        CardEvent::Page(scope.clone(), request, vec![(collab_36_snapshot("a", 1).into(), true)])
+    };
+    let click = |target| {
+        CardEvent::Click(scope.clone(), "a".into(), GraphAction { run_id: "run-a".into(), target })
+    };
+    let _ = collaboration::update(&mut app, page(1));
+    assert!(app.current_session_runtime_ref().unwrap().collaboration_cards.rows.is_empty());
+    let _ = collaboration::update(&mut app, page(2));
+    let _ = collaboration::update(&mut app, click(Target::Expand(true)));
+    let _ = collaboration::update(
+        &mut app,
+        click(Target::Details(NodeId { step: "review".into(), attempt: 1 })),
+    );
+    assert_eq!(app.subagents.selected.as_ref().unwrap().id, "child-a");
+    assert!(collaboration::controlled(&app, "child-a"));
+    assert!(collaboration::may_open(&app, "child-a"));
+    let mut denied = collab_36_snapshot("a", 1);
+    denied.attempts[0].actions.clear();
+    let _ = collaboration::update(
+        &mut app,
+        CardEvent::Page(scope.clone(), 2, vec![(denied.into(), true)]),
+    );
+    assert!(!collaboration::may_open(&app, "child-a"));
+    let _ = collaboration::update(&mut app, click(Target::Stop));
+    let card = &app.current_session_runtime_ref().unwrap().collaboration_cards.rows["a"];
+    assert!(card.expanded && card.stopping);
+    let ticket = card.reading;
+    let mut terminal = collab_36_snapshot("a", 2);
+    terminal.run.status = vw_api_session::CollaborationStatus::Cancelled;
+    let result = |ticket| {
+        CardEvent::Detail(
+            scope.clone(),
+            "a".into(),
+            "run-a".into(),
+            ticket,
+            true,
+            Some(terminal.clone().into()),
+        )
+    };
+    let _ = collaboration::update(&mut app, result(ticket - 1));
+    assert!(app.current_session_runtime_ref().unwrap().collaboration_cards.rows["a"].stopping);
+    let _ = collaboration::update(&mut app, result(ticket));
+    let card = &app.current_session_runtime_ref().unwrap().collaboration_cards.rows["a"];
+    assert!(!card.stopping && card.terminal());
+    app.session_state.active_session_id = Some("another".into());
+    let _ = collaboration::update(&mut app, click(Target::Expand(false)));
+    assert!(app.get_session_runtime("parent").collaboration_cards.rows["a"].expanded);
+    app.session_state.active_session_id = Some("parent".into());
+    app.get_session_runtime_mut("parent").collaboration_cards.reset();
+    let _ = collaboration::update(&mut app, page(2));
+    assert!(app.current_session_runtime_ref().unwrap().collaboration_cards.rows.is_empty());
+}

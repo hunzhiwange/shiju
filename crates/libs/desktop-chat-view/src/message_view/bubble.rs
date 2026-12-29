@@ -443,7 +443,11 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
         actions.push(icon_action_btn(icon, label, on_press, recently_copied, true));
     }
     let footer = super::layout::message_footer(meta, badge, actions, is_user);
-    super::layout::message_layout(bubble_inner, footer, is_user)
+    let row = super::layout::message_layout(bubble_inner, footer, is_user);
+    if is_user && let Some(graph) = app.collaboration.as_ref().and_then(|render| render(idx)) {
+        return iced::widget::column![row, graph].spacing(6).into();
+    }
+    row
 }
 
 pub fn should_use_user_message_editor<M>(

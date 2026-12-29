@@ -5,6 +5,7 @@ const GAP: f32 = 24.;
 const LIMIT: usize = 6;
 pub(super) const PAD: f32 = 8.;
 
+#[derive(Clone)]
 pub(super) struct Part {
     pub label: String,
     pub bounds: Rectangle,
@@ -102,7 +103,8 @@ impl Graph {
                 let n = &nodes[index];
                 let x = rail + col as f32 * (w + GAP);
                 let id = NodeId { step: n.step_id.clone(), attempt: n.attempt };
-                let detail = view.detail(&id.step, id.attempt).map(|_| Target::Details(id.clone()));
+                let detail = (info[index].public_report || view.detail(&id.step, id.attempt).is_some())
+                    .then(|| Target::Details(id.clone()));
                 let mut height =
                     add(node_label(i, n, &info[index]), detail, failed(n.status), x, y, w);
                 if !n.evidence_refs.is_empty()

@@ -928,6 +928,13 @@ pub(in crate::app) fn stop_agent_stream(app: &mut App, session_id: &str) -> Task
     } else {
         None
     };
+    if let Some(run) = &collaboration
+        && let Some(task) = crate::app::subagents::collaboration::stop_active(
+            app, session_id, &run.parent_message_id,
+        )
+    {
+        return task;
+    }
     let request_id = crate::app::impls::desktop_stream_request_id(&request);
     let workflow = crate::app::impls::task_plan_run_active(
         request.workflow_mode_enabled,

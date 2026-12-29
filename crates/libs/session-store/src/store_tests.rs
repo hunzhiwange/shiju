@@ -1910,3 +1910,6 @@ fn collaboration_history_cases(fixture: &StoreFixture) -> Result<()> {
 
 #[path = "store/collaboration_write_tests.rs"]
 mod collaboration_write_tests;
+
+#[path = "store/collaboration_backend_tests.rs"]
+mod collaboration_backend_tests;

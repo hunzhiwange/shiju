@@ -2,7 +2,7 @@ use super::*;
 use crate::CollaborationRegistration;
 use vw_api_session::{CollaborationDelta, CollaborationSnapshot, CollaborationStatus as Status};
 
-fn initial(id: &str) -> CollaborationSnapshot {
+pub(super) fn initial(id: &str) -> CollaborationSnapshot {
     serde_json::from_value(json!({
         "parent_session_id":"parent","parent_message_id":"message-1","request_id":"req",
         "run_id":id,"seq":1,"plan_version":1,"status":"accepted","created_at_ms":1,

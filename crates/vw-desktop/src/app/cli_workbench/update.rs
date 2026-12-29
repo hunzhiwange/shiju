@@ -311,12 +311,31 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
     }
 }
 
+pub(in crate::app) fn open_collaboration(
+    app: &mut App,
+    directory: String,
+    session: Option<String>,
+    excerpt: String,
+) -> Task<Message> {
+    let Some(window) = app.main_window_id else { return Task::none() };
+    let before = app.cli_workbench.projects_epoch;
+    let task = update(app, Event::OpenProject(directory.clone()));
+    let state = &mut app.cli_workbench;
+    if state.projects_epoch != before && state.discovering {
+        state.default_shell_pending = false;
+        state.collaboration_shortcut = Some(super::collaboration::Shortcut {
+            window, directory, session, excerpt, epoch: state.projects_epoch,
+        });
+    }
+    task
+}
+
 fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Message> {
     use crate::app::Screen;
     use crate::app::workbench_projects;
 
     match &event {
-        Event::Window(id, Action::Collaboration(_))
+        Event::Window(id, Action::Collaboration(_) | Action::PasteDraft(..) | Action::ResolveDraft(..))
             if app.main_window_id != Some(*id) || !surface.dialog_visible(app) =>
         {
             return Task::none();
@@ -807,6 +826,7 @@ pub(super) fn bind_scope(state: &mut Workbench) -> bool {
     state.legacy_native_catalog = false;
     state.scope_generation += 1;
     state.collaboration = Default::default();
+    state.collaboration_shortcut = None;
     state.projects.clear();
     state.legacy_projects = false;
     state.legacy_poll_cursor = 0;
@@ -1380,6 +1400,7 @@ pub(super) fn update_window(
         Action::RefreshAgentStatus => return refresh_sessions(state, id, true),
         Action::ProjectsLoaded(epoch, session_epoch, result) if epoch == state.projects_epoch => {
             state.discovering = false;
+            let shortcut = state.collaboration_shortcut.take();
             match result {
                 Ok((mut snapshot, legacy)) => {
                     if state.require_preferred_project {
@@ -1408,6 +1429,9 @@ pub(super) fn update_window(
                     state.legacy_poll_cursor = 0;
                     let apply_sessions = !legacy && session_epoch == state.epoch;
                     apply_projects(state, snapshot, apply_sessions);
+                    let editor = shortcut
+                        .filter(|s| visible && !legacy && s.epoch == epoch && s.window == id)
+                        .map_or_else(Task::none, |s| s.open(state));
                     let shell = if apply_sessions {
                         start_default_shell(state, id, visible)
                     } else {
@@ -1423,7 +1447,7 @@ pub(super) fn update_window(
                     } else {
                         Task::none()
                     };
-                    return Task::batch([load_agents(state, id), sessions, shell, recover]);
+                    return Task::batch([load_agents(state, id), sessions, shell, recover, editor]);
                 }
                 Err(code @ (Code::Unauthorized | Code::Disconnected)) => {
                     state.error = Some(error_label(code))
@@ -2211,7 +2235,10 @@ pub(super) fn update_window(
             }
         }
         Action::PasteDraft(key, request) => {
-            if matches!(&state.dialog, Some(Dialog::ReadDraft(target, current)) if target == &key && current == &request)
+            if visible && !state.legacy_projects && state.selected.as_ref() == Some(&key.project)
+                && state.projects.get(&key.project).and_then(|p| p.tabs.get(&key.session))
+                    .is_some_and(|t| super::collaboration::manual(t) && t.resolving_draft.is_none())
+                && matches!(&state.dialog, Some(Dialog::ReadDraft(target, current)) if target == &key && current == &request)
                 && let Some(text) = draft_text(state, &key, &request).map(str::to_owned)
             {
                 return super::terminal::paste_prompt(state, id, key, text);

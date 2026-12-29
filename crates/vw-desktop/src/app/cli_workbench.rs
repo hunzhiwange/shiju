@@ -37,7 +37,7 @@ pub(in crate::app) mod voice;
 pub(in crate::app) mod workspace;
 
 pub(crate) use launch_preferences::LaunchPreferences;
-pub(super) use update::select_directory;
+pub(super) use update::{open_collaboration, select_directory};
 pub(crate) use update::{Action, Event, load_agent_profiles};
 pub(crate) use view::{
     terminal_gateway_tabs, terminal_gateway_view, terminal_launch_menu, terminal_overlay, view,
@@ -249,6 +249,7 @@ pub(crate) fn terminal_dock_visible(app: &App) -> bool {
 #[derive(Default)]
 pub(crate) struct Workbench {
     collaboration: collaboration::State,
+    collaboration_shortcut: Option<collaboration::Shortcut>,
     surface: Surface,
     scope: Option<update::Scope>,
     recovery_round: recovery::State,
@@ -1037,6 +1038,7 @@ impl Workbench {
 
     pub(super) fn invalidate_employees(&mut self) {
         self.collaboration = Default::default();
+        self.collaboration_shortcut = None;
         if matches!(self.dialog, Some(Dialog::Collaboration(..))) {
             self.dialog = None;
         }

@@ -4020,3 +4020,292 @@ fn collab_26_dock_group_change_closes_menu_and_restores_only_source_draft() {
     let _ = open_collab_editor(state, &first);
     assert_eq!(state.collaboration[&first].content.text(), "a");
 }
+
+#[test]
+fn collab_33_sdk_identity_projection_and_hidden_replay_are_separate_from_reply() {
+    use collaboration::{Action as Edit, Source};
+    use vw_api_session::{
+        CollaborationAgent, CollaborationCatalog, CollaborationMode, CollaborationModelSource,
+        CollaborationRun, CollaborationSnapshot, CollaborationStatus,
+    };
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Workbench);
+    let state = &mut app.cli_workbench;
+    let mut p = project("a", vec![session("a", "reply", Process::Ready)]);
+    p.select("reply");
+    p.tabs.get_mut("reply").unwrap().reply = text_editor::Content::with_text("ordinary");
+    state.projects.insert("a".into(), p);
+    let key = collab_editor_key(state, window, Source::Gateway(Some("reply".into())));
+    let token = open_collab_editor(state, &key);
+    let catalog = CollaborationCatalog {
+        agents: vec![CollaborationAgent {
+            key: "custom".into(),
+            display_name: "复核".into(),
+            runtime: "acp".into(),
+            effective_model: None,
+            model_source: CollaborationModelSource::Inherited,
+            unavailable_reason: None,
+        }],
+        modes: vec![CollaborationMode::Direct],
+        actions: vec![],
+    };
+    let apply = |state: &mut Workbench, action, visible| {
+        let _ = update::update_window(state, window, Action::Collaboration(action), visible);
+    };
+    apply(state, Edit::Loaded(token.clone(), Ok(catalog)), true);
+    type_collab(state, window, token.clone(), '审');
+    apply(state, Edit::Choose(token.clone(), "custom".into()), true);
+    assert!(state.collaboration[&key].run.is_none());
+    apply(state, Edit::Submit(token.clone()), true);
+    let run = state.collaboration[&key].run.as_ref().unwrap();
+    let intent = run.body.collaboration().unwrap().unwrap();
+    assert_eq!(intent.body, "审@复核");
+    assert_eq!(run.body.agent.as_deref(), Some("main"));
+    assert!(run.body.session_id.is_none());
+    assert!(
+        matches!(intent.selection, Some(vw_api_session::CollaborationSelection::Mentions(m)) if m[0].key == "custom" && m[0].start == 3)
+    );
+    let request = run.request.clone();
+    let ticket = run.ticket.clone();
+    apply(state, Edit::Submit(token), true);
+    assert_eq!(
+        state.collaboration[&key].run.as_ref().unwrap().ticket,
+        ticket
+    );
+    let _ = update::update_window(state, window, Action::Dismiss, true);
+    state.selected = None;
+    let mut snapshot = CollaborationSnapshot {
+        run: CollaborationRun {
+            parent_session_id: "parent".into(),
+            parent_message_id: "user".into(),
+            request_id: request.clone(),
+            run_id: "run".into(),
+            seq: 1,
+            plan_version: 1,
+            status: CollaborationStatus::Running,
+            created_at_ms: 1,
+            updated_at_ms: 1,
+            finished_at_ms: None,
+            summary: String::new(),
+            actions: vec![],
+            error: None,
+        },
+        attempts: vec![],
+    };
+    apply(
+        state,
+        Edit::Progress(key.clone(), ticket.clone(), Some(snapshot.clone()), true),
+        false,
+    );
+    state.selected = Some("a".into());
+    let token = open_collab_editor(state, &key);
+    apply(state, Edit::Retry(token.clone()), true);
+    let run = state.collaboration[&key].run.as_ref().unwrap();
+    assert_eq!(run.request, request);
+    assert_ne!(run.ticket, ticket);
+    let current = run.ticket.clone();
+    type_collab(state, window, token, '改');
+    snapshot.run.run_id = "different".into();
+    snapshot.run.seq = 2;
+    apply(
+        state,
+        Edit::Progress(key.clone(), current, Some(snapshot), false),
+        true,
+    );
+    apply(state, Edit::Progress(key.clone(), ticket, None, true), true);
+    let editor = &state.collaboration[&key];
+    let run = editor.run.as_ref().unwrap();
+    assert!(run.pending && editor.draft.body().contains('改'));
+    assert_eq!(run.view.snapshot().unwrap().run.run_id, "run");
+    let tab = &state.projects["a"].tabs["reply"];
+    assert!(tab.turns.is_empty());
+    assert_eq!(tab.reply.text(), "ordinary");
+}
+
+#[tokio::test]
+async fn collab_33_shortcut_requires_insert_and_posts_only_to_collaboration_sdk() {
+    use collaboration::{Action as Edit, Source};
+    use serde_json::json;
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Workbench);
+    let state = &mut app.cli_workbench;
+    let key = collab_editor_key(state, window, Source::Chat(None));
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        (
+            "200 OK",
+            json!({"projects":[],"preferred_project":"a","terminal_available":false}),
+        ),
+        ("403 Forbidden", json!({"error":"denied"})),
+    ]);
+    state.client = Some(client);
+    let token = open_collab_editor(state, &key);
+    let submit = |state: &mut Workbench, action| {
+        update::update_window(state, window, Action::Collaboration(action), true)
+    };
+    let catalog = serde_json::from_value(json!({
+        "modes":["plan"],"actions":[],"agents":[{"key":"review","display_name":"A","runtime":"native","model_source":"inherited"}]
+    })).unwrap();
+    let _ = submit(state, Edit::Loaded(token.clone(), Ok(catalog)));
+    let _ = submit(state, Edit::Excerpt(token.clone(), "visible".into()));
+    assert_eq!(submit(state, Edit::Submit(token.clone())).units(), 0);
+    assert!(state.collaboration[&key].draft.body().is_empty());
+    let _ = submit(state, Edit::Insert(token.clone()));
+    let task = submit(state, Edit::Submit(token));
+    apply_launch_outputs(&mut app, task).await;
+    let requests = server.join().unwrap();
+    assert!(
+        requests[0]
+            .0
+            .starts_with("GET /v1/cli-workbench/projects?catalog_only=true")
+    );
+    assert!(
+        requests[1]
+            .0
+            .starts_with("POST /v1/chat/collaboration/stream?directory=%2Fprojects%2Fa ")
+    );
+    let body: vw_gateway_client::GatewayChatStreamRequest =
+        serde_json::from_str(&requests[1].1).unwrap();
+    assert_eq!(body.collaboration().unwrap().unwrap().body, "visible");
+    assert!(body.session_id.is_none());
+    let editor = &app.cli_workbench.collaboration[&key];
+    assert!(editor.run.as_ref().unwrap().view.snapshot().is_none());
+    assert_eq!(editor.draft.body(), "visible");
+}
+
+#[tokio::test]
+async fn collab_33_native_abandon_denial_and_duplicate_confirmation_never_type() {
+    use collaboration::{Action as Edit, Source};
+    use desktop_terminal::attached::AttachedTerminal;
+    use serde_json::json;
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Workbench);
+    let state = &mut app.cli_workbench;
+    let mut native = session("a", "native", Process::Running);
+    native.target = update::native_codex_target();
+    native.capabilities.delivery = CliWorkbenchDeliveryCapability::Draft;
+    native.capabilities.terminal = true;
+    let mut p = project("a", vec![native.clone()]);
+    p.select("native");
+    p.tabs.get_mut("native").unwrap().terminal.view = Some(AttachedTerminal::new(
+        "/projects/a".into(),
+        &iced::Theme::Dark,
+        true,
+    ));
+    state.projects.insert("a".into(), p);
+    state.terminal_available = true;
+    let (client, server) = workbench_recovery_desktop_gateway(vec![
+        (
+            "200 OK",
+            json!({"projects":[],"preferred_project":"a","terminal_available":true}),
+        ),
+        ("200 OK", json!([native])),
+        ("403 Forbidden", json!({"error":"denied"})),
+    ]);
+    state.client = Some(client);
+    let key = collab_editor_key(state, window, Source::Gateway(Some("native".into())));
+    let token = open_collab_editor(state, &key);
+    type_collab(state, window, token.clone(), '稿');
+    let send = |state: &mut Workbench, action| {
+        update::update_window(state, window, Action::Collaboration(action), true)
+    };
+    let input_count = |state: &mut Workbench| {
+        state
+            .projects
+            .get_mut("a")
+            .unwrap()
+            .tabs
+            .get_mut("native")
+            .unwrap()
+            .terminal
+            .view
+            .as_mut()
+            .unwrap()
+            .take_input()
+            .0
+            .len()
+    };
+    let _ = send(state, Edit::Preview(token.clone()));
+    let preview = state.collaboration[&key]
+        .preview
+        .as_ref()
+        .unwrap()
+        .id
+        .clone();
+    let _ = send(state, Edit::Abandon(token.clone(), preview.clone()));
+    assert_eq!(
+        send(state, Edit::Confirm(token.clone(), preview)).units(),
+        0
+    );
+    assert_eq!(input_count(state), 0);
+    let _ = send(state, Edit::Preview(token.clone()));
+    let preview = state.collaboration[&key]
+        .preview
+        .as_ref()
+        .unwrap()
+        .id
+        .clone();
+    let confirm = Edit::Confirm(token, preview);
+    let task = send(state, confirm.clone());
+    assert_eq!(send(state, confirm).units(), 0);
+    assert_eq!(input_count(state), 0);
+    apply_launch_outputs(&mut app, task).await;
+    let requests = server.join().unwrap();
+    assert_eq!(
+        requests
+            .iter()
+            .filter(|(r, _)| r.starts_with("POST "))
+            .count(),
+        1
+    );
+    assert!(requests[2].0.contains("/messages "));
+    assert_eq!(input_count(&mut app.cli_workbench), 0);
+    let tab = &app.cli_workbench.projects["a"].tabs["native"];
+    assert!(tab.drafts.is_empty() && tab.turns.is_empty());
+    assert!(app.cli_workbench.collaboration[&key].run.is_none());
+}
+
+#[test]
+fn collab_33_created_draft_still_requires_a_separate_manual_paste() {
+    use collaboration::{Action as Edit, Source};
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Workbench);
+    let state = &mut app.cli_workbench;
+    let mut native = session("a", "managed", Process::Running);
+    native.target = CliWorkbenchTarget::ManagedCodex {
+        model: "configured".into(),
+    };
+    native.capabilities.delivery = CliWorkbenchDeliveryCapability::Draft;
+    native.capabilities.terminal = true;
+    let mut p = project("a", vec![native]);
+    p.select("managed");
+    state.projects.insert("a".into(), p);
+    state.terminal_available = true;
+    let key = collab_editor_key(state, window, Source::Gateway(Some("managed".into())));
+    let token = open_collab_editor(state, &key);
+    type_collab(state, window, token.clone(), 'x');
+    let apply = |state: &mut Workbench, a| {
+        update::update_window(state, window, Action::Collaboration(a), true)
+    };
+    let _ = apply(state, Edit::Preview(token.clone()));
+    let preview = state.collaboration[&key].preview.as_ref().unwrap();
+    let ticket = preview.id.clone();
+    let request_id = preview.request.clone();
+    let _ = apply(state, Edit::Confirm(token.clone(), ticket.clone()));
+    let draft = CliWorkbenchDraft {
+        id: CliWorkbenchMessageId {
+            request_id: request_id.clone(),
+            sender_user_id: "user".into(),
+            target_session_id: "managed".into(),
+        },
+        text: "x".into(),
+    };
+    let _ = apply(
+        state,
+        Edit::Created(key.clone(), ticket.clone(), Some(draft)),
+    );
+    assert!(matches!(&state.dialog,Some(Dialog::ReadDraft(_,id)) if id == &request_id));
+    assert_eq!(apply(state, Edit::Confirm(token, ticket)).units(), 0);
+    let tab = &state.projects["a"].tabs["managed"];
+    assert_eq!(tab.drafts.len(), 1);
+    assert!(tab.turns.is_empty() && state.collaboration[&key].run.is_none());
+}

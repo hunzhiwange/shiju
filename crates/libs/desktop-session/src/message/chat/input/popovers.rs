@@ -11,6 +11,7 @@ pub enum ComposerScene {
 #[derive(Debug, Clone)]
 pub enum WorkbenchTaskSchedulerPage {
     Modes,
+    Collaboration,
     Agents { mode: WorkbenchTaskMode, catalog: WorkbenchTaskAgentCatalog },
     Native { agent: WorkbenchTaskAgent, state: super::super::native::Native, query: String },
     Managed(WorkbenchTaskAgent),

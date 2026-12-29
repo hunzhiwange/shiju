@@ -21,6 +21,24 @@ pub(super) fn set_page(app: &mut App, page: Option<Page>) -> Task<Message> {
     if !popovers.media_shortcuts {
         return Task::none();
     }
+    if matches!(page, Some(Page::Collaboration)) {
+        if !matches!(popovers.workbench_task_scheduler, Some(Page::Modes)) {
+            return Task::none();
+        }
+        popovers.set_media_shortcuts(false);
+        let session = app.session_state.active_session_id.clone();
+        let directory = match session.as_deref() {
+            Some(id) => app.known_session_directory(id),
+            None => app.navigation_tabs.project_path.clone(),
+        };
+        let Some(directory) = directory.filter(|d| !d.is_empty()) else {
+            return app.show_localized_toast(ToastKind::Error, "请先打开工作台项目", vec![]);
+        };
+        // Only the visible composer. Never include history, attachments or terminal output.
+        let input = &app.current_session_runtime().input_editor;
+        let excerpt = input.selection().unwrap_or_else(|| input.text());
+        return cli_workbench::open_collaboration(app, directory, session, excerpt);
+    }
     let was_searching = matches!(popovers.workbench_task_scheduler, Some(Page::Models { .. }));
     let searching = matches!(page, Some(Page::Models { .. }));
     let loading = match &page {

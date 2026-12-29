@@ -1896,7 +1896,10 @@ fn draft_dialog<'a>(
                 ),
                 control(
                     ui.label("粘贴到终端"),
-                    enabled.then(|| ui.msg(Action::PasteDraft(key.clone(), request.into()))),
+                    (enabled && !state.legacy_projects && state.selected.as_ref() == Some(&key.project)
+                        && state.projects.get(&key.project).and_then(|p| p.tabs.get(&key.session))
+                            .is_some_and(super::collaboration::manual))
+                        .then(|| ui.msg(Action::PasteDraft(key.clone(), request.into()))),
                     true
                 ),
             ]

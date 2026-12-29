@@ -59,11 +59,19 @@ pub(super) fn view(i18n: I18n, scheduler: Scheduler<'_>) -> Element<'_, Message>
                 ),
             ].spacing(5).width(Length::Fill).into()
         }
-        Page::Modes => modes(i18n),
+        Page::Collaboration | Page::Modes => modes(i18n),
         Page::Agents { mode, catalog } => agents(i18n, *mode, catalog),
         Page::Managed(agent) => managed(i18n, agent),
         Page::Models { agent, query } => model_picker(i18n, scheduler.models, agent, query),
     }
+}
+
+#[cfg(test)]
+#[path = "workbench_task_shortcut_tests.rs"]
+mod tests;
+
+fn collaborate() -> Message {
+    Message::WorkbenchTaskSchedulerPageChanged(Some(Page::Collaboration))
 }
 
 fn modes(i18n: I18n) -> Element<'static, Message> {
@@ -72,6 +80,7 @@ fn modes(i18n: I18n) -> Element<'static, Message> {
             i18n.__("工作台任务调度"),
             Some(Message::WorkbenchTaskSchedulerPageChanged(None)),
         ),
+        shortcut_item(i18n.__("协作任务"), None, Icon::Code, Some(collaborate())),
         shortcut_item(
             "ACP",
             Some(i18n.__("客户端模型").into()),

@@ -44,8 +44,8 @@ const TOOLBAR_BUTTON_INSET: f32 = 3.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct View {
-    window: window::Id,
-    i18n: I18n,
+    pub(super) window: window::Id,
+    pub(super) i18n: I18n,
     locale: config_ui::DesktopLocale,
     pub(super) surface: Surface,
     status_animation_frame: usize,
@@ -94,10 +94,16 @@ pub(crate) fn terminal_launch_menu(
     let project_id = id.to_owned();
     let gateway_pane =
         project.layout_panes(group).map_or(project.panes.focused, |panes| panes.focused);
-    launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
+    let launch = launch_menu(i18n, launch_choices(state, i18n), false, move |choice| match choice.target {
         CliWorkbenchTarget::Shell => new_shell(),
         target => ui.msg(Action::Start(project_id.clone(), group, target, gateway_pane)),
-    })
+    });
+    let local = app.terminal.group_panes(group)
+        .and_then(|panes| panes.grid.get(local_pane))
+        .and_then(|pane| pane.active_id);
+    let source = super::collaboration::Source::Local(local);
+    row![launch, super::collaboration::entry(ui, state, id, group, source)]
+        .align_y(Alignment::Center).into()
 }
 
 pub(crate) fn terminal_gateway_view(
@@ -187,7 +193,7 @@ pub(crate) fn terminal_overlay<'a>(
         && !crate::app::digital_employees::chat_picker::is_open(app)
         && let Some(id) = app.main_window_id
     {
-        return overlay(View::new(app, id, Surface::Terminal), state, base);
+        return overlay(app, View::new(app, id, Surface::Terminal), state, base);
     }
     base
 }
@@ -284,14 +290,17 @@ pub(crate) fn view(app: &App, id: window::Id) -> Element<'_, Message> {
         if crate::app::digital_employees::chat_picker::is_open(app) {
             base
         } else {
-            overlay(ui, state, base)
+            overlay(app, ui, state, base)
         }
     })
     .into()
 }
 
-fn overlay<'a>(ui: View, state: &'a Workbench, base: Element<'a, Message>) -> Element<'a, Message> {
+fn overlay<'a>(app: &App, ui: View, state: &'a Workbench, base: Element<'a, Message>) -> Element<'a, Message> {
     match &state.dialog {
+        Some(Dialog::Collaboration(key, token)) => {
+            super::collaboration::view(app, ui, state, key, token, base)
+        }
         Some(Dialog::Ssh(panel)) => super::ssh::view(ui, base, state, panel),
         Some(Dialog::ReadDraft(key, request)) => draft_dialog(ui, base, state, key, request),
         Some(Dialog::LaunchAgent(dialog)) => agent_launch_dialog(ui, base, state, dialog),
@@ -300,7 +309,7 @@ fn overlay<'a>(ui: View, state: &'a Workbench, base: Element<'a, Message>) -> El
     }
 }
 
-fn control<'a>(
+pub(super) fn control<'a>(
     label: impl Into<String>,
     action: Option<Message>,
     primary: bool,
@@ -1100,7 +1109,13 @@ fn workspace<'a>(
                     target => ui.msg(Action::Start(project_id.into(), layout, target, pane)),
                 },
             );
-            let mut controls = row![launch].align_y(Alignment::Center);
+            let source = super::collaboration::Source::Gateway(
+                current.map(|tab| tab.session.id.clone()),
+            );
+            let mut controls = row![
+                launch,
+                super::collaboration::entry(ui, state, project_id, layout, source),
+            ].align_y(Alignment::Center);
             if super::update::split_target(state, current).is_some() {
                 let split =
                     terminal_panel::split_control(panes, ui.locale, pane, TOOLBAR_BUTTON_INSET)
@@ -1689,7 +1704,7 @@ fn dialog_view<'a>(
     let confirm = ui.msg(Action::Confirm);
     let draft = match dialog {
         Dialog::Rename(_, draft) | Dialog::RenameLayout(_, _, draft) => draft,
-        Dialog::ReadDraft(..) | Dialog::LaunchAgent(..) | Dialog::Ssh(..) => return base,
+        Dialog::Collaboration(..) | Dialog::ReadDraft(..) | Dialog::LaunchAgent(..) | Dialog::Ssh(..) => return base,
     };
     let title = ui.label("重命名");
     let enabled = !draft.trim().is_empty();

@@ -747,3 +747,16 @@ async fn file_index(
         .await?;
     Ok(FileTreeIndexSnapshot::from_dto(&checkout.base_directory, &files.root).files)
 }
+
+pub(super) fn collaboration_input(
+    ui: View,
+    token: Id,
+    event: input_editor::AgentEditorEvent,
+) -> Message {
+    match event {
+        input_editor::AgentEditorEvent::Edit(edit) => {
+            ui.msg(WorkbenchAction::Collaboration(super::collaboration::Action::Edit(token, edit)))
+        }
+        input_editor::AgentEditorEvent::Chat(_) => Message::None,
+    }
+}

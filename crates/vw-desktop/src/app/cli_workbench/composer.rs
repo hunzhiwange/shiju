@@ -131,3 +131,25 @@ pub(super) fn view<'a>(
     }
     composer.view().into()
 }
+
+pub(super) fn collaboration_editor<'a>(
+    app: &App,
+    ui: View,
+    token: iced::widget::Id,
+    content: &'a iced::widget::text_editor::Content,
+    draft: &'a session_ui_types::CollaborationDraft,
+) -> Element<'a, Message> {
+    use desktop_chat_input::input_panel::{
+        input_editor::ComposerEditor, slice_message::Message as Input,
+    };
+
+    let field = ComposerEditor::new(content);
+    let editor = field
+        .plain_field(&composer_appearance(app), false)
+        .id(token.clone())
+        .placeholder(ui.label("协作任务"))
+        .on_action(Input::InputEditorAction);
+    field
+        .view_with_agents(editor.into(), draft)
+        .map(move |event| composer_context::collaboration_input(ui, token.clone(), event))
+}

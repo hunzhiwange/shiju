@@ -3798,3 +3798,225 @@ fn session_mode_badges_compact_tui_and_adapt_muted_colors_to_dark_theme() {
     let (tui_light_fg, _) = SessionModeIcon::Tui.colors(&Theme::Light);
     assert!(tui_dark_fg.a <= 0.50 && tui_light_fg.a <= 0.50);
 }
+
+fn collab_editor_key(
+    state: &Workbench,
+    window: window::Id,
+    source: collaboration::Source,
+) -> collaboration::Key {
+    let (id, project) = state.selected_project().unwrap();
+    collaboration::Key {
+        window,
+        surface: state.surface,
+        project: id.into(),
+        directory: project.directory.clone(),
+        layout: project.active_layout,
+        source,
+        scope: state.scope_generation,
+    }
+}
+
+fn open_collab_editor(state: &mut Workbench, key: &collaboration::Key) -> iced::widget::Id {
+    let _ = update::update_window(
+        state,
+        key.window,
+        Action::Collaboration(collaboration::Action::Open(key.clone())),
+        true,
+    );
+    let Some(Dialog::Collaboration(current, id)) = &state.dialog else { panic!("missing editor") };
+    assert!(current == key);
+    id.clone()
+}
+
+fn type_collab(state: &mut Workbench, window: window::Id, id: iced::widget::Id, c: char) {
+    let edit = desktop_chat_input::input_panel::input_editor::AgentEdit::Action(
+        text_editor::Action::Edit(text_editor::Edit::Insert(c)),
+    );
+    let _ = update::update_window(
+        state,
+        window,
+        Action::Collaboration(collaboration::Action::Edit(id, edit)),
+        true,
+    );
+}
+
+#[test]
+fn collab_26_two_windows_projects_surfaces_and_local_tabs_restore_without_shell() {
+    use collaboration::Source;
+    let first = window::Id::unique();
+    let second = window::Id::unique();
+    let mut state = Workbench::default();
+    for id in ["a", "b"] {
+        state.projects.insert(id.into(), project(id, vec![]));
+    }
+    for (window, project, surface, source, c) in [
+        (first, "a", Surface::Workbench, Source::Gateway(None), '甲'),
+        (first, "b", Surface::Workbench, Source::Gateway(None), '乙'),
+        (second, "a", Surface::Workbench, Source::Gateway(None), '丙'),
+        (first, "a", Surface::Terminal, Source::Gateway(None), '丁'),
+        (first, "a", Surface::Terminal, Source::Local(Some(2)), '戊'),
+        (first, "a", Surface::Terminal, Source::Local(Some(3)), '己'),
+    ] {
+        state.surface = surface;
+        state.selected = Some(project.into());
+        let key = collab_editor_key(&state, window, source);
+        let token = open_collab_editor(&mut state, &key);
+        assert!(state.collaboration[&key].draft.body().is_empty());
+        type_collab(&mut state, window, token, c);
+        let _ = update::update_window(&mut state, window, Action::Dismiss, true);
+        assert!(!state.starting && state.projects[project].tabs.is_empty());
+    }
+    state.surface = Surface::Workbench;
+    let key = collab_editor_key(&state, first, Source::Gateway(None));
+    let token = open_collab_editor(&mut state, &key);
+    type_collab(&mut state, second, token.clone(), 'x');
+    assert_eq!(state.collaboration[&key].content.text(), "甲");
+    assert_eq!(state.collaboration.len(), 6);
+    state.invalidate_employees();
+    type_collab(&mut state, first, token, 'x');
+    assert!(state.collaboration.is_empty() && state.dialog.is_none());
+}
+
+#[test]
+fn collab_26_split_focus_and_late_catalog_preserve_reply_and_model() {
+    use collaboration::{Action as Edit, Source};
+    use vw_api_session::{
+        CollaborationAgent, CollaborationCatalog, CollaborationError, CollaborationMode,
+        CollaborationModelSource,
+    };
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Workbench);
+    let state = &mut app.cli_workbench;
+    let mut original = session("a", "one", Process::Ready);
+    original.acp_model = Some("original".into());
+    let mut p = project("a", vec![original]);
+    let pane = p.panes.focused;
+    p.place_started(
+        session("a", "two", Process::Ready),
+        p.active_layout,
+        pane,
+        Some(pane_grid::Direction::Down),
+    );
+    p.tabs.get_mut("one").unwrap().reply = text_editor::Content::with_text("reply");
+    state.projects.insert("a".into(), p);
+    let key = collab_editor_key(state, window, Source::Gateway(Some("one".into())));
+    let old = open_collab_editor(state, &key);
+    type_collab(state, window, old.clone(), '@');
+    let _ = update::update_window(state, window, Action::Dismiss, true);
+    assert_eq!(state.projects["a"].panes.focused, pane);
+    let other = collab_editor_key(state, window, Source::Gateway(Some("two".into())));
+    let _ = open_collab_editor(state, &other);
+    assert!(state.collaboration[&other].draft.body().is_empty());
+    let _ = update::update_window(state, window, Action::Dismiss, true);
+    let token = open_collab_editor(state, &key);
+    let agent = CollaborationAgent {
+        key: "review-x".into(),
+        display_name: "复查".into(),
+        runtime: "native".into(),
+        effective_model: None,
+        model_source: CollaborationModelSource::Inherited,
+        unavailable_reason: None,
+    };
+    let mut blocked = agent.clone();
+    blocked.key = "blocked".into();
+    blocked.unavailable_reason = Some(CollaborationError::Denied);
+    let catalog = CollaborationCatalog {
+        agents: vec![agent, blocked],
+        modes: vec![CollaborationMode::Direct],
+        actions: vec![],
+    };
+    assert_eq!(
+        collaboration::disabled(&catalog, &catalog.agents[1]),
+        Some(CollaborationError::Denied)
+    );
+    let mut pty = catalog.agents[0].clone();
+    pty.runtime = "pty".into();
+    assert_eq!(
+        collaboration::disabled(&catalog, &pty),
+        Some(CollaborationError::InsufficientCapability)
+    );
+    let apply = |state: &mut Workbench, action| {
+        let _ = update::update_window(state, window, Action::Collaboration(action), true);
+    };
+    apply(state, Edit::Loaded(old, Ok(catalog.clone())));
+    assert!(state.collaboration[&key].catalog.is_none());
+    apply(state, Edit::Loaded(token.clone(), Ok(catalog)));
+    apply(state, Edit::Choose(token.clone(), "blocked".into()));
+    assert_eq!(state.collaboration[&key].draft.body(), "@");
+    apply(state, Edit::Choose(token, "review-x".into()));
+    assert_eq!(state.collaboration[&key].draft.mentions()[0].key, "review-x");
+    assert_eq!(state.collaboration[&key].content.text(), "@复查");
+    let _ = update::update_window(state, window, Action::Dismiss, true);
+    let p = &state.projects["a"];
+    assert_eq!(p.panes.focused, pane);
+    let tab = p.active_tab().unwrap();
+    assert_eq!(tab.reply.text(), "reply");
+    assert_eq!(tab.session.acp_model.as_deref(), Some("original"));
+    assert!(tab.turns.is_empty());
+}
+
+#[test]
+fn collab_26_native_draft_requires_manual_confirmation_and_shell_ssh_are_unsupported() {
+    let mut native = session("a", "native", Process::Running);
+    native.capabilities.delivery = CliWorkbenchDeliveryCapability::Draft;
+    native.capabilities.terminal = true;
+    native.target = update::native_codex_target();
+    let mut state = Workbench::default();
+    state.selected = Some("a".into());
+    let mut p = project("a", vec![native]);
+    p.select("native");
+    let tab = p.tabs.get_mut("native").unwrap();
+    for (target, manual) in [
+        (CliWorkbenchTarget::Shell, false),
+        (CliWorkbenchTarget::Ssh { connection_id: "host".into() }, false),
+        (CliWorkbenchTarget::ManagedCodex { model: "configured".into() }, true),
+        (update::native_codex_target(), true),
+    ] {
+        tab.session.target = target;
+        assert_eq!(collaboration::manual(tab), manual);
+    }
+    tab.drafts.push(CliWorkbenchDraft { id: message("native", 1, "").id, text: "pending".into() });
+    state.projects.insert("a".into(), p);
+    let window = window::Id::unique();
+    let source =
+        collab_editor_key(&state, window, collaboration::Source::Gateway(Some("native".into())));
+    let token = open_collab_editor(&mut state, &source);
+    type_collab(&mut state, window, token, 'x');
+    let _ = update::update_window(
+        &mut state,
+        window,
+        Action::ShowDraft(key("a", "native"), "req".into()),
+        true,
+    );
+    assert!(matches!(state.dialog, Some(Dialog::ReadDraft(..))));
+    let tab = &state.projects["a"].tabs["native"];
+    assert!(tab.turns.is_empty() && tab.terminal.view.is_none() && tab.resolving_draft.is_none());
+    assert_eq!(tab.drafts[0].text, "pending");
+    assert_eq!(state.collaboration[&source].draft.body(), "x");
+}
+
+#[test]
+fn collab_26_dock_group_change_closes_menu_and_restores_only_source_draft() {
+    let mut app = App::new().0;
+    let window = setup_agent_launch(&mut app, Surface::Terminal);
+    let dock = app.terminal.active_group();
+    let state = &mut app.terminal_ssh;
+    let sync = |state: &mut Workbench, terminal: &super::super::TerminalState| {
+        state.sync_terminal_group(Some("/projects/a"), terminal, []);
+    };
+    sync(state, &app.terminal);
+    let first = collab_editor_key(state, window, collaboration::Source::Local(None));
+    let old = open_collab_editor(state, &first);
+    type_collab(state, window, old.clone(), 'a');
+    assert!(app.terminal.new_group());
+    sync(state, &app.terminal);
+    assert!(state.dialog.is_none());
+    let other = collab_editor_key(state, window, collaboration::Source::Local(None));
+    let _ = open_collab_editor(state, &other);
+    type_collab(state, window, old, 'x');
+    assert!(state.collaboration[&other].draft.body().is_empty());
+    assert!(app.terminal.select_group(dock));
+    sync(state, &app.terminal);
+    let _ = open_collab_editor(state, &first);
+    assert_eq!(state.collaboration[&first].content.text(), "a");
+}

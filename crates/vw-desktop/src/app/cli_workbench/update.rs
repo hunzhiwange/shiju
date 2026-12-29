@@ -177,6 +177,7 @@ pub(crate) struct DuplicateOutcome {
 
 #[derive(Clone)]
 pub(crate) enum Action {
+    Collaboration(super::collaboration::Action),
     Ssh(ssh::Action),
     Refresh,
     RefreshAgentStatus,
@@ -314,12 +315,24 @@ fn update_surface(app: &mut App, surface: Surface, mut event: Event) -> Task<Mes
     use crate::app::Screen;
     use crate::app::workbench_projects;
 
+    match &event {
+        Event::Window(id, Action::Collaboration(_))
+            if app.main_window_id != Some(*id) || !surface.dialog_visible(app) =>
+        {
+            return Task::none();
+        }
+        Event::Response(id, _, Action::Collaboration(_)) if app.main_window_id != Some(*id) => {
+            return Task::none();
+        }
+        _ => {}
+    }
     match event {
         Event::Window(
             id,
             Action::ReplyInput(..) | Action::ReplyVoice(..) | Action::SendReply(_),
         ) if app.main_window_id != Some(id)
             || !surface.reply_visible(app)
+            || matches!(surface.state(app).dialog, Some(Dialog::Collaboration(..)))
             || !current_scope(surface.state(app)) =>
         {
             return Task::none();
@@ -793,6 +806,7 @@ pub(super) fn bind_scope(state: &mut Workbench) -> bool {
     state.native_apps.clear();
     state.legacy_native_catalog = false;
     state.scope_generation += 1;
+    state.collaboration = Default::default();
     state.projects.clear();
     state.legacy_projects = false;
     state.legacy_poll_cursor = 0;
@@ -1358,6 +1372,9 @@ pub(super) fn update_window(
     visible: bool,
 ) -> Task<Message> {
     match action {
+        Action::Collaboration(action) => {
+            return super::collaboration::update(state, id, action, visible);
+        }
         Action::Ssh(action) => return ssh::update(state, id, action),
         Action::Refresh if !state.discovering => return reload_projects(state, id),
         Action::RefreshAgentStatus => return refresh_sessions(state, id, true),
@@ -2172,7 +2189,9 @@ pub(super) fn update_window(
             _ => {}
         },
         Action::Dismiss => {
-            state.dialog = None;
+            if let Some(Dialog::Collaboration(key, _)) = state.dialog.take() {
+                return super::collaboration::restore_focus(state, &key);
+            }
             return super::terminal::focus(state);
         }
         Action::ShowDraft(key, request) => {

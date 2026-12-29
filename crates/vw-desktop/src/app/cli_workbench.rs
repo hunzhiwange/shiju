@@ -20,6 +20,7 @@ use vw_api_types::cli_workbench::{
 
 use super::{App, Message};
 
+mod collaboration;
 mod composer;
 mod composer_context;
 mod conversation;
@@ -247,6 +248,7 @@ pub(crate) fn terminal_dock_visible(app: &App) -> bool {
 
 #[derive(Default)]
 pub(crate) struct Workbench {
+    collaboration: collaboration::State,
     surface: Surface,
     scope: Option<update::Scope>,
     recovery_round: recovery::State,
@@ -407,6 +409,7 @@ struct Turn {
 }
 
 enum Dialog {
+    Collaboration(collaboration::Key, iced::widget::Id),
     Rename(SessionKey, String),
     RenameLayout(String, u64, String),
     ReadDraft(SessionKey, String),
@@ -1033,6 +1036,10 @@ impl Workbench {
     }
 
     pub(super) fn invalidate_employees(&mut self) {
+        self.collaboration = Default::default();
+        if matches!(self.dialog, Some(Dialog::Collaboration(..))) {
+            self.dialog = None;
+        }
         if matches!(&self.dialog, Some(Dialog::LaunchAgent(dialog)) if dialog.is_employee()) {
             self.dialog = None;
         }
@@ -1134,6 +1141,9 @@ impl Workbench {
             .filter(|id| terminal.groups().all(|(group, _)| group != *id))
             .peekable();
         let group = terminal.active_group();
+        if matches!(&self.dialog, Some(Dialog::Collaboration(key, _)) if key.layout != group) {
+            self.dialog = None;
+        }
         if project.active_layout != group {
             if project.active_layout == 1
                 && project.parked_layouts.is_empty()

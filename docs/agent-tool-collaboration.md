@@ -1,5 +1,8 @@
 # AgentTool 团队协作
 
+从聊天、TUI、命令行或 Workbench 发起协作，请看[多智能体协作使用与验收](多智能体协作使用与验收.md)。
+协作按父会话和运行 ID 查询与停止。下文的 AgentTool 操作面向子会话，不能用子会话 ID 代替运行 ID。
+
 AgentTool 支持 `launch`（别名 `spawn`）、`run`、`status`、`wait`、`stop`、
 `list_agents`、`send_message` 和 `followup_task`。任务身份为真实持久化 session ID。
 `launch` 返回后父任务可以继续；`run` 等待结果。团队额度由共享协调器维护，
@@ -44,7 +47,7 @@ session/multi_agents.rs；这是行为对齐，不代表复制其模型能力。
 
 ## 聚焦验收
 
-`cargo test -p vw-agent --lib agcollab_ -- --nocapture` 覆盖协作协议、权限拒绝、
+`python3 scripts/cargo_slot.py cargo test -p vw-agent --lib agcollab_ -- --nocapture` 覆盖协作协议、权限拒绝、
 嵌套额度、取消、续派、Gateway processor 和 QueryEngine 的模型边界。
 `agcollab_end_to_end_team_workflow` 用真实持久存储和 AgentTool 启动两个子任务，
 通过屏障确认重叠执行及父继续工作，再验证父子/兄弟通信、同 session 续派和结果一次消费。

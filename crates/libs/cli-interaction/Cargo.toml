@@ -4,6 +4,9 @@ version = "0.7.10"
 edition = "2024"
 license = "MIT"
 
+[features]
+roundtrip-test-support = []
+
 [dependencies]
 vw-api-session = { path = "../api-session" }
 product-version = { path = "../product-version" }

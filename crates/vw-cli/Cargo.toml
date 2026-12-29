@@ -29,6 +29,8 @@ agent-defaults = ["cli-bootstrap/agent-defaults"]
 channel-lark = ["cli-bootstrap/channel-lark"]
 
 [dev-dependencies]
+portable-pty = "0.9"
+cli-interaction = { path = "../libs/cli-interaction", features = ["roundtrip-test-support"] }
 axum = "0.8"
 agent-config = { path = "../libs/agent-config" }
 config-gateway = { path = "../libs/config-gateway" }

@@ -408,3 +408,26 @@ fn write_json(stream: &mut std::net::TcpStream, body: &str) {
     );
     stream.write_all(response.as_bytes()).expect("write response");
 }
+
+#[test]
+fn collab_43_keyboard_keeps_plain_input_local_and_opens_read_only_history() {
+    use crossterm::event::{Event, KeyCode, KeyEvent, KeyModifiers};
+    let temp = tempfile::tempdir().unwrap();
+    let mut state = TuiState::default();
+    state.session.session_id = Some("parent".into());
+    let mut app = V3GatewayApp::new(runtime(9, temp.path().into()), state);
+    let mut runner = ActiveRunner::new();
+    let mut view = session_ui_types::CollaborationView::default();
+    view.apply_snapshot(crate::bridge_tests::collab_snapshot("succeeded", 4));
+    app.project_collaboration(&view);
+    let key = |code| Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+    for event in [Event::Paste("普通 草稿".into()), key(KeyCode::F(6)), key(KeyCode::Enter)] {
+        super::app::apply_ready_terminal_events(&mut app, &mut runner, event, || Ok(None)).unwrap();
+    }
+    assert!(runner.has_transcript_pager());
+    super::app::apply_ready_terminal_events(&mut app, &mut runner, key(KeyCode::Esc), || Ok(None))
+        .unwrap();
+    assert!(!runner.has_transcript_pager());
+    assert!(!runner.has_active_stream());
+    assert_eq!(app.widget().draft(), "普通 草稿");
+}

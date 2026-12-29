@@ -473,3 +473,29 @@ fn approval_request(kind: V3ApprovalKind, title: &str) -> V3ApprovalRequest {
         ],
     )
 }
+
+#[test]
+fn collab_43_terminal_backend_deduplicates_terminal_replay() {
+    use ratatui::{Terminal, backend::TestBackend};
+    let mut app = gateway_app();
+    app.state_mut().session.session_id = Some("parent".into());
+    let mut view = session_ui_types::CollaborationView::default();
+    for (status, seq) in [("running", 1), ("cancelled", 3), ("running", 2), ("cancelled", 3)] {
+        view.apply_snapshot(crate::bridge_tests::collab_snapshot(status, seq));
+        app.project_collaboration(&view);
+    }
+    for (width, height) in SIZES {
+        let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
+        let mut pager = TranscriptPager::new(app.transcript_lines(width, false));
+        terminal
+            .draw(|frame| {
+                let area = frame.area();
+                pager.render(area, frame.buffer_mut());
+            })
+            .unwrap();
+        let rendered = buffer_text(terminal.backend().buffer(), Rect::new(0, 0, width, height));
+        assert_eq!(rendered.matches("Returned").count(), 1, "{rendered}");
+        assert!(rendered.contains("Cancelled"), "{rendered}");
+        assert!(!rendered.contains("private-model"));
+    }
+}

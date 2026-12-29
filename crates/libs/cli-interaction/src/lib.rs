@@ -91,3 +91,6 @@ mod terminal_req_09_tests;
 
 #[cfg(test)]
 mod terminal_req_12_tests;
+
+#[cfg(feature = "roundtrip-test-support")]
+pub use app::roundtrip::terminal_turn;

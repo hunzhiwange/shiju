@@ -1478,7 +1478,10 @@ fn session_content<'a>(
                 "终端连接已断开"
             };
             notices.push(settings_error_banner(ui.label(label)));
-            if !tab.stopping && !tab.terminal.finished && (!tab.missing || disconnected) {
+            if !tab.stopping
+                && !tab.terminal.finished
+                && (disconnected || (!tab.missing && tab.session.state != Process::Exited))
+            {
                 notices.push(
                     control(
                         ui.label("重新连接"),

@@ -475,6 +475,10 @@ impl AgentLaunch {
 }
 
 impl Tab {
+    fn reopenable_session(&self) -> bool {
+        self.missing || (self.session.capabilities.terminal && self.session.state == Process::Exited)
+    }
+
     fn new(session: CliWorkbenchSession) -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static NEXT_VIEW_ID: AtomicU64 = AtomicU64::new(1);
@@ -816,7 +820,8 @@ impl Project {
     }
 
     fn replace_missing_tab(&mut self, id: &str, session: CliWorkbenchSession) -> bool {
-        let Some(old) = self.tabs.get(id).filter(|tab| tab.missing && !tab.hidden) else {
+        let Some(old) = self.tabs.get(id).filter(|tab| tab.reopenable_session() && !tab.hidden)
+        else {
             return false;
         };
         let mut tab = Tab::new(session);

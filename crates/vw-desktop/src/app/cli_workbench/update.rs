@@ -2073,6 +2073,9 @@ pub(super) fn update_window(
                     {
                         let is_terminal = session.capabilities.terminal;
                         let session_id = session.id.clone();
+                        let listed_exit = project.tabs.get(&key.session).is_some_and(|tab| {
+                            !tab.missing && tab.session.state == Process::Exited
+                        });
                         if !project.replace_missing_tab(&key.session, session.clone()) {
                             project
                                 .tabs
@@ -2086,8 +2089,13 @@ pub(super) fn update_window(
                                     start_default_shell(state, id, visible),
                                 ]);
                             }
-                        } else if is_terminal && state.selected.as_ref() == Some(&key.project) {
-                            tick = Task::done(Message::CliWorkbench(Event::TerminalTick));
+                        } else {
+                            if listed_exit && session_id != key.session {
+                                state.workspace.dismiss_session(key.project.clone(), key.session.clone());
+                            }
+                            if is_terminal && state.selected.as_ref() == Some(&key.project) {
+                                tick = Task::done(Message::CliWorkbench(Event::TerminalTick));
+                            }
                         }
                         if employee_target(&target)
                             && let Some((name, emp_target)) = employee
@@ -3500,7 +3508,8 @@ fn stop(state: &mut Workbench, id: window::Id, key: SessionKey) -> Task<Message>
 }
 
 pub(super) fn can_reopen(state: &Workbench, project: &Project, tab: &super::Tab) -> bool {
-    tab.missing
+    tab.reopenable_session()
+        && !tab.stopping
         && !tab.native_picker.native_pending()
         && tab.recovery.is_none()
         && !project.recovery_pending

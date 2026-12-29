@@ -101,6 +101,30 @@ fn transient_session_refresh_preserves_attached_terminal_but_auth_failure_blocks
 }
 
 #[test]
+fn listed_exited_terminal_reopens_in_place_without_rediscovery() {
+    let mut state = Workbench::default();
+    state.selected = Some("a".into());
+    state.terminal_available = true;
+    state.legacy_native_catalog = true;
+    let mut old = native_recovery_session();
+    let mut current = project("a", vec![old.clone()]);
+    let view = current.tabs["native"].view_id;
+    assert!(!update::can_reopen(&state, &current, &current.tabs["native"]));
+    old.state = Process::Exited;
+    current.merge_sessions(vec![old.clone()]);
+    assert!(update::can_reopen(&state, &current, &current.tabs["native"]));
+    state.projects.insert("a".into(), current);
+    let mut new = native_recovery_session();
+    new.id = "replacement".into();
+    let action = Action::Reopened(key("a", "native"), new.target.clone(), false, Ok(new.clone()));
+    let _ = update::update_window(&mut state, window::Id::unique(), action, true);
+    let current = state.projects.get_mut("a").unwrap();
+    state.workspace.merge_sessions("a", current, vec![old, new]);
+    assert!(!current.tabs.contains_key("native"));
+    assert_eq!(current.tabs["replacement"].view_id, view);
+}
+
+#[test]
 fn manual_terminal_reconnect_skips_backoff_and_keeps_attachment() {
     use desktop_terminal::attached::AttachedTerminal;
     use vw_api_types::cli_workbench::{CliWorkbenchErrorCode, CliWorkbenchTerminalOutput};

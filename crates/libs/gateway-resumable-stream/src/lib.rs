@@ -12,7 +12,7 @@ use axum::response::{IntoResponse, Response, Sse};
 use futures_util::stream;
 use sha2::{Digest, Sha256};
 use tokio::sync::watch;
-use vw_api_transport::id::TenantScope;
+use vw_api_transport::id::{ProjectScope, TenantScope};
 
 use gateway_types::ApiError;
 
@@ -30,11 +30,64 @@ pub enum StreamKind {
     TaskPlanRun,
 }
 
+/// Construct only from the authenticated principal and the authorized project.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+pub struct CollaborationScope {
+    project: ProjectScope,
+    principal: String,
+}
+
+impl CollaborationScope {
+    pub fn new(project: ProjectScope, principal: &str) -> Option<Self> {
+        if principal.trim().is_empty() {
+            return None;
+        }
+        Some(Self { project, principal: principal.to_owned() })
+    }
+
+    fn key(&self, request_id: &str) -> StreamKey {
+        StreamKey {
+            namespace: StreamNamespace::Collaboration(self.clone()),
+            request_id: request_id.to_owned(),
+        }
+    }
+}
+
+/// The original request (including ordered references) and effective authorization
+/// and model inputs. Transport headers and the allocated session are kept separate.
+pub struct CollaborationRequest {
+    pub parent_session_id: Option<String>,
+    pub body: serde_json::Value,
+    pub permissions: serde_json::Value,
+    pub model: serde_json::Value,
+}
+
+impl CollaborationRequest {
+    fn signature(&self) -> String {
+        let mut inputs =
+            serde_json::json!([self.parent_session_id, self.body, self.permissions, self.model]);
+        inputs.sort_all_objects();
+        request_signature(inputs.to_string().as_bytes())
+    }
+}
+
+// Keep collaboration outside the public, tenant-only open/cancel namespace.
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+enum StreamNamespace {
+    Standard(TenantScope, StreamKind),
+    Collaboration(CollaborationScope),
+}
+
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 struct StreamKey {
-    tenant: TenantScope,
-    kind: StreamKind,
+    namespace: StreamNamespace,
     request_id: String,
+}
+
+impl StreamKey {
+    fn standard(tenant: TenantScope, kind: StreamKind, request_id: String) -> Self {
+        Self { namespace: StreamNamespace::Standard(tenant, kind), request_id }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -129,7 +182,12 @@ impl ResumableStreamStore {
         request_signature: String,
         after_event_id: u64,
     ) -> Result<OpenedStream, StreamOpenError> {
-        self.open_run(tenant, kind, request_id.into(), request_signature, after_event_id, None)
+        self.open_run(
+            StreamKey::standard(tenant, kind, request_id.into()),
+            request_signature,
+            after_event_id,
+            None,
+        )
     }
 
     pub fn open_chat(
@@ -141,9 +199,7 @@ impl ResumableStreamStore {
         session_id: Option<String>,
     ) -> Result<OpenedStream, StreamOpenError> {
         self.open_run(
-            tenant,
-            StreamKind::Chat,
-            request_id,
+            StreamKey::standard(tenant, StreamKind::Chat, request_id),
             request_signature,
             resume_after.unwrap_or_default(),
             Some((session_id, resume_after.is_some())),
@@ -157,7 +213,12 @@ impl ResumableStreamStore {
         turn: u64,
         request_id: String,
     ) -> Result<OpenedStream, StreamOpenError> {
-        self.open_run(tenant, StreamKind::SubagentChat, request_id, turn.to_string(), 0, Some((Some(child), false)))
+        self.open_run(
+            StreamKey::standard(tenant, StreamKind::SubagentChat, request_id),
+            turn.to_string(),
+            0,
+            Some((Some(child), false)),
+        )
     }
 
     pub fn subscribe_subagent_chat(
@@ -172,7 +233,7 @@ impl ResumableStreamStore {
         self.prune_locked(&mut state, Instant::now());
         let turn = turn.to_string();
         let run = state.runs.values().filter(|run| {
-            run.key.kind == StreamKind::SubagentChat && &run.key.tenant == tenant
+            matches!(&run.key.namespace, StreamNamespace::Standard(owner, StreamKind::SubagentChat) if owner == tenant)
                 && run.chat_session_id.as_deref() == Some(child) && run.request_signature == turn
         }).max_by(|left, right| left.key.request_id.cmp(&right.key.request_id))?;
         let cursor = if request_id == Some(run.key.request_id.as_str()) { after } else { 0 };
@@ -180,7 +241,11 @@ impl ResumableStreamStore {
         if stream.terminal && stream.events.last().is_none_or(|event| event.id <= cursor) {
             return None;
         }
-        Some(ResumableSubscription { run: Arc::clone(run), cursor, changes: run.changes.subscribe() })
+        Some(ResumableSubscription {
+            run: Arc::clone(run),
+            cursor,
+            changes: run.changes.subscribe(),
+        })
     }
 
     pub fn open_scheduler_chat(
@@ -191,9 +256,7 @@ impl ResumableStreamStore {
         request_id: String,
     ) -> Option<ResumableProducer> {
         self.open_run(
-            tenant,
-            StreamKind::SchedulerChat,
-            request_id,
+            StreamKey::standard(tenant, StreamKind::SchedulerChat, request_id),
             project_id,
             0,
             Some((Some(session_id), false)),
@@ -215,8 +278,7 @@ impl ResumableStreamStore {
             .runs
             .values()
             .filter(|run| {
-                run.key.kind == StreamKind::SchedulerChat
-                    && &run.key.tenant == tenant
+                matches!(&run.key.namespace, StreamNamespace::Standard(owner, StreamKind::SchedulerChat) if owner == tenant)
                     && run.request_signature == project_id
                     && run.chat_session_id.as_deref() == Some(session_id)
             })
@@ -235,16 +297,74 @@ impl ResumableStreamStore {
         })
     }
 
+    /// A cursor, including zero, is replay-only. On ResumeUnavailable read
+    /// the persisted snapshot instead of submitting the request again.
+    pub fn open_collaboration(
+        &self,
+        scope: &CollaborationScope,
+        request_id: &str,
+        request: &CollaborationRequest,
+        resume_after: Option<u64>,
+    ) -> Result<OpenedStream, StreamOpenError> {
+        if request_id.trim().is_empty()
+            || request_id.len() > MAX_REQUEST_ID_LEN
+            || request.parent_session_id.as_ref().is_some_and(|id| id.trim().is_empty())
+        {
+            return Err(StreamOpenError::RequestConflict);
+        }
+        self.open_run(
+            scope.key(request_id),
+            request.signature(),
+            resume_after.unwrap_or_default(),
+            Some((request.parent_session_id.clone(), resume_after.is_some())),
+        )
+    }
+
+    fn collaboration_run(
+        &self,
+        scope: &CollaborationScope,
+        request_id: &str,
+        parent_session_id: &str,
+    ) -> Option<Arc<StreamRun>> {
+        let mut state = lock_or_recover(&self.state);
+        self.prune_locked(&mut state, Instant::now());
+        state
+            .runs
+            .get(&scope.key(request_id))
+            .filter(|run| run.chat_session_id.as_deref() == Some(parent_session_id))
+            .cloned()
+    }
+
+    pub fn subscribe_collaboration(
+        &self,
+        scope: &CollaborationScope,
+        request_id: &str,
+        parent_session_id: &str,
+        cursor: u64,
+    ) -> Result<ResumableSubscription, StreamOpenError> {
+        let run = self
+            .collaboration_run(scope, request_id, parent_session_id)
+            .ok_or(StreamOpenError::ResumeUnavailable)?;
+        Ok(ResumableSubscription { changes: run.changes.subscribe(), run, cursor })
+    }
+
+    pub fn cancel_collaboration(
+        &self,
+        scope: &CollaborationScope,
+        request_id: &str,
+        parent_session_id: &str,
+    ) -> bool {
+        self.collaboration_run(scope, request_id, parent_session_id)
+            .is_some_and(|run| Self::cancel_run(&run))
+    }
+
     fn open_run(
         &self,
-        tenant: TenantScope,
-        kind: StreamKind,
-        request_id: String,
+        key: StreamKey,
         request_signature: String,
         after_event_id: u64,
         chat: Option<(Option<String>, bool)>,
     ) -> Result<OpenedStream, StreamOpenError> {
-        let key = StreamKey { tenant, kind, request_id };
         let mut state = lock_or_recover(&self.state);
         self.prune_locked(&mut state, Instant::now());
 
@@ -263,9 +383,12 @@ impl ResumableStreamStore {
             });
         }
 
-        let (chat_session_id, resume_only) = chat.unwrap_or_default();
+        let (mut chat_session_id, resume_only) = chat.unwrap_or_default();
         if resume_only {
             return Err(StreamOpenError::ResumeUnavailable);
+        }
+        if matches!(key.namespace, StreamNamespace::Collaboration(_)) && chat_session_id.is_none() {
+            chat_session_id = Some(format!("ses_{}", uuid::Uuid::new_v4().simple()));
         }
         let (changes, _) = watch::channel(0);
         let run = Arc::new(StreamRun {
@@ -313,15 +436,15 @@ impl ResumableStreamStore {
     }
 
     pub fn cancel(&self, tenant: TenantScope, kind: StreamKind, request_id: &str) -> bool {
-        let key = StreamKey { tenant, kind, request_id: request_id.to_string() };
+        let key = StreamKey::standard(tenant, kind, request_id.to_string());
         let run = {
             let state = lock_or_recover(&self.state);
             state.runs.get(&key).cloned()
         };
-        let Some(run) = run else {
-            return false;
-        };
+        run.is_some_and(|run| Self::cancel_run(&run))
+    }
 
+    fn cancel_run(run: &StreamRun) -> bool {
         let cancellation = {
             let mut state = lock_or_recover(&run.state);
             if state.cancellation_requested {
@@ -368,7 +491,7 @@ impl ResumableProducer {
         let cancellation = StreamCancellation(Arc::new(cancel));
         let invoke_now = {
             let mut state = lock_or_recover(&self.run.state);
-            if state.terminal {
+            if state.terminal || (state.cancellation_requested && state.cancellation.is_some()) {
                 return;
             }
             state.cancellation = Some(cancellation.clone());
@@ -390,7 +513,7 @@ impl ResumableProducer {
         if terminal {
             state.terminal = true;
             state.completed_at = Some(Instant::now());
-            if self.run.key.kind != StreamKind::Chat {
+            if !matches!(self.run.key.namespace, StreamNamespace::Standard(_, StreamKind::Chat)) {
                 state.cancellation = None;
             }
         }
@@ -410,10 +533,7 @@ impl ResumableProducer {
 
 impl Drop for ResumableProducer {
     fn drop(&mut self) {
-        if !matches!(
-            self.run.key.kind,
-            StreamKind::Chat | StreamKind::SubagentChat | StreamKind::SchedulerChat
-        ) {
+        if matches!(self.run.key.namespace, StreamNamespace::Standard(_, StreamKind::TaskPlanRun)) {
             return;
         }
         let started = {
@@ -423,7 +543,7 @@ impl Drop for ResumableProducer {
             }
             !state.events.is_empty()
         };
-        if !started {
+        if !started && matches!(self.run.key.namespace, StreamNamespace::Standard(..)) {
             let mut store = lock_or_recover(&self.store.state);
             if store.runs.get(&self.run.key).is_some_and(|run| Arc::ptr_eq(run, &self.run)) {
                 store.runs.remove(&self.run.key);
@@ -503,15 +623,16 @@ pub fn sse_response_until(
     subscription: ResumableSubscription,
     stop: impl std::future::Future<Output = ()> + Send + 'static,
 ) -> Response {
-    let stream = stream::unfold((subscription, Box::pin(stop)), |(mut subscription, mut stop)| async move {
-        let stored = tokio::select! {
-            biased;
-            _ = stop.as_mut() => return None,
-            next = subscription.next() => next?,
-        };
-        let event = Event::default().id(stored.id.to_string()).data(stored.data);
-        Some((Ok::<Event, Infallible>(event), (subscription, stop)))
-    });
+    let stream =
+        stream::unfold((subscription, Box::pin(stop)), |(mut subscription, mut stop)| async move {
+            let stored = tokio::select! {
+                biased;
+                _ = stop.as_mut() => return None,
+                next = subscription.next() => next?,
+            };
+            let event = Event::default().id(stored.id.to_string()).data(stored.data);
+            Some((Ok::<Event, Infallible>(event), (subscription, stop)))
+        });
     let mut response = Sse::new(stream).keep_alive(KeepAlive::new()).into_response();
     response.headers_mut().insert(header::CONNECTION, HeaderValue::from_static("keep-alive"));
     response

@@ -8,6 +8,17 @@ use crate::app::state::{
     ActiveSessionViewState, App, ChatPanelMode, MobileLayoutState, WorkBrowserState,
 };
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn terminal_projects_layout() -> iced::widget::pane_grid::State<bool> {
+    use iced::widget::pane_grid::{Axis, Configuration, State};
+    State::with_configuration(Configuration::Split {
+        axis: Axis::Vertical,
+        ratio: 0.10,
+        a: Box::new(Configuration::Pane(false)),
+        b: Box::new(Configuration::Pane(true)),
+    })
+}
+
 pub(crate) struct MainWindowState {
     pub(crate) window_size: (f32, f32),
     pub(crate) window_position: (f32, f32),
@@ -69,10 +80,29 @@ pub(crate) struct MainWindowState {
     pub(crate) preview_state: desktop_editor::preview::state::State,
     pub(crate) search: desktop_search::State,
     pub(crate) work_browser: WorkBrowserState,
-    pub(crate) git_diff_fullscreen: bool,
-    pub(crate) git_diff_half_fullscreen: bool,
-    pub(crate) show_git_copy_modal: bool,
-    pub(crate) git_focused_file: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) shiju_apps: crate::app::shiju_apps::ShijuAppsState,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) shiju_app_preview: Option<crate::app::shiju_apps::preview::Preview>,
+    pub(crate) git: desktop_git_ui::state::State,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) git_workbench: crate::app::git_workbench::Workbench,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) terminal: crate::app::TerminalState,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) terminals_by_project: HashMap<String, crate::app::TerminalState>,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) terminal_project_override: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    linked_directory: Option<String>,
+    #[cfg(not(target_arch = "wasm32"))]
+    terminal_projects_collapsed: bool,
+    #[cfg(not(target_arch = "wasm32"))]
+    terminal_projects_layout: iced::widget::pane_grid::State<bool>,
+    #[cfg(not(target_arch = "wasm32"))]
+    terminal_ssh: crate::app::cli_workbench::Workbench,
+    #[cfg(not(target_arch = "wasm32"))]
+    cli_workbench: crate::app::cli_workbench::Workbench,
 }
 
 impl Default for MainWindowState {
@@ -148,10 +178,29 @@ impl MainWindowState {
             preview_state: desktop_editor::preview::state::State::new(&system_settings_cfg),
             search: desktop_search::State::default(),
             work_browser: WorkBrowserState::default(),
-            git_diff_fullscreen: false,
-            git_diff_half_fullscreen: false,
-            show_git_copy_modal: false,
-            git_focused_file: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            shiju_apps: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            shiju_app_preview: None,
+            git: desktop_git_ui::state::State::new(true, true),
+            #[cfg(not(target_arch = "wasm32"))]
+            git_workbench: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            terminal: crate::app::TerminalState::with_system_settings(false, &system_settings_cfg),
+            #[cfg(not(target_arch = "wasm32"))]
+            terminals_by_project: HashMap::new(),
+            #[cfg(not(target_arch = "wasm32"))]
+            terminal_project_override: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            linked_directory: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            terminal_projects_collapsed: false,
+            #[cfg(not(target_arch = "wasm32"))]
+            terminal_projects_layout: terminal_projects_layout(),
+            #[cfg(not(target_arch = "wasm32"))]
+            terminal_ssh: crate::app::cli_workbench::Workbench::terminal_ssh(),
+            #[cfg(not(target_arch = "wasm32"))]
+            cli_workbench: Default::default(),
         }
     }
 
@@ -165,6 +214,17 @@ impl MainWindowState {
         state.navigation_workspace.work_expanded_spaces =
             app.navigation_workspace.work_expanded_spaces.clone();
         state.file_manager.file_manager_show_changes = app.file_manager.file_manager_show_changes;
+        state.git.show_git_diff_summary = app.git.show_git_diff_summary;
+        state.git.show_git_diff_highlight = app.git.show_git_diff_highlight;
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let terminal = &app.terminal;
+            state.terminal_projects_collapsed = app.terminal_projects_collapsed;
+            state.terminal = crate::app::TerminalState::blank_with_settings(
+                false, terminal.shell, terminal.theme, terminal.font_family.clone(),
+                terminal.font_size, terminal.height,
+            );
+        }
         state.model = app.session_state.model.clone();
         state.reasoning_effort = app.session_state.reasoning_effort;
         state.acp_agent = app.session_state.acp_agent.clone();
@@ -239,10 +299,26 @@ impl MainWindowState {
         std::mem::swap(&mut self.preview_state, &mut app.preview_state);
         std::mem::swap(&mut self.search, &mut app.search);
         std::mem::swap(&mut self.work_browser, &mut app.work_browser);
-        std::mem::swap(&mut self.git_diff_fullscreen, &mut app.git.git_diff_fullscreen);
-        std::mem::swap(&mut self.git_diff_half_fullscreen, &mut app.git.git_diff_half_fullscreen);
-        std::mem::swap(&mut self.show_git_copy_modal, &mut app.git.show_git_copy_modal);
-        std::mem::swap(&mut self.git_focused_file, &mut app.git.git_focused_file);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            std::mem::swap(&mut self.shiju_apps, &mut app.shiju_apps);
+            std::mem::swap(&mut self.shiju_app_preview, &mut app.shiju_app_preview);
+        }
+        std::mem::swap(&mut self.git, &mut app.git);
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use std::mem::swap;
+            swap(&mut self.git_workbench, &mut app.git_workbench);
+            // Rendering also swaps windows. Move live sessions without saving or spawning a PTY.
+            swap(&mut self.terminal, &mut app.terminal);
+            swap(&mut self.terminals_by_project, &mut app.terminals_by_project);
+            swap(&mut self.terminal_project_override, &mut app.terminal_project_override);
+            swap(&mut self.linked_directory, &mut app.workbench_projects.linked_directory);
+            swap(&mut self.terminal_projects_collapsed, &mut app.terminal_projects_collapsed);
+            swap(&mut self.terminal_projects_layout, &mut app.terminal_projects_layout);
+            swap(&mut self.terminal_ssh, &mut app.terminal_ssh);
+            swap(&mut self.cli_workbench, &mut app.cli_workbench);
+        }
     }
 }
 
@@ -271,6 +347,11 @@ pub(crate) struct MainWindows {
 }
 
 impl MainWindows {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn inactive_mut(&mut self) -> impl Iterator<Item = &mut MainWindowState> {
+        self.inactive.values_mut()
+    }
+
     pub(crate) fn is_background_update(&self) -> bool {
         self.background_update_depth > 0
     }
@@ -369,6 +450,10 @@ impl App {
             return false;
         };
         let previous = self.main_windows.active_id;
+        #[cfg(not(target_arch = "wasm32"))]
+        if !self.main_windows.is_background_update() {
+            let _ = crate::app::shiju_apps::preview::hide(self);
+        }
         target_state.swap_with_app(self);
         if let Some(prev_id) = previous {
             self.main_windows.inactive.insert(prev_id, target_state);
@@ -428,6 +513,10 @@ impl App {
             return false;
         }
         let was_active = self.main_windows.active_id == Some(id);
+        #[cfg(not(target_arch = "wasm32"))]
+        if self.main_windows.len() > 1 {
+            self.with_window_context(id, crate::app::message::terminal::workspace::save_window);
+        }
         let _ = self.main_windows.remove(id);
         if was_active {
             if let Some(&next_id) = self.main_windows.ordered_ids.last() {

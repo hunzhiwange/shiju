@@ -393,8 +393,11 @@ pub(crate) fn is_window_scoped_message(message: &Message) -> bool {
         | Message::CopyDone
         | Message::CopyFeedbackExpired(_)
         | Message::CloseError => true,
+        Message::Terminal(message::TerminalMessage::ConfigSaveDue(_) | message::TerminalMessage::ConfigSaved(_)) => false,
+        Message::Terminal(_) => true,
         #[cfg(not(target_arch = "wasm32"))]
-        Message::PreviewLspTick => true,
+        Message::PreviewLspTick | Message::GitWorkbench(_) | Message::TerminalGroup(..)
+        | Message::CliWorkbench(_) => true,
         Message::View(view_msg) => is_window_scoped_view_message(view_msg),
         Message::Chat(chat_msg) => is_window_scoped_chat_message(chat_msg),
         #[cfg(not(target_arch = "wasm32"))]
@@ -513,6 +516,19 @@ impl App {
     }
 
     pub fn update(&mut self, message: Message) -> Task<Message> {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Message::CliWorkbench(event) = &message {
+            use crate::app::cli_workbench::Event;
+            let event = match event {
+                Event::Terminal(inner) => inner.as_ref(),
+                event => event,
+            };
+            if let Event::Response(owner, ..) = event
+                && self.main_window_id != Some(*owner)
+            {
+                return self.update_for_window(*owner, message);
+            }
+        }
         if let Message::ForWindow(target_id, inner) = message {
             return self.update_for_window(target_id, *inner);
         }

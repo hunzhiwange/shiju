@@ -71,12 +71,22 @@ pub(crate) fn checkpoint(app: &mut App) {
     }
 }
 
-pub(crate) fn flush(app: &mut App) {
-    app.checkpoint_windows();
+pub(crate) fn save_window(app: &mut App) {
     checkpoint(app);
     for (project, terminal) in &mut app.terminals_by_project {
         save(project, terminal);
     }
+}
+
+pub(crate) fn flush(app: &mut App) {
+    app.checkpoint_windows();
+    for id in app.main_windows.ordered_ids().to_vec() {
+        if Some(id) != app.main_windows.active_id() {
+            app.with_window_context(id, save_window);
+        }
+    }
+    // The on-disk layout is keyed by project; prefer the foreground window.
+    save_window(app);
     app.cli_workbench.checkpoint_layout();
     app.terminal_ssh.checkpoint_layout();
     let endpoint = crate::app::config::gateway_client_endpoint();

@@ -222,15 +222,7 @@ impl App {
             #[cfg(not(target_arch = "wasm32"))]
             terminal_projects_collapsed: false,
             #[cfg(not(target_arch = "wasm32"))]
-            terminal_projects_layout: {
-                use iced::widget::pane_grid::{Axis, Configuration, State};
-                State::with_configuration(Configuration::Split {
-                    axis: Axis::Vertical,
-                    ratio: 0.10,
-                    a: Box::new(Configuration::Pane(false)),
-                    b: Box::new(Configuration::Pane(true)),
-                })
-            },
+            terminal_projects_layout: crate::app::state::window_state::terminal_projects_layout(),
             appearance: desktop_settings_appearance::theme_state::State::new(&system_settings_cfg),
             input_feedback: Default::default(),
 

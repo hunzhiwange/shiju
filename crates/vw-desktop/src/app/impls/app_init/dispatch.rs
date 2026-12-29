@@ -161,7 +161,9 @@ pub(in crate::app) fn update(app: &mut App, message: Message) -> Update {
         }),
         Message::GatewayHealthTick => Update::Continue({
             #[cfg(not(target_arch = "wasm32"))]
-            for terminal in app.terminals_by_project.values_mut() {
+            for terminal in app.terminals_by_project.values_mut().chain(
+                app.main_windows.inactive_mut().flat_map(|state| state.terminals_by_project.values_mut()),
+            ) {
                 terminal.reap_inactive();
             }
             let servers = app.gateway_client_settings.servers.clone();

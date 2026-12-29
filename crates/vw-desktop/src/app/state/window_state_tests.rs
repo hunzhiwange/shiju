@@ -3,6 +3,65 @@ use crate::app::state::window_state::MainWindowState;
 use crate::app::{App, Message, Screen};
 
 #[test]
+#[cfg(not(target_arch = "wasm32"))]
+fn terminal_sessions_and_project_links_follow_their_window() {
+    let (mut app, _) = App::new();
+    let a = iced::window::Id::unique();
+    let b = iced::window::Id::unique();
+    app.register_primary_window(a);
+    app.navigation_tabs.project_path = Some("/alpha".into());
+    app.terminal_project_override = Some("/linked".into());
+    app.workbench_projects.linked_directory = Some("/linked".into());
+    app.terminal.height = 321.0;
+    let instance = app.terminal.panes.instance.clone();
+    let parked = MainWindowState::for_new_window(&app).terminal;
+    app.terminals_by_project.insert("/beta".into(), parked);
+    let mut other = MainWindowState::for_new_window(&app);
+    other.navigation_tabs.project_path = Some("/beta".into());
+    app.insert_secondary_window(b, other);
+
+    app.with_window_context(b, |app| {
+        assert_eq!(app.terminal_project_path(), Some("/beta"));
+        assert_ne!(app.terminal.panes.instance, instance);
+        assert!(app.workbench_projects.linked_directory.is_none());
+        assert!(app.terminals_by_project.is_empty());
+        app.terminal.height = 456.0;
+    }).unwrap();
+    assert_eq!(app.main_window_id, Some(a));
+    assert_eq!(app.terminal.height, 321.0);
+    assert!(app.swap_in_window(b));
+    assert_eq!(app.terminal.height, 456.0);
+    app.navigation_tabs.project_path = None;
+    assert!(app.remove_main_window(b));
+    assert_eq!(app.main_window_id, Some(a));
+    assert_eq!(app.terminal_project_path(), Some("/linked"));
+    assert_eq!(app.workbench_projects.linked_directory.as_deref(), Some("/linked"));
+    assert_eq!(app.terminal.panes.instance, instance);
+    assert!(app.terminals_by_project.contains_key("/beta"));
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn terminal_actions_target_only_the_originating_live_window() {
+    use crate::app::message::TerminalMessage;
+
+    let (mut app, _) = App::new();
+    let a = iced::window::Id::unique();
+    let b = iced::window::Id::unique();
+    app.register_primary_window(a);
+    app.terminal_projects_collapsed = false;
+    app.insert_secondary_window(b, MainWindowState::for_new_window(&app));
+    let toggle = || crate::app::impls::wrap_for_window(b, Message::Terminal(TerminalMessage::ToggleProjects));
+    let _ = app.update(toggle());
+    assert_eq!(app.main_window_id, Some(a));
+    assert!(!app.terminal_projects_collapsed);
+    assert_eq!(app.with_window_context(b, |app| app.terminal_projects_collapsed), Some(true));
+    assert!(app.remove_main_window(b));
+    let _ = app.update(toggle());
+    assert!(!app.terminal_projects_collapsed);
+}
+
+#[test]
 fn switching_window_context_isolates_per_window_state() {
     let (mut app, _) = App::new();
     let win_a = iced::window::Id::unique();
@@ -92,6 +151,8 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     app.git.git_diff_half_fullscreen = false;
     app.git.show_git_copy_modal = true;
     app.git.git_focused_file = Some("src/a.rs".to_string());
+    app.git.selected_branch = Some("shiju".into());
+    app.git.selected_git_worktree_directory = Some("/workspace/alpha".into());
 
     let state_b = MainWindowState::for_new_window(&app);
     assert_eq!(state_b.model, "openai/gpt-5");
@@ -102,10 +163,12 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     assert!(state_b.parked_project_tab_sessions.is_empty());
     assert_eq!(state_b.session_rename_id, None);
     assert!(state_b.session_rename_value.is_empty());
-    assert!(!state_b.git_diff_fullscreen);
-    assert!(!state_b.git_diff_half_fullscreen);
-    assert!(!state_b.show_git_copy_modal);
-    assert_eq!(state_b.git_focused_file, None);
+    assert!(!state_b.git.git_diff_fullscreen);
+    assert!(!state_b.git.git_diff_half_fullscreen);
+    assert!(!state_b.git.show_git_copy_modal);
+    assert_eq!(state_b.git.git_focused_file, None);
+    assert_eq!(state_b.git.selected_branch, None);
+    assert_eq!(state_b.git.selected_git_worktree_directory, None);
 
     app.insert_secondary_window(win_b, state_b);
     let _ = app.update(Message::View(ViewMessage::WindowFocused(win_b)));
@@ -123,6 +186,8 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     assert_eq!(app.git.git_focused_file, None);
 
     app.navigation_tabs.project_path = Some("/workspace/beta".to_string());
+    app.git.selected_branch = Some("main".into());
+    app.git.selected_git_worktree_directory = Some("/workspace/beta".into());
     app.session_state.model = "anthropic/claude-sonnet".to_string();
     app.session_state.reasoning_effort = Some(ReasoningEffortDto::Low);
     app.session_state.acp_agent = Some("claude-code".to_string());
@@ -152,6 +217,8 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     assert!(!app.git.git_diff_half_fullscreen);
     assert!(app.git.show_git_copy_modal);
     assert_eq!(app.git.git_focused_file.as_deref(), Some("src/a.rs"));
+    assert_eq!(app.git.selected_branch.as_deref(), Some("shiju"));
+    assert_eq!(app.git.selected_git_worktree_directory.as_deref(), Some("/workspace/alpha"));
 
     let _ = app.update(Message::View(ViewMessage::WindowFocused(win_b)));
     assert_eq!(app.main_window_id, Some(win_b));
@@ -169,6 +236,8 @@ fn per_window_model_agent_rename_and_git_view_state_are_isolated() {
     assert!(app.git.git_diff_half_fullscreen);
     assert!(!app.git.show_git_copy_modal);
     assert_eq!(app.git.git_focused_file.as_deref(), Some("src/b.rs"));
+    assert_eq!(app.git.selected_branch.as_deref(), Some("main"));
+    assert_eq!(app.git.selected_git_worktree_directory.as_deref(), Some("/workspace/beta"));
 }
 
 #[test]

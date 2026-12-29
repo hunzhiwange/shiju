@@ -8,8 +8,23 @@ use crate::app::components::status_animation::ACTIVITY_ANIMATION_INTERVAL_MS;
 use crate::apps::workflow::state::WorkflowRunSubscriptionRequest;
 
 #[cfg(not(target_arch = "wasm32"))]
-fn terminal_subscription(term: &iced_term::Terminal) -> Subscription<Message> {
-    desktop_terminal::local::subscription(term).map(Message::Terminal)
+fn terminal_subscription(
+    owner: Option<iced::window::Id>,
+    terminal: &crate::app::TerminalState,
+    checkpoint: bool,
+) -> Subscription<Message> {
+    let tabs = terminal.tabs.iter().map(|tab| desktop_terminal::local::subscription(&tab.term));
+    let timer = (checkpoint && terminal.needs_workspace_checkpoint()).then(|| {
+        iced::time::every(std::time::Duration::from_secs(2))
+            .map(|_| message::TerminalMessage::CheckpointWorkspace)
+    });
+    Subscription::batch(tabs.chain(timer)).with(owner).map(|(owner, event)| {
+        let message = Message::Terminal(event);
+        match owner {
+            Some(id) => super::wrap_for_window(id, message),
+            None => message,
+        }
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -379,19 +394,17 @@ impl App {
 
         #[cfg(not(target_arch = "wasm32"))]
         let terminal_subs = {
-            let mut subs: Vec<Subscription<Message>> = Vec::new();
-            for t in &self.terminal.tabs {
-                subs.push(terminal_subscription(&t.term));
-            }
-            if self.terminal_project_path().is_some()
-                && self.terminal.needs_workspace_checkpoint()
-                && !self.shutdown_requested
-            {
-                subs.push(iced::time::every(std::time::Duration::from_secs(2)).map(|_| {
-                    Message::Terminal(message::TerminalMessage::CheckpointWorkspace)
-                }));
-            }
-            Subscription::batch(subs)
+            let active = terminal_subscription(
+                self.main_windows.active_id(), &self.terminal,
+                !self.shutdown_requested && self.terminal_project_path().is_some(),
+            );
+            let background = self.main_windows.ordered_ids().iter().filter_map(|&id| {
+                let state = self.main_windows.inactive_state(id)?;
+                let has_project = state.terminal_project_override.is_some()
+                    || state.navigation_tabs.project_path.is_some();
+                Some(terminal_subscription(Some(id), &state.terminal, !self.shutdown_requested && has_project))
+            });
+            Subscription::batch(std::iter::once(active).chain(background))
         };
         #[cfg(target_arch = "wasm32")]
         let terminal_subs = { Subscription::none() };

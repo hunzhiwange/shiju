@@ -135,7 +135,7 @@ pub(crate) struct State {
     search: Option<Search>,
     workspace_picker: Option<WorkspacePicker>,
     pub(super) switcher_screen: Option<Screen>,
-    linked_directory: Option<String>,
+    pub(super) linked_directory: Option<String>,
     catalog: Option<BTreeMap<String, CliWorkbenchProject>>,
     pub(crate) catalog_loading: bool,
     catalog_request: u64,
@@ -278,9 +278,18 @@ pub(crate) fn bind_endpoint(app: &mut App, endpoint: &GatewayEndpoint) {
         app.project_order.cancel_drag(ProjectList::GitWorkbenchPicker);
         app.git_workbench.set_project_picker_open(false);
         app.task_board.clear_work_project_snapshots();
-        if let Some(previous) = app.terminal_project_override.take() {
-            let project = app.navigation_tabs.project_path.clone();
-            app.replace_project_terminal(Some(previous), project);
+        let reset = |app: &mut App| {
+            app.workbench_projects.linked_directory = None;
+            if let Some(previous) = app.terminal_project_override.take() {
+                let project = app.navigation_tabs.project_path.clone();
+                app.replace_project_terminal(Some(previous), project);
+            }
+        };
+        reset(app);
+        for id in app.main_windows.ordered_ids().to_vec() {
+            if Some(id) != app.main_windows.active_id() {
+                app.with_window_context(id, reset);
+            }
         }
         app.workspace_state.recent_projects.clear();
         app.workspace_state.recent_projects_edits.clear();

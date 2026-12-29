@@ -1235,3 +1235,235 @@ async fn child_first_response_nested_publication_leaves_parent_pending() {
     assert!(!fork.is_agent_tool());
     assert!(!fork.is_first_response_pending());
 }
+
+use session_port::child_agent::{ChildAgentTerminalState, ForkTurns};
+use tool_agents::agent_tool::{ChildToolPolicy, ChildToolScope, ChildTurnRequest};
+
+fn collab_request(agent: &str) -> ChildTurnRequest<'_> {
+    ChildTurnRequest { agent, prompt: "inspect", context: None, fork_turns: ForkTurns::None }
+}
+
+#[tokio::test]
+async fn collab_04_host_and_run_share_model_and_narrow_only_host_tools() {
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = workspace.path().to_string_lossy().to_string();
+    let parent = create_parent(directory.clone()).await;
+    let role = DelegateAgentConfig {
+        provider: "token-plan".into(),
+        model: "qwen3.7-plus".into(),
+        allowed_tools: vec!["file_read".into(), "file_write".into()],
+        ..Default::default()
+    };
+    let agents = HashMap::from([
+        ("writer".into(), role.clone()),
+        ("fixed".into(), DelegateAgentConfig { force_model_selection: true, ..role }),
+    ]);
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let tool = AgentTool::new(agents, Some(parent.id.clone()), directory.clone().into())
+        .with_child_agent_stream_executor(Arc::new(move |request| {
+            assert_eq!(
+                request.options.as_ref().unwrap()["delegate_trusted_user_selected_skills"],
+                json!(["trusted"])
+            );
+            tx.send((request.model, request.allowed_tools)).unwrap();
+            Box::pin(async {
+                Ok(crate::gateway::api::handlers::session::stream::GatewayChatStreamCollected {
+                    output: "report".into(),
+                    message_id: None,
+                    parent_message_id: None,
+                })
+            })
+        }));
+    let context = ToolUseContext::new(&parent.id, Some(directory))
+        .with_agent_name("main")
+        .with_provider("parent")
+        .with_model("model")
+        .with_trusted_user_selected_skills(["trusted"]);
+    scope_tool_use_context(Arc::new(context), async {
+        assert!(
+            tool.execute(
+                json!({"action":"run","agent":"writer","prompt":"inspect","fork_turns":"none"})
+            )
+            .await
+            .unwrap()
+            .success
+        );
+        assert_eq!(
+            rx.recv().await.unwrap(),
+            (Some("parent/model".into()), Some(vec!["file_read".into(), "file_write".into()]))
+        );
+        for (agent, tools, model, expected) in [
+            ("writer", None, "parent/model", vec!["file_read".to_string()]),
+            ("fixed", Some(&[] as &[String]), "token-plan/qwen3.7-plus", vec![]),
+        ] {
+            let running = tool
+                .start_controlled_turn(
+                    collab_request(agent),
+                    ChildToolScope { policy: ChildToolPolicy::ReadOnly, tools },
+                )
+                .await
+                .unwrap();
+            let id = running.child_session_id().to_owned();
+            let result = running.wait().await.unwrap();
+            assert_eq!(result.child_session_id, id);
+            assert_eq!(result.terminal_state, ChildAgentTerminalState::Succeeded);
+            assert_eq!(result.output.as_deref(), Some("report"));
+            assert_eq!(rx.recv().await.unwrap(), (Some(model.into()), Some(expected)));
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn collab_04_depth_and_ancestor_rejection_create_no_children() {
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = workspace.path().to_string_lossy().to_string();
+    let parent = create_parent(directory.clone()).await;
+    let coordinator = ChildAgentCoordinator::new(8);
+    let created = Arc::new(AtomicUsize::new(0));
+    let count = created.clone();
+    let tool = AgentTool::new(
+        HashMap::from([(
+            "writer".into(),
+            DelegateAgentConfig { max_depth: 0, ..Default::default() },
+        )]),
+        Some(parent.id.clone()),
+        directory.clone().into(),
+    )
+    .with_coordinator(coordinator.clone())
+    .with_child_session_created_callback(Arc::new(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
+    let context = ToolUseContext::new(&parent.id, Some(directory)).with_agent_name("main");
+    scope_tool_use_context(Arc::new(context), async {
+        for reason in ["depth limit", "matches ancestor"] {
+            let result = tool
+                .start_controlled_turn(collab_request("writer"), ChildToolScope::default())
+                .await;
+            assert!(result.err().unwrap().to_string().contains(reason));
+            if reason == "depth limit" {
+                coordinator.register("root", &parent.id, "writer", "inspect").unwrap();
+            }
+        }
+    })
+    .await;
+    assert_eq!(created.load(Ordering::SeqCst), 0);
+    assert!(coordinator.snapshots(&parent.id, &[]).unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn collab_04_cancel_and_drop_return_the_only_permit() {
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = workspace.path().to_string_lossy().to_string();
+    let parent = create_parent(directory.clone()).await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let coordinator = ChildAgentCoordinator::new(8);
+    let tool = build_persistent_tool(parent.id.clone(), directory.clone(), move |_| {
+        tx.send(()).unwrap();
+        Box::pin(std::future::pending())
+    })
+    .with_max_parallel_subagents(1)
+    .with_coordinator(coordinator.clone());
+    let context = ToolUseContext::new(&parent.id, Some(directory)).with_agent_name("main");
+    scope_tool_use_context(Arc::new(context), async {
+        for abandon in [true, false] {
+            let running = tokio::time::timeout(
+                Duration::from_secs(5),
+                tool.start_controlled_turn(collab_request("writer"), ChildToolScope::default()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            tokio::time::timeout(Duration::from_secs(5), rx.recv()).await.unwrap().unwrap();
+            let child = running.child_session_id().to_owned();
+            if abandon {
+                drop(running);
+            } else {
+                running.cancel();
+                assert_eq!(
+                    running.wait().await.unwrap().terminal_state,
+                    ChildAgentTerminalState::Cancelled
+                );
+            }
+            tokio::time::timeout(Duration::from_secs(5), async {
+                while !coordinator
+                    .snapshot(&parent.id, &child)
+                    .is_some_and(|task| task.state.is_terminal())
+                {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .unwrap();
+            assert!(
+                coordinator.close_descendant_runtimes(&parent.id, Duration::from_secs(5)).await
+            );
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn collab_04_stream_failure_releases_capacity_and_closes_followup() {
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = workspace.path().to_string_lossy().to_string();
+    let parent = create_parent(directory.clone()).await;
+    let coordinator = ChildAgentCoordinator::new(8);
+    let tool = build_persistent_tool(parent.id.clone(), directory.clone(), |_| {
+        Box::pin(async { Err(crate::gateway::ApiError::internal("provider unavailable")) })
+    })
+    .with_max_parallel_subagents(1)
+    .with_coordinator(coordinator.clone());
+    let context = ToolUseContext::new(&parent.id, Some(directory)).with_agent_name("main");
+    scope_tool_use_context(Arc::new(context), async {
+        for _ in 0..2 {
+            let running = tokio::time::timeout(
+                Duration::from_secs(5),
+                tool.start_controlled_turn(collab_request("writer"), ChildToolScope::default()),
+            )
+            .await
+            .unwrap()
+            .unwrap();
+            let result = running.wait().await.unwrap();
+            assert_eq!(result.terminal_state, ChildAgentTerminalState::Failed);
+            assert!(result.error.is_some());
+            assert!(
+                tool.coordinator()
+                    .followup_task(&parent.id, &result.child_session_id, "retry".into())
+                    .is_err()
+            );
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn collab_04_creation_failure_returns_permit_without_reporting_child() {
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = workspace.path().to_string_lossy().to_string();
+    let parent = create_parent(directory.clone()).await;
+    let created = Arc::new(AtomicUsize::new(0));
+    let count = created.clone();
+    let tool = build_persistent_tool(parent.id.clone(), directory.clone(), |_| {
+        panic!("unexpected stream")
+    })
+    .with_max_parallel_subagents(1)
+    .with_child_session_created_callback(Arc::new(move |_| {
+        count.fetch_add(1, Ordering::SeqCst);
+    }));
+    let context =
+        ToolUseContext::new(&parent.id, Some(format!("{directory}/other"))).with_agent_name("main");
+    for _ in 0..2 {
+        let result = tokio::time::timeout(
+            Duration::from_secs(5),
+            scope_tool_use_context(
+                Arc::new(context.clone()),
+                tool.start_controlled_turn(collab_request("writer"), ChildToolScope::default()),
+            ),
+        )
+        .await
+        .unwrap();
+        assert!(result.err().unwrap().to_string().contains("workspace mismatch"));
+    }
+    assert_eq!(created.load(Ordering::SeqCst), 0);
+}

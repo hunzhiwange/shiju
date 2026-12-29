@@ -266,3 +266,102 @@ async fn launch_without_parent_does_not_report_running_child() {
     assert!(error.to_string().contains("current parent session ID"));
     assert!(!callback_called.load(Ordering::SeqCst));
 }
+
+#[test]
+fn collab_04_host_scope_is_not_a_model_parameter() {
+    let tool = build_tool();
+    for field in ["allowed_tools", "scope", "recursive", "trusted_user_selected_skills", "model"] {
+        assert!(tool.parameters_schema()["properties"].get(field).is_none());
+        for action in [AgentToolAction::Launch, AgentToolAction::Run] {
+            assert!(tool.validate_action_fields(&json!({(field): []}), action).is_err());
+        }
+    }
+}
+
+#[test]
+fn collab_04_scope_intersects_role_parent_and_explicit_tools() {
+    use tool_context::context::ToolUseContext;
+    let ids = |names: &[&str]| names.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let role = ids(&[
+        "file_read",
+        "file_edit",
+        "file_write",
+        "AgentTool",
+        "agent",
+        "tool_search",
+        "skill",
+        "bash",
+        "mcp__invoke",
+    ]);
+    let parent = ToolUseContext::<<InputHost as AgentHost>::Context>::new("parent", None)
+        .with_tool_exposure_snapshot(role.iter().filter(|s| *s != "file_edit").cloned());
+    let narrow = |policy, tools: Option<&[String]>| {
+        let mut result = role.clone();
+        ChildToolScope { policy, tools }.narrow(&parent, &mut result);
+        result
+    };
+    assert_eq!(narrow(ChildToolPolicy::ReadOnly, None), ["file_read"]);
+    assert_eq!(narrow(ChildToolPolicy::NonRecursive, None), ["file_read", "file_write"]);
+    assert_eq!(
+        narrow(ChildToolPolicy::Inherit, Some(&ids(&["file_read", "file_edit", "glob"]))),
+        ["file_read"]
+    );
+    assert!(narrow(ChildToolPolicy::Inherit, Some(&[])).is_empty());
+    assert!(narrow(ChildToolPolicy::Inherit, None).contains(&"bash".to_string()));
+}
+
+#[tokio::test]
+async fn collab_04_missing_parent_and_unknown_role_never_reach_creation() {
+    use tool_context::context::{ToolUseContext, scope_tool_use_context};
+    let tool = AgentTool::new(HashMap::new(), Some("parent".into()), Default::default())
+        .with_max_parallel_subagents(1);
+    let request = ChildTurnRequest {
+        agent: "missing",
+        prompt: "inspect",
+        context: None,
+        fork_turns: ForkTurns::None,
+    };
+    assert!(tool.start_controlled_turn(request, ChildToolScope::default()).await.is_err());
+    let parent = ToolUseContext::<<InputHost as AgentHost>::Context>::new("parent", None)
+        .with_agent_name("main");
+    let result = scope_tool_use_context(
+        Arc::new(parent),
+        tool.start_controlled_turn(request, ChildToolScope::default()),
+    )
+    .await;
+    assert!(result.err().unwrap().to_string().contains("Unknown agent"));
+    assert_eq!(tool.capacity().unwrap().available_permits(), 1);
+}
+
+#[tokio::test]
+async fn collab_04_cancel_while_waiting_for_capacity_never_creates_a_child() {
+    use tool_context::context::{ToolUseContext, scope_tool_use_context};
+    let tool = AgentTool::new(
+        HashMap::from([("writer".into(), DelegateAgentConfig::default())]),
+        Some("parent".into()),
+        Default::default(),
+    )
+    .with_max_parallel_subagents(1);
+    let capacity = tool.capacity().unwrap();
+    let held = capacity.clone().try_acquire_owned().unwrap();
+    let abort = CancellationToken::new();
+    let parent = ToolUseContext::<<InputHost as AgentHost>::Context>::new("parent", None)
+        .with_agent_name("main")
+        .with_abort_token(abort.clone());
+    let request = ChildTurnRequest {
+        agent: "writer",
+        prompt: "inspect",
+        context: None,
+        fork_turns: ForkTurns::All,
+    };
+    let start = scope_tool_use_context(
+        Arc::new(parent),
+        tool.start_controlled_turn(request, ChildToolScope::default()),
+    );
+    tokio::pin!(start);
+    assert!(futures_util::poll!(&mut start).is_pending());
+    abort.cancel();
+    assert!(start.await.err().unwrap().to_string().contains("parent cancelled"));
+    drop(held);
+    assert_eq!(capacity.available_permits(), 1);
+}

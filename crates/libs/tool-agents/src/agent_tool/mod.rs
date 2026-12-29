@@ -35,7 +35,87 @@ pub enum AgentToolAction {
     ListAgents,
 }
 
+/// Typed input for a trusted host. These fields never extend the model's tool schema.
+#[derive(Clone, Copy)]
+pub struct ChildTurnRequest<'a> {
+    pub agent: &'a str,
+    pub prompt: &'a str,
+    pub context: Option<&'a str>,
+    pub fork_turns: ForkTurns,
+}
+
+#[derive(Clone, Copy, Default)]
+pub enum ChildToolPolicy {
+    #[default]
+    Inherit,
+    ReadOnly,
+    NonRecursive,
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct ChildToolScope<'a> {
+    pub policy: ChildToolPolicy,
+    /// None keeps the policy intersection. Some(&[]) denies every tool.
+    pub tools: Option<&'a [String]>,
+}
+
+impl ChildToolScope<'_> {
+    fn narrow<C: tool_context::host::ContextHost>(
+        self,
+        parent: &tool_context::context::ToolUseContext<C>,
+        tools: &mut Vec<String>,
+    ) {
+        tools.retain(|id| {
+            // Only direct file operations are known not to dispatch arbitrary other tools.
+            let permitted = match self.policy {
+                ChildToolPolicy::Inherit => true,
+                ChildToolPolicy::ReadOnly => matches!(id.as_str(), "file_read" | "glob" | "grep"),
+                ChildToolPolicy::NonRecursive => matches!(
+                    id.as_str(),
+                    "file_read" | "glob" | "grep" | "file_write" | "file_edit"
+                ),
+            };
+            permitted
+                && self.tools.is_none_or(|ids| ids.contains(id))
+                && parent.tool_is_delegable(id)
+        });
+    }
+}
+
+/// Dropping the handle or its wait future cancels the turn.
+#[must_use]
+pub struct RunningChildTurn {
+    created: AgentToolChildSessionCreated,
+    receiver: oneshot::Receiver<anyhow::Result<ChildAgentRunResult>>,
+    cancellation: CancellationToken,
+    guard: tokio_util::sync::DropGuard,
+}
+
+impl RunningChildTurn {
+    pub fn child_session_id(&self) -> &str {
+        &self.created.child_session_id
+    }
+
+    pub fn cancel(&self) {
+        self.cancellation.cancel();
+    }
+
+    pub async fn wait(self) -> anyhow::Result<ChildAgentRunResult> {
+        let result = self
+            .receiver
+            .await
+            .map_err(|_| anyhow::anyhow!("child runtime ended before its first turn"))??;
+        anyhow::ensure!(
+            result.child_session_id == self.created.child_session_id,
+            "child session mismatch"
+        );
+        self.guard.disarm();
+        Ok(result)
+    }
+}
+
 struct FirstTurn {
+    single_turn: bool,
     result: oneshot::Sender<anyhow::Result<ChildAgentRunResult>>,
     abandoned: CancellationToken,
 }
@@ -45,6 +125,17 @@ struct PreparedChildRun<H: AgentHost> {
     agent: String,
     task: String,
     created: H::Run,
+}
+
+impl<H: AgentHost> PreparedChildRun<H> {
+    fn event(&self) -> AgentToolChildSessionCreated {
+        AgentToolChildSessionCreated {
+            parent_session_id: self.parent_session_id.clone(),
+            child_session_id: self.created.child_session_id().to_owned(),
+            agent: self.agent.clone(),
+            task: self.task.clone(),
+        }
+    }
 }
 
 #[doc(hidden)]
@@ -161,7 +252,7 @@ impl<H: AgentHost> AgentTool<H> {
         self
     }
 
-    fn spawn_background_child(
+    async fn spawn_background_child(
         &self,
         prepared: PreparedChildRun<H>,
         cancellation: CancellationToken,
@@ -171,7 +262,9 @@ impl<H: AgentHost> AgentTool<H> {
         let PreparedChildRun { parent_session_id, mut created, .. } = prepared;
         let child_session_id = created.child_session_id().to_string();
         let coordinator = self.coordinator.clone();
-        let mut followups = coordinator.attach_continuation(&child_session_id);
+        let single_turn = first.as_ref().is_some_and(|turn| turn.single_turn);
+        let mut followups =
+            (!single_turn).then(|| coordinator.attach_continuation(&child_session_id));
         let execute_stream = self.child_agent_stream_executor.clone();
         let parent_abort = current_tool_use_context::<H::Context>()
             .and_then(|context| context.abort_token().cloned())
@@ -179,6 +272,7 @@ impl<H: AgentHost> AgentTool<H> {
         let tenant = H::tenant();
         let parent = parent_session_id.clone();
         let child = child_session_id.clone();
+        let cleanup = created.clone();
         let spawned = std::thread::Builder::new()
             .name("vw-child-agent".to_string())
             .spawn(move || {
@@ -277,6 +371,7 @@ impl<H: AgentHost> AgentTool<H> {
                         if closing || failed {
                             break;
                         }
+                        let Some(followups) = followups.as_mut() else { break };
                         let ChildAgentFollowup { prompt, scope } = tokio::select! {
                             biased;
                             _ = cancellation.cancelled() => break,
@@ -299,6 +394,7 @@ impl<H: AgentHost> AgentTool<H> {
         if let Err(error) = spawned {
             let message = format!("spawn child agent runtime: {error}");
             let _ = self.coordinator.mark_failed(&parent_session_id, &child_session_id, &message);
+            H::cancel(cleanup, "child runtime failed to start").await?;
             anyhow::bail!(message);
         }
         Ok(())
@@ -437,16 +533,32 @@ impl<H: AgentHost> AgentTool<H> {
         args.get("prompt").and_then(Value::as_str).map(str::trim).filter(|value| !value.is_empty())
     }
 
+    fn turn_from_args<'a>(&self, args: &'a Value) -> anyhow::Result<ChildTurnRequest<'a>> {
+        Ok(ChildTurnRequest {
+            agent: self
+                .agent_name_from_args(args)
+                .ok_or_else(|| anyhow::anyhow!("Missing 'agent' parameter"))?,
+            prompt: self
+                .prompt_from_args(args)
+                .ok_or_else(|| anyhow::anyhow!("Missing 'prompt' parameter"))?,
+            context: args.get("context").and_then(Value::as_str),
+            fork_turns: args
+                .get("fork_turns")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()?
+                .unwrap_or_default(),
+        })
+    }
+
     async fn prepare_child_run(
         &self,
-        args: &Value,
+        request: ChildTurnRequest<'_>,
+        scope: Option<ChildToolScope<'_>>,
     ) -> anyhow::Result<Result<PreparedChildRun<H>, ToolResult>> {
-        let agent = self
-            .agent_name_from_args(args)
-            .ok_or_else(|| anyhow::anyhow!("Missing 'agent' parameter"))?;
-        let prompt = self
-            .prompt_from_args(args)
-            .ok_or_else(|| anyhow::anyhow!("Missing 'prompt' parameter"))?;
+        let agent = request.agent.trim();
+        let prompt = request.prompt.trim();
+        anyhow::ensure!(!prompt.is_empty(), "Missing 'prompt' parameter");
         let agent_config = match self.agents.get(agent) {
             Some(config) => config,
             None => {
@@ -484,36 +596,34 @@ impl<H: AgentHost> AgentTool<H> {
                 )),
             }));
         }
-        let context = args
-            .get("context")
-            .and_then(Value::as_str)
+        let context = request
+            .context
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .map(|value| vec![json!({"role": "user", "content": value})])
             .unwrap_or_default();
-        let fork_turns = args
-            .get("fork_turns")
-            .cloned()
-            .map(serde_json::from_value::<ForkTurns>)
-            .transpose()?
-            .unwrap_or_default();
-        let created = H::create(
-            ChildAgentRunInput {
-                parent_session_id: parent_session_id.to_string(),
-                directory: self.workspace_dir.to_string_lossy().to_string(),
-                agent_key: agent.to_string(),
-                model: Self::model_for_child_request(agent_config),
-                prompt: prompt.to_string(),
-                context,
-                allowed_tools: agent_config.allowed_tools.clone(),
-                default_allowed_skills: agent_config.allowed_skills.clone(),
-                trusted_user_selected_skills: current_tool_use_context::<H::Context>()
-                    .map(|context| context.trusted_user_selected_skills().iter().cloned().collect())
-                    .unwrap_or_default(),
-            },
-            fork_turns,
-        )
-        .await?;
+        let mut input = ChildAgentRunInput {
+            parent_session_id: parent_session_id.to_string(),
+            directory: self.workspace_dir.to_string_lossy().to_string(),
+            agent_key: agent.to_string(),
+            model: Self::model_for_child_request(agent_config),
+            prompt: prompt.to_string(),
+            context,
+            allowed_tools: agent_config.allowed_tools.clone(),
+            default_allowed_skills: agent_config.allowed_skills.clone(),
+            trusted_user_selected_skills: current_tool_use_context::<H::Context>()
+                .map(|context| context.trusted_user_selected_skills().iter().cloned().collect())
+                .unwrap_or_default(),
+        };
+        if let Some(scope) = scope {
+            let parent = self.controlled_parent()?;
+            scope.narrow(&parent, &mut input.allowed_tools);
+            anyhow::ensure!(
+                !parent.abort_token().is_some_and(CancellationToken::is_cancelled),
+                "parent cancelled"
+            );
+        }
+        let created = H::create(input, request.fork_turns).await?;
         Ok(Ok(PreparedChildRun {
             parent_session_id: parent_session_id.to_string(),
             agent: agent.to_string(),
@@ -522,15 +632,34 @@ impl<H: AgentHost> AgentTool<H> {
         }))
     }
 
-    fn report_child_created(&self, prepared: &PreparedChildRun<H>) {
+    async fn register_child(
+        &self,
+        prepared: &PreparedChildRun<H>,
+        permit: OwnedSemaphorePermit,
+    ) -> anyhow::Result<(CancellationToken, ChildExecutionGuard<H::Coordinator>)> {
+        let child = prepared.created.child_session_id();
+        let cancellation = match self.coordinator.register(
+            &prepared.parent_session_id,
+            child,
+            &prepared.agent,
+            &prepared.task,
+        ) {
+            Ok(token) => token,
+            Err(error) => {
+                H::cancel(prepared.created.clone(), "child registration failed").await?;
+                return Err(error);
+            }
+        };
+        let guard = ChildExecutionGuard::new(
+            self.coordinator.clone(),
+            prepared.parent_session_id.clone(),
+            child.to_owned(),
+            permit,
+        );
         if let Some(callback) = &self.child_session_created {
-            callback(AgentToolChildSessionCreated {
-                parent_session_id: prepared.parent_session_id.clone(),
-                child_session_id: prepared.created.child_session_id().to_string(),
-                agent: prepared.agent.clone(),
-                task: prepared.task.clone(),
-            });
+            callback(prepared.event());
         }
+        Ok((cancellation, guard))
     }
 
     async fn handle_launch(&self, args: &Value) -> anyhow::Result<ToolResult> {
@@ -550,63 +679,77 @@ impl<H: AgentHost> AgentTool<H> {
                 anyhow::bail!("AgentTool parallel limiter is unavailable");
             }
         };
-        let prepared = match self.prepare_child_run(args).await? {
+        let prepared = match self.prepare_child_run(self.turn_from_args(args)?, None).await? {
             Ok(prepared) => prepared,
             Err(result) => return Ok(result),
         };
-        let child_session_id = prepared.created.child_session_id().to_string();
-        let cancellation = self.coordinator.register(
-            &prepared.parent_session_id,
-            &child_session_id,
-            &prepared.agent,
-            &prepared.task,
-        )?;
-        let execution_guard = ChildExecutionGuard::new(
-            self.coordinator.clone(),
-            prepared.parent_session_id.clone(),
-            child_session_id.clone(),
-            parallel_permit,
-        );
-        self.report_child_created(&prepared);
+        let (cancellation, execution_guard) =
+            self.register_child(&prepared, parallel_permit).await?;
         let output = serde_json::to_string(&json!({
             "action": "launch",
             "state": "running",
             "parent_session_id": prepared.parent_session_id,
-            "child_session_id": child_session_id,
+            "child_session_id": prepared.created.child_session_id(),
             "agent": prepared.agent,
             "task": prepared.task,
         }))?;
-        self.spawn_background_child(prepared, cancellation, execution_guard, None)?;
+        self.spawn_background_child(prepared, cancellation, execution_guard, None).await?;
         Ok(ToolResult { success: true, output, error: None })
     }
 
-    async fn handle_run(&self, args: &Value) -> anyhow::Result<ToolResult> {
-        let parallel_permit = self
-            .capacity()?
-            .acquire_owned()
-            .await
-            .map_err(|_| anyhow::anyhow!("AgentTool parallel limiter is unavailable"))?;
-        let prepared = match self.prepare_child_run(args).await? {
-            Ok(prepared) => prepared,
-            Err(result) => return Ok(result),
-        };
-        let child_session_id = prepared.created.child_session_id().to_string();
-        let cancellation = self.coordinator.register(
-            &prepared.parent_session_id,
-            &child_session_id,
-            &prepared.agent,
-            &prepared.task,
-        )?;
-        let execution_guard = ChildExecutionGuard::new(
-            self.coordinator.clone(),
-            prepared.parent_session_id.clone(),
-            child_session_id,
-            parallel_permit,
+    fn controlled_parent(
+        &self,
+    ) -> anyhow::Result<Arc<tool_context::context::ToolUseContext<H::Context>>> {
+        let parent = current_tool_use_context::<H::Context>()
+            .ok_or_else(|| anyhow::anyhow!("controlled turn requires a parent context"))?;
+        anyhow::ensure!(parent.session() == self.parent_session_id()?, "parent session mismatch");
+        anyhow::ensure!(
+            parent.agent_name().is_some_and(config_agent::can_delegate_from_agent)
+                && parent.tool_is_exposed("AgentTool"),
+            "parent cannot delegate"
         );
-        self.report_child_created(&prepared);
-        let parent_session_id = prepared.parent_session_id.clone();
-        let agent = prepared.agent.clone();
-        let task = prepared.task.clone();
+        Ok(parent)
+    }
+
+    /// Start one turn in the authenticated parent's tool context, without a followup mailbox.
+    pub async fn start_controlled_turn(
+        &self,
+        request: ChildTurnRequest<'_>,
+        scope: ChildToolScope<'_>,
+    ) -> anyhow::Result<RunningChildTurn> {
+        let parent = self.controlled_parent()?;
+        let config = self
+            .agents
+            .get(request.agent.trim())
+            .ok_or_else(|| anyhow::anyhow!("Unknown agent '{}'", request.agent))?;
+        anyhow::ensure!(
+            config.enabled && config.allow_as_subagent && !config.hidden,
+            "agent unavailable for delegation"
+        );
+        let abort = parent.abort_token().cloned().unwrap_or_default();
+        let permit = tokio::select! {
+            biased;
+            _ = abort.cancelled() => anyhow::bail!("parent cancelled"),
+            permit = self.capacity()?.acquire_owned() => permit?,
+        };
+        self.start_turn(request, Some(scope), permit)
+            .await?
+            .map_err(|result| anyhow::anyhow!("{}", result.error.unwrap_or_default()))
+    }
+
+    async fn start_turn(
+        &self,
+        request: ChildTurnRequest<'_>,
+        scope: Option<ChildToolScope<'_>>,
+        parallel_permit: OwnedSemaphorePermit,
+    ) -> anyhow::Result<Result<RunningChildTurn, ToolResult>> {
+        let prepared = match self.prepare_child_run(request, scope).await? {
+            Ok(prepared) => prepared,
+            Err(result) => return Ok(Err(result)),
+        };
+        let (cancellation, execution_guard) =
+            self.register_child(&prepared, parallel_permit).await?;
+        let created = prepared.event();
         let (result, receiver) = oneshot::channel();
         let abandoned = CancellationToken::new();
         let guard = abandoned.clone().drop_guard();
@@ -614,11 +757,25 @@ impl<H: AgentHost> AgentTool<H> {
             prepared,
             cancellation,
             execution_guard,
-            Some(FirstTurn { result, abandoned }),
-        )?;
-        let result = receiver.await.map_err(|_| anyhow::anyhow!("child runtime ended before its first turn"))?;
-        guard.disarm();
-        let result = result?;
+            Some(FirstTurn { result, abandoned: abandoned.clone(), single_turn: scope.is_some() }),
+        )
+        .await?;
+        Ok(Ok(RunningChildTurn { created, receiver, cancellation: abandoned, guard }))
+    }
+
+    async fn handle_run(&self, args: &Value) -> anyhow::Result<ToolResult> {
+        let permit = self
+            .capacity()?
+            .acquire_owned()
+            .await
+            .map_err(|_| anyhow::anyhow!("AgentTool parallel limiter is unavailable"))?;
+        let running = match self.start_turn(self.turn_from_args(args)?, None, permit).await? {
+            Ok(running) => running,
+            Err(result) => return Ok(result),
+        };
+        let AgentToolChildSessionCreated { parent_session_id, agent, task, .. } =
+            running.created.clone();
+        let result = running.wait().await?;
         let terminal_state = match result.terminal_state {
             ChildAgentTerminalState::Succeeded => "succeeded",
             ChildAgentTerminalState::Failed => "failed",

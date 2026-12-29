@@ -5,6 +5,10 @@ use tool_types::{Tool, ToolResult};
 use serde_json::Value;
 #[derive(Clone)]
 pub(crate) struct InputContext;
+tokio::task_local! {
+    static INPUT_CONTEXT: Arc<ToolUseContext<InputContext>>;
+}
+
 impl ContextHost for InputContext {
 type SessionSkillSources = ();
 type AsyncHooks = ();
@@ -20,8 +24,8 @@ type SecurityPolicy = ();
 type Observer = ();
 type ImageAssetId = ();
 type ImageAssetScope = ();
-fn task_local() -> &'static tokio::task::LocalKey<Arc<ToolUseContext<Self>>> { panic!("input/specification test reached context service: task_local") }
-fn current_tenant_scope() -> vw_api_transport::TenantScope { panic!("input/specification test reached context service: current_tenant_scope") }
+fn task_local() -> &'static tokio::task::LocalKey<Arc<ToolUseContext<Self>>> { &INPUT_CONTEXT }
+fn current_tenant_scope() -> vw_api_transport::TenantScope { vw_api_transport::TenantScope::default() }
 fn permission_action(policy: &Self::EffectiveDefaults, permission: &str, aliases: &[String], pattern: &str) -> permission_types::Action { panic!("input/specification test reached context service: permission_action") }
 fn catalog_authorizes(catalog: &Self::ToolCatalogSnapshot, id: &str) -> bool { panic!("input/specification test reached context service: catalog_authorizes") }
 fn discovery_authorizes(discovery: &Self::ToolDiscoverySession, id: &str) -> bool { panic!("input/specification test reached context service: discovery_authorizes") }

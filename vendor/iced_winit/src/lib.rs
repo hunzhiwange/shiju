@@ -1196,7 +1196,6 @@ async fn run_instance<P>(
                         let mut uis_stale = false;
 
                         for (id, window) in window_manager.iter_mut() {
-                            let interact_span = debug::interact(id);
                             let mut window_events = vec![];
 
                             events.retain(|(window_id, event)| {
@@ -1208,10 +1207,13 @@ async fn run_instance<P>(
                                 }
                             });
 
-                            if window_events.is_empty() && messages.is_empty() {
+                            // Pending messages rebuild and redraw all windows below.
+                            // An empty update would hit-test the old view first.
+                            if window_events.is_empty() {
                                 continue;
                             }
 
+                            let interact_span = debug::interact(id);
                             let cursor = window.state.cursor();
                             let update_interface = || {
                                 user_interfaces

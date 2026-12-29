@@ -530,6 +530,9 @@ fn relocate(state: &mut Workbench, root: &str, source: &str, target: &str) {
                 .unwrap_or(path)
         })
         .collect();
+    state.files.collapsed_change_dirs = state.files.collapsed_change_dirs.drain()
+        .map(|path| replace_path_prefix(&path, &changes_old, &changes_new).unwrap_or(path))
+        .collect();
     for tab in &mut state.files.previews {
         if let Some(path) = tab.path().and_then(|path| replace_path_prefix(path, &old, &new)) {
             tab.title = path.clone();

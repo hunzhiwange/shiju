@@ -67,6 +67,7 @@ pub(super) struct State {
     pub(super) root: Option<String>,
     pub(super) tree: FileTreeNode,
     pub(super) expanded: HashSet<String>,
+    collapsed_change_dirs: HashSet<String>,
     pub(super) interaction: InteractionState,
     pub(super) find: FindState,
     pub(super) previews: Vec<Preview>,
@@ -314,10 +315,12 @@ impl State {
         )
     }
 
-    pub(super) fn expand_changes(&mut self, paths: &[String]) {
-        self.expanded.extend(desktop_file_tree::tree_list::change_list_expand_keys(
+    pub(super) fn refresh_change_dirs(&mut self, paths: &[String]) {
+        let dirs = desktop_file_tree::tree_list::change_list_expand_keys(
             paths.iter().map(String::as_str),
-        ));
+        );
+        self.collapsed_change_dirs.retain(|dir| dirs.contains(dir));
+        self.expanded.extend(dirs.into_iter().filter(|dir| !self.collapsed_change_dirs.contains(dir)));
     }
 }
 
@@ -504,7 +507,7 @@ pub(super) fn update(app: &mut App, event: Event) -> Task<Message> {
             };
             let feedback = match result {
                 Ok(paths) => {
-                    state.files.expand_changes(&paths);
+                    state.files.refresh_change_dirs(&paths);
                     state.git.git_changed_files = paths;
                     if manual_refresh {
                         app.show_localized_toast(
@@ -776,7 +779,10 @@ fn tree_event(app: &mut App, event: ProjectMessage) -> Task<Message> {
         ProjectMessage::OpenChangedFile(path) => {
             state.files.interaction.file_tree_create = None;
             if state.files.show_all_files {
-                state.files.expand_changes(std::slice::from_ref(&path));
+                for dir in desktop_file_tree::tree_list::change_list_expand_keys([path.as_str()]) {
+                    state.files.collapsed_change_dirs.remove(&dir);
+                    state.files.expanded.insert(dir);
+                }
                 let tree = select_tree_mode(state, false);
                 return Task::batch([tree, open_changed(app, path)]);
             }
@@ -991,8 +997,12 @@ fn schedule_tick(state: &Workbench) -> Task<Message> {
 
 fn toggle_directory(state: &mut Workbench, path: String) -> Task<Message> {
     if state.files.expanded.remove(&path) {
+        if path.starts_with("chg:") {
+            state.files.collapsed_change_dirs.insert(path);
+        }
         return Task::none();
     }
+    state.files.collapsed_change_dirs.remove(&path);
     expand_directory(state, path)
 }
 

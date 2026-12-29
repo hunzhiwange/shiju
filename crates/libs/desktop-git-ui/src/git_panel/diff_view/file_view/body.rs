@@ -187,9 +187,7 @@ pub fn view_file_body(
                             .expect("valid folded count"),
                     )
                     .size(12)
-                    .style(|theme: &iced::Theme| iced::widget::text::Style {
-                        color: Some(theme.extended_palette().secondary.base.text.scale_alpha(0.80)),
-                    }),
+                    .style(gaps::gap_summary_text_style),
                 )
                 .width(Length::Fill)
                 .padding([6, 10])

@@ -68,6 +68,28 @@ fn reveal_preview_waits_for_nested_checkout_folders() {
 }
 
 #[test]
+fn changes_refresh_after_delete_preserves_manual_collapse() {
+    use desktop_file_tree::ProjectMessage;
+
+    let mut app = App::new().0;
+    app.git_workbench.files.root = Some("/project".into());
+    let refresh = |paths: &[&str]| {
+        files::Event::RemoteChangesReady(Ok(paths.iter().map(|path| (*path).to_owned()).collect()))
+    };
+    let _ = files::update(&mut app, refresh(&["docs/a.md", "docs/b.md", "removed/a.rs"]));
+    assert!(app.git_workbench.files.expanded.contains("chg:docs"));
+    let toggle = || files::Event::Tree(ProjectMessage::ToggleTreeDir("chg:docs".into()));
+    let _ = files::update(&mut app, toggle());
+    let _ = files::update(&mut app, refresh(&["docs/b.md", "new/file.rs"]));
+    assert!(!app.git_workbench.files.expanded.contains("chg:docs"));
+    assert!(app.git_workbench.files.expanded.contains("chg:new"));
+
+    let _ = files::update(&mut app, toggle());
+    let _ = files::update(&mut app, refresh(&["docs/b.md"]));
+    assert!(app.git_workbench.files.expanded.contains("chg:docs"));
+}
+
+#[test]
 fn all_files_filter_includes_unopened_directories_and_preserves_expansion() {
     use desktop_file_tree::{ProjectMessage, model::build_recursive_file_tree};
 

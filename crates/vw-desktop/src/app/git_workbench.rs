@@ -846,7 +846,7 @@ fn update_git(app: &mut App, event: GitMessage) -> Task<Message> {
     let task = git::update_from(app, source, event);
     if changes_ready {
         let state = &mut app.git_workbench;
-        state.files.expand_changes(&state.git.git_changed_files);
+        state.files.refresh_change_dirs(&state.git.git_changed_files);
         let refresh = if !state.git.git_changed_files_loading
             && std::mem::take(&mut state.files.changes_refresh_pending)
         {

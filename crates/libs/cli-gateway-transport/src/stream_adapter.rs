@@ -299,9 +299,10 @@ pub fn adapt_gateway_workflow_stream_event(
         GatewayWorkflowStreamEvent::TextChunk { text, .. } => {
             (!text.is_empty()).then_some(UiRuntimeEvent::Delta(text)).into_iter().collect()
         }
-        GatewayWorkflowStreamEvent::Message { answer, .. } => {
-            (!answer.trim().is_empty()).then_some(UiRuntimeEvent::Delta(answer)).into_iter().collect()
-        }
+        GatewayWorkflowStreamEvent::Message { answer, .. } => (!answer.trim().is_empty())
+            .then_some(UiRuntimeEvent::Delta(answer))
+            .into_iter()
+            .collect(),
         GatewayWorkflowStreamEvent::WorkflowFinished { task_id, workflow_run_id, data, pause } => {
             let status = data
                 .get("status")
@@ -465,12 +466,7 @@ pub fn adapt_gateway_stream_event(event: GatewayChatStreamEvent) -> UiRuntimeEve
             message_id,
             parent_message_id,
             cancelled,
-        } => UiRuntimeEvent::TurnPersisted {
-            session_id,
-            message_id,
-            parent_message_id,
-            cancelled,
-        },
+        } => UiRuntimeEvent::TurnPersisted { session_id, message_id, parent_message_id, cancelled },
         GatewayTypedChatStreamEvent::Done {
             finish_reason,
             usage,
@@ -707,4 +703,20 @@ fn normalize_optional_str_ref(value: Option<&str>) -> Option<&str> {
 
 pub(crate) fn contains_terminal_keyword(value: &str, keywords: &[&str]) -> bool {
     keywords.iter().any(|keyword| value.contains(keyword))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) enum CollaborationFrame {
+    Change(vw_api_session::CollaborationDelta),
+    Chat(UiRuntimeEvent),
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) fn adapt_collaboration_frame(
+    event: GatewayChatStreamEvent,
+) -> Result<CollaborationFrame, &'static str> {
+    match vw_gateway_client::decode_collaboration_event(&event)? {
+        Some(delta) => Ok(CollaborationFrame::Change(delta)),
+        None => Ok(CollaborationFrame::Chat(adapt_gateway_stream_event(event))),
+    }
 }

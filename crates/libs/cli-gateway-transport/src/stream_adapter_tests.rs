@@ -1,5 +1,5 @@
-use cli_interaction_model::{UiMessage, UiRuntimeEvent, UiRuntimeTerminalEvent};
 use super::stream_adapter::{adapt_gateway_stream_event, terminal_from_error_message};
+use cli_interaction_model::{UiMessage, UiRuntimeEvent, UiRuntimeTerminalEvent};
 use serde_json::json;
 use vw_gateway_client::GatewayChatStreamEvent;
 
@@ -97,4 +97,17 @@ fn assistant_error_json_unwraps_human_readable_message() {
             parent_message_id: None,
         }
     );
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn collab_24_decode_before_normalization_and_reject_malformed_frames() {
+    use super::stream_adapter::{CollaborationFrame, adapt_collaboration_frame};
+    let frame = GatewayChatStreamEvent::Other(json!({"type":"chat.collaboration"}));
+    assert!(adapt_collaboration_frame(frame).is_err());
+    let text = GatewayChatStreamEvent::Delta(r#"{"type":"chat.collaboration"}"#.into());
+    assert!(matches!(
+        adapt_collaboration_frame(text),
+        Ok(CollaborationFrame::Chat(UiRuntimeEvent::Delta(_)))
+    ));
 }

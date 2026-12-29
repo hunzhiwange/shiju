@@ -1,4 +1,5 @@
 mod session_api;
+pub use session_api::{CollaborationClientError, CollaborationRunPage};
 mod ui_load;
 pub use ui_load::SessionUiLoadResult;
 

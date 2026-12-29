@@ -1,5 +1,13 @@
 use crate::types::*;
 
+/// Call before ordinary normalization, which discards unknown event payloads.
+/// Only Ok(None) should be passed on to normalize_chat_stream_event.
+pub fn decode_collaboration_event(
+    event: &GatewayChatStreamEvent,
+) -> Result<Option<CollaborationDelta>, &'static str> {
+    event.collaboration()
+}
+
 pub fn normalize_chat_tool_event(payload: &serde_json::Value) -> Option<GatewayChatToolEvent> {
     if payload.get("type").and_then(serde_json::Value::as_str) != Some("chat.tool") {
         return None;

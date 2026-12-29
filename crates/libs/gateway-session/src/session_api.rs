@@ -642,6 +642,176 @@ fn session_diff_query(query: &GatewaySessionDiffQuery) -> Vec<(String, String)> 
     pairs
 }
 
+use vw_api_session::{
+    CollaborationCatalog, CollaborationError, CollaborationRun, CollaborationSnapshot,
+};
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub struct CollaborationRunPage {
+    pub runs: Vec<CollaborationRun>,
+    pub next_cursor: Option<String>,
+}
+
+#[derive(Debug)]
+pub enum CollaborationClientError {
+    Business(CollaborationError),
+    Transport(String),
+    Http(u16),
+    InvalidResponse,
+}
+
+impl std::fmt::Display for CollaborationClientError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Business(reason) => write!(f, "collaboration rejected: {reason:?}"),
+            Self::Transport(message) => f.write_str(message),
+            Self::Http(status) => write!(f, "collaboration request failed: HTTP {status}"),
+            Self::InvalidResponse => f.write_str("invalid collaboration response"),
+        }
+    }
+}
+
+impl std::error::Error for CollaborationClientError {}
+
+fn collaboration_path(parent: &str, run: Option<&str>) -> Result<String, CollaborationClientError> {
+    let segment = |id: &str| {
+        if id.trim().is_empty() || matches!(id, "." | "..") {
+            return Err(CollaborationClientError::Business(CollaborationError::InvalidInput));
+        }
+        Ok(encode_session_path_segment(id))
+    };
+    let mut path = format!("/v1/session/{}/collaborations", segment(parent)?);
+    if let Some(run) = run {
+        path.push('/');
+        path.push_str(&segment(run)?);
+    }
+    Ok(path)
+}
+
+fn collaboration_query(
+    directory: Option<&str>,
+    cursor: Option<&str>,
+    limit: u32,
+) -> Vec<(String, String)> {
+    let mut query = directory_query(directory);
+    query.push(("limit".into(), limit.to_string()));
+    if let Some(cursor) = cursor {
+        query.push(("cursor".into(), cursor.to_owned()));
+    }
+    query
+}
+
+impl GatewaySessionClient {
+    // Preserve typed rejection codes before the generic HTTP helpers flatten errors to strings.
+    async fn collaboration_request<T: DeserializeOwned>(
+        &self,
+        path: &str,
+        query: &[(String, String)],
+        stop_seq: Option<u64>,
+    ) -> Result<T, CollaborationClientError> {
+        use CollaborationClientError as Error;
+        let endpoint = self.transport.endpoint();
+        let url = format!("{}{path}", endpoint.base_url());
+        let client = self.transport.client();
+        let (method, request) = match stop_seq {
+            Some(expected_seq) => {
+                ("POST", client.post(url).json(&serde_json::json!({"expected_seq":expected_seq})))
+            }
+            None => ("GET", client.get(url)),
+        };
+        let transport =
+            |err| Error::Transport(gateway_http::transport_error(method, endpoint, path, err));
+        let response = gateway_http::apply_request_context(request.query(query), endpoint)
+            .send()
+            .await
+            .map_err(transport)?;
+        let status = response.status();
+        let bytes = response.bytes().await.map_err(transport)?;
+        if !status.is_success() {
+            #[derive(serde::Deserialize)]
+            struct Rejection {
+                #[serde(alias = "code")]
+                error: CollaborationError,
+            }
+            return Err(match serde_json::from_slice::<Rejection>(&bytes) {
+                Ok(reason) => Error::Business(reason.error),
+                Err(_) => Error::Http(status.as_u16()),
+            });
+        }
+        serde_json::from_slice(&bytes).map_err(|_| Error::InvalidResponse)
+    }
+
+    pub async fn collaboration_agents(
+        &self,
+        directory: Option<&str>,
+    ) -> Result<CollaborationCatalog, CollaborationClientError> {
+        self.collaboration_request(
+            "/v1/chat/collaboration/agents",
+            &directory_query(directory),
+            None,
+        )
+        .await
+    }
+
+    pub async fn collaboration_runs(
+        &self,
+        directory: Option<&str>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<CollaborationRunPage, CollaborationClientError> {
+        self.collaboration_request(
+            "/v1/chat/collaboration/runs",
+            &collaboration_query(directory, cursor, limit),
+            None,
+        )
+        .await
+    }
+
+    pub async fn session_collaborations(
+        &self,
+        parent: &str,
+        directory: Option<&str>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<CollaborationRunPage, CollaborationClientError> {
+        self.collaboration_request(
+            &collaboration_path(parent, None)?,
+            &collaboration_query(directory, cursor, limit),
+            None,
+        )
+        .await
+    }
+
+    pub async fn collaboration_snapshot(
+        &self,
+        parent: &str,
+        run: &str,
+        directory: Option<&str>,
+    ) -> Result<CollaborationSnapshot, CollaborationClientError> {
+        self.collaboration_request(
+            &collaboration_path(parent, Some(run))?,
+            &directory_query(directory),
+            None,
+        )
+        .await
+    }
+
+    pub async fn stop_collaboration(
+        &self,
+        parent: &str,
+        run: &str,
+        directory: Option<&str>,
+        expected_seq: u64,
+    ) -> Result<CollaborationSnapshot, CollaborationClientError> {
+        self.collaboration_request(
+            &format!("{}/stop", collaboration_path(parent, Some(run))?),
+            &directory_query(directory),
+            Some(expected_seq),
+        )
+        .await
+    }
+}
+
 #[cfg(test)]
 #[path = "session_api_tests.rs"]
 mod session_api_tests;

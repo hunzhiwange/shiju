@@ -1035,3 +1035,57 @@ async fn acp_native_14_client_keeps_draft_and_session_scopes_separate() {
     assert_eq!(sent.body, json!("clear"));
     server.join();
 }
+
+#[tokio::test]
+async fn collab_12_history_snapshot_stop_and_stale_version() {
+    let run = json!({"parent_session_id":"s/1","parent_message_id":"m","request_id":"req",
+        "run_id":"r?#","seq":7,"plan_version":1,"status":"running","created_at_ms":1,
+        "updated_at_ms":2,"summary":"","actions":["stop"]});
+    let mut snapshot = run.clone();
+    snapshot["attempts"] = json!([]);
+    let server = test_support::server(vec![
+        (200, json!({"runs":[run],"next_cursor":"a+b"})),
+        (200, json!({"runs":[],"next_cursor":null})),
+        (200, snapshot.clone()),
+        (200, snapshot),
+        (409, json!({"error":"stale_version"})),
+        (503, json!({"message":"offline"})),
+    ]);
+    let client = server.client();
+    let dir = Some("/repo");
+    let page = client.collaboration_runs(dir, None, 2).await.unwrap();
+    assert_eq!(page.runs[0].seq, 7);
+    assert_eq!(server.take_request().path, "/v1/chat/collaboration/runs?directory=%2Frepo&limit=2");
+    let page =
+        client.session_collaborations("s/1", dir, page.next_cursor.as_deref(), 2).await.unwrap();
+    assert!(page.runs.is_empty());
+    assert_eq!(
+        server.take_request().path,
+        "/v1/session/s%2F1/collaborations?directory=%2Frepo&limit=2&cursor=a%2Bb"
+    );
+    assert!(client.collaboration_snapshot("s/1", "..", dir).await.is_err());
+    let snapshot = client.collaboration_snapshot("s/1", "r?#", dir).await.unwrap();
+    assert_eq!(
+        server.take_request().path,
+        "/v1/session/s%2F1/collaborations/r%3F%23?directory=%2Frepo"
+    );
+    let stopped = client.stop_collaboration("s/1", "r?#", dir, snapshot.run.seq).await.unwrap();
+    assert_eq!(stopped, snapshot);
+    let request = server.take_request();
+    assert_eq!(request.method, "POST");
+    assert_eq!(request.path, "/v1/session/s%2F1/collaborations/r%3F%23/stop?directory=%2Frepo");
+    assert_eq!(request.body, json!({"expected_seq":7}));
+    assert!(matches!(
+        client.stop_collaboration("s/1", "r?#", dir, 6).await,
+        Err(super::CollaborationClientError::Business(
+            vw_api_session::CollaborationError::StaleVersion
+        ))
+    ));
+    assert_eq!(server.take_request().body, json!({"expected_seq":6}));
+    assert!(matches!(
+        client.collaboration_agents(dir).await,
+        Err(super::CollaborationClientError::Http(503))
+    ));
+    assert_eq!(server.take_request().method, "GET");
+    server.join();
+}

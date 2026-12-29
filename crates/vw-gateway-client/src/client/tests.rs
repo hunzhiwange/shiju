@@ -208,3 +208,17 @@ async fn stream_chat_with_idle_timeout_delegates_to_stream_module() {
 
     assert_eq!(events, vec![GatewayChatStreamEvent::Delta("d".to_string())]);
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn collab_12_catalog_and_strict_event_export() {
+    let mut server =
+        StreamServer::respond("200 OK", r#"{"agents":[],"modes":["plan"],"actions":[]}"#);
+    let client = GatewayClient::new(server.endpoint()).unwrap();
+    let catalog = client.collaboration_agents(Some("/repo")).await.unwrap();
+    assert_eq!(catalog.modes, [vw_api_session::CollaborationMode::Plan]);
+    assert!(server.join().starts_with("GET /v1/chat/collaboration/agents?directory=%2Frepo "));
+    let bad =
+        GatewayChatStreamEvent::Other(serde_json::json!({"type":"chat.collaboration","seq":0}));
+    assert!(crate::decode_collaboration_event(&bad).is_err());
+}

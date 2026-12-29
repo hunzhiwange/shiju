@@ -5,6 +5,13 @@ use crate::sse::*;
 
 const CHAT_STREAM_PATH: &str = "/v1/chat/stream";
 
+fn chat_stream_path(body: &GatewayChatStreamRequest) -> Result<&'static str, String> {
+    match body.collaboration()? {
+        Some(_) => Ok("/v1/chat/collaboration/stream"),
+        None => Ok(CHAT_STREAM_PATH),
+    }
+}
+
 pub(crate) fn stream_http_failure_message(status: impl std::fmt::Display, body: &str) -> String {
     let status_text = status.to_string();
     let body = body.trim();
@@ -159,7 +166,8 @@ async fn stream_chat_attempt(
         None => (base_url, headers),
     };
     let scoped_headers = !headers.is_empty();
-    log_request("POST", endpoint, CHAT_STREAM_PATH, &directory_query(directory), Some(body));
+    let path = chat_stream_path(body)?;
+    log_request("POST", endpoint, path, &directory_query(directory), Some(body));
 
     #[cfg(not(target_arch = "wasm32"))]
     let builder = reqwest::Client::builder()
@@ -172,14 +180,14 @@ async fn stream_chat_attempt(
     #[cfg(not(target_arch = "wasm32"))]
     let builder = if endpoint.is_loopback() { builder.no_proxy() } else { builder };
     #[cfg(not(target_arch = "wasm32"))]
-    let builder = if !scoped_headers {
+    let builder = if !scoped_headers && path == CHAT_STREAM_PATH {
         builder
     } else {
         builder.redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
     };
     let client =
-        builder.build().map_err(|err| transport_error("POST", endpoint, CHAT_STREAM_PATH, err))?;
-    let mut request = client.post(format!("{base_url}{CHAT_STREAM_PATH}")).json(body);
+        builder.build().map_err(|err| transport_error("POST", endpoint, path, err))?;
+    let mut request = client.post(format!("{base_url}{path}")).json(body);
     if let Some(directory) = directory.filter(|value| !value.trim().is_empty()) {
         request = request.query(&[("directory", directory)]);
     }
@@ -191,7 +199,7 @@ async fn stream_chat_attempt(
     let response = request
         .send()
         .await
-        .map_err(|err| transport_error("POST", endpoint, CHAT_STREAM_PATH, err))?;
+        .map_err(|err| transport_error("POST", endpoint, path, err))?;
     if !response.status().is_success() {
         let status = response.status();
         let body = if scoped_headers {
@@ -203,9 +211,9 @@ async fn stream_chat_attempt(
             target: "vw_gateway_client",
             method = "POST",
             endpoint = %endpoint.describe(),
-            path = CHAT_STREAM_PATH,
+            path,
             status = %status,
-            response_body = %body.trim(),
+            response_body = %(if path == CHAT_STREAM_PATH { body.trim() } else { "" }),
             "gateway stream request failed"
         );
         return Err(stream_http_failure_message(status, &body));
@@ -215,7 +223,7 @@ async fn stream_chat_attempt(
         target: "vw_gateway_client",
         method = "POST",
         endpoint = %endpoint.describe(),
-        path = CHAT_STREAM_PATH,
+        path,
         "gateway stream connected"
     );
 
@@ -261,7 +269,7 @@ async fn stream_chat_attempt(
             debug!(
                 target: "vw_gateway_client",
                 endpoint = %endpoint.describe(),
-                path = CHAT_STREAM_PATH,
+                path,
                 event_type = %event_name(&event),
                 "gateway stream event"
             );
@@ -271,7 +279,7 @@ async fn stream_chat_attempt(
                 info!(
                     target: "vw_gateway_client",
                     endpoint = %endpoint.describe(),
-                    path = CHAT_STREAM_PATH,
+                    path,
                     reason = "consumer requested stop",
                     terminal_event = event_type,
                     "gateway stream finished"
@@ -282,7 +290,7 @@ async fn stream_chat_attempt(
                 info!(
                     target: "vw_gateway_client",
                     endpoint = %endpoint.describe(),
-                    path = CHAT_STREAM_PATH,
+                    path,
                     reason = "terminal event",
                     terminal_event = event_type,
                     "gateway stream finished"
@@ -295,7 +303,7 @@ async fn stream_chat_attempt(
     info!(
         target: "vw_gateway_client",
         endpoint = %endpoint.describe(),
-        path = CHAT_STREAM_PATH,
+        path,
         reason = "server closed stream",
         "gateway stream finished"
     );
@@ -316,22 +324,28 @@ pub fn stream_chat_blocking(
         apply_blocking_request_context, directory_query, log_request, transport_error,
     };
 
-    log_request("POST", endpoint, CHAT_STREAM_PATH, &directory_query(directory), Some(body));
+    let path = chat_stream_path(body)?;
+    log_request("POST", endpoint, path, &directory_query(directory), Some(body));
     let builder = reqwest::blocking::Client::builder()
         .connect_timeout(std::time::Duration::from_secs(STREAM_CONNECT_TIMEOUT_SECS))
         .timeout(std::time::Duration::from_secs(STREAM_REQUEST_TIMEOUT_SECS));
     let builder = if endpoint.is_loopback() { builder.no_proxy() } else { builder };
+    let builder = if path == CHAT_STREAM_PATH {
+        builder
+    } else {
+        builder.redirect(reqwest::redirect::Policy::none()).retry(reqwest::retry::never())
+    };
     let client =
-        builder.build().map_err(|err| transport_error("POST", endpoint, CHAT_STREAM_PATH, err))?;
+        builder.build().map_err(|err| transport_error("POST", endpoint, path, err))?;
     let mut request =
-        client.post(format!("{}{}", endpoint.base_url(), CHAT_STREAM_PATH)).json(body);
+        client.post(format!("{}{}", endpoint.base_url(), path)).json(body);
     if let Some(directory) = directory.filter(|value| !value.trim().is_empty()) {
         request = request.query(&[("directory", directory)]);
     }
     request = apply_blocking_request_context(request, endpoint);
 
     let response =
-        request.send().map_err(|err| transport_error("POST", endpoint, CHAT_STREAM_PATH, err))?;
+        request.send().map_err(|err| transport_error("POST", endpoint, path, err))?;
     if !response.status().is_success() {
         let status = response.status();
         let body = response.text().unwrap_or_default();
@@ -339,9 +353,9 @@ pub fn stream_chat_blocking(
             target: "vw_gateway_client",
             method = "POST",
             endpoint = %endpoint.describe(),
-            path = CHAT_STREAM_PATH,
+            path,
             status = %status,
-            response_body = %body.trim(),
+            response_body = %(if path == CHAT_STREAM_PATH { body.trim() } else { "" }),
             "gateway stream request failed"
         );
         return Err(stream_http_failure_message(status, &body));
@@ -351,7 +365,7 @@ pub fn stream_chat_blocking(
         target: "vw_gateway_client",
         method = "POST",
         endpoint = %endpoint.describe(),
-        path = CHAT_STREAM_PATH,
+        path,
         "gateway stream connected"
     );
 
@@ -385,7 +399,7 @@ pub fn stream_chat_blocking(
             debug!(
                 target: "vw_gateway_client",
                 endpoint = %endpoint.describe(),
-                path = CHAT_STREAM_PATH,
+                path,
                 event_type = %event_name(&event),
                 "gateway stream event"
             );
@@ -395,7 +409,7 @@ pub fn stream_chat_blocking(
                 info!(
                     target: "vw_gateway_client",
                     endpoint = %endpoint.describe(),
-                    path = CHAT_STREAM_PATH,
+                    path,
                     reason = "consumer requested stop",
                     terminal_event = event_type,
                     "gateway stream finished"
@@ -406,7 +420,7 @@ pub fn stream_chat_blocking(
                 info!(
                     target: "vw_gateway_client",
                     endpoint = %endpoint.describe(),
-                    path = CHAT_STREAM_PATH,
+                    path,
                     reason = "terminal event",
                     terminal_event = event_type,
                     "gateway stream finished"
@@ -419,7 +433,7 @@ pub fn stream_chat_blocking(
     info!(
         target: "vw_gateway_client",
         endpoint = %endpoint.describe(),
-        path = CHAT_STREAM_PATH,
+        path,
         reason = "server closed stream",
         "gateway stream finished"
     );

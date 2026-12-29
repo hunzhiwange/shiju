@@ -1,3 +1,4 @@
+pub use vw_api_chat::CollaborationDelta;
 pub use vw_api_chat::chat::{GatewayChatStreamEvent, GatewayChatStreamRequest, INHERIT_MCP_TOOLS};
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]

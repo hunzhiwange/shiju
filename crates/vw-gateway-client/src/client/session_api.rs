@@ -542,3 +542,63 @@ impl GatewayClient {
             .session_title_generate_in_directory(session_id, directory, body).await
     }
 }
+
+use gateway_session::{CollaborationClientError, CollaborationRunPage};
+use vw_api_session::{CollaborationCatalog, CollaborationSnapshot};
+
+impl GatewayClient {
+    pub async fn collaboration_agents(
+        &self,
+        directory: Option<&str>,
+    ) -> Result<CollaborationCatalog, CollaborationClientError> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .collaboration_agents(directory)
+            .await
+    }
+
+    pub async fn collaboration_runs(
+        &self,
+        directory: Option<&str>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<CollaborationRunPage, CollaborationClientError> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .collaboration_runs(directory, cursor, limit)
+            .await
+    }
+
+    pub async fn session_collaborations(
+        &self,
+        parent: &str,
+        directory: Option<&str>,
+        cursor: Option<&str>,
+        limit: u32,
+    ) -> Result<CollaborationRunPage, CollaborationClientError> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .session_collaborations(parent, directory, cursor, limit)
+            .await
+    }
+
+    pub async fn collaboration_snapshot(
+        &self,
+        parent: &str,
+        run: &str,
+        directory: Option<&str>,
+    ) -> Result<CollaborationSnapshot, CollaborationClientError> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .collaboration_snapshot(parent, run, directory)
+            .await
+    }
+
+    pub async fn stop_collaboration(
+        &self,
+        parent: &str,
+        run: &str,
+        directory: Option<&str>,
+        expected_seq: u64,
+    ) -> Result<CollaborationSnapshot, CollaborationClientError> {
+        gateway_session::GatewaySessionClient::new(self.transport.clone())
+            .stop_collaboration(parent, run, directory, expected_seq)
+            .await
+    }
+}

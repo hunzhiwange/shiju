@@ -4,7 +4,7 @@ mod sse;
 mod transport;
 
 pub use types::*;
-pub use normalize::{normalize_chat_stream_event, normalize_chat_tool_event};
+pub use normalize::{decode_collaboration_event, normalize_chat_stream_event, normalize_chat_tool_event};
 pub use sse::{GatewaySseFrame, parse_sse_frame, parse_stream_event, take_next_sse_event};
 pub use transport::{apply_stream_resume, stream_chat, stream_chat_resumable, stream_chat_resumable_with_headers, stream_json_sse};
 #[cfg(not(target_arch = "wasm32"))]

@@ -1239,3 +1239,117 @@ fn parse_stream_event_reads_message_ids_from_done_payload() {
         }
     );
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+fn collaboration_request() -> GatewayChatStreamRequest {
+    GatewayChatStreamRequest {
+        messages: vec![json!({"role":"user","content":"review"})],
+        options: Some(json!({"collaboration":{"mode":"plan","body":"review"}})),
+        ..Default::default()
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn collab_12_resume_and_blocking_decode_the_same_multiline_delta() {
+    let frame = concat!(
+        "id: 41\ndata: {\"type\":\"chat.collaboration\",\"run_id\":\"r\",\"seq\":3,\n",
+        "data: \"parent_session_id\":\"s\",\"parent_message_id\":\"m\",\"request_id\":\"req\",",
+        "\"plan_version\":1,\"status\":\"running\",\"created_at_ms\":1,\"updated_at_ms\":2,",
+        "\"summary\":\"\",\"actions\":[],\"changed_attempts\":[]}\n\n"
+    );
+    let mut resume = GatewayStreamResume { request_id: "req".into(), last_event_id: None };
+    let mut received = Vec::new();
+    let replay = format!("{frame}id: 42\ndata: {{\"type\":\"chat.done\"}}\n\n");
+    for (data, expected) in [
+        (frame, GatewayStreamAttemptResult::Incomplete),
+        (replay.as_str(), GatewayStreamAttemptResult::Terminated),
+    ] {
+        let mut server = StreamServer::respond("200 OK", data);
+        let mut headers = reqwest::header::HeaderMap::new();
+        headers.insert("x-test", "scope".parse().unwrap());
+        let result = super::stream_chat_resumable_with_headers(
+            &server.endpoint(),
+            Some("/repo"),
+            &collaboration_request(),
+            &resume,
+            headers,
+            |event| {
+                received.push(event);
+                true
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(result, expected);
+        let request = server.join();
+        eprintln!(
+            "POST /v1/chat/collaboration/stream cursor={:?} result={result:?}",
+            resume.last_event_id
+        );
+        assert!(request.starts_with("POST /v1/chat/collaboration/stream?directory=%2Frepo "));
+        assert_eq!(raw_header(&request, "x-test").as_deref(), Some("scope"));
+        assert_eq!(raw_header(&request, "x-vw-stream-request-id").as_deref(), Some("req"));
+        assert_eq!(
+            raw_header(&request, "last-event-id"),
+            resume.last_event_id.map(|v| v.to_string())
+        );
+        resume.last_event_id = Some(received.last().unwrap().id);
+    }
+    assert_eq!(received.iter().map(|e| e.id).collect::<Vec<_>>(), [41, 42]);
+    assert!(matches!(received[1].event, GatewayChatStreamEvent::Done { .. }));
+    let delta = super::decode_collaboration_event(&received[0].event).unwrap().unwrap();
+    assert_eq!(delta.run.seq, 3);
+    let blocking = tokio::task::spawn_blocking(move || {
+        let mut server = StreamServer::respond("200 OK", &replay);
+        let mut events = Vec::new();
+        super::stream_chat_blocking(&server.endpoint(), None, &collaboration_request(), |event| {
+            events.push(super::decode_collaboration_event(&event).unwrap());
+            true
+        })
+        .unwrap();
+        assert!(server.join().starts_with("POST /v1/chat/collaboration/stream "));
+        events
+    })
+    .await
+    .unwrap();
+    assert_eq!(blocking, [Some(delta), None]);
+    eprintln!("async requests=2 ids=[41,42], blocking requests=1, matching seq=3");
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[tokio::test]
+async fn collab_12_rejection_validation_and_ordinary_stop() {
+    let mut server = StreamServer::respond("404 Not Found", "");
+    let mut body = collaboration_request();
+    let error = super::stream_chat(&server.endpoint(), None, &body, |_| true).await.unwrap_err();
+    assert!(error.contains("404"));
+    assert!(server.join().starts_with("POST /v1/chat/collaboration/stream "));
+    body.messages.clear();
+    assert!(
+        super::stream_chat(&server.endpoint(), None, &body, |_| true)
+            .await
+            .unwrap_err()
+            .contains("invalid collaboration")
+    );
+    let mut server = StreamServer::respond("200 OK", "id: 1\ndata: {\"type\":\"future\"}\n\n");
+    let resume = GatewayStreamResume { request_id: "ordinary".into(), last_event_id: None };
+    let result = super::stream_chat_resumable(
+        &server.endpoint(),
+        None,
+        &Default::default(),
+        &resume,
+        |item| {
+            assert_eq!(super::decode_collaboration_event(&item.event), Ok(None));
+            assert!(matches!(
+                super::normalize_chat_stream_event(item.event),
+                GatewayTypedChatStreamEvent::Unknown { .. }
+            ));
+            false
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(result, GatewayStreamAttemptResult::CallerStopped);
+    assert!(server.join().starts_with("POST /v1/chat/stream "));
+}

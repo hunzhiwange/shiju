@@ -12,6 +12,8 @@ mod tests;
 
 pub use client::ComputerControlApiError;
 pub use client::SessionUiLoadResult;
+pub use gateway_session::{CollaborationClientError, CollaborationRunPage};
+pub use stream::{CollaborationDelta, decode_collaboration_event};
 pub use client::{
     AgentAppsLifecycleError, AgentAppsReadError, AgentAppsSettingsError, GatewayClient,
 };

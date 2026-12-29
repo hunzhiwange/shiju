@@ -108,7 +108,9 @@ pub(super) fn model_button(
         return shared::native_model_button(&native_picker(runtime), i18n, compact, expanded,
             emit(shared::Action::ToggleModelPopover));
     }
-    let reasoning_label = if let Some(runtime) = acp {
+    let reasoning_label = if let Some(state) = session_reasoning(app, model) {
+        Some(localized_reasoning_effort_label(i18n, state.current))
+    } else if let Some(runtime) = acp {
         app.session_state
             .active_session_id
             .as_ref()
@@ -116,7 +118,7 @@ pub(super) fn model_button(
             .and_then(|option| option.choices.iter().find(|choice| choice.id == option.current))
             .map(|choice| choice.name.as_str())
     } else {
-        session_reasoning(app, model).map(|state| localized_reasoning_effort_label(i18n, state.current))
+        None
     };
     let toggle = if compact { shared::compact_model_button } else { shared::model_toggle_button };
     toggle(
@@ -148,10 +150,8 @@ pub fn model_popover_content<'a>(app: &'a App, model: &str) -> Element<'a, Messa
         return native_picker(&runtime).native_popover(i18n, "chat", can_select,
             Some(super::acp_options::source_switch(app, &runtime)), emit_native);
     }
-    let reasoning = if input.is_acp {
-        super::acp_options::reasoning_control(app, &runtime)
-    } else {
-        session_reasoning(app, model).map(|state| {
+    let reasoning = session_reasoning(app, model)
+        .map(|state| {
             reasoning_effort_control(
                 i18n,
                 app.session_state.active_session_id.as_deref(),
@@ -163,7 +163,13 @@ pub fn model_popover_content<'a>(app: &'a App, model: &str) -> Element<'a, Messa
                 Message::Chat(message::ChatMessage::ReasoningEffortSelected(value))
             })
         })
-    };
+        .or_else(|| {
+            if input.is_acp {
+                super::acp_options::reasoning_control(app, &runtime)
+            } else {
+                None
+            }
+        });
     if forced.is_some() {
         return iced::widget::container(
             iced::widget::column![

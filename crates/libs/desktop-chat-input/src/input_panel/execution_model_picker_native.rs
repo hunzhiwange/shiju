@@ -68,6 +68,11 @@ fn current(option: &AcpNativeOption, i18n: I18n) -> Option<String> {
 }
 
 impl Picker {
+    fn waiting_for_session(&self) -> bool {
+        self.native_error() == Some(AcpNativeError::ConnectionRequired)
+            && self.acp_native_selection().is_none()
+    }
+
     fn native_status(&self, i18n: I18n) -> Option<&'static str> {
         let state = &self.native;
         Some(i18n.__(if self.native_pending() {
@@ -83,10 +88,25 @@ impl Picker {
         } else if let Some(error) = state.native_error() {
             match error {
                 AcpNativeError::LoginRequired => "请先登录智能体",
+                AcpNativeError::ConnectionRequired if self.waiting_for_session() => {
+                    "可先使用默认设置，连接会话后再查看原生选项"
+                }
                 AcpNativeError::ConnectionRequired => "连接会话后可读取后端支持的选项",
+                AcpNativeError::NotInstalled => "后端未安装",
+                AcpNativeError::MissingDirectory => "项目目录不可用，请重新选择项目",
+                AcpNativeError::Timeout => "读取超时",
+                AcpNativeError::Busy => "会话忙碌，请稍后重试",
+                AcpNativeError::BackendMismatch => "智能体不可用，请重新加载",
+                AcpNativeError::SourceMismatch => "后端未确认所选模型来源",
+                AcpNativeError::PreviewUnavailable => "当前选项无法预览，请连接会话后再调整",
                 AcpNativeError::Stale | AcpNativeError::InvalidChoice => "原生选项目录已过期",
                 AcpNativeError::ReadOnly => "只读",
-                _ => "无法确认原生选项",
+                AcpNativeError::Rejected => "原生选项请求失败，请检查智能体连接后重试",
+                AcpNativeError::InvalidText
+                | AcpNativeError::LimitExceeded
+                | AcpNativeError::Duplicate
+                | AcpNativeError::EmptySelection
+                | AcpNativeError::InvalidType => "原生选项数据无效，请刷新后重试",
             }
         } else if state.native_catalog().is_some_and(|c| c.options.is_empty()) {
             "当前会话没有可调整的选项"
@@ -112,6 +132,9 @@ impl Picker {
     }
 
     pub fn native_summary(&self, i18n: I18n) -> (String, Option<String>) {
+        if !self.native_pending() && self.waiting_for_session() {
+            return (i18n.__("跟随智能体默认模型").into(), None);
+        }
         if self.native_catalog().is_none() && let Some(saved) = self.acp_native_selection() {
             return (Self::saved_native_summary(saved, i18n), self.native_status(i18n).map(str::to_owned));
         }
@@ -165,9 +188,11 @@ impl Picker {
     pub fn native_controls(&self, i18n: I18n, id: &str, editable: bool) -> Element<'static, Action> {
         let enabled = editable && !self.native_pending();
         let control = |target: &str, label: &str, selected, action: NativeAction, allowed| {
+            let width = if action == NativeAction::Retry { Length::Shrink } else { Length::Fill };
             let action = Action::Native(action);
             let button =
                 model_source_option(label, selected, (enabled && allowed).then(|| action.clone()))
+                    .width(width)
                     .into();
             if enabled && allowed {
                 focusable_trigger(button, focus::id(id, target), action)
@@ -191,7 +216,7 @@ impl Picker {
                 ),
                 control(
                     "native-refresh",
-                    i18n.__(if retry { "重试" } else { "刷新" }),
+                    i18n.__(if retry && !self.waiting_for_session() { "重试" } else { "刷新" }),
                     false,
                     NativeAction::Retry,
                     true

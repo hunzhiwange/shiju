@@ -11,14 +11,6 @@ pub enum DraftFailure {
     PreviewUnavailable,
 }
 
-fn remote(error: acp::Error) -> DraftFailure {
-    if matches!(error.code, acp::ErrorCode::AuthRequired) {
-        DraftFailure::LoginRequired
-    } else {
-        DraftFailure::Rejected
-    }
-}
-
 type Next<T> = ControlFlow<T, (String, acp::SessionConfigOptionValue)>;
 
 impl AcpClient {
@@ -72,7 +64,7 @@ impl AcpClient {
                 let result = tokio::select! {
                     biased;
                     _ = tx.closed() => None,
-                    result = timeout(Duration::from_secs(15), client.exchange_draft(&conn, &cwd, &mut next)) =>
+                    result = timeout(Duration::from_secs(15), client.exchange_draft(&conn, &io, &cwd, &mut next)) =>
                         Some(result.unwrap_or(Err(DraftFailure::Timeout))),
                 };
                 let targets = process_cleanup_targets(child.id());
@@ -97,9 +89,17 @@ impl AcpClient {
     async fn exchange_draft<T>(
         &self,
         conn: &acp::ClientSideConnection,
+        io: &tokio::task::JoinHandle<()>,
         cwd: &Path,
         next: &mut impl FnMut(&crate::SessionCapabilities) -> Next<T>,
     ) -> Result<T, DraftFailure> {
+        // The SDK cancels pending requests with InternalError when the pipe closes.
+        // An adapter that cannot start offline needs a live session to report options.
+        let remote = |error: acp::Error| match error.code {
+            acp::ErrorCode::AuthRequired => DraftFailure::LoginRequired,
+            acp::ErrorCode::InternalError if io.is_finished() => DraftFailure::ConnectionRequired,
+            _ => DraftFailure::Rejected,
+        };
         // No authenticate, native access sync, MCP mounts, session restore or prompts.
         conn.initialize(acp::InitializeRequest::new(acp::ProtocolVersion::V1))
             .await

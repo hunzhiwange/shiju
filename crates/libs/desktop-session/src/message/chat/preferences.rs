@@ -12,6 +12,11 @@ pub fn select_agent<R>(
     runtime.full_access_initialized = true;
     runtime.agent = super::session::normalize_delegate_agent(agent);
     runtime.agent_label = label;
+    if runtime.acp_agent != acp_agent
+        && (runtime.acp_agent.as_deref() == Some("codex") || acp_agent.as_deref() == Some("codex"))
+    {
+        runtime.reasoning_effort = None;
+    }
     runtime.acp_agent = acp_agent.clone();
     if runtime.fork_execution_started == Some(false) {
         runtime.fork_agent_selected = true;

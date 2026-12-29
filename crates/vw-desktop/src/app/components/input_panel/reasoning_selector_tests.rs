@@ -3,6 +3,110 @@ use crate::app::message;
 use crate::app::message::chat;
 use vw_api_chat_identity::ReasoningEffortDto;
 
+fn codex_openai_draft() -> crate::app::App {
+    use crate::app::state::{ModelSummary, ProviderModelsSummary};
+    let (mut app, _) = crate::app::App::new();
+    app.session_state.active_session_id = None;
+    app.agents_settings.config_ready = false;
+    let model = ModelSummary {
+        id: "gpt-6.3-astra".into(),
+        name: "GPT-6.3 Astra".into(),
+        enabled: true,
+        toolcall: true,
+        attachment: true,
+        context_limit: 128_000,
+        detail: serde_json::json!({
+            "api": {"adapter": "openai-responses"},
+            "capabilities": {"reasoning": true, "reasoning_options": [
+                {"type": "effort", "values": ["low", "high", "max"]}
+            ]}
+        }),
+    };
+    app.model_settings.providers = ["openai", "other"]
+        .into_iter()
+        .map(|id| ProviderModelsSummary {
+            id: id.into(), name: id.into(), models: vec![model.clone()],
+        })
+        .collect();
+    let runtime = app.current_session_runtime_mut();
+    runtime.acp_agent = Some("codex".into());
+    runtime.model = "openai/gpt-6.3-astra".into();
+    runtime.acp_model_source = vw_api_acp_model::acp_model_source::AcpModelSource::SessionModel;
+    app
+}
+
+#[test]
+fn codex_openai_draft_sends_only_a_model_declared_effort() {
+    use desktop_session::message::chat::{
+        request::ChatSendBehavior,
+        send_input::{SendInputEffect, prepare_send_input},
+    };
+    use vw_api_chat_identity::ReasoningEffortDto::{High, Low, Max, Medium};
+    let mut app = codex_openai_draft();
+    let model = "openai/gpt-6.3-astra";
+    assert_eq!(
+        session_reasoning(&app, model).unwrap().options,
+        [None, Some(Low), Some(High), Some(Max)]
+    );
+    for value in [Some(Max), Some(Medium)] {
+        let _ = chat::update(&mut app, message::ChatMessage::ReasoningEffortSelected(value));
+        assert_eq!(session_reasoning(&app, model).unwrap().current, Some(Max));
+    }
+    let runtime = app.current_session_runtime_mut();
+    runtime.input_editor = iced::widget::text_editor::Content::with_text("hello");
+    let SendInputEffect::Send(item) =
+        prepare_send_input(runtime, &mut vec![], None, None, false, ChatSendBehavior::Queue, 1)
+    else {
+        panic!("expected chat request");
+    };
+    let request = item.into_request(1, "s".into(), "hello".into(), vec![], None);
+    assert_eq!(request.model.as_deref(), Some(model));
+    assert_eq!(request.reasoning_effort, Some(Max));
+    let _ = chat::update(&mut app, message::ChatMessage::ReasoningEffortSelected(None));
+    assert_eq!(app.current_session_runtime().reasoning_effort, None);
+}
+
+#[test]
+fn codex_openai_fallback_respects_source_and_advertised_effort() {
+    use vw_api_acp_model::{acp_model_source::AcpModelSource, acp_session::*};
+    let mut app = codex_openai_draft();
+    let model = "openai/gpt-6.3-astra";
+    assert!(session_reasoning(&app, "other/gpt-6.3-astra").is_none());
+    app.current_session_runtime_mut().acp_model_source = AcpModelSource::CliLocal;
+    assert!(session_reasoning(&app, model).is_none());
+    let runtime = app.current_session_runtime_mut();
+    runtime.acp_model_source = AcpModelSource::SessionModel;
+    runtime.acp_agent = Some("claude".into());
+    assert!(session_reasoning(&app, model).is_none());
+    let runtime = app.current_session_runtime_mut();
+    runtime.acp_agent = Some("codex".into());
+    runtime.acp_options_state.options.options.push(AcpSessionOption {
+        kind: AcpOptionKind::Config { id: "reasoning_effort".into() },
+        name: "Effort".into(),
+        current: "low".into(),
+        choices: vec![AcpChoice { id: "low".into(), name: "Low".into() }],
+    });
+    assert!(session_reasoning(&app, model).is_none());
+    let _ = chat::update(
+        &mut app,
+        message::ChatMessage::ReasoningEffortSelected(Some(ReasoningEffortDto::Max)),
+    );
+    assert_eq!(app.current_session_runtime().reasoning_effort, None);
+}
+
+#[test]
+fn codex_effort_is_cleared_when_a_different_client_model_is_confirmed() {
+    use desktop_session::message::chat::acp_options::ConfirmedSource;
+    let mut app = codex_openai_draft();
+    let runtime = app.current_session_runtime_mut();
+    runtime.reasoning_effort = Some(ReasoningEffortDto::Max);
+    runtime.confirm_acp_source_saved(ConfirmedSource {
+        source: runtime.acp_model_source,
+        model: Some("other/gpt-6.3-astra".into()),
+    });
+    assert_eq!(runtime.reasoning_effort, None);
+}
+
 #[test]
 fn acp_session_options_follow_capabilities_ignore_legacy_reasoning_selection() {
     let (mut app, _task) = crate::app::App::new();

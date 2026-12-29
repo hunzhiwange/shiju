@@ -66,6 +66,47 @@ fn request_allowed_tools_from_inventory_preserves_empty_restriction() {
 }
 
 #[test]
+fn native_reset_without_connection_only_clears_draft_intent() {
+    use crate::message::chat::native::{Native, NativeAction, NativeReply, NativeScope};
+    use vw_api_acp_model::native_options::*;
+    let mut scope = NativeScope::draft(
+        &gateway_endpoint::GatewayEndpoint::new("localhost", 1),
+        None,
+        "chat".into(),
+        Some("p".into()),
+        Some("/repo".into()),
+        "acp-trae".into(),
+        "trae".into(),
+    );
+    for session in [None, Some("live".to_owned())] {
+        scope.session = session;
+        let mut state = Native::default();
+        state.restore_native(Some(AcpNativeSelection {
+            backend: "trae".into(),
+            values: vec![AcpNativeEntry {
+                address: AcpNativeAddress::Model,
+                value: AcpNativeValue::Select("saved".into()),
+            }],
+        }));
+        state.start(NativeAction::Reset);
+        let reply = NativeReply {
+            scope: scope.clone(),
+            generation: state.generation(),
+            response: AcpNativeResponse::Failed(AcpNativeError::ConnectionRequired),
+        };
+        assert!(state.apply_reply(&scope, reply));
+        assert_eq!(state.acp_native_selection().is_none(), scope.session.is_none());
+        assert_eq!(state.ready("trae"), scope.session.is_none());
+        state.start(NativeAction::Retry);
+        let retry = state.take_native_request().unwrap();
+        assert_eq!(
+            retry.action,
+            if scope.session.is_none() { NativeAction::Retry } else { NativeAction::Reset }
+        );
+    }
+}
+
+#[test]
 fn acp_native_17_window_form_step_and_agent_isolate_live_readback() {
     use crate::message::chat::native::{Native, NativeAction, NativeReply, NativeScope};
     use vw_api_acp_model::native_options::*;

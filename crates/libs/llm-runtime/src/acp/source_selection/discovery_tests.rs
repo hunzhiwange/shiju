@@ -52,6 +52,7 @@ for line in sys.stdin:
             assert not p["clientCapabilities"].get("fs",{}).get("writeTextFile")
         result=dict(protocolVersion=p["protocolVersion"],agentCapabilities={})
     elif m=="session/new":
+        if sys.argv[2]=="disconnect": sys.exit(1)
         if sys.argv[2] in ["login","reject"]:
             code=-32000 if sys.argv[2]=="login" else -32602
             print(json.dumps(dict(jsonrpc="2.0",id=req["id"],error=dict(code=code,message="private"))),flush=True)
@@ -158,6 +159,7 @@ async fn acp_native_11_no_launch_without_grant_and_typed_remote_errors() {
     let root = tempfile::tempdir().unwrap();
     for (name, access, error) in [
         ("blocked", DraftAccess::StatelessOnly, Failure::ConnectionRequired),
+        ("disconnect", DraftAccess::Preview, Failure::ConnectionRequired),
         ("login", DraftAccess::Inspect, Failure::LoginRequired),
         ("reject", DraftAccess::Inspect, Failure::Rejected),
     ] {

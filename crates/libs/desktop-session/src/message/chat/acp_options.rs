@@ -324,6 +324,11 @@ impl<R> crate::session::agent::SessionRuntimeState<R> {
 impl<R> crate::session::agent::SessionRuntimeState<R> {
     pub fn confirm_acp_source_saved(&mut self, confirmed: ConfirmedSource) -> (bool, bool) {
         let boundary = self.acp_model_source != confirmed.source;
+        if self.acp_agent.as_deref() == Some("codex")
+            && (boundary || confirmed.model.as_ref().is_some_and(|model| model != &self.model))
+        {
+            self.reasoning_effort = None;
+        }
         if boundary {
             self.acp_options_state.clear_native();
         }

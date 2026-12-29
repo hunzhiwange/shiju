@@ -185,6 +185,15 @@ impl Native {
         {
             return false;
         }
+        // Draft reset only discards local intent. A live reset must still be
+        // acknowledged by the gateway before we forget the saved selection.
+        if current.session.is_none()
+            && self.pending == Some(NativeAction::Reset)
+            && reply.response == AcpNativeResponse::Failed(AcpNativeError::ConnectionRequired)
+        {
+            self.selection = None;
+            self.catalog = None;
+        }
         // Only a live read may restore intent. A preview's current values can
         // include defaults and must never be turned into user selections.
         if current.session.is_some()
@@ -233,7 +242,7 @@ impl Native {
         state.request = None;
         state.handle = None;
         let backend = state.backend.clone().unwrap_or_default();
-        state.retry_reset = action == NativeAction::Reset;
+        state.retry_reset = action == NativeAction::Reset && state.selection.is_some();
         let catalog = match response {
             AcpNativeResponse::Failed(error) => {
                 state.error = Some(error);

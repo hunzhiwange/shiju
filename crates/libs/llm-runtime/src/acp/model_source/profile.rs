@@ -427,14 +427,14 @@ impl AcpLaunchProfile {
         self.server = Some(server.into());
     }
 
-    pub(in crate::acp) fn set_claude_responses_effort(
+    pub(in crate::acp) fn set_responses_effort(
         &self,
         effort: Option<String>,
     ) -> anyhow::Result<()> {
         self.server
             .as_ref()
-            .ok_or_else(|| anyhow::anyhow!("missing Claude model relay"))?
-            .set_claude_responses_effort(effort)
+            .ok_or_else(|| anyhow::anyhow!("missing OpenAI Responses relay"))?
+            .set_responses_effort(effort)
     }
 
     pub(super) fn bind_aionrs_mcp(&self, socket: PathBuf, token: String) -> anyhow::Result<()> {

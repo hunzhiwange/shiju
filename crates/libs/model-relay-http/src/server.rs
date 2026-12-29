@@ -59,7 +59,7 @@ struct ServerState {
     control_capacity: Arc<Semaphore>,
     rate: parking_lot::Mutex<(Instant, u32)>,
     aionrs_mcp: Arc<std::sync::OnceLock<crate::aionrs_mcp::Socket>>,
-    claude_responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
+    responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
 }
 
 pub struct RelayServer {
@@ -71,7 +71,7 @@ pub struct RelayServer {
     #[cfg(target_os = "linux")]
     sigit_mcp: Option<(std::path::PathBuf, JoinHandle<std::io::Result<()>>)>,
     aionrs_mcp: Arc<std::sync::OnceLock<crate::aionrs_mcp::Socket>>,
-    claude_responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
+    responses_effort: Arc<parking_lot::Mutex<Option<String>>>,
 }
 impl RelayServer {
     pub async fn start(
@@ -194,7 +194,7 @@ impl RelayServer {
             "inactive relay capability"
         );
         let aionrs_mcp = Arc::new(std::sync::OnceLock::new());
-        let claude_responses_effort = Arc::new(parking_lot::Mutex::new(None));
+        let responses_effort = Arc::new(parking_lot::Mutex::new(None));
         let state = Arc::new(ServerState {
             vtcode_catalog,
             #[cfg(unix)]
@@ -202,7 +202,7 @@ impl RelayServer {
             #[cfg(not(unix))]
             vtcode_isolated_workspace: false,
             aionrs_mcp: aionrs_mcp.clone(),
-            claude_responses_effort: claude_responses_effort.clone(),
+            responses_effort: responses_effort.clone(),
             binding: binding.clone(),
             backend,
             host,
@@ -255,7 +255,7 @@ impl RelayServer {
                 .await
         });
         Ok(Self {
-            address, binding, task: Some(task), aionrs_mcp, claude_responses_effort,
+            address, binding, task: Some(task), aionrs_mcp, responses_effort,
             #[cfg(unix)]
             unix_socket: None,
             #[cfg(target_os = "linux")]
@@ -263,13 +263,14 @@ impl RelayServer {
         })
     }
 
-    pub fn set_claude_responses_effort(&self, effort: Option<String>) -> anyhow::Result<()> {
+    pub fn set_responses_effort(&self, effort: Option<String>) -> anyhow::Result<()> {
         let identity = self.binding.identity();
         anyhow::ensure!(
-            identity.provider == "openai" && identity.session.ends_with(":claude"),
-            "Claude Responses relay binding required"
+            identity.provider == "openai"
+                && (identity.session.ends_with(":claude") || identity.session.ends_with(":codex")),
+            "OpenAI Responses relay binding required"
         );
-        *self.claude_responses_effort.lock() = effort;
+        *self.responses_effort.lock() = effort;
         Ok(())
     }
 
@@ -574,7 +575,10 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
         if corust {
             retain_corust_tools(&mut json);
         }
-        let body = if corust || aionrs || vtcode || gemini || (kiro && path == "/v1/responses") {
+        let codex_effort = path == "/v1/responses"
+            && state.binding.identity().session.ends_with(":codex")
+            && apply_codex_effort(&mut json, state.responses_effort.lock().as_deref())?;
+        let body = if codex_effort || corust || aionrs || vtcode || gemini || (kiro && path == "/v1/responses") {
             Bytes::from(serde_json::to_vec(&json).map_err(|_| StatusCode::BAD_REQUEST)?)
         } else {
             body
@@ -608,8 +612,10 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
             );
             return Err(StatusCode::FORBIDDEN);
         }
-        let claude_responses_effort = if path == "/v1/messages" {
-            state.claude_responses_effort.lock().clone()
+        let claude_responses_effort = if path == "/v1/messages"
+            && state.binding.identity().session.ends_with(":claude")
+        {
+            state.responses_effort.lock().clone()
         } else {
             None
         };
@@ -665,6 +671,20 @@ async fn handle(State(state): State<Arc<ServerState>>, request: Request) -> Resp
     }
     let response = Response::from_parts(parts, relay_body(body, guard, streaming, deadline, expires));
     match usage { Some(usage) => usage.response(response), None => response }
+}
+
+fn apply_codex_effort(body: &mut serde_json::Value, effort: Option<&str>) -> Result<bool, StatusCode> {
+    let Some(effort) = effort else { return Ok(false) };
+    let object = body.as_object_mut().ok_or(StatusCode::BAD_REQUEST)?;
+    let reasoning = object.entry("reasoning").or_insert(serde_json::Value::Null);
+    if reasoning.is_null() {
+        *reasoning = serde_json::json!({});
+    }
+    reasoning
+        .as_object_mut()
+        .ok_or(StatusCode::BAD_REQUEST)?
+        .insert("effort".into(), effort.into());
+    Ok(true)
 }
 
 fn capped_deadline(
@@ -760,6 +780,10 @@ fn retain_vtcode_tools(request: &mut serde_json::Value, catalog: &[String], isol
         });
     }
 }
+
+#[cfg(test)]
+#[path = "codex_effort_tests.rs"]
+mod codex_effort_tests;
 
 #[cfg(test)]
 #[path = "timeout_tests.rs"]

@@ -65,9 +65,13 @@ pub fn configure_codex_chat(
         }
         return;
     }
-    if let Some(effort) =
-        effort.filter(|effort| model.capabilities.reasoning && profile.levels.contains(effort))
-    {
+    if let Some(effort) = effort.filter(|effort| {
+        if model.provider_id == "openai" {
+            super::supports_effort(model, effort)
+        } else {
+            model.capabilities.reasoning && profile.levels.contains(effort)
+        }
+    }) {
         match profile.format {
             ReasoningFormat::DeepSeek => {
                 body["thinking"] =

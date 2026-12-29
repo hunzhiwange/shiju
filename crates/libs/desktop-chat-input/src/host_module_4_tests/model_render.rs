@@ -225,4 +225,12 @@ fn acp_native_08_summary_distinguishes_default_loading_empty_and_login() {
     let request = picker.take_native_request().unwrap();
     picker.apply_native_response(request.generation, AcpNativeResponse::Failed(AcpNativeError::LoginRequired));
     assert_eq!(picker.native_summary(i18n()).1.as_deref(), Some("请先登录智能体"));
+    drop(picker.update::<()>(context, "chat", Action::Native(NativeAction::Retry)));
+    let request = picker.take_native_request().unwrap();
+    picker.apply_native_response(
+        request.generation,
+        AcpNativeResponse::Failed(AcpNativeError::ConnectionRequired),
+    );
+    assert_eq!(picker.native_summary(i18n()), ("跟随智能体默认模型".into(), None));
+    assert!(picker.can_submit(context));
 }

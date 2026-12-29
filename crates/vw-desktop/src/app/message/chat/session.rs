@@ -877,8 +877,16 @@ pub fn update(app: &mut App, message: ChatMessage) -> Task<Message> {
             super::acp_options::select_source(app, source, None)
         }
         ChatMessage::ReasoningEffortSelected(reasoning_effort) => {
-            if app.current_session_runtime().acp_agent.is_some() {
-                return Task::none();
+            let runtime = app.current_session_runtime();
+            if runtime.acp_agent.is_some() {
+                use crate::app::components::input_panel::reasoning_selector::session_reasoning;
+                if runtime.acp_options_state.source_pending.is_some()
+                    || !app.chat_model_for_send(&runtime)
+                        .and_then(|model| session_reasoning(app, &model))
+                        .is_some_and(|state| state.options.contains(&reasoning_effort))
+                {
+                    return Task::none();
+                }
             }
             app.current_session_runtime_mut().reasoning_effort = reasoning_effort;
             app.session_state.reasoning_effort = reasoning_effort;

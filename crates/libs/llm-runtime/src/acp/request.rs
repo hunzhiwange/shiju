@@ -3,6 +3,7 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use acp_access_policy::session_mode_preference::{
     dedup_reasoning_aliases, is_reasoning_config, is_reasoning_config_id,
+    is_unadvertised_reasoning_config,
 };
 use acp_agent_registry::{EMPLOYEE_ACP_BACKEND, EMPLOYEE_ACP_CREDENTIAL_ENV, normalize_agent_name};
 use acp_types::{AcpError, AcpJsonRpcMessage, PromptRequest, SessionStrategy};
@@ -1167,6 +1168,16 @@ pub async fn do_stream_request_acp<H: Host>(
     }
     let close_client_after_request =
         employee || parse_close_client_after_request(merged_options)? || launch_profile.is_some();
+    let codex_responses = launch_profile.as_ref().filter(|profile| {
+        acp_agent_name == "codex"
+            && source == AcpModelSource::SessionModel
+            && model.provider_id == "openai"
+            && super::model_source::drivers::launch_route("codex", profile)
+                .is_ok_and(|route| {
+                    use model_protocols::ModelProtocol;
+                    matches!(route.target, ModelProtocol::Responses | ModelProtocol::Chat)
+                })
+    });
     let claude_responses = launch_profile.as_ref().filter(|profile| {
         acp_agent_name == "claude"
             && model.connection().is_some()
@@ -1529,7 +1540,13 @@ pub async fn do_stream_request_acp<H: Host>(
                 });
             let mut responses_effort = None;
             for (config_id, value) in config_options {
-                if claude_responses.is_some() && is_reasoning_config_id(&config_id) {
+                // A new OpenAI model may precede the Codex adapter's model list.
+                // Only fall back for a client effort, never an explicit ACP control.
+                let codex_fallback = codex_responses.is_some()
+                    && use_default_effort
+                    && merged_options["reasoning_effort"].as_str() == Some(value.as_str())
+                    && is_unadvertised_reasoning_config(Some(advertised), &config_id);
+                if codex_fallback || (claude_responses.is_some() && is_reasoning_config_id(&config_id)) {
                     if !model_protocol::responses::supports_effort(model, &value) {
                         return Err(acp_option_error(format!(
                             "The selected OpenAI model does not support reasoning effort {value}"
@@ -1564,8 +1581,8 @@ pub async fn do_stream_request_acp<H: Host>(
                     return Err(to_api_error(err));
                 }
             }
-            if let Some(profile) = claude_responses {
-                profile.set_claude_responses_effort(responses_effort).map_err(to_api_error)?;
+            if let Some(profile) = claude_responses.or(codex_responses) {
+                profile.set_responses_effort(responses_effort).map_err(to_api_error)?;
             }
 
             if local && !native {

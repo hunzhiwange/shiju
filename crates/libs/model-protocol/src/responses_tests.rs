@@ -222,6 +222,23 @@ fn native_fixture() -> (model_types::Model, RelayIdentity) {
 }
 
 #[test]
+fn codex_openai_chat_uses_declared_efforts_for_new_models() {
+    let (mut model, _) = native_fixture();
+    model.provider_id = "openai".into();
+    model.api.id = "gpt-6.3-astra".into();
+    model.api.adapter = "openai-compatible".into();
+    model.api.url = "https://api.openai.com/v1/chat/completions".into();
+    model.capabilities.reasoning_options = Some(vec![model_reasoning::ReasoningOption::Effort {
+        values: vec!["high".into(), "max".into()],
+    }]);
+    let mut chat = json!({});
+    responses::configure_codex_chat(&mut chat, &model, Some("none"));
+    assert!(chat.get("reasoning_effort").is_none());
+    responses::configure_codex_chat(&mut chat, &model, Some("max"));
+    assert_eq!(chat["reasoning_effort"], "max");
+}
+
+#[test]
 fn acp_model_source_relay_responses_native_complete_inline_ids_are_not_lookups() {
     let (model, identity) = native_fixture();
     let input = json!([
@@ -384,6 +401,16 @@ fn model_protocol_017_plain_reasoning_roundtrip_keeps_one_assistant_turn() {
             .unwrap();
     assert_eq!(replayed["messages"].as_array().unwrap().len(), 1);
     assert_eq!(replayed["messages"][0], upstream["choices"][0]["message"]);
+}
+
+#[tokio::test]
+async fn responses_reports_oversized_request() {
+    let response = crate::responses::error(StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
+    let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(body["error"]["type"], "invalid_request_error");
+    assert_eq!(body["error"]["code"], "request_too_large");
 }
 
 #[tokio::test]

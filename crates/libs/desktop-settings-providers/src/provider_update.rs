@@ -101,6 +101,7 @@ fn model_modal_state(
         model_id: model.model_id,
         display_name: model.display_name,
         family: model.family,
+        context_target: String::new(),
         context_limit: model.context_limit,
         input_limit: model.input_limit,
         output_limit: model.output_limit,
@@ -401,6 +402,7 @@ fn update_task(
             state.custom_provider_tab = CustomProviderTab::default();
             state.custom_editing_provider_id = None;
             state.custom_models_discovering = false;
+            state.models_context_target.clear();
             state.custom_models_filter = CustomProviderModelFilter::default();
             state.custom = CustomProviderDraft::default();
             state.save_error = None;
@@ -415,6 +417,7 @@ fn update_task(
             state.loading = true;
             state.custom_provider_tab = CustomProviderTab::default();
             state.custom_models_discovering = false;
+            state.models_context_target.clear();
             state.custom_models_filter = CustomProviderModelFilter::default();
             state.save_error = None;
             state.connect_modal = None;
@@ -544,6 +547,37 @@ fn update_task(
             }
             Task::none()
         }
+        SettingsMessage::CustomProviderModelContextTargetChanged(value) => {
+            if let Some(model) = &mut state.custom_model_modal {
+                model.context_target = value;
+            }
+            Task::none()
+        }
+        SettingsMessage::CustomProviderModelsContextTargetChanged(value) => {
+            state.models_context_target = value;
+            Task::none()
+        }
+        SettingsMessage::CustomProviderModelShrinkContext => {
+            if let Some(m) = &mut state.custom_model_modal
+                && let Some(limits) = m.reduced_limits()
+            {
+                limits.apply(&mut m.context_limit, &mut m.input_limit, &mut m.output_limit);
+                m.context_target.clear();
+            }
+            Task::none()
+        }
+        SettingsMessage::CustomProviderModelsShrinkContext => {
+            if !state.custom_models_discovering && state.custom_model_modal.is_none() {
+                for m in &mut state.custom.models {
+                    if let Some(limits) = m.reduced_limits(&state.models_context_target) {
+                        limits.apply(&mut m.context_limit, &mut m.input_limit, &mut m.output_limit);
+                        m.limits_edited = true;
+                    }
+                }
+                state.models_context_target.clear();
+            }
+            Task::none()
+        }
         SettingsMessage::CustomProviderModelModalContextLimitChanged(v) => {
             if let Some(m) = &mut state.custom_model_modal {
                 m.context_limit = v;
@@ -663,6 +697,11 @@ fn update_task(
                     .and_then(|index| state.custom.models.get(index))
                     .map(|model| model.from_catalog)
                     .unwrap_or(false),
+                limits_edited: m.edit_index.and_then(|i| state.custom.models.get(i)).is_some_and(|old| {
+                    old.limits_edited || old.context_limit != m.context_limit.trim()
+                        || old.input_limit != m.input_limit.trim()
+                        || old.output_limit != m.output_limit.trim()
+                }),
                 original_model_id: m.original_model_id,
             };
             if state

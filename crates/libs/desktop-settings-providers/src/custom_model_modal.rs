@@ -48,6 +48,47 @@ pub fn stacked_field_row<'a, M: 'a>(
         .into()
 }
 
+pub(crate) fn shrink_context_row<'a>(
+    style: ViewStyle<'a>,
+    target: &str,
+    affected: usize,
+    batch: bool,
+) -> Element<'a, Message> {
+    let locale = style.locale;
+    let (label, hint, change, apply): (_, _, fn(String) -> SettingsMessage, _) = if batch {
+        (
+            "批量缩小上下文",
+            "对当前提供商的所有模型生效，含已禁用模型。仅缩小超过目标的已知窗口，按比例调整输入和输出。",
+            SettingsMessage::CustomProviderModelsContextTargetChanged,
+            SettingsMessage::CustomProviderModelsShrinkContext,
+        )
+    } else {
+        (
+            "同步缩小",
+            "输入比当前上下文更小的目标值（至少 2 token），按比例缩小最大输入和输出。",
+            SettingsMessage::CustomProviderModelContextTargetChanged,
+            SettingsMessage::CustomProviderModelShrinkContext,
+        )
+    };
+    let mut caption = connection_text(locale, label).to_owned();
+    if batch && !target.is_empty() {
+        caption.push_str(&format!(" ({})", desktop_i18n::settings_models::model_count(locale, affected)));
+    }
+    let controls = row![
+        settings_text_input(connection_text(locale, "目标上下文（token）"), target)
+            .width(Length::Fixed(210.0))
+            .on_input(move |value| Message::Settings(change(value))),
+        button(text(caption).size(14))
+            .on_press_maybe((affected > 0).then_some(Message::Settings(apply)))
+            .padding([7, 12])
+            .style(rounded_action_btn_style),
+    ]
+    .spacing(8)
+    .align_y(Alignment::Center)
+    .wrap();
+    stacked_field_row(text(connection_text(locale, hint)).size(12).style(settings_muted_text_style), controls)
+}
+
 fn text_row_with_help<'a>(
     style: ViewStyle<'a>,
     label: &'a str,
@@ -380,6 +421,8 @@ pub fn modal_card<'a>(mm: &'a crate::state::CustomProviderModelModalState, error
                 input_limit_row,
                 settings_divider(),
                 output_limit_row,
+                settings_divider(),
+                shrink_context_row(style, &mm.context_target, usize::from(mm.reduced_limits().is_some()), false),
             ]
             .spacing(0),
         ),

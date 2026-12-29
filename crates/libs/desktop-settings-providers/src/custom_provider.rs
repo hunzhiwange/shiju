@@ -337,6 +337,19 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
                 model_actions,
             ),
             settings_divider(),
+            super::custom_model_modal::shrink_context_row(
+                style,
+                &s.models_context_target,
+                if s.custom_models_discovering || s.models_context_target.is_empty() {
+                    0
+                } else {
+                    s.custom.models.iter()
+                        .filter(|m| m.reduced_limits(&s.models_context_target).is_some())
+                        .count()
+                },
+                true,
+            ),
+            settings_divider(),
             stacked_field_row(
                 field_label(
                     connection_text(locale, "过滤"),
@@ -366,6 +379,11 @@ pub fn modal<'a>(s: &'a crate::provider_state::ProviderSettingsState, style: Vie
                 connection_text(style.locale, "尚未填写 model_id")
             } else {
                 m.model_id.as_str()
+            };
+            let subtitle = if m.context_limit.is_empty() {
+                subtitle.to_string()
+            } else {
+                format!("{subtitle} · {} {}", connection_text(locale, "上下文限制（token）"), m.context_limit)
             };
             let title_alpha = if m.enabled { 1.0 } else { 0.65 };
             let subtitle_alpha = if m.enabled { 0.65 } else { 0.5 };

@@ -1,6 +1,28 @@
 use super::*;
 
 #[test]
+fn runtime_baseline_keeps_inactive_models_only_for_connection_projection() {
+    let mut provider = from_models_dev_provider(serde_json::from_value(serde_json::json!({
+        "id": "local", "name": "Local",
+        "models": {
+            "on": {"id": "on", "name": "On"},
+            "off": {"id": "off", "name": "Off"}
+        }
+    })).unwrap());
+    provider.models.get_mut("on").unwrap().status = "active".into();
+    provider.models.get_mut("off").unwrap().status = "disabled".into();
+    let settings = State { providers: HashMap::from([("local".into(), provider)]) };
+    let mut connections = model_catalog::ConnectionCatalogs::new();
+    let runtime = runtime_baseline(&settings, &connections);
+    assert_eq!(runtime.providers["local"].models.len(), 1);
+    assert!(runtime.providers["local"].models.contains_key("on"));
+    connections.insert("local".into(), model_catalog::ConnectionCatalog::Unavailable);
+    let bound = runtime_baseline(&settings, &connections);
+    assert_eq!(bound.providers["local"].models.len(), 2);
+    assert_eq!(settings.providers["local"].models.len(), 2);
+}
+
+#[test]
 fn config_fingerprint_tracks_provider_snapshot() {
     let base = config::Config::default();
     let mut changed = base.clone();

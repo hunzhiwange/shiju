@@ -8,6 +8,8 @@ fn model_detail_and_model_settings_defaults_are_stable() {
         model_id: "claude-sonnet".to_string(),
         display_name: "Claude Sonnet".to_string(),
         family: "claude".to_string(),
+        context_target: String::new(),
+        reasoning_efforts: None,
         context_limit: "200000".to_string(),
         input_limit: "190000".to_string(),
         output_limit: "10000".to_string(),

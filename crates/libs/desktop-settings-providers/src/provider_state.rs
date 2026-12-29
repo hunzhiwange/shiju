@@ -107,6 +107,7 @@ pub struct CustomProviderModelDraft {
     pub inherited_capabilities: Option<ModelCapabilityDefaults>,
     pub enabled: bool,
     pub from_catalog: bool,
+    pub limits_edited: bool,
     pub original_model_id: Option<String>,
 }
 
@@ -130,6 +131,7 @@ impl Default for CustomProviderModelDraft {
             inherited_capabilities: None,
             enabled: true,
             from_catalog: false,
+            limits_edited: false,
             original_model_id: None,
         }
     }
@@ -198,6 +200,7 @@ pub struct ProviderSettingsState {
     pub custom_models_discovering: bool,
     pub custom: CustomProviderDraft,
     pub custom_models_filter: CustomProviderModelFilter,
+    pub models_context_target: String,
     pub custom_model_modal: Option<CustomProviderModelModalState>,
     pub save_error: Option<desktop_i18n::settings_models::messages::Feedback>,
 }
@@ -235,6 +238,7 @@ impl Default for ProviderSettingsState {
             custom_models_discovering: false,
             custom: CustomProviderDraft::default(),
             custom_models_filter: CustomProviderModelFilter::default(),
+            models_context_target: String::new(),
             custom_model_modal: None,
             save_error: None,
         }

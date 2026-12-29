@@ -112,6 +112,7 @@ pub struct CustomProviderModelModalState {
     pub model_id: String,
     pub display_name: String,
     pub family: String,
+    pub context_target: String,
     pub context_limit: String,
     pub input_limit: String,
     pub output_limit: String,

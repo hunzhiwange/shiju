@@ -855,3 +855,58 @@ fn shiju_official_provider_messages_are_idempotent() {
         }
     }
 }
+
+#[test]
+fn shrink_model_scales_only_the_modal_until_saved() {
+    let mut app = app();
+    app.provider_settings.custom.models = vec![CustomProviderModelDraft {
+        model_id: "large".into(),
+        context_limit: "1050000".into(),
+        input_limit: "922000".into(),
+        output_limit: "128000".into(),
+        ..Default::default()
+    }];
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelOpen(Some(0)));
+    for target in ["", "bad", "0", "1", "1050000", "2000000", "105000"] {
+        let _ = update(&mut app, SettingsMessage::CustomProviderModelContextTargetChanged(target.into()));
+        let _ = update(&mut app, SettingsMessage::CustomProviderModelShrinkContext);
+        let modal = app.provider_settings.custom_model_modal.as_ref().unwrap();
+        assert_eq!(modal.context_limit, if target == "105000" { "105000" } else { "1050000" });
+    }
+    assert_eq!(app.provider_settings.custom.models[0].context_limit, "1050000");
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelModalSave);
+    let saved = &app.provider_settings.custom.models[0];
+    assert_eq!(saved.context_limit, "105000");
+    assert_eq!(saved.input_limit, "92200");
+    assert_eq!(saved.output_limit, "12800");
+}
+
+#[test]
+fn batch_shrink_keeps_smaller_models_and_persists_hidden_catalog_limits_after_discovery() {
+    let mut app = app();
+    app.provider_settings.custom.provider_id = "test".into();
+    app.provider_settings.custom.models = [("large", "200000"), ("small", "4000"), ("unknown", "")]
+        .into_iter()
+        .map(|(id, context)| CustomProviderModelDraft {
+            model_id: id.into(),
+            context_limit: context.into(),
+            input_limit: "200000".into(),
+            output_limit: "0".into(),
+            enabled: false,
+            from_catalog: true,
+            ..Default::default()
+        })
+        .collect();
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelsContextTargetChanged("32000".into()));
+    let _ = update(&mut app, SettingsMessage::CustomProviderModelsShrinkContext);
+    let draft = &mut app.provider_settings.custom;
+    merge_discovered_model_drafts(&mut draft.models, vec!["large".into()]);
+    let (_, patch) = crate::provider_models::custom_provider_patch_from_draft(draft, None).unwrap();
+    let models = &patch["providers"]["test"]["models"];
+    assert_eq!(models["large"]["status"], "disabled");
+    assert_eq!(models["large"]["limit"], serde_json::json!({
+        "context": 32000, "input": 32000, "output": 0
+    }));
+    assert!(models.get("small").is_none());
+    assert!(models.get("unknown").is_none());
+}

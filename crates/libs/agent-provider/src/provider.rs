@@ -186,10 +186,10 @@ async fn catalog_state_with_discovery(
     {
         let configured_default = config.default_model.clone();
         let configured = load_provider_overrides(config.clone());
-        let mut runtime =
+        let mut settings =
             build_state_from_config(config, false, refresh, accounts, &connections).await?;
-        let mut defaults = model_catalog::project_runtime(&mut runtime, &catalogs);
-        let mut settings = State { providers: runtime.providers.clone() };
+        let mut defaults = model_catalog::project_runtime(&mut settings, &catalogs);
+        let mut runtime = runtime_baseline(&settings, &connections);
         model_catalog::project_aliases(&mut settings, &catalogs);
         model_catalog::project_connections(&mut runtime, &mut settings, &connections, &configured);
         runtime.providers.retain(|_, provider| {
@@ -216,6 +216,34 @@ async fn catalog_state_with_discovery(
         return Ok(snapshot);
     }
     Ok(cached.as_ref().expect("successful catalog initialization").clone())
+}
+
+fn runtime_baseline(settings: &State, connections: &model_catalog::ConnectionCatalogs) -> State {
+    let mut runtime = State::default();
+    for (id, provider) in &settings.providers {
+        // Connection projection can activate disabled models. Other providers only
+        // need their active models; keep the full catalog in settings alone.
+        if connections.contains_key(id) {
+            runtime.providers.insert(id.clone(), provider.clone());
+            continue;
+        }
+        let models: HashMap<_, _> = provider.models.iter()
+            .filter(|(_, model)| model.status == "active")
+            .map(|(id, model)| (id.clone(), model.clone()))
+            .collect();
+        if !models.is_empty() {
+            runtime.providers.insert(id.clone(), Info {
+                id: provider.id.clone(),
+                name: provider.name.clone(),
+                source: provider.source.clone(),
+                env: provider.env.clone(),
+                key: provider.key.clone(),
+                options: provider.options.clone(),
+                models,
+            });
+        }
+    }
+    runtime
 }
 
 fn connection_versions_for(
@@ -652,7 +680,7 @@ async fn build_state_from_config(
     let config_providers: Vec<(String, serde_json::Value)> = load_provider_overrides(config);
 
     for (provider_id, provider) in config_providers.iter() {
-        let existing = database.get(provider_id).cloned();
+        let existing = database.remove(provider_id);
 
         if existing.is_none() {
             LOGGER.debug(
@@ -686,7 +714,7 @@ async fn build_state_from_config(
             }
         }
 
-        let mut models = existing.as_ref().map(|p| p.models.clone()).unwrap_or_default();
+        let mut models = existing.map(|p| p.models).unwrap_or_default();
         let inherited_api = unique_provider_api(&models);
 
         if let Some(models_cfg) = provider.get("models").and_then(Value::as_object) {

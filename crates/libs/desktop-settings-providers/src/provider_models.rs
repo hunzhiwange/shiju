@@ -38,8 +38,7 @@ pub fn merge_discovered_model_drafts(
         }
         merged.entry(model_id.clone()).or_insert(crate::provider_state::CustomProviderModelDraft {
             model_id,
-            display_name: model.display_name,
-            ..Default::default()
+            ..model
         });
     }
 
@@ -404,6 +403,7 @@ fn custom_model_draft_from_value(
         inherited_capabilities: None,
         enabled,
         from_catalog: false,
+        limits_edited: false,
         original_model_id: Some(model_id.to_string()),
     }
 }
@@ -489,7 +489,7 @@ pub(crate) fn custom_provider_patch_from_draft(
             .get(model_id)
             .or_else(|| m.original_model_id.as_deref().and_then(|id| existing_models.get(id)));
         let existed_in_config = existing_model.is_some();
-        if m.from_catalog && !m.enabled && !existed_in_config {
+        if m.from_catalog && !m.enabled && !existed_in_config && !m.limits_edited {
             continue;
         }
         kept_model_ids.insert(model_id.to_string());

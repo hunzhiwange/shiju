@@ -131,6 +131,8 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::CustomProviderModelModalIdChanged(_)
         | SettingsMessage::CustomProviderModelModalNameChanged(_)
         | SettingsMessage::CustomProviderModelModalFamilyChanged(_)
+        | SettingsMessage::CustomProviderModelContextTargetChanged(_)
+        | SettingsMessage::CustomProviderModelsContextTargetChanged(_)
         | SettingsMessage::CustomProviderModelModalContextLimitChanged(_)
         | SettingsMessage::CustomProviderModelModalInputLimitChanged(_)
         | SettingsMessage::CustomProviderModelModalOutputLimitChanged(_)
@@ -142,6 +144,8 @@ impl<SettingsTab, SearchTarget, AppsCatalog, AppProviders>
         | SettingsMessage::CustomProviderModelModalInterleavedChanged(_)
         | SettingsMessage::CustomProviderModelModalInputModalityToggled(_, _)
         | SettingsMessage::CustomProviderModelModalOutputModalityToggled(_, _)
+        | SettingsMessage::CustomProviderModelShrinkContext
+        | SettingsMessage::CustomProviderModelsShrinkContext
         | SettingsMessage::CustomProviderModelModalSave
         | SettingsMessage::CustomProviderModelRemove(_)
         | SettingsMessage::CustomProviderModelEnabledToggled(_, _)

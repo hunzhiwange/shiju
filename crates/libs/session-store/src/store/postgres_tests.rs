@@ -206,3 +206,14 @@ fn dynamic_tools_persistence_native_index_preserves_existing_ui() -> Result<()> 
     assert_eq!(meta.updated_ms, 42);
     fixture.cleanup()
 }
+
+#[test]
+fn collab_09_postgres_read_propagates_backend_error() {
+    let (_home, database) = sqlite_database();
+    let store = PostgresSessionStore { database };
+    let scope = project_scope();
+    let query =
+        crate::store::collaboration::HistoryQuery::new(&scope, "alice", None, None, None, None, 10)
+            .unwrap();
+    assert_requires_postgres(store.collaboration_history(&query));
+}

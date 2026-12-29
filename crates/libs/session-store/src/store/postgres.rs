@@ -1,3 +1,5 @@
+mod collaboration;
+
 use std::collections::HashSet;
 
 use ::postgres::{GenericClient, Row};
@@ -1316,6 +1318,12 @@ impl PostgresSessionStore {
                AND session_id = $5",
             scoped_id_params!(scope, session_id),
         )?;
+        if changed == 1 {
+            transaction.execute(
+                super::collaboration::DELETE_AGENT_HISTORY,
+                scoped_id_params!(scope, session_id),
+            )?;
+        }
         transaction.commit()?;
         Ok(changed == 1)
     }
@@ -1592,18 +1600,20 @@ fn apply_session_message_delta_postgres(
     super::history::validate_postgres_delta(client, scope, delta)?;
     let truncated_rows = if let Some(boundary) = delta.truncate_after {
         let boundary = to_i64(boundary, "message truncate boundary")?;
+        let bindings: &[&(dyn ::postgres::types::ToSql + Sync)] = &[
+            &scope.platform_id().as_ref(),
+            &scope.company_id().as_ref(),
+            &scope.user_id().as_ref(),
+            &scope.project_id().as_ref(),
+            &delta.session_id,
+            &boundary,
+        ];
+        client.execute(super::collaboration::DETACH_TRUNCATED, bindings)?;
         client.execute(
             "DELETE FROM session_messages
              WHERE platform_id = $1 AND company_id = $2 AND user_id = $3 AND project_id = $4 AND session_id = $5
                AND seq_no > $6",
-            &[
-                &scope.platform_id().as_ref(),
-                &scope.company_id().as_ref(),
-                &scope.user_id().as_ref(),
-                &scope.project_id().as_ref(),
-                &delta.session_id,
-                &boundary,
-            ],
+            bindings,
         )? as usize
     } else {
         0

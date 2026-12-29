@@ -19,6 +19,8 @@ use agent_database::config::DatabaseProvider;
 use agent_database::{GlobalDatabase, run_sync_database};
 use session_port::llm_raw::{LlmRawArtifact, LlmRawRound, LlmRawTurnContext};
 
+mod collaboration;
+pub use collaboration::CollaborationCursor;
 mod history;
 mod postgres;
 mod user_scope_migration;
@@ -1582,6 +1584,9 @@ impl SessionStore {
                            AND session_id = ?5",
                         scoped_id_params(scope, session_id),
                     )?;
+                    if changed == 1 {
+                        transaction.execute(collaboration::DELETE_AGENT_HISTORY, scoped_id_params(scope, session_id))?;
+                    }
                     Ok(changed == 1)
                 })
             }
@@ -2596,18 +2601,20 @@ fn apply_session_message_delta_sqlite(
 
     history::validate_sqlite_delta(transaction, scope, delta)?;
     let truncated_rows = if let Some(boundary) = delta.truncate_after {
+        let bindings = params![
+            scope.platform_id().as_ref(),
+            scope.company_id().as_ref(),
+            scope.user_id().as_ref(),
+            scope.project_id().as_ref(),
+            delta.session_id,
+            to_i64(boundary, "message truncate boundary")?
+        ];
+        transaction.execute(collaboration::DETACH_TRUNCATED, bindings)?;
         transaction.execute(
             "DELETE FROM session_messages
              WHERE platform_id = ?1 AND company_id = ?2 AND user_id = ?3 AND project_id = ?4 AND session_id = ?5
                AND seq_no > ?6",
-            params![
-                scope.platform_id().as_ref(),
-                scope.company_id().as_ref(),
-                scope.user_id().as_ref(),
-                scope.project_id().as_ref(),
-                delta.session_id,
-                to_i64(boundary, "message truncate boundary")?
-            ],
+            bindings,
         )?
     } else {
         0

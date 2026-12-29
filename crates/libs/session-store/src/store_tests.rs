@@ -28,9 +28,12 @@ macro_rules! assert_json_eq {
     };
 }
 
-const SESSION_TABLES: [&str; 11] = [
+const SESSION_TABLES: [&str; 14] = [
     "session_agent_sessions",
     "session_calls",
+    "session_collaboration_attempts",
+    "session_collaboration_events",
+    "session_collaboration_runs",
     "session_dynamic_tools",
     "session_first_response",
     "session_index",
@@ -248,6 +251,9 @@ fn session_store_schema_uses_project_scoped_session_tables() -> Result<()> {
             "idx_session_agent_sessions_project_updated",
             "idx_session_agent_sessions_tenant_updated",
             "idx_session_calls_project_seq",
+            "idx_session_collaboration_history",
+            "idx_session_collaboration_new_parent",
+            "idx_session_collaboration_turn",
             "idx_session_index_project_updated",
             "idx_session_index_tenant_updated",
             "idx_session_llm_raw_rounds_project_turn_step",
@@ -1736,4 +1742,168 @@ fn session_store_isolates_users_sharing_one_project_and_session_id() -> Result<(
         assert!(fixture.store.list_sessions(&named)?.is_empty());
         Ok(())
     })
+}
+
+#[test]
+fn collab_09_sqlite_history() -> Result<()> {
+    let home = tempfile::tempdir()?;
+    let fixture = StoreFixture::new(GlobalDatabase::new(home.path().join("db.sqlite3"))?)?;
+    collaboration_history_cases(&fixture)
+}
+
+#[test]
+#[ignore = "requires isolated VIBEWINDOW_TEST_POSTGRES_URL in dual-backend regression"]
+fn collab_09_postgres_history() -> Result<()> {
+    let pg = agent_database::test_support::PostgresTestDatabase::from_environment()?;
+    assert!(matches!(pg.database().provider(), DatabaseProvider::Postgres));
+    let result = collaboration_history_cases(&StoreFixture::new(pg.database().clone())?);
+    pg.cleanup()?;
+    result
+}
+
+fn collaboration_history_cases(fixture: &StoreFixture) -> Result<()> {
+    use crate::CollaborationCursor;
+    let db = &fixture.database;
+    let store = SessionStore::new(db.clone())?;
+    let a = fixture.create_project(&fixture.tenant_a, "collab-a")?;
+    let b = fixture.create_project(&fixture.tenant_a, "collab-b")?;
+    let mut chat = sample_session("parent", "Original", 100);
+    chat.message_ids[1] = Some("tail".into());
+    let seed = |scope: &ProjectScope, parent: &str, run: &str, msg: &str| -> Result<()> {
+        let snapshot = json!({
+            "parent_session_id":parent, "parent_message_id":msg, "request_id":run,
+            "run_id":run, "seq":1, "plan_version":1, "status":"accepted",
+            "created_at_ms":10, "updated_at_ms":10, "summary":"", "actions":[], "attempts":[]
+        })
+        .to_string();
+        let sql = "INSERT INTO session_collaboration_runs
+            (platform_id,company_id,user_id,project_id,session_id,principal,run_id,
+             parent_message_id,request_id,fingerprint,seq,created_at_ms,snapshot_json)
+            VALUES ($1,$2,$3,$4,$5,'alice',$6,$7,$6,'digest',1,10,$8)";
+        let platform = scope.platform_id().as_ref();
+        let company = scope.company_id().as_ref();
+        let user = scope.user_id().as_ref();
+        let project = scope.project_id().as_ref();
+        match db.provider() {
+            DatabaseProvider::Sqlite => {
+                db.connect_sqlite()?.execute(
+                    sql,
+                    params![platform, company, user, project, parent, run, msg, snapshot],
+                )?;
+            }
+            DatabaseProvider::Postgres => {
+                db.connect_postgres()?.execute(
+                    sql,
+                    &[&platform, &company, &user, &project, &parent, &run, &msg, &snapshot],
+                )?;
+            }
+        }
+        Ok(())
+    };
+    for scope in [&a, &b] {
+        store.save_session(scope, &chat)?;
+        seed(scope, "parent", "r1", "message-1")?;
+    }
+    seed(&a, "parent", "r2", "tail")?;
+    let archived = sample_agent_info("parent", "collab-a", 100);
+    assert!(archived.time.archived.is_some());
+    store.save_agent_session(&a, &archived)?;
+    let snapshot = store.load_collaboration_snapshot(&a, "alice", "parent", "r1")?.unwrap();
+    assert_eq!(snapshot.run.parent_message_id, "message-1");
+    let other_user = ProjectScope::new(
+        a.tenant_scope().clone().with_user_id(vw_api_transport::UserId::new("42")?),
+        a.project_id().clone(),
+    )?;
+    assert!(store.list_collaboration_runs(&other_user, "alice", None, None, None, 10)?.is_empty());
+    let execute = |sql: &str| -> Result<()> {
+        match db.provider() {
+            DatabaseProvider::Sqlite => db.connect_sqlite()?.execute_batch(sql)?,
+            DatabaseProvider::Postgres => db.connect_postgres()?.batch_execute(sql)?,
+        }
+        Ok(())
+    };
+    let event = "INSERT INTO session_collaboration_events
+        SELECT platform_id,company_id,user_id,project_id,principal,run_id,seq,'{}'
+        FROM session_collaboration_runs WHERE project_id='collab-a' AND run_id='r1'";
+    let attempt = "INSERT INTO session_collaboration_attempts
+        SELECT platform_id,company_id,user_id,project_id,principal,run_id,'review',1,1,NULL,'{}'
+        FROM session_collaboration_runs WHERE project_id='collab-a' AND run_id='r1'";
+    for insert in [event, attempt] {
+        execute(insert)?;
+        assert!(execute(insert).is_err());
+    }
+    execute("UPDATE session_collaboration_runs SET new_parent=TRUE WHERE run_id='r1'")?;
+    assert!(
+        execute("UPDATE session_collaboration_runs SET request_id='r1' WHERE run_id='r2'").is_err()
+    );
+    let info = sample_agent_info("pending", "collab-a", 10);
+    store.reserve_pending_session(&a, &info)?;
+    seed(&a, "pending", "r3", "m")?;
+    assert!(store.load_collaboration_snapshot(&a, "alice", "pending", "r3")?.is_none());
+    assert!(
+        execute(
+            "UPDATE session_collaboration_runs SET new_parent=TRUE,request_id='r1'
+        WHERE session_id='pending'"
+        )
+        .is_err()
+    );
+    assert!(store.discard_pending_session(&a, "pending")?);
+    let list = |scope: &ProjectScope, principal: &str| {
+        store.list_collaboration_runs(scope, principal, None, None, None, 10)
+    };
+    assert!(list(&a, "bob")?.is_empty());
+    assert!(store.load_collaboration_snapshot(&a, "bob", "parent", "r1")?.is_none());
+    assert_eq!(list(&b, "alice")?.len(), 1);
+    let page = store.list_collaboration_runs(&a, "alice", None, None, None, 1)?;
+    assert_eq!(page[0].run_id, "r2");
+    let cursor = CollaborationCursor { created_at_ms: 10, run_id: "r2".into() };
+    let next =
+        store.list_collaboration_runs(&a, "alice", Some("parent"), None, Some(&cursor), 1)?;
+    assert_eq!(next[0].run_id, "r1");
+    assert_eq!(
+        store.list_collaboration_runs(&a, "alice", Some("parent"), Some("tail"), None, 10)?,
+        page
+    );
+    chat.title = "Updated".into();
+    store.save_session_ui_snapshot(&a, &chat)?;
+    assert_eq!(list(&a, "alice")?.len(), 2);
+    let mut fork = chat.clone();
+    fork.id = "fork".into();
+    store.save_session(&a, &fork)?;
+    assert!(store.load_collaboration_snapshot(&a, "alice", "fork", "r1")?.is_none());
+    store.apply_session_message_delta(
+        &a,
+        &SessionMessageDelta {
+            session_id: "parent".into(),
+            expected_updated_ms: 100,
+            updated_ms: 101,
+            truncate_after: Some(0),
+            upserts: vec![],
+        },
+    )?;
+    assert_eq!(list(&a, "alice")?, next);
+    let counts = || -> Result<Vec<i64>> {
+        ["runs", "attempts", "events"]
+            .iter()
+            .map(|table| {
+                let sql = format!(
+                    "SELECT count(*) FROM session_collaboration_{table} WHERE project_id='collab-a'"
+                );
+                Ok(match db.provider() {
+                    DatabaseProvider::Sqlite => {
+                        db.connect_sqlite()?.query_row(&sql, [], |row| row.get(0))?
+                    }
+                    DatabaseProvider::Postgres => {
+                        db.connect_postgres()?.query_one(&sql, &[])?.get(0)
+                    }
+                })
+            })
+            .collect()
+    };
+    assert_eq!(counts()?, [2, 1, 1]);
+    assert!(store.delete_session(&a, "parent")?);
+    assert!(list(&a, "alice")?.is_empty());
+    assert_eq!(list(&b, "alice")?, next);
+    assert_eq!(counts()?, [0, 0, 0]);
+    Ok(())
 }

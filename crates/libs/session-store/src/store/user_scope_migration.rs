@@ -35,6 +35,7 @@ pub(super) fn initialize_sqlite(connection: &Connection) -> Result<()> {
     let create = || {
         transaction.execute_batch(SESSION_SCHEMA)?;
         transaction.execute_batch(FIRST_RESPONSE_SCHEMA)?;
+        transaction.execute_batch(super::collaboration::SCHEMA)?;
         transaction.execute_batch(dynamic_tool_store::SCHEMA)
     };
     create().context("initialize SQLite session tables")?;
@@ -79,6 +80,7 @@ pub(super) fn initialize_postgres(transaction: &mut ::postgres::Transaction<'_>)
 fn create_postgres_schema(transaction: &mut ::postgres::Transaction<'_>) -> Result<()> {
     transaction.batch_execute(super::postgres::SESSION_SCHEMA)?;
     transaction.batch_execute(FIRST_RESPONSE_SCHEMA)?;
+    transaction.batch_execute(super::collaboration::SCHEMA)?;
     transaction.batch_execute(dynamic_tool_store::SCHEMA)?;
     Ok(())
 }

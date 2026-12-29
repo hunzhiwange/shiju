@@ -551,6 +551,7 @@ fn next_request(requests: &Receiver<RecordedRequest>) -> RecordedRequest {
 
 enum Reply {
     Json { status: &'static str, body: Value },
+    Accepted,
     DisconnectAfter(Duration),
 }
 
@@ -568,7 +569,15 @@ fn serve<const N: usize>(replies: [Reply; N]) -> (u16, Receiver<RecordedRequest>
         for reply in replies {
             let (mut stream, _) = listener.accept().unwrap();
             stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-            sent.send(read_request(&mut stream)).unwrap();
+            let request = read_request(&mut stream);
+            let next_header = request
+                .headers
+                .iter()
+                .filter_map(|h| h.split_once(':'))
+                .find(|(k, _)| k.eq_ignore_ascii_case("x-vw-stream-request-id"))
+                .map(|(_, v)| v.trim().to_owned())
+                .unwrap_or_default();
+            sent.send(request).unwrap();
             match reply {
                 Reply::Json { status, body } => {
                     let body = body.to_string();
@@ -577,6 +586,16 @@ fn serve<const N: usize>(replies: [Reply; N]) -> (u16, Receiver<RecordedRequest>
                         "HTTP/1.1 {status}\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
                         body.len(),
                     ).unwrap();
+                }
+                Reply::Accepted => {
+                    assert!(!next_header.is_empty());
+                    let mut event = collaboration_snapshot("accepted");
+                    event["request_id"] = json!(next_header);
+                    event.as_object_mut().unwrap().remove("attempts");
+                    event["changed_attempts"] = json!([]);
+                    event["type"] = json!("chat.collaboration");
+                    let body = format!("id: 1\ndata: {event}\n\n");
+                    write!(stream,"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",body.len()).unwrap();
                 }
                 Reply::DisconnectAfter(duration) => std::thread::sleep(duration),
             }
@@ -620,5 +639,158 @@ fn acp_native_18_workbench_one_argument_roundtrip_and_rejections() {
         "bad".into(),
     ] {
         assert!(parse("cli-local", &invalid, &[]).is_none());
+    }
+}
+
+fn projects() -> Reply {
+    Reply::json(
+        "200 OK",
+        json!({"projects":[{"id":"demo","name":"Demo","directory":"/repo","sessions":[]}],"terminal_available":true}),
+    )
+}
+
+fn collaboration_snapshot(status: &str) -> Value {
+    json!({"parent_session_id":"p","parent_message_id":"m","run_id":"r","request_id":"req",
+    "seq":1,"plan_version":1,"created_at_ms":1,"updated_at_ms":2,"status":status,
+    "summary":"","actions":["stop"],"attempts":[]})
+}
+
+#[tokio::test]
+async fn collab_32_rejects_before_dispatch() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let oversized = vec![b'a'; MAX_TEXT_BYTES as usize + 1];
+    for (args, input) in [
+        (vec!["collaborate", "start"], &b"text"[..]),
+        (vec!["collaborate", "stop", "p", "--run-id", "r", "--expected-seq", "1"], b""),
+        (vec!["collaborate", "start", "--yes"], oversized.as_slice()),
+    ] {
+        let (result, out) = run(port, &args, input, None).await;
+        assert!(result.is_err());
+        assert_eq!(out["error"]["code"], "invalid_request");
+    }
+    for args in [
+        vec!["collaborate", "start", "--yes"],
+        vec!["collaborate", "status", "p", "--run-id", "r"],
+        vec!["collaborate", "wait", "p", "--run-id", "r"],
+        vec!["collaborate", "stop", "p", "--run-id", "r", "--expected-seq", "1", "--yes"],
+    ] {
+        let child = json!({"port":port,"project_id":"demo","token":"fixture"});
+        let (result, out) = run(port, &args, b"text", Some(child.to_string().into())).await;
+        assert!(result.is_err());
+        assert_eq!(out["error"]["code"], "unauthorized");
+    }
+    assert_eq!(listener.accept().unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
+}
+
+#[tokio::test]
+async fn collab_32_project_conflict_only_looks_up_directory() {
+    let (port, requests) = serve([Reply::json(
+        "200 OK",
+        json!({"projects":[],"preferred_project":"other","terminal_available":true}),
+    )]);
+    let (result, out) =
+        run(port, &["--directory", "/other", "collaborate", "start", "--yes"], b"text", None).await;
+    assert!(result.is_err());
+    assert_eq!(out["error"]["code"], "invalid_request");
+    assert!(next_request(&requests).path.starts_with(PROJECT_LOOKUP));
+}
+
+#[tokio::test]
+async fn collab_32_replay_and_generated_request() {
+    let (port, requests) = serve([
+        projects(),
+        Reply::Accepted,
+        projects(),
+        Reply::Accepted,
+        projects(),
+        Reply::Accepted,
+    ]);
+    let mut previous = None;
+    for explicit in [true, true, false] {
+        let mut args = vec!["collaborate", "start", "--yes"];
+        if explicit {
+            args.extend(["--request-id", "req", "--with-agent", "a", "--with-agent", "b"]);
+        }
+        let (result, out) = run(port, &args, b"task", None).await;
+        result.unwrap();
+        assert_eq!(out["result"]["parent_session_id"], "p");
+        assert_eq!(out["result"]["run_id"], "r");
+        assert_eq!(out["result"]["status"], "accepted");
+        assert_eq!(next_request(&requests).method, "GET");
+        let req = next_request(&requests);
+        assert_eq!(req.path, "/v1/chat/collaboration/stream?directory=%2Frepo");
+        assert_eq!(req.method, "POST");
+        let intent = &req.body["options"]["collaboration"];
+        assert_eq!(intent["body"], "task");
+        if explicit {
+            assert_eq!(out["result"]["request_id"], "req");
+            assert_eq!(intent["selection"]["keys"], json!(["a", "b"]));
+            if let Some(old) = &previous {
+                assert_eq!(old, &req.body);
+            }
+            previous = Some(req.body);
+        } else {
+            assert!(uuid::Uuid::parse_str(out["result"]["request_id"].as_str().unwrap()).is_ok());
+            assert_eq!(intent["mode"], "plan");
+            assert!(intent.get("selection").is_none());
+        }
+    }
+}
+
+#[tokio::test]
+async fn collab_32_status_wait_and_versioned_stop() {
+    let (port, requests) = serve([
+        projects(),
+        Reply::json("200 OK", collaboration_snapshot("accepted")),
+        projects(),
+        Reply::json("200 OK", collaboration_snapshot("succeeded")),
+        projects(),
+        Reply::json("200 OK", collaboration_snapshot("accepted")),
+        Reply::json("200 OK", collaboration_snapshot("cancelled")),
+    ]);
+    for (op, status) in [("status", "accepted"), ("wait", "succeeded"), ("stop", "cancelled")] {
+        let mut args = vec!["collaborate", op, "p", "--run-id", "r"];
+        if op == "stop" {
+            args.extend(["--expected-seq", "1", "--yes"]);
+        }
+        let (result, out) = run(port, &args, b"", None).await;
+        result.unwrap();
+        assert_eq!(out["result"]["status"], status);
+        assert_eq!(next_request(&requests).method, "GET");
+        let detail = next_request(&requests);
+        assert_eq!(detail.method, "GET");
+        assert_eq!(detail.path, "/v1/session/p/collaborations/r?directory=%2Frepo");
+    }
+    let stop = next_request(&requests);
+    assert_eq!(stop.method, "POST");
+    assert_eq!(stop.path, "/v1/session/p/collaborations/r/stop?directory=%2Frepo");
+    assert_eq!(stop.body, json!({"expected_seq":1}));
+}
+
+#[tokio::test]
+async fn collab_32_foreign_or_stale_stop_and_timeout_only_read() {
+    let (port, requests) = serve([
+        projects(),
+        Reply::json("403 Forbidden", json!({"error":"denied"})),
+        projects(),
+        Reply::json("200 OK", collaboration_snapshot("accepted")),
+        projects(),
+        Reply::DisconnectAfter(Duration::from_secs(2)),
+    ]);
+    for (args, code) in [
+        (vec!["stop", "p", "--run-id", "r", "--expected-seq", "1", "--yes"], "unauthorized"),
+        (vec!["stop", "p", "--run-id", "r", "--expected-seq", "2", "--yes"], "request_conflict"),
+        (vec!["wait", "p", "--run-id", "r", "--timeout-secs", "1"], "timed_out"),
+    ] {
+        let mut command = vec!["collaborate"];
+        command.extend(args);
+        let (result, out) = run(port, &command, b"", None).await;
+        assert!(result.is_err());
+        assert_eq!(out["error"]["code"], code);
+        for _ in 0..2 {
+            assert_eq!(next_request(&requests).method, "GET");
+        }
     }
 }

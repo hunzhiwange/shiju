@@ -6,10 +6,17 @@ use anyhow::Result;
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::{Args, Subcommand, ValueEnum};
 use cli_api_core::{ApiOptions, context::ApiContext, ensure_confirmed, output::write_json};
-use cli_gateway_transport::gateway::GatewayClientBootstrapConfig;
+use cli_gateway_transport::{
+    collaboration::{CollaborationExit, CollaborationResult, CollaborationWait},
+    gateway::{GatewayClientBootstrapConfig, GatewaySessionSeed, GatewayUiRuntime},
+};
 use serde::Serialize;
 use serde_json::Value;
 use tokio::time::{Instant, timeout_at};
+use vw_api_session::{
+    CollaborationAction, CollaborationError, CollaborationIntent, CollaborationMode,
+    CollaborationSelection,
+};
 use vw_api_transport::UserId;
 use vw_gateway_client::cli_workbench::{
     AcpModelSource, CHILD_CONTEXT_ENV, CliWorkbenchAcpOptions, CliWorkbenchChildContext,
@@ -17,6 +24,7 @@ use vw_gateway_client::cli_workbench::{
     CliWorkbenchTarget, MAX_WORKBENCH_MESSAGE_BYTES, SendCliWorkbenchMessage,
     StartCliWorkbenchSession,
 };
+use vw_gateway_client::{CollaborationClientError, GatewayChatStreamRequest};
 use vw_gateway_client::{GatewayAuth, GatewayClient, GatewayEndpoint};
 
 const MAX_TEXT_BYTES: u64 = MAX_WORKBENCH_MESSAGE_BYTES as u64;
@@ -57,6 +65,40 @@ enum WorkbenchCommand {
         timeout_secs: u64,
     },
     Read(Delivery),
+    #[command(subcommand)]
+    Collaborate(Collaborate),
+}
+
+#[derive(Debug, Args)]
+struct RunRef {
+    parent_session_id: String,
+    #[arg(long)]
+    run_id: String,
+}
+
+#[derive(Debug, Subcommand)]
+enum Collaborate {
+    /// Read the task from stdin. Without agent keys the gateway plans the collaboration.
+    Start {
+        #[arg(long)]
+        with_agent: Vec<String>,
+        #[arg(long)]
+        request_id: Option<String>,
+    },
+    Status(RunRef),
+    Wait {
+        #[command(flatten)]
+        run: RunRef,
+        #[arg(long, default_value_t = 60, value_parser = clap::value_parser!(u64).range(1..=3600))]
+        timeout_secs: u64,
+    },
+    Stop {
+        #[command(flatten)]
+        run: RunRef,
+        /// Persisted seq from the latest collaboration snapshot.
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        expected_seq: u64,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -198,6 +240,8 @@ struct Failure {
     error: CliWorkbenchError,
     #[serde(skip_serializing_if = "Option::is_none")]
     message: Option<Box<CliWorkbenchMessage>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    collaboration: Option<Box<CollaborationResult>>,
 }
 
 impl Failure {
@@ -212,7 +256,7 @@ impl Failure {
 
 impl From<CliWorkbenchError> for Failure {
     fn from(error: CliWorkbenchError) -> Self {
-        Self { error, message: None }
+        Self { error, message: None, collaboration: None }
     }
 }
 
@@ -341,6 +385,15 @@ async fn execute(
     child_context: Option<std::ffi::OsString>,
     config_path: Option<&Path>,
 ) -> Result<Value, Failure> {
+    if let WorkbenchCommand::Collaborate(command) = &args.command {
+        if child_context.is_some() {
+            return Err(Failure::new(
+                CliWorkbenchErrorCode::Unauthorized,
+                "workbench child credentials do not authorize collaboration",
+            ));
+        }
+        return collaborate(&args, command, stdin, config_path).await;
+    }
     let operation = match &args.command {
         WorkbenchCommand::Start { .. } => Some("workbench start"),
         WorkbenchCommand::Send { .. } => Some("workbench send"),
@@ -353,6 +406,7 @@ async fn execute(
     let (client, project) = connection(&args, child_context, config_path).await?;
 
     match args.command {
+        WorkbenchCommand::Collaborate(_) => unreachable!("handled before delivery commands"),
         WorkbenchCommand::List => encode(&client.cli_workbench_list(&project).await?),
         WorkbenchCommand::Start { target } => {
             let request = target.into_request(args.options.directory(), stdin)?;
@@ -368,6 +422,173 @@ async fn execute(
         }
         WorkbenchCommand::Wait { delivery, timeout_secs } => {
             encode(&wait(&client, &project, &delivery, Duration::from_secs(timeout_secs)).await?)
+        }
+    }
+}
+
+impl From<CollaborationClientError> for Failure {
+    fn from(error: CollaborationClientError) -> Self {
+        use CliWorkbenchErrorCode as Code;
+        use CollaborationClientError::{Business, Http, Transport};
+        let code = match error {
+            Business(CollaborationError::Denied) | Http(401 | 403) => Code::Unauthorized,
+            Business(CollaborationError::StaleVersion | CollaborationError::Conflict)
+            | Http(409) => Code::RequestConflict,
+            Business(CollaborationError::InvalidInput) | Http(400) => Code::InvalidRequest,
+            Http(404) => Code::NotFound,
+            Transport(_) => {
+                return Self::new(Code::Unavailable, "collaboration gateway unavailable");
+            }
+            _ => Code::GatewayFailure,
+        };
+        Self::new(code, error.to_string())
+    }
+}
+
+async fn collaboration_runtime(
+    args: &WorkbenchArgs,
+    config_path: Option<&Path>,
+) -> Result<GatewayUiRuntime, Failure> {
+    let (client, project) = connection(args, None, config_path).await?;
+    if args.project.is_some()
+        && let Some(directory) = args.options.directory()
+    {
+        if directory.trim().is_empty()
+            || client.cli_workbench_registered_project(directory).await?.as_deref()
+                != Some(project.as_str())
+        {
+            return Err(Failure::invalid("--directory does not match the registered --project"));
+        }
+    }
+    // Use the registered root even when the caller is in a subdirectory.
+    let registered = client
+        .cli_workbench_project_catalog()
+        .await
+        .map_err(|_| {
+            Failure::new(
+                CliWorkbenchErrorCode::GatewayFailure,
+                "could not read workbench project catalog",
+            )
+        })?
+        .into_iter()
+        .find(|entry| entry.id == project && !entry.directory.trim().is_empty())
+        .ok_or_else(|| {
+            Failure::new(CliWorkbenchErrorCode::NotFound, "registered workbench project not found")
+        })?;
+    Ok(GatewayUiRuntime::new(client, GatewaySessionSeed::new(registered.directory.into())))
+}
+
+fn collaboration_output(result: CollaborationResult) -> Result<Value, Failure> {
+    use CliWorkbenchErrorCode as Code;
+    use CollaborationExit::*;
+    let code = match result.exit {
+        TimedOut => Code::TimedOut,
+        Rejected => Code::InvalidRequest,
+        Unavailable => Code::Unavailable,
+        Unknown | Detached => Code::GatewayFailure,
+        _ => {
+            if let Some(snapshot) = &result.snapshot {
+                return encode(snapshot);
+            } else {
+                Code::GatewayFailure
+            }
+        }
+    };
+    let mut failure = Failure::new(
+        code,
+        if code == Code::TimedOut {
+            "collaboration wait timed out; use status with the same parent session and run IDs"
+        } else {
+            "could not confirm collaboration state"
+        },
+    );
+    failure.collaboration = Some(Box::new(result));
+    Err(failure)
+}
+
+async fn collaborate(
+    args: &WorkbenchArgs,
+    command: &Collaborate,
+    stdin: &mut impl Read,
+    config_path: Option<&Path>,
+) -> Result<Value, Failure> {
+    let confirm = |operation| {
+        ensure_confirmed(args.options.yes(), operation).map_err(|e| Failure::invalid(e.to_string()))
+    };
+    let runtime = collaboration_runtime(args, config_path);
+    match command {
+        Collaborate::Start { with_agent, request_id } => {
+            confirm("workbench collaborate start")?;
+            let id = request_id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+            if id.is_empty()
+                || id.len() > 128
+                || id.trim() != id
+                || !id.bytes().all(|b| b.is_ascii_graphic() || b == b' ')
+            {
+                return Err(Failure::invalid("invalid collaboration --request-id"));
+            }
+            let body = read_message(stdin)?;
+            let intent = CollaborationIntent {
+                body,
+                mode: if with_agent.is_empty() {
+                    CollaborationMode::Plan
+                } else {
+                    CollaborationMode::Direct
+                },
+                selection: (!with_agent.is_empty())
+                    .then(|| CollaborationSelection::Keys(with_agent.clone())),
+            };
+            let rt = runtime.await?;
+            let request = rt
+                .collaboration_request(
+                    &GatewayChatStreamRequest {
+                        messages: vec![serde_json::json!({"role":"user","content":intent.body})],
+                        ..Default::default()
+                    },
+                    &intent,
+                )
+                .map_err(Failure::invalid)?;
+            collaboration_output(
+                rt.stream_collaboration(&request, &id, CollaborationWait::Start, |_| true).await,
+            )
+        }
+        Collaborate::Status(run) => encode(
+            &runtime.await?.collaboration_snapshot(&run.parent_session_id, &run.run_id).await?,
+        ),
+        Collaborate::Wait { run, timeout_secs } => {
+            let deadline = Instant::now() + Duration::from_secs(*timeout_secs);
+            let rt = timeout_at(deadline, runtime).await.map_err(|_| {
+                Failure::new(CliWorkbenchErrorCode::TimedOut, "workbench project lookup timed out")
+            })??;
+            collaboration_output(
+                rt.wait_collaboration(
+                    &run.parent_session_id,
+                    &run.run_id,
+                    deadline.saturating_duration_since(Instant::now()),
+                    |_| true,
+                )
+                .await,
+            )
+        }
+        Collaborate::Stop { run, expected_seq } => {
+            confirm("workbench collaborate stop")?;
+            let rt = runtime.await?;
+            let snapshot = rt.collaboration_snapshot(&run.parent_session_id, &run.run_id).await?;
+            if snapshot.run.seq != *expected_seq {
+                return Err(Failure::new(
+                    CliWorkbenchErrorCode::RequestConflict,
+                    "stale collaboration version",
+                ));
+            }
+            if !snapshot.run.actions.contains(&CollaborationAction::Stop) {
+                return Err(Failure::new(
+                    CliWorkbenchErrorCode::Unauthorized,
+                    "stop unavailable for this collaboration",
+                ));
+            }
+            encode(
+                &rt.stop_collaboration(&run.parent_session_id, &run.run_id, *expected_seq).await?,
+            )
         }
     }
 }

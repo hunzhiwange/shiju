@@ -48,3 +48,28 @@ fn cli_workbench_parse_requires_delivery_id_and_bounded_wait() {
         assert!(Cli::try_parse_from(["shiju", "workbench"].into_iter().chain(args)).is_err());
     }
 }
+
+#[test]
+fn collab_32_parse_run_identity_and_write_options() {
+    let parse = |args: Vec<&str>| {
+        Cli::try_parse_from(["shiju", "workbench", "collaborate"].into_iter().chain(args))
+    };
+    for args in [
+        vec!["start", "--yes"],
+        vec!["start", "--with-agent", "a", "--with-agent", "b", "--request-id", "req", "--yes"],
+        vec!["status", "parent", "--run-id", "r"],
+        vec!["wait", "parent", "--run-id", "r", "--timeout-secs", "3600"],
+        vec!["stop", "parent", "--run-id", "r", "--expected-seq", "2", "--yes"],
+    ] {
+        assert!(matches!(parse(args).unwrap().command, Commands::Workbench(_)));
+    }
+    for args in [
+        vec!["status", "parent", "--request-id", "req"],
+        vec!["wait", "parent", "--run-id", "r", "--timeout-secs", "0"],
+        vec!["wait", "parent", "--run-id", "r", "--timeout-secs", "3601"],
+        vec!["stop", "parent", "--run-id", "r", "--yes"],
+        vec!["stop", "parent", "--run-id", "r", "--expected-seq", "0"],
+    ] {
+        assert!(parse(args).is_err());
+    }
+}

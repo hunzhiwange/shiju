@@ -12,6 +12,8 @@ cli-api-workspace = { path = "../cli-api-workspace" }
 cli-api-core = { path = "../cli-api-core" }
 cli-gateway-transport = { path = "../cli-gateway-transport" }
 config-runtime-paths = { path = "../config-runtime-paths" }
+uuid = { version = "1", features = ["v4"] }
+vw-api-session = { path = "../api-session" }
 vw-api-transport = { path = "../api-transport" }
 anyhow = "1"
 base64 = "0.22"

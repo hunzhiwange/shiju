@@ -8,3 +8,4 @@ license = "MIT"
 vw-api-session = { path = "../api-session" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+unicode-segmentation = "1"

@@ -16511,6 +16511,7 @@ version = "0.7.10"
 dependencies = [
  "serde",
  "serde_json",
+ "unicode-segmentation",
  "vw-api-session",
 ]
 

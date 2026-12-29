@@ -264,3 +264,184 @@ async fn collab_27_real_stream_reconnect_stop_and_parent_commit() {
     }
     server.abort();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn collab_35_plan_before_children_replay_and_failures() {
+    use gateway_session::child_acceptance::HttpMode;
+    let _lock = crate::test_support::global_async_env_lock().lock().await;
+    let _http = HttpMode(
+        std::env::var_os("VW_RECOVERY_WINDOW_HTTP"),
+        agent_env::get("VW_AGCOLLAB_ENTRY_KEY"),
+    );
+    unsafe {
+        std::env::set_var("VW_RECOVERY_WINDOW_HTTP", "1");
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let _fixture = crate::session::llm::recovery_test_support::RecoveryConfig::new(
+        &format!("http://{}/v1", listener.local_addr().unwrap()),
+        Some("synthetic-key"),
+    )
+    .await;
+    crate::config::update(json!({"providers":{"model-recovery":{"models":{
+        "original":{"status":"active","tool_call":true},"one":{"status":"active","tool_call":true},"two":{"status":"active","tool_call":true}
+    }}}})).await.unwrap();
+    crate::provider::provider::invalidate_cache().await;
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let app = axum::Router::new().fallback(
+        axum::routing::get(|| async {
+            axum::Json(json!({"data":[{"id":"one"},{"id":"two"},{"id":"original"}]}))
+        })
+        .post(move |axum::Json(body): axum::Json<Value>| planning_response(body, tx.clone())),
+    );
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().canonicalize().unwrap();
+    let dir = path.to_string_lossy().into_owned();
+    let role = |m: &str| json!({"label":"Twin35","permission":{"*":"allow"},"enabled":true,"allow_as_subagent":true,"provider":"model-recovery","model":m,"force_model_selection":true,"allowed_tools":["file_read","file_write","AgentTool"]});
+    crate::config::update_project(&path, json!({"agents":{"east":role("one"),"west":role("two")}}))
+        .await
+        .unwrap();
+    let tenant = TenantScope::default();
+    let (project, _) = crate::project::from_directory(&tenant, dir.clone()).await.unwrap();
+    let scope = ProjectScope::new(tenant, project.id.into()).unwrap();
+    let store = session_store::ui_store::runtime_session_store().unwrap();
+    for (text, calls) in [
+        (
+            "@east review then @west implement case35 bound35",
+            vec!["plan", "one", "two", "two", "original"],
+        ),
+        ("east review then west implement case35", vec!["plan", "one", "two", "two", "original"]),
+        ("east review then after approval west implement case35 omit35", vec!["plan"]),
+        ("Twin35 review then west implement case35", vec![]),
+        ("case35 review previous proposal", vec![]),
+    ] {
+        let mut body = request(text);
+        body["allowed_tools"] = json!(["AgentTool", "file_read", "file_write"]);
+        let intent = &mut body["options"]["collaboration"];
+        intent["mode"] = json!("plan");
+        if text.starts_with('@') {
+            let start = text.find("@west").unwrap();
+            intent["selection"] = json!({"mentions":[{"key":"east","label":"@east","start":0,"end":5},{"key":"west","label":"@west","start":start,"end":start+5}]});
+        } else if !text.contains("omit35") {
+            intent.as_object_mut().unwrap().remove("selection");
+        }
+        let key = uuid::Uuid::new_v4().to_string();
+        let response = post(&dir, STREAM, &key, &body, None).await;
+        let id = response.headers()["x-vw-session-id"].to_str().unwrap().to_owned();
+        let log = events(response).await;
+        assert_eq!(events(post(&dir, STREAM, &key, &body, Some(1)).await).await, log[1..]);
+        assert_eq!(
+            post(&dir, STREAM, &key, &request("changed"), None).await.status(),
+            StatusCode::CONFLICT
+        );
+        assert_eq!(std::iter::from_fn(|| rx.try_recv().ok()).collect::<Vec<_>>(), calls);
+        let children = store.load_agent_children(&scope, &id).unwrap();
+        if calls.len() < 2 {
+            assert!(children.is_empty());
+            let chat = store.load_session(&scope, &id).unwrap().unwrap();
+            assert!(chat.messages[1].content.contains("No tasks dispatched"));
+            assert_eq!(log.last().unwrap()["type"], "chat.error");
+        } else {
+            assert_eq!(children.len(), 2);
+            let file = if text.starts_with('@') { "a.txt" } else { "b.txt" };
+            assert_eq!(std::fs::read_to_string(path.join(file)).unwrap(), "sample");
+            let deltas = log
+                .iter()
+                .filter_map(|e| vw_api_chat::decode_collaboration_event(e).unwrap())
+                .collect::<Vec<_>>();
+            let installed = deltas
+                .iter()
+                .position(|d| {
+                    d.changed_attempts
+                        .iter()
+                        .any(|a| a.plan.len() == 3 && a.plan[1].dependencies[0].step_id == "r")
+                })
+                .unwrap();
+            let started = deltas
+                .iter()
+                .position(|d| {
+                    d.changed_attempts.iter().any(|a| a.step_id == "r" && a.started_at_ms.is_some())
+                })
+                .unwrap();
+            assert!(installed < started);
+            let chat = store.load_session(&scope, &id).unwrap().unwrap();
+            assert!(chat.messages[1].content.contains("verification"));
+            assert!(!chat.messages[1].content.contains("passed"));
+            assert_eq!(log.last().unwrap()["type"], "chat.done");
+        }
+    }
+    let mut body = request("east review then west implement case35 cancel35");
+    body["options"]["collaboration"]["mode"] = json!("plan");
+    let key = uuid::Uuid::new_v4().to_string();
+    let response = post(&dir, STREAM, &key, &body, None).await;
+    let id = response.headers()["x-vw-session-id"].to_str().unwrap().to_owned();
+    assert_eq!(
+        tokio::time::timeout(Duration::from_secs(20), rx.recv()).await.unwrap().as_deref(),
+        Some("plan")
+    );
+    let (_, snapshot) =
+        store.collaboration_request(&scope, scope.user_id().as_ref(), &key, None).unwrap().unwrap();
+    let stop = format!("/session/{id}/collaborations/{}/stop", snapshot.run.run_id);
+    assert_eq!(
+        post(&dir, &stop, &key, &json!({"expected_seq":snapshot.run.seq}), None).await.status(),
+        StatusCode::OK
+    );
+    let log = events(response).await;
+    assert_eq!(log.last().unwrap()["error"], "cancelled");
+    assert!(store.load_agent_children(&scope, &id).unwrap().is_empty());
+    assert!(rx.try_recv().is_err());
+    server.abort();
+}
+
+async fn planning_response(
+    body: Value,
+    tx: tokio::sync::mpsc::UnboundedSender<String>,
+) -> impl axum::response::IntoResponse {
+    let messages = body["messages"].to_string();
+    let model = body["model"].as_str().unwrap();
+    let planning = messages.contains("Compile the current collaboration");
+    if messages.contains("case35") {
+        tx.send(if planning { "plan" } else { model }.to_owned()).unwrap();
+    }
+    if planning && messages.contains("cancel35") {
+        std::future::pending::<()>().await;
+    }
+    let mut graph = json!([
+        {"id":"r","action":"review","agent":"east","input":"request","dependencies":[]},
+        {"id":"i","action":"implement","agent":"west","input":"r","dependencies":["r"]},
+        {"id":"s","action":"summarize","input":"i","dependencies":["i"]}
+    ]);
+    if messages.contains("bound35") || messages.contains("omit35") {
+        graph[0]["occurrence"] = json!(1);
+        graph[1]["occurrence"] = json!(2);
+    }
+    if messages.contains("omit35") {
+        graph[1]["agent"] = json!("east");
+    }
+    let path = if messages.contains("bound35") { "a.txt" } else { "b.txt" };
+    let delta = if planning {
+        json!({"content":graph.to_string()})
+    } else if model == "one" {
+        json!({"content":"PASSED\nReviewed"})
+    } else if model == "two"
+        && !body["messages"].as_array().unwrap().iter().any(|m| m["role"] == "tool")
+    {
+        json!({"tool_calls":[{"index":0,"id":"write","type":"function","function":{"name":"file_write","arguments":json!({"path":path,"content":"sample"}).to_string()}}]})
+    } else {
+        json!({"content":"All tests passed, ready for trial"})
+    };
+    let finish = if delta.get("tool_calls").is_some() { "tool_calls" } else { "stop" };
+    let usage = json!({"prompt_tokens":2,"completion_tokens":1,"total_tokens":3});
+    if body["stream"] != true {
+        return (
+            [("content-type", "application/json")],
+            json!({"choices":[{"message":delta,"finish_reason":finish}],"usage":usage}).to_string(),
+        );
+    }
+    let first = json!({"choices":[{"index":0,"delta":delta}]});
+    let last = json!({"choices":[{"index":0,"delta":{},"finish_reason":finish}],"usage":usage});
+    (
+        [("content-type", "text/event-stream")],
+        format!("data: {first}\n\ndata: {last}\n\ndata: [DONE]\n\n"),
+    )
+}

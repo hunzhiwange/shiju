@@ -21,6 +21,8 @@ pub(super) fn sample(count: usize) -> CollaborationSnapshot {
         },
         attempts: (0..count)
             .map(|i| Attempt {
+                plan: vec![],
+                awaiting_approval: false,
                 step_id: format!("step{i}"),
                 attempt: 1,
                 version: 1,

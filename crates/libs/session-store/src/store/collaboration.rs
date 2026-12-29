@@ -570,6 +570,7 @@ impl SessionStore {
                     Status::Queued => Status::Blocked,
                     _ => return None,
                 };
+                a.awaiting_approval = false;
                 a.error = run.error;
                 a.finished_at_ms = Some(now);
                 a.actions.clear();

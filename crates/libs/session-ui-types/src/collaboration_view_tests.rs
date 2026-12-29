@@ -21,6 +21,8 @@ fn event(seq: u64, status: Status, nodes: Vec<(u64, Status)>) -> CollaborationDe
         changed_attempts: nodes
             .into_iter()
             .map(|(attempt, status)| Attempt {
+                plan: vec![],
+                awaiting_approval: false,
                 step_id: "review".into(),
                 attempt,
                 version: attempt,

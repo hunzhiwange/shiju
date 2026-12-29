@@ -43,3 +43,33 @@ fn collab_27_conflicting_modes_and_private_fields() {
         assert!(intent(&body).is_err(), "{key}");
     }
 }
+
+#[test]
+fn collab_35_only_explicit_planning_preserves_required_roles() {
+    let mut body = request();
+    let text = "east review then west implement feature";
+    body.messages[0]["content"] = json!(text);
+    body.options = None;
+    assert!(intent(&body).is_err());
+    for mode in [CollaborationMode::Direct, CollaborationMode::Plan] {
+        for selection in
+            [Some(CollaborationSelection::Keys(vec!["east".into(), "west".into()])), None]
+        {
+            if selection.is_none() && mode == CollaborationMode::Direct {
+                continue;
+            }
+            let expected = CollaborationIntent { body: text.into(), mode, selection };
+            body.set_collaboration(&expected).unwrap();
+            assert!(intent(&body).unwrap() == expected);
+        }
+    }
+}
+
+#[test]
+fn collab_35_unverified_summary_cannot_claim_acceptance() {
+    let text =
+        planned_answer("implement feature", false, "All tests passed, ready for trial".into());
+    assert!(!text.contains("passed"));
+    assert!(text.contains("verification"));
+    assert_eq!(planned_answer("实现", true, "验收通过".into()), "验收通过");
+}

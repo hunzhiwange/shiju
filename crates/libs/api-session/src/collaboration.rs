@@ -190,11 +190,28 @@ pub struct CollaborationDependency {
     pub version: u64,
 }
 
+/// Frozen plan before conditional revisions. Each phase determines its required
+/// delivery. Only actual attempts may establish that a delivery exists.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CollaborationPlanStep {
+    pub key: CollaborationDependency,
+    pub phase: CollaborationPhase,
+    pub agent_key: String,
+    pub dependencies: Vec<CollaborationDependency>,
+    pub input: String,
+    pub return_to: Option<String>,
+}
+
 /// Identified by (run_id, step_id, attempt). The child session is a navigation
 /// target, absent for main-agent work. Summaries and references must be public.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CollaborationAttempt {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<CollaborationPlanStep>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub awaiting_approval: bool,
     pub step_id: String,
     pub attempt: u64,
     pub version: u64,

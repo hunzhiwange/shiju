@@ -26,6 +26,8 @@ pub(super) struct Workflow {
 
 fn queued(step: &Step, agent: &str, model: &str) -> Attempt {
     Attempt {
+        plan: vec![],
+        awaiting_approval: false,
         step_id: step.key.step_id.clone(),
         attempt: step.key.attempt,
         version: step.key.version,
@@ -253,6 +255,21 @@ impl Direct {
             limit,
         )?;
         let next = workflow.next(&machine)?;
+        a.plan = workflow
+            .plan
+            .steps()
+            .iter()
+            .zip(workflow.plan.nodes())
+            .zip(&workflow.bindings)
+            .map(|((step, node), (_, agent, _))| vw_api_session::CollaborationPlanStep {
+                key: step.key.clone(),
+                phase: step.phase,
+                agent_key: agent.clone(),
+                dependencies: step.dependencies.clone(),
+                input: node.input.clone(),
+                return_to: node.return_to.clone(),
+            })
+            .collect();
         self.machine.apply(
             Source::Runtime,
             &key(&a),

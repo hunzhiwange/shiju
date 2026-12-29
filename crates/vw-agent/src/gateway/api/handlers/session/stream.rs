@@ -803,6 +803,7 @@ async fn produce_collaboration(
     let events = producer.clone();
     let approvals = producer.clone();
     let lost = cancel.clone();
+    let planned = intent.mode == vw_api_session::CollaborationMode::Plan;
     let turn = DirectTurn {
         parent: Arc::new(context),
         intent,
@@ -842,8 +843,24 @@ async fn produce_collaboration(
             }
         }
     };
-    let DirectResult::Draft { mut run, text, usage } = result else {
-        return Err(fail(RunError::Conflict));
+    let (mut run, text, usage) = match result {
+        DirectResult::Draft { run, text, usage } => (run, text, usage),
+        DirectResult::Existing(_) => return Err(fail(RunError::Conflict)),
+        DirectResult::Stopped { reason, usage } => {
+            if !cancel.is_cancelled()
+                && !matches!(reason, RunError::Cancelled | RunError::OwnershipLost)
+            {
+                let text = collaboration_io::stopped_answer(&parent.query, reason);
+                parent.finish::<Host>(text, &usage).await?;
+                producer.publish(json!({"type":"chat.delta","delta":text}).to_string(), false);
+            }
+            return Err(fail(reason));
+        }
+    };
+    let text = if planned {
+        collaboration_io::planned_answer(&parent.query, run.verified(), text)
+    } else {
+        text
     };
     if cancel.is_cancelled() {
         run.fail(RunError::Cancelled).await.map_err(fail)?;

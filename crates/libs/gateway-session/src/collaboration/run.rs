@@ -72,6 +72,8 @@ pub(super) fn ordered(
             return Err(Error::StaleVersion);
         }
         let step = Attempt {
+            plan: vec![],
+            awaiting_approval: false,
             step_id: format!("delegate-{}", steps.len() + 1),
             attempt: 1,
             version: 1,
@@ -245,7 +247,7 @@ impl Direct {
 
     async fn commit(
         &mut self,
-        changed_attempts: Vec<Attempt>,
+        mut changed_attempts: Vec<Attempt>,
         error: Option<Error>,
     ) -> Result<(), Error> {
         let mut run = self.snapshot.run.clone();
@@ -264,6 +266,11 @@ impl Direct {
             run.actions = vec![Action::ViewDetails];
             if run.status == Status::Succeeded {
                 run.summary = changed_attempts[0].summary.clone();
+            }
+        }
+        for attempt in &mut changed_attempts {
+            if attempt.status != Status::Running {
+                attempt.awaiting_approval = false;
             }
         }
         let delta = Delta { run, changed_attempts };
@@ -319,13 +326,16 @@ impl Direct {
         self.commit(vec![a], None).await
     }
 
-    pub fn awaiting(&mut self, id: &str) -> Result<(), Error> {
+    pub async fn awaiting(&mut self, id: &str) -> Result<(), Error> {
         if self.current().child_session_id.as_deref() != Some(id) {
             return Err(Error::Conflict);
         }
         let k = key(self.current());
         if self.machine.state(&k) == Some(State::Running) {
             self.machine.apply(Source::Runtime, &k, Event::AwaitApproval)?;
+            let mut attempt = self.current().clone();
+            attempt.awaiting_approval = true;
+            self.commit(vec![attempt], None).await?;
         }
         Ok(())
     }

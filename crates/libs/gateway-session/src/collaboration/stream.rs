@@ -472,6 +472,47 @@ pub async fn reconcile(
     .flatten()
 }
 
+fn chinese(request: &str) -> bool {
+    request.chars().any(|c| ('一'..='鿿').contains(&c))
+}
+
+/// A successful implementation report alone cannot establish acceptance.
+/// Free-form model prose is not evidence, even when phrased as a verdict.
+pub fn planned_answer(request: &str, verified: bool, draft: String) -> String {
+    if verified {
+        return draft;
+    }
+    if chinese(request) {
+        "已记录实现产物，尚未验收。缺少覆盖本次实现的验证结果，请查看交付物并按验收条件运行验证。"
+    } else {
+        "Implementation artifacts recorded. Acceptance is pending. Review the artifacts and run verification against the acceptance criteria."
+    }.into()
+}
+
+pub fn stopped_answer(request: &str, reason: vw_api_session::CollaborationError) -> &'static str {
+    use vw_api_session::CollaborationError::*;
+    match (chinese(request), reason) {
+        (true, Ambiguous | MissingContext | NoCandidates | InvalidInput) => {
+            "未派发任务。请提供明确的方案、可用的智能体键及各自负责的步骤后重新发起。"
+        }
+        (false, Ambiguous | MissingContext | NoCandidates | InvalidInput) => {
+            "No tasks dispatched. Specify the proposal, available agent keys and their steps, then retry."
+        }
+        (true, Denied | ApprovalTimeout | ModelConflict) => {
+            "协作已停止，尚未验收。请核对角色权限、模型和审批记录后重新发起。"
+        }
+        (false, Denied | ApprovalTimeout | ModelConflict) => {
+            "Stopped without acceptance. Check role permissions, model selection and approval history before retrying."
+        }
+        (true, _) => {
+            "协作已停止，尚未验收。缺少完整的成功交付证据，请查看运行详情和已有产物，处理阻塞步骤后重新发起。"
+        }
+        (false, _) => {
+            "Stopped without acceptance. Delivery evidence is incomplete. Inspect the run and existing artifacts, then resolve the blocked step before retrying."
+        }
+    }
+}
+
 #[cfg(test)]
 #[path = "stream_tests.rs"]
 mod tests;

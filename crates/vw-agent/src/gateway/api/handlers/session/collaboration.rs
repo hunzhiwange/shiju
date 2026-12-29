@@ -40,7 +40,7 @@ pub(super) fn router() -> Router<AppState> {
     let (router, mut registered) = routes([Endpoint {
         path: "/chat/collaboration/stream",
         handler: axum::routing::post(super::stream::collaboration_stream),
-        modes: &[Mode::Direct],
+        modes: &[Mode::Direct, Mode::Plan],
         actions: &[],
     }]);
     registered.actions.extend([Action::ViewDetails, Action::Stop]);
@@ -406,6 +406,7 @@ pub(crate) struct DirectTurn {
 
 pub(crate) enum DirectResult {
     Existing(CollaborationSnapshot),
+    Stopped { reason: Error, usage: session_ui_types::TokenUsage },
     Draft { run: Direct, text: String, usage: session_ui_types::TokenUsage },
 }
 
@@ -457,31 +458,46 @@ pub(crate) async fn run_direct(
     if info.project_id != req.scope.project_id().as_ref() || info.id != parent.session() {
         return Err(fail(Error::Denied));
     }
-    let run = match Direct::register(
-        req,
-        parent.session(),
-        message,
-        agent,
-        &model,
-        parent
-            .messages_view()
-            .and_then(|messages| messages.iter().rev().find(|m| m.role == "assistant"))
-            .map(|m| m.content.clone()),
-        &turn.intent,
-        &catalog,
-        {
-            // Release the first event only after the stop route can resolve its parent.
-            let publish = turn.publish.clone();
-            Arc::new(move |delta| {
-                if delta.run.seq != 1 {
-                    publish(delta);
-                }
-            })
-        },
-    )
-    .await
-    .map_err(fail)?
-    {
+    let proposal = parent
+        .messages_view()
+        .and_then(|messages| messages.iter().rev().find(|m| m.role == "assistant"))
+        .map(|m| m.content.clone());
+    // Release the first event only after the stop route can resolve its parent.
+    let publish = turn.publish.clone();
+    let after_accept: Publish = Arc::new(move |delta| {
+        if delta.run.seq != 1 {
+            publish(delta);
+        }
+    });
+    let registration = match turn.intent.mode {
+        Mode::Direct => {
+            Direct::register(
+                req,
+                parent.session(),
+                message,
+                agent,
+                &model,
+                proposal.clone(),
+                &turn.intent,
+                &catalog,
+                after_accept,
+            )
+            .await
+        }
+        Mode::Plan => {
+            Direct::register_planning(
+                req,
+                parent.session(),
+                message,
+                agent,
+                &model,
+                proposal.clone(),
+                after_accept,
+            )
+            .await
+        }
+    };
+    let mut run = match registration.map_err(fail)? {
         Registration::Existing(snapshot) => return Ok(DirectResult::Existing(snapshot)),
         Registration::Producer(run) => run,
     };
@@ -494,7 +510,60 @@ pub(crate) async fn run_direct(
         run: run.snapshot().run.clone(),
         changed_attempts: run.snapshot().attempts.clone(),
     });
-    run_steps(run, &turn, query, None, Default::default()).await
+    let mut usage = session_ui_types::TokenUsage::default();
+    if turn.intent.mode == Mode::Plan {
+        run.claim().await.map_err(fail)?;
+        let mut charges = Vec::new();
+        let result = async {
+            let plan = executor::planner::plan(
+                parent,
+                &turn.intent,
+                catalog.clone(),
+                proposal.as_deref().map(|text| (text, 1)),
+                2,
+                &mut charges,
+            )
+            .await?;
+            // Revalidate every binding before the first launch, including later roles.
+            let mut checked = std::collections::HashSet::new();
+            for key in plan.nodes().iter().filter_map(|node| node.agent.as_ref()) {
+                if token.is_cancelled() {
+                    return Err(Error::Cancelled);
+                }
+                if !checked.insert(key) {
+                    continue;
+                }
+                let original = catalog.iter().find(|row| &row.key == key).ok_or(Error::Denied)?;
+                let fresh = recheck(
+                    tenant.clone(),
+                    query.clone(),
+                    key,
+                    original.effective_model.as_deref(),
+                )
+                .await
+                .map_err(code)?;
+                if &fresh != original {
+                    return Err(Error::Denied);
+                }
+            }
+            if token.is_cancelled() {
+                return Err(Error::Cancelled);
+            }
+            run.install_plan(plan, &catalog, proposal, &turn.intent.body, None).await
+        }
+        .await;
+        for charge in charges {
+            usage.input_tokens += charge.input_tokens;
+            usage.output_tokens += charge.output_tokens;
+            usage.cached_tokens += charge.cached_tokens;
+            usage.reasoning_tokens += charge.reasoning_tokens;
+        }
+        if let Err(reason) = result {
+            run.fail(reason).await.map_err(fail)?;
+            return Ok(DirectResult::Stopped { reason, usage });
+        }
+    }
+    run_steps(run, &turn, query, None, usage).await
 }
 
 /// Shared driver for direct runs and the producer after install_plan. The caller
@@ -576,6 +645,9 @@ pub(crate) async fn run_steps(
                     other.err().unwrap_or(Error::ToolFailed)
                 };
                 run.fail(error).await.map_err(fail)?;
+                if turn.intent.mode == Mode::Plan {
+                    return Ok(DirectResult::Stopped { reason: error, usage });
+                }
                 return Err(fail(error));
             }
         }
@@ -644,7 +716,7 @@ async fn delegate(
         match notice {
             Some(executor::Notice::Created(id)) => run.created(id).await?,
             Some(executor::Notice::Approval { child_id, request_id }) => {
-                run.awaiting(&child_id)?;
+                run.awaiting(&child_id).await?;
                 (turn.approval)(child_id, request_id);
             }
             None => break,

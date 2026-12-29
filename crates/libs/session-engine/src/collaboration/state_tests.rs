@@ -1,6 +1,7 @@
 use super::state::*;
 use vw_api_session::{
-    CollaborationDependency as Key, CollaborationPhase::*, CollaborationStatus::*,
+    CollaborationDependency as Key, CollaborationError as Error, CollaborationPhase::*,
+    CollaborationStatus::*,
 };
 
 fn key(id: &str) -> Key {

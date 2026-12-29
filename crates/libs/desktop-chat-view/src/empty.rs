@@ -6,15 +6,7 @@ use desktop_assets::assets::{self, Icon};
 use crate::presentation::{bold_font, icon_svg, is_dark_theme};
 pub struct EmptySessionInput {
     pub greeting: Option<String>,
-    pub title: String,
     pub git: Option<(String, String)>,
-}
-
-pub fn empty_session_title(work_mode: bool) -> &'static str {
-    match work_mode {
-        false => "识矩软件智能体",
-        true => "您的专属 AI 工作助理",
-    }
 }
 
 #[cfg(test)]
@@ -201,15 +193,7 @@ pub fn empty_session_placeholder<'a, Message: Clone + 'static>(
                     .style(context_text),
             );
         }
-        content = content
-            .push(
-                text(input.title.clone())
-                    .size(if compact { 29 } else { 38 })
-                    .font(bold_font())
-                    .wrapping(text::Wrapping::WordOrGlyph)
-                    .align_x(Alignment::Center),
-            )
-            .push(scene_selector(available.width < 310.0));
+        content = content.push(scene_selector(available.width < 310.0));
 
         if let Some((branch, modified)) = &input.git {
             let detail = |icon, label: String| {
@@ -251,7 +235,6 @@ impl EmptySessionInput {
         i18n: desktop_i18n::I18n,
         name: Option<&str>,
         hour: u32,
-        work_mode: bool,
         git: Option<(String, String)>,
     ) -> Self {
         Self {
@@ -259,7 +242,6 @@ impl EmptySessionInput {
                 i18n.format(if hour < 12 { "上午好，%s" } else { "下午好，%s" }, &[name.into()])
                     .expect("valid greeting template")
             }),
-            title: i18n.__(empty_session_title(work_mode)).to_owned(),
             git: git.map(|(branch, modified)| {
                 (i18n.format("分支 %s", &[branch.into()]).expect("valid branch template"), modified)
             }),

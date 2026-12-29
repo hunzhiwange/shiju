@@ -1,10 +1,13 @@
-use super::{empty_session_title, is_dark_theme, login_greeting};
+use super::{EmptySessionInput, is_dark_theme, login_greeting};
 use iced::{Color, Theme, theme::Palette};
 
 #[test]
-fn empty_session_title_matches_workspace_mode() {
-    assert_eq!(empty_session_title(false), "识矩软件智能体");
-    assert_eq!(empty_session_title(true), "您的专属 AI 工作助理");
+fn empty_session_preserves_optional_greeting() {
+    let i18n = desktop_i18n::I18n::new(config_ui::DesktopLocale::SimplifiedChinese);
+    let guest = EmptySessionInput::from_context(i18n, None, 10, None);
+    let user = EmptySessionInput::from_context(i18n, Some("刘祥敏"), 14, None);
+    assert_eq!(guest.greeting, None);
+    assert_eq!(user.greeting.as_deref(), Some("下午好，刘祥敏"));
 }
 
 #[test]

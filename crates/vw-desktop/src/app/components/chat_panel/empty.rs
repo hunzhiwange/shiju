@@ -21,7 +21,6 @@ pub fn empty_session_placeholder(app: &App) -> Element<'_, Message> {
             i18n,
             name,
             chrono::Local::now().hour(),
-            matches!(app.navigation_mode.workspace_mode, crate::app::state::WorkspaceMode::Work),
             app.workspace_state.project_is_git_repo
                 .then(|| (current_branch_label(app), relative_modified_label(app))),
         ),

@@ -367,6 +367,25 @@ async fn stream_chunk_failure_variants_return_api_errors() {
 }
 
 #[test]
+fn codex_content_part_done_handles_rust_debug_unicode_escapes() {
+    let url = "https://chatgpt.com/backend-api/codex/responses";
+    let mut frame = json!({
+        "type":"response.content_part.done", "sequence_number":279,
+        "item_id":"msg_1", "output_index":0, "content_index":0,
+        "part":{"type":"output_text", "text":"已将 `A\u{200b}` 写入\n\\u{200b} 🧑‍💻"}
+    });
+    let encoded = format!("{:?}", frame.to_string());
+    assert_eq!(super::decode_aisdk_event(&encoded), Some(frame.to_string()));
+    let message = format!("NotSupported({encoded})");
+    assert!(super::is_responses_stream_metadata(url, &message));
+    assert!(!super::is_responses_stream_metadata("/chat/completions", &message));
+
+    frame["type"] = json!("response.failed");
+    let failure = format!("NotSupported({:?})", frame.to_string());
+    assert!(!super::is_responses_stream_metadata(url, &failure));
+}
+
+#[test]
 fn responses_metadata_requires_a_bound_id_and_object() {
     let url = "http://127.0.0.1/v1/responses";
     let payload = |id: Value, metadata: Value| {

@@ -67,6 +67,37 @@ pub fn normalize_tool_call_id(id: &str, request_namespace: &str) -> String {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+fn decode_aisdk_event(encoded: &str) -> Option<String> {
+    // aisdk uses Rust Debug, not JSON, for the outer string. In particular,
+    // invisible characters and combining marks can appear as \u{...}.
+    if let Ok(data) = serde_json::from_str::<String>(encoded) {
+        return Some(data);
+    }
+    let mut rest = encoded.strip_prefix('"')?.strip_suffix('"')?;
+    let mut data = String::with_capacity(rest.len());
+    while let Some((plain, escaped)) = rest.split_once('\\') {
+        data.push_str(plain);
+        let mut chars = escaped.chars();
+        let escape = chars.next()?;
+        rest = chars.as_str();
+        data.push(match escape {
+            '"' | '\\' => escape,
+            'n' => '\n',
+            'r' => '\r',
+            't' => '\t',
+            'u' => {
+                let (hex, tail) = rest.strip_prefix('{')?.split_once('}')?;
+                rest = tail;
+                char::from_u32(u32::from_str_radix(hex, 16).ok()?)?
+            }
+            _ => return None,
+        });
+    }
+    data.push_str(rest);
+    (format!("{data:?}") == encoded).then_some(data)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn is_responses_stream_metadata(request_url: &str, message: &str) -> bool {
     if !request_url.ends_with("/responses") {
         return false;
@@ -75,7 +106,7 @@ fn is_responses_stream_metadata(request_url: &str, message: &str) -> bool {
     else {
         return false;
     };
-    let Ok(data) = serde_json::from_str::<String>(encoded) else {
+    let Some(data) = decode_aisdk_event(encoded) else {
         return false;
     };
     let Ok(event) = serde_json::from_str::<Value>(&data) else {

@@ -70,7 +70,12 @@ pub(crate) fn apply_ready_terminal_events(
                 Event::Key(key)
                     if matches!(key.kind, KeyEventKind::Press | KeyEventKind::Repeat) =>
                 {
-                    app.widget_mut().handle_key_event(key)
+                    if key.code == crossterm::event::KeyCode::F(6) {
+                        app.select_collaboration(runner.stoppable_collaboration(app));
+                        V3Action::None
+                    } else {
+                        app.widget_mut().handle_key_event(key)
+                    }
                 }
                 Event::Paste(text) => app.widget_mut().handle_paste(text),
                 Event::Mouse(mouse) => app.widget_mut().handle_mouse_event(mouse),
@@ -122,6 +127,15 @@ pub(super) fn run_event_loop(mut app: V3GatewayApp) -> io::Result<()> {
 
     loop {
         let background_work_remaining = runner.drain(&mut app);
+        if !runner.session_bootstrap_in_flight {
+            app.poll_collaboration_history();
+        }
+        if runner.has_transcript_pager()
+            && (app.widget().has_overlay() || app.state.overlays.active().is_some())
+        {
+            runner.transcript_pager = None;
+            runner.collaboration_detail = None;
+        }
         if !runner.editor_in_flight()
             && let Some(suspension) = editor_terminal_suspended.take()
         {

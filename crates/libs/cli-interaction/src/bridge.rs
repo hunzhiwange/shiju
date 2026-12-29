@@ -27,6 +27,11 @@ use cli_interaction_state::{TuiAction, TuiState, apply_runtime_event, reduce_tui
 
 #[derive(Debug, Default)]
 pub(crate) struct GatewayV3Bridge {
+    pub(crate) collaboration_runs: Vec<(String, vw_api_session::CollaborationSnapshot)>,
+    pub(crate) history_message_count: Option<usize>,
+    pub(crate) history_rx: Option<
+        std::sync::mpsc::Receiver<Result<Vec<vw_api_session::CollaborationSnapshot>, String>>,
+    >,
     next_turn: u64,
     active_turn_id: Option<String>,
     tool_started_ms: std::collections::HashMap<String, u64>,
@@ -416,3 +421,4 @@ use projection::tool_error;
 use projection::tool_exit_code;
 
 mod projection;
+pub(crate) use projection::{attempt_row, collaboration_event, collaboration_rows, public_line};

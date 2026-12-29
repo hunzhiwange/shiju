@@ -45,6 +45,7 @@ impl ActiveRunner {
             title_request_id: None,
             workflow_run: None,
             transcript_pager: None,
+            collaboration_detail: None,
             native_copy_requested: false,
             session_bootstrap_in_flight: false,
             directory_switch_generation: 0,
@@ -71,11 +72,45 @@ impl ActiveRunner {
         }
     }
 
+    pub(super) fn stoppable_collaboration(&self, app: &V3GatewayApp) -> Option<usize> {
+        let stream = self.active_stream.as_ref()?;
+        let turn = self.collaboration.as_ref()?;
+        let run = &turn.view.snapshot()?.run;
+        if !turn.owns(app)
+            || turn.stopping
+            || stream.request_id != run.request_id
+            || !turn.view.actions().contains(&vw_api_session::CollaborationAction::Stop)
+        {
+            return None;
+        }
+        app.bridge.collaboration_runs.iter().position(|(_, s)| s.run.run_id == run.run_id)
+    }
+
     pub(crate) fn execute_action(
         &mut self,
         app: &mut V3GatewayApp,
         action: V3Action,
     ) -> RunnerControl {
+        if let V3Action::Select { surface, item_id } = &action
+            && surface == "collaboration"
+        {
+            if let Some(id) = item_id.strip_prefix("stop/") {
+                if let Ok(index) = id.parse::<usize>()
+                    && !app.widget().has_overlay()
+                    && app.state.overlays.active().is_none()
+                    && self.stoppable_collaboration(app) == Some(index)
+                {
+                    return self.execute_command(
+                        app,
+                        super::TuiControllerCommand::CancelActiveSubmission,
+                        None,
+                    );
+                }
+            } else {
+                self.open_collaboration_detail(app, item_id);
+            }
+            return RunnerControl::Continue;
+        }
         let recovery = match &action {
             V3Action::BoundPrompt { message, .. } => Some(*message.clone()),
             V3Action::Submit { text, attachments } | V3Action::Queue { text, attachments } => {
@@ -161,7 +196,11 @@ impl ActiveRunner {
         let _ = self.execute_action(app, message.into_action(false));
     }
 
-    pub(super) fn refresh_pager(&mut self, app: &V3GatewayApp, _width: u16) {
+    pub(super) fn refresh_pager(&mut self, app: &V3GatewayApp, width: u16) {
+        if self.collaboration_detail.is_some() {
+            self.refresh_detail(app, width);
+            return;
+        }
         if let Some(pager) = self.transcript_pager.as_mut()
             && pager.needs_source_refresh(app.widget().transcript_revision()) {
                 pager.replace_committed(app.transcript_lines(u16::MAX, true));
@@ -175,6 +214,7 @@ impl ActiveRunner {
         pager.handle_key_event(key);
         if pager.is_done() {
             self.transcript_pager = None;
+            self.collaboration_detail = None;
         }
     }
 

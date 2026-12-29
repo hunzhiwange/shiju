@@ -165,7 +165,7 @@ impl V3GatewayApp {
             self.widget.show_approval(permission);
         } else if let Some(question) = self.state.tasks.pending_questions.first() {
             self.widget.show_user_input(question.to_v3_request());
-        } else {
+        } else if self.widget.selection_surface() != Some("collaboration") {
             self.widget.clear_overlay();
         }
     }

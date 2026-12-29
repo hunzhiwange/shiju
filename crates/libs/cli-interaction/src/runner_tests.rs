@@ -1366,6 +1366,25 @@ fn serve_collab_catalog(listener: &TcpListener) {
 
 #[test]
 fn collab_30_submit_attachment_reconnect_and_queue_are_isolated() {
+    queued_collaboration_transcript();
+}
+
+#[test]
+fn collab_37_replayed_frames_commit_once_per_queued_request() {
+    let transcript = queued_collaboration_transcript();
+    assert_eq!(transcript.matches("Collaboration · Succeeded").count(), 2);
+    assert!(!transcript.contains("Collaboration · Accepted"));
+    assert!(
+        transcript.find("answer-first").unwrap()
+            < transcript.rfind("Collaboration · Succeeded").unwrap()
+    );
+    assert!(
+        transcript.rfind("Collaboration · Succeeded").unwrap()
+            < transcript.find("answer-second").unwrap()
+    );
+}
+
+fn queued_collaboration_transcript() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let endpoint = GatewayEndpoint::new("127.0.0.1", listener.local_addr().unwrap().port());
     let runtime = GatewayUiRuntime::new(
@@ -1470,10 +1489,28 @@ fn collab_30_submit_attachment_reconnect_and_queue_are_isolated() {
     for answer in ["answer-first", "answer-second"] {
         assert_eq!(transcript.matches(answer).count(), 1);
     }
+    transcript
 }
 
 #[test]
 fn collab_30_interrupt_stops_only_owned_run_and_waits_for_terminal() {
+    stop_owned_collaboration(|runner, app| {
+        runner.execute_action(app, V3Action::Interrupt);
+    });
+}
+
+#[test]
+fn collab_37_stop_selection_waits_for_gateway_cancellation() {
+    stop_owned_collaboration(|runner, app| {
+        for code in [KeyCode::F(6), KeyCode::Esc, KeyCode::F(6), KeyCode::Enter] {
+            let event = Event::Key(KeyEvent::new(code, KeyModifiers::NONE));
+            apply_ready_terminal_events(app, runner, event, || Ok(None)).unwrap();
+            assert_eq!(app.widget().has_overlay(), code == KeyCode::F(6));
+        }
+    });
+}
+
+fn stop_owned_collaboration(stop: impl FnOnce(&mut ActiveRunner, &mut V3GatewayApp)) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let mut app =
         test_app(GatewayEndpoint::new("127.0.0.1", listener.local_addr().unwrap().port()));
@@ -1510,10 +1547,13 @@ fn collab_30_interrupt_stops_only_owned_run_and_waits_for_terminal() {
         V3Action::Submit { text: "/collab review".into(), attachments: vec![] },
     );
     drain_until(&mut runner, &mut app, |r, _| r.collaboration_view().is_some_and(|v| v.seq() == 1));
-    runner.execute_action(&mut app, V3Action::Interrupt);
+    stop(&mut runner, &mut app);
     assert!(runner.has_active_stream());
     drain_until(&mut runner, &mut app, |r, _| !r.has_active_stream());
     server.join().unwrap();
+    let lines =
+        app.transcript_lines(100, false).iter().map(ToString::to_string).collect::<String>();
+    assert_eq!(lines.matches("Collaboration · Cancelled").count(), 1);
     assert_eq!(
         runner.collaboration_view().unwrap().terminal(),
         Some(vw_api_session::CollaborationStatus::Cancelled)

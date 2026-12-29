@@ -60,9 +60,14 @@ impl ActiveRunner {
                 Ok(StreamMessage::CollaborationProgress(snapshot)) => {
                     processed += 1;
                     let turn = self.collaboration.as_mut().expect("collaboration stream");
-                    if snapshot.run.request_id == stream.request_id {
+                    if snapshot.run.request_id == stream.request_id
+                        && (app.pending_first_response
+                            || turn.parent.as_deref()
+                                == Some(snapshot.run.parent_session_id.as_str()))
+                    {
                         turn.bind_parent(app, &snapshot.run.parent_session_id);
                         turn.view.apply_snapshot(*snapshot);
+                        app.project_collaboration(&turn.view);
                         turn.send_stop(app, self.host_sender.clone());
                     }
                 }
@@ -119,6 +124,11 @@ impl ActiveRunner {
                 Ok(StreamMessage::RuntimeEvent(event)) => {
                     processed += 1;
                     if stream.kind == ActiveStreamKind::Collaboration
+                        && matches!(&event, UiRuntimeEvent::Message(super::UiMessage::Thinking(_)))
+                    {
+                        continue;
+                    }
+                    if stream.kind == ActiveStreamKind::Collaboration
                         && let UiRuntimeEvent::Delta(text) = &event
                         && !text.is_empty()
                     {
@@ -169,8 +179,11 @@ impl ActiveRunner {
                 } else if turn.view.terminal().is_none() {
                     turn.outcome_unknown = true;
                     turn.view.sync_failed();
+                    app.project_collaboration(&turn.view);
                     app.accept_runtime_event(UiRuntimeEvent::Terminal(
-                        UiRuntimeTerminalEvent::Error(error),
+                        UiRuntimeTerminalEvent::Error(
+                            "Disconnected · collaboration outcome unknown".into(),
+                        ),
                     ));
                 }
             } else if kind == ActiveStreamKind::Chat {
@@ -337,6 +350,7 @@ impl super::CollaborationTurn {
         if self.outcome_unknown {
             self.view.sync_failed();
         }
+        app.project_collaboration(&self.view);
         let terminal = match result.exit {
             CollaborationExit::Succeeded => {
                 // A recovered snapshot can complete a partially streamed answer.
@@ -358,10 +372,16 @@ impl super::CollaborationTurn {
                     },
                 }
             }
+            CollaborationExit::Unknown => UiRuntimeTerminalEvent::Error(
+                "Collaboration outcome unknown · reload the session for updates".into(),
+            ),
+            CollaborationExit::TimedOut => {
+                UiRuntimeTerminalEvent::Error("Collaboration timed out · outcome unknown".into())
+            }
             CollaborationExit::Cancelled => match result.chat_terminal {
                 Some(cancelled @ UiRuntimeTerminalEvent::Cancelled { .. }) => cancelled,
                 _ => UiRuntimeTerminalEvent::Cancelled {
-                    reason: result.reason,
+                    reason: result.reason.as_deref().map(crate::bridge::public_line),
                     usage: None,
                     message_id: None,
                     parent_message_id: None,
@@ -369,7 +389,7 @@ impl super::CollaborationTurn {
             },
             exit => UiRuntimeTerminalEvent::Error(format!(
                 "Collaboration {exit:?}: {}",
-                result.reason.unwrap_or_default()
+                crate::bridge::public_line(result.reason.as_deref().unwrap_or_default())
             )),
         };
         app.accept_runtime_event(UiRuntimeEvent::Terminal(terminal));

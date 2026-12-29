@@ -50,6 +50,10 @@ pub struct V3FileDiff {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum V3DisplayEvent {
+    /// Public display text only. Session IDs and controls stay in the host.
+    Collaboration {
+        rows: Vec<String>,
+    },
     User {
         text: String,
         attachments: Vec<V3Attachment>,

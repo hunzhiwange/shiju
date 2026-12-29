@@ -332,3 +332,61 @@ pub(super) fn v3_terminal_event(turn_id: String, terminal: UiRuntimeTerminalEven
         | UiRuntimeTerminalEvent::Error(message) => V3Event::TurnFailed { turn_id, message },
     }
 }
+
+pub(crate) fn public_line(text: &str) -> String {
+    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+}
+
+pub(crate) fn attempt_row(index: usize, node: &vw_api_session::CollaborationAttempt) -> String {
+    let model = node.actual_model.as_deref().unwrap_or("?");
+    let marker =
+        if node.status == vw_api_session::CollaborationStatus::Running { "▶ " } else { "" };
+    let error = node.error.map(|error| format!(" · {error:?}")).unwrap_or_default();
+    public_line(&format!(
+        "{marker}#{} {} · {} · {:?} v{} (attempt {}) · {:?}{error} {}",
+        index + 1,
+        node.agent_key,
+        model,
+        node.phase,
+        node.version,
+        node.attempt,
+        node.status,
+        node.summary
+    ))
+}
+
+pub(crate) fn collaboration_rows(snapshot: &vw_api_session::CollaborationSnapshot) -> Vec<String> {
+    let run = &snapshot.run;
+    let mut rows = vec![format!("Collaboration · {:?}", run.status)];
+    rows.extend(snapshot.attempts.iter().enumerate().map(|(i, node)| attempt_row(i, node)));
+    if let Some(error) = run.error {
+        rows.push(format!("{error:?}"));
+    }
+    // The successful run summary is already streamed as the assistant answer.
+    if run.status != vw_api_session::CollaborationStatus::Succeeded && !run.summary.is_empty() {
+        rows.push(public_line(&run.summary));
+    }
+    rows
+}
+
+pub(crate) fn collaboration_event(
+    snapshot: &vw_api_session::CollaborationSnapshot,
+    disconnected: bool,
+    can_stop: bool,
+) -> vw_tui::V3DisplayEvent {
+    let mut rows = collaboration_rows(snapshot);
+    if disconnected {
+        rows.push("Disconnected · outcome unknown".into());
+    }
+    let mut hints = Vec::new();
+    if !snapshot.attempts.is_empty() || can_stop {
+        hints.push("F6 details");
+    }
+    if can_stop {
+        hints.push("Esc stop");
+    }
+    if !hints.is_empty() {
+        rows.push(hints.join(" · "));
+    }
+    vw_tui::V3DisplayEvent::Collaboration { rows }
+}

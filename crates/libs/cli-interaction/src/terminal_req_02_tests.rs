@@ -104,3 +104,54 @@ fn terminal_req_02_read_error_preserves_pending_input() {
     flush(&mut app);
     assert_eq!(app.widget().draft(), "a");
 }
+
+#[test]
+fn collab_37_select_attempt_and_escape_without_interrupting() {
+    let mut app = app();
+    let mut runner = ActiveRunner::new();
+    app.state_mut().session.session_id = Some("parent".into());
+    let mut view = session_ui_types::CollaborationView::default();
+    view.apply_snapshot(crate::bridge_tests::collab_snapshot("running", 1));
+    app.project_collaboration(&view);
+    app.project_collaboration(&view);
+    let before = app.widget().history_len();
+    batch(&mut app, &mut runner, vec![key(KeyCode::F(6)), key(KeyCode::Down), key(KeyCode::Enter)]);
+    assert!(runner.has_transcript_pager());
+    batch(&mut app, &mut runner, vec![key(KeyCode::Esc)]);
+    assert!(!runner.has_transcript_pager());
+    batch(&mut app, &mut runner, vec![key(KeyCode::F(6)), key(KeyCode::Esc)]);
+    assert!(!app.widget().has_overlay());
+    view.apply_snapshot(crate::bridge_tests::collab_snapshot("cancelled", 2));
+    app.project_collaboration(&view);
+    app.project_collaboration(&view);
+    assert_eq!(app.widget().history_len(), before + 1);
+    let text = app.transcript_lines(100, false).iter().map(ToString::to_string).collect::<String>();
+    assert_eq!(text.matches("Returned").count(), 1);
+    assert!(text.contains("Cancelled"));
+    assert!(!text.contains("private-model"));
+}
+
+#[test]
+fn collab_37_approval_keeps_focus_and_disconnect_is_not_cancellation() {
+    let mut app = app();
+    app.state_mut().session.session_id = Some("parent".into());
+    let mut view = session_ui_types::CollaborationView::default();
+    view.apply_snapshot(crate::bridge_tests::collab_snapshot("running", 1));
+    app.project_collaboration(&view);
+    app.widget_mut().show_approval(vw_tui::V3ApprovalRequest::new(
+        "request",
+        vw_tui::V3ApprovalKind::Command,
+        "Approve?",
+        "command",
+        vec![vw_tui::V3ApprovalChoice::new("deny", "Deny", vw_tui::V3ApprovalDecision::Deny)],
+    ));
+    batch(&mut app, &mut ActiveRunner::new(), vec![key(KeyCode::F(6))]);
+    assert!(app.widget().has_overlay());
+    assert_eq!(app.widget().selection_surface(), None);
+    view.sync_failed();
+    app.project_collaboration(&view);
+    let text = app.transcript_lines(100, true).iter().map(ToString::to_string).collect::<String>();
+    assert!(text.contains("Disconnected"));
+    assert!(!text.contains("Cancelled"));
+    assert!(!text.contains("Esc stop"));
+}

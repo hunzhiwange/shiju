@@ -48,9 +48,13 @@ impl TranscriptAreaRenderable<'_> {
     fn dynamic_lines(&self, width: u16, has_committed: bool) -> Vec<Line<'static>> {
         let mut lines = Vec::new();
         let mut has_previous = has_committed;
-        for cell in [self.transcript.active_cell(), self.transcript.live_tail()]
-            .into_iter()
-            .flatten()
+        for cell in [
+            self.transcript.collaboration(),
+            self.transcript.active_cell(),
+            self.transcript.live_tail(),
+        ]
+        .into_iter()
+        .flatten()
         {
             if has_previous {
                 lines.push(Line::default());

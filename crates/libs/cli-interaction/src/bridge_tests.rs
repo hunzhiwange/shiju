@@ -760,3 +760,97 @@ fn collab_30_question_refresh_and_workflow_route_remain_distinct() {
     assert!(!bridge.take_interaction_refresh_requested());
     assert!(!matches!(app.state().status.turn_terminal, UiTurnTerminal::Done { .. }));
 }
+
+pub(crate) fn collab_snapshot(status: &str, seq: u64) -> vw_api_session::CollaborationSnapshot {
+    serde_json::from_value(json!({
+        "parent_session_id":"parent","parent_message_id":"user-1","request_id":"request",
+        "run_id":"run","seq":seq,"plan_version":2,"status":status,"created_at_ms":1,
+        "updated_at_ms":2,"summary":"","actions":["stop"],"attempts":[
+            {"step_id":"review","attempt":1,"version":1,"phase":"review","dependencies":[],
+             "agent_key":"Astra","requested_model":"private-model","actual_model":"actual",
+             "status":"returned","summary":"Revise","evidence_refs":[],"actions":[]},
+            {"step_id":"review","attempt":2,"version":2,"phase":"review","dependencies":[],
+             "agent_key":"Astra","status":status,"summary":"","evidence_refs":[],"actions":[]}
+        ]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn collab_37_restore_by_parent_message_and_ignore_foreign_run() {
+    let session: ChatSession = serde_json::from_value(json!({
+        "id":"parent","title":"history","message_ids":["user-1","a"],
+        "messages":[{"role":"User","content":"request-one"},{"role":"Assistant","content":"reply-one"}]
+    })).unwrap();
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(GatewayEndpoint::new("127.0.0.1", 9)).unwrap(),
+        GatewaySessionSeed::new("/workspace".into()).with_id(Some("parent".into())),
+    );
+    let mut app = V3GatewayApp::new(runtime, TuiState::from_chat_session(&session));
+    let snapshot = collab_snapshot("interrupted", 3);
+    let mut foreign = snapshot.clone();
+    foreign.run.parent_session_id = "other".into();
+    foreign.run.run_id = "foreign".into();
+    app.restore_collaborations(vec![foreign, snapshot.clone(), snapshot]);
+    let text = app.transcript_lines(120, false).iter().map(ToString::to_string).collect::<String>();
+    assert!(text.find("request-one").unwrap() < text.find("Returned").unwrap());
+    assert!(text.find("v2").unwrap() < text.find("reply-one").unwrap());
+    assert_eq!(text.matches("Interrupted").count(), 2);
+    assert_eq!(text.matches("actual").count(), 1);
+}
+
+#[test]
+fn collab_37_report_is_evidence_bound_and_excluded_from_export() {
+    let session: ChatSession = serde_json::from_value(json!({
+        "id":"parent","title":"history","message_ids":["user-1","report","other"],
+        "messages":[{"role":"User","content":"request-one"},
+        {"role":"Assistant","content":"visible\n[reasoning]\nhidden"},
+        {"role":"Assistant","content":"other answer"}]
+    }))
+    .unwrap();
+    let report = crate::app::transcript::report_lines(&session, &["report".into()]).unwrap();
+    assert_eq!(report, ["visible"]);
+    let export = crate::app::markdown_export::markdown_with_runs(
+        &TuiState::from_chat_session(&session),
+        &[("gateway:user-1".into(), collab_snapshot("succeeded", 3))],
+    )
+    .unwrap();
+    assert!(!export.contains("hidden"));
+    assert!(!export.contains("private-model"));
+    assert!(export.find("request-one").unwrap() < export.find("Returned").unwrap());
+    assert!(export.find("Returned").unwrap() < export.find("visible").unwrap());
+}
+
+#[test]
+fn collab_37_history_queries_only_loaded_parent_turns() {
+    let snapshot = collab_snapshot("blocked", 3);
+    let mut unrelated = snapshot.run.clone();
+    unrelated.parent_message_id = "older".into();
+    unrelated.run_id = "other".into();
+    let (endpoint, requests, server) = gateway_fixture(vec![
+        json!({"runs":[unrelated,snapshot.run],"next_cursor":null}),
+        json!(snapshot),
+    ]);
+    let session: ChatSession = serde_json::from_value(json!({
+        "id":"parent","title":"history","message_ids":["user-1"],
+        "messages":[{"role":"User","content":"request-one"}]
+    }))
+    .unwrap();
+    let runtime = GatewayUiRuntime::new(
+        GatewayClient::new(endpoint).unwrap(),
+        GatewaySessionSeed::new("/workspace".into()).with_id(Some("parent".into())),
+    );
+    let mut app = V3GatewayApp::new(runtime, TuiState::from_chat_session(&session));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    loop {
+        app.poll_collaboration_history();
+        if app.transcript_lines(90, false).iter().any(|l| l.to_string().contains("Returned")) {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline);
+        thread::sleep(std::time::Duration::from_millis(10));
+    }
+    server.join().unwrap();
+    assert!(requests.recv().unwrap().path.starts_with("/v1/session/parent/collaborations?"));
+    assert!(requests.recv().unwrap().path.starts_with("/v1/session/parent/collaborations/run?"));
+}

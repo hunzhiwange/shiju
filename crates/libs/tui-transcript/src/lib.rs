@@ -42,6 +42,7 @@ struct CommittedHistoryLayoutCache {
 pub struct TranscriptState {
     committed_history: Vec<Box<dyn HistoryCell>>,
     active_cell: Option<Box<dyn HistoryCell>>,
+    collaboration: Option<Box<dyn HistoryCell>>,
     live_tail: Option<Box<dyn HistoryCell>>,
     active_cell_revision: u64,
     content_revision: u64,
@@ -72,6 +73,7 @@ impl Default for TranscriptState {
         Self {
             committed_history: Vec::new(),
             active_cell: None,
+            collaboration: None,
             live_tail: None,
             active_cell_revision: 0,
             content_revision: 0,
@@ -114,6 +116,26 @@ impl TranscriptState {
         let desired_height = cell.desired_height(width.max(1));
         self.active_cell_layout.set(Some(ActiveCellLayoutCache { key, desired_height }));
         desired_height
+    }
+
+    pub fn collaboration(&self) -> Option<&dyn HistoryCell> {
+        self.collaboration.as_deref()
+    }
+
+    pub fn set_collaboration(&mut self, event: V3DisplayEvent, commit: bool) {
+        if commit {
+            self.collaboration = None;
+            self.push_history(event);
+        } else {
+            self.collaboration = Some(history_cell_for(&event));
+            self.content_revision = self.content_revision.wrapping_add(1);
+        }
+    }
+
+    pub fn insert_history(&mut self, index: usize, event: V3DisplayEvent) {
+        self.committed_history.insert(index, history_cell_for(&event));
+        self.content_revision = self.content_revision.wrapping_add(1);
+        self.invalidate_committed_history_layout();
     }
 
     pub fn active_cell(&self) -> Option<&dyn HistoryCell> {
@@ -345,6 +367,9 @@ impl TranscriptState {
     pub fn transcript_lines(&self, width: u16, include_active: bool) -> Vec<Line<'static>> {
         let mut lines = self.committed_lines(width, false);
         if include_active {
+            if let Some(cell) = self.collaboration() {
+                lines.extend(cell.display_lines(width));
+            }
             if let Some(cell) = self.active_cell.as_ref() {
                 lines.extend(cell.display_lines(width));
             }

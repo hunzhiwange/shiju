@@ -13,6 +13,14 @@ pub(super) struct StreamingState {
 }
 
 impl ChatWidget {
+    pub fn set_collaboration(&mut self, event: V3DisplayEvent, commit: bool) {
+        self.transcript.set_collaboration(event, commit);
+    }
+
+    pub fn insert_history(&mut self, index: usize, event: V3DisplayEvent) {
+        self.transcript.insert_history(index, event);
+    }
+
     pub(super) fn on_thinking_delta(&mut self, turn_id: &str, delta: String) {
         if !self.accept_turn_event(turn_id, "thinking delta") {
             return;

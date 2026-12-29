@@ -224,3 +224,29 @@ fn chatwidget_approval_overlay_layout() {
         insta::assert_snapshot!("vw_tui__chatwidget__rendering__tests__chatwidget_approval_overlay_layout", render_frame(&widget, 72, 20));
     });
 }
+
+#[test]
+fn collab_37_live_progress_survives_answer_and_commits_once() {
+    let mut widget = sample_widget();
+    let event = |status: &str| V3DisplayEvent::Collaboration {
+        rows: vec![format!("#1 Astra Review v2 {status}")],
+    };
+    widget.set_collaboration(event("Running"), false);
+    widget.set_active_event(Some(V3DisplayEvent::Assistant { markdown: "answer".into() }));
+    for width in [18, 60, 140, 18] {
+        let frame = render_frame(&widget, width, 26);
+        assert_eq!(frame.matches("Astra").count(), 1);
+        assert!(frame.contains("answer"));
+        println!("{width} columns\n{frame}");
+    }
+    let before = widget.history_len();
+    widget.set_collaboration(event("Cancelled"), true);
+    widget.commit_active_cell();
+    assert_eq!(widget.history_len(), before + 2);
+    let lines = widget.transcript_lines(90, false);
+    let text = lines.iter().map(ToString::to_string).collect::<String>();
+    assert!(text.find("Cancelled").unwrap() < text.find("answer").unwrap());
+    assert_eq!(text.matches("Astra").count(), 1);
+    assert!(!text.contains("Running"));
+    println!("history lines {}", lines.len());
+}

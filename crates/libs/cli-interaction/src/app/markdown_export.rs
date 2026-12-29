@@ -3,9 +3,40 @@ use cli_interaction_model::UiMessage;
 use cli_interaction_state::TuiState;
 use cli_gateway_workspace::workspace_files::normalize_workspace_relative_path;
 
+#[cfg(test)]
 pub(crate) fn markdown(state: &TuiState) -> Result<String, String> {
+    markdown_with_runs(state, &[])
+}
+
+pub(crate) fn markdown_with_runs(
+    state: &TuiState,
+    runs: &[(String, vw_api_session::CollaborationSnapshot)],
+) -> Result<String, String> {
     let mut output = String::from("# 会话导出\n\n> 仅包含当前已加载的会话消息；未加载历史未导出，不保证完整。\n\n");
+    let mut collaboration_turn = false;
     for message in &state.messages {
+        let mut attached = runs
+            .iter()
+            .filter(|(id, run)| {
+                id == message.base().id.as_str()
+                    && Some(&run.run.parent_session_id) == state.session.session_id.as_ref()
+            })
+            .peekable();
+        if matches!(message, UiMessage::User(_)) {
+            collaboration_turn = attached.peek().is_some();
+        }
+        if collaboration_turn && matches!(message, UiMessage::Thinking(_)) {
+            continue;
+        }
+        let steps = attached
+            .map(|(_, snapshot)| {
+                let rows = crate::bridge::collaboration_rows(snapshot);
+                format!("## Collaboration\n\n{}\n\n", rows.join("\n"))
+            })
+            .collect::<String>();
+        if !matches!(message, UiMessage::User(_)) {
+            output.push_str(&steps);
+        }
         if message.base().session_id.is_some()
             && message.base().session_id.as_deref() != state.session.session_id.as_deref()
         {
@@ -28,14 +59,27 @@ pub(crate) fn markdown(state: &TuiState) -> Result<String, String> {
         output.push_str(&format!("## {role}\n\n"));
         output.push_str(text);
         output.push_str("\n\n");
+        if matches!(message, UiMessage::User(_)) {
+            output.push_str(&steps);
+        }
     }
     Ok(output)
 }
 
+#[cfg(test)]
 pub(crate) fn export(state: &TuiState, root: &Path, path: &str) -> Result<PathBuf, String> {
+    export_with_runs(state, &[], root, path)
+}
+
+pub(super) fn export_with_runs(
+    state: &TuiState,
+    runs: &[(String, vw_api_session::CollaborationSnapshot)],
+    root: &Path,
+    path: &str,
+) -> Result<PathBuf, String> {
     let path = normalize_workspace_relative_path(path)?;
     if path == "." { return Err("导出需要文件路径".into()); }
-    let content = markdown(state)?;
+    let content = markdown_with_runs(state, runs)?;
     let root = root.canonicalize().map_err(|e| format!("工作区不可用：{e}"))?;
     write_new(&root, Path::new(&path), content.as_bytes())
         .map_err(|e| format!("导出失败（不会覆盖已有文件）：{e}"))?;

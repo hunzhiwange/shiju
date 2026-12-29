@@ -283,6 +283,7 @@ pub(crate) struct ActiveRunner {
     title_request_id: Option<String>,
     workflow_run: Option<WorkflowRunOwnership>,
     transcript_pager: Option<TranscriptPager>,
+    collaboration_detail: Option<transcript::CollaborationDetail>,
     native_copy_requested: bool,
     session_bootstrap_in_flight: bool,
     directory_switch_generation: u64,
@@ -353,7 +354,7 @@ mod sessions;
 mod settings;
 mod startup;
 mod terminal;
-mod transcript;
+pub(crate) mod transcript;
 mod view;
 mod workers;
 

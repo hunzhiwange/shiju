@@ -127,8 +127,9 @@ impl ActiveRunner {
                         push_runner_error(app, "生成或会话切换尚未完成，请稍后导出");
                         return RunnerControl::Continue;
                     }
-                    match super::markdown_export::export(
+                    match super::markdown_export::export_with_runs(
                         app.state(),
+                        &app.bridge.collaboration_runs,
                         app.runtime().directory(),
                         &path,
                     ) {

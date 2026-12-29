@@ -6,6 +6,7 @@ use tui_contracts::event::{
 #[test]
 fn v3_display_event_mapping_is_exhaustive() {
     let events = vec![
+        V3DisplayEvent::Collaboration { rows: vec!["Review".into()] },
         V3DisplayEvent::User { text: "hello".into(), attachments: vec![] },
         V3DisplayEvent::Assistant { markdown: "answer".into() },
         V3DisplayEvent::ToolCall {
@@ -52,7 +53,7 @@ fn v3_display_event_mapping_is_exhaustive() {
         let cell = history_cell_for(event);
         assert!(!cell.display_lines(80).is_empty(), "event had no cell: {event:?}");
     }
-    assert_eq!(events.len(), 13);
+    assert_eq!(events.len(), 14);
 }
 
 #[test]
@@ -165,5 +166,21 @@ fn system_history_preserves_help_lines_and_chinese_text() {
         let rendered = lines.iter().map(Line::to_string).collect::<Vec<_>>().join("\n");
         assert!(rendered.contains("\n  /status"));
         assert!(!rendered.contains("会 话"));
+    }
+}
+
+#[test]
+fn collab_37_columns_preserve_failure_and_strip_controls() {
+    let event = V3DisplayEvent::Collaboration {
+        rows: vec!["#2 审查 v2 \x1b[31m\r\u{7}超时 LongUninterruptedEnglishFailureReason".into()],
+    };
+    for width in [12, 48, 120] {
+        let lines = render_display_event(&event, width);
+        assert!(lines.iter().all(|line| line.width() <= usize::from(width)));
+        let text = lines.iter().map(ToString::to_string).collect::<String>();
+        assert!(!text.chars().any(char::is_control));
+        assert!(text.contains("超时"));
+        assert!(text.contains("LongUninterruptedEnglishFailureReason"));
+        println!("{width} columns {lines:?}");
     }
 }

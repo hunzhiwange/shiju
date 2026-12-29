@@ -86,13 +86,18 @@ pub(super) fn permission_mode_id(mode: PermissionMode) -> &'static str {
     }
 }
 
+fn replay_messages(messages: &[UiMessage]) -> impl Iterator<Item = &UiMessage> {
+    let visible = messages.iter().filter(|message| match message {
+        UiMessage::Step(_) => false,
+        UiMessage::Thinking(block) => !block.collapsed,
+        _ => true,
+    });
+    let skip = visible.clone().count().saturating_sub(SESSION_HISTORY_DISPLAY_LIMIT);
+    visible.skip(skip)
+}
+
 pub(super) fn replay_session_history(widget: &mut ChatWidget, state: &TuiState) {
-    let displayable =
-        state.messages.iter().filter(|message| !matches!(message, UiMessage::Step(_))).count();
-    let skip = displayable.saturating_sub(SESSION_HISTORY_DISPLAY_LIMIT);
-    for message in
-        state.messages.iter().filter(|message| !matches!(message, UiMessage::Step(_))).skip(skip)
-    {
+    for message in replay_messages(&state.messages) {
         widget.push_history(display_event_from_message(message));
     }
 }
@@ -176,5 +181,174 @@ pub(super) fn display_event_from_message(message: &UiMessage) -> V3DisplayEvent 
             type_name: message.external_kind.clone(),
             detail: message.summary.clone(),
         },
+    }
+}
+
+impl super::V3GatewayApp {
+    pub(crate) fn project_collaboration(&mut self, view: &session_ui_types::CollaborationView) {
+        let Some(snapshot) = view.snapshot() else { return };
+        if self.state.session.session_id.as_deref() != Some(snapshot.run.parent_session_id.as_str())
+        {
+            return;
+        }
+        let disconnected =
+            view.sync() == session_ui_types::CollaborationSync::Failed && view.terminal().is_none();
+        let runs = &mut self.bridge.collaboration_runs;
+        if let Some((_, old)) = runs.iter_mut().find(|(_, s)| s.run.run_id == snapshot.run.run_id) {
+            if old.run.seq > snapshot.run.seq || (old.run.seq == snapshot.run.seq && !disconnected)
+            {
+                return;
+            }
+            old.clone_from(snapshot);
+        } else {
+            let anchor = self
+                .state
+                .messages
+                .iter()
+                .rev()
+                .find_map(|m| match m {
+                    UiMessage::User(user) => Some(user.base.id.as_str().to_owned()),
+                    _ => None,
+                })
+                .unwrap_or_default();
+            runs.push((anchor, snapshot.clone()));
+        }
+        let can_stop = view.actions().contains(&vw_api_session::CollaborationAction::Stop);
+        self.widget.set_collaboration(
+            crate::bridge::collaboration_event(snapshot, disconnected, can_stop),
+            view.terminal().is_some(),
+        );
+    }
+
+    pub(super) fn select_collaboration(&mut self, stop: Option<usize>) {
+        if self.widget.has_overlay() || self.state.overlays.active().is_some() {
+            return;
+        }
+        let mut items = Vec::new();
+        for (index, (_, snapshot)) in self.bridge.collaboration_runs.iter().enumerate().rev() {
+            for (i, node) in snapshot.attempts.iter().enumerate() {
+                items.push(selectable_item(
+                    &format!("{index}/{i}"),
+                    &crate::bridge::attempt_row(i, node),
+                    &format!("Run {} · {:?}", index + 1, snapshot.run.status),
+                ));
+            }
+        }
+        if let Some(index) = stop {
+            items.push(selectable_item(
+                &format!("stop/{index}"),
+                "Stop collaboration",
+                "Active run only",
+            ));
+        }
+        if !items.is_empty() {
+            self.widget.show_selection_overlay(
+                "collaboration",
+                "↑↓ select · Enter confirm · Esc back",
+                items,
+            );
+        }
+    }
+}
+
+impl super::V3GatewayApp {
+    // The receiver belongs to the session bridge. Switching sessions drops it,
+    // including late responses from an earlier visit to the same parent.
+    pub(crate) fn poll_collaboration_history(&mut self) {
+        if self.bridge.history_message_count.is_none() {
+            self.bridge.history_message_count = Some(self.state.messages.len());
+            let Some(parent) = self.state.session.session_id.clone() else { return };
+            let anchors = replay_messages(&self.state.messages)
+                .filter_map(|m| m.base().id.as_str().strip_prefix("gateway:").map(str::to_owned))
+                .collect::<std::collections::HashSet<_>>();
+            if anchors.is_empty() {
+                return;
+            }
+            let runtime = self.runtime.clone();
+            let (tx, rx) = std::sync::mpsc::channel();
+            self.bridge.history_rx = Some(rx);
+            std::thread::spawn(move || {
+                let result = cli_gateway_transport::gateway::block_on_gateway(async {
+                    let mut cursor = None;
+                    let mut snapshots = Vec::new();
+                    loop {
+                        let page = runtime
+                            .collaboration_runs(Some(&parent), cursor.as_deref(), 50)
+                            .await
+                            .map_err(|e| e.to_string())?;
+                        for run in page.runs {
+                            if run.parent_session_id == parent
+                                && anchors.contains(&run.parent_message_id)
+                            {
+                                let snapshot = runtime
+                                    .collaboration_snapshot(&parent, &run.run_id)
+                                    .await
+                                    .map_err(|e| e.to_string())?;
+                                if snapshot.run.parent_message_id == run.parent_message_id {
+                                    snapshots.push(snapshot);
+                                }
+                            }
+                        }
+                        if page.next_cursor.is_none() || page.next_cursor == cursor {
+                            break;
+                        }
+                        cursor = page.next_cursor;
+                    }
+                    Ok(snapshots)
+                });
+                let _ = tx.send(result);
+            });
+        }
+        let Some(rx) = &self.bridge.history_rx else { return };
+        match rx.try_recv() {
+            Err(std::sync::mpsc::TryRecvError::Empty) => return,
+            Ok(Ok(snapshots)) => self.restore_collaborations(snapshots),
+            _ => self.widget.push_history(V3DisplayEvent::System {
+                text: "Collaboration history unavailable".into(),
+            }),
+        }
+        self.bridge.history_rx = None;
+    }
+
+    pub(crate) fn restore_collaborations(
+        &mut self,
+        mut snapshots: Vec<vw_api_session::CollaborationSnapshot>,
+    ) {
+        let Some(parent) = self.state.session.session_id.clone() else { return };
+        let mut history = session_ui_types::CollaborationHistory::new(parent);
+        snapshots.sort_by_key(|s| s.run.created_at_ms);
+        for snapshot in snapshots {
+            history.apply_snapshot(snapshot);
+        }
+        let mut inserted = 0;
+        let count = self.bridge.history_message_count.unwrap_or(self.state.messages.len());
+        let Some(original) = self.state.messages.get(..count) else { return };
+        for (index, message) in replay_messages(original).enumerate() {
+            let id = message.base().id.as_str();
+            let Some(raw) = id.strip_prefix("gateway:") else { continue };
+            for view in history.for_message(raw) {
+                let Some(snapshot) = view.snapshot() else { continue };
+                if self
+                    .bridge
+                    .collaboration_runs
+                    .iter()
+                    .any(|(_, s)| s.run.run_id == snapshot.run.run_id)
+                {
+                    continue;
+                }
+                // Header occupies cell zero. Preserve turns appended while the fetch was pending.
+                let position =
+                    index + 1 + inserted + usize::from(matches!(message, UiMessage::User(_)));
+                if position > self.widget.history_len() {
+                    continue;
+                }
+                self.widget.insert_history(
+                    position,
+                    crate::bridge::collaboration_event(snapshot, false, false),
+                );
+                self.bridge.collaboration_runs.push((id.into(), snapshot.clone()));
+                inserted += 1;
+            }
+        }
     }
 }

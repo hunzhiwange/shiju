@@ -290,7 +290,9 @@ fn push_bucket_with_cmp<T>(
     hidden_count: &mut usize,
     sections: &mut Vec<UnifiedTaskSection<T>>,
     is_unread: &impl Fn(&T) -> bool,
-    mut cmp: impl FnMut(&T, &T) -> std::cmp::Ordering,
+    manual_order: Option<&[String]>,
+    item_id: &impl Fn(&T) -> &str,
+    cmp: &mut impl FnMut(&T, &T) -> std::cmp::Ordering,
 ) {
     if bucket.is_empty() {
         if keep_when_empty {
@@ -319,11 +321,15 @@ fn push_bucket_with_cmp<T>(
         *remaining -= take;
         *hidden_count += total - take;
         if take > 0 {
-            if bucket.len() > take {
-                bucket.select_nth_unstable_by(take, &mut cmp);
-                bucket.truncate(take);
+            if let Some(order) = manual_order.filter(|order| !order.is_empty()) {
+                apply_session_slots(&mut bucket, order, item_id, cmp);
+            } else {
+                if bucket.len() > take {
+                    bucket.select_nth_unstable_by(take, &mut *cmp);
+                }
+                bucket[..take].sort_unstable_by(cmp);
             }
-            bucket.sort_unstable_by(&mut cmp);
+            bucket.truncate(take);
             sections.push(UnifiedTaskSection {
                 key,
                 collapsed: false,
@@ -333,6 +339,53 @@ fn push_bucket_with_cmp<T>(
             });
         }
     }
+}
+
+fn apply_session_slots<T>(
+    bucket: &mut Vec<T>,
+    order: &[String],
+    item_id: &impl Fn(&T) -> &str,
+    compare: &mut impl FnMut(&T, &T) -> std::cmp::Ordering,
+) {
+    let positions: HashMap<_, _> = order
+        .iter()
+        .enumerate()
+        .filter(|(_, id)| !id.is_empty())
+        .map(|(index, id)| (id.as_str(), index))
+        .collect();
+    // Sort the free rows first, then merge fixed rows into their requested slots.
+    let mut fixed = Vec::new();
+    let mut free = Vec::with_capacity(bucket.len());
+    for item in bucket.drain(..) {
+        if let Some(&slot) = positions.get(item_id(&item)) {
+            fixed.push((slot, item));
+        } else {
+            free.push(item);
+        }
+    }
+    free.sort_unstable_by(&mut *compare);
+    fixed.sort_unstable_by_key(|(slot, _)| *slot);
+    // Older preferences stored a complete snapshot, not explicit slots.
+    // Keep the snapshot together, but let newer arrivals precede it.
+    if !order.last().is_some_and(String::is_empty) {
+        let prefix = fixed
+            .iter()
+            .map(|(_, item)| item)
+            .min_by(|left, right| compare(left, right))
+            .map_or(0, |newest| free.partition_point(|item| compare(item, newest).is_lt()));
+        let mut free = free.into_iter();
+        bucket.extend(free.by_ref().take(prefix));
+        bucket.extend(fixed.into_iter().map(|(_, item)| item));
+        bucket.extend(free);
+        return;
+    }
+    let mut free = free.into_iter();
+    for (slot, item) in fixed {
+        let gap = slot.saturating_sub(bucket.len());
+        bucket.extend(free.by_ref().take(gap));
+        bucket.push(item);
+    }
+    bucket.extend(free);
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -349,37 +402,19 @@ fn push_status_bucket<T>(
     compare: &mut impl FnMut(&T, &T) -> std::cmp::Ordering,
 ) {
     let collapsed = collapsed_status.contains(&group);
-    if let Some(order) = manual_order.filter(|order| !order.is_empty()) {
-        let positions: HashMap<&str, usize> =
-            order.iter().enumerate().map(|(idx, id)| (id.as_str(), idx)).collect();
-        push_bucket_with_cmp(
-            TaskGroupKey::Status(group),
-            bucket,
-            collapsed,
-            false,
-            remaining,
-            hidden_count,
-            sections,
-            is_unread,
-            |left, right| {
-                let left_pos = positions.get(item_id(left)).copied().unwrap_or(usize::MAX);
-                let right_pos = positions.get(item_id(right)).copied().unwrap_or(usize::MAX);
-                left_pos.cmp(&right_pos).then_with(|| compare(left, right))
-            },
-        );
-    } else {
-        push_bucket_with_cmp(
-            TaskGroupKey::Status(group),
-            bucket,
-            collapsed,
-            false,
-            remaining,
-            hidden_count,
-            sections,
-            is_unread,
-            |left, right| compare(left, right),
-        );
-    }
+    push_bucket_with_cmp(
+        TaskGroupKey::Status(group),
+        bucket,
+        collapsed,
+        false,
+        remaining,
+        hidden_count,
+        sections,
+        is_unread,
+        manual_order,
+        item_id,
+        compare,
+    );
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -433,11 +468,16 @@ pub fn partition_unified_task_groups_sorted_with_status_orders<'s, 'o, T>(
     let mut custom_buckets: Vec<Vec<T>> = (0..custom_sections.len()).map(|_| Vec::new()).collect();
 
     for item in items {
-        if let Some(target_id) = custom_section_id(&item)
-            && let Some(pos) = custom_sections.iter().position(|sec| sec.id == target_id)
-        {
-            custom_buckets[pos].push(item);
-            continue;
+        if let Some(target_id) = custom_section_id(&item) {
+            // A manual placement changes the bucket, not the session's live status.
+            if let Some(group) = TaskStatusGroup::from_section_key(target_id) {
+                status_buckets[group.index()].push(item);
+                continue;
+            }
+            if let Some(pos) = custom_sections.iter().position(|sec| sec.id == target_id) {
+                custom_buckets[pos].push(item);
+                continue;
+            }
         }
         let status = classify_status(&item);
         status_buckets[status.index()].push(item);
@@ -463,41 +503,20 @@ pub fn partition_unified_task_groups_sorted_with_status_orders<'s, 'o, T>(
 
     // 2. User-defined custom sections
     for (sec, bucket) in custom_sections.iter().zip(custom_buckets) {
-        if sec.sort_mode == CustomSectionSortMode::Manual && !sec.manual_session_order.is_empty() {
-            let positions: HashMap<&str, usize> = sec
-                .manual_session_order
-                .iter()
-                .enumerate()
-                .map(|(idx, id)| (id.as_str(), idx))
-                .collect();
-            push_bucket_with_cmp(
-                TaskGroupKey::Custom { id: sec.id.clone(), name: sec.name.clone() },
-                bucket,
-                collapsed_custom.contains(&sec.id),
-                show_empty_custom_sections,
-                &mut remaining,
-                &mut hidden_count,
-                &mut sections,
-                &is_unread,
-                |left, right| {
-                    let left_pos = positions.get(item_id(left)).copied().unwrap_or(usize::MAX);
-                    let right_pos = positions.get(item_id(right)).copied().unwrap_or(usize::MAX);
-                    left_pos.cmp(&right_pos).then_with(|| compare(left, right))
-                },
-            );
-        } else {
-            push_bucket_with_cmp(
-                TaskGroupKey::Custom { id: sec.id.clone(), name: sec.name.clone() },
-                bucket,
-                collapsed_custom.contains(&sec.id),
-                show_empty_custom_sections,
-                &mut remaining,
-                &mut hidden_count,
-                &mut sections,
-                &is_unread,
-                |left, right| compare(left, right),
-            );
-        }
+        push_bucket_with_cmp(
+            TaskGroupKey::Custom { id: sec.id.clone(), name: sec.name.clone() },
+            bucket,
+            collapsed_custom.contains(&sec.id),
+            show_empty_custom_sections,
+            &mut remaining,
+            &mut hidden_count,
+            &mut sections,
+            &is_unread,
+            (sec.sort_mode == CustomSectionSortMode::Manual)
+                .then_some(sec.manual_session_order.as_slice()),
+            &item_id,
+            &mut compare,
+        );
     }
 
     // 3. Remaining automatic status groups

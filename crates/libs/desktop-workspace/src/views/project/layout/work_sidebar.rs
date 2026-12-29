@@ -224,14 +224,6 @@ fn tabs(
             WorkSidebarTab::Spaces,
             selected == WorkSidebarTab::Spaces,
         ),
-        header_icon_button_sized(
-            i18n,
-            header_icon(Icon::Plus),
-            i18n.__("新建分区"),
-            Message::View(ViewMessage::OpenCreateCustomSectionModal),
-            false,
-            WORK_HEADER_CONTROL_SIZE,
-        ),
     ]
     .spacing(6)
     .align_y(iced::Alignment::Center)

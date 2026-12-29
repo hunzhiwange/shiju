@@ -362,9 +362,33 @@ fn unified_partition_honors_pinned_manual_order_with_recency_fallback() {
 }
 
 #[test]
+fn manual_slots_keep_recent_sessions_visible_before_truncation() {
+    let order = [String::new(), "dragged".to_owned(), String::new()];
+    for (updated, expected) in [(20, "new"), (40, "existing")] {
+        let partition = partition_unified_task_groups_sorted_with_status_orders(
+            [("dragged", 1), ("existing", updated), ("old", 10), ("new", 30)],
+            2,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            |_| Some(order.as_slice()),
+            &[],
+            false,
+            |_| None,
+            |item| item.0,
+            |_| false,
+            |_| TaskStatusGroup::Completed,
+            |left, right| right.1.cmp(&left.1),
+        );
+        let rows = &partition.sections[0].items;
+        assert_eq!(rows.iter().map(|item| item.0).collect::<Vec<_>>(), [expected, "dragged"]);
+    }
+}
+
+#[test]
 fn unified_partition_honors_manual_order_for_completed_and_unread_status_groups() {
     let items = vec![
         ("done-newest", TaskStatusGroup::Completed, 300u64),
+        ("done-arrival", TaskStatusGroup::Completed, 500u64),
         ("done-middle", TaskStatusGroup::Completed, 200u64),
         ("done-oldest", TaskStatusGroup::Completed, 100u64),
         ("unread-newest", TaskStatusGroup::Unread, 400u64),
@@ -400,10 +424,32 @@ fn unified_partition_honors_manual_order_for_completed_and_unread_status_groups(
     assert_eq!(partition.sections[1].key, TaskGroupKey::Status(TaskStatusGroup::Completed));
     assert_eq!(
         partition.sections[1].items.iter().map(|item| item.0).collect::<Vec<_>>(),
-        vec!["done-oldest", "done-newest", "done-middle"]
+        vec!["done-arrival", "done-oldest", "done-newest", "done-middle"]
     );
     assert!(!partition.sections[1].has_unread);
     for group in TaskStatusGroup::ALL {
         assert_eq!(TaskStatusGroup::from_section_key(group.section_key()), Some(group));
     }
+}
+
+#[test]
+fn manual_status_placement_keeps_live_unread_state() {
+    let partition = partition_unified_task_groups_sorted_with_order(
+        [("moved", TaskStatusGroup::Unread)],
+        10,
+        &BTreeSet::new(),
+        &BTreeSet::new(),
+        &[],
+        false,
+        |_| Some(TaskStatusGroup::Completed.section_key()),
+        |item| item.0,
+        |item| item.1 == TaskStatusGroup::Unread,
+        |item| item.1,
+        |left, right| left.0.cmp(right.0),
+    );
+    assert_eq!(partition.sections.len(), 1);
+    let section = &partition.sections[0];
+    assert_eq!(section.key, TaskGroupKey::Status(TaskStatusGroup::Completed));
+    assert!(section.has_unread);
+    assert_eq!(section.items, [("moved", TaskStatusGroup::Unread)]);
 }

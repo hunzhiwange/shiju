@@ -740,10 +740,7 @@ pub(super) fn push_grouped_tasks(
     toggle_status: impl Fn(TaskStatusGroup) -> Message,
     toggle_custom: impl Fn(String) -> Message,
 ) -> iced::widget::Column<'static, Message> {
-    let can_start_drag = !app.custom_sections.sections.is_empty()
-        || groups
-            .iter()
-            .any(|g| matches!(g.key, TaskGroupKey::Status(TaskStatusGroup::Pinned)));
+    let can_start_drag = !app.custom_sections.sections.is_empty() || groups.len() > 1;
 
     for (index, group) in groups.iter().enumerate() {
         if index > 0 {

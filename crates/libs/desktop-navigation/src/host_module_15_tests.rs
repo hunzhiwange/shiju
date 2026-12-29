@@ -313,6 +313,7 @@ fn task_status_collapsed_groups_and_expanded_spaces_round_trip_through_config() 
     let _ = update(&mut sidebar, Message::CustomSectionModalCancelled);
     assert!(sidebar.custom_section_modal.is_none());
 
+    assert!(sidebar.custom_sections.set_sort_mode(&sec_id, CustomSectionSortMode::Updated, &[], &[]));
     let _ = update(
         &mut sidebar,
         Message::AssignSessionCustomSection {
@@ -366,7 +367,7 @@ fn task_status_collapsed_groups_and_expanded_spaces_round_trip_through_config() 
     assert!(drop_saved.is_some());
     assert_eq!(
         sidebar.custom_sections.section(&sec_id).unwrap().manual_session_order,
-        vec!["s-b", "s-a"]
+        vec!["s-b", ""]
     );
 
     // Dragging an unsectioned conversation onto another custom section header works without manual sort
@@ -380,6 +381,12 @@ fn task_status_collapsed_groups_and_expanded_spaces_round_trip_through_config() 
     );
     let _ = update(&mut sidebar, Message::CustomSectionModalSubmitted);
     let sec_advanced = sidebar.custom_sections.sections[1].id.clone();
+    assert!(sidebar.custom_sections.set_sort_mode(
+        &sec_advanced,
+        CustomSectionSortMode::Updated,
+        &[],
+        &[],
+    ));
     assert_eq!(sidebar.custom_sections.sort_mode(&sec_advanced), CustomSectionSortMode::Updated);
 
     let _ = update(

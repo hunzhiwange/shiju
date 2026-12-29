@@ -484,7 +484,7 @@ pub fn build_session_menu_with_spec<'a>(
 
     // 3. Move to section submenu
     let mut section_rows = column![].spacing(3);
-    if !spec.custom_sections.is_empty() {
+    if !spec.custom_sections.is_empty() || spec.current_section_id.is_some() {
         let mut choices = column![].spacing(3);
         for sec in spec.custom_sections {
             let is_current = spec.current_section_id == Some(sec.id.as_str());
@@ -514,7 +514,9 @@ pub fn build_session_menu_with_spec<'a>(
         } else {
             choices.into()
         };
-        section_rows = section_rows.push(choices_el);
+        if !spec.custom_sections.is_empty() {
+            section_rows = section_rows.push(choices_el);
+        }
         if spec.current_section_id.is_some() {
             section_rows = section_rows.push(session_menu_icon_row(
                 Some(assets::get_icon(Icon::X)),
@@ -1020,11 +1022,7 @@ fn push_grouped_session_rows<'a>(
         |left, right| compare_session_recency(left, right, app.pinned),
     );
 
-    let can_start_drag = !app.custom_sections.sections.is_empty()
-        || partition
-            .sections
-            .iter()
-            .any(|s| matches!(s.key, TaskGroupKey::Status(TaskStatusGroup::Pinned)));
+    let can_start_drag = !app.custom_sections.sections.is_empty() || partition.sections.len() > 1;
     let session_drag =
         app.custom_section_drag.filter(|drag| drag.kind == CustomSectionItemKind::Session);
     let any_drag_active = app.custom_section_drag.is_some();
@@ -1516,26 +1514,7 @@ pub fn project_sessions_panel_with_header<'a, M: Clone + 'a>(
         let header = header(title.clone(), &path);
         let new_session_btn = new_session_button(&app.new_session, path.clone())
             .map(move |event| map(Message::NewSession(event)));
-        let new_section_btn: Element<'_, Message> = Tooltip::new(
-            button(
-                container(icon_svg(Icon::FolderOpen, 13.0).style(icon_btn_svg_style))
-                    .width(Length::Fixed(36.0))
-                    .height(Length::Fixed(36.0))
-                    .align_x(iced::alignment::Horizontal::Center)
-                    .align_y(iced::alignment::Vertical::Center),
-            )
-            .on_press(Message::OpenCreateCustomSectionModal)
-            .padding(0)
-            .style(task_pool_button_style),
-            tooltip_bubble(desktop_i18n::I18n::new(app.desktop_locale).__("新建分区").to_string()),
-            Position::Top,
-        )
-        .gap(8)
-        .into();
-        let new_controls =
-            row![container(new_session_btn).width(Length::Fill), new_section_btn.map(map),]
-                .spacing(6)
-                .align_y(iced::Alignment::Center);
+        let new_controls = container(new_session_btn).width(Length::Fill);
         let session_items =
             session_items_list(app, &path, sessions, &title, load_count, is_loading).map(map);
         let task_pool_btn = button(

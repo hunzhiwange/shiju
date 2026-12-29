@@ -62,6 +62,13 @@ fn shared_tool_render_kind_routes_all_supported_kinds() {
 }
 
 #[test]
+fn incomplete_tool_payload_still_routes_by_header() {
+    assert_eq!(shared_tool_render_kind("tool shell\n{"), Some(SharedToolRenderKind::Bash));
+    assert_eq!(shared_tool_render_kind("tool mcp_demo\n{"), Some(SharedToolRenderKind::Mcp));
+    assert_eq!(shared_tool_render_kind("bad header\n{}"), None);
+}
+
+#[test]
 fn shared_tool_render_kind_detects_mcp_from_generic_tool_payload() {
     let raw = r#"tool tools
 {"output":"[{\"server\":{\"name\":\"rustcodegraph\"},\"resources\":[]}]"}"#;

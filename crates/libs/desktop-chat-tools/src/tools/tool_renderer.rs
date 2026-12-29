@@ -1,4 +1,4 @@
-use super::tool_parse::tool_name_from_raw;
+use super::tool_parse::tool_name_from_parts;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SharedToolRenderKind {
     Bash,
@@ -20,8 +20,12 @@ pub enum SharedToolRenderKind {
 }
 
 pub fn shared_tool_render_kind(raw: &str) -> Option<SharedToolRenderKind> {
-    let tool_name = tool_name_from_raw(raw)?;
-    if super::mcp_view::is_mcp_tool_raw(raw) {
+    let (first, rest) = raw.split_once('\n')?;
+    let value = serde_json::from_str(rest.trim()).ok();
+    let tool_name = tool_name_from_parts(first, value.as_ref())?;
+    if super::mcp_view::is_mcp_tool_name(&tool_name)
+        || value.as_ref().is_some_and(super::mcp_view::has_mcp_payload)
+    {
         return Some(SharedToolRenderKind::Mcp);
     }
 

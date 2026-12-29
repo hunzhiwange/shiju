@@ -11,7 +11,7 @@ use crate::card_input::Message;
 
 use super::tool_meta::{tool_activity_header, tool_visual_state};
 use super::tool_parse::{
-    tool_input, tool_name_from_raw, tool_output_text, tool_status, tool_summary_text,
+    tool_input, tool_name_from_parts, tool_output_text, tool_status, tool_summary_text,
 };
 
 pub fn tool_mcp_view<'a>(
@@ -20,13 +20,13 @@ pub fn tool_mcp_view<'a>(
     tool_idx: usize,
     visible: &str,
 ) -> Option<Element<'a, Message>> {
-    let (_, rest) = visible.split_once('\n')?;
-    let tool_name = tool_name_from_raw(visible)?;
-    if !is_mcp_tool_raw(visible) {
+    let (first, rest) = visible.split_once('\n')?;
+    let value = serde_json::from_str::<Value>(rest.trim()).ok()?;
+    let tool_name = tool_name_from_parts(first, Some(&value))?;
+    if !is_mcp_tool_name(&tool_name) && !has_mcp_payload(&value) {
         return None;
     }
 
-    let value = serde_json::from_str::<Value>(rest.trim()).ok()?;
     let status = tool_status(&value);
     let visual = tool_visual_state(status);
     let title = match status {
@@ -76,21 +76,20 @@ pub fn is_mcp_tool_name(tool_name: &str) -> bool {
 }
 
 pub fn is_mcp_tool_raw(raw: &str) -> bool {
-    let Some((_, rest)) = raw.split_once('\n') else {
+    let Some((first, rest)) = raw.split_once('\n') else {
         return false;
     };
-    if tool_name_from_raw(raw).as_deref().is_some_and(is_mcp_tool_name) {
+    let value = serde_json::from_str::<Value>(rest.trim()).ok();
+    tool_name_from_parts(first, value.as_ref()).as_deref().is_some_and(is_mcp_tool_name)
+        || value.as_ref().is_some_and(has_mcp_payload)
+}
+
+pub(super) fn has_mcp_payload(value: &Value) -> bool {
+    if looks_like_mcp_payload(value) {
         return true;
     }
 
-    let Ok(value) = serde_json::from_str::<Value>(rest.trim()) else {
-        return false;
-    };
-    if looks_like_mcp_payload(&value) {
-        return true;
-    }
-
-    [tool_output_text(&value).as_deref(), Some(tool_input(&value))]
+    [tool_output_text(value).as_deref(), Some(tool_input(value))]
         .into_iter()
         .flatten()
         .filter_map(|candidate| serde_json::from_str::<Value>(candidate.trim()).ok())

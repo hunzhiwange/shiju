@@ -35,6 +35,25 @@ fn deduped_tool_last_indices_ignores_invalid_and_explore_blocks() {
 }
 
 #[test]
+fn file_list_tool_is_hidden_only_immediately_after_exploration() {
+    use super::assistant_body::{BodyPart, assistant_body_sequence};
+    let blocks = [
+        ParsedChatBlock::Tool { raw: "tool bash\n{\"input\":\"first\",\"output\":\"- a.rs\"}".into() },
+        ParsedChatBlock::Tool { raw: "tool grep\n{}".into() },
+        ParsedChatBlock::Tool { raw: "tool bash\n{\"input\":\"second\",\"output\":\"- b.rs\"}".into() },
+        ParsedChatBlock::Tool { raw: "tool bash\n{\"input\":\"third\",\"output\":\"- c.rs\"}".into() },
+    ];
+    let tools: Vec<_> = assistant_body_sequence(&blocks, &[], &[], 0)
+        .into_iter()
+        .filter_map(|part| match part {
+            BodyPart::Tool { tool_idx, .. } => Some(tool_idx),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(tools, [0, 3]);
+}
+
+#[test]
 fn turn_change_card_follows_only_final_assistant_and_keeps_original_scope() {
     use super::assistant_body::change_card_turn;
     use desktop_session::session_gateway::changes::{CardAction, ChangeContext};

@@ -1,4 +1,5 @@
 use super::ParsedChatBlock;
+use super::tool_summaries::should_hide_post_explore_tool_block;
 use crate::render_cache::ToolBlockRenderMetadata;
 use desktop_chat_tools::tools::tool_parse::{
     is_explore_tool, tool_identity_from_raw, tool_name_from_raw,
@@ -119,23 +120,21 @@ pub fn assistant_body_sequence(
                 let meta = metadata.get(block_idx).and_then(Option::as_ref);
                 let name = meta.and_then(|m| m.name.clone()).or_else(|| tool_name_from_raw(raw));
                 let is_explore = name.as_deref().is_some_and(is_explore_tool);
-                let identity =
-                    meta.and_then(|m| m.identity.clone()).or_else(|| tool_identity_from_raw(raw));
-                if !is_explore
-                    && identity.as_ref().is_some_and(|id| last.get(id).copied() != Some(block_idx))
-                {
-                    tool_idx += 1;
-                    continue;
-                }
                 if is_explore {
                     flush(&mut result, &mut commands);
                     explore.push(ExploreItem { tool_idx, raw: raw.clone() });
                     tool_idx += 1;
                     continue;
                 }
+                let identity =
+                    meta.and_then(|m| m.identity.clone()).or_else(|| tool_identity_from_raw(raw));
+                if identity.as_ref().is_some_and(|id| last.get(id).copied() != Some(block_idx)) {
+                    tool_idx += 1;
+                    continue;
+                }
                 let had_explore = !explore.is_empty();
                 close(&mut result, &mut group_idx, &mut explore, &mut force_running);
-                if !(had_explore && facts.hide_after_explore) {
+                if !(had_explore && should_hide_post_explore_tool_block(raw)) {
                     if facts.group_command {
                         commands.push(CommandItem { tool_idx, raw: raw.clone() });
                     } else {
@@ -205,9 +204,7 @@ pub fn count_visible_non_explore_tool_cards(
                     continue;
                 }
 
-                if has_pending_explore_group
-                    && presentation.get(block_idx).is_some_and(|facts| facts.hide_after_explore)
-                {
+                if has_pending_explore_group && should_hide_post_explore_tool_block(raw) {
                     has_pending_explore_group = false;
                     continue;
                 }

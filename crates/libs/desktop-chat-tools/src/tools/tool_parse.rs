@@ -261,19 +261,19 @@ fn canonical_tool_name_from_value(value: &Value) -> Option<String> {
 
 pub fn tool_name_from_raw(raw: &str) -> Option<String> {
     let (first, rest) = raw.split_once('\n')?;
+    let value = serde_json::from_str::<Value>(rest.trim()).ok();
+    tool_name_from_parts(first, value.as_ref())
+}
 
+pub(super) fn tool_name_from_parts(first: &str, value: Option<&Value>) -> Option<String> {
     let tool_name = first.trim().strip_prefix("tool ")?.trim();
 
     if tool_name.is_empty() {
         return None;
     }
 
-    if let Ok(value) = serde_json::from_str::<Value>(rest.trim())
-        && let Some(canonical) = canonical_tool_name_from_value(&value) {
-            return Some(canonical);
-        }
-
-    Some(canonical_tool_name(tool_name).to_string())
+    Some(value.and_then(canonical_tool_name_from_value)
+        .unwrap_or_else(|| canonical_tool_name(tool_name).to_owned()))
 }
 
 fn call_id_from_object(object: &Map<String, Value>) -> Option<String> {

@@ -17,9 +17,7 @@ use super::render_support::{
 use super::styles::{ASSISTANT_BLOCK_SPACING, MESSAGE_TEXT_SIZE};
 use super::text::should_segment_text_block;
 use super::think_block::{should_render_think_block, thinking_placeholder};
-use super::tool_summaries::{
-    normalized_visible_text, should_hide_explore_link_box, should_hide_post_explore_tool_block,
-};
+use super::tool_summaries::{normalized_visible_text, should_hide_explore_link_box};
 use crate::selectable_text::{SelectableTextPolicy, selectable_text_policy};
 use desktop_chat_tools::tool_text_support::ToolTextTarget;
 use desktop_chat_tools::tool_text_support::chat_text_font_name;
@@ -44,14 +42,8 @@ pub fn count_visible_non_explore_tool_cards(
         .iter()
         .map(|block| {
             let mut facts = BlockPresentation::default();
-            match block {
-                ParsedChatBlock::Text { content } => {
-                    facts.visible_text = normalized_visible_text(content).is_some()
-                }
-                ParsedChatBlock::Tool { raw } => {
-                    facts.hide_after_explore = should_hide_post_explore_tool_block(raw)
-                }
-                ParsedChatBlock::Think { .. } => {}
+            if let ParsedChatBlock::Text { content } = block {
+                facts.visible_text = normalized_visible_text(content).is_some();
             }
             facts
         })
@@ -187,7 +179,6 @@ where
         && app.text.chat_message_editors.get(idx).is_some();
 
     if has_special {
-        let tool_last = deduped_tool_last_indices_with_metadata(blocks, tool_block_metadata);
         let message_id = app.chat_message_ids.get(idx).and_then(|value| value.as_deref());
         let is_permission_target_message =
             pending_permission_targets_message(app.permission_modal_request, message_id);
@@ -197,6 +188,7 @@ where
             app.permission_modal_request_id,
         );
         let visible_non_explore_tool_count = if is_permission_target_message {
+            let tool_last = deduped_tool_last_indices_with_metadata(blocks, tool_block_metadata);
             count_visible_non_explore_tool_cards(blocks, tool_block_metadata, &tool_last)
         } else {
             0
@@ -209,7 +201,8 @@ where
         let mut text_idx = 0;
         let presentation: Vec<_> = blocks
             .iter()
-            .map(|block| {
+            .enumerate()
+            .map(|(block_idx, block)| {
                 let mut facts = BlockPresentation::default();
                 match block {
                     ParsedChatBlock::Think { content, open } => {
@@ -226,6 +219,14 @@ where
                         think_idx += 1;
                     }
                     ParsedChatBlock::Tool { raw } => {
+                        let command = tool_block_metadata
+                            .get(block_idx)
+                            .and_then(Option::as_ref)
+                            .and_then(|meta| meta.name.as_deref())
+                            .map_or_else(|| is_command_tool(raw), |name| name == "bash");
+                        if !command {
+                            return facts;
+                        }
                         let raw_text = raw;
                         let matched_permission_request = pending_permission_request_for_tool_call(
                             app.permission_modal_requests,
@@ -250,10 +251,8 @@ where
                             false
                         };
 
-                        facts.hide_after_explore = should_hide_post_explore_tool_block(raw);
-                        facts.group_command = is_command_tool(raw)
-                            && matched_permission_request.is_none()
-                            && !matches_permission_tool;
+                        facts.group_command =
+                            matched_permission_request.is_none() && !matches_permission_tool;
                     }
                     ParsedChatBlock::Text { content } => {
                         facts.visible_text = normalized_visible_text(content).is_some();

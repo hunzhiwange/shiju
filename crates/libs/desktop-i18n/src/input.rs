@@ -143,14 +143,23 @@ fn acp_model_source_feedback(message: &str) -> Option<&'static str> {
 }
 
 pub fn mention_agent(i18n: I18n, role: &str) -> String {
-    i18n.format("点名智能体 %s", &[role.into()]).expect("valid agent mention template")
+    i18n.format("点名智能体 %s", &[crate::chat::collaboration_text(role).into()])
+        .expect("valid agent mention template")
 }
 
 pub fn remove_agent_mention(i18n: I18n, role: &str) -> String {
-    i18n.format("移除智能体 %s", &[role.into()]).expect("valid agent removal template")
+    i18n.format("移除智能体 %s", &[crate::chat::collaboration_text(role).into()])
+        .expect("valid agent removal template")
 }
 
 pub const COLLABORATION_ERRORS: &[(&str, &str)] = &[
+    ("gateway_unavailable", "协作网关不可用，请检查连接"),
+    ("wait_timeout", "等待超时，协作结果未知"),
+    ("snapshot_unavailable", "协作状态未知"),
+    ("invalid_event", "协作状态未知"),
+    ("identity_mismatch", "协作状态未知"),
+    ("missing_snapshot", "协作状态未知"),
+    ("rejected", "协作请求失败，请查看运行详情"),
     ("ambiguous", "有多个同名智能体，请从候选列表中重新选择"),
     ("identity_conflict", "智能体身份已变更，请刷新列表并重新点名"),
     ("denied", "无权委派此智能体，请选择有权限的智能体"),
@@ -176,4 +185,10 @@ pub fn collaboration_error(code: &str) -> Option<Message> {
     COLLABORATION_ERRORS
         .iter()
         .find_map(|&(reason, source)| (reason == code).then(|| Message::new(source, vec![])))
+}
+
+pub fn collaboration_feedback(i: I18n, code: &str) -> String {
+    collaboration_error(code)
+        .and_then(|message| message.render(i).ok())
+        .unwrap_or_else(|| i.__("协作请求失败，请查看运行详情").to_owned())
 }

@@ -144,7 +144,7 @@ pub(super) fn spawn_agent_catalog(
                 .collaboration_agents(runtime.directory_value().as_deref())
                 .await
                 .map(|catalog| catalog.agents)
-                .map_err(|error| error.to_string())
+                .map_err(|error| cli_gateway_transport::collaboration::client_reason(&error))
         });
         let _ = sender.send(HostMessage::AgentCatalogFinished { generation, directory, result });
     });
@@ -478,7 +478,10 @@ pub(super) fn prepare_collaboration(
     let (sender, receiver) = mpsc::channel();
     std::thread::spawn(move || {
         let result = cli_gateway_transport::gateway::block_on_gateway(async {
-            runtime.collaboration_agents().await.map_err(|e| e.to_string())
+            runtime
+                .collaboration_agents()
+                .await
+                .map_err(|e| cli_gateway_transport::collaboration::client_reason(&e))
         });
         let _ = sender.send(StreamMessage::CollaborationCatalog(Box::new(submission), result));
     });
@@ -550,7 +553,7 @@ pub(super) fn stop_collaboration(
             let snapshot = runtime
                 .stop_collaboration(&run.parent_session_id, &run.run_id, run.seq)
                 .await
-                .map_err(|e| e.to_string())?;
+                .map_err(|e| cli_gateway_transport::collaboration::client_reason(&e))?;
             if snapshot.run.request_id != run.request_id
                 || snapshot.run.parent_message_id != run.parent_message_id
             {

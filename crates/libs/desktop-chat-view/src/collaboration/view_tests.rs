@@ -133,3 +133,43 @@ fn collab_23_focus_identity_survives_reflow_and_is_scoped() {
             .is_none()
     );
 }
+
+#[test]
+fn collab_42_narrow_graph_uses_gateway_facts_without_host_overrides() {
+    let mut s = sample(2);
+    s.attempts[0].status = Status::Returned;
+    s.attempts[1].status = Status::Running;
+    s.attempts[1].awaiting_approval = true;
+    let g = graph(s.clone(), 220., false);
+    assert!(g.parts[0].label.contains("已退回"));
+    assert!(g.parts[1].label.contains("待审批"));
+    assert!(g.parts.iter().any(|p| p.action == Some(Target::Stop)));
+    s.run.status = Status::Succeeded;
+    s.attempts[1].phase = Phase::Implement;
+    s.attempts[1].status = Status::Succeeded;
+    let g = graph(s, 220., false);
+    assert!(g.parts.iter().any(|p| p.label.contains("尚未验证")));
+    assert!(g.parts.iter().all(|p| !p.label.contains("待审批")
+        && !p.label.contains("可试用")
+        && p.action != Some(Target::Stop)));
+}
+
+#[test]
+fn collab_42_ready_label_requires_evidence_even_with_host_report() {
+    let mut s = sample(1);
+    s.run.status = Status::Succeeded;
+    s.attempts[0].phase = Phase::Implement;
+    s.attempts[0].status = Status::Succeeded;
+    let mut view = CollaborationView::default();
+    view.apply_snapshot(s);
+    let graph = Graph::build(
+        &view,
+        I18n::new(DesktopLocale::SimplifiedChinese),
+        220.,
+        false,
+        |_| Facts { report: Some(Report::ReadyToTry), ..Default::default() },
+        |_, _| 18.,
+    );
+    assert!(graph.parts.iter().all(|p| !p.label.contains("可试用")));
+    assert!(graph.parts.iter().any(|p| p.label.contains("尚未验证")));
+}

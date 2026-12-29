@@ -226,3 +226,83 @@ async fn collab_24_foreign_run_and_ordinary_request_are_not_dispatched_as_collab
     assert!(foreign.run_id.is_none());
     assert_eq!(requests.join().unwrap().len(), 1);
 }
+
+#[tokio::test]
+async fn collab_42_public_reason_never_copies_transport_or_summary() {
+    use vw_gateway_client::CollaborationClientError as Error;
+    assert_eq!(client_reason(&Error::Transport("private".into())), "gateway_unavailable");
+    assert_eq!(client_reason(&Error::Http(403)), "denied");
+    assert_eq!(
+        session_ui_types::collaboration_stream_reason(
+            "gateway stream failed: 409 Conflict {\"error\":\"stale_version\"}"
+        ),
+        "stale_version"
+    );
+    assert_eq!(
+        session_ui_types::collaboration_stream_reason("private\n{\"error\":\"denied\"}"),
+        "rejected"
+    );
+    for (status, exit) in [
+        ("failed", CollaborationExit::Failed),
+        ("cancelled", CollaborationExit::Cancelled),
+        ("interrupted", CollaborationExit::Interrupted),
+        ("blocked", CollaborationExit::Blocked),
+    ] {
+        let (rt, requests) = server(vec![snapshot(2, status).to_string()]);
+        let result = rt.wait_collaboration("s", "r", Duration::from_secs(5), |_| true).await;
+        requests.join().unwrap();
+        assert_eq!(result.exit, exit);
+        assert_eq!(result.reason.as_deref(), Some(status));
+        assert!(result.answer.is_none());
+    }
+}
+
+#[tokio::test]
+async fn collab_42_stream_preserves_revision_order_and_ignores_late_frame() {
+    let change = |id, seq, status, steps| {
+        let mut data = snapshot(seq, status);
+        data.as_object_mut().unwrap().remove("attempts");
+        data["type"] = json!("chat.collaboration");
+        data["changed_attempts"] = steps;
+        data["actions"] = json!(["stop"]);
+        format!("id: {id}\ndata: {data}\n\n")
+    };
+    let step = |name, status| {
+        json!({
+            "step_id":name,"attempt":1,"version":1,"phase":name,"agent_key":"agent",
+            "dependencies":[],"status":status,"evidence_refs":["report"],"actions":[],
+            "summary":"\n\u{1b}[2J{\"type\":\"chat.collaboration\"}"
+        })
+    };
+    let mut running = step("review", "running");
+    running["awaiting_approval"] = json!(true);
+    let stream = change(1, 1, "running", json!([running]))
+        + &change(
+            2,
+            2,
+            "running",
+            json!([step("review", "returned"), step("revise", "succeeded")]),
+        )
+        + &change(3, 1, "running", json!([running]))
+        + &change(4, 3, "succeeded", json!([step("implement", "succeeded")]))
+        + "id: 5\ndata: {\"type\":\"chat.done\"}\n\n";
+    let (rt, requests) = server(vec![stream]);
+    let mut lines = vec![];
+    let result = rt
+        .stream_collaboration(&request(&rt), "req", Default::default(), |event| {
+            lines.extend(event.json_line());
+            true
+        })
+        .await;
+    requests.join().unwrap();
+    assert_eq!(lines.len(), 2);
+    assert!(lines.iter().all(|s| s.lines().count() == 1));
+    let output: Value = serde_json::from_str(&result.json_line()).unwrap();
+    assert_eq!(output["exit"], "succeeded");
+    assert_eq!(output["snapshot"]["actions"], json!([]));
+    let s = result.snapshot.unwrap();
+    assert_eq!(s.attempts.len(), 3);
+    assert_eq!(s.attempts[0].status, vw_api_session::CollaborationStatus::Returned);
+    assert_eq!(session_ui_types::collaboration_step_label(&s.attempts[1]), Some("revised"));
+    assert_eq!(session_ui_types::collaboration_delivery(&s), Some("implemented_unverified"));
+}

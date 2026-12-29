@@ -4,7 +4,9 @@ use crate::gateway::{GatewayUiRuntime, block_on_gateway};
 use crate::stream_adapter::{CollaborationFrame, adapt_collaboration_frame};
 use cli_interaction_model::{UiRuntimeEvent, UiRuntimeTerminalEvent};
 use serde::Serialize;
-use session_ui_types::{CollaborationUpdate, CollaborationView};
+use session_ui_types::{
+    CollaborationUpdate, CollaborationView, collaboration_error_code, collaboration_stream_reason,
+};
 use std::time::Duration;
 use vw_api_session::{
     CollaborationCatalog, CollaborationIntent, CollaborationSnapshot, CollaborationStatus as Status,
@@ -101,7 +103,7 @@ struct Observer {
 
 impl Observer {
     fn finish(self, exit: CollaborationExit, reason: Option<String>) -> CollaborationResult {
-        let snapshot = self.view.snapshot().cloned();
+        let snapshot = self.view.snapshot().cloned().map(public_snapshot);
         let answer = (exit == CollaborationExit::Succeeded).then(|| {
             if !self.text.is_empty()
                 && matches!(&self.terminal, Some(UiRuntimeTerminalEvent::Done { .. }))
@@ -119,7 +121,21 @@ impl Observer {
             snapshot,
             answer,
             reason,
-            chat_terminal: self.terminal,
+            chat_terminal: match self.terminal {
+                Some(done @ UiRuntimeTerminalEvent::Done { .. }) => Some(done),
+                Some(UiRuntimeTerminalEvent::Cancelled {
+                    usage,
+                    message_id,
+                    parent_message_id,
+                    ..
+                }) => Some(UiRuntimeTerminalEvent::Cancelled {
+                    reason: Some("cancelled".into()),
+                    usage,
+                    message_id,
+                    parent_message_id,
+                }),
+                _ => None,
+            },
         }
     }
 
@@ -139,8 +155,11 @@ impl Observer {
             return self.finish(exit, None);
         }
         let run = &self.view.snapshot().unwrap().run;
-        let reason = (!exit.success())
-            .then(|| run.error.map(|e| format!("{e:?}")).unwrap_or_else(|| run.summary.clone()));
+        let reason = (!exit.success()).then(|| {
+            run.error.map(collaboration_error_code).unwrap_or_else(|| {
+                serde_json::to_value(run.status).unwrap().as_str().unwrap().to_owned()
+            })
+        });
         self.finish(exit, reason)
     }
 
@@ -187,6 +206,18 @@ impl Observer {
     }
 }
 
+pub fn client_reason(error: &ClientError) -> String {
+    match error {
+        ClientError::Business(code) => collaboration_error_code(*code),
+        ClientError::Transport(_) => "gateway_unavailable".into(),
+        ClientError::InvalidResponse => "invalid_event".into(),
+        ClientError::Http(401 | 403) => "denied".into(),
+        ClientError::Http(400) => "invalid_input".into(),
+        ClientError::Http(409) => "conflict".into(),
+        ClientError::Http(_) => "snapshot_unavailable".into(),
+    }
+}
+
 impl GatewayUiRuntime {
     fn collaboration_directory(&self) -> Result<String, ClientError> {
         self.directory_value()
@@ -198,9 +229,9 @@ impl GatewayUiRuntime {
         base: &GatewayChatStreamRequest,
         intent: &CollaborationIntent,
     ) -> Result<GatewayChatStreamRequest, String> {
-        self.collaboration_directory().map_err(|e| e.to_string())?;
+        self.collaboration_directory().map_err(|e| client_reason(&e))?;
         let mut body = self.prepare_stream_request(base);
-        body.set_collaboration(intent)?;
+        body.set_collaboration(intent).map_err(|_| "invalid_input".to_owned())?;
         Ok(body)
     }
 
@@ -267,7 +298,7 @@ impl GatewayUiRuntime {
         .await
         {
             Err(_) => observer.finish(CollaborationExit::TimedOut, Some("wait_timeout".into())),
-            Ok(Err(err)) => observer.finish(CollaborationExit::Unknown, Some(err.to_string())),
+            Ok(Err(err)) => observer.finish(CollaborationExit::Unknown, Some(client_reason(&err))),
             Ok(Ok(exit)) => observer.outcome(exit),
         }
     }
@@ -301,11 +332,11 @@ impl GatewayUiRuntime {
             request: Some(request_id.into()),
             ..Default::default()
         };
-        if request_id.trim().is_empty()
-            || self.collaboration_directory().is_err()
-            || !matches!(body.collaboration(), Ok(Some(_)))
-        {
-            return state.finish(Rejected, Some("invalid_request".into()));
+        if let Err(err) = self.collaboration_directory() {
+            return state.finish(Rejected, Some(client_reason(&err)));
+        }
+        if request_id.trim().is_empty() || !matches!(body.collaboration(), Ok(Some(_))) {
+            return state.finish(Rejected, Some("invalid_input".into()));
         }
         let mut early = None;
         let result = self
@@ -376,29 +407,16 @@ impl GatewayUiRuntime {
         if state.run_id.is_some() {
             return match state.poll(self, wait, &mut on_event).await {
                 Ok(exit) => state.outcome(exit),
-                Err(_) => state.finish(Unknown, Some("snapshot_unavailable".into())),
+                Err(err) => state.finish(Unknown, Some(client_reason(&err))),
             };
         }
         if let Some(UiRuntimeTerminalEvent::Error(error)) = &state.terminal {
-            let reason = error.clone();
+            let reason = collaboration_stream_reason(error);
             return state.finish(Rejected, Some(reason));
         }
         if let Err(error) = result {
             if error.starts_with("gateway stream failed: 4") {
-                let status = error.split_whitespace().nth(3).unwrap_or("4xx");
-                let reason = error
-                    .find('{')
-                    .and_then(|start| {
-                        serde_json::from_str::<serde_json::Value>(&error[start..]).ok()
-                    })
-                    .and_then(|v| {
-                        serde_json::from_value::<vw_api_session::CollaborationError>(
-                            v["error"].clone(),
-                        )
-                        .ok()
-                    })
-                    .map(|e| format!("{e:?}"))
-                    .unwrap_or_else(|| format!("HTTP {status}"));
+                let reason = collaboration_stream_reason(&error);
                 return state.finish(Rejected, Some(reason));
             }
             if is_gateway_unavailable_error(&error) {
@@ -407,6 +425,13 @@ impl GatewayUiRuntime {
         }
         state.finish(Unknown, Some("missing_snapshot".into()))
     }
+}
+
+fn public_snapshot(mut snapshot: CollaborationSnapshot) -> CollaborationSnapshot {
+    if !session_ui_types::collaboration_can_stop(&snapshot.run) {
+        snapshot.run.actions.retain(|a| *a != vw_api_session::CollaborationAction::Stop);
+    }
+    snapshot
 }
 
 fn checked_snapshot(
@@ -422,5 +447,5 @@ fn checked_snapshot(
     {
         return Err(ClientError::InvalidResponse);
     }
-    Ok(snapshot)
+    Ok(public_snapshot(snapshot))
 }

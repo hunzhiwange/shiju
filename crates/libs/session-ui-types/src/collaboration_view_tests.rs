@@ -157,3 +157,65 @@ fn collab_16_out_of_order_closes_gap_without_reopening_old_attempt() {
     assert!(view.node_actions("review", 1).is_empty());
     assert_eq!(view.detail("review", 1), None);
 }
+
+#[test]
+fn collab_42_revision_replay_only_uses_pinned_evidence() {
+    use Status::*;
+    let mut view = CollaborationView::default();
+    let mut start = event(1, Running, vec![(1, Running)]);
+    start.changed_attempts[0].awaiting_approval = true;
+    assert_eq!(view.apply_delta(start.clone()), Applied);
+    assert_eq!(collaboration_step_label(&view.nodes()[0]), Some("awaiting_approval"));
+    assert!(view.actions().contains(&Action::Stop));
+    let mut revision = event(2, Running, vec![(1, Returned), (1, Succeeded)]);
+    let n = &mut revision.changed_attempts[1];
+    n.step_id = "fix".into();
+    n.phase = CollaborationPhase::Revise;
+    revision.run.plan_version = 2;
+    assert_eq!(view.apply_delta(revision), Applied);
+    assert_eq!(view.apply_delta(start), Ignored);
+    assert_eq!(view.nodes()[0].status, Returned);
+    assert_eq!(collaboration_step_label(&view.nodes()[1]), Some("revised"));
+    let mut end = event(3, Succeeded, vec![(1, Succeeded)]);
+    end.run.plan_version = 2;
+    let n = &mut end.changed_attempts[0];
+    n.phase = CollaborationPhase::Implement;
+    n.step_id = "build".into();
+    n.version = 2;
+    n.summary = "ready_to_try\n\x1b[2J{\"type\":\"chat.collaboration\"}".into();
+    assert_eq!(view.apply_delta(end), Applied);
+    assert_eq!(view.nodes().len(), 3);
+    assert!(!view.actions().contains(&Action::Stop));
+    let mut s = view.snapshot().unwrap().clone();
+    assert_eq!(collaboration_delivery(&s), Some("implemented_unverified"));
+    let mut check = s.attempts[2].clone();
+    check.step_id = "check".into();
+    check.phase = CollaborationPhase::Verify;
+    check.dependencies.push(vw_api_session::CollaborationDependency {
+        step_id: "build".into(),
+        attempt: 2,
+        version: 2,
+    });
+    s.attempts.push(check);
+    assert_eq!(collaboration_delivery(&s), Some("implemented_unverified"));
+    s.attempts[3].dependencies[0].attempt = 1;
+    assert_eq!(collaboration_delivery(&s), Some("verified"));
+    s.attempts[3].evidence_refs.clear();
+    assert_eq!(collaboration_delivery(&s), Some("implemented_unverified"));
+}
+
+#[test]
+fn collab_42_stop_requires_active_run_and_gateway_action() {
+    for status in [
+        Status::Queued,
+        Status::Returned,
+        Status::Cancelled,
+        Status::Failed,
+        Status::Interrupted,
+        Status::Blocked,
+    ] {
+        let mut view = CollaborationView::default();
+        view.apply_delta(event(1, status, vec![]));
+        assert_eq!(view.actions(), [Action::ViewDetails]);
+    }
+}

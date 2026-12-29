@@ -100,6 +100,16 @@ fn append_report(label: &mut String, i: I18n, report: Option<Report>) {
     }
 }
 
+fn append_error(label: &mut String, i: I18n, error: Option<vw_api_session::CollaborationError>) {
+    if let Some(error) = error {
+        label.push('\n');
+        label.push_str(&desktop_i18n::input::collaboration_feedback(
+            i,
+            &session_ui_types::collaboration_error_code(error),
+        ));
+    }
+}
+
 fn node_label(i: I18n, n: &Attempt, facts: &Facts) -> String {
     let phase = match n.phase {
         Phase::Plan => i.__("规划"),
@@ -114,12 +124,33 @@ fn node_label(i: I18n, n: &Attempt, facts: &Facts) -> String {
     let role = facts.display_name.as_deref().unwrap_or(&n.agent_key);
     let title = chat::collaboration_attempt(i, role, n.attempt, "");
     let mut label = format!("♙ {title}\n{phase} · {} · v{}", badge(i, n.status), n.version);
-    append_report(&mut label, i, facts.report);
+    if let Some(code) = session_ui_types::collaboration_step_label(n) {
+        label.push_str(&format!(" · {}", chat::collaboration_status(i, code)));
+    } else {
+        append_report(
+            &mut label,
+            i,
+            facts.report.filter(|r| match r {
+                Report::AwaitingApproval | Report::ReadyToTry => false,
+                Report::Accepted | Report::Verified => {
+                    n.status == Status::Succeeded
+                        && n.phase == Phase::Verify
+                        && n.evidence_refs.iter().any(|r| !r.trim().is_empty())
+                }
+                Report::Unverified => true,
+            }),
+        );
+    }
+    append_error(&mut label, i, n.error);
     if !n.summary.trim().is_empty() {
-        label.push_str(&format!("\n{}", n.summary));
+        label.push_str(&format!("\n{}", session_ui_types::collaboration_line(&n.summary)));
     }
     let model = n.actual_model.as_deref().filter(|s| !s.trim().is_empty()).unwrap_or("—");
-    label.push_str(&format!("\n{} · {model}", i.__("实际模型")));
+    label.push_str(&format!(
+        "\n{} · {}",
+        i.__("实际模型"),
+        session_ui_types::collaboration_line(model)
+    ));
     label
 }
 

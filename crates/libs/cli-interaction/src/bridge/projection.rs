@@ -334,23 +334,30 @@ pub(super) fn v3_terminal_event(turn_id: String, terminal: UiRuntimeTerminalEven
 }
 
 pub(crate) fn public_line(text: &str) -> String {
-    text.chars().map(|c| if c.is_control() { ' ' } else { c }).collect()
+    session_ui_types::collaboration_line(text)
 }
 
 pub(crate) fn attempt_row(index: usize, node: &vw_api_session::CollaborationAttempt) -> String {
     let model = node.actual_model.as_deref().unwrap_or("?");
     let marker =
         if node.status == vw_api_session::CollaborationStatus::Running { "▶ " } else { "" };
-    let error = node.error.map(|error| format!(" · {error:?}")).unwrap_or_default();
+    let error = node
+        .error
+        .map(|error| format!(" · {}", session_ui_types::collaboration_error_code(error)))
+        .unwrap_or_default();
+    let status = match session_ui_types::collaboration_step_label(node) {
+        Some("awaiting_approval") => "Awaiting approval".into(),
+        Some("revised") => "Revised".into(),
+        _ => format!("{:?}", node.status),
+    };
     public_line(&format!(
-        "{marker}#{} {} · {} · {:?} v{} (attempt {}) · {:?}{error} {}",
+        "{marker}#{} {} · {} · {:?} v{} (attempt {}) · {status}{error} {}",
         index + 1,
         node.agent_key,
         model,
         node.phase,
         node.version,
         node.attempt,
-        node.status,
         node.summary
     ))
 }
@@ -360,7 +367,10 @@ pub(crate) fn collaboration_rows(snapshot: &vw_api_session::CollaborationSnapsho
     let mut rows = vec![format!("Collaboration · {:?}", run.status)];
     rows.extend(snapshot.attempts.iter().enumerate().map(|(i, node)| attempt_row(i, node)));
     if let Some(error) = run.error {
-        rows.push(format!("{error:?}"));
+        rows.push(session_ui_types::collaboration_error_code(error));
+    }
+    if let Some(code) = session_ui_types::collaboration_delivery(snapshot) {
+        rows.push(code.replace('_', " "));
     }
     // The successful run summary is already streamed as the assistant answer.
     if run.status != vw_api_session::CollaborationStatus::Succeeded && !run.summary.is_empty() {

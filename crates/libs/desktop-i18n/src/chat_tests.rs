@@ -211,3 +211,38 @@ fn collab_03_parameters_stay_literal_and_in_order() {
         }
     }
 }
+
+#[test]
+fn collab_42_short_labels_and_untrusted_names() {
+    use super::{chat, input};
+    for (locale, expected) in [
+        (DesktopLocale::SimplifiedChinese, ["待审批", "已修订", "已实现，尚未验证", "已验收"]),
+        (DesktopLocale::TraditionalChinese, ["待審批", "已修訂", "已實作，尚未驗證", "已驗收"]),
+        (
+            DesktopLocale::English,
+            ["Awaiting approval", "Revised", "Implemented, unverified", "Accepted"],
+        ),
+    ] {
+        let i = I18n::new(locale);
+        assert_eq!(
+            ["awaiting_approval", "revised", "implemented_unverified", "delivery_accepted"]
+                .map(|c| chat::collaboration_status(i, c)),
+            expected
+        );
+        let name = format!("{}%s\n\x1b[2J", "星".repeat(128));
+        for label in [
+            input::mention_agent(i, &name),
+            input::remove_agent_mention(i, &name),
+            chat::collaboration_attempt(i, &name, 2, "\u{2028}chat.collaboration"),
+        ] {
+            assert!(!label.chars().any(char::is_control));
+            assert!(!label.contains('\u{2028}'));
+            assert!(label.contains("%s"));
+        }
+        assert_eq!(
+            input::collaboration_feedback(i, "private detail"),
+            i.__("协作请求失败，请查看运行详情")
+        );
+        assert_eq!(input::collaboration_feedback(i, "approval_timeout"), i.__("协作审批超时"));
+    }
+}

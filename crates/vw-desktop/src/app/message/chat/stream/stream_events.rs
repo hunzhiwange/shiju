@@ -1321,11 +1321,15 @@ pub(super) fn settle_agent_stream_error(
         .as_ref()
         .is_some_and(|request| request.collaboration.is_some())
     {
-        desktop_i18n::input::collaboration_error(&display_err)
-            .and_then(|message| {
-                message.render(desktop_i18n::I18n::new(app.general_settings.desktop_locale)).ok()
-            })
-            .unwrap_or(display_err)
+        let code = if display_err.starts_with("gateway stream failed: ") {
+            session_ui_types::collaboration_stream_reason(&display_err)
+        } else {
+            display_err
+        };
+        desktop_i18n::input::collaboration_feedback(
+            desktop_i18n::I18n::new(app.general_settings.desktop_locale),
+            &code,
+        )
     } else if app.get_session_runtime(&session_id).is_employee_chat() {
         match display_err.as_str() {
             error if error.contains("unknown or disabled agent: acp-employee-acp") => {

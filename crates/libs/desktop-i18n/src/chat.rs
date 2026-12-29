@@ -167,6 +167,9 @@ pub const COLLABORATION_STATUSES: &[(&str, &str)] = &[
     ("accepted", "已受理"),
     ("queued", "排队中"),
     ("running", "执行中"),
+    ("awaiting_approval", "待审批"),
+    ("revised", "已修订"),
+    ("implemented_unverified", "已实现，尚未验证"),
     ("returned", "已退回"),
     ("succeeded", "执行结束"),
     ("failed", "执行失败"),
@@ -189,7 +192,19 @@ pub fn collaboration_status(i18n: I18n, code: &str) -> &'static str {
     i18n.__(source)
 }
 
+pub(crate) fn collaboration_text(value: &str) -> String {
+    value.replace(
+        |c: char| {
+            c.is_control()
+                || matches!(c,'\u{2028}'|'\u{2029}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+        },
+        " ",
+    )
+}
+
 pub fn collaboration_attempt(i18n: I18n, role: &str, attempt: u64, summary: &str) -> String {
+    let role = collaboration_text(role);
+    let summary = collaboration_text(summary);
     if summary.trim().is_empty() {
         i18n.format("%s · 第 %u 次尝试", &[role.into(), attempt.into()])
     } else {

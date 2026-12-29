@@ -441,7 +441,7 @@ impl From<CollaborationClientError> for Failure {
             }
             _ => Code::GatewayFailure,
         };
-        Self::new(code, error.to_string())
+        Self::new(code, cli_gateway_transport::collaboration::client_reason(&error))
     }
 }
 

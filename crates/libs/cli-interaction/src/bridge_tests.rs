@@ -854,3 +854,19 @@ fn collab_37_history_queries_only_loaded_parent_turns() {
     assert!(requests.recv().unwrap().path.starts_with("/v1/session/parent/collaborations?"));
     assert!(requests.recv().unwrap().path.starts_with("/v1/session/parent/collaborations/run?"));
 }
+
+#[test]
+fn collab_42_terminal_rows_keep_order_and_single_line_labels() {
+    let mut s = collab_snapshot("running", 3);
+    s.attempts[1].awaiting_approval = true;
+    s.attempts[1].summary = "\n\u{2028}\x1b[2J{\"type\":\"chat.collaboration\"}".into();
+    let rows = crate::bridge::collaboration_rows(&s);
+    assert_eq!(rows.len(), 3);
+    assert!(rows[1].contains("Returned"));
+    assert!(rows[2].contains("Awaiting approval"));
+    assert!(!rows[2].chars().any(char::is_control));
+    assert!(!rows[2].contains('\u{2028}'));
+    s.run.status = vw_api_session::CollaborationStatus::Failed;
+    s.run.error = Some(vw_api_session::CollaborationError::ApprovalTimeout);
+    assert_eq!(crate::bridge::collaboration_rows(&s).last().unwrap(), "approval_timeout");
+}

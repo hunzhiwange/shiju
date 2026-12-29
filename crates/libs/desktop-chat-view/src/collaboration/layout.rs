@@ -135,9 +135,24 @@ impl Graph {
             }
         }
         let mut summary = format!("{} · {}", i.__("协作"), badge(i, run.status));
-        append_report(&mut summary, i, facts(None).report);
+        let delivery = session_ui_types::collaboration_delivery(snapshot);
+        let reported = facts(None).report.filter(|report| match report {
+            Report::ReadyToTry | Report::Accepted | Report::Verified => {
+                delivery == Some("verified")
+            }
+            Report::AwaitingApproval => {
+                nodes.iter().any(|n| n.awaiting_approval && n.status == Status::Running)
+            }
+            Report::Unverified => true,
+        });
+        if let Some(report) = reported {
+            append_report(&mut summary, i, Some(report));
+        } else if let Some(code) = delivery {
+            summary.push_str(&format!(" · {}", chat::collaboration_status(i, code)));
+        }
+        append_error(&mut summary, i, run.error);
         if !run.summary.trim().is_empty() {
-            summary.push_str(&format!("\n{}", run.summary));
+            summary.push_str(&format!("\n{}", session_ui_types::collaboration_line(&run.summary)));
         }
         let actions = view.actions();
         y += add(

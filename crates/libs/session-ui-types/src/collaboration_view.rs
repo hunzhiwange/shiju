@@ -72,6 +72,10 @@ fn closed(status: Status) -> bool {
     )
 }
 
+pub fn collaboration_can_stop(run: &CollaborationRun) -> bool {
+    matches!(run.status, Status::Accepted | Status::Running) && run.actions.contains(&Action::Stop)
+}
+
 impl CollaborationView {
     pub fn snapshot(&self) -> Option<&CollaborationSnapshot> {
         self.committed.as_ref()
@@ -126,7 +130,8 @@ impl CollaborationView {
             .copied()
             .filter(|a| {
                 self.sync() == CollaborationSync::Current
-                    && (*a != Action::Stop || self.terminal().is_none())
+                    && (*a != Action::Stop
+                        || self.snapshot().is_some_and(|s| collaboration_can_stop(&s.run)))
             })
             .collect()
     }
@@ -311,4 +316,96 @@ impl CollaborationHistory {
         }
         result
     }
+}
+
+pub fn collaboration_step_label(node: &Attempt) -> Option<&'static str> {
+    use vw_api_session::CollaborationPhase as Phase;
+    match (node.status, node.phase) {
+        (Status::Running, _) if node.awaiting_approval => Some("awaiting_approval"),
+        (Status::Succeeded, Phase::Revise) => Some("revised"),
+        _ => None,
+    }
+}
+
+/// Mirror the gateway's same-version coverage using only public, committed
+/// attempts. Neither a summary nor a successful run is an acceptance report.
+pub fn collaboration_delivery(snapshot: &CollaborationSnapshot) -> Option<&'static str> {
+    use vw_api_session::CollaborationPhase as Phase;
+    if snapshot.run.status != Status::Succeeded || snapshot.run.error.is_some() {
+        return None;
+    }
+    let mut covered = HashSet::new();
+    let mut implemented = false;
+    let mut verified = false;
+    let mut complete = true;
+    for n in snapshot.attempts.iter().rev() {
+        let success = n.status == Status::Succeeded && n.error.is_none();
+        let evidence = success && n.evidence_refs.iter().any(|r| !r.trim().is_empty());
+        let pinned = covered.contains(&(n.step_id.as_str(), n.attempt, n.version));
+        if n.phase == Phase::Implement {
+            implemented |= success;
+            complete &= evidence && pinned;
+        }
+        if n.phase == Phase::Verify {
+            verified |= evidence;
+            complete &= evidence;
+        }
+        if success && (pinned || (n.phase == Phase::Verify && evidence)) {
+            covered.extend(
+                n.dependencies
+                    .iter()
+                    .filter(|d| d.version == n.version)
+                    .map(|d| (d.step_id.as_str(), d.attempt, d.version)),
+            );
+        }
+    }
+    if verified && complete {
+        Some("verified")
+    } else {
+        implemented.then_some("implemented_unverified")
+    }
+}
+
+pub fn collaboration_error_code(error: vw_api_session::CollaborationError) -> String {
+    serde_json::to_value(error)
+        .expect("public collaboration error")
+        .as_str()
+        .expect("snake_case unit variant")
+        .to_owned()
+}
+
+pub fn collaboration_line(value: &str) -> String {
+    value.replace(
+        |c: char| {
+            c.is_control()
+                || matches!(c,'\u{2028}'|'\u{2029}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}')
+        },
+        " ",
+    )
+}
+
+/// Only accept the gateway's typed business codes, never arbitrary response text.
+pub fn collaboration_stream_reason(raw: &str) -> String {
+    use vw_api_session::CollaborationError;
+    let Some(response) = raw.strip_prefix("gateway stream failed: ") else {
+        return serde_json::from_value::<CollaborationError>(serde_json::Value::String(raw.into()))
+            .map(collaboration_error_code)
+            .unwrap_or_else(|_| "rejected".into());
+    };
+    if let Some(code) = response
+        .find('{')
+        .and_then(|i| serde_json::from_str::<serde_json::Value>(&response[i..]).ok())
+        .and_then(|v| serde_json::from_value::<CollaborationError>(v["error"].clone()).ok())
+    {
+        return collaboration_error_code(code);
+    }
+    match response.split_whitespace().next() {
+        Some("401" | "403") => "denied",
+        Some("400") => "invalid_input",
+        Some("409") => "conflict",
+        Some("404" | "405") => "insufficient_capability",
+        Some("502" | "503" | "504") => "gateway_unavailable",
+        _ => "rejected",
+    }
+    .into()
 }

@@ -17,27 +17,23 @@ pub(super) fn intent(
     message: &str,
     keys: &[String],
 ) -> Result<CollaborationIntent> {
-    for (index, key) in keys.iter().enumerate() {
+    for key in keys {
         let mut matches = catalog.agents.iter().filter(|a| a.key == *key);
         let Some(agent) = matches.next() else {
-            bail!("unknown --with-agent key at position {}", index + 1);
+            bail!("invalid_input");
         };
-        ensure!(
-            matches.next().is_none() && !key.trim().is_empty(),
-            "invalid --with-agent key at position {}",
-            index + 1
-        );
+        ensure!(matches.next().is_none() && !key.trim().is_empty(), "invalid_input");
         if let Some(reason) = agent.unavailable_reason {
-            bail!("agent at position {} unavailable: {reason:?}", index + 1);
+            bail!("{}", session_ui_types::collaboration_error_code(reason));
         }
     }
-    ensure!(catalog.agents.iter().any(|a| a.unavailable_reason.is_none()), "no available agents");
+    ensure!(catalog.agents.iter().any(|a| a.unavailable_reason.is_none()), "no_candidates");
     let mode = if catalog.modes.contains(&CollaborationMode::Plan) {
         CollaborationMode::Plan
     } else {
         ensure!(
             !keys.is_empty() && catalog.modes.contains(&CollaborationMode::Direct),
-            "gateway lacks planning capability; direct dispatch requires --with-agent"
+            "insufficient_capability"
         );
         CollaborationMode::Direct
     };
@@ -76,7 +72,18 @@ pub(super) fn finish(
         out.flush()?;
     } else {
         if let (Some(parent), Some(run)) = (&result.parent_session_id, &result.run_id) {
-            writeln!(err, "parent_session_id={parent} run_id={run} {:?}", result.exit)?;
+            writeln!(
+                err,
+                "parent_session_id={} run_id={} {:?}",
+                session_ui_types::collaboration_line(parent),
+                session_ui_types::collaboration_line(run),
+                result.exit
+            )?;
+        }
+        if let Some(delivery) =
+            result.snapshot.as_ref().and_then(session_ui_types::collaboration_delivery)
+        {
+            writeln!(err, "{delivery}")?;
         }
         if let Some(answer) = &result.answer {
             writeln!(out, "{answer}")?;
@@ -109,7 +116,7 @@ pub(super) async fn execute(
     let response = tokio::select! {
         signal = &mut interrupt => {
             signal?;
-            return finish(failure(request, Cancelled, "cancelled before dispatch"), jsonl, out, err);
+            return finish(failure(request, Cancelled, "cancelled"), jsonl, out, err);
         }
         response = rt.collaboration_agents() => response,
     };
@@ -118,9 +125,9 @@ pub(super) async fn execute(
         Err(error) => {
             let result = match error {
                 CollaborationClientError::Transport(_) => {
-                    failure(request, Unavailable, "gateway unavailable")
+                    failure(request, Unavailable, "gateway_unavailable")
                 }
-                other => rejected(other.to_string()),
+                other => rejected(cli_gateway_transport::collaboration::client_reason(&other)),
             };
             return finish(result, jsonl, out, err);
         }
@@ -138,19 +145,35 @@ pub(super) async fn execute(
     };
     writeln!(err, "request_id={request} (approvals and questions require another client)")?;
     let mut active = None;
+    let mut observed = None;
     let mut output_error = None;
     let progress = |event: CollaborationEvent<'_>| {
         let CollaborationEvent::Progress(snapshot) = &event else { return true };
         let run = &snapshot.run;
-        active = Some((run.parent_session_id.clone(), run.run_id.clone(), run.seq));
+        observed = Some((run.parent_session_id.clone(), run.run_id.clone()));
+        active = session_ui_types::collaboration_can_stop(run).then_some(run.seq);
         let write = if jsonl {
             writeln!(out, "{}", event.json_line().expect("progress event"))
                 .and_then(|_| out.flush())
         } else {
             writeln!(
                 err,
-                "parent_session_id={} run_id={} seq={} {:?}",
-                run.parent_session_id, run.run_id, run.seq, run.status
+                "parent_session_id={} run_id={} seq={} {:?}{}",
+                session_ui_types::collaboration_line(&run.parent_session_id),
+                session_ui_types::collaboration_line(&run.run_id),
+                run.seq,
+                run.status,
+                snapshot
+                    .attempts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, node)| {
+                        let status = session_ui_types::collaboration_step_label(node)
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| format!("{:?}", node.status));
+                        format!(" #{} {status}", i + 1)
+                    })
+                    .collect::<String>()
             )
         };
         output_error = write.err();
@@ -170,13 +193,14 @@ pub(super) async fn execute(
     if let Some(result) = result {
         return finish(result, jsonl, out, err);
     }
-    let mut result = failure(request, Interrupted, "interrupted; gateway stop unconfirmed");
-    if let Some((parent, run, seq)) = active {
-        if let Ok(Ok(snapshot)) = tokio::time::timeout(
-            std::time::Duration::from_secs(5),
-            rt.stop_collaboration(&parent, &run, seq),
-        )
-        .await
+    let mut result = failure(request, Interrupted, "stop_unconfirmed");
+    if let Some((parent, run)) = observed {
+        if let Some(seq) = active
+            && let Ok(Ok(snapshot)) = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                rt.stop_collaboration(&parent, &run, seq),
+            )
+            .await
             && snapshot.run.request_id == request
         {
             if snapshot.run.status == CollaborationStatus::Cancelled {

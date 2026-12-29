@@ -264,3 +264,28 @@ fn collab_10_only_owned_runtime_can_complete() {
     assert!(m.apply(Source::Runtime, &key("build"), report()).is_err());
     assert_eq!(m.status(), Cancelled);
 }
+
+#[test]
+fn collab_28_unknown_write_and_late_success_never_restart() {
+    let mut m = chain();
+    m.apply(Source::Scheduler, &key("build"), Event::Start).unwrap();
+    m.apply(Source::Runtime, &key("build"), Event::Interrupted(vec!["patch".into()])).unwrap();
+    let closed = m.clone();
+    assert!(m.apply(Source::Runtime, &key("build"), report()).is_err());
+    assert_eq!(m, closed);
+    assert!(m.ready().is_empty());
+    assert_eq!(m.status(), Interrupted);
+    assert!(!m.evidence().trial_ready);
+}
+
+#[test]
+fn collab_28_rejected_revision_blocks_implementation() {
+    let mut build = step("build", Implement);
+    build.key.version = 2;
+    let mut m = Machine::linear(vec![step("change", Revise), build]).unwrap();
+    m.apply(Source::Scheduler, &key("change"), Event::Start).unwrap();
+    m.block(&key("change"), Error::BudgetExceeded).unwrap();
+    assert_eq!(m.error(), Some(Error::BudgetExceeded));
+    assert_eq!(m.status(), Blocked);
+    assert!(m.ready().is_empty());
+}

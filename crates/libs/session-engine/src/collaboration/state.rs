@@ -407,3 +407,71 @@ fn accept(step: &Step, delivery: &Delivery) -> State {
         _ => State::Blocked,
     }
 }
+
+impl Machine {
+    /// Close an owned step when a host constraint prevents a valid delivery.
+    pub fn block(&mut self, key: &Key, error: Error) -> Result<Transition, Error> {
+        if !self.open() || self.state(key) != Some(State::Running) {
+            return Err(Error::Conflict);
+        }
+        let delta = self.apply(Source::Runtime, key, Event::Completed(Delivery::Missing))?;
+        self.error = Some(error);
+        Ok(delta)
+    }
+
+    /// Only the unclaimed suffix may change. Completed attempts remain addressable
+    /// even when a recheck returns to a revision earlier in the logical graph.
+    pub fn review(
+        &mut self,
+        plan: &mut super::plan::Plan,
+        key: &Key,
+        result: ReviewResult,
+        report: String,
+        fingerprint: &str,
+        limit: Option<usize>,
+    ) -> Result<Transition, Error> {
+        use super::plan::Reject;
+        let i = self.nodes.iter().position(|n| n.step.key == *key).ok_or(Error::StaleVersion)?;
+        if !self.open()
+            || self.nodes[i].state != State::Running
+            || self.nodes[i].step.phase != Phase::Review
+            || self.nodes[i + 1..].iter().any(|n| n.state != State::Queued)
+            || !plan.steps().contains(&self.nodes[i].step)
+        {
+            return Err(Error::StaleVersion);
+        }
+        if report.trim().is_empty() || result == ReviewResult::Inconclusive {
+            return self.block(key, Error::MissingEvidence);
+        }
+        let next = if result == ReviewResult::Passed {
+            plan.passed(key).map_err(|_| Error::StaleVersion)?;
+            plan.steps().iter().position(|s| s.key == *key).ok_or(Error::StaleVersion)? + 1
+        } else {
+            if let Err(reason) = plan.returned(key, &report, fingerprint, limit) {
+                // Preserve the real return even when no retry is authorized.
+                self.nodes.truncate(i + 1);
+                let delta = self.apply(
+                    Source::Runtime,
+                    key,
+                    Event::Completed(Delivery::Review { result, report }),
+                )?;
+                self.error = Some(match reason {
+                    Reject::Budget => Error::BudgetExceeded,
+                    Reject::Stale => Error::StaleVersion,
+                    _ => Error::Conflict,
+                });
+                return Ok(delta);
+            }
+            let target = &plan.returns().last().ok_or(Error::Conflict)?.target;
+            plan.steps().iter().position(|s| s.key == *target).ok_or(Error::StaleVersion)?
+        };
+        self.nodes.truncate(i + 1);
+        self.nodes.extend(plan.steps()[next..].iter().cloned().map(|step| Node {
+            step,
+            state: State::Queued,
+            delivery: None,
+            partial: vec![],
+        }));
+        self.apply(Source::Runtime, key, Event::Completed(Delivery::Review { result, report }))
+    }
+}

@@ -50,6 +50,7 @@ pub(crate) struct Trace {
     pub acp_source: Option<vw_api_acp_model::acp_model_source::AcpModelSource>,
     pub turns: Vec<Turn>,
     pub calls: BTreeMap<(usize, u32, String), ToolCallStatus>,
+    writes: Vec<(usize, u32, String)>,
     error: Option<Error>,
 }
 
@@ -67,6 +68,15 @@ impl Trace {
         if self.failure().is_some() { Verdict::Failed } else { Verdict::Unknown }
     }
 
+    pub fn artifacts(&self, child: &str) -> Vec<String> {
+        self.writes
+            .iter()
+            .filter(|k| self.calls.get(*k) == Some(&ToolCallStatus::Completed))
+            .enumerate()
+            .map(|(index, (turn, step, _))| format!("{child}/{turn}/{step}/write-{index}"))
+            .collect()
+    }
+
     pub fn denied(&self) -> usize {
         self.calls.values().filter(|s| **s == ToolCallStatus::Denied).count()
     }
@@ -77,6 +87,16 @@ impl Trace {
         }
         if self.denied() > 0 {
             return Some(Error::Denied);
+        }
+        if self.writes.iter().any(|k| {
+            matches!(
+                self.calls.get(k),
+                None | Some(
+                    ToolCallStatus::Running | ToolCallStatus::Waiting | ToolCallStatus::Other(_)
+                )
+            )
+        }) {
+            return Some(Error::OwnershipLost);
         }
         if self.calls.values().any(|s| *s != ToolCallStatus::Completed) {
             return Some(Error::ToolFailed);
@@ -106,6 +126,11 @@ impl Trace {
                     } else {
                         ToolCallStatus::Denied
                     };
+                    if matches!(call.name.as_str(), "file_write" | "file_edit")
+                        && allowed.contains(&call.name)
+                    {
+                        self.writes.push((index, step, call.id.clone()));
+                    }
                     if self.calls.insert((index, step, call.id.clone()), status).is_some() {
                         self.error = Some(Error::ToolFailed);
                     }

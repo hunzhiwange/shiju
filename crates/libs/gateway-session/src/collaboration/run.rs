@@ -13,6 +13,8 @@ use vw_api_session::{
 };
 use vw_api_transport::ProjectScope;
 
+pub mod revision;
+
 pub struct Request {
     pub scope: ProjectScope,
     pub request_id: String,
@@ -22,7 +24,7 @@ pub struct Request {
     pub new_parent: bool,
 }
 
-pub(super) fn key(a: &Attempt) -> Key {
+pub fn key(a: &Attempt) -> Key {
     Key { step_id: a.step_id.clone(), attempt: a.attempt, version: a.version }
 }
 
@@ -114,8 +116,10 @@ pub struct Direct {
     publish: Publish,
     snapshot: Snapshot,
     machine: Machine,
+    workflow: Option<revision::Workflow>,
     index: usize,
     source: Option<String>,
+    proposal: Option<String>,
     // Private handoffs never enter the event log.
     reports: Vec<(Key, String)>,
 }
@@ -133,6 +137,17 @@ impl Direct {
         publish: Publish,
     ) -> Result<Registration, Error> {
         let attempts = ordered(intent, catalog, parent, model)?;
+        Self::register_steps(req, session, message, visible_assistant, attempts, publish).await
+    }
+
+    async fn register_steps(
+        req: Request,
+        session: &str,
+        message: &str,
+        visible_assistant: Option<String>,
+        attempts: Vec<Attempt>,
+        publish: Publish,
+    ) -> Result<Registration, Error> {
         let machine = Machine::new(
             attempts
                 .iter()
@@ -160,38 +175,46 @@ impl Direct {
         };
         let scope = req.scope;
         let owner = req.owner;
-        let (store, scope, owner, registration, source) = agent_database::run_isolated(move || {
-            let store = session_store::ui_store::runtime_session_store()?;
-            // Link only the latest assistant message if it is still in the
-            // effective parent context. Never recover hidden history by search.
-            let source = if let Some(text) = visible_assistant {
-                store
-                    .load_session_message_page(&scope, &initial.run.parent_session_id, None, 2)?
-                    .records
-                    .into_iter()
-                    .filter(|r| r.message_id != Some(initial.run.parent_message_id.clone()))
-                    .max_by_key(|r| r.seq_no)
-                    .filter(|r| {
-                        r.message.role == session_ui_types::ChatRole::Assistant
-                            && r.message.content == text
-                    })
-                    .and_then(|r| r.message_id)
-            } else {
-                None
-            };
-            let registration = store.register_collaboration(
-                &scope,
-                scope.user_id().as_ref(),
-                &req.fingerprint,
-                req.new_parent,
-                &owner,
-                &initial,
-            )?;
-            Ok::<_, anyhow::Error>((store, scope, owner, registration, source))
-        })
-        .await
-        .map_err(|_| Error::OwnershipLost)?
-        .map_err(|_| Error::Conflict)?;
+        let (store, scope, owner, registration, source, proposal) =
+            agent_database::run_isolated(move || {
+                let store = session_store::ui_store::runtime_session_store()?;
+                // Link only the latest assistant message if it is still in the
+                // effective parent context. Never recover hidden history by search.
+                let source = if let Some(text) = visible_assistant.as_deref() {
+                    store
+                        .load_session_message_page(&scope, &initial.run.parent_session_id, None, 2)?
+                        .records
+                        .into_iter()
+                        .filter(|r| r.message_id != Some(initial.run.parent_message_id.clone()))
+                        .max_by_key(|r| r.seq_no)
+                        .filter(|r| {
+                            r.message.role == session_ui_types::ChatRole::Assistant
+                                && r.message.content == text
+                        })
+                        .and_then(|r| r.message_id)
+                } else {
+                    None
+                };
+                let registration = store.register_collaboration(
+                    &scope,
+                    scope.user_id().as_ref(),
+                    &req.fingerprint,
+                    req.new_parent,
+                    &owner,
+                    &initial,
+                )?;
+                Ok::<_, anyhow::Error>((
+                    store,
+                    scope,
+                    owner,
+                    registration,
+                    source,
+                    visible_assistant,
+                ))
+            })
+            .await
+            .map_err(|_| Error::OwnershipLost)?
+            .map_err(|_| Error::Conflict)?;
         let snapshot = match registration {
             CollaborationRegistration::Existing(s) => return Ok(Registration::Existing(s)),
             CollaborationRegistration::Created(s) => s,
@@ -204,8 +227,10 @@ impl Direct {
             publish,
             snapshot,
             machine,
+            workflow: None,
             index: 0,
             source,
+            proposal,
             reports: vec![],
         }))
     }
@@ -226,6 +251,12 @@ impl Direct {
         run.seq += 1;
         run.updated_at_ms = now_ms().max(run.updated_at_ms);
         run.status = self.machine.status();
+        if let Some(workflow) = &self.workflow {
+            run.plan_version = workflow.version;
+            if run.status == Status::Accepted {
+                run.status = Status::Running;
+            }
+        }
         run.error = error;
         if !super::history::active(run.status) {
             run.finished_at_ms = Some(run.updated_at_ms);
@@ -251,12 +282,17 @@ impl Direct {
 
     pub async fn claim(&mut self) -> Result<serde_json::Value, Error> {
         let mut a = self.current().clone();
-        let mut inputs = Vec::new();
-        for dep in &a.dependencies {
-            let (_, text) =
-                self.reports.iter().find(|(k, _)| k == dep).ok_or(Error::MissingEvidence)?;
-            inputs.push(serde_json::json!({"source":dep,"report":text}));
-        }
+        let inputs = if let Some(workflow) = &self.workflow {
+            workflow.inputs(&a, &self.machine)
+        } else {
+            let mut inputs = Vec::new();
+            for dep in &a.dependencies {
+                let (_, text) =
+                    self.reports.iter().find(|(k, _)| k == dep).ok_or(Error::MissingEvidence)?;
+                inputs.push(serde_json::json!({"source":dep,"report":text}));
+            }
+            serde_json::Value::Array(inputs)
+        };
         self.machine.apply(Source::Scheduler, &key(&a), Event::Start)?;
         a.status = Status::Running;
         a.started_at_ms = Some(now_ms());
@@ -265,12 +301,13 @@ impl Direct {
             a.evidence_refs.extend(self.source.clone());
         }
         self.commit(vec![a], None).await?;
-        Ok(serde_json::Value::Array(inputs))
+        Ok(inputs)
     }
 
     pub async fn created(&mut self, id: String) -> Result<(), Error> {
         let mut a = self.current().clone();
-        if a.phase != Phase::Delegate
+        if !matches!(a.phase, Phase::Delegate | Phase::Review | Phase::Implement | Phase::Verify)
+            || a.status != Status::Running
             || a.child_session_id.is_some()
             || id == self.snapshot.run.parent_session_id
             || self.snapshot.attempts.iter().any(|x| x.child_session_id.as_ref() == Some(&id))
@@ -301,7 +338,8 @@ impl Direct {
         text: String,
     ) -> Result<(), Error> {
         let mut a = self.current().clone();
-        if a.child_session_id.as_deref() != Some(id)
+        if a.phase != Phase::Delegate
+            || a.child_session_id.as_deref() != Some(id)
             || turn == 0
             || message.trim().is_empty()
             || model.trim().is_empty()
@@ -376,6 +414,14 @@ impl Direct {
     }
 
     pub async fn fail(&mut self, error: Error) -> Result<(), Error> {
+        self.fail_with_artifacts(error, vec![]).await
+    }
+
+    pub async fn fail_with_artifacts(
+        &mut self,
+        error: Error,
+        artifacts: Vec<String>,
+    ) -> Result<(), Error> {
         if !super::history::active(self.snapshot.run.status) {
             return Ok(());
         }
@@ -383,7 +429,7 @@ impl Direct {
         let delta = match error {
             Error::Cancelled => self.machine.cancel(),
             Error::OwnershipLost => {
-                self.machine.apply(Source::Runtime, &k, Event::Interrupted(vec![]))?
+                self.machine.apply(Source::Runtime, &k, Event::Interrupted(artifacts.clone()))?
             }
             Error::Denied | Error::ApprovalTimeout
                 if self.machine.state(&k) == Some(State::AwaitingApproval) =>
@@ -401,13 +447,18 @@ impl Direct {
         };
         let mut changed = vec![];
         for (key_changed, state) in delta.changes {
-            let mut a = self
-                .snapshot
-                .attempts
-                .iter()
-                .find(|a| key(a) == key_changed)
-                .ok_or(Error::StaleVersion)?
-                .clone();
+            let Some(mut a) =
+                self.snapshot.attempts.iter().find(|a| key(a) == key_changed).cloned()
+            else {
+                // The planned suffix has never been dispatched or persisted.
+                if self.workflow.is_some() && matches!(state, State::Blocked | State::Cancelled) {
+                    continue;
+                }
+                return Err(Error::StaleVersion);
+            };
+            if key_changed == k {
+                a.evidence_refs.extend(artifacts.iter().cloned());
+            }
             a.status = match state {
                 State::Blocked => Status::Blocked,
                 State::Cancelled => Status::Cancelled,

@@ -4584,3 +4584,6 @@ async fn collab_38_native_delivery_and_duplicate_reads_do_not_complete_a_run() {
             .all(|(line, _)| line.starts_with("GET "))
     );
 }
+
+#[path = "cli_workbench/collaboration_render_tests.rs"]
+pub(in crate::app) mod collaboration_render_tests;

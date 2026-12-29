@@ -577,3 +577,7 @@ async fn acp_effort_entry_follows_verified_session_choices() {
     ))
     .await;
 }
+
+#[cfg(not(target_arch = "wasm32"))]
+#[path = "collaboration_render_tests.rs"]
+mod collaboration_render_tests;

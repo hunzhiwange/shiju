@@ -46,6 +46,8 @@ pub mod subagents;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod collaboration;
+#[cfg(not(target_arch = "wasm32"))]
+pub use collaboration::history::CollaborationDetail;
 
 #[cfg(not(target_arch = "wasm32"))]
 pub mod archived_routes;

@@ -35,8 +35,12 @@ struct Endpoint {
 }
 
 pub(super) fn router() -> Router<AppState> {
-    let (router, registered) = routes([]);
-    router.route("/chat/collaboration/agents", get(agents)).layer(Extension(registered))
+    let (router, mut registered) = routes([]);
+    registered.actions.extend([Action::ViewDetails, Action::Stop]);
+    router
+        .merge(super::collaboration_history::router())
+        .route("/chat/collaboration/agents", get(agents))
+        .layer(Extension(registered))
 }
 
 fn routes(endpoints: impl IntoIterator<Item = Endpoint>) -> (Router<AppState>, Registered) {
@@ -81,7 +85,7 @@ fn fail(error: Error) -> ApiError {
     }
 }
 
-fn directory(
+pub(super) fn directory(
     query: &CatalogQuery,
     headers: &HeaderMap,
     bound: Option<&str>,

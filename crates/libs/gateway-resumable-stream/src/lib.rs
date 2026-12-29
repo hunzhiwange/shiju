@@ -558,6 +558,12 @@ impl Drop for ResumableProducer {
 }
 
 impl ResumableSubscription {
+    /// None means the producer has already closed its stream.
+    pub fn pending_cancellation(&self) -> Option<bool> {
+        let state = lock_or_recover(&self.run.state);
+        (!state.terminal).then_some(state.cancellation_requested)
+    }
+
     pub async fn next(&mut self) -> Option<StoredEvent> {
         loop {
             {

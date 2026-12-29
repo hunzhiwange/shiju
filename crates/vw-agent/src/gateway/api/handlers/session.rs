@@ -1,6 +1,7 @@
 mod acp_options;
 mod archived_delete;
 pub(crate) mod collaboration;
+mod collaboration_history;
 mod mcp_tools;
 mod message_ops;
 mod raw_commit;

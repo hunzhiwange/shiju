@@ -230,7 +230,7 @@ fn data_dir() -> &'static Path {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn runtime_session_store() -> Result<SessionStore> {
+pub fn runtime_session_store() -> Result<SessionStore> {
     #[cfg(test)]
     if let Some(store) = TEST_SESSION_STORE.with(|slot| slot.borrow().clone()) {
         return Ok(store);

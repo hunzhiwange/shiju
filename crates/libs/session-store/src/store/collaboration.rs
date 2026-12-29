@@ -95,6 +95,10 @@ pub(super) const HISTORY: &str = "SELECT snapshot_json FROM session_collaboratio
     WHERE r.platform_id=$1 AND r.company_id=$2 AND r.user_id=$3 AND r.project_id=$4
       AND principal=$5 AND NOT detached
       AND (first_response_state IS NULL OR first_response_state='committed')
+      AND EXISTS (SELECT 1 FROM session_messages m
+        WHERE m.platform_id=r.platform_id AND m.company_id=r.company_id AND m.user_id=r.user_id
+          AND m.project_id=r.project_id AND m.session_id=r.session_id
+          AND m.message_id=r.parent_message_id)
       AND (CAST($6 AS TEXT) IS NULL OR r.session_id=$6)
       AND (CAST($7 AS TEXT) IS NULL OR parent_message_id=$7)
       AND (CAST($8 AS TEXT) IS NULL OR run_id=$8)
@@ -143,7 +147,37 @@ impl<'a> HistoryQuery<'a> {
     }
 }
 
+pub(super) const RECENT_EVENTS: &str = "SELECT delta_json FROM session_collaboration_events
+    WHERE platform_id=$1 AND company_id=$2 AND user_id=$3 AND project_id=$4
+      AND principal=$5 AND run_id=$6 AND seq <= $7 ORDER BY seq DESC LIMIT 16";
+
 impl SessionStore {
+    /// Pin the tail to the authorized snapshot, even if the producer advances.
+    pub fn recent_collaboration_events(
+        &self,
+        scope: &ProjectScope,
+        principal: &str,
+        run: &CollaborationRun,
+    ) -> Result<Vec<CollaborationDelta>> {
+        let seq = to_i64(run.seq, "seq")?;
+        let rows = match &self.provider {
+            SessionStoreProvider::Sqlite(db) => {
+                let conn = db.connect_sqlite()?;
+                let mut stmt = conn.prepare(RECENT_EVENTS)?;
+                let (p, c, u, j) = scope_params(scope);
+                let rows = stmt.query_map(
+                    rusqlite::params![p, c, u, j, principal, run.run_id, seq],
+                    |row| row.get::<_, String>(0),
+                )?;
+                rows.collect::<rusqlite::Result<Vec<_>>>()?
+            }
+            SessionStoreProvider::Postgres(store) => run_sync_database(|| {
+                store.recent_collaboration_events(scope, principal, &run.run_id, seq)
+            })?,
+        };
+        rows.into_iter().rev().map(|json| Ok(serde_json::from_str(&json)?)).collect()
+    }
+
     /// Pass only an authorized project and authenticated principal. Omit both
     /// parent filters for project discovery. The last run supplies the next cursor.
     pub fn list_collaboration_runs(

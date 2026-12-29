@@ -5870,6 +5870,7 @@ dependencies = [
  "tokio",
  "url",
  "urlencoding",
+ "vw-api-session",
  "web-time",
 ]
 

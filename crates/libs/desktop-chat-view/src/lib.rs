@@ -1,3 +1,4 @@
+pub mod collaboration;
 pub mod chunk_loader;
 pub mod message_view;
 pub mod trajectory;

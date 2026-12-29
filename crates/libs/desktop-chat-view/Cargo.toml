@@ -21,6 +21,7 @@ desktop-ui-controls = { path = "../desktop-ui-controls" }
 desktop-i18n = { path = "../desktop-i18n" }
 config-ui = { path = "../config-ui" }
 session-ui-types = { path = "../session-ui-types" }
+vw-api-session = { path = "../api-session" }
 desktop-session = { path = "../desktop-session" }
 session-info = { path = "../session-info" }
 

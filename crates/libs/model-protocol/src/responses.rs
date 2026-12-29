@@ -738,6 +738,10 @@ pub fn error(status: StatusCode) -> axum::response::Response {
             "upstream_not_found",
             "The upstream provider returned HTTP 404. Check the selected model and provider endpoint.",
         ),
+        StatusCode::PAYLOAD_TOO_LARGE => (
+            "request_too_large",
+            "The Responses request is too large. Shorten the conversation or reduce attachments.",
+        ),
         _ => ("relay_error", "Responses relay request failed"),
     };
     error_response(status, kind, code, message)

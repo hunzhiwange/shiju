@@ -52,7 +52,13 @@ pub fn summarize<H: SummaryHost>(
     input.push(json!({"role": "user", "content": SUMMARY_PROMPT}));
     let mut budget = request_input::input_budget(limit);
     let output_budget = crate::compaction_budget::summary_output_budget(limit);
-    let mut omitted = request_input::fit(&mut input, budget)?;
+    // Do not cut a data URI in half when fitting a summary into the token budget.
+    let mut omitted = input.iter().any(|item| {
+        item["role"] == "user"
+            && item["content"].as_str().is_some_and(|text| text.contains("[IMAGE:data:"))
+    }) && request_input::estimated_tokens(&input) > budget
+        && agent_multimodal::retain_recent_openai_image_markers(&mut input, 0) > 0;
+    omitted |= request_input::fit(&mut input, budget)?;
     let mut recoveries = 0;
     loop {
         if cancellation.is_some_and(CancellationToken::is_cancelled) {
@@ -91,13 +97,17 @@ pub fn summarize<H: SummaryHost>(
             }
             Err(error) if crate::request_overflow::is_request_too_long_error(&error, &input) => {
                 if recoveries >= MAX_OVERFLOW_RECOVERIES {
-                    return Err(format!(
-                        "压缩超限恢复次数已用尽；原始会话和已有检查点已保留：{error}"
-                    ));
+                    return Err("压缩超限恢复次数已用尽，原始会话和已有检查点已保留".into());
+                }
+                recoveries += 1;
+                // Local image paths expand to base64 only at the provider boundary.
+                // Omit them from the summary copy before dropping any text history.
+                if agent_multimodal::retain_recent_openai_image_markers(&mut input, 0) > 0 {
+                    omitted = true;
+                    continue;
                 }
                 budget = budget.min(request_input::estimated_tokens(&input)) / 2;
                 omitted |= request_input::recover(&mut input, budget)?;
-                recoveries += 1;
             }
             Err(error) => return Err(summary_error(error)),
         }

@@ -1,5 +1,21 @@
 use super::*;
 
+pub(super) fn compaction_failure(error: &str) -> String {
+    if matches!(error, "执行已取消" | "cancelled" | "stream consumer stopped") {
+        return error.to_owned();
+    }
+    let reason = match serde_json::from_str::<message_types::AssistantError>(error) {
+        Ok(message_types::AssistantError::APIError { status_code: Some(status), .. }) => {
+            format!("HTTP {status}")
+        }
+        _ => agent_util::truncate_with_ellipsis(
+            &agent_util::credentials::scrub_credentials(&llm_runner::llm_error_message(error)),
+            240,
+        ),
+    };
+    format!("会话压缩失败：{reason}")
+}
+
 pub fn should_handle_docs_request_locally(query: &str) -> bool {
     {
         let q = query.to_lowercase();

@@ -100,6 +100,51 @@ pub fn session_messages_to_llm_messages(session: &Session) -> Vec<serde_json::Va
     session.messages.iter().flat_map(session_message_to_llm_messages).collect()
 }
 
+// A shell card can contain the entire process result twice, as text and as render metadata.
+fn shell_card_without_duplicate_metadata(line: &str) -> Option<String> {
+    let mut card = serde_json::from_str::<Value>(line).ok()?;
+    let fields = card.as_object_mut()?;
+    let metadata = fields.get("metadata")?;
+    if !metadata["process_id"].is_string()
+        || !fields.get("status")?.is_string()
+        || !fields.get("input")?.is_string()
+    {
+        return None;
+    }
+    let result = serde_json::from_str::<Value>(fields.get("output")?.as_str()?).ok()?;
+    if &result != metadata {
+        return None;
+    }
+    fields.remove("metadata");
+    Some(card.to_string())
+}
+
+pub(crate) fn deduplicate_shell_history(history: &mut [Value]) {
+    for message in history {
+        if message["role"] != "assistant" || message.get("tool_calls").is_some() {
+            continue;
+        }
+        let Some(content) = message["content"].as_str() else { continue };
+        if !content.contains("tool bash") {
+            continue;
+        }
+        let mut projected = String::new();
+        let mut shell_card = false;
+        for (index, line) in content.split('\n').enumerate() {
+            if index > 0 {
+                projected.push('\n');
+            }
+            if shell_card && let Some(compact) = shell_card_without_duplicate_metadata(line) {
+                projected.push_str(&compact);
+            } else {
+                projected.push_str(line);
+            }
+            shell_card = matches!(line, "tool bash" | "tool bash_wait" | "tool bash_cancel");
+        }
+        message["content"] = Value::String(projected);
+    }
+}
+
 pub fn assemble_session_protocol_messages(
     history: &[Value],
     instructions: &[Resolved],

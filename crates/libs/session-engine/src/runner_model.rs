@@ -104,6 +104,7 @@ pub fn resolve_request_model<H: RunnerHost>(
         ));
     }
     let limit = selected.limit.clone();
+    let uses_relay = !acp_requested && selected.connection().is_some();
     if acp_requested
         && llm_runtime::prompt::validate_acp_model_connection(
             &selected,
@@ -119,7 +120,7 @@ pub fn resolve_request_model<H: RunnerHost>(
                 .or_insert(selected);
         });
     }
-    Ok(ResolvedRequestModel::new(model_ref, limit))
+    Ok(ResolvedRequestModel { model: model_ref, limit, uses_relay })
 }
 
 pub fn ensure_persistent_request_message_id<H: RunnerHost>(

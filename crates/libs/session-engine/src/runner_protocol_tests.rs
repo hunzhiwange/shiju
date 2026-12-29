@@ -51,6 +51,27 @@ fn skill_catalog_survives_an_unknown_context_window_and_replays_actual_invocatio
 }
 
 #[test]
+fn live_compaction_preserves_recent_results_and_call_ids() {
+    use serde_json::json;
+
+    let mut delta = vec![
+        json!({"role":"assistant","tool_calls":[{"id":"old"}]}),
+        json!({"role":"tool","tool_call_id":"old","content":format!("HEAD{}TAIL","x".repeat(8192))}),
+    ];
+    for id in 0..crate::context_governance::RECENT_TOOL_RESULTS_TO_KEEP {
+        delta.push(json!({"role":"tool","tool_call_id":id.to_string(),"content":"y".repeat(8192)}));
+    }
+    let original = delta.clone();
+    assert!(super::compact_live_tool_results(&mut delta));
+    assert_eq!(delta[0], original[0]);
+    assert_eq!(delta[1]["tool_call_id"], "old");
+    let preview = delta[1]["content"].as_str().unwrap();
+    assert!(preview.starts_with("HEAD") && preview.ends_with("TAIL"));
+    assert_eq!(&delta[2..], &original[2..]);
+    assert!(!super::compact_live_tool_results(&mut delta));
+}
+
+#[test]
 fn context_preflight_runs_before_next_llm_step_after_real_input_usage() {
     let mut messages = vec![serde_json::json!({"role": "system", "content": "system"})];
     for index in 0..9 {

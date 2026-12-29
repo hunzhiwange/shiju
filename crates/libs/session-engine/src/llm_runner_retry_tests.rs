@@ -607,6 +607,54 @@ fn run_idle_stream_with_retry(
 }
 
 #[test]
+fn payload_too_large_defers_to_compaction_without_retrying_or_reporting_a_stop() {
+    let _guard = test_llm_stream_guard();
+    let failure = AssistantError::APIError {
+        message: "Responses relay request failed".into(),
+        status_code: Some(413),
+        is_retryable: false,
+        response_headers: None,
+        response_body: None,
+        metadata: None,
+    };
+    enqueue_test_llm_stream(vec![llm::StreamEvent::Error(failure)]);
+    let mut events = Vec::new();
+    let error = super::run_llm_step_with_retry::<ScriptedStreamHost>(
+        "oversized",
+        &[],
+        &[],
+        None,
+        &serde_json::json!({}),
+        &[],
+        &HashSet::new(),
+        &mut |event| {
+            events.push(event);
+            true
+        },
+        2,
+        0,
+        None,
+    )
+    .unwrap_err();
+    assert_eq!(take_test_llm_stream_tool_ids().len(), 1);
+    assert!(model_recovery_states(events).is_empty());
+    assert!(super::is_request_too_long_error(&error, &[]));
+    assert!(crate::request_overflow::overflow_message(&error, true).contains("自动压缩后"));
+    assert!(crate::request_overflow::overflow_message(&error, false).contains("HTTP 413"));
+    assert!(super::is_request_too_long_error("HTTP 413: relay_error", &[]));
+    assert!(!super::is_request_too_long_error("HTTP 4130: invalid", &[]));
+    assert!(!super::is_request_too_long_error("HTTP 400: request 413 failed", &[]));
+    let auth = serde_json::json!({
+        "name":"APIError", "status_code":401, "message":"HTTP 413: invalid context length",
+        "is_retryable":false
+    });
+    assert!(!super::is_request_too_long_error(&auth.to_string(), &[]));
+    let mut unsafe_error: AssistantError = serde_json::from_str(&error).unwrap();
+    crate::replay_safety::prevent_error_replay(&mut unsafe_error);
+    assert!(!super::is_request_too_long_error(&serde_json::to_string(&unsafe_error).unwrap(), &[]));
+}
+
+#[test]
 fn model_recovery_partial_output_blocks_outer_empty_and_compaction_replay() {
     let _guard = test_llm_stream_guard();
     for failure in [
@@ -617,6 +665,10 @@ fn model_recovery_partial_output_blocks_outer_empty_and_compaction_replay() {
         vec![
             llm::StreamEvent::Delta("partial text".into()),
             llm::StreamEvent::Error(recovery_api_error("context length exceeded", false)),
+        ],
+        vec![
+            llm::StreamEvent::Delta("partial text".into()),
+            llm::StreamEvent::Error(recovery_api_error("HTTP 413: relay_error", false)),
         ],
         vec![
             llm::StreamEvent::Delta("partial text".into()),
@@ -643,6 +695,7 @@ fn model_recovery_partial_output_blocks_outer_empty_and_compaction_replay() {
         .unwrap_err();
         assert_ne!(error, "模型未返回内容");
         assert!(!super::is_prompt_too_long_error(&error));
+        assert!(!super::is_request_too_long_error(&error, &[]));
         assert!(!super::llm_step_retry_allowed(&error, true));
         assert_eq!(take_test_llm_stream_tool_ids().len(), 1);
     }

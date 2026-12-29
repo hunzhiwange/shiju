@@ -288,14 +288,36 @@ fn completed_tool_groups(messages: &[Value]) -> Vec<std::ops::Range<usize>> {
     groups
 }
 
+const MAX_RESULT_PREVIEW_BYTES: u64 = 3 * 1024;
+
+// A long first turn may have no persisted prefix to summarize. Only shorten
+// earlier text results in the live suffix, keeping tool IDs and recent evidence.
+pub(crate) fn compact_live_tool_results(delta: &mut [Value]) -> bool {
+    let mut changed = false;
+    for message in delta
+        .iter_mut()
+        .rev()
+        .filter(|message| message["role"] == "tool")
+        .skip(context_governance::RECENT_TOOL_RESULTS_TO_KEEP)
+    {
+        let Some(text) = message["content"].as_str() else { continue };
+        if text.len() > MAX_RESULT_PREVIEW_BYTES as usize && !text.contains("[IMAGE:") {
+            message["content"] = Value::String(crate::tool_output::truncate_string_middle(
+                text,
+                MAX_RESULT_PREVIEW_BYTES as usize,
+            ));
+            changed = true;
+        }
+    }
+    changed
+}
+
 fn compaction_history(
     history: &[Value],
     user_index: usize,
     model_limit: &model_types::ModelLimit,
     request_overhead_tokens: u64,
 ) -> (Vec<Value>, Vec<Value>) {
-    const MAX_RESULT_PREVIEW_BYTES: u64 = 3 * 1024;
-
     let tail = &history[user_index + 1..];
     let window = context_governance::effective_input_window(model_limit);
     let user_tokens =

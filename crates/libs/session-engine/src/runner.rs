@@ -448,6 +448,10 @@ pub fn run<H: RunnerHost>(
         .filter(|value| !value.is_empty())
         .map(ToOwned::to_owned);
     let mut llm_messages = restored_context;
+    if !is_acp {
+        // Keep the source used by checkpoint matching and the saved transcript unchanged.
+        llm_messages::deduplicate_shell_history(&mut llm_messages);
+    }
     let prefetch_start_in_context = llm_messages.len();
     llm_messages.extend(
         session.messages[session_protocol.hidden_prefetch.clone()]
@@ -686,11 +690,11 @@ pub fn run<H: RunnerHost>(
             provider_messages.extend_from_slice(&hook_messages);
             (provider_messages, assembled_messages.message_sources)
         };
+        let (max_images, _) = config.multimodal.effective_limits();
+        let max_images = if images_via_media_tool { 0 } else { max_images };
         let omitted_images = if is_acp {
             0
         } else {
-            let (max_images, _) = config.multimodal.effective_limits();
-            let max_images = if images_via_media_tool { 0 } else { max_images };
             agent_multimodal::retain_recent_openai_image_markers(&mut provider_messages, max_images)
         };
         let compaction = match prepare_context_before_llm_step(
@@ -715,6 +719,23 @@ pub fn run<H: RunnerHost>(
                 return;
             }
         };
+        let relay_bytes = selected_model.uses_relay.then(|| {
+            context_governance::estimated_relay_bytes(
+                &provider_messages,
+                &system,
+                &tool_specs_for_context,
+            )
+        });
+        let relay_pressure = relay_bytes.is_some_and(context_governance::relay_needs_compaction);
+        let needs_compaction = compaction.needs_internal_compaction || relay_pressure;
+        if needs_compaction
+            && !internal_compaction_attempted
+            && let Some(delta) = llm_messages.get_mut(compaction_boundary.live_prefix_len..)
+            && crate::runner_protocol::compact_live_tool_results(delta)
+        {
+            observed_input_tokens = None;
+            continue;
+        }
         let mut compact = |protocol: &mut DesktopSessionProtocol,
                            history: &mut Vec<Value>,
                            user_index: &mut Option<usize>,
@@ -749,25 +770,40 @@ pub fn run<H: RunnerHost>(
                         )?
                         .messages;
                     candidate.extend_from_slice(&hook_messages);
+                    agent_multimodal::retain_recent_openai_image_markers(
+                        &mut candidate,
+                        max_images,
+                    );
                     let candidate_tokens = context_governance::context_usage_tokens(
                         &candidate,
                         &system,
                         &tool_specs_for_context,
                         None,
                     );
-                    Ok(candidate_tokens < current_tokens
-                        && candidate_tokens
-                            <= context_governance::effective_input_window(&model_limit))
+                    if candidate_tokens > context_governance::effective_input_window(&model_limit) {
+                        return Ok(false);
+                    }
+                    if let Some(before) = relay_bytes.filter(|_| relay_pressure) {
+                        // Replacing old image paths with a summary can increase text
+                        // tokens while substantially reducing the encoded request.
+                        return Ok(context_governance::estimated_relay_bytes(
+                            &candidate,
+                            &system,
+                            &tool_specs_for_context,
+                        ) < before);
+                    }
+                    Ok(candidate_tokens < current_tokens)
                 },
             )
         };
-        if compaction.needs_internal_compaction && !internal_compaction_attempted {
+        if needs_compaction && !internal_compaction_attempted {
             tracing::info!(
                 target: "vw_agent",
                 session_id = %req.session,
                 step_index,
                 before_tokens = compaction.before_tokens,
                 after_tokens = compaction.after_tokens,
+                estimated_relay_bytes = ?relay_bytes,
                 context_limit = model_limit.context,
                 input_limit = context_governance::effective_input_window(&model_limit),
                 "session processor requires internal compaction before llm step"
@@ -794,14 +830,13 @@ pub fn run<H: RunnerHost>(
                         > context_governance::effective_input_window(&model_limit)
                     {
                         on_event(StreamEvent::Error(
-                            "当前请求超过模型输入窗口，且没有可压缩的历史；请缩短输入或减少附件"
-                                .to_string(),
+                            crate::request_overflow::CONTEXT_LIMIT_MESSAGE.into(),
                         ));
                         return;
                     }
                 }
                 Err(error) => {
-                    on_event(StreamEvent::Error(error));
+                    on_event(StreamEvent::Error(response::compaction_failure(&error)));
                     return;
                 }
             }
@@ -810,10 +845,7 @@ pub fn run<H: RunnerHost>(
         if internal_compaction_attempted
             && compaction.before_tokens > context_governance::effective_input_window(&model_limit)
         {
-            on_event(StreamEvent::Error(
-                "internal compaction did not reduce the request below the model input window"
-                    .to_string(),
-            ));
+            on_event(StreamEvent::Error(crate::request_overflow::CONTEXT_LIMIT_MESSAGE.into()));
             return;
         }
 
@@ -885,9 +917,14 @@ pub fn run<H: RunnerHost>(
             }
             Err(message) => {
                 if !is_acp
-                    && llm_runner::is_request_too_long_error(&message, &provider_messages)
-                    && !internal_compaction_attempted
+                    && llm_runner::is_request_too_long_error(&message, &model_messages)
                 {
+                    if internal_compaction_attempted {
+                        on_event(StreamEvent::Error(
+                            crate::request_overflow::overflow_message(&message, true).into(),
+                        ));
+                        return;
+                    }
                     match tool_context::context::scope_tool_use_context_sync::<H::CtxHost, _>(
                         ctx.tool_use_context().clone(),
                         || {
@@ -906,13 +943,13 @@ pub fn run<H: RunnerHost>(
                             continue;
                         }
                         Ok(false) => {
-                            on_event(StreamEvent::Error(message));
+                            on_event(StreamEvent::Error(
+                                crate::request_overflow::overflow_message(&message, false).into(),
+                            ));
                             return;
                         }
                         Err(error) => {
-                            on_event(StreamEvent::Error(format!(
-                                "{message}; internal compaction failed: {error}"
-                            )));
+                            on_event(StreamEvent::Error(response::compaction_failure(&error)));
                             return;
                         }
                     }

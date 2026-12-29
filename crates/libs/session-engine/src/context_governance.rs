@@ -86,6 +86,42 @@ fn is_data_image_uri(value: &str) -> bool {
         .is_some_and(|prefix| prefix.eq_ignore_ascii_case("data:image/"))
 }
 
+// Token estimates intentionally discount image data. The local relay instead
+// limits the uncompressed JSON body, including base64 added by the provider adapter.
+pub(crate) fn estimated_relay_bytes(
+    messages: &[Value],
+    system: &[String],
+    tools: &[ToolSpec],
+) -> u64 {
+    let overhead =
+        estimate_context_tokens(&[], system, tools).saturating_mul(ESTIMATED_CHARS_PER_TOKEN);
+    messages.iter().fold(overhead, |bytes, message| {
+        let bytes = bytes.saturating_add(message.to_string().len() as u64);
+        let Some(text) = message["content"].as_str() else { return bytes };
+        if message["role"] != "user" || !text.contains("[IMAGE:") {
+            return bytes;
+        }
+        let (_, images) = agent_multimodal::parse_image_markers(text);
+        images.iter().fold(bytes, |bytes, image| {
+            // Inline data is already counted. Never fetch remote images for sizing.
+            if image.starts_with("data:") || image.contains("://") {
+                return bytes;
+            }
+            let Ok(metadata) = std::fs::metadata(image) else { return bytes };
+            if !metadata.is_file() {
+                return bytes;
+            }
+            let encoded = metadata.len().div_ceil(3).saturating_mul(4);
+            bytes.saturating_add(encoded.saturating_sub(image.len() as u64))
+        })
+    })
+}
+
+pub(crate) fn relay_needs_compaction(bytes: u64) -> bool {
+    let limit = llm_runtime::stream::RELAY_REQUEST_BODY_LIMIT as u64;
+    bytes >= (limit * crate::compaction_budget::AUTO_COMPACTION_THRESHOLD_PERCENT).div_ceil(100)
+}
+
 fn estimate_context_tokens(messages: &[Value], system: &[String], tools: &[ToolSpec]) -> u64 {
     let message_tokens = messages
         .iter()

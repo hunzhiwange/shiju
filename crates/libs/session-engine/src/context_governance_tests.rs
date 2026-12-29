@@ -234,10 +234,31 @@ fn context_usage_does_not_count_base64_image_body_as_text_tokens() {
     let estimated = context_usage_tokens(&messages, &system, &tools, None);
 
     assert!(estimated < 200_000);
+    assert!(relay_needs_compaction(estimated_relay_bytes(&messages, &system, &tools)));
     let result =
         compact_context_for_next_request(&mut messages, &system, &tools, &model_limit, None)
             .expect("a vision request should be sized without mutation");
     assert!(!result.needs_internal_compaction);
+}
+
+#[test]
+fn relay_preflight_counts_encoded_local_images_and_text_below_token_limit() {
+    let image = tempfile::NamedTempFile::new().unwrap();
+    image.as_file().set_len(2 * 1024 * 1024).unwrap();
+    let messages = vec![
+        json!({"role":"user","content":format!("[IMAGE:{}]", image.path().display())}),
+        json!({"role":"assistant","content":"x".repeat(1024 * 1024)}),
+        json!({"role":"user","content":"continue"}),
+    ];
+    let original = messages.clone();
+    assert!(!relay_needs_compaction(estimated_relay_bytes(&messages[..1], &[], &[])));
+    assert!(!relay_needs_compaction(estimated_relay_bytes(&messages[1..], &[], &[])));
+    assert!(relay_needs_compaction(estimated_relay_bytes(&messages, &[], &[])));
+    assert!(!should_compact(
+        context_usage_tokens(&messages, &[], &[], None),
+        &limit(1_000_000, None, 4096),
+    ));
+    assert_eq!(messages, original);
 }
 
 #[test]

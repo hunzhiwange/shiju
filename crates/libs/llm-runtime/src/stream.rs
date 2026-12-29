@@ -18,6 +18,7 @@ use super::logging::LOGGER;
 use super::messages::{build_chat_messages, build_system_messages, has_tool_calls, resolve_tools};
 use super::options::merge_deep_value;
 use super::{Error, StreamEvent, types::StreamInput};
+pub use model_relay_http::REQUEST_BODY_LIMIT as RELAY_REQUEST_BODY_LIMIT;
 
 pub fn requests_employee_acp(options: &Value) -> bool {
     options.get("acp_agent").and_then(Value::as_str).is_some_and(|name| {

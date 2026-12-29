@@ -49,7 +49,23 @@ impl State {
     }
 }
 
+pub fn compaction_feedback(raw: &str) -> Option<Message> {
+    match raw {
+        "上下文超出模型输入上限，请缩短输入、减少附件或新建会话"
+        | "模型请求过大（HTTP 413），请缩短输入或减少附件后重试"
+        | "自动压缩后请求仍过大（HTTP 413），请减少附件或新建会话" => {
+            Some(Message::new(raw, vec![]))
+        }
+        _ => raw
+            .strip_prefix("会话压缩失败：")
+            .map(|reason| Message::new("会话压缩失败：%s", vec![reason.into()])),
+    }
+}
+
 pub fn feedback(raw: &str) -> Message {
+    if let Some(message) = compaction_feedback(raw) {
+        return message;
+    }
     let gateway_message = raw.strip_prefix("gateway request failed: ")
         .and_then(|error| error.find('{').map(|start| &error[start..]))
         .and_then(|body| serde_json::from_str::<serde_json::Value>(body).ok());

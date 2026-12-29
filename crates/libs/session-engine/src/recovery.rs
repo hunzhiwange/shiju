@@ -117,8 +117,17 @@ impl RetryBudget {
                     if error == "stream consumer stopped" {
                         return Err(error);
                     }
-                    let transient = retry_allowed(&error, is_acp);
                     let parsed = serde_json::from_str::<AssistantError>(&error).ok();
+                    // The runner can compact history before retrying. A stopped event here
+                    // would report failure before compaction and mask the final size error.
+                    let overflow =
+                        crate::request_overflow::is_payload_too_large(&error, parsed.as_ref())
+                            || crate::request_overflow::is_prompt_too_long_error(&error)
+                            || crate::request_overflow::input_length_range_max(&error).is_some();
+                    if overflow && !output_started && !is_acp {
+                        return Err(error);
+                    }
+                    let transient = retry_allowed(&error, is_acp);
                     let connection_failure = !is_acp
                         && transient
                         && matches!(
@@ -127,16 +136,7 @@ impl RetryBudget {
                                 if metadata.get("connection_failure").is_some_and(|value| value == "true")
                         );
                     let exhausted = !connection_failure && self.failures + 1 >= self.max_attempts;
-                    let message = serde_json::from_str::<AssistantError>(&error)
-                        .ok()
-                        .and_then(|err| serde_json::to_value(err).ok())
-                        .and_then(|value| {
-                            value
-                                .get("message")
-                                .and_then(serde_json::Value::as_str)
-                                .map(str::to_owned)
-                        })
-                        .unwrap_or_else(|| error.clone());
+                    let message = crate::request_overflow::llm_error_message(&error);
                     let reason = agent_util::truncate_with_ellipsis(
                         &agent_util::credentials::scrub_credentials(&message),
                         240,
@@ -152,11 +152,7 @@ impl RetryBudget {
                         if !self.emit(sink, RecoveryPhase::Stopped, 0, &reason, action) {
                             return Err("stream consumer stopped".into());
                         }
-                        if output_started
-                            && (transient
-                                || error == "模型未返回内容"
-                                || crate::request_overflow::is_prompt_too_long_error(&error)
-                                || crate::request_overflow::input_length_range_max(&error).is_some())
+                        if output_started && (transient || error == "模型未返回内容" || overflow)
                         {
                             let mut error = serde_json::from_str::<AssistantError>(&error)
                                 .unwrap_or(AssistantError::Unknown { message: error });

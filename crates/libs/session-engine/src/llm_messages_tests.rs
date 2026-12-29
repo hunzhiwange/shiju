@@ -81,6 +81,53 @@ fn extend_llm_messages_from_session_range_allows_start_past_end() {
 }
 
 #[test]
+fn restored_shell_history_keeps_one_copy_of_each_result_and_surrounding_text() {
+    let result = json!({"process_id":"p1","state":"exited","output":"第一行\n第二行"});
+    let card = json!({
+        "input":"{}", "title":"bash", "status":"completed",
+        "metadata":result, "output":result.to_string()
+    });
+    let text = format!("before\ntool bash\n{card}\nbetween\ntool bash_wait\n{card}\nafter\n");
+    let mut history = vec![json!({"role":"assistant","content":text})];
+    deduplicate_shell_history(&mut history);
+
+    let compact = json!({
+        "input":"{}", "title":"bash", "status":"completed", "output":result.to_string()
+    });
+    let content = history[0]["content"].as_str().unwrap();
+    let lines: Vec<_> = content.lines().collect();
+    assert_eq!(serde_json::from_str::<Value>(lines[2]).unwrap(), compact);
+    assert_eq!(serde_json::from_str::<Value>(lines[5]).unwrap(), compact);
+    assert_eq!(
+        content,
+        format!("before\ntool bash\n{}\nbetween\ntool bash_wait\n{}\nafter\n", lines[2], lines[5])
+    );
+    assert!(content.len() < text.len());
+}
+
+#[test]
+fn shell_history_preserves_distinct_metadata_and_non_card_content() {
+    let result = json!({"process_id":"p1","output":"text"});
+    let card = json!({
+        "status":"completed","input":"{}", "metadata":result,"output":result.to_string()
+    });
+    let mut distinct = card.clone();
+    distinct["metadata"]["extra"] = json!(true);
+    let text = format!("tool bash\n{card}");
+    let mut history = vec![
+        json!({"role":"user","content":text}),
+        json!({"role":"tool","content":text}),
+        json!({"role":"assistant","tool_calls":[{"id":"1"}],"content":text}),
+        json!({"role":"assistant","content":format!("tool bash\n{distinct}")}),
+        json!({"role":"assistant","content":format!("tool other\n{card}\nexample {text}")}),
+        json!({"role":"assistant","content":"tool bash\n{malformed\n"}),
+    ];
+    let original = history.clone();
+    deduplicate_shell_history(&mut history);
+    assert_eq!(history, original);
+}
+
+#[test]
 fn session_protocol_injects_agents_and_skills_on_every_desktop_step() {
     let instructions = vec![session_instructions::Resolved {
         filepath: "/workspace/AGENTS.md".to_string(),

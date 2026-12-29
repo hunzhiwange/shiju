@@ -1,7 +1,9 @@
 mod aionrs_mcp;
 mod aionrs_stream;
 mod server;
-pub use server::{RelayBackend, RelayHost, RelayRequest, RelayServer};
+pub use server::{
+    BODY_LIMIT as REQUEST_BODY_LIMIT, RelayBackend, RelayHost, RelayRequest, RelayServer,
+};
 
 #[cfg(test)]
 mod host_migration_46_tests;

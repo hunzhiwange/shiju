@@ -281,10 +281,19 @@ pub(crate) fn instruction_read_tool_block(path: &str) -> String {
 }
 
 pub fn is_payload_too_large_stream_error(err: &str) -> bool {
+    if err.starts_with("会话压缩失败：") {
+        return false;
+    }
     let lower = err.to_ascii_lowercase();
-    err.contains("413")
+    let status = ["http ", "gateway stream failed: ", "gateway request failed: "]
+        .into_iter()
+        .find_map(|prefix| lower.strip_prefix(prefix))
+        .unwrap_or(&lower);
+    status.split([':', ' ']).next() == Some("413")
         || lower.contains("payload too large")
         || lower.contains("length limit exceeded")
+        || serde_json::from_str::<serde_json::Value>(err)
+            .is_ok_and(|body| body["status_code"] == 413)
         || err.contains("请求内容过大")
 }
 

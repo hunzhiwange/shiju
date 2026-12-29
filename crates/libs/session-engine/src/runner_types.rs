@@ -42,11 +42,12 @@ pub struct Request<A, S> {
 pub struct ResolvedRequestModel {
     pub model: String,
     pub limit: ModelLimit,
+    pub(crate) uses_relay: bool,
 }
 
 impl ResolvedRequestModel {
     pub fn new(model: String, limit: ModelLimit) -> Self {
-        Self { model, limit }
+        Self { model, limit, uses_relay: false }
     }
 
     pub fn step_event_model(&self) -> Option<&str> {

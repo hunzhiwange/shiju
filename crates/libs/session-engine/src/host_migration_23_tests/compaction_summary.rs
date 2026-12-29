@@ -188,6 +188,57 @@ fn compaction_range_overflow_recovers_single_large_message() {
 }
 
 #[test]
+fn compaction_reduces_summary_input_after_http_413() {
+    let _guard = test_llm_stream_guard();
+    enqueue_test_llm_stream(vec![llm::StreamEvent::Error(
+        message_types::AssistantError::APIError {
+            message: "HTTP 413: Responses relay request failed".into(),
+            status_code: Some(413),
+            is_retryable: false,
+            response_headers: None,
+            response_body: None,
+            metadata: None,
+        },
+    )]);
+    enqueue_test_llm_stream(response("checkpoint"));
+    let history = vec![json!({"role":"user","content":"x".repeat(16_384)})];
+    let limit = model_limit(100_000, 100_000, 4096);
+    let summary = summarize("payload-summary", &history, "test/model", None, &limit).unwrap();
+    let requests = take_test_llm_messages("payload-summary");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].messages[0], history[0]);
+    assert!(
+        request_input::estimated_tokens(&requests[1].messages)
+            < request_input::estimated_tokens(&requests[0].messages)
+    );
+    assert!(summary.contains("checkpoint"));
+}
+
+#[test]
+fn compaction_retries_without_expanding_old_images_before_discarding_text() {
+    let _guard = test_llm_stream_guard();
+    enqueue_test_llm_stream(vec![llm::StreamEvent::Error(
+        message_types::AssistantError::Unknown { message: "HTTP 413: relay_error".into() },
+    )]);
+    enqueue_test_llm_stream(response("checkpoint"));
+    let history = vec![
+        json!({"role":"user","content":"Keep this goal [IMAGE:old.png]"}),
+        json!({"role":"assistant","content":"evidence"}),
+        json!({"role":"user","content":"continue"}),
+    ];
+    let limit = model_limit(100_000, 100_000, 4096);
+    let summary = summarize("image-summary", &history, "test/model", None, &limit).unwrap();
+    let requests = take_test_llm_messages("image-summary");
+    assert_eq!(requests.len(), 2);
+    assert_eq!(requests[0].messages[0], history[0]);
+    let retry = &requests[1].messages;
+    let user = retry[0]["content"].as_str().unwrap();
+    assert!(user.contains("Keep this goal") && !user.contains("[IMAGE:"));
+    assert_eq!(&retry[1..3], &history[1..]);
+    assert!(summary.contains("checkpoint"));
+}
+
+#[test]
 fn compaction_overflow_retries_are_bounded_and_preserve_source() {
     let _guard = test_llm_stream_guard();
     for _ in 0..=MAX_OVERFLOW_RECOVERIES {

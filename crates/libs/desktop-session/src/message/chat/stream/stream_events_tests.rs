@@ -3,6 +3,21 @@ use super::tail::StreamTailState;
 use super::stream_events::*;
 fn message(role: ChatRole, content: &str) -> ChatMessage { ChatMessage { role, content: content.into(), model: None, think_timing: Vec::new(), processing_timing: None } }
 #[test]
+fn stream_size_errors_keep_gateway_guidance_and_ignore_incidental_numbers() {
+    for message in [
+        "模型请求过大（HTTP 413），请缩短输入或减少附件后重试",
+        "自动压缩后请求仍过大（HTTP 413），请减少附件或新建会话",
+        "会话压缩失败：HTTP 413",
+        "HTTP 401: request 413 failed",
+    ] {
+        assert_eq!(display_stream_error(message.into()), message);
+    }
+    for raw in ["HTTP 413: relay_error", r#"{"status_code":413}"#, "413 Payload Too Large"] {
+        assert!(display_stream_error(raw.into()).contains("请求内容过大"));
+    }
+}
+
+#[test]
 fn update_think_timing_ignores_empty_delta() {
     let mut message = message(ChatRole::Assistant, "<think>open");
     let state = StreamTailState::default();

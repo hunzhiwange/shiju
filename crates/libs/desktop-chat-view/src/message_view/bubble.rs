@@ -246,7 +246,14 @@ pub fn message_view_with_runtime<'a, M: SelectionMessage + 'static>(
         }
     };
 
-    let body = if assistant_like && !prefer_attachment_card_render {
+    let body = if matches!(role, ChatRole::System | ChatRole::Assistant)
+        && let Some(message) = desktop_i18n::input::compaction_feedback(content)
+    {
+        let text = message
+            .render(desktop_i18n::I18n::new(app.desktop_locale))
+            .unwrap_or_else(|_| content.to_owned());
+        column![message_text_body(app, text, false)]
+    } else if assistant_like && !prefer_attachment_card_render {
         render_assistant_body(
             app,
             idx,

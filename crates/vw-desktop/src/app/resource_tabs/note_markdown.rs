@@ -84,8 +84,8 @@ impl Target {
             move |point| command(Command::Menu(Menu::Context(point))),
             context::TextEditorContextMenuMessages {
                 close: command(Command::Menu(Menu::Closed)),
-                undo: None,
-                redo: None,
+                undo: Some(command(Command::Undo)),
+                redo: Some(command(Command::Redo)),
                 copy: command(Command::Copy),
                 cut: command(Command::Cut),
                 delete: command(Command::Delete),
@@ -115,6 +115,10 @@ impl Target {
         let cursor = content.cursor();
         source_editor(content, theme, Some(id))
             .key_binding(repeatable_text_editor_binding(content, move |key| {
+                if let Some(redo) = context::history_shortcut(&key) {
+                    let command = if redo { Command::Redo } else { Command::Undo };
+                    return Some(Binding::Custom(message(self.format(command))));
+                }
                 if note_files::inline::paste(&key) {
                     return Some(Binding::Custom(self.paste(index, cursor)));
                 }
@@ -161,6 +165,8 @@ pub enum Menu {
 
 #[derive(Clone)]
 pub enum Command {
+    Undo,
+    Redo,
     Copy,
     Cut,
     Delete,
@@ -171,11 +177,26 @@ pub enum Command {
 
 #[derive(Default)]
 pub(super) struct Toolbar {
+    pub history: context::EditHistory,
     pub menu: Menu,
     pub color: Option<String>,
 }
 
 impl Toolbar {
+    pub fn edit(&mut self, editor: &mut text_editor::Content, action: text_editor::Action) {
+        let before = action.is_edit().then(|| self.history.snapshot(editor));
+        perform(editor, action);
+        if let Some(before) = before {
+            self.history.record(before, editor);
+        }
+    }
+
+    pub fn replace(&mut self, editor: &mut text_editor::Content, text: &str) {
+        let before = self.history.snapshot(editor);
+        *editor = text_editor::Content::with_text(text);
+        self.history.record(before, editor);
+    }
+
     pub fn update(
         &mut self,
         command: Command,
@@ -183,13 +204,27 @@ impl Toolbar {
         id: iced::widget::Id,
     ) -> (bool, iced::Task<Message>) {
         match command {
+            Command::Undo | Command::Redo => {
+                self.menu = Menu::Closed;
+                let changed = if matches!(command, Command::Undo) {
+                    self.history.undo(editor)
+                } else {
+                    self.history.redo(editor)
+                };
+                return (changed, context::focus_editor_task(&id));
+            }
             Command::Copy | Command::Cut | Command::Delete => {
                 self.menu = Menu::Closed;
+                let before =
+                    (!matches!(command, Command::Copy)).then(|| self.history.snapshot(editor));
                 let (outcome, task) = match command {
                     Command::Copy => context::selection_copy_task(editor, &id),
                     Command::Cut => context::selection_cut_task(editor, &id),
                     _ => context::selection_delete_task(editor, &id),
                 };
+                if let Some(before) = before {
+                    self.history.record(before, editor);
+                }
                 return (
                     matches!(
                         outcome,
@@ -206,7 +241,9 @@ impl Toolbar {
                     self.color = Some(format!("#{r:02X}{g:02X}{b:02X}"));
                 }
                 self.menu = Menu::Closed;
+                let before = self.history.snapshot(editor);
                 format.apply(editor);
+                self.history.record(before, editor);
                 return (true, context::focus_editor_task(&id));
             }
         }

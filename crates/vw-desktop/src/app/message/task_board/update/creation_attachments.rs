@@ -239,7 +239,11 @@ pub(super) fn apply_paste(app: &mut App, outcome: PasteOutcome) -> Task<Message>
         PasteOutcome::Text(text) => {
             if can_edit_create_prompt(app) {
                 let board = &mut app.task_board;
-                board.task_board_prompt_editor.perform(paste_action(text));
+                super::super::form_prompt::edit(
+                    &mut board.form_prompt.history,
+                    &mut board.task_board_prompt_editor,
+                    paste_action(text),
+                );
                 board.task_board_draft.prompt = board.task_board_prompt_editor.text();
             }
             focus_prompt_if_editing(app)
@@ -317,10 +321,12 @@ fn append_draft_attachments(
     }
     if insert_inline_images && !added_images.is_empty() && can_edit_create_prompt(app) {
         let board = &mut app.task_board;
+        let before = board.form_prompt.history.snapshot(&board.task_board_prompt_editor);
         for (id, name) in added_images {
             let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{id}");
             MarkdownFormat::insert_image(&mut board.task_board_prompt_editor, &name, &url);
         }
+        board.form_prompt.history.record(before, &board.task_board_prompt_editor);
         board.task_board_draft.prompt = board.task_board_prompt_editor.text();
     }
     match failures.first() {

@@ -393,6 +393,7 @@ impl State {
     fn select(&mut self, index: Option<usize>, detail: bool) {
         self.selected = index;
         self.toolbar.menu = markdown::Menu::Closed;
+        self.toolbar.history = Default::default();
         self.detail = detail;
         self.panel = Panel::Note;
         self.preview = index.is_some_and(|i| !self.board.notes[i].text.is_empty());
@@ -614,7 +615,7 @@ impl State {
                 }
                 note.modified = chrono::Utc::now().timestamp_millis();
                 if self.selected == Some(index) {
-                    self.editor = text_editor::Content::with_text(&note.text);
+                    self.toolbar.replace(&mut self.editor, &note.text);
                 }
                 self.sync_editors(index, None);
                 return self.edited(index);
@@ -684,7 +685,7 @@ impl State {
                 return Task::batch([self.edited(index), task]);
             }
             Action::Edit(action) => {
-                markdown::perform(&mut self.editor, action);
+                self.toolbar.edit(&mut self.editor, action);
                 note.text = self.editor.text();
                 self.sync_editors(index, None);
                 let note = &mut self.board.notes[index];
@@ -736,14 +737,22 @@ pub(super) fn update(app: &mut App, action: Action) -> Task<Message> {
             if let Some(index) = result.changed {
                 let selected = state.selected == Some(index);
                 let floating = state.window_id(index);
-                let editor = if selected {
-                    Some(&mut state.editor)
+                let target = if selected {
+                    Some((&mut state.editor, &mut state.toolbar.history))
                 } else {
                     floating
                         .and_then(|id| state.windows.get_mut(&id))
-                        .and_then(|w| w.editor.as_mut())
+                        .and_then(|w| Some((w.editor.as_mut()?, &mut w.toolbar.history)))
                 };
-                let preview = result.apply(&mut state.board.notes[index].text, editor);
+                let source = &mut state.board.notes[index].text;
+                let preview = if let Some((editor, history)) = target {
+                    let before = history.snapshot(editor);
+                    let preview = result.apply(source, Some(editor));
+                    history.record(before, editor);
+                    preview
+                } else {
+                    result.apply(source, None)
+                };
                 if preview {
                     if selected {
                         state.preview = true;

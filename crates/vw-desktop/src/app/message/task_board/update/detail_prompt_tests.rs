@@ -3,6 +3,37 @@ use desktop_editor::components::markdown_editor::TaskToggle;
 use desktop_task_model::Task;
 
 #[test]
+fn prompt_history_survives_preview_but_not_reopening_a_cancelled_draft() {
+    use desktop_task_board::detail::PromptContextMenuEvent::{Redo, Undo};
+
+    let (mut app, _) = App::new();
+    let mut task = Task::new(42);
+    task.prompt = "- [ ] 需求".into();
+    app.navigation_tabs.project_path = Some("/project".into());
+    app.task_board.detail.project = "/project".into();
+    app.task_board.detail.task_id = task.id.clone();
+    app.task_board.task_board_viewing_logs = Some(task);
+    let body = |app: &App| app.task_board.detail.prompt_draft.as_ref().unwrap().body.text();
+
+    let _ = update_event(&mut app, Event::StartPromptEdit);
+    let _ = update_event(&mut app, Event::PreviewPrompt(true));
+    let toggle = TaskToggle { index: 0, checked: true };
+    let _ = update_event(&mut app, Event::ToggleDraftTask(toggle));
+    let _ = update_event(&mut app, Event::PromptContextMenu(Undo));
+    assert_eq!(body(&app), "- [x] 需求");
+    let _ = update_event(&mut app, Event::PreviewPrompt(false));
+    let _ = update_event(&mut app, Event::PromptContextMenu(Undo));
+    assert_eq!(body(&app), "- [ ] 需求");
+    let _ = update_event(&mut app, Event::PromptContextMenu(Redo));
+    assert_eq!(body(&app), "- [x] 需求");
+    let _ = update_event(&mut app, Event::PromptContextMenu(Undo));
+    let _ = update_event(&mut app, Event::CancelPromptEdit);
+    let _ = update_event(&mut app, Event::StartPromptEdit);
+    let _ = update_event(&mut app, Event::PromptContextMenu(Redo));
+    assert_eq!(body(&app), "- [ ] 需求");
+}
+
+#[test]
 fn toggling_a_draft_can_be_cancelled_while_the_detail_body_saves_directly() {
     let (mut app, _) = App::new();
     let mut task = Task::new(42);

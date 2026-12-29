@@ -2306,14 +2306,19 @@ fn apply_local_effect(
             set_viewing_logs(app, None);
             iced::Task::none()
         }
-        LocalEffect::ClearSuccess(create) => crate::app::message::after(
-            std::time::Duration::from_secs(2),
-            Message::TaskBoard(if create {
-                TaskBoardMessage::ClearCreateSubmitSuccess
-            } else {
-                TaskBoardMessage::ClearEditSubmitSuccess
-            }),
-        ),
+        LocalEffect::ClearSuccess(create) => {
+            if create && app.task_board.task_board_clear_prompt_after_create {
+                app.task_board.form_prompt = Default::default();
+            }
+            crate::app::message::after(
+                std::time::Duration::from_secs(2),
+                Message::TaskBoard(if create {
+                    TaskBoardMessage::ClearCreateSubmitSuccess
+                } else {
+                    TaskBoardMessage::ClearEditSubmitSuccess
+                }),
+            )
+        }
         LocalEffect::Persist(task, native_patch) => {
             let Some(path) = app.navigation_tabs.project_path.clone() else {
                 return iced::Task::none();

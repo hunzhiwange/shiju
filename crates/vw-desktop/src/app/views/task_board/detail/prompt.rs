@@ -27,7 +27,8 @@ use desktop_ui_controls::selectable_text::markdown_selection::{
 };
 use desktop_ui_controls::system_settings_common::panels::settings_modal_overlay_with_escape;
 use desktop_ui_controls::text_editor_context_menu::{
-    TextEditorContextMenuMessages, TextEditorContextMenuState, wrap_with_context_menu,
+    TextEditorContextMenuMessages, TextEditorContextMenuState, history_shortcut,
+    wrap_with_context_menu,
 };
 use desktop_ui_controls::text_editor_key_repeat::repeatable_text_editor_binding;
 use desktop_ui_controls::tooltip::tooltip_dark_style;
@@ -387,6 +388,11 @@ fn editor_parts<'a>(
                     PromptContextMenuEvent::Close,
                 )));
             }
+            if let Some(redo) = history_shortcut(&press) {
+                let event =
+                    if redo { PromptContextMenuEvent::Redo } else { PromptContextMenuEvent::Undo };
+                return Some(text_editor::Binding::Custom(context_menu(event)));
+            }
             if let Some(paste) = &on_paste
                 && matches!(press.status, text_editor::Status::Focused { .. })
                 && matches!(press.key.as_ref(), Key::Character(c) if c.eq_ignore_ascii_case("v"))
@@ -433,8 +439,8 @@ fn editor_parts<'a>(
                 move |point| context_menu(PromptContextMenuEvent::Open(point)),
                 TextEditorContextMenuMessages {
                     close: context_menu(PromptContextMenuEvent::Close),
-                    undo: None,
-                    redo: None,
+                    undo: Some(context_menu(PromptContextMenuEvent::Undo)),
+                    redo: Some(context_menu(PromptContextMenuEvent::Redo)),
                     copy: context_menu(PromptContextMenuEvent::Copy),
                     cut: context_menu(PromptContextMenuEvent::Cut),
                     paste: context_menu(PromptContextMenuEvent::Paste),

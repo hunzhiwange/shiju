@@ -120,11 +120,15 @@ impl State {
         self.documents[index].take();
         let text = &self.board.notes[index].text;
         if from.is_some() && self.selected == Some(index) {
-            self.editor = text_editor::Content::with_text(text);
+            self.toolbar.replace(&mut self.editor, text);
         }
         for (&id, w) in &mut self.windows {
-            if Some(id) != from && w.index == index && w.editor.is_some() {
-                w.editor = Some(text_editor::Content::with_text(text));
+            if Some(id) != from && w.index == index {
+                if let Some(editor) = &mut w.editor {
+                    w.toolbar.replace(editor, text);
+                } else {
+                    w.toolbar.history = Default::default();
+                }
             }
         }
     }
@@ -153,7 +157,7 @@ impl State {
         let Some(w) = self.windows.get_mut(&id) else { return Task::none() };
         let Some(editor) = &mut w.editor else { return Task::none() };
         let changed = action.is_edit();
-        markdown::perform(editor, action);
+        w.toolbar.edit(editor, action);
         if !changed {
             return Task::none();
         }

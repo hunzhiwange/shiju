@@ -623,14 +623,14 @@ impl State {
                 }
                 // Only the one-byte checklist markers changed, so the cursor is still valid.
                 let cursor = pane.editor.cursor();
-                pane.editor = text_editor::Content::with_text(body);
+                pane.toolbar.replace(&mut pane.editor, body);
                 pane.editor.move_to(cursor);
             }
             Action::Edit(action) if !pane.preview => {
                 let Body::Text(body) = &mut note.body else { return Task::none() };
                 pane.selection_anchor = None;
                 let changed = action.is_edit();
-                markdown::perform(&mut pane.editor, action);
+                pane.toolbar.edit(&mut pane.editor, action);
                 if !changed {
                     return Task::none();
                 }
@@ -1143,10 +1143,14 @@ pub(super) fn update_at(
             if let Some(index) = result.changed {
                 if let Body::Text(source) = &mut state.book.notes[index].body {
                     let selected = pane.selected == index;
+                    let before = selected.then(|| pane.toolbar.history.snapshot(&pane.editor));
                     if result.apply(source, selected.then_some(&mut pane.editor)) && selected {
                         pane.selection_anchor = None;
                         pane.toolbar.menu = markdown::Menu::Closed;
                         pane.preview = true;
+                    }
+                    if let Some(before) = before {
+                        pane.toolbar.history.record(before, &pane.editor);
                     }
                     if selected && source.trim().is_empty() {
                         pane.preview = false;

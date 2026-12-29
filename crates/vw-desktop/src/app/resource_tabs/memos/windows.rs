@@ -74,6 +74,7 @@ impl Editor {
             ..Table::default()
         };
         self.toolbar.menu = markdown::Menu::Closed;
+        self.toolbar.history = Default::default();
         match &note.body {
             Body::Text(body) => {
                 self.preview = !body.trim().is_empty();
@@ -167,7 +168,7 @@ impl State {
             match body {
                 Body::Text(text) if pane.editor.text() != *text => {
                     let cursor = pane.editor.cursor();
-                    pane.editor = text_editor::Content::with_text(text);
+                    pane.toolbar.replace(&mut pane.editor, text);
                     let valid = |pos: text_editor::Position| {
                         pane.editor
                             .line(pos.line)

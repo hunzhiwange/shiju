@@ -405,6 +405,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             state.title_color_input = None;
             state.prompt_draft = Some(PromptDraft {
                 body: text_editor::Content::with_text(&task.prompt),
+                history: Default::default(),
                 context_menu: Default::default(),
                 preview: None,
                 toolbar_menu: None,
@@ -414,7 +415,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         }
         Event::EditPrompt(action) if !state.write_pending() && !task.archived && !task.deleted => {
             if let Some(draft) = state.prompt_draft.as_mut().filter(|draft| draft.preview.is_none()) {
-                markdown_editor::perform_markdown_action(&mut draft.body, action);
+                super::form_prompt::edit(&mut draft.history, &mut draft.body, action);
             }
         }
         Event::PromptContextMenu(event)
@@ -433,6 +434,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             }
             return super::form_prompt::update_context_menu(
                 &mut draft.context_menu,
+                &mut draft.history,
                 &mut draft.body,
                 PROMPT_EDITOR_ID,
                 event,
@@ -454,7 +456,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
             else {
                 return Task::none();
             };
+            let before = draft.history.snapshot(&draft.body);
             format.apply(&mut draft.body);
+            draft.history.record(before, &draft.body);
             draft.toolbar_menu = None;
             return iced::widget::operation::focus(PROMPT_EDITOR_ID);
         }
@@ -482,7 +486,9 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                 return Task::none();
             };
             let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{}", attachment.id);
+            let before = draft.history.snapshot(&draft.body);
             markdown_editor::MarkdownFormat::insert_image(&mut draft.body, &attachment.name, &url);
+            draft.history.record(before, &draft.body);
             draft.toolbar_menu = None;
             return iced::widget::operation::focus(PROMPT_EDITOR_ID);
         }
@@ -499,9 +505,12 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
         Event::ToggleDraftTask(toggle) if !state.write_pending() && !task.archived && !task.deleted => {
             if let Some(draft) = &mut state.prompt_draft
                 && draft.preview.is_some()
-                && let Some(document) = toggle.apply_to_draft(&mut draft.body)
             {
-                draft.preview = Some(document);
+                let before = draft.history.snapshot(&draft.body);
+                if let Some(document) = toggle.apply_to_draft(&mut draft.body) {
+                    draft.history.record(before, &draft.body);
+                    draft.preview = Some(document);
+                }
             }
         }
         Event::TogglePromptTask(toggle)
@@ -930,6 +939,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                         .as_mut()
                         .filter(|draft| draft.preview.is_none())
                     {
+                        let before = draft.history.snapshot(&draft.body);
                         for (id, name) in &uploaded_images {
                             let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{id}");
                             markdown_editor::MarkdownFormat::insert_image(
@@ -938,6 +948,7 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                                 &url,
                             );
                         }
+                        draft.history.record(before, &draft.body);
                         iced::widget::operation::focus(PROMPT_EDITOR_ID)
                     } else {
                         Task::none()
@@ -949,15 +960,14 @@ fn update_event(app: &mut App, event: Event) -> Task<Message> {
                         && board.task_board_editing_task_id.as_ref() == Some(&board.detail.task_id)
                         && board.form_prompt.preview.is_none()
                     {
+                        let body = &mut board.task_board_prompt_editor;
+                        let before = board.form_prompt.history.snapshot(body);
                         for (id, name) in &uploaded_images {
                             let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{id}");
-                            markdown_editor::MarkdownFormat::insert_image(
-                                &mut board.task_board_prompt_editor,
-                                name,
-                                &url,
-                            );
+                            markdown_editor::MarkdownFormat::insert_image(body, name, &url);
                         }
-                        board.task_board_draft.prompt = board.task_board_prompt_editor.text();
+                        board.form_prompt.history.record(before, body);
+                        board.task_board_draft.prompt = body.text();
                         iced::widget::operation::focus(FORM_PROMPT_EDITOR_ID)
                     } else {
                         Task::none()
@@ -3123,13 +3133,17 @@ fn apply_detail_paste(
                         .as_mut()
                         .filter(|draft| draft.preview.is_none())
                     {
-                        draft.body.perform(paste_action(text));
+                        super::form_prompt::edit(&mut draft.history, &mut draft.body, paste_action(text));
                     }
                 }
                 AttachmentPasteTarget::FormPrompt => {
                     let board = &mut app.task_board;
                     if board.form_prompt.preview.is_none() {
-                        board.task_board_prompt_editor.perform(paste_action(text));
+                        super::form_prompt::edit(
+                            &mut board.form_prompt.history,
+                            &mut board.task_board_prompt_editor,
+                            paste_action(text),
+                        );
                         board.task_board_draft.prompt = board.task_board_prompt_editor.text();
                     }
                 }

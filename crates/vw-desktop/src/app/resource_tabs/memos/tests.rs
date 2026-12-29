@@ -469,6 +469,23 @@ fn markdown_tasks_follow_memo_reordering_and_save_the_updated_markers() {
 }
 
 #[test]
+fn memo_history_restores_formatting_and_resets_for_a_new_note() {
+    use markdown::{Command, Format};
+    let mut state = ready();
+    let _ = state.edit(Action::Create(false));
+    let _ = state.edit(paste_body("选区"));
+    let _ = state.edit(Action::Edit(text_editor::Action::SelectAll));
+    let _ = state.edit(Action::Format(Command::Apply(Format::InlineCode)));
+    let _ = state.edit(Action::Format(Command::Undo));
+    assert_eq!(state.main.editor.text(), "选区");
+    let _ = state.edit(Action::Format(Command::Redo));
+    assert_eq!(state.main.editor.text(), "`选区`");
+    let _ = state.edit(Action::Create(false));
+    let _ = state.edit(Action::Format(Command::Undo));
+    assert!(state.main.editor.text().is_empty());
+}
+
+#[test]
 fn selection_bar_requires_selected_text_and_keeps_selection_for_formatting() {
     use markdown::{Command, Format, Menu};
     let mut state = ready();

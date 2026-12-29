@@ -83,14 +83,34 @@ fn tool_with_width(
 }
 
 fn selection_actions(pane: &Editor, i18n: I18n) -> View<'static> {
+    use desktop_ui_controls::text_editor_context_menu::{redo_shortcut, undo_shortcut};
     use markdown::Command;
     let paste = note_files::Action::Paste(pane.selected, Some(pane.editor.cursor()));
-    row![
+    let history = |label: &'static str, shortcut: &'static str, command| {
+        button(
+            row![text(label).size(12), text(shortcut).size(11)]
+                .spacing(6)
+                .align_y(Alignment::Center),
+        )
+        .width(Length::Fill)
+        .padding([4, 6])
+        .style(|theme, status| quiet(theme, status, false))
+        .on_press(send(Action::Format(command)))
+    };
+    let actions = row![
         tool(Icon::Copy, i18n.__("复制"), Action::Format(Command::Copy), false),
         tool(Icon::Scissors, i18n.__("剪切"), Action::Format(Command::Cut), false),
         tool(Icon::Clipboard, i18n.__("粘贴"), Action::Files(paste), false),
         Space::new().width(Length::Fill),
         tool(Icon::Trash, i18n.__("删除"), Action::Format(Command::Delete), false),
+    ]
+    .spacing(4);
+    column![
+        actions,
+        row![
+            history(i18n.__("撤销"), undo_shortcut(), Command::Undo),
+            history(i18n.__("重做"), redo_shortcut(), Command::Redo),
+        ],
     ]
     .spacing(4)
     .into()
@@ -632,7 +652,7 @@ fn editor<'a>(
                 let mut point = anchor.unwrap_or(iced::Point::ORIGIN);
                 // Eight 28px controls with 6px padding. Leave room for the selected line.
                 point.x -= 118.0;
-                let above = if context { 105.0 } else { 66.0 };
+                let above = if context { 135.0 } else { 66.0 };
                 point.y += if point.y >= above { -above } else { 26.0 };
                 desktop_ui_controls::overlays::PointBelowOverlay::new(field, panel)
                     .show(anchor.is_some())

@@ -4,6 +4,9 @@ use iced::widget::{Space, button, column, container, operation, row, text, text_
 use iced::{Alignment, Background, Border, Color, Element, Length, Point, Task, Theme};
 use std::sync::Arc;
 
+mod history;
+pub use history::{EditHistory, EditSnapshot, history_shortcut};
+
 #[derive(Debug, Clone, Copy, Default)]
 pub struct TextEditorContextMenuState {
     pub open: bool,
@@ -326,22 +329,22 @@ fn paste_shortcut() -> &'static str {
 }
 
 #[cfg(target_os = "macos")]
-fn undo_shortcut() -> &'static str {
+pub fn undo_shortcut() -> &'static str {
     "⌘Z"
 }
 
 #[cfg(not(target_os = "macos"))]
-fn undo_shortcut() -> &'static str {
+pub fn undo_shortcut() -> &'static str {
     "Ctrl+Z"
 }
 
 #[cfg(target_os = "macos")]
-fn redo_shortcut() -> &'static str {
+pub fn redo_shortcut() -> &'static str {
     "⇧⌘Z"
 }
 
 #[cfg(not(target_os = "macos"))]
-fn redo_shortcut() -> &'static str {
+pub fn redo_shortcut() -> &'static str {
     "Ctrl+Y"
 }
 

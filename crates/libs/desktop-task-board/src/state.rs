@@ -18,6 +18,7 @@ pub enum WorkDetailedPane {
 
 #[derive(Default)]
 pub struct FormPromptState {
+    pub history: desktop_ui_controls::text_editor_context_menu::EditHistory,
     pub preview: Option<desktop_editor::components::markdown_editor::PreviewDocument>,
     pub toolbar_menu: Option<crate::detail::PromptToolbarMenu>,
     pub context_menu: crate::detail::PromptContextMenu,

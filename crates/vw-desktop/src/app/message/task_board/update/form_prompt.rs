@@ -8,8 +8,8 @@ use desktop_task_board::detail::{
     PromptToolbarMenu,
 };
 use desktop_ui_controls::text_editor_context_menu::{
-    SelectionActionOutcome, close_menu, focus_editor_task, open_menu, paste_action, paste_task,
-    selection_copy_task, selection_cut_task, selection_delete_task,
+    EditHistory, SelectionActionOutcome, close_menu, focus_editor_task, open_menu, paste_action,
+    paste_task, selection_copy_task, selection_cut_task, selection_delete_task,
 };
 use iced::Task;
 use iced::widget::{operation, text_editor};
@@ -43,9 +43,11 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
     let body = &mut board.task_board_prompt_editor;
     match event {
         PromptEditorEvent::ToggleTask(toggle) => {
+            let before = form.history.snapshot(body);
             if form.preview.is_some()
                 && let Some(document) = toggle.apply_to_draft(body)
             {
+                form.history.record(before, body);
                 form.preview = Some(document);
                 board.task_board_draft.prompt = body.text();
             }
@@ -87,6 +89,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             }
             let (changed, task) = update_context_menu(
                 &mut form.context_menu,
+                &mut form.history,
                 body,
                 FORM_PROMPT_EDITOR_ID,
                 event,
@@ -98,9 +101,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             return task;
         }
         PromptEditorEvent::Edit(action) => {
-            let changed = action.is_edit();
-            perform_markdown_action(body, action);
-            if changed {
+            if edit(&mut form.history, body, action) {
                 board.task_board_draft.prompt = body.text();
             }
         }
@@ -110,12 +111,15 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             }
         }
         PromptEditorEvent::Format(format) => {
+            let before = form.history.snapshot(body);
             format.apply(body);
+            form.history.record(before, body);
             board.task_board_draft.prompt = body.text();
             form.toolbar_menu = None;
             return operation::focus(FORM_PROMPT_EDITOR_ID);
         }
         PromptEditorEvent::InsertImage(id) => {
+            let before = form.history.snapshot(body);
             if creating {
                 let Some(attachment) =
                     board.create.attachments.iter().find(|attachment| attachment.id == id)
@@ -124,6 +128,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
                 };
                 let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{}", attachment.id);
                 MarkdownFormat::insert_image(body, &attachment.name, &url);
+                form.history.record(before, body);
                 board.task_board_draft.prompt = body.text();
                 form.toolbar_menu = None;
                 return operation::focus(FORM_PROMPT_EDITOR_ID);
@@ -143,6 +148,7 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
             };
             let url = format!("{PROMPT_IMAGE_ATTACHMENT_PREFIX}{}", attachment.id);
             MarkdownFormat::insert_image(body, &attachment.name, &url);
+            form.history.record(before, body);
             board.task_board_draft.prompt = body.text();
             form.toolbar_menu = None;
             return operation::focus(FORM_PROMPT_EDITOR_ID);
@@ -151,8 +157,23 @@ pub(super) fn update(app: &mut App, event: PromptEditorEvent) -> Task<Message> {
     Task::none()
 }
 
+pub(super) fn edit(
+    history: &mut EditHistory,
+    body: &mut text_editor::Content,
+    action: text_editor::Action,
+) -> bool {
+    let before = action.is_edit().then(|| history.snapshot(body));
+    perform_markdown_action(body, action);
+    if let Some(before) = before {
+        history.record(before, body);
+        return true;
+    }
+    false
+}
+
 pub(super) fn update_context_menu(
     state: &mut PromptContextMenu,
+    history: &mut EditHistory,
     body: &mut text_editor::Content,
     id: &'static str,
     event: PromptContextMenuEvent,
@@ -162,6 +183,12 @@ pub(super) fn update_context_menu(
 
     let editor_id = id.into();
     match event {
+        Undo | Redo => {
+            close_menu(&mut state.menu);
+            let changed =
+                if matches!(event, Redo) { history.redo(body) } else { history.undo(body) };
+            return (changed, focus_editor_task(&editor_id));
+        }
         Open(point) => {
             open_menu(&mut state.menu, point);
             return (false, focus_editor_task(&editor_id));
@@ -174,13 +201,14 @@ pub(super) fn update_context_menu(
             if text.is_empty() {
                 return (false, Task::none());
             }
-            body.perform(paste_action(text));
+            edit(history, body, paste_action(text));
             return (true, Task::none());
         }
         _ if !state.menu.open => return (false, Task::none()),
         _ => close_menu(&mut state.menu),
     }
 
+    let before = matches!(event, Cut | Delete).then(|| history.snapshot(body));
     let (outcome, task) = match event {
         Copy => selection_copy_task(body, &editor_id),
         Cut => selection_cut_task(body, &editor_id),
@@ -192,5 +220,8 @@ pub(super) fn update_context_menu(
         }
         _ => return (false, Task::none()),
     };
+    if let Some(before) = before {
+        history.record(before, body);
+    }
     (matches!(outcome, SelectionActionOutcome::Cut | SelectionActionOutcome::Deleted), task)
 }

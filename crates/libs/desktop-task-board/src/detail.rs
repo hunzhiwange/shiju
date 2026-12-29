@@ -196,6 +196,8 @@ pub enum PromptEditorEvent {
 pub enum PromptContextMenuEvent {
     Open(iced::Point),
     Close,
+    Undo,
+    Redo,
     Copy,
     Cut,
     Paste,
@@ -646,6 +648,7 @@ impl CommentDraft {
 
 pub struct PromptDraft {
     pub body: text_editor::Content,
+    pub history: desktop_ui_controls::text_editor_context_menu::EditHistory,
     pub context_menu: PromptContextMenu,
     pub preview: Option<PreviewDocument>,
     pub toolbar_menu: Option<PromptToolbarMenu>,

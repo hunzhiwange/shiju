@@ -83,6 +83,31 @@ fn encode_clipboard_image_assigns_sequential_png_names_and_checks_capacity() {
 }
 
 #[test]
+fn form_prompt_history_syncs_draft_and_editor_with_or_without_an_open_menu() {
+    use iced::widget::text_editor::{Action, Edit};
+
+    let (mut app, _) = App::new();
+    app.task_board.task_board_create_modal_open = true;
+    let send = |app: &mut App, event| {
+        let _ = task_board::update(app, TaskBoardMessage::FormPrompt(event));
+        assert_eq!(app.task_board.task_board_draft.prompt, app.task_board.task_board_prompt_editor.text());
+    };
+    let insert = |c| PromptEditorEvent::Edit(Action::Edit(Edit::Insert(c)));
+    let menu = PromptEditorEvent::ContextMenu;
+    send(&mut app, insert('甲'));
+    send(&mut app, menu(PromptContextMenuEvent::Open(iced::Point::ORIGIN)));
+    send(&mut app, menu(PromptContextMenuEvent::Undo));
+    assert!(!app.task_board.form_prompt.context_menu.menu.open);
+    assert!(app.task_board.task_board_draft.prompt.is_empty());
+    send(&mut app, menu(PromptContextMenuEvent::Redo));
+    assert_eq!(app.task_board.task_board_draft.prompt, "甲");
+    send(&mut app, menu(PromptContextMenuEvent::Undo));
+    send(&mut app, insert('乙'));
+    send(&mut app, menu(PromptContextMenuEvent::Redo));
+    assert_eq!(app.task_board.task_board_draft.prompt, "乙");
+}
+
+#[test]
 fn creation_paste_drop_and_remove_attachment_update_draft_state_and_inline_image_markdown() {
     let (mut app, _) = App::new();
     app.task_board.task_board_create_modal_open = true;

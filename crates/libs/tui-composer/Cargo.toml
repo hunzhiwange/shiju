@@ -8,6 +8,7 @@ license = "Apache-2.0"
 doctest = false
 
 [dependencies]
+session-ui-types = { path = "../session-ui-types" }
 tui-text = { path = "../tui-text" }
 tui-input = { path = "../tui-input" }
 tui-contracts = { path = "../tui-contracts" }

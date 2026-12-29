@@ -18,6 +18,7 @@ session-paths = { path = "../session-paths" }
 session-artifact-store = { path = "../session-artifact-store" }
 config-runtime-paths = { path = "../config-runtime-paths" }
 vw-api-acp-model = { path = "../api-acp-model" }
+vw-api-session = { path = "../api-session" }
 agent-multimodal = { path = "../agent-multimodal" }
 worktree-core = { path = "../worktree-core" }
 tracing = "0.1"

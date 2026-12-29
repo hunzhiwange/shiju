@@ -16490,6 +16490,7 @@ dependencies = [
  "tool-types",
  "tracing",
  "vw-api-acp-model",
+ "vw-api-session",
  "vw-api-transport",
  "worktree-core",
 ]
@@ -16510,6 +16511,7 @@ version = "0.7.10"
 dependencies = [
  "serde",
  "serde_json",
+ "vw-api-session",
 ]
 
 [[package]]
@@ -18826,6 +18828,7 @@ dependencies = [
  "insta",
  "pretty_assertions",
  "ratatui",
+ "session-ui-types",
  "tui-contracts",
  "tui-input",
  "tui-render",

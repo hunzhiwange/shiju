@@ -1,5 +1,6 @@
 mod acp_options;
 mod archived_delete;
+pub(crate) mod collaboration;
 mod mcp_tools;
 mod message_ops;
 mod raw_commit;
@@ -35,6 +36,7 @@ use stream::{chat_stream, chat_stream_stop};
 
 pub(crate) fn router() -> Router<AppState> {
     Router::new()
+        .merge(collaboration::router())
         .route(
             "/acp-model-source/{agent}",
             get(acp_options::source_capabilities).post(acp_options::validate_source),

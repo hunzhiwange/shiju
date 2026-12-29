@@ -161,3 +161,57 @@ pub fn changed_files(i18n: I18n, count: usize) -> String {
     }
     i18n.format("已变更 %u 个文件", &[(count as u64).into()]).expect("valid file count")
 }
+
+/// Execution, delivery and acceptance are independent. Only display the reported state.
+pub const COLLABORATION_STATUSES: &[(&str, &str)] = &[
+    ("accepted", "已受理"),
+    ("queued", "排队中"),
+    ("running", "执行中"),
+    ("returned", "已退回"),
+    ("succeeded", "执行结束"),
+    ("failed", "执行失败"),
+    ("blocked", "已阻塞"),
+    ("cancelled", "已取消"),
+    ("interrupted", "执行中断"),
+    ("draft", "待人工发送"),
+    ("delivered", "已投递"),
+    ("unverified", "尚未验证"),
+    ("verified", "验证通过"),
+    ("delivery_accepted", "已验收"),
+    ("ready_to_try", "可试用"),
+];
+
+pub fn collaboration_status(i18n: I18n, code: &str) -> &'static str {
+    let source = COLLABORATION_STATUSES
+        .iter()
+        .find_map(|&(status, source)| (status == code).then_some(source))
+        .unwrap_or("协作状态未知");
+    i18n.__(source)
+}
+
+pub fn collaboration_attempt(i18n: I18n, role: &str, attempt: u64, summary: &str) -> String {
+    if summary.trim().is_empty() {
+        i18n.format("%s · 第 %u 次尝试", &[role.into(), attempt.into()])
+    } else {
+        i18n.format("%s · 第 %u 次尝试 · %s", &[role.into(), attempt.into(), summary.into()])
+    }
+    .expect("valid collaboration attempt template")
+}
+
+pub const COLLABORATION_PHASES: &[(&str, &str)] = &[
+    ("plan", "规划"),
+    ("delegate", "委派"),
+    ("review", "审查"),
+    ("re_review", "复审"),
+    ("revise", "修订"),
+    ("implement", "实现"),
+    ("verify", "验证"),
+    ("summarize", "汇总"),
+];
+
+pub const COLLABORATION_ACTIONS: &[(&str, &str)] = &[
+    ("stop", "停止本次协作"),
+    ("open_session", "打开子会话"),
+    ("view_details", "查看本轮详情"),
+    ("view_evidence", "展开协作证据"),
+];

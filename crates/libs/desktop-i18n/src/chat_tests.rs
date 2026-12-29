@@ -93,3 +93,121 @@ fn change_card_locales_cover_scopes_counts_and_read_only_feedback() {
         assert_eq!(tw.__(key), traditional);
     }
 }
+
+#[test]
+fn collab_03_catalog_covers_labels_and_templates() {
+    use super::{catalog::parse_catalog, chat, input};
+    use std::collections::BTreeSet;
+
+    let en = parse_catalog(include_str!("locales/en.json")).unwrap();
+    let tw = parse_catalog(include_str!("locales/zh-TW.json")).unwrap();
+    for table in [
+        chat::COLLABORATION_STATUSES,
+        chat::COLLABORATION_PHASES,
+        chat::COLLABORATION_ACTIONS,
+        input::COLLABORATION_ERRORS,
+    ] {
+        let mut codes = BTreeSet::new();
+        for &(code, _) in table {
+            assert!(!code.is_empty() && codes.insert(code), "{code}");
+        }
+    }
+    for key in chat::COLLABORATION_STATUSES
+        .iter()
+        .chain(chat::COLLABORATION_PHASES)
+        .chain(chat::COLLABORATION_ACTIONS)
+        .chain(input::COLLABORATION_ERRORS)
+        .map(|&(_, key)| key)
+        .chain([
+            "智能体",
+            "文件",
+            "技能",
+            "点名智能体 %s",
+            "移除智能体 %s",
+            "停止本次协作",
+            "打开子会话",
+            "查看本轮详情",
+            "查看协作历史",
+            "展开协作证据",
+            "收起协作证据",
+            "请求模型",
+            "实际模型",
+            "退回原因",
+            "协作状态未知",
+            "%s · 第 %u 次尝试",
+            "%s · 第 %u 次尝试 · %s",
+        ])
+    {
+        assert!(
+            !key.trim().is_empty() && !en[key].trim().is_empty() && !tw[key].trim().is_empty(),
+            "{key}"
+        );
+    }
+}
+
+#[test]
+fn collab_03_execution_and_delivery_are_distinct() {
+    use super::chat::collaboration_status;
+    for (locale, failed, unverified, unknown) in [
+        (DesktopLocale::SimplifiedChinese, "执行失败", "尚未验证", "协作状态未知"),
+        (DesktopLocale::TraditionalChinese, "執行失敗", "尚未驗證", "協作狀態未知"),
+        (
+            DesktopLocale::English,
+            "Execution failed",
+            "Not yet verified",
+            "Unknown collaboration status",
+        ),
+    ] {
+        let label = |code| collaboration_status(I18n::new(locale), code);
+        assert_eq!(label("failed"), failed);
+        assert_eq!(label("unverified"), unverified);
+        for code in ["", "已验收", "future_status"] {
+            assert_eq!(label(code), unknown);
+        }
+        assert_eq!(label("accepted"), I18n::new(locale).__("已受理"));
+        assert_eq!(label("delivery_accepted"), I18n::new(locale).__("已验收"));
+        let stages = [
+            "draft",
+            "delivered",
+            "succeeded",
+            "unverified",
+            "verified",
+            "accepted",
+            "delivery_accepted",
+            "ready_to_try",
+        ];
+        let labels = stages.map(label);
+        assert!(!labels.contains(&unknown));
+        assert_eq!(
+            labels.into_iter().collect::<std::collections::BTreeSet<_>>().len(),
+            stages.len()
+        );
+    }
+}
+
+#[test]
+fn collab_03_parameters_stay_literal_and_in_order() {
+    use super::{chat::collaboration_attempt, input};
+    for (locale, attempt, mention, remove) in [
+        (DesktopLocale::SimplifiedChinese, "第 12 次尝试", "点名智能体", "移除智能体"),
+        (DesktopLocale::TraditionalChinese, "第 12 次嘗試", "點名智慧體", "移除智慧體"),
+        (DesktopLocale::English, "Attempt 12", "Mention agent", "Remove agent"),
+    ] {
+        let i18n = I18n::new(locale);
+        let role = "执行失败";
+        assert_eq!(input::mention_agent(i18n, role), format!("{mention} {role}"));
+        assert_eq!(input::remove_agent_mention(i18n, role), format!("{remove} {role}"));
+        assert_eq!(collaboration_attempt(i18n, role, 12, "  "), format!("{role} · {attempt}"));
+        assert_eq!(
+            collaboration_attempt(i18n, role, 12, "已验收 %s 50%"),
+            format!("{role} · {attempt} · 已验收 %s 50%")
+        );
+        assert!(input::collaboration_error("执行失败").is_none());
+        for &(code, key) in input::COLLABORATION_ERRORS {
+            assert_eq!(
+                input::collaboration_error(code).unwrap().render(i18n).unwrap(),
+                i18n.__(key)
+            );
+        }
+    }
+}

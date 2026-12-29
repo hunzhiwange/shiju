@@ -141,3 +141,39 @@ fn acp_model_source_feedback(message: &str) -> Option<&'static str> {
         _ => return None,
     })
 }
+
+pub fn mention_agent(i18n: I18n, role: &str) -> String {
+    i18n.format("点名智能体 %s", &[role.into()]).expect("valid agent mention template")
+}
+
+pub fn remove_agent_mention(i18n: I18n, role: &str) -> String {
+    i18n.format("移除智能体 %s", &[role.into()]).expect("valid agent removal template")
+}
+
+pub const COLLABORATION_ERRORS: &[(&str, &str)] = &[
+    ("ambiguous", "有多个同名智能体，请从候选列表中重新选择"),
+    ("identity_conflict", "智能体身份已变更，请刷新列表并重新点名"),
+    ("denied", "无权委派此智能体，请选择有权限的智能体"),
+    ("insufficient_capability", "当前网关不支持协作，请升级网关或切换到支持协作的网关"),
+    ("mode_conflict", "当前模式与协作冲突，请退出当前模式后重新发送草稿"),
+    ("no_candidates", "没有可用的协作智能体，请检查项目的委派设置"),
+    ("invalid_input", "协作请求无效，请检查点名和消息内容"),
+    ("stale_version", "协作版本已过期，请刷新详情"),
+    ("conflict", "协作请求冲突，请核对已有运行"),
+    ("missing_context", "缺少协作上下文，请补充方案或任务说明"),
+    ("missing_model", "请先配置协作所需的模型"),
+    ("missing_project", "请先选择协作项目"),
+    ("model_conflict", "模型与委派策略冲突，请检查智能体设置"),
+    ("approval_timeout", "协作审批超时"),
+    ("budget_exceeded", "已达到协作预算上限"),
+    ("ownership_lost", "已失去执行权，请先核对已有产物"),
+    ("tool_failed", "工具执行失败"),
+    ("cancelled", "已取消"),
+    ("missing_evidence", "缺少交付证据，请查看步骤详情"),
+];
+
+pub fn collaboration_error(code: &str) -> Option<Message> {
+    COLLABORATION_ERRORS
+        .iter()
+        .find_map(|&(reason, source)| (reason == code).then(|| Message::new(source, vec![])))
+}

@@ -16,6 +16,10 @@ use desktop_ui_controls::text_editor_key_repeat::{
     repeatable_text_editor, repeatable_text_editor_binding,
 };
 
+pub mod agent_tags;
+pub use agent_tags::{AgentEdit, AgentEditorEvent};
+use session_ui_types::CollaborationDraft;
+
 mod viewport;
 
 const CHAT_TEXT_SIZE: Pixels = Pixels(16.0);
@@ -98,6 +102,23 @@ impl<'a> ComposerEditor<'a> {
         repeatable_text_editor_binding(self.content, move |press| {
             binding(press).map(|binding| viewport::fit_page_motion(binding, page_lines.get()))
         })
+    }
+
+    /// Keeps the decoration inside the scrolling document and the identity outside it.
+    pub fn view_with_agents(
+        self,
+        editor: Element<'a, Message>,
+        draft: &'a CollaborationDraft,
+    ) -> Element<'a, AgentEditorEvent> {
+        let identity = agent_tags::selected_identity(draft, self.content);
+        let editor = agent_tags::decorate(editor, draft, self.content);
+        let editor = self.view(editor);
+        if let Some(identity) = identity {
+            column![editor, container(text(identity).size(13)).padding([2, 16])].into()
+        } else {
+            // Keep the tree stable when the selection changes.
+            column![editor].into()
+        }
     }
 
     pub fn view<M: 'a>(self, editor: Element<'a, M>) -> Element<'a, M> {
@@ -265,6 +286,31 @@ pub fn build_input_editor<'a>(
     style: impl Fn(&Theme, text_editor::Status) -> text_editor::Style + 'a,
     _task_mode_enabled: bool,
 ) -> Element<'a, Message> {
+    let (field, editor) = input_field(&app, input_editor, style);
+    with_context_menu(app, input_editor, field.view(editor), std::convert::identity)
+}
+
+/// Route Edit events through AgentEdit::apply with the owning session's draft.
+pub fn build_input_editor_with_agents<'a>(
+    app: EditorState,
+    input_editor: &'a text_editor::Content,
+    style: impl Fn(&Theme, text_editor::Status) -> text_editor::Style + 'a,
+    draft: &'a CollaborationDraft,
+) -> Element<'a, AgentEditorEvent> {
+    let (field, editor) = input_field(&app, input_editor, style);
+    with_context_menu(
+        app,
+        input_editor,
+        field.view_with_agents(editor, draft),
+        AgentEditorEvent::Chat,
+    )
+}
+
+fn input_field<'a>(
+    app: &EditorState,
+    input_editor: &'a text_editor::Content,
+    style: impl Fn(&Theme, text_editor::Status) -> text_editor::Style + 'a,
+) -> (ComposerEditor<'a>, Element<'a, Message>) {
     let key_state = app.clone();
     let field = ComposerEditor::new(input_editor);
     let editor = composer_editor_layout(text_editor(input_editor))
@@ -275,19 +321,28 @@ pub fn build_input_editor<'a>(
         .style(style)
         .highlight_with::<MentionHighlighter>(MentionHighlightSettings, mention_format);
 
-    let input: Element<'a, Message> = RightClickArea::new(
-        field.view(editor.into()),
-        Box::new(|point| Message::OpenInputContextMenu { x: point.x, y: point.y }),
+    (field, editor.into())
+}
+
+fn with_context_menu<'a, M: Clone + 'a>(
+    app: EditorState,
+    _input_editor: &'a text_editor::Content,
+    editor: Element<'a, M>,
+    map: fn(Message) -> M,
+) -> Element<'a, M> {
+    let input: Element<'a, M> = RightClickArea::new(
+        editor,
+        Box::new(move |point| map(Message::OpenInputContextMenu { x: point.x, y: point.y })),
     )
     .into();
 
     let input = if let Some((x, y)) = app.context_menu_position {
         if app.context_menu_open {
-            PointBelowOverlay::new(input, input_context_menu(app.i18n))
+            PointBelowOverlay::new(input, input_context_menu(app.i18n).map(map))
                 .show(true)
                 .anchor(iced::Point::new(x, y))
                 .gap(0.0)
-                .on_close(Message::CloseInputContextMenu)
+                .on_close(map(Message::CloseInputContextMenu))
                 .into()
         } else {
             input

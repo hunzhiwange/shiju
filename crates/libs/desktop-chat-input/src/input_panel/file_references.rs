@@ -257,6 +257,10 @@ pub fn file_reference_card<'a>(
     tooltip(card, tooltip_tip, Position::Top).into()
 }
 
+pub fn extract_draft_file_mentions(draft: &session_ui_types::CollaborationDraft) -> Vec<String> {
+    extract_file_mentions(&draft.file_scan_body())
+}
+
 pub fn extract_file_mentions(text: &str) -> Vec<String> {
     desktop_editor::components::input_mention_highlighter::mention_ranges(text)
         .into_iter()

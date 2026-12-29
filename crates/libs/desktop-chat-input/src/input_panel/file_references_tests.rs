@@ -296,3 +296,22 @@ fn extract_file_mentions_decodes_quoted_special_characters() {
     assert_eq!(extract_file_mentions(&mention), vec![path]);
     assert!(extract_file_mentions(r#"@"" @"未闭合"#).is_empty());
 }
+
+#[test]
+fn collab_14_file_cards_skip_bound_and_unresolved_occurrences_only() {
+    use session_ui_types::{CollaborationDraft, CollaborationDraftSnapshot};
+    let draft = CollaborationDraft::restore(CollaborationDraftSnapshot {
+        body: "@same.rs @same.rs @失效 @\"目录/a b.rs\"".into(),
+        mentions: serde_json::from_value(serde_json::json!([{
+            "key": "custom", "label": "@same.rs", "start": 0, "end": 8
+        }]))
+        .unwrap(),
+        selection: 0..0,
+        unresolved: vec![18..25],
+    })
+    .unwrap();
+    assert_eq!(
+        super::file_references::extract_draft_file_mentions(&draft),
+        vec!["same.rs", "目录/a b.rs"]
+    );
+}

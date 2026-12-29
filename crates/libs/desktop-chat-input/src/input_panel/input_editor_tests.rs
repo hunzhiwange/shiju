@@ -323,3 +323,150 @@ fn build_editor<'a>(
 ) -> iced::Element<'a, Message> {
     build_input_editor(state.clone(), content, iced::widget::text_editor::default, false)
 }
+
+fn tagged_draft(prefix: &str, label: &str, suffix: &str) -> session_ui_types::CollaborationDraft {
+    use session_ui_types::{CollaborationDraft, CollaborationDraftSnapshot};
+    let end = prefix.len() + label.len();
+    CollaborationDraft::restore(CollaborationDraftSnapshot {
+        body: format!("{prefix}{label}{suffix}"),
+        mentions: serde_json::from_value(serde_json::json!([{
+            "key": "reviewer", "label": label, "start": prefix.len(), "end": end
+        }]))
+        .unwrap(),
+        selection: end..end,
+        unresolved: vec![],
+    })
+    .unwrap()
+}
+
+#[test]
+fn collab_14_multiline_backspace_undo_and_plain_paste() {
+    use super::input_editor::{AgentEdit, agent_tags::sync_content};
+    use iced::widget::text_editor::{Action, Edit};
+    let mut draft = tagged_draft("让\n审", "@Neon", "完成");
+    let mut content = Content::new();
+    sync_content(&draft, &mut content);
+    assert_eq!(content.cursor().position.column, 8);
+    AgentEdit::Action(Action::Edit(Edit::Backspace)).apply(&mut draft, &mut content).unwrap();
+    assert_eq!(content.text(), "让\n审完成");
+    assert_eq!(content.cursor().position.line, 1);
+    assert_eq!(content.cursor().position.column, 3);
+    assert!(draft.mentions().is_empty());
+    AgentEdit::Undo.apply(&mut draft, &mut content).unwrap();
+    assert_eq!(draft.mentions()[0].start, 7);
+    AgentEdit::Select(7..12).apply(&mut draft, &mut content).unwrap();
+    assert_eq!(content.selection().as_deref(), Some("@Neon"));
+    AgentEdit::Action(Action::Edit(Edit::Paste(std::sync::Arc::new("@Neon".into()))))
+        .apply(&mut draft, &mut content)
+        .unwrap();
+    assert!(draft.mentions().is_empty());
+    assert_eq!(content.text(), "让\n审@Neon完成");
+    AgentEdit::Undo.apply(&mut draft, &mut content).unwrap();
+    assert_eq!(draft.mentions()[0].key, "reviewer");
+    AgentEdit::Redo.apply(&mut draft, &mut content).unwrap();
+    assert!(draft.mentions().is_empty());
+}
+
+#[test]
+fn collab_14_arrows_selection_and_forward_delete_cross_whole_tag() {
+    use super::input_editor::{AgentEdit, agent_tags::sync_content};
+    use iced::widget::text_editor::{Action, Edit, Motion};
+    let mut draft = tagged_draft("", "@审查", "\n🙂");
+    let mut content = Content::new();
+    sync_content(&draft, &mut content);
+    for (action, expected) in [
+        (Action::Move(Motion::Left), 0),
+        (Action::Select(Motion::Right), 7),
+        (Action::Select(Motion::Left), 0),
+        (Action::Edit(Edit::Delete), 0),
+    ] {
+        AgentEdit::Action(action).apply(&mut draft, &mut content).unwrap();
+        assert_eq!(content.cursor().position.column, expected);
+    }
+    assert_eq!(content.text(), "\n🙂");
+    assert!(draft.mentions().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn collab_14_wrapped_hit_regions_follow_iced_layout_and_resize() {
+    use super::input_editor::agent_tags::{hit, measure};
+    use iced::advanced::renderer::Headless;
+    use iced::{Font, Pixels, Point};
+    let _renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let label = "@Astra审查LongNameLongNameLongName";
+    let draft = tagged_draft("中\n", label, " tail");
+    let wide = measure(&draft, 900.0, Font::DEFAULT);
+    let narrow = measure(&draft, 86.0, Font::DEFAULT);
+    assert_eq!(wide[0].parts.len(), 1);
+    assert!(narrow[0].parts.len() > 1);
+    assert_eq!(narrow[0].icon.y, 26.0);
+    for tags in [&wide, &narrow] {
+        assert_eq!(hit(tags, Point::new(1.0, 1.0)), None);
+        assert_eq!(hit(tags, tags[0].icon.center()), Some(4..4 + label.len()));
+        for (line, part) in tags[0].parts.iter().enumerate() {
+            assert_eq!(part.y, 26.0 * (line + 1) as f32);
+            assert_eq!(hit(tags, part.center()), Some(4..4 + label.len()));
+            assert_eq!(hit(tags, Point::new(part.x + part.width, part.center_y())), None);
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn collab_14_click_selects_identity_and_ime_commit_bypasses_candidates() {
+    use super::input_editor::{AgentEdit, AgentEditorEvent, build_input_editor_with_agents};
+    use iced::advanced::{clipboard, input_method, renderer::Headless};
+    use iced::{Event, Font, Pixels, Point, Size, mouse};
+    use iced_runtime::user_interface::{Cache, UserInterface};
+    let mut renderer =
+        <iced::Renderer as Headless>::new(Font::DEFAULT, Pixels(16.0), Some("tiny-skia"))
+            .await
+            .unwrap();
+    let mut draft = tagged_draft("", "@Astra", " 后文");
+    let mut content = Content::with_text(draft.body());
+    let mut app = editor_state();
+    app.show_file_search = true;
+    let view =
+        build_input_editor_with_agents(app, &content, iced::widget::text_editor::default, &draft);
+    let mut ui = UserInterface::build(view, Size::new(480.0, 340.0), Cache::new(), &mut renderer);
+    let mut messages = Vec::new();
+    let events = [
+        Event::Mouse(mouse::Event::ButtonPressed(mouse::Button::Left)),
+        Event::Mouse(mouse::Event::ButtonReleased(mouse::Button::Left)),
+        Event::InputMethod(input_method::Event::Preedit("shen".into(), None)),
+        Event::Keyboard(keyboard::Event::KeyPressed {
+            key: named_key(keyboard::key::Named::Enter),
+            modified_key: named_key(keyboard::key::Named::Enter),
+            physical_key: keyboard::key::Physical::Code(keyboard::key::Code::Enter),
+            location: keyboard::Location::Standard,
+            modifiers: keyboard::Modifiers::empty(),
+            text: None,
+            repeat: false,
+        }),
+        Event::InputMethod(input_method::Event::Commit("审".into())),
+    ];
+    ui.update(
+        &events,
+        mouse::Cursor::Available(Point::new(20.0, 24.0)),
+        &mut renderer,
+        &mut clipboard::Null,
+        &mut messages,
+    );
+    drop(ui);
+    let [AgentEditorEvent::Edit(select @ AgentEdit::Select(range)), AgentEditorEvent::Edit(commit)] =
+        messages.as_slice()
+    else {
+        panic!("unexpected editor events {messages:?}");
+    };
+    assert_eq!(range, &(0..6));
+    select.clone().apply(&mut draft, &mut content).unwrap();
+    assert_eq!(
+        super::input_editor::agent_tags::selected_identity(&draft, &content).as_deref(),
+        Some("@Astra · reviewer")
+    );
+    commit.clone().apply(&mut draft, &mut content).unwrap();
+    assert_eq!(content.text(), "审 后文");
+    assert!(draft.mentions().is_empty());
+}

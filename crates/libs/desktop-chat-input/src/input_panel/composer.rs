@@ -3,7 +3,9 @@ use iced::keyboard::Key;
 use iced::widget::{Container, Space, column, container, row, scrollable};
 use iced::{Alignment, Element, Length, Padding};
 
-pub use super::input_editor::ComposerEditor;
+pub use super::input_editor::{
+    AgentEdit, AgentEditorEvent, ComposerEditor, build_input_editor_with_agents,
+};
 
 pub fn focusable_trigger<'a, M: Clone + 'a>(
     trigger: Element<'a, M>,
